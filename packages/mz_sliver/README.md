@@ -1,5 +1,10 @@
 # mz_sliver
 
+[![pub package](https://img.shields.io/pub/v/mz_slivers.svg)](https://pub.dev/packages/mz_slivers)
+[![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_sliver)](https://codecov.io/gh/koiralapankaj7/mz)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+
 ![mz_sliver live demo showing nested pinned sections, animated layout transitions, and drag reorder](doc/screenshots/playground_demo.webp)
 
 `MzSliver` is a single virtualized Flutter sliver for lists, grids, masonry,

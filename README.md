@@ -9,11 +9,11 @@ A collection of Dart and Flutter packages for building robust applications.
 
 | Package | Version | Coverage | Description |
 | --------- | --------- | ---------- | ------------- |
-| [mz_core](packages/mz_core/) | [![pub](https://img.shields.io/pub/v/mz_core.svg)](https://pub.dev/packages/mz_core) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_core)](https://codecov.io/gh/koiralapankaj7/mz) | Flutter utilities for state management, logging, collections, and rate limiting |
+| [mz_core](packages/mz_core/) | [![pub](https://img.shields.io/pub/v/mz_core.svg)](https://pub.dev/packages/mz_core) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_core)](https://codecov.io/gh/koiralapankaj7/mz) | Pure-Dart notifications, event queues, disposal scopes, scheduling, memoization, undo history, and structured logging |
 | [mz_collection](packages/mz_collection/) | [![pub](https://img.shields.io/pub/v/mz_collection.svg)](https://pub.dev/packages/mz_collection) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_collection)](https://codecov.io/gh/koiralapankaj7/mz) | Pure Dart collection state management with filtering, sorting, grouping, and more |
 | [mz_lints](packages/mz_lints/) | [![pub](https://img.shields.io/pub/v/mz_lints.svg)](https://pub.dev/packages/mz_lints) | - | Custom Dart lint rules for Flutter apps |
 | [mz_table](packages/mz_table/) | [![pub](https://img.shields.io/pub/v/mz_table.svg)](https://pub.dev/packages/mz_table) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_table)](https://codecov.io/gh/koiralapankaj7/mz) | Virtualized enterprise data table for Flutter (`MzTable` & `MzSliverTable`) |
-| [mz_sliver](packages/mz_sliver/) | [![pub](https://img.shields.io/pub/v/mz_sliver.svg)](https://pub.dev/packages/mz_sliver) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_sliver)](https://codecov.io/gh/koiralapankaj7/mz) | One lazy sliver for lists, grids, and masonry with nested pinned headers/footers and drag reorder |
+| [mz_sliver](packages/mz_sliver/) | [![pub](https://img.shields.io/pub/v/mz_slivers.svg)](https://pub.dev/packages/mz_slivers) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_sliver)](https://codecov.io/gh/koiralapankaj7/mz) | One lazy sliver for lists, grids, and masonry with nested pinned headers/footers and drag reorder |
 
 ## Quick Start
 

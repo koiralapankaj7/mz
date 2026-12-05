@@ -1,5 +1,10 @@
 # mz_core
 
+[![pub package](https://img.shields.io/pub/v/mz_core.svg)](https://pub.dev/packages/mz_core)
+[![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_core)](https://codecov.io/gh/koiralapankaj7/mz)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+
 Pure-Dart notifications, event queues, disposal scopes, scheduling,
 memoization, undo history, and structured logging — with **zero Flutter
 dependencies** and full **Dart VM, Web JS, and WASM** support.
