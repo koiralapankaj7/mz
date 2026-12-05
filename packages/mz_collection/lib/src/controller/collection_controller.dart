@@ -5926,13 +5926,28 @@ class CollectionController<T> with ChangeListenable {
   // ===========================================================================
 
   final Set<StreamSubscription<Object?>> _streamSubscriptions = {};
+  final Map<Object, StreamSubscription<Object?>> _namedStreams = {};
   final Set<Timer> _streamTimers = {};
 
   /// Number of active stream subscriptions bound via [bindStream] or
   /// [bindEvents].
   int get activeStreamCount => _streamSubscriptions.length;
 
+  /// Cancels the stream binding registered with [id] (if any) and returns
+  /// `true` if an active binding was removed.
+  bool unbindStream(Object id) {
+    final existing = _namedStreams.remove(id);
+    if (existing == null) return false;
+    unawaited(existing.cancel());
+    return true;
+  }
+
+  /// Cancels all active stream subscriptions and pending coalesce timers bound
+  /// via [bindStream] or [bindEvents], without disposing this controller.
+  void unbindStreams() => _cancelStreamBindings();
+
   void _cancelStreamBindings() {
+    _namedStreams.clear();
     if (_streamTimers.isNotEmpty) {
       final timers = List<Timer>.of(_streamTimers);
       _streamTimers.clear();
@@ -6036,10 +6051,17 @@ class CollectionController<T> with ChangeListenable {
   /// window are collapsed so only the latest snapshot is applied when the
   /// window closes.
   ///
+  /// When [id] is provided, any previous binding registered with the same [id]
+  /// (and its pending coalesce timer) is automatically cancelled before
+  /// attaching [stream] — preventing stale emissions when switching queries
+  /// (for example re-binding a Drift `.watch()` query).
+  ///
   /// The returned [StreamSubscription] is tracked and automatically cancelled
-  /// when [dispose] is called; callers may also cancel it early.
+  /// when [dispose] is called; callers may also cancel it early or call
+  /// [unbindStream] / [unbindStreams].
   StreamSubscription<Iterable<T>> bindStream(
     Stream<Iterable<T>> stream, {
+    Object? id,
     bool diff = true,
     bool Function(T previous, T next)? equals,
     Duration? coalesce,
@@ -6048,6 +6070,7 @@ class CollectionController<T> with ChangeListenable {
     bool? cancelOnError,
   }) {
     _requireOpen();
+    if (id != null) unbindStream(id);
     final useCoalesce = coalesce != null && coalesce > Duration.zero;
     Iterable<T>? pending;
     var hasPending = false;
@@ -6117,6 +6140,9 @@ class CollectionController<T> with ChangeListenable {
         onError: onError == null ? null : handleError,
         onDone: () {
           _streamSubscriptions.remove(tracked);
+          if (id != null && identical(_namedStreams[id], tracked)) {
+            _namedStreams.remove(id);
+          }
           if (!_isDisposed) {
             flushPending();
             onDone?.call();
@@ -6129,23 +6155,33 @@ class CollectionController<T> with ChangeListenable {
       onCancel: () {
         cancelTimer();
         _streamSubscriptions.remove(tracked);
+        if (id != null && identical(_namedStreams[id], tracked)) {
+          _namedStreams.remove(id);
+        }
       },
     );
     _streamSubscriptions.add(tracked);
+    if (id != null) _namedStreams[id] = tracked;
     return tracked;
   }
 
   /// Binds an action/delta [stream] (for example a repository action stream,
   /// WebSocket feed, or database change stream) to this controller.
   ///
+  /// When [id] is provided, any previous binding registered with the same [id]
+  /// (and its pending coalesce timer) is automatically cancelled before
+  /// attaching [stream].
+  ///
   /// When [coalesce] is non-null and positive, events arriving within that
   /// window are buffered and applied together inside a single [batch] so
   /// high-frequency bursts emit one notification.
   ///
   /// The returned [StreamSubscription] is tracked and automatically cancelled
-  /// when [dispose] is called; callers may also cancel it early.
+  /// when [dispose] is called; callers may also cancel it early or call
+  /// [unbindStream] / [unbindStreams].
   StreamSubscription<CollectionStreamEvent<T>> bindEvents(
     Stream<CollectionStreamEvent<T>> stream, {
+    Object? id,
     bool Function(T previous, T next)? equals,
     Duration? coalesce,
     void Function(Object error, StackTrace stackTrace)? onError,
@@ -6153,6 +6189,7 @@ class CollectionController<T> with ChangeListenable {
     bool? cancelOnError,
   }) {
     _requireOpen();
+    if (id != null) unbindStream(id);
     final useCoalesce = coalesce != null && coalesce > Duration.zero;
     final buffer = <CollectionStreamEvent<T>>[];
     Timer? timer;
@@ -6221,6 +6258,9 @@ class CollectionController<T> with ChangeListenable {
         onError: onError == null ? null : handleError,
         onDone: () {
           _streamSubscriptions.remove(tracked);
+          if (id != null && identical(_namedStreams[id], tracked)) {
+            _namedStreams.remove(id);
+          }
           if (!_isDisposed) {
             flushBuffer();
             onDone?.call();
@@ -6233,9 +6273,13 @@ class CollectionController<T> with ChangeListenable {
       onCancel: () {
         cancelTimer();
         _streamSubscriptions.remove(tracked);
+        if (id != null && identical(_namedStreams[id], tracked)) {
+          _namedStreams.remove(id);
+        }
       },
     );
     _streamSubscriptions.add(tracked);
+    if (id != null) _namedStreams[id] = tracked;
     return tracked;
   }
 }

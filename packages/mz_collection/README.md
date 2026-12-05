@@ -266,9 +266,10 @@ Future<void> runStreamExample(Stream<List<Todo>> driftWatchStream) async {
   final controller = CollectionController<Todo>(keyOf: (t) => t.id);
 
   // 1. Snapshot stream (e.g. Drift `.watch()` or Firestore snapshots):
-  //    automatically diffs by key and patches incrementally at 120 FPS.
+  //    re-binding with the same `id` automatically cancels the previous query.
   controller.bindStream(
     driftWatchStream,
+    id: 'todos',
     diff: true,
     coalesce: const Duration(milliseconds: 8),
   );

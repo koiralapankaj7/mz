@@ -290,5 +290,55 @@ void main() {
         expect(() => controller.bindEvents(s2.stream), throwsStateError);
       },
     );
+
+    test(
+      're-binding with the same id replaces previous stream (no stale data)',
+      () async {
+        var oldCancelled = false;
+        final oldQuery = StreamController<List<_Task>>(
+          onCancel: () => oldCancelled = true,
+        );
+        final newQuery = StreamController<List<_Task>>();
+        final controller = CollectionController<_Task>(keyOf: (t) => t.id);
+        addTearDown(() async {
+          controller.dispose();
+          await oldQuery.close();
+          await newQuery.close();
+        });
+
+        controller.bindStream(
+          oldQuery.stream,
+          id: 'tasks',
+          coalesce: const Duration(milliseconds: 50),
+        );
+        oldQuery.add([(id: 'stale', group: 'A', title: 'Stale', version: 1)]);
+        expect(controller.activeStreamCount, 1);
+
+        // Re-bind under the same id: cancels oldQuery & its pending timer.
+        controller.bindStream(newQuery.stream, id: 'tasks');
+        expect(oldCancelled, isTrue);
+        expect(controller.activeStreamCount, 1);
+
+        newQuery.add([(id: 'fresh', group: 'A', title: 'Fresh', version: 1)]);
+        await Future<void>.delayed(const Duration(milliseconds: 70));
+
+        expect(controller.length, 1);
+        expect(controller['fresh']?.title, 'Fresh');
+        expect(controller['stale'], isNull);
+
+        expect(controller.unbindStream('tasks'), isTrue);
+        expect(controller.unbindStream('tasks'), isFalse);
+        expect(controller.activeStreamCount, 0);
+
+        // unbindStreams() cancels all without disposing controller.
+        final e1 = StreamController<CollectionStreamEvent<_Task>>();
+        addTearDown(e1.close);
+        controller.bindEvents(e1.stream, id: 'repo');
+        expect(controller.activeStreamCount, 1);
+        controller.unbindStreams();
+        expect(controller.activeStreamCount, 0);
+        expect(controller.isDisposed, isFalse);
+      },
+    );
   });
 }
