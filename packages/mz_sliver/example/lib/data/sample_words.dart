@@ -1,0 +1,157 @@
+/// Word lists the sample generators draw from.
+abstract final class SampleWords {
+  /// Given names.
+  static const firstNames = [
+    'Ava',
+    'Liam',
+    'Noah',
+    'Emma',
+    'Olivia',
+    'Mateo',
+    'Sofia',
+    'Lucas',
+    'Amara',
+    'Ravi',
+    'Priya',
+    'Kenji',
+    'Yuki',
+    'Chen',
+    'Mei',
+    'Omar',
+    'Layla',
+    'Zara',
+    'Ines',
+    'Hugo',
+    'Elena',
+    'Marco',
+    'Nadia',
+    'Tariq',
+    'Freya',
+    'Oskar',
+    'Ingrid',
+    'Kwame',
+    'Ama',
+    'Diego',
+    'Lucia',
+    'Pankaj',
+  ];
+
+  /// Family names.
+  static const lastNames = [
+    'Smith',
+    'Garcia',
+    'Nguyen',
+    'Patel',
+    'Kim',
+    'Okafor',
+    'Rossi',
+    'Müller',
+    'Silva',
+    'Haddad',
+    'Tanaka',
+    'Novak',
+    'Kowalski',
+    'Dubois',
+    'Andersen',
+    'Mensah',
+    'Fernandes',
+    'Ivanova',
+    'Sato',
+    'Khan',
+    'Moreau',
+    'Larsen',
+    'Costa',
+    'Weber',
+    'Brown',
+    'Lee',
+    'Hughes',
+    'Koirala',
+  ];
+
+  /// Employers.
+  static const companies = [
+    'Northwind',
+    'Contoso',
+    'Fabrikam',
+    'Initech',
+    'Globex',
+    'Umbrella',
+    'Hooli',
+    'Vandelay',
+    'Stark Works',
+    'Wayne Labs',
+    'Acme',
+    'Soylent',
+  ];
+
+  /// Job titles.
+  static const roles = [
+    'Engineer',
+    'Designer',
+    'Analyst',
+    'Manager',
+    'Estimator',
+    'Foreman',
+    'Accountant',
+    'Architect',
+    'Surveyor',
+    'Coordinator',
+  ];
+
+  /// Regions, each with countries, each with cities.
+  static const regions = <String, Map<String, List<String>>>{
+    'Americas': {
+      'Canada': ['Toronto', 'Vancouver', 'Montréal', 'Calgary'],
+      'United States': ['Seattle', 'Austin', 'Boston', 'Denver'],
+      'Brazil': ['São Paulo', 'Recife', 'Curitiba'],
+    },
+    'Europe': {
+      'Germany': ['Berlin', 'Hamburg', 'Munich'],
+      'France': ['Paris', 'Lyon', 'Nantes'],
+      'Norway': ['Oslo', 'Bergen'],
+    },
+    'Asia Pacific': {
+      'Japan': ['Tokyo', 'Osaka', 'Sapporo'],
+      'India': ['Pune', 'Bengaluru', 'Kathmandu'],
+      'Australia': ['Sydney', 'Perth'],
+    },
+    'Africa': {
+      'Ghana': ['Accra', 'Kumasi'],
+      'Nigeria': ['Lagos', 'Abuja'],
+      'Kenya': ['Nairobi', 'Mombasa'],
+    },
+  };
+
+  /// Filler words for notes and messages.
+  static const lorem = [
+    'lorem',
+    'ipsum',
+    'dolor',
+    'sit',
+    'amet',
+    'consectetur',
+    'adipiscing',
+    'elit',
+    'sed',
+    'do',
+    'eiusmod',
+    'tempor',
+    'incididunt',
+    'ut',
+    'labore',
+    'et',
+    'dolore',
+    'magna',
+    'aliqua',
+    'enim',
+    'ad',
+    'minim',
+    'veniam',
+    'quis',
+    'nostrud',
+    'exercitation',
+    'ullamco',
+    'laboris',
+    'nisi',
+  ];
+}

@@ -1,0 +1,330 @@
+# API Cheatsheet (`package:mz_sliver/mz_sliver.dart`)
+
+Complete alphabetized surface for all **67 exported symbols** of
+`package:mz_sliver/mz_sliver.dart` (exact constructors, parameters, defaults,
+methods, enums, typedefs, and debug hooks).
+
+Topic guides:
+
+- [`layouts-and-delegates.md`](layouts-and-delegates.md) — `MzSliver`, delegates, layouts, dividers, `MzSliverState`
+- [`pinning-and-sections.md`](pinning-and-sections.md) — item kinds, groups, pinning, section decorations & spacing
+- [`reorder.md`](reorder.md) — drag handles, `MzReorderConfig`, drop indicators, tree drop-into, semantics
+- [`performance-and-focus.md`](performance-and-focus.md) — 120 FPS scaling, pacing, reuse, easing, focus, counters
+
+---
+
+## Core Widget & State
+
+### `MzSliver` (`StatefulWidget`)
+
+- `const MzSliver({Key? key, required MzSliverChildDelegate delegate, MzSliverLayout layout = const MzListLayout(), bool addRepaintBoundaries = true, bool addAutomaticKeepAlives = true, bool addSemanticIndexes = true, bool addTickerModes = false, int semanticIndexOffset = 0, int? Function(Widget, int)? semanticIndexCallback, MzSliverFocus focus = const MzSliverFocus(), MzSliverPinning pinning = const MzSliverPinning(), bool scrollAnchoring = false, AnimationStyle? layoutTransition, MzSectionDecoration? sectionDecoration, MzSectionSpacing? sectionSpacing, MzSliverSkeleton? skeleton, MzReorderConfig? reorder, MzMountPacing? pacing, MzSliverItemReuse? itemReuse, MzExtentEasing? extentEasing})`
+- `MzSliver.builder({Key? key, required int itemCount, required Widget Function(BuildContext, int) itemBuilder, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, int? Function(int)? itemSectionBuilder, int? Function(int)? itemSectionEndBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion, ...same layout/option params as default constructor})`
+- `MzSliver.list({Key? key, required List<Widget> children, ...same layout/option params as default constructor})`
+- Static lookups (work inside row subtrees and lifted drag overlay proxies):
+  - `static MzSliverState of(BuildContext context)`
+  - `static MzSliverState? maybeOf(BuildContext context)`
+  - `static int? indexOf(BuildContext context)`
+
+### `MzSliverState` (`State<MzSliver> with TickerProviderStateMixin<MzSliver>`)
+
+- Scroll & visibility:
+  - `({int first, int last})? visibleRange({bool whole = false, bool underPinned = false})`
+  - `Future<void> revealIndex(int index, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})`
+  - `Future<void> ensureVisible(BuildContext context, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})`
+- Reorder control & live drag telemetry:
+  - `void moveItem(int from, int to)`
+  - `void moveSection(int header, int to)`
+  - `void cancelReorder()`
+  - `void startDragRequest({required int index, required PointerDownEvent event, required MultiDragGestureRecognizer recognizer})`
+  - Getters: `bool isDragging`, `int? sourceIndex`, `List<int>? dragIndices`, `int? insertIndex`, `MzReorderTarget? currentTarget`, `MzReorderDrop? currentDrop`, `Size? sourceItemSize`, `Offset? proxyOrigin`, `Axis? scrollDirection`, `bool? reverse`, `MzReorderConfig? reorderConfig`
+
+### `MzReorderableItemInfo`
+
+- `const MzReorderableItemInfo({required int index, required MzSliverItemKind kind})`
+- Static lookups (live in row subtrees and overlay drag proxies):
+  - `static MzReorderableItemInfo of(BuildContext context)`
+  - `static MzReorderableItemInfo? maybeOf(BuildContext context)`
+- Fields: `int index`, `MzSliverItemKind kind`
+
+---
+
+## Data, Delegates & Grouping
+
+### `MzItemExtentBuilder` (`typedef`)
+
+- `typedef MzItemExtentBuilder = double? Function(int index)`
+
+### `MzItemKindBuilder` (`typedef`)
+
+- `typedef MzItemKindBuilder = MzSliverItemKind Function(int index)`
+
+### `MzSliverChildDelegate` (`abstract class`)
+
+- `const MzSliverChildDelegate()`
+- Required overrides: `int get childCount`, `Widget build(BuildContext context, int index)`
+- Optional overrides: `MzSliverItemKind kindOf(int index)`, `double? get itemExtent`, `double? extentOf(int index)`, `int? sectionOf(int index)`, `int? sectionEndOf(int index)`, `bool get tellsSections`, `bool get uniformItems`, `int? Function(Key)? get findChildIndexCallback`, `int? findIndexByKey(Key key)`, `Object? revisionOf(int index)`, `Object? get dataVersion`, `bool structureChanged(MzSliverChildDelegate oldDelegate)`
+
+### `MzSliverChildBuilderDelegate` (`extends MzSliverChildDelegate`)
+
+- `const MzSliverChildBuilderDelegate({required Widget Function(BuildContext, int) builder, required int childCount, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, int? Function(int)? itemSectionBuilder, int? Function(int)? itemSectionEndBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion})`
+
+### `MzSliverChildListDelegate` (`extends MzSliverChildDelegate`)
+
+- `MzSliverChildListDelegate(List<Widget> children)` — flattens `MzSliverGroup`, `MzSliverHeader`, and `MzSliverFooter` automatically.
+
+### `MzSliverItemKind` (`final class`)
+
+- `static const MzSliverItemKind item`
+- `const MzSliverItemKind.itemAt(int level)`
+- `const MzSliverItemKind.header({required int level, bool pinned = true})`
+- `const MzSliverItemKind.footer({required int level, bool pinned = true})`
+- Getters: `bool isItem`, `bool isHeader`, `bool isFooter`, `bool pinned`, `int? level`
+
+### `MzSliverGroup` (`StatelessWidget`)
+
+- `const MzSliverGroup({Key? key, required MzSliverHeader header, MzSliverFooter? footer, required List<Widget> children})`
+
+### `MzSliverHeader` (`StatelessWidget`)
+
+- `const MzSliverHeader({Key? key, bool pinned = true, required Widget child})`
+
+### `MzSliverFooter` (`StatelessWidget`)
+
+- `const MzSliverFooter({Key? key, bool pinned = true, required Widget child})`
+
+---
+
+## Layout Strategies & Custom Layout Interfaces
+
+### `MzSliverLayout` (`abstract class`)
+
+- `const MzSliverLayout({EdgeInsetsGeometry padding = EdgeInsets.zero})`
+- Capabilities/metadata getters: `EdgeInsetsGeometry padding`, `double? itemExtent`, `double? estimatedItemExtent`, `double? estimatedHeaderExtent`, `bool itemsHaveRigidMainExtent`, `bool itemsHaveUniformCrossAxis`, `bool offsetsMonotonic`, `bool previewsReorder`, `bool reflowsOnReorder`, `bool supportsTwoAxisReorder`
+- Methods: `double computeLayout({required SliverConstraints constraints, required TextDirection textDirection, required int itemCount, required MzItemExtentSource items, required MzItemLayoutSink sink})`, `void applyExtentChanges(...)`, `void layoutReorderPreview(...)`, `void paint(MzSliverPaintContext context)`, `bool shouldRelayout(covariant MzSliverLayout oldLayout)`, `bool shouldRepaint(covariant MzSliverLayout oldLayout)`
+
+### `MzListLayout` (`final class extends MzSliverLayout`)
+
+- `const MzListLayout({double spacing = 0, EdgeInsetsGeometry padding = EdgeInsets.zero, MzSliverDivider? divider, double? itemExtent, double? estimatedItemExtent, double? estimatedHeaderExtent})`
+
+### `MzSliverDivider`
+
+- `const MzSliverDivider({required Color color, double thickness = 1, double indent = 0, double endIndent = 0})`
+- Methods: `copyWith(...)`, `static MzSliverDivider? lerp(MzSliverDivider? a, MzSliverDivider? b, double t)`
+
+### `MzGridLayout` (`final class extends MzSliverLayout`)
+
+- `const MzGridLayout({required SliverGridDelegate gridDelegate, EdgeInsetsGeometry padding = EdgeInsets.zero, double? estimatedItemExtent, double? estimatedHeaderExtent})`
+- `MzGridLayout.count({required int crossAxisCount, double mainAxisSpacing = 0, double crossAxisSpacing = 0, double childAspectRatio = 1, double? mainAxisExtent, EdgeInsetsGeometry padding = EdgeInsets.zero, double? estimatedItemExtent, double? estimatedHeaderExtent})`
+- `MzGridLayout.extent({required double maxCrossAxisExtent, double mainAxisSpacing = 0, double crossAxisSpacing = 0, double childAspectRatio = 1, double? mainAxisExtent, EdgeInsetsGeometry padding = EdgeInsets.zero, double? estimatedItemExtent, double? estimatedHeaderExtent})`
+
+### `MzMasonryLayout` (`final class extends MzSliverLayout`)
+
+- `const MzMasonryLayout({required MzMasonryGridDelegate gridDelegate, double mainAxisSpacing = 0, double crossAxisSpacing = 0, double estimatedItemExtent = 100, double? estimatedHeaderExtent, EdgeInsetsGeometry padding = EdgeInsets.zero})`
+- `MzMasonryLayout.count({required int crossAxisCount, double mainAxisSpacing = 0, double crossAxisSpacing = 0, double estimatedItemExtent = 100, double? estimatedHeaderExtent, EdgeInsetsGeometry padding = EdgeInsets.zero})`
+- `MzMasonryLayout.extent({required double maxCrossAxisExtent, double mainAxisSpacing = 0, double crossAxisSpacing = 0, double estimatedItemExtent = 100, double? estimatedHeaderExtent, EdgeInsetsGeometry padding = EdgeInsets.zero})`
+
+### `MzMasonryGridDelegate` (`abstract class`)
+
+- `const MzMasonryGridDelegate()`
+- Methods: `int getCrossAxisCount(SliverConstraints constraints, double crossAxisSpacing)`, `bool shouldRelayout(covariant MzMasonryGridDelegate oldDelegate)`
+
+### `MzMasonryGridDelegateWithFixedCrossAxisCount` (`extends MzMasonryGridDelegate`)
+
+- `const MzMasonryGridDelegateWithFixedCrossAxisCount({required int crossAxisCount})`
+
+### `MzMasonryGridDelegateWithMaxCrossAxisExtent` (`extends MzMasonryGridDelegate`)
+
+- `const MzMasonryGridDelegateWithMaxCrossAxisExtent({required double maxCrossAxisExtent})`
+
+### `MzItemExtentSource` (`abstract class`)
+
+- Methods: `double extentOf(int index)`, `MzSliverItemKind kindOf(int index)`, `double spaceBefore(int index)`
+
+### `MzItemLayoutSink` (`abstract final class`)
+
+- Buffers: `Float64List naturalOffsets`, `Float64List extents`, `Float64List crossOffsets`, `Float64List crossExtents`, `double totalExtent` (get/set), `void ensureSized(int itemCount)`
+
+### `MzSliverPaintContext` (`abstract interface class`)
+
+- Getters: `Canvas canvas`, `SliverConstraints constraints`, `int itemCount`, `List<int> paintedItems`
+- Methods: `double paintedEndOf(int index)`, `bool pinsAt(int index)`, `void fillSpan(double start, double end, double crossStart, double crossEnd, Color color)`
+
+---
+
+## Pinning, Section Styling & Skeletons
+
+### `MzPinRelease` (`enum`)
+
+- Values: `MzPinRelease.atEnd`, `MzPinRelease.slide`
+
+### `MzSliverPinning` (`with Diagnosticable`)
+
+- `const MzSliverPinning({MzPinRelease release = MzPinRelease.atEnd, bool clipRows = true})`
+- Method: `copyWith(...)`
+
+### `MzSectionInfo`
+
+- `const MzSectionInfo({required int headerIndex, required int depth, required int itemCount, required bool isInnermost})`
+
+### `MzSectionDecoration` (`with Diagnosticable`)
+
+- `const MzSectionDecoration({required Decoration decoration, EdgeInsetsGeometry margin = EdgeInsets.zero, bool includeHeader = true, bool includeFooter = true, bool followsDrag = true, bool followsPin = false, bool borderOnTop = true, Clip? clipBehavior})`
+- `const MzSectionDecoration.builder(MzSectionDecorationResolver resolver)`
+- Methods: `MzSectionDecoration? resolve(MzSectionInfo section)`, `copyWith(...)`, `static MzSectionDecoration? lerp(MzSectionDecoration? a, MzSectionDecoration? b, double t)`
+
+### `MzSectionDecorationResolver` (`typedef`)
+
+- `typedef MzSectionDecorationResolver = MzSectionDecoration? Function(MzSectionInfo section)`
+
+### `MzSectionSpacing` (`with Diagnosticable`)
+
+- `const MzSectionSpacing({double before = 0, double afterHeader = 0, double beforeFooter = 0, double after = 0})`
+- `const MzSectionSpacing.around(double value)`
+- `const MzSectionSpacing.builder(MzSectionSpacingResolver resolver)`
+- Getters/methods: `bool isEmpty`, `MzSectionSpacing? resolve(MzSectionInfo section)`, `copyWith(...)`, `static MzSectionSpacing? lerp(MzSectionSpacing? a, MzSectionSpacing? b, double t)`
+
+### `MzSectionSpacingResolver` (`typedef`)
+
+- `typedef MzSectionSpacingResolver = MzSectionSpacing? Function(MzSectionInfo section)`
+
+### `MzSliverSkeleton` (`with Diagnosticable`)
+
+- `const MzSliverSkeleton({Color color = const Color(0x14000000), EdgeInsetsGeometry padding = const EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 10), Radius radius = const Radius.circular(4), int lines = 2, double lineExtent = 10})`
+- Method: `copyWith(...)`
+
+---
+
+## Reorder Pipeline
+
+### `MzReorderConfig` (`with Diagnosticable`)
+
+- `const MzReorderConfig({bool enabled = true, MzReorderDropCallback? onReorder, void Function(int)? onReorderStart, MzReorderDropCallback? onReorderUpdate, MzReorderEndCallback? onReorderEnd, MzReorderDragPredicate? canDrag, MzReorderDropPredicate? canDropTo, MzReorderMovePredicate? canMoveTo, bool allowDropInto = false, void Function(int)? onDropIntoHover, MzReorderRangeResolver? rangeOf, MzReorderDragSetResolver? dragSetOf, bool headerDragMovesSection = true, bool? longPressEnabled, Widget Function(Widget, int, Animation<double>)? proxyDecorator, MzDragSourceMode dragSourceMode = MzDragSourceMode.hidden, double dragSourceOpacity = 0.4, MzDropIndicator? dropIndicator, MzSectionDropIndicatorResolver? sectionDropIndicator, DragBoundaryDelegate<Rect>? Function(BuildContext)? dragBoundaryProvider, MzReorderSemanticAnnouncer? semanticAnnouncementBuilder, bool semanticActionsOnChild = false, MzReorderMotion motion = const MzReorderMotion()})`
+- Methods: `copyWith(...)`, `static String? englishAnnouncements(MzReorderSemanticEvent event, int sourceIndex, int? destinationIndex)`
+
+### `MzReorderMotion` (`with Diagnosticable`)
+
+- `const MzReorderMotion({bool displaceDuringDrag = true, Duration pickupAnimationDuration = const Duration(milliseconds: 250), Duration displaceAnimationDuration = const Duration(milliseconds: 200), Duration dropIntoHoverDuration = const Duration(milliseconds: 500), double autoScrollerVelocityScalar = 50})`
+- Method: `copyWith(...)`
+
+### `MzDragHandle` (`StatefulWidget`)
+
+- `const MzDragHandle({Key? key, required Widget child, MouseCursor? cursor, bool enabled = true, Set<PointerDeviceKind>? supportedDevices})`
+- `const MzDragHandle.longPress({Key? key, required Widget child, MouseCursor? cursor, bool enabled = true, Set<PointerDeviceKind>? supportedDevices})`
+
+### `MzOverlayDragHandle` (`StatelessWidget`)
+
+- `const MzOverlayDragHandle({Key? key, required Widget child, required Widget handle, double start = 0, MouseCursor? cursor, bool enabled = true})`
+
+### `MzProxyDecorators` (`abstract final class`)
+
+- `static Widget elevated(Widget child, int index, Animation<double> animation)`
+- `static Widget Function(Widget, int, Animation<double>) elevatedWith({double elevation = 6, BorderRadiusGeometry? borderRadius, ShapeBorder? shape, Color? color, Color shadowColor = const Color(0x8A000000), Clip clipBehavior = Clip.none})`
+- `static Widget original(Widget child, int index, Animation<double> animation)`
+- `static Widget transparent(Widget child, int index, Animation<double> animation)`
+
+### `MzDragSourceMode` (`enum`)
+
+- Values: `MzDragSourceMode.hidden`, `MzDragSourceMode.ghost`, `MzDragSourceMode.original`
+
+### `MzDropEdge` (`enum`)
+
+- Values: `MzDropEdge.before`, `MzDropEdge.after`, `MzDropEdge.onto`
+
+### `MzDropIndicator` (`abstract class`)
+
+- `const MzDropIndicator()`
+- Methods: `void paint(Canvas canvas, Rect itemRect, MzDropEdge edge, AxisDirection axisDirection)`, `void paintAligned(Canvas canvas, Rect itemRect, MzDropEdge edge, AxisDirection axisDirection, double devicePixelRatio)`
+
+### `MzLineDropIndicator` (`extends MzDropIndicator`)
+
+- `const MzLineDropIndicator({Color color = const Color(0xFF1565C0), double thickness = 2})`
+
+### `MzHighlightDropIndicator` (`extends MzDropIndicator`)
+
+- `const MzHighlightDropIndicator({Color color = const Color(0x331565C0)})`
+
+### `MzSectionDropArea` (`enum`)
+
+- Values: `MzSectionDropArea.section`, `MzSectionDropArea.decoration`
+
+### `MzSectionDropIndicator` (`extends MzDropIndicator`)
+
+- `const MzSectionDropIndicator({Color color = const Color(0x141565C0), Color? borderColor = const Color(0xFF1565C0), double borderWidth = 1.5, double radius = 6, double inset = 1, MzSectionDropArea area = MzSectionDropArea.section})`
+- Method: `void paintSection(Canvas canvas, Rect rect, {BorderRadius? borderRadius})`
+
+### `MzReorderTarget`
+
+- `const MzReorderTarget({required int targetIndex, required MzDropEdge edge})`
+
+### `MzReorderDrop`
+
+- `const MzReorderDrop({required int fromIndex, required List<int> indices, required int insertIndex, required int toIndex, required MzDropEdge edge, int? intoIndex, int? beforeIndex, int? afterIndex, int? sectionIndex})`
+- Getters: `int fromIndex`, `List<int> indices`, `int count`, `int insertIndex`, `int toIndex`, `MzDropEdge edge`, `bool isInto`, `bool isNoOp`, `int? intoIndex`, `int? beforeIndex`, `int? afterIndex`, `int? sectionIndex`
+
+### `MzReorderEnd`
+
+- `const MzReorderEnd({required int fromIndex, MzReorderDrop? drop, bool cancelled = false})`
+- Getters: `int fromIndex`, `MzReorderDrop? drop`, `bool cancelled`, `bool dropped`
+
+### `MzIndexRange` (`final class extends ListBase<int>`)
+
+- `MzIndexRange(int start, int length)` — zero-allocation lazy contiguous range `[start, start + length)`.
+
+### `MzReorderSemanticActions` (`abstract final class`)
+
+- `static ValueListenable<Map<CustomSemanticsAction, void Function()>>? maybeOf(BuildContext context)`
+
+### `MzReorderSemanticEvent` (`enum`)
+
+- Values: `MzReorderSemanticEvent.pickup`, `MzReorderSemanticEvent.move`, `MzReorderSemanticEvent.drop`, `MzReorderSemanticEvent.cancel`
+
+### Reorder Callback Typedefs (9)
+
+- `MzReorderDragPredicate = bool Function(int index)`
+- `MzReorderDragSetResolver = List<int> Function(int index)`
+- `MzReorderDropCallback = void Function(MzReorderDrop drop)`
+- `MzReorderDropPredicate = bool Function(MzReorderDrop drop)`
+- `MzReorderEndCallback = void Function(MzReorderEnd end)`
+- `MzReorderMovePredicate = bool Function(int fromIndex, int toIndex)`
+- `MzReorderRangeResolver = (int, int)? Function(int index)`
+- `MzReorderSemanticAnnouncer = String? Function(MzReorderSemanticEvent event, int sourceIndex, int? destinationIndex)`
+- `MzSectionDropIndicatorResolver = MzDropIndicator? Function(MzSectionInfo section)`
+
+---
+
+## Performance, Pacing, Focus & Diagnostics
+
+### `MzMountPacing` (`with Diagnosticable`)
+
+- `const MzMountPacing({int? chunkedMountBudget, Duration? mountTimeBudget, bool progressiveMounting = false, bool progressiveJumps = false, bool mountBudgetIncludesLayout = false, Widget Function(BuildContext, int)? placeholderBuilder, int? firstLayoutFrames})`
+- Method: `copyWith(...)`
+
+### `MzSliverItemReuse` (`with Diagnosticable`)
+
+- `const MzSliverItemReuse({int? maxPooled, Object? Function(int)? reuseKeyOf})`
+- Method: `copyWith(...)`
+
+### `MzExtentEasing` (`with Diagnosticable`)
+
+- `const MzExtentEasing()`
+
+### `MzSliverFocus` (`with Diagnosticable`)
+
+- `const MzSliverFocus({bool addTraversalOrders = false, bool moveFocusOnRemove = true, MzTabStopCallback? tabStop, bool arrowKeyTraversal = false})`
+- Method: `copyWith(...)`
+
+### `MzTabStopCallback` (`typedef`)
+
+- `typedef MzTabStopCallback = FocusNode? Function(List<FocusNode> candidates)`
+
+### `MzSliverCounters` (`final class`)
+
+- `MzSliverCounters()`
+- Fields (get/set): `int rowsBuilt`, `int rowsMounted`, `int rowsUnmounted`, `int rowsReused`, `int rowsParked`, `int layouts`, `int indexItemsCopied`
+- Methods: `void reset()`, `Map<String, int> toMap()`
+
+### Debug Globals (3)
+
+- `MzSliverCounters? debugMzSliverCounters` (get/set; zero cost when `null`, reset to `null` in test `tearDown`)
+- `int Function()? debugMzSliverMountClock` (get/set; deterministic microsecond clock override for mount-budget tests)
+- `bool debugAssertAllMzSliverVarsUnset(String reason)` (throws `FlutterError` in debug builds if either debug hook is non-null)

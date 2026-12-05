@@ -1,0 +1,9 @@
+# Tags for tests that are noisy outside a controlled machine. Exclude them
+# with `flutter test -x "golden || perf"`.
+tags:
+  # Golden-image comparisons. Each host compares against its own images
+  # (test/goldens/<host>/, exact); a host without them skips. They pass on
+  # Linux and macOS, so `flutter test -x perf` runs them.
+  golden:
+  # Timing diagnostics (test/perf/, *_benchmark_test.dart).
+  perf:
