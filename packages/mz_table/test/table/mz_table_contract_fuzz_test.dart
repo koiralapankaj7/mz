@@ -4,9 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-// Needed on Flutter 3.47; re-exported via material_ui on Flutter 3.50+.
-// ignore: unnecessary_import
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/rendering.dart' as rendering show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1789,7 +1787,9 @@ class _Run {
       return CustomScrollView(
         key: _viewKey,
         controller: vScroll,
-        scrollCacheExtent: const ScrollCacheExtent.pixels(_cacheExtent),
+        scrollCacheExtent: const rendering.ScrollCacheExtent.pixels(
+          _cacheExtent,
+        ),
         slivers: [
           MzSliverTable(
             delegate: rowsOf,
