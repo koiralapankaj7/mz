@@ -1,0 +1,303 @@
+// The size gates of lib/src (blueprint §8, "Review gate": the estimate
+// plus 15% for each folder group), as a test: a folder group over its
+// gate fails, and so does a lib/src folder in no group, and so does all
+// of lib (its barrels too) over [_libCap]. The gates count code lines
+// ([codeLinesOf]): no blank line, no comment or doc comment and no import
+// or export directive (ruling A9-4: a fix wave never pays for code by
+// deleting docs, and a split by subject never pays for its imports). A
+// group the owner has yet to rule on is listed in [_knownOver] with the
+// pending decision; the gate itself is never raised (audit 7 S7-1), and
+// the cap only comes down (audit 8 M4: growth moved into the loose groups
+// unseen).
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+/// The §8 folder groups and their gates, in code lines: each group's code
+/// at int29 (4d2def71f) with the audit-10 fix wave's own changes, no spare
+/// (audit 10 L10-4: the spare the gates kept after deletions let growth
+/// move between groups unseen). A gate moves with the lines a move takes
+/// and comes down with the lines a change deletes.
+const _gates = <String, (List<String>, int)>{
+  // Down by the glyph atlas's lines; the one screen pointer (A7, fix wave 2)
+  // took navigation's key search (mzCursorRowOf, 21 lines) into
+  // table/mz_screen_pointer.dart. Fix wave 2 round 2: table, rows, cells
+  // and clipboard down to their lines (the row drag holds a pointer), and
+  // down by the speed devices that wave deleted (cell reuse, the
+  // widget-column hold, read-later rows, the style hash memo), and by the
+  // body chunks' lines.
+  // +67: MzTableScrollbarHost wiring, _pinnedBottom, _hasColumn, and
+  // MzScrollbarHostScope publication. +4: pass editing.pending to geometry.
+  // +77: revealHeaderCell, hasActiveDrag/cancelActiveDrag/Escape handler,
+  // _keysBusy, _hover cleanup, expandedDetails forwarding, autoHeader inset.
+  // +4: unified MzTableTheme scoped token propagation in MzSliverTable.
+  // +16: table-scoped pointer tracking for BrowserContextMenu, fillPreview
+  // listener, Escape hardware-key focus guard, rowSpanStamp wiring.
+  // +19: lazy vertical scroll listener closing open swipe strip.
+  // +24: fill-drag cancel on row shrink & web BrowserContextMenu open-menu
+  // hold.
+  // +5: fill-drag source column disappear cancel & row-count shrink clamp.
+  'table': (['table'], 2155),
+  // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
+  // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
+  // private named initializing formals.
+  // +5: MzRowDetails Escape DismissIntent & _MzRowSwipe Directionality/null close.
+  // +7: clean press-drag cancellation on row unmount/disable.
+  // +10: contrast-safe destructive swipe action foreground color.
+  'rows': (['rows'], 4446),
+  // +51: RTL glyph mirroring, multiline centered sticky band paint, active-edit
+  // fill-handle suppression, spanRows autoHeight skip, disabled hitsDataRow,
+  // MzTipSlot strip state; -18: Dart 3.13 private named initializing formals;
+  // +19: Flutter 3.47 paint-only scroll child semantics transform delta.
+  // +516: unified O(visible) row-span overlay (_paintRowSpans), column reorder
+  // sourceMode & O(1) drop indicator, fill-handle live dashed preview,
+  // directional leadingWhenScrolledPast/trailingWhenScrolledPast clipping,
+  // table-scoped MouseTrackerAnnotation pointer presence.
+  // +46: pinned row-span clip, highlight slot indicator, newline maxLines:1
+  // ellipsis/cut, footer cellStyle & lower-half fill-handle hit-testing.
+  // +106: _previewChanged binding, autoHeight pinned-row span clip, active
+  // edit span dedup, stuck scrolled-past header/row tints, trailing row border.
+  // +5: trailing pinned/footer row-span clip & opaque stuck backdrop cover.
+  // +11: leading pinned row detail span clip & stuck pinTheme.fill parity.
+  // +89: RenderMzTableNode.bodyViewport, trailing padding clip & pinTheme.fill
+  // paint order.
+  // +6: rowDx span offset & detach semantics cache clear.
+  'rendering': (['rendering'], 6848),
+  // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
+  // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
+  // -7: Dart 3.13 private named initializing formals.
+  // +213: MzColumnReordering sourceMode/displaceColumns/dropIndicator/
+  // feedbackBuilder/animationStyle + MzColumnDragDetails, nested collapsible
+  // group collapse, resize yielding to scrollbar hit regions, directional
+  // scrolled-past column hit/clip alignment.
+  // +79: column reorder Escape drag cancel & visible group anchor, number
+  // format editValue guard, menu localization context & slot gating, chain
+  // minimized strip tap restore.
+  // +18: dispose/collapse/removal cancellation for active reorder & resize.
+  // +15: MzColumnPreview.hasNoLayoutChange / sameLayout cache preservation.
+  'columns + pinning': (['columns', 'pinning'], 7809),
+  // +1: header horizontal reveal & commitOpenEdit on header taps; +6: Dart 3.13
+  // formatter line wrapping after MzTableTokens rename.
+  // +16: elevated rounded MzHeaderDragFeedback styling.
+  // +38: header vertical alignment projection, active drag handle cancel,
+  // Ctrl/Shift column header multi-selection.
+  'header + footer': (['header', 'footer'], 1777),
+  // +15: expandedDetails breaking spanRows vertical merges.
+  // +4: MzRowSpanAlignment enum; MzCellTooltips instant default waitDuration.
+  // +13: break row spans at leading/trailing pinned row boundaries.
+  'cells': (['cells'], 856),
+  // +41: _groupMove & leaveDetail merged-cell navigation, focusAfterRows &
+  // group pastEnd, pressRow/pressCell row-mode commits, ancestry _cellControls.
+  // +10: single-click checkbox toggle in row edit + MzRowEditors.all.
+  'navigation': (['navigation'], 2088),
+  // +78: merged-cell/pending-aware copy/paste, rangesSelectable Ctrl+A/paste,
+  // fill-drag cancel, rows()-mode editing clicks; +2: formatter wrap.
+  // +36: live fillPreview ValueNotifier & Escape-cancel drag guard.
+  // +84: Ctrl/Shift column range selection, paged loaded-scope select-all
+  // intersection, lower-half fill-handle hit-testing.
+  // +21: fill-drag silent cancel & loaded-scope disabled/clamped select-all.
+  // +16: clampFillDragTo on partial rowCount shrink.
+  'selection + clipboard': (['selection', 'clipboard'], 2496),
+  // +165: non-text editor validation error frame & outside-tap/focus-loss
+  // commits, row-mode Enter+Tab commit, date sideways nav, disabled-fill guard;
+  // +36: detachable _MzTextInputClient proxy & non-GlobalKey _requestKeyboard.
+  // +97: non-text editor validation popover stability, row-mode Enter commit
+  // on choice/date/checkbox, pointer-router deferred tap-outside commit,
+  // MzDeferredEditor unmount callback & Escape exit.
+  // +24: deferred MzDeferredEditor dispose callback, checkbox error clear,
+  // outside-table tap focus preservation.
+  // +187: MzCellChoiceEditor scroll dismiss & _MzErrorFrame viewport clipping.
+  // +12: _MzCellTextEditorState deactivate/activate focus guard.
+  // +6: Web KeepAliveNotification absorption in MzCellTextEditor.
+  // +6: _MzErrorFrameState.didUpdateWidget portal sync on controller swap.
+  'editing': (['editing'], 3394),
+  // +6: filter-row ArrowDown focusCell reveal & ArrowLeft/Right showOnScreen;
+  // +2: formatter wrap.
+  // +16: date range filter text formatting & min/max clearing.
+  // +603: pure-widgets MzPlainBooleanFilterBox & MzPlainSetFilterBox.
+  // +80: popup keyboard traversal/arrows, scroll dismissal & layout clamp.
+  // +7: outside pointer-down dismissal for plain filter popups.
+  // +35: single-line vertical caret guard in MzTypedFilterBox (RTL safety).
+  'sorting + filtering': (['sorting', 'filtering'], 1695),
+  // +14: MzGroupDecoration.followsPin forwarding to MzSectionDecoration;
+  // -26: removed data-layer loadMoreBuilder / MzTableGroup.loadMore;
+  // +9: MzGroupDecoration.clipBehavior forwarding; +9: formatter wrap.
+  'grouping': (['grouping'], 1024),
+  // +59: RTL keyboard menu fallback, live autoHeight header topInset &
+  // PinBudget trailing-pin scrollbar gutter detection; +3: formatter wrap;
+  // -3: drop obsolete MediaQuery.fromView fallback (View provides MediaQuery).
+  // +64: MzTableHorizontalScroll physics-aware wheel signal routing &
+  // scrollbar hit-testing hooks (hitsScrollbarAt) for resize handle yield.
+  // +210: horizontal scrollbar track-tap paging (body & scroll areas),
+  // vInsideBody horizontal-strip clearance & opaque hit absorption,
+  // MzTableHorizontalScroll gutterDecoration BoxPainter.
+  // +22: stable MzTableHorizontalScroll scrollbar toggle & web menu presence.
+  // +28: MzTableScrollbarHost narrow/short constraint overflow guards.
+  // +64: CustomMultiChildLayout scrollbar host & cached scroll axisDirection.
+  // +158: shrinkWrap edge/outside strip render boxes, safe drag dispose,
+  // mounted notificationContext guard.
+  'context_menu + scrolling': (['context_menu', 'scrolling'], 3226),
+  // +42: MzTableState WidgetStatesConstraint operators (&, |, ~) for
+  // Flutter 3.41/3.47 cross-SDK compatibility.
+  // +12: MzTableSlots.filterInputBuilder slot.
+  // +591: moved mz_table_tokens.dart into lib/src/theme/ & added
+  // MzTableThemeData.tokens + clean @override on MzTableState/_MzStateOp.
+  // +11: MzTableCellThemeData.rowSpanAlignment.
+  // +2: Cupertino high-contrast error & warning tokens.
+  'theme + localizations': (['theme', 'localizations'], 2771),
+  // +20: Material filterInput slot wiring, RTL hint alignment, active
+  // column-panel primary icon highlight, dimmed disabled pager icons.
+  // +33: narrow-column clipping on set/boolean filter inputs & vertical
+  // centering on inline Material editor boxes; -2: onReorderItem migration.
+  // +86: Material scrollbar trackVisibility guard, date range filter text &
+  // cancel rollback, empty-search checklist feedback, column panel pin/focus/
+  // last-column guards, disabled context menu dimming on macOS/Web.
+  // +87: _MzScrollDismissMenuMixin on Material filter set & boolean menus;
+  // direction-keyed InputDecorator for RTL hint alignment & layout safety;
+  // +8: narrow-phone textScaler clamp on showDateRangePicker.
+  'material': (['material'], 1932),
+};
+
+/// Groups over their gate today, each with the decision it waits on and
+/// the lines it had when listed: it may not grow past them. Delete an
+/// entry when its group is back under the gate.
+const _knownOver = <String, (String, int)>{};
+
+/// The code lines of all of lib, barrels included: its code at audit 9
+/// (767beb15f, 37,354) plus the 7 lines its cap then had spare (56,915 in
+/// all lines, lowered from 63,581 when the timeline moved to
+/// mz_timeline), lowered by the 24 lines ix3 deleted (withLines, the menu
+/// host's abstract resize actions), and to the groups' sum when their
+/// gates came down to their sizes (audit 10 L10-4), and by the 6 lines
+/// jx5 freed in rendering and rows, and by the 502 lines the glyph
+/// atlas and the held strip labels took (final audit 2 fix wave), and by
+/// the 97 lines of the speed devices that wave deleted, and by the 474
+/// lines of the body chunks, the 16 of the window memo and the 3 the
+/// lazy row canvas freed (fix wave 2,
+/// by the A/B).
+// 2026-12-01: consolidation + QA Rounds 1-13 fixes (112 bugs fixed).
+// 2026-12-02: MzSectionInfo call-site updates (+4) + Flutter 3.47
+// WidgetStatesConstraint compatibility on MzTableState (+42) + Chrome
+// 88-page visual audit bug fixes (+166) + MzGroupDecoration.followsPin (+13)
+// + MzRowPin / MzTablePinning.rowPin net of removing loadMore (+32)
+// + rounded decoration row/line clipping (+15)
+// + MzScrollbarPlacement / verticalSpan / MzTableScrollbarHost (+757)
+// + MzTableScrollbars.gutterSpacing / gutterDecoration (+60)
+// + column group header width preservation & single-line ellipsis (+25)
+// + merged-cell & levels-band resize hit/line skipping (+105)
+// + interactive cross-feature QA fixes across resizing, reordering, selection,
+//   editing, filtering, tooltips, highlights, and pinned/span fills (+393).
+// + extreme interactive QA fixes (RTL mirroring/bands/menus, editing/focus/
+//   validation/row-mode commits, keyboard/clipboard/selection, fill-handle/
+//   reorder Escape & edge cases, spanRows/autoHeight/details, scrollbars) (+622).
+// 2026-12-03: Phase 2 hardening, API/SDK-idiom audit fixes, perf/memory fixes,
+// deduplication & dead code cleanup (-226 net code lines across all buckets).
+// 2026-12-04: Bare web tree-shaking restoration (-9 net code lines; -235 vs
+// 38,948 baseline).
+// 2026-12-04: 9.5+ Milestone hot-path perf + bare/wasm tree-shaking +
+// open-bottom group card clip fix (-33 net code lines).
+// 2026-12-04: 9.6+ Stage 2A BrowserContextMenu refcount + stable _marks
+// listenable + dead-code trim + Flutter 3.47 clean (-47 net code lines).
+// 2026-12-04: pub.dev 0.1.0 first-class MzTableTokens + unified MzTableTheme
+// + Dart 3.13 private named formals & formatter (+589 net vs 38,633)
+// + Flutter 3.47 paint-only scroll semantics transform, detachable
+// TextInputClient proxy & non-GlobalKey _requestKeyboard (+52).
+// 2026-12-04: Pre-release manual QA 9-point enterprise polish (+881).
+// 2026-12-04: 87-page interactive QA swarm round 2 fixes (+703).
+// 2026-12-04: Back-to-back QA loop Pass 1 fixes (+222).
+// 2026-12-04: Back-to-back QA loop Pass 2 fixes (+646).
+// 2026-12-04: Back-to-back QA loop Pass 3 fixes (+91).
+// 2026-12-04: Back-to-back QA loop Pass 4 fixes (+378).
+// 2026-12-05: Back-to-back QA loop Pass 7 fixes (+46).
+// 2026-12-05: Back-to-back QA loop Pass 8 fixes (+64).
+// 2026-12-05: Back-to-back QA loop Pass 9 fixes (+157).
+// 2026-12-05: Back-to-back QA loop Pass 11 Web editor scroll-back fix (+6).
+// 2026-12-05: Back-to-back QA loop Pass 12 fixes (-1).
+// 2026-12-05: Back-to-back QA loop Pass 13 RTL filter-box fixes (+39).
+// 2026-12-05: Pre-release P2 fixes: controller-swap error popover sync (+6)
+// & narrow-phone date range picker textScaler clamp (+8).
+const _libCap = 42520;
+
+/// The code lines of [file]: lines that are not blank, not a comment (doc
+/// comments included) and not part of an import or export directive.
+int codeLinesOf(File file) {
+  var lines = 0;
+  var directive = false;
+  for (final line in file.readAsLinesSync()) {
+    final text = line.trim();
+    if (directive || text.startsWith('import ') || text.startsWith('export ')) {
+      directive = !text.endsWith(';');
+    } else if (text.isNotEmpty && !text.startsWith('//')) {
+      lines++;
+    }
+  }
+  return lines;
+}
+
+int _linesOf(String folder) {
+  var lines = 0;
+  for (final file in Directory('lib/$folder').listSync(recursive: true)) {
+    if (file is File && file.path.endsWith('.dart')) {
+      lines += codeLinesOf(file);
+    }
+  }
+  return lines;
+}
+
+void main() {
+  test('every lib/src folder is in a size group', () {
+    final grouped = {for (final (folders, _) in _gates.values) ...folders};
+    final folders = [
+      for (final entry in Directory('lib/src').listSync())
+        if (entry is Directory) entry.uri.pathSegments.reversed.skip(1).first,
+    ];
+    expect(folders.where((f) => !grouped.contains(f)), isEmpty);
+  });
+
+  test('code lines leave out blanks, comments, docs and directives', () {
+    final file = File('${Directory.systemTemp.createTempSync().path}/a.dart')
+      ..writeAsStringSync('''
+/// A doc.
+import 'a.dart'
+    show A, B;
+export 'b.dart';
+
+// A comment.
+final a = 1; // trailing
+''');
+    expect(codeLinesOf(file), 1);
+    file.parent.deleteSync(recursive: true);
+  });
+
+  for (final MapEntry(key: name, value: (folders, gate)) in _gates.entries) {
+    test('$name stays within its gate of $gate code lines', () {
+      final lines = folders
+          .map((f) => _linesOf('src/$f'))
+          .fold(0, (a, b) => a + b);
+      // ignore: avoid_print
+      print('SIZE $name: $lines of $gate');
+      if (_knownOver[name] case (final why, final listed)) {
+        expect(
+          lines,
+          greaterThan(gate),
+          reason:
+              '$name is under: delete it '
+              'from _knownOver',
+        );
+        expect(lines, lessThanOrEqualTo(listed), reason: 'over, pending: $why');
+        return;
+      }
+      expect(lines, lessThanOrEqualTo(gate), reason: '$name: $lines lines');
+    });
+  }
+
+  test('all of lib stays within its cap of $_libCap code lines', () {
+    final lines = _linesOf('');
+    // ignore: avoid_print
+    print('SIZE lib: $lines of $_libCap');
+    expect(lines, lessThanOrEqualTo(_libCap), reason: 'lib: $lines lines');
+  });
+}

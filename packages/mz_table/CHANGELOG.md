@@ -1,0 +1,454 @@
+# Changelog
+
+## 0.1.0
+
+Initial pub.dev release of `mz_table`.
+
+* **First-class table-scoped theming (`MzTableTheme` + `MzTableTokens`)**:
+  unified `MzTableTheme` as the single theme widget carrying optional
+  `MzTableThemeData.tokens` (`MzTableTokens`, `MzTableColors`,
+  `MzTableTypography`, `MzTableRadii`, `MzTableDensity`, `MzTableMotion`,
+  `MzTableIcons`, `MzTableIconRole`, `MzTableIconBuilder`), deriving defaults
+  from `MzTableThemeData.tokens`, Material `ThemeExtension<MzTableTokens>`,
+  ambient Material or Cupertino themes, or neutral light/dark fallbacks.
+* **Standalone Material/Cupertino & hosted `mz_slivers`**: migrated all
+  Material and Cupertino usage to the standalone `material_ui` (`^1.12.0`) and
+  `cupertino_ui` (`^1.1.7`) packages (zero legacy Flutter Material or Cupertino
+  SDK imports), dropped workspace-only `mz_core_flutter`,
+  and depends on published `mz_slivers: ^0.1.1` (Flutter `>=3.47.0` / Dart
+  `>=3.13.0`).
+* **Enterprise QA & 100%-feature Playground hardening**: upgraded the gallery
+  `PlaygroundPage` into a single-screen 100%-feature interactive matrix across
+  all 4 theme skins (Material, Cupertino, Plain, Custom), and completed a
+  17-pass adversarial QA loop (Playground, core library, all 87 gallery pages,
+  and live Headless Chrome CanvasKit) culminating in back-to-back zero-P0/P1
+  passes (Pass 16 & Pass 17 on the identical build). Fixes include: pure-widgets
+  `MzPlainBooleanFilterBox` / `MzPlainSetFilterBox` with keyboard traversal and
+  scroll/outside dismissal, Web `KeepAliveNotification` absorption in
+  `MzCellTextEditor` (preserving active draft text across scroll-away/back),
+  `CustomMultiChildLayout` scrollbar host with `shrinkWrap` edge/outside strip
+  render boxes and mounted `notificationContext` / safe drag disposal, RTL
+  single-line vertical caret guard in `MzTypedFilterBox` and direction-keyed
+  `mzMaterialFilterBox` RTL hint alignment, pinned/trailing row-span clipping,
+  and responsive small-phone (`360×640`) through `2.0x` text-scale gallery
+  layouts.
+* `MzTable` (a box that scrolls itself) and `MzSliverTable` (a sliver for
+  a `CustomScrollView`) on one engine. Rows come from `.list`, `.builder`
+  or an `MzTableDelegate` (row kinds, row keys); rows are built lazily and
+  columns outside the viewport are left out.
+* The table renders only: sorting, filtering, grouping and totals belong
+  to the app's data layer (or collection_view's `CVTable`). The table
+  shows the sort keys, filter inputs and groups it is given and reports
+  what people do.
+* Each feature is one optional settings object: `sorting`, `filtering`
+  (filter row, column menu boxes, value checklist), `selection` (rows,
+  cells, ranges, columns, checkbox column), `navigation` (row or cell
+  cursor), `editing` (built-in editors, cell and row modes, validation,
+  fill, undo and redo callbacks), `clipboard`, `columnResizing`,
+  `columnReordering`, `pinning` (pinned rows and columns, per-row `MzRowPin`
+  overrides via `MzTablePinning.rowPin`, pin budgets),
+  `columnMenu`,
+  `grouping`, `tree`, `rowDetails`, `rowReordering`, `rowSwiping`,
+  `mergedCells`, `cellMarks`, `tooltips`, `placeholder` and
+  `contextMenuBuilder`. Custom rows (`MzTableRowKind.custom`) cover app-owned
+  banners, sub-headers, and pagination/load-more rows (data-layer `loadMore`
+  row kinds are removed from the table).
+* Header with column group bands, pinned leading and trailing columns and
+  rows, footer and totals row, status bar, scrollbars.
+* The columns are the app's: the table shows only `MzTable(columns:)`
+  (widths, order, pins, `MzColumn.hidden`, `MzColumn.minimized`,
+  `MzColumnGroup.expanded`), previews a drag while it goes on and reports
+  each change as an event whose `applyTo` gives the new columns; an End
+  the app does not apply puts the column back. A feature without its
+  callback (`onResize`, `onReorder`, `onPinChanged`,
+  `MzColumnHiding.onChanged`, `MzTableHeader.onFoldChanged`) shows no
+  handle or entry. `MzColumnWidth.fit()` widths are solved by the table.
+  `MzColumnPlan` replaces the old layout, sizer and auto-fit classes.
+* `MzTableController` (optional) shares the columns as shown (read only),
+  the cursor and the cell selection with `MzColumnPanel` and
+  `MzTableGroupPanel` (both also take `columns:`).
+* Rows of your own (group, custom and summary rows) paint in the table's
+  columns with `MzTableRow.cells(plan: MzSliverTable.planOf(context))`, which paints
+  text the way the cells do. A widget in a table that paints text of its
+  own lays it out through the table's `MzTextCache`
+  (`MzTextCache.maybeOf`, in `package:mz_table/extension.dart`).
+* The timeline (Gantt) column is the package mz_timeline, on the table's
+  public API: a foreground finds its rows with `MzTableForeground.maybeOf`
+  and a cell its table's state with `MzSliverTable.maybePlanOf`,
+  `horizontalPositionOf`, `focusModeOf` and `MzTableForeground.rowsStampOf`
+  (the text cache and the foreground are in
+  `package:mz_table/extension.dart`, a library under the main one as
+  Flutter's `rendering.dart` is under `widgets.dart`); a controller
+  subclass keeps screen state on rows through
+  `MzTableController.didChangeRows`. `MzDefaultTableController` gives a
+  controller a widget owns to the tables below it that are given none,
+  as `DefaultTabController` does; the table shows it as its own (its
+  drafts go as their rows and columns leave) and
+  `MzSliverTable.maybeControllerOf` reads the controller a table shows.
+* `MzAggregate` says that a column shows a total (sum, average, min, max
+  or count); the reduction is the data layer's (mz_collection's
+  `Aggregation`), so `MzAggregate.custom` is gone.
+* Theming through `MzTableTheme` / `MzTableThemeData` over `MzTableTokens`,
+  replaceable UI through `MzTableSlots`, Material defaults in
+  `package:mz_table/material.dart`, and localization through
+  `MzTableLocalizations`.
+* **87-page interactive QA swarm hardening:**
+  * Fixed horizontal scrollbar track-tap paging across `overlay`, `inside`,
+    `outside`, and leading/trailing scroll areas; fixed `vInsideBody` gutter
+    clearance, header/footer clamping, and opaque hit absorption; guarded
+    Material scrollbar `trackVisibility` when `thumbVisibility: false`; painted
+    `gutterDecoration` in `MzTableHorizontalScroll`.
+  * Fixed non-text cell editor (`Choice`, `Date`, `Checkbox`) validation error
+    popovers, `Enter` committing row edits on non-text cells, external
+    Discard/Cancel buttons running before tap-outside commit, single-click
+    checkbox toggle in `MzRowEditors.all`, and `MzDeferredEditor` unmount
+    notifications + `Escape` exit.
+  * Fixed `Escape` immediately dismissing column reorder drag feedback, drop
+    indicators across hidden/collapsed column group edges, `MzHighlightDropIndicator`
+    targeting the displaced slot, `MzColumnType.number` round-trip editing with
+    custom `format`, header label vertical alignment projection (`y = 0`),
+    `maxLines: 1` with `\n` ellipsis/overflow tooltips, pinned-row `spanRows`
+    boundaries, `MzResizeBehavior.chain` single-tap restore on minimized strips,
+    `Ctrl/Cmd+click` and `Shift+click` column header selection, paged
+    `MzSelectAllScope.loaded` header checkbox state, lower-half fill handle
+    hit-testing, filter dialog `Localizations.override` propagation, date range
+    filter box display/clearing, modal filter rollback & empty-search guard,
+    `MzColumnMenu` slot gating, `MzColumnPanel` pin/autofocus/last-column guards,
+    vertical-scroll & `Directionality`-flip swipe strip closing, `Escape`
+    exiting `MzRowDetails`, and disabled context-menu dimming on macOS/Web.
+* **Pre-release enterprise interaction & rendering polish:**
+  * Unified O(visible) vertical row-span rendering (`MzRowSpanAlignment.sticky`,
+    `.center`, `.top` via `MzTableCellThemeData.rowSpanAlignment`), pinning
+    merged labels under headers while scrolling and centering across merged
+    runs.
+  * Customizable column reordering matching `MzRowReordering`: `sourceMode`
+    (`MzDragSourceMode.ghost` default, `.hidden`, `.original`),
+    `displaceColumns`, `dropIndicator` (`MzDropIndicator`), `feedbackBuilder`
+    (`MzColumnDragDetails`), `animationStyle`, and full-column drag feedback.
+  * Live dashed fill-handle drag preview across target cells before release
+    (with Escape cancelling only the fill drag while preserving selection).
+  * Scoped web `BrowserContextMenu` suppression strictly to when the pointer is
+    inside a table with a custom context menu.
+  * Column resize handles automatically yield to vertical and horizontal
+    scrollbars; `MzTableHorizontalScroll` wheel signals now honor ancestor
+    scroll physics; directional `leadingWhenScrolledPast` /
+    `trailingWhenScrolledPast` clipping against opposite pinned regions;
+    nested collapsible `MzColumnGroup` collapse; and snappier `200 ms`
+    default `MzCellTooltips.waitDuration` (2.5× faster than `500 ms` while
+    preventing pointer-sweep flicker and preserving 0-build hover cost).
+* Interactive cross-feature polish: trailing-pin resize line clipping,
+  `autoHeight` header/band resize metrics, filter-row & `MzRowEditors.all`
+  resize yields, merged-cell auto-fit skipping, header menu-button resize
+  clearance, `afterLabel` filter-icon placement, narrow filter-input clipping,
+  `MzFilterRow` pin-budget order, band-header hover/tooltip guard, risen
+  `spanned` header rects, scrolled-off tooltip hiding, multi-column reorder
+  slide stability, `mzDropAt` pinned-column stability, `WhenScrolledPast`
+  auto-scroll drag delta, single-padded widget headers & full-size drag
+  ghosts, merged-cell drag-selection & column-selection edges, header
+  fill-handle guard, `spanRows` & `pinTheme.fill` row-state tints,
+  editor tap-outside commit on non-data rows, covered-column row-focus edit
+  skip, staged `editing.pending` `spanRows` updates, vertically centered
+  Material inline editors, `MzColumnStyle.decoration` hover resolution, and an
+  all-features **Feature playground** gallery page.
+* Performance, reliability, and dual-SDK polish: `_MzFilterCellElement` subtree
+  caching, 3-slot column window memoization, `preMountCells()` /
+  `needsCellUpdate` / lockstep cell pairing, lazy `MzTableController`
+  `range`/`draft`/`_filterDrafts` (`bare/js` `-2.4%`, `bare/wasm` `-0.4%`),
+  open-bottom group card clipping (`MzGroupDecoration.sectionFor(openBottom:)`),
+  page-global web `BrowserContextMenu` refcounting across sibling and nested
+  tables, State-owned `marksListenable` preventing disposed `MzCellCursor`
+  access on `controller: null -> external` swaps, Flutter `3.47.0` / Dart
+  `3.13.0` compatibility (`_MzStateOp` `WidgetStatesConstraint` operators,
+  detachable `_MzTextInputClient` proxy for `TextInput._lastConnection`,
+  paint-only scroll child semantics transform delta in `MzRowSemantics`,
+  non-`GlobalKey` `_requestKeyboard`, and private named initializing formals),
+  `99.72%` combined VM + Chrome line coverage, calibrated heap soak PASS, and
+  Chrome + Firefox 153.0 QA PASS.
+
+### Moving from the 1.x table
+
+The 1.x table (`package:mz_table/legacy.dart`, `cell_row.dart` and the
+generic `MzTable<T>`) is deleted; `package:mz_table/mz_table.dart` is the
+table above. Every type that kept its name (`MzTable`, `MzColumn`,
+`MzTableController`, `MzColumnWidth`, ...) loses its row type parameter:
+a column reads its row by index (`text: (row) => items[row].name`). The
+names that went, and what to use instead:
+
+| 1.x name | Use instead |
+|---|---|
+| `MzCell`, `MzColumnSpan` | `MzTableVicinity` (a cell's row and column); `MzTableRow.cells(columnSpan:)` |
+| `MzCellCallback`, `MzRowCallback`, `MzCellHoverCallback` | `MzTableGestures` (`onRowTap` with `MzRowTapDetails`, the hovered cell) |
+| `MzCellFocus`, `MzCellFocusCallback`, `MzRowFocusCallback`, `MzCursorEvent`, `MzCellCursorRows` | `MzCellCursor` (an `MzCellPosition`) and `MzTableNavigation.onCursorChanged` (`MzCursorChange`) |
+| `MzMovePastEnd` | `MzCursorPastEnd` |
+| `MzPasteEvent`, `MzCutEvent`, `MzClearEvent`, `MzTableFill` | `MzCellPaste`, `MzCellCut`, `MzCellClear`, `MzCellFill` |
+| `mzToTsv`, `mzParseTsv` | `MzTableClipboard` (the table reads and writes the clipboard's TSV itself) |
+| `MzCellSelection`, `MzTableGroupSelection` | `MzTableSelection.cells(range:)` with `MzCellRange` / `MzCellRangeController`; `MzTableGroup.selected` |
+| `MzTableListDelegate` | `MzTable.builder` / `MzTableBuilderDelegate` |
+| `MzTableRowChange`, `MzTableRowChanges`, `MzTableRowsInserted`, `MzTableRowsRemoved` | a new `dataVersion` (rows are read by index; keys follow `rowKey`) |
+| `MzTableRowExtentBuilder` | `MzTableItemExtentBuilder` (`itemExtentBuilder:`) |
+| `MzTableColumns`, `MzColumns`, `MzColumnLayoutScope`, `MzCellRowSync` | `MzColumnPlan` (`MzSliverTable.planOf`) and `MzColumnSolution` |
+| `MzTableRowCells`, `MzSectionDecoration` | `MzTableRow.cells`; `MzGroupDecoration` |
+| `MzTableEditorBuilder`, `MzCellTextFieldBuilder`, `MzCellTextFieldDetails` | `MzCellEditorBuilder` (`(context, cell, draft)`), `MzCellEditorBoxBuilder`, `MzCellEditorBoxDetails` |
+| `MzTableEditScope` | `MzEditDraft` (the open editor's draft, `MzTableController.draft`) |
+| `MzPaintedCell` | `MzColumn(text:, paint:)` and `MzCellPaints` |
+| `MzCellOutline` | `MzCellStyle` (its border) |
+| `MzCellSemanticsResolver` | `MzColumn(semanticsText:)`, `MzCellSemantics` |
+| `MzColumnChooserDetails`, `MzShowColumnChooser`, `showMzColumnChooser` | `MzColumnPanelDetails`, `MzShowSideSheet`, `showMzColumnPanel` |
+| `MzShowColumnMenu`, `MzContextMenuDetails`, `MzContextMenuWidgetBuilder` | `MzColumnMenu` (`MzColumnMenuBuilder`); `MzTableContextMenu`, `MzTableContextMenuBuilder` |
+| `MzRowAnchor`, `MzRowAnchorCallback` | `contextMenuBuilder:` (`MzTableContextMenuDetails.anchor`) |
+| `MzShowChoicePicker` | `MzChoicePickerBuilder` (`MzTableSlots`) |
+| `MzFilterInputBuilder`, `MzMaterialFilterField` | `MzColumnFilterFieldBuilder`, `MzColumnFilterField` |
+| `MzHeaderCellWrapper`, `MzSortIconBuilder`, `MzHeaderTooltipBuilder` | `MzHeaderPartsBuilder` (`MzHeaderCellParts`), `MzHeaderCellBuilder`, `MzTooltipBuilder` |
+| `MzColumnDragThemeData` | `MzColumnResizeThemeData` and the drop indicators (`MzDropIndicator`) |
+| `MzPinShadowPainter` | `MzPinShadow` (`MzTablePinThemeData.shadow`) |
+| `MzScrollbarLook` | `MzScrollbarBuilder` (`MzScrollbarDetails`, `MzScrollbarStyle`) |
+| `MzSwipeActionItem`, `MzSwipeActionsStrip` | `MzSwipeAction`, `MzSwipeActionsBuilder` (`MzSwipeActionsDetails`) |
+| `MzSliverItemReuse` | none: the table keeps no row reuse pool (`MzTablePerformance` keeps `pacing`) |
+| `cell_row.dart`: `MzCellRow` and its parts (`MzCellRowCells`, `MzCellRowMarks`, `MzCellRowScroll`, `MzCellRowSemantics`, `MzCellRowStyle`, `MzCellGestureFactories`, `MzCellHintResolver`, `MzRowCellHintResolver`, `MzRowLabelResolver`, `MzCellPredicate`, `MzRowLook`), `MzTableFooterRow`, `MzGroupSpans`, `MzRowSpan`, `MzRowSpanOverlay` | `MzTableRow.cells`, `MzTableFooter`, `MzMergedCells` and `MzColumn(spanRowsWhen:)` |
+| `cell_row.dart`: `MzColumnDragHandle`, `MzColumnResizeHandle`, `MzColumnResizeProxy`, `MzColumnReorderProxy`, `MzColumnReorderController`, `MzColumnDropIndicator`, `MzColumnDropIndicatorAlignment`, `MzResizableCell`, `MzCellAnimatedOffsets` | `MzColumnResizing`, `MzColumnReordering` (`MzColumnResizeEvent`, `MzColumnReorderEvent`, `applyTo`) |
+| `cell_row.dart`: `MzTableHorizontalScrollbar` | `MzTableScrollbars`, `MzTableHorizontalScroll` |
+| `cell_row.dart`: `MzTextCache`, `MzCachedParagraph`; `MzText`, `RenderMzText` | none: the table's text cache is internal (its size is an engine constant; text is drawn as `dart:ui` paragraphs, as `Text` draws it); one line of text outside a table is a `Text` |
+
+### Behaviour notes
+
+* An editable table needs row keys (`rowKey`, or a delegate's
+  `MzTableDelegate.rowKey`): it asserts that every data row has one, in
+  every edit mode, as `ReorderableListView` asserts its children's keys.
+  Without keys (a table that does not edit) the focus, the pending values,
+  the errors and the selection go by index, as `ListView` keeps an unkeyed
+  child's state.
+* An edit whose column is hidden, minimized, collapsed in its group, made
+  zero wide or replaced writes its text and ends as `editorGone`
+  (`onEditEnded`); a minimized or zero-wide cell does not edit.
+* A cell range over merged cells takes the whole merged cell.
+* Accessibility: a cell tooltip shows on keyboard focus and on a long
+  press, and Escape dismisses it; timeline bar keys work in every
+  navigation mode, with Alt+Ctrl (Alt+Meta) arrows to move a bar's start
+  and Alt+J to scroll to the bar; every number the default strings say
+  goes through `formatCount`; the selected row's bar, a checked box, a
+  range's outline and the fill handle keep 3:1 against every row fill.
+* `MzTimelineLocalizations` has `startBarEarlier`, `startBarLater`,
+  `showBar` and `formatCount`; `MzTimelineEditing.hoverCardWaitDuration`
+  (350 ms by default) is the wait before a bar's hover card.
+* `MzScrollbarSpan.table` draws the look's `RawScrollbar` over a scroll as
+  wide as the table.
+* A table's settings are read where they are used, never written into the
+  controller as the table builds: the column layout reads the table's
+  columns and `MzTablePinning` settings, a timeline takes its column's
+  settings with the column. The controller holds no column or pin
+  settings of its own. `MzColumnPanel(columns:)` and
+  `MzTableGroupPanel(columns:)` show the columns they are given.
+* A column's `MzColumnWidth.resizable` width and bounds are the column's
+  values; a resize's End gives the new width to apply.
+* The selected rows are the app's data only: the table reads the
+  `MzSelectedRows` it is given as it builds and asks for changes through
+  `MzTableSelection.onChanged` (`MzRowSelectionChange`: added and removed
+  keys, `only`, or `allExcept`; select all is one event the app applies,
+  with no row read, in both `MzSelectAllScope`s: the change names its
+  `scope`, and the app resolves "the rows it has" or "every row"). The cell range is screen state in
+  `MzCellRangeController` (`MzTableController.selection`), by row index
+  and column id, clamped to the rows on read and kept at its address
+  when the rows change.
+* Nothing is written or told while the table builds. A row edit whose
+  editor goes while its row stays (a column hidden or replaced) keeps its
+  values pending, as batch mode does, and ends as `editorGone`; an
+  app's plain `ValueNotifier` given as `focusedRow` is written only when
+  the focus moves on (an `MzFocusedRow` reads the row handed on);
+  `MzTableNavigation.onCursorChanged` reports moves people and code make,
+  not the table's own placement as it builds.
+* Each look has one place:
+  * a cell's text style and alignment are its column's
+    `cellStyle: MzCellStyle(textStyle:, alignment:)` (`MzCellStyle.from`
+    takes a plain `TextStyle`); `MzColumn.textAlignment` reads the cell
+    style's alignment, else the type's, else `numeric`'s;
+  * a header cell's are `headerStyle: MzCellStyle(textStyle:, alignment:,
+    padding:)`: its text style resolves with the header cell's hover and
+    focus over `MzTableHeaderCellThemeData.labelStyle`, its padding pads
+    the cell in place of `labelPadding`, and `MzColumn.headerAlignment`
+    reads it;
+  * `MzColumn.rowNumber` is `numeric` (end-aligned) and takes `cellStyle`
+    and `headerStyle`;
+  * in `MzTableThemeData`, `dataRowHeight` is the data rows' height
+    (`rowHeight` reads it); `rowDecoration` resolved with no state is
+    their base decoration (under a stripe or a row style's), its states
+    paint over it and a state that resolves to the base paints nothing;
+    `rowTextStyle` (no state) is the text style the table measures data
+    cells in; `cellStyle` is their cell style. The header, footer and
+    group rows take their own themes.
+* Architecture consolidation, bug fixes, and hot-path performance (0 public
+  API changes):
+  * Consolidated `lib/src/` from 139 to 105 files (-24.5%, 36,079 → 35,748
+    code lines across all 14 bucket gates), trimming release gallery bundle
+    size by 3.0% JS / 3.1% WASM gzipped (`bundle_size.py` PASS).
+  * Collapsed `MzTableRowShape` into one `RenderObjectWidget` with lazy
+    `KeepAliveHandle`, lazy swipe handling, and lazy `ClipRectLayer`; made
+    `MzTableMenuAnchor`'s animation controller lazy on first open; added
+    memoized `MzColumnSolution.windowAt` with O(P) single-pass pinned starts,
+    16-entry MRU paragraph style cache in `MzTextCache`, fast unpinned row
+    paint path, zero-allocation header metrics in `MzTable`, and direct
+    gutter/pin-edge painting in `_RenderMzStrip`.
+  * Fixed `_ownFocusNode` disposal leak in `MzSliverTable._updateFocusNode`
+    (with GC regression test), added missing semantics label on
+    `MzCellDateEditor`, and fixed scrollbar strip drag-preview rebuild and
+    pinned-edge repaint.
+  * Verified across 5,088 unit/widget/hygiene/mirror/leak tests, 13/13
+    goldens, `mz_timeline` (12/12 Chrome 120 FPS PASS), and all 276 Chrome
+    release runs (JS & WASM, headless & headed GPU, 1k/10k/1M rows: WASM
+    headless p95 1.72–4.78 ms with 0 frames over 8.33 ms; JS headless p95
+    1.36–6.77 ms, -14% to -51% faster on resize/drag/diagonal/filterTyping/
+    widgetTextSideways; 23/23 O(1) 1M-vs-10k scaling PASS).
+* Hardened across 13 independent blind-QA rounds (**112 confirmed bugs fixed**
+  with regression tests, 5,211 passing tests, 0 failures, 0 leaks,
+  `lib_hygiene_test` and `lib_mirror_test` PASS), covering re-entrant edit and
+  callback delegate shrink safety, silent build-time cursor/draft/filter sync,
+  `LayoutBuilder`/viewport widget cell measurement, nested-table isolation,
+  sticky/pinned/RTL geometry, clipboard/fill/selection/filter edge cases, and
+  zero-layout selection painting. Re-verified with full release gate (22/22
+  PASS) and Chrome 120 FPS JS headed GPU (`scroll` 2.91 ms, `sideways` 3.04 ms,
+  `grouped` 3.29 ms, `diagonal` 4.96 ms, `editSideways` 3.18 ms — all 0 frames
+  over 8.33 ms; `heavySideways` 7.06 ms, beating Flutter twin 7.62 ms).
+* Full 88-page Chrome visual audit (`86` `mz_table` gallery pages + `2`
+  `mz_timeline` pages, 1440×900, 0 console/runtime errors) and engine fixes
+  with regression tests and updated golden baselines:
+  * Fixed column-aligned custom `MzTableRow.cells` rows inside decorated
+    groups (`MzGroupDecoration.card` / `gutter`) shifting sideways by
+    `paint.inset` and overflowing right (`MzRowDecorationInset` passes inset
+    and corner radius to `RenderMzTableRow` without offsetting column
+    geometry, while non-`MzTableRow` custom widgets keep outer padding).
+  * Fixed `trailingWhenScrolledPast` / `leadingWhenScrolledPast` occlusion so
+    plain body columns clip cleanly behind stuck scrolled-past columns.
+  * Fixed default group row labels inheriting `numeric: true` end-alignment
+    on column 0; group labels now stay start-aligned beside their toggle.
+  * Fixed wide column-group band headers centering labels/toggles off-screen
+    when partially clipped by the viewport; band cells now center within
+    their visible region intersection.
+  * Defaulted `MzTableHeaderCellThemeData.alignsWithCells` to `true` so
+    right-aligned columns align their headers with their cells out of the
+    box.
+  * Extended `MzTablePinThemeData.fill` to group, footer, custom, and
+    placeholder rows (keeping header rows unfilled).
+  * Added `MzTableSlots.filterInputBuilder` (wired by `MzMaterialTableTheme`
+    to `MzMaterialTableSlots.filterInput`) so set-checklist and boolean
+    filter cells render out of the box, kept typed filter hints single-line
+    (`hintMaxLines: 1`), and fixed RTL hint alignment + LTR bidi ordering.
+  * Highlighted active pin/group icons in `MzColumnPanel` with
+    `colorScheme.primary`, dimmed disabled `MzTablePager` navigation buttons,
+    and added `MzRowReordering.showHandleColumn` (`true` by default) to
+    suppress the auto-injected handle column when a custom handle column is
+    used.
+  * Verified across 5,221 `mz_table` tests (including updated goldens), 347
+    `mz_table/example` tests, 293 `mz_timeline` tests, and 32
+    `mz_timeline/example` tests (all PASS, 0 leaks) plus visual Chrome
+    re-verification of all affected screens.
+  * Updated pinned group rows to rely on `mz_slivers`'s full pinned-band row
+    clipping instead of forcing a hardcoded opaque `surface` fill when
+    `MzTableThemeData.color` is null, eliminating scrolled-row bleed behind
+    transparent or custom `groupRowBuilder` rows while keeping
+    `MzGroupDecoration.gutter` (`includeGroupRow: true`) visible behind pinned
+    group rows.
+  * Added `MzGroupDecoration.followsPin` (`false` by default, on constructor
+    and `.card`/`.rail`/`.gutter`) forwarded to `MzSectionDecoration.followsPin`.
+  * Added `MzScrollbarPlacement` (`overlay`, `inside`, `outside`) and
+    symmetric scrollbar configuration on `MzTableScrollbars`:
+    `horizontalPlacement` (default `overlay`), `verticalPlacement` (default
+    `overlay`), `verticalSpan` (`MzScrollbarSpan.table` default or `.body`
+    aligned immediately before trailing pinned columns),
+    `horizontalBeforeFooter` (`true` by default), and
+    `verticalClearsPinnedRows` (`true` by default, clearing both pinned headers
+    and pinned footers), `gutterSpacing` (gap between the table border and
+    `outside` strips, collapsing when not overflowing), and `gutterDecoration`
+    (custom `Decoration` for `inside`/`outside` strips, overriding
+    `gutterColor`). Inside horizontal strips now also paint a crisp top
+    separator border when `gutterLines` is enabled.
+  * Fixed column group header bands shrinking, wrapping, and truncating their
+    content when scrolled horizontally: normal-width band cells now always keep
+    their full spanned column width (and avoid per-frame relayout during
+    sideways scroll), groups wider than their viewport region pin to a constant
+    region-wide slice without ever shrinking as they scroll off-screen, and
+    fixed-height band labels (both painted and collapsible) stay single-line
+    with horizontal padding and ellipsis.
+  * Fixed column resizing over merged column group headers (both
+    `MzBandLayout.levels` and `MzBandLayout.spanned`), horizontally merged body
+    cells (`MzMergedCells.columnSpan` / `MzTableRow.cells(columnSpan:)`),
+    spanning group/footer labels, full-width custom rows, and open detail
+    panels: interior merged whitespace no longer triggers resize cursors or
+    drags, and hover/drag resize indicator lines skip across merged cells and
+    merged header bands while keeping start and end edges resizable.
+  * Resolved 39 cross-feature interaction bugs from deep interactive QA across
+    RTL (painted toggle/icon mirroring, collapsed body strip chevron, wide
+    `autoHeight` multiline band centering, RTL menu placement), keyboard &
+    editing (`_groupMove` & `leaveDetail` merged-cell navigation, header
+    horizontal reveal in grouped/empty tables, `focusAfterRows` & group-row
+    `onCursorPastEnd`, `MzEditMode.row` Enter+Tab and read-only click commits,
+    group-row tap commits, validation focus retention & non-text editor error
+    frames/outside-tap commits, filter-row reveal, menu-focused shortcut
+    guards), clipboard & selection (merged-cell & `pending`-aware copy/paste,
+    grouped-table `Ctrl+A` paste, `range: false` / `single` mode guards), and
+    drag/lifecycle (fill-handle hide during edit & `Escape` cancel, desktop row
+    drag & detail-panel long-press guards, group/footer keyboard row reorder,
+    collapsed-group-safe & `MzPinBudget`-aware column reorder, `Escape` cancel
+    & `PointerCancel` hold guard, `spanRows` + `autoHeight`/detail breaks,
+    stale hover cleanup on row shrink, live mid-resize width updates,
+    `MzTipSlot` strip updates, and live `autoHeight`/pin-budget scrollbar
+    insets).
+  * Enterprise hardening, API/SDK-idiom audit, web DOM leak fix, 120 FPS /
+    heap-soak verification & bundled AI skills (2026-12-04):
+    - **Reliability, SDK idioms & memory leaks (P0/P1/P2 across all 20
+      `lib/src/` folders + all 13 live Chrome defects):** fixed web semantics
+      DOM `<input>` focus & typing in `MzCellTextEditor` and
+      `MzTypedFilterBox`; fixed `flt-text-editing-host` Flutter Web DOM form
+      leak by setting `autofillHints: null` on all 4 built-in text inputs
+      (`MzCellTextEditor`, `MzTypedFilterBox`, and both `MzMaterialFilterDialog`
+      fields); fixed locked-column hover/drag label duplication, off-screen
+      custom editor reveal, tight-viewport (`1440×360`) scrollbar/header
+      overlap, RTL 2× ellipsize leading clip, mobile `390×844` swipe-actions
+      preset, and rapid wheel/touch scroll under active semantics; fixed
+      `directData` `restyleCells` updates, safe `isRepaintBoundary` toggling in
+      `_RenderMzCellSemantics`, lazy `FocusNode` & `_textMode` focus guard in
+      `mz_cell_editors.dart`, physics-change detection, non-short-circuited
+      live scrollbar metrics, `_epoch` re-entrancy guard in
+      `MzEdgeAutoScroller`, `dataVersion` expanded-detail extent encoding,
+      `MzTextCache` non-start-aligned key thrashing, `MzColumn.drivesRowHeight`,
+      unmodifiable `MzRangeSelect` & `displayLeaves` snapshots, `picked` draft
+      commits, symmetric `_syncSemanticsListener`, `RenderMzTipSlot.cell`
+      dirty check, `MzTableMenuAnchor` reopen-safe `_menuAt` cleanup,
+      `MzRowDecorationInset` dependency registration, `backgroundBlendMode`
+      guard, and localized checkbox/group-chip semantics.
+    - **Code size, web bundle tree-shaking & public API hygiene:** ratcheted
+      `lib/` code size downward across every bucket (`38,948 → 38,713` code
+      lines, **-235** net; all 14 `lib_size_test` gates `<=` baseline); restored
+      bare web tree-shaking for unused optional features (`-41.4 KB` gz bare JS
+      win; `tool/performance/bundle_size.py --package mz_table` **PASS**:
+      `bare/js` `630,839 B` gz `-2.1%`, `bare/wasm` `588,157 B` gz `+1.9%`,
+      `full/js` `1,520,327 B` gz `+0.1%`, `full/wasm` `1,692,580 B` gz `+0.1%`);
+      deleted dead `@internal MzCellLook` and hoisted per-row/per-build
+      allocations (`plan.leavesById`, `MzTableThemeCache`, `cellGeometry`,
+      `RegExp`s, shortcuts map); synced `public-api-mz_table.txt` with 3 clean
+      additive members (`MzMountPacing.copyWith`, `MzSliverPinning.copyWith`,
+      `MzCachedParagraph.boxed`, **0 removals**); added `repository`,
+      `issue_tracker`, and `topics` to `pubspec.yaml`.
+    - **Coverage, tests & goldens:** **99.07%** line coverage across
+      `packages/mz_table/lib/` (`20,194 / 20,384` lines; **61/102** files at
+      `100.00%`, 6 entire folders at `100.00%`); consolidated test files (`147`
+      core + `33` example); **5,506** `mz_table` core tests (including **18/18**
+      zero-skip macOS visual goldens — +5 new state goldens) + **356** example +
+      **293** `mz_timeline` tests — **6,155 passed, 0 failed, 0 skipped, 0
+      leaks**.
+    - **Chrome 120 FPS, calibrated heap soak & live Chrome QA:** live desktop
+      (`1440×900`, `1440×360`, `600×700`, Dark + RTL + 2×) + mobile touch
+      (`390×844 @2x`, real CDP touch swipe) Chrome QA **13/13 defects fixed, 0
+      console/build warnings**; headed Metal GPU steady-state **32/32 PASS @
+      10k & 1M** WASM (p95 `2.43–5.47 ms`) and **32/32 PASS @ 10k / 31/32 PASS
+      @ 1M** JS with **32/32 O(1) 1M-vs-10k scaling PASS** (all 8 new stress
+      scenes + `scroll@heavy` **9/9 PASS @ 1M**); calibrated Chrome heap soak
+      **PASS** (`--warmup-cycles 100 --soak-cycles 100`: **0/11** surviving
+      weak probes, `flt-text-editing-host` **0** forms/inputs, flat
+      `embedderHeapUsedSize` & `backingStorageSize`, V8 snapshot Dart/JS
+      objects net negative `-3,272 B`).
+    - **Bundled AI skills (Dart `skills` CLI 1.0):** upgraded to 2
+      progressive-disclosure skills (`mz-table-tables` +
+      `mz-table-customization`, 8 zero-lint Markdown files) covering **312 /
+      312 (100%)** public exports across `mz_table.dart`, `material.dart`, and
+      `extension.dart` with **16 / 16** strict-analyzed Dart snippets;
+      `tool/verify_package_skills.py --package mz_table` **PASS** (identical
+      install, strict analyze, and consumer tests).

@@ -1,0 +1,367 @@
+// The new table of the 100,000-row action cost matrix: the actions, cases
+// and budgets are the shared matrix's (action_cost_budgets.dart); this
+// builds the new MzTable and MzSliverTable of each case ([MatrixTable],
+// [MatrixRows]) and runs the matrix on them ([matrixTarget]), as
+// legacy/support/action_cost_budgets.dart does for the legacy table.
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/src/rows/raw_mz_table_row.dart';
+
+import 'action_cost_budgets.dart';
+import 'perf_harness.dart';
+import 'table_harness.dart' show pumpBigTable, tableRows;
+
+/// The new table, for the shared matrix.
+final matrixTarget = ActionTarget(
+  table: MatrixTable.new,
+  pump: pumpBigTable,
+  shownRows: shownDataRows,
+  rows: tableRows,
+);
+
+/// The new table at [rowCountHuge] rows, for the scale guard
+/// (table/mz_table_action_matrix_scale_cost_test).
+final matrixTargetHuge = ActionTarget(
+  table: (actionCase, action) =>
+      MatrixTable(actionCase, action, rowCount: rowCountHuge),
+  pump: pumpBigTable,
+  shownRows: shownDataRows,
+  rows: tableRows,
+);
+
+/// The data rows the table mounts.
+int shownDataRows(WidgetTester tester) => find
+    .byWidgetPredicate(
+      (w) => w is RawMzTableRow && w.role == MzTableRowRole.data,
+    )
+    .evaluate()
+    .length;
+
+/// The [count] rows of a case ([rowCountBig] or [rowCountHuge]): [PRow]s,
+/// and a group row every 100 rows (or two groups of half the rows).
+List<Object> matrixEntries(ActionRows rows, [int count = rowCountBig]) =>
+    switch (rows) {
+      ActionRows.flat => List<Object>.of(_rowsOf(count)),
+      ActionRows.grouped => _grouped(100, count),
+      ActionRows.twoGroups => _grouped(count ~/ 2, count),
+    };
+
+List<PRow> _rowsOf(int count) => count == rowCountHuge ? hugeRows : bigRows;
+
+List<Object> _grouped(int size, int count, {bool firstCollapsed = false}) => [
+  for (var g = 0; g < count ~/ size; g++) ...[
+    MzTableGroup(
+      key: 'g$g',
+      columnId: 'c0',
+      value: 'g$g',
+      depth: 0,
+      count: size,
+      collapsed: g == 0 && firstCollapsed,
+    ),
+    if (g != 0 || !firstCollapsed) ..._rowsOf(count).skip(g * size).take(size),
+  ],
+];
+
+/// The rows of a case, its delegate and its features, on the new table.
+final class MatrixTable extends ActionTable {
+  MatrixTable(super.actionCase, super.action, {this.rowCount = rowCountBig})
+    : entries = matrixEntries(actionCase.rows, rowCount);
+
+  /// The rows of the case: [rowCountBig] or [rowCountHuge].
+  final int rowCount;
+
+  @override
+  List<Object> entries;
+
+  MzSelectedRows selected = MzSelectedRows.none;
+
+  List<Object>? _indexed;
+  Map<Object, int> _index = const {};
+  List<int> _starts = const [];
+
+  /// The columns [hidden] leaves, a new list only when [hidden] changes
+  /// (as an app keeps its columns in a field): a new list of the same
+  /// columns is a new plan (R13), which this matrix does not measure.
+  List<MzColumnNode> _shown(Set<String> hidden) {
+    if (!identical(hidden, _shownFor) || !identical(_app, _shownFrom)) {
+      if (_shownFrom != null) events.add(ActionEvent.columnsChanged);
+      _shownFor = hidden;
+      _shownFrom = _app;
+      _shownColumns = [
+        for (final column in _app)
+          if (!hidden.contains((column as MzColumn).id)) column,
+      ];
+    }
+    return _shownColumns;
+  }
+
+  Set<String>? _shownFor;
+  List<MzColumnNode>? _shownFrom;
+
+  /// The app's columns: a reorder or resize end applied to them.
+  late List<MzColumnNode> _app = _columns;
+  List<MzColumnNode> _shownColumns = const [];
+
+  /// The columns, read from [entries] by index, made once: resizable, so
+  /// a resize step resizes (audit 7 P7-5); widget cells for an action on
+  /// widget columns.
+  late final List<MzColumnNode> _columns = [
+    for (var c = 0; c < columnCountBig; c++)
+      if (action.widgetColumns)
+        MzColumn(
+          id: 'c$c',
+          title: 'C$c',
+          width: const MzColumnWidth.resizable(120),
+          drivesHeight: false,
+          cellBuilder: (_, cell) => Text(_textAt(cell.row, c)),
+        )
+      else
+        MzColumn(
+          id: 'c$c',
+          title: 'C$c',
+          width: const MzColumnWidth.resizable(120),
+          text: (i) => _textAt(i, c),
+        ),
+  ];
+
+  String _textAt(int i, int c) {
+    Calls.text++;
+    return switch (entries[i]) {
+      final PRow row => row.at(c),
+      _ => '',
+    };
+  }
+
+  @override
+  void showFirstGroup({required bool collapsed}) =>
+      entries = _grouped(rowCount ~/ 2, rowCount, firstCollapsed: collapsed);
+
+  @override
+  List<Object> inserted() {
+    final at = actionCase.grouped ? 1 : 0;
+    return [...entries.take(at), PRow(rowCount + 1), ...entries.skip(at)];
+  }
+
+  @override
+  List<Object> withoutRowAt(int index) {
+    expect(entries[index], isA<PRow>(), reason: 'a data row is focused');
+    return [...entries.take(index), ...entries.skip(index + 1)];
+  }
+
+  /// The features, made once (as an app keeps them in fields), each
+  /// recording what it reports into [ActionTable.events].
+  late final _navigation = MzTableNavigation.cells(
+    onCursorChanged: (_) => events.add(ActionEvent.cursor),
+  );
+  late final _range = MzTableSelection.cells(
+    onRangeChanged: (_) => events.add(ActionEvent.range),
+  );
+  late final _reordering = MzColumnReordering(
+    onReorder: (event) {
+      if (event is MzColumnReorderUpdate) events.add(ActionEvent.reorder);
+      if (event is MzColumnReorderEnd) {
+        host.update(() => _app = event.applyTo(_app));
+      }
+    },
+  );
+  late final _resizing = MzColumnResizing(
+    onResize: (event) {
+      if (event case MzColumnResizeUpdate(:final widths)
+          when widths.isNotEmpty) {
+        events.add(ActionEvent.resize);
+      }
+      if (event is MzColumnResizeEnd) {
+        host.update(() => _app = event.applyTo(_app));
+      }
+    },
+  );
+
+  bool _onScroll(ScrollUpdateNotification notification) {
+    if (notification.metrics.axis == Axis.vertical) {
+      events.add(ActionEvent.scroll);
+    }
+    return false;
+  }
+
+  @override
+  late final ScrollController columnScroll = () {
+    final controller = ScrollController()
+      ..addListener(() => events.add(ActionEvent.sideways));
+    addTearDown(controller.dispose);
+    return controller;
+  }();
+
+  /// The tables' columns scroll: [columnScroll] on widget columns.
+  ScrollableDetails? get _horizontal => action.widgetColumns
+      ? ScrollableDetails.horizontal(controller: columnScroll)
+      : null;
+
+  @override
+  Widget build(BuildContext context, HostState host) {
+    this.host = host;
+    events.add(ActionEvent.rebuild);
+    final c = actionCase;
+    if (!identical(_indexed, entries)) {
+      if (_indexed != null) events.add(ActionEvent.rowsChanged);
+      // The source's own key index and group starts, built once per list
+      // outside the counts (a data layer keeps them).
+      _indexed = entries;
+      _index = {
+        for (var i = 0; i < entries.length; i++)
+          if (entries[i] case final PRow r) r.id: i,
+      };
+      _starts = [
+        for (var i = 0; i < entries.length; i++)
+          if (entries[i] is MzTableGroup) i,
+      ];
+    }
+    final delegate = MatrixRows(
+      entries,
+      calls,
+      keys: c.keys,
+      index: _index,
+      starts: _starts,
+    );
+    final style = action.inlineStyle ? MzTableStyle(row: (_) => null) : null;
+    final columns = _shown(hidden);
+    // Row selection in its default select-all scope (audit 7 P7-1).
+    final selection = switch (action.selection) {
+      ActionSelection.rows when c.keyed => MzTableSelection.rows(
+        selected: selected,
+        onChanged: (change) {
+          events.add(ActionEvent.rowSelection);
+          host.update(() => selected = change.applyTo(selected));
+        },
+      ),
+      ActionSelection.rows => null,
+      ActionSelection.range => _range,
+    };
+    final navigation = _navigation;
+    const clipboard = MzTableClipboard();
+    final reordering = _reordering;
+    final resizing = _resizing;
+    final grouping = c.grouped ? const MzTableGrouping() : null;
+    final table = switch (c.form) {
+      ActionForm.box => MzTable(
+        delegate: delegate,
+        columns: columns,
+        style: style,
+        selection: selection,
+        navigation: navigation,
+        clipboard: clipboard,
+        columnReordering: reordering,
+        columnResizing: resizing,
+        grouping: grouping,
+        horizontalDetails: _horizontal,
+      ),
+      ActionForm.sliver => CustomScrollView(
+        slivers: [
+          MzSliverTable(
+            delegate: delegate,
+            columns: columns,
+            style: style,
+            selection: selection,
+            navigation: navigation,
+            clipboard: clipboard,
+            columnReordering: reordering,
+            columnResizing: resizing,
+            grouping: grouping,
+            horizontalDetails: _horizontal,
+          ),
+        ],
+      ),
+    };
+    return NotificationListener<ScrollUpdateNotification>(
+      onNotification: _onScroll,
+      child: table,
+    );
+  }
+}
+
+/// The rows of [entries] ([PRow]s and [MzTableGroup] rows), counting
+/// every call into [calls]. A new one each parent build, as apps write
+/// it: the rows changed only when [entries] is another list. A row's
+/// revision is its item, so the same rows in a new list build no row.
+class MatrixRows extends MzTableDelegate {
+  MatrixRows(
+    this.entries,
+    this.calls, {
+    required this.keys,
+    required this.index,
+    required this.starts,
+  });
+
+  final List<Object> entries;
+  final DelegateCalls calls;
+  final ActionKeys keys;
+
+  /// The source's key index of [entries].
+  final Map<Object, int> index;
+
+  /// The group rows of [entries], ascending.
+  final List<int> starts;
+
+  @override
+  int get rowCount => entries.length;
+
+  @override
+  Object? get dataVersion => entries;
+
+  @override
+  MzTableRowKind rowKindAt(int index) {
+    calls.rowKindAt++;
+    return switch (entries[index]) {
+      final MzTableGroup g => MzTableRowKind.group(level: g.depth),
+      _ => MzTableRowKind.row,
+    };
+  }
+
+  @override
+  Object? rowKey(int index) {
+    if (keys == ActionKeys.unkeyed) return null;
+    calls.rowKey++;
+    return switch (entries[index]) {
+      final PRow row => row.id,
+      final MzTableGroup g => g.key,
+      _ => null,
+    };
+  }
+
+  @override
+  int? indexOfRowKey(Object key) {
+    if (keys != ActionKeys.keyed) return null;
+    calls.indexOfRowKey++;
+    return index[key];
+  }
+
+  @override
+  MzTableGroup? groupAt(int index) {
+    calls.rowKindAt++;
+    return switch (entries[index]) {
+      final MzTableGroup g => g,
+      _ => null,
+    };
+  }
+
+  @override
+  int? groupRowOf(int index) {
+    calls.rowKindAt++;
+    if (starts.isEmpty) return null;
+    var lo = 0;
+    var hi = starts.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >>> 1;
+      if (starts[mid] < index) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    // A group row is in no group (one level of groups).
+    if (lo < starts.length && starts[lo] == index) return null;
+    return lo == 0 ? null : starts[lo - 1];
+  }
+}

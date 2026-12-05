@@ -16,46 +16,22 @@ jobs:
 
       - name: Check if CHANGELOG.md was updated
         run: |
-          # Get list of changed files
           CHANGED_FILES=$(git diff --name-only origin/main...HEAD)
-          
-          # Check which packages were modified
-          MZ_CORE_CHANGED=$(echo "$CHANGED_FILES" | grep -q "^packages/mz_core/" && echo "true" || echo "false")
-          MZ_COLLECTION_CHANGED=$(echo "$CHANGED_FILES" | grep -q "^packages/mz_collection/" && echo "true" || echo "false")
-          MZ_LINTS_CHANGED=$(echo "$CHANGED_FILES" | grep -q "^packages/mz_lints/" && echo "true" || echo "false")
-          
+          CHANGED_PKGS=$(echo "$CHANGED_FILES" | awk -F/ '$1=="packages" && $2!="" {print $2}' | sort -u)
+
           WARNINGS=0
-          
-          # Check mz_core changelog
-          if [ "$MZ_CORE_CHANGED" = "true" ]; then
-            if echo "$CHANGED_FILES" | grep -q "packages/mz_core/CHANGELOG.md"; then
-              echo "mz_core: CHANGELOG.md has been updated"
+          for PKG in $CHANGED_PKGS; do
+            if [ ! -f "packages/$PKG/pubspec.yaml" ]; then
+              continue
+            fi
+            if echo "$CHANGED_FILES" | grep -q "^packages/$PKG/CHANGELOG.md$"; then
+              echo "$PKG: CHANGELOG.md has been updated"
             else
-              echo "mz_core: CHANGELOG.md should be updated for significant changes"
+              echo "$PKG: CHANGELOG.md should be updated for significant changes"
               WARNINGS=$((WARNINGS + 1))
             fi
-          fi
-          
-          # Check mz_collection changelog
-          if [ "$MZ_COLLECTION_CHANGED" = "true" ]; then
-            if echo "$CHANGED_FILES" | grep -q "packages/mz_collection/CHANGELOG.md"; then
-              echo "mz_collection: CHANGELOG.md has been updated"
-            else
-              echo "mz_collection: CHANGELOG.md should be updated for significant changes"
-              WARNINGS=$((WARNINGS + 1))
-            fi
-          fi
-          
-          # Check mz_lints changelog
-          if [ "$MZ_LINTS_CHANGED" = "true" ]; then
-            if echo "$CHANGED_FILES" | grep -q "packages/mz_lints/CHANGELOG.md"; then
-              echo "mz_lints: CHANGELOG.md has been updated"
-            else
-              echo "mz_lints: CHANGELOG.md should be updated for significant changes"
-              WARNINGS=$((WARNINGS + 1))
-            fi
-          fi
-          
+          done
+
           if [ $WARNINGS -gt 0 ]; then
             echo ""
             echo "If this is a minor change, you can ignore these warnings"

@@ -9,6 +9,9 @@ This document outlines all steps required before releasing a new version of any 
 | mz_core | `mz_core-vX.X.X` | `flutter pub publish` |
 | mz_collection | `mz_collection-vX.X.X` | `dart pub publish` |
 | mz_lints | `mz_lints-vX.X.X` | `dart pub publish` |
+| mz_table | `mz_table-vX.X.X` | `dart pub publish` |
+
+> **Note:** CI (`ci.yml`), PR checks (`pr-checks.yml`), and automated pub.dev publishing (`release.yml`) dynamically discover every package under `packages/*/`. Adding a new package requires no workflow edits. For a brand-new package's very first `0.1.0` release, publish once manually (`dart pub publish --directory packages/<pkg>`), then enable GitHub Actions publishing in its pub.dev Admin tab (`<pkg>-v{{version}}`) so subsequent releases publish automatically on tag push.
 
 ## Pre-Release Checklist
 
@@ -41,6 +44,13 @@ Update version in the following files for the package being released:
 | `packages/mz_lints/CHANGELOG.md` | Add new version section at top |
 | `packages/mz_lints/README.md` | `mz_lints: ^x.x.x` (2 occurrences: dev_dependencies and plugins sections) |
 | `packages/mz_lints/example/lib/main.dart` | `mz_lints: ^x.x.x` in doc comment |
+
+#### mz_table
+
+| File | Location |
+| ---- | -------- |
+| `packages/mz_table/pubspec.yaml` | `version:` field |
+| `packages/mz_table/CHANGELOG.md` | Add new version section at top |
 
 ### 2. Update Documentation
 

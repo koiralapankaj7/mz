@@ -1,0 +1,1129 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/src/rows/raw_mz_table_row.dart';
+
+import '../support/edit_harness.dart' show editorField, textEditor;
+import '../support/grouped_rows.dart';
+import '../support/semantics.dart';
+import '../support/table_harness.dart' show dataRow, renderRow;
+
+void main() {
+  group('mz table tree', () {
+    late List<(String, MzTreeNode)> shown;
+    final toggled = <Object>[];
+    setUp(() {
+      shown = _collapsed;
+      toggled.clear();
+    });
+
+    List<MzColumnNode> nameColumn() => [
+      MzColumn(
+        id: 'name',
+        width: const MzColumnWidth.fixed(200),
+        text: (i) => shown[i].$1,
+      ),
+    ];
+
+    Widget table({
+      List<MzColumnNode>? columns,
+      MzTableTree? tree,
+      bool toggles = true,
+      MzTableGestures? gestures,
+      MzTableNavigation? navigation,
+    }) => StatefulBuilder(
+      builder: (context, setState) => MzTable.builder(
+        rowCount: shown.length,
+        rowKey: (i) => shown[i].$1,
+        treeAt: (i) => shown[i].$2,
+        columns: columns ?? nameColumn(),
+        gestures: gestures,
+        navigation: navigation,
+        tree:
+            tree ??
+            MzTableTree(
+              onExpansionChanged: !toggles
+                  ? null
+                  : (change) => setState(() {
+                      toggled.add(change.key);
+                      shown = identical(shown, _collapsed)
+                          ? _expanded
+                          : _collapsed;
+                    }),
+            ),
+      ),
+    );
+
+    /// The start of the painted name text of row [index].
+    double textStart(WidgetTester tester, int index, {Object id = 'name'}) =>
+        renderRow(tester, dataRow(index)).debugTextRects[id]!.left;
+
+    testWidgets('the tree column indents, marks and asks to toggle', (
+      tester,
+    ) async {
+      await withSemantics(tester, () async {
+        await pumpGrouped(tester, table(), width: 300, height: 300);
+        expect(findToggleLabel('src', expanded: false), findsOneWidget);
+        // A leaf has no marker.
+        expect(findToggleLabel('README', expanded: false), findsNothing);
+        await tester.tapAt(const Offset(30, 40 + 20));
+        await tester.pump();
+        expect(toggled, ['src']);
+        expect(findToggleLabel('src', expanded: true), findsOneWidget);
+        expect(dataRow(1), findsOneWidget);
+        expect(renderRow(tester, dataRow(1)).debugCellTexts['name'], 'b.dart');
+      });
+    });
+
+    testWidgets('without a column the marker skips the row number column', (
+      tester,
+    ) async {
+      await withSemantics(tester, () async {
+        await pumpGrouped(
+          tester,
+          table(columns: [MzColumn.rowNumber(), ...nameColumn()]),
+        );
+        expect(findToggleLabel('src', expanded: false), findsOneWidget);
+        final number = renderRow(
+          tester,
+          dataRow(0),
+        ).debugCellRects.values.first;
+        // A tap on the name cell's disclosure (past the row number column)
+        // toggles.
+        await tester.tapAt(Offset(number.right + 20, 40 + 20));
+        await tester.pump();
+        expect(toggled, ['src']);
+      });
+    });
+
+    testWidgets('column: puts the tree in another column', (tester) async {
+      await withSemantics(tester, () async {
+        await pumpGrouped(
+          tester,
+          table(
+            columns: [
+              MzColumn(
+                id: 'size',
+                width: const MzColumnWidth.fixed(100),
+                text: (i) => '${shown[i].$1.length} B',
+              ),
+              ...nameColumn(),
+            ],
+            tree: MzTableTree(
+              column: 'name',
+              onExpansionChanged: (change) => toggled.add(change.key),
+            ),
+          ),
+        );
+        expect(findToggleLabel('src', expanded: false), findsOneWidget);
+        // The first column has no marker: a tap there toggles nothing.
+        await tester.tapAt(const Offset(10, 40 + 20));
+        await tester.pump(kDoubleTapTimeout);
+        expect(toggled, isEmpty);
+        await tester.tapAt(const Offset(100 + 20, 40 + 20));
+        await tester.pump(kDoubleTapTimeout);
+        expect(toggled, ['src']);
+      });
+    });
+
+    testWidgets('a screen reader expands and collapses a tree row', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpGrouped(tester, table());
+      final expand = find.semantics.byAction(SemanticsAction.expand);
+      expect(expand, findsOneWidget);
+      tester.semantics.performAction(expand, SemanticsAction.expand);
+      await tester.pump();
+      expect(toggled, ['src']);
+      expect(findToggleLabel('src', expanded: true), findsOneWidget);
+      expect(find.semantics.byAction(SemanticsAction.collapse), findsOneWidget);
+      // A leaf says nothing of expanding.
+      final leaf = find.semantics.byLabel('README').evaluate().single;
+      expect(expandedOf(leaf), isNull);
+      semantics.dispose();
+    });
+
+    testWidgets(
+      'without onExpansionChanged the markers show and taps do nothing',
+      (tester) async {
+        await withSemantics(tester, () async {
+          await pumpGrouped(tester, table(toggles: false));
+          expect(findToggleLabel('src', expanded: false), findsOneWidget);
+          expect(find.semantics.byAction(SemanticsAction.expand), findsNothing);
+          await tester.tapAt(const Offset(30, 40 + 20));
+          await tester.pump();
+          expect(toggled, isEmpty);
+        });
+      },
+    );
+
+    // A tap toggles a branch on its disclosure (the indent and the marker
+    // before the text), as a tree view's expander does: a click on the
+    // name leaves the branch. A touch's disclosure is at least 48 wide.
+    for (final direction in TextDirection.values) {
+      testWidgets('${direction.name}: a mouse click toggles a branch on its '
+          'disclosure only', (tester) async {
+        shown = _expanded;
+        await pumpGrouped(tester, table(), width: 300, direction: direction);
+        final rtl = direction == TextDirection.rtl;
+        double x(double fromStart) => rtl ? 300 - fromStart : fromStart;
+        // The marker is 8 in and 16 wide, the text starts at 28.
+        await tester.tapAt(
+          Offset(x(60), 40 + 20),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump(kDoubleTapTimeout);
+        expect(toggled, isEmpty);
+        // A touch there is on its 48 wide disclosure.
+        await tester.tapAt(Offset(x(40), 40 + 20));
+        await tester.pump(kDoubleTapTimeout);
+        expect(toggled, ['src']);
+        // A leaf's row has no disclosure.
+        shown = _expanded;
+        await tester.pumpWidget(Container());
+        await pumpGrouped(tester, table(), width: 300, direction: direction);
+        await tester.tapAt(
+          Offset(x(16 + 15), 40 + 40 + 20),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump(kDoubleTapTimeout);
+        expect(toggled, ['src']);
+        await tester.tapAt(
+          Offset(x(15), 40 + 20),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(toggled, ['src', 'src']);
+      });
+    }
+
+    testWidgets('a tap on the disclosure does not reach the row taps', (
+      tester,
+    ) async {
+      final taps = <int>[];
+      await pumpGrouped(
+        tester,
+        table(
+          gestures: MzTableGestures(onRowTap: (tap) => taps.add(tap.index)),
+        ),
+      );
+      // On the marker: the branch toggles, the row's tap loses the arena.
+      await tester.tapAt(const Offset(20, 40 + 20));
+      await tester.pump(kDoubleTapTimeout);
+      expect(toggled, ['src']);
+      expect(taps, isEmpty);
+      // On the text: the row's tap, no toggle.
+      await tester.tapAt(const Offset(150, 40 + 20));
+      await tester.pump(kDoubleTapTimeout);
+      expect(toggled, ['src']);
+      expect(taps, [0]);
+    });
+
+    testWidgets('a drag across the disclosure does not toggle', (tester) async {
+      await pumpGrouped(tester, table());
+      await tester.dragFrom(const Offset(20, 40 + 20), const Offset(0, 30));
+      await tester.pumpAndSettle();
+      expect(toggled, isEmpty);
+    });
+
+    testWidgets('rows indent 16 per level by default', (tester) async {
+      shown = _expanded;
+      await pumpGrouped(tester, table());
+      // 8 text padding; a branch adds its 16 marker and 4 gap.
+      expect(textStart(tester, 2), 8);
+      expect(textStart(tester, 1), 8 + 16);
+      expect(textStart(tester, 0), 8 + 16 + 4);
+    });
+
+    testWidgets('MzTableTree.indent sets the indent per tree level', (
+      tester,
+    ) async {
+      shown = _expanded;
+      await pumpGrouped(tester, table(tree: const MzTableTree(indent: 64)));
+      expect(textStart(tester, 1), 8 + 64);
+    });
+
+    testWidgets('a widget cell gets the indent and the marker too', (
+      tester,
+    ) async {
+      shown = _expanded;
+      await withSemantics(tester, () async {
+        await pumpGrouped(
+          tester,
+          table(
+            columns: [
+              MzColumn(
+                id: 'name',
+                width: const MzColumnWidth.fixed(200),
+                cellBuilder: (context, cell) => Text('w ${shown[cell.row].$1}'),
+              ),
+            ],
+          ),
+        );
+        // 8 text padding, then the 16 marker and its 4 gap on a branch.
+        expect(tester.getTopLeft(find.text('w src')).dx, 8 + 16 + 4);
+        // A leaf one level down: 8 and 16 of indent.
+        expect(tester.getTopLeft(find.text('w b.dart')).dx, 8 + 16);
+        expect(tester.getTopLeft(find.text('w README')).dx, 8);
+        // The disclosure is where the marker shows.
+        await tester.tapAt(const Offset(14, 40 + 20));
+        await tester.pump(kDoubleTapTimeout);
+        expect(toggled, ['src']);
+      });
+    });
+
+    testWidgets('a branch whose row has its own revision shows itself '
+        'expanded', (tester) async {
+      await pumpGrouped(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) => MzTable(
+            delegate: MzTableBuilderDelegate(
+              rowCount: shown.length,
+              rowKey: (i) => shown[i].$1,
+              treeAt: (i) => shown[i].$2,
+            ),
+            columns: nameColumn(),
+            tree: MzTableTree(
+              onExpansionChanged: (change) => setState(() => shown = _expanded),
+            ),
+          ),
+        ),
+      );
+      final semantics = tester.ensureSemantics();
+      await tester.tapAt(const Offset(20, 40 + 20));
+      await tester.pump();
+      expect(findToggleLabel('src', expanded: true), findsOneWidget);
+      semantics.dispose();
+    });
+
+    for (final direction in TextDirection.values) {
+      testWidgets('${direction.name}: the arrows open and close the focused '
+          'branch, row and cell focus', (tester) async {
+        final rtl = direction == TextDirection.rtl;
+        final open = rtl
+            ? LogicalKeyboardKey.arrowLeft
+            : LogicalKeyboardKey.arrowRight;
+        final close = rtl
+            ? LogicalKeyboardKey.arrowRight
+            : LogicalKeyboardKey.arrowLeft;
+        for (final navigation in const [
+          MzTableNavigation.rows(),
+          MzTableNavigation.cells(),
+        ]) {
+          shown = _collapsed;
+          toggled.clear();
+          await pumpGrouped(
+            tester,
+            table(navigation: navigation),
+            width: 300,
+            direction: direction,
+          );
+          // Focus the branch's cell, off its marker.
+          await tester.tapAt(Offset(rtl ? 300 - 150 : 150, 40 + 20));
+          await tester.pump(kDoubleTapTimeout);
+          await tester.sendKeyEvent(open);
+          await tester.pump();
+          expect(toggled, ['src']);
+          expect(shown, same(_expanded));
+          // The other arrow closes it.
+          await tester.sendKeyEvent(close);
+          await tester.pump();
+          expect(toggled, ['src', 'src']);
+          expect(shown, same(_collapsed));
+          await tester.pumpWidget(Container());
+        }
+      });
+    }
+
+    for (final direction in TextDirection.values) {
+      testWidgets('${direction.name}: in row focus the arrows go to an open '
+          "branch's first child and to a child's parent", (tester) async {
+        final rtl = direction == TextDirection.rtl;
+        final open = rtl
+            ? LogicalKeyboardKey.arrowLeft
+            : LogicalKeyboardKey.arrowRight;
+        final close = rtl
+            ? LogicalKeyboardKey.arrowRight
+            : LogicalKeyboardKey.arrowLeft;
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+        await pumpGrouped(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => MzTable.builder(
+              rowCount: shown.length,
+              rowKey: (i) => shown[i].$1,
+              treeAt: (i) => shown[i].$2,
+              columns: nameColumn(),
+              controller: controller,
+              navigation: const MzTableNavigation.rows(),
+              tree: MzTableTree(
+                onExpansionChanged: (change) => setState(() {
+                  toggled.add(change.key);
+                  shown = identical(shown, _collapsed) ? _expanded : _collapsed;
+                }),
+              ),
+            ),
+          ),
+          width: 300,
+          direction: direction,
+        );
+        await tester.tapAt(Offset(rtl ? 300 - 150 : 150, 40 + 20));
+        await tester.pump(kDoubleTapTimeout);
+        Future<void> key(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pump();
+        }
+
+        await key(open);
+        expect(toggled, ['src']);
+        await key(open);
+        expect(controller.cursor.value?.rowKey, 'b.dart');
+        await key(close);
+        expect(controller.cursor.value?.rowKey, 'src');
+        // A root leaf has no parent: the focus stays.
+        await key(LogicalKeyboardKey.end);
+        expect(controller.cursor.value?.rowKey, 'README');
+        await key(close);
+        expect(controller.cursor.value?.rowKey, 'README');
+        expect(toggled, ['src']);
+      });
+    }
+
+    test('MzTreeNode compares by value', () {
+      const a = MzTreeNode(depth: 1, hasChildren: true, expanded: false);
+      expect(a, const MzTreeNode(depth: 1, hasChildren: true, expanded: false));
+      expect(
+        a == const MzTreeNode(depth: 1, hasChildren: true, expanded: true),
+        isFalse,
+      );
+      expect(
+        a.hashCode,
+        const MzTreeNode(depth: 1, hasChildren: true, expanded: false).hashCode,
+      );
+    });
+  });
+
+  group('indents', () {
+    final names = [for (final (n, _) in _tree) n];
+
+    testWidgets('MzTableTree.indent sets the indent per tree level', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(names));
+      // Default: 8 padding + 16 per level.
+      expect(_start(tester, 2), 8 + 2 * 16);
+
+      await tester.pumpWidget(_app(names, tree: const MzTableTree(indent: 30)));
+      expect(_start(tester, 2), 8 + 2 * 30);
+      // A row with children adds its expand marker (16) and gap (4).
+      expect(_start(tester, 0), 8 + 20);
+    });
+
+    testWidgets('the toggle indent and label padding place group labels', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app([_group, 'a']));
+      // Padding, one level of indent, then the marker (16) and gap (4).
+      expect(_groupStart(tester), 8 + 16 + 20);
+
+      await tester.pumpWidget(
+        _app(
+          [_group, 'a'],
+          theme: const MzTableThemeData(
+            toggleTheme: MzTableToggleThemeData(
+              indent: 24,
+              labelPadding: EdgeInsetsDirectional.only(start: 2),
+            ),
+          ),
+        ),
+      );
+      expect(_groupStart(tester), 2 + 24 + 20);
+    });
+
+    testWidgets('row themes give each row kind its cell style', (tester) async {
+      final body = MzCellStyle.from(padding: const EdgeInsets.only(left: 20));
+      final group = MzCellStyle.from(background: const Color(0xff00ff00));
+      final header = MzCellStyle.from(background: const Color(0xffff0000));
+      await tester.pumpWidget(_app([_group, 'a']));
+      expect(_start(tester, 1), 8);
+
+      await tester.pumpWidget(
+        _app(
+          [_group, 'a'],
+          theme: MzTableThemeData(
+            cellStyle: body,
+            groupTheme: MzTableRowThemeData(cellStyle: group),
+            headerTheme: MzTableRowThemeData(cellStyle: header),
+          ),
+        ),
+      );
+      // Data rows: their padding reaches the painted text.
+      expect(_start(tester, 1), 20);
+      // The group and header rows paint their own cell backgrounds.
+      RenderMzTableRow row(MzTableRowRole role) => tester
+          .renderObjectList<RenderMzTableRow>(
+            find.byWidgetPredicate((w) => w is RawMzTableRow && w.role == role),
+          )
+          .first;
+      expect(
+        row(MzTableRowRole.group),
+        paints..rect(color: const Color(0xff00ff00)),
+      );
+      expect(
+        row(MzTableRowRole.header),
+        paints..rect(color: const Color(0xffff0000)),
+      );
+    });
+
+    test('MzTableRowThemeData.cellStyle merges and compares', () {
+      final a = MzTableRowThemeData(cellStyle: MzCellStyle.from());
+      expect(a, MzTableRowThemeData(cellStyle: MzCellStyle.from()));
+      expect(a == const MzTableRowThemeData(), isFalse);
+      expect(const MzTableRowThemeData().merge(a).cellStyle, isNotNull);
+      expect(
+        const MzTableRowThemeData().copyWith(cellStyle: MzCellStyle.from()),
+        a,
+      );
+    });
+  });
+
+  group('view', () {
+    late List<(String, MzTreeNode)> shown;
+    late MzSelectedRows selected;
+    final toggled = <Object>[];
+    late MzTableController controller;
+    setUp(() {
+      shown = _m2Collapsed;
+      selected = MzSelectedRows.none;
+      toggled.clear();
+      controller = MzTableController();
+    });
+    tearDown(() => controller.dispose());
+
+    MzColumn nameColumn({MzCellEditorBuilder? editor}) => MzColumn(
+      id: 'name',
+      width: const MzColumnWidth.fixed(200),
+      text: (i) => shown[i].$1,
+      editor: editor,
+    );
+
+    /// The tree over [shown], its rows 40 high; a toggle opens or closes
+    /// `src`, and a row selection change is the app's [selected].
+    Widget table({
+      List<MzColumnNode>? columns,
+      MzTableNavigation? navigation,
+      MzTableSelection Function(StateSetter setState)? selection,
+      MzTableEditing? editing,
+      MzTableGestures? gestures,
+    }) => StatefulBuilder(
+      builder: (context, setState) => MzTable.builder(
+        rowCount: shown.length,
+        rowKey: (i) => shown[i].$1,
+        indexOfRowKey: (key) {
+          final at = shown.indexWhere((e) => e.$1 == key);
+          return at < 0 ? null : at;
+        },
+        treeAt: (i) => shown[i].$2,
+        columns: columns ?? [nameColumn()],
+        controller: controller,
+        navigation: navigation ?? (editing == null ? null : _keysOff),
+        selection: selection?.call(setState),
+        editing: editing,
+        gestures: gestures,
+        tree: MzTableTree(
+          onExpansionChanged: (change) => setState(() {
+            toggled.add(change.key);
+            shown = identical(shown, _m2Collapsed) ? _m2Expanded : _m2Collapsed;
+          }),
+        ),
+      ),
+    );
+
+    MzTableSelection rows(
+      StateSetter setState, {
+      MzSelectionMode mode = MzSelectionMode.multiple,
+      MzCheckboxColumn? checkboxColumn,
+      MzRowClickSelect selectOnTap = MzRowClickSelect.replace,
+    }) => MzTableSelection.rows(
+      selected: selected,
+      mode: mode,
+      checkboxColumn: checkboxColumn,
+      selectOnTap: selectOnTap,
+      onChanged: (change) =>
+          setState(() => selected = change.applyTo(selected)),
+    );
+
+    Future<void> pump(
+      WidgetTester tester,
+      Widget table, {
+      TextDirection direction = TextDirection.ltr,
+      double width = 300,
+    }) => pumpGrouped(
+      tester,
+      table,
+      width: width,
+      height: 300,
+      direction: direction,
+    );
+
+    testWidgets('without a tree column the marker skips the checkbox column', (
+      tester,
+    ) async {
+      await withSemantics(tester, () async {
+        await pump(
+          tester,
+          table(
+            columns: [MzColumn.rowNumber(), nameColumn()],
+            selection: (setState) =>
+                rows(setState, checkboxColumn: const MzCheckboxColumn()),
+          ),
+          width: 400,
+        );
+        expect(findToggleLabel('src', expanded: false), findsOneWidget);
+        final rects = renderRow(tester, dataRow(0)).debugCellRects;
+        // A tap on the name cell's disclosure, past the utility columns.
+        await tester.tapAt(Offset(rects['name']!.left + 15, 40 + 20));
+        await tester.pump(kDoubleTapTimeout);
+        expect(toggled, ['src']);
+        expect(selected.contains('src'), isFalse);
+      });
+    });
+
+    group('a detail marker', () {
+      final open = <Object>{};
+      setUp(open.clear);
+
+      Widget details({bool checkbox = false}) => StatefulBuilder(
+        builder: (context, setState) => MzTable.builder(
+          rowCount: 1,
+          rowKey: (i) => 'a',
+          columns: [
+            MzColumn(
+              id: 'name',
+              width: const MzColumnWidth.fixed(200),
+              cellBuilder: (context, cell) => const Text('a'),
+            ),
+          ],
+          selection: checkbox
+              ? MzTableSelection.rows(
+                  selected: MzSelectedRows.none,
+                  onChanged: (_) {},
+                  checkboxColumn: const MzCheckboxColumn(),
+                )
+              : null,
+          // The app keeps the open rows.
+          rowDetails: MzRowDetails(
+            expanded: {...open},
+            onExpansionChanged: (change) => setState(
+              () => open.contains(change.key)
+                  ? open.remove(change.key)
+                  : open.add(change.key),
+            ),
+            builder: (context, index) => Text('detail $index'),
+          ),
+        ),
+      );
+
+      for (final checkbox in [false, true]) {
+        testWidgets('in a widget cell shows and toggles'
+            '${checkbox ? ', past the checkbox column' : ''}', (tester) async {
+          await pump(tester, details(checkbox: checkbox));
+          final start = checkbox ? 40.0 : 0.0;
+          // 8 text padding, the 16 marker and its 4 gap.
+          expect(tester.getTopLeft(find.text('a')).dx, start + 8 + 16 + 4);
+          // A tap on the text leaves the detail.
+          await tester.tap(find.text('a'));
+          await tester.pump(kDoubleTapTimeout);
+          expect(find.text('detail 0'), findsNothing);
+          await tester.tapAt(Offset(start + 14, 40 + 20));
+          await tester.pump(kDoubleTapTimeout);
+          expect(find.text('detail 0'), findsOneWidget);
+        });
+      }
+
+      testWidgets(
+        'fit column accounts for rowDetails disclosure marker width',
+        (tester) async {
+          Future<double> fit({required bool withDetails}) async {
+            await pump(
+              tester,
+              MzTable.builder(
+                key: UniqueKey(),
+                rowCount: 2,
+                rowKey: (i) => i,
+                columns: [
+                  MzColumn(
+                    id: 'name',
+                    width: const MzColumnWidth.fit(initial: 40),
+                    text: (i) => 'a_long_row_label_$i',
+                  ),
+                ],
+                rowDetails: withDetails
+                    ? MzRowDetails(
+                        onExpansionChanged: (_) {},
+                        builder: (_, i) => Text('d$i'),
+                      )
+                    : null,
+              ),
+            );
+            await tester.pumpAndSettle();
+            return renderRow(tester, dataRow(0)).debugCellRects['name']!.width;
+          }
+
+          final plain = await fit(withDetails: false);
+          final withToggle = await fit(withDetails: true);
+          expect(withToggle - plain, 20);
+        },
+      );
+    });
+
+    testWidgets('a fit column painted as text fits the tree indent and '
+        'marker', (tester) async {
+      const deep = 'a_rather_long_file.dart';
+      Future<double> fit(List<(String, MzTreeNode?)> rows) async {
+        await pump(
+          tester,
+          MzTable.builder(
+            key: UniqueKey(),
+            rowCount: rows.length,
+            treeAt: (i) => rows[i].$2,
+            tree: const MzTableTree(),
+            columns: [
+              MzColumn(
+                id: 'name',
+                width: const MzColumnWidth.fit(initial: 60),
+                text: (i) => rows[i].$1,
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        return renderRow(tester, dataRow(0)).debugCellRects['name']!.width;
+      }
+
+      final flat = await fit(const [('src', null), (deep, null)]);
+      final tree = await fit(const [
+        ('src', MzTreeNode(depth: 0, hasChildren: true, expanded: true)),
+        ('lib', MzTreeNode(depth: 1, hasChildren: true, expanded: true)),
+        (deep, MzTreeNode(depth: 2, hasChildren: false, expanded: false)),
+      ]);
+      // The file is two levels down: 2 * 16 in.
+      expect(tree - flat, 2 * 16);
+    });
+
+    group('with a cell cursor', () {
+      /// The tree with a name and a size column, its cursor on `src`'s name.
+      Future<void> pumpCells(
+        WidgetTester tester, {
+        TextDirection direction = TextDirection.ltr,
+        MzTableNavigation navigation = const MzTableNavigation.cells(),
+      }) async {
+        await pump(
+          tester,
+          table(
+            columns: [
+              nameColumn(),
+              MzColumn(
+                id: 'size',
+                width: const MzColumnWidth.fixed(80),
+                text: (i) => '${shown[i].$1.length}',
+              ),
+            ],
+            navigation: navigation,
+          ),
+          direction: direction,
+        );
+        // Focus the table through a row without children, then the parent.
+        await tester.tapAt(
+          Offset(direction == TextDirection.rtl ? 300 - 30 : 30, 40 + 40 + 20),
+        );
+        await tester.pump(kDoubleTapTimeout);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pump();
+        expect(controller.cursor.value?.rowKey, 'src');
+        expect(controller.cursor.value?.column, 'name');
+      }
+
+      Future<void> key(WidgetTester tester, LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+      }
+
+      // The toggle is told with the key only.
+      testWidgets("row focus: Right goes to an open branch's first child and "
+          'Left back to its parent', (tester) async {
+        await pumpCells(
+          tester,
+          navigation: const MzTableNavigation.cells(
+            focusMode: MzCellFocusMode.row,
+          ),
+        );
+        await key(tester, LogicalKeyboardKey.arrowRight);
+        expect(toggled, ['src']);
+        await key(tester, LogicalKeyboardKey.arrowRight);
+        expect(controller.cursor.value?.rowKey, 'b.dart');
+        await key(tester, LogicalKeyboardKey.arrowLeft);
+        expect(controller.cursor.value?.rowKey, 'src');
+        expect(toggled, ['src']);
+      });
+
+      testWidgets('row focus in right-to-left text: Left expands', (
+        tester,
+      ) async {
+        await pumpCells(
+          tester,
+          direction: TextDirection.rtl,
+          navigation: const MzTableNavigation.cells(
+            focusMode: MzCellFocusMode.row,
+          ),
+        );
+        await key(tester, LogicalKeyboardKey.arrowLeft);
+        expect(toggled, ['src']);
+      });
+
+      testWidgets('cell focus: on the tree column, an arrow that opens or '
+          'closes the row does, else it moves', (tester) async {
+        await pumpCells(tester);
+        await key(tester, LogicalKeyboardKey.arrowRight);
+        expect(toggled, ['src']);
+        expect(controller.cursor.value?.column, 'name');
+        // Open: Right moves on, and the size column does not fold.
+        await key(tester, LogicalKeyboardKey.arrowRight);
+        expect(controller.cursor.value?.column, 'size');
+        await key(tester, LogicalKeyboardKey.arrowLeft);
+        expect(controller.cursor.value?.column, 'name');
+        expect(toggled, ['src']);
+        await key(tester, LogicalKeyboardKey.arrowLeft);
+        expect(toggled, ['src', 'src']);
+        expect(controller.cursor.value?.rowKey, 'src');
+        expect(controller.cursor.value?.column, 'name');
+      });
+    });
+
+    // The disclosure (the indent and the marker before the text) is a
+    // control, as the selection checkbox: a click there toggles the branch
+    // at once and nothing else.
+    testWidgets('a double click that edits a branch name leaves the branch', (
+      tester,
+    ) async {
+      final doubled = <int>[];
+      await pump(
+        tester,
+        table(
+          navigation: const MzTableNavigation.rows(),
+          gestures: MzTableGestures(
+            onRowDoubleTap: (tap) => doubled.add(tap.index),
+          ),
+        ),
+      );
+      const at = Offset(80, 40 + 20);
+      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(doubled, [0]);
+      expect(toggled, isEmpty);
+    });
+
+    for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+      testWidgets('with a double tap set, the disclosure does not wait '
+          '(${kind.name})', (tester) async {
+        final doubled = <int>[];
+        final tapped = <int>[];
+        await pump(
+          tester,
+          table(
+            gestures: MzTableGestures(
+              onRowTap: (tap) => tapped.add(tap.index),
+              onRowDoubleTap: (tap) => doubled.add(tap.index),
+            ),
+          ),
+        );
+        const at = Offset(15, 40 + 20);
+        await tester.tapAt(at, kind: kind);
+        await tester.pump();
+        expect(toggled, ['src']);
+        // A control's click is not the row's tap.
+        expect(tapped, isEmpty);
+        await tester.pump(const Duration(milliseconds: 40));
+        await tester.tapAt(at, kind: kind);
+        await tester.pump();
+        expect(toggled, ['src', 'src']);
+        await tester.pumpAndSettle();
+        expect(doubled, isEmpty);
+        // The row's text still hears a double tap.
+        const text = Offset(80, 40 + 20);
+        await tester.tapAt(text, kind: kind);
+        await tester.pump(const Duration(milliseconds: 40));
+        await tester.tapAt(text, kind: kind);
+        await tester.pumpAndSettle();
+        expect(doubled, [0]);
+        expect(toggled, hasLength(2));
+      });
+    }
+
+    for (final mode in [MzSelectionMode.multiple, MzSelectionMode.single]) {
+      for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+        testWidgets('${mode.name} selection: a click on the disclosure only '
+            'toggles (${kind.name})', (tester) async {
+          final tapped = <int>[];
+          final cellTapped = <int>[];
+          await pump(
+            tester,
+            table(
+              navigation: const MzTableNavigation.rows(),
+              selection: (setState) => rows(setState, mode: mode),
+              gestures: MzTableGestures(
+                onRowTap: (tap) => tapped.add(tap.index),
+                onCellTap: (tap) => cellTapped.add(tap.index),
+              ),
+            ),
+          );
+          const marker = Offset(15, 40 + 20);
+          await tester.tapAt(marker, kind: kind);
+          await tester.pump(kDoubleTapTimeout);
+          expect(toggled, ['src']);
+          expect(selected.contains('src'), isFalse);
+          expect(tapped, isEmpty);
+          expect(cellTapped, isEmpty);
+          // The row focus still moves there, for the keys.
+          expect(controller.cursor.value?.rowKey, 'src');
+          await tester.tapAt(marker, kind: kind);
+          await tester.pump(kDoubleTapTimeout);
+          expect(toggled, hasLength(2));
+          expect(selected.contains('src'), isFalse);
+          // The name: the row's click.
+          await tester.tapAt(const Offset(120, 40 + 20), kind: kind);
+          await tester.pump(kDoubleTapTimeout);
+          expect(toggled, hasLength(2));
+          expect(selected.contains('src'), isTrue);
+          expect(tapped, [0]);
+          expect(cellTapped, [0]);
+          // A leaf has no disclosure: a click at its start is the row's.
+          await tester.tapAt(const Offset(15, 40 + 40 + 20), kind: kind);
+          await tester.pump(kDoubleTapTimeout);
+          expect(toggled, hasLength(2));
+          expect(tapped, [0, 1]);
+        });
+      }
+    }
+
+    testWidgets('with range selection, a press on the disclosure selects no '
+        'cell', (tester) async {
+      await pump(
+        tester,
+        table(selection: (_) => const MzTableSelection.cells()),
+      );
+      await tester.tapAt(
+        const Offset(15, 40 + 20),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(kDoubleTapTimeout);
+      expect(toggled, ['src']);
+      expect(controller.range.ranges, isEmpty);
+      // The name: a press there selects the cell.
+      await tester.tapAt(
+        const Offset(120, 40 + 20),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(kDoubleTapTimeout);
+      expect(toggled, hasLength(1));
+      expect(controller.range.ranges, isNotEmpty);
+    });
+
+    // In an editable tree the disclosure is a control too: a click there
+    // toggles and neither focuses nor edits the cell, so a double click
+    // toggles twice and opens no editor (a click on the name still edits).
+    for (final (name, navigation, mode) in [
+      ('cell navigation', true, MzEditMode.cell),
+      ('cell navigation, row edits', true, MzEditMode.row),
+      ('no navigation', false, MzEditMode.cell),
+    ]) {
+      for (final direction in TextDirection.values) {
+        testWidgets('editable ($name, ${direction.name}): a double click on '
+            'the disclosure toggles twice and opens no editor', (tester) async {
+          await pump(
+            tester,
+            table(
+              columns: [nameColumn(editor: textEditor)],
+              navigation: navigation
+                  ? const MzTableNavigation.cells()
+                  : _keysOff,
+              editing: MzTableEditing(mode: mode),
+            ),
+            direction: direction,
+          );
+          final rtl = direction == TextDirection.rtl;
+          double x(double fromStart) => rtl ? 300 - fromStart : fromStart;
+          final disclosure = Offset(x(15), 40 + 20);
+          await tester.tapAt(disclosure, kind: PointerDeviceKind.mouse);
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.tapAt(disclosure, kind: PointerDeviceKind.mouse);
+          await tester.pumpAndSettle();
+          expect(toggled, ['src', 'src']);
+          expect(editorField, findsNothing);
+          // The name itself still edits: a click (and, navigating, the
+          // focusing click first).
+          final text = Offset(x(80), 40 + 20);
+          await tester.tapAt(text, kind: PointerDeviceKind.mouse);
+          await tester.pump(kDoubleTapTimeout);
+          if (navigation) {
+            await tester.tapAt(text, kind: PointerDeviceKind.mouse);
+            await tester.pump(kDoubleTapTimeout);
+          }
+          await tester.pumpAndSettle();
+          expect(editorField, findsOneWidget);
+          expect(toggled, hasLength(2));
+        });
+      }
+    }
+
+    testWidgets(
+      'MzTreeNode & MzTableTree equality/diagnostics, negative/NaN depth and '
+      'indent clamp safely (#84), and trailingScrollArea column ordering',
+      (tester) async {
+        const n1 = MzTreeNode(depth: 2, hasChildren: true, expanded: true);
+        const n2 = MzTreeNode(depth: 2, hasChildren: true, expanded: true);
+        expect(n1, n2);
+        expect(n1.hashCode, n2.hashCode);
+        expect(n1.toString(), contains('MzTreeNode'));
+
+        const t1 = MzTableTree(column: 'name', indent: 20);
+        const t2 = MzTableTree(column: 'name', indent: 20);
+        expect(t1, t2);
+        expect(t1.hashCode, t2.hashCode);
+        expect(t1.toDiagnosticsNode().toStringDeep(), contains('indent'));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 200,
+                child: MzTable.builder(
+                  rowCount: 2,
+                  rowKey: (i) => i,
+                  tree: const MzTableTree(indent: double.nan),
+                  treeAt: (i) => MzTreeNode(
+                    depth: i == 0 ? 0 : 1,
+                    hasChildren: i == 0,
+                    expanded: i == 0,
+                  ),
+                  pinning: const MzTablePinning(
+                    trailingExtent: MzPinExtent.pixels(100),
+                  ),
+                  columns: [
+                    MzColumn(
+                      id: 't',
+                      pin: MzColumnPin.trailingScrollArea,
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => 't$i',
+                    ),
+                    MzColumn(
+                      id: 'a',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => 'a$i',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}
+
+const _collapsed = [
+  ('src', MzTreeNode(depth: 0, hasChildren: true, expanded: false)),
+  ('README', MzTreeNode(depth: 0, hasChildren: false, expanded: false)),
+];
+const _expanded = [
+  ('src', MzTreeNode(depth: 0, hasChildren: true, expanded: true)),
+  ('b.dart', MzTreeNode(depth: 1, hasChildren: false, expanded: false)),
+  ('README', MzTreeNode(depth: 0, hasChildren: false, expanded: false)),
+];
+
+// --- Helpers from mz_table_tree_indents_test.dart ---
+const _tree = [
+  ('src', MzTreeNode(depth: 0, hasChildren: true, expanded: true)),
+  ('lib', MzTreeNode(depth: 1, hasChildren: true, expanded: true)),
+  ('a.dart', MzTreeNode(depth: 2, hasChildren: false, expanded: false)),
+];
+
+const _group = MzTableGroup(
+  key: 'g',
+  columnId: 'name',
+  value: 'East',
+  depth: 1,
+  count: 1,
+  collapsed: false,
+);
+
+Widget _app(
+  List<Object?> entries, {
+  MzTableThemeData theme = const MzTableThemeData(),
+  MzTableTree tree = const MzTableTree(),
+}) => MaterialApp(
+  home: Material(
+    child: Align(
+      alignment: Alignment.topLeft,
+      child: SizedBox(
+        width: 300,
+        height: 300,
+        child: MzTableTheme.merge(
+          data: theme.merge(const MzTableThemeData(dataRowHeight: 40)),
+          child: MzTable(
+            delegate: GroupedRows(
+              entries,
+              keyOf: (e) => e,
+              tree: (e) => {for (final (n, node) in _tree) n: node}[e],
+            ),
+            columns: [
+              MzColumn(
+                id: 'name',
+                width: const MzColumnWidth.fixed(200),
+                text: (i) => '${entries[i]}',
+              ),
+            ],
+            grouping: const MzTableGrouping(),
+            tree: tree,
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+/// Where the painted name text of the data row at [index] starts.
+double _start(WidgetTester tester, int index) =>
+    renderRow(tester, dataRow(index)).debugTextRects['name']!.left;
+
+/// Where the label of the group row starts.
+double _groupStart(WidgetTester tester) =>
+    groupRowRender(tester, 'East').debugTextRects['name']!.left;
+
+// --- Helpers from mz_table_tree_view_test.dart ---
+/// The keys off (review list 51: a table that edits takes the keys by
+/// default): a press edits at once, as these cases were written for.
+const _keysOff = MzTableNavigation.cells(focusMode: MzCellFocusMode.none);
+
+const _m2Collapsed = [
+  ('src', MzTreeNode(depth: 0, hasChildren: true, expanded: false)),
+  ('README', MzTreeNode(depth: 0, hasChildren: false, expanded: false)),
+];
+const _m2Expanded = [
+  ('src', MzTreeNode(depth: 0, hasChildren: true, expanded: true)),
+  ('b.dart', MzTreeNode(depth: 1, hasChildren: false, expanded: false)),
+  ('README', MzTreeNode(depth: 0, hasChildren: false, expanded: false)),
+];
