@@ -12,6 +12,7 @@ A collection of Dart and Flutter packages for building robust applications.
 | [mz_core](packages/mz_core/) | [![pub](https://img.shields.io/pub/v/mz_core.svg)](https://pub.dev/packages/mz_core) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_core)](https://codecov.io/gh/koiralapankaj7/mz) | Flutter utilities for state management, logging, collections, and rate limiting |
 | [mz_collection](packages/mz_collection/) | [![pub](https://img.shields.io/pub/v/mz_collection.svg)](https://pub.dev/packages/mz_collection) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_collection)](https://codecov.io/gh/koiralapankaj7/mz) | Pure Dart collection state management with filtering, sorting, grouping, and more |
 | [mz_lints](packages/mz_lints/) | [![pub](https://img.shields.io/pub/v/mz_lints.svg)](https://pub.dev/packages/mz_lints) | - | Custom Dart lint rules for Flutter apps |
+| [mz_table](packages/mz_table/) | [![pub](https://img.shields.io/pub/v/mz_table.svg)](https://pub.dev/packages/mz_table) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_table)](https://codecov.io/gh/koiralapankaj7/mz) | Virtualized enterprise data table for Flutter (`MzTable` & `MzSliverTable`) |
 
 ## Quick Start
 
@@ -63,6 +64,26 @@ dev_dependencies:
 analyzer:
   plugins:
     - mz_lints
+```
+
+### mz_table
+
+```yaml
+dependencies:
+  mz_table: ^0.1.0
+```
+
+```dart
+import 'package:mz_table/mz_table.dart';
+
+// Virtualized table over direct domain objects
+MzTable.builder(
+  rowCount: people.length,
+  rowKey: (row) => people[row].id,
+  columns: [
+    MzColumn(id: 'name', title: 'Name', text: (row) => people[row].name),
+  ],
+);
 ```
 
 ## Development

@@ -1,0 +1,542 @@
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:meta/meta.dart';
+import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
+import 'package:mz_table/src/columns/mz_column.dart';
+import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
+import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
+import 'package:mz_table/src/navigation/mz_table_keys.dart';
+import 'package:mz_table/src/selection/mz_cell_range.dart';
+import 'package:mz_table/src/table/mz_screen_pointer.dart';
+
+/// The clipboard of a table's keys (`MzTableClipboard`), mixed into the
+/// keys' State as `EditableTextState` mixes in its role parts: Ctrl/Cmd+C
+/// copies the acted range as tab separated text, Ctrl/Cmd+X cuts it,
+/// Ctrl/Cmd+V pastes a block from its top-left cell, Delete clears it.
+/// Each reports through the table's `MzTableClipboard` callbacks, from
+/// the input handler that asked.
+@internal
+mixin MzTableClipboardActions on State<MzTableKeys> {
+  // ---- What the keys give the clipboard role ------------------------------
+
+  /// Whether row [index] takes the focus (an enabled data row).
+  @protected
+  bool rowEnabled(int index);
+
+  /// The cursor's (row, column index), clamped where it is read, or null.
+  @protected
+  (int, int)? cursorAt();
+
+  /// Whether the selection takes cell ranges.
+  @protected
+  bool get cellsSelectable;
+
+  /// Whether cell selection holds multi-cell ranges.
+  @protected
+  bool get rangesSelectable;
+
+  /// Whether [column] is a feature column (row numbers, the checkbox, the
+  /// row drag handle): it holds no data.
+  @protected
+  bool isFeatureColumn(MzColumn column);
+
+  /// Reports the ranges when they differ from [before].
+  @protected
+  void reportRange(
+    List<MzCellRange> before, {
+    bool columns = false,
+    SelectionChangedCause cause = SelectionChangedCause.keyboard,
+  });
+
+  // ---- The clipboard ------------------------------------------------------
+
+  /// The range a copy, cut or clear acts on: the active range that shows,
+  /// else selected columns or cells, else the focused cell; in row focus
+  /// the focused row.
+  @protected
+  MzCellRange? actedRange() {
+    if (_activeCellRanges().firstOrNull case final first?) return first;
+    final at = cursorAt();
+    if (at == null || !widget.delegate.rowKindAt(at.$1).isRow) return null;
+    final leaves = widget.leaves;
+    if (widget.navigation?.focusMode == MzCellFocusMode.row) {
+      final first = leaves.indexWhere((c) => !isFeatureColumn(c));
+      final last = leaves.lastIndexWhere((c) => !isFeatureColumn(c));
+      if (first < 0) return null;
+      return MzCellRange(at.$1, leaves[first].id, at.$1, leaves[last].id);
+    }
+    return MzCellRange.cell(at.$1, leaves[at.$2].id);
+  }
+
+  /// Shown ranges from the cell range controller: the active rectangular
+  /// range, else selected whole columns (one range per contiguous run),
+  /// else individually selected cells (sorted in reading order).
+  List<MzCellRange> _activeCellRanges() {
+    final range = widget.controller.range;
+    final leaves = widget.leaves;
+    final shown = mzShownRanges(
+      range.ranges,
+      widget.delegate.rowCount,
+      widget.geometry,
+      widget.solvedColumns,
+    ).where((r) => r.rectIn(leaves, widget.plan.allLeaves) != null);
+    if (shown.lastOrNull case final last?) return [last];
+    final count = widget.delegate.rowCount;
+    if (count == 0 || leaves.isEmpty) return const [];
+    if (range.columns.isNotEmpty) {
+      final cols = [
+        for (var i = 0; i < leaves.length; i++)
+          if (range.columns.contains(leaves[i].id) &&
+              !isFeatureColumn(leaves[i]))
+            i,
+      ];
+      if (cols.isNotEmpty) {
+        return [
+          for (final (a, b) in _runs(cols))
+            MzCellRange(0, leaves[a].id, count - 1, leaves[b].id),
+        ];
+      }
+    }
+    if (range.cells.isNotEmpty) {
+      final colIndex = {
+        for (var i = 0; i < leaves.length; i++) leaves[i].id: i,
+      };
+      final picked =
+          <(int, int)>[
+            for (final (r, id) in range.cells)
+              if (r >= 0 && r < count && widget.delegate.rowKindAt(r).isRow)
+                if (colIndex[id] case final c? when !isFeatureColumn(leaves[c]))
+                  (r, c),
+          ]..sort(
+            (a, b) =>
+                a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2),
+          );
+      if (picked.isNotEmpty) {
+        return [for (final (r, c) in picked) MzCellRange.cell(r, leaves[c].id)];
+      }
+    }
+    return const [];
+  }
+
+  /// The cells of [ranges] (one rect of shown columns each, the rows of
+  /// one after another's — or side-by-side when every range spans the same
+  /// rows, as disjoint selected columns do), as text, without the feature
+  /// columns.
+  List<List<String>>? _gridOf(
+    List<MzCellRange> ranges, {
+    required bool headers,
+  }) {
+    final leaves = widget.leaves;
+    final rows = widget.delegate;
+    List<MzColumn> colsOf(MzCellRange range) {
+      final rect = range.rectIn(leaves, widget.plan.allLeaves);
+      if (rect == null) return const [];
+      return [
+        for (final c in leaves.sublist(rect.$3, rect.$4 + 1))
+          if (!isFeatureColumn(c)) c,
+      ];
+    }
+
+    List<int> rowsOf((int, int) span) => [
+      for (var r = span.$1; r <= span.$2 && r < rows.rowCount; r++)
+        if (rows.rowKindAt(r).isRow && rowEnabled(r)) r,
+    ];
+
+    if (ranges.length > 1 && ranges.every((r) => r.rows == ranges.first.rows)) {
+      final columns = [for (final r in ranges) ...colsOf(r)];
+      if (columns.isEmpty) return null;
+      final dataRows = rowsOf(ranges.first.rows);
+      final kept = _visibleCopyColumns(columns, dataRows);
+      return [
+        if (headers) [for (final c in kept) c.title ?? '${c.id}'],
+        for (final r in dataRows) [for (final c in kept) _cellCopyText(c, r)],
+      ];
+    }
+    List<MzColumn>? titles;
+    final grid = <List<String>>[];
+    for (final range in ranges) {
+      final columns = colsOf(range);
+      if (columns.isEmpty) continue;
+      final dataRows = rowsOf(range.rows);
+      final kept = _visibleCopyColumns(columns, dataRows);
+      titles ??= kept;
+      for (final r in dataRows) {
+        grid.add([for (final c in kept) _cellCopyText(c, r)]);
+      }
+    }
+    return titles == null
+        ? null
+        : [
+            if (headers) [for (final c in titles) c.title ?? '${c.id}'],
+            ...grid,
+          ];
+  }
+
+  /// Drops columns covered by a `columnSpan > 1` on every copied row (so
+  /// copying a single merged cell yields only its value, while mixed rows
+  /// keep column alignment with empty cells for covered positions).
+  List<MzColumn> _visibleCopyColumns(
+    List<MzColumn> columns,
+    List<int> dataRows,
+  ) {
+    final geometry = widget.geometry;
+    if (geometry == null || dataRows.isEmpty) return columns;
+    final solution = widget.solvedColumns;
+    final kept = [
+      for (final c in columns)
+        if (dataRows.any(
+          (r) => geometry.cellColumnOf(r, c.id, solution: solution) == c.id,
+        ))
+          c,
+    ];
+    return kept.isEmpty ? columns : kept;
+  }
+
+  String _cellCopyText(MzColumn column, int row) {
+    final geometry = widget.geometry;
+    if (geometry != null &&
+        geometry.cellColumnOf(row, column.id, solution: widget.solvedColumns) !=
+            column.id) {
+      return '';
+    }
+    final pending = widget.editing?.pending;
+    if (pending != null) {
+      final key = MzTableEditScope.identityOf(row, widget.delegate.rowKey(row));
+      if (pending[key] case final map? when map.containsKey(column.id)) {
+        final staged = map[column.id];
+        return column.format?.call(staged) ?? '${staged ?? ''}';
+      }
+    }
+    return mzCellText(column, row, itemIndexOf: widget.delegate.itemIndexOf) ??
+        '';
+  }
+
+  /// What a copy, cut or clear takes: the active cell/column ranges, else
+  /// the selected rows (`MzTableSelection.rows`, one range of the shown
+  /// columns per run of them), else the focused cell or row ([actedRange]).
+  @protected
+  List<MzCellRange> actedRanges() {
+    final active = _activeCellRanges();
+    if (active.isNotEmpty) return active;
+    final rows = _selectedRowRanges();
+    if (rows.isNotEmpty) return rows;
+    return switch (actedRange()) {
+      final range? => [range],
+      null => const [],
+    };
+  }
+
+  /// The selected rows as ranges of the shown columns, a range per run,
+  /// in row order ([_rangesOfKeys]). A disabled row is never selected, so
+  /// a run stops at one. All rows selected read no row but the disabled
+  /// ones' styles: the rows between those left out (O(left out), plus one
+  /// walk of the row styles when the app gives them; one range
+  /// `0..rowCount - 1` for none), as a cell range's select all is: a copy
+  /// reads the data rows' text ([_gridOf]), and the app skips the group
+  /// rows a clear or cut does not clear ([_rangesOf]).
+  List<MzCellRange> _selectedRowRanges() {
+    final selected = widget.selection?.selected;
+    final leaves = widget.leaves;
+    if (selected == null || selected.isEmpty || leaves.isEmpty) return const [];
+    final (first, last) = (leaves.first.id, leaves.last.id);
+    if (!selected.all) return _rangesOfKeys(selected.keys, first, last);
+    // The gaps between the rows left out: the keys left out, and the
+    // disabled rows, read only when the app styles rows (`MzRowStyle`).
+    final out = {
+      for (final r in _rangesOfKeys(selected.keys, first, last, all: true))
+        for (var i = r.rows.$1; i <= r.rows.$2; i++) i,
+      if (widget.style?.row != null)
+        for (var i = 0; i < widget.delegate.rowCount; i++)
+          ?(rowEnabled(i) ? null : i),
+    }.toList()..sort();
+    final ends = [-1, ...out, widget.delegate.rowCount];
+    return [
+      for (var i = 1; i < ends.length; i++)
+        if (ends[i] > ends[i - 1] + 1)
+          MzCellRange(ends[i - 1] + 1, first, ends[i] - 1, last),
+    ];
+  }
+
+  /// The data rows of [keys] (an unkeyed row's key is its index; the
+  /// enabled ones unless [all]) as they are now, as ranges from column
+  /// [first] to [last], one per run, in row order: each key found by the
+  /// delegate's key index (O(keys)); keys it cannot place in one walk of
+  /// the rows.
+  List<MzCellRange> _rangesOfKeys(
+    Iterable<Object> keys,
+    Object first,
+    Object last, {
+    bool all = false,
+  }) {
+    final rows = widget.delegate;
+    final count = rows.rowCount;
+    bool takes(int i, Object key) =>
+        rows.rowKindAt(i).isRow && (rows.rowKey(i) ?? i) == key;
+    final found = <int>[];
+    final unplaced = <Object>{};
+    var indexed = false;
+    for (final key in keys) {
+      final resolved = rows.indexOfRowKey(key);
+      if (resolved != null) indexed = true;
+      final at = resolved ?? (key is int ? key : null);
+      if (at != null && at >= 0 && at < count && takes(at, key)) {
+        if (all || rowEnabled(at)) found.add(at);
+      } else {
+        unplaced.add(key);
+      }
+    }
+    if (!indexed && unplaced.isNotEmpty) {
+      for (var i = 0; i < count && i < 8; i++) {
+        if (rows.rowKey(i) case final k?) {
+          indexed = rows.indexOfRowKey(k) == i;
+          break;
+        }
+      }
+      if (!indexed) {
+        for (var i = 0; i < count && unplaced.isNotEmpty; i++) {
+          if (rows.rowKindAt(i).isRow &&
+              unplaced.remove(rows.rowKey(i) ?? i) &&
+              (all || rowEnabled(i))) {
+            found.add(i);
+          }
+        }
+      }
+    }
+    return [for (final (a, b) in _runs(found)) MzCellRange(a, first, b, last)];
+  }
+
+  /// The runs of [rows] (first, last), in order (sorted here).
+  List<(int, int)> _runs(List<int> rows) {
+    final (runs, sorted) = (<(int, int)>[], rows..sort());
+    for (var i = 0, start = 0; i < sorted.length; i++) {
+      if (i + 1 < sorted.length && sorted[i + 1] == sorted[i] + 1) continue;
+      runs.add((sorted[start], sorted[i]));
+      start = i + 1;
+    }
+    return runs;
+  }
+
+  /// What a cut or clear reports of [range]: the range itself, widened
+  /// to its rect of shown columns and clamped to the rows (R21), read in
+  /// O(1), without the feature columns (they hold no data: a clear on one
+  /// clears nothing). The app skips the rows it does not
+  /// clear (disabled, group or special rows), as it applies the change:
+  /// select all and Delete read no row.
+  List<MzCellRange> _rangesOf(MzCellRange range) {
+    final leaves = widget.leaves;
+    final rect = range.rectIn(leaves, widget.plan.allLeaves);
+    if (rect == null) return const [];
+    final (top, bottom, c0, c1) = rect;
+    final data = [
+      for (var c = c0; c <= c1; c++)
+        if (!isFeatureColumn(leaves[c])) c,
+    ];
+    return [
+      for (final (a, b) in _runs(data))
+        MzCellRange(top, leaves[a].id, bottom, leaves[b].id),
+    ];
+  }
+
+  /// What the context menu's copy takes, opened on [row] (cell [column]):
+  /// the active range; the selected rows, when [row] is one of them; else
+  /// the cell it opened on, in cell focus, or its row.
+  @protected
+  List<MzCellRange> menuRanges(int row, Object? column) {
+    final active = _activeCellRanges();
+    if (active.isNotEmpty) return active;
+    final rows = widget.delegate;
+    if (row < 0 || row >= rows.rowCount) return const [];
+    final selected = widget.selection?.selected;
+    if (selected != null && selected.contains(rows.rowKey(row) ?? row)) {
+      return _selectedRowRanges();
+    }
+    final leaves = widget.leaves;
+    if (leaves.isEmpty || !rows.rowKindAt(row).isRow) return const [];
+    if (column != null &&
+        widget.navigation?.focusMode == MzCellFocusMode.cell) {
+      return [MzCellRange.cell(row, column)];
+    }
+    return [MzCellRange(row, leaves.first.id, row, leaves.last.id)];
+  }
+
+  /// Whether a copy (or a cut) has a clipboard and cells to act on, read
+  /// in O(1) (an action's `isEnabled`): selected rows, else [actedRange].
+  @protected
+  bool get canCopy =>
+      widget.clipboard != null &&
+      (!(widget.selection?.selected?.isEmpty ?? true) || actedRange() != null);
+
+  /// Copies [ranges] (what the keys act on when null) as tab separated
+  /// text ([headers]: with the column titles), as Ctrl/Cmd+C does.
+  @protected
+  Future<bool> copyCells({
+    bool headers = false,
+    List<MzCellRange>? ranges,
+  }) async {
+    final acted = ranges ?? actedRanges();
+    if (acted.isEmpty) return false;
+    final grid = _gridOf(
+      acted,
+      headers: headers || (widget.clipboard?.copyHeaders ?? false),
+    );
+    if (grid == null) return false;
+    try {
+      await Clipboard.setData(ClipboardData(text: mzToTsv(grid)));
+    } on PlatformException {
+      // The clipboard refused the text (no permission).
+      return false;
+    }
+    return true;
+  }
+
+  /// Copies what the keys act on, then reports it cut (else cleared).
+  /// The cut names the records it copied: their rows' pointers are taken
+  /// with the text, and the rows are found again as the clipboard answers
+  /// (the table's one search, `MzTableKeys.rowOf`; A7), as the paste finds
+  /// its cell (A9-2), so rows that move meanwhile do not move the cut onto
+  /// other records.
+  @protected
+  Future<void> cutCells() async {
+    final clipboard = widget.clipboard;
+    final acted = actedRanges();
+    if (clipboard == null || acted.isEmpty) return;
+    final grid = _gridOf(acted, headers: false);
+    if (grid == null) return;
+    final rows = widget.delegate;
+    final snapLeaves = widget.leaves;
+    final copied = [
+      for (final range in acted)
+        for (final cut in _rangesOf(range))
+          if (cut.rectIn(snapLeaves, widget.plan.allLeaves) case final rect?)
+            (
+              {
+                for (var c = rect.$3; c <= rect.$4; c++)
+                  if (!isFeatureColumn(snapLeaves[c])) snapLeaves[c].id,
+              },
+              [
+                for (var r = cut.rows.$1; r <= cut.rows.$2; r++)
+                  if (rows.rowKindAt(r).isRow) MzScreenPointer.at(rows, r),
+              ],
+            ),
+    ];
+    try {
+      await Clipboard.setData(ClipboardData(text: mzToTsv(grid)));
+    } on PlatformException {
+      // The clipboard refused the text (no permission): the cells keep it.
+      return;
+    }
+    if (!mounted) return;
+    final current = widget.clipboard;
+    if (current == null) return;
+    final live = widget.leaves;
+    final ranges = [
+      for (final (cols, at) in copied)
+        for (final (c0, c1) in _runs([
+          for (var i = 0; i < live.length; i++)
+            if (cols.contains(live[i].id) && !isFeatureColumn(live[i])) i,
+        ]))
+          for (final (a, b) in _runs([for (final p in at) ?widget.rowOf(p)]))
+            MzCellRange(a, live[c0].id, b, live[c1].id),
+    ];
+    if (ranges.isEmpty) return;
+    if (current.onCut case final onCut?) {
+      onCut(MzCellCut(ranges, grid));
+    } else {
+      current.onClear?.call(MzCellClear(ranges));
+    }
+  }
+
+  /// Reports what the keys act on cleared (Delete, Backspace).
+  @protected
+  void clearCells() {
+    final ranges = [for (final range in actedRanges()) ..._rangesOf(range)];
+    if (ranges.isEmpty) return;
+    widget.clipboard?.onClear?.call(MzCellClear(ranges));
+  }
+
+  /// Pastes the clipboard's block from the acted range's top-left cell:
+  /// the range grows to it, then the paste is reported. The cell is
+  /// found again by its row's key as the clipboard answers, as every
+  /// pointer is (A9-2): rows that moved meanwhile move it, a gone row ends
+  /// the paste, as `EditableText` pastes into its selection as it is then.
+  @protected
+  Future<void> pasteCells() async {
+    final asked = actedRange()?.rectIn(widget.leaves, widget.plan.allLeaves);
+    if (widget.clipboard?.onPaste == null || asked == null) return;
+    final (row, bottom, column, last) = asked;
+    final id = widget.leaves[column].id;
+    final at = MzScreenPointer.at(widget.delegate, row, column: id);
+    final String? text;
+    try {
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } on PlatformException {
+      return;
+    }
+    final onPaste = widget.clipboard?.onPaste;
+    if (!mounted || onPaste == null || text == null || text.isEmpty) return;
+    final leaves = widget.leaves;
+    var top = widget.rowOf(at);
+    var c0 = leaves.indexWhere((c) => c.id == id);
+    // A gone cell, or a feature column's, takes no paste.
+    if (top == null ||
+        top >= widget.delegate.rowCount ||
+        c0 < 0 ||
+        isFeatureColumn(leaves[c0])) {
+      return;
+    }
+    final lastTargetRow = math.min(
+      top + bottom - row,
+      widget.delegate.rowCount - 1,
+    );
+    while (top! <= lastTargetRow && !widget.delegate.rowKindAt(top).isRow) {
+      top++;
+    }
+    if (top > lastTargetRow) return;
+    final (geometry, solution) = (widget.geometry, widget.solvedColumns);
+    if (geometry?.cellColumnOf(top, leaves[c0].id, solution: solution)
+        case final start? when start != leaves[c0].id) {
+      final si = leaves.indexWhere((c) => c.id == start);
+      if (si >= 0 && !isFeatureColumn(leaves[si])) c0 = si;
+    }
+    final columnId = leaves[c0].id;
+    final rowKey = widget.delegate.rowKey(top);
+    final rawWidth = math.min(last - column, leaves.length - 1 - c0) + 1;
+    var singleMerged = geometry != null && bottom == row && rawWidth > 1;
+    for (var i = 1; singleMerged && i < rawWidth; i++) {
+      singleMerged =
+          geometry!.cellColumnOf(top, leaves[c0 + i].id, solution: solution) ==
+          columnId;
+    }
+    final parsed = mzParseTsv(text);
+    final (fillH, fillW) = (
+      lastTargetRow - top + 1,
+      singleMerged ? 1 : rawWidth,
+    );
+    final values = fillH * fillW <= 100000
+        ? mzFillRange(parsed, height: fillH, width: fillW)
+        : parsed;
+    if (values.isEmpty) return;
+    final width = values.fold(0, (most, line) => math.max(most, line.length));
+    final ranges = widget.controller.range;
+    final before = ranges.ranges.toList();
+    if (cellsSelectable &&
+        (rangesSelectable || (values.length == 1 && width == 1))) {
+      ranges.setRange(
+        MzCellRange(
+          top,
+          columnId,
+          math.min(top + values.length - 1, widget.delegate.rowCount - 1),
+          leaves[math.min(c0 + width - 1, leaves.length - 1)].id,
+        ),
+      );
+      if (!mounted) return;
+      reportRange(before);
+    }
+    if (!mounted || !widget.leaves.any((c) => c.id == columnId)) return;
+    widget.clipboard?.onPaste?.call(
+      MzCellPaste(row: top, rowKey: rowKey, column: columnId, values: values),
+    );
+  }
+}

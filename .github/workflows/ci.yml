@@ -11,256 +11,212 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Detect which packages have changes
+  # Dynamically detect changed packages under packages/*/
   changes:
     name: Detect Changes
     runs-on: ubuntu-latest
     outputs:
-      mz_core: ${{ steps.filter.outputs.mz_core }}
-      mz_collection: ${{ steps.filter.outputs.mz_collection }}
-      mz_lints: ${{ steps.filter.outputs.mz_lints }}
+      packages: ${{ steps.detect.outputs.packages }}
+      has_changes: ${{ steps.detect.outputs.has_changes }}
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0  # Required for paths-filter to compare commits
+          fetch-depth: 0
 
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          # For push events, compare with the previous commit
-          # For PR events, compare with the base branch
-          base: ${{ github.event_name == 'push' && github.event.before || '' }}
-          filters: |
-            mz_core:
-              - 'packages/mz_core/**'
-            mz_collection:
-              - 'packages/mz_collection/**'
-            mz_lints:
-              - 'packages/mz_lints/**'
-
-  # mz_core jobs
-  analyze-mz-core:
-    name: Analyze mz_core
-    needs: changes
-    if: needs.changes.outputs.mz_core == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Install Melos
-        run: dart pub global activate melos
-
-      - name: Bootstrap
-        run: melos bootstrap
-
-      - name: Analyze
-        run: melos run analyze
-
-      - name: Check Formatting
-        run: melos run format
-
-  test-mz-core:
-    name: Test mz_core
-    needs: changes
-    if: needs.changes.outputs.mz_core == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Install Melos
-        run: dart pub global activate melos
-
-      - name: Bootstrap
-        run: melos bootstrap
-
-      - name: Run Tests with Coverage
-        working-directory: packages/mz_core
-        run: flutter test --coverage
-
-      - name: Upload Coverage to Codecov
-        uses: codecov/codecov-action@v5
-        with:
-          files: packages/mz_core/coverage/lcov.info
-          flags: mz_core
-          token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false
-
-  # mz_collection jobs
-  analyze-mz-collection:
-    name: Analyze mz_collection
-    needs: changes
-    if: needs.changes.outputs.mz_collection == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup Dart
-        uses: dart-lang/setup-dart@v1
-        with:
-          sdk: "stable"
-
-      - name: Get dependencies
-        working-directory: packages/mz_collection
-        run: dart pub get --no-example
-
-      - name: Analyze
-        working-directory: packages/mz_collection
-        run: dart analyze --fatal-infos
-
-      - name: Check Formatting
-        working-directory: packages/mz_collection
-        run: dart format --set-exit-if-changed .
-
-  test-mz-collection:
-    name: Test mz_collection
-    needs: changes
-    if: needs.changes.outputs.mz_collection == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup Dart
-        uses: dart-lang/setup-dart@v1
-        with:
-          sdk: "stable"
-
-      - name: Get dependencies
-        working-directory: packages/mz_collection
-        run: dart pub get --no-example
-
-      - name: Run Tests with Coverage
-        working-directory: packages/mz_collection
+      - name: Detect changed packages
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
-          dart pub global activate coverage
-          dart test --coverage=coverage
-          dart pub global run coverage:format_coverage --lcov --in=coverage --out=coverage/lcov.info --report-on=lib
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess
+
+          event = os.environ["EVENT_NAME"]
+          if event == "pull_request":
+              base = os.environ["PR_BASE"]
+          else:
+              before = os.environ.get("PUSH_BEFORE", "")
+              base = before if before and set(before) != {"0"} else "HEAD~1"
+
+          try:
+              out = subprocess.check_output(
+                  ["git", "diff", "--name-only", base, "HEAD"],
+                  text=True,
+              )
+              changed_files = [l.strip() for l in out.splitlines() if l.strip()]
+          except subprocess.CalledProcessError:
+              changed_files = []
+
+          changed_pkgs = set()
+          for path in changed_files:
+              parts = path.split("/")
+              if len(parts) >= 2 and parts[0] == "packages":
+                  changed_pkgs.add(parts[1])
+
+          matrix = []
+          for pkg in sorted(changed_pkgs):
+              pubspec = pathlib.Path("packages") / pkg / "pubspec.yaml"
+              if not pubspec.is_file():
+                  continue
+              text = pubspec.read_text(encoding="utf-8")
+              is_flutter = bool(
+                  re.search(r"^\s*flutter\s*:", text, re.MULTILINE)
+              )
+              matrix.append({"name": pkg, "is_flutter": is_flutter})
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"packages={json.dumps(matrix)}\n")
+              f.write(f"has_changes={'true' if matrix else 'false'}\n")
+
+          print("Detected changed packages:", json.dumps(matrix))
+          PY
+
+  analyze:
+    name: Analyze ${{ matrix.package.name }}
+    needs: changes
+    if: needs.changes.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.changes.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Flutter
+        if: matrix.package.is_flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Setup Dart
+        if: ${{ !matrix.package.is_flutter }}
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: "stable"
+
+      - name: Get dependencies
+        working-directory: packages/${{ matrix.package.name }}
+        run: |
+          if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
+            flutter pub get --no-example
+          else
+            dart pub get --no-example
+          fi
+
+      - name: Analyze
+        working-directory: packages/${{ matrix.package.name }}
+        run: |
+          TARGETS=""
+          for d in lib test bin; do
+            if [ -d "$d" ]; then TARGETS="$TARGETS $d"; fi
+          done
+          if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
+            flutter analyze --no-pub --fatal-infos $TARGETS
+          else
+            dart analyze --fatal-infos $TARGETS
+          fi
+
+      - name: Check Formatting
+        working-directory: packages/${{ matrix.package.name }}
+        run: |
+          TARGETS=""
+          for d in lib test bin; do
+            if [ -d "$d" ]; then TARGETS="$TARGETS $d"; fi
+          done
+          if [ -n "$TARGETS" ]; then
+            dart format --output=none --set-exit-if-changed $TARGETS
+          fi
+
+  test:
+    name: Test ${{ matrix.package.name }}
+    needs: changes
+    if: needs.changes.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.changes.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Flutter
+        if: matrix.package.is_flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Setup Dart
+        if: ${{ !matrix.package.is_flutter }}
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: "stable"
+
+      - name: Get dependencies
+        working-directory: packages/${{ matrix.package.name }}
+        run: |
+          if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
+            flutter pub get --no-example
+          else
+            dart pub get --no-example
+          fi
+
+      - name: Run Tests with Coverage
+        working-directory: packages/${{ matrix.package.name }}
+        run: |
+          if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
+            flutter test --no-pub --coverage
+          else
+            dart pub global activate coverage
+            dart test --coverage=coverage
+            dart pub global run coverage:format_coverage \
+              --lcov --in=coverage --out=coverage/lcov.info --report-on=lib
+          fi
 
       - name: Upload Coverage to Codecov
         uses: codecov/codecov-action@v5
         with:
-          files: packages/mz_collection/coverage/lcov.info
-          flags: mz_collection
+          files: packages/${{ matrix.package.name }}/coverage/lcov.info
+          flags: ${{ matrix.package.name }}
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
 
-  # mz_lints jobs
-  analyze-mz-lints:
-    name: Analyze mz_lints
-    needs: changes
-    if: needs.changes.outputs.mz_lints == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup Dart
-        uses: dart-lang/setup-dart@v1
-        with:
-          sdk: "stable"
-
-      - name: Get dependencies
-        working-directory: packages/mz_lints
-        run: dart pub get
-
-      - name: Analyze
-        working-directory: packages/mz_lints
-        run: dart analyze --fatal-infos
-
-      - name: Check Formatting
-        working-directory: packages/mz_lints
-        run: dart format --set-exit-if-changed .
-
-  test-mz-lints:
-    name: Test mz_lints
-    needs: changes
-    if: needs.changes.outputs.mz_lints == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup Dart
-        uses: dart-lang/setup-dart@v1
-        with:
-          sdk: "stable"
-
-      - name: Get dependencies
-        working-directory: packages/mz_lints
-        run: dart pub get
-
-      - name: Run Tests
-        working-directory: packages/mz_lints
-        run: dart test
-
-  # Summary job - this is the only required check for branch protection
-  ci:
+  # Required status check for branch protection (context: "CI")
+  ci-status:
     name: CI
-    runs-on: ubuntu-latest
+    needs: [changes, analyze, test]
     if: always()
-    needs:
-      - changes
-      - analyze-mz-core
-      - test-mz-core
-      - analyze-mz-collection
-      - test-mz-collection
-      - analyze-mz-lints
-      - test-mz-lints
+    runs-on: ubuntu-latest
     steps:
       - name: Check CI status
         run: |
-          echo "Checking CI results..."
-          
-          # Helper function to check job result
           check_job() {
             local name=$1
             local result=$2
             local required=$3
-            
             if [ "$result" = "success" ]; then
               echo "✅ $name: passed"
               return 0
             elif [ "$result" = "skipped" ] && [ "$required" = "false" ]; then
-              echo "⏭️  $name: skipped (no changes)"
+              echo "⏭️  $name: skipped (no package changes)"
               return 0
-            elif [ "$result" = "failure" ]; then
-              echo "❌ $name: failed"
-              return 1
-            elif [ "$result" = "cancelled" ]; then
-              echo "⚠️  $name: cancelled"
-              return 1
             else
-              echo "❓ $name: $result"
-              return 0
+              echo "❌ $name: $result"
+              return 1
             fi
           }
-          
+
           FAILED=0
-          
-          # changes job is always required
           check_job "Detect Changes" "${{ needs.changes.result }}" "true" || FAILED=1
-          
-          # Package jobs are optional (may be skipped if no changes)
-          check_job "Analyze mz_core" "${{ needs.analyze-mz-core.result }}" "false" || FAILED=1
-          check_job "Test mz_core" "${{ needs.test-mz-core.result }}" "false" || FAILED=1
-          check_job "Analyze mz_collection" "${{ needs.analyze-mz-collection.result }}" "false" || FAILED=1
-          check_job "Test mz_collection" "${{ needs.test-mz-collection.result }}" "false" || FAILED=1
-          check_job "Analyze mz_lints" "${{ needs.analyze-mz-lints.result }}" "false" || FAILED=1
-          check_job "Test mz_lints" "${{ needs.test-mz-lints.result }}" "false" || FAILED=1
-          
-          echo ""
+          check_job "Analyze" "${{ needs.analyze.result }}" "false" || FAILED=1
+          check_job "Test" "${{ needs.test.result }}" "false" || FAILED=1
+
           if [ $FAILED -eq 0 ]; then
             echo "🎉 All CI checks passed!"
-            exit 0
           else
             echo "💥 Some CI checks failed!"
             exit 1

@@ -3,44 +3,62 @@ name: Release
 on:
   push:
     tags:
-      - "mz_core-v*"
-      - "mz_collection-v*"
-      - "mz_lints-v*"
+      - "*-v*"
 
 jobs:
   publish:
     name: Publish to pub.dev
     runs-on: ubuntu-latest
     permissions:
-      id-token: write # Required for authentication to pub.dev
+      id-token: write # Required for OIDC authentication to pub.dev
     steps:
       - uses: actions/checkout@v6
 
+      - name: Extract package metadata from tag
+        id: extract
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          PACKAGE_NAME="${TAG%-v*}"
+          VERSION="${TAG##*-v}"
+          PUBSPEC="packages/${PACKAGE_NAME}/pubspec.yaml"
+
+          if [ ! -f "$PUBSPEC" ]; then
+            echo "Skipping tag $TAG: $PUBSPEC not found"
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          IS_FLUTTER=$(grep -Eq '^[[:space:]]*flutter[[:space:]]*:' "$PUBSPEC" && echo "true" || echo "false")
+          echo "valid=true" >> "$GITHUB_OUTPUT"
+          echo "package_name=$PACKAGE_NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_flutter=$IS_FLUTTER" >> "$GITHUB_OUTPUT"
+          echo "Publishing $PACKAGE_NAME version $VERSION (flutter=$IS_FLUTTER)"
+
       - name: Setup Flutter
+        if: steps.extract.outputs.valid == 'true' && steps.extract.outputs.is_flutter == 'true'
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - name: Install Melos
-        run: dart pub global activate melos
-
-      - name: Bootstrap
-        run: melos bootstrap
-
-      - name: Extract package name from tag
-        id: extract
-        run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          PACKAGE_NAME="${TAG%%-v*}"
-          VERSION="${TAG##*-v}"
-          echo "package_name=$PACKAGE_NAME" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Publishing $PACKAGE_NAME version $VERSION"
-
       - name: Setup Dart for pub.dev authentication
+        if: steps.extract.outputs.valid == 'true'
         uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Get dependencies
+        if: steps.extract.outputs.valid == 'true'
+        working-directory: packages/${{ steps.extract.outputs.package_name }}
+        run: |
+          if [ "${{ steps.extract.outputs.is_flutter }}" = "true" ]; then
+            flutter pub get --no-example
+          else
+            dart pub get --no-example
+          fi
 
       - name: Publish ${{ steps.extract.outputs.package_name }}
+        if: steps.extract.outputs.valid == 'true'
         working-directory: packages/${{ steps.extract.outputs.package_name }}
         run: dart pub publish --force

@@ -1,0 +1,76 @@
+name: mz_table_example
+description: Feature gallery and offline playground for mz_table.
+publish_to: none
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.0"
+
+dependencies:
+  cupertino_icons: ^1.0.8
+  cupertino_ui: ^1.1.7
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+  mz_collection:
+    path: ../../mz_collection
+  mz_slivers: ^0.1.1
+  mz_table:
+    path: ../
+  syntax_highlight: ^0.4.0
+  web: ^1.1.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  leak_tracker: ^11.0.2
+  very_good_analysis: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  # The code view shows each page's real source; Flutter asset folders are
+  # not recursive, so every page folder is listed (a test checks this).
+  assets:
+    - lib/data/
+    - lib/pages/basics/
+    - lib/pages/cells/
+    - lib/pages/clipboard/
+    - lib/pages/columns/
+    - lib/pages/composition/
+    - lib/pages/data_loading/
+    - lib/pages/editing/
+    - lib/pages/filtering/
+    - lib/pages/grouping/
+    - lib/pages/i18n/
+    - lib/pages/keyboard/
+    - lib/pages/menus/
+    - lib/pages/performance/
+    - lib/pages/pinning/
+    - lib/pages/rows/
+    - lib/pages/selection/
+    - lib/pages/showcase/
+    - lib/pages/sorting/
+    - lib/pages/spans/
+    - lib/pages/theming/
+    - lib/pages/touch/
+    - lib/pages/tree/
+    - lib/pages/views/
+  fonts:
+    - family: TableBenchmarkRoboto
+      fonts:
+        - asset: assets/Roboto-Regular.ttf
+    # The real-world screens' type (Figma: Roboto Regular / Medium / Bold).
+    - family: ShowcaseRoboto
+      fonts:
+        - asset: assets/Roboto-Regular.ttf
+        - asset: assets/Roboto-Medium.ttf
+          weight: 500
+        - asset: assets/Roboto-Bold.ttf
+          weight: 700
+    # The code view's monospaced type (same Apache 2.0 licence as Roboto).
+    - family: GalleryMono
+      fonts:
+        - asset: assets/RobotoMono-Regular.ttf
+    # Flutter's engine also resolves its startup fallback by this default name.
+    - family: Roboto
+      fonts:
+        - asset: assets/Roboto-Regular.ttf

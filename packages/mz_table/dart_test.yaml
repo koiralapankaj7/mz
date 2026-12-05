@@ -1,0 +1,4 @@
+# Timing diagnostics, noisy outside a controlled machine. Exclude them
+# with `flutter test -x perf`.
+tags:
+  perf:

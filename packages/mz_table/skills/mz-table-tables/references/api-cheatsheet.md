@@ -1,0 +1,897 @@
+# API Cheatsheet (`package:mz_table`)
+
+Complete symbol-by-symbol reference for all **313 exported top-level symbols**
+across all three public barrels of `package:mz_table`:
+
+- `package:mz_table/mz_table.dart` — **303 symbols** (core table engine, features, columns, pinning, theming, tokens, and re-exported `mz_slivers` types)
+- `package:mz_table/material.dart` — **6 symbols** (Material theme bridge, slots, context menu, and pager)
+- `package:mz_table/extension.dart` — **4 symbols** (low-level text cache, foreground positioning, and cursor-row lookup)
+
+Topic guides:
+
+- [`columns-and-pinning.md`](columns-and-pinning.md) — columns, groups, types, widths, resize/reorder/hide/menu/panel, pinning & budgets
+- [`features-and-interaction.md`](features-and-interaction.md) — sorting, filtering, selection, navigation, editing, clipboard, grouping, tree, details, row reorder & swipe
+- [`scrolling-performance-theming.md`](scrolling-performance-theming.md) — `MzTable` vs `MzSliverTable`, delegates, controller, 120 FPS pacing, scrollbars, theme & Material
+- Companion skill `mz-table-customization` — custom cell painters, marks, custom editors, `MzTableRow.cells`, `MzTableSlots`, and `extension.dart`
+
+---
+
+## Core Tables, Delegates & Controllers (`package:mz_table/mz_table.dart`) (11)
+
+- **`MzDefaultTableController`** (`class MzDefaultTableController extends InheritedWidget`)
+  - Constructors: `MzDefaultTableController({required MzTableController? controller, required Object columnId, required Widget child, Key? key})`
+  - Properties: `MzTableController? get controller`, `Object get columnId`
+  - Methods: `MzTableController? maybeOf(BuildContext context, List<MzColumnNode> columns)`
+- **`MzSliverTable`** (`class MzSliverTable extends StatefulWidget`)
+  - Constructors: `MzSliverTable({required MzTableDelegate delegate, required List<MzColumnNode> columns, Key? key, ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})`; `MzSliverTable.builder({required int rowCount, required List<MzColumnNode> columns, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, Iterable<int>? Function(Object)? fitRows, MzTreeNode? Function(int)? treeAt, Object? dataVersion, Key? key, ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})`
+  - Properties: `contextMenuAnimationStyle`, `focusNode`, `columns`, `cellMarks`, `tooltips`, `columnHiding`, `columnMenu`, `columnReordering`, `columnResizing`, `mergedCells`, `rowDetails`, `rowReordering`, `rowSwiping`, `clipboard`, `controller`, `delegate`, `editing`, `filtering`, `footer`, `gestures`, `grouping`, `header`, `navigation`, `performance`, `pinning`, `placeholder`, `selection`, `sorting`, `style`, `tree`, `horizontalDetails`, `leadingAreaDetails`, `trailingAreaDetails`, `emptyBuilder`, `foregroundBuilder`, `contextMenuBuilder`, `autofocus`, `emptyHasScrollBody`, `mountOverFrames`, `itemExtentBuilder`, `estimatedGroupRowExtent`, `estimatedItemExtent`, `itemExtent`, `mountFrames`
+  - Methods: `MzCellFocusMode focusModeOf(BuildContext context)`; `MzColumnPlan planOf(BuildContext context)`; `MzColumnPlan? maybePlanOf(BuildContext context)`; `MzTableController? maybeControllerOf(BuildContext context)`; `ScrollPosition? horizontalPositionOf(BuildContext context)`
+- **`MzTable`** (`class MzTable extends StatelessWidget`)
+  - Constructors: `MzTable({required MzTableDelegate delegate, required List<MzColumnNode> columns, Key? key, ScrollableDetails verticalDetails = const ScrollableDetails.vertical(), ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, bool? primary, bool shrinkWrap = false, double? cacheExtent, Clip clipBehavior = Clip.hardEdge, DragStartBehavior dragStartBehavior = DragStartBehavior.start, ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior, String? restorationId, ScrollBehavior? scrollBehavior, HitTestBehavior hitTestBehavior = HitTestBehavior.opaque, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})`; `MzTable.builder({required int rowCount, required List<MzColumnNode> columns, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, Iterable<int>? Function(Object)? fitRows, MzTreeNode? Function(int)? treeAt, Object? dataVersion, Key? key, ScrollableDetails verticalDetails = const ScrollableDetails.vertical(), ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, bool? primary, bool shrinkWrap = false, double? cacheExtent, Clip clipBehavior = Clip.hardEdge, DragStartBehavior dragStartBehavior = DragStartBehavior.start, ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior, String? restorationId, ScrollBehavior? scrollBehavior, HitTestBehavior hitTestBehavior = HitTestBehavior.opaque, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})`
+  - Properties: `contextMenuAnimationStyle`, `clipBehavior`, `dragStartBehavior`, `focusNode`, `hitTestBehavior`, `columns`, `defaultShortcuts`, `cellMarks`, `tooltips`, `columnHiding`, `columnMenu`, `columnReordering`, `columnResizing`, `mergedCells`, `rowDetails`, `rowReordering`, `rowSwiping`, `clipboard`, `controller`, `delegate`, `editing`, `filtering`, `footer`, `gestures`, `grouping`, `header`, `navigation`, `performance`, `pinning`, `placeholder`, `selection`, `sorting`, `style`, `tree`, `scrollBehavior`, `keyboardDismissBehavior`, `verticalDetails`, `horizontalDetails`, `leadingAreaDetails`, `trailingAreaDetails`, `restorationId`, `emptyBuilder`, `foregroundBuilder`, `contextMenuBuilder`, `autofocus`, `emptyHasScrollBody`, `mountOverFrames`, `shrinkWrap`, `primary`, `itemExtentBuilder`, `cacheExtent`, `estimatedGroupRowExtent`, `estimatedItemExtent`, `itemExtent`
+  - Methods: `Map<ShortcutActivator, Intent> defaultShortcutsFor(TargetPlatform platform)`
+- **`MzTableBuilderDelegate`** (`class MzTableBuilderDelegate extends MzTableDelegate`)
+  - Constructors: `MzTableBuilderDelegate({required int rowCount, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, MzTableRowKind Function(int)? rowKindAt, int? Function(int)? groupRowOf, int? Function(int)? groupEndOf, MzTableGroup? Function(int)? groupAt, MzTreeNode? Function(int)? treeAt, Iterable<int>? Function(Object)? fitRows, Widget? Function(BuildContext, int, MzTableRowKind)? specialRowBuilder, int? itemRowCount, int Function(int)? itemIndexOf, Object? dataVersion})`
+  - Properties: `Object? get dataVersion`, `int get rowCount`, `int? get itemRowCount`
+  - Methods: `Iterable<int>? fitRows(Object columnId)`; `MzTableGroup? groupAt(int index)`; `MzTableRowKind rowKindAt(int index)`; `MzTreeNode? treeAt(int index)`; `Object? rowKey(int index)`; `Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)`; `int itemIndexOf(int index)`; `int? groupEndOf(int index)`; `int? groupRowOf(int index)`; `int? indexOfRowKey(Object key)`
+- **`MzTableController`** (`class MzTableController`)
+  - Constructors: `MzTableController()`
+  - Properties: `MzCellCursor get cursor`, `MzCellRangeController get range`, `MzEditDraft get draft`, `bool get hasClients`
+  - Methods: `Future<void> revealCell(int row, Object columnId, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})`; `TextEditingController filterDraft(Object columnId)`; `bool endEdit({bool cancel = false})`; `void didChangeRows(bool Function(MzTableVicinity) rowGone)`; `void dispose()`
+- **`MzTableDelegate`** (`abstract class MzTableDelegate`)
+  - Properties: `Object? get dataVersion`, `int get rowCount`, `int? get itemRowCount`
+  - Methods: `Iterable<int>? fitRows(Object columnId)`; `MzTableGroup? groupAt(int index)`; `MzTableRowKind rowKindAt(int index)`; `MzTreeNode? treeAt(int index)`; `Object? rowKey(int index)`; `Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)`; `int itemIndexOf(int index)`; `int? groupEndOf(int index)`; `int? groupRowOf(int index)`; `int? indexOfRowKey(Object key)`
+- **`MzTableItemExtentBuilder`** (`typedef`): `typedef MzTableItemExtentBuilder = double? Function(int)`
+- **`MzTablePerformance`** (`class MzTablePerformance with Diagnosticable`)
+  - Constructors: `MzTablePerformance({double columnCacheExtent = defaultColumnCacheExtent, MzMountPacing? pacing})`
+  - Properties: `MzMountPacing? get pacing`, `double get columnCacheExtent`, `double get defaultColumnCacheExtent`
+- **`MzTablePlaceholder`** (`class MzTablePlaceholder with Diagnosticable`)
+  - Constructors: `MzTablePlaceholder()`
+- **`MzTableRowKind`** (`final class MzTableRowKind`)
+  - Constructors: `MzTableRowKind.group({required int level})`; `MzTableRowKind.groupFooter({required int level})`
+  - Properties: `MzTableRowKind get custom`, `MzTableRowKind get placeholder`, `MzTableRowKind get row`, `bool get isGroup`, `bool get isGroupFooter`, `bool get isRow`, `int get level`
+- **`MzTableSpecialRowBuilder`** (`typedef`): `typedef MzTableSpecialRowBuilder = Widget? Function(BuildContext, int, MzTableRowKind)`
+
+---
+
+## Columns, Widths, Plan, Resize, Reorder, Hide, Menu & Panel (59)
+
+- **`MzAggregate`** (`class MzAggregate`)
+  - Properties: `MzAggregate get avg`, `MzAggregate get count`, `MzAggregate get max`, `MzAggregate get min`, `MzAggregate get sum`, `MzAggregateKind get kind`, `String get name`
+- **`MzAggregateKind`** (`enum MzAggregateKind`): values `avg, count, max, min, sum`
+- **`MzCellEditorBuilder`** (`typedef`): `typedef MzCellEditorBuilder = Widget Function(BuildContext, MzTableVicinity, MzEditDraft)`
+- **`MzCellMeasure`** (`final class MzCellMeasure`)
+  - Properties: `TextDirection get direction`, `TextScaler get scaler`, `TextStyle get style`
+  - Methods: `double text(String text, {TextStyle? style})`
+- **`MzCellMeasureCallback`** (`typedef`): `typedef MzCellMeasureCallback = double Function(MzCellMeasure, int)`
+- **`MzCellPaintCallback`** (`typedef`): `typedef MzCellPaintCallback = void Function(Canvas, Rect, int)`
+- **`MzColumn`** (`class MzColumn extends MzColumnNode`)
+  - Constructors: `MzColumn({Object? id, bool numeric = false, MzColumnWidth? width, MzColumnPin pin = MzColumnPin.none, Widget Function(BuildContext, MzTableVicinity)? cellBuilder, Widget Function(BuildContext)? headerBuilder, int? headerMaxLines, double? headerExtent, MzCellStyle? headerStyle, MzCellStyle? cellStyle, Set<MzColumnAction> actions = MzColumnAction.defaults, String Function(int)? text, TextSpan? Function(int)? richText, int? maxLines = 1, TextOverflow textOverflow = TextOverflow.ellipsis, bool? drivesHeight, bool maintainHeaderState = false, bool addRepaintBoundaries = true, void Function(Canvas, Rect, int)? paint, Listenable? repaint, double Function(MzCellMeasure, int)? measure, Object? Function(int)? value, MzAggregate? aggregate, String Function(Object?)? format, String? title, Object? Function(String)? parse, MzCellStyle? Function(int)? cellFormat, String? Function(int)? tooltip, String? headerTooltip, MzSortIconPosition? sortIconPosition, bool? overflowTooltip, String? Function(int)? noteOf, bool Function(int)? enabledOf, String? Function(BuildContext, int)? semanticsText, MzColumnGroupShow groupShow = MzColumnGroupShow.always, bool spanRows = false, bool Function(int, int)? spanRowsWhen, bool hidden = false, bool minimized = false, Object? data, int? rowNumberStart, BorderSide? divider, MzColumnType? type, Widget Function(BuildContext, MzTableVicinity, MzEditDraft)? editor, Object? Function(int, Object?)? validate, MzFilterInputKind? filterKind})`; `MzColumn.rowNumber({Object id = rowNumberId, int start = 1, MzColumnWidth width = const MzColumnWidth.fixed(48), MzColumnPin pin = MzColumnPin.leading, String? title = '#', MzCellStyle? cellStyle, MzCellStyle? headerStyle, Set<MzColumnAction> actions = const {}})`
+  - Properties: `textAlignment`, `headerAlignment`, `divider`, `repaint`, `aggregate`, `editorKind`, `cellFormat`, `cellStyle`, `headerStyle`, `groupShow`, `pin`, `type`, `width`, `filterKind`, `sortIconPosition`, `id`, `rowNumberId`, `editValue`, `parse`, `value`, `validate`, `data`, `actions`, `format`, `text`, `label`, `semanticsText`, `noteOf`, `tooltip`, `headerTooltip`, `title`, `textOverflow`, `richText`, `headerBuilder`, `cellBuilder`, `editor`, `enabledOf`, `spanRowsWhen`, `addRepaintBoundaries`, `drivesRowHeight`, `hidden`, `maintainHeaderState`, `minimized`, `numeric`, `spanRows`, `spansRows`, `drivesHeight`, `overflowTooltip`, `measure`, `headerExtent`, `headerMaxLines`, `maxLines`, `rowNumberStart`, `paint`
+  - Methods: `MzColumn copyWith({Object? id, bool? numeric, MzColumnWidth? width, MzColumnPin? pin, Widget Function(BuildContext, MzTableVicinity)? cellBuilder, Widget Function(BuildContext)? headerBuilder, int? headerMaxLines, double? headerExtent, MzCellStyle? headerStyle, MzCellStyle? cellStyle, Set<MzColumnAction>? actions, String Function(int)? text, TextSpan? Function(int)? richText, int? maxLines, TextOverflow? textOverflow, bool? drivesHeight, bool? maintainHeaderState, bool? addRepaintBoundaries, void Function(Canvas, Rect, int)? paint, Listenable? repaint, double Function(MzCellMeasure, int)? measure, Object? Function(int)? value, MzAggregate? aggregate, String Function(Object?)? format, String? title, Object? Function(String)? parse, MzCellStyle? Function(int)? cellFormat, String? Function(int)? tooltip, String? headerTooltip, MzSortIconPosition? sortIconPosition, bool? overflowTooltip, String? Function(int)? noteOf, bool Function(int)? enabledOf, String? Function(BuildContext, int)? semanticsText, MzColumnGroupShow? groupShow, bool? spanRows, bool Function(int, int)? spanRowsWhen, bool? hidden, bool? minimized, Object? data, int? rowNumberStart, BorderSide? divider, MzColumnType? type, Widget Function(BuildContext, MzTableVicinity, MzEditDraft)? editor, Object? Function(int, Object?)? validate, MzFilterInputKind? filterKind})`; `MzColumn withWidth(MzColumnWidth width)`; `String defaultFormat(Object? value)`
+- **`MzColumnAction`** (`enum MzColumnAction`): values `hide, menu, minimize, pin, reorder, resize, select`; static/extra: `Set<MzColumnAction> get defaults`
+- **`MzColumnCellBuilder`** (`typedef`): `typedef MzColumnCellBuilder = Widget Function(BuildContext, MzTableVicinity)`
+- **`MzColumnDragDetails`** (`final class MzColumnDragDetails`)
+  - Constructors: `MzColumnDragDetails({required MzColumn column, required int from, required Size size, required Widget child})`
+  - Properties: `MzColumn get column`, `Size get size`, `Widget get child`, `int get from`
+- **`MzColumnGroup`** (`class MzColumnGroup extends MzColumnNode`)
+  - Constructors: `MzColumnGroup({required Object id, required List<MzColumnNode> children, String? label, Widget Function(BuildContext)? headerBuilder, bool collapsible = false, bool expanded = true})`
+  - Properties: `List<MzColumnNode> get children`, `Object get id`, `String? get label`, `Widget Function(BuildContext)? get headerBuilder`, `bool get collapsible`, `bool get expanded`
+  - Methods: `MzColumnGroup withChildren(List<MzColumnNode> children)`
+- **`MzColumnGroupShow`** (`enum MzColumnGroupShow`): values `always, closed, open`
+- **`MzColumnHiding`** (`class MzColumnHiding with Diagnosticable`)
+  - Constructors: `MzColumnHiding({void Function(MzColumnHidingChange)? onChanged})`
+  - Properties: `void Function(MzColumnHidingChange)? get onChanged`
+- **`MzColumnHidingChange`** (`abstract class MzColumnHidingChange`)
+  - Constructors: `MzColumnHidingChange(List<Object> columnIds)`
+  - Properties: `List<Object> get columnIds`
+  - Methods: `List<MzColumnNode> applyTo(List<MzColumnNode> columns)`
+- **`MzColumnMenu`** (`class MzColumnMenu with Diagnosticable`)
+  - Constructors: `MzColumnMenu({List<List<MzColumnMenuItem>> Function(MzColumnMenuRequest, List<List<MzColumnMenuItem>>)? builder, bool filterDialog = false, MzValueChecklist? checklist, bool columnChooser = false})`
+  - Properties: `List<List<MzColumnMenuItem>> Function(MzColumnMenuRequest, List<List<MzColumnMenuItem>>)? get builder`, `MzValueChecklist? get checklist`, `bool get columnChooser`, `bool get filterDialog`
+- **`MzColumnMenuAction`** (`enum MzColumnMenuAction`): values `autoFit, autoFitAll, chooser, clearFilter, clearSort, custom, filter, group, hide, minimize, pinLeading, pinTrailing, pinUpToHere, sizeToFit, sortAscending, sortDescending, ungroup, unpin, unpinLeading`
+- **`MzColumnMenuBuilder`** (`typedef`): `typedef MzColumnMenuBuilder = List<List<MzColumnMenuItem>> Function(MzColumnMenuRequest, List<List<MzColumnMenuItem>>)`
+- **`MzColumnMenuDetails`** (`class MzColumnMenuDetails`)
+  - Constructors: `MzColumnMenuDetails({required MzColumn column, required Offset position, required List<List<MzColumnMenuItem>> sections, required void Function(MzColumnMenuItem) onChosen, required void Function() hide})`
+  - Properties: `List<List<MzColumnMenuItem>> get sections`, `MzColumn get column`, `Offset get position`, `void Function() get hide`, `void Function(MzColumnMenuItem) get onChosen`
+  - Methods: `void choose(MzColumnMenuItem item)`
+- **`MzColumnMenuItem`** (`class MzColumnMenuItem`)
+  - Constructors: `MzColumnMenuItem(MzColumnMenuAction action, String label, {bool enabled = true})`; `MzColumnMenuItem.custom(String label, {required FutureOr<void> Function() onSelected, bool enabled = true})`
+  - Properties: `FutureOr<void> Function()? get onSelected`, `MzColumnMenuAction get action`, `String get label`, `bool get enabled`
+- **`MzColumnMenuRequest`** (`class MzColumnMenuRequest`)
+  - Constructors: `MzColumnMenuRequest({required MzColumn column, required Offset position, required MzTableController controller})`
+  - Properties: `MzColumn get column`, `MzTableController get controller`, `Offset get position`
+- **`MzColumnMenuWidgetBuilder`** (`typedef`): `typedef MzColumnMenuWidgetBuilder = Widget Function(BuildContext, MzColumnMenuDetails)`
+- **`MzColumnMinimizeChange`** (`class MzColumnMinimizeChange extends MzColumnHidingChange`)
+  - Constructors: `MzColumnMinimizeChange(List<Object> columnIds, {required bool minimized})`
+  - Properties: `List<Object> get columnIds`, `bool get minimized`
+  - Methods: `List<MzColumnNode> applyTo(List<MzColumnNode> columns)`
+- **`MzColumnNode`** (`sealed class MzColumnNode`)
+- **`MzColumnPanel`** (`class MzColumnPanel extends StatelessWidget`)
+  - Constructors: `MzColumnPanel({required List<MzColumnNode> columns, Key? key, Widget Function(BuildContext, MzColumnPanelDetails)? builder, MzColumnHiding? hiding, MzTablePinning? pinning, MzColumnReordering? reordering, MzTableGrouping? grouping, void Function()? onClose})`
+  - Properties: `List<MzColumnNode> get columns`, `MzColumnHiding? get hiding`, `MzColumnReordering? get reordering`, `MzTableGrouping? get grouping`, `MzTablePinning? get pinning`, `Widget Function(BuildContext, MzColumnPanelDetails)? get builder`, `void Function()? get onClose`
+- **`MzColumnPanelBuilder`** (`typedef`): `typedef MzColumnPanelBuilder = Widget Function(BuildContext, MzColumnPanelDetails)`
+- **`MzColumnPanelDetails`** (`class MzColumnPanelDetails`)
+  - Constructors: `MzColumnPanelDetails({required String title, required List<MzColumn> columns, required bool Function(Object) isVisible, required void Function(Object, {required bool visible})? setVisible, required MzColumnPin Function(Object) pinOf, required void Function(Object, MzColumnPin)? setPin, required bool Function(Object) canMove, required void Function(Object, int) move, required bool Function(Object) canGroup, required bool Function(Object) isGrouped, required void Function(Object, {required bool grouped}) setGrouped, void Function()? onClose})`
+  - Properties: `columns`, `pinOf`, `title`, `canGroup`, `canMove`, `isGrouped`, `isVisible`, `onClose`, `setPin`, `move`, `setGrouped`, `setVisible`
+- **`MzColumnPlan`** (`class MzColumnPlan`)
+  - Constructors: `MzColumnPlan(List<MzColumnNode> columns, {MzTablePinning? pinning, double? Function(MzColumn)? fit})`
+  - Properties: `allLeaves`, `displayLeaves`, `leaves`, `columns`, `pinBudget`, `leadingScrollAreaExtent`, `trailingScrollAreaExtent`, `scrollAreaFit`, `leadingScrollAreaFit`, `trailingScrollAreaFit`, `pinning`, `spansRows`, `headerExtent`, `minimizedExtent`, `fit`
+  - Methods: `List<MzColumn> displayLeavesAt(double viewportWidth)`; `MzColumn? columnById(Object id)`; `MzColumnPin pinOf(MzColumn column)`; `MzColumnSolution solve(double viewportWidth)`; `Object? columnAtX(double dx, double width, {TextDirection textDirection = TextDirection.ltr, double scroll = 0, double leadingScrollAreaScroll = 0, double trailingScrollAreaScroll = 0})`; `bool isGroupExpanded(Object id)`; `bool isMinimized(Object id)`
+- **`MzColumnReorderBehavior`** (`enum MzColumnReorderBehavior`): values `all, sameGroup, sameSection`
+- **`MzColumnReorderEnd`** (`class MzColumnReorderEnd extends MzColumnReorderEvent`)
+  - Constructors: `MzColumnReorderEnd({required Object columnId, required int from, required int to, required MzColumnPin pin, required List<Object> order, bool cancelled = false})`
+  - Properties: `List<Object> get order`, `MzColumnPin get pin`, `Object get columnId`, `bool get cancelled`, `int get from`, `int get to`
+  - Methods: `List<MzColumnNode> applyTo(List<MzColumnNode> columns)`
+- **`MzColumnReorderEvent`** (`abstract class MzColumnReorderEvent`)
+  - Constructors: `MzColumnReorderEvent({required Object columnId, required int from, required int to, required MzColumnPin pin})`
+  - Properties: `MzColumnPin get pin`, `Object get columnId`, `int get from`, `int get to`
+- **`MzColumnReordering`** (`class MzColumnReordering with Diagnosticable`)
+  - Constructors: `MzColumnReordering({required void Function(MzColumnReorderEvent) onReorder, MzColumnReorderBehavior behavior = MzColumnReorderBehavior.sameSection, MzDragSourceMode sourceMode = MzDragSourceMode.ghost, bool displaceColumns = true, MzDropIndicator? dropIndicator, Widget Function(BuildContext, MzColumnDragDetails)? feedbackBuilder, AnimationStyle? animationStyle})`
+  - Properties: `AnimationStyle? get animationStyle`, `MzColumnReorderBehavior get behavior`, `MzDragSourceMode get sourceMode`, `MzDropIndicator? get dropIndicator`, `Widget Function(BuildContext, MzColumnDragDetails)? get feedbackBuilder`, `bool get displaceColumns`, `void Function(MzColumnReorderEvent) get onReorder`
+- **`MzColumnReorderStart`** (`class MzColumnReorderStart extends MzColumnReorderEvent`)
+  - Constructors: `MzColumnReorderStart({required Object columnId, required int from, required MzColumnPin pin})`
+  - Properties: `MzColumnPin get pin`, `Object get columnId`, `int get from`, `int get to`
+- **`MzColumnReorderUpdate`** (`class MzColumnReorderUpdate extends MzColumnReorderEvent`)
+  - Constructors: `MzColumnReorderUpdate({required Object columnId, required int from, required int to, required MzColumnPin pin})`
+  - Properties: `MzColumnPin get pin`, `Object get columnId`, `int get from`, `int get to`
+- **`MzColumnResizeEnd`** (`class MzColumnResizeEnd extends MzColumnResizeEvent`)
+  - Constructors: `MzColumnResizeEnd({required Object columnId, required Map<Object, double> widths, required MzColumnResizeReason reason, double leadingPinnedExtent = 0, double trailingPinnedExtent = 0, Offset? position, bool cancelled = false, double? bodyFloor})`
+  - Properties: `Map<Object, double> get widths`, `MzColumnResizeReason get reason`, `Object get columnId`, `Offset? get position`, `bool get cancelled`, `double get leadingPinnedExtent`, `double get trailingPinnedExtent`, `double? get bodyFloor`
+  - Methods: `List<MzColumnNode> applyTo(List<MzColumnNode> columns)`
+- **`MzColumnResizeEvent`** (`abstract class MzColumnResizeEvent`)
+  - Constructors: `MzColumnResizeEvent({required Object columnId, required Map<Object, double> widths, double leadingPinnedExtent = 0, double trailingPinnedExtent = 0, Offset? position})`
+  - Properties: `Map<Object, double> get widths`, `Object get columnId`, `Offset? get position`, `double get leadingPinnedExtent`, `double get trailingPinnedExtent`
+- **`MzColumnResizeReason`** (`enum MzColumnResizeReason`): values `drag, fit, keyboard, restore, semantics`
+- **`MzColumnResizeStart`** (`class MzColumnResizeStart extends MzColumnResizeEvent`)
+  - Constructors: `MzColumnResizeStart({required Object columnId, required Map<Object, double> widths, double leadingPinnedExtent = 0, double trailingPinnedExtent = 0, Offset? position})`
+  - Properties: `Map<Object, double> get widths`, `Object get columnId`, `Offset? get position`, `double get leadingPinnedExtent`, `double get trailingPinnedExtent`
+- **`MzColumnResizeThemeData`** (`class MzColumnResizeThemeData with Diagnosticable`)
+  - Constructors: `MzColumnResizeThemeData({MzResizeBehavior behavior = MzResizeBehavior.normal, MzResizeVicinity vicinity = MzResizeVicinity.column, double handleWidth = 12, double touchHandleWidth = 24, BorderSide? hoverIndicator, BorderSide? indicator})`
+  - Properties: `BorderSide? get hoverIndicator`, `BorderSide? get indicator`, `MzResizeBehavior get behavior`, `MzResizeVicinity get vicinity`, `double get handleWidth`, `double get touchHandleWidth`
+  - Methods: `MzColumnResizeThemeData copyWith({MzResizeBehavior? behavior, MzResizeVicinity? vicinity, double? handleWidth, double? touchHandleWidth, BorderSide? hoverIndicator, BorderSide? indicator})`
+- **`MzColumnResizeUpdate`** (`class MzColumnResizeUpdate extends MzColumnResizeEvent`)
+  - Constructors: `MzColumnResizeUpdate({required Object columnId, required Map<Object, double> widths, double leadingPinnedExtent = 0, double trailingPinnedExtent = 0, Offset? position})`
+  - Properties: `Map<Object, double> get widths`, `Object get columnId`, `Offset? get position`, `double get leadingPinnedExtent`, `double get trailingPinnedExtent`
+- **`MzColumnResizing`** (`class MzColumnResizing with Diagnosticable`)
+  - Constructors: `MzColumnResizing({required void Function(MzColumnResizeEvent) onResize, MzResizeBehavior? behavior, MzResizeVicinity? vicinity, bool Function(MzColumn)? canResize, bool fitOnDoubleTap = true, double keyboardStep = 16, MzColumnResizeThemeData theme = const MzColumnResizeThemeData()})`
+  - Properties: `MzColumnResizeThemeData get theme`, `MzResizeBehavior? get behavior`, `MzResizeVicinity? get vicinity`, `bool Function(MzColumn)? get canResize`, `bool get fitOnDoubleTap`, `double get keyboardStep`, `void Function(MzColumnResizeEvent) get onResize`
+  - Methods: `bool resizes(MzColumn column)`
+- **`MzColumnSolution`** (`class MzColumnSolution`)
+  - Properties: `bodyIds`, `leadingIds`, `trailingIds`, `cellStyleById`, `pinById`, `widthById`, `budgetMinimizedIds`, `leadingScrollAreaIds`, `regionEndIds`, `trailingScrollAreaIds`, `bodyContentWidth`, `leadingPinnedWidth`, `leadingScrollAreaContentWidth`, `leadingScrollAreaStart`, `leadingScrollAreaWidth`, `trailingPinnedWidth`, `trailingScrollAreaContentWidth`, `trailingScrollAreaStart`, `trailingScrollAreaWidth`, `viewportWidth`
+  - Methods: `(double, double)? spanOf(Object id, {double scroll = 0, double leadingScrollAreaScroll = 0, double trailingScrollAreaScroll = 0})`; `Object? columnAt(double x, {double scroll = 0, double leadingScrollAreaScroll = 0, double trailingScrollAreaScroll = 0})`; `double? bodyStartOf(Object id)`
+- **`MzColumnStyle`** (`class MzColumnStyle with Diagnosticable`)
+  - Constructors: `MzColumnStyle({WidgetStateProperty<MzRowDecoration?>? decoration, bool highlighted = false, void Function(PointerEnterEvent)? onEnter, void Function(PointerExitEvent)? onExit})`
+  - Properties: `WidgetStateProperty<MzRowDecoration?>? get decoration`, `bool get highlighted`, `void Function(PointerEnterEvent)? get onEnter`, `void Function(PointerExitEvent)? get onExit`
+- **`MzColumnStyleBuilder`** (`typedef`): `typedef MzColumnStyleBuilder = MzColumnStyle? Function(Object)`
+- **`MzColumnType`** (`class MzColumnType`)
+  - Constructors: `MzColumnType({MzColumnWidth? width, AlignmentGeometry? textAlignment, String Function(int)? text, Object? Function(int)? value, String Function(Object?)? format, Object? Function(String)? parse, String? Function(BuildContext, int)? semanticsText, Widget Function(BuildContext, MzTableVicinity, MzEditDraft)? editor, MzCellEditorKind? editorKind, Object? Function(Object?)? editValue, Object? Function(int, Object?)? validate, MzFilterInputKind? filterKind})`; `MzColumnType.boolean({required bool? Function(int) value, String checked = '\u2713', String unchecked = '', bool editable = false, MzCellEditorStyle? editorStyle, Object? Function(int, bool)? validate})`; `MzColumnType.date({required DateTime? Function(int) value, String Function(DateTime)? format, DateTime? Function(String)? parse, bool editable = false, MzCellEditorStyle? editorStyle, Object? Function(int, DateTime?)? validate, bool formatInEditor = false, DateTime? firstDate, DateTime? lastDate})`; `MzColumnType.number({required num? Function(int) value, int? decimals, String Function(num)? format, num? Function(String)? parse, String decimalSeparator = '.', String groupSeparator = ',', bool editable = false, MzCellEditorStyle? editorStyle, Object? Function(int, num?)? validate})`
+  - Properties: `textAlignment`, `editorKind`, `width`, `filterKind`, `editValue`, `parse`, `value`, `validate`, `format`, `text`, `semanticsText`, `editor`
+  - Methods: `DateTime? parseIsoDate(String text)`; `MzColumnType choice<V>({required V? Function(int) value, required List<V> options, String Function(V)? labelOf, bool editable = false, MzCellEditorStyle? editorStyle, Object? Function(int, V?)? validate})`; `String isoDate(DateTime date)`; `V? parseChoice<V>(String text, List<V> options, String Function(V) labelOf)`; `bool parseBoolean(String text, {String checked = '\u2713', String unchecked = '', Set<String> trueTexts = const {'true', 'yes', '1'}, Set<String> falseTexts = const {'false', 'no', '0'}})`; `num? parseNumber(String text, {String decimalSeparator = '.', String groupSeparator = ','})`
+- **`MzColumnVisibilityChange`** (`class MzColumnVisibilityChange extends MzColumnHidingChange`)
+  - Constructors: `MzColumnVisibilityChange(List<Object> columnIds, {required bool visible})`
+  - Properties: `List<Object> get columnIds`, `bool get visible`
+  - Methods: `List<MzColumnNode> applyTo(List<MzColumnNode> columns)`
+- **`MzColumnWidth`** (`sealed class MzColumnWidth`)
+  - Constructors: `MzColumnWidth.fit({double initial, int sampleSize, double padding, double minExtent, double maxExtent})`; `MzColumnWidth.fixed(double pixels)`; `MzColumnWidth.flex({num flex, double minExtent, double maxExtent})`; `MzColumnWidth.fraction(double fraction)`; `MzColumnWidth.resizable(double initial, {double minExtent, double maxExtent})`; `MzColumnWidth.span(List<MzColumnWidth> parts)`
+- **`MzFitColumnWidth`** (`final class MzFitColumnWidth extends MzColumnWidth`)
+  - Constructors: `MzFitColumnWidth({double initial = 80, int sampleSize = 100, double padding = 0, double minExtent = 0, double maxExtent = double.infinity})`
+  - Properties: `double get initial`, `double get maxExtent`, `double get minExtent`, `double get padding`, `int get sampleSize`
+  - Methods: `double clamp(double width)`
+- **`MzFitWidthOf`** (`typedef`): `typedef MzFitWidthOf = double? Function(MzColumn)`
+- **`MzFixedColumnWidth`** (`final class MzFixedColumnWidth extends MzColumnWidth`)
+  - Constructors: `MzFixedColumnWidth(double pixels)`
+  - Properties: `double get pixels`
+- **`MzFlexColumnWidth`** (`final class MzFlexColumnWidth extends MzColumnWidth`)
+  - Constructors: `MzFlexColumnWidth({num flex = 1, double minExtent = 0, double maxExtent = double.infinity})`
+  - Properties: `double get maxExtent`, `double get minExtent`, `num get flex`
+- **`MzFractionColumnWidth`** (`final class MzFractionColumnWidth extends MzColumnWidth`)
+  - Constructors: `MzFractionColumnWidth(double fraction)`
+  - Properties: `double get fraction`
+- **`MzResizableColumnWidth`** (`final class MzResizableColumnWidth extends MzColumnWidth`)
+  - Constructors: `MzResizableColumnWidth(double initial, {double minExtent = 0, double maxExtent = double.infinity})`
+  - Properties: `double get clampedInitial`, `double get initial`, `double get maxExtent`, `double get minExtent`
+- **`MzResizeBehavior`** (`enum MzResizeBehavior`): values `cascade, chain, normal, pushAndPull`
+- **`MzResizeVicinity`** (`enum MzResizeVicinity`): values `column, header`
+- **`MzRowSpanPredicate`** (`typedef`): `typedef MzRowSpanPredicate = bool Function(int, int)`
+- **`MzShowSideSheet`** (`typedef`): `typedef MzShowSideSheet = Future<void> Function(BuildContext, MzSideSheetDetails)`
+- **`MzSideSheetDetails`** (`class MzSideSheetDetails`)
+  - Constructors: `MzSideSheetDetails({required String title, required Widget Function(BuildContext, void Function()) builder})`
+  - Properties: `String get title`, `Widget Function(BuildContext, void Function()) get builder`
+- **`MzSpanColumnWidth`** (`final class MzSpanColumnWidth extends MzColumnWidth`)
+  - Constructors: `MzSpanColumnWidth(List<MzColumnWidth> parts)`
+  - Properties: `List<MzColumnWidth> get parts`
+  - Methods: `double resolve()`
+- **`showMzColumnPanel`** (`function`): `Future<void> showMzColumnPanel({required BuildContext context, required Widget Function(BuildContext, void Function()) builder})`
+
+---
+
+## Pinning, Budgets & Shadows (16)
+
+- **`MzColumnPin`** (`enum MzColumnPin`): values `leading, leadingScrollArea, leadingWhenScrolledPast, none, trailing, trailingScrollArea, trailingWhenScrolledPast`
+- **`MzColumnPinChange`** (`class MzColumnPinChange`)
+  - Constructors: `MzColumnPinChange(Map<Object, MzColumnPin> pins, {List<Object>? order})`
+  - Properties: `Iterable<Object> get columnIds`, `List<Object>? get order`, `Map<Object, MzColumnPin> get pins`
+  - Methods: `List<MzColumnNode> applyTo(List<MzColumnNode> columns)`
+- **`MzPinBudget`** (`class MzPinBudget with Diagnosticable`)
+  - Constructors: `MzPinBudget({MzPinExtent? maxLeading, MzPinExtent? maxTrailing, MzPinExtent? minBody, MzPinReleaseOrder order = const MzPinReleaseOrder.trailingFirst(), bool keepOutermost = true, bool minimizeFirst = false, bool collapsibleBody = false, double? bodyFloor})`
+  - Properties: `MzPinExtent? get maxLeading`, `MzPinExtent? get maxTrailing`, `MzPinExtent? get minBody`, `MzPinReleaseOrder get order`, `bool get collapsibleBody`, `bool get keepOutermost`, `bool get minimizeFirst`, `double? get bodyFloor`
+- **`MzPinExtent`** (`sealed class MzPinExtent`)
+  - Constructors: `MzPinExtent.fraction(double value)`; `MzPinExtent.pixels(double value)`; `MzPinExtent.resolveWith(double Function(double) resolve)`
+  - Methods: `double resolve(double viewportWidth)`
+- **`MzPinRelease`** (`enum MzPinRelease`): values `atEnd, slide`
+- **`MzPinReleaseOrder`** (`sealed class MzPinReleaseOrder`)
+  - Constructors: `MzPinReleaseOrder.custom(Object Function(List<Object>, List<Object>) pick)`; `MzPinReleaseOrder.leadingFirst()`; `MzPinReleaseOrder.priority(List<Object> ids, {MzPinReleaseOrder then})`; `MzPinReleaseOrder.trailingFirst()`
+  - Methods: `Object next(List<Object> leading, List<Object> trailing)`
+- **`MzPinReleasePicker`** (`typedef`): `typedef MzPinReleasePicker = Object Function(List<Object>, List<Object>)`
+- **`MzPinShadow`** (`class MzPinShadow with Diagnosticable`)
+  - Constructors: `MzPinShadow({Color color = const Color(0x33000000), double width = 6, double appearDistance = 12, MzPinShadowVisibility visibility = MzPinShadowVisibility.scrolledUnder, bool leading = true, bool trailing = true, bool scrollArea = false, void Function(Canvas, Rect, MzPinShadowSide, double, {required bool fadeRight})? painter})`
+  - Properties: `Color get color`, `MzPinShadow get none`, `MzPinShadowVisibility get visibility`, `bool get isVisible`, `bool get leading`, `bool get scrollArea`, `bool get trailing`, `double get appearDistance`, `double get width`, `void Function(Canvas, Rect, MzPinShadowSide, double, {required bool fadeRight})? get painter`
+  - Methods: `MzPinShadow copyWith({Color? color, double? width, double? appearDistance, MzPinShadowVisibility? visibility, bool? leading, bool? trailing, bool? scrollArea, void Function(Canvas, Rect, MzPinShadowSide, double, {required bool fadeRight})? painter})`; `MzPinShadow? lerp(MzPinShadow? a, MzPinShadow? b, double t)`
+- **`MzPinShadowSide`** (`enum MzPinShadowSide`): values `leading, trailing`
+- **`MzPinShadowVisibility`** (`enum MzPinShadowVisibility`): values `always, scrollable, scrolledUnder`
+- **`MzRowPin`** (`final class MzRowPin`)
+  - Constructors: `MzRowPin.leading({int level = 0})`; `MzRowPin.trailing({int level = 0})`
+  - Properties: `MzRowPin get none`, `bool get isLeading`, `bool get isPinned`, `bool get isTrailing`, `int get level`
+- **`MzRowPinBuilder`** (`typedef`): `typedef MzRowPinBuilder = MzRowPin? Function(int)`
+- **`MzScrollAreaFit`** (`enum MzScrollAreaFit`): values `content, extent`
+- **`MzSliverPinning`** (`class MzSliverPinning with Diagnosticable`)
+  - Constructors: `MzSliverPinning({MzPinRelease release = MzPinRelease.atEnd, bool clipRows = true})`
+  - Properties: `MzPinRelease get release`, `bool get clipRows`
+  - Methods: `MzSliverPinning copyWith({MzPinRelease? release, bool? clipRows})`
+- **`MzTablePinning`** (`class MzTablePinning with Diagnosticable`)
+  - Constructors: `MzTablePinning({int leadingRowCount = 0, int trailingRowCount = 0, MzRowPin? Function(int)? rowPin, MzPinBudget? budget, MzScrollAreaFit? fit, MzPinExtent? leadingExtent, MzPinExtent? trailingExtent, MzScrollAreaFit? leadingFit, MzScrollAreaFit? trailingFit, double? minimizedExtent, void Function(MzColumnPinChange)? onPinChanged})`
+  - Properties: `budget`, `leadingExtent`, `trailingExtent`, `rowPin`, `fit`, `leadingFit`, `trailingFit`, `minimizedExtent`, `leadingRowCount`, `trailingRowCount`, `onPinChanged`
+  - Methods: `MzTablePinning copyWith({int? leadingRowCount, int? trailingRowCount, MzRowPin? Function(int)? rowPin, MzPinBudget? budget, MzScrollAreaFit? fit, MzPinExtent? leadingExtent, MzPinExtent? trailingExtent, MzScrollAreaFit? leadingFit, MzScrollAreaFit? trailingFit, double? minimizedExtent, void Function(MzColumnPinChange)? onPinChanged})`
+- **`MzTablePinThemeData`** (`class MzTablePinThemeData with Diagnosticable`)
+  - Constructors: `MzTablePinThemeData({MzPinShadow? shadow, Color? fill, Color? minimizedFill})`
+  - Properties: `Color? get fill`, `Color? get minimizedFill`, `MzPinShadow? get shadow`
+  - Methods: `MzTablePinThemeData copyWith({MzPinShadow? shadow, Color? fill, Color? minimizedFill})`; `MzTablePinThemeData lerp(MzTablePinThemeData a, MzTablePinThemeData b, double t)`; `MzTablePinThemeData merge(MzTablePinThemeData? other)`
+
+---
+
+## Header, Footer & Status Bar (16)
+
+- **`MzBandLayout`** (`enum MzBandLayout`): values `levels, spanned`
+- **`MzColumnFoldChange`** (`class MzColumnFoldChange`)
+  - Constructors: `MzColumnFoldChange(Object groupId, {required bool expanded})`
+  - Properties: `Object get groupId`, `bool get expanded`
+  - Methods: `List<MzColumnNode> applyTo(List<MzColumnNode> columns)`
+- **`MzFooterCellBuilder`** (`typedef`): `typedef MzFooterCellBuilder = Widget? Function(BuildContext, MzColumn)`
+- **`MzHeaderCellBuilder`** (`typedef`): `typedef MzHeaderCellBuilder = Widget? Function(BuildContext, MzColumn)`
+- **`MzHeaderCellParts`** (`final class MzHeaderCellParts`)
+  - Constructors: `MzHeaderCellParts({required MzColumn column, required Widget label, required MzSortIconPosition sortIconPosition, required EdgeInsetsGeometry padding, required AlignmentGeometry alignment, MzSortOrder? sortOrder, int? sortIndex, bool filtered = false, Widget? sortIcon, Widget? filterIcon, Widget? menuButton, bool menuShown = false})`; `MzHeaderCellParts.of(BuildContext context, MzColumn column, {MzSortOrder? order, int? index, bool filtered = false, bool hovered = false, bool focused = false, Widget? menuButton, bool menuShown = false})`
+  - Properties: `alignment`, `padding`, `column`, `sortIconPosition`, `sortOrder`, `label`, `filterIcon`, `menuButton`, `sortIcon`, `filtered`, `menuShown`, `sortIndex`
+  - Methods: `MzHeaderCellParts copyWith({Widget? label, Widget? sortIcon, Widget? filterIcon, Widget? menuButton, MzSortIconPosition? sortIconPosition, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `Widget arrange({bool showMenuButton = false})`
+- **`MzHeaderCellState`** (`class MzHeaderCellState`)
+  - Constructors: `MzHeaderCellState({MzSortOrder? order, bool filtered = false, bool hovered = false, bool focused = false})`
+  - Properties: `MzSortOrder? get order`, `bool get filtered`, `bool get focused`, `bool get hovered`, `bool get sorted`
+- **`MzHeaderGroupCellBuilder`** (`typedef`): `typedef MzHeaderGroupCellBuilder = Widget? Function(BuildContext, MzColumnGroup)`
+- **`MzHeaderLabelStyle`** (`class MzHeaderLabelStyle with Diagnosticable`)
+  - Constructors: `MzHeaderLabelStyle({TextStyle? sorted, TextStyle? filtered, TextStyle? hovered, TextStyle? focused})`
+  - Properties: `TextStyle? get filtered`, `TextStyle? get focused`, `TextStyle? get hovered`, `TextStyle? get sorted`
+  - Methods: `MzHeaderLabelStyle copyWith({TextStyle? sorted, TextStyle? filtered, TextStyle? hovered, TextStyle? focused})`; `MzHeaderLabelStyle merge(MzHeaderLabelStyle? other)`; `MzHeaderLabelStyle? lerp(MzHeaderLabelStyle? a, MzHeaderLabelStyle? b, double t)`; `TextStyle? resolve(MzHeaderCellState state)`
+- **`MzHeaderPartsBuilder`** (`typedef`): `typedef MzHeaderPartsBuilder = Widget? Function(BuildContext, MzHeaderCellParts)`
+- **`MzRangeAggregate`** (`enum MzRangeAggregate`): values `average, count, max, min, sum`
+- **`MzRangeAggregates`** (`typedef`): `typedef MzRangeAggregates = Map<MzRangeAggregate, num> Function(MzCellRange)`
+- **`MzSortIconPosition`** (`enum MzSortIconPosition`): values `afterLabel, end, start`
+- **`MzStatusItem`** (`sealed class MzStatusItem`)
+  - Constructors: `MzStatusItem.custom(Widget Function(BuildContext) builder)`; `MzStatusItem.range({required Map<MzRangeAggregate, num> Function(MzCellRange) aggregates, String Function(num)? format})`; `MzStatusItem.rowCount()`; `MzStatusItem.selectedCount()`
+- **`MzTableFooter`** (`class MzTableFooter with Diagnosticable`)
+  - Constructors: `MzTableFooter({required Widget? Function(BuildContext, MzColumn) cellBuilder, double? height, MzRowDecoration? decoration})`; `MzTableFooter.totals({required Map<Object, Object?> totals, String? label, Object? labelColumn, double? height, MzRowDecoration? decoration})`
+  - Properties: `Map<Object, Object?>? get totals`, `MzRowDecoration? get decoration`, `Object? get labelColumn`, `String get defaultLabel`, `String? get label`, `Widget? Function(BuildContext, MzColumn)? get cellBuilder`, `double? get height`
+- **`MzTableHeader`** (`class MzTableHeader with Diagnosticable`)
+  - Constructors: `MzTableHeader({bool pinned = true, double? height, bool autoHeight = false, Widget? Function(BuildContext, MzColumn)? cellBuilder, Widget? Function(BuildContext, MzHeaderCellParts)? partsBuilder, Widget? Function(BuildContext, MzColumnGroup)? groupCellBuilder, MzTableSemanticsLabels? semanticsLabels, void Function(MzColumnFoldChange)? onFoldChanged, MzColumnIntent? Function(MzColumn)? onColumnTap, void Function(MzColumn)? onColumnDoubleTap, void Function(MzColumn)? onColumnLongPress, void Function(MzColumn, Offset)? onColumnSecondaryTap})`
+  - Properties: `onColumnTap`, `semanticsLabels`, `cellBuilder`, `groupCellBuilder`, `partsBuilder`, `autoHeight`, `pinned`, `height`, `onColumnDoubleTap`, `onColumnLongPress`, `onColumnSecondaryTap`, `onFoldChanged`
+- **`MzTableStatusBar`** (`class MzTableStatusBar extends StatelessWidget`)
+  - Constructors: `MzTableStatusBar({required MzTableController controller, required MzTableDelegate delegate, Key? key, List<MzStatusItem> items = const [MzStatusItem.rowCount(), MzStatusItem.selectedCount()], int? totalRows, int? selectedRowCount})`
+  - Properties: `List<MzStatusItem> get items`, `MzTableController get controller`, `MzTableDelegate get delegate`, `int? get selectedRowCount`, `int? get totalRows`
+
+---
+
+## Sorting & Filtering (13)
+
+- **`MzColumnFilterDetails`** (`class MzColumnFilterDetails`)
+  - Constructors: `MzColumnFilterDetails({required MzColumn column, required String title, required String query, required List<Object?>? values, required Set<Object?> checked, required String Function(Object?) format, required void Function(MzColumnFilterInput) onChanged, Map<Object?, int>? counts, MzValueChecklist? checklist})`; `MzColumnFilterDetails.of(MzColumnFilterField field, {required String title, MzValueChecklist? checklist, Map<Object?, int>? counts})`
+  - Properties: `List<Object?>? get values`, `Map<Object?, int>? get counts`, `MzColumn get column`, `MzValueChecklist? get checklist`, `Set<Object?> get checked`, `String Function(Object?) get format`, `String get query`, `String get title`, `void Function(MzColumnFilterInput) get onChanged`
+  - Methods: `List<MzValueChecklistEntry> entries(String blanksLabel)`; `MzColumnFilterInput inputOf(String query, Set<Object?> checked)`; `Set<Object?>? kept(List<MzValueChecklistEntry> entries, List<MzValueChecklistEntry> shown, Set<Object?> checked)`
+- **`MzColumnFilterField`** (`class MzColumnFilterField`)
+  - Constructors: `MzColumnFilterField({required MzColumn column, required MzFilterInputKind kind, required MzColumnFilterInput? input, required void Function(MzColumnFilterInput) onChanged, required List<Object?>? Function() values, required String label, bool invalid = false})`
+  - Properties: `List<Object?>? Function() get values`, `MzColumn get column`, `MzColumnFilterInput? get input`, `MzFilterInputKind get kind`, `String get label`, `bool get invalid`, `void Function(MzColumnFilterInput) get onChanged`
+- **`MzColumnFilterFieldBuilder`** (`typedef`): `typedef MzColumnFilterFieldBuilder = Widget? Function(BuildContext, MzColumnFilterField)`
+- **`MzColumnFilterInput`** (`final class MzColumnFilterInput`)
+  - Constructors: `MzColumnFilterInput({required Object columnId, String? text, Set<Object?>? values, Object? min, Object? max})`
+  - Properties: `Object get columnId`, `Object? get max`, `Object? get min`, `Set<Object?>? get values`, `String? get text`, `bool get isEmpty`
+- **`MzFilterChange`** (`class MzFilterChange`)
+  - Constructors: `MzFilterChange(MzColumnFilterInput input)`
+  - Properties: `MzColumnFilterInput get input`, `Object get columnId`
+  - Methods: `Map<Object, MzColumnFilterInput> applyTo(Map<Object, MzColumnFilterInput> inputs)`
+- **`MzFilterInputKind`** (`enum MzFilterInputKind`): values `boolean, date, none, number, set, text`
+- **`MzSortChange`** (`class MzSortChange`)
+  - Constructors: `MzSortChange({required Object columnId, required MzSortOrder? order, required List<MzSortKey> keys, bool additive = false})`
+  - Properties: `List<MzSortKey> get keys`, `MzSortOrder? get order`, `Object get columnId`, `bool get additive`
+- **`MzSortKey`** (`final class MzSortKey`)
+  - Constructors: `MzSortKey(Object columnId, [MzSortOrder order = MzSortOrder.ascending])`
+  - Properties: `MzSortOrder get order`, `Object get columnId`
+  - Methods: `MzSortKey withOrder(MzSortOrder order)`
+- **`MzSortOrder`** (`enum MzSortOrder`): values `ascending, descending`
+- **`MzTableFiltering`** (`class MzTableFiltering with Diagnosticable`)
+  - Constructors: `MzTableFiltering({void Function(MzFilterChange)? onChanged, bool filterRow = true, Map<Object, MzColumnFilterInput> inputs = const {}, Set<Object> invalid = const {}, MzFilterInputKind Function(MzColumn)? inputFor, List<Object?>? Function(MzColumn)? valuesFor, Map<Object?, int>? Function(MzColumn)? countsFor, Widget? Function(BuildContext, MzColumnFilterField)? inputBuilder, double? height})`
+  - Properties: `List<Object?>? Function(MzColumn)? get valuesFor`, `Map<Object, MzColumnFilterInput> get inputs`, `Map<Object?, int>? Function(MzColumn)? get countsFor`, `MzFilterInputKind Function(MzColumn)? get inputFor`, `Set<Object> get invalid`, `Widget? Function(BuildContext, MzColumnFilterField)? get inputBuilder`, `bool get filterRow`, `double? get height`, `void Function(MzFilterChange)? get onChanged`
+  - Methods: `MzFilterInputKind kindOf(MzColumn column)`; `bool isFiltered(Object id)`
+- **`MzTableSorting`** (`class MzTableSorting with Diagnosticable`)
+  - Constructors: `MzTableSorting({required List<MzSortKey> sortKeys, required void Function(MzSortChange) onSort, bool multiSort = true, bool triState = true, bool Function(MzColumn)? canSort})`
+  - Properties: `List<MzSortKey> get shownKeys`, `List<MzSortKey> get sortKeys`, `bool Function(MzColumn)? get canSort`, `bool get multiSort`, `bool get triState`, `void Function(MzSortChange) get onSort`
+  - Methods: `MzSortChange changeFor(Object id, {bool additive = false})`; `MzSortOrder? orderOf(Object id)`; `bool sorts(MzColumn column)`; `int? indexOf(Object id)`
+- **`MzValueChecklist`** (`class MzValueChecklist with Diagnosticable`)
+  - Constructors: `MzValueChecklist({int maxValues = 1000})`
+  - Properties: `int get maxValues`
+- **`MzValueChecklistEntry`** (`class MzValueChecklistEntry`)
+  - Constructors: `MzValueChecklistEntry(String label, List<Object?> values, int count)`
+  - Properties: `List<Object?> get values`, `String get label`, `int get count`
+  - Methods: `bool isChecked(Set<Object?> checked)`; `bool matches(String query)`
+
+---
+
+## Selection, Checkboxes, Ranges & Clipboard (16)
+
+- **`MzCellClear`** (`class MzCellClear`)
+  - Constructors: `MzCellClear(List<MzCellRange> ranges)`
+  - Properties: `List<MzCellRange> get ranges`
+- **`MzCellCut`** (`class MzCellCut`)
+  - Constructors: `MzCellCut(List<MzCellRange> ranges, List<List<String>> grid)`
+  - Properties: `List<List<String>> get grid`, `List<MzCellRange> get ranges`
+- **`MzCellPaste`** (`class MzCellPaste`)
+  - Constructors: `MzCellPaste({required int row, required Object column, required List<List<String>> values, Object? rowKey})`
+  - Properties: `List<List<String>> get values`, `Object get column`, `Object? get rowKey`, `int get row`
+- **`MzCellRange`** (`class MzCellRange`)
+  - Constructors: `MzCellRange(int anchorRow, Object anchorColumn, int focusRow, Object focusColumn)`; `MzCellRange.cell(int row, Object column)`
+  - Properties: `(int, int) get rows`, `Object get anchorColumn`, `Object get focusColumn`, `int get anchorRow`, `int get focusRow`, `int get lastRow`
+  - Methods: `(int, int, int, int)? rectIn(List<MzColumn> leaves, [List<MzColumn>? all])`; `MzCellRange withFocus(int row, Object column)`; `MzCellRange? clampTo(int rowCount)`
+- **`MzCellRangeChange`** (`class MzCellRangeChange`)
+  - Constructors: `MzCellRangeChange({required List<MzCellRange> ranges, required List<MzCellRange> widened, required Set<Object> columns, required SelectionChangedCause cause})`
+  - Properties: `List<MzCellRange> get ranges`, `List<MzCellRange> get widened`, `MzCellRange? get range`, `SelectionChangedCause get cause`, `Set<Object> get columns`
+- **`MzCellRangeController`** (`class MzCellRangeController extends ChangeNotifier`)
+  - Constructors: `MzCellRangeController()`
+  - Properties: `List<MzCellRange> get ranges`, `MzCellRange? get range`, `Set<(int, Object)> get cells`, `Set<Object> get columns`, `bool get isEmpty`
+  - Methods: `bool isCellSelected(int row, Object column)`; `bool isColumnSelected(Object id)`; `bool selectCell(int row, Object column, {bool? selected, MzSelectionMode mode = MzSelectionMode.multiple})`; `bool selectColumn(Object id, {bool? selected, MzSelectionMode mode = MzSelectionMode.multiple})`; `void clear()`; `void clearRanges()`; `void extendRange(int row, Object column)`; `void setRange(MzCellRange range)`; `void startRange(int row, Object column, {bool add = false})`
+- **`MzCheckboxColumn`** (`class MzCheckboxColumn with Diagnosticable`)
+  - Constructors: `MzCheckboxColumn({Object id = 'select', MzColumnWidth width = const MzColumnWidth.fixed(40), MzColumnPin pin = MzColumnPin.leading, int index = 0, String? title, MzCheckboxStyle? style, bool selectAll = true, String? selectAllLabel})`
+  - Properties: `MzCheckboxStyle? get style`, `MzColumnPin get pin`, `MzColumnWidth get width`, `Object get id`, `String? get selectAllLabel`, `String? get title`, `bool get selectAll`, `int get index`
+- **`MzCheckboxStyle`** (`class MzCheckboxStyle with Diagnosticable`)
+  - Constructors: `MzCheckboxStyle({double size = 16, double radius = 3, double borderWidth = 1.5, Color? activeColor, Color? checkColor, Color? borderColor})`
+  - Properties: `Color? get activeColor`, `Color? get borderColor`, `Color? get checkColor`, `double get borderWidth`, `double get radius`, `double get size`
+  - Methods: `MzCheckboxStyle copyWith({double? size, double? radius, double? borderWidth, Color? activeColor, Color? checkColor, Color? borderColor})`; `MzCheckboxStyle resolveFrom(MzCheckboxStyle? defaults)`; `MzCheckboxStyle? lerp(MzCheckboxStyle? a, MzCheckboxStyle? b, double t)`; `void paint(Canvas canvas, Rect rect, {required bool? value})`
+- **`mzFillRange`** (`function`): `List<List<String>> mzFillRange(List<List<String>> grid, {required int height, required int width})`
+- **`MzRowClickSelect`** (`enum MzRowClickSelect`): values `desktop, replace, toggle`
+- **`MzRowSelectionChange`** (`class MzRowSelectionChange`)
+  - Constructors: `MzRowSelectionChange({Iterable<Object> selected = const <Object>[], Iterable<Object> deselected = const <Object>[], bool only = false, Set<Object>? allExcept, MzSelectAllScope? scope, Object? group, SelectionChangedCause? cause})`
+  - Properties: `Iterable<Object> get deselected`, `Iterable<Object> get selected`, `MzSelectAllScope? get scope`, `Object? get group`, `SelectionChangedCause? get cause`, `Set<Object>? get allExcept`, `bool get only`
+  - Methods: `MzSelectedRows applyTo(MzSelectedRows rows, {Iterable<Object>? keys, bool Function(Object)? selectable})`
+- **`MzSelectAllScope`** (`enum MzSelectAllScope`): values `all, loaded`
+- **`MzSelectedRows`** (`class MzSelectedRows`)
+  - Constructors: `MzSelectedRows([Set<Object> keys = const {}])`; `MzSelectedRows.allExcept([Set<Object> keys = const {}])`
+  - Properties: `MzSelectedRows get none`, `Set<Object> get keys`, `bool get all`, `bool get isEmpty`
+  - Methods: `bool contains(Object key)`
+- **`MzSelectionMode`** (`enum MzSelectionMode`): values `multiple, none, single`
+- **`MzTableClipboard`** (`class MzTableClipboard with Diagnosticable`)
+  - Constructors: `MzTableClipboard({void Function(MzCellPaste)? onPaste, void Function(MzCellCut)? onCut, void Function(MzCellClear)? onClear, bool copyHeaders = false})`
+  - Properties: `bool get copyHeaders`, `bool get reportsCut`, `void Function(MzCellClear)? get onClear`, `void Function(MzCellCut)? get onCut`, `void Function(MzCellPaste)? get onPaste`
+- **`MzTableSelection`** (`class MzTableSelection with Diagnosticable`)
+  - Constructors: `MzTableSelection.cells({bool range = true, bool columns = false, MzSelectionMode mode = MzSelectionMode.multiple, void Function(MzCellRangeChange)? onRangeChanged})`; `MzTableSelection.columns({MzSelectionMode mode = MzSelectionMode.multiple, void Function(MzCellRangeChange)? onRangeChanged})`; `MzTableSelection.rows({required MzSelectedRows selected, void Function(MzRowSelectionChange)? onChanged, MzCheckboxColumn? checkboxColumn, MzSelectionMode mode = MzSelectionMode.multiple, MzRowClickSelect? selectOnTap = MzRowClickSelect.desktop, MzSelectAllScope selectAll = MzSelectAllScope.loaded, bool checkboxShiftRange = false, int? selectableRowCount, MzTableSelection? cells})`
+  - Properties: `checkboxColumn`, `selectOnTap`, `selectAll`, `selected`, `mode`, `cellSelection`, `cells`, `checkboxShiftRange`, `columns`, `columnsOnly`, `range`, `selectsCells`, `selectsRows`, `selectableRowCount`, `onRangeChanged`, `onChanged`
+
+---
+
+## Navigation, Cursor & Keyboard Intents (35)
+
+- **`MzActivateIntent`** (`final class MzActivateIntent extends MzTableIntent`)
+  - Constructors: `MzActivateIntent()`
+- **`MzCancelEditIntent`** (`final class MzCancelEditIntent extends MzTableIntent`)
+  - Constructors: `MzCancelEditIntent(MzTableVicinity cell)`
+  - Properties: `MzTableVicinity get cell`
+- **`MzCancelIntent`** (`final class MzCancelIntent extends MzTableIntent`)
+  - Constructors: `MzCancelIntent()`
+- **`MzCellActivate`** (`class MzCellActivate`)
+  - Constructors: `MzCellActivate({required int row, required Object column, Object? rowKey, SelectionChangedCause cause = SelectionChangedCause.keyboard})`
+  - Properties: `Object get column`, `Object? get rowKey`, `SelectionChangedCause get cause`, `int get row`
+- **`MzCellCursor`** (`class MzCellCursor extends ValueNotifier<MzCellPosition?>`)
+  - Constructors: `MzCellCursor([MzCellPosition? value])`
+  - Properties: `MzCellPosition? get value`
+  - Setters: `set value(MzCellPosition? value)`
+  - Methods: `void clear()`; `void focusCell(int row, Object? column, {Object? rowKey})`
+- **`MzCellFocusMode`** (`enum MzCellFocusMode`): values `cell, none, row`
+- **`MzCellPosition`** (`class MzCellPosition`)
+  - Constructors: `MzCellPosition({required int row, Object? rowKey, Object? column, bool active = false, bool byKeyboard = false})`; `MzCellPosition.header({required Object column, int level = 0, bool byKeyboard = false})`
+  - Properties: `Object? get column`, `Object? get rowKey`, `bool get active`, `bool get byKeyboard`, `bool get isHeader`, `int get headerLevel`, `int get row`
+  - Methods: `MzCellPosition copyWith({int? row, Object? rowKey, Object? column, bool? active, bool? byKeyboard})`; `bool isRow(int index, Object? key)`
+- **`MzClearIntent`** (`final class MzClearIntent extends MzTableIntent`)
+  - Constructors: `MzClearIntent()`
+- **`MzColumnIntent`** (`enum MzColumnIntent`): values `handled, select, sort`
+- **`MzCommitEditIntent`** (`final class MzCommitEditIntent extends MzTableIntent`)
+  - Constructors: `MzCommitEditIntent(MzTableVicinity cell, Object? input, MzCellEditEndReason reason, {bool picked = false})`
+  - Properties: `MzCellEditEndReason get reason`, `MzTableVicinity get cell`, `Object? get input`, `bool get picked`
+- **`MzContextMenuIntent`** (`final class MzContextMenuIntent extends MzTableIntent`)
+  - Constructors: `MzContextMenuIntent()`
+- **`MzCopyIntent`** (`final class MzCopyIntent extends MzTableIntent`)
+  - Constructors: `MzCopyIntent({bool includeHeaders = false})`
+  - Properties: `bool get includeHeaders`
+- **`MzCursorChange`** (`class MzCursorChange`)
+  - Constructors: `MzCursorChange({required int? row, required Object? column, required SelectionChangedCause cause, Object? rowKey})`
+  - Properties: `Object? get column`, `Object? get rowKey`, `SelectionChangedCause get cause`, `int? get row`
+- **`MzCursorPastEnd`** (`class MzCursorPastEnd`)
+  - Constructors: `MzCursorPastEnd({required int row, required Object column, Object? rowKey, SelectionChangedCause cause = SelectionChangedCause.keyboard})`
+  - Properties: `Object get column`, `Object? get rowKey`, `SelectionChangedCause get cause`, `int get row`
+- **`MzCutIntent`** (`final class MzCutIntent extends MzTableIntent`)
+  - Constructors: `MzCutIntent()`
+- **`MzEditCellIntent`** (`final class MzEditCellIntent extends MzTableIntent`)
+  - Constructors: `MzEditCellIntent({MzTableVicinity? cell})`
+  - Properties: `MzTableVicinity? get cell`
+- **`MzEditChangedIntent`** (`final class MzEditChangedIntent extends MzTableIntent`)
+  - Constructors: `MzEditChangedIntent(MzTableVicinity cell, TextEditingValue value)`
+  - Properties: `MzTableVicinity get cell`, `TextEditingValue get value`
+- **`MzExtendRangeIntent`** (`final class MzExtendRangeIntent extends MzTableIntent`)
+  - Constructors: `MzExtendRangeIntent(MzTableMove move)`
+  - Properties: `MzTableMove get move`
+- **`MzFillDownIntent`** (`final class MzFillDownIntent extends MzTableIntent`)
+  - Constructors: `MzFillDownIntent()`
+- **`MzFillRowIntent`** (`final class MzFillRowIntent extends MzTableIntent`)
+  - Constructors: `MzFillRowIntent({bool up = false})`
+  - Properties: `bool get up`
+- **`MzLeaveTableIntent`** (`final class MzLeaveTableIntent extends MzTableIntent`)
+  - Constructors: `MzLeaveTableIntent({bool forward = true})`
+  - Properties: `bool get forward`
+- **`MzMoveColumnIntent`** (`final class MzMoveColumnIntent extends MzTableIntent`)
+  - Constructors: `MzMoveColumnIntent({required bool left})`
+  - Properties: `bool get left`
+- **`MzMoveIntent`** (`final class MzMoveIntent extends MzTableIntent`)
+  - Constructors: `MzMoveIntent(MzTableMove move)`; `MzMoveIntent.extendingRange(MzTableMove move)`
+  - Properties: `MzTableMove get move`, `bool get extendsRange`
+- **`MzMoveRowIntent`** (`final class MzMoveRowIntent extends MzTableIntent`)
+  - Constructors: `MzMoveRowIntent(MzTableMove move)`
+  - Properties: `MzTableMove get move`
+- **`MzPasteIntent`** (`final class MzPasteIntent extends MzTableIntent`)
+  - Constructors: `MzPasteIntent()`
+- **`MzRedoIntent`** (`final class MzRedoIntent extends MzTableIntent`)
+  - Constructors: `MzRedoIntent()`
+- **`MzResizeColumnIntent`** (`final class MzResizeColumnIntent extends MzTableIntent`)
+  - Constructors: `MzResizeColumnIntent({required bool left})`
+  - Properties: `bool get left`
+- **`MzSelectAllIntent`** (`final class MzSelectAllIntent extends MzTableIntent`)
+  - Constructors: `MzSelectAllIntent()`
+- **`MzSelectColumnIntent`** (`final class MzSelectColumnIntent extends Intent`)
+  - Constructors: `MzSelectColumnIntent()`
+- **`MzTableIntent`** (`sealed class MzTableIntent extends Intent`)
+- **`MzTableMove`** (`enum MzTableMove`): values `down, firstRow, lastRow, left, leftEdge, nextCell, pageDown, pageUp, previousCell, right, rightEdge, rowEnd, rowStart, tableEnd, tableStart, up`
+- **`MzTableNavigation`** (`class MzTableNavigation with Diagnosticable`)
+  - Constructors: `MzTableNavigation.cells({bool Function(MzTableVicinity)? canActivate, MzCellFocusMode focusMode = MzCellFocusMode.cell, bool focusOnEntry = false, bool revealFocusedCells = true, bool handsFocusOn = true, bool header = true, bool Function()? focusAfterRows, void Function(MzCursorChange)? onCursorChanged, void Function(MzCursorPastEnd)? onCursorPastEnd, void Function(MzCellActivate)? onCellActivate, Map<ShortcutActivator, Intent>? shortcuts, Map<Type, Action<Intent>>? actions})`; `MzTableNavigation.rows({bool Function()? focusAfterRows, void Function(MzCursorChange)? onCursorChanged, void Function(MzCursorPastEnd)? onCursorPastEnd, void Function(MzCellActivate)? onCellActivate, bool focusOnEntry = false, bool handsFocusOn = true, bool header = true, Map<ShortcutActivator, Intent>? shortcuts, Map<Type, Action<Intent>>? actions})`
+  - Properties: `shortcuts`, `actions`, `focusMode`, `focusAfterRows`, `canActivate`, `focusOnEntry`, `handsFocusOn`, `header`, `revealFocusedCells`, `rows`, `onCellActivate`, `onCursorChanged`, `onCursorPastEnd`
+- **`MzToggleGroupIntent`** (`class MzToggleGroupIntent extends Intent`)
+  - Constructors: `MzToggleGroupIntent({required Object key, required int index, bool? expand})`
+  - Properties: `Object get key`, `bool? get expand`, `int get index`
+- **`MzToggleRowIntent`** (`final class MzToggleRowIntent extends MzTableIntent`)
+  - Constructors: `MzToggleRowIntent()`
+- **`MzUndoIntent`** (`final class MzUndoIntent extends MzTableIntent`)
+  - Constructors: `MzUndoIntent()`
+
+---
+
+## Inline Editing, Editors & Validation (26)
+
+- **`MzCellCheckboxEditor`** (`class MzCellCheckboxEditor extends StatefulWidget`)
+  - Constructors: `MzCellCheckboxEditor({required MzTableVicinity cell, required MzEditDraft draft, Key? key, MzCellEditorStyle? editorStyle})`
+  - Properties: `MzCellEditorStyle? get editorStyle`, `MzEditDraft get draft`, `MzTableVicinity get cell`
+- **`MzCellChoiceEditor`** (`class MzCellChoiceEditor<V> extends StatefulWidget`)
+  - Constructors: `MzCellChoiceEditor<V>({required MzTableVicinity cell, required MzEditDraft draft, required List<V> options, required String Function(Object?) labelOf, Key? key, MzCellEditorStyle? editorStyle})`
+  - Properties: `List<V> get options`, `MzCellEditorStyle? get editorStyle`, `MzEditDraft get draft`, `MzTableVicinity get cell`, `String Function(Object?) get labelOf`
+- **`MzCellDateEditor`** (`class MzCellDateEditor extends StatefulWidget`)
+  - Constructors: `MzCellDateEditor({required MzTableVicinity cell, required MzEditDraft draft, Key? key, DateTime? firstDate, DateTime? lastDate, MzCellEditorStyle? editorStyle})`
+  - Properties: `DateTime? get firstDate`, `DateTime? get lastDate`, `MzCellEditorStyle? get editorStyle`, `MzEditDraft get draft`, `MzTableVicinity get cell`
+- **`MzCellEditEnd`** (`class MzCellEditEnd extends MzCellEditEvent`)
+  - Constructors: `MzCellEditEnd({required int row, required Object? rowKey, required Object columnId, required Object? oldValue, required Object? value, required MzCellEditEndReason reason, MzValidation? validation})`
+  - Properties: `MzCellEditEndReason get reason`, `MzValidation? get validation`, `Object get columnId`, `Object get rowId`, `Object? get oldValue`, `Object? get rowKey`, `Object? get value`, `bool get cancelled`, `int get row`
+- **`MzCellEditEndReason`** (`enum MzCellEditEndReason`): values `arrow, enter, escape, focusLeft, tab, tap`
+- **`MzCellEditEvent`** (`abstract class MzCellEditEvent`)
+  - Constructors: `MzCellEditEvent({required int row, required Object? rowKey, required Object columnId})`
+  - Properties: `Object get columnId`, `Object get rowId`, `Object? get rowKey`, `int get row`
+- **`MzCellEditorKind`** (`enum MzCellEditorKind`): values `checkbox, choice, date, number, text`
+- **`MzCellEditorStyle`** (`class MzCellEditorStyle with Diagnosticable`)
+  - Constructors: `MzCellEditorStyle({TextStyle? textStyle, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment, EdgeInsetsGeometry? contentPadding, ShapeBorder? border, ShapeBorder? enabledBorder, ShapeBorder? focusedBorder, ShapeBorder? errorBorder, Color? fillColor})`; `MzCellEditorStyle.outlined({Color? color, Color? focusedColor, double width = 1, double radius = 4, EdgeInsetsGeometry? padding = const EdgeInsets.symmetric(horizontal: 4, vertical: 4), EdgeInsetsGeometry contentPadding = const EdgeInsets.symmetric(horizontal: 8, vertical: 8), Color? fillColor, TextStyle? textStyle})`
+  - Properties: `AlignmentGeometry? get alignment`, `Color? get fillColor`, `EdgeInsetsGeometry? get contentPadding`, `EdgeInsetsGeometry? get padding`, `ShapeBorder? get border`, `ShapeBorder? get enabledBorder`, `ShapeBorder? get errorBorder`, `ShapeBorder? get focusedBorder`, `TextStyle? get textStyle`
+  - Methods: `MzCellEditorStyle merge(MzCellEditorStyle? other)`; `MzCellEditorStyle? of(BuildContext context, MzCellEditorKind kind, [MzCellEditorStyle? own])`
+- **`MzCellEditorThemeData`** (`class MzCellEditorThemeData with Diagnosticable`)
+  - Constructors: `MzCellEditorThemeData({MzCellEditorStyle? all, MzCellEditorStyle? text, MzCellEditorStyle? number, MzCellEditorStyle? date, MzCellEditorStyle? choice, MzCellEditorStyle? checkbox})`
+  - Properties: `MzCellEditorStyle? get all`, `MzCellEditorStyle? get checkbox`, `MzCellEditorStyle? get choice`, `MzCellEditorStyle? get date`, `MzCellEditorStyle? get number`, `MzCellEditorStyle? get text`
+  - Methods: `MzCellEditorStyle? styleOf(MzCellEditorKind kind)`; `MzCellEditorThemeData merge(MzCellEditorThemeData? other)`
+- **`MzCellEditStart`** (`class MzCellEditStart extends MzCellEditEvent`)
+  - Constructors: `MzCellEditStart({required int row, required Object? rowKey, required Object columnId, required Object? value})`
+  - Properties: `Object get columnId`, `Object get rowId`, `Object? get rowKey`, `Object? get value`, `int get row`
+- **`MzCellEditUpdate`** (`class MzCellEditUpdate extends MzCellEditEvent`)
+  - Constructors: `MzCellEditUpdate({required int row, required Object? rowKey, required Object columnId, required TextEditingValue text})`
+  - Properties: `Object get columnId`, `Object get rowId`, `Object? get rowKey`, `TextEditingValue get text`, `int get row`
+- **`MzCellFill`** (`class MzCellFill`)
+  - Constructors: `MzCellFill({required MzCellRange source, required MzCellRange target})`
+  - Properties: `MzCellRange get source`, `MzCellRange get target`
+- **`MzCellTextEditor`** (`class MzCellTextEditor extends StatefulWidget`)
+  - Constructors: `MzCellTextEditor({required MzTableVicinity cell, required MzEditDraft draft, Key? key, MzCellEditorKind kind = MzCellEditorKind.text, TextInputType? keyboardType, List<TextInputFormatter>? inputFormatters, TextStyle? style, MzCellEditorStyle? editorStyle})`
+  - Properties: `List<TextInputFormatter>? get inputFormatters`, `MzCellEditorKind get kind`, `MzCellEditorStyle? get editorStyle`, `MzEditDraft get draft`, `MzTableVicinity get cell`, `TextInputType? get keyboardType`, `TextStyle? get style`
+- **`MzCellValidator`** (`typedef`): `typedef MzCellValidator = Object? Function(int, Object?)`
+- **`MzDeferredEditor`** (`class MzDeferredEditor extends StatefulWidget`)
+  - Constructors: `MzDeferredEditor({required Widget Function(BuildContext) display, required Widget Function(BuildContext, FocusNode) editor, Key? key, FocusNode? focusNode, bool enabled = true, MouseCursor? mouseCursor, void Function(bool)? onEditingChanged})`
+  - Properties: `FocusNode? get focusNode`, `MouseCursor? get mouseCursor`, `Widget Function(BuildContext) get display`, `Widget Function(BuildContext, FocusNode) get editor`, `bool get enabled`, `void Function(bool)? get onEditingChanged`
+- **`MzDeferredEditorBuilder`** (`typedef`): `typedef MzDeferredEditorBuilder = Widget Function(BuildContext, FocusNode)`
+- **`MzEditDraft`** (`class MzEditDraft extends ChangeNotifier`)
+  - Constructors: `MzEditDraft()`
+  - Properties: `MzTableVicinity? get cell`, `Object? get value`, `String? get error`, `String? get initialText`, `TextEditingController? get text`, `bool get entering`, `bool get moved`
+  - Setters: `set entering(bool value)`, `set error(String? value)`, `set value(Object? value)`
+  - Methods: `bool holds(MzTableVicinity cell)`; `bool isRow(int row, Object? rowKey)`; `void begin(MzTableVicinity cell, {Object? value, String? text, String? typed, bool moved = false})`; `void clear()`; `void dispose()`; `void notifyListeners()`
+- **`MzEditMode`** (`enum MzEditMode`): values `batch, cell, row`
+- **`MzEditRedo`** (`class MzEditRedo`)
+  - Constructors: `MzEditRedo()`
+- **`MzEditUndo`** (`class MzEditUndo`)
+  - Constructors: `MzEditUndo()`
+- **`MzRowEditEnd`** (`class MzRowEditEnd extends MzCellEditEvent`)
+  - Constructors: `MzRowEditEnd({required int row, required Object? rowKey, required Object columnId, required Map<Object, Object?> values, required MzCellEditEndReason reason, MzValidation? validation})`
+  - Properties: `Map<Object, Object?> get values`, `MzCellEditEndReason get reason`, `MzValidation? get validation`, `Object get columnId`, `Object get rowId`, `Object? get rowKey`, `bool get cancelled`, `int get row`
+- **`MzRowEditors`** (`enum MzRowEditors`): values `active, all`
+- **`MzRowValidator`** (`typedef`): `typedef MzRowValidator = Object? Function(int, Map<Object, Object?>)`
+- **`MzTableEditing`** (`class MzTableEditing with Diagnosticable`)
+  - Constructors: `MzTableEditing({Widget Function(BuildContext, MzTableVicinity, MzEditDraft)? Function(MzColumn)? editorFor, MzEditMode mode = MzEditMode.cell, MzRowEditors rowEditors = MzRowEditors.active, Object? Function(MzColumn, String)? parse, Object? Function(int, MzColumn, Object?)? validate, Object? Function(int, Map<Object, Object?>)? validateRow, void Function(MzCellEditEvent)? onEdit, Map<Object, Map<Object, Object?>> pending = const {}, Map<Object, Map<Object, MzValidation>> errors = const {}, void Function(MzCellFill)? onFill, void Function(MzEditUndo)? onUndo, void Function(MzEditRedo)? onRedo})`
+  - Properties: `errors`, `pending`, `mode`, `rowEditors`, `parse`, `validateRow`, `validate`, `editorFor`, `onEdit`, `onFill`, `onRedo`, `onUndo`
+- **`MzValidation`** (`final class MzValidation`)
+  - Constructors: `MzValidation(String message, MzValidationSeverity severity)`; `MzValidation.error(String message)`; `MzValidation.info(String message)`; `MzValidation.warning(String message)`
+  - Properties: `MzValidationSeverity get severity`, `String get message`, `bool get isError`
+  - Methods: `MzValidation? of(Object? result)`
+- **`MzValidationSeverity`** (`enum MzValidationSeverity`): values `error, info, warning`
+
+---
+
+## Grouping, Tree, Row Details, Reorder, Swipe, Gestures & Custom Rows (50)
+
+- **`MzDragSourceMode`** (`enum MzDragSourceMode`): values `ghost, hidden, original`
+- **`MzDropIndicator`** (`abstract class MzDropIndicator`)
+  - Methods: `void paint(Canvas canvas, Rect itemRect, MzDropEdge edge, AxisDirection axisDirection)`; `void paintAligned(Canvas canvas, Rect itemRect, MzDropEdge edge, AxisDirection axisDirection, double devicePixelRatio)`
+- **`MzExpansionChange`** (`class MzExpansionChange`)
+  - Constructors: `MzExpansionChange(Object key, {required bool expanded})`
+  - Properties: `Object get key`, `bool get expanded`
+  - Methods: `Set<Object> applyTo(Set<Object> keys)`
+- **`MzGroupChip`** (`class MzGroupChip extends StatelessWidget`)
+  - Constructors: `MzGroupChip({required MzGroupChipDetails details, Key? key})`
+  - Properties: `MzGroupChipDetails get details`
+- **`MzGroupChipBuilder`** (`typedef`): `typedef MzGroupChipBuilder = Widget Function(BuildContext, MzGroupChipDetails)`
+- **`MzGroupChipDetails`** (`class MzGroupChipDetails`)
+  - Constructors: `MzGroupChipDetails({required MzColumn column, required String label, void Function()? onRemove, String? removeTooltip})`
+  - Properties: `MzColumn get column`, `String get label`, `String? get removeTooltip`, `void Function()? get onRemove`
+- **`MzGroupDecoration`** (`class MzGroupDecoration with Diagnosticable`)
+  - Constructors: `MzGroupDecoration({Decoration? decoration, EdgeInsetsGeometry margin = EdgeInsets.zero, bool includeGroupRow = true, EdgeInsetsGeometry? rowInset, bool followsDrag = true, bool followsPin = false, BorderRadiusGeometry? rowRadius, bool lineUnderGroupRow = true, bool borderOnTop = true, Clip? clipBehavior})`; `MzGroupDecoration.card({Color? color, BorderSide? side, BorderRadiusGeometry borderRadius = const BorderRadius.all(Radius.circular(8)), List<BoxShadow>? shadows, EdgeInsetsGeometry margin = const EdgeInsets.symmetric(horizontal: 8), bool includeGroupRow = false, bool insetRows = true, bool clipRows = true, bool lineUnderGroupRow = true, bool followsDrag = true, bool followsPin = false, bool borderOnTop = true})`; `MzGroupDecoration.gutter({required Color color, double width = 40, double indent = 0, BorderSide side = BorderSide.none, bool includeGroupRow = true, bool insetRows = true, bool followsDrag = true, bool followsPin = false})`; `MzGroupDecoration.rail({required Color color, double width = 3, double indent = 0, bool includeGroupRow = true, EdgeInsetsGeometry? rowInset, bool followsDrag = true, bool followsPin = false, bool borderOnTop = true})`
+  - Properties: `BorderRadiusGeometry? get rowRadius`, `Clip? get clipBehavior`, `Decoration? get decoration`, `EdgeInsetsGeometry get margin`, `EdgeInsetsGeometry? get rowInset`, `bool get borderOnTop`, `bool get followsDrag`, `bool get followsPin`, `bool get includeGroupRow`, `bool get lineUnderGroupRow`
+- **`MzGroupDecorationBuilder`** (`typedef`): `typedef MzGroupDecorationBuilder = MzGroupDecoration? Function(MzTableGroup)`
+- **`MzGroupingChange`** (`class MzGroupingChange`)
+  - Constructors: `MzGroupingChange(List<Object> columnIds)`
+  - Properties: `List<Object> get columnIds`
+- **`MzGroupSpacingBuilder`** (`typedef`): `typedef MzGroupSpacingBuilder = MzSectionSpacing? Function(MzTableGroup)`
+- **`MzHighlightDropIndicator`** (`class MzHighlightDropIndicator extends MzDropIndicator`)
+  - Constructors: `MzHighlightDropIndicator({Color color = const Color(0x331565C0)})`
+  - Properties: `Color get color`
+  - Methods: `void paint(Canvas canvas, Rect itemRect, MzDropEdge edge, AxisDirection axisDirection)`; `void paintAligned(Canvas canvas, Rect itemRect, MzDropEdge edge, AxisDirection axisDirection, double devicePixelRatio)`
+- **`MzLineDropIndicator`** (`class MzLineDropIndicator extends MzDropIndicator`)
+  - Constructors: `MzLineDropIndicator({Color color = const Color(0xFF1565C0), double thickness = 2})`
+  - Properties: `Color get color`, `double get thickness`
+  - Methods: `void paint(Canvas canvas, Rect itemRect, MzDropEdge edge, AxisDirection axisDirection)`; `void paintAligned(Canvas canvas, Rect itemRect, MzDropEdge edge, AxisDirection axisDirection, double devicePixelRatio)`
+- **`MzRowDecoration`** (`class MzRowDecoration with Diagnosticable`)
+  - Constructors: `MzRowDecoration({Color? color, Gradient? gradient, BoxBorder? border, BorderRadiusGeometry? borderRadius, MzRowDecorationScope scope = const MzRowDecorationScope.full(), BlendMode? blendMode})`
+  - Properties: `BlendMode? get blendMode`, `BorderRadiusGeometry? get borderRadius`, `BoxBorder? get border`, `Color? get color`, `Gradient? get gradient`, `MzRowDecorationScope get scope`, `bool get hasPaint`
+  - Methods: `MzRowDecoration copyWith({Color? color, Gradient? gradient, BoxBorder? border, BorderRadiusGeometry? borderRadius, MzRowDecorationScope? scope, BlendMode? blendMode})`; `MzRowDecoration? lerp(MzRowDecoration? a, MzRowDecoration? b, double t)`
+- **`MzRowDecorationScope`** (`sealed class MzRowDecorationScope`)
+  - Constructors: `MzRowDecorationScope.bodyOnly()`; `MzRowDecorationScope.cellRange({required int start, required int end})`; `MzRowDecorationScope.full()`
+- **`MzRowDetails`** (`class MzRowDetails with Diagnosticable`)
+  - Constructors: `MzRowDetails({required Widget Function(BuildContext, int) builder, Set<Object> expanded = const {}, void Function(MzExpansionChange)? onExpansionChanged, Object? toggleColumn})`
+  - Properties: `Object? get toggleColumn`, `Set<Object> get expanded`, `Widget Function(BuildContext, int) get builder`, `void Function(MzExpansionChange)? get onExpansionChanged`
+- **`MzRowDetailsBuilder`** (`typedef`): `typedef MzRowDetailsBuilder = Widget Function(BuildContext, int)`
+- **`MzRowDragDetails`** (`final class MzRowDragDetails`)
+  - Constructors: `MzRowDragDetails({required int index, required List<int> indexes, required Widget child, required Animation<double> animation, MzTableGroup? group})`
+  - Properties: `Animation<double> get animation`, `List<int> get indexes`, `MzTableGroup? get group`, `Widget get child`, `int get index`
+- **`MzRowDragHandle`** (`class MzRowDragHandle extends StatelessWidget`)
+  - Constructors: `MzRowDragHandle({required Widget child, Key? key, MouseCursor? cursor})`
+  - Properties: `MouseCursor? get cursor`, `Widget get child`
+- **`MzRowMove`** (`final class MzRowMove`)
+  - Constructors: `MzRowMove({required List<int> indexes, required Iterable<Object> keys, required int insertIndex, required int toIndex, bool into = false, Iterable<MzTableGroup?> fromGroups = const [], List<MzTableGroup> toGroupPath = const [], MzTableGroup? group, MzRowNeighbour? before, MzRowNeighbour? after})`
+  - Properties: `fromGroups`, `keys`, `toGroupPath`, `indexes`, `after`, `before`, `group`, `toGroup`, `toGroupKey`, `fromGroupKeys`, `changesGroup`, `into`, `isGroupMove`, `count`, `insertIndex`, `toIndex`
+- **`MzRowNeighbour`** (`final class MzRowNeighbour`)
+  - Constructors: `MzRowNeighbour({required int index, required MzTableRowKind kind, Object? key, MzTableGroup? group})`
+  - Properties: `MzTableGroup? get group`, `MzTableRowKind get kind`, `Object? get key`, `int get depth`, `int get index`
+- **`MzRowPickup`** (`enum MzRowPickup`): values `drag, handle, longPress`
+- **`MzRowReorderEnd`** (`class MzRowReorderEnd extends MzRowReorderEvent`)
+  - Constructors: `MzRowReorderEnd({required Object rowKey, required int from, required int to, MzTableGroup? group, MzRowMove? move, bool cancelled = false})`
+  - Properties: `MzRowMove? get move`, `MzTableGroup? get group`, `Object get rowKey`, `bool get cancelled`, `int get from`, `int get to`
+  - Methods: `List<E> applyTo<E>(List<E> rows)`
+- **`MzRowReorderEvent`** (`abstract class MzRowReorderEvent`)
+  - Constructors: `MzRowReorderEvent({required Object rowKey, required int from, required int to, MzTableGroup? group})`
+  - Properties: `MzTableGroup? get group`, `Object get rowKey`, `int get from`, `int get to`
+- **`MzRowReordering`** (`class MzRowReordering with Diagnosticable`)
+  - Constructors: `MzRowReordering({void Function(MzRowReorderEvent)? onReorder, MzRowPickup? pickup, bool showHandleColumn = true, bool Function(int, MzTableRowKind)? canDrag, bool Function(MzRowMove)? canDrop, List<int> Function(int)? dragItems, Widget Function(BuildContext, MzRowDragDetails)? feedbackBuilder, MzDropIndicator? dropIndicator, MzDropIndicator? groupDropIndicator, bool dropOntoGroups = true, MzDragSourceMode sourceMode = MzDragSourceMode.hidden, bool displaceRows = true})`
+  - Properties: `dragItems`, `sourceMode`, `dropIndicator`, `groupDropIndicator`, `pickup`, `handleColumnId`, `feedbackBuilder`, `canDrop`, `canDrag`, `displaceRows`, `dropOntoGroups`, `showHandleColumn`, `onReorder`
+- **`MzRowReorderStart`** (`class MzRowReorderStart extends MzRowReorderEvent`)
+  - Constructors: `MzRowReorderStart({required Object rowKey, required int from, MzTableGroup? group})`
+  - Properties: `MzTableGroup? get group`, `Object get rowKey`, `int get from`, `int get to`
+- **`MzRowReorderUpdate`** (`class MzRowReorderUpdate extends MzRowReorderEvent`)
+  - Constructors: `MzRowReorderUpdate({required Object rowKey, required int from, required int to, MzTableGroup? group})`
+  - Properties: `MzTableGroup? get group`, `Object get rowKey`, `int get from`, `int get to`
+- **`MzRowStyle`** (`class MzRowStyle with Diagnosticable`)
+  - Constructors: `MzRowStyle({WidgetStateProperty<MzRowDecoration?>? decoration, WidgetStateProperty<MzRowDecoration?>? overlay, WidgetStateProperty<TextStyle?>? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, void Function(PointerEnterEvent)? onEnter, void Function(PointerExitEvent)? onExit, bool enabled = true, bool highlighted = false})`
+  - Properties: `EdgeInsetsGeometry? get padding`, `MouseCursor? get cursor`, `WidgetStateProperty<MzRowDecoration?>? get decoration`, `WidgetStateProperty<MzRowDecoration?>? get overlay`, `WidgetStateProperty<TextStyle?>? get textStyle`, `bool get enabled`, `bool get highlighted`, `void Function(PointerEnterEvent)? get onEnter`, `void Function(PointerExitEvent)? get onExit`
+  - Methods: `MzRowStyle copyWith({WidgetStateProperty<MzRowDecoration?>? decoration, WidgetStateProperty<MzRowDecoration?>? overlay, WidgetStateProperty<TextStyle?>? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, void Function(PointerEnterEvent)? onEnter, void Function(PointerExitEvent)? onExit, bool? enabled, bool? highlighted})`
+- **`MzRowStyleBuilder`** (`typedef`): `typedef MzRowStyleBuilder = MzRowStyle? Function(int)`
+- **`MzRowSwiping`** (`class MzRowSwiping with Diagnosticable`)
+  - Constructors: `MzRowSwiping({List<MzSwipeAction> start = const [], List<MzSwipeAction> end = const [], bool Function(int)? canSwipe})`
+  - Properties: `List<MzSwipeAction> get actions`, `List<MzSwipeAction> get end`, `List<MzSwipeAction> get start`, `bool Function(int)? get canSwipe`
+  - Methods: `List<MzSwipeAction> actionsOn(MzSwipeSide side)`; `String semanticsLabel(MzSwipeSide side, int index)`
+- **`MzRowTapDetails`** (`class MzRowTapDetails`)
+  - Constructors: `MzRowTapDetails({required int index, Object? rowKey, Object? column, Offset globalPosition = Offset.zero, Offset localPosition = Offset.zero, PointerDeviceKind? kind, int count = 1})`
+  - Properties: `MzTableVicinity? get cell`, `Object? get column`, `Object? get rowKey`, `Offset get globalPosition`, `Offset get localPosition`, `PointerDeviceKind? get kind`, `int get count`, `int get index`
+- **`MzScopeBodyOnly`** (`final class MzScopeBodyOnly extends MzRowDecorationScope`)
+  - Constructors: `MzScopeBodyOnly()`
+- **`MzScopeCellRange`** (`final class MzScopeCellRange extends MzRowDecorationScope`)
+  - Constructors: `MzScopeCellRange({required int start, required int end})`
+  - Properties: `int get end`, `int get start`
+- **`MzScopeFull`** (`final class MzScopeFull extends MzRowDecorationScope`)
+  - Constructors: `MzScopeFull()`
+- **`MzSectionDropArea`** (`enum MzSectionDropArea`): values `decoration, section`
+- **`MzSectionDropIndicator`** (`class MzSectionDropIndicator extends MzDropIndicator`)
+  - Constructors: `MzSectionDropIndicator({Color color = const Color(0x141565C0), Color? borderColor = const Color(0xFF1565C0), double borderWidth = 1.5, double radius = 6, double inset = 1, MzSectionDropArea area = MzSectionDropArea.section})`
+  - Properties: `Color get color`, `Color? get borderColor`, `MzSectionDropArea get area`, `double get borderWidth`, `double get inset`, `double get radius`
+  - Methods: `void paint(Canvas canvas, Rect itemRect, MzDropEdge edge, AxisDirection axisDirection)`; `void paintAligned(Canvas canvas, Rect itemRect, MzDropEdge edge, AxisDirection axisDirection, double devicePixelRatio)`; `void paintSection(Canvas canvas, Rect rect, {BorderRadius? borderRadius})`
+- **`MzSectionSpacing`** (`class MzSectionSpacing with Diagnosticable`)
+  - Constructors: `MzSectionSpacing({double before = 0, double afterHeader = 0, double beforeFooter = 0, double after = 0})`; `MzSectionSpacing.around(double value)`; `MzSectionSpacing.builder(MzSectionSpacing? Function(MzSectionInfo) resolver)`
+  - Properties: `bool get isEmpty`, `double get after`, `double get afterHeader`, `double get before`, `double get beforeFooter`
+  - Methods: `MzSectionSpacing copyWith({double? before, double? afterHeader, double? beforeFooter, double? after})`; `MzSectionSpacing? lerp(MzSectionSpacing? a, MzSectionSpacing? b, double t)`; `MzSectionSpacing? resolve(MzSectionInfo section)`
+- **`MzSwipeAction`** (`class MzSwipeAction`)
+  - Constructors: `MzSwipeAction({required String label, required void Function(int) onPressed, IconData? icon, bool destructive = false, Color? color, Color? foregroundColor})`
+  - Properties: `Color? get color`, `Color? get foregroundColor`, `IconData? get icon`, `String get label`, `bool get destructive`, `void Function(int) get onPressed`
+- **`MzSwipeActionsBuilder`** (`typedef`): `typedef MzSwipeActionsBuilder = Widget Function(BuildContext, MzSwipeActionsDetails)`
+- **`MzSwipeActionsDetails`** (`class MzSwipeActionsDetails`)
+  - Constructors: `MzSwipeActionsDetails({required MzSwipeSide side, required List<MzSwipeAction> actions, required double actionWidth, required void Function(int) perform, MzSwipeActionThemeData? theme})`
+  - Properties: `List<MzSwipeAction> get actions`, `MzSwipeActionThemeData? get theme`, `MzSwipeSide get side`, `double get actionWidth`, `void Function(int) get perform`
+- **`MzSwipeActionThemeData`** (`class MzSwipeActionThemeData with Diagnosticable`)
+  - Constructors: `MzSwipeActionThemeData({Color? color, Color? foregroundColor, Color? destructiveColor, double? actionWidth, TextStyle? textStyle})`
+  - Properties: `Color? get color`, `Color? get destructiveColor`, `Color? get foregroundColor`, `TextStyle? get textStyle`, `double get defaultActionWidth`, `double? get actionWidth`
+  - Methods: `MzSwipeActionThemeData copyWith({Color? color, Color? foregroundColor, Color? destructiveColor, double? actionWidth, TextStyle? textStyle})`; `MzSwipeActionThemeData merge(MzSwipeActionThemeData? other)`; `MzSwipeActionThemeData? lerp(MzSwipeActionThemeData? a, MzSwipeActionThemeData? b, double t)`
+- **`MzSwipeSide`** (`enum MzSwipeSide`): values `end, start`
+- **`MzTableGestures`** (`class MzTableGestures with Diagnosticable`)
+  - Constructors: `MzTableGestures({void Function(MzRowTapDetails)? onRowTap, void Function(MzRowTapDetails)? onRowDoubleTap, void Function(MzRowTapDetails)? onRowSecondaryTap, void Function(MzRowTapDetails)? onRowLongPress, void Function(MzRowTapDetails)? onCellTap, void Function(MzTableVicinity?)? onCellHover})`
+  - Properties: `bool get taps`, `void Function(MzRowTapDetails)? get onCellTap`, `void Function(MzRowTapDetails)? get onRowDoubleTap`, `void Function(MzRowTapDetails)? get onRowLongPress`, `void Function(MzRowTapDetails)? get onRowSecondaryTap`, `void Function(MzRowTapDetails)? get onRowTap`, `void Function(MzTableVicinity?)? get onCellHover`
+- **`MzTableGroup`** (`class MzTableGroup`)
+  - Constructors: `MzTableGroup({required Object key, required Object columnId, required Object? value, required int depth, required int count, required bool collapsed, Map<Object, Object?> aggregates = const {}, bool? selected = false})`
+  - Properties: `Map<Object, Object?> get aggregates`, `Object get columnId`, `Object get key`, `Object? get value`, `bool get collapsed`, `bool? get selected`, `int get count`, `int get depth`
+- **`MzTableGroupFooterBuilder`** (`typedef`): `typedef MzTableGroupFooterBuilder = Widget? Function(BuildContext, int, MzTableGroup?)`
+- **`MzTableGrouping`** (`class MzTableGrouping with Diagnosticable`)
+  - Constructors: `MzTableGrouping({Widget? Function(BuildContext, int, MzTableGroup)? groupRowBuilder, Widget? Function(BuildContext, int, MzTableGroup?)? footerBuilder, bool pinned = true, bool pinFooters = false, MzSliverPinning pinning = const MzSliverPinning(), MzGroupDecoration? Function(MzTableGroup)? decoration, MzSectionSpacing? Function(MzTableGroup)? spacing, List<Object> groupedColumns = const [], void Function(MzGroupingChange)? onGroupingChanged, void Function(MzExpansionChange)? onExpansionChanged})`
+  - Properties: `List<Object> get groupedColumns`, `MzGroupDecoration? Function(MzTableGroup)? get decoration`, `MzSectionSpacing? Function(MzTableGroup)? get spacing`, `MzSliverPinning get pinning`, `Widget? Function(BuildContext, int, MzTableGroup)? get groupRowBuilder`, `Widget? Function(BuildContext, int, MzTableGroup?)? get footerBuilder`, `bool get pinFooters`, `bool get pinned`, `void Function(MzExpansionChange)? get onExpansionChanged`, `void Function(MzGroupingChange)? get onGroupingChanged`
+- **`MzTableGroupPanel`** (`class MzTableGroupPanel extends StatelessWidget`)
+  - Constructors: `MzTableGroupPanel({required List<MzColumnNode> columns, required MzTableGrouping grouping, Key? key, double? height, Widget? hint})`
+  - Properties: `List<MzColumnNode> get columns`, `MzTableGrouping get grouping`, `Widget? get hint`, `double? get height`
+- **`MzTableGroupRowBuilder`** (`typedef`): `typedef MzTableGroupRowBuilder = Widget? Function(BuildContext, int, MzTableGroup)`
+- **`MzTableRow`** (`class MzTableRow extends StatefulWidget`)
+  - Constructors: `MzTableRow({required MzColumnPlan plan, Key? key, int index = 0, Object? rowKey, double? height})`; `MzTableRow.cells({required MzColumnPlan plan, Key? key, Widget? Function(BuildContext, MzColumn)? cellBuilder, String? Function(MzColumn)? cellText, MzCellStyle? Function(MzColumn)? cellFormat, int Function(MzColumn)? columnSpan, String? semanticsLabel, MzCellSemantics? Function(MzColumn)? cellSemantics, double? height, bool autoHeight = false, MzRowDecoration? decoration})`; `MzTableRow.header({required MzColumnPlan plan, Key? key, double? height, MzRowDecoration? decoration})`
+  - Properties: `cellSemantics`, `cellFormat`, `plan`, `decoration`, `rowKey`, `cellText`, `semanticsLabel`, `cellBuilder`, `autoHeight`, `height`, `columnSpan`, `index`
+- **`MzTableTree`** (`class MzTableTree with Diagnosticable`)
+  - Constructors: `MzTableTree({Object? column, double indent = kMzTreeIndent, void Function(MzExpansionChange)? onExpansionChanged})`
+  - Properties: `Object? get column`, `double get indent`, `void Function(MzExpansionChange)? get onExpansionChanged`
+- **`MzTreeNode`** (`class MzTreeNode`)
+  - Constructors: `MzTreeNode({required int depth, required bool hasChildren, required bool expanded})`
+  - Properties: `bool get expanded`, `bool get hasChildren`, `int get depth`
+
+---
+
+## Cells, Marks, Tooltips, Merged Cells & Context Menu (15)
+
+- **`MzCellBar`** (`final class MzCellBar`)
+  - Constructors: `MzCellBar(double fraction, Color color)`
+  - Properties: `Color get color`, `double get fraction`
+- **`MzCellIcon`** (`final class MzCellIcon`)
+  - Constructors: `MzCellIcon(IconData icon, {Color? color})`
+  - Properties: `Color? get color`, `IconData get icon`
+- **`MzCellMarks`** (`abstract class MzCellMarks implements Listenable`)
+  - Properties: `Iterable<Object>? get changedRowKeys`, `Set<Object> get markedColumns`, `TextStyle get currentMatchStyle`, `TextStyle get defaultCurrentMatchStyle`, `TextStyle get defaultMatchStyle`, `TextStyle get matchStyle`
+  - Methods: `List<MzTextMark>? textMarksAt(Object rowKey, Object columnId)`; `MzCellBar? barAt(Object rowKey, Object columnId)`; `MzCellIcon? iconAt(Object rowKey, Object columnId)`; `MzCellStyle? formatAt(Object rowKey, Object columnId)`; `TextSpan spanOf(String text, List<MzTextMark> marks)`; `bool flashesAt(Object rowKey, Object columnId)`; `bool isDirtyAt(Object rowKey, Object columnId)`
+- **`MzCellPaints`** (`abstract final class MzCellPaints`)
+  - Methods: `void Function(Canvas, Rect, int) progress(double Function(int) value, {Color color = const Color(0xff2196f3), Color? track, double thickness = 6, EdgeInsets padding = const EdgeInsets.symmetric(horizontal: 8), TextDirection textDirection = TextDirection.ltr})`
+- **`MzCellSemantics`** (`class MzCellSemantics`)
+  - Constructors: `MzCellSemantics({bool? enabled, bool? selected, bool? focused, Map<CustomSemanticsAction, void Function()>? actions})`
+  - Properties: `Map<CustomSemanticsAction, void Function()>? get actions`, `bool? get enabled`, `bool? get focused`, `bool? get selected`
+- **`MzCellStyle`** (`class MzCellStyle with Diagnosticable`)
+  - Constructors: `MzCellStyle({WidgetStateProperty<Color?>? background, Gradient? gradient, WidgetStateProperty<BoxBorder?>? border, BorderRadius? borderRadius, WidgetStateProperty<TextStyle?>? textStyle, WidgetStateProperty<MouseCursor?>? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle.from({Color? background, Color? hoveredBackground, Color? focusedBackground, Color? selectedBackground, Color? disabledBackground, Gradient? gradient, BoxBorder? border, BoxBorder? focusedBorder, BorderRadius? borderRadius, TextStyle? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`
+  - Properties: `AlignmentGeometry? get alignment`, `BorderRadius? get borderRadius`, `EdgeInsetsGeometry? get padding`, `Gradient? get gradient`, `WidgetStateProperty<BoxBorder?>? get border`, `WidgetStateProperty<Color?>? get background`, `WidgetStateProperty<MouseCursor?>? get cursor`, `WidgetStateProperty<TextStyle?>? get textStyle`
+  - Methods: `MzCellStyle copyWith({WidgetStateProperty<Color?>? background, Gradient? gradient, WidgetStateProperty<BoxBorder?>? border, BorderRadius? borderRadius, WidgetStateProperty<TextStyle?>? textStyle, WidgetStateProperty<MouseCursor?>? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle merge(MzCellStyle? other)`; `MzCellStyle? lerp(MzCellStyle? a, MzCellStyle? b, double t)`
+- **`MzCellStyleBuilder`** (`typedef`): `typedef MzCellStyleBuilder = MzCellStyle? Function(MzColumn)`
+- **`MzCellTooltips`** (`class MzCellTooltips with Diagnosticable`)
+  - Constructors: `MzCellTooltips({Duration waitDuration = const Duration(milliseconds: 200), bool overflow = false})`
+  - Properties: `Duration get waitDuration`, `bool get overflow`
+- **`MzMergedCells`** (`class MzMergedCells with Diagnosticable`)
+  - Constructors: `MzMergedCells({int Function(int, MzColumn)? columnSpan, bool Function(int, MzColumn)? mergesDown})`
+  - Properties: `bool Function(int, MzColumn)? get mergesDown`, `int Function(int, MzColumn)? get columnSpan`
+- **`MzRowSpanAlignment`** (`enum MzRowSpanAlignment`): values `center, sticky, top`
+- **`MzTableContextMenu`** (`class MzTableContextMenu extends StatelessWidget`)
+  - Constructors: `MzTableContextMenu({required MzTableContextMenuDetails details, List<List<ContextMenuButtonItem>> sections = const [], Key? key})`
+  - Properties: `List<List<ContextMenuButtonItem>> get sections`, `MzTableContextMenuDetails get details`
+- **`MzTableContextMenuBuilder`** (`typedef`): `typedef MzTableContextMenuBuilder = Widget Function(BuildContext, MzTableContextMenuDetails)`
+- **`MzTableContextMenuDetails`** (`class MzTableContextMenuDetails`)
+  - Constructors: `MzTableContextMenuDetails({required Offset anchor, required int index, required void Function() hide, Object? rowKey, MzTableVicinity? cell, void Function()? copy, List<MzSwipeAction> rowActions = const [], Animation<double> animation = kAlwaysCompleteAnimation})`
+  - Properties: `Animation<double> get animation`, `List<MzSwipeAction> get rowActions`, `MzTableVicinity? get cell`, `Object? get rowKey`, `Offset get anchor`, `int get index`, `void Function() get hide`, `void Function()? get copy`
+- **`MzTableVicinity`** (`class MzTableVicinity`)
+  - Constructors: `MzTableVicinity({required int row, required Object column, Object? rowKey})`
+  - Properties: `Object get column`, `Object? get rowKey`, `int get row`
+- **`MzTextMark`** (`class MzTextMark`)
+  - Constructors: `MzTextMark(int start, int end, {bool current = false})`
+  - Properties: `bool get current`, `int get end`, `int get start`
+
+---
+
+## Scrolling & Scrollbars (8)
+
+- **`MzMountPacing`** (`class MzMountPacing with Diagnosticable`)
+  - Constructors: `MzMountPacing({int? chunkedMountBudget, Duration? mountTimeBudget, bool progressiveMounting = false, bool progressiveJumps = false, bool mountBudgetIncludesLayout = false, Widget Function(BuildContext, int)? placeholderBuilder, int? firstLayoutFrames})`
+  - Properties: `Duration? get mountTimeBudget`, `Widget Function(BuildContext, int)? get placeholderBuilder`, `bool get mountBudgetIncludesLayout`, `bool get progressiveJumps`, `bool get progressiveMounting`, `int? get chunkedMountBudget`, `int? get firstLayoutFrames`
+  - Methods: `MzMountPacing copyWith({int? chunkedMountBudget, Duration? mountTimeBudget, bool? progressiveMounting, bool? progressiveJumps, bool? mountBudgetIncludesLayout, Widget Function(BuildContext, int)? placeholderBuilder, int? firstLayoutFrames})`
+- **`MzScrollbarBuilder`** (`typedef`): `typedef MzScrollbarBuilder = Widget Function(BuildContext, MzScrollbarDetails)`
+- **`MzScrollbarDetails`** (`class MzScrollbarDetails`)
+  - Constructors: `MzScrollbarDetails({required ScrollController controller, required Axis axis, required bool Function(ScrollNotification) notificationPredicate, required Widget child, MzScrollbarStyle? style, double? thickness, bool? thumbVisibility, bool? trackVisibility, EdgeInsets? padding})`
+  - Properties: `Axis get axis`, `EdgeInsets? get padding`, `MzScrollbarStyle? get style`, `ScrollController get controller`, `Widget get child`, `bool Function(ScrollNotification) get notificationPredicate`, `bool? get thumbVisibility`, `bool? get trackVisibility`, `double? get thickness`
+- **`MzScrollbarPlacement`** (`enum MzScrollbarPlacement`): values `inside, outside, overlay`
+- **`MzScrollbarSpan`** (`enum MzScrollbarSpan`): values `body, table`
+- **`MzScrollbarStyle`** (`class MzScrollbarStyle with Diagnosticable`)
+  - Constructors: `MzScrollbarStyle({WidgetStateProperty<bool?>? thumbVisibility, WidgetStateProperty<double?>? thickness, WidgetStateProperty<bool?>? trackVisibility, Radius? radius, WidgetStateProperty<Color?>? thumbColor, WidgetStateProperty<Color?>? trackColor, WidgetStateProperty<Color?>? trackBorderColor, double? crossAxisMargin, double? mainAxisMargin, double? minThumbLength, bool? interactive})`
+  - Properties: `radius`, `thumbColor`, `trackBorderColor`, `trackColor`, `thumbVisibility`, `trackVisibility`, `thickness`, `interactive`, `crossAxisMargin`, `mainAxisMargin`, `minThumbLength`
+  - Methods: `MzScrollbarStyle copyWith({WidgetStateProperty<bool?>? thumbVisibility, WidgetStateProperty<double?>? thickness, WidgetStateProperty<bool?>? trackVisibility, Radius? radius, WidgetStateProperty<Color?>? thumbColor, WidgetStateProperty<Color?>? trackColor, WidgetStateProperty<Color?>? trackBorderColor, double? crossAxisMargin, double? mainAxisMargin, double? minThumbLength, bool? interactive})`; `MzScrollbarStyle merge(MzScrollbarStyle? other)`; `MzScrollbarStyle? lerp(MzScrollbarStyle? a, MzScrollbarStyle? b, double t)`
+- **`MzTableHorizontalScroll`** (`class MzTableHorizontalScroll extends StatelessWidget`)
+  - Constructors: `MzTableHorizontalScroll({required List<MzColumnPlan> plans, required Widget child, Key? key, ScrollController? controller, ScrollPhysics? physics, bool? scrollbar, String? restorationId, DragStartBehavior dragStartBehavior = DragStartBehavior.start})`; `MzTableHorizontalScroll.none({required Widget child, Key? key})`
+  - Properties: `DragStartBehavior get dragStartBehavior`, `List<MzColumnPlan>? get plans`, `ScrollController? get controller`, `ScrollPhysics? get physics`, `String? get restorationId`, `Widget get child`, `bool? get scrollbar`
+- **`MzTableScrollbars`** (`class MzTableScrollbars with Diagnosticable`)
+  - Constructors: `MzTableScrollbars({double? thickness, bool? thumbVisibility, bool? trackVisibility, bool vertical = true, bool horizontal = true, MzScrollbarPlacement horizontalPlacement = MzScrollbarPlacement.overlay, MzScrollbarPlacement verticalPlacement = MzScrollbarPlacement.overlay, MzScrollbarSpan horizontalSpan = MzScrollbarSpan.body, MzScrollbarSpan verticalSpan = MzScrollbarSpan.table, bool horizontalBeforeFooter = true, bool verticalClearsPinnedRows = true, double? gutterExtent, double gutterSpacing = 0, Color? gutterColor, Decoration? gutterDecoration, bool gutterLines = true, MzScrollbarStyle? style, Widget Function(BuildContext, MzScrollbarDetails)? builder})`
+  - Properties: `gutterColor`, `gutterDecoration`, `horizontalPlacement`, `verticalPlacement`, `horizontalSpan`, `verticalSpan`, `style`, `builder`, `gutterLines`, `horizontal`, `horizontalBeforeFooter`, `vertical`, `verticalClearsPinnedRows`, `thumbVisibility`, `trackVisibility`, `gutterSpacing`, `gutterExtent`, `thickness`
+  - Methods: `MzTableScrollbars copyWith({double? thickness, bool? thumbVisibility, bool? trackVisibility, bool? vertical, bool? horizontal, MzScrollbarPlacement? horizontalPlacement, MzScrollbarPlacement? verticalPlacement, MzScrollbarSpan? horizontalSpan, MzScrollbarSpan? verticalSpan, bool? horizontalBeforeFooter, bool? verticalClearsPinnedRows, double? gutterExtent, double? gutterSpacing, Color? gutterColor, Decoration? gutterDecoration, bool? gutterLines, MzScrollbarStyle? style, Widget Function(BuildContext, MzScrollbarDetails)? builder})`; `MzTableScrollbars? lerp(MzTableScrollbars? a, MzTableScrollbars? b, double t)`
+
+---
+
+## Theming, Slots, Design Tokens & Localizations (39)
+
+- **`DefaultMzTableLocalizations`** (`class DefaultMzTableLocalizations extends MzTableLocalizations`)
+  - Constructors: `DefaultMzTableLocalizations()`
+  - Properties & formatters: 63 string/label getters (`semanticsLabels`, `delegate`, `sortAscending`, `filterTitle`, `pageRange`, `tableSummary`, etc.) and 28 localized formatting methods (`of(context)`, `cellPosition`, `rowPosition`, `groupLabel`, `rangeAggregate`, etc.).
+- **`MzCellEditorBoxBuilder`** (`typedef`): `typedef MzCellEditorBoxBuilder = Widget Function(BuildContext, MzCellEditorBoxDetails)`
+- **`MzCellEditorBoxDetails`** (`class MzCellEditorBoxDetails`)
+  - Constructors: `MzCellEditorBoxDetails({required MzCellEditorKind kind, required Widget child, MzCellEditorStyle? style, bool focused = false, bool error = false, bool empty = false})`
+  - Properties: `MzCellEditorKind get kind`, `MzCellEditorStyle? get style`, `Widget get child`, `bool get empty`, `bool get error`, `bool get focused`
+- **`MzCellPaintDetails`** (`final class MzCellPaintDetails`)
+  - Constructors: `MzCellPaintDetails({required int row, required MzColumn column, required Set<WidgetState> states, required TextDirection textDirection, required TextScaler textScaler, required TextStyle textStyle})`
+  - Properties: `MzColumn get column`, `Set<WidgetState> get states`, `TextDirection get textDirection`, `TextScaler get textScaler`, `TextStyle get textStyle`, `int get row`
+- **`MzCellPainter`** (`typedef`): `typedef MzCellPainter = bool Function(Canvas, Rect, MzCellPaintDetails)`
+- **`MzCellPositionLabel`** (`typedef`): `typedef MzCellPositionLabel = String Function({required int column, required int columnCount, required String header, required int row, required int rowCount})`
+- **`MzCheckboxBuilder`** (`typedef`): `typedef MzCheckboxBuilder = Widget Function(BuildContext, bool, void Function(bool?)?)`
+- **`MzChoicePickerBuilder`** (`typedef`): `typedef MzChoicePickerBuilder = Widget Function(BuildContext, MzChoicePickerDetails)`
+- **`MzChoicePickerDetails`** (`class MzChoicePickerDetails`)
+  - Constructors: `MzChoicePickerDetails({required List<String> labels, required int? current, required void Function(int) onPicked})`
+  - Properties: `List<String> get labels`, `int? get current`, `void Function(int) get onPicked`
+- **`MzTableColors`** (`class MzTableColors`)
+  - Constructors: `MzTableColors({required Color primary, required Color onPrimary, required Color surface, required Color onSurface, required Color surfaceVariant, required Color outline, required Color error, required Color success, required Color warning, required Color shadow, Color? selection, Color? hover, Color? focus})`; `MzTableColors.fromColorScheme(ColorScheme scheme, {Color? success, Color? warning})`; `MzTableColors.lerp(MzTableColors a, MzTableColors b, double t)`
+  - Properties: `error`, `focus`, `hover`, `onPrimary`, `onSurface`, `outline`, `primary`, `selection`, `shadow`, `success`, `surface`, `surfaceVariant`, `warning`, `neutral`, `neutralDark`
+  - Methods: `MzTableColors copyWith({Color? primary, Color? onPrimary, Color? surface, Color? onSurface, Color? surfaceVariant, Color? outline, Color? error, Color? success, Color? warning, Color? shadow, Color? selection, Color? hover, Color? focus})`
+- **`MzDatePickerDetails`** (`class MzDatePickerDetails`)
+  - Constructors: `MzDatePickerDetails({required DateTime initialDate, required DateTime firstDate, required DateTime lastDate})`
+  - Properties: `DateTime get firstDate`, `DateTime get initialDate`, `DateTime get lastDate`
+- **`MzTableDensity`** (`enum MzTableDensity`): values `comfortable, compact, standard`
+- **`MzFilterBoxBuilder`** (`typedef`): `typedef MzFilterBoxBuilder = Widget Function(BuildContext, MzFilterBoxDetails)`
+- **`MzFilterBoxDetails`** (`class MzFilterBoxDetails`)
+  - Constructors: `MzFilterBoxDetails({required MzColumnFilterField field, required String hint, required Widget child, bool empty = false})`
+  - Properties: `MzColumnFilterField get field`, `String get hint`, `Widget get child`, `bool get empty`
+- **`MzTableIconBuilder`** (`typedef`): `typedef MzTableIconBuilder = Widget Function(BuildContext, MzTableIconRole, IconData, {Color? color, double? size})`
+- **`MzTableIconRole`** (`enum MzTableIconRole`): values `clear, collapse, dragHandle, expand, filter, firstPage, lastPage, menu, nextPage, previousPage, search, sortAscending, sortDescending`
+- **`MzTableIcons`** (`class MzTableIcons`)
+  - Constructors: `MzTableIcons({IconData expand = Icons.chevron_right, IconData collapse = Icons.expand_more, IconData sortAscending = Icons.arrow_upward, IconData sortDescending = Icons.arrow_downward, IconData filter = Icons.filter_alt, IconData menu = Icons.more_vert, IconData dragHandle = Icons.drag_indicator, IconData firstPage = Icons.first_page, IconData previousPage = Icons.chevron_left, IconData nextPage = Icons.chevron_right, IconData lastPage = Icons.last_page, IconData search = Icons.search, IconData clear = Icons.close, Widget Function(BuildContext, MzTableIconRole, IconData, {Color? color, double? size})? builder})`
+  - Properties: `clear`, `collapse`, `dragHandle`, `expand`, `filter`, `firstPage`, `lastPage`, `menu`, `nextPage`, `previousPage`, `search`, `sortAscending`, `sortDescending`, `builder`
+  - Methods: `IconData [](MzTableIconRole role)`; `MzTableIcons copyWith({IconData? expand, IconData? collapse, IconData? sortAscending, IconData? sortDescending, IconData? filter, IconData? menu, IconData? dragHandle, IconData? firstPage, IconData? previousPage, IconData? nextPage, IconData? lastPage, IconData? search, IconData? clear, Widget Function(BuildContext, MzTableIconRole, IconData, {Color? color, double? size})? builder})`; `Widget widget(BuildContext context, MzTableIconRole role, {IconData? data, double? size, Color? color})`
+- **`MzTableMotion`** (`class MzTableMotion`)
+  - Constructors: `MzTableMotion({Duration short = const Duration(milliseconds: 120), Duration medium = const Duration(milliseconds: 200), Duration long = const Duration(milliseconds: 300), Curve curve = Curves.easeOutCubic})`; `MzTableMotion.lerp(MzTableMotion a, MzTableMotion b, double t)`
+  - Properties: `Curve get curve`, `Duration get long`, `Duration get medium`, `Duration get short`, `MzTableMotion get none`
+  - Methods: `MzTableMotion copyWith({Duration? short, Duration? medium, Duration? long, Curve? curve})`
+- **`MzTableRadii`** (`class MzTableRadii`)
+  - Constructors: `MzTableRadii({double small = 2, double medium = 4, double large = 8})`; `MzTableRadii.lerp(MzTableRadii a, MzTableRadii b, double t)`
+  - Properties: `double get large`, `double get medium`, `double get small`
+  - Methods: `MzTableRadii copyWith({double? small, double? medium, double? large})`
+- **`MzShowColumnFilter`** (`typedef`): `typedef MzShowColumnFilter = Future<void> Function(BuildContext, MzColumnFilterDetails)`
+- **`MzShowDatePicker`** (`typedef`): `typedef MzShowDatePicker = Future<DateTime?> Function(BuildContext, MzDatePickerDetails)`
+- **`MzShowFilterBox`** (`typedef`): `typedef MzShowFilterBox = Future<void> Function(BuildContext, MzColumnFilterField)`
+- **`MzTableBorder`** (`class MzTableBorder with Diagnosticable`)
+  - Constructors: `MzTableBorder({BorderSide? column, BorderSide? row, BorderSide? header, BorderSide? footer, BorderSide? pinned, bool skipFirst = false, BorderSide? rowTop, BorderSide? headerTop, BorderSide? footerBottom, BorderSide? group, BorderSide? groupTop, bool outerColumns = false, bool columnAtRegionEnds = true, bool columnBeforeGap = false})`; `MzTableBorder.all(BorderSide side, {bool skipFirst = false})`; `MzTableBorder.horizontal(BorderSide side, {bool skipFirst = false})`; `MzTableBorder.vertical(BorderSide side, {bool outerColumns = false})`
+  - Properties: `column`, `footer`, `footerBottom`, `group`, `groupTop`, `header`, `headerTop`, `pinned`, `row`, `rowTop`, `columnAtRegionEnds`, `columnBeforeGap`, `outerColumns`, `skipFirst`
+  - Methods: `MzTableBorder copyWith({BorderSide? column, BorderSide? row, BorderSide? header, BorderSide? footer, BorderSide? pinned, bool? skipFirst, BorderSide? rowTop, BorderSide? headerTop, BorderSide? footerBottom, BorderSide? group, BorderSide? groupTop, bool? outerColumns, bool? columnAtRegionEnds, bool? columnBeforeGap})`; `MzTableBorder? lerp(MzTableBorder? a, MzTableBorder? b, double t)`
+- **`MzTableCellThemeData`** (`class MzTableCellThemeData with Diagnosticable`)
+  - Constructors: `MzTableCellThemeData({WidgetStateProperty<Color?>? color, BorderSide? focusedBorder, BorderSide? rangeBorder, Color? noteMarkerColor, Color? errorColor, TextStyle? errorTextStyle, Color? warningColor, Color? infoColor, Color? fillHandleColor, Color? placeholderColor, Color? flashColor, Duration? flashDuration, Color? rowSpanColor, MzRowSpanAlignment? rowSpanAlignment, MzRowDecoration? highlightedColumnDecoration})`
+  - Properties: `focusedBorder`, `rangeBorder`, `errorColor`, `fillHandleColor`, `flashColor`, `infoColor`, `noteMarkerColor`, `placeholderColor`, `rowSpanColor`, `rowSpanAlignment`, `warningColor`, `flashDuration`, `highlightedColumnDecoration`, `errorTextStyle`, `color`
+  - Methods: `Color? colorFor(WidgetStatesConstraint state)`; `MzTableCellThemeData copyWith({WidgetStateProperty<Color?>? color, BorderSide? focusedBorder, BorderSide? rangeBorder, Color? noteMarkerColor, Color? errorColor, TextStyle? errorTextStyle, Color? warningColor, Color? infoColor, Color? fillHandleColor, Color? placeholderColor, Color? flashColor, Duration? flashDuration, Color? rowSpanColor, MzRowSpanAlignment? rowSpanAlignment, MzRowDecoration? highlightedColumnDecoration})`; `MzTableCellThemeData lerp(MzTableCellThemeData a, MzTableCellThemeData b, double t)`; `MzTableCellThemeData merge(MzTableCellThemeData? other)`
+- **`MzTableHeaderCellThemeData`** (`class MzTableHeaderCellThemeData with Diagnosticable`)
+  - Constructors: `MzTableHeaderCellThemeData({MzCellStyle? style, MzHeaderLabelStyle? labelStyle, EdgeInsetsGeometry? labelPadding, Color? focusColor, bool? alignsWithCells, MzBandLayout? bandLayout, Color? sortIconColor, double? sortIconSize, MzSortIconPosition? sortIconPosition, double? filterIconSize, double? menuIconSize, Color? reorderShadowColor})`
+  - Properties: `focusColor`, `reorderShadowColor`, `sortIconColor`, `labelPadding`, `bandLayout`, `style`, `labelStyle`, `sortIconPosition`, `alignsWithCells`, `filterIconSize`, `menuIconSize`, `sortIconSize`
+  - Methods: `MzTableHeaderCellThemeData copyWith({MzCellStyle? style, MzHeaderLabelStyle? labelStyle, EdgeInsetsGeometry? labelPadding, Color? focusColor, bool? alignsWithCells, MzBandLayout? bandLayout, Color? sortIconColor, double? sortIconSize, MzSortIconPosition? sortIconPosition, double? filterIconSize, double? menuIconSize, Color? reorderShadowColor})`; `MzTableHeaderCellThemeData lerp(MzTableHeaderCellThemeData a, MzTableHeaderCellThemeData b, double t)`; `MzTableHeaderCellThemeData merge(MzTableHeaderCellThemeData? other)`
+- **`MzTableLocalizations`** (`abstract class MzTableLocalizations`)
+  - Properties & formatters: 64 string/label getters (`semanticsLabels`, `delegate`, `sortAscending`, `filterTitle`, `pageRange`, `tableSummary`, etc.) and 28 localized formatting methods (`of(context)`, `cellPosition`, `rowPosition`, `groupLabel`, `rangeAggregate`, etc.).
+- **`MzTableRowThemeData`** (`class MzTableRowThemeData with Diagnosticable`)
+  - Constructors: `MzTableRowThemeData({double? height, MzRowDecoration? decoration, TextStyle? textStyle, MzCellStyle? cellStyle})`
+  - Properties: `MzCellStyle? get cellStyle`, `MzRowDecoration? get decoration`, `TextStyle? get textStyle`, `double? get height`
+  - Methods: `MzTableRowThemeData copyWith({double? height, MzRowDecoration? decoration, TextStyle? textStyle, MzCellStyle? cellStyle})`; `MzTableRowThemeData merge(MzTableRowThemeData? other)`; `MzTableRowThemeData? lerp(MzTableRowThemeData? a, MzTableRowThemeData? b, double t)`
+- **`MzTableSemanticsLabels`** (`class MzTableSemanticsLabels with Diagnosticable`)
+  - Constructors: `MzTableSemanticsLabels({String? sortedAscending, String? sortedDescending, String? filtered, String? sortHint, String Function(int)? sortPriority, String Function({required int column, required int columnCount, required String header, required int row, required int rowCount})? cellPosition, String Function(int, int)? rowPosition, String Function(int, int)? tableSummary})`
+  - Properties: `String Function(int)? get sortPriority`, `String Function(int, int)? get rowPosition`, `String Function(int, int)? get tableSummary`, `String Function({required int column, required int columnCount, required String header, required int row, required int rowCount})? get cellPosition`, `String? get filtered`, `String? get sortHint`, `String? get sortedAscending`, `String? get sortedDescending`
+  - Methods: `MzTableSemanticsLabels copyWith({String? sortedAscending, String? sortedDescending, String? filtered, String? sortHint, String Function(int)? sortPriority, String Function({required int column, required int columnCount, required String header, required int row, required int rowCount})? cellPosition, String Function(int, int)? rowPosition, String Function(int, int)? tableSummary})`; `MzTableSemanticsLabels merge(MzTableSemanticsLabels? other)`
+- **`MzTableSlots`** (`class MzTableSlots extends InheritedTheme`)
+  - Constructors: `MzTableSlots({required Widget child, Key? key, Widget Function(BuildContext, MzColumnMenuDetails)? columnMenuBuilder, Widget Function(BuildContext, String)? tooltipBuilder, Widget Function(BuildContext, MzSwipeActionsDetails)? swipeActionsBuilder, Future<DateTime?> Function(BuildContext, MzDatePickerDetails)? showDatePicker, Widget Function(BuildContext, MzCellEditorBoxDetails)? editorBoxBuilder, Widget Function(BuildContext, bool, void Function(bool?)?)? checkboxBuilder, Widget Function(BuildContext, MzScrollbarDetails)? scrollbarBuilder, Future<void> Function(BuildContext, MzColumnFilterDetails)? showFilterDialog, Future<void> Function(BuildContext, MzColumnFilterField)? showFilterBox, Widget Function(BuildContext, MzFilterBoxDetails)? filterBoxBuilder, Widget? Function(BuildContext, MzColumnFilterField)? filterInputBuilder, Widget Function(BuildContext, MzColumnPanelDetails)? columnChooserBuilder, Widget Function(BuildContext, MzColumnPanelDetails)? columnPanelBuilder, Future<void> Function(BuildContext, MzSideSheetDetails)? showSideSheet, Widget Function(BuildContext, MzChoicePickerDetails)? choicePickerBuilder, Widget Function(BuildContext, MzGroupChipDetails)? groupChipBuilder})`
+  - Properties: `showDatePicker`, `showFilterDialog`, `showFilterBox`, `showSideSheet`, `editorBoxBuilder`, `choicePickerBuilder`, `columnMenuBuilder`, `columnChooserBuilder`, `columnPanelBuilder`, `filterBoxBuilder`, `groupChipBuilder`, `scrollbarBuilder`, `swipeActionsBuilder`, `tooltipBuilder`, `checkboxBuilder`, `filterInputBuilder`
+  - Methods: `MzTableSlots? maybeOf(BuildContext context)`; `Widget merge({required Widget child, Key? key, Widget Function(BuildContext, MzColumnMenuDetails)? columnMenuBuilder, Widget Function(BuildContext, String)? tooltipBuilder, Widget Function(BuildContext, MzSwipeActionsDetails)? swipeActionsBuilder, Future<DateTime?> Function(BuildContext, MzDatePickerDetails)? showDatePicker, Widget Function(BuildContext, MzCellEditorBoxDetails)? editorBoxBuilder, Widget Function(BuildContext, bool, void Function(bool?)?)? checkboxBuilder, Widget Function(BuildContext, MzScrollbarDetails)? scrollbarBuilder, Future<void> Function(BuildContext, MzColumnFilterDetails)? showFilterDialog, Future<void> Function(BuildContext, MzColumnFilterField)? showFilterBox, Widget Function(BuildContext, MzFilterBoxDetails)? filterBoxBuilder, Widget? Function(BuildContext, MzColumnFilterField)? filterInputBuilder, Widget Function(BuildContext, MzColumnPanelDetails)? columnChooserBuilder, Widget Function(BuildContext, MzColumnPanelDetails)? columnPanelBuilder, Future<void> Function(BuildContext, MzSideSheetDetails)? showSideSheet, Widget Function(BuildContext, MzChoicePickerDetails)? choicePickerBuilder, Widget Function(BuildContext, MzGroupChipDetails)? groupChipBuilder})`
+- **`MzTableState`** (`enum MzTableState implements WidgetStatesConstraint`): values `columnHighlighted, dirty, editing, highlighted, rowHovered`; methods: `WidgetStatesConstraint &(WidgetStatesConstraint other); WidgetStatesConstraint |(WidgetStatesConstraint other); WidgetStatesConstraint ~(); bool isSatisfiedBy(Set<WidgetState> states)`
+- **`MzTableStates`** (`final class MzTableStates extends UnmodifiableSetView<WidgetState>`)
+  - Constructors: `MzTableStates(Iterable<WidgetStatesConstraint> states)`
+  - Properties: `MzTableStates get none`, `Set<MzTableState> get tableStates`
+  - Methods: `MzTableStates of(WidgetStatesConstraint state)`; `bool has(WidgetStatesConstraint state)`
+- **`MzTableStyle`** (`class MzTableStyle with Diagnosticable`)
+  - Constructors: `MzTableStyle({MzRowStyle? Function(int)? row, MzColumnStyle? Function(Object)? column, MzCellStyle? Function(MzColumn)? cell, bool Function(Canvas, Rect, MzCellPaintDetails)? painter})`
+  - Properties: `MzCellStyle? Function(MzColumn)? get cell`, `MzColumnStyle? Function(Object)? get column`, `MzRowStyle? Function(int)? get row`, `bool Function(Canvas, Rect, MzCellPaintDetails)? get painter`
+- **`MzTableTheme`** (`class MzTableTheme extends InheritedTheme`)
+  - Constructors: `MzTableTheme({required MzTableThemeData data, required Widget child, Key? key})`
+  - Properties: `MzTableThemeData get data`
+  - Methods: `MzTableThemeData of(BuildContext context)`; `MzTableThemeData? maybeOf(BuildContext context)`; `Widget merge({required MzTableThemeData data, required Widget child, Key? key})`
+- **`MzTableThemeData`** (`class MzTableThemeData with Diagnosticable`)
+  - Constructors: `MzTableThemeData({MzTableTokens? tokens, Color? color, ShapeBorder? shape, double? elevation, Color? shadowColor, double? dataRowHeight, MzTableRowThemeData? headerTheme, MzTableRowThemeData? footerTheme, MzTableRowThemeData? bandTheme, MzTableRowThemeData? groupTheme, MzTableRowThemeData? filterRowTheme, MzTableRowThemeData? groupPanelTheme, WidgetStateProperty<MzRowDecoration?>? rowDecoration, MzRowDecoration? stripeDecoration, WidgetStateProperty<TextStyle?>? rowTextStyle, MzTableCellThemeData cellTheme = const MzTableCellThemeData(), MzTableToggleThemeData toggleTheme = const MzTableToggleThemeData(), MzCheckboxStyle? selectionCheckbox, MzSwipeActionThemeData? swipeActionTheme, MzCellEditorThemeData? editorTheme, MzCellStyle? cellStyle, MzTableHeaderCellThemeData headerCellTheme = const MzTableHeaderCellThemeData(), MzTableBorder? border, MzTablePinThemeData pinTheme = const MzTablePinThemeData(), MzTableScrollbars? scrollbars})`; `MzTableThemeData.fromTokens(MzTableTokens tokens)`
+  - Properties: `tokens`, `color`, `shadowColor`, `editorTheme`, `cellStyle`, `selectionCheckbox`, `stripeDecoration`, `swipeActionTheme`, `border`, `cellTheme`, `headerCellTheme`, `pinTheme`, `bandTheme`, `filterRowTheme`, `footerTheme`, `groupPanelTheme`, `groupTheme`, `headerTheme`, `scrollbars`, `toggleTheme`, `shape`, `rowDecoration`, `rowTextStyle`, `bandHeight`, `defaultRowHeight`, `filterRowHeight`, `footerHeight`, `groupPanelHeight`, `headerHeight`, `rowHeight`, `dataRowHeight`, `elevation`
+  - Methods: `MzRowDecoration? rowDecorationFor(WidgetStatesConstraint state)`; `MzTableThemeData copyWith({MzTableTokens? tokens, Color? color, ShapeBorder? shape, double? elevation, Color? shadowColor, double? dataRowHeight, MzTableRowThemeData? headerTheme, MzTableRowThemeData? footerTheme, MzTableRowThemeData? bandTheme, MzTableRowThemeData? groupTheme, MzTableRowThemeData? filterRowTheme, MzTableRowThemeData? groupPanelTheme, WidgetStateProperty<MzRowDecoration?>? rowDecoration, MzRowDecoration? stripeDecoration, WidgetStateProperty<TextStyle?>? rowTextStyle, MzTableCellThemeData? cellTheme, MzTableToggleThemeData? toggleTheme, MzCheckboxStyle? selectionCheckbox, MzSwipeActionThemeData? swipeActionTheme, MzCellEditorThemeData? editorTheme, MzCellStyle? cellStyle, MzTableHeaderCellThemeData? headerCellTheme, MzTableBorder? border, MzTablePinThemeData? pinTheme, MzTableScrollbars? scrollbars})`; `MzTableThemeData lerp(MzTableThemeData? other, double t)`; `MzTableThemeData merge(MzTableThemeData? other)`; `MzTableThemeData withDensity(MzTableDensity density)`
+- **`MzTableToggleThemeData`** (`class MzTableToggleThemeData with Diagnosticable`)
+  - Constructors: `MzTableToggleThemeData({double? indent, EdgeInsetsGeometry? labelPadding, Color? iconColor, double? iconSize})`
+  - Properties: `Color? get iconColor`, `EdgeInsetsGeometry? get labelPadding`, `double? get iconSize`, `double? get indent`
+  - Methods: `MzTableToggleThemeData copyWith({double? indent, EdgeInsetsGeometry? labelPadding, Color? iconColor, double? iconSize})`; `MzTableToggleThemeData lerp(MzTableToggleThemeData a, MzTableToggleThemeData b, double t)`; `MzTableToggleThemeData merge(MzTableToggleThemeData? other)`
+- **`MzTableTokens`** (`class MzTableTokens extends ThemeExtension<MzTableTokens>`)
+  - Constructors: `MzTableTokens({MzTableColors colors = MzTableColors.neutral, MzTableTypography typography = const MzTableTypography(), double spacing = 4, MzTableDensity density = MzTableDensity.standard, MzTableRadii radii = const MzTableRadii(), MzTableMotion motion = const MzTableMotion(), MzTableIcons icons = const MzTableIcons()})`; `MzTableTokens.fromCupertino(CupertinoThemeData theme)`; `MzTableTokens.fromMaterial(ThemeData theme)`
+  - Properties: `MzTableColors get colors`, `MzTableDensity get density`, `MzTableIcons get icons`, `MzTableMotion get motion`, `MzTableRadii get radii`, `MzTableTokens get fallback`, `MzTableTokens get fallbackDark`, `MzTableTypography get typography`, `double get spacing`
+  - Methods: `MzTableTokens of(BuildContext context)`; `MzTableTokens? maybeOf(BuildContext context)`; `MzTableTokens copyWith({MzTableColors? colors, MzTableTypography? typography, double? spacing, MzTableDensity? density, MzTableRadii? radii, MzTableMotion? motion, MzTableIcons? icons})`; `MzTableTokens lerp(MzTableTokens? other, double t)`
+- **`MzTooltipBuilder`** (`typedef`): `typedef MzTooltipBuilder = Widget Function(BuildContext, String)`
+- **`MzTableTypography`** (`class MzTableTypography`)
+  - Constructors: `MzTableTypography({TextStyle? body, TextStyle? label, TextStyle? caption})`; `MzTableTypography.fromTextTheme(TextTheme theme)`; `MzTableTypography.lerp(MzTableTypography a, MzTableTypography b, double t)`
+  - Properties: `TextStyle? get body`, `TextStyle? get caption`, `TextStyle? get label`
+  - Methods: `MzTableTypography copyWith({TextStyle? body, TextStyle? label, TextStyle? caption})`
+
+---
+
+## Material Defaults (`package:mz_table/material.dart`) (6)
+
+- **`MzCellEditorDecorationBuilder`** (`typedef`): `typedef MzCellEditorDecorationBuilder = InputDecoration Function(BuildContext, MzCellEditorKind, InputDecoration)`
+- **`MzMaterialTableSlots`** (`abstract final class MzMaterialTableSlots`)
+  - Methods: `Future<DateTime?> showDatePicker(BuildContext context, MzDatePickerDetails details)`; `Future<void> showFilterBox(BuildContext context, MzColumnFilterField field)`; `Future<void> showFilterDialog(BuildContext context, MzColumnFilterDetails details)`; `Future<void> showSideSheet(BuildContext context, MzSideSheetDetails details)`; `Widget checkbox(BuildContext context, bool value, void Function(bool?)? onChanged)`; `Widget choicePicker(BuildContext context, MzChoicePickerDetails details)`; `Widget columnChooser(BuildContext context, MzColumnPanelDetails details)`; `Widget columnMenu(BuildContext context, MzColumnMenuDetails details)`; `Widget columnPanel(BuildContext context, MzColumnPanelDetails details)`; `Widget decoratedEditors({required InputDecoration Function(BuildContext, MzCellEditorKind, InputDecoration) decorationBuilder, required Widget child})`; `Widget editorBox(BuildContext context, MzCellEditorBoxDetails details)`; `Widget filterBox(BuildContext context, MzFilterBoxDetails details)`; `Widget groupChip(BuildContext context, MzGroupChipDetails details)`; `Widget scrollbar(BuildContext context, MzScrollbarDetails details)`; `Widget tooltip(BuildContext context, String message)`; `Widget? filterInput(BuildContext context, MzColumnFilterField field)`
+- **`MzMaterialTableTheme`** (`class MzMaterialTableTheme extends StatelessWidget`)
+  - Constructors: `MzMaterialTableTheme({required Widget child, Key? key})`
+  - Properties: `Widget get child`
+  - Methods: `Widget builder(BuildContext context, Widget? child)`
+- **`MzTableMaterialContextMenu`** (`class MzTableMaterialContextMenu extends StatelessWidget`)
+  - Constructors: `MzTableMaterialContextMenu({required MzTableContextMenuDetails details, List<ContextMenuButtonItem> buttonItems = const [], Key? key})`; `MzTableMaterialContextMenu.popup({required MzTableContextMenuDetails details, List<List<ContextMenuButtonItem>> sections = const [], Key? key})`
+  - Properties: `List<ContextMenuButtonItem> get buttonItems`, `List<List<ContextMenuButtonItem>> get sections`, `MzTableContextMenuDetails get details`
+- **`MzTablePager`** (`class MzTablePager extends StatefulWidget`)
+  - Constructors: `MzTablePager({required int page, required int pageSize, required int totalRows, required void Function(int) onPageChanged, Key? key, List<int> pageSizes = const [], void Function(int)? onPageSizeChanged})`
+  - Properties: `List<int> get pageSizes`, `int get page`, `int get pageCount`, `int get pageSize`, `int get totalRows`, `void Function(int) get onPageChanged`, `void Function(int)? get onPageSizeChanged`
+- **`MzTableThemeExtension`** (`class MzTableThemeExtension extends ThemeExtension<MzTableThemeExtension>`)
+  - Constructors: `MzTableThemeExtension(MzTableThemeData data)`
+  - Properties: `MzTableThemeData get data`
+  - Methods: `MzTableThemeExtension copyWith({MzTableThemeData? data})`; `MzTableThemeExtension lerp(MzTableThemeExtension? other, double t)`
+
+---
+
+## Low-Level Extension Surface (`package:mz_table/extension.dart`) (4)
+
+- **`MzCachedParagraph`** (`final class MzCachedParagraph`)
+  - Properties: `Paragraph get paragraph`, `bool get boxed`, `bool get exceeded`, `double get baseline`, `double get height`, `double get layoutWidth`, `double get start`, `double get width`
+  - Methods: `void discard()`; `void paint(Canvas canvas, Offset offset)`; `void release()`; `void retain()`
+- **`mzTableCursorRowOf`** (`function`): `int? mzTableCursorRowOf(BuildContext context)`
+- **`MzTableForeground`** (`abstract interface class MzTableForeground`)
+  - Properties: `int get leadingRows`
+  - Methods: `MzTableForeground? maybeOf(RenderObject object)`; `double rowY(int index, double top)`
+- **`MzTextCache`** (`final class MzTextCache`)
+  - Constructors: `MzTextCache({int capacity = 4096})`
+  - Properties: `int get capacity`, `int get hits`, `int get length`, `int get misses`
+  - Setters: `set capacity(int value)`
+  - Methods: `MzCachedParagraph paragraph(String text, TextStyle style, TextDirection direction, TextScaler scaler, {double width = double.infinity, int? maxLines = 1, bool ellipsis = false, TextAlign textAlign = TextAlign.start})`; `MzCachedParagraph span(InlineSpan span, TextStyle style, TextDirection direction, TextScaler scaler, {double width = double.infinity, int? maxLines = 1, bool ellipsis = false, TextAlign textAlign = TextAlign.start})`; `MzTextCache? maybeOf(BuildContext context)`; `void clear()`; `void dispose()`

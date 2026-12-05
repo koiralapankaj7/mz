@@ -1,0 +1,610 @@
+import 'package:flutter/rendering.dart' show OffsetLayer;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+
+import '../support/perf_harness.dart';
+import '../support/table_harness.dart';
+
+// MzCellMarks: a Listenable the rows listen to (formats, find marks,
+// flashes, dirty marks, icons and data bars read in layout and paint, no
+// row builds), only the
+// rows of changedRowKeys lay out again, only markedColumns are asked, and
+// a notification starts the flash, which fades out.
+
+const _format = Color(0xFF00AA00);
+const _flash = Color(0xFFAA0000);
+const _dirty = Color(0xFF0000AA);
+
+class _Marks extends ChangeNotifier implements MzCellMarks {
+  Map<(Object, Object), MzCellStyle> formats = {};
+  Map<(Object, Object), List<MzTextMark>> texts = {};
+  Set<(Object, Object)> flashing = {};
+  Set<(Object, Object)> dirty = {};
+  Map<(Object, Object), MzCellIcon> icons = {};
+  Map<(Object, Object), MzCellBar> bars = {};
+  final asked = <Object>{};
+
+  @override
+  Iterable<Object>? changedRowKeys;
+
+  @override
+  Set<Object> get markedColumns => {'b'};
+
+  @override
+  MzCellStyle? formatAt(Object rowKey, Object columnId) {
+    asked.add(columnId);
+    return formats[(rowKey, columnId)];
+  }
+
+  @override
+  List<MzTextMark>? textMarksAt(Object rowKey, Object columnId) =>
+      texts[(rowKey, columnId)];
+
+  @override
+  bool flashesAt(Object rowKey, Object columnId) =>
+      flashing.contains((rowKey, columnId));
+
+  @override
+  bool isDirtyAt(Object rowKey, Object columnId) =>
+      dirty.contains((rowKey, columnId));
+
+  @override
+  MzCellIcon? iconAt(Object rowKey, Object columnId) =>
+      icons[(rowKey, columnId)];
+
+  @override
+  MzCellBar? barAt(Object rowKey, Object columnId) => bars[(rowKey, columnId)];
+
+  @override
+  TextStyle get matchStyle => MzCellMarks.defaultMatchStyle;
+
+  @override
+  TextStyle get currentMatchStyle => MzCellMarks.defaultCurrentMatchStyle;
+
+  /// The texts and marks each [spanOf] call was given.
+  final spans = <(String, List<MzTextMark>)>[];
+
+  @override
+  TextSpan spanOf(String text, List<MzTextMark> marks) {
+    spans.add((text, marks));
+    return const _SpanOf().spanOf(text, marks);
+  }
+
+  void changed([Iterable<Object>? rows]) {
+    changedRowKeys = rows;
+    notifyListeners();
+  }
+}
+
+class _SpanOf extends MzCellMarks {
+  const _SpanOf();
+
+  @override
+  Set<Object> get markedColumns => const {};
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
+Widget _table(
+  _Marks marks, {
+  bool keyed = true,
+  MzTableStyle? style,
+  MzTableController? controller,
+  MzTableNavigation? navigation,
+}) => MzTableTheme(
+  data: const MzTableThemeData(
+    cellTheme: MzTableCellThemeData(
+      flashColor: _flash,
+      flashDuration: Duration(milliseconds: 400),
+      color: WidgetStateMapper({MzTableState.dirty: _dirty}),
+    ),
+  ),
+  child: MzTable.builder(
+    rowCount: 6,
+    rowKey: keyed ? (i) => i : null,
+    indexOfRowKey: keyed ? (key) => key as int : null,
+    itemExtent: 40,
+    columns: [
+      for (final id in ['a', 'b'])
+        MzColumn(
+          id: id,
+          width: const MzColumnWidth.fixed(100),
+          text: (i) => '$id value $i',
+        ),
+    ],
+    cellMarks: marks,
+    style: style,
+    controller: controller,
+    navigation: navigation,
+  ),
+);
+
+/// The alpha of the theme's flash colour that [row] paints now, or null.
+double? _flashAlpha(RenderObject row) {
+  double? alpha;
+  expect(
+    row,
+    paints..everything((method, args) {
+      if (method == #drawRect && args[1] is Paint) {
+        final c = (args[1] as Paint).color;
+        // Paint keeps 32-bit floats.
+        if ((c.r - _flash.r).abs() < 0.01 && c.g < 0.01 && c.b < 0.01) {
+          alpha ??= c.a;
+        }
+      }
+      return true;
+    }),
+  );
+  return alpha;
+}
+
+RenderMzTableRow _row(WidgetTester tester, int index) => rowsOf(
+  tester,
+  role: MzTableRowRole.data,
+).firstWhere((row) => row.index == index);
+
+void main() {
+  late _Marks marks;
+  setUp(() => marks = _Marks());
+  tearDown(() => marks.dispose());
+
+  test('spanOf marks the ranges in the match styles', () {
+    final span = const _SpanOf().spanOf('abcdef', const [
+      MzTextMark(3, 5, current: true),
+      MzTextMark(0, 1),
+    ]);
+    expect(span.toPlainText(), 'abcdef');
+    final parts = span.children!.cast<TextSpan>();
+    expect([for (final p in parts) p.text], ['a', 'bc', 'de', 'f']);
+    expect(parts[0].style, MzCellMarks.defaultMatchStyle);
+    expect(parts[2].style, MzCellMarks.defaultCurrentMatchStyle);
+    expect(parts[1].style, isNull);
+  });
+
+  testWidgets('a format paints the cell, asking only the marked columns', (
+    tester,
+  ) async {
+    marks.formats[(2, 'b')] = const MzCellStyle(
+      background: WidgetStatePropertyAll(_format),
+    );
+    await pumpApp(tester, _table(marks));
+    expect(marks.asked, {'b'});
+    expect(_row(tester, 2), paints..rect(color: _format));
+    expect(_row(tester, 1), isNot(paints..rect(color: _format)));
+  });
+
+  testWidgets('a dirty cell gets the theme dirty colour', (tester) async {
+    marks.dirty.add((3, 'b'));
+    await pumpApp(tester, _table(marks));
+    expect(_row(tester, 3), paints..rect(color: _dirty));
+  });
+
+  // Ported from the legacy mz_merged_cells_looks_test ("icons and data
+  // bars"): the assertions kept, read from the row's paint.
+  testWidgets('an icon moves the text over and paints; a bar covers its '
+      'fraction of the cell', (tester) async {
+    const bar = Color(0xFF123456);
+    const red = Color(0xFFFF0000);
+    marks
+      ..icons[(1, 'b')] = const MzCellIcon(Icons.arrow_upward, color: red)
+      ..bars[(2, 'b')] = const MzCellBar(0.5, bar);
+    await pumpApp(tester, _table(marks));
+    // The x of each text the row paints (column b starts at 100).
+    List<double> texts(int row) {
+      final xs = <double>[];
+      expect(
+        _row(tester, row),
+        paints..everything((method, args) {
+          if (method == #drawParagraph) xs.add((args[1] as Offset).dx);
+          return true;
+        }),
+      );
+      return xs;
+    }
+
+    final plain = texts(3);
+    final marked = texts(1);
+    // The text moves over for the icon (16 + a 4 gap); the icon is the
+    // first thing in its padding.
+    expect(marked, [plain[0], plain[1] + 20, plain[1]]);
+    // The bar covers half the cell, inset 2 px at each side.
+    expect(
+      _row(tester, 2),
+      paints..rect(rect: const Rect.fromLTRB(102, 3, 150, 37), color: bar),
+    );
+    expect(_row(tester, 3), isNot(paints..rect(color: bar)));
+  });
+
+  testWidgets('right-to-left: the icon and the bar start at the right', (
+    tester,
+  ) async {
+    const bar = Color(0xFF123456);
+    marks
+      ..icons[(1, 'b')] = const MzCellIcon(Icons.arrow_upward)
+      ..bars[(1, 'b')] = const MzCellBar(0.25, bar);
+    await pumpApp(tester, _table(marks), direction: TextDirection.rtl);
+    // In RTL column b is the second from the right: 600 to 700 of 800.
+    final row = _row(tester, 1);
+    expect(
+      row,
+      paints..rect(rect: const Rect.fromLTRB(674, 3, 698, 37), color: bar),
+    );
+  });
+
+  testWidgets('a find mark keeps the cell text', (tester) async {
+    await pumpApp(tester, _table(marks));
+    marks
+      ..texts[(1, 'b')] = const [MzTextMark(2, 7)]
+      ..changed([1]);
+    await tester.pump();
+    expect(_row(tester, 1).debugCellTexts['b'], 'b value 1');
+  });
+
+  testWidgets('a change builds no row and lays out only the named rows', (
+    tester,
+  ) async {
+    await pumpApp(tester, _table(marks));
+    final p = await measureFrame(tester, () async {
+      marks
+        ..formats[(4, 'b')] = const MzCellStyle(
+          background: WidgetStatePropertyAll(_format),
+        )
+        ..changed([4]);
+    }, rows: tableRows);
+    expect(p.rowBuilds, 0);
+    expect(p.rowLayouts, 1);
+    expect(_row(tester, 4), paints..rect(color: _format));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a flash fades out over the theme duration', (tester) async {
+    await pumpApp(tester, _table(marks));
+    marks
+      ..flashing.add((2, 'b'))
+      ..changed([2]);
+    await tester.pump();
+    double? flash() => _flashAlpha(_row(tester, 2));
+
+    expect(flash(), closeTo(1, 0.01));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(flash(), closeTo(0.5, 0.05));
+    // Mid-flash, only the flashing row repaints.
+    final p = await measureFrame(
+      tester,
+      () async => tester.pump(const Duration(milliseconds: 50)),
+      rows: tableRows,
+      pumpAfter: false,
+    );
+    expect(p.rowBuilds, 0);
+    expect(p.rowPaints, lessThanOrEqualTo(1));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(flash(), isNull);
+  });
+
+  // Ported from the legacy mz_merged_cells_looks_test ("formats, text
+  // marks and dirty marks"): the text marks of a cell reach its painted
+  // span through spanOf (its styles are pinned by the spanOf test), and a
+  // format's text style the cell's text.
+  testWidgets('text marks paint through spanOf; a format styles the text', (
+    tester,
+  ) async {
+    const green = Color(0xFF00FF00);
+    marks
+      ..formats[(1, 'b')] = const MzCellStyle(
+        textStyle: WidgetStatePropertyAll(TextStyle(color: green)),
+      )
+      ..texts[(2, 'b')] = const [MzTextMark(0, 1), MzTextMark(1, 2)];
+    await pumpApp(tester, _table(marks));
+    expect(_row(tester, 1).debugTextStyles['b']!.color, green);
+    expect(_row(tester, 2).debugTextStyles['b']!.color, isNot(green));
+    expect(marks.spans, [
+      ('b value 2', const [MzTextMark(0, 1), MzTextMark(1, 2)]),
+    ]);
+    expect(_row(tester, 2).debugCellTexts['b'], 'b value 2');
+  });
+
+  // Ported from the legacy "changed row keys rebuild only those rows" and
+  // "a row a change leaves without marks ...": on the new table no row
+  // builds, so the rows named lay out again and the others not; a
+  // notification without keys lays out every shown row; a row whose mark
+  // is cleared loses it and is not laid out by a later change of another
+  // row.
+  testWidgets('without changed keys every shown row lays out again; a '
+      'cleared mark leaves its row alone after', (tester) async {
+    marks.formats[(1, 'b')] = const MzCellStyle(
+      background: WidgetStatePropertyAll(_format),
+    );
+    await pumpApp(tester, _table(marks));
+    expect(_row(tester, 1), paints..rect(color: _format));
+    Future<Probe> change([Iterable<Object>? rows]) =>
+        measureFrame(tester, () async => marks.changed(rows), rows: tableRows);
+    var p = await change();
+    expect(p.rowBuilds, 0);
+    expect(p.rowLayouts, 6);
+    // Cleared: row 1 lays out once, without its mark.
+    marks.formats.clear();
+    p = await change([1]);
+    expect(p.rowBuilds, 0);
+    expect(p.rowLayouts, 1);
+    expect(_row(tester, 1), isNot(paints..rect(color: _format)));
+    marks.formats[(3, 'b')] = const MzCellStyle(
+      background: WidgetStatePropertyAll(_format),
+    );
+    p = await change([3]);
+    expect(p.rowLayouts, 1);
+    expect(_row(tester, 3), paints..rect(color: _format));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('rows without a key have no marks', (tester) async {
+    marks
+      ..formats[(1, 'b')] = const MzCellStyle(
+        background: WidgetStatePropertyAll(_format),
+      )
+      ..dirty.add((2, 'b'));
+    await pumpApp(tester, _table(marks, keyed: false));
+    expect(marks.asked, isEmpty);
+    // A notification lays no row out.
+    final p = await measureFrame(
+      tester,
+      () async => marks.changed(),
+      rows: tableRows,
+    );
+    expect(p.rowLayouts, 0);
+    expect(_row(tester, 1), isNot(paints..rect(color: _format)));
+    expect(_row(tester, 2), isNot(paints..rect(color: _dirty)));
+  });
+
+  testWidgets('with reduced motion a flash does not show', (tester) async {
+    await pumpApp(
+      tester,
+      Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: _table(marks),
+        ),
+      ),
+    );
+    marks
+      ..flashing.add((2, 'b'))
+      ..changed([2]);
+    await tester.pump();
+    expect(_flashAlpha(_row(tester, 2)), isNull);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  // Ported from the legacy "a flash blends under a focused cell's look":
+  // the flash goes over the cell's resting fill and under its state look,
+  // read from the pixels. The new table gives a cell style the row's
+  // states (the focused row here); a cell's own focused state is the
+  // stage-2 cell style row.
+  testWidgets("a flash blends under a focused cell's look", (tester) async {
+    const focused = Color(0x8000FF00);
+    final controller = MzTableController();
+    addTearDown(controller.dispose);
+    await pumpApp(
+      tester,
+      _table(
+        marks,
+        controller: controller,
+        navigation: const MzTableNavigation.rows(),
+        style: MzTableStyle(
+          cell: (column) => MzCellStyle.from(focusedBackground: focused),
+        ),
+      ),
+    );
+    await tester.tapAt(tester.getCenter(dataRow(1)));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controller.cursor.value?.row, 1);
+    marks
+      ..flashing.add((1, 'b'))
+      ..changed([1]);
+    await tester.pump();
+    final row = _row(tester, 1);
+    expect(row.debugRowFocused, isTrue);
+    RenderObject boundary = row;
+    while (!boundary.isRepaintBoundary) {
+      boundary = boundary.parent!;
+    }
+    final at = (boundary as RenderBox).globalToLocal(
+      // Above the text (the test font paints solid glyphs).
+      row.localToGlobal(const Offset(150, 4)),
+    );
+    late Color pixel;
+    await tester.runAsync(() async {
+      final image = await (boundary.debugLayer! as OffsetLayer).toImage(
+        boundary.paintBounds,
+      );
+      final bytes = (await image.toByteData())!;
+      final i = (at.dy.toInt() * image.width + at.dx.toInt()) * 4;
+      pixel = Color.fromARGB(
+        bytes.getUint8(i + 3),
+        bytes.getUint8(i),
+        bytes.getUint8(i + 1),
+        bytes.getUint8(i + 2),
+      );
+      image.dispose();
+    });
+    // Half green over the flash's red (the flash over the look would show
+    // red alone).
+    final want = Color.alphaBlend(focused, _flash);
+    for (final (got, expected) in [
+      (pixel.r, want.r),
+      (pixel.g, want.g),
+      (pixel.b, want.b),
+    ]) {
+      expect(got, moreOrLessEquals(expected, epsilon: 1.5 / 255));
+    }
+    await tester.pumpAndSettle();
+  });
+
+  // Ported from the legacy "a flashing cell repaints its row while it
+  // fades, with no row built": 100 rows, the flash moves in each frame's
+  // paint of its row, and no row builds, also as it ends.
+  testWidgets('a flashing cell repaints its row while it fades, with no row '
+      'built', (tester) async {
+    await pumpApp(
+      tester,
+      MzTableTheme(
+        data: const MzTableThemeData(
+          cellTheme: MzTableCellThemeData(
+            flashColor: _flash,
+            flashDuration: Duration(milliseconds: 500),
+          ),
+        ),
+        child: MzTable.builder(
+          rowCount: 100,
+          rowKey: (i) => i,
+          itemExtent: 40,
+          columns: [
+            MzColumn(
+              id: 'b',
+              width: const MzColumnWidth.fixed(100),
+              text: (i) => 'r$i',
+            ),
+          ],
+          cellMarks: marks,
+        ),
+      ),
+    );
+    marks
+      ..flashing.add((3, 'b'))
+      ..changed([3]);
+    await tester.pump();
+    final alphas = <double>[];
+    final p = await measureFrames(tester, 3, (i) async {
+      await tester.pump(const Duration(milliseconds: 92));
+      alphas.add(_flashAlpha(_row(tester, 3))!);
+    }, rows: tableRows);
+    expect(p.rowBuilds, 0);
+    expect(p.rowPaints, lessThanOrEqualTo(6));
+    // About 100, 200 and 300 ms into 500: the fade moves.
+    expect(alphas[0], moreOrLessEquals(0.8, epsilon: 0.05));
+    expect(alphas[1], moreOrLessEquals(0.6, epsilon: 0.05));
+    expect(alphas[2], moreOrLessEquals(0.4, epsilon: 0.05));
+    final end = await measureFrame(
+      tester,
+      () async => tester.pump(const Duration(milliseconds: 600)),
+      rows: tableRows,
+    );
+    expect(end.rowBuilds, 0);
+    expect(_flashAlpha(_row(tester, 3)), isNull);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  test('MzTextMark, MzCellIcon, MzCellBar, and base MzCellMarks defaults', () {
+    final one = [1].single;
+    final m1 = MzTextMark(one, 4, current: true);
+    final m2 = MzTextMark(one, 4, current: true);
+    final m3 = MzTextMark(one, 4);
+    expect(m1, m2);
+    expect(m1.hashCode, m2.hashCode);
+    expect(m1, isNot(m3));
+    expect(m1.toString(), 'MzTextMark(1, 4, current)');
+    expect(m3.toString(), 'MzTextMark(1, 4)');
+
+    final i1 = MzCellIcon(Icons.star, color: Color(0xFFFFC100 + one));
+    final i2 = MzCellIcon(Icons.star, color: Color(0xFFFFC100 + one));
+    expect(i1, i2);
+    expect(i1.hashCode, i2.hashCode);
+
+    final b1 = MzCellBar(one * 0.5, Colors.blue);
+    final b2 = MzCellBar(one * 0.5, Colors.blue);
+    expect(b1, b2);
+    expect(b1.hashCode, b2.hashCode);
+
+    final base = _EmptyMarks();
+    expect(base.formatAt(0, 'a'), isNull);
+    expect(base.textMarksAt(0, 'a'), isNull);
+    expect(base.flashesAt(0, 'a'), isFalse);
+    expect(base.isDirtyAt(0, 'a'), isFalse);
+    expect(base.iconAt(0, 'a'), isNull);
+    expect(base.barAt(0, 'a'), isNull);
+    expect(base.changedRowKeys, isNull);
+
+    // Co-starting marks prioritize current: true over current: false.
+    final span = base.spanOf('hello', const [
+      MzTextMark(1, 4),
+      MzTextMark(1, 4, current: true),
+    ]);
+    final marked = span.children!.whereType<TextSpan>().firstWhere(
+      (s) => s.text == 'ell',
+    );
+    expect(
+      marked.style?.backgroundColor,
+      base.currentMatchStyle.backgroundColor,
+    );
+  });
+
+  testWidgets(
+    'MzCellMarksFlash handles negative duration, null swap mid-flash, '
+    'and unmount',
+    (tester) async {
+      final marks = _Marks()..flashing = {(0, 'b')};
+      addTearDown(marks.dispose);
+      MzCellMarks? active = marks;
+      var duration = const Duration(milliseconds: -10);
+      late StateSetter rebuild;
+      await pumpApp(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return MzTableTheme(
+              data: MzTableThemeData(
+                cellTheme: MzTableCellThemeData(flashDuration: duration),
+              ),
+              child: MzTable.builder(
+                rowCount: 2,
+                rowKey: (i) => i,
+                columns: [
+                  MzColumn(
+                    id: 'b',
+                    width: const MzColumnWidth.fixed(100),
+                    text: (i) => 'b$i',
+                  ),
+                ],
+                cellMarks: active,
+              ),
+            );
+          },
+        ),
+      );
+      // Negative duration must not throw or schedule infinite animation.
+      marks.changed([0]);
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Start a real flash, then clear cellMarks mid-flash -> ticker stops.
+      rebuild(() => duration = const Duration(milliseconds: 400));
+      await tester.pump();
+      marks.changed([0]);
+      await tester.pump(const Duration(milliseconds: 50));
+      rebuild(() => active = null);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Unmount completely, then notify marks -> no error.
+      await tester.pumpWidget(const SizedBox());
+      marks.changed([0]);
+    },
+  );
+}
+
+class _EmptyMarks extends MzCellMarks {
+  @override
+  Set<Object> get markedColumns => const {};
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+}
