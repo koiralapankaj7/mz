@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.1.0
 
+- **Reactive stream & local-DB bindings (`CollectionController.bindStream`, `bindEvents`, `CollectionStreamEvent`)**:
+  - `bindStream` attaches snapshot streams (e.g. Drift `.watch()`, Firestore, repository list streams) with key-based incremental diffing (`diff: true`, custom `equals`, zero-notification no-op detection) and optional `coalesce` burst collapsing.
+  - `bindEvents` attaches action/delta streams (`CollectionStreamReplace`, `Upsert`, `Remove`, `Diff`, `Clear`) with optional `coalesce` single-`batch()` flushing for 120 FPS WebSocket/repository feeds.
+  - All bound subscriptions and coalesce timers are tracked (`activeStreamCount`) and automatically cancelled on `controller.dispose()`.
+- **Layered UI ergonomics & API consolidation**:
+  - `CollectionController.expandToKey` & `CollectionProjection.revealKey`, `CollectionProjection.sectionEndIndexAt`, zero-alloc `CollectionProjection.slotKindAt` (`ProjectionSlotKind`), `CollectionEdits.dirtyFieldsOf`, `SelectionManager.removeKey`, `HighlightRules.rulesToJson`, `activeFields`, `hasRowRules`, and `SortByBool`/`GroupByNum` typedefs.
+  - Eliminated spurious `CollectionProjection` notifications on selection-only changes; unified terminal post-dispose `addListener` checks on `CollectionController` and `CollectionProjection`; fixed `SelectionManager.dispose()` (`_inverted` cleanup & safe `toString()`), `LinkManager.dispose()` silence, `FilterManager.clear()` single notification, `AggregationManager.configure()` / `addAll([])` / type-safe `computeOne<R>`, and `loadChildren` `extra` merging.
 - **120 FPS hot-path optimizations (100k-item benchmarks)**:
+  - Hoisted `RegExp`, pre-split query, ASCII fast path, and reusable `Int32List` early-exit Levenshtein in `FuzzySearchFilter`; zero-alloc ASCII matching in `SearchFilter`, `ValueTextFilter`, and `compareSortValues`; integer `civilDayNumber` math (no per-cell `DateTime.utc`).
+  - Cached `Node.flattenedLength`, eliminated lazy `_keyMap` allocation in `Node.dispose()`/`clear()`/`flattenedKeys`, direct `expandAll`/`collapseAll` delegation (`group_expand_collapse_100k`: **0.004 ms**), $O(n)$ grouped sort flip (`sort_toggle_dir_grouped_100k`: **2.94 ms**), viewport frame reads (`projection_viewport_frame_100k`: **0.031 ms**), cached `CellSearch._currentIndex`, and field-indexed `HighlightRules.rulesAt` (**0.104 ms**).
   - Lazily invalidate flat `_sortedItems` during grouped single-item inserts/removals (`add_single_100k_grouped_sorted` & `remove_single_100k_grouped_sorted`: **1.10 ms → 0.015 ms**, ~70× faster).
   - Pre-allocated typed fast path in `SortManager.reverseOrder` + in-place `Node.replaceItemsUnique` (`sort_toggle_dir_100k`: **13.59 ms → 3.98 ms**, 3.4× faster).
   - Insertion-sort base runs (width 16), already-ordered merge run skipping, split asc/desc string loops, and ASCII lowercase fast path (`sort_numeric_100k`: **−22%**, `sort_text_100k`: **−25%**).

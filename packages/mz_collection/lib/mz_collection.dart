@@ -59,6 +59,7 @@ library;
 export 'src/controller/collection_controller.dart';
 export 'src/controller/collection_edits.dart';
 export 'src/controller/collection_projection.dart';
+export 'src/controller/collection_stream.dart';
 export 'src/core/core.dart';
 export 'src/core/sliced_work.dart';
 export 'src/paging/pagination.dart';

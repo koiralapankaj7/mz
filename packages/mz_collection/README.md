@@ -254,6 +254,45 @@ void runExportExample() {
 </details>
 
 <details>
+<summary><strong>⚡ Reactive Streams &amp; Local DB (Drift, Firestore, Repository)</strong></summary>
+
+```dart
+import 'dart:async';
+import 'package:mz_collection/mz_collection.dart';
+
+typedef Todo = ({String id, String title, bool done});
+
+Future<void> runStreamExample(Stream<List<Todo>> driftWatchStream) async {
+  final controller = CollectionController<Todo>(keyOf: (t) => t.id);
+
+  // 1. Snapshot stream (e.g. Drift `.watch()` or Firestore snapshots):
+  //    automatically diffs by key and patches incrementally at 120 FPS.
+  controller.bindStream(
+    driftWatchStream,
+    diff: true,
+    coalesce: const Duration(milliseconds: 8),
+  );
+
+  // 2. Action/delta stream (e.g. repository action stream or WebSocket):
+  final repoActions = StreamController<CollectionStreamEvent<Todo>>();
+  controller.bindEvents(
+    repoActions.stream,
+    coalesce: const Duration(milliseconds: 8),
+  );
+
+  repoActions.add(const CollectionStreamUpsert([(id: '1', title: 'Ship', done: false)]));
+  await Future<void>.delayed(const Duration(milliseconds: 20));
+  assert(controller.length == 1);
+
+  // Automatically cancels all bound stream subscriptions & timers.
+  controller.dispose();
+  await repoActions.close();
+}
+```
+
+</details>
+
+<details>
 <summary><strong>📄 Standalone generation-safe <code>Paginator</code></strong></summary>
 
 ```dart

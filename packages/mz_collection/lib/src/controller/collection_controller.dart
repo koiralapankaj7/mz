@@ -109,6 +109,7 @@ import '../query/sort_manager.dart';
 import '../selection/selection_manager.dart';
 import '../structure/node.dart';
 import '../utils/list_utils.dart';
+import 'collection_stream.dart';
 
 // =============================================================================
 // Data Loader
@@ -5869,6 +5870,7 @@ class CollectionController<T> with ChangeListenable {
     _flushRequestListeners = null;
     _queued = null;
     _spareQueue = null;
+    _cancelStreamBindings();
     _dataVersion++;
     _rebuildVersion++;
     for (final adapter in _pageAdapters.values) {
@@ -5918,6 +5920,363 @@ class CollectionController<T> with ChangeListenable {
     super.dispose();
     close();
   }
+
+  // ===========================================================================
+  // Reactive Stream Bindings
+  // ===========================================================================
+
+  final Set<StreamSubscription<Object?>> _streamSubscriptions = {};
+  final Set<Timer> _streamTimers = {};
+
+  /// Number of active stream subscriptions bound via [bindStream] or
+  /// [bindEvents].
+  int get activeStreamCount => _streamSubscriptions.length;
+
+  void _cancelStreamBindings() {
+    if (_streamTimers.isNotEmpty) {
+      final timers = List<Timer>.of(_streamTimers);
+      _streamTimers.clear();
+      for (final timer in timers) {
+        timer.cancel();
+      }
+    }
+    if (_streamSubscriptions.isNotEmpty) {
+      final subs = List<StreamSubscription<Object?>>.of(_streamSubscriptions);
+      _streamSubscriptions.clear();
+      for (final sub in subs) {
+        unawaited(sub.cancel());
+      }
+    }
+  }
+
+  void _applySnapshotDiff(
+    Iterable<T> items, {
+    bool Function(T previous, T next)? equals,
+  }) {
+    if (_isDisposed) return;
+    final seen = <String>{};
+    final upsertsByKey = <String, T>{};
+    for (final item in items) {
+      final key = keyOf(item);
+      seen.add(key);
+      if (_itemIndex.containsKey(key)) {
+        final previous = _itemIndex[key] as T;
+        final same = equals != null ? equals(previous, item) : previous == item;
+        if (!same) {
+          upsertsByKey[key] = item;
+        } else {
+          upsertsByKey.remove(key);
+        }
+      } else {
+        upsertsByKey[key] = item;
+      }
+    }
+    final toRemove = <String>[
+      for (final key in _itemIndex.keys)
+        if (!seen.contains(key)) key,
+    ];
+    if (upsertsByKey.isEmpty && toRemove.isEmpty) return;
+    if (toRemove.isEmpty && upsertsByKey.length == 1) {
+      upsert(upsertsByKey.values.first);
+    } else if (upsertsByKey.isEmpty && toRemove.length == 1) {
+      remove(toRemove.first);
+    } else {
+      applyDiff(upserts: upsertsByKey.values, removals: toRemove);
+    }
+  }
+
+  void _applyStreamEvent(
+    CollectionStreamEvent<T> event, {
+    bool Function(T previous, T next)? equals,
+  }) {
+    if (_isDisposed) return;
+    switch (event) {
+      case CollectionStreamReplace(:final items, :final diff):
+        if (diff) {
+          _applySnapshotDiff(items, equals: equals);
+        } else {
+          replaceAll(items);
+        }
+      case CollectionStreamUpsert(:final items):
+        final list = items is List<T> ? items : items.toList(growable: false);
+        if (list.isEmpty) return;
+        if (list.length == 1) {
+          upsert(list[0]);
+        } else {
+          upsertAll(list);
+        }
+      case CollectionStreamRemove(:final keys):
+        final list = keys is List<String> ? keys : keys.toList(growable: false);
+        if (list.isEmpty) return;
+        if (list.length == 1) {
+          remove(list[0]);
+        } else {
+          removeAll(list);
+        }
+      case CollectionStreamDiff(:final upsert, :final remove):
+        applyDiff(upserts: upsert, removals: remove);
+      case CollectionStreamClear():
+        clear();
+    }
+  }
+
+  /// Binds a snapshot [stream] (for example a Drift `.watch()` query,
+  /// Firestore snapshot stream, or repository list stream) to this controller.
+  ///
+  /// When [diff] is `true` (default), each emitted snapshot is diffed by
+  /// [keyOf] against the current items so only changed, added, or removed
+  /// items are patched — preserving expansion, scroll position, and 120 FPS
+  /// incremental updates (and performing a no-op if nothing changed). Provide
+  /// [equals] to customize change detection; by default `==` is used.
+  ///
+  /// When [diff] is `false`, each emission calls [replaceAll] in exact stream
+  /// order.
+  ///
+  /// When [coalesce] is non-null and positive, rapid emissions within that
+  /// window are collapsed so only the latest snapshot is applied when the
+  /// window closes.
+  ///
+  /// The returned [StreamSubscription] is tracked and automatically cancelled
+  /// when [dispose] is called; callers may also cancel it early.
+  StreamSubscription<Iterable<T>> bindStream(
+    Stream<Iterable<T>> stream, {
+    bool diff = true,
+    bool Function(T previous, T next)? equals,
+    Duration? coalesce,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    _requireOpen();
+    final useCoalesce = coalesce != null && coalesce > Duration.zero;
+    Iterable<T>? pending;
+    var hasPending = false;
+    Timer? timer;
+
+    void cancelTimer() {
+      final active = timer;
+      if (active != null) {
+        active.cancel();
+        _streamTimers.remove(active);
+        timer = null;
+      }
+      pending = null;
+      hasPending = false;
+    }
+
+    void apply(Iterable<T> snapshot) {
+      if (_isDisposed) return;
+      if (diff) {
+        _applySnapshotDiff(snapshot, equals: equals);
+      } else {
+        replaceAll(snapshot);
+      }
+    }
+
+    void flushPending() {
+      final active = timer;
+      if (active != null) {
+        active.cancel();
+        _streamTimers.remove(active);
+        timer = null;
+      }
+      if (!hasPending) return;
+      final snapshot = pending!;
+      pending = null;
+      hasPending = false;
+      apply(snapshot);
+    }
+
+    void handleError(Object error, StackTrace stackTrace) {
+      if (_isDisposed) return;
+      onError?.call(error, stackTrace);
+    }
+
+    late final _TrackedStreamSubscription<Iterable<T>> tracked;
+    tracked = _TrackedStreamSubscription<Iterable<T>>(
+      stream.listen(
+        (snapshot) {
+          if (_isDisposed) return;
+          if (!useCoalesce) {
+            apply(snapshot);
+            return;
+          }
+          pending = snapshot;
+          hasPending = true;
+          if (timer == null) {
+            late final Timer created;
+            created = Timer(coalesce, () {
+              _streamTimers.remove(created);
+              if (identical(timer, created)) timer = null;
+              flushPending();
+            });
+            timer = created;
+            _streamTimers.add(created);
+          }
+        },
+        onError: onError == null ? null : handleError,
+        onDone: () {
+          _streamSubscriptions.remove(tracked);
+          if (!_isDisposed) {
+            flushPending();
+            onDone?.call();
+          } else {
+            cancelTimer();
+          }
+        },
+        cancelOnError: cancelOnError,
+      ),
+      onCancel: () {
+        cancelTimer();
+        _streamSubscriptions.remove(tracked);
+      },
+    );
+    _streamSubscriptions.add(tracked);
+    return tracked;
+  }
+
+  /// Binds an action/delta [stream] (for example a repository action stream,
+  /// WebSocket feed, or database change stream) to this controller.
+  ///
+  /// When [coalesce] is non-null and positive, events arriving within that
+  /// window are buffered and applied together inside a single [batch] so
+  /// high-frequency bursts emit one notification.
+  ///
+  /// The returned [StreamSubscription] is tracked and automatically cancelled
+  /// when [dispose] is called; callers may also cancel it early.
+  StreamSubscription<CollectionStreamEvent<T>> bindEvents(
+    Stream<CollectionStreamEvent<T>> stream, {
+    bool Function(T previous, T next)? equals,
+    Duration? coalesce,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    _requireOpen();
+    final useCoalesce = coalesce != null && coalesce > Duration.zero;
+    final buffer = <CollectionStreamEvent<T>>[];
+    Timer? timer;
+
+    void cancelTimer() {
+      final active = timer;
+      if (active != null) {
+        active.cancel();
+        _streamTimers.remove(active);
+        timer = null;
+      }
+      buffer.clear();
+    }
+
+    void flushBuffer() {
+      final active = timer;
+      if (active != null) {
+        active.cancel();
+        _streamTimers.remove(active);
+        timer = null;
+      }
+      if (buffer.isEmpty || _isDisposed) {
+        buffer.clear();
+        return;
+      }
+      final events = List<CollectionStreamEvent<T>>.of(buffer);
+      buffer.clear();
+      if (events.length == 1) {
+        _applyStreamEvent(events[0], equals: equals);
+      } else {
+        batch(() {
+          for (final event in events) {
+            if (_isDisposed) break;
+            _applyStreamEvent(event, equals: equals);
+          }
+        });
+      }
+    }
+
+    void handleError(Object error, StackTrace stackTrace) {
+      if (_isDisposed) return;
+      onError?.call(error, stackTrace);
+    }
+
+    late final _TrackedStreamSubscription<CollectionStreamEvent<T>> tracked;
+    tracked = _TrackedStreamSubscription<CollectionStreamEvent<T>>(
+      stream.listen(
+        (event) {
+          if (_isDisposed) return;
+          if (!useCoalesce) {
+            _applyStreamEvent(event, equals: equals);
+            return;
+          }
+          buffer.add(event);
+          if (timer == null) {
+            late final Timer created;
+            created = Timer(coalesce, () {
+              _streamTimers.remove(created);
+              if (identical(timer, created)) timer = null;
+              flushBuffer();
+            });
+            timer = created;
+            _streamTimers.add(created);
+          }
+        },
+        onError: onError == null ? null : handleError,
+        onDone: () {
+          _streamSubscriptions.remove(tracked);
+          if (!_isDisposed) {
+            flushBuffer();
+            onDone?.call();
+          } else {
+            cancelTimer();
+          }
+        },
+        cancelOnError: cancelOnError,
+      ),
+      onCancel: () {
+        cancelTimer();
+        _streamSubscriptions.remove(tracked);
+      },
+    );
+    _streamSubscriptions.add(tracked);
+    return tracked;
+  }
+}
+
+final class _TrackedStreamSubscription<E> implements StreamSubscription<E> {
+  _TrackedStreamSubscription(this._inner, {required void Function() onCancel})
+    : _onCancel = onCancel;
+
+  final StreamSubscription<E> _inner;
+  final void Function() _onCancel;
+  bool _cancelled = false;
+
+  @override
+  Future<void> cancel() {
+    if (!_cancelled) {
+      _cancelled = true;
+      _onCancel();
+    }
+    return _inner.cancel();
+  }
+
+  @override
+  void onData(void Function(E data)? handleData) => _inner.onData(handleData);
+
+  @override
+  void onError(Function? handleError) => _inner.onError(handleError);
+
+  @override
+  void onDone(void Function()? handleDone) => _inner.onDone(handleDone);
+
+  @override
+  void pause([Future<void>? resumeSignal]) => _inner.pause(resumeSignal);
+
+  @override
+  void resume() => _inner.resume();
+
+  @override
+  bool get isPaused => _inner.isPaused;
+
+  @override
+  Future<R> asFuture<R>([R? futureValue]) => _inner.asFuture<R>(futureValue);
 }
 
 // =============================================================================
