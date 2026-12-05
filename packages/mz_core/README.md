@@ -1,35 +1,80 @@
+<div align="center">
+
 # mz_core
+
+**Pure-Dart notifications, event queues, disposal scopes, scheduling, memoization, undo history, and structured logging — with zero Flutter dependencies.**
 
 [![pub package](https://img.shields.io/pub/v/mz_core.svg)](https://pub.dev/packages/mz_core)
 [![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_core)](https://codecov.io/gh/koiralapankaj7/mz)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-Pure-Dart notifications, event queues, disposal scopes, scheduling,
-memoization, undo history, and structured logging — with **zero Flutter
-dependencies** and full **Dart VM, Web JS, and WASM** support.
+![Pure Dart](https://img.shields.io/badge/100%25-Pure%20Dart-0175C2?logo=dart&logoColor=white)
+![Web & WASM Safe](https://img.shields.io/badge/targets-VM%20%7C%20Web%20JS%20%7C%20WASM-blueviolet)
+![Zero Flutter Deps](https://img.shields.io/badge/flutter%20deps-0-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-96%25-brightgreen)
 
-## Highlights
+[Features](#features) • [Modules](#modules-at-a-glance) • [Installation](#installation) • [Quick Start](#quick-start) • [Recipes](#recipes) • [Public Barrels](#public-barrels) • [Docs & Examples](#documentation--examples) • [AI Skills](#bundled-ai-skills)
 
-- **100% pure Dart (`>=3.11.5 <4.0.0`)**: only `listen` and `meta` as runtime
-  dependencies; zero Flutter or `dart:io` leakage in `mz_core.dart`.
-- **2 clean public barrels**: import `package:mz_core/mz_core.dart`
-  for all web-safe APIs (0.00 KB tree-shaking overhead) and
-  `package:mz_core/logging_io.dart` for Dart VM file log outputs.
-- **Lean, type-safe notifications**: `Controller` provides zero-allocation
-  steady-state delivery for `NotificationCallback` (`addListener` / `listen`)
-  and lazy side-table routing for `KeyValueCallback` payloads
-  (`addPayloadListener` / `listenPayload`), keyed & multi-key dispatch, and
-  `predicate:` filtering.
-- **Deterministic lifecycle & memory safety**: explicit `DisposalScope`
-  (`dispose()` / `disposeSync()`), owner-scoped `Debouncer` & `Throttler`
-  instances, bounded caches and log buffers, and reservation-aware event
-  admission with physical completion tracking.
-- **Direct domain objects**: controllers, caches, and event queues operate
-  directly on your types `T` without wrapper objects.
-- **Web/native logging split**: `mz_core.dart` stays 100% web-safe; Dart
-  VM file outputs (`FileOutput`, `BufferedFileOutput`, `RotatingFileOutput`)
-  live in `logging_io.dart`.
+</div>
+
+---
+
+> **`mz_core`** is a lightweight, deterministic Dart foundation (`>=3.11.5 <4.0.0`) with only `listen` and `meta` as runtime dependencies. Everything in `package:mz_core/mz_core.dart` is 100% web- and WASM-safe (0.00 KB tree-shaking overhead, zero `dart:io` or Flutter leakage); native file log outputs live cleanly in `package:mz_core/logging_io.dart`.
+
+## Platform Support
+
+| Dart VM | Web JS | Web WASM | Android | iOS | macOS / Windows / Linux |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>🔔 Lean, Type-Safe Notifications</strong><br />
+      <code>Controller</code> delivers zero-allocation steady-state notifications (<code>addListener</code> / <code>listen</code>) with lazy side-table payload routing (<code>listenPayload</code>), keyed &amp; multi-key dispatch, and <code>predicate:</code> filtering.
+    </td>
+    <td width="50%" valign="top">
+      <strong>🧹 Deterministic Disposal Scopes</strong><br />
+      <code>DisposalScope</code> runs cleanups in reverse registration order (<code>dispose()</code> / <code>disposeSync()</code>) with idempotent unsubscribes and zero-leak lifecycle guarantees.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>⚙️ Priority &amp; Retry Event Queues</strong><br />
+      <code>EventManager</code> orchestrates async <code>BaseEvent</code> queues with priority ordering, concurrency limits, <code>RetryPolicy</code>, backpressure, batches (<code>BatchEvent</code>), and undo/redo (<code>UndoRedoManager</code>).
+    </td>
+    <td width="50%" valign="top">
+      <strong>⏱️ Owner-Scoped &amp; Tagged Scheduling</strong><br />
+      <code>Debouncer</code> and <code>Throttler</code> support both owner-scoped instances (<code>isPending</code>, <code>cancelPending()</code>, <code>dispose()</code>) and static string-tag coordination across call sites.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>💾 Bounded LRU Memoization</strong><br />
+      <code>MemoizationCache</code> and <code>Memoizer</code> provide monotonic TTL expiration, bounded entry counts, and automatic in-flight async deduplication for concurrent callers.
+    </td>
+    <td width="50%" valign="top">
+      <strong>📝 Structured, Sanitized Logging</strong><br />
+      <code>MZLogger</code> &amp; <code>AsyncLogger</code> with recursive <code>LogSanitizer</code> secret masking, JSON/console outputs in <code>mz_core.dart</code>, and rotating native file outputs in <code>logging_io.dart</code>.
+    </td>
+  </tr>
+</table>
+
+## Modules at a Glance
+
+| Module | Key APIs | When to Use |
+| --- | --- | --- |
+| **Controllers** | `Controller`, `ValueController`, `ValueState`, `Listenable`, `ValueListenable` | Lightweight reactive state & keyed notifications |
+| **Disposal** | `DisposalScope`, `ListenerSubscription`, `DisposalRegistration`, `DisposalException` | Deterministic teardown of controllers, timers & listeners |
+| **Events** | `EventManager`, `BaseEvent`, `EventToken`, `RetryPolicy`, `BatchEvent`, `UndoableEvent`, `UndoRedoManager`, `EventLogger` | Queued async workflows with retries, cancellation & undo |
+| **Undo History** | `UndoHistoryStore`, `HistoryEntry` | Standalone bounded async undo/redo stack |
+| **Scheduling** | `Debouncer`, `Throttler`, `scheduleEventTurn` | Rate-limiting search, scroll, save & resize handlers |
+| **Memoization** | `MemoizationCache`, `Memoizer` | Caching expensive sync/async lookups with TTL & deduplication |
+| **Logging** | `MZLogger`, `AsyncLogger`, `LogGroup`, `LogSanitizer`, `ConsoleOutput`, `JsonOutput`, `MultiOutput`, `QueuedLogOutput` | Structured, sanitized diagnostics across VM & Web |
+| **Extensions** | `IterableMZX`, `ListMZX`, `SetMZX`, `IntMZX`, `NumMZX`, `StringMZX`, `withSeparators` | Ergonomic collection, number & string helpers |
 
 ## Installation
 
@@ -37,34 +82,16 @@ dependencies** and full **Dart VM, Web JS, and WASM** support.
 dart pub add mz_core
 ```
 
-## Public Barrels
+Or add it to your `pubspec.yaml`:
 
-`mz_core` exposes **2 public barrels**:
-
-| Import | Platform | Capabilities |
-| --- | --- | --- |
-| `package:mz_core/mz_core.dart` | VM, Web JS, WASM | Single unified web-safe entry point (0.00 KB tree-shaking overhead, zero Flutter, zero `dart:io`) |
-| `package:mz_core/logging_io.dart` | Dart VM (`dart:io`) | Native file log outputs (`FileOutput`, `BufferedFileOutput`, `RotatingFileOutput`), re-exporting logging types |
-
-### Modules Included in `package:mz_core/mz_core.dart`
-
-| Module | Key APIs |
-| --- | --- |
-| **Controllers** | `Controller`, `ValueController`, `ValueState`, `NotificationCallback`, `KeyValueCallback`, `NotificationPredicate`, `NotificationErrorHandler`, and `package:listen` interfaces (`Listenable`, `ValueListenable`) |
-| **Disposal** | `DisposalScope` (`dispose` / `disposeSync`), `ListenerSubscription`, `DisposalRegistration`, `DisposalException` |
-| **Events** | `EventManager`, `BaseEvent`, `EventToken`, `RetryPolicy`, `BatchEvent`, `EventBatchExecution`, `UndoableEvent`, `UndoRedoManager`, `EventLogger` |
-| **Undo History** | Standalone bounded asynchronous `UndoHistoryStore` and `HistoryEntry` |
-| **Scheduling** | Owner-scoped & tagged `Debouncer`, `Throttler`, and `scheduleEventTurn` |
-| **Memoization** | Bounded LRU `MemoizationCache` (monotonic TTL) and `Memoizer` |
-| **Structured Logging** | `MZLogger`, `AsyncLogger`, `MZLoggerX`, `LogGroup`, `LogFormatter`, `LogSanitizer`, `ConsoleOutput`, `JsonOutput`, `MultiOutput`, `QueuedLogOutput` |
-| **Extensions** | `IterableMZX`, `ListMZX`, `SetMZX`, `IntMZX`, `NumMZX`, `StringMZX`, `withSeparators` |
+```yaml
+dependencies:
+  mz_core: ^2.0.0
+```
 
 ## Quick Start
 
-All snippets below are compiled and verified on Dart VM and Chrome in
-`test/readme_test.dart`.
-
-### 1. ValueController & DisposalScope
+All snippets below are compiled and verified on Dart VM and Chrome in `test/readme_test.dart`:
 
 ```dart
 import 'package:mz_core/mz_core.dart';
@@ -87,12 +114,12 @@ void runCounterExample() {
 }
 ```
 
-### 2. EventManager, enqueue() & BaseEvent.listen()
+## Recipes
 
-`EventManager()` is unlogged by default (pass an optional `EventLogger` when
-you want lifecycle history). `enqueue()` submits events through priority,
-concurrency, retry, and backpressure rules, and `BaseEvent.listen()` returns an
-idempotent unsubscribe callback.
+<details>
+<summary><strong>⚙️ EventManager, <code>enqueue()</code> &amp; <code>BaseEvent.listen()</code></strong></summary>
+
+`EventManager()` is unlogged by default (pass an optional `EventLogger` for lifecycle history). `enqueue()` runs events through priority, concurrency, retry, and backpressure rules, and `BaseEvent.listen()` returns an idempotent unsubscribe callback.
 
 ```dart
 import 'dart:async';
@@ -128,12 +155,12 @@ Future<void> runEventExample() async {
 }
 ```
 
-### 3. Type-Safe Keyed Notifications with Controller
+</details>
 
-`Controller` separates plain void callbacks (`addListener` / `listen`) from
-payload-aware `(key, value)` callbacks (`addPayloadListener` / `listenPayload`),
-supports single-key and multi-key notifications, optional `predicate:` filters,
-and per-notification deduplication.
+<details>
+<summary><strong>🔔 Type-safe keyed notifications with <code>Controller</code></strong></summary>
+
+`Controller` separates plain void callbacks (`addListener` / `listen`) from payload-aware `(key, value)` callbacks (`addPayloadListener` / `listenPayload`), with single-key, multi-key, `predicate:` filtering, and per-notification deduplication.
 
 ```dart
 import 'package:mz_core/mz_core.dart';
@@ -167,12 +194,10 @@ void runControllerExample() {
 }
 ```
 
-### 4. Owner-Scoped & Tagged Scheduling (Debouncer & Throttler)
+</details>
 
-Prefer owner-scoped `Debouncer(duration)` and `Throttler(duration)` instances
-when one owner controls the lifecycle (`isPending`, `cancelPending()`,
-`dispose()`). Use the static tag APIs (`Debouncer.debounce`,
-`Throttler.throttle`) when coordinating by string tag across call sites.
+<details>
+<summary><strong>⏱️ Owner-scoped &amp; tagged scheduling (<code>Debouncer</code> &amp; <code>Throttler</code>)</strong></summary>
 
 ```dart
 import 'package:mz_core/mz_core.dart';
@@ -205,7 +230,10 @@ void runSchedulingExample() {
 }
 ```
 
-### 5. Bounded Memoization with In-Flight Deduplication
+</details>
+
+<details>
+<summary><strong>💾 Bounded memoization with in-flight deduplication</strong></summary>
 
 ```dart
 import 'package:mz_core/mz_core.dart';
@@ -242,11 +270,10 @@ Future<void> runMemoizationExample() async {
 }
 ```
 
-### 6. Structured Logging (Web-Safe & Native File Boundary)
+</details>
 
-Use `mz_core.dart` everywhere (VM, Web JS, WASM). `MZLoggerX` accepts
-structured `metadata:` maps that `LogSanitizer` masks recursively without
-mutating your input:
+<details>
+<summary><strong>📝 Structured logging (Web-safe &amp; Native file outputs)</strong></summary>
 
 ```dart
 import 'package:mz_core/mz_core.dart';
@@ -273,9 +300,7 @@ void runLoggingExample() {
 }
 ```
 
-For Dart VM native file outputs (`FileOutput`, `BufferedFileOutput`,
-`RotatingFileOutput`), import `package:mz_core/logging_io.dart` in
-VM-only entry points so browser builds never pull in `dart:io`:
+For Dart VM file outputs (`FileOutput`, `BufferedFileOutput`, `RotatingFileOutput`), import `package:mz_core/logging_io.dart` in VM-only entry points so browser builds never pull in `dart:io`:
 
 ```dart
 import 'package:mz_core/logging_io.dart';
@@ -294,43 +319,51 @@ Future<void> configureNativeFileLogging(String path) async {
 }
 ```
 
+</details>
+
+## Public Barrels
+
+| Import | Platforms | Capabilities |
+| --- | --- | --- |
+| `package:mz_core/mz_core.dart` | VM, Web JS, WASM | Unified web-safe entry point (0.00 KB tree-shaking overhead, zero Flutter, zero `dart:io`) |
+| `package:mz_core/logging_io.dart` | Dart VM (`dart:io`) | Native file log outputs (`FileOutput`, `BufferedFileOutput`, `RotatingFileOutput`), re-exporting logging types |
+
 ## Documentation & Examples
 
-- [Getting Started](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/getting_started.md)
-  (`doc/getting_started.md`) — installation, barrel selection, and step-by-step
-  pure-Dart walkthroughs.
-- [Core Concepts](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/core_concepts.md)
-  (`doc/core_concepts.md`) — architecture, ownership contracts, event
-  lifecycles, keyed notifications, scheduling, memoization, and bounded logging.
-- [Troubleshooting](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/troubleshooting.md)
-  (`doc/troubleshooting.md`) — common pitfalls, lifecycle errors, backpressure,
-  web/native splits, and diagnostics.
-- [Runnable CLI Examples](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/example/README.md)
-  (`example/README.md`) — 17 standalone pure-Dart programs verifying every
-  subsystem end to end (`cd example && dart pub get && dart run bin/events_playground.dart`).
+| Guide | Description |
+| --- | --- |
+| [**Getting Started**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/getting_started.md) | Installation, barrel selection, and step-by-step pure-Dart walkthroughs |
+| [**Core Concepts**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/core_concepts.md) | Architecture, ownership contracts, event lifecycles, keyed notifications, scheduling, memoization, and logging |
+| [**Troubleshooting**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/troubleshooting.md) | Common pitfalls, lifecycle errors, backpressure, web/native splits, and diagnostics |
+| [**Runnable CLI Examples**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/example/README.md) | 17 standalone pure-Dart programs verifying every subsystem (`cd example && dart pub get && dart run bin/events_playground.dart`) |
 
 ## Bundled AI Skills
 
-`mz_core` ships two [Dart `skills` CLI](https://pub.dev/packages/skills)
-bundles under `skills/` for AI coding agents:
+`mz_core` ships two [Dart `skills` CLI](https://pub.dev/packages/skills) bundles under `skills/` for AI coding agents:
 
-- **[`mz-core`](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/skills/mz-core/SKILL.md)**
-  — controllers, keyed/payload notifications, disposal scopes, instance and
-  tag-based scheduling, memoization, structured logging, `logging_io.dart`, and
-  collection extensions.
-- **[`mz-core-events`](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/skills/mz-core-events/SKILL.md)**
-  — `EventManager`, `BaseEvent`, tokens, retries, execution modes, batches,
-  `EventLogger`, and undo/redo history.
-
-Install them into your project with:
+| Skill | Covers |
+| --- | --- |
+| [**`mz-core`**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/skills/mz-core/SKILL.md) | Controllers, keyed/payload notifications, disposal scopes, scheduling, memoization, structured logging, `logging_io.dart`, and extensions |
+| [**`mz-core-events`**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/skills/mz-core-events/SKILL.md) | `EventManager`, `BaseEvent`, tokens, retries, execution modes, batches, `EventLogger`, and undo/redo history |
 
 ```sh
 dart pub global activate skills
 dart pub global run skills get
 ```
 
-## Flutter Integration
+> **Flutter Integration:** `mz_core` stays 100% pure Dart. Controllers implement `package:listen`'s `Listenable` and `ValueListenable` interfaces; Flutter widget bindings live separately in `mz_core_flutter`.
 
-`mz_core` stays 100% pure Dart. Controllers implement
-`package:listen`'s `Listenable` and `ValueListenable` interfaces; Flutter
-widget bindings and `Listenable` adapters live separately in `mz_core_flutter`.
+## MZ Ecosystem
+
+`mz_core` is the L0 foundation of the [MZ Packages](https://github.com/koiralapankaj7/mz) monorepo:
+
+| Package | Role |
+| --- | --- |
+| [**mz_collection**](https://pub.dev/packages/mz_collection) | Pure-Dart collection state management (filter, sort, group, tree, selection, pagination) |
+| [**mz_sliver**](https://pub.dev/packages/mz_slivers) | One lazy sliver for lists, grids, masonry, and nested pinned sections |
+| [**mz_table**](https://pub.dev/packages/mz_table) | Virtualized enterprise data table (`MzTable` & `MzSliverTable`) |
+| [**mz_lints**](https://pub.dev/packages/mz_lints) | Custom Dart lint rules for Flutter apps |
+
+## License
+
+MIT — see [LICENSE](LICENSE).
