@@ -14,8 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_table/mz_table.dart';
 
-const _baseline =
-    '../../documentation/planning/baselines/public-api-mz_table.txt';
+const _baseline = 'test/support/public_api_baseline.txt';
 
 /// Values a widget reports another way, and how.
 const _reportedOtherwise = {

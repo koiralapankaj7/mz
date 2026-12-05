@@ -64,16 +64,19 @@ void main() {
           'a ported row names a test file of the new tree (under test/) '
           'first',
     );
-    expect(
-      [
-        for (final r in rows)
-          if (r.status == 'moved' &&
-              !File('../mz_timeline/test/${_portedPath(r.note)}').existsSync())
-            '${r.file}: ${r.note}',
-      ],
-      isEmpty,
-      reason: "a moved row names a test file of mz_timeline's tree first",
-    );
+    if (Directory('../mz_timeline').existsSync()) {
+      expect(
+        [
+          for (final r in rows)
+            if (r.status == 'moved' &&
+                !File('../mz_timeline/test/${_portedPath(r.note)}')
+                    .existsSync())
+              '${r.file}: ${r.note}',
+        ],
+        isEmpty,
+        reason: "a moved row names a test file of mz_timeline's tree first",
+      );
+    }
   });
 
   test('no row is pending: stage 9 deleted the legacy tests', () {

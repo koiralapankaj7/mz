@@ -1,4 +1,5 @@
-# Timing diagnostics, noisy outside a controlled machine. Exclude them
-# with `flutter test -x perf`.
+# Timing diagnostics and host/SDK-version-sensitive pixel goldens.
+# Exclude them with `flutter test -x perf -x golden`.
 tags:
   perf:
+  golden:

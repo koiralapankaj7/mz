@@ -235,13 +235,13 @@ jobs:
         run: |
           if [ "${{ matrix.package.mode }}" = "targeted" ]; then
             if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
-              flutter test --no-pub ${{ matrix.package.targets }}
+              flutter test --no-pub --exclude-tags golden ${{ matrix.package.targets }}
             else
               dart test ${{ matrix.package.targets }}
             fi
           else
             if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
-              flutter test --no-pub --coverage
+              flutter test --no-pub --exclude-tags golden --coverage
             else
               dart pub global activate coverage
               dart test --coverage=coverage

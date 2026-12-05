@@ -14,8 +14,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-const _baseline =
-    '../../documentation/planning/baselines/public-api-mz_table.txt';
+const _baseline = 'test/support/public_api_baseline.txt';
 
 /// Widgets with nothing to report but their child.
 const _childOnly = {'MzMaterialTableTheme'};
