@@ -6,9 +6,9 @@ environment:
   sdk: ^3.5.0
 
 workspace:
-  - packages/mz_core
-  # Note: mz_lints is excluded from workspace due to analyzer dependency conflicts
-  # with Flutter's test_api. It's managed separately.
+  # All packages are managed independently under packages/*/ (each with its own
+  # SDK constraint and independent CI/release discovery).
+  # - packages/mz_core
   # - packages/mz_lints
 
 dev_dependencies:

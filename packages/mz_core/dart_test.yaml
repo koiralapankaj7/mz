@@ -1,0 +1,13 @@
+# Wall-clock benchmarks (ops per second, microseconds per event) are tagged
+# `perf`: a busy machine fails them, so the default run skips them. Run them
+# on a quiet machine with `dart test -P perf`.
+tags:
+  perf:
+    skip: "Wall-clock benchmark: run with `dart test -P perf`."
+
+presets:
+  perf:
+    include_tags: perf
+    tags:
+      perf:
+        skip: false

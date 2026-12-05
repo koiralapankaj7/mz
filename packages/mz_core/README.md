@@ -1,524 +1,331 @@
 # mz_core
 
-A collection of production-ready Flutter and Dart utilities for state management, logging, collections, and rate limiting.
+Pure-Dart notifications, event queues, disposal scopes, scheduling,
+memoization, undo history, and structured logging — with **zero Flutter
+dependencies** and full **Dart VM, Web JS, and WASM** support.
 
-[![pub package](https://img.shields.io/pub/v/mz_core.svg)](https://pub.dev/packages/mz_core)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/koiralapankaj7/mz_core/branch/main/graph/badge.svg)](https://codecov.io/gh/koiralapankaj7/mz_core)
-[![CI](https://github.com/koiralapankaj7/mz_core/workflows/CI/badge.svg)](https://github.com/koiralapankaj7/mz_core/actions)
+## Highlights
 
-## Features
-
-| Feature | Description |
-| --------- | ------------- |
-| **🎮 Controllers** | Type-safe state management with automatic lifecycle handling |
-| **📦 Auto-Disposal** | Automatic resource cleanup to prevent memory leaks |
-| **🔍 Observable Collections** | `ListenableList` and `ListenableSet` with change notifications |
-| **📝 Structured Logging** | Flexible logging system with groups, levels, and multiple outputs |
-| **⏱️ Rate Limiting** | Debounce and throttle utilities for user input and events |
-| **💾 Memoization** | Cache expensive async operations with TTL and key-based caching |
-| **🔧 Extensions** | Useful extensions for `Iterable`, `List`, `Set`, `String`, `num`, and `Widget` |
+- **100% pure Dart (`>=3.11.5 <4.0.0`)**: only `listen` and `meta` as runtime
+  dependencies; zero Flutter or `dart:io` leakage in `mz_core.dart`.
+- **2 clean public barrels**: import `package:mz_core/mz_core.dart`
+  for all web-safe APIs (0.00 KB tree-shaking overhead) and
+  `package:mz_core/logging_io.dart` for Dart VM file log outputs.
+- **Lean, type-safe notifications**: `Controller` provides zero-allocation
+  steady-state delivery for `NotificationCallback` (`addListener` / `listen`)
+  and lazy side-table routing for `KeyValueCallback` payloads
+  (`addPayloadListener` / `listenPayload`), keyed & multi-key dispatch, and
+  `predicate:` filtering.
+- **Deterministic lifecycle & memory safety**: explicit `DisposalScope`
+  (`dispose()` / `disposeSync()`), owner-scoped `Debouncer` & `Throttler`
+  instances, bounded caches and log buffers, and reservation-aware event
+  admission with physical completion tracking.
+- **Direct domain objects**: controllers, caches, and event queues operate
+  directly on your types `T` without wrapper objects.
+- **Web/native logging split**: `mz_core.dart` stays 100% web-safe; Dart
+  VM file outputs (`FileOutput`, `BufferedFileOutput`, `RotatingFileOutput`)
+  live in `logging_io.dart`.
 
 ## Installation
 
-Add to your `pubspec.yaml`:
-
-```yaml
-dependencies:
-  mz_core: ^1.4.0
+```sh
+dart pub add mz_core
 ```
 
-Then run:
+## Public Barrels
 
-```bash
-flutter pub get
-```
+`mz_core` exposes **2 public barrels**:
+
+| Import | Platform | Capabilities |
+| --- | --- | --- |
+| `package:mz_core/mz_core.dart` | VM, Web JS, WASM | Single unified web-safe entry point (0.00 KB tree-shaking overhead, zero Flutter, zero `dart:io`) |
+| `package:mz_core/logging_io.dart` | Dart VM (`dart:io`) | Native file log outputs (`FileOutput`, `BufferedFileOutput`, `RotatingFileOutput`), re-exporting logging types |
+
+### Modules Included in `package:mz_core/mz_core.dart`
+
+| Module | Key APIs |
+| --- | --- |
+| **Controllers** | `Controller`, `ValueController`, `ValueState`, `NotificationCallback`, `KeyValueCallback`, `NotificationPredicate`, `NotificationErrorHandler`, and `package:listen` interfaces (`Listenable`, `ValueListenable`) |
+| **Disposal** | `DisposalScope` (`dispose` / `disposeSync`), `ListenerSubscription`, `DisposalRegistration`, `DisposalException` |
+| **Events** | `EventManager`, `BaseEvent`, `EventToken`, `RetryPolicy`, `BatchEvent`, `EventBatchExecution`, `UndoableEvent`, `UndoRedoManager`, `EventLogger` |
+| **Undo History** | Standalone bounded asynchronous `UndoHistoryStore` and `HistoryEntry` |
+| **Scheduling** | Owner-scoped & tagged `Debouncer`, `Throttler`, and `scheduleEventTurn` |
+| **Memoization** | Bounded LRU `MemoizationCache` (monotonic TTL) and `Memoizer` |
+| **Structured Logging** | `MZLogger`, `AsyncLogger`, `MZLoggerX`, `LogGroup`, `LogFormatter`, `LogSanitizer`, `ConsoleOutput`, `JsonOutput`, `MultiOutput`, `QueuedLogOutput` |
+| **Extensions** | `IterableMZX`, `ListMZX`, `SetMZX`, `IntMZX`, `NumMZX`, `StringMZX`, `withSeparators` |
 
 ## Quick Start
 
-### State Management with Controllers
+All snippets below are compiled and verified on Dart VM and Chrome in
+`test/readme_test.dart`.
+
+### 1. ValueController & DisposalScope
 
 ```dart
-import 'package:flutter/material.dart';
 import 'package:mz_core/mz_core.dart';
 
-// 1. Create a controller
-class CounterController with Controller {
-  int _count = 0;
-  int get count => _count;
+void runCounterExample() {
+  final scope = DisposalScope();
+  final counter = ValueController<int>(0);
+  scope.add(counter.dispose);
 
-  void increment() {
-    _count++;
-    notifyListeners();
-  }
-}
+  final observed = <int>[];
+  final unsubscribe = counter.addValueListener(observed.add);
+  scope.add(unsubscribe);
 
-// 2. Use in Flutter
-class CounterScreen extends StatefulWidget {
-  const CounterScreen({super.key});
+  counter.value = 1; // notifies -> [1]
+  counter.value = 1; // equal value -> no notification
+  counter.update(2); // notifies -> [1, 2], previousValue == 1
 
-  @override
-  State<CounterScreen> createState() => _CounterScreenState();
-}
-
-class _CounterScreenState extends State<CounterScreen> {
-  final _controller = CounterController();
-
-  @override
-  void dispose() {
-    _controller.dispose();  // Automatic cleanup
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: ControllerBuilder<CounterController>(
-          controller: _controller,
-          builder: (context, ctrl) => Text('Count: ${ctrl.count}'),
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _controller.increment,
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
+  // Runs all synchronous cleanups in reverse order (unsubscribe, then dispose).
+  scope.disposeSync();
 }
 ```
 
-### Automatic Resource Cleanup
+### 2. EventManager, enqueue() & BaseEvent.listen()
+
+`EventManager()` is unlogged by default (pass an optional `EventLogger` when
+you want lifecycle history). `enqueue()` submits events through priority,
+concurrency, retry, and backpressure rules, and `BaseEvent.listen()` returns an
+idempotent unsubscribe callback.
 
 ```dart
-class DataService with AutoDispose {
-  late final StreamSubscription _subscription;
-  late final Timer _timer;
-
-  DataService() {
-    _subscription = dataStream.listen(_onData);
-    autoDispose(_subscription.cancel);  // Register cleanup
-
-    _timer = Timer.periodic(duration, (_) => _refresh());
-    autoDispose(_timer.cancel);  // Register cleanup
-  }
-
-  // dispose() automatically calls all registered cleanups
-}
-```
-
-### Observable Collections
-
-```dart
-final todos = ListenableList<String>(['Buy milk', 'Walk dog']);
-
-todos.addListener(() {
-  print('Todos changed: ${todos.length} items');
-});
-
-todos.add('Write code');  // Triggers listener
-todos.removeAt(0);        // Triggers listener
-```
-
-### Structured Logging
-
-```dart
-final logger = SimpleLogger(
-  output: ConsoleOutput(
-    formatter: LogFormatter(enableColors: true),
-  ),
-  minimumLevel: LogLevel.debug,
-);
-
-// Log different severity levels
-logger.info('Application started');
-logger.warning('Low memory');
-logger.error('Network failure');
-
-// Group related logs
-await logger.group('user-auth', 'User Authentication', () async {
-  logger.debug('Checking credentials');
-  await authenticateUser();
-  logger.info('User authenticated');
-});
-```
-
-### Debounce User Input
-
-```dart
-class SearchWidget extends StatefulWidget {
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      onChanged: (query) {
-        // Only search after user stops typing for 500ms
-        Debouncer.debounce(
-          'search',
-          const Duration(milliseconds: 500),
-          () => performSearch(query),
-        );
-      },
-    );
-  }
-}
-```
-
-### Throttle Button Presses
-
-```dart
-class SaveButton extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return ElevatedButton(
-      onPressed: () {
-        // Can only execute once every 2 seconds
-        Throttler.throttle(
-          'save_button',
-          const Duration(seconds: 2),
-          () => saveData(),
-        );
-      },
-      child: const Text('Save'),
-    );
-  }
-}
-```
-
-### Memoization
-
-```dart
-// Cache API calls with tags (like Debouncer)
-Future<User> getCurrentUser() => Memoizer.run(
-  'current-user',
-  () => api.fetchCurrentUser(),
-  ttl: const Duration(minutes: 30),
-);
-
-// Key-based caching with dynamic tags
-Future<Product> getProduct(String id) => Memoizer.run(
-  'product-$id',
-  () => api.fetchProduct(id),
-);
-
-// Force refresh for pull-to-refresh
-Future<User> refreshUser() => Memoizer.run(
-  'current-user',
-  () => api.fetchCurrentUser(),
-  forceRefresh: true,
-);
-
-// Invalidate cache
-void logout() => Memoizer.clear('current-user');
-```
-
-## Example App
-
-A comprehensive example app demonstrating all features is included in the `/example` directory.
-
-**Run the example:**
-
-```bash
-cd example
-flutter run
-```
-
-The example app includes interactive demos for:
-
-- **State Management**: Controllers with `.watch()`, key-based notifications, and priority listeners
-- **Logging System**: Multiple output formats (Plain Text, JSON, Compact), log levels, and groups
-- **Rate Limiting**: Debouncing search input, throttling button clicks, and async debouncing
-- **Observable Collections**: ListenableList task manager and ListenableSet tag selector
-- **Extension Methods**: Interactive demonstrations of all extension utilities
-
-## Documentation
-
-| Resource | Description |
-| ---------- | ------------- |
-| [Getting Started](doc/getting_started.md) | Step-by-step integration guide |
-| [Core Concepts](doc/core_concepts.md) | Architecture and design patterns |
-| [Troubleshooting](doc/troubleshooting.md) | Common issues and solutions |
-| [API Reference](https://pub.dev/documentation/mz_core/latest/) | Complete API documentation |
-
-## Features in Detail
-
-### Controllers Overview
-
-Type-safe state management with built-in lifecycle:
-
-- `Controller` mixin for custom state management
-- Automatic listener notification with `notifyListeners()`
-- Multiple listener signatures (void, value, key-value)
-- Priority and filtered listeners
-- Integration with Flutter via `ControllerBuilder` and `.watch()`
-
-**Use case**: Managing app state, form state, feature flags, user data
-
-### Auto-Disposal Pattern
-
-Automatic resource cleanup pattern:
-
-- Mixin-based (`AutoDispose`)
-- Register cleanup functions with `autoDispose()`
-- LIFO cleanup order (last-in-first-out)
-- Prevents memory leaks from forgotten disposals
-
-**Use case**: Cleaning up streams, timers, controllers, file handles
-
-### Observable Collections Details
-
-Listenable versions of standard collections:
-
-- `ListenableList<T>`: Observable list with full `List` API
-- `ListenableSet<T>`: Observable set with full `Set` API
-- Automatic listener notification on modifications
-- Direct replacement for standard collections
-
-**Use case**: Todo lists, shopping carts, real-time data displays
-
-### Structured Logging Details
-
-Production-ready logging system:
-
-- Six severity levels (trace, debug, info, warning, error, fatal)
-- Log groups for related entries
-- Multiple outputs (console, file, JSON, rotating files)
-- Sampling, filtering, and minimum level controls
-- Colored console output with customizable formatting
-
-**Use case**: Debug logs, error tracking, audit trails, analytics
-
-### Rate Limiting Details
-
-Control function execution frequency:
-
-- **Debouncer**: Execute after calls stop (search-as-you-type)
-- **Throttler**: Limit execution frequency (scroll events)
-- **Debouncer.debounceAsync**: Type-safe async debouncing with cancellation
-
-**Use case**: API rate limiting, UI event handling, auto-save
-
-### Extensions Details
-
-Convenient extension methods:
-
-- **Iterable**: `toMap()`, `toIndexedMap()`, `firstWhereWithIndexOrNull()`
-- **List**: `removeFirstWhere()`, `removeLastWhere()`
-- **Set**: `toggle()`, `replaceAll()`
-- **String**: `toCapitalizedWords()`, `toCamelCase()`, `toSnakeCase()`
-- **num**: `clampToInt()`, `roundToPlaces()`
-- **Widget**: `padding()`, `center()`, `expanded()`
-
-## Examples
-
-### Example 1: Search with Debouncing
-
-Complete example showing debounced API search:
-
-```dart
-import 'package:flutter/material.dart';
-import 'package:mz_core/mz_core.dart';
-import 'package:http/http.dart' as http;
-
-class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
-
-  @override
-  State<SearchScreen> createState() => _SearchScreenState();
-}
-
-class _SearchScreenState extends State<SearchScreen> {
-  final _results = ListenableList<String>();
-
-  @override
-  void initState() {
-    super.initState();
-    _results.addListener(() => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    Debouncer.cancel('search');
-    _results.dispose();
-    super.dispose();
-  }
-
-  Future<void> _search(String query) async {
-    if (query.isEmpty) {
-      _results.clear();
-      return;
-    }
-
-    final response = await http.get(
-      Uri.parse('https://api.example.com/search?q=$query'),
-    );
-
-    if (response.statusCode == 200) {
-      _results
-        ..clear()
-        ..addAll(parseResults(response.body));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Search')),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              onChanged: (query) {
-                Debouncer.debounce(
-                  'search',
-                  const Duration(milliseconds: 500),
-                  () => _search(query),
-                );
-              },
-              decoration: const InputDecoration(
-                hintText: 'Search...',
-                prefixIcon: Icon(Icons.search),
-              ),
-            ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              itemCount: _results.length,
-              itemBuilder: (context, index) {
-                return ListTile(title: Text(_results[index]));
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-```
-
-### Example 2: Multi-Controller State
-
-Complete example with multiple controllers:
-
-```dart
-import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:mz_core/mz_core.dart';
 
-class UserController with Controller {
-  User? _user;
-  User? get user => _user;
+class GreetEvent extends BaseEvent<void> {
+  GreetEvent(this.target);
 
-  Future<void> login(String email, String password) async {
-    _user = await authenticateUser(email, password);
-    notifyListeners();
-  }
-
-  void logout() {
-    _user = null;
-    notifyListeners();
-  }
-}
-
-class SettingsController with Controller {
-  Settings _settings = Settings.defaults();
-  Settings get settings => _settings;
-
-  void updateTheme(ThemeMode mode) {
-    _settings = _settings.copyWith(themeMode: mode);
-    notifyListeners();
-  }
-}
-
-class App extends StatefulWidget {
-  const App({super.key});
+  final String target;
 
   @override
-  State<App> createState() => _AppState();
+  FutureOr<Object?> buildAction(EventManager<void> manager) => 'Hello, $target';
 }
 
-class _AppState extends State<App> {
-  final _userController = UserController();
-  final _settingsController = SettingsController();
+Future<void> runEventExample() async {
+  final manager = EventManager<void>();
+  try {
+    final event = GreetEvent('Dart');
+    Object? completed;
 
-  @override
-  void dispose() {
-    _userController.dispose();
-    _settingsController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ControllerProvider<UserController>(
-      controller: _userController,
-      child: ControllerProvider<SettingsController>(
-        controller: _settingsController,
-        child: ControllerBuilder<SettingsController>(
-          controller: _settingsController,
-          builder: (context, ctrl) {
-            return MaterialApp(
-              themeMode: ctrl.settings.themeMode,
-              home: const HomeScreen(),
-            );
-          },
-        ),
-      ),
+    final cancelListener = event.listen(
+      onDone: (data) => completed = data,
     );
+
+    final result = await manager.enqueue(event);
+    cancelListener(); // idempotent unsubscribe (also auto-removes on terminal)
+
+    assert(result == 'Hello, Dart');
+    assert(completed == 'Hello, Dart');
+  } finally {
+    await manager.disposeAsync();
   }
 }
 ```
 
-## Testing
+### 3. Type-Safe Keyed Notifications with Controller
 
-mz_core is fully tested with comprehensive test coverage:
+`Controller` separates plain void callbacks (`addListener` / `listen`) from
+payload-aware `(key, value)` callbacks (`addPayloadListener` / `listenPayload`),
+supports single-key and multi-key notifications, optional `predicate:` filters,
+and per-notification deduplication.
 
-- Unit tests for all utilities
-- Widget tests for Flutter integrations
-- Integration tests for complex scenarios
+```dart
+import 'package:mz_core/mz_core.dart';
 
-Run tests:
+void runControllerExample() {
+  final controller = Controller();
+  final seen = <(Object?, Object?)>[];
+  var highPriorityHits = 0;
 
-```bash
-flutter test
+  final payloadSub = controller.listenPayload(
+    (key, value) => seen.add((key, value)),
+    key: ['row:1', 'row:2'],
+  );
+  final filteredSub = controller.listen(
+    () => highPriorityHits++,
+    key: 'row:1',
+    predicate: (_, value) => value == 'urgent',
+  );
+
+  controller
+    ..notifyListeners(key: 'row:3', value: 'ignored')
+    ..notifyListeners(key: ['row:1', 'row:2'], value: 'urgent');
+
+  payloadSub.dispose();
+  filteredSub.dispose();
+  controller.dispose();
+
+  // Matching multiple keys in one notifyListeners call delivers once.
+  assert(seen.length == 1);
+  assert(highPriorityHits == 1);
+}
 ```
 
-## Requirements
+### 4. Owner-Scoped & Tagged Scheduling (Debouncer & Throttler)
 
-- **Flutter**: >=3.38.0
-- **Dart**: >=3.0.0 (included with Flutter)
+Prefer owner-scoped `Debouncer(duration)` and `Throttler(duration)` instances
+when one owner controls the lifecycle (`isPending`, `cancelPending()`,
+`dispose()`). Use the static tag APIs (`Debouncer.debounce`,
+`Throttler.throttle`) when coordinating by string tag across call sites.
 
-## Contributing
+```dart
+import 'package:mz_core/mz_core.dart';
 
-Contributions are welcome! Please:
+void runSchedulingExample() {
+  final scope = DisposalScope();
+  final searchDebouncer = Debouncer(const Duration(milliseconds: 200));
+  final scrollThrottler = Throttler(const Duration(milliseconds: 100));
+  scope
+    ..add(searchDebouncer.dispose)
+    ..add(scrollThrottler.dispose);
 
-1. Read the [contribution guidelines](CONTRIBUTING.md)
-2. Fork the repository
-3. Create a feature branch
-4. Write tests for new features
-5. Ensure all tests pass
-6. Submit a pull request
+  var queries = 0;
+  searchDebouncer(() => queries++);
+  assert(searchDebouncer.isPending);
+  searchDebouncer.cancelPending(); // clears timer without disposing
+  assert(!searchDebouncer.isPending);
 
-## License
+  var frames = 0;
+  scrollThrottler(() => frames++); // leading edge runs immediately
+  scrollThrottler(() => frames++); // coalesced into trailing run
+  assert(frames == 1 && scrollThrottler.isPending);
 
-This package is released under the [MIT License](LICENSE).
+  // Static tag-based coordination across call sites:
+  Debouncer.debounce('global-save', const Duration(milliseconds: 300), () {});
+  Debouncer.cancel('global-save');
 
-## Credits
+  scope.disposeSync();
+  assert(searchDebouncer.isDisposed && scrollThrottler.isDisposed);
+}
+```
 
-Developed and maintained by [Pankaj Koirala](https://github.com/koiralapankaj7).
+### 5. Bounded Memoization with In-Flight Deduplication
 
-## Support
+```dart
+import 'package:mz_core/mz_core.dart';
 
-- **Issues**: [GitHub Issues](https://github.com/koiralapankaj7/mz_core/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/koiralapankaj7/mz_core/discussions)
-- **Repository**: [GitHub](https://github.com/koiralapankaj7/mz_core)
+Future<void> runMemoizationExample() async {
+  final cache = MemoizationCache<String, String>(maxEntries: 64);
+  var calls = 0;
 
-## Related Packages
+  try {
+    final results = await Future.wait([
+      cache.run(
+        'profile:42',
+        () async {
+          calls++;
+          return 'Ada';
+        },
+        ttl: const Duration(minutes: 5),
+      ),
+      cache.run(
+        'profile:42',
+        () async {
+          calls++;
+          return 'Ada';
+        },
+        ttl: const Duration(minutes: 5),
+      ),
+    ]);
 
-- [provider](https://pub.dev/packages/provider) - State management
-- [riverpod](https://pub.dev/packages/riverpod) - Advanced state management
-- [logger](https://pub.dev/packages/logger) - Logging
-- [rxdart](https://pub.dev/packages/rxdart) - Reactive extensions
+    assert(calls == 1); // concurrent callers share one in-flight computation
+    assert(results[0] == 'Ada' && results[1] == 'Ada');
+  } finally {
+    cache.dispose();
+  }
+}
+```
 
-## Changelog
+### 6. Structured Logging (Web-Safe & Native File Boundary)
 
-See [CHANGELOG.md](CHANGELOG.md) for version history.
+Use `mz_core.dart` everywhere (VM, Web JS, WASM). `MZLoggerX` accepts
+structured `metadata:` maps that `LogSanitizer` masks recursively without
+mutating your input:
+
+```dart
+import 'package:mz_core/mz_core.dart';
+
+void runLoggingExample() {
+  final lines = <String>[];
+  final logger = MZLogger(
+    minimumLevel: LogLevel.debug,
+    output: JsonOutput(
+      prettyPrint: false,
+      sanitizer: const LogSanitizer(),
+      writer: lines.add,
+    ),
+  );
+
+  logger.info(
+    'Session initialized',
+    name: 'Auth',
+    metadata: {'userId': 'u-42', 'apiToken': 'secret-value'},
+  );
+  // Output masks "apiToken" automatically without modifying caller metadata.
+
+  logger.dispose();
+}
+```
+
+For Dart VM native file outputs (`FileOutput`, `BufferedFileOutput`,
+`RotatingFileOutput`), import `package:mz_core/logging_io.dart` in
+VM-only entry points so browser builds never pull in `dart:io`:
+
+```dart
+import 'package:mz_core/logging_io.dart';
+
+Future<void> configureNativeFileLogging(String path) async {
+  final output = RotatingFileOutput(
+    path,
+    maxSizeBytes: 1024 * 1024,
+    maxFiles: 5,
+  );
+  final logger = MZLogger(output: output);
+  logger.info('Server started', metadata: {'port': 8080});
+  await output.flush();
+  await output.dispose();
+  logger.dispose();
+}
+```
+
+## Documentation & Examples
+
+- [Getting Started](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/doc/getting_started.md)
+  (`doc/getting_started.md`) — installation, barrel selection, and step-by-step
+  pure-Dart walkthroughs.
+- [Core Concepts](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/doc/core_concepts.md)
+  (`doc/core_concepts.md`) — architecture, ownership contracts, event
+  lifecycles, keyed notifications, scheduling, memoization, and bounded logging.
+- [Troubleshooting](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/doc/troubleshooting.md)
+  (`doc/troubleshooting.md`) — common pitfalls, lifecycle errors, backpressure,
+  web/native splits, and diagnostics.
+- [Runnable CLI Examples](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/example/README.md)
+  (`example/README.md`) — 17 standalone pure-Dart programs verifying every
+  subsystem end to end (`cd example && dart pub get && dart run bin/events_playground.dart`).
+
+## Bundled AI Skills
+
+`mz_core` ships two [Dart `skills` CLI](https://pub.dev/packages/skills)
+bundles under `skills/` for AI coding agents:
+
+- **[`mz-core`](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/skills/mz-core/SKILL.md)**
+  — controllers, keyed/payload notifications, disposal scopes, instance and
+  tag-based scheduling, memoization, structured logging, `logging_io.dart`, and
+  collection extensions.
+- **[`mz-core-events`](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/skills/mz-core-events/SKILL.md)**
+  — `EventManager`, `BaseEvent`, tokens, retries, execution modes, batches,
+  `EventLogger`, and undo/redo history.
+
+Install them into your project with:
+
+```sh
+dart pub global activate skills
+dart pub global run skills get
+```
+
+## Flutter Integration
+
+`mz_core` stays 100% pure Dart. Controllers implement
+`package:listen`'s `Listenable` and `ValueListenable` interfaces; Flutter
+widget bindings and `Listenable` adapters live separately in `mz_core_flutter`.

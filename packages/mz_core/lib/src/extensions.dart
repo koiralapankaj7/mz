@@ -1,80 +1,26 @@
-import 'package:flutter/widgets.dart' show Widget;
+/// Flutter-independent collection, numeric and text utilities.
+library;
 
-/// {@template mz_core.IterableMZX}
-/// Extension methods for [Iterable] providing additional utility operations.
-///
-/// [IterableMZX] adds convenient methods to the standard [Iterable] interface
-/// for common data transformation tasks like creating maps, finding elements
-/// with indices, and searching.
-///
-/// ## Available Methods
-///
-/// * **toIndexedMap**: Convert iterable to map with indices as keys
-/// * **toMap**: Convert iterable to map using custom key-value extraction
-/// * **firstWhereWithIndexOrNull**: Find first matching element with its index
-/// * **indexOf**: Get the index of a specific value
-///
-/// {@tool snippet}
-/// Example usage:
-///
-/// ```dart
-/// final items = ['apple', 'banana', 'cherry'];
-///
-/// // Convert to indexed map
-/// final indexed = items.toIndexedMap((i) => 'item$i');
-/// // {0: 'item0', 1: 'item1', 2: 'item2'}
-///
-/// // Convert to custom map
-/// final map = items.toMap((e) => MapEntry(e[0], e));
-/// // {'a': 'apple', 'b': 'banana', 'c': 'cherry'}
-///
-/// // Find with index
-/// final result = items.firstWhereWithIndexOrNull((e) => e.startsWith('b'));
-/// // (1, 'banana')
-///
-/// // Get index
-/// final index = items.indexOf('cherry'); // 2
-/// ```
-/// {@end-tool}
-///
-/// See also:
-///
-/// * [ListMZX], additional methods for [List]
-/// * [SetMZX], additional methods for [Set]
-/// {@endtemplate}
+import 'dart:collection';
+
+/// Extension methods for [Iterable] providing utility operations.
 extension IterableMZX<T> on Iterable<T> {
   /// Converts this iterable into a map where keys are indices.
   ///
   /// The [value] function is called for each index to generate the map value.
-  /// This is useful when you need to create a map from an iterable with
-  /// custom values based on the index position.
-  ///
-  /// Example:
-  /// ```dart
-  /// final list = ['a', 'b', 'c'];
-  /// final map = list.toIndexedMap((i) => 'item_$i');
-  /// // Result: {0: 'item_0', 1: 'item_1', 2: 'item_2'}
-  /// ```
   Map<int, V> toIndexedMap<V>(V Function(int index) value) {
     final map = <int, V>{};
-    for (var i = 0; i < length; i++) {
-      map[i] = value(i);
+    var index = 0;
+    for (final _ in this) {
+      map[index] = value(index);
+      index++;
     }
     return map;
   }
 
   /// Converts this iterable into a map using the provided [value] function.
   ///
-  /// The [value] function is called for each element to generate a
-  /// [MapEntry] with the key and value. If multiple elements produce the
-  /// same key, the last one wins.
-  ///
-  /// Example:
-  /// ```dart
-  /// final users = [User(id: 1, name: 'Alice'), User(id: 2, name: 'Bob')];
-  /// final userMap = users.toMap((u) => MapEntry(u.id, u.name));
-  /// // Result: {1: 'Alice', 2: 'Bob'}
-  /// ```
+  /// If multiple elements produce the same key, the last one wins.
   Map<K, V> toMap<K, V>(MapEntry<K, V> Function(T e) value) {
     final map = <K, V>{};
     for (final element in this) {
@@ -86,18 +32,7 @@ extension IterableMZX<T> on Iterable<T> {
 
   /// Finds the first element matching [test] and returns it with its index.
   ///
-  /// Returns a record `(index, element)` for the first element where [test]
-  /// returns true, or `null` if no matching element is found.
-  ///
-  /// Example:
-  /// ```dart
-  /// final numbers = [10, 20, 30, 40];
-  /// final result = numbers.firstWhereWithIndexOrNull((n) => n > 25);
-  /// // Result: (2, 30) - element 30 at index 2
-  ///
-  /// final notFound = numbers.firstWhereWithIndexOrNull((n) => n > 100);
-  /// // Result: null
-  /// ```
+  /// Returns `(index, element)` for the first match, or `null` if none matches.
   (int, T)? firstWhereWithIndexOrNull(bool Function(T e) test) {
     var index = 0;
     for (final element in this) {
@@ -107,21 +42,15 @@ extension IterableMZX<T> on Iterable<T> {
     return null;
   }
 
-  /// Returns the index of the first occurrence of [value].
+  /// Returns the index of the first occurrence of [value], starting at [start].
   ///
-  /// Returns the zero-based index of the first element equal to [value],
-  /// or -1 if [value] is not found in this iterable.
-  ///
-  /// Example:
-  /// ```dart
-  /// final items = ['apple', 'banana', 'cherry'];
-  /// print(items.indexOf('banana')); // 1
-  /// print(items.indexOf('grape'));  // -1
-  /// ```
-  int indexOf(T value) {
+  /// Uses `element == value` matching Dart's [List.indexOf] convention.
+  /// Returns `-1` if [value] is not found.
+  int indexOf(Object? value, [int start = 0]) {
+    final effectiveStart = start < 0 ? 0 : start;
     var index = 0;
     for (final element in this) {
-      if (value == element) {
+      if (index >= effectiveStart && element == value) {
         return index;
       }
       index++;
@@ -130,51 +59,12 @@ extension IterableMZX<T> on Iterable<T> {
   }
 }
 
-/// {@template mz_core.ListMZX}
-/// Extension methods for [List] providing additional modification operations.
-///
-/// [ListMZX] adds convenient removal methods to the standard [List] interface
-/// for conditional element removal operations.
-///
-/// ## Available Methods
-///
-/// * **removeFirstWhere**: Remove first element matching a condition
-/// * **removeLastWhere**: Remove last element matching a condition
-///
-/// {@tool snippet}
-/// Example usage:
-///
-/// ```dart
-/// final numbers = [1, 2, 3, 4, 5, 3];
-///
-/// // Remove first element > 2
-/// final removed = numbers.removeFirstWhere((n) => n > 2);
-/// // removed: 3, numbers: [1, 2, 4, 5, 3]
-///
-/// // Remove last element == 3
-/// final last = numbers.removeLastWhere((n) => n == 3);
-/// // last: 3, numbers: [1, 2, 4, 5]
-/// ```
-/// {@end-tool}
-///
-/// See also:
-///
-/// * [IterableMZX], additional methods for [Iterable]
-/// {@endtemplate}
+/// Extension methods for [List] providing conditional removal, replacement,
+/// and bulk mutation operations.
 extension ListMZX<T> on List<T> {
   /// Removes the first element matching [test] and returns it.
   ///
-  /// Searches through the list for the first element where [test] returns
-  /// true, removes it, and returns the removed element. Returns `null` if
-  /// no matching element is found.
-  ///
-  /// Example:
-  /// ```dart
-  /// final items = [1, 2, 3, 4, 5];
-  /// final removed = items.removeFirstWhere((n) => n > 3);
-  /// print(removed); // 4
-  /// print(items);   // [1, 2, 3, 5]
-  /// ```
+  /// Returns `null` if no matching element is found.
   T? removeFirstWhere(bool Function(T e) test) {
     for (var i = 0; i < length; i++) {
       if (test(this[i])) {
@@ -186,17 +76,7 @@ extension ListMZX<T> on List<T> {
 
   /// Removes the first element matching [test] and returns it with its index.
   ///
-  /// Similar to [removeFirstWhere], but returns a [MapEntry] containing
-  /// both the index and the removed element. Returns `null` if no matching
-  /// element is found.
-  ///
-  /// Example:
-  /// ```dart
-  /// final items = ['a', 'b', 'c', 'd'];
-  /// final removed = items.removeFirstWhere1((s) => s == 'c');
-  /// print(removed); // MapEntry(2, 'c')
-  /// print(items);   // ['a', 'b', 'd']
-  /// ```
+  /// Returns a [MapEntry] of `(index, element)`, or `null` if not found.
   MapEntry<int, T>? removeFirstWhere1(bool Function(T e) test) {
     for (var i = 0; i < length; i++) {
       if (test(this[i])) {
@@ -208,18 +88,7 @@ extension ListMZX<T> on List<T> {
 
   /// Replaces the first element where [test] returns a non-null value.
   ///
-  /// Iterates through the list and calls [test] for each element. When [test]
-  /// returns a non-null value, that element is replaced with the returned
-  /// value. Returns the index of the replaced element, or -1 if no element
-  /// was replaced.
-  ///
-  /// Example:
-  /// ```dart
-  /// final items = [1, 2, 3, 4];
-  /// final index = items.replaceFirst((n) => n == 3 ? 10 : null);
-  /// print(index); // 2
-  /// print(items); // [1, 2, 10, 4]
-  /// ```
+  /// Returns the index of the replaced element, or `-1` if none matched.
   int replaceFirst(T? Function(T e) test) {
     for (var i = 0; i < length; i++) {
       final res = test(this[i]);
@@ -234,17 +103,13 @@ extension ListMZX<T> on List<T> {
   /// Replaces or adds elements from [items] to this list.
   ///
   /// For each item in [items], if an equal element exists in this list,
-  /// it is replaced with the new item. If no equal element exists, the
-  /// item is added to the end of the list.
+  /// its first occurrence is replaced; otherwise the item is appended.
   ///
-  /// Example:
-  /// ```dart
-  /// final list = [1, 2, 3];
-  /// list.replaceAll([2, 4]); // Replace 2, add 4
-  /// print(list); // [1, 2, 3, 4]
-  /// ```
+  /// Snapshots [items] once before modifying this list, so aliased and lazy
+  /// inputs are safe. Runs in O(n * m) comparisons in the worst case.
   void replaceAll(Iterable<T> items) {
-    for (final value in items) {
+    final input = items.toList(growable: false);
+    for (final value in input) {
       final index = indexOf(value);
       if (index != -1) {
         this[index] = value;
@@ -254,113 +119,69 @@ extension ListMZX<T> on List<T> {
     }
   }
 
-  /// Removes all occurrences of [items] from this list.
+  /// Removes occurrences of [items] from this list in a single compaction pass.
   ///
-  /// By default ([firstOccurrences] = true), removes only the first
-  /// occurrence of each item. Set [firstOccurrences] to false to remove
-  /// all occurrences of each item.
+  /// By default ([firstOccurrences] = true), removes one occurrence per
+  /// occurrence in [items]. Set [firstOccurrences] to false to remove every
+  /// occurrence of each item in [items].
   ///
-  /// Example:
-  /// ```dart
-  /// final list = [1, 2, 3, 2, 4, 2];
-  /// list.removeAll([2, 4]);
-  /// print(list); // [1, 3, 2, 2] - only first 2 and 4 removed
-  ///
-  /// final list2 = [1, 2, 3, 2, 4, 2];
-  /// list2.removeAll([2], firstOccurrences: false);
-  /// print(list2); // [1, 3, 4] - all 2s removed
-  /// ```
+  /// Snapshots [items] once before removal so aliased and lazy inputs are safe.
+  /// Preserves survivor order and does not write unmodifiable storage when no
+  /// element matches. Runs in O(n + m) time for hashable elements.
   void removeAll(Iterable<T> items, {bool firstOccurrences = true}) {
-    for (final item in items) {
-      if (firstOccurrences) {
-        remove(item);
-      } else {
-        while (contains(item)) {
-          remove(item);
-        }
+    final input = items.toList(growable: false);
+    if (input.isEmpty || isEmpty) return;
+    if (firstOccurrences) {
+      final counts = HashMap<T, int>();
+      for (final item in input) {
+        counts[item] = (counts[item] ?? 0) + 1;
       }
+      if (!any(counts.containsKey)) return;
+      removeWhere((element) {
+        final remaining = counts[element];
+        if (remaining == null || remaining == 0) return false;
+        counts[element] = remaining - 1;
+        return true;
+      });
+    } else {
+      final toRemove = HashSet<T>.of(input);
+      if (!any(toRemove.contains)) return;
+      removeWhere(toRemove.contains);
     }
   }
 }
 
-/// {@template mz_core.SetMZX}
-/// Extension methods for [Set] providing additional operations.
-///
-/// [SetMZX] adds convenient methods to the standard [Set] interface for
-/// toggling and replacing elements.
-///
-/// ## Available Methods
-///
-/// * **toggle**: Add or remove an element from the set
-/// * **replaceAll**: Replace or add multiple elements
-///
-/// {@tool snippet}
-/// Example usage:
-///
-/// ```dart
-/// final tags = <String>{'flutter', 'dart'};
-///
-/// // Toggle elements
-/// tags.toggle('flutter'); // Removes 'flutter'
-/// tags.toggle('web');     // Adds 'web'
-/// // Result: {'dart', 'web'}
-///
-/// // Replace all
-/// tags.replaceAll(['flutter', 'mobile']);
-/// // Result: {'dart', 'web', 'flutter', 'mobile'}
-/// ```
-/// {@end-tool}
-///
-/// See also:
-///
-/// * [ListMZX], additional methods for [List]
-/// {@endtemplate}
+/// Extension methods for [Set] providing lookup-and-remove operations.
 extension SetMZX<T> on Set<T> {
-  /// Removes an element from the set and returns it if present.
+  /// Removes an element from the set and returns the stored equal element.
   ///
-  /// Uses [lookup] to find the actual element in the set (which may differ
-  /// from the provided [element] if they're equal but not identical), then
-  /// removes and returns it. Returns `null` if the element is not in the set.
-  ///
-  /// Example:
-  /// ```dart
-  /// final set = {1, 2, 3};
-  /// final removed = set.removeAndReturn(2);
-  /// print(removed); // 2
-  /// print(set);     // {1, 3}
-  ///
-  /// final notFound = set.removeAndReturn(5);
-  /// print(notFound); // null
-  /// ```
+  /// Returns `null` if the element is not in the set (or if `null` itself was
+  /// stored and removed).
   T? removeAndReturn(T element) {
     final found = lookup(element);
     if (found != null) {
       remove(element);
       return found;
     }
+    if (element == null && contains(null)) {
+      remove(null);
+    }
     return null;
   }
 }
 
-/// Extension methods for [int] providing range operations.
-extension IntMZX<T> on int {
-  /// Creates a map with keys from this int to [index], filled with [value].
+/// Extension methods for [int] providing range map construction.
+extension IntMZX on int {
+  /// Creates a map with keys from this int to [index] (inclusive), filled with
+  /// [value] (shared by reference across all keys).
   ///
-  /// Generates a map where keys range from this integer (inclusive) to
-  /// [index] (inclusive), with all values set to [value].
-  ///
-  /// Example:
-  /// ```dart
-  /// final map = 0.fillTo(3, 'x');
-  /// print(map); // {0: 'x', 1: 'x', 2: 'x', 3: 'x'}
-  ///
-  /// final map2 = 5.fillTo(7, true);
-  /// print(map2); // {5: true, 6: true, 7: true}
-  /// ```
-  Map<int, T> fillTo(int index, T value) {
+  /// Returns an empty map if `this > index`. Safe at integer upper bounds.
+  Map<int, T> fillTo<T>(int index, T value) {
     final map = <int, T>{};
-    for (var i = this; i <= index; i++) {
+    if (this > index) return map;
+    for (var i = this; ; i++) {
       map[i] = value;
+      if (i == index) break;
     }
     return map;
   }
@@ -370,116 +191,74 @@ extension IntMZX<T> on int {
 extension NumMZX on num {
   /// Converts this number to a string with adaptive decimal precision.
   ///
-  /// If the number is an integer (no decimal part), returns it with 1
-  /// decimal place. Otherwise, returns it with [fractionDigits] decimal
-  /// places.
-  ///
-  /// Example:
-  /// ```dart
-  /// print(5.0.toStringAsFixedFloor(2));   // "5.0"
-  /// print(5.123.toStringAsFixedFloor(2)); // "5.12"
-  /// print(5.789.toStringAsFixedFloor(1)); // "5.8"
-  /// ```
+  /// Validates that [fractionDigits] is in `[0, 20]` (matching
+  /// [num.toStringAsFixed]). If the number is finite with no fractional part,
+  /// returns it with 1 decimal place; otherwise returns
+  /// `toStringAsFixed(fractionDigits)`.
   String toStringAsFixedFloor(int fractionDigits) {
-    // Check if the number is an integer (no decimal part)
-    if (this % 1 == 0) {
-      // No decimal part, use 1 decimal place
+    RangeError.checkValueInInterval(fractionDigits, 0, 20, 'fractionDigits');
+    if (isFinite && this % 1 == 0) {
       return toStringAsFixed(1);
     }
-
-    // Has decimal part, use [fractionDigits] decimal places
     return toStringAsFixed(fractionDigits);
   }
 }
 
-/// Extension methods for [Iterable]<[Widget]> providing layout utilities.
-extension WidgetMZX on Iterable<Widget> {
-  /// Inserts widgets between each element of this iterable.
-  ///
-  /// The [builder] function is called for each position where a widget
-  /// should be inserted, with the index of the preceding widget. Returns
-  /// a new list with the separators inserted.
-  ///
-  /// Example:
-  /// ```dart
-  /// final widgets = [Text('A'), Text('B'), Text('C')];
-  /// final withDividers = widgets.insertBetween(
-  ///   (i) => Divider(),
-  /// );
-  /// // Result: [Text('A'), Divider(), Text('B'), Divider(), Text('C')]
-  /// ```
-  List<Widget> insertBetween(Widget Function(int index) builder) {
-    final c = <Widget>[...this];
-    for (var i = c.length; i-- > 0;) {
-      if (i < c.length - 1) {
-        c.insert(i + 1, builder(i));
-      }
-    }
-    return c;
-  }
-}
-
-/// {@template mz_core.StringMZX}
 /// Extension methods for [String] providing text transformation utilities.
-///
-/// [StringMZX] adds convenient case conversion methods to the standard [String]
-/// interface for transforming between different naming conventions.
-///
-/// ## Available Methods
-///
-/// * **toCapitalizedWords**: Convert to "Capitalized Words" format
-/// * **toCamelCase**: Convert to "camelCase" format
-/// * **toSnakeCase**: Convert to "snake_case" format
-///
-/// {@tool snippet}
-/// Example usage:
-///
-/// ```dart
-/// final text = 'hello_world';
-///
-/// // Capitalized Words
-/// print(text.toCapitalizedWords()); // "Hello World"
-///
-/// // camelCase
-/// print(text.toCamelCase()); // "helloWorld"
-///
-/// // snake_case
-/// print('HelloWorld'.toSnakeCase()); // "hello_world"
-/// ```
-/// {@end-tool}
-///
-/// See also:
-///
-/// * [IterableMZX], additional methods for [Iterable]
-/// {@endtemplate}
 extension StringMZX on String {
   /// Converts this string to capitalized words format.
   ///
   /// Splits camelCase, PascalCase, snake_case, and kebab-case strings into
-  /// separate words, then capitalizes the first letter of each word while
-  /// making the rest lowercase.
-  ///
-  /// Example:
-  /// ```dart
-  /// print('helloWorld'.toCapitalizedWords());     // "Hello World"
-  /// print('user_name'.toCapitalizedWords());      // "User Name"
-  /// print('API-Key'.toCapitalizedWords());        // "Api Key"
-  /// print('HTTPSConnection'.toCapitalizedWords());// "Https Connection"
-  /// ```
+  /// separate words, then capitalizes the first Unicode scalar of each word
+  /// while lowercasing the rest. Acronym runs stay grouped until the final
+  /// capital before a lowercase letter.
   String toCapitalizedWords() {
     if (isEmpty) return this;
 
-    String capitalize(String word) {
-      return word.isEmpty
-          ? ''
-          : word[0].toUpperCase() + word.substring(1).toLowerCase();
-    }
-
     final words = replaceAllMapped(
-      RegExp('[A-Z]'),
+      _wordBoundary,
       (m) => ' ${m[0]}',
-    ).replaceAll(RegExp('[-_]'), ' ').trim().split(RegExp(r'\s+'));
+    ).replaceAll(_separators, ' ').trim().split(_whitespace);
 
-    return words.map(capitalize).join(' ');
+    return words.map(_capitalizeWord).join(' ');
   }
+
+  static String _capitalizeWord(String word) {
+    if (word.isEmpty) return '';
+    final firstLen = word.runes.first > 0xFFFF ? 2 : 1;
+    return word.substring(0, firstLen).toUpperCase() +
+        word.substring(firstLen).toLowerCase();
+  }
+
+  /// A capital after a lowercase letter or digit, or the last capital of an
+  /// acronym followed by a lowercase letter.
+  static final _wordBoundary = RegExp(
+    r'(?<=[\p{Ll}\p{Nd}])\p{Lu}|(?<=\p{Lu})\p{Lu}(?=\p{Ll})',
+    unicode: true,
+  );
+  static final _separators = RegExp('[-_]');
+  static final _whitespace = RegExp(r'\s+');
+}
+
+/// Creates a growable list with generated values between source elements.
+///
+/// Source values are snapshotted once before any separator callback. Callbacks
+/// run from highest preceding index to lowest (`length - 2` down to `0`).
+/// Returned values stay in source order; source storage is never mutated.
+List<T> withSeparators<T>(Iterable<T> source, T Function(int index) separator) {
+  final values = source.toList(growable: false);
+  if (values.isEmpty) return <T>[];
+  if (values.length == 1) return <T>[values.first];
+  final result = List<T>.filled(
+    values.length * 2 - 1,
+    values.first,
+    growable: true,
+  );
+  for (var index = 0; index < values.length; index++) {
+    result[index * 2] = values[index];
+  }
+  for (var index = values.length - 2; index >= 0; index--) {
+    result[index * 2 + 1] = separator(index);
+  }
+  return result;
 }
