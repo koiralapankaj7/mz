@@ -1,9 +1,106 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+## 2.0.0
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Major pure-Dart rewrite of `mz_core` — a 100% pure-Dart foundation library
+with zero Flutter dependencies (`Dart >=3.11.5 <4.0.0`, VM and Web/WASM safe).
+
+### Architecture & 2-Barrel Public Surface
+
+- **`package:mz_core/mz_core.dart`** — single unified web-safe
+  entry point (0.00 KB tree-shaking overhead, zero Flutter, zero `dart:io`)
+  exporting all pure-Dart modules:
+  - **Controllers & notifications**: lean type-safe keyed `Controller` (mixin
+    class implementing `package:listen`'s `Listenable` with `addListener`,
+    `addPayloadListener`, `listen`, `listenPayload`, single and multi-key
+    `Iterable` notifications, `predicate:` filtering, and re-entrant snapshot
+    safety), `ValueController<T>` (`ValueListenable<T>`, `addValueListener`,
+    `update`, `previousValue`), and standalone `ValueState<T>`.
+  - **Lifecycle disposal**: `DisposalScope` (`add`, `listen`, `subscribe`,
+    async `dispose`, synchronous `disposeSync`), `ListenerSubscription`,
+    `DisposalRegistration`, and `DisposalException`.
+  - **Event engine**: priority `EventManager<T>` (unlogged by default,
+    `enqueue`, `Sequential` / `Concurrent` / `RateLimited` execution modes,
+    backpressure `maxQueueSize` + `OverflowPolicy`, `EventToken`
+    pause/resume/cancel, `RetryPolicy` with constant/linear/exponential
+    backoff, progress reporting, `BatchEvent`, `EventBatchExecution`,
+    `UndoableEvent`, `UndoRedoManager`, and bounded `EventLogger`).
+  - **Undo history**: standalone bounded asynchronous `UndoHistoryStore<E>` and
+    `HistoryEntry<E>`.
+  - **Scheduling**: static tag-based and owner-scoped instance `Debouncer`
+    (sync + typed async, `isPending`, `cancelPending()`, `dispose()`), static
+    and instance `Throttler` (leading/trailing interval enforcement), and
+    cancellable `scheduleEventTurn`.
+  - **Memoization**: owner-scoped bounded LRU `MemoizationCache<K, V>` with
+    in-flight deduplication and monotonic TTL clock injection, plus
+    legacy-compatible tagged `Memoizer`.
+  - **Structured logging**: `MZLogger`, bounded-queue `AsyncLogger`,
+    `MZLoggerX` (`trace`..`fatal` with `metadata:`), `LogGroup`,
+    `LogFormatter`, bounded iterative `LogSanitizer`, `ConsoleOutput`,
+    `JsonOutput`, `MultiOutput`, and event-loop-yielding `QueuedLogOutput`
+    (clean source filenames `controllers.dart` and `logger.dart`).
+  - **General Dart extensions**: `IterableMZX`, `ListMZX`, `SetMZX`, `IntMZX`,
+    `NumMZX`, and `StringMZX` helpers.
+- **`package:mz_core/logging_io.dart`** — Dart VM (`dart:io`) file
+  outputs (`FileOutput`, `BufferedFileOutput`, `RotatingFileOutput`),
+  re-exporting logging types while keeping `mz_core.dart` strictly
+  web-safe.
+
+### Hardening & Reliability
+
+- **Configured updates & versioning**: added `Controller.changeVersion`,
+  `isConfiguring`, and `applyConfigured` so configured writes advance version
+  counters without notifying listeners.
+- **Re-entrancy & disposal guarantees**: guarded equality-driven nested updates
+  in `ValueController` and `EventStateStore`; isolated `DisposalScope`
+  completion bookkeeping from zone callback hooks while preserving
+  reverse-order cleanup and ordered error aggregation.
+- **Hot-path performance (AOT)**: consolidated `controllers.dart` (`-798` LOC),
+  `memoization_cache.dart` (`-491` LOC), and `event_*.dart` (`-383` LOC)
+  (`-1,672` lib LOC, 0 public API drift); zero-allocation fast paths in
+  `Controller` (`controller_global_1` `7.8 ns/op`, `controller_keyed_1000_1`
+  `13.7 ns/op`, `controller_keyed_1000_multi4` `173.3 ns/op`,
+  `value_controller_notify` `8.4 ns/op`), lazy sync execution path in
+  `EventManager` (`152.0 ns/op` unlogged, `436.5 ns/op` logged, `423.2 ns/op`
+  async), intrusive doubly-linked LRU `MemoizationCache` (`9.6 ns/op` hit,
+  `21.9 ns/op` TTL hit, `144.4 ns/op` miss+evict), microtask-coalesced timer
+  arming in `Debouncer` (`3.8 ns/op` instance retrigger) and `Throttler`
+  (`1.9 ns/op` instance coalesce), direct-buffer ASCII `JsonOutput`
+  (`220.2 ns/op`) and `ConsoleOutput` (`126.0 ns/op`), and fast-path
+  `DisposalScope` (`89.0 ns/op`) and `UndoHistoryStore` (`94.7 ns/op`).
+- **Event engine correctness**: prevented duplicate live admission across
+  managers; enforced reservation-aware queue capacity bounds; tracked physical
+  action settlement across timeouts, logical cancellation, concurrent batches,
+  and `disposeAsync()`; held paused retry waits until resumed; removed legacy
+  single-listener `EventToken.listener` and `EventComplete.refreshed`; made
+  `EventManager()` unlogged by default; returned idempotent unsubscribe
+  callbacks from `BaseEvent.listen()`.
+- **Logging & sanitization bounds**: enforced `sampleRate` in `(0, 1]` and
+  positive formatter widths in release builds; added `maxActiveGroups`,
+  `maxBufferedEntries`, and `maxEntriesPerGroup` limits; bounded iterative
+  `LogSanitizer` traversal (`maxDepth`, `maxNodes`, `maxStringCodeUnits`,
+  `maxTotalCodeUnits`) with typed `LogSanitizationException`; renamed logger
+  types to `MZLogger` / `MZLoggerX` with `metadata:` parameter; guarded Dart2JS
+  non-finite `double` (`±Infinity`) in `JsonOutput` / `_AsciiJsonWriter`
+  integer branches so `JsonUnsupportedObjectError` is always thrown consistently
+  on VM and Web.
+- **Adversarial multi-runtime QA hardening (VM, Chrome Dart2JS & Chrome
+  Dart2WASM)**: completed 20 adversarial QA passes (0 P0 across 8 consecutive
+  passes); fixed Chrome Dart2WASM `ValueController` and `EventAdmission` edge
+  cases and Dart2JS `_AsciiJsonWriter` / `JsLinkedHashMap` compatibility;
+  refactored `Controller` keyed re-entrancy to a unified FIFO `_keyedOpDepth`
+  queue (removing 1,106 lines); and eliminated `MZLogger.group` and
+  `EventAdmission` timer leaks across disposal/disable transitions.
+- **Examples, coverage, web/native boundary & bundled AI skills**: added
+  unified interactive + `--qa` playground (`example/bin/playground.dart`,
+  390/390 checks across 10 scenarios) and `example/example.dart`; verified
+  **1,317** VM (+ **23** perf), **1,288** Chrome Dart2JS, **1,288** Chrome
+  Dart2WASM, and **380** `mz_core_flutter` tests passing (0 failed, 0 hangs)
+  with **95.94%** VM line coverage (`6,049 / 6,305` lines across 23 files, 8/23
+  at 100%, `controllers.dart` at 99.53%); verified zero `dart:io` or Flutter
+  imports in `mz_core.dart` (0.00 KB tree-shaking overhead across Dart VM,
+  JS, and WASM); and bundled consumer AI guidance under
+  `skills/mz-core` and `skills/mz-core-events`.
 
 ## [1.4.0] - 2026-02-06
 

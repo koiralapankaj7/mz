@@ -1,0 +1,34 @@
+# Build, generated, and local artifacts
+build/
+example/build/
+**/build/
+coverage/
+.artifacts/
+doc/api/
+.dart_tool/
+example/.dart_tool/
+**/.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+example/.flutter-plugins
+example/.flutter-plugins-dependencies
+**/.flutter-plugins*
+.packages
+**/.packages
+pubspec.lock
+example/pubspec.lock
+**/pubspec.lock
+pubspec_overrides.yaml
+example/pubspec_overrides.yaml
+.DS_Store
+*.iml
+.idea/
+
+# Local monorepo metadata, benchmarks, and non-package docs
+.actrc
+.metadata
+SOURCE.md
+CONTRIBUTING.md
+benchmark/
+test/**/failures/
+example/test/**/failures/
