@@ -1,24 +1,32 @@
-import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_core/mz_core.dart';
+import 'package:test/test.dart';
 
 void main() {
   group('mz_core library exports', () {
     test('should create instances of exported classes', () {
-      // Verify that key exports work by creating instances
-      final logger = SimpleLogger();
-      expect(logger, isA<SimpleLogger>());
+      final logger = MZLogger();
+      expect(logger, isA<MZLogger>());
 
-      final list = ListenableList<int>();
-      expect(list, isA<ListenableList<int>>());
+      final controller = Controller();
+      expect(controller, isA<Controller>());
+      controller.dispose();
 
-      final set = ListenableSet<String>();
-      expect(set, isA<ListenableSet<String>>());
+      final valueController = ValueController<int>(0);
+      expect(valueController, isA<ValueController<int>>());
+      valueController.dispose();
+
+      final debouncer = Debouncer(const Duration(milliseconds: 50));
+      expect(debouncer, isA<Debouncer>());
+      debouncer.dispose();
+
+      final throttler = Throttler(const Duration(milliseconds: 50));
+      expect(throttler, isA<Throttler>());
+      throttler.dispose();
 
       expect(LogLevel.values, isNotEmpty);
     });
 
     test('should access static methods', () {
-      // Verify static classes are accessible
       Debouncer.debounce(
         'test',
         const Duration(milliseconds: 100),
@@ -29,7 +37,6 @@ void main() {
       Debouncer.cancelAll();
       expect(Debouncer.count(), equals(0));
 
-      // Verify Throttler static API
       Throttler.throttle(
         'test',
         const Duration(milliseconds: 100),

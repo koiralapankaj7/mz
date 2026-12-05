@@ -1,1054 +1,268 @@
 # Core Concepts
 
-This guide explains the key architectural patterns and concepts used in mz_core.
+`mz_core` provides composable, pure-Dart primitives built around four
+design principles:
 
-## Table of Contents
+1. **Zero framework coupling**: only `package:listen` and `package:meta` as
+   runtime dependencies; `mz_core.dart` never imports Flutter or
+   `dart:io`.
+2. **Direct domain objects**: controllers, caches, and event queues operate
+   directly on caller objects `T` without wrapper types.
+3. **Explicit ownership**: whoever creates a resource, subscription, or output
+   disposes it; package helpers never silently take over caller-owned objects.
+4. **Bounded work and deterministic teardown**: queues, caches, log buffers,
+   and sanitizers expose explicit bounds and safe disposal semantics.
 
-- [Controllers and State Management](#controllers-and-state-management)
-- [Listeners and Notifications](#listeners-and-notifications)
-- [Auto-Disposal Pattern](#auto-disposal-pattern)
-- [Listenable Collections](#listenable-collections)
-- [Structured Logging](#structured-logging)
-- [Rate Limiting (Debounce/Throttle)](#rate-limiting-debouncethrottle)
-- [Memoization](#memoization)
-- [Event Queue System](#event-queue-system)
+## Contents
 
-## Controllers and State Management
+- [Controllers and Keyed Notifications](#controllers-and-keyed-notifications)
+- [DisposalScope and Subscription Ownership](#disposalscope-and-subscription-ownership)
+- [Event Engine Architecture](#event-engine-architecture)
+- [Undo/Redo History](#undoredo-history)
+- [Scheduling and Memoization](#scheduling-and-memoization)
+- [Structured Logging and Sanitization](#structured-logging-and-sanitization)
 
-### What is a Controller?
+---
 
-A **Controller** is a state management object that:
+## Controllers and Keyed Notifications
 
-1. Holds a value of type `T`
-2. Notifies listeners when the value changes
-3. Manages its own lifecycle (initialization and disposal)
-4. Supports multiple listener patterns
+### Type-Safe Listener Shapes and Zero-Allocation Steady State
 
-### Controller Hierarchy
+`Controller` (`mixin class Controller implements Listenable`) provides a lean,
+type-safe notification bus with two explicit callback shapes:
 
-```dart
-Controller (base mixin class)
-└── Custom controllers using the Controller mixin
-```
+- **Void callbacks (`NotificationCallback = void Function()`)**: registered via
+  `addListener(listener, {key, predicate})`, removed via
+  `removeListener(listener, {key})`, or managed via
+  `listen(listener, {key, predicate})` returning an attached
+  `ListenerSubscription`.
+- **Payload callbacks (`KeyValueCallback = void Function(Object? key, Object? value)`)**:
+  registered via `addPayloadListener(listener, {key, predicate})`, removed via
+  `removePayloadListener(listener, {key})`, or managed via
+  `listenPayload(listener, {key, predicate})` returning an attached
+  `ListenerSubscription`.
 
-### When to Use Controllers
+Storage is optimized for the common hot path:
 
-Use controllers when you need:
+- Plain global and keyed `NotificationCallback` registrations (without a
+  predicate) store a single callback directly (zero list allocation) and
+  upgrade to a list at 2+ listeners, delivering with zero allocations on
+  steady-state `notifyListeners` calls.
+- Payload and predicate-filtered registrations live in lazy side tables that
+  remain `null` unless used.
 
-- **State management**: Managing application state with notifications
-- **Selective rebuilds**: Notify specific listeners with key-based filtering
-- **Computed values**: Deriving values from state
-- **Lifecycle management**: Automatic cleanup of resources
-- **Type safety**: Strong typing for state and listeners
+### Keyed Routing, Predicates, Deduplication & Reentrancy
 
-```dart
-// Simple counter controller
-class CounterController with Controller {
-  int _count = 0;
-  int get count => _count;
+- **Keyed & multi-key routing**: `key:` accepts `null` (global), a single key,
+  or a flat `Iterable<Object?>` of keys (non-null elements deduplicated).
+  Global listeners run on every `notifyListeners` call, including keyed
+  notifications.
+- **Single delivery per notification**: plain callbacks (without `predicate`)
+  deduplicate per scope (global or a specific key). Within a single
+  `notifyListeners` call, a listener matching multiple notified keys — or both
+  global and a notified key — runs at most once.
+- **Dynamic predicates**: pass `predicate: (key, value) => ...`
+  (`NotificationPredicate`) to filter delivery before invocation.
+- **Subscription handles**: `listen(...)` and `listenPayload(...)` freeze the
+  scope key snapshot and return an attached `ListenerSubscription` whose
+  `dispose()` removes only that registration.
+- **Reentrant safety & error isolation**: removals during active dispatch take
+  effect immediately (tombstoned and compacted once the outermost notification
+  exits); additions apply to subsequent notifications; `dispose()` halts
+  further delivery immediately. Listener and predicate exceptions are isolated
+  through `notificationErrorHandler` (configured via
+  `Controller.withErrorHandler(onError)` or protected setter), defaulting to
+  `Zone.current.handleUncaughtError`.
 
-  void increment() {
-    _count++;
-    notifyListeners();
-  }
+### Configured State (`changeVersion` and `applyConfigured`)
 
-  void decrement() {
-    _count--;
-    notifyListeners();
-  }
-
-  // Computed property
-  bool get isEven => _count % 2 == 0;
-}
-```
-
-### Controller Lifecycle
-
-1. **Creation**: Initialize with default value
-2. **Usage**: Update value, add/remove listeners
-3. **Disposal**: Clean up resources automatically
-
-```dart
-final controller = CounterController();  // 1. Create
-
-controller.addListener(() {});           // 2. Use
-controller.increment();
-
-controller.dispose();                    // 3. Dispose
-```
-
-**Important**: Always dispose controllers when done to prevent memory leaks.
-
-### Accessing Controllers in Widget Tree
-
-Use `Controller.ofType<T>()` to access controllers from the widget tree:
+When initializing or syncing external configuration onto a controller without
+broadcasting change notifications, wrap writes in `applyConfigured`:
 
 ```dart
-// Get controller - throws if not found
-final controller = Controller.ofType<TodoController>(context);
-
-// Get controller - returns null if not found
-final controller = Controller.maybeOfType<TodoController>(context);
-```
-
-#### The `listen` Parameter
-
-Both methods accept an optional `listen` parameter (default: `true`):
-
-| Parameter | Behavior |
-| --------- | -------- |
-| `listen: true` (default) | Widget rebuilds when controller is replaced in tree |
-| `listen: false` | Widget does not rebuild; use in callbacks |
-
-**Important:** Always use `listen: false` when accessing the controller from
-callbacks such as `onPressed`, `onTap`, `onChanged`, or other event handlers.
-This avoids unnecessary widget rebuilds and follows the same pattern as
-`Provider.of`.
-
-```dart
-// In build method - use listen: true (default)
-final controller = Controller.ofType<TodoController>(context);
-
-// In callbacks - use listen: false
-ElevatedButton(
-  onPressed: () {
-    final ctrl = Controller.ofType<TodoController>(
-      context,
-      listen: false,
-    );
-    ctrl.addTodo('New Item');
-  },
-  child: const Text('Add'),
-)
-```
-
-## Listeners and Notifications
-
-### Listener Types
-
-mz_core supports four listener signatures:
-
-#### 1. VoidCallback - No Parameters
-
-Use when you only need to know "something changed":
-
-```dart
-controller.addListener(() {
-  print('Value changed to: ${controller.value}');
+controller.applyConfigured(() {
+  controller.update(initialValue); // advances changeVersion; notifies nobody
 });
 ```
 
-**Use case**: Simple UI updates, refreshing displays
-
-#### 2. ValueCallback - Value Only
-
-Use when you need the new value but not what changed:
-
-```dart
-controller.addListener((value) {
-  print('New value: $value');
-});
-```
-
-**Use case**: Logging, analytics, simple transformations
-
-#### 3. KvCallback - Key and Value
-
-Use when you need to know which property changed:
-
-```dart
-controller.addListener((key, value) {
-  print('Property $key changed to $value');
-});
-```
-
-**Use case**: Multi-property controllers, targeted updates
-
-#### 4. KvcCallback - Key, Value, and Controller
-
-Use when you need full context:
-
-```dart
-controller.addListener((key, value, ctrl) {
-  print('Property $key changed on ${ctrl.runtimeType}');
-  // Access other controller properties
-});
-```
-
-**Use case**: Complex coordination, cross-controller logic
-
-### Advanced Listener Features
-
-#### Priority Listeners
-
-Execute listeners in specific order (higher priority first):
-
-```dart
-controller.addListener(
-  () => print('High priority'),
-  priority: 10,
-);
-
-controller.addListener(
-  () => print('Low priority'),
-  priority: 1,
-);
-
-controller.notify(); // Prints high priority first
-```
-
-**Use case**: Ensure critical updates happen before UI updates
-
-#### Filtered Listeners
-
-Only receive notifications for specific changes:
-
-```dart
-controller.addListener(
-  (key, value) => print('Score changed: $value'),
-  predicate: (key, value) => key == 'score',
-);
-```
-
-**Use case**: Performance optimization, targeted reactions
-
-### Notification Behavior
-
-Controllers use **synchronous notification**:
-
-```dart
-var callbackExecuted = false;
-controller.addListener(() => callbackExecuted = true);
-
-controller.value = 42;
-print(callbackExecuted); // true - executed immediately
-```
-
-This ensures UI consistency and predictable state updates.
-
-## Auto-Disposal Pattern
-
-### The Problem
-
-Manual resource cleanup is error-prone:
-
-```dart
-class BadExample {
-  late final StreamSubscription _sub;
-  late final Timer _timer;
-
-  BadExample() {
-    _sub = stream.listen((_) {});
-    _timer = Timer.periodic(duration, (_) {});
-  }
-
-  // Easy to forget one
-  void dispose() {
-    _sub.cancel();
-    // Forgot to cancel timer! Memory leak!
-  }
-}
-```
-
-### The Solution: AutoDispose
-
-`AutoDispose` automatically tracks and cleans up resources:
-
-```dart
-class GoodExample with AutoDispose {
-  late final StreamSubscription _sub;
-  late final Timer _timer;
-
-  GoodExample() {
-    _sub = stream.listen((_) {});
-    autoDispose(_sub.cancel);  // Register cleanup
-
-    _timer = Timer.periodic(duration, (_) {});
-    autoDispose(_timer.cancel);  // Register cleanup
-  }
-
-  // dispose() inherited from AutoDispose
-  // Automatically calls all registered cleanup functions
-}
-```
-
-### How It Works
-
-1. Resources are created
-2. Cleanup functions are registered via `autoDispose()`
-3. When `dispose()` is called, all cleanups execute in **reverse order** (LIFO)
-
-```dart
-class ResourceManager with AutoDispose {
-  ResourceManager() {
-    autoDispose(() => print('Cleanup 1'));
-    autoDispose(() => print('Cleanup 2'));
-    autoDispose(() => print('Cleanup 3'));
-  }
-}
-
-final manager = ResourceManager();
-manager.dispose();
-// Prints:
-// Cleanup 3
-// Cleanup 2
-// Cleanup 1
-```
-
-### Best Practices
-
-**DO**: Register cleanup immediately after creating resources
-
-```dart
-final sub = stream.listen((_) {});
-autoDispose(sub.cancel);  // Register right away
-```
-
-**DO**: Use `autoDispose()` for all resources that need cleanup
-
-```dart
-autoDispose(_controller.dispose);
-autoDispose(_timer.cancel);
-autoDispose(() => _file.close());
-```
-
-**DON'T**: Try to manually track disposal state
-
-```dart
-// Bad - unnecessary complexity
-var _disposed = false;
-void dispose() {
-  if (_disposed) return;
-  _disposed = true;
-  // cleanup
-}
-
-// Good - AutoDispose handles this
-class MyClass with AutoDispose {
-  // cleanup registered via autoDispose()
-}
-```
-
-## Listenable Collections
-
-### Concept
-
-`ListenableList` and `ListenableSet` are observable collections that notify when modified.
-
-### Key Characteristics
-
-1. **Full List/Set API**: All standard methods work
-2. **Automatic Notification**: Every modification triggers listeners
-3. **Efficient**: Minimal overhead for non-listener usage
-
-### When to Use
-
-Use listenable collections when:
-
-- UI needs to react to collection changes
-- Multiple widgets depend on the same data
-- You want automatic updates without manual `setState()`
-
-### ListenableList Example
-
-```dart
-class TodoService {
-  final todos = ListenableList<Todo>();
-
-  void addTodo(String title) {
-    todos.add(Todo(title: title));
-    // Listeners notified automatically
-  }
-
-  void removeTodo(int index) {
-    todos.removeAt(index);
-    // Listeners notified automatically
-  }
-}
-```
-
-### Integration with Flutter
-
-```dart
-class TodoWidget extends StatefulWidget {
-  const TodoWidget({super.key, required this.todos});
-
-  final ListenableList<Todo> todos;
-
-  @override
-  State<TodoWidget> createState() => _TodoWidgetState();
-}
-
-class _TodoWidgetState extends State<TodoWidget> {
-  @override
-  void initState() {
-    super.initState();
-    widget.todos.addListener(_onTodosChanged);
-  }
-
-  void _onTodosChanged() {
-    setState(() {}); // Trigger rebuild
-  }
-
-  @override
-  void dispose() {
-    widget.todos.removeListener(_onTodosChanged);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.builder(
-      itemCount: widget.todos.length,
-      itemBuilder: (context, index) {
-        return Text(widget.todos[index].title);
-      },
-    );
-  }
-}
-```
-
-### Performance Considerations
-
-- Listeners are notified on **every** modification
-- For bulk operations, consider batching:
-
-```dart
-// Less efficient - notifies 100 times
-for (var i = 0; i < 100; i++) {
-  list.add(i);
-}
-
-// More efficient - build then assign
-final newItems = [for (var i = 0; i < 100; i++) i];
-list.clear();
-list.addAll(newItems); // Notifies twice instead of 100 times
-```
-
-## Structured Logging
-
-### Log Levels
-
-Six severity levels from lowest to highest:
-
-| Level | Purpose | When to Use |
-| ------- | --------- | ------------- |
-| `trace` | Fine-grained debug info | Detailed flow tracing |
-| `debug` | Debug information | Development debugging |
-| `info` | Informational messages | Normal operations |
-| `warning` | Warning messages | Potential issues |
-| `error` | Error messages | Recoverable errors |
-| `fatal` | Fatal errors | Unrecoverable errors |
-
-### Log Filtering
-
-Control what gets logged:
-
-```dart
-final logger = SimpleLogger(
-  minimumLevel: LogLevel.info,  // Only info and above
-);
-
-logger.trace('Not logged');
-logger.debug('Not logged');
-logger.info('Logged');        // ✓
-logger.error('Logged');       // ✓
-```
-
-### Log Sampling
-
-Probabilistically log messages to reduce volume:
-
-```dart
-final logger = SimpleLogger(
-  sampleRate: 0.1,  // Log 10% of messages
-);
-```
-
-**Use case**: High-frequency logs in production
-
-### Log Groups
-
-Organize related log entries:
-
-```dart
-// Manual grouping
-logger.startGroup(const LogGroup(
-  id: 'operation-123',
-  title: 'Data Processing',
-  description: 'ETL pipeline',
-));
-
-logger.logEntry(entry1, groupId: 'operation-123');
-logger.logEntry(entry2, groupId: 'operation-123');
-
-logger.completeGroup('operation-123');
-```
-
-```dart
-// Automatic grouping with scope
-await logger.group('operation', 'Title', () async {
-  logger.info('Step 1');
-  await process();
-  logger.info('Step 2');
-  return result;
-});
-```
-
-### Group Timeout
-
-Groups auto-complete after a timeout to prevent memory leaks:
-
-```dart
-final logger = SimpleLogger(
-  groupTimeout: const Duration(minutes: 5),
-);
-```
-
-If `completeGroup()` isn't called within 5 minutes, the group automatically completes.
-
-### Log Outputs
-
-Multiple output implementations:
-
-- `ConsoleOutput`: Formatted console logging with colors
-- `FileOutput`: Write to a file
-- `JsonOutput`: JSON format for log aggregation
-- `RotatingFileOutput`: Rotating log files with size/count limits
-
-```dart
-// Rotating file logs
-final output = RotatingFileOutput(
-  directory: Directory('/var/log/myapp'),
-  baseFileName: 'app.log',
-  maxFileSize: 10 * 1024 * 1024,  // 10 MB
-  maxFileCount: 5,                 // Keep 5 files
-);
-```
-
-## Rate Limiting (Debounce/Throttle)
-
-### Debouncing
-
-**Debouncing** delays execution until calls stop for a specified duration.
-
-**Mental Model**: "Wait for things to calm down, then act"
-
-```dart
-Debouncer.debounce(
-  'search',
-  const Duration(milliseconds: 500),
-  () => performSearch(query),
-);
-```
-
-Timeline:
-
-```dart
-User types: h|e|l|l|o|_____[500ms]_____[EXECUTE]
-            ↑ ↑ ↑ ↑ ↑     (waiting)   (search for "hello")
-```
-
-**Use cases**:
-
-- Search as you type
-- Form validation on input change
-- Auto-save after editing stops
-
-### Throttling
-
-**Throttling** limits execution frequency - allows one call per duration.
-
-**Mental Model**: "Do it now, but wait before allowing it again"
-
-```dart
-final throttler = Throttler(const Duration(seconds: 1));
-throttler.call(() => updateUI());
-```
-
-Timeline:
-
-```dart
-Calls:     1|_|_|2|_|_|3|_|_|
-Execute:   ✓|_|_|✓|_|_|✓|_|_|
-           ↑ (1s) ↑ (1s) ↑
-```
-
-**Use cases**:
-
-- Button press limits
-- Scroll event handling
-- API rate limiting
-- UI update throttling
-
-### Choosing Between Them
-
-| Feature | Debounce | Throttle |
-| --------- | ---------- | ---------- |
-| **When executes** | After calls stop | Immediately, then blocks |
-| **Frequency** | Variable (depends on pauses) | Fixed (e.g., max once per second) |
-| **Typical use** | User input | Continuous events |
-| **Example** | Search as you type | Scroll position updates |
-
-### Advanced: Async Debouncing
-
-For async operations with results:
-
-```dart
-final debouncer = Debouncer.debounceAsync<SearchResults, String>(
-  'api-search',
-  (query) async {
-    final response = await http.get(
-      Uri.parse('https://api.example.com/search?q=$query'),
-    );
-    return SearchResults.fromJson(response.body);
-  },
-  duration: const Duration(milliseconds: 300),
-);
-
-// Later
-final results = await debouncer('flutter');
-if (results != null) {
-  displayResults(results);
-}
-```
-
-**Benefits**:
-
-- Type-safe async operations
-- Cancellation of in-flight requests
-- Null return when cancelled
-
-## Memoization
-
-### What is Memoization?
-
-**Memoization** caches the results of expensive computations so subsequent calls
-with the same inputs return instantly from cache.
-
-`Memoizer` provides a tag-based caching API consistent with `Debouncer`:
-
-```dart
-// Cache API calls with tags
-Future<User> getCurrentUser() => Memoizer.run(
-  'current-user',
-  () => api.fetchCurrentUser(),
-);
-```
-
-### Key Features
-
-| Feature | Description |
-| ------- | ----------- |
-| **Tag-based** | Cache entries identified by string tags |
-| **TTL support** | Automatic cache expiration |
-| **Request deduplication** | Concurrent calls share the same computation |
-| **Force refresh** | Bypass cache when needed |
-| **Dynamic tags** | Key-based caching with `'product-$id'` |
-
-### Basic Usage
-
-```dart
-// Simple caching
-final user = await Memoizer.run(
-  'current-user',
-  () => api.fetchCurrentUser(),
-);
-
-// With TTL (time-to-live)
-final products = await Memoizer.run(
-  'product-list',
-  () => api.fetchProducts(),
-  ttl: const Duration(minutes: 10),
-);
-
-// Dynamic tags for key-based caching
-Future<Product> getProduct(String id) => Memoizer.run(
-  'product-$id',
-  () => api.fetchProduct(id),
-);
-```
-
-### Cache Management
-
-```dart
-// Check cache state
-if (Memoizer.hasValue('current-user')) {
-  final cached = Memoizer.getValue<User>('current-user');
-}
-
-// Check if computation is in progress
-if (Memoizer.isPending('current-user')) {
-  // Request already in flight
-}
-
-// Force refresh (bypass cache)
-final fresh = await Memoizer.run(
-  'current-user',
-  () => api.fetchCurrentUser(),
-  forceRefresh: true,
-);
-
-// Invalidate specific cache
-Memoizer.clear('current-user');
-
-// Invalidate all caches
-Memoizer.clearAll();
-```
-
-### Request Deduplication
-
-When multiple calls happen concurrently, only one computation runs:
-
-```dart
-// These three calls share a single API request
-final results = await Future.wait([
-  Memoizer.run('user', () => api.fetchUser()),
-  Memoizer.run('user', () => api.fetchUser()),
-  Memoizer.run('user', () => api.fetchUser()),
-]);
-// results[0] == results[1] == results[2]
-```
-
-### When to Use Memoization
-
-| Use Case | Example |
-| -------- | ------- |
-| **API responses** | Cache user profile, product details |
-| **Expensive computations** | Image processing, data transformation |
-| **Configuration** | App settings, feature flags |
-| **Pull-to-refresh** | Use `forceRefresh: true` |
-
-### Memoizer vs Other Patterns
-
-| Pattern | Best For |
-| ------- | -------- |
-| **Memoizer** | Async operations, API calls, expensive computations |
-| **Debouncer** | User input, search-as-you-type |
-| **Throttler** | Rate limiting, scroll events |
-
-## Design Principles
-
-mz_core follows these principles:
-
-### 1. Zero Dependencies
-
-Pure Dart/Flutter - no external dependencies except the Flutter SDK.
-
-**Benefit**: Reduced version conflicts, smaller bundle size
-
-### 2. Composition Over Inheritance
-
-Mixins (`AutoDispose`) instead of deep class hierarchies.
-
-**Benefit**: Flexible, reusable components
-
-### 3. Explicit Resource Management
-
-Resources are managed explicitly with clear lifecycle:
-
-```dart
-create() → use() → dispose()
-```
-
-### 4. Type Safety
-
-Strong typing everywhere, minimal `dynamic` usage.
-
-**Benefit**: Catch errors at compile-time
-
-### 5. Performance Awareness
-
-- O(1) listener removal with Sets
-- Lazy initialization where possible
-- Minimal allocations in hot paths
-
-### 6. Developer Experience
-
-- Intuitive APIs that match mental models
-- Comprehensive documentation
-- Helpful error messages
-
-## Common Patterns
-
-### Pattern: Service + Controller
-
-Separate business logic (service) from state management (controller):
-
-```dart
-// Service - business logic
-class UserService {
-  Future<User> fetchUser(String id) async {
-    // API calls, data processing
-  }
-}
-
-// Controller - state management
-class UserController with Controller {
-  UserController(this._service);
-
-  final UserService _service;
-  User? _user;
-  User? get user => _user;
-
-  Future<void> loadUser(String id) async {
-    _user = await _service.fetchUser(id);
-    notifyListeners();
-  }
-}
-```
-
-### Pattern: Dispose Chain
-
-Chain disposals in correct order:
-
-```dart
-class AppState with AutoDispose {
-  late final UserController _userController;
-  late final TodoController _todoController;
-
-  AppState() {
-    _userController = UserController();
-    autoDispose(_userController.dispose);
-
-    // TodoController depends on UserController
-    _todoController = TodoController(_userController);
-    autoDispose(_todoController.dispose);
-    // Will dispose in reverse: todo first, then user
-  }
-}
-```
-
-### Pattern: Guarded Operations
-
-Use `guard()` to conditionally execute based on logger state:
-
-```dart
-if (logger.guard(() {
-  // Expensive operation only if logging enabled
-  final data = computeExpensiveData();
-  logger.debug('Data: $data');
-})) {
-  print('Logged');
-} else {
-  print('Logging disabled');
-}
-```
-
-## Event Queue System
-
-### Overview
-
-`EventManager` is a high-performance event queue system that handles ordered execution of async operations with features like cancellation, retry, undo/redo, and progress reporting.
-
-### Why EventManager?
-
-Traditional state management handles UI state well, but falls short when applications need:
-
-- **Ordered execution** of async operations (API calls, database writes)
-- **Cancellable operations** with token-based group cancellation
-- **Undo/Redo support** for user actions
-- **Automatic retry** with configurable backoff strategies
-- **Progress reporting** for UI feedback during execution
-
-### Core Components
-
-| Component | Purpose |
-| --------- | ------- |
-| `EventManager<T>` | Main queue processor with configurable execution modes |
-| `BaseEvent<T>` | Base class for defining events |
-| `UndoableEvent<T>` | Events with undo/redo capability |
-| `BatchEvent<T>` | Process multiple events as a unit |
-| `EventToken` | Token for pausing/cancelling groups of events |
-| `UndoRedoManager` | Manages undo/redo history |
-| `EventLogger` | Event lifecycle logging |
-
-### Event Lifecycle
-
-Events progress through these states:
-
-```text
-Created → Pending → Running → Complete/Error/Cancel
-                      ↓
-                   Progress (0.0 - 1.0)
-                      ↓
-                   Retry (if failed with RetryPolicy)
-```
-
-### Execution Modes
-
-```dart
-// Sequential (default) - one event at a time
-final manager = EventManager<AppState>();
-
-// Concurrent - parallel processing
-final manager = EventManager<AppState>(
-  executionMode: ExecutionMode.concurrent(maxConcurrency: 3),
-);
-
-// Rate limited - N events per time window
-final manager = EventManager<AppState>(
-  executionMode: ExecutionMode.rateLimited(
-    limit: 10,
-    window: Duration(seconds: 1),
-  ),
-);
-```
-
-### Creating Events
-
-```dart
-class FetchUserEvent extends BaseEvent<AppState> {
-  FetchUserEvent(this.userId);
-
-  final String userId;
-
-  @override
-  Duration? get timeout => const Duration(seconds: 30);
-
-  @override
-  int get priority => 10; // Higher = processed first
-
-  @override
-  RetryPolicy? get retryPolicy => RetryPolicy(
-    maxAttempts: 3,
-    backoff: RetryBackoff.exponential(
-      initial: Duration(seconds: 1),
-    ),
-  );
-
-  @override
-  Future<User> buildAction(EventManager<AppState> manager) async {
-    reportProgress(0.0, message: 'Connecting...');
-    final user = await api.fetchUser(userId);
-    reportProgress(1.0, message: 'Done');
-    return user;
-  }
-}
-```
-
-### Dispatching Events
-
-```dart
-manager.addEventToQueue(
-  FetchUserEvent('123'),
-  onDone: (event, user) => print('Got: $user'),
-  onError: (error) => print('Failed: $error'),
-);
-```
-
-### Token-Based Cancellation
-
-Group related events for collective control:
-
-```dart
-final token = EventToken();
-
-manager.addEventToQueue(FetchUserEvent('1', token: token));
-manager.addEventToQueue(FetchUserEvent('2', token: token));
-manager.addEventToQueue(FetchUserEvent('3', token: token));
-
-// Cancel all events with this token
-token.cancel(reason: 'User navigated away');
-
-// Or pause/resume
-token.pause();
-token.resume();
-```
-
-### Undo/Redo Support
-
-```dart
-class UpdateNameEvent extends UndoableEvent<AppState> {
-  UpdateNameEvent(this.newName);
-
-  final String newName;
-  String? _previousName;
-
-  @override
-  void captureState(EventManager<AppState> manager) {
-    _previousName = manager.state.name;
-  }
-
-  @override
-  Future<void> buildAction(EventManager<AppState> manager) async {
-    manager.state.name = newName;
-  }
-
-  @override
-  Future<void> undo(EventManager<AppState> manager) async {
-    manager.state.name = _previousName!;
-  }
-
-  @override
-  String get undoDescription => 'Change name to "$newName"';
-}
-
-// Usage
-manager.addEventToQueue(UpdateNameEvent('John'));
-
-// Undo/redo
-await manager.undoManager?.undo(manager);
-await manager.undoManager?.redo(manager);
-```
-
-### Backpressure Control
-
-Prevent memory issues with queue limits:
-
-```dart
-final manager = EventManager<AppState>(
-  maxQueueSize: 1000,
-  overflowPolicy: OverflowPolicy.dropOldest, // or .dropNewest, .error
-);
-```
-
-| Policy | Behavior |
-| ------ | -------- |
-| `dropNewest` | New events discarded when queue is full |
-| `dropOldest` | Oldest events removed to make room |
-| `error` | Throws `QueueOverflowError` when full |
-
-### Retry Strategies
-
-```dart
-// Exponential backoff: 1s, 2s, 4s, 8s...
-RetryBackoff.exponential(
-  initial: Duration(seconds: 1),
-  maxDelay: Duration(seconds: 30),
-)
-
-// Linear backoff: 1s, 2s, 3s, 4s...
-RetryBackoff.linear(
-  initial: Duration(seconds: 1),
-  increment: Duration(seconds: 1),
-)
-
-// Constant delay: 1s, 1s, 1s...
-RetryBackoff.constant(Duration(seconds: 1))
-```
-
-### When to Use EventManager
-
-| Use Case | Example |
-| -------- | ------- |
-| **Ordered operations** | Database writes that must execute in order |
-| **Cancellable workflows** | Multi-step processes user can abort |
-| **Undo/redo features** | Text editors, drawing apps, form builders |
-| **Retry-sensitive operations** | Network requests with transient failures |
-| **Progress-tracked tasks** | File uploads, batch processing |
-
-### EventManager vs Other Patterns
-
-| Pattern | Best For |
-| ------- | -------- |
-| **Controller** | UI state, simple value changes |
-| **EventManager** | Async operations, workflows, undo/redo |
-| **Debouncer** | User input, search-as-you-type |
-| **Memoizer** | Caching expensive computations |
-
-## Next Steps
-
-- Review [Getting Started](getting_started.md) for practical examples
-- See [Troubleshooting](troubleshooting.md) for common issues
-- Explore the API documentation for detailed reference
+`changeVersion` increments on every `notifyListeners` call (including inside
+`applyConfigured`), so readers that bypass listener callbacks can still detect
+whether state moved.
+
+### ValueController and ValueState
+
+`ValueController<T>` extends `Controller` and implements `ValueListenable<T>`
+over `ValueState<T>` (usable standalone when notifications are unnecessary):
+
+- Updates check equality before writing or notifying.
+- `hasPreviousValue` distinguishes "never updated" from "previous value was
+  `null`". Call `clearPreviousValue()` to release retained references.
+- Re-entrant equality checks are guarded by revision tracking: if a custom
+  `operator ==` disposes the controller or commits a nested update, the outer
+  `update` returns `false` and preserves the newer state.
+- `addValueListener(void Function(T) listener, {key, predicate})` returns an
+  idempotent unsubscribe function.
+- After `dispose()`, `ValueController` freezes its last value and history.
+
+---
+
+## DisposalScope and Subscription Ownership
+
+`DisposalScope` owns cleanup callbacks and listener subscriptions without
+claiming ownership of the underlying sources:
+
+- `add(FutureOr<void> Function() cleanup)` returns a `DisposalRegistration`
+  handle for optional early release.
+- `listen(Listenable source, void Function() listener)` and `subscribe(...)`
+  install a distinct `ListenerSubscription` so partial-add failures roll back
+  cleanly without disturbing other registrations of the same callback.
+- `dispose()` invokes every synchronous cleanup start in **reverse registration
+  order (LIFO)** before returning, awaits all async cleanups, and aggregates
+  every failure into a single `DisposalException` (preserving original errors
+  and stack traces in LIFO order).
+- `disposeSync()` runs all cleanups synchronously and throws `StateError` if
+  any registered cleanup returns a `Future` (while still completing async work
+  safely).
+- Internal completion bookkeeping is isolated from zone unary/binary callback
+  registration hooks while cleanup itself runs in the caller's exact `Zone`.
+- Repeated `dispose()` calls share the same completion `Future`.
+
+---
+
+## Event Engine Architecture
+
+`EventManager<T>` processes `BaseEvent<T>` instances through a transactional
+priority queue pump:
+
+### Admission & Identity
+
+- Each `BaseEvent` instance has at most one live logical admission across all
+  managers (including while paused or waiting for a retry). Submitting an
+  already-admitted instance returns `null` before capacity checks.
+- Pending queue bounds (`maxQueueSize`) account for in-flight admission
+  reservations so re-entrant `enqueue()` calls from callbacks cannot exceed the
+  configured limit.
+- Overflow is controlled by `OverflowPolicy.dropNewest` (default),
+  `OverflowPolicy.dropOldest`, or `OverflowPolicy.error` (throws
+  `QueueOverflowError`).
+
+### Execution Modes & Pacing
+
+- `const Sequential()` (default) — runs one event at a time in priority/FIFO
+  order.
+- `const Concurrent(maxConcurrency: n)` — runs up to `n` events concurrently
+  (or unbounded when `maxConcurrency` is `null`).
+- `const RateLimited(limit: n, window: d)` — bounds event starts per monotonic
+  sliding window (`elapsedTime` is injectable for deterministic tests).
+- `maxBatchSize` and `frameBudget` yield between dispatch turns through
+  cancellable event-loop turns so long synchronous queues stay responsive.
+
+### Lifecycle States & Physical Completion
+
+Events transition through `EventQueue`, `EventPause`, `EventStart`,
+`EventProgress`, `EventRetry`, and one terminal state (`EventComplete`,
+`EventError`, or `EventCancel`):
+
+- `BaseEvent.listen(...)` delivers the first terminal callback at most once,
+  automatically unregisters at termination, and returns an idempotent early
+  unsubscribe callback.
+- `EventToken` groups related events for collective `pause()`, `resume()`, and
+  `cancel(reason:, retriable:)`. Subscribe to token transitions via
+  `addStateListener` / `removeStateListener`. A cancelled token stays
+  cancelled; retry with a fresh token.
+- **Timeouts vs retries**: `BaseEvent.timeout` cancels the attempt
+  (`EventCancel` with `retriable: true`) without consulting `RetryPolicy`.
+  Action failures consult `RetryPolicy` (`constant`, `linear`, or `exponential`
+  backoff). Pausing an event or token during a retry wait defers the next
+  attempt until resumed.
+- **Logical vs physical lifetime**: logical cancellation or timeout resolves
+  the caller's `Future` immediately, while `EventManager` retains the
+  concurrency slot and tracks `physicalActionCount` until the underlying
+  Dart `Future` settles. `await manager.disposeAsync()` stops admission and
+  waits for owned streams (`addEventStream`) and in-flight physical actions.
+- **Batches**: `BatchEvent<T>` and standalone `EventBatchExecution<E, F>`
+  support sequential and concurrent execution with `eagerError`, preserving
+  input result order and physical settlement of all started children.
+- **Optional logging**: `EventManager()` has `logger: null` by default. Attach
+  an `EventLogger<T>()` (bounded to 256 retained admissions by default;
+  caller-owned) when you want lifecycle history or output.
+
+---
+
+## Undo/Redo History
+
+- `UndoHistoryStore<E>` is a standalone bounded, asynchronous undo/redo stack
+  with optional entry merging. Callback failures retain their entry instead of
+  silently losing history, and disposal clears history without cancelling
+  caller-owned actions.
+- `UndoRedoManager<T>` layers `UndoableEvent<T>` recording and execution on top
+  of `UndoHistoryStore`. Supply it to an open, idle `EventManager`.
+
+---
+
+## Scheduling and Memoization
+
+- **`Debouncer`**: delays execution until calls stop for `duration`.
+  - **Owner-scoped instance (preferred)**: construct `Debouncer(duration)`,
+    invoke via `debouncer(action)`, inspect `isPending` / `isDisposed`, cancel
+    without disposing via `cancelPending()`, and tear down cleanly via
+    `dispose()` (register `debouncer.dispose` in a `DisposalScope`).
+  - **Static tag registry**: `Debouncer.debounce`, typed
+    `Debouncer.debounceAsync`, `fire`, `flush`, `fireAsync`, `cancel(tag)`,
+    `cancelAll()`, `count()`, and `isActive(tag)` coordinate by string tag
+    across call sites. Cancel owned tags with `Debouncer.cancel(tag)` during
+    owner cleanup; avoid `cancelAll()` inside an individual object's dispose.
+- **`Throttler`**: runs a callback at most once per interval (leading by
+  default, coalescing intermediate calls into at most one trailing run that
+  starts a fresh interval).
+  - **Owner-scoped instance (preferred)**: construct
+    `Throttler(duration, {bool immediateCall = true})`, invoke via
+    `throttler(action, {bool? immediateCall})`, inspect `isPending` /
+    `isDisposed`, cancel via `cancelPending()`, and tear down via `dispose()`.
+  - **Static tag registry**: `Throttler.throttle`, `cancel(tag)`,
+    `cancelAll()`, `count()`, `isActive(tag)`, and `isBusy(tag)`.
+- **`scheduleEventTurn`**: schedules a cancellable zero-delay event-loop turn.
+- **`MemoizationCache<K, V>`**: owner-scoped bounded LRU cache (`maxEntries`
+  includes pending entries) with in-flight request deduplication and monotonic
+  post-completion TTL (accepts an injectable `clock:` for deterministic tests).
+  Errors are not cached unless `cacheErrors: true`. Disposing or evicting an
+  entry never cancels caller-owned work.
+- **`Memoizer`**: static tag-based memoization helper sharing the same
+  monotonic post-completion TTL contract.
+
+---
+
+## Structured Logging and Sanitization
+
+- **`MZLogger` and `AsyncLogger`**: support six levels (`trace`, `debug`,
+  `info`, `warning`, `error`, `fatal`), sampling (`sampleRate` in `(0, 1]`),
+  custom `filter`, `observer`, `onError`, and `LogGroup` lifecycles.
+  Entries join a group explicitly via `groupId:`. Configure `maxActiveGroups`,
+  `maxBufferedEntries`, and `maxEntriesPerGroup` to bound in-memory group
+  buffers.
+- **`MZLoggerX`**: convenience methods (`logger.info(...)`, etc.) accepting
+  `name:`, `groupId:`, `id:`, `duration:`, and `metadata:`.
+- **`LogSanitizer`**: iteratively sanitizes strings and structured metadata
+  maps without mutating caller data, matching sensitive field substrings
+  case-insensitively. Bounds `maxDepth` (64), `maxNodes` (10,000),
+  `maxStringCodeUnits` (65,536), and `maxTotalCodeUnits` (1,048,576), rejecting
+  cycles, opaque objects, non-string keys, non-finite numbers, or limit
+  violations with `LogSanitizationException` (reason code only, never leaking
+  rejected payloads).
+- **Outputs**:
+  - `ConsoleOutput` + `LogFormatter` (entry lines unwrapped; group frames
+    wrapped cleanly to `frameLength >= 11`).
+  - `JsonOutput` (compact JSON Lines or ANSI-colored pretty-printed tokens).
+  - `MultiOutput` (fans out to every destination, collecting multiple failures
+    into `MultiOutputException`; destinations remain caller-owned).
+  - `QueuedLogOutput` (bounded FIFO batching that yields an event-loop turn
+    between batches; pauses automatic flushing on destination failure until
+    explicit `flush()` or `close()`).
+  - `logging_io.dart` (`FileOutput`, `BufferedFileOutput`,
+    `RotatingFileOutput`) — Dart VM only, strictly separated from web bundles.
+
+## See Also
+
+- [Getting Started](getting_started.md)
+- [Troubleshooting](troubleshooting.md)
+- [Package README](../README.md)

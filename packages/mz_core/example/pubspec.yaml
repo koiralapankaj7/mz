@@ -1,24 +1,13 @@
 name: mz_core_example
-description: Comprehensive example app demonstrating all mz_core features
-publish_to: "none"
-version: 1.1.0
+description: Standalone pure-Dart examples for mz_core.
+publish_to: none
 
 environment:
-  sdk: ^3.10.0
+  sdk: ">=3.11.5 <4.0.0"
 
 dependencies:
-  flutter:
-    sdk: flutter
   mz_core:
     path: ../
 
 dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  flutter_lints: ^6.0.0
-  # mz_lints is available for local development but not in workspace
-  # mz_lints:
-  #   path: ../../mz_lints
-
-flutter:
-  uses-material-design: true
+  very_good_analysis: ^10.0.0

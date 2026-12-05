@@ -1,0 +1,961 @@
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:mz_core/src/events/event_engine.dart'
+    show Concurrent, ExecutionMode, RateLimited, Sequential;
+import 'package:mz_core/src/events/event_ownership.dart'
+    show EventCallbackErrors;
+import 'package:mz_core/src/scheduling/event_turn.dart';
+
+/// Adapter protocol for an attached event admission.
+abstract interface class EventQueueWork {
+  /// Whether admission is paused.
+  bool get isPaused;
+
+  /// Larger priorities start earlier; equal priorities keep insertion order.
+  int get priority;
+
+  /// Updates the adapter's membership flag before lifecycle callbacks run.
+  void setQueued({required bool value});
+
+  /// Executes through the adapter's event lifecycle and result semantics.
+  FutureOr<Object?> execute();
+
+  /// Cancels a pending admission using the adapter's state and ownership rules.
+  void cancelQueued(Object? reason);
+}
+
+/// A membership transition and its attempted restoration both failed.
+///
+/// Queue storage has already been reconciled. A faulty adapter must repair its
+/// own flag before further use; neither failure is discarded.
+class EventQueueMembershipException implements Exception {
+  /// Preserves both failures and their original stacks.
+  const EventQueueMembershipException({
+    required this.operationError,
+    required this.operationStack,
+    required this.restorationError,
+    required this.restorationStack,
+  });
+
+  /// Failure that prevented the membership transition.
+  final Object operationError;
+
+  /// Original transition stack.
+  final StackTrace operationStack;
+
+  /// Failure while restoring the adapter's flag.
+  final Object restorationError;
+
+  /// Original restoration stack.
+  final StackTrace restorationStack;
+
+  @override
+  String toString() =>
+      'Event queue membership transition and restoration failed';
+}
+
+/// Optional owner boundary for asynchronous execution failures.
+// A nominal optional capability supplies an owner-specific error boundary.
+// ignore: one_member_abstracts
+abstract interface class EventQueueErrorHandler {
+  /// Delivers an execution failure after the physical queue slot is released.
+  void handleAsyncError(Object error, StackTrace stackTrace);
+}
+
+/// Optional protocol allowing an admission to release its active queue slot
+/// once both its logical lifecycle and physical settlement are idle.
+// ignore: one_member_abstracts
+abstract interface class EventQueueSlotAware {
+  /// Registers an idempotent slot-release callback for the current execution.
+  void attachSlotRelease(void Function() release);
+}
+
+/// Optional protocol for admissions that settle their own asynchronous
+/// execution, releasing the pump slot once and handling async errors without
+/// an extra wrapper Future or closure per dispatch.
+// ignore: one_member_abstracts
+abstract interface class EventQueueSelfSettling {
+  /// Runs the admission. Returns `true` if execution is asynchronous (in which
+  /// case the admission guarantees calling [onSlotComplete] exactly once), or
+  /// `false` if it completed synchronously.
+  bool executeSelfSettling(void Function() onSlotComplete);
+}
+
+/// Optional protocol allowing an admission to abort and report a synchronous
+/// failure encountered while inspecting its queued state (such as
+/// [EventQueueWork.isPaused]).
+// ignore: one_member_abstracts
+abstract interface class EventQueueFailureHandler {
+  /// Fails and detaches a queued admission after [error] prevented dispatch.
+  void failQueued(Object error, StackTrace stackTrace);
+}
+
+/// Shared Dart scheduling for canonical and Flutter-compatible event managers.
+///
+/// The owner attaches admissions and handles active cancellation/stream
+/// lifetime.
+/// This pump owns queue ordering, dispatch turns, concurrency and rate windows.
+class EventQueuePump<E extends EventQueueWork> {
+  /// Creates a pump with validated limits before its first admission.
+  ///
+  /// [elapsedTime] must be nondecreasing; the default uses a Stopwatch.
+  /// Supplying an elapsed clock supports deterministic rate-window tests.
+  /// If the clock pauses or closes this pump, dispatch respects that change
+  /// before starting another action or scheduling a timer. Clock failures
+  /// propagate to the caller; pending work remains available for retry.
+  ///
+  /// [batchStopwatch] is borrowed and reset/started/stopped by dispatch. A fake
+  /// clock can supply it without changing [frameBudget]. Null uses Stopwatch.
+  /// A null [frameBudget] leaves only [maxBatchSize] to end a turn and never
+  /// reads the stopwatch.
+  EventQueuePump({
+    this.maxBatchSize = 50,
+    this.frameBudget = const Duration(milliseconds: 8),
+    this.mode = const Sequential(),
+    Duration Function()? elapsedTime,
+    this.turnScheduler,
+    Stopwatch? batchStopwatch,
+  }) : _elapsedTime = elapsedTime,
+       _batchStopwatch = batchStopwatch,
+       _hasCustomStopwatch = batchStopwatch != null,
+       _isRateLimited = mode is RateLimited {
+    if (maxBatchSize <= 0) {
+      throw ArgumentError.value(maxBatchSize, 'maxBatchSize');
+    }
+    if (frameBudget case final budget? when budget <= Duration.zero) {
+      throw ArgumentError.value(frameBudget, 'frameBudget');
+    }
+    switch (mode) {
+      case Sequential():
+        break;
+      case Concurrent(:final maxConcurrency):
+        if (maxConcurrency != null && maxConcurrency <= 0) {
+          throw ArgumentError.value(maxConcurrency, 'maxConcurrency');
+        }
+      case RateLimited(:final limit, :final window):
+        if (limit <= 0 || window <= Duration.zero) {
+          throw ArgumentError.value(mode, 'mode');
+        }
+    }
+  }
+
+  /// Maximum admissions per dispatch turn.
+  final int maxBatchSize;
+
+  /// Elapsed budget checked between callbacks, without preempting callbacks;
+  /// null for none.
+  final Duration? frameBudget;
+
+  // Compared as an int so the per-admission check allocates no Duration.
+  late final int? _frameBudgetMicroseconds = frameBudget?.inMicroseconds;
+
+  /// Scheduling policy shared by both manager APIs.
+  final ExecutionMode mode;
+
+  /// Optional cancellable event-turn scheduler.
+  ///
+  /// Null retains real platform yielding; custom callbacks must be deferred
+  /// and return an idempotent canceler. Timer injection enables fake clocks.
+  final void Function() Function(void Function())? turnScheduler;
+
+  final _queue = ListQueue<E>();
+  final bool _hasCustomStopwatch;
+  final bool _isRateLimited;
+  LinkedHashSet<E>? _insertionOrder;
+  int _scanCursor = 0;
+  bool _isProcessing = false;
+  bool _dispatching = false;
+  int _admitting = 0;
+  bool _isPaused = false;
+  bool _closed = false;
+  void Function()? _cancelQueueTurn;
+  int _activeCount = 0;
+  Completer<void>? _idle;
+  Duration Function()? _elapsedTime;
+  Duration? _windowStartTime;
+  int _executionCountInWindow = 0;
+  Timer? _rateLimitTimer;
+
+  Duration _readElapsedTime() => (_elapsedTime ??= _monotonicTime())();
+
+  /// Enables O(1) insertion-order tracking so [removeOldest] evicts the oldest
+  /// admitted item regardless of priority order.
+  void enableInsertionOrderTracking() {
+    if (_insertionOrder != null) return;
+    _insertionOrder = LinkedHashSet<E>.identity()..addAll(_queue);
+  }
+
+  /// Removes and returns the oldest queued item by insertion order, or the
+  /// front item when insertion-order tracking is disabled.
+  E removeOldest() {
+    final order = _insertionOrder;
+    if (order != null) {
+      while (order.isNotEmpty) {
+        final oldest = order.first;
+        order.remove(oldest);
+        if (_removeIdentical(oldest)) {
+          _scanCursor = 0;
+          return oldest;
+        }
+      }
+    }
+    _scanCursor = 0;
+    return _queue.removeFirst();
+  }
+
+  /// Removes a specific admission by identity and keeps insertion order synced.
+  bool remove(E work) {
+    _insertionOrder?.remove(work);
+    final removed = _removeIdentical(work);
+    if (removed) _scanCursor = 0;
+    return removed;
+  }
+
+  /// Adapter-owned queue membership; owners remove terminated admissions here.
+  Queue<E> get queue => _queue;
+
+  /// Whether dispatch is running or awaiting active work.
+  bool get isProcessing => _isProcessing;
+
+  /// Whether dispatch is paused.
+  bool get isPaused => _isPaused;
+
+  /// Whether the pump has stopped accepting work.
+  bool get isClosed => _closed;
+
+  /// Waits for active dispatches after the owner has stopped admission.
+  Future<void> get whenIdle => _activeCount == 0
+      ? Future<void>.value()
+      : (_idle ??= Completer<void>()).future;
+
+  void _releaseActive() {
+    _activeCount--;
+    if (_activeCount == 0) {
+      _idle?.complete();
+      _idle = null;
+    }
+  }
+
+  /// Whether scheduling policy permits another active admission.
+  bool get canStartMore {
+    if (_closed) return false;
+    final canStart = _canStartMore;
+    return !_closed && canStart;
+  }
+
+  /// Inserts an already-attached admission without executing it.
+  ///
+  /// Failed membership updates remove only this admission and restore its flag.
+  /// Reentrant dispatch during attachment waits for a later dispatch request.
+  void add(E work) => _admit(work, first: false);
+
+  /// Inserts an already-attached admission ahead of every queued one,
+  /// whatever the priorities, without executing it.
+  ///
+  /// Later [add] calls still order by priority from the back of the queue,
+  /// so a jumped admission stays ahead of equal or lower priorities.
+  void addFirst(E work) => _admit(work, first: true);
+
+  void _admit(E work, {required bool first}) {
+    if (_closed) throw StateError('Event queue pump is closed');
+    _admitting++;
+    var inserted = false;
+    try {
+      first ? _queue.addFirst(work) : _insertByPriority(work);
+      _insertionOrder?.add(work);
+      _scanCursor = 0;
+      inserted = true;
+      work.setQueued(value: true);
+    } on Object catch (error, stack) {
+      if (inserted) {
+        _insertionOrder?.remove(work);
+        _removeIdentical(work);
+        _restoreMembership(work, false, (error, stack));
+      }
+      rethrow;
+    } finally {
+      _admitting--;
+    }
+  }
+
+  /// Requests an event-loop turn if more dispatch is permitted.
+  ///
+  /// When a [RateLimited] window is full, arms the timer that dispatches
+  /// once the window expires instead.
+  void scheduleNext() => _scheduleNextBasedOnMode();
+
+  /// Stops dispatch turns and timers. The owner releases admissions separately.
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    final cancelTurn = _cancelQueueTurn;
+    _cancelQueueTurn = null;
+    cancelTurn?.call();
+    _rateLimitTimer?.cancel();
+    _rateLimitTimer = null;
+    if (_activeCount == 0) _isProcessing = false;
+  }
+
+  /// Whether more events can be started based on [mode].
+  bool get _canStartMore => switch (mode) {
+    Sequential() => _canStartSequential,
+    Concurrent(:final maxConcurrency) => _canStartConcurrent(maxConcurrency),
+    RateLimited(:final limit, :final window) => _canStartRateLimited(
+      limit,
+      window,
+    ),
+  };
+
+  bool get _canStartSequential => _activeCount < 1;
+
+  bool _canStartConcurrent(int? maxConcurrency) =>
+      maxConcurrency == null || _activeCount < maxConcurrency;
+
+  bool _canStartRateLimited(int limit, Duration window) {
+    _resetWindowIfExpired(window);
+    return _executionCountInWindow < limit;
+  }
+
+  void _resetWindowIfExpired(Duration window) {
+    final now = _readElapsedTime();
+    if (_windowStartTime == null || (now - _windowStartTime!) >= window) {
+      _windowStartTime = now;
+      _executionCountInWindow = 0;
+    }
+  }
+
+  void _recordExecution() {
+    if (mode is RateLimited) {
+      _executionCountInWindow++;
+    }
+  }
+
+  /// Number of events currently executing.
+  int get activeEventCount => _activeCount;
+
+  /// Stopwatch for time-based batching (reused to avoid allocations).
+  Stopwatch? _batchStopwatch;
+  bool _batchClockRunning = false;
+
+  void _stopBatchClock() {
+    if (_batchClockRunning) {
+      _batchClockRunning = false;
+      _batchStopwatch?.stop();
+    }
+  }
+
+  /// Whether an idle, non-rate-limited pump can execute a single synchronous
+  /// event inline without queue insertion or stopwatch overhead.
+  bool get canRunFastSync =>
+      !_closed &&
+      !_isPaused &&
+      !_isProcessing &&
+      !_dispatching &&
+      _admitting == 0 &&
+      _activeCount == 0 &&
+      _queue.isEmpty &&
+      !_isRateLimited;
+
+  /// Enters the inline synchronous execution slot.
+  void enterFastSync() {
+    _isProcessing = true;
+    _dispatching = true;
+    _activeCount = 1;
+  }
+
+  /// Exits the inline synchronous execution slot, draining any work enqueued
+  /// re-entrantly during the action or its completion callback.
+  void exitFastSync({required bool failed}) {
+    _releaseActive();
+    if (failed) {
+      _dispatching = false;
+      _scheduleNextBasedOnMode();
+      return;
+    }
+    if (_queue.isEmpty || _closed || _isPaused) {
+      _dispatching = false;
+      if (_activeCount == 0) _isProcessing = false;
+      return;
+    }
+    if (maxBatchSize <= 1) {
+      _dispatching = false;
+      _scheduleNextBasedOnMode();
+      return;
+    }
+    try {
+      _processBatch(alreadyStarted: 1);
+    } on Object {
+      if (_activeCount == 0) _isProcessing = false;
+      rethrow;
+    } finally {
+      _stopBatchClock();
+      _dispatching = false;
+    }
+  }
+
+  /// Marks an inline fast-path attempt as awaiting an async [Future] without
+  /// wrapping in an admission or `_settle` helper. The caller must call
+  /// [finishFastAsync] once when the physical action settles.
+  void beginFastAsync() {
+    _dispatching = false;
+    if (_queue.isNotEmpty && !_closed && !_isPaused) {
+      _scheduleNextBasedOnMode();
+    }
+  }
+
+  /// Releases the slot held by a fast-path async action started via
+  /// [enterFastSync] + [beginFastAsync].
+  void finishFastAsync() => _onEventComplete();
+
+  /// Promotes an inline fast-path attempt whose action returned a [Future] to
+  /// normal asynchronous settlement without re-queuing.
+  void promoteFastAsync(E work, Future<Object?> execution) {
+    var released = false;
+    void releaseSlot() {
+      if (released) return;
+      released = true;
+      _onEventComplete();
+    }
+
+    if (work case final EventQueueSlotAware aware) {
+      aware.attachSlotRelease(releaseSlot);
+    }
+    unawaited(_settle(execution, work, releaseSlot));
+    _dispatching = false;
+    if (_queue.isNotEmpty && !_closed && !_isPaused) {
+      _scheduleNextBasedOnMode();
+    }
+  }
+
+  /// Dispatches until capacity, count or elapsed budget ends this turn.
+  void processQueue() {
+    if (_dispatching || _admitting != 0) return;
+    _dispatching = true;
+    try {
+      _processBatch();
+    } on Object {
+      if (_activeCount == 0) _isProcessing = false;
+      rethrow;
+    } finally {
+      _stopBatchClock();
+      _dispatching = false;
+    }
+  }
+
+  void _processBatch({int alreadyStarted = 0}) {
+    final cancelTurn = _cancelQueueTurn;
+    _cancelQueueTurn = null;
+    cancelTurn?.call();
+    if (_closed || _queue.isEmpty || _isPaused) {
+      // Only mark as not processing if no active events
+      if (_activeCount == 0) _isProcessing = false;
+      return;
+    }
+    _isProcessing = true;
+
+    // Time-based batching for UI responsiveness. Skip stopwatch syscalls for
+    // the common 1-item queue unless a custom (e.g. fake) stopwatch was passed.
+    final budget = _frameBudgetMicroseconds;
+    Stopwatch? stopwatch;
+    if (budget != null && (_hasCustomStopwatch || _queue.length > 1)) {
+      stopwatch = (_batchStopwatch ??= Stopwatch())
+        ..reset()
+        ..start();
+      _batchClockRunning = true;
+    }
+
+    var started = alreadyStarted;
+    var cursor = _scanCursor < _queue.length ? _scanCursor : 0;
+    _scanCursor = 0;
+    var skippedInTurn = 0;
+    var wrapped = false;
+
+    while (!_closed &&
+        _queue.isNotEmpty &&
+        !_isPaused &&
+        started < maxBatchSize &&
+        skippedInTurn < _queue.length &&
+        (started == alreadyStarted ||
+            budget == null ||
+            stopwatch == null ||
+            stopwatch.elapsedMicroseconds < budget) &&
+        _canStartMore) {
+      if (stopwatch == null && budget != null && started > alreadyStarted) {
+        stopwatch = (_batchStopwatch ??= Stopwatch())
+          ..reset()
+          ..start();
+        _batchClockRunning = true;
+      }
+      // The supplied elapsed clock may pause or close the owner.
+      if (_closed || _isPaused || _queue.isEmpty) break;
+      if (cursor >= _queue.length) {
+        if (wrapped) break;
+        cursor = 0;
+        wrapped = true;
+      }
+      final completer = cursor == 0 ? _queue.first : _queue.elementAt(cursor);
+
+      // Skip paused events in place so priority and FIFO order are preserved.
+      final bool paused;
+      try {
+        paused = completer.isPaused;
+      } on Object catch (error, stackTrace) {
+        if (completer case final EventQueueFailureHandler handler) {
+          _failQueuedWork(completer, handler, error, stackTrace);
+          if (_closed || _isPaused) break;
+          cursor = 0;
+          skippedInTurn = 0;
+          wrapped = false;
+          continue;
+        }
+        rethrow;
+      }
+      if (_closed || _isPaused) break;
+      if (cursor >= _queue.length ||
+          !identical(
+            cursor == 0 ? _queue.first : _queue.elementAt(cursor),
+            completer,
+          )) {
+        cursor = 0;
+        skippedInTurn = 0;
+        wrapped = false;
+        continue;
+      }
+      if (paused) {
+        cursor++;
+        skippedInTurn++;
+        continue;
+      }
+
+      // Not paused - transition membership before removing and starting.
+      try {
+        completer.setQueued(value: false);
+      } on Object catch (error, stack) {
+        if (_containsIdentical(completer)) {
+          _restoreMembership(completer, true, (error, stack));
+        }
+        rethrow;
+      }
+      if (_closed ||
+          _isPaused ||
+          cursor >= _queue.length ||
+          !identical(
+            cursor == 0 ? _queue.first : _queue.elementAt(cursor),
+            completer,
+          )) {
+        if (_containsIdentical(completer)) {
+          _restoreMembership(completer, true, null);
+        }
+        if (_closed || _isPaused) break;
+        cursor = 0;
+        skippedInTurn = 0;
+        wrapped = false;
+        continue;
+      }
+      if (cursor == 0) {
+        _queue.removeFirst();
+        _insertionOrder?.remove(completer);
+      } else {
+        _insertionOrder?.remove(completer);
+        _removeIdentical(completer);
+      }
+      cursor = 0;
+      skippedInTurn = 0;
+      wrapped = false;
+      started++;
+      _activeCount++;
+      _recordExecution();
+
+      try {
+        if (completer case final EventQueueSelfSettling selfSettling) {
+          if (!selfSettling.executeSelfSettling(_onEventCompleteRef)) {
+            _releaseActive();
+          }
+        } else {
+          final result = completer.execute();
+          if (result is Future<Object?>) {
+            var released = false;
+            void releaseSlot() {
+              if (released) return;
+              released = true;
+              _onEventComplete();
+            }
+
+            if (completer case final EventQueueSlotAware aware) {
+              aware.attachSlotRelease(releaseSlot);
+            }
+            unawaited(_settle(result, completer, releaseSlot));
+          } else {
+            _releaseActive();
+          }
+        }
+      } on Object {
+        _releaseActive();
+        _stopBatchClock();
+        _scheduleNextBasedOnMode();
+        rethrow;
+      }
+    }
+
+    _stopBatchClock();
+
+    // Track if all remaining events are paused without mutating queue order.
+    var allPaused = false;
+    if (_queue.isNotEmpty) {
+      if (skippedInTurn >= _queue.length) {
+        allPaused = true;
+      } else if (started == 0 && skippedInTurn > 0) {
+        allPaused = _areRemainingPaused(from: cursor);
+        if (!allPaused) {
+          _scanCursor = cursor < _queue.length ? cursor : 0;
+        }
+      }
+    }
+
+    // Schedule next batch based on mode
+    if (started > 0 || (_queue.isNotEmpty && !allPaused)) {
+      _scheduleNextBasedOnMode();
+    } else if (_activeCount == 0) {
+      // No active events and nothing started - stop processing
+      _isProcessing = false;
+    }
+    // else: active events running, they'll trigger next batch on complete
+  }
+
+  /// Checks whether every remaining queued item starting at [from] is paused,
+  /// without mutating queue order.
+  bool _areRemainingPaused({required int from}) {
+    final queue = _queue;
+    final maxFailures = queue.length;
+    var failures = 0;
+    // By index: a paused flag read may change the queue.
+    for (var index = from; index < queue.length; index++) {
+      final completer = queue.elementAt(index);
+      try {
+        if (!completer.isPaused) return false;
+      } on Object catch (error, stackTrace) {
+        if (completer case final EventQueueFailureHandler handler) {
+          _failQueuedWork(completer, handler, error, stackTrace);
+          if (_closed || _isPaused) return true;
+          if (++failures > maxFailures) return false;
+          index--;
+          continue;
+        }
+        rethrow;
+      }
+    }
+    for (var index = 0; index < from && index < queue.length; index++) {
+      final completer = queue.elementAt(index);
+      try {
+        if (!completer.isPaused) return false;
+      } on Object catch (error, stackTrace) {
+        if (completer case final EventQueueFailureHandler handler) {
+          _failQueuedWork(completer, handler, error, stackTrace);
+          if (_closed || _isPaused) return true;
+          if (++failures > maxFailures) return false;
+          index--;
+          continue;
+        }
+        rethrow;
+      }
+    }
+    return true;
+  }
+
+  void _failQueuedWork(
+    E completer,
+    EventQueueFailureHandler handler,
+    Object error,
+    StackTrace stackTrace,
+  ) {
+    final removed = remove(completer);
+    if (removed) {
+      try {
+        completer.setQueued(value: false);
+      } on Object catch (flagError, flagStack) {
+        Zone.current.handleUncaughtError(flagError, flagStack);
+      }
+    }
+    try {
+      handler.failQueued(error, stackTrace);
+    } on Object catch (failError, failStack) {
+      Zone.current.handleUncaughtError(failError, failStack);
+    }
+  }
+
+  // Awaits rather than registering then/onError callbacks: zones that wrap
+  // registered callbacks (stack-chain capture in tests) would otherwise pay
+  // for every asynchronous admission. The slot is freed before the work's
+  // error handler runs, matching the order a then/onError pair would give.
+  Future<void> _settle(
+    Future<Object?> result,
+    E completer,
+    void Function() releaseSlot,
+  ) async {
+    try {
+      await result;
+    } on Object catch (error, stackTrace) {
+      releaseSlot();
+      if (completer case final EventQueueErrorHandler handler) {
+        handler.handleAsyncError(error, stackTrace);
+      } else {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
+      return;
+    }
+    releaseSlot();
+  }
+
+  /// Called when an async event completes to potentially start more events.
+  void _onEventComplete() {
+    _releaseActive();
+
+    // Try to start more events if queue has items
+    if (_queue.isNotEmpty && !_isPaused) {
+      // Use mode-aware scheduling to respect throttle/rate-limit timings
+      _scheduleNextBasedOnMode();
+    } else if (_activeCount == 0) {
+      _isProcessing = false;
+    }
+  }
+
+  /// Schedules next batch based on the execution mode.
+  void _scheduleNextBasedOnMode() {
+    if (_closed || _queue.isEmpty || _isPaused) {
+      if (_activeCount == 0) _isProcessing = false;
+      return;
+    }
+
+    switch (mode) {
+      case Sequential():
+      case Concurrent():
+        _scheduleNext();
+      case RateLimited(:final limit, :final window):
+        _scheduleRateLimited(limit, window);
+    }
+  }
+
+  void _scheduleRateLimited(int limit, Duration window) {
+    _rateLimitTimer?.cancel();
+
+    final canStart = _canStartMore;
+    if (_closed || _isPaused) return;
+    if (canStart) {
+      _scheduleNext();
+      return;
+    }
+
+    // Calculate delay until window resets
+    final elapsed = _readElapsedTime() - _windowStartTime!;
+    if (_closed || _isPaused) return;
+    final remaining = window - elapsed;
+
+    // coverage:ignore-start
+    // Race condition guard: window could expire between _canStartMore check
+    // and the elapsed-time sample above.
+    if (remaining.isNegative) {
+      _scheduleNext();
+    } else {
+      // coverage:ignore-end
+      // Not actively processing - just waiting for timer
+      if (_activeCount == 0) _isProcessing = false;
+      _rateLimitTimer = Timer(remaining, processQueue);
+    }
+  }
+
+  void _scheduleNext() {
+    if (_closed || _queue.isEmpty || _isPaused || !_canStartMore) {
+      if (_activeCount == 0) _isProcessing = false;
+      return;
+    }
+    if (_closed || _isPaused || _cancelQueueTurn != null) return;
+    _cancelQueueTurn = (turnScheduler ?? scheduleEventTurn)(_runTurn);
+  }
+
+  // One callback for every turn/slot, so scheduling allocates no closure.
+  late final void Function() _runTurn = _onTurn;
+  late final void Function() _onEventCompleteRef = _onEventComplete;
+
+  void _onTurn() {
+    _cancelQueueTurn = null;
+    processQueue();
+  }
+
+  /// Pauses event processing.
+  ///
+  /// Events added while paused will be queued but not processed until
+  /// [resumeEvents] (or [clearEvents], which resumes) is called.
+  ///
+  /// Any pending throttle/rate-limit timers are cancelled while paused.
+  void pauseEvents() {
+    if (_closed || _isPaused) return;
+    _isPaused = true;
+    final cancelTurn = _cancelQueueTurn;
+    _cancelQueueTurn = null;
+    cancelTurn?.call();
+    if (_activeCount == 0) _isProcessing = false;
+    // Cancel any pending throttle/rate-limit timer
+    _rateLimitTimer?.cancel();
+    _rateLimitTimer = null;
+  }
+
+  /// Resumes processing of queued events.
+  ///
+  /// If there are events in the queue when resumed, they will be processed
+  /// respecting the current [mode] settings (throttle intervals, rate limits).
+  void resumeEvents() {
+    if (_closed || !_isPaused) return;
+    _isPaused = false;
+    _scanCursor = 0;
+
+    // Process immediately - processQueue internally respects mode constraints
+    // and schedules appropriately if events can't start yet
+    processQueue();
+  }
+
+  /// Clears all pending events from the queue and resumes dispatch when
+  /// [pauseEvents] paused it.
+  ///
+  /// [reason] Optional reason for clearing events, which will be passed to
+  /// cancelled events.
+  ///
+  /// Any pending throttle/rate-limit timers are cancelled.
+  void clearEvents([Object? reason]) {
+    // Cancel any pending throttle/rate-limit timer
+    _rateLimitTimer?.cancel();
+    _rateLimitTimer = null;
+
+    final cancelTurn = _cancelQueueTurn;
+    _cancelQueueTurn = null;
+    cancelTurn?.call();
+    _isPaused = false;
+    _scanCursor = 0;
+    final pending = _queue.toList();
+    _queue.clear();
+    _insertionOrder?.clear();
+    final errors = EventCallbackErrors();
+    for (final completer in pending) {
+      errors
+        ..invoke(() => completer.setQueued(value: false))
+        ..invoke(
+          () => completer.cancelQueued(reason ?? 'Event manager cleared'),
+        );
+    }
+    errors
+      ..invoke(_scheduleNextBasedOnMode)
+      ..rethrowIfPresent();
+  }
+
+  /// Inserts this admission into the queue based on priority.
+  ///
+  /// Higher priority events are placed earlier in the queue.
+  /// Events with equal priority maintain FIFO ordering.
+  void _insertByPriority(E work) {
+    final priority = work.priority;
+    if (_closed) throw StateError('Event queue pump is closed');
+
+    // Fast path: empty queue or lowest/equal priority - add at end
+    if (_queue.isEmpty) {
+      _queue.add(work);
+      return;
+    }
+    final last = _queue.last;
+    final lastPriority = last.priority;
+    if (_closed) throw StateError('Event queue pump is closed');
+    if (_queue.isEmpty || !identical(_queue.last, last)) {
+      throw StateError('Queue changed during priority lookup');
+    }
+    if (lastPriority >= priority) {
+      _queue.add(work);
+      return;
+    }
+
+    // Fast path: highest priority - add at front
+    final first = _queue.first;
+    final firstPriority = first.priority;
+    if (_closed) throw StateError('Event queue pump is closed');
+    if (_queue.isEmpty || !identical(_queue.first, first)) {
+      throw StateError('Queue changed during priority lookup');
+    }
+    if (firstPriority < priority) {
+      _queue.addFirst(work);
+      return;
+    }
+
+    // Find insertion point: first element with lower priority
+    // Convert to list for indexed access, then rebuild queue
+    final membership = _queue.iterator;
+    final list = _queue.toList();
+    var insertIndex = list.length;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].priority < priority) {
+        insertIndex = i;
+        break;
+      }
+    }
+    if (_closed) throw StateError('Event queue pump is closed');
+    // The queue iterator detects structural edits without another O(n) scan.
+    membership.moveNext();
+    list.insert(insertIndex, work);
+
+    // Rebuild queue
+    _queue
+      ..clear()
+      ..addAll(list);
+  }
+
+  bool _containsIdentical(E work) {
+    for (final queued in _queue) {
+      if (identical(queued, work)) return true;
+    }
+    return false;
+  }
+
+  bool _removeIdentical(E work) {
+    if (_queue.isEmpty) return false;
+    if (identical(_queue.first, work)) {
+      _queue.removeFirst();
+      return true;
+    }
+    if (identical(_queue.last, work)) {
+      _queue.removeLast();
+      return true;
+    }
+    var removed = false;
+    final survivors = <E>[];
+    for (final queued in _queue) {
+      if (!removed && identical(queued, work)) {
+        removed = true;
+      } else {
+        survivors.add(queued);
+      }
+    }
+    if (!removed) return false;
+    _queue
+      ..clear()
+      ..addAll(survivors);
+    return true;
+  }
+
+  void _restoreMembership(E work, bool value, (Object, StackTrace)? failure) {
+    try {
+      work.setQueued(value: value);
+    } on Object catch (error, stack) {
+      if (failure case final original?) {
+        throw EventQueueMembershipException(
+          operationError: original.$1,
+          operationStack: original.$2,
+          restorationError: error,
+          restorationStack: stack,
+        );
+      }
+      rethrow;
+    }
+  }
+}
+
+Duration Function() _monotonicTime() {
+  final stopwatch = Stopwatch()..start();
+  return () => stopwatch.elapsed;
+}

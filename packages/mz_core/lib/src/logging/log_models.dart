@@ -1,0 +1,1505 @@
+/// Shared Dart-only log models, formatting and output contracts.
+library;
+
+import 'dart:collection';
+import 'dart:typed_data';
+
+import 'package:meta/meta.dart';
+
+import 'package:mz_core/src/logging/log_terminal_stub.dart'
+    if (dart.library.io) 'log_terminal_io.dart'
+    as terminal;
+
+/// Function signature for filtering log entries.
+typedef LogFilter = bool Function(LogEntry entry, LogGroup? group);
+
+/// Function signature for observing log entries.
+typedef LogObserver = void Function(LogEntry entry, LogGroup? group);
+
+/// Function signature for handling logging errors.
+typedef LogErrorHandler = void Function(Object error, StackTrace? stackTrace);
+
+/// {@template mz_core.LogLevel}
+/// Log severity levels for filtering and categorizing log messages.
+///
+/// [LogLevel] defines six severity levels from lowest to highest:
+/// [trace], [debug], [info], [warning], [error], and [fatal].
+///
+/// Each level has an associated severity value and ANSI color code for
+/// console output. Levels can be compared using standard comparison operators.
+///
+/// ## Severity Levels
+///
+/// * [trace] (0): Fine-grained debug information
+/// * [debug] (1): Debug messages for development
+/// * [info] (2): Informational messages about normal operation
+/// * [warning] (3): Warning messages about potential issues
+/// * [error] (4): Error messages about failures
+/// * [fatal] (5): Critical errors requiring immediate attention
+///
+/// ## Usage
+///
+/// {@tool snippet}
+/// Filter logs by minimum level:
+///
+/// ```dart
+/// final logger = SimpleLogger(
+///   minimumLevel: LogLevel.warning,
+/// );
+///
+/// logger.debug('Not logged');     // Below minimum
+/// logger.info('Not logged');      // Below minimum
+/// logger.warning('Logged');       // At or above minimum
+/// logger.error('Logged');         // At or above minimum
+/// ```
+/// {@end-tool}
+///
+/// {@tool snippet}
+/// Compare log levels:
+///
+/// ```dart
+/// if (entry.level >= LogLevel.error) {
+///   alertAdmin(entry);
+/// }
+///
+/// if (entry.level < LogLevel.warning) {
+///   // Debug or info level
+///   logToFile(entry);
+/// }
+/// ```
+/// {@end-tool}
+///
+/// See also:
+///
+/// * `MZLogger.minimumLevel`, which filters based on severity
+/// * [LogEntry.level], which specifies the entry's severity
+/// {@endtemplate}
+enum LogLevel implements Comparable<LogLevel> {
+  /// Trace level logging (lowest severity).
+  ///
+  /// Use for fine-grained debug information like method entry/exit,
+  /// variable values, or detailed flow tracing.
+  trace(0, color: '\x1B[90m'),
+
+  /// Debug level logging.
+  ///
+  /// Use for debug messages helpful during development and troubleshooting.
+  debug(1, color: '\x1B[36m'),
+
+  /// Info level logging.
+  ///
+  /// Use for informational messages about normal application operation.
+  info(2, color: '\x1B[34m'),
+
+  /// Warning level logging.
+  ///
+  /// Use for warning messages about potential problems that don't prevent
+  /// operation.
+  warning(3, color: '\x1B[33m'),
+
+  /// Error level logging.
+  ///
+  /// Use for error messages about failures that were handled or recovered from.
+  error(4, color: '\x1B[31m'),
+
+  /// Fatal level logging (highest severity).
+  ///
+  /// Use for critical errors that require immediate attention or may cause
+  /// application termination.
+  fatal(5, color: '\x1B[35m');
+
+  const LogLevel(this.severity, {required this.color});
+
+  /// Severity level as an integer (higher = more severe).
+  ///
+  /// Used for level comparison and filtering. Higher values indicate more
+  /// severe log levels.
+  final int severity;
+
+  /// ANSI color code for console output.
+  ///
+  /// Used by `ConsoleOutput` to colorize log messages based on their severity.
+  final String color;
+
+  /// Checks if this level is greater than or equal to [other].
+  ///
+  /// Returns `true` if this level's severity is at least as high as [other].
+  bool operator >=(LogLevel other) => severity >= other.severity;
+
+  /// Checks if this level is greater than [other].
+  ///
+  /// Returns `true` if this level's severity is strictly higher than [other].
+  bool operator >(LogLevel other) => severity > other.severity;
+
+  /// Checks if this level is less than or equal to [other].
+  ///
+  /// Returns `true` if this level's severity is at most as high as [other].
+  bool operator <=(LogLevel other) => severity <= other.severity;
+
+  /// Checks if this level is less than [other].
+  ///
+  /// Returns `true` if this level's severity is strictly lower than [other].
+  bool operator <(LogLevel other) => severity < other.severity;
+
+  @override
+  int compareTo(LogLevel other) => severity.compareTo(other.severity);
+}
+
+/// {@template mz_core.LogEntry}
+/// Represents a single structured log entry with metadata.
+///
+/// [LogEntry] contains all information about a log event including:
+/// * [name]: The category or source of the log
+/// * [level]: Severity level ([LogLevel])
+/// * [timestamp]: When the event occurred
+/// * [message]: Optional human-readable message
+/// * [metadata]: Additional structured data
+/// * [duration]: Optional timing information
+///
+/// ## Basic Usage
+///
+/// {@tool snippet}
+/// Create log entries with different severity levels:
+///
+/// ```dart
+/// final entry = LogEntry(
+///   name: 'UserService',
+///   level: LogLevel.info,
+///   timestamp: DateTime.now(),
+///   message: 'User logged in',
+///   metadata: {
+///     'userId': '123',
+///     'sessionId': 'abc',
+///   },
+/// );
+///
+/// logger.logEntry(entry);
+/// ```
+/// {@end-tool}
+///
+/// ## Timing Logs
+///
+/// {@tool snippet}
+/// Log operation duration:
+///
+/// ```dart
+/// final stopwatch = Stopwatch()..start();
+/// await performOperation();
+/// stopwatch.stop();
+///
+/// logger.logEntry(LogEntry(
+///   name: 'Performance',
+///   level: LogLevel.debug,
+///   timestamp: DateTime.now(),
+///   message: 'Operation completed',
+///   duration: stopwatch.elapsed,
+/// ));
+/// ```
+/// {@end-tool}
+///
+/// ## Structured Metadata
+///
+/// {@tool snippet}
+/// Include structured data with logs:
+///
+/// ```dart
+/// logger.logEntry(LogEntry(
+///   name: 'API',
+///   level: LogLevel.info,
+///   timestamp: DateTime.now(),
+///   message: 'Request completed',
+///   metadata: {
+///     'method': 'GET',
+///     'path': '/users/123',
+///     'statusCode': 200,
+///     'responseTime': 145,
+///   },
+/// ));
+/// ```
+/// {@end-tool}
+///
+/// See also:
+///
+/// * [LogLevel], which defines severity levels
+/// * [LogGroup], which organizes related entries
+/// * `SimpleLogger.logEntry`, which outputs log entries
+/// {@endtemplate}
+@immutable
+class LogEntry {
+  /// Creates a new log entry with the specified properties.
+  ///
+  /// {@macro mz_core.LogEntry}
+  ///
+  /// The [name] parameter categorizes the log (e.g., 'Database', 'Auth').
+  ///
+  /// The [level] parameter specifies the severity.
+  ///
+  /// The [timestamp] parameter records when the event occurred. Typically set
+  /// to `DateTime.now()`.
+  ///
+  /// The [message] parameter provides a human-readable description.
+  ///
+  /// The [metadata] parameter contains structured data as key-value pairs.
+  ///
+  /// The [duration] parameter tracks how long an operation took.
+  ///
+  /// The [id] parameter uniquely identifies this log event.
+  ///
+  /// The [color] parameter overrides the default color for this entry.
+  const LogEntry({
+    required this.name,
+    required this.level,
+    required this.timestamp,
+    this.id,
+    this.message,
+    this.color,
+    this.duration,
+    this.metadata,
+  });
+
+  /// Name or category of the log entry.
+  ///
+  /// Used to categorize logs by their source or purpose. Common examples:
+  /// 'Database', 'Auth', 'API', 'UI', 'Performance'.
+  final String name;
+
+  /// Severity level of the log entry.
+  ///
+  /// Determines if the entry is output based on `SimpleLogger.minimumLevel`.
+  final LogLevel level;
+
+  /// When the log entry was created.
+  ///
+  /// Typically set to `DateTime.now()` when creating the entry.
+  final DateTime timestamp;
+
+  /// Optional unique identifier for this log event.
+  ///
+  /// Useful for correlating logs across systems or tracking specific events.
+  final String? id;
+
+  /// Optional human-readable log message.
+  ///
+  /// Provides context about what happened. Can be null if metadata is
+  /// sufficient.
+  final String? message;
+
+  /// Optional duration for timing logs.
+  ///
+  /// Use to track how long an operation took. Typically populated using a
+  /// [Stopwatch].
+  final Duration? duration;
+
+  /// Optional custom color override for console output.
+  ///
+  /// If provided, overrides the default color for this entry's log level.
+  final String? color;
+
+  /// Additional metadata as key-value pairs.
+  ///
+  /// Contains structured data about the log event. Values can be of any JSON-
+  /// serializable type (String, num, bool, List, Map).
+  final Map<String, dynamic>? metadata;
+
+  /// Converts the log entry to a JSON map.
+  ///
+  /// Metadata entries are merged first so canonical fields (`name`, `level`,
+  /// `timestamp`, `message`, `eventId`, `duration`) cannot be overwritten.
+  Map<String, dynamic> toJson() => {
+    ...?metadata,
+    'name': name,
+    'level': level.name,
+    'timestamp': timestamp.toIso8601String(),
+    if (message != null) 'message': message,
+    if (id != null) 'eventId': id,
+    if (duration != null) 'duration': duration!.inMicroseconds / 1000,
+  };
+
+  @override
+  int get hashCode => Object.hash(
+    name,
+    level,
+    timestamp,
+    id,
+    message,
+    color,
+    duration,
+    metadata == null ? null : Object.hashAllUnordered(metadata!.keys),
+  );
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is LogEntry &&
+        other.name == name &&
+        other.level == level &&
+        other.timestamp == timestamp &&
+        other.id == id &&
+        other.message == message &&
+        other.color == color &&
+        other.duration == duration &&
+        _deepEquals(other.metadata, metadata);
+  }
+}
+
+bool _deepEquals(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final MapEntry(:key, :value) in a.entries) {
+      if (!b.containsKey(key) || !_deepEquals(value, b[key])) return false;
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+/// {@template mz_core.LogGroup}
+/// Represents a group of related log entries.
+///
+/// [LogGroup] organizes related [LogEntry] objects together for batch output.
+/// All entries added to a group are buffered and output together when the
+/// group is completed via `SimpleLogger.completeGroup`.
+///
+/// ## When to Use Groups
+///
+/// Use log groups when you want to:
+/// * Organize related operations together
+/// * Batch output for better readability
+/// * Track multi-step processes as a unit
+/// * Associate metadata with a collection of logs
+///
+/// ## Basic Usage
+///
+/// {@tool snippet}
+/// Create and use a log group:
+///
+/// ```dart
+/// logger.startGroup(const LogGroup(
+///   id: 'user-signup',
+///   title: 'User Registration',
+///   description: 'Complete user signup flow',
+/// ));
+///
+/// logger.logEntry(entry1, groupId: 'user-signup');
+/// logger.logEntry(entry2, groupId: 'user-signup');
+/// logger.logEntry(entry3, groupId: 'user-signup');
+///
+/// logger.completeGroup('user-signup');
+/// // All three entries output together
+/// ```
+/// {@end-tool}
+///
+/// ## Automatic Completion with group()
+///
+/// {@tool snippet}
+/// Use the convenience method for automatic lifecycle:
+///
+/// ```dart
+/// final result = await logger.group(
+///   'api-request',
+///   'API Request',
+///   () async {
+///     // Entries join the group only through its groupId.
+///     logger.info('Starting request', groupId: 'api-request');
+///     final data = await api.fetch();
+///     logger.info('Request completed', groupId: 'api-request');
+///     return data;
+///   },
+///   description: 'Fetch user data from API',
+/// );
+/// // Group automatically completed even if exception thrown
+/// ```
+/// {@end-tool}
+///
+/// See also:
+///
+/// * `SimpleLogger.startGroup`, which creates a new group
+/// * `SimpleLogger.completeGroup`, which finalizes a group
+/// * `SimpleLogger.group`, which provides automatic lifecycle management
+/// {@endtemplate}
+@immutable
+class LogGroup {
+  /// Creates a new log group with the specified properties.
+  ///
+  /// {@macro mz_core.LogGroup}
+  ///
+  /// The [id] parameter uniquely identifies this group. Must be unique within
+  /// the logger instance.
+  ///
+  /// The [title] parameter provides a human-readable name for the group.
+  ///
+  /// The [description] parameter adds optional context about the group's
+  /// purpose.
+  const LogGroup({
+    required this.id,
+    required this.title,
+    required this.description,
+  });
+
+  /// Unique identifier for the log group.
+  ///
+  /// Used to associate log entries with this group via
+  /// `SimpleLogger.logEntry`'s `groupId` parameter.
+  ///
+  /// Must be unique within a `SimpleLogger` instance at any given time.
+  final String id;
+
+  /// Human-readable title for the log group.
+  ///
+  /// Displayed in the log output to identify the group. Should briefly
+  /// describe what the group represents (e.g., 'User Login', 'Data Import').
+  final String title;
+
+  /// Description of the log group.
+  ///
+  /// Provides additional context about the group's purpose. Can be an empty
+  /// string if the title is sufficient.
+  final String description;
+
+  @override
+  int get hashCode => id.hashCode;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is LogGroup && other.id == id;
+  }
+}
+
+/// Why a structured payload cannot be safely sanitized.
+enum LogSanitizationIssue {
+  /// A container references an ancestor on the current traversal path.
+  cycle,
+
+  /// A value exceeds the configured distance from the root.
+  depthLimit,
+
+  /// The number of visited values exceeds the configured budget.
+  nodeLimit,
+
+  /// One input string exceeds its configured code-unit limit.
+  stringLimit,
+
+  /// Input strings exceed the total code-unit budget for one call.
+  totalStringLimit,
+
+  /// A value is not a supported JSON scalar, map or list.
+  unsupportedValue,
+
+  /// A map key is not a string.
+  nonStringKey,
+
+  /// A numeric value is NaN or infinite.
+  nonFiniteNumber,
+}
+
+/// Rejects unsafe payloads without retaining or printing their contents.
+final class LogSanitizationException implements Exception {
+  /// Creates a failure containing only a safe reason code.
+  const LogSanitizationException(this.issue);
+
+  /// The reason sanitization could not complete.
+  final LogSanitizationIssue issue;
+
+  @override
+  String toString() => 'LogSanitizationException: ${issue.name}';
+}
+
+final class _SanitizationTextBudget {
+  _SanitizationTextBudget(this.maxString, this.maxTotal) {
+    if (maxString < 0) {
+      throw ArgumentError.value(maxString, 'maxStringCodeUnits');
+    }
+    if (maxTotal < 0) throw ArgumentError.value(maxTotal, 'maxTotalCodeUnits');
+  }
+  final int maxString;
+  final int maxTotal;
+  int used = 0;
+
+  void consume(String text) {
+    if (text.length > maxString) {
+      throw const LogSanitizationException(LogSanitizationIssue.stringLimit);
+    }
+    if (text.length > maxTotal - used) {
+      throw const LogSanitizationException(
+        LogSanitizationIssue.totalStringLimit,
+      );
+    }
+    used += text.length;
+  }
+}
+
+typedef _SanitizerFrame = ({
+  Object source,
+  Iterator<Object?> iterator,
+  Object target,
+  int depth,
+});
+
+/// Masks recognizable sensitive fields within bounded JSON-compatible payloads.
+class LogSanitizer {
+  /// Creates a sanitizer with the given sensitive field names.
+  const LogSanitizer({
+    this.maxDepth = 64,
+    this.maxNodes = 10000,
+    this.maxStringCodeUnits = 65536,
+    this.maxTotalCodeUnits = 1048576,
+    this.sensitiveFields = _defaultSensitiveFields,
+  });
+
+  static const _defaultSensitiveFields = {
+    'password',
+    'token',
+    'apiKey',
+    'secret',
+    'authorization',
+    'cookie',
+    'session',
+    'credential',
+    'key',
+    'private',
+  };
+
+  static const _defaultLowerFields = [
+    'password',
+    'token',
+    'apikey',
+    'secret',
+    'authorization',
+    'cookie',
+    'session',
+    'credential',
+    'key',
+    'private',
+  ];
+
+  /// Maximum value depth; the root map has depth zero. Must be nonnegative.
+  final int maxDepth;
+
+  /// Maximum visited values, including containers and fully masked values.
+  ///
+  /// Must be positive. Fully masked subtrees count as one value and are not
+  /// traversed. Shared subtrees are copied and counted for each occurrence.
+  final int maxNodes;
+
+  /// Maximum input string length in UTF-16 code units. Must be nonnegative.
+  final int maxStringCodeUnits;
+
+  /// Maximum sum of input string code units per public sanitization call.
+  ///
+  /// Structured calls count map keys and visited string values, including
+  /// masked strings and repeated occurrences. Entry/group helpers count their
+  /// text fields and entry metadata together. Masked subtrees are not visited.
+  /// This bounds input text work, not UTF-8 bytes or final formatted output.
+  final int maxTotalCodeUnits;
+
+  _SanitizationTextBudget _textBudget() =>
+      _SanitizationTextBudget(maxStringCodeUnits, maxTotalCodeUnits);
+
+  /// Case-insensitive substrings of field names considered sensitive.
+  final Set<String> sensitiveFields;
+
+  /// Produces a sanitized log entry without modifying the caller's data.
+  ///
+  /// Optional null fields remain absent. Structured metadata is copied
+  /// recursively. Level, timestamp, duration and formatting color remain
+  /// unchanged.
+  LogEntry sanitizeEntry(LogEntry entry) {
+    final budget = _textBudget();
+    final lowerFields = _resolveLowerFields();
+    return LogEntry(
+      name: _sanitizeField('name', entry.name, budget, lowerFields)!,
+      level: entry.level,
+      timestamp: entry.timestamp,
+      message: _sanitizeField('message', entry.message, budget, lowerFields),
+      id: _sanitizeField('eventId', entry.id, budget, lowerFields),
+      duration: entry.duration,
+      color: entry.color,
+      metadata: switch (entry.metadata) {
+        final metadata? => _sanitizeJson(metadata, budget, lowerFields),
+        null => null,
+      },
+    );
+  }
+
+  /// Produces a sanitized display group without changing its caller-owned form.
+  LogGroup sanitizeGroup(LogGroup group) {
+    final budget = _textBudget();
+    final lowerFields = _resolveLowerFields();
+    return LogGroup(
+      id: _sanitizeField('id', group.id, budget, lowerFields)!,
+      title: _sanitizeField('title', group.title, budget, lowerFields)!,
+      description: _sanitizeField(
+        'description',
+        group.description,
+        budget,
+        lowerFields,
+      )!,
+    );
+  }
+
+  String? _sanitizeField(
+    String key,
+    String? value,
+    _SanitizationTextBudget budget,
+    List<String> lowerFields,
+  ) {
+    if (value == null) return null;
+    budget.consume(value);
+    return _matchesSensitive(key, lowerFields)
+        ? _maskValue(value)
+        : _sanitizeText(value, lowerFields);
+  }
+
+  /// Copies JSON containers, masking sensitive fields and text string values.
+  ///
+  /// Field matching uses case-insensitive substrings, including custom fields.
+  /// String values follow [sanitizeText]. This is heuristic masking, not a
+  /// guarantee of removing arbitrary secrets without a recognizable field.
+  Map<String, dynamic> sanitizeJson(Map<String, dynamic> json) =>
+      _sanitizeJson(json, _textBudget(), _resolveLowerFields());
+
+  Map<String, dynamic> _sanitizeJson(
+    Map<String, dynamic> json,
+    _SanitizationTextBudget budget,
+    List<String> lowerFields,
+  ) {
+    if (maxDepth < 0) throw ArgumentError.value(maxDepth, 'maxDepth');
+    if (maxNodes < 1) throw ArgumentError.value(maxNodes, 'maxNodes');
+    final active = HashSet<Object>.identity();
+    final frames = <_SanitizerFrame>[];
+    var visited = 0;
+
+    void consume(int depth) {
+      if (++visited > maxNodes) {
+        throw const LogSanitizationException(LogSanitizationIssue.nodeLimit);
+      }
+      if (depth > maxDepth) {
+        throw const LogSanitizationException(LogSanitizationIssue.depthLimit);
+      }
+    }
+
+    Object? copy(Object? value, int depth) {
+      consume(depth);
+      if (value is Map || value is List) {
+        if (!active.add(value!)) {
+          throw const LogSanitizationException(LogSanitizationIssue.cycle);
+        }
+        final Object target;
+        final Iterator<Object?> iterator;
+        if (value is Map) {
+          target = <String, Object?>{};
+          iterator = value.entries.iterator;
+        } else {
+          target = <Object?>[];
+          iterator = (value as List).iterator;
+        }
+        frames.add((
+          source: value,
+          iterator: iterator,
+          target: target,
+          depth: depth,
+        ));
+        return target;
+      }
+      if (value is String) {
+        budget.consume(value);
+        return _sanitizeText(value, lowerFields);
+      }
+      if (value is num) {
+        if (!value.isFinite) {
+          throw const LogSanitizationException(
+            LogSanitizationIssue.nonFiniteNumber,
+          );
+        }
+        return value;
+      }
+      if (value == null || value is bool) return value;
+      throw const LogSanitizationException(
+        LogSanitizationIssue.unsupportedValue,
+      );
+    }
+
+    final result = copy(json, 0)! as Map<String, dynamic>;
+    while (frames.isNotEmpty) {
+      final frame = frames.last;
+      if (!frame.iterator.moveNext()) {
+        active.remove(frame.source);
+        frames.removeLast();
+        continue;
+      }
+      if (frame.target case final Map<String, Object?> target) {
+        final MapEntry(:key, :value) =
+            frame.iterator.current! as MapEntry<Object?, Object?>;
+        if (key is! String) {
+          throw const LogSanitizationException(
+            LogSanitizationIssue.nonStringKey,
+          );
+        }
+        budget.consume(key);
+        if (_matchesSensitive(key, lowerFields)) {
+          consume(frame.depth + 1);
+          if (value is String) budget.consume(value);
+          target[key] = _maskValue(value);
+        } else {
+          target[key] = copy(value, frame.depth + 1);
+        }
+      } else {
+        (frame.target as List<Object?>).add(
+          copy(frame.iterator.current, frame.depth + 1),
+        );
+      }
+    }
+    return result;
+  }
+
+  List<String> _resolveLowerFields() {
+    if (identical(sensitiveFields, _defaultSensitiveFields)) {
+      return _defaultLowerFields;
+    }
+    final result = <String>[];
+    for (final field in sensitiveFields) {
+      if (field.isEmpty) {
+        throw ArgumentError.value(
+          sensitiveFields,
+          'sensitiveFields',
+          'Sensitive field names must not be empty.',
+        );
+      }
+      result.add(field.toLowerCase());
+    }
+    return result;
+  }
+
+  /// Sanitizes sensitive information in text output.
+  String sanitizeText(String text) {
+    _textBudget().consume(text);
+    return _sanitizeText(text, _resolveLowerFields());
+  }
+
+  String _sanitizeText(String text, List<String> lowerFields) {
+    if (!text.contains(':')) return text;
+    // Split text into lines to handle multiline content
+    final lines = text.split('\n');
+    final sanitizedLines = lines.map((line) {
+      // Look for key-value pairs in the line
+      final colonIndex = line.indexOf(':');
+      if (colonIndex == -1) return line;
+
+      final key = line.substring(0, colonIndex).trim();
+      final indent = line.substring(0, line.length - line.trimLeft().length);
+      if (_matchesSensitive(key, lowerFields)) {
+        final value = line.substring(colonIndex + 1).trim();
+        return '$indent$key: ${_maskValue(value)}';
+      }
+
+      // Check for sensitive information in the value
+      final value = line.substring(colonIndex + 1).trim();
+      if (_matchesSensitive(value, lowerFields)) {
+        return '$indent$key: ${_maskValue(value)}';
+      }
+
+      return line;
+    });
+
+    return sanitizedLines.join('\n');
+  }
+
+  String _maskValue(Object? value) => switch (value) {
+    null => '********',
+    String() => '*' * value.length,
+    num() || bool() => '*' * value.toString().length,
+    _ => '********',
+  };
+
+  static bool _matchesSensitive(String input, List<String> lowerFields) {
+    final lower = input.toLowerCase();
+    for (final field in lowerFields) {
+      if (lower.contains(field)) return true;
+    }
+    return false;
+  }
+}
+
+/// Abstract interface for log output destinations.
+abstract class LogOutput {
+  /// Creates a log output with optional sanitizer.
+  const LogOutput({this.sanitizer});
+
+  /// Optional sanitizer for sensitive data.
+  final LogSanitizer? sanitizer;
+
+  /// Writes a single log entry.
+  void writeEntry(LogEntry entry);
+
+  /// Flushes any buffered output.
+  Future<void> flush();
+
+  /// Writes a group of log entries.
+  void writeGroup(LogGroup group, List<LogEntry> entries) {
+    entries.forEach(writeEntry);
+  }
+}
+
+/// Symbols used for drawing formatted log frames.
+///
+/// The logger creates beautiful box-style output using Unicode or ASCII
+/// characters. You can use preset styles or customize individual symbols.
+///
+/// Example:
+/// ```dart
+/// // Use ASCII preset for maximum compatibility
+/// final formatter = LogFormatter(
+///   symbols: LogFormatterSymbols.ascii,
+/// );
+///
+/// // Use minimal style
+/// final formatter2 = LogFormatter(
+///   symbols: LogFormatterSymbols.minimal,
+/// );
+///
+/// // Customize from preset
+/// final custom = LogFormatterSymbols.minimal.copyWith(
+///   vertical: '│',
+///   horizontal: '═',
+/// );
+/// ```
+@immutable
+class LogFormatterSymbols {
+  /// Creates custom symbols for log formatting.
+  ///
+  /// All parameters are optional and default to Unicode box-drawing characters.
+  const LogFormatterSymbols({
+    this.vertical = '║',
+    this.horizontal = '═',
+    this.topLeft = '╔',
+    this.topRight = '╗',
+    this.bottomLeft = '╚',
+    this.bottomRight = '╝',
+    this.innerVertical = '│',
+    this.innerHorizontal = '─',
+    this.innerTopLeft = '╭',
+    this.innerTopRight = '╮',
+    this.innerBottomLeft = '╰',
+    this.innerBottomRight = '╯',
+    this.stateStart = '━╌╮',
+    this.stateNode = '├╾',
+    this.stateEnd = '└╾',
+  });
+
+  /// ASCII-only symbols for maximum compatibility.
+  ///
+  /// Use this preset when Unicode box-drawing characters are not supported
+  /// or when you need simple ASCII output.
+  static const ascii = LogFormatterSymbols(
+    vertical: '|',
+    horizontal: '-',
+    topLeft: '+',
+    topRight: '+',
+    bottomLeft: '+',
+    bottomRight: '+',
+    innerVertical: '|',
+    innerHorizontal: '-',
+    innerTopLeft: '+',
+    innerTopRight: '+',
+    innerBottomLeft: '+',
+    innerBottomRight: '+',
+    stateStart: '-->',
+    stateNode: '|>',
+    stateEnd: '`>',
+  );
+
+  /// Minimal style with simple box-drawing characters.
+  ///
+  /// A cleaner look using lighter Unicode characters.
+  static const minimal = LogFormatterSymbols(
+    vertical: '│',
+    horizontal: '─',
+    topLeft: '┌',
+    topRight: '┐',
+    bottomLeft: '└',
+    bottomRight: '┘',
+    innerTopLeft: '┌',
+    innerTopRight: '┐',
+    innerBottomLeft: '└',
+    innerBottomRight: '┘',
+    stateStart: '──>',
+    stateNode: '├─',
+    stateEnd: '└─',
+  );
+
+  /// Vertical border character.
+  final String vertical;
+
+  /// Horizontal border character.
+  final String horizontal;
+
+  /// Top-left corner character.
+  final String topLeft;
+
+  /// Top-right corner character.
+  final String topRight;
+
+  /// Bottom-left corner character.
+  final String bottomLeft;
+
+  /// Bottom-right corner character.
+  final String bottomRight;
+
+  /// Inner vertical border character.
+  final String innerVertical;
+
+  /// Inner horizontal border character.
+  final String innerHorizontal;
+
+  /// Inner top-left corner character.
+  final String innerTopLeft;
+
+  /// Inner top-right corner character.
+  final String innerTopRight;
+
+  /// Inner bottom-left corner character.
+  final String innerBottomLeft;
+
+  /// Inner bottom-right corner character.
+  final String innerBottomRight;
+
+  /// State transition start character.
+  final String stateStart;
+
+  /// State transition node character.
+  final String stateNode;
+
+  /// State transition end character.
+  final String stateEnd;
+
+  /// Create a copy with some symbols replaced.
+  ///
+  /// Useful for customizing preset styles.
+  ///
+  /// Example:
+  /// ```dart
+  /// final custom = LogFormatterSymbols.ascii.copyWith(
+  ///   vertical: '║',
+  ///   horizontal: '═',
+  /// );
+  /// ```
+  LogFormatterSymbols copyWith({
+    String? vertical,
+    String? horizontal,
+    String? topLeft,
+    String? topRight,
+    String? bottomLeft,
+    String? bottomRight,
+    String? innerVertical,
+    String? innerHorizontal,
+    String? innerTopLeft,
+    String? innerTopRight,
+    String? innerBottomLeft,
+    String? innerBottomRight,
+    String? stateStart,
+    String? stateNode,
+    String? stateEnd,
+  }) {
+    return LogFormatterSymbols(
+      vertical: vertical ?? this.vertical,
+      horizontal: horizontal ?? this.horizontal,
+      topLeft: topLeft ?? this.topLeft,
+      topRight: topRight ?? this.topRight,
+      bottomLeft: bottomLeft ?? this.bottomLeft,
+      bottomRight: bottomRight ?? this.bottomRight,
+      innerVertical: innerVertical ?? this.innerVertical,
+      innerHorizontal: innerHorizontal ?? this.innerHorizontal,
+      innerTopLeft: innerTopLeft ?? this.innerTopLeft,
+      innerTopRight: innerTopRight ?? this.innerTopRight,
+      innerBottomLeft: innerBottomLeft ?? this.innerBottomLeft,
+      innerBottomRight: innerBottomRight ?? this.innerBottomRight,
+      stateStart: stateStart ?? this.stateStart,
+      stateNode: stateNode ?? this.stateNode,
+      stateEnd: stateEnd ?? this.stateEnd,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is LogFormatterSymbols &&
+        other.vertical == vertical &&
+        other.horizontal == horizontal &&
+        other.topLeft == topLeft &&
+        other.topRight == topRight &&
+        other.bottomLeft == bottomLeft &&
+        other.bottomRight == bottomRight &&
+        other.innerVertical == innerVertical &&
+        other.innerHorizontal == innerHorizontal &&
+        other.innerTopLeft == innerTopLeft &&
+        other.innerTopRight == innerTopRight &&
+        other.innerBottomLeft == innerBottomLeft &&
+        other.innerBottomRight == innerBottomRight &&
+        other.stateStart == stateStart &&
+        other.stateNode == stateNode &&
+        other.stateEnd == stateEnd;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    vertical,
+    horizontal,
+    topLeft,
+    topRight,
+    bottomLeft,
+    bottomRight,
+    innerVertical,
+    innerHorizontal,
+    innerTopLeft,
+    innerTopRight,
+    innerBottomLeft,
+    innerBottomRight,
+    stateStart,
+    stateNode,
+    stateEnd,
+  );
+}
+
+/// Formats log entries and groups with visual frames and colors.
+///
+/// The formatter automatically adapts to your terminal:
+/// - Detects terminal width (can be overridden)
+/// - Detects color support (respects NO_COLOR env var)
+/// - Wraps text at word boundaries for readability
+///
+/// Example:
+/// ```dart
+/// // Auto-detect terminal settings
+/// final formatter = LogFormatter();
+///
+/// // Manual configuration
+/// final customFormatter = LogFormatter(
+///   frameLength: 120,
+///   symbols: LogFormatterSymbols.ascii,
+///   enableColors: false,
+/// );
+///
+/// // Disable auto-detection
+/// final fixedFormatter = LogFormatter(
+///   frameLength: 80,
+///   autoDetectWidth: false,
+/// );
+/// ```
+class LogFormatter {
+  /// Creates a log formatter with optional customization.
+  ///
+  /// - [frameLength]: Width of the log frame. If null, auto-detects
+  ///   terminal width.
+  /// - [symbols]: Symbol set to use. Defaults to Unicode box-drawing
+  ///   characters.
+  /// - [autoDetectWidth]: Whether to auto-detect terminal width.
+  ///   Defaults to true.
+  /// - [enableColors]: Whether to use colors. If null, auto-detects
+  ///   support.
+  LogFormatter({
+    int? frameLength,
+    LogFormatterSymbols? symbols,
+    bool autoDetectWidth = true,
+    bool? enableColors,
+  }) : frameLength =
+           frameLength ?? (autoDetectWidth ? detectTerminalWidth() : 80),
+       symbols = symbols ?? const LogFormatterSymbols(),
+       _enableColors = enableColors ?? detectColorSupport() {
+    if (this.frameLength < 11 ||
+        this.frameLength < this.symbols.stateStart.length * 2) {
+      throw ArgumentError.value(
+        this.frameLength,
+        'frameLength',
+        'Must leave positive text width and fit the configured frame symbols',
+      );
+    }
+    _verticalPad = this.symbols.vertical.padRight(
+      this.symbols.stateStart.length,
+    );
+    _nodePrefix = '$_verticalPad${this.symbols.stateNode} ';
+    _endPrefix = '$_verticalPad${this.symbols.stateEnd} ';
+    _topBorder =
+        '${this.symbols.topLeft}'
+        '${this.symbols.horizontal * this.frameLength}'
+        '${this.symbols.topRight}';
+    _bottomBorder =
+        '${this.symbols.bottomLeft}'
+        '${this.symbols.horizontal * this.frameLength}'
+        '${this.symbols.bottomRight}';
+    final innerWidth = this.frameLength - this.symbols.stateStart.length * 2;
+    _innerTopBorder =
+        '${this.symbols.innerTopLeft}'
+        '${this.symbols.innerHorizontal * innerWidth}'
+        '${this.symbols.innerTopRight}';
+    _innerBottomBorder =
+        '${this.symbols.innerBottomLeft}'
+        '${this.symbols.innerHorizontal * innerWidth}'
+        '${this.symbols.innerBottomRight}';
+    _plainLevelSuffix = const <String>[
+      ' : [TRACE] ',
+      ' : [DEBUG] ',
+      ' : [INFO] ',
+      ' : [WARNING] ',
+      ' : [ERROR] ',
+      ' : [FATAL] ',
+    ];
+    _coloredLevelSuffix = <String>[
+      for (final level in LogLevel.values)
+        ' : [${level.color}${_levelUpper[level.index]}\x1B[0m] ',
+    ];
+  }
+
+  /// Frame width in UTF-16 code units, at least 11.
+  ///
+  /// Must also fit twice the configured state-start symbol width. This is not
+  /// a terminal grapheme/display-width measurement; entry lines remain unwrapped.
+  final int frameLength;
+
+  /// Symbols used for drawing borders and decorations.
+  final LogFormatterSymbols symbols;
+  final bool _enableColors;
+
+  /// Whether ANSI color sequences are emitted in formatted output.
+  bool get enableColors => _enableColors;
+
+  late final String _verticalPad;
+  late final String _nodePrefix;
+  late final String _endPrefix;
+  late final String _topBorder;
+  late final String _bottomBorder;
+  late final String _innerTopBorder;
+  late final String _innerBottomBorder;
+  late final List<String> _plainLevelSuffix;
+  late final List<String> _coloredLevelSuffix;
+
+  static const bool _isWeb = identical(0, 0.0);
+  static final _tsScratch = Uint8List(28);
+  static final _durScratch = Uint8List(32);
+
+  static const _levelUpper = <String>[
+    'TRACE',
+    'DEBUG',
+    'INFO',
+    'WARNING',
+    'ERROR',
+    'FATAL',
+  ];
+
+  /// Detects terminal width from stdout.
+  ///
+  /// Returns a value clamped between 40 and 200 characters for readability.
+  /// Falls back to 80 if detection fails or stdout is not a terminal.
+  static int detectTerminalWidth() => detectTerminalWidthFrom(
+    hasTerminal: () => terminal.hasTerminal,
+    terminalColumns: () => terminal.columns,
+  );
+
+  /// Evaluates terminal width using explicit probe callbacks.
+  @visibleForTesting
+  static int detectTerminalWidthFrom({
+    required bool Function() hasTerminal,
+    required int Function() terminalColumns,
+  }) {
+    try {
+      if (hasTerminal()) {
+        return terminalColumns().clamp(40, 200);
+      }
+      // coverage:ignore-start
+    } on Object catch (_) {
+      // Terminal width detection failed (including UnsupportedError on web)
+    }
+    // coverage:ignore-end
+    return 80;
+  }
+
+  /// Detects whether the terminal supports ANSI colors.
+  ///
+  /// Checks the `NO_COLOR` environment variable (non-empty disables color) and
+  /// whether stdout is a terminal with ANSI support. Returns `false` by default
+  /// for safety.
+  static bool detectColorSupport() => detectColorSupportFrom(
+    hasNoColor: () => terminal.hasNoColor,
+    hasTerminal: () => terminal.hasTerminal,
+    supportsAnsiEscapes: () => terminal.supportsAnsi,
+  );
+
+  /// Evaluates color support using explicit probe callbacks.
+  @visibleForTesting
+  static bool detectColorSupportFrom({
+    required bool Function() hasNoColor,
+    required bool Function() hasTerminal,
+    required bool Function() supportsAnsiEscapes,
+  }) {
+    try {
+      if (hasNoColor()) {
+        return false;
+      }
+      if (hasTerminal() && supportsAnsiEscapes()) {
+        return true;
+      }
+      // coverage:ignore-start
+    } on Object catch (_) {
+      // Color detection failed (including UnsupportedError on web)
+    }
+    // coverage:ignore-end
+    return false;
+  }
+
+  /// Formats a single log entry into a string.
+  String formatEntry(LogEntry entry) {
+    final duration = entry.duration;
+    final prefix = duration != null ? _endPrefix : _nodePrefix;
+    final ts = _formatTimestamp(entry.timestamp);
+    final level = entry.level;
+    final message = entry.message ?? '';
+    if (_enableColors) {
+      final levelPart = _coloredLevelSuffix[level.index];
+      final color = entry.color ?? level.color;
+      if (duration == null) {
+        return '$prefix$ts$levelPart$color$message\x1B[0m\n';
+      }
+      final dur = _formatDurationMs(duration.inMicroseconds);
+      return '$prefix$ts$levelPart$color$message ($dur ms)\x1B[0m\n';
+    }
+    final levelPart = _plainLevelSuffix[level.index];
+    if (duration == null) {
+      return '$prefix$ts$levelPart$message\n';
+    }
+    final dur = _formatDurationMs(duration.inMicroseconds);
+    return '$prefix$ts$levelPart$message ($dur ms)\n';
+  }
+
+  static String _formatDurationMs(int us) {
+    if (us < 0 || us >= 1000000000000000) {
+      return (us / 1000).toString();
+    }
+    final buf = _durScratch;
+    final ms = us ~/ 1000;
+    final rem = us - ms * 1000;
+    // Write ms digits right-to-left then copy, or compute length.
+    var pos = 0;
+    if (ms == 0) {
+      buf[pos++] = 0x30;
+    } else {
+      var n = ms;
+      var end = 24;
+      while (n > 0) {
+        final q = n ~/ 10;
+        buf[--end] = 0x30 + (n - q * 10);
+        n = q;
+      }
+      while (end < 24) {
+        buf[pos++] = buf[end++];
+      }
+    }
+    if (rem == 0) {
+      if (!_isWeb) {
+        buf[pos++] = 0x2E;
+        buf[pos++] = 0x30;
+      }
+    } else {
+      buf[pos++] = 0x2E;
+      final d1 = rem ~/ 100;
+      final r1 = rem - d1 * 100;
+      buf[pos++] = 0x30 + d1;
+      if (r1 != 0) {
+        final d2 = r1 ~/ 10;
+        final d3 = r1 - d2 * 10;
+        buf[pos++] = 0x30 + d2;
+        if (d3 != 0) {
+          buf[pos++] = 0x30 + d3;
+        }
+      }
+    }
+    return String.fromCharCodes(buf, 0, pos);
+  }
+
+  static String _formatTimestamp(DateTime dt) {
+    final int y;
+    final int m;
+    final int d;
+    final int h;
+    final int min;
+    final int s;
+    final int ms;
+    final int us;
+    if (dt.isUtc) {
+      final msTotal = dt.millisecondsSinceEpoch;
+      if (msTotal < 0 || msTotal >= 253402300800000) {
+        return dt.toString();
+      }
+      us = dt.microsecond;
+      ms = msTotal % 1000;
+      final secTotal = msTotal ~/ 1000;
+      s = secTotal % 60;
+      final minTotal = secTotal ~/ 60;
+      min = minTotal % 60;
+      final hrTotal = minTotal ~/ 60;
+      h = hrTotal % 24;
+      final z = (hrTotal ~/ 24) + 719468;
+      final era = z ~/ 146097;
+      final doe = z - era * 146097;
+      final yoe = (doe - doe ~/ 1460 + doe ~/ 36524 - doe ~/ 146096) ~/ 365;
+      final doy = doe - (365 * yoe + yoe ~/ 4 - yoe ~/ 100);
+      final mp = (5 * doy + 2) ~/ 153;
+      d = doy - (153 * mp + 2) ~/ 5 + 1;
+      m = mp < 10 ? mp + 3 : mp - 9;
+      y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+    } else {
+      y = dt.year;
+      if (y < 0 || y > 9999) return dt.toString();
+      m = dt.month;
+      d = dt.day;
+      h = dt.hour;
+      min = dt.minute;
+      s = dt.second;
+      ms = dt.millisecond;
+      us = dt.microsecond;
+    }
+    final buf = _tsScratch;
+    final yHi = y ~/ 100;
+    final yLo = y - yHi * 100;
+    buf[0] = 0x30 + (yHi ~/ 10);
+    buf[1] = 0x30 + (yHi % 10);
+    buf[2] = 0x30 + (yLo ~/ 10);
+    buf[3] = 0x30 + (yLo % 10);
+    buf[4] = 0x2D;
+    buf[5] = 0x30 + (m ~/ 10);
+    buf[6] = 0x30 + (m % 10);
+    buf[7] = 0x2D;
+    buf[8] = 0x30 + (d ~/ 10);
+    buf[9] = 0x30 + (d % 10);
+    buf[10] = 0x20;
+    buf[11] = 0x30 + (h ~/ 10);
+    buf[12] = 0x30 + (h % 10);
+    buf[13] = 0x3A;
+    buf[14] = 0x30 + (min ~/ 10);
+    buf[15] = 0x30 + (min % 10);
+    buf[16] = 0x3A;
+    buf[17] = 0x30 + (s ~/ 10);
+    buf[18] = 0x30 + (s % 10);
+    buf[19] = 0x2E;
+    buf[20] = 0x30 + (ms ~/ 100);
+    buf[21] = 0x30 + ((ms ~/ 10) % 10);
+    buf[22] = 0x30 + (ms % 10);
+    var len = 23;
+    if (us != 0) {
+      buf[len++] = 0x30 + (us ~/ 100);
+      buf[len++] = 0x30 + ((us ~/ 10) % 10);
+      buf[len++] = 0x30 + (us % 10);
+    }
+    if (dt.isUtc) buf[len++] = 0x5A;
+    return String.fromCharCodes(buf, 0, len);
+  }
+
+  /// Formats a log group with its entries into a string.
+  String formatGroup(LogGroup group, List<LogEntry> entries) {
+    final strBuffer = StringBuffer()..writeln(_topBorder);
+    _formatGroupInfo(group: group, strBuffer: strBuffer);
+    strBuffer
+      ..writeln()
+      ..writeAll(entries.map(formatEntry))
+      ..writeln(_bottomBorder);
+    return strBuffer.toString();
+  }
+
+  void _formatGroupInfo({
+    required LogGroup group,
+    required StringBuffer strBuffer,
+  }) {
+    final titleChunks = _splitIntoChunks(group.title, frameLength - 10);
+    final descriptionChunks = _splitIntoChunks(
+      group.description,
+      frameLength - 10,
+    );
+
+    // Title
+    for (final titleStr in titleChunks) {
+      strBuffer
+        ..write(_verticalPad)
+        ..write(_colorize(titleStr, '\x1B[1m'))
+        ..writeln();
+    }
+
+    if (descriptionChunks.isNotEmpty) {
+      // Description frame
+      const descColor = '\x1B[2m';
+      strBuffer
+        ..write(_verticalPad)
+        ..write(_colorize(_innerTopBorder, descColor))
+        ..writeln();
+
+      // Description content
+      for (final descChunk in descriptionChunks) {
+        strBuffer
+          ..write(_verticalPad)
+          ..write(_colorize('${symbols.innerVertical} $descChunk', descColor))
+          ..writeln();
+      }
+
+      // Description bottom frame
+      strBuffer
+        ..write(_verticalPad)
+        ..write(_colorize(_innerBottomBorder, descColor))
+        ..writeln();
+    }
+
+    // Progress line
+    strBuffer
+      ..write(symbols.vertical)
+      ..write(symbols.stateStart);
+  }
+
+  String _colorize(String text, String? color) {
+    if (color == null || !_enableColors) return text;
+    const reset = '\x1B[0m';
+    return '$color$text$reset';
+  }
+
+  Iterable<String> _splitIntoChunks(String string, int chunkSize) {
+    final strings = string.split('\n');
+    final chunks = <String>[];
+
+    for (final text in strings) {
+      var start = 0;
+      while (start < text.length) {
+        var end = start + chunkSize > text.length
+            ? text.length
+            : start + chunkSize;
+        if (end < text.length) {
+          final lastSpace = text.lastIndexOf(' ', end);
+          // Only use lastSpace if it's greater than start
+          // to avoid infinite loop
+          if (lastSpace > start) {
+            end = lastSpace;
+          }
+          // If no space found and word is too long, force split at chunkSize
+        }
+        // Keep a surrogate pair together at a forced boundary. A one-unit
+        // text width may therefore contain a complete two-unit scalar.
+        if (end < text.length &&
+            text.codeUnitAt(end - 1) >= 0xD800 &&
+            text.codeUnitAt(end - 1) <= 0xDBFF &&
+            text.codeUnitAt(end) >= 0xDC00 &&
+            text.codeUnitAt(end) <= 0xDFFF) {
+          end = end - 1 > start ? end - 1 : end + 1;
+        }
+        final chunk = text.substring(start, end).trim();
+        if (chunk.isNotEmpty) chunks.add(chunk);
+        start = end;
+        if (start < text.length && text.codeUnitAt(start) == 0x20) start++;
+      }
+    }
+
+    return chunks;
+  }
+}

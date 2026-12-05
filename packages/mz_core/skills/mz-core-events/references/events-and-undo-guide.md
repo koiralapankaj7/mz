@@ -1,0 +1,50 @@
+# Event Engine, Batch Execution & Undo/Redo Guide
+
+Import `package:mz_core/mz_core.dart`.
+
+## `EventManager<T>` Configuration
+
+```dart
+final manager = EventManager<AppState>(
+  mode: const Sequential(), // or Concurrent(maxConcurrency: 4) / RateLimited(limit: 60, window: Duration(minutes: 1))
+  maxBatchSize: 50,
+  frameBudget: const Duration(milliseconds: 8),
+  maxQueueSize: 500,
+  overflowPolicy: OverflowPolicy.dropOldest, // dropNewest | dropOldest | error
+  undoManager: UndoRedoManager<AppState>(maxHistorySize: 100),
+  logger: null, // opt-in: pass EventLogger<AppState>(...) when audit logs are needed
+  debugLabel: 'app-events',
+);
+```
+
+- **Priority & pausing**: Higher `BaseEvent.priority` starts first; equal priorities keep FIFO order. Paused events (or events whose `EventToken` is paused) are skipped in place without losing their priority slot.
+- **Backpressure**: When `maxQueueSize` is reached:
+  - `OverflowPolicy.dropNewest` rejects the incoming event (`null`).
+  - `OverflowPolicy.dropOldest` cancels and evicts the oldest admitted queued event by insertion order regardless of priority.
+  - `OverflowPolicy.error` throws `QueueOverflowError`.
+- **Streams**: `manager.addEventStream(stream, onDone:, onError:, onStreamError:, onStreamDone:, cancelOnError:)` subscribes to a stream and cancels it automatically on `dispose()` / `disposeAsync()`. When `onStreamError` is null, stream errors propagate to `Zone.current.handleUncaughtError`.
+- **Shutdown**: Call `manager.dispose()` for synchronous cancellation of queued events, tokens, and timers, or `await manager.disposeAsync()` to also wait for active physical `Future`s and stream cancellation.
+
+## `BaseEvent<T>`, `EventState`, `EventToken`, Timeouts & Retries
+
+- Override `buildAction(EventManager<T> manager)` (`FutureOr<Object?>`), and optionally `priority`, `timeout`, `retryPolicy`, `isEnabled(manager)`, `buildError(error, stackTrace, manager)`.
+- Call `reportProgress(double value, {String? message})` while running; reports outside the running state are ignored.
+- `final unsubscribe = event.listen(onQueue:, onPause:, onStart:, onProgress:, onRetry:, onDone:, onError:, onCancel:)` automatically unsubscribes on the first terminal state and returns an idempotent early-unsubscribe callback.
+- **Timeout vs action `TimeoutException`**: `BaseEvent.timeout` cancels the attempt (`EventCancel('Event timed out')`) without consulting `retryPolicy` and immediately cancels its internal timer on completion or external cancellation. A `TimeoutException` thrown by caller code inside `buildAction` IS passed to `retryPolicy`.
+- **`RetryPolicy` & `RetryBackoff`**: `RetryBackoff.constant(delay)`, `.linear(initial:, increment:, maxDelay:)`, `.exponential(initial:, maxDelay:, multiplier:)`. All backoffs clamp huge attempt counts safely without int/double overflow on VM or JS. If the event, its token, or the manager is paused when a retry timer elapses, the retry is deferred and resumes automatically upon resume.
+- **`EventToken`**: `pause()`, `resume()`, `cancel({reason, retriable = true})`, `isPaused`, `isCancelled`, `cancelData`, `whenCancel`, `addStateListener`, `removeStateListener`. Cancelling clears listeners and stays permanently cancelled.
+
+## `BatchEvent` & `EventBatchExecution`
+
+- `BatchEvent<T, E>(events, {bool eagerError = true, bool concurrent = false, super.debugKey, super.token})` executes a group of sub-events sequentially or concurrently and aggregates failures into `BatchError<T, E>` (with unmodifiable `pendingEvents` and `onRetry`).
+- `EventBatchExecution<E, F>` provides the same sequential/concurrent batch execution over plain caller objects `E` without creating `BaseEvent` subclasses.
+
+## `UndoableEvent`, `UndoRedoManager` & `UndoHistoryStore`
+
+- Extend `UndoableEvent<T>` implementing `captureState(manager)`, `buildAction(manager)`, `undo(manager)` (and optional `redo(manager)`, `undoDescription`, `canMergeWith`, `mergeWith`).
+- `UndoRedoManager<T>` exposes `canUndo`, `canRedo`, `undoCount`, `redoCount`, `undoHistory`, `redoHistory`, `undoDescription`, `redoDescription`, `undo(manager, count:)`, `redo(manager, count:)`, `clear()`, `clearRedo()`, `dispose()`.
+- `UndoHistoryStore<E>` provides the standalone bounded, fairness-yielding async undo/redo store without `EventManager`.
+
+## `EventLogger<T>` (Opt-In)
+
+Pass `EventLogger<T>(output:, maxHistorySize: 256)` to `EventManager(logger:)` to emit grouped lifecycle logs (`Queued`, `Paused`, `Started`, `Completed`, `Error`, `Cancelled`) with monotonic execution durations across both debug and release builds. Always dispose caller-owned `EventLogger` instances explicitly.

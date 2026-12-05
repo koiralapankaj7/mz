@@ -1,7 +1,7 @@
-include: package:flutter_lints/flutter.yaml
+include: package:very_good_analysis/analysis_options.yaml
 
-# mz_lints plugin is available for local development
-# To enable, uncomment the plugins section below and ensure mz_lints is available
-# plugins:
-#   mz_lints:
-#     path: ../../mz_lints
+analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
