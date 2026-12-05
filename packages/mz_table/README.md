@@ -1,5 +1,10 @@
 # mz_table
 
+[![pub package](https://img.shields.io/pub/v/mz_table.svg)](https://pub.dev/packages/mz_table)
+[![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_table)](https://codecov.io/gh/koiralapankaj7/mz)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+
 ![mz_table live demo showing pinned columns, smooth scroll, sorting, cell range selection, and inline editing](doc/screenshots/playground_demo.webp)
 
 A virtualized data table for Flutter with two widgets on one engine:
