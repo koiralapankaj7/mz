@@ -1,0 +1,363 @@
+part of '../../scheduling.dart';
+
+/// Which ends of two tasks a dependency ties together.
+enum DependencyType {
+  /// The second starts after the first finishes.
+  finishToStart,
+
+  /// The second starts after the first starts.
+  startToStart,
+
+  /// The second finishes after the first finishes.
+  finishToFinish,
+
+  /// The second finishes after the first starts.
+  startToFinish,
+}
+
+/// A task with dates (both days included), optionally under a [parent].
+@immutable
+class ScheduleTask<K> {
+  /// Creates a task. Tasks without dates take part only as parents.
+  const ScheduleTask({required this.key, this.start, this.end, this.parent})
+    : assert((start == null) == (end == null), 'give both dates or neither');
+
+  /// The task's key.
+  final K key;
+
+  /// The first day.
+  final DateTime? start;
+
+  /// The last day (included).
+  final DateTime? end;
+
+  /// The key of the task this one belongs to.
+  final K? parent;
+
+  /// Whether the task has dates.
+  bool get isDated => start != null;
+}
+
+/// A dependency of [to] on [from].
+@immutable
+class ScheduleLink<K> {
+  /// Creates a dependency; [lag] days must pass between the tied ends
+  /// (negative overlaps them).
+  const ScheduleLink({
+    required this.from,
+    required this.to,
+    this.type = DependencyType.finishToStart,
+    this.lag = 0,
+  });
+
+  /// The key of the task that comes first.
+  final K from;
+
+  /// The key of the task that waits.
+  final K to;
+
+  /// Which ends are tied.
+  final DependencyType type;
+
+  /// Days between the tied ends.
+  final int lag;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScheduleLink<K> &&
+          other.from == from &&
+          other.to == to &&
+          other.type == type &&
+          other.lag == lag;
+
+  @override
+  int get hashCode => Object.hash(from, to, type, lag);
+
+  @override
+  String toString() => 'ScheduleLink($from -> $to, ${type.name}, lag $lag)';
+}
+
+/// New dates of a task.
+typedef ScheduleDates = ({DateTime start, DateTime end});
+
+/// The dependencies between the tasks and what they mean for the dates.
+///
+/// Links to unknown or undated tasks are ignored, and so are links in a
+/// cycle (see [cycles]) when ordering tasks.
+class Schedule<K> {
+  /// Creates a schedule.
+  Schedule({
+    required Iterable<ScheduleTask<K>> tasks,
+    Iterable<ScheduleLink<K>> links = const [],
+  }) : _tasks = {for (final t in tasks) t.key: t},
+       links = List.unmodifiable(links);
+
+  final Map<K, ScheduleTask<K>> _tasks;
+
+  /// The dependencies.
+  final List<ScheduleLink<K>> links;
+
+  /// The task with [key].
+  ScheduleTask<K>? operator [](K key) => _tasks[key];
+
+  static int _day(DateTime date) =>
+      DateTime.utc(date.year, date.month, date.day).millisecondsSinceEpoch ~/
+      Duration.millisecondsPerDay;
+
+  static DateTime _date(int day) => DateTime.utc(1970, 1, 1 + day);
+
+  /// The links between two dated tasks.
+  late final List<ScheduleLink<K>> _dated = [
+    for (final link in links)
+      if (link.from != link.to &&
+          (_tasks[link.from]?.isDated ?? false) &&
+          (_tasks[link.to]?.isDated ?? false))
+        link,
+  ];
+
+  /// Whether [link] holds for the tasks' dates ([starts] and [ends] by
+  /// key override them).
+  bool _holds(ScheduleLink<K> link, Map<K, int> starts, Map<K, int> ends) {
+    final a = (starts[link.from]!, ends[link.from]!);
+    final b = (starts[link.to]!, ends[link.to]!);
+    return switch (link.type) {
+      DependencyType.finishToStart => b.$1 >= a.$2 + 1 + link.lag,
+      DependencyType.startToStart => b.$1 >= a.$1 + link.lag,
+      DependencyType.finishToFinish => b.$2 >= a.$2 + link.lag,
+      DependencyType.startToFinish => b.$2 >= a.$1 + link.lag,
+    };
+  }
+
+  ({Map<K, int> starts, Map<K, int> ends}) _days() {
+    final starts = <K, int>{};
+    final ends = <K, int>{};
+    for (final task in _tasks.values) {
+      if (!task.isDated) continue;
+      final start = _day(task.start!);
+      starts[task.key] = start;
+      ends[task.key] = _day(task.end!) < start ? start : _day(task.end!);
+    }
+    return (starts: starts, ends: ends);
+  }
+
+  /// The links the current dates break.
+  Set<ScheduleLink<K>> conflicts() {
+    final (:starts, :ends) = _days();
+    return {
+      for (final link in _dated)
+        if (!_holds(link, starts, ends)) link,
+    };
+  }
+
+  /// Dated tasks in dependency order (each after the tasks it waits for);
+  /// tasks in a cycle come last, in no particular order.
+  List<K> _order() {
+    final waiting = <K, int>{};
+    final next = <K, List<ScheduleLink<K>>>{};
+    for (final task in _tasks.values) {
+      if (task.isDated) waiting[task.key] = 0;
+    }
+    for (final link in _dated) {
+      waiting[link.to] = waiting[link.to]! + 1;
+      (next[link.from] ??= []).add(link);
+    }
+    final ready = [
+      for (final e in waiting.entries)
+        if (e.value == 0) e.key,
+    ];
+    final order = <K>[];
+    while (ready.isNotEmpty) {
+      final key = ready.removeLast();
+      order.add(key);
+      for (final link in next[key] ?? const <Never>[]) {
+        final left = waiting[link.to] = waiting[link.to]! - 1;
+        if (left == 0) ready.add(link.to);
+      }
+    }
+    return order;
+  }
+
+  /// Groups of tasks whose dependencies go round in a circle (each group
+  /// a cycle's tasks), which no dates can satisfy.
+  List<Set<K>> cycles() {
+    final ordered = _order().toSet();
+    final left = {
+      for (final link in _dated)
+        if (!ordered.contains(link.from) && !ordered.contains(link.to)) link,
+    };
+    // Split what is left into connected groups.
+    final groups = <Set<K>>[];
+    final seen = <K>{};
+    final neighbours = <K, Set<K>>{};
+    for (final link in left) {
+      (neighbours[link.from] ??= {}).add(link.to);
+      (neighbours[link.to] ??= {}).add(link.from);
+    }
+    for (final start in neighbours.keys) {
+      if (!seen.add(start)) continue;
+      final group = {start};
+      final stack = [start];
+      while (stack.isNotEmpty) {
+        for (final n in neighbours[stack.removeLast()]!) {
+          if (seen.add(n)) {
+            group.add(n);
+            stack.add(n);
+          }
+        }
+      }
+      groups.add(group);
+    }
+    return groups;
+  }
+
+  /// New dates that make every dependency hold: tasks move later (never
+  /// earlier) and keep their length; only moved tasks are returned.
+  /// Tasks in [pinned] never move (their broken links stay broken).
+  Map<K, ScheduleDates> resolve({Set<K> pinned = const {}}) {
+    final (:starts, :ends) = _days();
+    final into = <K, List<ScheduleLink<K>>>{};
+    for (final link in _dated) {
+      (into[link.to] ??= []).add(link);
+    }
+    final moved = <K>{};
+    for (final key in _order()) {
+      if (pinned.contains(key)) continue;
+      final length = ends[key]! - starts[key]!;
+      var start = starts[key]!;
+      for (final link in into[key] ?? const <Never>[]) {
+        final a = (starts[link.from]!, ends[link.from]!);
+        final earliest = switch (link.type) {
+          DependencyType.finishToStart => a.$2 + 1 + link.lag,
+          DependencyType.startToStart => a.$1 + link.lag,
+          DependencyType.finishToFinish => a.$2 + link.lag - length,
+          DependencyType.startToFinish => a.$1 + link.lag - length,
+        };
+        if (earliest > start) start = earliest;
+      }
+      if (start != starts[key]) {
+        starts[key] = start;
+        ends[key] = start + length;
+        moved.add(key);
+      }
+    }
+    return {
+      for (final key in moved)
+        key: (start: _date(starts[key]!), end: _date(ends[key]!)),
+    };
+  }
+
+  /// The tasks and links that set the end date of the whole plan: any
+  /// later and the plan ends later. Each dated task's slack is how many
+  /// days it could slip before that happens ([slack]).
+  ({Set<K> tasks, Set<ScheduleLink<K>> links}) criticalPath() {
+    final latest = _latestEnds();
+    final (:starts, :ends) = _days();
+    final tasks = {
+      for (final e in latest.entries)
+        if (e.value - ends[e.key]! <= 0) e.key,
+    };
+    final critical = <ScheduleLink<K>>{};
+    for (final link in _dated) {
+      if (!tasks.contains(link.from) || !tasks.contains(link.to)) continue;
+      // Tight: the link alone sets the first task's latest end.
+      if (_latestEndBy(link, latest, starts, ends) == latest[link.from]) {
+        critical.add(link);
+      }
+    }
+    return (tasks: tasks, links: critical);
+  }
+
+  /// Days each dated task could slip before the plan ends later.
+  Map<K, int> slack() {
+    final latest = _latestEnds();
+    final ends = _days().ends;
+    return {for (final e in latest.entries) e.key: e.value - ends[e.key]!};
+  }
+
+  int _latestEndBy(
+    ScheduleLink<K> link,
+    Map<K, int> latest,
+    Map<K, int> starts,
+    Map<K, int> ends,
+  ) {
+    final length = ends[link.from]! - starts[link.from]!;
+    final latestEnd = latest[link.to]!;
+    final latestStart = latestEnd - (ends[link.to]! - starts[link.to]!);
+    return switch (link.type) {
+      DependencyType.finishToStart => latestStart - 1 - link.lag,
+      DependencyType.startToStart => latestStart - link.lag + length,
+      DependencyType.finishToFinish => latestEnd - link.lag,
+      DependencyType.startToFinish => latestEnd - link.lag + length,
+    };
+  }
+
+  /// The latest each dated task may end without moving the plan's end.
+  Map<K, int> _latestEnds() {
+    final (:starts, :ends) = _days();
+    if (ends.isEmpty) return {};
+    final planEnd = ends.values.reduce((a, b) => a > b ? a : b);
+    final out = <K, List<ScheduleLink<K>>>{};
+    for (final link in _dated) {
+      (out[link.from] ??= []).add(link);
+    }
+    final latest = <K, int>{};
+    final order = _order();
+    for (final key in order.reversed) {
+      var end = planEnd;
+      for (final link in out[key] ?? const <Never>[]) {
+        if (!latest.containsKey(link.to)) continue;
+        final by = _latestEndBy(link, latest, starts, ends);
+        if (by < end) end = by;
+      }
+      latest[key] = end;
+    }
+    return latest;
+  }
+
+  /// Dates of the tasks that have children: from the first child start
+  /// to the last child end, counting the children's children. A parent
+  /// with its own dates is included only when [overrideDated].
+  Map<K, ScheduleDates> rollUp({bool overrideDated = false}) {
+    final children = <K, List<K>>{};
+    for (final task in _tasks.values) {
+      final parent = task.parent;
+      if (parent != null && parent != task.key) {
+        (children[parent] ??= []).add(task.key);
+      }
+    }
+    final spans = <K, (int, int)?>{};
+    final visiting = <K>{};
+    (int, int)? span(K key) {
+      if (spans.containsKey(key)) return spans[key];
+      if (!visiting.add(key)) return null; // A parent loop.
+      final task = _tasks[key];
+      (int, int)? result;
+      final kids = children[key];
+      if (kids != null && (task == null || !task.isDated || overrideDated)) {
+        for (final kid in kids) {
+          final s = span(kid);
+          if (s == null) continue;
+          result = result == null
+              ? s
+              : (
+                  s.$1 < result.$1 ? s.$1 : result.$1,
+                  s.$2 > result.$2 ? s.$2 : result.$2,
+                );
+        }
+      }
+      if (result == null && task != null && task.isDated) {
+        result = (_day(task.start!), _day(task.end!));
+      }
+      visiting.remove(key);
+      return spans[key] = result;
+    }
+
+    return {
+      for (final key in children.keys)
+        if ((_tasks[key]?.isDated != true || overrideDated) &&
+            span(key) != null)
+          key: (start: _date(span(key)!.$1), end: _date(span(key)!.$2)),
+    };
+  }
+}

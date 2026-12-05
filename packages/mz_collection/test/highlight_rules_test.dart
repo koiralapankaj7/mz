@@ -1,0 +1,452 @@
+// HighlightRules: the rule logic of mz_table's MzHighlightRules
+// (mz_highlight_rules_test, mz_highlight_rules_apply_test,
+// mz_table_view_highlight_rules_test), with the field statistics kept per
+// change instead of read again over every row (review M5).
+
+import 'dart:convert';
+
+import 'package:mz_collection/mz_collection.dart';
+import 'package:test/test.dart';
+
+typedef _Row = ({String id, int? amount, DateTime? due, String note});
+
+_Row _row(int i, {int? amount, DateTime? due, String note = ''}) =>
+    (id: 'r$i', amount: amount ?? i, due: due, note: note);
+
+/// Counts the values read.
+int _reads = 0;
+
+Object? _valueOf(_Row row, Object field) {
+  _reads++;
+  return switch (field) {
+    'amount' => row.amount,
+    'due' => row.due,
+    'note' => row.note,
+    _ => null,
+  };
+}
+
+HighlightRules<_Row, String> _rules(
+  List<_Row> rows,
+  List<HighlightRule<String>> rules, {
+  DateTime Function()? today,
+  String? Function(_Row row, Object field)? textOf,
+}) {
+  final result = HighlightRules<_Row, String>(
+    rows: () => rows,
+    valueOf: _valueOf,
+    rules: rules,
+    today: today,
+    textOf: textOf,
+  );
+  addTearDown(result.dispose);
+  return result;
+}
+
+List<String> _styles(HighlightRules<_Row, String> rules, _Row row, Object f) =>
+    [for (final rule in rules.rulesAt(row, f)) rule.style];
+
+void main() {
+  setUp(() => _reads = 0);
+
+  test('edits notify once per change, and not for no change', () {
+    const first = HighlightRule(
+      field: 'amount',
+      condition: HighlightCondition.value(
+        ValueFilter.compare(ValueOperator.greaterThan, 10),
+      ),
+      style: 'red',
+    );
+    final rules = _rules(const [], [first]);
+    var notified = 0;
+    rules.addChangeListener(() => notified++);
+    const second = HighlightRule(
+      field: 'note',
+      condition: HighlightCondition.value(ValueFilter.blank()),
+      style: 'bold',
+    );
+    rules.add(second);
+    expect(notified, 1);
+    expect(rules.rules.last, second);
+    rules.move(1, 0);
+    expect(notified, 2);
+    expect(rules.rules.first, second);
+    rules.rules = [...rules.rules];
+    expect(notified, 2, reason: 'the same rules');
+    expect(rules.removeAt(0).field, 'note');
+    expect(notified, 3);
+    expect(() => rules.rules.add(second), throwsUnsupportedError);
+    rules
+      ..insert(0, second)
+      ..replace(0, first)
+      ..reset();
+    expect(rules.rules, [first]);
+  });
+
+  test('value conditions, priority, stopIfTrue and row rules', () {
+    final rows = [_row(1, note: 'Overdue'), _row(20), _row(30)];
+    final rules = _rules(rows, [
+      const HighlightRule(
+        field: 'amount',
+        condition: HighlightCondition.value(
+          ValueFilter.compare(ValueOperator.greaterThan, 25),
+        ),
+        style: 'big',
+        stopIfTrue: true,
+      ),
+      const HighlightRule(
+        field: 'amount',
+        condition: HighlightCondition.value(
+          ValueFilter.range(min: 10, max: 40),
+        ),
+        style: 'mid',
+      ),
+      HighlightRule(
+        field: 'note',
+        condition: HighlightCondition.value(ValueFilter.contains('due')),
+        style: 'row',
+        wholeRow: true,
+      ),
+      HighlightRule(
+        condition: HighlightCondition.value(
+          ValueFilter.where((_, item) => (item! as _Row).id == 'r20'),
+        ),
+        style: 'where',
+      ),
+      const HighlightRule(
+        field: 'amount',
+        condition: HighlightCondition.value(ValueFilter.blank()),
+        style: 'off',
+        enabled: false,
+      ),
+    ]);
+    expect(_styles(rules, rows[0], 'amount'), ['row']);
+    expect(_styles(rules, rows[0], 'note'), ['row']);
+    expect(_styles(rules, rows[1], 'amount'), ['mid', 'where']);
+    expect(_styles(rules, rows[1], 'note'), ['where']);
+    expect(_styles(rules, rows[2], 'amount'), ['big'], reason: 'stopIfTrue');
+  });
+
+  test('text conditions read the shown text when given', () {
+    final rows = [_row(1200)];
+    final cond = HighlightCondition.value(ValueFilter.startsWith('1,2'));
+    final rule = HighlightRule(field: 'amount', condition: cond, style: 'x');
+    expect(_rules(rows, [rule]).rulesAt(rows[0], 'amount'), isEmpty);
+    final shown = _rules(rows, [rule], textOf: (row, field) => '1,200.00');
+    expect(shown.rulesAt(rows[0], 'amount'), [rule]);
+  });
+
+  group('withinDays', () {
+    // Today is 2026-03-10 at 23:30: the time of day does not count.
+    DateTime today() => DateTime(2026, 3, 10, 23, 30);
+    final rows = [
+      for (final (i, day) in [
+        (0, DateTime(2026, 3, 3)),
+        (1, DateTime(2026, 3, 9, 8)),
+        (2, DateTime(2026, 3, 10, 0, 1)),
+        (3, DateTime(2026, 3, 17, 23, 59)),
+        (4, DateTime(2026, 3, 18)),
+        (5, DateTime(2026, 2, 28)),
+      ])
+        _row(i, due: day),
+      _row(6),
+    ];
+    List<bool> hits(int days) {
+      final rules = _rules(rows, [
+        HighlightRule(
+          field: 'due',
+          condition: HighlightCondition.withinDays(days),
+          style: 'x',
+        ),
+      ], today: today);
+      return [for (final row in rows) rules.rulesAt(row, 'due').isNotEmpty];
+    }
+
+    test('ahead counts today and the next days, by calendar day', () {
+      expect(hits(7), [false, false, true, true, false, false, false]);
+    });
+
+    test('back counts the past days and today', () {
+      expect(hits(-7), [true, true, true, false, false, false, false]);
+    });
+
+    test('a UTC date is its own calendar day (review M8)', () {
+      final utc = [_row(0, due: DateTime.utc(2026, 3, 10))];
+      final rules = _rules(utc, [
+        const HighlightRule(
+          field: 'due',
+          condition: HighlightCondition.withinDays(0),
+          style: 'x',
+        ),
+      ], today: today);
+      expect(rules.rulesAt(utc[0], 'due'), hasLength(1));
+    });
+  });
+
+  test('top, bottom, averages and data bars over the field', () {
+    final rows = [
+      for (var i = 1; i <= 10; i++) _row(i),
+      _row(0, amount: -1),
+      (id: 'none', amount: null, due: null, note: ''),
+    ];
+    HighlightRules<_Row, String> of(HighlightCondition condition) => _rules(
+      rows,
+      [HighlightRule(field: 'amount', condition: condition, style: 'x')],
+    );
+    List<String> hitIds(HighlightCondition condition) {
+      final rules = of(condition);
+      return [
+        for (final row in rows)
+          if (rules.rulesAt(row, 'amount').isNotEmpty) row.id,
+      ];
+    }
+
+    expect(hitIds(const HighlightCondition.top(3)), ['r8', 'r9', 'r10']);
+    expect(hitIds(const HighlightCondition.bottom(2)), ['r1', 'r0']);
+    expect(hitIds(const HighlightCondition.top(20, percent: true)), [
+      'r9',
+      'r10',
+    ]);
+    expect(hitIds(const HighlightCondition.top(0)), isEmpty);
+    // Average of -1, 1..10 is 54 / 11 = 4.9.
+    expect(hitIds(const HighlightCondition.aboveAverage()), [
+      'r5',
+      'r6',
+      'r7',
+      'r8',
+      'r9',
+      'r10',
+    ]);
+    expect(hitIds(const HighlightCondition.belowAverage()), hasLength(5));
+    final bars = of(const HighlightCondition.aboveAverage());
+    expect(bars.barFraction(rows[9], 'amount'), 1);
+    expect(bars.barFraction(rows[10], 'amount'), 0);
+    expect(bars.barFraction(rows[4], 'amount'), closeTo(6 / 11, 1e-9));
+    expect(bars.barFraction(rows[11], 'amount'), isNull);
+  });
+
+  group('over a collection', () {
+    late CollectionController<_Row> collection;
+    late FilterManager<_Row> filters;
+    late FieldFilter<_Row> amount;
+    late HighlightRules<_Row, String> rules;
+
+    setUp(() {
+      amount = FieldFilter<_Row>(id: 'amount', valueOf: (r) => r.amount);
+      filters = FilterManager<_Row>(filters: [amount]);
+      collection = CollectionController<_Row>(
+        keyOf: (r) => r.id,
+        filter: filters,
+      )..addAll([for (var i = 1; i <= 1000; i++) _row(i)]);
+      rules = HighlightRules<_Row, String>.collection(
+        collection,
+        valueOf: _valueOf,
+        rules: const [
+          HighlightRule(
+            field: 'amount',
+            condition: HighlightCondition.top(1),
+            style: 'top',
+          ),
+        ],
+      );
+    });
+
+    tearDown(() {
+      rules.dispose();
+      collection.dispose();
+      filters.dispose();
+    });
+
+    bool isTop(String key) =>
+        rules.rulesAt(collection[key]!, 'amount').isNotEmpty;
+
+    test('an edit moves the statistics by one value (review M5)', () {
+      expect(isTop('r1000'), isTrue);
+      var notified = 0;
+      rules.addChangeListener(() => notified++);
+      _reads = 0;
+      collection.update('r5', (r) => _row(5, amount: 5000));
+      // The old and new value of the one item, not 1000 rows.
+      expect(_reads, 2);
+      expect(notified, 1, reason: 'other cells may restyle');
+      expect(isTop('r5'), isTrue);
+      expect(isTop('r1000'), isFalse);
+      _reads = 0;
+      collection
+        ..add(_row(2000, amount: 9000))
+        ..remove('r2000');
+      expect(_reads, 2);
+      collection.remove('r5');
+      expect(isTop('r1000'), isTrue);
+    });
+
+    test('a filter works the statistics out again', () {
+      expect(isTop('r1000'), isTrue);
+      amount.add(const ValueFilter.compare(ValueOperator.lessThan, 500));
+      expect(isTop('r499'), isTrue);
+      expect(isTop('r498'), isFalse);
+    });
+
+    test('a sort reads nothing', () {
+      final sort = SortManager<_Row>(
+        options: [
+          ValueSortOption<_Row, String>(
+            id: 'id',
+            sortIdentifier: (r) => r.id,
+          ),
+        ],
+      );
+      addTearDown(sort.dispose);
+      expect(isTop('r1000'), isTrue);
+      collection.attachSort(sort);
+      expect(isTop('r1000'), isTrue);
+      _reads = 0;
+      sort.toggleOrder();
+      expect(isTop('r1000'), isTrue);
+      expect(_reads, 1, reason: "the one cell's value");
+    });
+  });
+
+  test('JSON round trip, and the JSON mz_table wrote', () {
+    bool even(Object? value, Object? item) => value is int && value.isEven;
+    final rules = <HighlightRule<String>>[
+      const HighlightRule(
+        field: 'amount',
+        condition: HighlightCondition.value(
+          ValueFilter.compare(ValueOperator.greaterThan, 10),
+        ),
+        style: 'red',
+        stopIfTrue: true,
+        label: 'Big',
+      ),
+      HighlightRule(
+        field: 'due',
+        condition: HighlightCondition.value(
+          ValueFilter.compare(ValueOperator.lessThan, DateTime(2026)),
+        ),
+        style: 'amber',
+        wholeRow: true,
+        enabled: false,
+      ),
+      const HighlightRule(
+        field: 7,
+        condition: HighlightCondition.top(10, percent: true),
+        style: 'x',
+      ),
+      const HighlightRule(
+        field: 'a',
+        condition: HighlightCondition.bottom(3),
+        style: 'x',
+      ),
+      const HighlightRule(
+        field: 'a',
+        condition: HighlightCondition.belowAverage(),
+        style: 'x',
+      ),
+      const HighlightRule(
+        field: 'a',
+        condition: HighlightCondition.withinDays(-3),
+        style: 'x',
+      ),
+      HighlightRule(
+        condition: HighlightCondition.value(
+          ValueFilter.where(even, name: 'even'),
+        ),
+        style: 'row',
+      ),
+    ];
+    final json = jsonDecode(
+      jsonEncode(_rules(const [], rules).toJson((style) => style)),
+    );
+    expect(
+      HighlightRules.rulesFromJson<String>(
+        json,
+        styleFromJson: (json) => json! as String,
+        names: {'even': even},
+      ),
+      rules,
+    );
+    // A name without its test, an object field and a bad rule drop out.
+    expect(
+      HighlightRules.rulesFromJson<String>(
+        json,
+        styleFromJson: (json) => '$json',
+      ),
+      hasLength(rules.length - 1),
+    );
+    expect(
+      _rules(const [], [
+        const HighlightRule(
+          field: #symbol,
+          condition: HighlightCondition.top(1),
+          style: 'x',
+        ),
+      ]).toJson((s) => s),
+      isEmpty,
+    );
+    // MzHighlightRules JSON.
+    final legacy = HighlightRules.rulesFromJson<Object?>(
+      [
+        {
+          'column': 'due',
+          'when': {
+            'between': [
+              {'date': DateTime(2026).toIso8601String()},
+              {'date': DateTime(2026, 2).toIso8601String()},
+            ],
+          },
+          'style': {'background': 0xffff0000},
+        },
+        {
+          'column': 'note',
+          'when': {'contains': 'late'},
+          'row': true,
+          'style': <String, Object?>{},
+        },
+        {'column': 'x', 'when': 'bad'},
+      ],
+      styleFromJson: (json) => json,
+    );
+    expect(legacy, hasLength(2));
+    expect(
+      legacy.first.condition,
+      HighlightCondition.value(
+        ValueFilter.range(min: DateTime(2026), max: DateTime(2026, 2)),
+      ),
+    );
+    expect(legacy.first.style, {'background': 0xffff0000});
+    expect(legacy.last.wholeRow, isTrue);
+  });
+
+  test("a row rule (no field) is tested once per row object, for the row's "
+      'first cell', () {
+    var tests = 0;
+    final rows = [_row(1), _row(2)];
+    final rules = _rules(rows, [
+      HighlightRule(
+        condition: HighlightCondition.value(
+          ValueFilter.where((_, item) {
+            tests++;
+            return (item! as _Row).id == 'r2';
+          }),
+        ),
+        style: 'row',
+      ),
+    ]);
+    for (final row in rows) {
+      for (final field in ['amount', 'due', 'note']) {
+        final want = row.id == 'r2' ? ['row'] : <String>[];
+        expect(_styles(rules, row, field), want);
+      }
+    }
+    expect(tests, 2);
+    // A new object for a row (an update) is tested again; so is any row
+    // after refresh (a change in place) or new rules.
+    _styles(rules, _row(1), 'amount');
+    expect(tests, 3);
+    rules.refresh();
+    _styles(rules, rows[1], 'amount');
+    _styles(rules, rows[1], 'due');
+    expect(tests, 4);
+  });
+}

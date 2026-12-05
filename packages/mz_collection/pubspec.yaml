@@ -1,17 +1,22 @@
 name: mz_collection
 description: >-
-  Pure Dart collection state management for handling lists, grids, tables,
-  trees and more. Includes filtering, sorting, grouping, selection, pagination,
-  aggregation, and fuzzy search.
-version: 0.0.1
+  Pure Dart collection state management for lists, grids, tables, and trees:
+  filtering, sorting, grouping, selection, pagination, aggregation, and export.
+version: 0.1.0
 repository: https://github.com/koiralapankaj7/mz/tree/main/packages/mz_collection
 issue_tracker: https://github.com/koiralapankaj7/mz/issues
-# Note: Not in workspace - pure Dart package managed separately
+topics:
+  - collections
+  - state-management
+  - pagination
+  - sorting
+  - filtering
 
 environment:
-  sdk: ^3.5.0
+  sdk: ">=3.11.5 <4.0.0"
 
 dependencies:
+  listen: ^1.0.1
   meta: ^1.12.0
 
 dev_dependencies:
