@@ -1,0 +1,23 @@
+# Build, generated, and local artifacts
+build/
+example/build/
+coverage/
+.artifacts/
+doc/api/
+.dart_tool/
+example/.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+example/.flutter-plugins
+example/.flutter-plugins-dependencies
+.packages
+pubspec.lock
+example/pubspec.lock
+.DS_Store
+*.iml
+.idea/
+
+# Platform-specific golden baselines and test failure artifacts
+test/goldens/
+test/**/failures/
+example/test/**/failures/
