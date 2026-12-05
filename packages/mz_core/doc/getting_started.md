@@ -23,7 +23,7 @@ Or declare it manually:
 
 ```yaml
 dependencies:
-  mz_core: ^0.1.0
+  mz_core: ^2.0.0
 ```
 
 Then fetch dependencies:

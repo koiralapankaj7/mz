@@ -291,16 +291,16 @@ Future<void> configureNativeFileLogging(String path) async {
 
 ## Documentation & Examples
 
-- [Getting Started](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/doc/getting_started.md)
+- [Getting Started](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/getting_started.md)
   (`doc/getting_started.md`) — installation, barrel selection, and step-by-step
   pure-Dart walkthroughs.
-- [Core Concepts](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/doc/core_concepts.md)
+- [Core Concepts](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/core_concepts.md)
   (`doc/core_concepts.md`) — architecture, ownership contracts, event
   lifecycles, keyed notifications, scheduling, memoization, and bounded logging.
-- [Troubleshooting](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/doc/troubleshooting.md)
+- [Troubleshooting](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/troubleshooting.md)
   (`doc/troubleshooting.md`) — common pitfalls, lifecycle errors, backpressure,
   web/native splits, and diagnostics.
-- [Runnable CLI Examples](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/example/README.md)
+- [Runnable CLI Examples](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/example/README.md)
   (`example/README.md`) — 17 standalone pure-Dart programs verifying every
   subsystem end to end (`cd example && dart pub get && dart run bin/events_playground.dart`).
 
@@ -309,11 +309,11 @@ Future<void> configureNativeFileLogging(String path) async {
 `mz_core` ships two [Dart `skills` CLI](https://pub.dev/packages/skills)
 bundles under `skills/` for AI coding agents:
 
-- **[`mz-core`](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/skills/mz-core/SKILL.md)**
+- **[`mz-core`](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/skills/mz-core/SKILL.md)**
   — controllers, keyed/payload notifications, disposal scopes, instance and
   tag-based scheduling, memoization, structured logging, `logging_io.dart`, and
   collection extensions.
-- **[`mz-core-events`](https://github.com/koiralapankaj7/collection_view/blob/codex/package-workspace/packages/mz_core/skills/mz-core-events/SKILL.md)**
+- **[`mz-core-events`](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/skills/mz-core-events/SKILL.md)**
   — `EventManager`, `BaseEvent`, tokens, retries, execution modes, batches,
   `EventLogger`, and undo/redo history.
 
