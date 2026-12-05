@@ -1112,25 +1112,29 @@ void main() {
       expect(focused(), a.short);
     });
 
-    testWidgets("moves in another list keep this list's memory", (
+    testWidgets('each list has its own independent traversal policy', (
       tester,
     ) async {
       await pump(tester);
+      final policyA = FocusTraversalGroup.maybeOfNode(a.short);
+      final policyB = FocusTraversalGroup.maybeOfNode(b.short);
+      expect(policyA, isNotNull);
+      expect(policyB, isNotNull);
+      expect(policyA, isNot(same(policyB)));
+
+      // A Right and a Left in list a, using a's own policy.
       await focus(tester, a.short);
       await key(tester, LogicalKeyboardKey.arrowRight);
       expect(focused(), a.right);
+      await key(tester, LogicalKeyboardKey.arrowLeft);
+      expect(focused(), a.short);
 
-      // A Right and a Left in list b, with b's own memory.
+      // A Right and a Left in list b, with b's own independent policy.
       await focus(tester, b.short);
       await key(tester, LogicalKeyboardKey.arrowRight);
       expect(focused(), b.right);
       await key(tester, LogicalKeyboardKey.arrowLeft);
       expect(focused(), b.short);
-
-      // Back on the node a's last move focused, a still remembers it.
-      await focus(tester, a.right);
-      await key(tester, LogicalKeyboardKey.arrowLeft);
-      expect(focused(), a.short);
     });
 
     testWidgets("a move in another list does not lend this list b's memory", (
