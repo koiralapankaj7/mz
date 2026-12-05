@@ -1057,8 +1057,15 @@ class CollectionController<T> with ChangeListenable {
 
   /// Selection state of the item with [key] and its descendants: none,
   /// partial or all (for a tri-state checkbox).
-  SelectionState treeSelectionStateOf(String key, {Object? scope}) =>
-      _selection.stateOf([key, ...descendantKeysOf(key)], scope: scope);
+  SelectionState treeSelectionStateOf(String key, {Object? scope}) {
+    final first = _selection.isSelected(key, scope: scope);
+    for (final descendant in descendantKeysOf(key)) {
+      if (_selection.isSelected(descendant, scope: scope) != first) {
+        return SelectionState.partial;
+      }
+    }
+    return first ? SelectionState.all : SelectionState.none;
+  }
 
   // ===========================================================================
   // Data Storage
@@ -1566,6 +1573,17 @@ class CollectionController<T> with ChangeListenable {
 
   void _requireOpen() {
     if (_isDisposed) throw StateError('CollectionController is disposed');
+  }
+
+  String _prepareSingle(T item) {
+    _requireOpen();
+    final revision = _dataVersion;
+    final key = keyOf(item);
+    _requireOpen();
+    if (revision != _dataVersion) {
+      throw StateError('Collection changed during preparation');
+    }
+    return key;
   }
 
   Map<String, T> _prepare(Iterable<T> input, {bool replaceDuplicates = true}) {
@@ -2125,6 +2143,73 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
+  /// Expands every collapsed ancestor section or tree branch enclosing [key]
+  /// in a single notification.
+  ///
+  /// Returns `true` if any ancestor was expanded, or `false` if [key] is
+  /// absent, filtered out, or already visible.
+  bool expandToKey(String key) {
+    _requireOpen();
+    if (!_itemIndex.containsKey(key)) return false;
+    Node<T>? node;
+    if (hasMultiValueSections) {
+      for (final candidate in _root.descendants()) {
+        if (candidate.containsKey(key)) {
+          node = candidate;
+          break;
+        }
+      }
+    } else {
+      node = sectionOf(key);
+    }
+    if (node == null) return false;
+
+    final collapsedSections = <Node<T>>[];
+    for (
+      Node<T>? ancestor = node;
+      ancestor != null && ancestor.hasParent;
+      ancestor = ancestor.parent
+    ) {
+      if (ancestor.isCollapsed) collapsedSections.add(ancestor);
+    }
+
+    var treeExpanded = false;
+    if (isGroupedTree) {
+      final seen = <String>{key};
+      var currentKey = key;
+      while (true) {
+        final found = _itemIndex[currentKey];
+        final T currentItem;
+        if (found != null) {
+          currentItem = found;
+        } else if (_storesNullAt(currentKey)) {
+          currentItem = null as T;
+        } else {
+          break;
+        }
+        final parentKey = parentKeyOf(currentItem);
+        if (parentKey == null || !seen.add(parentKey)) break;
+        if (!node.containsKey(parentKey)) break;
+        if (!isExpanded(parentKey)) {
+          if (!_treeToggled.remove(parentKey)) _treeToggled.add(parentKey);
+          treeExpanded = true;
+        }
+        currentKey = parentKey;
+      }
+    }
+
+    if (collapsedSections.isEmpty && !treeExpanded) return false;
+    for (final section in collapsedSections) {
+      section.collapse(state: Tristate.no, notify: false);
+    }
+    _notify(
+      !treeExpanded && collapsedSections.length == 1
+          ? [CollectionExpansionChanged.inSection(collapsedSections.single)]
+          : const [CollectionRebuilt(cause: .expansion)],
+    );
+    return true;
+  }
+
   /// Optional function to load data from external source.
   ///
   /// A collection made with one can take another, for the page loads that
@@ -2424,6 +2509,21 @@ class CollectionController<T> with ChangeListenable {
       Object.hash(sort.id, sort.sortString),
   ]);
 
+  static bool _isFlippedChain(
+    List<(String, SortOrder)> chain,
+    List<(String, SortOrder)> previous,
+  ) {
+    for (var i = 0; i < chain.length; i++) {
+      if (chain[i].$1 != previous[i].$1 ||
+          chain[i].$2.isNone ||
+          previous[i].$2.isNone ||
+          chain[i].$2 == previous[i].$2) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   void _onSortChanged() {
     if (_isDisposed) return;
     final previous = _sortedItems;
@@ -2433,21 +2533,16 @@ class CollectionController<T> with ChangeListenable {
     // Toggling the direction of the same sort reverses the cached order in
     // O(n) instead of sorting again (sliced rebuilds sort in slices instead,
     // so no single block runs long).
-    if (!_slices &&
-        previous != null &&
+    final canFlip =
+        !_slices &&
         previousChain != null &&
         chain.isNotEmpty &&
         _sort!.canReverseOrder &&
         chain.length == previousChain.length &&
-        [
-          // Only ascending <-> descending flips; to or from no order (a
-          // tri-state cycle) sorts again.
-          for (var i = 0; i < chain.length; i++)
-            chain[i].$1 == previousChain[i].$1 &&
-                !chain[i].$2.isNone &&
-                !previousChain[i].$2.isNone &&
-                chain[i].$2 != previousChain[i].$2,
-        ].every((flipped) => flipped)) {
+        _isFlippedChain(chain, previousChain);
+    final willResortSections =
+        !_slices && !isTree && (_group?.isNotEmpty ?? false) && _canPatch;
+    if (canFlip && !willResortSections && previous != null) {
       _sortedItems = _flipSorted(previous);
       _sortedBy = chain;
     }
@@ -2482,7 +2577,9 @@ class CollectionController<T> with ChangeListenable {
     // when setSortOrder / setCurrent return.
     _rebuildVersion++;
     _invalidateFilteredCache();
-    if (!_resortSections()) {
+    if (_resortSections(flip: canFlip)) {
+      _sortedBy = chain.isEmpty ? null : chain;
+    } else {
       final sorted = _sortedItems;
       final filter = _filter;
       if (!isTree &&
@@ -2501,20 +2598,29 @@ class CollectionController<T> with ChangeListenable {
   /// Re-sorts the items of each existing section in place (a sort never
   /// changes which section an item is in), without grouping again. False
   /// for item trees and ungrouped collections, which rebuild.
-  bool _resortSections() {
+  bool _resortSections({bool flip = false}) {
     final group = _group;
     if (isTree || group == null || group.isEmpty || !_canPatch) return false;
     final sort = _sort;
-    for (final node in [_root, ..._root.descendants()]) {
+    for (final node in _root.descendants()) {
       if (node.length < 2) continue;
-      // Source-rank order first, so equal sort keys keep rank order.
-      final ranks = [
-        for (var i = 0; i < node.length; i++) _sequence[keyOf(node.at(i))]!,
-      ];
-      final order = List<int>.generate(node.length, (i) => i)
-        ..sort((a, b) => ranks[a] - ranks[b]);
-      final byRank = [for (final i in order) node.at(i)];
-      node.reorderUnique(sort == null ? byRank : sort.sort(byRank));
+      if (flip && sort != null) {
+        final sectionItems = List<T>.generate(
+          node.length,
+          node.at,
+          growable: false,
+        );
+        node.reorderUnique(sort.reverseOrder(sectionItems));
+      } else {
+        // Source-rank order first, so equal sort keys keep rank order.
+        final ranks = [
+          for (var i = 0; i < node.length; i++) _sequence[keyOf(node.at(i))]!,
+        ];
+        final order = List<int>.generate(node.length, (i) => i)
+          ..sort((a, b) => ranks[a] - ranks[b]);
+        final byRank = [for (final i in order) node.at(i)];
+        node.reorderUnique(sort == null ? byRank : sort.sort(byRank));
+      }
     }
     // Sections that tie under their group sort follow their new first items.
     _settleRuns(_root.descendants());
@@ -2654,9 +2760,7 @@ class CollectionController<T> with ChangeListenable {
 
   /// Adds an item to the collection.
   bool add(T item) {
-    _requireOpen();
-    final prepared = _prepare([item]);
-    final key = prepared.keys.single;
+    final key = _prepareSingle(item);
     if (_itemIndex.containsKey(key)) return false;
     if (_patchInsert(key, item)) return true;
     _commitItems([..._items, item], .added);
@@ -2758,8 +2862,7 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// Returns `true` if the item was added (new), `false` if updated (replaced).
   bool upsert(T item) {
-    final prepared = _prepare([item]);
-    final key = prepared.keys.single;
+    final key = _prepareSingle(item);
     final index = _positionOf(key);
     if (index == null) {
       if (!_patchInsert(key, item)) _commitItems([..._items, item], .added);
@@ -2815,14 +2918,25 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     final removedKeys = keys.toSet();
     _requireOpen();
-    final removed = <T>[];
-    final next = <T>[];
-    for (final item in _items) {
-      (removedKeys.contains(keyOf(item)) ? removed : next).add(item);
+    if (removedKeys.isEmpty || _items.isEmpty) return <T>[];
+    final presentKeys = <String>[];
+    for (final key in removedKeys) {
+      if (_itemIndex.containsKey(key)) presentKeys.add(key);
     }
-    if (removed.isNotEmpty && !_patchRemoveMany(removed)) {
-      _commitItems(next, .removed);
+    if (presentKeys.isEmpty) return <T>[];
+    if (presentKeys.length > 1) {
+      presentKeys.sort((a, b) => _sequence[a]!.compareTo(_sequence[b]!));
     }
+    final removed = <T>[
+      for (final key in presentKeys)
+        if (_itemIndex[key] case final item?) item else null as T,
+    ];
+    if (_patchRemoveMany(removed)) return removed;
+    final next = <T>[
+      for (final item in _items)
+        if (!removedKeys.contains(keyOf(item))) item,
+    ];
+    _commitItems(next, .removed);
     return removed;
   }
 
@@ -3341,8 +3455,8 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// Does nothing if already loading or no more data available.
   ///
-  /// The request's `extra` is `{'nodeId': nodeId}`; an [extra] given here
-  /// replaces it, so include the node id when the loader needs it.
+  /// The request's `extra` always includes `{'nodeId': nodeId}`, merged with
+  /// any [extra] given here.
   Future<void> loadChildren(
     String nodeId, {
     PaginationEdge edge = PaginationEdge.trailing,
@@ -3350,11 +3464,10 @@ class CollectionController<T> with ChangeListenable {
   }) async {
     _requireOpen();
     if (_dataLoader == null || !_pagination.canLoad(nodeId)) return;
-    await _adapter(
-      nodeId,
-      edge,
-      nodeId: nodeId,
-    ).load(replace: _staleIds.contains(nodeId), extra: extra);
+    await _adapter(nodeId, edge, nodeId: nodeId).load(
+      replace: _staleIds.contains(nodeId),
+      extra: extra == null ? null : {'nodeId': nodeId, ...extra},
+    );
   }
 
   /// The edges and nodes among [ids] whose next first page replaces what
@@ -3410,7 +3523,10 @@ class CollectionController<T> with ChangeListenable {
       if (adapter.handOver() case final completer?) waiting.add(completer);
       _pagination.reset(nodeId);
       _staleIds.add(nodeId);
-      return adapter.load(replace: true, extra: extra);
+      return adapter.load(
+        replace: true,
+        extra: extra == null ? null : {'nodeId': nodeId, ...extra},
+      );
     });
     await _settleWith(load, waiting);
   }
@@ -4491,7 +4607,7 @@ class CollectionController<T> with ChangeListenable {
     }
     _positions.clear();
     _positionsReady = false;
-    _selection.removeKeys(keys, notify: false);
+    if (_selection.isNotEmpty) _selection.removeKeys(keys, notify: false);
     if (notify) _commitPatch(const [_rebuiltRemoved]);
     return true;
   }
@@ -4872,7 +4988,7 @@ class CollectionController<T> with ChangeListenable {
     _sequence.remove(key);
     _positions.clear();
     _positionsReady = false;
-    _selection.removeKeys([key], notify: false);
+    if (_selection.isNotEmpty) _selection.removeKey(key, notify: false);
     _commitPatch(changes);
     return true;
   }
@@ -5235,7 +5351,7 @@ class CollectionController<T> with ChangeListenable {
     _positions.clear();
     _positionsReady = false;
     _patchSorted(removed: item);
-    _selection.removeKeys([key], notify: false);
+    if (_selection.isNotEmpty) _selection.removeKey(key, notify: false);
     _commitPatch([
       if (branch != null || pruned)
         _rebuiltRemoved
@@ -5800,6 +5916,7 @@ class CollectionController<T> with ChangeListenable {
     _sequence.clear();
 
     super.dispose();
+    close();
   }
 }
 

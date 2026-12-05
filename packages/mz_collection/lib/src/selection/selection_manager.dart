@@ -679,12 +679,30 @@ class SelectionManager with ChangeListenable {
   }) {
     if (totalKeys <= 0) return SelectionState.none;
 
-    final selectedCount = countInTree(
-      root,
-      scope: scope,
-      keysIn: keysIn,
-      childrenOf: childrenOf,
-    );
+    final set = _byScope[scope] ?? const <String>{};
+    final inverted = _inverted.contains(scope);
+    if (set.isEmpty && !inverted) return SelectionState.none;
+
+    var hasSelected = false;
+    var hasUnselected = false;
+    var selectedCount = 0;
+
+    final stack = <String>[root];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      for (final k in keysIn(node)) {
+        if (set.contains(k) != inverted) {
+          hasSelected = true;
+          selectedCount++;
+        } else {
+          hasUnselected = true;
+        }
+        if (hasSelected && hasUnselected) {
+          return SelectionState.partial;
+        }
+      }
+      childrenOf(node).forEach(stack.add);
+    }
 
     if (selectedCount == 0) return SelectionState.none;
     if (selectedCount >= totalKeys) return SelectionState.all;
@@ -698,19 +716,58 @@ class SelectionManager with ChangeListenable {
   @override
   void dispose() {
     _byScope.clear();
+    _inverted.clear();
     super.dispose();
   }
 
   @override
   String toString() {
-    final scopeCount = _byScope.length;
-    final totalCount = count;
-    return 'SelectionManager(scopes: $scopeCount, selected: $totalCount)';
+    if (_inverted.isEmpty) {
+      return 'SelectionManager(scopes: ${_byScope.length}, selected: $count)';
+    }
+    final scopeCount = scopes.length;
+    return 'SelectionManager(scopes: $scopeCount, '
+        'inverted: ${_inverted.length})';
   }
 
   // ===========================================================================
   // State Serialization
   // ===========================================================================
+
+  /// Removes a single retired entity [key] from every scope, preserving other
+  /// selections.
+  void removeKey(String key, {bool notify = true}) {
+    ensureActive();
+    if (_byScope.isEmpty) return;
+
+    var changed = false;
+    var hasEmptyScope = false;
+    Object? firstEmptyScope;
+    List<Object?>? extraEmptyScopes;
+
+    _byScope.forEach((scope, selected) {
+      if (selected.remove(key)) {
+        changed = true;
+        if (selected.isEmpty) {
+          if (!hasEmptyScope) {
+            hasEmptyScope = true;
+            firstEmptyScope = scope;
+          } else {
+            (extraEmptyScopes ??= <Object?>[]).add(scope);
+          }
+        }
+      }
+    });
+
+    if (hasEmptyScope) {
+      _byScope.remove(firstEmptyScope);
+      if (extraEmptyScopes case final extra?) {
+        extra.forEach(_byScope.remove);
+      }
+    }
+
+    if (changed) _changed(null, notify: notify);
+  }
 
   /// Removes retired entity keys from every scope, preserving other selections.
   void removeKeys(Iterable<String> keys, {bool notify = true}) {

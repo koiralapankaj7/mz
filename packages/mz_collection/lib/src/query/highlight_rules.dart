@@ -49,7 +49,7 @@ sealed class HighlightCondition {
   /// The value is below the field's average.
   const factory HighlightCondition.belowAverage() = AverageCondition.below;
 
-  /// The condition [json] ([toJson] output, or mz_table's highlight
+  /// The condition [json] ([toJson] output, or legacy highlight
   /// condition JSON) describes, or null when it does not read; [names]
   /// as for [ValueFilter.fromJson].
   static HighlightCondition? fromJson(
@@ -206,7 +206,7 @@ final class HighlightRule<S> {
   /// When the rule applies.
   final HighlightCondition condition;
 
-  /// How a cell that meets it looks (an `MzCellStyle`, say).
+  /// How a cell that meets it looks (a cell style object, say).
   final S style;
 
   /// Whether the rule styles every cell of the row.
@@ -274,7 +274,9 @@ class HighlightRules<T, S> with ChangeListenable {
   }) : _rows = rows,
        _collection = null,
        _initial = List.unmodifiable(rules),
-       _rules = List.unmodifiable(rules);
+       _rules = List.unmodifiable(rules) {
+    _indexRules();
+  }
 
   /// Rules over [collection]'s shown items that follow its changes;
   /// [dispose] stops following.
@@ -289,6 +291,7 @@ class HighlightRules<T, S> with ChangeListenable {
        _serial = collection.changeSerial,
        _initial = List.unmodifiable(rules),
        _rules = List.unmodifiable(rules) {
+    _indexRules();
     collection.addChangeListener(_catchUp);
   }
 
@@ -311,17 +314,54 @@ class HighlightRules<T, S> with ChangeListenable {
   /// The statistics of each field a rule reads them for.
   final _stats = HashMap<Object, _FieldStats>();
 
+  /// Enabled rules grouped by field (each list includes row rules in priority
+  /// order), plus enabled row rules alone for fields without field rules.
+  final _rulesByField = HashMap<Object, List<HighlightRule<S>>>();
+  List<HighlightRule<S>> _rowRules = const [];
+  Set<Object?> _activeFields = const {};
+
   /// The rules in priority order, the first with the highest priority.
   List<HighlightRule<S>> get rules => _rules;
+
+  /// The fields referenced by enabled rules.
+  Set<Object?> get activeFields => _activeFields;
+
+  /// Whether any enabled rule applies to whole rows.
+  bool get hasRowRules => _rowRules.isNotEmpty;
 
   /// Replaces the rules; notifies when they differ.
   set rules(List<HighlightRule<S>> value) {
     ensureActive();
     if (_listEquals(value, _rules)) return;
     _rules = List.unmodifiable(value);
+    _indexRules();
     _stats.clear();
     _rowItem = _noItem;
     notifyChanged();
+  }
+
+  void _indexRules() {
+    final rowRules = <HighlightRule<S>>[];
+    final fields = <Object?>{};
+    final fieldOnlyFields = <Object>{};
+    for (final rule in _rules) {
+      if (!rule.enabled) continue;
+      if (rule.field != null) fields.add(rule.field);
+      if (rule._row) {
+        rowRules.add(rule);
+      } else {
+        fieldOnlyFields.add(rule.field!);
+      }
+    }
+    _rowRules = rowRules.isEmpty ? const [] : List.unmodifiable(rowRules);
+    _activeFields = fields.isEmpty ? const {} : Set.unmodifiable(fields);
+    _rulesByField.clear();
+    for (final field in fieldOnlyFields) {
+      _rulesByField[field] = [
+        for (final rule in _rules)
+          if (rule.enabled && rule._styles(field)) rule,
+      ];
+    }
   }
 
   /// Adds [rule] with the lowest priority.
@@ -355,8 +395,10 @@ class HighlightRules<T, S> with ChangeListenable {
   /// Works the statistics out again when next needed, after the rows
   /// changed (not needed over a collection).
   void refresh() {
+    ensureActive();
     _stats.clear();
     _rowItem = _noItem;
+    notifyChanged();
   }
 
   static const Object _noItem = Object();
@@ -381,11 +423,12 @@ class HighlightRules<T, S> with ChangeListenable {
   /// order, up to the first that meets it with [HighlightRule.stopIfTrue].
   List<HighlightRule<S>> rulesAt(T item, Object field) {
     _catchUpIfBehind();
+    final candidates = _rulesByField[field] ?? _rowRules;
+    if (candidates.isEmpty) return const [];
     List<HighlightRule<S>>? out;
-    for (final rule in _rules) {
-      if (!rule.enabled || !rule._styles(field) || !_meetsInRow(rule, item)) {
-        continue;
-      }
+    for (var i = 0; i < candidates.length; i++) {
+      final rule = candidates[i];
+      if (!_meetsInRow(rule, item)) continue;
       (out ??= []).add(rule);
       if (rule.stopIfTrue) break;
     }
@@ -410,11 +453,20 @@ class HighlightRules<T, S> with ChangeListenable {
   /// The rules as JSON, with each style through [styleToJson]. Fields
   /// must be strings or integers, and conditions must have JSON: other
   /// rules are left out.
-  List<Map<String, Object?>> toJson(Object? Function(S style) styleToJson) => [
-    for (final rule in _rules) ?_ruleToJson(rule, styleToJson),
+  List<Map<String, Object?>> toJson(Object? Function(S style) styleToJson) =>
+      rulesToJson(_rules, styleToJson: styleToJson);
+
+  /// [rules] as JSON, with each style through [styleToJson]. Fields
+  /// must be strings or integers, and conditions must have JSON: other
+  /// rules are left out.
+  static List<Map<String, Object?>> rulesToJson<S>(
+    List<HighlightRule<S>> rules, {
+    required Object? Function(S style) styleToJson,
+  }) => [
+    for (final rule in rules) ?_ruleToJson(rule, styleToJson),
   ];
 
-  /// The rules of [json] ([toJson] output, or mz_table's highlight rules
+  /// The rules of [json] ([toJson] output, or legacy highlight rules
   /// JSON), with each style through [styleFromJson] and named tests from
   /// [names]; a rule that does not read is left out.
   static List<HighlightRule<S>> rulesFromJson<S>(
@@ -430,11 +482,14 @@ class HighlightRules<T, S> with ChangeListenable {
 
   @override
   void dispose() {
+    if (!isDisposed) {
+      close();
+      return;
+    }
     if (_disposed) return;
     _disposed = true;
     _collection?.removeChangeListener(_catchUp);
     _stats.clear();
-    close();
     super.dispose();
   }
 
@@ -451,10 +506,9 @@ class HighlightRules<T, S> with ChangeListenable {
         if (value is! DateTime) return false;
         final now = (today ?? DateTime.now)();
         final day = calendarDay(value);
-        final first = calendarDay(DateTime(now.year, now.month, now.day));
-        final (from, to) = days >= 0
-            ? (first, first + days)
-            : (first + days, first);
+        final first = civilDayNumber(now.year, now.month, now.day);
+        final from = days >= 0 ? first : first + days;
+        final to = days >= 0 ? first + days : first;
         return day >= from && day <= to;
       case RankCondition(:final top, :final count, :final percent):
         final number = _number(value);

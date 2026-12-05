@@ -707,37 +707,44 @@ final class AggregateTally<T> {
   /// Takes [item] in.
   void add(T item) {
     _length++;
-    _follow((accumulator) {
-      accumulator.add(item);
-      return true;
-    });
+    _result = null;
+    for (var i = 0; i < _aggregations.length; i++) {
+      if (_stale[i]) continue;
+      final accumulator = _accumulators[i];
+      if (accumulator == null) {
+        _stale[i] = true;
+        _anyStale = true;
+      } else {
+        accumulator.add(item);
+      }
+    }
   }
 
   /// Takes [item], held before, out.
   void remove(T item) {
     _length--;
-    _follow((accumulator) => accumulator.remove(item));
-  }
-
-  /// Replaces [previous] by [item].
-  void replace(T previous, T item) {
-    _follow((accumulator) {
-      if (!accumulator.remove(previous)) return false;
-      accumulator.add(item);
-      return true;
-    });
-  }
-
-  /// Applies [change] to each accumulator; an aggregation without one, or
-  /// whose accumulator cannot follow, is computed again when next read.
-  void _follow(bool Function(AggregateAccumulator<T, dynamic>) change) {
     _result = null;
     for (var i = 0; i < _aggregations.length; i++) {
       if (_stale[i]) continue;
       final accumulator = _accumulators[i];
-      if (accumulator == null || !change(accumulator)) {
+      if (accumulator == null || !accumulator.remove(item)) {
         _stale[i] = true;
         _anyStale = true;
+      }
+    }
+  }
+
+  /// Replaces [previous] by [item].
+  void replace(T previous, T item) {
+    _result = null;
+    for (var i = 0; i < _aggregations.length; i++) {
+      if (_stale[i]) continue;
+      final accumulator = _accumulators[i];
+      if (accumulator == null || !accumulator.remove(previous)) {
+        _stale[i] = true;
+        _anyStale = true;
+      } else {
+        accumulator.add(item);
       }
     }
   }
@@ -883,13 +890,17 @@ class AggregateResult {
 /// });
 /// ```
 ///
-/// ## With Hierarchical Groups
+/// ## With Grouped Collections
 ///
-/// The manager supports recursive aggregation for nested groups:
+/// Pass the manager to a `CollectionProjection` to compute and keep
+/// per-section aggregates automatically as items change:
 ///
 /// ```dart
-/// // Aggregates bubble up from leaves to root
-/// final hierarchicalResults = manager.aggregateHierarchy(rootNode);
+/// final projection = CollectionProjection<Task>(
+///   controller: controller,
+///   aggregations: manager,
+/// );
+/// final sectionAggregates = projection.aggregatesAt(0);
 /// ```
 /// {@endtemplate}
 class AggregationManager<T> with ChangeListenable {
@@ -944,9 +955,12 @@ class AggregationManager<T> with ChangeListenable {
   /// Adds multiple aggregations to the manager.
   void addAll(Iterable<Aggregation<T, dynamic>> aggregations) {
     ensureActive();
+    var added = false;
     for (final agg in aggregations) {
       _aggregations[agg.id] = agg;
+      added = true;
     }
+    if (!added) return;
     _version++;
     notifyChanged();
   }
@@ -962,18 +976,23 @@ class AggregationManager<T> with ChangeListenable {
     Iterable<String> remove = const [],
   }) {
     ensureActive();
-    var changed = false;
-    for (final id in remove) {
-      if (_aggregations.remove(id) != null) changed = true;
-    }
-    for (final agg in add) {
-      if (!identical(_aggregations[agg.id], agg)) {
-        _aggregations[agg.id] = agg;
-        changed = true;
+    return applyConfigured(() {
+      var changed = false;
+      for (final id in remove) {
+        if (_aggregations.remove(id) != null) changed = true;
       }
-    }
-    if (changed) _version++;
-    return changed;
+      for (final agg in add) {
+        if (!identical(_aggregations[agg.id], agg)) {
+          _aggregations[agg.id] = agg;
+          changed = true;
+        }
+      }
+      if (changed) {
+        _version++;
+        notifyChanged();
+      }
+      return changed;
+    });
   }
 
   /// Removes an aggregation by [id].
@@ -1047,7 +1066,8 @@ class AggregationManager<T> with ChangeListenable {
   R? computeOne<R>(String id, List<T> items) {
     final agg = _aggregations[id];
     if (agg == null) return null;
-    return agg.compute(items) as R?;
+    final value = agg.compute(items);
+    return value is R ? value : null;
   }
 
   @override

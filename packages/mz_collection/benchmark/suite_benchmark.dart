@@ -695,6 +695,249 @@ Future<void> main() async {
     store.dispose();
   }
 
+  // ==================== 11. Interactive 120 FPS Benchmarks =================
+  {
+    // group_expand_collapse_100k & sort_toggle_dir_grouped_100k &
+    // projection_viewport_frame_100k & remove_small_batch_100k
+    final gm = GroupManager<_Row>(
+      options: [GroupOption<_Row, int>(id: 'g', valueBuilder: (r) => r.group)],
+    );
+    final sm = SortManager<_Row>(
+      options: [
+        ValueSortOption<_Row, int>(
+          id: 'amount',
+          sortIdentifier: (r) => r.amount,
+        ),
+      ],
+    );
+    final c = CollectionController<_Row>(
+      keyOf: (r) => r.id,
+      group: gm,
+      sort: sm,
+    )..addAll(rows100k);
+    final proj = CollectionProjection<_Row>(controller: c);
+    final groupId = proj.headerIdAt(0)!;
+
+    results.add(
+      _runSync('group_expand_collapse_100k', 2, (_) {
+        proj
+          ..collapse(groupId)
+          ..expand(groupId);
+        _sink += proj.totalSlots;
+      }),
+    );
+
+    var asc = true;
+    results
+      ..add(
+        _runSync('sort_toggle_dir_grouped_100k', 1, (_) {
+          asc = !asc;
+          sm.setSortOrder(asc ? SortOrder.ascending : SortOrder.descending);
+          _sink += proj.totalSlots;
+        }),
+      )
+      ..add(
+        _runSync('projection_viewport_frame_100k', 1, (_) {
+          var acc = 0;
+          const start = 50000;
+          const end = start + 100;
+          for (var i = start; i < end; i++) {
+            final kind = proj.slotKindAt(i);
+            switch (kind) {
+              case ProjectionSlotKind.item:
+                acc += proj.getItem(i)?.amount ?? 0;
+              case ProjectionSlotKind.header:
+                acc += proj.headerAt(i)?.itemCount ?? 0;
+              case ProjectionSlotKind.loadMore:
+                acc += 1;
+            }
+            acc += proj.sectionHeaderIndexAt(i) + proj.sectionEndIndexAt(i);
+          }
+          _sink += acc;
+        }),
+      );
+
+    // Isolated remove_small_batch_100k (10 keys from 100k)
+    {
+      final batchKeys = List<String>.generate(10, (i) => '${20000 + i}');
+      final batchRows = [for (final k in batchKeys) c[k]!];
+      for (var i = 0; i < _warmupRuns; i++) {
+        c
+          ..removeAll(batchKeys)
+          ..addAll(batchRows);
+      }
+      final samplesNs = <double>[];
+      final sw = Stopwatch();
+      for (var i = 0; i < _measuredRuns; i++) {
+        sw
+          ..reset()
+          ..start();
+        final removed = c.removeAll(batchKeys);
+        sw.stop();
+        samplesNs.add(sw.elapsedMicroseconds * 1000.0);
+        _sink += removed.length + proj.totalSlots;
+        c.addAll(batchRows);
+      }
+      samplesNs.sort();
+      final med = samplesNs[_measuredRuns ~/ 2];
+      results.add(
+        _BenchResult(
+          'remove_small_batch_100k',
+          med,
+          med > 0 ? 1e9 / med : double.infinity,
+        ),
+      );
+    }
+
+    proj.dispose();
+    c.dispose();
+    gm.close();
+    sm.close();
+  }
+
+  // filter_search_100k, filter_fuzzy_100k, filter_multi_and_100k
+  {
+    final search = SearchFilter<_Row>(
+      valuesRetriever: (r) => [r.name],
+    );
+    final fm = FilterManager<_Row>(filters: [search]);
+    final c = CollectionController<_Row>(keyOf: (r) => r.id, filter: fm)
+      ..addAll(rows100k);
+    var toggle = false;
+    results.add(
+      _runSync('filter_search_100k', 1, (_) {
+        toggle = !toggle;
+        search.setAll(toggle ? const ['item_12'] : const ['item_34']);
+        _sink += c.length;
+      }),
+    );
+    c.dispose();
+    fm.close();
+  }
+
+  {
+    final fuzzy = FuzzySearchFilter<_Row>(
+      valuesRetriever: (r) => [r.name],
+      maxDistance: 1,
+    );
+    final fm = FilterManager<_Row>(filters: [fuzzy]);
+    final c = CollectionController<_Row>(keyOf: (r) => r.id, filter: fm)
+      ..addAll(rows100k);
+    var toggle = false;
+    results.add(
+      _runSync('filter_fuzzy_100k', 1, (_) {
+        toggle = !toggle;
+        fuzzy.setAll(toggle ? const ['itm_12'] : const ['itm_34']);
+        _sink += c.length;
+      }),
+    );
+    c.dispose();
+    fm.close();
+  }
+
+  {
+    final fGroup = Filter<_Row, int>(
+      id: 'group',
+      test: (r, v) => r.group == v,
+    );
+    final fSub = Filter<_Row, int>(
+      id: 'sub',
+      test: (r, v) => r.subGroup == v,
+    );
+    final fAmt = Filter<_Row, int>(
+      id: 'amt',
+      test: (r, v) => r.amount >= v,
+      singleSelect: true,
+    );
+    final fm = FilterManager<_Row>(filters: [fGroup, fSub, fAmt]);
+    final c = CollectionController<_Row>(keyOf: (r) => r.id, filter: fm)
+      ..addAll(rows100k);
+    fGroup.setAll([0, 1, 2, 3, 4]);
+    fSub.setAll([0, 1, 2]);
+    var toggle = false;
+    results.add(
+      _runSync('filter_multi_and_100k', 1, (_) {
+        toggle = !toggle;
+        fAmt.setAll(toggle ? const [25000] : const [50000]);
+        _sink += c.length;
+      }),
+    );
+    c.dispose();
+    fm.close();
+  }
+
+  // cell_search_100k & highlight_rules_frame_100k
+  {
+    final c = CollectionController<_Row>(keyOf: (r) => r.id)..addAll(rows100k);
+    final cellSearch = CellSearch<_Row>.collection(
+      c,
+      textOf: (r, field) => field == 'name' ? r.name : null,
+    );
+    var toggle = false;
+    results.add(
+      _runSync('cell_search_100k', 1, (_) {
+        toggle = !toggle;
+        cellSearch.search(
+          toggle ? 'item_12' : 'item_34',
+          fields: const ['name'],
+        );
+        _sink += cellSearch.count;
+      }),
+    );
+
+    final rules = HighlightRules<_Row, String>.collection(
+      c,
+      valueOf: (r, field) => switch (field) {
+        'amount' => r.amount,
+        'group' => r.group,
+        'name' => r.name,
+        _ => null,
+      },
+      rules: const [
+        HighlightRule<String>(
+          field: 'amount',
+          condition: HighlightCondition.aboveAverage(),
+          style: 'high',
+        ),
+        HighlightRule<String>(
+          field: 'amount',
+          condition: HighlightCondition.value(
+            ValueFilter.compare(ValueOperator.greaterThan, 75000),
+          ),
+          style: 'top',
+        ),
+        HighlightRule<String>(
+          field: 'group',
+          condition: HighlightCondition.value(
+            ValueFilter.compare(ValueOperator.equals, 0),
+          ),
+          style: 'g0',
+          wholeRow: true,
+        ),
+      ],
+    );
+    // Warm up column statistics once (frame render reads cached stats).
+    rules.rulesAt(rows100k[0], 'amount');
+    const fields = ['amount', 'group', 'name'];
+    results.add(
+      _runSync('highlight_rules_frame_100k', 1, (_) {
+        var acc = 0;
+        for (var i = 50000; i < 50100; i++) {
+          final row = rows100k[i];
+          for (final field in fields) {
+            acc += rules.rulesAt(row, field).length;
+          }
+          acc += ((rules.barFraction(row, 'amount') ?? 0) * 100).toInt();
+        }
+        _sink += acc;
+      }),
+    );
+
+    rules.dispose();
+    cellSearch.dispose();
+    c.dispose();
+  }
+
   // Output table
   print(
     '${'Benchmark'.padRight(38)} ${'ns/op'.padLeft(12)} '

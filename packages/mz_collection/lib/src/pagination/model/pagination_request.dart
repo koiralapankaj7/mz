@@ -1,6 +1,6 @@
 part of '../../../pagination.dart';
 
-/// Framework-independent input read by the recovered paginator.
+/// Framework-independent request input read by a paginator.
 abstract interface class PaginationRequest {
   /// The edge being loaded.
   PaginationEdge get edge;

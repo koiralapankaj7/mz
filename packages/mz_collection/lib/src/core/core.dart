@@ -135,10 +135,11 @@ typedef ValueListener<T> = void Function(T value);
 /// {@template mz_collection.listenable}
 /// A mixin that provides change notification capabilities without Flutter.
 ///
-/// This is a pure Dart implementation that uses different method names
-/// than Flutter's `ChangeNotifier`, allowing classes to extend both
-/// if needed. Users can override [notifyChanged] to redirect notifications
-/// to their preferred system (e.g., `ChangeNotifier.notifyListeners()`).
+/// This is a pure Dart implementation of `Listenable` (`addListener` /
+/// `removeListener`) that also provides [addChangeListener],
+/// [removeChangeListener], and [notifyChanged]. Override [notifyChanged] to
+/// forward notifications to another system (e.g.,
+/// `ChangeNotifier.notifyListeners()`).
 ///
 /// ## Architecture
 ///
@@ -333,19 +334,19 @@ mixin ChangeListenable implements listen.Listenable {
   bool get hasListeners => _listeners.isNotEmpty;
 
   /// {@template mz_collection.listenable_dispose}
-  /// Disposes this object by clearing all listeners.
+  /// Detaches all current listeners without permanently closing this object.
   ///
-  /// Current listeners are detached; legacy callers may register and reuse.
-  /// Use close for terminal ownership and rejected future registrations.
+  /// Use [close] for terminal cleanup that rejects subsequent writes and
+  /// listener registrations.
   /// {@endtemplate}
   void dispose() {
     _listeners.clear();
   }
 
-  /// Permanently closes admission and releases resources through dispose.
+  /// Permanently closes this object and releases resources via [dispose].
   ///
-  /// Legacy dispose remains reusable for existing manager callers. New owned
-  /// services use close for terminal cleanup; removals/reads remain permitted.
+  /// Subsequent writes and listener registrations throw a [StateError];
+  /// listener removals and reads remain permitted.
   void close() {
     if (_lifecycle.closed) return;
     _lifecycle.closed = true;

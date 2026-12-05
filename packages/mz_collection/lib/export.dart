@@ -1,10 +1,9 @@
 /// Export writers: a grid of cells ([ExportGrid]) as CSV, TSV, HTML or an
 /// Excel workbook (`.xlsx`).
 ///
-/// Pure Dart: it imports only `meta` and the Dart SDK, never the
-/// collection code (`python3 tool/workspace.py check` enforces this). The
-/// writers know nothing of tables: the view builds the grid (which
-/// columns, their titles and texts, group and total rows).
+/// Pure Dart with no dependency on the collection controller. The writers
+/// know nothing of tables: the view builds the grid (which columns, their
+/// titles and texts, group and total rows).
 library;
 
 import 'dart:convert' show HtmlEscape, utf8;

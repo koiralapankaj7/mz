@@ -847,14 +847,10 @@ class LinkManager with ChangeListenable {
 
   @override
   void dispose() {
-    if (isDisposed) {
-      _links.clear();
-      _outgoing.clear();
-      _incoming.clear();
-      _byType.clear();
-    } else {
-      clear();
-    }
+    _links.clear();
+    _outgoing.clear();
+    _incoming.clear();
+    _byType.clear();
     super.dispose();
   }
 

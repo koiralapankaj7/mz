@@ -1,4 +1,4 @@
-/// Shared pagination contracts extracted from the development implementation.
+/// Shared pagination tokens, edge states, and response types.
 library;
 
 export '../../pagination.dart'

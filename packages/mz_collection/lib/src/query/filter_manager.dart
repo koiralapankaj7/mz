@@ -1028,7 +1028,12 @@ class FilterAnd<T> extends FilterExpression<T> {
   final List<FilterExpression<T>> expressions;
 
   @override
-  bool apply(T item) => expressions.every((e) => e.apply(item));
+  bool apply(T item) {
+    for (var i = 0; i < expressions.length; i++) {
+      if (!expressions[i].apply(item)) return false;
+    }
+    return true;
+  }
 
   @override
   String toString() => 'FilterAnd(${expressions.length})';
@@ -1066,7 +1071,12 @@ class FilterOr<T> extends FilterExpression<T> {
   final List<FilterExpression<T>> expressions;
 
   @override
-  bool apply(T item) => expressions.any((e) => e.apply(item));
+  bool apply(T item) {
+    for (var i = 0; i < expressions.length; i++) {
+      if (expressions[i].apply(item)) return true;
+    }
+    return false;
+  }
 
   @override
   String toString() => 'FilterOr(${expressions.length})';
@@ -1352,8 +1362,7 @@ class SearchFilter<T> extends Filter<T, String> {
   /// - [TransformSource.combined]: Both client and server filtering
   ///
   /// With [matchEmptyValues], items with no searchable text match every
-  /// query (the legacy `LocalSearch` behaviour); otherwise they match only
-  /// an empty query.
+  /// query; otherwise they match only an empty query.
   SearchFilter({
     required ValuesRetriever<T> valuesRetriever,
     super.id = 'search',
@@ -1401,12 +1410,25 @@ class SearchFilter<T> extends Filter<T, String> {
   static FilterPredicate<T, String> _createSearchTest<T>(
     ValuesRetriever<T> valuesRetriever, {
     required bool matchEmptyValues,
-  }) =>
-      (item, query) => matches(
+  }) {
+    String? cachedRawQuery;
+    var queryLower = '';
+    var queryIsAscii = true;
+    return (item, query) {
+      if (query.isEmpty) return true;
+      if (!identical(query, cachedRawQuery) && query != cachedRawQuery) {
+        cachedRawQuery = query;
+        queryLower = query.toLowerCase();
+        queryIsAscii = _isAscii(queryLower);
+      }
+      return _matchesPrepared(
         valuesRetriever(item),
-        query,
+        queryLower,
+        queryIsAscii: queryIsAscii,
         matchEmptyValues: matchEmptyValues,
       );
+    };
+  }
 
   /// Whether any of [values] contains [query], ignoring case; an empty
   /// query matches everything, and with [matchEmptyValues] so do items
@@ -1418,9 +1440,92 @@ class SearchFilter<T> extends Filter<T, String> {
   }) {
     if (query.isEmpty) return true;
     final queryLower = query.toLowerCase();
-    final texts = values.whereType<String>();
-    if (matchEmptyValues && texts.isEmpty) return true;
-    return texts.any((value) => value.toLowerCase().contains(queryLower));
+    return _matchesPrepared(
+      values,
+      queryLower,
+      queryIsAscii: _isAscii(queryLower),
+      matchEmptyValues: matchEmptyValues,
+    );
+  }
+
+  static bool _matchesPrepared(
+    Iterable<String?> values,
+    String queryLower, {
+    required bool queryIsAscii,
+    required bool matchEmptyValues,
+  }) {
+    var hasAnyString = false;
+    if (values is List<String?>) {
+      for (var i = 0; i < values.length; i++) {
+        final value = values[i];
+        if (value == null) continue;
+        hasAnyString = true;
+        if (_containsIgnoreCase(
+          value,
+          queryLower,
+          queryIsAscii: queryIsAscii,
+        )) {
+          return true;
+        }
+      }
+    } else {
+      for (final value in values) {
+        if (value == null) continue;
+        hasAnyString = true;
+        if (_containsIgnoreCase(
+          value,
+          queryLower,
+          queryIsAscii: queryIsAscii,
+        )) {
+          return true;
+        }
+      }
+    }
+    return matchEmptyValues && !hasAnyString;
+  }
+
+  static bool _isAscii(String text) {
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) >= 0x80) return false;
+    }
+    return true;
+  }
+
+  static bool _containsIgnoreCase(
+    String haystack,
+    String needleLower, {
+    required bool queryIsAscii,
+  }) {
+    final needleLen = needleLower.length;
+    if (needleLen == 0) return true;
+    if (!queryIsAscii) return haystack.toLowerCase().contains(needleLower);
+    final haystackLen = haystack.length;
+    if (haystackLen < needleLen) {
+      for (var i = 0; i < haystackLen; i++) {
+        if (haystack.codeUnitAt(i) >= 0x80) {
+          return haystack.toLowerCase().contains(needleLower);
+        }
+      }
+      return false;
+    }
+    final first = needleLower.codeUnitAt(0);
+    final lastStart = haystackLen - needleLen;
+    for (var i = 0; i < haystackLen; i++) {
+      var c = haystack.codeUnitAt(i);
+      if (c >= 0x80) return haystack.toLowerCase().contains(needleLower);
+      if (i > lastStart) continue;
+      if (c >= 0x41 && c <= 0x5A) c |= 0x20;
+      if (c != first) continue;
+      var j = 1;
+      for (; j < needleLen; j++) {
+        var hc = haystack.codeUnitAt(i + j);
+        if (hc >= 0x80) return haystack.toLowerCase().contains(needleLower);
+        if (hc >= 0x41 && hc <= 0x5A) hc |= 0x20;
+        if (hc != needleLower.codeUnitAt(j)) break;
+      }
+      if (j == needleLen) return true;
+    }
+    return false;
   }
 
   /// Whether [item]'s text values contain [query], as [matches] decides; a
@@ -1683,9 +1788,16 @@ class FilterManager<T> with ChangeListenable {
   /// Returns true if a filter with the given [id] exists in this manager.
   bool contains(String id) => _filters.containsKey(id);
 
+  bool _batching = false;
+  bool _batchDirty = false;
+
   void _onFilterChanged(Filter<T, dynamic> filter) {
     _cachedDefaultExpression = null; // Invalidate cache
     onChanged?.call(filter);
+    if (_batching) {
+      _batchDirty = true;
+      return;
+    }
     notifyChanged();
   }
 
@@ -1717,6 +1829,7 @@ class FilterManager<T> with ChangeListenable {
   /// Equivalent to calling [add] for each filter, but only notifies
   /// listeners once at the end.
   void addAll(Iterable<Filter<T, dynamic>> filters) {
+    ensureActive();
     for (final filter in filters) {
       final oldListener = _filterListeners[filter.id];
       if (oldListener != null) {
@@ -1760,8 +1873,18 @@ class FilterManager<T> with ChangeListenable {
   /// {@endtemplate}
   void clear() {
     ensureActive();
-    for (final filter in _filters.values) {
-      filter.clear();
+    _batching = true;
+    _batchDirty = false;
+    try {
+      for (final filter in _filters.values) {
+        filter.clear();
+      }
+    } finally {
+      _batching = false;
+    }
+    if (_batchDirty) {
+      _batchDirty = false;
+      notifyChanged();
     }
   }
 
@@ -1770,6 +1893,7 @@ class FilterManager<T> with ChangeListenable {
   /// Unlike [clear], this removes the filter instances themselves.
   /// Listeners are removed from all filters before removal.
   void clearAll() {
+    ensureActive();
     for (final entry in _filters.entries) {
       final listener = _filterListeners[entry.key];
       if (listener != null) {

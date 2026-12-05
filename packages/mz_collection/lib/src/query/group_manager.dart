@@ -214,6 +214,13 @@ import 'sort_manager.dart' show SortOption, SortOrder;
 /// {@endtemplate}
 typedef GroupByString<T> = GroupOption<T, String>;
 
+/// {@template mz_collection.group_by_num}
+/// A [GroupOption] that groups items by a [num] value.
+///
+/// Used for grouping by general numeric values (either [int] or [double]).
+/// {@endtemplate}
+typedef GroupByNum<T> = GroupOption<T, num>;
+
 /// {@template mz_collection.group_by_int}
 /// A [GroupOption] that groups items by an [int] value.
 ///
@@ -1198,6 +1205,7 @@ class GroupManager<T> with ChangeListenable {
   /// // Only ONE rebuild instead of two!
   /// ```
   void reorder(Map<String, int> orders) {
+    ensureActive();
     if (orders.isEmpty) return;
 
     var changed = false;

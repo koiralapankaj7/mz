@@ -168,8 +168,11 @@ class CellSearch<T> with ChangeListenable {
   /// a cell that did not match may match now.
   bool _forgotten = false;
 
-  /// The current cell, by key and field.
-  (String, Object)? _current;
+  /// The current cell, by key and field, and its cached index in [_matches].
+  String? _currentKey;
+  Object? _currentField;
+  static const int _unknownIndex = -2;
+  int _currentIndex = -1;
 
   /// The last query.
   String get query => _query;
@@ -219,14 +222,21 @@ class CellSearch<T> with ChangeListenable {
 
   /// The place of [current] in [matches], or -1.
   int get currentIndex {
-    final cell = _current;
-    if (cell == null || !isMatch(cell.$1, cell.$2)) return -1;
-    final all = matches as _MatchList;
-    final field = _fieldIndex[cell.$2]!;
+    final key = _currentKey;
+    final field = _currentField;
+    if (key == null || field == null) return -1;
+    _catchUpIfBehind();
+    if (_stale) _reorder();
+    if (_currentIndex != _unknownIndex) return _currentIndex;
+    if (!isMatch(key, field)) return _currentIndex = -1;
+    final all = _matches;
+    final fieldPlace = _fieldIndex[field]!;
     for (var i = 0; i < all.length; i++) {
-      if (all.keys[i] == cell.$1 && all.fieldAt(i) == field) return i;
+      if (all.keys[i] == key && all.fieldAt(i) == fieldPlace) {
+        return _currentIndex = i;
+      }
     }
-    return -1;
+    return _currentIndex = -1;
   }
 
   /// Searches [fields] of the rows for [query], keeping at most [limit]
@@ -278,7 +288,9 @@ class CellSearch<T> with ChangeListenable {
     _wholeWord = wholeWord;
     _regex = regex;
     _limit = limit;
-    _current = null;
+    _currentKey = null;
+    _currentField = null;
+    _currentIndex = -1;
     if (same && reuse) {
       notifyChanged();
       return;
@@ -337,7 +349,9 @@ class CellSearch<T> with ChangeListenable {
     _query = '';
     _matcher = null;
     _patternError = null;
-    _current = null;
+    _currentKey = null;
+    _currentField = null;
+    _currentIndex = -1;
     _clearMatches();
     notifyChanged();
   }
@@ -358,7 +372,9 @@ class CellSearch<T> with ChangeListenable {
         ? (delta > 0 ? 0 : all.length - 1)
         : (at + delta) % all.length;
     final match = all[index];
-    _current = (match.key, match.field);
+    _currentKey = match.key;
+    _currentField = match.field;
+    _currentIndex = index;
     notifyChanged();
     return match;
   }
@@ -373,7 +389,7 @@ class CellSearch<T> with ChangeListenable {
 
   /// Whether that cell is the [current] match.
   bool isCurrent(String key, Object field) =>
-      _current == (key, field) && isMatch(key, field);
+      _currentKey == key && _currentField == field && isMatch(key, field);
 
   /// Where the last query matches in [text], in order; empty without a
   /// query.
@@ -383,6 +399,10 @@ class CellSearch<T> with ChangeListenable {
 
   @override
   void dispose() {
+    if (!isDisposed) {
+      close();
+      return;
+    }
     if (_disposed) return;
     _disposed = true;
     _collection?.removeChangeListener(_catchUp);
@@ -396,7 +416,6 @@ class CellSearch<T> with ChangeListenable {
     _rawColumns = _foldedColumns = const [];
     _shown = const [];
     _clearMatches();
-    close();
     super.dispose();
   }
 
@@ -447,6 +466,7 @@ class CellSearch<T> with ChangeListenable {
     _truncated = false;
     _matches = _MatchList.empty;
     _stale = false;
+    _currentIndex = _unknownIndex;
   }
 
   bool _hit(int bit) => _hits[bit >> 5] & (1 << (bit & 31)) != 0;
@@ -645,11 +665,13 @@ class CellSearch<T> with ChangeListenable {
     }
     _count = cells.length;
     _matches = _MatchList(_fields, shown, cells, keys);
+    _currentIndex = _unknownIndex;
   }
 
   /// Lists the matches again in row order, after the rows moved.
   void _reorder() {
     _stale = false;
+    _currentIndex = _unknownIndex;
     if (_count == 0) {
       _matches = _MatchList.empty;
       return;
@@ -794,7 +816,10 @@ class CellSearch<T> with ChangeListenable {
         if (_rowOf[key] case final row?) _freeRow(row);
       }
     }
-    if (changed || moved) _stale = true;
+    if (changed || moved) {
+      _stale = true;
+      _currentIndex = _unknownIndex;
+    }
     return changed || moved;
   }
 }

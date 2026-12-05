@@ -1567,6 +1567,7 @@ class SortManager<T> with ChangeListenable {
     Iterable<SortOption<T, dynamic>?>? options, {
     bool silent = false,
   }) {
+    ensureActive();
     if (options == null) return;
     for (final option in options.nonNulls) {
       if (option.id == current?.id) {
@@ -2551,9 +2552,7 @@ int compareSortValues(
   // Strings first: the most common sort value, and the cheapest test on
   // the web (a JavaScript string needs no interface check).
   if (a is String && b is String) {
-    return caseSensitive
-        ? a.compareTo(b)
-        : a.toLowerCase().compareTo(b.toLowerCase());
+    return caseSensitive ? a.compareTo(b) : _compareAsciiIgnoreCase(a, b);
   }
   if (a is num && b is num) return a.compareTo(b);
   // Dates: the most common other sort value.
@@ -2563,6 +2562,27 @@ int compareSortValues(
     return a.compareTo(b);
   }
   return _compareMixedSortValues(a, b, nullsLast, caseSensitive);
+}
+
+/// Compares two strings ignoring ASCII case without allocating lowercased
+/// copies; falls back to [String.toLowerCase] when either string has a
+/// non-ASCII code unit.
+int _compareAsciiIgnoreCase(String a, String b) {
+  final aLen = a.length;
+  final bLen = b.length;
+  final minLen = aLen < bLen ? aLen : bLen;
+  for (var i = 0; i < minLen; i++) {
+    var ca = a.codeUnitAt(i);
+    var cb = b.codeUnitAt(i);
+    if (ca >= 0x80 || cb >= 0x80) {
+      return a.toLowerCase().compareTo(b.toLowerCase());
+    }
+    if (ca >= 0x41 && ca <= 0x5A) ca |= 0x20;
+    if (cb >= 0x41 && cb <= 0x5A) cb |= 0x20;
+    if (ca != cb) return ca < cb ? -1 : 1;
+  }
+  if (aLen == bLen) return 0;
+  return aLen < bLen ? -1 : 1;
 }
 
 /// [compareSortValues] for the other pairs: lists, and values of different
@@ -2687,6 +2707,11 @@ typedef SortByInt<T> = SortOption<T, int>;
 /// Type alias for sorting by double values.
 /// {@endtemplate}
 typedef SortByDouble<T> = SortOption<T, double>;
+
+/// {@template mz_collection.sort_by_bool}
+/// Type alias for sorting by bool values.
+/// {@endtemplate}
+typedef SortByBool<T> = SortOption<T, bool>;
 
 /// {@template mz_collection.sort_by_date}
 /// Type alias for sorting by DateTime values.

@@ -1,9 +1,8 @@
-/// Recovered standalone pagination over direct caller domain objects.
+/// Standalone pagination over direct caller domain objects.
 ///
-/// The request engine behind `mz_collection.dart`'s paging. It imports only
-/// `listen`, `meta`, `ChangeListenable` and the Dart SDK, never the collection
-/// code (`python3 tool/workspace.py check` enforces this), so it can be split
-/// into its own package again.
+/// Provides the request engine, edge state tracking, and page store used by
+/// `mz_collection.dart`'s paging, usable independently of the collection
+/// controller.
 library;
 
 import 'dart:async';

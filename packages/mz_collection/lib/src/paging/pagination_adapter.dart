@@ -17,11 +17,11 @@ typedef _Apply<T> =
       required bool initial,
     });
 
-/// Applies the recovered original paginator to a caller-owned collection.
+/// Adapts a paginator to a caller-owned collection.
 ///
-/// Original generation, completion and error hooks own request validity. This
-/// boundary supplies the loader and collection mutation; it does not accumulate
-/// a second copy of the collection in the paginator's store.
+/// Generation, completion, and error hooks own request validity. This boundary
+/// supplies the loader and collection mutation without accumulating a second
+/// copy of the collection in the paginator's store.
 class CollectionPaginationAdapter<T> {
   /// Creates an adapter for one edge or opaque group/node identifier.
   CollectionPaginationAdapter({
@@ -85,7 +85,7 @@ class CollectionPaginationAdapter<T> {
       request,
       replace
           ? PageApplication.replace
-          : id == 'leading' || id == 'top'
+          : id == PaginationEdge.leading.id || id == PaginationEdge.top.id
           ? PageApplication.prepend
           : PageApplication.append,
     );

@@ -136,9 +136,8 @@ sealed class ValueFilter {
   /// does not read. [names] gives the tests of named [ValueFilter.where]
   /// filters; a name it does not have does not read.
   ///
-  /// Also reads the JSON of mz_table's column filters and highlight
-  /// conditions (`MzTableViewState`, `MzHighlightRules`), so saved views
-  /// keep their filters.
+  /// Also reads legacy column-filter and highlight-condition JSON formats,
+  /// so saved views keep their filters.
   static ValueFilter? fromJson(
     Object? json, {
     Map<String, ValueTest> names = const {},
@@ -209,17 +208,20 @@ final class ValueTextFilter extends ValueFilter {
   /// Matches values whose text contains [text].
   ValueTextFilter(this.text)
     : match = TextMatch.contains,
-      _needle = text.toLowerCase();
+      _needle = text.toLowerCase(),
+      _needleIsAscii = _isAscii(text);
 
   /// Matches values whose text starts with [text].
   ValueTextFilter.startsWith(this.text)
     : match = TextMatch.startsWith,
-      _needle = text.toLowerCase();
+      _needle = text.toLowerCase(),
+      _needleIsAscii = _isAscii(text);
 
   /// Matches values whose text ends with [text].
   ValueTextFilter.endsWith(this.text)
     : match = TextMatch.endsWith,
-      _needle = text.toLowerCase();
+      _needle = text.toLowerCase(),
+      _needleIsAscii = _isAscii(text);
 
   /// The text looked for.
   final String text;
@@ -230,15 +232,26 @@ final class ValueTextFilter extends ValueFilter {
   /// [text] lowercased once, not per value.
   final String _needle;
 
+  /// Whether [_needle] is pure ASCII.
+  final bool _needleIsAscii;
+
   @override
   bool matches(Object? value, [Object? item]) {
     if (_needle.isEmpty) return true;
-    final lower = value?.toString().toLowerCase();
-    if (lower == null) return false;
+    if (value == null) return false;
+    final haystack = value is String ? value : value.toString();
+    if (!_needleIsAscii) {
+      final lower = haystack.toLowerCase();
+      return switch (match) {
+        TextMatch.contains => lower.contains(_needle),
+        TextMatch.startsWith => lower.startsWith(_needle),
+        TextMatch.endsWith => lower.endsWith(_needle),
+      };
+    }
     return switch (match) {
-      TextMatch.contains => lower.contains(_needle),
-      TextMatch.startsWith => lower.startsWith(_needle),
-      TextMatch.endsWith => lower.endsWith(_needle),
+      TextMatch.contains => _containsAsciiIgnoreCase(haystack, _needle),
+      TextMatch.startsWith => _startsWithAsciiIgnoreCase(haystack, _needle),
+      TextMatch.endsWith => _endsWithAsciiIgnoreCase(haystack, _needle),
     };
   }
 
@@ -732,7 +745,7 @@ List<Object?>? distinctValues<T>(
 int? compareToOperand(Object value, Object operand) {
   if (value is num && operand is num) return value.compareTo(operand);
   if (value is String && operand is String) {
-    return value.toLowerCase().compareTo(operand.toLowerCase());
+    return compareSortValues(value, operand);
   }
   if (value is DateTime && operand is DateTime) {
     return isDateOnly(operand)
@@ -754,14 +767,104 @@ bool isDateOnly(DateTime date) =>
     date.millisecond == 0 &&
     date.microsecond == 0;
 
+/// Days since 1970-01-01 for the proleptic Gregorian calendar date
+/// ([year], [month], [day]), computed with pure integer arithmetic.
+@internal
+int civilDayNumber(int year, int month, int day) {
+  final y = month <= 2 ? year - 1 : year;
+  final era = (y >= 0 ? y : y - 399) ~/ 400;
+  final yoe = y - era * 400;
+  final doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) ~/ 5 + day - 1;
+  final doe = yoe * 365 + yoe ~/ 4 - yoe ~/ 100 + doy;
+  return era * 146097 + doe - 719468;
+}
+
 /// The calendar date of [date] as a day number (days since 1970-01-01): a
 /// date-only date's own date, another's local date. The one date rule of
 /// filters, highlight rules and fill series.
 @internal
 int calendarDay(DateTime date) {
   final day = isDateOnly(date) ? date : date.toLocal();
-  return DateTime.utc(day.year, day.month, day.day).millisecondsSinceEpoch ~/
-      Duration.millisecondsPerDay;
+  return civilDayNumber(day.year, day.month, day.day);
+}
+
+bool _isAscii(String text) {
+  for (var i = 0; i < text.length; i++) {
+    if (text.codeUnitAt(i) >= 0x80) return false;
+  }
+  return true;
+}
+
+bool _containsAsciiIgnoreCase(String haystack, String needleLower) {
+  final nLen = needleLower.length;
+  final hLen = haystack.length;
+  if (hLen < nLen) {
+    for (var i = 0; i < hLen; i++) {
+      if (haystack.codeUnitAt(i) >= 0x80) {
+        return haystack.toLowerCase().contains(needleLower);
+      }
+    }
+    return false;
+  }
+  final first = needleLower.codeUnitAt(0);
+  final lastStart = hLen - nLen;
+  for (var i = 0; i < hLen; i++) {
+    var c = haystack.codeUnitAt(i);
+    if (c >= 0x80) return haystack.toLowerCase().contains(needleLower);
+    if (i > lastStart) continue;
+    if (c >= 0x41 && c <= 0x5A) c |= 0x20;
+    if (c != first) continue;
+    var j = 1;
+    for (; j < nLen; j++) {
+      var hc = haystack.codeUnitAt(i + j);
+      if (hc >= 0x80) return haystack.toLowerCase().contains(needleLower);
+      if (hc >= 0x41 && hc <= 0x5A) hc |= 0x20;
+      if (hc != needleLower.codeUnitAt(j)) break;
+    }
+    if (j == nLen) return true;
+  }
+  return false;
+}
+
+bool _startsWithAsciiIgnoreCase(String haystack, String needleLower) {
+  final nLen = needleLower.length;
+  final hLen = haystack.length;
+  if (hLen < nLen) {
+    for (var i = 0; i < hLen; i++) {
+      if (haystack.codeUnitAt(i) >= 0x80) {
+        return haystack.toLowerCase().startsWith(needleLower);
+      }
+    }
+    return false;
+  }
+  for (var i = 0; i < nLen; i++) {
+    var c = haystack.codeUnitAt(i);
+    if (c >= 0x80) return haystack.toLowerCase().startsWith(needleLower);
+    if (c >= 0x41 && c <= 0x5A) c |= 0x20;
+    if (c != needleLower.codeUnitAt(i)) return false;
+  }
+  return true;
+}
+
+bool _endsWithAsciiIgnoreCase(String haystack, String needleLower) {
+  final nLen = needleLower.length;
+  final hLen = haystack.length;
+  if (hLen < nLen) {
+    for (var i = 0; i < hLen; i++) {
+      if (haystack.codeUnitAt(i) >= 0x80) {
+        return haystack.toLowerCase().endsWith(needleLower);
+      }
+    }
+    return false;
+  }
+  final offset = hLen - nLen;
+  for (var i = nLen - 1; i >= 0; i--) {
+    var c = haystack.codeUnitAt(offset + i);
+    if (c >= 0x80) return haystack.toLowerCase().endsWith(needleLower);
+    if (c >= 0x41 && c <= 0x5A) c |= 0x20;
+    if (c != needleLower.codeUnitAt(i)) return false;
+  }
+  return true;
 }
 
 /// A date range read from JSON. mz_table wrote a day's end as its last

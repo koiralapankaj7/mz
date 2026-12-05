@@ -25,7 +25,11 @@ void main() {
         controller.pagination.reset('group-a');
         const context = {'parentId': 'department', 'groupId': 'group-a'};
         await controller.loadChildren('group-a', extra: context);
-        expect(identical(observed!.extra, context), isTrue);
+        expect(observed!.extra, {
+          'nodeId': 'group-a',
+          'parentId': 'department',
+          'groupId': 'group-a',
+        });
       },
     );
 

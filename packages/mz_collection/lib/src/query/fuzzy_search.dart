@@ -75,6 +75,7 @@
 library;
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'filter_manager.dart';
 
@@ -243,6 +244,8 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
   String get query => values.firstOrNull ?? '';
   set query(String value) => replaceAll([if (value.isNotEmpty) value]);
 
+  static final _wordSplitRegExp = RegExp(r'[\s\-_.,;:!?()]+');
+
   static FilterPredicate<T, String> _createFuzzyTest<T>(
     ValuesRetriever<T> valuesRetriever,
     int maxDistance,
@@ -250,21 +253,55 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
     FuzzyMatchStrategy strategy,
     bool caseSensitive,
   ) {
+    String? cachedRawQuery;
+    var queryNorm = '';
+    var queryIsAscii = true;
+    var queryRuneLength = 0;
+    var queryWords = const <String>[];
+    var queryWordsAscii = const <bool>[];
+    var queryWordsRuneLen = const <int>[];
+    final scratch = _LevenshteinScratch();
+
     return (item, query) {
       if (query.isEmpty) return true;
 
-      final queryNorm = caseSensitive ? query : query.toLowerCase();
-      final values = valuesRetriever(item).whereType<String>();
+      if (!identical(query, cachedRawQuery) && query != cachedRawQuery) {
+        cachedRawQuery = query;
+        queryNorm = caseSensitive ? query : query.toLowerCase();
+        queryIsAscii = _isAscii(queryNorm);
+        queryRuneLength = queryIsAscii
+            ? queryNorm.length
+            : queryNorm.runes.length;
+        if (strategy == FuzzyMatchStrategy.wholeWord ||
+            strategy == FuzzyMatchStrategy.anywhere) {
+          queryWords = _splitIntoWords(queryNorm);
+          queryWordsAscii = [for (final w in queryWords) _isAscii(w)];
+          queryWordsRuneLen = [
+            for (var i = 0; i < queryWords.length; i++)
+              if (queryWordsAscii[i])
+                queryWords[i].length
+              else
+                queryWords[i].runes.length,
+          ];
+        }
+      }
 
-      for (final value in values) {
-        final valueNorm = caseSensitive ? value : value.toLowerCase();
+      for (final rawValue in valuesRetriever(item)) {
+        if (rawValue == null) continue;
+        final valueNorm = caseSensitive ? rawValue : rawValue.toLowerCase();
 
         if (_fuzzyMatch(
           valueNorm,
           queryNorm,
+          queryRuneLength,
+          queryIsAscii,
+          queryWords,
+          queryWordsRuneLen,
+          queryWordsAscii,
           maxDistance,
           minSimilarity,
           strategy,
+          scratch,
         )) {
           return true;
         }
@@ -277,9 +314,15 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
   static bool _fuzzyMatch(
     String value,
     String query,
+    int queryRuneLength,
+    bool queryIsAscii,
+    List<String> queryWords,
+    List<int> queryWordsRuneLen,
+    List<bool> queryWordsAscii,
     int maxDistance,
     double? minSimilarity,
     FuzzyMatchStrategy strategy,
+    _LevenshteinScratch scratch,
   ) {
     // Empty query matches everything
     if (query.isEmpty) return true;
@@ -291,20 +334,52 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
       case FuzzyMatchStrategy.contains:
         // Exact substring match is accepted for contains
         if (value.contains(query)) return true;
-        return _fuzzyContains(value, query, maxDistance, minSimilarity);
+        return _fuzzyContains(
+          value,
+          query,
+          queryRuneLength,
+          queryIsAscii,
+          maxDistance,
+          minSimilarity,
+          scratch,
+        );
 
       case FuzzyMatchStrategy.startsWith:
         // Exact prefix match is accepted for startsWith
         if (value.startsWith(query)) return true;
-        return _fuzzyStartsWith(value, query, maxDistance, minSimilarity);
+        return _fuzzyStartsWith(
+          value,
+          query,
+          queryRuneLength,
+          queryIsAscii,
+          maxDistance,
+          minSimilarity,
+          scratch,
+        );
 
       case FuzzyMatchStrategy.wholeWord:
-        return _fuzzyWholeWord(value, query, maxDistance, minSimilarity);
+        return _fuzzyWholeWord(
+          value,
+          queryWords,
+          queryWordsRuneLen,
+          queryWordsAscii,
+          maxDistance,
+          minSimilarity,
+          scratch,
+        );
 
       case FuzzyMatchStrategy.anywhere:
         // Exact substring match is accepted for anywhere
         if (value.contains(query)) return true;
-        return _fuzzyAnywhere(value, query, maxDistance, minSimilarity);
+        return _fuzzyAnywhere(
+          value,
+          queryWords,
+          queryWordsRuneLen,
+          queryWordsAscii,
+          maxDistance,
+          minSimilarity,
+          scratch,
+        );
     }
   }
 
@@ -312,21 +387,50 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
   static bool _fuzzyContains(
     String value,
     String query,
+    int queryRuneLength,
+    bool queryIsAscii,
     int maxDistance,
     double? minSimilarity,
+    _LevenshteinScratch scratch,
   ) {
+    final valueIsAscii = _isAscii(value);
     // Split value into words and check each
     final words = _splitIntoWords(value);
 
-    for (final word in words) {
-      if (_isWithinDistance(word, query, maxDistance, minSimilarity)) {
+    for (var i = 0; i < words.length; i++) {
+      final word = words[i];
+      final wordAscii = valueIsAscii || _isAscii(word);
+      final wordLen = wordAscii ? word.length : word.runes.length;
+      if (_isWithinDistance(
+        word,
+        wordLen,
+        wordAscii,
+        query,
+        queryRuneLength,
+        queryIsAscii,
+        maxDistance,
+        minSimilarity,
+        scratch,
+      )) {
         return true;
       }
     }
 
     // Also check prefix match for partial typing
-    if (_prefix(value, query) case final prefix?) {
-      if (_isWithinDistance(prefix, query, maxDistance, minSimilarity)) {
+    if (_prefix(value, queryRuneLength, valueIsAscii: valueIsAscii)
+        case final prefix?) {
+      final prefixAscii = valueIsAscii || _isAscii(prefix);
+      if (_isWithinDistance(
+        prefix,
+        queryRuneLength,
+        prefixAscii,
+        query,
+        queryRuneLength,
+        queryIsAscii,
+        maxDistance,
+        minSimilarity,
+        scratch,
+      )) {
         return true;
       }
     }
@@ -338,25 +442,65 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
   static bool _fuzzyStartsWith(
     String value,
     String query,
+    int queryRuneLength,
+    bool queryIsAscii,
     int maxDistance,
     double? minSimilarity,
+    _LevenshteinScratch scratch,
   ) {
+    final valueIsAscii = _isAscii(value);
     // Check the first word of the value
     final words = _splitIntoWords(value);
     if (words.isNotEmpty) {
-      if (_isWithinDistance(words.first, query, maxDistance, minSimilarity)) {
+      final first = words.first;
+      final firstAscii = valueIsAscii || _isAscii(first);
+      final firstLen = firstAscii ? first.length : first.runes.length;
+      if (_isWithinDistance(
+        first,
+        firstLen,
+        firstAscii,
+        query,
+        queryRuneLength,
+        queryIsAscii,
+        maxDistance,
+        minSimilarity,
+        scratch,
+      )) {
         return true;
       }
     }
 
     // Also check character-based prefix for values without word boundaries
-    if (_prefix(value, query) case final prefix?) {
-      if (_isWithinDistance(prefix, query, maxDistance, minSimilarity)) {
+    if (_prefix(value, queryRuneLength, valueIsAscii: valueIsAscii)
+        case final prefix?) {
+      final prefixAscii = valueIsAscii || _isAscii(prefix);
+      if (_isWithinDistance(
+        prefix,
+        queryRuneLength,
+        prefixAscii,
+        query,
+        queryRuneLength,
+        queryIsAscii,
+        maxDistance,
+        minSimilarity,
+        scratch,
+      )) {
         return true;
       }
     } else {
       // Value shorter than query - check if it's a prefix with tolerance
-      if (_isWithinDistance(value, query, maxDistance, minSimilarity)) {
+      final valueLen = valueIsAscii ? value.length : value.runes.length;
+      if (_isWithinDistance(
+        value,
+        valueLen,
+        valueIsAscii,
+        query,
+        queryRuneLength,
+        queryIsAscii,
+        maxDistance,
+        minSimilarity,
+        scratch,
+      )) {
         return true;
       }
     }
@@ -367,21 +511,52 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
   /// WholeWord strategy: each query word must match a value word.
   static bool _fuzzyWholeWord(
     String value,
-    String query,
+    List<String> queryWords,
+    List<int> queryWordsRuneLen,
+    List<bool> queryWordsAscii,
     int maxDistance,
     double? minSimilarity,
+    _LevenshteinScratch scratch,
   ) {
-    final queryWords = _splitIntoWords(query);
-    final valueWords = _splitIntoWords(value);
-
     if (queryWords.isEmpty) return true;
+    final valueIsAscii = _isAscii(value);
+    final valueWords = _splitIntoWords(value);
     if (valueWords.isEmpty) return false;
 
+    final valueWordsAscii = valueIsAscii
+        ? null
+        : [for (final w in valueWords) _isAscii(w)];
+    final valueWordsLen = valueIsAscii
+        ? null
+        : [
+            for (var i = 0; i < valueWords.length; i++)
+              if (valueWordsAscii![i])
+                valueWords[i].length
+              else
+                valueWords[i].runes.length,
+          ];
+
     // Each query word must fuzzy-match at least one value word
-    for (final qWord in queryWords) {
+    for (var qi = 0; qi < queryWords.length; qi++) {
+      final qWord = queryWords[qi];
+      final qLen = queryWordsRuneLen[qi];
+      final qAscii = queryWordsAscii[qi];
       var matched = false;
-      for (final vWord in valueWords) {
-        if (_isWithinDistance(vWord, qWord, maxDistance, minSimilarity)) {
+      for (var vi = 0; vi < valueWords.length; vi++) {
+        final vWord = valueWords[vi];
+        final vAscii = valueIsAscii || valueWordsAscii![vi];
+        final vLen = valueIsAscii ? vWord.length : valueWordsLen![vi];
+        if (_isWithinDistance(
+          vWord,
+          vLen,
+          vAscii,
+          qWord,
+          qLen,
+          qAscii,
+          maxDistance,
+          minSimilarity,
+          scratch,
+        )) {
           matched = true;
           break;
         }
@@ -395,20 +570,51 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
   /// Anywhere strategy: any query word matches any value word.
   static bool _fuzzyAnywhere(
     String value,
-    String query,
+    List<String> queryWords,
+    List<int> queryWordsRuneLen,
+    List<bool> queryWordsAscii,
     int maxDistance,
     double? minSimilarity,
+    _LevenshteinScratch scratch,
   ) {
-    final queryWords = _splitIntoWords(query);
-    final valueWords = _splitIntoWords(value);
-
     if (queryWords.isEmpty) return true;
+    final valueIsAscii = _isAscii(value);
+    final valueWords = _splitIntoWords(value);
     if (valueWords.isEmpty) return false;
 
+    final valueWordsAscii = valueIsAscii
+        ? null
+        : [for (final w in valueWords) _isAscii(w)];
+    final valueWordsLen = valueIsAscii
+        ? null
+        : [
+            for (var i = 0; i < valueWords.length; i++)
+              if (valueWordsAscii![i])
+                valueWords[i].length
+              else
+                valueWords[i].runes.length,
+          ];
+
     // Any query word matching any value word is enough
-    for (final qWord in queryWords) {
-      for (final vWord in valueWords) {
-        if (_isWithinDistance(vWord, qWord, maxDistance, minSimilarity)) {
+    for (var qi = 0; qi < queryWords.length; qi++) {
+      final qWord = queryWords[qi];
+      final qLen = queryWordsRuneLen[qi];
+      final qAscii = queryWordsAscii[qi];
+      for (var vi = 0; vi < valueWords.length; vi++) {
+        final vWord = valueWords[vi];
+        final vAscii = valueIsAscii || valueWordsAscii![vi];
+        final vLen = valueIsAscii ? vWord.length : valueWordsLen![vi];
+        if (_isWithinDistance(
+          vWord,
+          vLen,
+          vAscii,
+          qWord,
+          qLen,
+          qAscii,
+          maxDistance,
+          minSimilarity,
+          scratch,
+        )) {
           return true;
         }
       }
@@ -419,16 +625,24 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
 
   /// Splits text into words (alphanumeric sequences).
   static List<String> _splitIntoWords(String text) {
-    return text
-        .split(RegExp(r'[\s\-_.,;:!?()]+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
+    final parts = text.split(_wordSplitRegExp);
+    final result = <String>[];
+    for (var i = 0; i < parts.length; i++) {
+      final w = parts[i];
+      if (w.isNotEmpty) result.add(w);
+    }
+    return result;
   }
 
-  /// The first characters of [value], as many as [query] has, or null
-  /// when [value] is shorter.
-  static String? _prefix(String value, String query) {
-    final length = query.runes.length;
+  /// The first [length] characters of [value], or null when [value] is shorter.
+  static String? _prefix(
+    String value,
+    int length, {
+    required bool valueIsAscii,
+  }) {
+    if (valueIsAscii) {
+      return value.length < length ? null : value.substring(0, length);
+    }
     final runes = value.runes.take(length).toList();
     return runes.length < length ? null : String.fromCharCodes(runes);
   }
@@ -442,29 +656,46 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
   /// Checks if [a] is within the allowed edit distance of the query [b].
   static bool _isWithinDistance(
     String a,
+    int aLength,
+    bool aIsAscii,
     String b,
+    int bLength,
+    bool bIsAscii,
     int maxDistance,
     double? minSimilarity,
+    _LevenshteinScratch scratch,
   ) {
-    final aLength = a.runes.length;
-    final bLength = b.runes.length;
     final allowed = _allowedEdits(bLength, maxDistance);
     final lengthDiff = (aLength - bLength).abs();
 
-    // Quick length check - but only if minSimilarity not set
-    // (minSimilarity might still match even with large length differences)
-    if (minSimilarity == null && lengthDiff > allowed) {
-      return false;
+    final int cutoff;
+    if (minSimilarity == null) {
+      // Quick length check - only if minSimilarity not set
+      // (minSimilarity might still match even with large length differences)
+      if (lengthDiff > allowed) return false;
+      cutoff = allowed;
+    } else {
+      final maxLen = math.max(aLength, bLength);
+      if (maxLen == 0) return true;
+      final simMaxDist = ((1.0 - minSimilarity) * maxLen).ceil();
+      cutoff = math.max(allowed, simMaxDist);
+      if (lengthDiff > cutoff) return false;
     }
 
-    // Calculate actual distance
-    final distance = levenshteinDistance(a, b);
+    // Calculate bounded distance with reusable scratch rows and early exit
+    final distance = scratch.distance(
+      a,
+      b,
+      aIsAscii: aIsAscii,
+      bIsAscii: bIsAscii,
+      maxDistance: cutoff,
+    );
 
     // Check against max distance
     if (distance <= allowed) return true;
 
     // Check against similarity ratio if specified
-    if (minSimilarity != null) {
+    if (minSimilarity != null && distance <= cutoff) {
       final maxLen = math.max(aLength, bLength);
       if (maxLen == 0) return true;
       final sim = 1.0 - (distance / maxLen);
@@ -509,10 +740,47 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
 /// Space complexity: O(min(m, n)) using optimized single-row approach.
 int levenshteinDistance(String a, String b) {
   if (a == b) return 0;
+  if (a.isEmpty) return b.runes.length;
+  if (b.isEmpty) return a.runes.length;
+
+  // ASCII fast path: operate directly on UTF-16 code units without
+  // runes.toList()
+  if (_isAscii(a) && _isAscii(b)) {
+    final shorter = a.length <= b.length ? a : b;
+    final longer = a.length > b.length ? a : b;
+    final m = shorter.length;
+    final n = longer.length;
+
+    var previousRow = Int32List(m + 1);
+    var currentRow = Int32List(m + 1);
+    for (var i = 0; i <= m; i++) {
+      previousRow[i] = i;
+    }
+
+    for (var j = 1; j <= n; j++) {
+      final lj = longer.codeUnitAt(j - 1);
+      currentRow[0] = j;
+
+      for (var i = 1; i <= m; i++) {
+        final cost = shorter.codeUnitAt(i - 1) == lj ? 0 : 1;
+
+        currentRow[i] = _min3(
+          previousRow[i] + 1, // deletion
+          currentRow[i - 1] + 1, // insertion
+          previousRow[i - 1] + cost, // substitution
+        );
+      }
+
+      final temp = previousRow;
+      previousRow = currentRow;
+      currentRow = temp;
+    }
+
+    return previousRow[m];
+  }
+
   final x = a.runes.toList();
   final y = b.runes.toList();
-  if (x.isEmpty) return y.length;
-  if (y.isEmpty) return x.length;
 
   // Ensure shorter is the shorter string for space optimization
   final shorter = x.length <= y.length ? x : y;
@@ -522,14 +790,18 @@ int levenshteinDistance(String a, String b) {
   final n = longer.length;
 
   // Use single row optimization - O(min(m,n)) space instead of O(m*n)
-  var previousRow = List<int>.generate(m + 1, (i) => i);
-  var currentRow = List<int>.filled(m + 1, 0);
+  var previousRow = Int32List(m + 1);
+  var currentRow = Int32List(m + 1);
+  for (var i = 0; i <= m; i++) {
+    previousRow[i] = i;
+  }
 
   for (var j = 1; j <= n; j++) {
+    final lj = longer[j - 1];
     currentRow[0] = j;
 
     for (var i = 1; i <= m; i++) {
-      final cost = shorter[i - 1] == longer[j - 1] ? 0 : 1;
+      final cost = shorter[i - 1] == lj ? 0 : 1;
 
       currentRow[i] = _min3(
         previousRow[i] + 1, // deletion
@@ -1034,6 +1306,134 @@ int _listDistance(List<String> a, List<String> b) {
 // =============================================================================
 // Helper Functions
 // =============================================================================
+
+/// Returns whether [text] contains only 7-bit ASCII code units.
+@pragma('vm:prefer-inline')
+bool _isAscii(String text) {
+  for (var i = 0; i < text.length; i++) {
+    if (text.codeUnitAt(i) >= 0x80) return false;
+  }
+  return true;
+}
+
+/// Reusable scratch buffers for bounded Levenshtein distance in
+/// [FuzzySearchFilter].
+final class _LevenshteinScratch {
+  Int32List _prev = Int32List(64);
+  Int32List _curr = Int32List(64);
+
+  void _ensureCapacity(int size) {
+    if (_prev.length >= size) return;
+    var next = _prev.length;
+    while (next < size) {
+      next *= 2;
+    }
+    _prev = Int32List(next);
+    _curr = Int32List(next);
+  }
+
+  /// Computes Levenshtein distance between [a] and [b], returning a value
+  /// greater than [maxDistance] as soon as every cell in the current row
+  /// exceeds [maxDistance].
+  int distance(
+    String a,
+    String b, {
+    required bool aIsAscii,
+    required bool bIsAscii,
+    required int maxDistance,
+  }) {
+    if (a == b) return 0;
+    if (aIsAscii && bIsAscii) {
+      return _distanceAscii(a, b, maxDistance);
+    }
+    return _distanceRunes(a.runes.toList(), b.runes.toList(), maxDistance);
+  }
+
+  int _distanceAscii(String a, String b, int maxDistance) {
+    if (a.isEmpty) return b.length;
+    if (b.isEmpty) return a.length;
+
+    final String shorter;
+    final String longer;
+    if (a.length <= b.length) {
+      shorter = a;
+      longer = b;
+    } else {
+      shorter = b;
+      longer = a;
+    }
+    final m = shorter.length;
+    final n = longer.length;
+    if (n - m > maxDistance) return maxDistance + 1;
+
+    _ensureCapacity(m + 1);
+    var prev = _prev;
+    var curr = _curr;
+    for (var i = 0; i <= m; i++) {
+      prev[i] = i;
+    }
+
+    for (var j = 1; j <= n; j++) {
+      final lj = longer.codeUnitAt(j - 1);
+      curr[0] = j;
+      var rowMin = j;
+
+      for (var i = 1; i <= m; i++) {
+        final cost = shorter.codeUnitAt(i - 1) == lj ? 0 : 1;
+        final v = _min3(prev[i] + 1, curr[i - 1] + 1, prev[i - 1] + cost);
+        curr[i] = v;
+        if (v < rowMin) rowMin = v;
+      }
+
+      if (rowMin > maxDistance) return maxDistance + 1;
+
+      final temp = prev;
+      prev = curr;
+      curr = temp;
+    }
+
+    return prev[m];
+  }
+
+  int _distanceRunes(List<int> x, List<int> y, int maxDistance) {
+    if (x.isEmpty) return y.length;
+    if (y.isEmpty) return x.length;
+
+    final shorter = x.length <= y.length ? x : y;
+    final longer = x.length > y.length ? x : y;
+    final m = shorter.length;
+    final n = longer.length;
+    if (n - m > maxDistance) return maxDistance + 1;
+
+    _ensureCapacity(m + 1);
+    var prev = _prev;
+    var curr = _curr;
+    for (var i = 0; i <= m; i++) {
+      prev[i] = i;
+    }
+
+    for (var j = 1; j <= n; j++) {
+      final lj = longer[j - 1];
+      curr[0] = j;
+      var rowMin = j;
+
+      for (var i = 1; i <= m; i++) {
+        final cost = shorter[i - 1] == lj ? 0 : 1;
+        final v = _min3(prev[i] + 1, curr[i - 1] + 1, prev[i - 1] + cost);
+        curr[i] = v;
+        if (v < rowMin) rowMin = v;
+      }
+
+      if (rowMin > maxDistance) return maxDistance + 1;
+
+      final temp = prev;
+      prev = curr;
+      curr = temp;
+    }
+
+    return prev[m];
+  }
+}
 
 /// Returns the minimum of three integers.
 @pragma('vm:prefer-inline')

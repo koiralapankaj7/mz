@@ -112,6 +112,14 @@ class CollectionEdits<T> with ChangeListenable {
     return field == null || fields.containsKey(field);
   }
 
+  /// Fields of row [key] that changed since the last [accept], or an empty
+  /// set when the row has no dirty field edits.
+  Set<Object> dirtyFieldsOf(String key) {
+    final fields = _originals[key];
+    if (fields == null || fields.isEmpty) return const <Object>{};
+    return Set<Object>.unmodifiable(fields.keys);
+  }
+
   /// Sets [field] of the item with [key] to [value]: [read] gives the
   /// field's current value, [write] returns the item with the new value.
   /// Returns false when the item is absent or the value is unchanged.

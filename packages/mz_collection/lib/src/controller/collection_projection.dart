@@ -186,6 +186,18 @@ final class TreeRowInfo {
       'TreeRowInfo(depth: $depth, branch: $isBranch, expanded: $isExpanded)';
 }
 
+/// The kind of row shown at a visible position of a [CollectionProjection].
+enum ProjectionSlotKind {
+  /// A domain item row ([CollectionProjection.getItem]).
+  item,
+
+  /// A structural group header row ([CollectionProjection.headerAt]).
+  header,
+
+  /// A per-section load-more trigger row ([CollectionProjection.loadMoreAt]).
+  loadMore,
+}
+
 /// Structural group information, independent of item wrappers.
 final class GroupInfo<T> {
   /// Creates group metadata.
@@ -343,6 +355,9 @@ class CollectionProjection<T> with ChangeListenable {
     _treeRuns = null;
     _nodes.clear();
     _tallies.clear();
+    _headerStarts = null;
+    _headerEnds = null;
+    _headerStartsVersion = -1;
     _resetKeyIndices();
     _count = 0;
     _grouped = false;
@@ -387,10 +402,19 @@ class CollectionProjection<T> with ChangeListenable {
   bool get isNotEmpty => _length != 0;
 
   /// Unique logical item identities, including collapsed descendants.
-  int get uniqueItemCount => {
-    for (final item in controller.root.flattenedItems)
-      if (controller.filter?.apply(item) ?? true) controller.keyOf(item),
-  }.length;
+  int get uniqueItemCount {
+    _follow();
+    if (_closed || controller.isDisposed) return 0;
+    if (!_multiValueSections &&
+        !(controller.isTree &&
+            (controller.filter?.hasActiveLocalFilters ?? false))) {
+      return controller.length;
+    }
+    return {
+      for (final item in controller.root.flattenedItems)
+        if (controller.filter?.apply(item) ?? true) controller.keyOf(item),
+    }.length;
+  }
 
   int _rangeIndex(int index) {
     if (index < 0 || index >= _length) return -1;
@@ -424,6 +448,19 @@ class CollectionProjection<T> with ChangeListenable {
       }
     }
     return _lastRun = low;
+  }
+
+  /// The kind of row at visible position [index] in a single range probe.
+  ///
+  /// Throws a [RangeError] when [index] is out of bounds
+  /// (`0 <= index < totalSlots`).
+  ProjectionSlotKind slotKindAt(int index) {
+    final rangeIndex = _rangeIndex(index);
+    if (rangeIndex < 0) throw RangeError.range(index, 0, _length - 1, 'index');
+    final range = _ranges[rangeIndex];
+    if (range.header) return ProjectionSlotKind.header;
+    if (range.more) return ProjectionSlotKind.loadMore;
+    return ProjectionSlotKind.item;
   }
 
   /// Whether an indexed position is a structural header.
@@ -482,25 +519,54 @@ class CollectionProjection<T> with ChangeListenable {
     if (run < 0) return -1;
     final section = _sectionNodeOf(_ranges[run]);
     if (section == null) return -1;
-    return _headerPositions()[section] ?? -1;
+    _indexHeaders();
+    return _headerStarts![section] ?? -1;
   }
 
-  /// The position of each visible header by section, for the
-  /// [layoutVersion] it was read at.
+  /// The exclusive end position of the innermost section enclosing [index]
+  /// (mirroring [sectionHeaderIndexAt]: for a header, its parent section's
+  /// exclusive end), or -1 at top level, in item trees and out of bounds.
+  ///
+  /// O(1) for reads near the previous one (O(log runs) otherwise); shares the
+  /// per-[layoutVersion] header index with [sectionHeaderIndexAt].
+  int sectionEndIndexAt(int index) {
+    final run = _rangeIndex(index);
+    if (run < 0) return -1;
+    final section = _sectionNodeOf(_ranges[run]);
+    if (section == null) return -1;
+    _indexHeaders();
+    return _headerEnds![section] ?? -1;
+  }
+
+  /// The position and exclusive end of each visible header by section, for
+  /// the [layoutVersion] it was read at.
   Map<Node<T>, int>? _headerStarts;
+  Map<Node<T>, int>? _headerEnds;
   int _headerStartsVersion = -1;
 
-  Map<Node<T>, int> _headerPositions() {
-    if (_headerStarts case final starts?
-        when _headerStartsVersion == _layoutVersion) {
-      return starts;
+  void _indexHeaders() {
+    if (_headerStarts != null && _headerStartsVersion == _layoutVersion) {
+      return;
     }
     final starts = Map<Node<T>, int>.identity();
+    final ends = Map<Node<T>, int>.identity();
+    final open = <(Node<T>, int)>[];
     for (final range in _ranges) {
-      if (range.header && range.count > 0) starts[range.node] = range.start;
+      if (range.count == 0) continue;
+      while (open.isNotEmpty && range.depth <= open.last.$2) {
+        ends[open.removeLast().$1] = range.start;
+      }
+      if (range.header) {
+        starts[range.node] = range.start;
+        open.add((range.node, range.depth));
+      }
     }
+    while (open.isNotEmpty) {
+      ends[open.removeLast().$1] = _count;
+    }
+    _headerStarts = starts;
+    _headerEnds = ends;
     _headerStartsVersion = _layoutVersion;
-    return _headerStarts = starts;
   }
 
   /// Calls [visit] for each run of consecutive positions sharing a kind and
@@ -1685,11 +1751,25 @@ class CollectionProjection<T> with ChangeListenable {
     _expansionChanged();
   }
 
+  /// Expands any collapsed ancestor sections or tree branches enclosing [key]
+  /// and returns its visible slot index, or -1 if absent or filtered out.
+  int revealKey(String key) {
+    if (_closed || controller.isDisposed) return -1;
+    controller.expandToKey(key);
+    return indexOfKey(key);
+  }
+
   /// Expands every section.
-  void expandAll() => expandWhere((info) => true);
+  void expandAll() {
+    if (_closed || controller.isDisposed) return;
+    controller.setAllExpanded(expanded: true);
+  }
 
   /// Collapses every section.
-  void collapseAll() => collapseWhere((info) => true);
+  void collapseAll() {
+    if (_closed || controller.isDisposed) return;
+    controller.setAllExpanded(expanded: false);
+  }
 
   /// Collapses matching structural sections.
   void collapseWhere(bool Function(GroupInfo<T> info) predicate) =>
@@ -1849,8 +1929,9 @@ class CollectionProjection<T> with ChangeListenable {
     }
     // The configured changes this projection has not applied come first
     // ([CollectionController.changesSince]).
+    final before = _version;
     _step(controller.changesSince(_handledSerial));
-    notifyChanged();
+    if (_version != before) notifyChanged();
   }
 
   void _rebuild() {
@@ -2142,7 +2223,6 @@ class CollectionProjection<T> with ChangeListenable {
     }
   }
 
-  /// Detaches borrowed owners and releases all projection/index references.
   /// Whether canonical ownership has ended.
   @override
   bool get isDisposed => _closed;
@@ -2153,6 +2233,7 @@ class CollectionProjection<T> with ChangeListenable {
     super.addChangeListener(listener);
   }
 
+  /// Detaches borrowed owners and releases all projection/index references.
   @override
   void dispose() {
     if (_closed) return;
@@ -2166,5 +2247,6 @@ class CollectionProjection<T> with ChangeListenable {
     _version++;
     _layoutVersion++;
     super.dispose();
+    close();
   }
 }

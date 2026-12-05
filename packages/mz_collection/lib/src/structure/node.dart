@@ -249,6 +249,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   int _version = 0;
   bool _isCollapsed = false;
   int? _cachedHeight;
+  int? _cachedFlattenedLength;
 
   // ---------------------------------------------------------------------------
   // Recursion Safety
@@ -294,6 +295,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _items.add(item);
     _byKey[key] = item;
     _version++;
+    _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
     return true;
@@ -319,6 +321,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _items.insert(index, item);
     _byKey[key] = item;
     _version++;
+    _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
     return true;
@@ -335,6 +338,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       _items.indexWhere((candidate) => identical(candidate, item)),
     );
     _version++;
+    _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
     return existing;
@@ -348,6 +352,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
     _items.removeAt(_items.indexWhere((item) => keyOf(item) == key));
     _version++;
+    _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
     return item;
@@ -370,7 +375,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     final removed = <T>[];
     _items.removeWhere((item) {
       if (test(item)) {
-        _byKey.remove(keyOf(item));
+        _keyMap?.remove(keyOf(item));
         removed.add(item);
         return true;
       }
@@ -379,6 +384,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
     if (removed.isNotEmpty) {
       _version++;
+      _invalidateFlattenedLength();
       if (notify) notifyChanged();
     }
     return removed;
@@ -398,14 +404,15 @@ class Node<T> with ChangeListenable, Iterable<T> {
       return false;
     }
 
-    // Key exists - need to find index for list update
-    // This is O(n) but only runs when actually replacing
-    final index = _items.indexWhere((e) => keyOf(e) == key);
+    // Key exists - look up index via cached position map
+    final index = indexOfKey(key);
     if (index != -1) {
       _items[index] = item;
     }
     _byKey[key] = item;
+    final positionsValid = _positionsVersion == _version;
     _version++;
+    if (positionsValid) _positionsVersion = _version;
     if (notify) notifyChanged();
     return true;
   }
@@ -441,8 +448,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
     if (_items.isEmpty) return false;
 
     _items.clear();
-    _byKey.clear();
+    _keyMap?.clear();
+    _keyMap = null;
+    _positions = null;
+    _positionsVersion = -1;
     _version++;
+    _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
     return true;
@@ -457,14 +468,26 @@ class Node<T> with ChangeListenable, Iterable<T> {
     final isNew = !_byKey.containsKey(key);
 
     if (isNew) {
+      final index = _items.length;
       _items.add(item);
+      if (_positions != null && _positionsVersion == _version) {
+        _positions![key] = index;
+        _version++;
+        _positionsVersion = _version;
+      } else {
+        _version++;
+      }
+      _byKey[key] = item;
+      _invalidateFlattenedLength();
     } else {
-      final index = _items.indexWhere((e) => keyOf(e) == key);
+      final index = indexOfKey(key);
       if (index != -1) _items[index] = item;
+      _byKey[key] = item;
+      final positionsValid = _positionsVersion == _version;
+      _version++;
+      if (positionsValid) _positionsVersion = _version;
     }
 
-    _byKey[key] = item;
-    _version++;
     if (notify) notifyChanged();
     return isNew;
   }
@@ -475,24 +498,34 @@ class Node<T> with ChangeListenable, Iterable<T> {
   int upsertAll(Iterable<T> items, {bool notify = true}) {
     ensureActive();
     var addedCount = 0;
+    var any = false;
 
     for (final item in items) {
+      any = true;
       final key = keyOf(item);
       final isNew = !_byKey.containsKey(key);
 
       if (isNew) {
+        final index = _items.length;
         _items.add(item);
+        if (_positions != null && _positionsVersion == _version) {
+          _positions![key] = index;
+        }
         addedCount++;
       } else {
-        final index = _items.indexWhere((e) => keyOf(e) == key);
+        final index = indexOfKey(key);
         if (index != -1) _items[index] = item;
       }
 
       _byKey[key] = item;
     }
 
-    if (items.isNotEmpty) {
+    if (any) {
+      final positionsValid =
+          _positions != null && _positionsVersion == _version;
       _version++;
+      if (positionsValid) _positionsVersion = _version;
+      if (addedCount > 0) _invalidateFlattenedLength();
       if (notify) notifyChanged();
     }
     return addedCount;
@@ -518,7 +551,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       );
 
       _items[i] = newItem;
-      _byKey[newKey] = newItem;
+      _keyMap?[newKey] = newItem;
     }
 
     _version++;
@@ -623,6 +656,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       _items.addAll(items);
     }
     _version++;
+    if (items.isNotEmpty) _invalidateFlattenedLength();
   }
 
   /// Replaces all direct items in place with [items] (guaranteed unique keys),
@@ -640,6 +674,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
         ..addAll(items);
     }
     _version++;
+    _invalidateFlattenedLength();
   }
 
   /// Fast-path child attachment for fresh, unattached [child] nodes built by
@@ -655,6 +690,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       .._depth = _depth + 1;
     _children[child.id] = child;
     _cachedHeight = null;
+    _invalidateFlattenedLength();
     _version++;
   }
 
@@ -666,6 +702,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     debugCountShifts(_items.length - index);
     _items.insert(index, item);
     _version++;
+    _invalidateFlattenedLength();
   }
 
   /// Replaces the item at [from] by [item], which has the same key, and
@@ -776,6 +813,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       }
     }
     _version++;
+    _invalidateFlattenedLength();
   }
 
   /// Removes the items at [indices] (ascending, distinct) in one pass (the
@@ -791,6 +829,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     }
     compactRemove(_items, indices);
     _version++;
+    _invalidateFlattenedLength();
   }
 
   /// Removes the item at [index] (the key index is updated only if already
@@ -801,6 +840,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     final item = _items.removeAt(index);
     _keyMap?.remove(keyOf(item));
     _version++;
+    _invalidateFlattenedLength();
     return item;
   }
 
@@ -851,6 +891,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _children[child.id] = child;
     _version++;
     _invalidateHeight();
+    _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
   }
@@ -866,6 +907,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       .._updateDepthRecursive(0);
     _version++;
     _invalidateHeight();
+    _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
     return child;
@@ -884,6 +926,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _children.clear();
     _version++;
     _invalidateHeight();
+    _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
     return true;
@@ -942,6 +985,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     if (count > 0) {
       _version++;
       _invalidateHeight();
+      _invalidateFlattenedLength();
       if (notify) notifyChanged();
     }
     return count;
@@ -968,6 +1012,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     if (removed.isNotEmpty) {
       _version++;
       _invalidateHeight();
+      _invalidateFlattenedLength();
       if (notify) notifyChanged();
     }
     return removed;
@@ -1005,6 +1050,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
     _version++;
     _invalidateHeight();
+    _invalidateFlattenedLength();
     if (notify) notifyChanged();
   }
 
@@ -1151,6 +1197,15 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _parent?._invalidateHeight();
   }
 
+  /// Invalidates the cached flattened length and propagates to ancestors.
+  void _invalidateFlattenedLength() {
+    Node<T>? node = this;
+    while (node != null && node._cachedFlattenedLength != null) {
+      node._cachedFlattenedLength = null;
+      node = node._parent;
+    }
+  }
+
   /// Root node of the tree.
   Node<T> get root {
     var node = this;
@@ -1267,7 +1322,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
     p._version++;
     _parent = null;
     _updateDepthRecursive(0);
-    p._invalidateHeight();
+    p
+      .._invalidateHeight()
+      .._invalidateFlattenedLength();
 
     if (notify) p.notifyChanged();
   }
@@ -1292,7 +1349,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
     if (oldParent != null) {
       oldParent._children.remove(id);
       oldParent._version++;
-      oldParent._invalidateHeight();
+      oldParent
+        .._invalidateHeight()
+        .._invalidateFlattenedLength();
     }
 
     // Attach to new parent
@@ -1300,7 +1359,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
     newParent._children[id] = this;
     newParent._version++;
     _updateDepthRecursive(newParent._depth + 1);
-    newParent._invalidateHeight();
+    newParent
+      .._invalidateHeight()
+      .._invalidateFlattenedLength();
 
     if (notify && changed) {
       oldParent?.notifyChanged();
@@ -1333,7 +1394,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
     p._children[other.id] = other;
     other._updateDepthRecursive(p._depth + 1);
     p._version++;
-    p._invalidateHeight();
+    p
+      .._invalidateHeight()
+      .._invalidateFlattenedLength();
 
     if (notify) p.notifyChanged();
     return true;
@@ -1568,16 +1631,22 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// All keys in subtree.
   Iterable<String> get flattenedKeys sync* {
     for (final node in descendants()) {
-      yield* node._byKey.keys;
+      for (final item in node._items) {
+        yield node.keyOf(item);
+      }
     }
   }
 
   /// Total item count in subtree.
   ///
+  /// Cached and invalidated on structural or item-count mutations.
   /// Uses hybrid recursion: recursive for shallow trees, iterative for deep.
-  int get flattenedLength => _flattenedLength(0);
+  int get flattenedLength => _cachedFlattenedLength ?? _flattenedLength(0);
 
   int _flattenedLength(int depth) {
+    final cached = _cachedFlattenedLength;
+    if (cached != null) return cached;
+
     // Switch to iterative if we're too deep (prevents stack overflow)
     if (depth > _recursionThreshold) {
       return _flattenedLengthIterative();
@@ -1587,18 +1656,27 @@ class Node<T> with ChangeListenable, Iterable<T> {
     for (final child in _children.values) {
       count += child._flattenedLength(depth + 1);
     }
-    return count;
+    return _cachedFlattenedLength = count;
   }
 
   int _flattenedLengthIterative() {
-    var count = 0;
+    final order = <Node<T>>[];
     final stack = <Node<T>>[this];
     while (stack.isNotEmpty) {
       final node = stack.removeLast();
-      count += node._items.length;
+      if (node._cachedFlattenedLength != null) continue;
+      order.add(node);
       node._children.values.forEach(stack.add);
     }
-    return count;
+    for (var i = order.length - 1; i >= 0; i--) {
+      final node = order[i];
+      var count = node._items.length;
+      for (final child in node._children.values) {
+        count += child._cachedFlattenedLength!;
+      }
+      node._cachedFlattenedLength = count;
+    }
+    return _cachedFlattenedLength!;
   }
 
   /// Leaf nodes (nodes with no children).
@@ -2238,7 +2316,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
     while (stack.isNotEmpty) {
       final node = stack.removeLast();
       node._items.clear();
-      node._byKey.clear();
+      node._keyMap?.clear();
+      node._keyMap = null;
+      node._positions = null;
+      node._positionsVersion = -1;
+      node._cachedHeight = null;
+      node._cachedFlattenedLength = null;
 
       // Add children to stack for processing
       node._children.values.forEach(stack.add);
