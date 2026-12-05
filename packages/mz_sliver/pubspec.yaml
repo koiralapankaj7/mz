@@ -1,0 +1,41 @@
+name: mz_sliver
+description: One lazy sliver for lists, grids and masonry with nested pinned headers and footers, drag reorder and scroll anchoring.
+version: 0.1.0
+repository: https://github.com/koiralapankaj7/mz/tree/main/packages/mz_sliver
+issue_tracker: https://github.com/koiralapankaj7/mz/issues
+topics:
+  - sliver
+  - list
+  - grid
+  - virtualization
+  - reorderable
+
+screenshots:
+  - description: Live demo of nested pinned sections, animated List/Grid/Masonry FLIP transitions, and drag reorder.
+    path: doc/screenshots/playground_demo.webp
+  - description: Nested rounded section cards with multi-level pinned headers and pinned footers in Light theme.
+    path: doc/screenshots/playground_cards.png
+  - description: Three-level nested pinned headers stacked at the top and pinned footers docked at the bottom.
+    path: doc/screenshots/pinned_headers.png
+  - description: Mid-drag reorder with translucent ghost source, drop line indicator, and elevated overlay proxy.
+    path: doc/screenshots/drag_reorder.png
+  - description: Dark theme four-column staggered masonry layout under a full-width pinned section header.
+    path: doc/screenshots/masonry_dark.png
+  - description: Dark theme horizontal, reversed, right-to-left scrolling nested section cards with pinned headers.
+    path: doc/screenshots/horizontal_rtl_dark.png
+
+environment:
+  sdk: ">=3.11.5 <4.0.0"
+  flutter: ">=3.41.7"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  leak_tracker: ^11.0.2
+  leak_tracker_flutter_testing: ^3.0.10
+  material_ui: ^1.12.0
+  very_good_analysis: ^6.0.0
