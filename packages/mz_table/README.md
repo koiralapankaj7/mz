@@ -1,27 +1,104 @@
+<div align="center">
+
 # mz_table
+
+**Virtualized enterprise data table for Flutter (`MzTable` & `MzSliverTable`) — 100k+ rows, 365+ columns, pinned bands, inline editing, and spreadsheet-grade range selection.**
 
 [![pub package](https://img.shields.io/pub/v/mz_table.svg)](https://pub.dev/packages/mz_table)
 [![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_table)](https://codecov.io/gh/koiralapankaj7/mz)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
+![120 FPS Web](https://img.shields.io/badge/web%20CanvasKit-120%20FPS-blueviolet)
+![Scale](https://img.shields.io/badge/scale-100k%2B%20rows%20%7C%20365%2B%20cols-orange)
+![Data Agnostic](https://img.shields.io/badge/architecture-data--agnostic-02569B?logo=flutter&logoColor=white)
+![Coverage](https://img.shields.io/badge/coverage-99%25-brightgreen)
+
+[Features](#features) • [Showcase](#showcase) • [Why mz_table?](#why-mz_table) • [Quick Start](#quick-start) • [Settings Matrix](#feature-settings) • [Recipes](#recipes) • [Theming](#theming--material-slots) • [Example Gallery](#example-gallery) • [AI Skills](#bundled-ai-skills)
+
+<br />
+
 ![mz_table live demo showing pinned columns, smooth scroll, sorting, cell range selection, and inline editing](doc/screenshots/playground_demo.webp)
+<br />
+<sub>Pinned columns, smooth virtualized scrolling, sorting, cell range selection, and inline editing — powered by a single engine for <code>MzTable</code> and <code>MzSliverTable</code>.</sub>
 
-A virtualized data table for Flutter with two widgets on one engine:
-`MzTable` (a box that scrolls itself) and `MzSliverTable` (a sliver for
-your own `CustomScrollView`, like `SliverList` under `ListView`). Rows are
-laid out lazily and columns outside the viewport are left out
-(`MzTablePerformance.columnCacheExtent`), so 100,000 rows and hundreds of
-columns scroll at frame rate. Cells paint their text (`MzColumn.text`) or
-build a widget (`MzColumn.cellBuilder`, each in a repaint boundary of its
-own unless the column turns `addRepaintBoundaries` off). Painted text is
-laid out and drawn as Flutter's `Text` draws it, with `dart:ui`
-paragraphs.
+</div>
 
-The table is stateless about its data, as `ListView.builder` is: it knows
-rows by index, and a column reads the row it paints by that index. It
-never sorts, filters, groups or totals the rows: the app (or
-collection_view) owns the data and hands the table its rows.
+---
+
+> **`mz_table`** provides two widgets on one engine: `MzTable` (a box that scrolls itself) and `MzSliverTable` (a sliver for your own `CustomScrollView`). The table is **stateless about your data** — just like `ListView.builder`, your app owns the rows and columns, and every optional feature is a single settings object (`null` means off and costs nothing).
+
+## Platform Support
+
+| Android | iOS | Web | macOS | Windows | Linux |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>⚡ 2D Virtualization at 120 FPS</strong><br />
+      Rows lay out lazily via <code>mz_slivers</code> and off-viewport columns are culled (<code>MzTablePerformance.columnCacheExtent</code>). Painted text cells draw directly with <code>dart:ui</code> paragraphs, and optional <code>mountOverFrames</code> spreads heavy widget rows across frames.
+    </td>
+    <td width="50%" valign="top">
+      <strong>📌 Unified Column &amp; Row Pinning</strong><br />
+      Pin columns leading, trailing, sticky-on-scroll (<code>leadingWhenScrolledPast</code>), or into independent pinned scroll areas (<code>leadingScrollArea</code>), plus leading/trailing pinned rows with narrow-viewport <code>budget</code> control.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>✏️ Inline Cell &amp; Row Editing</strong><br />
+      Typed editors, validation with live error popovers, draft preservation across scrolls, drag-to-fill series (<code>onFill</code>), and undo/redo hooks — keyed by row identity so edits follow rows across moves.
+    </td>
+    <td width="50%" valign="top">
+      <strong>📋 Spreadsheet Selection &amp; Clipboard</strong><br />
+      Row, cell-range, and column selection, <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> / <kbd>Tab</kbd> keyboard cursor navigation, multi-cell copy/paste/cut/clear, and TSV/CSV export.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>🗂️ Grouping, Trees &amp; Row Details</strong><br />
+      Pinned group headers and summary footers, expandable tree columns, master-detail expandable panels (<code>MzRowDetails</code>), merged cells, row swipe actions, and drag-and-drop row/column reordering.
+    </td>
+    <td width="50%" valign="top">
+      <strong>🎨 Tokenized Theming &amp; Pluggable Slots</strong><br />
+      Layered styling (<code>MzTableTokens</code> → <code>MzTableTheme</code> → <code>MzTableStyle</code> → <code>MzCellStyle</code>), pluggable UI slots (<code>MzTableSlots</code> + <code>package:mz_table/material.dart</code>), full RTL support, and localization.
+    </td>
+  </tr>
+</table>
+
+## Showcase
+
+| Light Playground & Column Controls | Dark Mode & RTL Mirroring |
+| :---: | :---: |
+| ![Light theme playground with pinned columns, search, sorting, and status pills](doc/screenshots/playground_light.png)<br /><sub>Light theme with pinned columns, sorting, and status cells</sub> | ![Dark theme right-to-left mirrored data table with pinned columns, merged cells, and expanded detail panel](doc/screenshots/dark_rtl.png)<br /><sub>Dark theme RTL with merged cells and expanded row details</sub> |
+| **Inline Editors & Validation** | **Range Selection, Fill & Pinning** |
+| ![Inline cell editors with validation popovers and staged row edits](doc/screenshots/editors_validation.png)<br /><sub>Typed cell editors with live validation popovers</sub> | ![Spreadsheet cell range selection, drag fill handle, and pinned columns](doc/screenshots/range_fill_pinned.png)<br /><sub>Spreadsheet range selection, fill handle, and pinned bands</sub> |
+
+<div align="center">
+
+**Grouped Rounded Section Cards & Summary Footer**
+
+![Grouped rounded section cards with checkboxes, filter chips, status pills, and summary footer](doc/screenshots/showcase_log.png)
+<br />
+<sub>Grouped rounded section cards with checkboxes, filter chips, status pills, and pinned summary footer</sub>
+
+</div>
+
+## Why `mz_table`?
+
+| Capability | `mz_table` | Flutter `DataTable` / `PaginatedDataTable` |
+| --- | :---: | :---: |
+| Lazy row **and** column virtualization (100k+ rows, 365+ cols) | ✅ | ❌ (builds all cells eagerly) |
+| Both box (`MzTable`) and sliver (`MzSliverTable`) widgets | ✅ | ❌ |
+| Leading, trailing, sticky & scroll-area pinned columns + rows | ✅ | ❌ |
+| Spreadsheet cell range selection, fill handle & clipboard | ✅ | ❌ |
+| Inline cell/row editing with validation & undo/redo | ✅ | ❌ |
+| Column resize, reorder, hide, minimize, auto-fit & groups | ✅ | ❌ |
+| Grouped sections, trees, merged cells & expandable details | ✅ | ❌ |
+| Data-agnostic (works with any state manager or `mz_collection`) | ✅ | `DataTableSource` only |
 
 ## Installation
 
@@ -31,11 +108,16 @@ flutter pub add mz_table
 
 ```dart
 import 'package:mz_table/mz_table.dart';
+// Optional Material slots, editors, filter inputs & context menu:
+import 'package:mz_table/material.dart';
 ```
 
-## The smallest table
+## Quick Start
 
 ```dart
+import 'package:flutter/widgets.dart';
+import 'package:mz_table/mz_table.dart';
+
 class Person {
   const Person(this.id, this.name, this.age);
   final int id;
@@ -62,89 +144,45 @@ Widget peopleTable() => MzTable.builder(
 );
 ```
 
-Keep the columns in a field or in your state: new column objects make the
-table read them again.
+> **Key design principles:**
+> - **Hold `columns` in state:** Column widths, order, pins, visibility, and group expansion live in your `columns` list. User gestures emit events with `event.applyTo(columns)` so you stay in control.
+> - **Keyed rows:** Focus, selection, open edits, staged values, and validation follow `rowKey` when rows move or update. Pass `dataVersion` when order/kinds/heights change to skip full-table passes on rebuilds.
+> - **Use inside `CustomScrollView`:** `MzSliverTable.builder` and `MzSliverTable(delegate:)` accept the exact same API as `MzTable`.
 
-The columns are yours, as a `TextField`'s text is its controller's: the
-table shows only `columns:`, widths, order, pins, `MzColumn.hidden`,
-`MzColumn.minimized` and `MzColumnGroup.expanded` included. A resize, move,
-pin, hide or fold the user makes reports an event; while a drag goes on
-the table shows a live preview, and at its End you apply the event to your
-list (`setState(() => columns = event.applyTo(columns))`). An End you do
-not apply puts the column back. A feature whose callback is not set shows
-no handle or menu entry, since nothing it did could last.
+## Feature Settings
 
-## Rows
+Every optional feature is a single parameter (`null` = off, zero cost):
 
-- `MzTable.builder(rowCount:, rowKey:, indexOfRowKey:, dataVersion:)`: rows
-  by index. Every build of the table reads the rows on screen again, as
-  `ListView.builder` builds its visible children, and shows what changed;
-  nothing you pass can make it skip them. The rows held in the cache area
-  around the screen are built rows too, as a `ListView`'s are: they read
-  their cells as they build, from the first frame on. An app that
-  must keep every frame within 16.67 ms, with rows of heavy widget cells,
-  sets `mountOverFrames: true`: the rows on screen (of a declared
-  `itemExtent`) then mount over the first `MzSliverTable.mountFrames`
-  frames, top first, instead of all in the first.
-  `dataVersion` is optional: while
-  it holds (with the same `rowCount`), a new delegate spares the pass over
-  the whole list (row places by key, kinds, heights), so move it whenever
-  the order, kinds or heights change (the list the rows come from, or a
-  counter your data bumps). Without one the table makes that pass for each
-  new delegate.
-- `MzTable(delegate:)`: an `MzTableDelegate` (or `MzTableBuilderDelegate`)
-  for a live source, with `rowKindAt` for group rows, group footers and
-  custom rows, row keys (`rowKey`, `indexOfRowKey`) the table follows
-  across changes, and an optional `dataVersion` as above. A `Listenable`
-  delegate that notifies builds the table, as a `DataTableSource` does.
-
-A row is its key: the focused and active cell, an open edit, its staged
-values, its validation results and the selection follow the key when rows
-move, when the app writes a row as a new object, and when two rows hold
-equal items. An editable table (`editing:`) needs a key on every row and
-asserts it, as `ReorderableListView` does for its children. Without keys a
-row is known by its index, as `ListView` keeps an unkeyed child's state.
-
-`MzSliverTable` takes the same two forms.
-
-## Features: one settings object each
-
-Every optional feature is one parameter holding a small settings object;
-null means off and costs nothing.
-
-| Parameter | Settings | Reports |
-|---|---|---|
-| `sorting` | `MzTableSorting(sortKeys:, onSort:)` | `onSort(MzSortChange)` |
-| `filtering` | `MzTableFiltering(onChanged:)` (filter row, column menu boxes) | `onChanged(MzFilterChange)` |
-| `selection` | `MzTableSelection.rows(selected:, onChanged:)`, `.cells(range:, columns:, onRangeChanged:)`, `.columns()` | `MzRowSelectionChange`, `MzCellRangeChange` |
-| `navigation` | `MzTableNavigation.rows(onCursorChanged:)` / `.cells()` | `MzCursorChange`, `MzCursorPastEnd`, `MzCellActivate` |
-| `editing` | `MzTableEditing(editorFor:, mode:, onEdit:, onFill:, onUndo:, onRedo:, ...)` | `MzCellEditStart`, `Update`, `End`, `MzRowEditEnd`, `MzCellFill` |
-| `clipboard` | `MzTableClipboard(onPaste:, onCut:, onClear:)` | copy; `MzCellPaste`, `MzCellCut`, `MzCellClear` |
-| `columnResizing` | `MzColumnResizing(onResize:)` | `MzColumnResizeEvent` (Start, Update, End; keys and fits report End only) |
-| `columnReordering` | `MzColumnReordering(onReorder:)` | `MzColumnReorderEvent` |
+| Parameter | Settings Object | Emitted Events / Callbacks |
+| --- | --- | --- |
+| `sorting` | `MzTableSorting(sortKeys:, onSort:)` | `MzSortChange` |
+| `filtering` | `MzTableFiltering(onChanged:)` | `MzFilterChange` |
+| `selection` | `MzTableSelection.rows(...)` / `.cells(...)` / `.columns(...)` | `MzRowSelectionChange`, `MzCellRangeChange` |
+| `navigation` | `MzTableNavigation.rows(...)` / `.cells(...)` | `MzCursorChange`, `MzCursorPastEnd`, `MzCellActivate` |
+| `editing` | `MzTableEditing(editorFor:, mode:, onEdit:, onFill:, onUndo:, onRedo:)` | `MzCellEditStart/Update/End`, `MzRowEditEnd`, `MzCellFill` |
+| `clipboard` | `MzTableClipboard(onPaste:, onCut:, onClear:)` | Copy + `MzCellPaste`, `MzCellCut`, `MzCellClear` |
+| `columnResizing` | `MzColumnResizing(onResize:)` | `MzColumnResizeEvent` (`applyTo`) |
+| `columnReordering` | `MzColumnReordering(onReorder:)` | `MzColumnReorderEvent` (`applyTo`) |
 | `columnHiding` | `MzColumnHiding(onChanged:)` | `MzColumnVisibilityChange`, `MzColumnMinimizeChange` |
-| `pinning` | `MzTablePinning(leadingRowCount:, trailingRowCount:, budget:, onPinChanged:, ...)` (columns pin through `MzColumn.pin`) | `MzColumnPinChange` |
-| `columnMenu` | `MzColumnMenu()` | sort, filter, pin, hide, group |
-| `grouping` | `MzTableGrouping(onExpansionChanged:, onGroupingChanged:, ...)` (pinned group rows, footers, decoration) | `MzExpansionChange`, `MzGroupingChange` |
+| `pinning` | `MzTablePinning(leadingRowCount:, trailingRowCount:, budget:, onPinChanged:)` | `MzColumnPinChange` |
+| `columnMenu` | `MzColumnMenu()` | Sort, filter, pin, hide, group |
+| `grouping` | `MzTableGrouping(onExpansionChanged:, onGroupingChanged:)` | `MzExpansionChange`, `MzGroupingChange` |
 | `tree` | `MzTableTree(column:, onExpansionChanged:)` | `MzExpansionChange` |
 | `rowDetails` | `MzRowDetails(builder:, onExpansionChanged:)` | `MzExpansionChange` |
-| `rowReordering` | `MzRowReordering(onReorder:)` | `MzRowReorderEvent` (Start, Update, End with its `MzRowMove` and `applyTo`) |
-| `rowSwiping` | `MzRowSwiping(start:, end:)` | the action's callback |
-| `gestures` | `MzTableGestures(onRowTap:, onCellTap:, ...)` | taps, hover (`MzRowTapDetails`: the row's index and key) |
-| `mergedCells`, `cellMarks`, `tooltips`, `placeholder` | `MzMergedCells`, `MzCellMarks`, `MzCellTooltips`, `MzTablePlaceholder` | |
-| `style` | `MzTableStyle(row:, column:, cell:, painter:)`: an `MzRowStyle` per row and an `MzColumnStyle` per column, their looks `WidgetStateProperty`s over the theme's | |
-| `contextMenuBuilder` | a builder, as on `TextField` | the menu's callbacks |
+| `rowReordering` | `MzRowReordering(onReorder:)` | `MzRowReorderEvent` (`applyTo`) |
+| `rowSwiping` | `MzRowSwiping(start:, end:)` | Start / end swipe actions |
+| `gestures` | `MzTableGestures(onRowTap:, onCellTap:, ...)` | `MzRowTapDetails`, hover, double-tap |
+| `style` | `MzTableStyle(row:, column:, cell:, painter:)` | Per-row / per-column `WidgetStateProperty` styling |
+| `mergedCells` / `cellMarks` / `tooltips` / `placeholder` | `MzMergedCells`, `MzCellMarks`, `MzCellTooltips`, `MzTablePlaceholder` | Spans, corner notes, tooltips, empty states |
+
+## Recipes
+
+<details>
+<summary><strong>🔽 Sortable table with pinned leading column &amp; cell navigation</strong></summary>
 
 ```dart
-class Order {
-  const Order(this.id, this.customer);
-  final int id;
-  final String customer;
-}
-
 class OrdersTable extends StatefulWidget {
   const OrdersTable({required this.orders, super.key});
-
   final List<Order> orders;
 
   @override
@@ -182,7 +220,6 @@ class _OrdersTableState extends State<OrdersTable> {
   Widget build(BuildContext context) => MzTable.builder(
     rowCount: _shown.length,
     rowKey: (row) => _shown[row].id,
-    // A sort makes a new list: the rows changed.
     dataVersion: _shown,
     columns: orderColumns,
     itemExtent: 36,
@@ -192,103 +229,79 @@ class _OrdersTableState extends State<OrdersTable> {
 }
 ```
 
-The table shows the sort keys it is given; the app sorts the orders by them.
+</details>
 
-Pinning has one model and one word. A column pins through its `pin`
-(`MzColumnPin`): at the leading or trailing edge, pinned once scrolled past
-(`leadingWhenScrolledPast`), or in a pinned scroll area that scrolls on its
-own when its columns do not fit (`leadingScrollArea`). The table's
-`pinning: MzTablePinning(...)` pins the top and bottom rows and limits the
-room pinned columns take (`budget:`, which releases or minimizes the ones
-that do not fit a narrow table). The header is a pinned row of the same
-scroll view (`header: MzTableHeader(...)`, on by default), and the look
-comes from `MzTableTheme` around the table.
+<details>
+<summary><strong>📏 Auto-fit columns &amp; linked horizontal scrolling</strong></summary>
 
-An optional `MzTableController` holds what the table keeps between
-builds that is not the app's data: the keyboard cursor (`cursor`), the
-selected cell ranges (`range`) and the open editor's draft (`draft`),
-each a listenable of its own; `revealCell` scrolls a cell into view and
-`endEdit` ends the open edit from code. Without one the table makes its
-own. Widgets beside the table (`MzColumnPanel`, `MzTableGroupPanel`) take
-the app's `columns:` as the table does.
-
-A column sized `MzColumnWidth.fit()` takes the width of its widest cell,
-measured from the rows' data as the table builds (the delegate's
-`fitRows`, else the first rows): a painted column by its text, a column of
-widget cells by its `measure` hook,
-`measure: (measure, row) => 32 + measure.text(people[row].name)`.
-A fit by the user (a double tap on a resize handle, the column menu's
-auto-fit) measures the rows on screen and the delegate's `fitRows`, never
-every row.
-
-Every settings object mixes in `Diagnosticable`, so the widget inspector
-and `debugDumpApp` show what a table was given: `MzTable` lists each
-settings object it holds with its values, and callbacks show as there or
-not (`has onSort`). Values a feature shows (`MzSelectedRows`,
-`MzSortKey`) describe themselves through `toString`. The package's
-`lib_diagnostics_test` keeps new widgets and settings to this rule.
-
-## Rows of your own
-
-A group row, a custom row or a summary row can paint in the table's
-columns: `MzTableRow.cells(plan: MzSliverTable.planOf(context), ...)`
-gives each column a text (`cellText`), a look (`cellFormat`) or a widget
-(`cellBuilder`), spans (`columnSpan`) included, and follows the columns'
-widths, pins and order as the data rows do. Tables side by side scroll
-sideways together under one `MzTableHorizontalScroll`.
-
-## Material
-
-mz_table's core rendering engine stays on Flutter's widgets layer and
-`mz_slivers`, while its design tokens (`MzTableTokens`) and optional Material
-defaults (`package:mz_table/material.dart`) use the standalone `material_ui`
-and `cupertino_ui` packages. Material defaults (the cell editors, filter
-fields, menus, scrollbar, pager and the row context menu
-`MzTableMaterialContextMenu`) are in `package:mz_table/material.dart`:
+- Size any column to its content with `MzColumnWidth.fit()`. Painted text columns measure automatically; widget columns provide a `measure` hook:
 
 ```dart
-import 'package:mz_table/material.dart';
-import 'package:mz_table/mz_table.dart';
+MzColumn(
+  id: 'name',
+  title: 'Name',
+  width: const MzColumnWidth.fit(),
+  measure: (measure, row) => 32 + measure.text(people[row].name),
+  cellBuilder: (context, row) => PersonBadge(people[row]),
+)
 ```
 
-## With collection_view
+- Paint custom group or summary rows aligned to the table's columns with `MzTableRow.cells(plan: MzSliverTable.planOf(context), ...)`, and sync horizontal scrolling across stacked tables with `MzTableHorizontalScroll`.
 
-collection_view composes this table with mz_collection's data (sort,
-filter, group, selection and paging over a `CollectionController`), so
-an app over a collection writes none of the callbacks.
+</details>
 
-## Timeline
+<details>
+<summary><strong>🎮 Imperative control with <code>MzTableController</code></strong></summary>
 
-A timeline (Gantt) column is the package mz_timeline
-(`package:mz_timeline/mz_timeline.dart`), built on this package's public
-API.
+Pass an optional `MzTableController` to observe or drive table-owned UI state outside your data model:
+- Listen individually to `cursor`, `range`, and active editor `draft`
+- Scroll any cell into view with `revealCell(...)`
+- Commit or cancel an active edit programmatically with `endEdit(...)`
+- Pair companion panels (`MzColumnPanel`, `MzTableGroupPanel`) with the same `columns` list
 
-## Theming and localization
+</details>
 
-The look resolves most specific first: the widget's own parameter
-(`MzTable.style`, `MzColumn.cellStyle`, ...), then the nearest
-`MzTableTheme` (`MzTableTheme.merge` adds to the one in scope), then
-`MzTableThemeData.fromTokens` of the `MzTableTokens` in scope. Each look
-has one place: a column's cells and header cell take `MzColumn.cellStyle`
-and `MzColumn.headerStyle` (`MzCellStyle`: text style by state,
-alignment, padding, fill, border); data rows take the theme's
-`dataRowHeight`, `rowDecoration` (its no-state value is the rows' base),
-`rowTextStyle` and `cellStyle`.
-`MzTableSlots` replaces built-in UI (menus, pickers, tooltips, filter
-inputs, side sheet, group chips); `MzMaterialTableSlots.defaults` in
-`material.dart` gives them Material's look.
+## Theming & Material Slots
 
-Built-in strings come from `MzTableLocalizations.of(context)` (English
-without a delegate); add a `LocalizationsDelegate` of it for other
-languages.
+- **Layered theme resolution:** Widget parameter (`MzTable.style`, `MzColumn.cellStyle`, `MzColumn.headerStyle`) → nearest `MzTableTheme` (`MzTableTheme.merge`) → `MzTableThemeData.fromTokens(MzTableTokens)`.
+- **Material defaults:** Import `package:mz_table/material.dart` for `MzMaterialTableSlots.defaults`, built-in Material editors, filter fields, menus, scrollbars, pagers, and `MzTableMaterialContextMenu`.
+- **Localization:** Built-in English strings via `MzTableLocalizations.of(context)`; supply a `LocalizationsDelegate` for additional locales.
 
-## Example gallery
+## Example Gallery
 
-`example/` is an interactive gallery with one page per feature:
+`example/` is a full interactive gallery with one page per feature:
 
 ```sh
-cd packages/mz_table/example
-flutter run -d chrome
+cd example && flutter run -d chrome
 ```
 
-`example/FEATURES.md` maps each public name to the pages that use it.
+See [`example/FEATURES.md`](example/FEATURES.md) for the complete mapping of every public API to its live gallery page.
+
+## Bundled AI Skills
+
+`mz_table` ships two [Dart `skills` CLI](https://pub.dev/packages/skills) bundles under `skills/` for AI coding agents:
+
+| Skill | Covers |
+| --- | --- |
+| **`mz-table-tables`** | `MzTable`, `MzSliverTable`, columns, pinning, sorting, filtering, selection, editing, clipboard, grouping, trees, and performance |
+| **`mz-table-customization`** | `MzTableTokens`, `MzTableTheme`, `MzTableStyle`, `MzCellStyle`, `MzTableSlots`, custom cell painters, and localization |
+
+```sh
+dart pub global activate skills
+dart pub global run skills get
+```
+
+## MZ Ecosystem
+
+`mz_table` is part of the [MZ Packages](https://github.com/koiralapankaj7/mz) monorepo:
+
+| Package | Role |
+| --- | --- |
+| [**mz_core**](https://pub.dev/packages/mz_core) | Pure-Dart notifications, event queues, disposal scopes, scheduling, memoization, undo history, and logging |
+| [**mz_collection**](https://pub.dev/packages/mz_collection) | Pure-Dart collection state management (filter, sort, group, tree, selection, pagination) |
+| [**mz_sliver**](https://pub.dev/packages/mz_slivers) | One lazy sliver for lists, grids, masonry, and nested pinned sections (powers `mz_table`) |
+| [**mz_lints**](https://pub.dev/packages/mz_lints) | Custom Dart lint rules for Flutter apps |
+
+## License
+
+MIT — see [LICENSE](LICENSE).

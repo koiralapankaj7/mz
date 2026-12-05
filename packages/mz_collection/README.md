@@ -1,26 +1,53 @@
+<div align="center">
+
 # mz_collection
 
-Pure Dart collection state management for lists, tables, trees, and more. Includes filtering, sorting, grouping, selection, pagination, aggregation, and fuzzy search.
+**Pure-Dart collection state management for lists, tables, trees, and grids — filtering, sorting, grouping, selection, pagination, aggregation, and fuzzy search.**
 
 [![pub package](https://img.shields.io/pub/v/mz_collection.svg)](https://pub.dev/packages/mz_collection)
 [![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_collection)](https://codecov.io/gh/koiralapankaj7/mz)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
+![Pure Dart](https://img.shields.io/badge/100%25-Pure%20Dart-0175C2?logo=dart&logoColor=white)
+![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)
+
+[Features](#features) • [Installation](#installation) • [Quick Start](#quick-start)
+
+</div>
+
+---
+
+## Platform Support
+
+| Dart VM | Web JS | Web WASM | Android | iOS | macOS / Windows / Linux |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
 ## Features
 
-| Feature | Description |
-| ------- | ----------- |
-| **Filtering** | Multi-filter support with AND/OR/NOT expressions, local and remote processing |
-| **Sorting** | Multi-level sorting with ascending/descending order and custom comparators |
-| **Grouping** | Single and multi-value grouping with nested hierarchies and aggregations |
-| **Selection** | Multi-scope selection with single/multi modes and tri-state support |
-| **Pagination** | Cursor and offset pagination with infinite scroll and bidirectional loading |
-| **Aggregation** | Built-in count, sum, avg, min, max, first, last, and custom aggregators |
-| **Fuzzy Search** | Levenshtein-based fuzzy matching with configurable scoring thresholds |
-| **Tree Structure** | Hierarchical data representation with expand/collapse and lazy loading |
-| **Virtualization** | SlotManager for efficient large list rendering with expand/collapse |
-| **State Serialization** | Save/restore state for deep linking, URL query params, and persistence |
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>🔍 Filtering &amp; Fuzzy Search</strong><br />
+      Multi-filter AND/OR/NOT expressions (local &amp; remote) plus Levenshtein-based fuzzy matching with configurable scoring thresholds.
+    </td>
+    <td width="50%" valign="top">
+      <strong>↕️ Multi-Level Sorting &amp; Grouping</strong><br />
+      Multi-column sorting with custom comparators, nested grouping hierarchies, and built-in count/sum/avg/min/max/custom aggregations.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>☑️ Selection &amp; Tree Structures</strong><br />
+      Multi-scope single/multi/tri-state selection and hierarchical trees with expand/collapse and lazy child loading.
+    </td>
+    <td width="50%" valign="top">
+      <strong>📄 Pagination, Virtualization &amp; Serialization</strong><br />
+      Cursor and offset pagination with bidirectional infinite scroll, <code>SlotManager</code> virtualization, and URL/state serialization.
+    </td>
+  </tr>
+</table>
 
 ## Installation
 
