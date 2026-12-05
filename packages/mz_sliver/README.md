@@ -1,43 +1,64 @@
+<div align="center">
+
 # mz_sliver
+
+**One lazy Flutter sliver for lists, grids, masonry, and custom layouts — with nested pinned headers & footers, painted section cards, and drag-and-drop reorder.**
 
 [![pub package](https://img.shields.io/pub/v/mz_slivers.svg)](https://pub.dev/packages/mz_slivers)
 [![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_sliver)](https://codecov.io/gh/koiralapankaj7/mz)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20third--party-brightgreen)
+
+[Features](#features) • [Showcase](#showcase) • [Why mz_sliver?](#why-mz_sliver) • [Quick Start](#quick-start) • [Recipes](#recipes) • [API Overview](#api-overview) • [Example Gallery](#example-gallery) • [AI Skills](#bundled-ai-skills)
+
+<br />
 
 ![mz_sliver live demo showing nested pinned sections, animated layout transitions, and drag reorder](doc/screenshots/playground_demo.webp)
 
-`MzSliver` is a single virtualized Flutter sliver for lists, grids, masonry,
-and custom layouts with multi-level pinned headers and footers, painted section
-cards, drag-and-drop reordering, scroll anchoring, and pin-aware focus
-traversal. Built on pure `package:flutter/widgets.dart` (no Material or
-Cupertino imports) for Flutter 3.41.7+ / Dart 3.11.5+ with **zero third-party
-runtime dependencies**.
+</div>
 
-## Highlights
+---
 
-- **120 FPS virtualization up to 1M+ rows**: O(visible) layout, indexing,
-  expand/collapse, and jumps with declared extents, lazy section builders,
-  optional frame-budgeted mount pacing (`MzMountPacing`), element pooling
-  (`MzSliverItemReuse`), and smooth extent easing (`MzExtentEasing`).
-- **One sliver, any layout**: swap freely between `MzListLayout`,
-  `MzGridLayout`, `MzMasonryLayout`, and custom `MzSliverLayout` subclasses
-  without rebuilding mounted items — with automatic FLIP `layoutTransition`
-  animations.
-- **Multi-level pinned headers & footers**: arbitrarily nested pinned or loose
-  headers and footers (`MzSliverItemKind` or `MzSliverGroup` / `MzSliverHeader`
-  / `MzSliverFooter`) with tight-viewport overlap safety and zero per-frame
-  cost when unused.
-- **Painted section cards & spacing**: `MzSectionDecoration` (rounded cards,
-  borders on top, `followsPin`, `followsDrag`, zero-clip fast path) and
-  `MzSectionSpacing` with no extra wrapper widgets per section.
-- **Built-in drag-and-drop reorder**: 1D lists, 2D grids, reflowing masonry,
-  whole-section drags, multi-item drag sets (`MzIndexRange`), tree drop-into
-  with spring-loaded hover expand (`onDropIntoHover`), state-preserving
-  `MzDragSourceMode.hidden`, keyboard moves, and screen-reader actions.
-- **Pin-aware navigation & focus**: `revealIndex`, `ensureVisible`,
-  `visibleRange`, `scrollAnchoring`, roving `tabStop`, and 4-axis
-  `arrowKeyTraversal` (including vertical, horizontal, RTL, and reverse).
+`MzSliver` drops into any `CustomScrollView` and replaces separate list, grid, masonry, sticky-header, and reorderable slivers with a single virtualized engine. Built on pure `package:flutter/widgets.dart` (no Material or Cupertino imports) for Flutter 3.41.7+ / Dart 3.11.5+ with **zero third-party runtime dependencies**.
+
+## Features
+
+- **120 FPS virtualization up to 1M+ rows** — `O(visible)` layout, indexing, expand/collapse, and jumps with declared extents, lazy section builders, frame-budgeted mount pacing (`MzMountPacing`), element pooling (`MzSliverItemReuse`), and smooth extent easing (`MzExtentEasing`).
+- **One sliver, any layout** — swap between `MzListLayout`, `MzGridLayout`, `MzMasonryLayout`, and custom `MzSliverLayout` subclasses without rebuilding mounted items, with automatic FLIP `layoutTransition` animations.
+- **Multi-level pinned headers & footers** — arbitrarily nested pinned or scrolling headers and footers with tight-viewport overlap safety and zero per-frame overhead when unused.
+- **Painted section cards & spacing** — `MzSectionDecoration` (rounded cards, borders on top, `followsPin`, `followsDrag`, zero-clip fast path) and `MzSectionSpacing` without extra wrapper widgets.
+- **Built-in drag-and-drop reorder** — works across 1D lists, 2D grids, and reflowing masonry, with whole-section drags, multi-item sets (`MzIndexRange`), spring-loaded drop-into (`onDropIntoHover`), state-preserving `MzDragSourceMode.hidden`, keyboard moves, and screen-reader actions.
+- **Pin-aware navigation & focus** — `revealIndex`, `ensureVisible`, `visibleRange`, `scrollAnchoring`, roving `tabStop`, and 4-axis `arrowKeyTraversal` across vertical, horizontal, RTL, and reversed scroll views.
+
+## Showcase
+
+| Nested Section Cards (Light) | Multi-Level Pinned Headers & Footers |
+| :---: | :---: |
+| ![Nested rounded section cards with multi-level pinned headers and pinned footers in Light theme](doc/screenshots/playground_cards.png) | ![Three-level nested pinned headers stacked at the top and pinned footers docked at the bottom](doc/screenshots/pinned_headers.png) |
+| **Drag-and-Drop Reorder** | **Dark Staggered Masonry** |
+| ![Mid-drag reorder with translucent ghost source, drop line indicator, and elevated overlay proxy](doc/screenshots/drag_reorder.png) | ![Dark theme four-column staggered masonry layout under a full-width pinned section header](doc/screenshots/masonry_dark.png) |
+
+<div align="center">
+
+**Horizontal, Reversed & RTL Dark Mode**
+
+![Dark theme horizontal, reversed, right-to-left scrolling nested section cards with pinned headers](doc/screenshots/horizontal_rtl_dark.png)
+
+</div>
+
+## Why `mz_sliver`?
+
+| Capability | `mz_sliver` | Flutter built-in slivers |
+| --- | :---: | :---: |
+| Lists, grids, masonry & custom layouts in one sliver | ✅ | Separate slivers (`SliverList`, `SliverGrid`, …) |
+| Animated FLIP layout swap without remounting rows | ✅ | ❌ |
+| Multi-level nested pinned headers **and** footers | ✅ | Single-level `SliverMainAxisGroup` only |
+| Painted rounded section cards (`followsPin` / `followsDrag`) | ✅ | Manual wrapper / `DecoratedSliver` |
+| Drag reorder across lists, grids, masonry & sections | ✅ | 1D `SliverReorderableList` only |
+| Scroll anchoring for feeds & prepends | ✅ | Manual scroll-offset math |
+| Pin-aware `revealIndex` & 4-axis keyboard traversal | ✅ | Leading-edge `ensureVisible` only |
+| Pure `flutter/widgets.dart` (0 third-party deps) | ✅ | ✅ |
 
 ## Installation
 
@@ -45,7 +66,16 @@ runtime dependencies**.
 flutter pub add mz_sliver
 ```
 
-## Quick start
+Or add it to your `pubspec.yaml`:
+
+```yaml
+dependencies:
+  mz_sliver: ^0.1.0
+```
+
+## Quick Start
+
+A scrollable list of orders under a pinned **"Open orders"** header:
 
 ```dart
 import 'package:flutter/material.dart';
@@ -86,116 +116,169 @@ Map<String, int> rowsOf(List<String> orders) => {
 };
 ```
 
-As with `ListView.builder`, a row's identity is the key of the widget its
-builder returns; `findChildIndexCallback` tells the list where a key went, so
-a row that moves keeps its state. A `setState` above the list rebuilds only
-the rows on screen when it passes the same `dataVersion` (here the orders
-list): the list keeps the kinds and extents it read. Without a `dataVersion`
-every new delegate is read again, so the list is right by default; a held
-version is the promise that the kinds and extents did not change, and debug
-builds report a change on screen that it hid. A new delegate rebuilds the
-mounted rows unless `revisionBuilder` says they are unchanged.
-`test/readme_quick_start_test.dart` compiles and runs this snippet.
+- **Row identity:** Like `ListView.builder`, each row is identified by its widget `Key`, and `findChildIndexCallback` keeps `State` attached when items move.
+- **Fast rebuilds:** Passing the same `dataVersion` tells `MzSliver` that kinds and extents did not change, so rebuilds only touch on-screen rows; pass `revisionBuilder` to skip unchanged mounted rows too.
+- **Declarative option:** For small static or grouped trees, use `MzSliver.list` with `MzSliverGroup`, `MzSliverHeader`, and `MzSliverFooter`.
 
-## API overview
+## Recipes
 
-- **Rows**: `MzSliver.builder` (`itemCount`, `itemBuilder`,
-  `itemKindBuilder`, `itemExtent` or `itemExtentBuilder`,
-  `itemSectionBuilder`, `itemSectionEndBuilder`, `findChildIndexCallback`,
-  `revisionBuilder`, `dataVersion`), like `ListView.builder`;
-  `MzSliver.list(children:)`, like `ListView(children:)`, where
-  `MzSliverGroup` (a header, rows, nested groups and an optional footer),
-  `MzSliverHeader` and `MzSliverFooter` make groups; or
-  `MzSliver(delegate:)` with any `MzSliverChildDelegate`
-  (`MzSliverChildBuilderDelegate` or a custom subclass). `MzSliverItemKind`
-  gives a row its role and group level (`item`, `itemAt(level)`,
-  `header(level:, pinned:)`, `footer(level:, pinned:)`). With
-  `itemSectionBuilder` (and `itemSectionEndBuilder` for pinned footers) the
-  list reads only the rows it shows instead of scanning every item up front.
-- **Layout**: `MzListLayout` (spacing, padding, painted `divider`, optional
-  `itemExtent`, estimates for rows that measure), `MzGridLayout` (any
-  `SliverGridDelegate`, plus `.count` and `.extent`), `MzMasonryLayout`
-  (staggered columns via `MzMasonryGridDelegate`, plus `.count` and `.extent`),
-  or a custom `MzSliverLayout`. Layout swaps do not rebuild mounted children.
-- **Widget & state**: `MzSliver(delegate:, layout:, reorder:, ...)` with
-  `scrollAnchoring`, `sectionDecoration`, `sectionSpacing`, `pacing`
-  (`MzMountPacing`), `itemReuse` (`MzSliverItemReuse`), `skeleton`
-  (`MzSliverSkeleton`), `pinning` (`MzSliverPinning`), `focus`
-  (`MzSliverFocus`), `extentEasing` (`MzExtentEasing`), and `layoutTransition`
-  (`AnimationStyle`). Reach `MzSliverState` with a `GlobalKey<MzSliverState>`
-  or `MzSliver.of(context)` to call `revealIndex`, `ensureVisible`,
-  `visibleRange`, `moveItem`, `moveSection`, or `cancelReorder`.
-- **Reorder**: `MzReorderConfig` (`onReorder(MzReorderDrop)`, `onReorderStart`,
-  `onReorderUpdate`, `onReorderEnd`, `canDrag`, `canDropTo`, `canMoveTo`,
-  `rangeOf`, `dragSetOf`, `allowDropInto` + `onDropIntoHover`, `dropIndicator`,
-  `sectionDropIndicator`, `proxyDecorator` via `MzProxyDecorators`,
-  `dragSourceMode`, `motion` via `MzReorderMotion`), `MzDragHandle`,
-  `MzDragHandle.longPress`, `MzOverlayDragHandle`, and
-  `MzReorderableItemInfo`. Indices are structural (counting headers and
-  footers); the caller owns the domain mutation.
+<details>
+<summary><strong>Declarative grouped sections with pinned header & footer</strong></summary>
 
-The full guide, with recipes for grouped lists, trees, tables and feeds, is
-[`doc/guide.md`](doc/guide.md); custom layouts are covered in
-[`doc/custom_layout.md`](doc/custom_layout.md).
+```dart
+CustomScrollView(
+  slivers: [
+    MzSliver.list(
+      children: [
+        MzSliverGroup(
+          header: const MzSliverHeader(child: Text('Engineering')),
+          footer: const MzSliverFooter(child: Text('2 members')),
+          children: const [
+            Text('Alice'),
+            Text('Bob'),
+          ],
+        ),
+      ],
+    ),
+  ],
+)
+```
 
-## Bundled AI skills
+</details>
 
-`mz_sliver` ships two [Dart `skills` CLI](https://pub.dev/packages/skills)
-bundles under `skills/` for AI coding agents:
+<details>
+<summary><strong>Animated FLIP layout swap (List ↔ Grid ↔ Masonry)</strong></summary>
 
-- **`mz-sliver-lazy-layouts`** — complete guide to `MzSliver` layouts,
-  pinning, section cards, drag reorder, 120 FPS scaling, focus, and all 67
-  public exports.
-- **`mz-sliver-custom-layouts`** — dedicated guide for authoring custom
-  `MzSliverLayout` subclasses (invariants, RTL/axis/padding resolution,
-  `applyExtentChanges`, `layoutReorderPreview`, custom `paint`, and testing).
+```dart
+MzSliver.builder(
+  itemCount: items.length,
+  layout: switch (mode) {
+    ViewMode.list => const MzListLayout(spacing: 8),
+    ViewMode.grid => MzGridLayout.count(
+      crossAxisCount: 3,
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+    ),
+    ViewMode.masonry => MzMasonryLayout.count(
+      crossAxisCount: 3,
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+    ),
+  },
+  layoutTransition: const AnimationStyle(
+    duration: Duration(milliseconds: 250),
+    curve: Curves.easeOutCubic,
+  ),
+  itemBuilder: (context, index) => ItemCard(
+    key: ValueKey(items[index].id),
+    item: items[index],
+  ),
+)
+```
 
-Install them into your project with:
+</details>
+
+<details>
+<summary><strong>Drag-and-drop reorder</strong></summary>
+
+```dart
+MzSliver.builder(
+  itemCount: items.length,
+  reorder: MzReorderConfig(
+    onReorder: (drop) => setState(() {
+      final moved = [for (final i in drop.indices) items[i]];
+      for (final i in drop.indices.reversed) {
+        items.removeAt(i);
+      }
+      items.insertAll(drop.toIndex, moved);
+    }),
+  ),
+  itemBuilder: (context, index) => ListTile(
+    key: ValueKey(items[index].id),
+    title: Text(items[index].title),
+    trailing: const MzDragHandle(child: Icon(Icons.drag_handle)),
+  ),
+)
+```
+
+</details>
+
+<details>
+<summary><strong>Painted section cards & spacing</strong></summary>
+
+```dart
+MzSliver.builder(
+  itemCount: rows.length,
+  itemKindBuilder: (i) => rows[i].kind,
+  itemSectionBuilder: (i) => rows[i].sectionStart,
+  sectionDecoration: MzSectionDecoration(
+    decoration: BoxDecoration(
+      color: const Color(0xFFF5F5F5),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    margin: const EdgeInsets.symmetric(horizontal: 12),
+    followsPin: true,
+  ),
+  sectionSpacing: const MzSectionSpacing(afterHeader: 8, after: 16),
+  itemBuilder: (context, index) => RowTile(rows[index]),
+)
+```
+
+</details>
+
+## API Overview
+
+| Area | Key Types |
+| --- | --- |
+| **Sliver & Delegation** | `MzSliver`, `MzSliver.builder`, `MzSliver.list`, `MzSliverState`, `MzSliverChildBuilderDelegate`, `MzSliverChildListDelegate`, `MzSliverIndex`, `MzSliverItemKind` |
+| **Layouts** | `MzListLayout`, `MzGridLayout`, `MzMasonryLayout`, `MzSliverLayout`, `MzItemLayoutSink`, `MzSliverPaintContext`, `MzSliverDivider` |
+| **Pinning & Sections** | `MzSliverPinning`, `MzPinRelease`, `MzSliverGroup`, `MzSliverHeader`, `MzSliverFooter`, `MzSectionDecoration`, `MzSectionSpacing`, `MzSectionBackground` |
+| **Drag Reorder** | `MzReorderConfig`, `MzReorderDrop`, `MzDragHandle`, `MzProxyDecorators`, `MzDropIndicator`, `MzIndexRange`, `MzDragSourceMode` |
+| **Navigation, Focus & Perf** | `MzSliverFocus`, `MzMountPacing`, `MzSliverItemReuse`, `MzExtentEasing`, `revealIndex`, `ensureVisible`, `scrollAnchoring` |
+
+For deep dives and recipes (grouped lists, trees, tables, feeds, and custom layouts), see [`doc/guide.md`](doc/guide.md) and [`doc/custom_layout.md`](doc/custom_layout.md).
+
+## Example Gallery
+
+`example/` is a complete interactive gallery with one page per feature, live controls, light/dark toggle, LTR/RTL toggle, text scaling, and 100k-row stress tests:
+
+```sh
+cd example && flutter run -d chrome
+```
+
+| Category | Pages |
+| --- | --- |
+| **Basics** | Playground, List layout, Row API |
+| **Layouts** | Grid, Masonry, Custom layout, Layout swap & FLIP transition |
+| **Sections & Cards** | Pinned headers & footers, Sibling slivers, Dividers, Section backgrounds |
+| **Data & Index** | Indexed data & revisions, Index edits & compile, Tree |
+| **Reorder** | List reorder, Grid & masonry reorder |
+| **Navigation & Focus** | Reveal & scroll to item, Focus traversal, Feed & scroll anchoring |
+| **Performance & Platform** | Heavy rows & mount pacing, 100k rows, Keep-alive, RTL, Accessibility, Theming |
+
+See [`example/FEATURES.md`](example/FEATURES.md) for the full feature-to-page map.
+
+## Bundled AI Skills
+
+`mz_sliver` ships two [Dart `skills` CLI](https://pub.dev/packages/skills) bundles under `skills/` for AI coding agents:
+
+- **`mz-sliver-lazy-layouts`** — layouts, pinning, section cards, drag reorder, 120 FPS scaling, focus, and all 67 public exports.
+- **`mz-sliver-custom-layouts`** — authoring custom `MzSliverLayout` subclasses (invariants, RTL/axis resolution, reorder preview, custom painting, and testing).
 
 ```sh
 dart pub global activate skills
 dart pub global run skills get
 ```
 
-## Example gallery
+## MZ Ecosystem
 
-`example/` is an interactive gallery with one page per feature: the live
-sliver, a control panel for its options and what to try. The toolbar switches
-light / dark, LTR / RTL, text scale and the sample size.
+`mz_sliver` is part of the [MZ Packages](https://github.com/koiralapankaj7/mz) monorepo:
 
-```sh
-cd example && flutter run -d chrome
-```
+- [**mz_core**](https://pub.dev/packages/mz_core) — Pure-Dart notifications, event queues, disposal scopes, scheduling, memoization, undo history, and logging.
+- [**mz_collection**](https://pub.dev/packages/mz_collection) — Pure-Dart collection state management (filter, sort, group, tree, selection, pagination).
+- [**mz_table**](https://pub.dev/packages/mz_table) — Virtualized enterprise data table (`MzTable` & `MzSliverTable`) powered by `mz_sliver`.
+- [**mz_lints**](https://pub.dev/packages/mz_lints) — Custom Dart lint rules for Flutter apps.
 
-| Area | Pages |
-| --- | --- |
-| Basics | Playground, List layout, Row API |
-| Layouts | Grid, Masonry, Custom layout, Layout swap & transition |
-| Decoration | Dividers, Section backgrounds |
-| Sections & pinning | Pinned headers & footers, Sibling slivers |
-| Data & index | Indexed data & revisions, Index edits & compile, Tree |
-| Navigation & focus | Reveal & scroll to item, Focus traversal, Feed & scroll anchoring |
-| Reorder | Reorder: list, Reorder: grid & masonry |
-| Performance | Heavy rows & mount pacing, Large data (100k) |
-| State | Keep-alive & row state |
-| Platform | Right-to-left, Accessibility, Theming |
-| Labs | Pinned section lab |
+## License
 
-[`example/FEATURES.md`](example/FEATURES.md) maps every public feature to its
-page.
-
-## Tests
-
-```sh
-flutter test -x "golden || perf"   # behaviour
-flutter test -t golden             # golden images (platform-dependent)
-flutter test -t perf               # timing diagnostics
-(cd example && flutter test)
-flutter analyze
-```
-
-Tests tagged `perf` (`test/perf/`, `*_benchmark_test.dart`) report timings
-and are diagnostics, not frame-budget acceptance; `golden` tests compare
-against images rendered on one platform. Both tags are declared in
-`dart_test.yaml`. Where the engine came from is recorded in
-[`SOURCE.md`](SOURCE.md).
+MIT — see [LICENSE](LICENSE).
