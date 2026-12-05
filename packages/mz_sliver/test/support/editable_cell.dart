@@ -1,8 +1,8 @@
 // ignore_for_file: public_member_api_docs
 // ignore_for_file: avoid_setters_without_getters
 
-import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:material_ui/material_ui.dart';
 
 // ============================================================================
 // EditableCell — heavy-cell pattern for data-grid use cases

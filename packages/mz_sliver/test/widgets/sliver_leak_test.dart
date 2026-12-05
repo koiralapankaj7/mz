@@ -2,9 +2,9 @@
 // drag, a list key, the whole list) is freed while the list is
 // still up, and everything it made is disposed.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' as rendering show ScrollCacheExtent;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_sliver/mz_sliver.dart';
 
 import '../support/item_moves.dart';

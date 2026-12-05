@@ -3,9 +3,9 @@
 // app or a test sets `debugMzSliverCounters`. mz_table's text cache
 // counts its own hits and misses (`MzTextCache.hits`, `misses`).
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' as rendering show ScrollCacheExtent;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_sliver/mz_sliver.dart';
 import 'package:mz_sliver/src/debug.dart' show mountClockMicros;
 

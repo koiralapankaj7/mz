@@ -37,4 +37,5 @@ dev_dependencies:
     sdk: flutter
   leak_tracker: ^11.0.2
   leak_tracker_flutter_testing: ^3.0.10
+  material_ui: ^1.12.0
   very_good_analysis: ^6.0.0

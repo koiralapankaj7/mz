@@ -1,8 +1,8 @@
 // Keeps the README quick start compiling against the current API: the
 // function below is the README snippet verbatim.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_sliver/mz_sliver.dart';
 
 /// Orders under one pinned "Open orders" header. [rowOf] gives each

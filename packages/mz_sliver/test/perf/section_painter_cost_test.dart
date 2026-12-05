@@ -4,8 +4,8 @@
 // sections scrolled away are disposed with the paint that leaves them out,
 // with no cap on how many pile up first.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_sliver/mz_sliver.dart';
 
 import '../support/test_host.dart';
