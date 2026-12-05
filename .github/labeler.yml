@@ -16,6 +16,11 @@
     - any-glob-to-any-file:
       - 'packages/mz_lints/**/*'
 
+'pkg:mz_table':
+  - changed-files:
+    - any-glob-to-any-file:
+      - 'packages/mz_table/**/*'
+
 # Content type labels
 'documentation':
   - changed-files:

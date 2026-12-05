@@ -1,0 +1,5 @@
+# Timing diagnostics and host/SDK-version-sensitive pixel goldens.
+# Exclude them with `flutter test -x perf -x golden`.
+tags:
+  perf:
+  golden:
