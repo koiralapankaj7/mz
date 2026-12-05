@@ -16,3 +16,6 @@ linter:
     cascade_invocations: false
     # Tests benefit from explicit argument values as documentation
     avoid_redundant_argument_values: false
+    # Single-parameter boolean resolvers (e.g. Tristate.resolve(bool?)) are
+    # idiomatic and no longer flagged in Dart 3.14+.
+    avoid_positional_boolean_parameters: false

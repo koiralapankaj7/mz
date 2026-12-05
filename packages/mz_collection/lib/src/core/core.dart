@@ -483,7 +483,6 @@ extension TriStateX on Tristate {
   /// bool newState = Tristate.toggle.resolve(currentState); // Returns false
   /// ```
   /// {@end-tool}
-  // ignore: avoid_positional_boolean_parameters
   bool resolve(bool? value) => switch (this) {
     Tristate.yes => true,
     Tristate.no => false,
