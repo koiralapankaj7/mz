@@ -1,11 +1,22 @@
+<div align="center">
+
 # mz_lints
+
+**Custom Dart analyzer lint rules & quick fixes for Flutter apps — catch `ChangeNotifier` disposal leaks, forgotten listeners, and unsafe `Controller` lookups at edit time.**
 
 [![pub package](https://img.shields.io/pub/v/mz_lints.svg)](https://pub.dev/packages/mz_lints)
 [![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_lints)](https://codecov.io/gh/koiralapankaj7/mz)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-Custom Dart lint rules for Flutter applications. Helps catch common mistakes with ChangeNotifier disposal, listener cleanup, and Controller lookup patterns.
+![Dart Analyzer Plugin](https://img.shields.io/badge/Dart-Analyzer%20Plugin-0175C2?logo=dart&logoColor=white)
+![Quick Fixes](https://img.shields.io/badge/IDE-Quick%20Fixes-brightgreen)
+
+[Available Rules](#available-rules) • [Installation](#installation) • [Rule Details](#rule-details)
+
+</div>
+
+---
 
 ## Available Rules
 
