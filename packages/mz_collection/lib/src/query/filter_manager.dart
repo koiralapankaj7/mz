@@ -505,7 +505,17 @@ class Filter<T, V> with ChangeListenable {
     this.source = TransformSource.local,
     Iterable<V>? values,
     this.onChanged,
-  }) : _values = {...?values};
+  }) : _values = _initialValues(values, singleSelect: singleSelect);
+
+  static Set<V> _initialValues<V>(
+    Iterable<V>? values, {
+    required bool singleSelect,
+  }) {
+    if (values == null) return <V>{};
+    if (!singleSelect) return {...values};
+    final list = values is List<V> ? values : values.toList();
+    return list.isEmpty ? <V>{} : <V>{list.last};
+  }
 
   /// Unique identifier for this filter.
   ///
@@ -628,7 +638,10 @@ class Filter<T, V> with ChangeListenable {
   /// {@endtemplate}
   bool add(V value) {
     ensureActive();
-    if (singleSelect) _values.clear();
+    if (singleSelect) {
+      if (_values.length == 1 && _values.first == value) return false;
+      _values.clear();
+    }
     if (_values.add(value)) {
       _notify();
       return true;
@@ -714,8 +727,13 @@ class Filter<T, V> with ChangeListenable {
     ensureActive();
     _values.clear();
     if (singleSelect) {
-      final last = values.lastOrNull;
-      if (last != null) _values.add(last);
+      var hasLast = false;
+      late V last;
+      for (final value in values) {
+        last = value;
+        hasLast = true;
+      }
+      if (hasLast) _values.add(last);
     } else {
       _values.addAll(values);
     }
@@ -732,8 +750,13 @@ class Filter<T, V> with ChangeListenable {
   bool addAll(Iterable<V> values) {
     ensureActive();
     if (singleSelect) {
-      final last = values.lastOrNull;
-      if (last == null || (_values.length == 1 && _values.first == last)) {
+      var hasLast = false;
+      late V last;
+      for (final value in values) {
+        last = value;
+        hasLast = true;
+      }
+      if (!hasLast || (_values.length == 1 && _values.first == last)) {
         return false;
       }
       _values
@@ -771,8 +794,18 @@ class Filter<T, V> with ChangeListenable {
   /// changed. Returns whether they changed.
   bool replaceAll(Iterable<V> values) {
     ensureActive();
-    final last = values.lastOrNull;
-    final next = singleSelect ? <V>{?last} : LinkedHashSet<V>.of(values);
+    final Set<V> next;
+    if (singleSelect) {
+      var hasLast = false;
+      late V last;
+      for (final value in values) {
+        last = value;
+        hasLast = true;
+      }
+      next = hasLast ? <V>{last} : <V>{};
+    } else {
+      next = LinkedHashSet<V>.of(values);
+    }
     if (next.length == _values.length && next.containsAll(_values)) {
       return false;
     }
@@ -1232,7 +1265,11 @@ class FieldFilter<T> extends Filter<T, ValueFilter> {
 
   @override
   void _restore(List<dynamic> values) => setAll([
-    for (final json in values) ?ValueFilter.fromJson(json, names: names),
+    for (final value in values)
+      if (value is ValueFilter)
+        value
+      else
+        ?ValueFilter.fromJson(value, names: names),
   ]);
 }
 
@@ -1944,6 +1981,7 @@ class FilterManager<T> with ChangeListenable {
   /// {@end-tool}
   /// {@endtemplate}
   void setExpression(FilterExpression<T>? expression) {
+    ensureActive();
     _customExpression = expression;
     _cachedDefaultExpression = null; // Invalidate cache (relevant if reverting)
     notifyChanged();
@@ -1953,7 +1991,7 @@ class FilterManager<T> with ChangeListenable {
     // Single loop instead of where().map().toList() chain
     final activeFilters = <FilterRef<T, dynamic>>[];
     for (final f in _filters.values) {
-      if (f.isNotEmpty) activeFilters.add(f.ref);
+      if (f.isNotEmpty && f.isLocal) activeFilters.add(f.ref);
     }
     if (activeFilters.isEmpty) return FilterAlways<T>();
     if (activeFilters.length == 1) return activeFilters.first;
@@ -2115,6 +2153,7 @@ class FilterManager<T> with ChangeListenable {
     _filters.clear();
     _filterListeners.clear();
     _cachedDefaultExpression = null;
+    _customExpression = null;
     super.dispose();
   }
 
@@ -2399,7 +2438,15 @@ class FilterSnapshot {
   /// booleans still reads it, see `Filter`'s restore).
   static dynamic _parseValue(String value) {
     final parsed = _parseLenient(value);
-    return parsed is String || parsed.toString() == value ? parsed : value;
+    if (parsed is String || parsed.toString() == value) return parsed;
+    if (parsed is double &&
+        value.endsWith('.0') &&
+        parsed.isFinite &&
+        parsed == parsed.truncateToDouble() &&
+        '${parsed.toInt()}.0' == value) {
+      return parsed;
+    }
+    return value;
   }
 
   /// [value] as an int, a double or a bool when it reads as one, else

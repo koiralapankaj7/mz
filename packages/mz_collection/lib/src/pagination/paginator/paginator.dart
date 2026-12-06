@@ -307,6 +307,7 @@ abstract class Paginator<T> with ChangeListenable {
   /// ([hasMoreFor]), nothing is in flight, and no error is recorded for
   /// this request's key.
   bool isEnabled(PaginationRequest request) {
+    if (isDisposed) return false;
     final he = _errors.containsKey(keyFor(request));
     return hasMoreFor(request.edge) && !isLoading && !he;
   }
@@ -417,6 +418,9 @@ abstract class Paginator<T> with ChangeListenable {
     _loadingKeys.clear();
     _errors.clear();
     _generations.clear();
+    _hasMoreByEdge.clear();
+    _offset = null;
+    _maxOffset = null;
     if (_ownsTriggers) _triggers.dispose();
     if (_ownsStore) _store.dispose();
     super.dispose();
@@ -437,7 +441,6 @@ class InfinitePaginator<T> extends Paginator<T> {
   /// {@macro mz_collection.Paginator.singleFlight}
   InfinitePaginator({super.store, super.triggers, super.singleFlight});
 
-  bool _hasPrev = true;
   PaginationEdge _direction = PaginationEdge.trailing;
 
   /// Set externally to record which edge is currently being paginated.
@@ -448,49 +451,11 @@ class InfinitePaginator<T> extends Paginator<T> {
     notifyListeners();
   }
 
-  @override
-  void onComplete(
-    PaginationRequest request,
-    PageResponse<T>? response, {
-    int? generation,
-    bool isDirty = true,
-  }) {
-    if (isDisposed ||
-        (generation != null && isStale(keyFor(request), generation))) {
-      return;
-    }
-    if (request.edge == PaginationEdge.leading && response != null) {
-      _hasPrev = response.hasMore;
-    }
-    super.onComplete(
-      request,
-      response,
-      generation: generation,
-      isDirty: isDirty,
-    );
-  }
-
-  /// Reset the paginator state to default
-  @override
-  void reset({
-    bool isDirty = true,
-    String? debugKey,
-    Iterable<String>? triggerIds,
-    Iterable<PaginationEdge> reopen = const [],
-  }) {
-    _hasPrev = true;
-    super.reset(
-      isDirty: isDirty,
-      debugKey: debugKey,
-      triggerIds: triggerIds,
-      reopen: reopen,
-    );
-  }
-
-  /// Whether the leading edge still has more data to fetch. Set
-  /// internally when a leading-edge request completes with no
-  /// further token; cleared by [reset].
-  bool get hasPrev => _hasPrev;
+  /// Whether the leading edge still has more data to fetch. Derived directly
+  /// from the leading edge's completion state (defaulting to `true` before
+  /// the first leading-edge completion and after [reset]).
+  bool get hasPrev =>
+      !isDisposed && (_hasMoreByEdge[PaginationEdge.leading] ?? true);
 }
 
 /// Flat-edge paginator that fires only when the consumer explicitly

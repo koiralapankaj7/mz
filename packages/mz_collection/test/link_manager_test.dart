@@ -626,7 +626,7 @@ void main() {
         manager.addAll([]);
 
         expect(manager.isEmpty, isTrue);
-        expect(notified, isTrue);
+        expect(notified, isFalse);
       });
 
       test('should replace existing link when adding with same ID', () {

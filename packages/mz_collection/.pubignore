@@ -6,6 +6,7 @@ UI_FEATURES.md
 
 # Build, generated, and benchmark artifacts
 build/
+doc/api/
 benchmark/
 coverage/
 .dart_tool/

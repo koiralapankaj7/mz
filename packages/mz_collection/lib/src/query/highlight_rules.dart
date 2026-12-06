@@ -422,6 +422,7 @@ class HighlightRules<T, S> with ChangeListenable {
   /// The enabled rules that [item]'s cell of [field] meets, in priority
   /// order, up to the first that meets it with [HighlightRule.stopIfTrue].
   List<HighlightRule<S>> rulesAt(T item, Object field) {
+    if (_disposed) return const [];
     _catchUpIfBehind();
     final candidates = _rulesByField[field] ?? _rowRules;
     if (candidates.isEmpty) return const [];
@@ -440,6 +441,7 @@ class HighlightRules<T, S> with ChangeListenable {
   /// of a data bar. Null for a value that is not a number, a date or a
   /// duration.
   double? barFraction(T item, Object field) {
+    if (_disposed) return null;
     _catchUpIfBehind();
     final value = _number(valueOf(item, field));
     if (value == null) return null;
@@ -447,7 +449,18 @@ class HighlightRules<T, S> with ChangeListenable {
     final low = math.min(0, stats.min);
     final high = math.max(0, stats.max);
     if (high <= low) return 0;
-    return ((value - low) / (high - low)).clamp(0.0, 1.0);
+    final span = high - low;
+    final double ratio;
+    if (span.isFinite) {
+      ratio = (value - low) / span;
+    } else {
+      // Scale down to avoid Infinity / Infinity on wide finite ranges
+      // (e.g. -1e308 .. 1e308).
+      final halfLow = low * 0.5;
+      final halfHigh = high * 0.5;
+      ratio = (value * 0.5 - halfLow) / (halfHigh - halfLow);
+    }
+    return ratio.clamp(0.0, 1.0);
   }
 
   /// The rules as JSON, with each style through [styleToJson]. Fields
@@ -506,7 +519,7 @@ class HighlightRules<T, S> with ChangeListenable {
         if (value is! DateTime) return false;
         final now = (today ?? DateTime.now)();
         final day = calendarDay(value);
-        final first = civilDayNumber(now.year, now.month, now.day);
+        final first = calendarDay(now);
         final from = days >= 0 ? first : first + days;
         final to = days >= 0 ? first + days : first;
         return day >= from && day <= to;
@@ -524,7 +537,7 @@ class HighlightRules<T, S> with ChangeListenable {
         if (number == null || field == null) return false;
         final stats = _statsOf(field);
         if (stats.sorted.isEmpty) return false;
-        final average = stats.sum / stats.sorted.length;
+        final average = stats.average;
         return above ? number > average : number < average;
     }
   }
@@ -536,13 +549,14 @@ class HighlightRules<T, S> with ChangeListenable {
   /// [value] as a number to rank, average or bar: numbers, dates and
   /// durations.
   static double? _number(Object? value) => switch (value) {
-    final num n => n.isNaN ? null : n.toDouble(),
+    final num n => n.isFinite ? n.toDouble() : null,
     final DateTime d => d.microsecondsSinceEpoch.toDouble(),
     final Duration d => d.inMicroseconds.toDouble(),
     _ => null,
   };
 
   void _catchUpIfBehind() {
+    if (_disposed) return;
     final collection = _collection;
     if (collection != null && collection.changeSerial != _serial) {
       _apply(collection);
@@ -571,8 +585,12 @@ class HighlightRules<T, S> with ChangeListenable {
     var moved = false;
     void move(Object? before, Object? after) {
       for (final MapEntry(key: field, value: stats) in _stats.entries) {
-        final old = before is T ? _number(valueOf(before, field)) : null;
-        final value = after is T ? _number(valueOf(after, field)) : null;
+        final old = !identical(before, _noItem) && before is T
+            ? _number(valueOf(before, field))
+            : null;
+        final value = !identical(after, _noItem) && after is T
+            ? _number(valueOf(after, field))
+            : null;
         if (old == value) continue;
         if (old != null) stats.remove(old);
         if (value != null) stats.add(value);
@@ -580,6 +598,7 @@ class HighlightRules<T, S> with ChangeListenable {
       }
     }
 
+    Object? lastRemoved;
     for (final change in changes) {
       switch (change) {
         case CollectionRebuilt(
@@ -589,13 +608,24 @@ class HighlightRules<T, S> with ChangeListenable {
         case CollectionSectionMoved():
         case CollectionExpansionChanged():
         case CollectionPagingChanged():
-          break;
+          lastRemoved = null;
         // A move takes an item from its place and inserts it again.
         case CollectionItemRemoved(entry: (final Object? item,)):
-          move(item, null);
+          lastRemoved = item;
+          move(item, _noItem);
         case CollectionItemInserted(entry: (final Object? item,)):
-          move(null, item);
+          if (item != null && identical(lastRemoved, item)) {
+            _stats.clear();
+            return true;
+          }
+          lastRemoved = null;
+          move(_noItem, item);
         case CollectionItemUpdated(replacement: (final before, final after)):
+          lastRemoved = null;
+          if (identical(before, after)) {
+            _stats.clear();
+            return true;
+          }
           move(before, after);
         case CollectionRebuilt() ||
             CollectionItemRemoved() ||
@@ -674,6 +704,17 @@ final class _FieldStats {
   double get min => sorted.isEmpty ? 0 : sorted.first;
   double get max => sorted.isEmpty ? 0 : sorted.last;
 
+  double get average {
+    final count = sorted.length;
+    if (count == 0) return 0;
+    if (sum.isFinite) return sum / count;
+    var mean = 0.0;
+    for (final v in sorted) {
+      mean += v / count;
+    }
+    return mean;
+  }
+
   void add(double value) {
     sorted.insert(_lowerBound(value), value);
     sum += value;
@@ -684,7 +725,16 @@ final class _FieldStats {
     if (at < sorted.length && sorted[at] == value) {
       sorted.removeAt(at);
       sum -= value;
+      if (!sum.isFinite) _recomputeSum();
     }
+  }
+
+  void _recomputeSum() {
+    var total = 0.0;
+    for (final v in sorted) {
+      total += v;
+    }
+    sum = total;
   }
 
   int _lowerBound(double value) {

@@ -42,7 +42,8 @@ class CollectionEdits<T> with ChangeListenable {
   final Set<String> _added = {};
 
   /// Rows removed since the last [accept], with their original items.
-  final Map<String, T> _removed = {};
+  final Map<String, (T, Map<Object, Object?>?)> _removed = {};
+  final Map<String, (T, Map<Object, Object?>?)> _replaced = {};
 
   List<_Edit<T>>? _transaction;
   bool _disposed = false;
@@ -52,11 +53,15 @@ class CollectionEdits<T> with ChangeListenable {
   Future<void>? _operation;
 
   /// Edits made while an operation is in flight, recorded when it ends.
-  final List<_Edit<T>> _deferred = [];
+  final List<(int, _Edit<T>)> _deferred = [];
 
   /// Undo steps between the accepted state and now (negative after undoing
   /// past it).
   int _sinceAccept = 0;
+
+  /// Incremented by [accept] so in-flight undo/redo operations do not adjust
+  /// [_sinceAccept] after the clean baseline has moved.
+  int _acceptEpoch = 0;
 
   /// Whether a step can be undone.
   bool get canUndo => _history.undoCount > 0;
@@ -95,10 +100,17 @@ class CollectionEdits<T> with ChangeListenable {
 
   /// Whether anything changed since the last [accept].
   bool get isDirty =>
-      _originals.isNotEmpty || _added.isNotEmpty || _removed.isNotEmpty;
+      _originals.isNotEmpty ||
+      _added.isNotEmpty ||
+      _removed.isNotEmpty ||
+      _replaced.isNotEmpty;
 
   /// Keys of rows with changes since the last [accept].
-  Set<String> get dirtyKeys => {..._originals.keys, ..._added};
+  Set<String> get dirtyKeys => {
+    ..._originals.keys,
+    ..._added,
+    ..._replaced.keys,
+  };
 
   /// Keys of rows removed since the last [accept].
   Set<String> get removedKeys => _removed.keys.toSet();
@@ -106,7 +118,7 @@ class CollectionEdits<T> with ChangeListenable {
   /// Whether the row [key] (or its [field]) changed since the last
   /// [accept].
   bool isDirtyAt(String key, [Object? field]) {
-    if (_added.contains(key)) return true;
+    if (_added.contains(key) || _replaced.containsKey(key)) return true;
     final fields = _originals[key];
     if (fields == null) return false;
     return field == null || fields.containsKey(field);
@@ -143,6 +155,7 @@ class CollectionEdits<T> with ChangeListenable {
     final previous = read(item);
     if (previous == value) return false;
     _writeField(key, field, value, read: read, write: write);
+    if (_disposed) return true;
     _push(
       _FieldEdit<T>(
         key: key,
@@ -173,6 +186,10 @@ class CollectionEdits<T> with ChangeListenable {
       return;
     }
     final previous = read(item);
+    final next = write(item, value);
+    // In-place writes return the same instance; update re-positions it.
+    controller.update(key, (_) => next);
+    if (_disposed) return;
     if (!_added.contains(key)) {
       final fields = _originals.putIfAbsent(key, () => {});
       if (!fields.containsKey(field)) fields[field] = previous;
@@ -181,17 +198,15 @@ class CollectionEdits<T> with ChangeListenable {
         if (fields.isEmpty) _originals.remove(key);
       }
     }
-    final next = write(item, value);
-    // In-place writes return the same instance; update re-positions it.
-    controller.update(key, (_) => next);
   }
 
   /// Adds [item] as an undoable step. Returns false for a duplicate key.
   bool add(T item) {
     ensureActive();
     if (!controller.add(item)) return false;
+    if (_disposed) return true;
     final key = controller.keyOf(item);
-    if (!_unremove(key)) _added.add(key);
+    _trackInsert(key, item);
     _push(_RowEdit<T>(key: key, item: item, added: true, index: null));
     return true;
   }
@@ -201,8 +216,9 @@ class CollectionEdits<T> with ChangeListenable {
   bool insert(int index, T item) {
     ensureActive();
     if (!controller.insert(index, item)) return false;
+    if (_disposed) return true;
     final key = controller.keyOf(item);
-    if (!_unremove(key)) _added.add(key);
+    _trackInsert(key, item);
     _push(_RowEdit<T>(key: key, item: item, added: true, index: index));
     return true;
   }
@@ -220,12 +236,10 @@ class CollectionEdits<T> with ChangeListenable {
     } else {
       return null;
     }
+    if (_disposed) return item;
     // The row's field edits come back with it on undo.
     final fields = _originals[key];
-    if (!_added.remove(key)) {
-      _removed.putIfAbsent(key, () => item);
-      _originals.remove(key);
-    }
+    _trackRemove(key, item, fields: fields);
     _push(
       _RowEdit<T>(
         key: key,
@@ -238,12 +252,30 @@ class CollectionEdits<T> with ChangeListenable {
     return item;
   }
 
-  /// Takes [key] out of the removed rows; whether it was there (by count:
-  /// a nullable T's null item is removed as null).
-  bool _unremove(String key) {
-    final count = _removed.length;
-    _removed.remove(key);
-    return _removed.length != count;
+  void _trackInsert(String key, T item) {
+    if (_removed.containsKey(key)) {
+      final (baseline, baselineFields) = _removed.remove(key)!;
+      if (baseline != item) {
+        _replaced[key] = (baseline, baselineFields);
+      } else if (baselineFields != null && baselineFields.isNotEmpty) {
+        _originals[key] = Map.of(baselineFields);
+      }
+    } else {
+      _added.add(key);
+    }
+  }
+
+  void _trackRemove(String key, T item, {Map<Object, Object?>? fields}) {
+    if (_replaced.containsKey(key)) {
+      _removed[key] = _replaced.remove(key)!;
+      _originals.remove(key);
+    } else if (!_added.remove(key)) {
+      _removed.putIfAbsent(
+        key,
+        () => (item, fields == null ? null : Map.of(fields)),
+      );
+      _originals.remove(key);
+    }
   }
 
   /// Adds a custom undoable step whose [redo] has already been done.
@@ -268,8 +300,8 @@ class CollectionEdits<T> with ChangeListenable {
       _transaction = null;
       if (edits.isNotEmpty && !isDisposed) {
         _record(edits.length == 1 ? edits.single : _Group<T>(edits));
+        notifyChanged();
       }
-      notifyChanged();
     }
   }
 
@@ -286,7 +318,7 @@ class CollectionEdits<T> with ChangeListenable {
 
   void _record(_Edit<T> edit) {
     if (_operation != null) {
-      _deferred.add(edit);
+      _deferred.add((_acceptEpoch, edit));
       return;
     }
     _history.record(edit);
@@ -305,27 +337,45 @@ class CollectionEdits<T> with ChangeListenable {
     }
 
     final previous = _operation;
-    final next = previous == null
-        ? run()
-        : previous.then((_) => run(), onError: (Object _) => run());
+    final completer = Completer<void>();
+    final next = completer.future;
+    // Publish `_operation` before starting `run()` synchronously so any
+    // re-entrant `undo`/`redo`/`revert` from a listener queues behind `next`
+    // instead of running concurrently against the same history entry.
     _operation = next;
-    void done() {
-      if (identical(_operation, next)) _operation = null;
+    void track(Future<void> future) {
+      future
+          .then(
+            (_) {
+              if (identical(_operation, next)) _operation = null;
+              completer.complete();
+            },
+            onError: (Object error, StackTrace stack) {
+              if (identical(_operation, next)) _operation = null;
+              completer.completeError(error, stack);
+            },
+          )
+          .ignore();
     }
 
-    // The caller gets the error; the queue only needs to know it ended.
-    next.then((_) => done(), onError: (Object _) => done()).ignore();
+    if (previous == null) {
+      track(run());
+    } else {
+      track(previous.then((_) => run(), onError: (Object _) => run()));
+    }
     return next;
   }
 
   void _recordDeferred() {
-    if (_deferred.isEmpty || _disposed) return;
-    for (final edit in _deferred) {
-      _history.record(edit);
-      _sinceAccept++;
+    while (_deferred.isNotEmpty && !_disposed) {
+      final pending = List<(int, _Edit<T>)>.of(_deferred);
+      _deferred.clear();
+      for (final (epoch, edit) in pending) {
+        _history.record(edit);
+        if (epoch == _acceptEpoch) _sinceAccept++;
+      }
+      notifyChanged();
     }
-    _deferred.clear();
-    notifyChanged();
   }
 
   /// Undoes the last step (see the class docs for overlapping calls).
@@ -341,17 +391,25 @@ class CollectionEdits<T> with ChangeListenable {
   }
 
   Future<void> _undoNow() async {
-    _sinceAccept -= await _history.undo(
+    final epoch = _acceptEpoch;
+    final undone = await _history.undo(
       (edit) => _apply(edit, forward: false),
     );
-    notifyChanged();
+    if (_acceptEpoch == epoch && !_disposed) {
+      _sinceAccept -= undone;
+    }
+    if (!_disposed) notifyChanged();
   }
 
   Future<void> _redoNow() async {
-    _sinceAccept += await _history.redo(
+    final epoch = _acceptEpoch;
+    final redone = await _history.redo(
       (edit) => _apply(edit, forward: true),
     );
-    notifyChanged();
+    if (_acceptEpoch == epoch && !_disposed) {
+      _sinceAccept += redone;
+    }
+    if (!_disposed) notifyChanged();
   }
 
   /// Runs [body] as one change of the [controller] while it is open.
@@ -392,16 +450,15 @@ class CollectionEdits<T> with ChangeListenable {
           } else {
             controller.insert(index, row.item);
           }
-          if (!_unremove(row.key)) _added.add(row.key);
-          if (row.fields case final fields? when !_added.contains(row.key)) {
+          _trackInsert(row.key, row.item);
+          if (row.fields case final fields?
+              when !_added.contains(row.key) &&
+                  !_replaced.containsKey(row.key)) {
             _originals[row.key] = Map.of(fields);
           }
         } else {
           controller.remove(row.key);
-          if (!_added.remove(row.key)) {
-            _removed[row.key] = row.item;
-            _originals.remove(row.key);
-          }
+          _trackRemove(row.key, row.item, fields: _originals[row.key]);
         }
     }
   }
@@ -409,10 +466,13 @@ class CollectionEdits<T> with ChangeListenable {
   /// Makes the current state the clean state: no row is dirty. Undo history
   /// is kept.
   void accept() {
+    ensureActive();
     _originals.clear();
     _added.clear();
     _removed.clear();
+    _replaced.clear();
     _sinceAccept = 0;
+    _acceptEpoch++;
     notifyChanged();
   }
 
@@ -431,12 +491,44 @@ class CollectionEdits<T> with ChangeListenable {
     while (_sinceAccept < 0 && canRedo) {
       await _redoNow();
     }
+    if (_disposed) return;
     _history.clear();
     _sinceAccept = 0;
     _originals.clear();
     _added.clear();
     _removed.clear();
+    _replaced.clear();
+    // Preserve dirty tracking for concurrent edits queued while revert ran.
+    for (final (epoch, edit) in _deferred) {
+      if (epoch == _acceptEpoch) _retrackDirty(edit);
+    }
     notifyChanged();
+  }
+
+  void _retrackDirty(_Edit<T> edit) {
+    switch (edit) {
+      case _Group(:final edits):
+        edits.forEach(_retrackDirty);
+      case _CustomEdit():
+        break;
+      case final _FieldEdit<T> field:
+        if (!_added.contains(field.key)) {
+          final fields = _originals.putIfAbsent(field.key, () => {});
+          if (!fields.containsKey(field.field)) {
+            fields[field.field] = field.before;
+          }
+          if (fields[field.field] == field.after) {
+            fields.remove(field.field);
+            if (fields.isEmpty) _originals.remove(field.key);
+          }
+        }
+      case final _RowEdit<T> row:
+        if (row.added) {
+          _trackInsert(row.key, row.item);
+        } else {
+          _trackRemove(row.key, row.item, fields: row.fields);
+        }
+    }
   }
 
   @override
@@ -449,6 +541,7 @@ class CollectionEdits<T> with ChangeListenable {
     _originals.clear();
     _added.clear();
     _removed.clear();
+    _replaced.clear();
     _sinceAccept = 0;
     super.dispose();
     close();

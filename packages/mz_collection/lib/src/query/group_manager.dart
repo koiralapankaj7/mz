@@ -794,6 +794,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
       if (values == null) return const [];
       final result = <String>[];
       for (final value in values) {
+        if (value == null) continue;
         final key = _keyBuilder != null ? _keyBuilder(value) : value.toString();
         // Repeated values put the item in its group once.
         if (key != null && !result.contains(key)) result.add(key);
@@ -805,6 +806,25 @@ class GroupOption<T, GroupBy> with ChangeListenable {
       if (key == null) return const [];
       return [key];
     }
+  }
+
+  /// Key-value pairs for multi-value grouping (deduplicated by key, skipping
+  /// `null` values), so group sorting uses each section's own group value.
+  @internal
+  List<(String, Object?)> groupEntriesFor(T item) {
+    final values = _valuesBuilder?.call(item);
+    if (values == null) return const [];
+    final keys = <String>[];
+    final entries = <(String, Object?)>[];
+    for (final value in values) {
+      if (value == null) continue;
+      final key = _keyBuilder != null ? _keyBuilder(value) : value.toString();
+      if (key != null && !keys.contains(key)) {
+        keys.add(key);
+        entries.add((key, value));
+      }
+    }
+    return entries;
   }
 
   /// Whether this grouping option is active.
@@ -1145,6 +1165,7 @@ class GroupManager<T> with ChangeListenable {
     }
     _options.clear();
     for (final option in next) {
+      _options[option.id]?.removeChangeListener(_optionListener);
       _options[option.id] = option..addChangeListener(_optionListener);
     }
     _sort();

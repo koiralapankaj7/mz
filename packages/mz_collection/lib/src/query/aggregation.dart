@@ -592,8 +592,10 @@ final class _SumAccumulator<T> extends AggregateAccumulator<T, double> {
 
   @override
   bool remove(T item) {
-    value -= _valueOf(item) ?? 0;
-    return true;
+    final delta = _valueOf(item) ?? 0;
+    if (!delta.isFinite || !value.isFinite) return false;
+    value -= delta;
+    return value.isFinite;
   }
 }
 
@@ -619,9 +621,10 @@ final class _AverageAccumulator<T> extends AggregateAccumulator<T, double?> {
   bool remove(T item) {
     final value = _valueOf(item);
     if (value == null) return true;
+    if (!value.isFinite || !_sum.isFinite) return false;
     _sum -= value;
     _count--;
-    return true;
+    return _sum.isFinite;
   }
 }
 

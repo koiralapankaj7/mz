@@ -567,7 +567,7 @@ class CollectionController<T> with ChangeListenable {
         final previous = _root;
         final collapse = _captureExpansion();
         _root = job.root;
-        _restoreExpansion(_root, collapse);
+        _applyExpansion(_root, collapse);
         previous.dispose();
         _sliceDone();
         return;
@@ -612,7 +612,7 @@ class CollectionController<T> with ChangeListenable {
       }
       final group = _group;
       Node<T>? built;
-      if (group != null && group.isNotEmpty) {
+      if (group != null && group.hasActiveGroups) {
         final job = _GroupBuild<T>(
           items: filtered,
           options: group.options.toList(),
@@ -639,7 +639,7 @@ class CollectionController<T> with ChangeListenable {
       final previous = _root;
       final collapse = _captureExpansion();
       _root = built ?? _buildWithRanks(filtered);
-      _restoreExpansion(_root, collapse);
+      _applyExpansion(_root, collapse);
       previous.dispose();
       _sliceDone();
       return;
@@ -648,6 +648,26 @@ class CollectionController<T> with ChangeListenable {
 
   /// Version of the sliced rebuild in progress, if any.
   int? _slicedVersion;
+
+  /// Collapse snapshot deferred from [restoreState] while a sliced rebuild
+  /// is in flight, applied once the new [_root] is installed.
+  CollapseSnapshot? _pendingCollapse;
+
+  void _applyExpansion(Node<T> target, CollapseSnapshot captured) {
+    final pending = _pendingCollapse;
+    _pendingCollapse = null;
+    if (pending != null) {
+      _builtAsTree = isTree;
+      _sectionsBefore = null;
+      _hiddenSections = null;
+      _expansionBefore = null;
+      _filterChanged = false;
+      _treeFiltered = isTree && (_filter != null && _filter!.isNotEmpty);
+      target.restoreCollapseState(pending, notify: false);
+    } else {
+      _restoreExpansion(target, captured);
+    }
+  }
 
   /// The causes of the sliced rebuilds started since the structure was
   /// last rebuilt: the rebuild that ends them reports them.
@@ -811,7 +831,24 @@ class CollectionController<T> with ChangeListenable {
   /// by its item key; [setExpanded] opens and closes it). Edits rebuild the
   /// structure.
   bool get isGroupedTree =>
-      _treeInGroups && _parentKeyOf != null && (_group?.isNotEmpty ?? false);
+      _treeInGroups &&
+      _parentKeyOf != null &&
+      (_group?.hasActiveGroups ?? false);
+
+  /// Whether the currently built [_root] structure is an item tree (stays
+  /// consistent with [_root] while a sliced rebuild runs).
+  @internal
+  bool get structureIsTree => !_isDisposed && _builtAsTree;
+
+  /// Whether the currently built [_root] structure is a grouped tree (stays
+  /// consistent with [_root] while a sliced rebuild runs).
+  @internal
+  bool get structureIsGroupedTree =>
+      !_isDisposed &&
+      _treeInGroups &&
+      _parentKeyOf != null &&
+      !_builtAsTree &&
+      _root is _GroupedRoot<T>;
 
   /// Whether tree branches start expanded.
   bool get initiallyExpanded => _initiallyExpanded;
@@ -909,7 +946,7 @@ class CollectionController<T> with ChangeListenable {
     final node = _sectionOfKey[key]!;
     final item = _itemIndex[key] as T;
     // Tree levels keep their own order: scan.
-    return isTree ? _indexIn(node, item) : _sectionIndexOf(node, item);
+    return structureIsTree ? _indexIn(node, item) : _sectionIndexOf(node, item);
   }
 
   /// The section last found for each key ([sectionIdOf]); checked on read,
@@ -932,7 +969,7 @@ class CollectionController<T> with ChangeListenable {
   @internal
   int orderedIndexIn(Node<T> node, T item, String key) {
     final rank = _sequence[key];
-    if (isTree || rank == null) return -1;
+    if (structureIsTree || rank == null) return -1;
     final sort = _sort;
     var low = 0;
     var high = node.length;
@@ -975,7 +1012,7 @@ class CollectionController<T> with ChangeListenable {
       return null;
     }
     final Node<T>? node;
-    if (isTree) {
+    if (structureIsTree) {
       final parent = parentKeyOf(item);
       node = parent == null ? _root : (_root.findNode(parent) ?? _root);
     } else {
@@ -991,7 +1028,8 @@ class CollectionController<T> with ChangeListenable {
   /// rebuild runs ([isRebuilding]) the manager already holds the grouping
   /// the structure takes when it ends. O(1).
   List<GroupOption<T, dynamic>> get structureGrouping => switch (_root) {
-    _GroupedRoot<T>(:final levels) when !isTree && !_isDisposed => levels,
+    _GroupedRoot<T>(:final levels) when !structureIsTree && !_isDisposed =>
+      levels,
     _ => const [],
   };
 
@@ -1004,7 +1042,7 @@ class CollectionController<T> with ChangeListenable {
   /// sliced rebuild runs ([isRebuilding]) the manager already holds the
   /// grouping the structure takes when it ends. False in item trees. O(1).
   bool get hasMultiValueSections =>
-      !isTree &&
+      !structureIsTree &&
       !_isDisposed &&
       switch (_root) {
         _GroupedRoot<T>(:final multiValue) => multiValue,
@@ -1034,11 +1072,12 @@ class CollectionController<T> with ChangeListenable {
 
   /// Keys of the direct children of the item with [key] in the current
   /// (filtered) tree, in display order; empty for leaves and non-trees.
-  Iterable<String> childKeysOf(String key) =>
-      isTree ? (_root.findNode(key)?.keys ?? const <String>[]) : const [];
+  Iterable<String> childKeysOf(String key) => structureIsTree
+      ? (_root.findNode(key)?.keys ?? const <String>[])
+      : const [];
 
   /// Keys of every descendant of the item with [key] in the current tree.
-  Iterable<String> descendantKeysOf(String key) => isTree
+  Iterable<String> descendantKeysOf(String key) => structureIsTree
       ? (_root.findNode(key)?.flattenedKeys ?? const <String>[])
       : const [];
 
@@ -1142,12 +1181,13 @@ class CollectionController<T> with ChangeListenable {
       return;
     }
     final telling = _telling;
+    final previousChanges = _changes;
     _telling = _changeSerial;
     _changes = changes;
     try {
       notifyChanged();
     } finally {
-      _changes = const [];
+      _changes = previousChanges;
       _telling = telling;
       // Every listener heard the configured changes before this one with
       // it ([changesSince]).
@@ -1257,26 +1297,31 @@ class CollectionController<T> with ChangeListenable {
     final groupVersion = group?.changeVersion;
     final pagingVersion = _pagination.changeVersion;
     R run() => batch(() {
-      final result = edits();
-      if (_isDisposed) return result;
-      // The listeners of the held owners were not called: follow them.
-      if (filter != null &&
-          identical(filter, _filter) &&
-          filter.changeVersion != filterVersion) {
-        _onQueryChanged();
+      try {
+        return edits();
+      } finally {
+        if (!_isDisposed) {
+          // The listeners of the held owners were not called: follow them.
+          if (filter != null &&
+              identical(filter, _filter) &&
+              filter.changeVersion != filterVersion) {
+            _onQueryChanged();
+          }
+          if (sort != null &&
+              identical(sort, _sort) &&
+              sort.changeVersion != sortVersion) {
+            _onSortChanged();
+          }
+          if (group != null &&
+              identical(group, _group) &&
+              group.changeVersion != groupVersion) {
+            _onGroupChanged();
+          }
+          if (_pagination.changeVersion != pagingVersion) {
+            _onPaginationChanged();
+          }
+        }
       }
-      if (sort != null &&
-          identical(sort, _sort) &&
-          sort.changeVersion != sortVersion) {
-        _onSortChanged();
-      }
-      if (group != null &&
-          identical(group, _group) &&
-          group.changeVersion != groupVersion) {
-        _onGroupChanged();
-      }
-      if (_pagination.changeVersion != pagingVersion) _onPaginationChanged();
-      return result;
     });
     return super.applyConfigured(
       () => _selection.applyConfigured(
@@ -1513,6 +1558,15 @@ class CollectionController<T> with ChangeListenable {
           continue;
         }
         final earlier = merged[first] as CollectionItemUpdated;
+        if (earlier.replacement case (
+          final from,
+          final mid,
+        ) when identical(from, mid)) {
+          // Keep an in-place mutation event separate from a later replacement
+          // so downstream tallies see `identical(from, mid)` and invalidate.
+          merged.add(change);
+          continue;
+        }
         merged[first] = switch ((earlier, change)) {
           (
             CollectionItemUpdated(
@@ -1634,7 +1688,7 @@ class CollectionController<T> with ChangeListenable {
       _buildSource = null;
       _buildKeys = null;
     }
-    _restoreExpansion(root, collapse);
+    _applyExpansion(root, collapse);
     _requireOpen();
     if (revision != _dataVersion) {
       root.dispose();
@@ -1661,9 +1715,16 @@ class CollectionController<T> with ChangeListenable {
     _cachedFilteredItems = filtered;
     _root = root;
     _dataVersion++;
+    final superseded = _slicedVersion != null;
+    if (superseded) {
+      _rebuildVersion++;
+      _slicedVersion = null;
+    }
+    if (_loadedParents.isNotEmpty) removed.forEach(_loadedParents.remove);
     _selection.removeKeys(removed, notify: false);
     previousRoot.dispose();
     _notify(_takeRebuilt(cause));
+    if (superseded && !isRebuilding) _releaseWaiters();
   }
 
   /// Inserts a new identity at a source-order position. Duplicate returns
@@ -2074,7 +2135,7 @@ class CollectionController<T> with ChangeListenable {
   /// an item: it opens or closes that item's children in its section.
   void setExpanded(String nodeId, {required bool expanded}) {
     _requireOpen();
-    if (isGroupedTree &&
+    if (structureIsGroupedTree &&
         _itemIndex.containsKey(nodeId) &&
         _root.findNode(nodeId) == null) {
       if (isExpanded(nodeId) == expanded) return;
@@ -2093,7 +2154,7 @@ class CollectionController<T> with ChangeListenable {
   /// [nodeId]'s children. False when there is neither.
   bool isExpanded(String nodeId) {
     if (_root.findNode(nodeId) case final node?) return !node.isCollapsed;
-    if (isGroupedTree && _itemIndex.containsKey(nodeId)) {
+    if (structureIsGroupedTree && _itemIndex.containsKey(nodeId)) {
       return _initiallyExpanded != _treeToggled.contains(nodeId);
     }
     return false;
@@ -2112,8 +2173,8 @@ class CollectionController<T> with ChangeListenable {
     _hiddenSections?.updateAll((_, _) => !expanded);
     // A filtered tree shows its matches expanded and goes back to
     // [_treeToggled] when the filter goes: every branch takes the state.
-    final before = isGroupedTree ? {..._treeToggled} : null;
-    if (before != null || (isTree && _treeFiltered)) {
+    final before = structureIsGroupedTree ? {..._treeToggled} : null;
+    if (before != null || (structureIsTree && _treeFiltered)) {
       _treeToggled.clear();
       if (expanded != _initiallyExpanded) {
         for (final item in _items) {
@@ -2126,6 +2187,7 @@ class CollectionController<T> with ChangeListenable {
     CollectionExpansionChanged? first;
     var count = 0;
     for (final node in _root.descendants()) {
+      if (!node.hasParent) continue;
       if (node.isCollapsed == !expanded) continue;
       node.collapse(state: state, notify: false);
       first ??= CollectionExpansionChanged.inSection(node);
@@ -2175,7 +2237,7 @@ class CollectionController<T> with ChangeListenable {
     }
 
     var treeExpanded = false;
-    if (isGroupedTree) {
+    if (structureIsGroupedTree) {
       final seen = <String>{key};
       var currentKey = key;
       while (true) {
@@ -2317,12 +2379,18 @@ class CollectionController<T> with ChangeListenable {
   /// The sorted list computed by the last [_structureItems] call.
   List<T>? _lastSorted;
 
-  /// The local sort chain [_sortedItems] was ordered by: (id, order).
-  List<(String, SortOrder)>? _sortedBy;
+  /// The local sort chain [_sortedItems] was ordered by:
+  /// (option, order, customValue).
+  List<(SortOption<T, dynamic>, SortOrder, Object?)>? _sortedBy;
 
-  List<(String, SortOrder)> _localSortChain() => [
+  List<(SortOption<T, dynamic>, SortOrder, Object?)> _localSortChain() => [
     for (final option in _sort?.activeSorts ?? <SortOption<T, dynamic>>[])
-      if (option.isLocal) (option.id, option.sortOrder),
+      if (option.isLocal)
+        (
+          option,
+          option.sortOrder,
+          option is CustomSortOption<T> ? option.current : null,
+        ),
   ];
 
   /// [sorted] re-ordered for the same sort chain with every direction
@@ -2346,22 +2414,18 @@ class CollectionController<T> with ChangeListenable {
   /// Grouped collections and item trees list the items of every section in
   /// structure order; with a multi-value group option an item shown in
   /// several sections is listed once per section (so is [length]).
-  Iterable<T> get items =>
-      isTree || (_group?.isNotEmpty ?? false) ? _root.flattenedItems : _root;
+  Iterable<T> get items => _root.hasChildren ? _root.flattenedItems : _root;
 
   /// Total number of items (after filtering); see [items] for multi-value
   /// grouping.
-  int get length => isTree || (_group?.isNotEmpty ?? false)
-      ? _root.flattenedLength
-      : _root.length;
+  int get length => _root.hasChildren ? _root.flattenedLength : _root.length;
 
   /// Whether the collection is empty (after filtering).
   ///
   /// Stops at the first item: in a grouped collection or a tree it does
   /// not count the items as [length] does.
-  bool get isEmpty => isTree || (_group?.isNotEmpty ?? false)
-      ? _root.flattenedItems.isEmpty
-      : _root.isEmpty;
+  bool get isEmpty =>
+      _root.hasChildren ? _root.flattenedItems.isEmpty : _root.isEmpty;
 
   /// Whether the collection has items (after filtering); see [isEmpty].
   bool get isNotEmpty => !isEmpty;
@@ -2409,8 +2473,14 @@ class CollectionController<T> with ChangeListenable {
       if (hints.length != _builtHints.length ||
           !hints.containsAll(_builtHints)) {
         // Hinted items become (or stop being) expandable branches.
+        final superseded = _slicedVersion != null;
+        if (superseded) {
+          _rebuildVersion++;
+          _slicedVersion = null;
+        }
         _rebuildRoot();
         _notify(_takeRebuilt(.paging));
+        if (superseded && !isRebuilding) _releaseWaiters();
         return;
       }
     }
@@ -2428,8 +2498,14 @@ class CollectionController<T> with ChangeListenable {
     if (_slices) {
       unawaited(_rebuildSliced(.filter));
     } else {
+      final superseded = _slicedVersion != null;
+      if (superseded) {
+        _rebuildVersion++;
+        _slicedVersion = null;
+      }
       _rebuildRoot();
       _notify(_takeRebuilt(.filter));
+      if (superseded && !isRebuilding) _releaseWaiters();
     }
 
     // Only a change to a remote filter's values asks the server again.
@@ -2510,12 +2586,13 @@ class CollectionController<T> with ChangeListenable {
       Object.hash(sort.id, sort.sortString),
   ]);
 
-  static bool _isFlippedChain(
-    List<(String, SortOrder)> chain,
-    List<(String, SortOrder)> previous,
+  static bool _isFlippedChain<T>(
+    List<(SortOption<T, dynamic>, SortOrder, Object?)> chain,
+    List<(SortOption<T, dynamic>, SortOrder, Object?)> previous,
   ) {
     for (var i = 0; i < chain.length; i++) {
-      if (chain[i].$1 != previous[i].$1 ||
+      if (!identical(chain[i].$1, previous[i].$1) ||
+          !identical(chain[i].$3, previous[i].$3) ||
           chain[i].$2.isNone ||
           previous[i].$2.isNone ||
           chain[i].$2 == previous[i].$2) {
@@ -2530,6 +2607,7 @@ class CollectionController<T> with ChangeListenable {
     final previous = _sortedItems;
     final previousChain = _sortedBy;
     _sortedItems = null;
+    _sortedBy = null;
     final chain = _localSortChain();
     // Toggling the direction of the same sort reverses the cached order in
     // O(n) instead of sorting again (sliced rebuilds sort in slices instead,
@@ -2542,7 +2620,7 @@ class CollectionController<T> with ChangeListenable {
         chain.length == previousChain.length &&
         _isFlippedChain(chain, previousChain);
     final willResortSections =
-        !_slices && !isTree && (_group?.isNotEmpty ?? false) && _canPatch;
+        !_slices && !isTree && (_group?.hasActiveGroups ?? false) && _canPatch;
     if (canFlip && !willResortSections && previous != null) {
       _sortedItems = _flipSorted(previous);
       _sortedBy = chain;
@@ -2551,23 +2629,36 @@ class CollectionController<T> with ChangeListenable {
     // direction) asks the server again.
     final remote = _remoteSortState();
     if (remote != _lastRemoteSortState) {
-      if (_batchDepth == 0) {
-        _lastRemoteSortState = remote;
-        _refreshInBackground();
-        return;
-      }
-      // In a batch, the query it leaves is compared when it ends; the local
-      // order is applied now when it changed, as it would be after a
-      // remote change undone in the same batch.
-      _remoteQueryChanged = true;
-      if (previous != null &&
+      final localUnchanged =
+          previous != null &&
           previousChain != null &&
           chain.length == previousChain.length &&
           [
-            for (var i = 0; i < chain.length; i++) chain[i] == previousChain[i],
-          ].every((same) => same)) {
-        _sortedItems = previous;
-        return;
+            for (var i = 0; i < chain.length; i++)
+              identical(chain[i].$1, previousChain[i].$1) &&
+                  identical(chain[i].$3, previousChain[i].$3) &&
+                  chain[i].$2 == previousChain[i].$2,
+          ].every((same) => same);
+      if (_batchDepth == 0) {
+        _lastRemoteSortState = remote;
+        _refreshInBackground();
+        if (localUnchanged || (chain.isEmpty && previousChain == null)) {
+          if (localUnchanged) {
+            _sortedItems = previous;
+            _sortedBy = previousChain;
+          }
+          return;
+        }
+      } else {
+        // In a batch, the query it leaves is compared when it ends; the local
+        // order is applied now when it changed, as it would be after a
+        // remote change undone in the same batch.
+        _remoteQueryChanged = true;
+        if (localUnchanged) {
+          _sortedItems = previous;
+          _sortedBy = previousChain;
+          return;
+        }
       }
     }
     if (_slices) {
@@ -2576,7 +2667,9 @@ class CollectionController<T> with ChangeListenable {
     }
     // Synchronous like filter and group changes: the structure is sorted
     // when setSortOrder / setCurrent return.
+    final superseded = _slicedVersion != null;
     _rebuildVersion++;
+    if (superseded) _slicedVersion = null;
     _invalidateFilteredCache();
     if (_resortSections(flip: canFlip)) {
       _sortedBy = chain.isEmpty ? null : chain;
@@ -2584,7 +2677,7 @@ class CollectionController<T> with ChangeListenable {
       final sorted = _sortedItems;
       final filter = _filter;
       if (!isTree &&
-          (_group?.isEmpty ?? true) &&
+          !(_group?.hasActiveGroups ?? false) &&
           sorted != null &&
           (filter == null || filter.isEmpty)) {
         _root.replaceItemsUnique(List<T>.of(sorted), takeOwnership: true);
@@ -2594,6 +2687,7 @@ class CollectionController<T> with ChangeListenable {
       }
     }
     _notify(_takeRebuilt(.sort));
+    if (superseded && !isRebuilding) _releaseWaiters();
   }
 
   /// Re-sorts the items of each existing section in place (a sort never
@@ -2630,12 +2724,19 @@ class CollectionController<T> with ChangeListenable {
 
   void _onGroupChanged() {
     if (_isDisposed) return;
+    if (_builtAsTree != isTree) _invalidateFilteredCache();
     if (_slices) {
       unawaited(_rebuildSliced(.group));
       return;
     }
+    final superseded = _slicedVersion != null;
+    if (superseded) {
+      _rebuildVersion++;
+      _slicedVersion = null;
+    }
     _rebuildRoot();
     _notify(_takeRebuilt(.group));
+    if (superseded && !isRebuilding) _releaseWaiters();
   }
 
   // ===========================================================================
@@ -2746,9 +2847,12 @@ class CollectionController<T> with ChangeListenable {
       unawaited(_rebuildSliced(.group));
       return;
     }
+    final superseded = _slicedVersion != null;
     _rebuildVersion++;
+    if (superseded) _slicedVersion = null;
     _rebuildRoot();
     _notify(_takeRebuilt(.group));
+    if (superseded && !isRebuilding) _releaseWaiters();
   }
 
   /// Whether [node] or a section below it holds items.
@@ -2853,6 +2957,7 @@ class CollectionController<T> with ChangeListenable {
     }
     _pagination.resetAll();
     _staleIds.clear();
+    _loadedParents.clear();
     if (_items.isNotEmpty) _commitItems([], .removed);
   }
 
@@ -3398,7 +3503,10 @@ class CollectionController<T> with ChangeListenable {
               return;
             }
             final dropped = replace ? _keysBelow(nodeId) : const <String>{};
-            if (replace) _replacing([nodeId, ...dropped]);
+            if (replace) {
+              _staleIds.remove(nodeId);
+              _replacing(dropped);
+            }
             _applyChildPage(nodeId, response.items, dropped: dropped);
             return;
           }
@@ -3467,7 +3575,7 @@ class CollectionController<T> with ChangeListenable {
     if (_dataLoader == null || !_pagination.canLoad(nodeId)) return;
     await _adapter(nodeId, edge, nodeId: nodeId).load(
       replace: _staleIds.contains(nodeId),
-      extra: extra == null ? null : {'nodeId': nodeId, ...extra},
+      extra: extra == null ? null : {...extra, 'nodeId': nodeId},
     );
   }
 
@@ -3526,7 +3634,7 @@ class CollectionController<T> with ChangeListenable {
       _staleIds.add(nodeId);
       return adapter.load(
         replace: true,
-        extra: extra == null ? null : {'nodeId': nodeId, ...extra},
+        extra: extra == null ? null : {...extra, 'nodeId': nodeId},
       );
     });
     await _settleWith(load, waiting);
@@ -3578,8 +3686,13 @@ class CollectionController<T> with ChangeListenable {
     if (snapshot.selection case final selection?) {
       _selection.restoreState(_knownSelection(selection));
     }
-    if (snapshot.collapse != null) {
-      _root.restoreCollapseState(snapshot.collapse!, notify: false);
+    if (snapshot.collapse case final collapse?) {
+      if (isRebuilding) {
+        _pendingCollapse = collapse;
+      } else {
+        _pendingCollapse = null;
+        _root.restoreCollapseState(collapse, notify: false);
+      }
     }
     if (snapshot.pagination case final pagination?) {
       final loaded = {
@@ -3593,15 +3706,20 @@ class CollectionController<T> with ChangeListenable {
       _staleIds.addAll(_staleAfterReset(reset));
       if (_edgesStale) _resetEdges();
     }
-    _notify(_takeRebuilt(.restored));
+    if (isRebuilding) {
+      _slicedCauses.add(.restored);
+    } else {
+      _notify(_takeRebuilt(.restored));
+    }
   }
 
   SelectionSnapshot _knownSelection(SelectionSnapshot snapshot) {
     if (_dataLoader != null || _items.isEmpty) return snapshot;
     if (snapshot.keys.every(_itemIndex.containsKey)) return snapshot;
-    return SelectionSnapshot.fromKeys(
-      snapshot.keys.where(_itemIndex.containsKey).toSet(),
-    );
+    final known = snapshot.keys.where(_itemIndex.containsKey).toSet();
+    return snapshot.inverted
+        ? SelectionSnapshot.allExcept(known)
+        : SelectionSnapshot.fromKeys(known);
   }
 
   // ===========================================================================
@@ -3618,7 +3736,7 @@ class CollectionController<T> with ChangeListenable {
   bool get _canPatch {
     // An item tree, also one shown in groups (whose rows a projection
     // nests by parent): rebuilds.
-    if (_parentKeyOf != null) return false;
+    if (_parentKeyOf != null || isRebuilding) return false;
     if (_filter?.remoteFilters.isNotEmpty ?? false) return false;
     if (_sort?.remoteSorts.isNotEmpty ?? false) return false;
     final group = _group;
@@ -4505,7 +4623,7 @@ class CollectionController<T> with ChangeListenable {
       final replaced = <int, T>{
         for (final (index, item) in entries) index: item,
       };
-      T at(int i) => replaced[i] ?? node.at(i);
+      T at(int i) => replaced.containsKey(i) ? replaced[i] as T : node.at(i);
       for (final (index, item) in entries) {
         if (!_fitsAt(at, node.length, index, item)) return false;
       }
@@ -4687,17 +4805,17 @@ class CollectionController<T> with ChangeListenable {
       }
     }
     for (final parent in parents) {
-      var previous = -1;
+      int? previous;
       for (final child in parent.children) {
-        var first = -1;
+        int? first;
         for (final item in child.flattenedItems) {
           if (gone.contains(item)) continue;
           final rank = _sequence[keyOf(item)]!;
-          if (first < 0 || rank < first) first = rank;
+          if (first == null || rank < first) first = rank;
         }
         // Emptied groups disappear.
-        if (first < 0) continue;
-        if (first < previous) return false;
+        if (first == null) continue;
+        if (previous != null && first < previous) return false;
         previous = first;
       }
     }
@@ -4706,48 +4824,48 @@ class CollectionController<T> with ChangeListenable {
 
   /// Keeps [_sortedItems] in step with a patch: drops [removed] and adds
   /// [added] at its sorted position (ties by source rank).
-  void _patchSorted({T? removed, T? added}) {
+  void _patchSorted({(T,)? removed, (T,)? added}) {
     final sorted = _sortedItems;
     if (sorted == null) return;
     // Grouped views store sorted items per section Node and never read
     // _sortedItems during patches or _resortSections; drop the cache instead
     // of shifting up to N items on every single add/remove.
-    if (_group?.isNotEmpty ?? false) {
+    if (_group?.hasActiveGroups ?? false) {
       _sortedItems = null;
       return;
     }
-    if (removed != null) {
+    if (removed case (final removedItem,)) {
       // Sort order plus source rank is total: binary search finds it.
       var low = 0;
       var high = sorted.length;
       while (low < high) {
         final mid = (low + high) >> 1;
-        if (_sectionCompare(sorted[mid], removed) < 0) {
+        if (_sectionCompare(sorted[mid], removedItem) < 0) {
           low = mid + 1;
         } else {
           high = mid;
         }
       }
-      if (low >= sorted.length || !identical(sorted[low], removed)) {
+      if (low >= sorted.length || !identical(sorted[low], removedItem)) {
         _sortedItems = null;
         return;
       }
       debugCountShifts(sorted.length - low - 1);
       sorted.removeAt(low);
     }
-    if (added != null) {
+    if (added case (final addedItem,)) {
       var low = 0;
       var high = sorted.length;
       while (low < high) {
         final mid = (low + high) >> 1;
-        if (_sectionCompare(sorted[mid], added) <= 0) {
+        if (_sectionCompare(sorted[mid], addedItem) <= 0) {
           low = mid + 1;
         } else {
           high = mid;
         }
       }
       debugCountShifts(sorted.length - low);
-      sorted.insert(low, added);
+      sorted.insert(low, addedItem);
     }
   }
 
@@ -4872,7 +4990,7 @@ class CollectionController<T> with ChangeListenable {
       _positionsReady = false;
     }
     _itemIndex[key] = item;
-    _patchSorted(added: item);
+    _patchSorted(added: (item,));
     _commitPatch([if (visible) ..._attach(path, item, leads: leads)]);
     return true;
   }
@@ -4982,9 +5100,10 @@ class CollectionController<T> with ChangeListenable {
     if (!_canPatch) return false;
     final changes = _detach(key, item);
     if (changes == null) return false;
-    _patchSorted(removed: item);
+    _patchSorted(removed: (item,));
     _items.removeAt(index);
     _itemIndex.remove(key);
+    _loadedParents.remove(key);
     _sectionOfKey.remove(key);
     _sequence.remove(key);
     _positions.clear();
@@ -4995,6 +5114,14 @@ class CollectionController<T> with ChangeListenable {
   }
 
   bool _patchReplace(String key, T previous, T item, int index) {
+    // An in-place mutation returns the same instance, so `previous` already
+    // reflects the new state; fall back to a rebuild when the item is now
+    // filtered out, multi-value grouped, or in an item tree (where old
+    // membership/parent cannot be read from `previous`).
+    if (identical(previous, item) &&
+        (!_passesLocalFilter(item) || _canPatchMultiValue || isTree)) {
+      return false;
+    }
     if (isTree) return _patchTreeReplace(key, previous, item, index);
     if (_canPatchMultiValue) {
       return _patchMultiReplace(key, previous, item, index);
@@ -5235,6 +5362,7 @@ class CollectionController<T> with ChangeListenable {
   // recomputes).
 
   bool get _canPatchTree =>
+      !isRebuilding &&
       !_treeFiltered &&
       !(_filter?.isNotEmpty ?? false) &&
       !(_sort?.remoteSorts.isNotEmpty ?? false);
@@ -5249,6 +5377,8 @@ class CollectionController<T> with ChangeListenable {
     while (true) {
       final parent = parentKeyOf(current);
       if (parent == null) break;
+      // A cycle (including self-cycle): let a rebuild decide.
+      if (!visited.add(parent)) return null;
       final found = _itemIndex[parent];
       final T parentItem;
       if (found != null) {
@@ -5258,8 +5388,6 @@ class CollectionController<T> with ChangeListenable {
       } else {
         break;
       }
-      // A cycle: let a rebuild decide.
-      if (!visited.add(parent)) return null;
       chain.add(parent);
       current = parentItem;
     }
@@ -5305,7 +5433,7 @@ class CollectionController<T> with ChangeListenable {
     _items.add(item);
     _itemIndex[key] = item;
     if (_positionsReady) _positions[key] = _items.length - 1;
-    _patchSorted(added: item);
+    _patchSorted(added: (item,));
     final index = _insertionIndex(holder, item);
     holder.insertUnique(index, item);
     final hinted = _pagination.hasHint(key);
@@ -5347,11 +5475,12 @@ class CollectionController<T> with ChangeListenable {
     final pruned = _pruneBranch(holder);
     _items.removeAt(index);
     _itemIndex.remove(key);
+    _loadedParents.remove(key);
     _sectionOfKey.remove(key);
     _sequence.remove(key);
     _positions.clear();
     _positionsReady = false;
-    _patchSorted(removed: item);
+    _patchSorted(removed: (item,));
     if (_selection.isNotEmpty) _selection.removeKey(key, notify: false);
     _commitPatch([
       if (branch != null || pruned)
@@ -5453,7 +5582,7 @@ class CollectionController<T> with ChangeListenable {
     final previous = _root;
     if (_cachedFilteredItems != null) {
       _root = _buildWithRanks(_cachedFilteredItems!);
-      _restoreExpansion(_root, collapse);
+      _applyExpansion(_root, collapse);
       previous.dispose();
       return;
     }
@@ -5465,7 +5594,7 @@ class CollectionController<T> with ChangeListenable {
     _cachedFilteredItems = filteredList;
 
     _root = _buildWithRanks(filteredList);
-    _restoreExpansion(_root, collapse);
+    _applyExpansion(_root, collapse);
     previous.dispose();
   }
 
@@ -5774,9 +5903,13 @@ class CollectionController<T> with ChangeListenable {
     required Set<String> dropped,
   }) {
     final additions = _prepare(items);
+    Map<String, String?>? priorParents;
     if (isTree && nodeId != 'root') {
       for (final MapEntry(:key, :value) in additions.entries) {
-        if (_parentKeyOf!(value) == null) _loadedParents[key] = nodeId;
+        if (_parentKeyOf!(value) == null) {
+          (priorParents ??= <String, String?>{})[key] = _loadedParents[key];
+          _loadedParents[key] = nodeId;
+        }
       }
     }
     // A replacing page takes the place of the rows it drops, in its own
@@ -5799,14 +5932,27 @@ class CollectionController<T> with ChangeListenable {
       next.add(_replaced(additions, item));
     }
     if (!blockPlaced) next.addAll(block);
-    _commitItems(
-      next,
-      dropped.isNotEmpty
-          ? .replaced
-          : block.isEmpty
-          ? .updated
-          : .added,
-    );
+    try {
+      _commitItems(
+        next,
+        dropped.isNotEmpty
+            ? .replaced
+            : block.isEmpty
+            ? .updated
+            : .added,
+      );
+    } catch (_) {
+      if (priorParents != null) {
+        for (final MapEntry(:key, :value) in priorParents.entries) {
+          if (value == null) {
+            _loadedParents.remove(key);
+          } else {
+            _loadedParents[key] = value;
+          }
+        }
+      }
+      rethrow;
+    }
   }
 
   // ===========================================================================
@@ -5864,6 +6010,9 @@ class CollectionController<T> with ChangeListenable {
     }
     _settledWaiters.clear();
     _slicedVersion = null;
+    _pendingCollapse = null;
+    _slicedCauses.clear();
+    _configuredLog.clear();
     if (_isDisposed) return;
     _isDisposed = true;
     _remoteRefreshListeners.clear();
@@ -5899,6 +6048,7 @@ class CollectionController<T> with ChangeListenable {
     _dataLoader = null;
     _keyOf = null;
     _parentKeyOf = null;
+    _builtAsTree = false;
     _loadedParents.clear();
     _treeToggled.clear();
     _hiddenSections = null;
@@ -6110,48 +6260,29 @@ class CollectionController<T> with ChangeListenable {
       apply(snapshot);
     }
 
+    final shouldCancelOnError = cancelOnError ?? false;
+    late final _TrackedStreamSubscription<Iterable<T>> tracked;
+
     void handleError(Object error, StackTrace stackTrace) {
-      if (_isDisposed) return;
-      onError?.call(error, stackTrace);
+      if (shouldCancelOnError) {
+        cancelTimer();
+        _streamSubscriptions.remove(tracked);
+        if (id != null && identical(_namedStreams[id], tracked)) {
+          _namedStreams.remove(id);
+        }
+        tracked._cancelled = true;
+      }
+      final callback = tracked._onError;
+      if (callback != null) {
+        if (!_isDisposed) {
+          _invokeErrorCallback(callback, error, stackTrace);
+        }
+      } else if (!_isDisposed) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
     }
 
-    late final _TrackedStreamSubscription<Iterable<T>> tracked;
     tracked = _TrackedStreamSubscription<Iterable<T>>(
-      stream.listen(
-        (snapshot) {
-          if (_isDisposed) return;
-          if (!useCoalesce) {
-            apply(snapshot);
-            return;
-          }
-          pending = snapshot;
-          hasPending = true;
-          if (timer == null) {
-            late final Timer created;
-            created = Timer(coalesce, () {
-              _streamTimers.remove(created);
-              if (identical(timer, created)) timer = null;
-              flushPending();
-            });
-            timer = created;
-            _streamTimers.add(created);
-          }
-        },
-        onError: onError == null ? null : handleError,
-        onDone: () {
-          _streamSubscriptions.remove(tracked);
-          if (id != null && identical(_namedStreams[id], tracked)) {
-            _namedStreams.remove(id);
-          }
-          if (!_isDisposed) {
-            flushPending();
-            onDone?.call();
-          } else {
-            cancelTimer();
-          }
-        },
-        cancelOnError: cancelOnError,
-      ),
       onCancel: () {
         cancelTimer();
         _streamSubscriptions.remove(tracked);
@@ -6159,9 +6290,56 @@ class CollectionController<T> with ChangeListenable {
           _namedStreams.remove(id);
         }
       },
+      handleError: handleError,
+      cancelOnError: shouldCancelOnError,
+      onError: onError,
+      onDone: onDone,
     );
     _streamSubscriptions.add(tracked);
     if (id != null) _namedStreams[id] = tracked;
+    try {
+      tracked._attach(
+        stream.listen(
+          (snapshot) {
+            if (_isDisposed) return;
+            if (!useCoalesce) {
+              apply(snapshot);
+              return;
+            }
+            pending = snapshot;
+            hasPending = true;
+            if (timer == null) {
+              late final Timer created;
+              created = Timer(coalesce, () {
+                _streamTimers.remove(created);
+                if (identical(timer, created)) timer = null;
+                flushPending();
+              });
+              timer = created;
+              _streamTimers.add(created);
+            }
+          },
+          onError: onError != null || shouldCancelOnError ? handleError : null,
+          onDone: () {
+            _streamSubscriptions.remove(tracked);
+            if (id != null && identical(_namedStreams[id], tracked)) {
+              _namedStreams.remove(id);
+            }
+            tracked._cancelled = true;
+            if (!_isDisposed) {
+              flushPending();
+              if (!_isDisposed) tracked._onDone?.call();
+            } else {
+              cancelTimer();
+            }
+          },
+          cancelOnError: cancelOnError,
+        ),
+      );
+    } catch (_) {
+      tracked._detachWithoutInner();
+      rethrow;
+    }
     return tracked;
   }
 
@@ -6229,47 +6407,29 @@ class CollectionController<T> with ChangeListenable {
       }
     }
 
+    final shouldCancelOnError = cancelOnError ?? false;
+    late final _TrackedStreamSubscription<CollectionStreamEvent<T>> tracked;
+
     void handleError(Object error, StackTrace stackTrace) {
-      if (_isDisposed) return;
-      onError?.call(error, stackTrace);
+      if (shouldCancelOnError) {
+        cancelTimer();
+        _streamSubscriptions.remove(tracked);
+        if (id != null && identical(_namedStreams[id], tracked)) {
+          _namedStreams.remove(id);
+        }
+        tracked._cancelled = true;
+      }
+      final callback = tracked._onError;
+      if (callback != null) {
+        if (!_isDisposed) {
+          _invokeErrorCallback(callback, error, stackTrace);
+        }
+      } else if (!_isDisposed) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
     }
 
-    late final _TrackedStreamSubscription<CollectionStreamEvent<T>> tracked;
     tracked = _TrackedStreamSubscription<CollectionStreamEvent<T>>(
-      stream.listen(
-        (event) {
-          if (_isDisposed) return;
-          if (!useCoalesce) {
-            _applyStreamEvent(event, equals: equals);
-            return;
-          }
-          buffer.add(event);
-          if (timer == null) {
-            late final Timer created;
-            created = Timer(coalesce, () {
-              _streamTimers.remove(created);
-              if (identical(timer, created)) timer = null;
-              flushBuffer();
-            });
-            timer = created;
-            _streamTimers.add(created);
-          }
-        },
-        onError: onError == null ? null : handleError,
-        onDone: () {
-          _streamSubscriptions.remove(tracked);
-          if (id != null && identical(_namedStreams[id], tracked)) {
-            _namedStreams.remove(id);
-          }
-          if (!_isDisposed) {
-            flushBuffer();
-            onDone?.call();
-          } else {
-            cancelTimer();
-          }
-        },
-        cancelOnError: cancelOnError,
-      ),
       onCancel: () {
         cancelTimer();
         _streamSubscriptions.remove(tracked);
@@ -6277,20 +6437,111 @@ class CollectionController<T> with ChangeListenable {
           _namedStreams.remove(id);
         }
       },
+      handleError: handleError,
+      cancelOnError: shouldCancelOnError,
+      onError: onError,
+      onDone: onDone,
     );
     _streamSubscriptions.add(tracked);
     if (id != null) _namedStreams[id] = tracked;
+    try {
+      tracked._attach(
+        stream.listen(
+          (event) {
+            if (_isDisposed) return;
+            if (!useCoalesce) {
+              _applyStreamEvent(event, equals: equals);
+              return;
+            }
+            buffer.add(event);
+            if (timer == null) {
+              late final Timer created;
+              created = Timer(coalesce, () {
+                _streamTimers.remove(created);
+                if (identical(timer, created)) timer = null;
+                flushBuffer();
+              });
+              timer = created;
+              _streamTimers.add(created);
+            }
+          },
+          onError: onError != null || shouldCancelOnError ? handleError : null,
+          onDone: () {
+            _streamSubscriptions.remove(tracked);
+            if (id != null && identical(_namedStreams[id], tracked)) {
+              _namedStreams.remove(id);
+            }
+            tracked._cancelled = true;
+            if (!_isDisposed) {
+              flushBuffer();
+              if (!_isDisposed) tracked._onDone?.call();
+            } else {
+              cancelTimer();
+            }
+          },
+          cancelOnError: cancelOnError,
+        ),
+      );
+    } catch (_) {
+      tracked._detachWithoutInner();
+      rethrow;
+    }
     return tracked;
   }
 }
 
-final class _TrackedStreamSubscription<E> implements StreamSubscription<E> {
-  _TrackedStreamSubscription(this._inner, {required void Function() onCancel})
-    : _onCancel = onCancel;
+void _invokeErrorCallback(
+  Function callback,
+  Object error,
+  StackTrace stackTrace,
+) {
+  if (callback is void Function(Object, StackTrace)) {
+    callback(error, stackTrace);
+  } else if (callback is void Function(Object)) {
+    callback(error);
+  } else {
+    throw ArgumentError.value(
+      callback,
+      'handleError',
+      'Error handler must accept one Object or one Object and a StackTrace',
+    );
+  }
+}
 
-  final StreamSubscription<E> _inner;
+final class _TrackedStreamSubscription<E> implements StreamSubscription<E> {
+  _TrackedStreamSubscription({
+    required void Function() onCancel,
+    required void Function(Object error, StackTrace stackTrace) handleError,
+    required bool cancelOnError,
+    Function? onError,
+    void Function()? onDone,
+  }) : _onCancel = onCancel,
+       _handleError = handleError,
+       _cancelOnError = cancelOnError,
+       _onError = onError,
+       _onDone = onDone;
+
+  StreamSubscription<E>? _inner;
   final void Function() _onCancel;
+  final void Function(Object error, StackTrace stackTrace) _handleError;
+  final bool _cancelOnError;
+  Function? _onError;
+  void Function()? _onDone;
   bool _cancelled = false;
+
+  void _attach(StreamSubscription<E> inner) {
+    _inner = inner;
+    if (_cancelled) {
+      unawaited(inner.cancel());
+    }
+  }
+
+  void _detachWithoutInner() {
+    if (!_cancelled) {
+      _cancelled = true;
+      _onCancel();
+    }
+  }
 
   @override
   Future<void> cancel() {
@@ -6298,29 +6549,64 @@ final class _TrackedStreamSubscription<E> implements StreamSubscription<E> {
       _cancelled = true;
       _onCancel();
     }
-    return _inner.cancel();
+    return _inner?.cancel() ?? Future<void>.value();
   }
 
   @override
-  void onData(void Function(E data)? handleData) => _inner.onData(handleData);
+  void onData(void Function(E data)? handleData) => _inner?.onData(handleData);
 
   @override
-  void onError(Function? handleError) => _inner.onError(handleError);
+  void onError(Function? handleError) {
+    if (handleError != null &&
+        handleError is! void Function(Object, StackTrace) &&
+        handleError is! void Function(Object)) {
+      throw ArgumentError.value(
+        handleError,
+        'handleError',
+        'Error handler must accept one Object or one Object and a StackTrace',
+      );
+    }
+    _onError = handleError;
+    _inner?.onError(
+      handleError != null || _cancelOnError ? _handleError : null,
+    );
+  }
 
   @override
-  void onDone(void Function()? handleDone) => _inner.onDone(handleDone);
+  void onDone(void Function()? handleDone) {
+    _onDone = handleDone;
+  }
 
   @override
-  void pause([Future<void>? resumeSignal]) => _inner.pause(resumeSignal);
+  void pause([Future<void>? resumeSignal]) => _inner?.pause(resumeSignal);
 
   @override
-  void resume() => _inner.resume();
+  void resume() => _inner?.resume();
 
   @override
-  bool get isPaused => _inner.isPaused;
+  bool get isPaused => _inner?.isPaused ?? false;
 
   @override
-  Future<R> asFuture<R>([R? futureValue]) => _inner.asFuture<R>(futureValue);
+  Future<R> asFuture<R>([R? futureValue]) {
+    final completer = Completer<R>();
+    onDone(() {
+      if (!completer.isCompleted) {
+        completer.complete(futureValue as R);
+      }
+    });
+    onError((Object error, StackTrace stackTrace) {
+      if (!completer.isCompleted) {
+        unawaited(
+          cancel().whenComplete(() {
+            if (!completer.isCompleted) {
+              completer.completeError(error, stackTrace);
+            }
+          }),
+        );
+      }
+    });
+    return completer.future;
+  }
 }
 
 // =============================================================================
@@ -6939,13 +7225,13 @@ final class _GroupBuild<T> {
   void _place(int index, Node<T> parent, GroupOption<T, dynamic> option) {
     final item = items[index];
     if (option.isMultiValue) {
-      final keys = option.groupKeysFor(item);
-      if (keys.isEmpty) {
+      final entries = option.groupEntriesFor(item);
+      if (entries.isEmpty) {
         (_direct[parent] ??= <T>[]).add(item);
         return;
       }
-      for (final key in keys) {
-        _enter(index, item, parent, option, key);
+      for (final (key, value) in entries) {
+        _enter(index, item, parent, option, key, hasValue: true, value: value);
       }
       return;
     }
@@ -6962,8 +7248,10 @@ final class _GroupBuild<T> {
     T item,
     Node<T> parent,
     GroupOption<T, dynamic> option,
-    String key,
-  ) {
+    String key, {
+    bool hasValue = false,
+    Object? value,
+  }) {
     var children = _lastChildren;
     if (!identical(parent, _lastParent) || children == null) {
       children = _lastChildren = _buckets[parent] ??= {};
@@ -6974,6 +7262,8 @@ final class _GroupBuild<T> {
       entry = _Bucket(
         Node<T>(id: _idFor(parent, key), keyOf: keyOf, extra: option),
         item,
+        hasValue: hasValue,
+        value: value,
       );
       children[key] = entry;
     }
@@ -7101,7 +7391,7 @@ final class _GroupBuild<T> {
         // their first items in [items]).
         final values = [
           for (final entry in entries)
-            if (entry.seeded)
+            if (entry.hasValue)
               entry.value
             else
               option.valueBuilder(entry.sample),
@@ -7163,17 +7453,26 @@ final class _GroupedRoot<T> extends Node<T> {
 
 /// One group being built by [_GroupBuild].
 final class _Bucket<T> {
-  _Bucket(this.node, T sample) : _sample = sample, seeded = false, value = null;
+  _Bucket(this.node, T sample, {this.hasValue = false, this.value})
+    : _sample = sample,
+      seeded = false;
 
   /// A declared section no item entered, of the group [value].
-  _Bucket.seeded(this.node, this.value) : _sample = null, seeded = true;
+  _Bucket.seeded(this.node, this.value)
+    : _sample = null,
+      seeded = true,
+      hasValue = true;
 
   final Node<T> node;
 
   /// Whether it was declared and no item entered it.
   final bool seeded;
 
-  /// The declared group value of a [seeded] bucket.
+  /// Whether [value] holds the bucket's explicit group value (seeded or
+  /// multi-value).
+  final bool hasValue;
+
+  /// The explicit group value when [hasValue] is true.
   final Object? value;
 
   /// Source position of its first item (-1 until known).

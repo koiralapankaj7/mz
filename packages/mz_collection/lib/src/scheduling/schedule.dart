@@ -182,31 +182,63 @@ class Schedule<K> {
   /// a cycle's tasks), which no dates can satisfy.
   List<Set<K>> cycles() {
     final ordered = _order().toSet();
-    final left = {
+    final left = [
       for (final link in _dated)
         if (!ordered.contains(link.from) && !ordered.contains(link.to)) link,
-    };
-    // Split what is left into connected groups.
-    final groups = <Set<K>>[];
-    final seen = <K>{};
-    final neighbours = <K, Set<K>>{};
+    ];
+    if (left.isEmpty) return const [];
+    final outgoing = <K, Set<K>>{};
+    final selfLoops = <K>{};
     for (final link in left) {
-      (neighbours[link.from] ??= {}).add(link.to);
-      (neighbours[link.to] ??= {}).add(link.from);
+      if (link.from == link.to) {
+        selfLoops.add(link.from);
+      }
+      (outgoing[link.from] ??= {}).add(link.to);
+      outgoing.putIfAbsent(link.to, () => {});
     }
-    for (final start in neighbours.keys) {
-      if (!seen.add(start)) continue;
-      final group = {start};
-      final stack = [start];
-      while (stack.isNotEmpty) {
-        for (final n in neighbours[stack.removeLast()]!) {
-          if (seen.add(n)) {
-            group.add(n);
-            stack.add(n);
-          }
+    var nextIndex = 0;
+    final indexOf = <K, int>{};
+    final lowLink = <K, int>{};
+    final stack = <K>[];
+    final onStack = <K>{};
+    final groups = <Set<K>>[];
+
+    void strongConnect(K v) {
+      final vIndex = nextIndex++;
+      indexOf[v] = vIndex;
+      lowLink[v] = vIndex;
+      stack.add(v);
+      onStack.add(v);
+
+      for (final w in outgoing[v]!) {
+        final wIndex = indexOf[w];
+        if (wIndex == null) {
+          strongConnect(w);
+          final wLow = lowLink[w]!;
+          if (wLow < lowLink[v]!) lowLink[v] = wLow;
+        } else if (onStack.contains(w)) {
+          if (wIndex < lowLink[v]!) lowLink[v] = wIndex;
         }
       }
-      groups.add(group);
+
+      if (lowLink[v] == vIndex) {
+        final component = <K>{};
+        while (true) {
+          final w = stack.removeLast();
+          onStack.remove(w);
+          component.add(w);
+          if (w == v) break;
+        }
+        if (component.length > 1 || selfLoops.contains(v)) {
+          groups.add(component);
+        }
+      }
+    }
+
+    for (final v in outgoing.keys) {
+      if (!indexOf.containsKey(v)) {
+        strongConnect(v);
+      }
     }
     return groups;
   }

@@ -123,7 +123,7 @@ sealed class ValueFilter {
   const factory ValueFilter.where(ValueTest test, {String? name}) =
       ValueWhereFilter;
 
-  /// Every one of [filters] passes (and none passes for an empty list).
+  /// Every one of [filters] passes (always for an empty list).
   factory ValueFilter.all(List<ValueFilter> filters) = ValueAllFilter;
 
   /// At least one of [filters] passes (never for an empty list).
@@ -171,7 +171,9 @@ sealed class ValueFilter {
             ? const ValueBlankFilter.blank()
             : const ValueBlankFilter.notBlank(),
       {'values': final List<Object?> values} => ValueSetFilter(values.toSet()),
-      {'minDate': final String? min, 'maxDate': final String? max} =>
+      {'minDate': final String? min, 'maxDate': final String? max}
+          when (min == null || _date(min) != null) &&
+              (max == null || _date(max) != null) =>
         _dateRange(_date(min), _date(max)),
       {'compare': final String name, 'date': final String date}
           when _operators[name] != null && _date(date) != null =>
@@ -669,7 +671,10 @@ abstract final class ValueFilterParser {
           '${date.month.toString().padLeft(2, '0')}-'
           '${date.day.toString().padLeft(2, '0')}',
     final DateTime date => date.toIso8601String(),
-    final double n when n.isFinite && n == n.truncateToDouble() =>
+    final double n
+        when n.isFinite &&
+            n == n.truncateToDouble() &&
+            n.abs() <= 9007199254740992 =>
       '${n.toInt()}',
     _ => '$value',
   };
@@ -743,7 +748,10 @@ List<Object?>? distinctValues<T>(
 /// `compareTo`; null when they do not compare.
 @internal
 int? compareToOperand(Object value, Object operand) {
-  if (value is num && operand is num) return value.compareTo(operand);
+  if (value is num && operand is num) {
+    if (value.isNaN || operand.isNaN) return null;
+    return value.compareTo(operand);
+  }
   if (value is String && operand is String) {
     return compareSortValues(value, operand);
   }

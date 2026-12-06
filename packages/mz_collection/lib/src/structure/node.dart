@@ -335,7 +335,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     if (existing == null && !_listsNull(key)) return null;
 
     _items.removeAt(
-      _items.indexWhere((candidate) => identical(candidate, item)),
+      _items.indexWhere((candidate) => keyOf(candidate) == key),
     );
     _version++;
     _invalidateFlattenedLength();
@@ -887,6 +887,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   void addChild(Node<T> child, {bool notify = true}) {
     ensureActive();
     _checkCanAdopt(child);
+    _detachExistingChild(child.id, child);
     _adopt(child);
     _children[child.id] = child;
     _version++;
@@ -894,6 +895,15 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _invalidateFlattenedLength();
 
     if (notify) notifyChanged();
+  }
+
+  void _detachExistingChild(String childId, Node<T> replacement) {
+    final existing = _children[childId];
+    if (existing != null && !identical(existing, replacement)) {
+      existing
+        .._parent = null
+        .._updateDepthRecursive(0);
+    }
   }
 
   /// Removes a child node. Returns the removed node or null.
@@ -978,6 +988,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     adding.forEach(_checkCanAdopt);
     var count = 0;
     for (final child in adding) {
+      _detachExistingChild(child.id, child);
       _adopt(child);
       _children[child.id] = child;
       count++;
@@ -1023,10 +1034,20 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// If [index] is out of bounds, the child is added at the end. Throws as
   /// [addChild] does.
   void insertChildAt(int index, Node<T> child, {bool notify = true}) {
+    ensureActive();
     _checkCanAdopt(child);
+    final existing = _children[child.id];
+    if (existing != null && !identical(existing, child)) {
+      existing
+        .._parent = null
+        .._updateDepthRecursive(0);
+    }
     _adopt(child);
 
-    final entries = _children.entries.toList();
+    final entries = [
+      for (final entry in _children.entries)
+        if (entry.key != child.id) entry,
+    ];
     final clampedIndex = index.clamp(0, entries.length);
 
     // Rebuild map with child inserted at position
@@ -1058,6 +1079,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   ///
   /// Returns `true` if reordered, `false` if indices are invalid or same.
   bool reorderChild(int fromIndex, int toIndex, {bool notify = true}) {
+    ensureActive();
     if (fromIndex == toIndex) return false;
     if (fromIndex < 0 || fromIndex >= _children.length) return false;
     if (toIndex < 0 || toIndex >= _children.length) return false;
@@ -1087,6 +1109,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   ///
   /// Returns `true` if swapped, `false` if either child not found.
   bool swapChildren(String childId1, String childId2, {bool notify = true}) {
+    ensureActive();
     if (childId1 == childId2) return false;
     if (!_children.containsKey(childId1)) return false;
     if (!_children.containsKey(childId2)) return false;
@@ -1112,6 +1135,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   ///
   /// Returns the removed node, or `null` if index is out of bounds.
   Node<T>? removeChildAtIndex(int index, {bool notify = true}) {
+    ensureActive();
     if (index < 0 || index >= _children.length) return null;
     final child = childAt(index);
     if (child == null) return null;
@@ -1127,6 +1151,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     bool recursive = false,
     bool notify = true,
   }) {
+    ensureActive();
     if (_children.isEmpty) return;
 
     final entries = _children.entries.toList();
@@ -1193,8 +1218,11 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
   /// Invalidates the cached height and propagates to ancestors.
   void _invalidateHeight() {
-    _cachedHeight = null;
-    _parent?._invalidateHeight();
+    Node<T>? node = this;
+    while (node != null && node._cachedHeight != null) {
+      node._cachedHeight = null;
+      node = node._parent;
+    }
   }
 
   /// Invalidates the cached flattened length and propagates to ancestors.
@@ -1339,8 +1367,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// ```
   bool moveTo(Node<T> newParent, {bool notify = true}) {
     ensureActive();
+    newParent.ensureActive();
     // Prevent moving to self or descendant
-    if (newParent.id == id || isAncestorOf(newParent)) return false;
+    if (identical(newParent, this) || isAncestorOf(newParent)) return false;
 
     final oldParent = _parent;
     final changed = oldParent != null || _parent != newParent;
@@ -1355,6 +1384,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     }
 
     // Attach to new parent
+    newParent._detachExistingChild(id, this);
     _parent = newParent;
     newParent._children[id] = this;
     newParent._version++;
@@ -1383,6 +1413,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     ensureActive();
     final p = _parent;
     if (p == null) return false;
+    p._checkCanAdopt(other);
 
     // Remove this node
     p._children.remove(id);
@@ -1390,6 +1421,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _updateDepthRecursive(0);
 
     // Add other node
+    p._detachExistingChild(other.id, other);
     other._parent = p;
     p._children[other.id] = other;
     other._updateDepthRecursive(p._depth + 1);
@@ -1513,6 +1545,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
   /// Expands all nodes in the subtree.
   void expandAll({bool notify = true}) {
+    ensureActive();
     final changed = <Node<T>>[];
 
     for (final node in descendants()) {
@@ -1532,6 +1565,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
   /// Collapses all nodes in the subtree.
   void collapseAll({bool notify = true}) {
+    ensureActive();
     final changed = <Node<T>>[];
 
     for (final node in descendants()) {
@@ -1786,7 +1820,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   bool isAncestorOf(Node<T> other) {
     var p = other._parent;
     while (p != null) {
-      if (p.id == id) return true;
+      if (identical(p, this)) return true;
       p = p._parent;
     }
     return false;
@@ -1799,20 +1833,21 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
   /// Whether this node is a sibling of [other].
   bool isSiblingOf(Node<T> other) =>
-      _parent != null && _parent == other._parent && id != other.id;
+      _parent != null &&
+      identical(_parent, other._parent) &&
+      !identical(this, other);
 
   /// Lowest common ancestor of this node and [other].
   ///
   /// Returns `null` if nodes are in different trees.
   Node<T>? commonAncestorWith(Node<T> other) {
-    final thisAncestors = <String>{id};
-    for (final p in parents) {
-      thisAncestors.add(p.id);
-    }
+    final thisAncestors = Set<Node<T>>.identity()
+      ..add(this)
+      ..addAll(parents);
 
-    if (thisAncestors.contains(other.id)) return other;
+    if (thisAncestors.contains(other)) return other;
     for (final p in other.parents) {
-      if (thisAncestors.contains(p.id)) return p;
+      if (thisAncestors.contains(p)) return p;
     }
     return null;
   }
@@ -2104,10 +2139,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
     // cloned nodes
     final cloned = _cloneShallow(newId);
 
-    // Stack of (original, clonedParent) pairs to process
+    // Stack of (original, clonedParent) pairs to process (pushed in reverse so
+    // LIFO popping preserves original child insertion order).
     final stack = <(Node<T>, Node<T>)>[];
-    for (final child in _children.values) {
-      stack.add((child, cloned));
+    final rootChildren = _children.values.toList();
+    for (var i = rootChildren.length - 1; i >= 0; i--) {
+      stack.add((rootChildren[i], cloned));
     }
 
     while (stack.isNotEmpty) {
@@ -2115,8 +2152,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
       final childClone = original._cloneShallow(null);
       clonedParent.addChild(childClone, notify: false);
 
-      for (final grandchild in original._children.values) {
-        stack.add((grandchild, childClone));
+      final grandchildren = original._children.values.toList();
+      for (var i = grandchildren.length - 1; i >= 0; i--) {
+        stack.add((grandchildren[i], childClone));
       }
     }
 
@@ -2147,7 +2185,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
       keyOf: keyOf ?? this.keyOf,
       extra: extra ?? this.extra,
       items: items ?? _items,
-      children: children ?? _children.values,
+      children:
+          children ?? [for (final child in _children.values) child.clone()],
     ).._isCollapsed = isCollapsed ?? _isCollapsed;
   }
 

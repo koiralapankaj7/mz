@@ -440,7 +440,9 @@ class LinkManager with ChangeListenable {
   /// Adds multiple links.
   void addAll(Iterable<NodeLink> links) {
     ensureActive();
+    var added = false;
     for (final link in links) {
+      added = true;
       // Inline add without notifications
       if (_links.containsKey(link.id)) {
         _removeFromIndices(link.id);
@@ -457,7 +459,7 @@ class LinkManager with ChangeListenable {
         (_incoming[link.sourceId] ??= {}).add(link.id);
       }
     }
-    notifyChanged();
+    if (added) notifyChanged();
   }
 
   /// Removes a link by ID.
@@ -621,14 +623,22 @@ class LinkManager with ChangeListenable {
   /// Checks if two nodes are linked (directly).
   bool areLinked(String nodeA, String nodeB, {String? type}) {
     final nodeLinks = getAllLinks(nodeA, type: type);
-    return nodeLinks.any((l) => l.involves(nodeB));
+    return nodeLinks.any(
+      (l) => nodeA == nodeB
+          ? l.sourceId == nodeA && l.targetId == nodeA
+          : l.involves(nodeB),
+    );
   }
 
   /// Gets the link between two nodes (if any).
   NodeLink? getLinkBetween(String nodeA, String nodeB, {String? type}) {
     final nodeLinks = getAllLinks(nodeA, type: type);
     for (final link in nodeLinks) {
-      if (link.involves(nodeB)) return link;
+      if (nodeA == nodeB
+          ? link.sourceId == nodeA && link.targetId == nodeA
+          : link.involves(nodeB)) {
+        return link;
+      }
     }
     return null;
   }

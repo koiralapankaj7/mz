@@ -148,7 +148,8 @@ List<String> _slots(CollectionProjection<_R> p) => [
 ];
 
 Map<String, bool> _collapsed(Node<_R> root) => {
-  for (final n in root.descendants()) n.id: n.isCollapsed,
+  for (final n in root.descendants())
+    if (n.hasParent) n.id: n.isCollapsed,
 };
 
 void _groupedFuzz(int seed) {

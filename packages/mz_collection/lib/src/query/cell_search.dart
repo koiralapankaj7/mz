@@ -415,6 +415,12 @@ class CellSearch<T> with ChangeListenable {
     _folded.clear();
     _rawColumns = _foldedColumns = const [];
     _shown = const [];
+    _matcher = null;
+    _currentKey = null;
+    _currentField = null;
+    _currentIndex = -1;
+    _fields = const [];
+    _fieldIndex.clear();
     _clearMatches();
     super.dispose();
   }
@@ -575,7 +581,9 @@ class CellSearch<T> with ChangeListenable {
     final shown = _shown;
     var index = 0;
     for (final item in _rows()) {
-      if (index == shown.length || !identical(_items[shown[index]], item)) {
+      if (index == shown.length ||
+          _keys[shown[index]] == null ||
+          !identical(_items[shown[index]], item)) {
         return false;
       }
       index++;
@@ -600,7 +608,9 @@ class CellSearch<T> with ChangeListenable {
     var index = 0;
     for (final item in rows) {
       var row = index < previous.length ? previous[index] : -1;
-      if (row < 0 || !identical(_items[row], item)) row = _rowFor(item);
+      if (row < 0 || _keys[row] == null || !identical(_items[row], item)) {
+        row = _rowFor(item);
+      }
       shown.add(row);
       for (var f = 0; f < width; f++) {
         if (!_test(matcher, f, row)) continue;
@@ -626,7 +636,7 @@ class CellSearch<T> with ChangeListenable {
       if (cached > collection.sourceItems.length) {
         for (var row = 0; row < _rowCount; row++) {
           final key = _keys[row];
-          if (key != null && collection[key] == null) _freeRow(row);
+          if (key != null && !collection.containsKey(key)) _freeRow(row);
         }
       }
     } else if (!_truncated && cached > shown.length) {
@@ -684,7 +694,7 @@ class CellSearch<T> with ChangeListenable {
     var index = 0;
     for (final item in _rows()) {
       var row = index < previous.length ? previous[index] : -1;
-      if (row < 0 || !identical(_items[row], item)) {
+      if (row < 0 || _keys[row] == null || !identical(_items[row], item)) {
         final found = _rowOf[keyOf(item)];
         if (found == null || !identical(_items[found], item)) {
           // Not followed item by item: test every row.
@@ -739,6 +749,7 @@ class CellSearch<T> with ChangeListenable {
   }
 
   void _catchUpIfBehind() {
+    if (_disposed) return;
     final collection = _collection;
     if (collection != null && collection.changeSerial != _serial) {
       _apply(collection);
@@ -759,7 +770,7 @@ class CellSearch<T> with ChangeListenable {
     final changes = collection.changesSince(_serial);
     _serial = collection.changeSerial;
     if (_matcher == null) return false;
-    if (changes == null || _truncated) {
+    if (changes == null || _truncated || collection.hasMultiValueSections) {
       _scan();
       return true;
     }
@@ -790,11 +801,14 @@ class CellSearch<T> with ChangeListenable {
               changed = true;
             }
           }
-        case CollectionItemInserted(entry: (final Object? item,))
+        case CollectionItemInserted(
+              entry: (final Object? item,),
+              :final isNew,
+            )
             when item is T:
           moved = true;
           removed.remove(keyOf(item));
-          changed = _retest(item, reread: false) || changed;
+          changed = _retest(item, reread: !isNew) || changed;
         case CollectionItemUpdated(replacement: (_, final Object? item))
             when item is T:
           changed = _retest(item, reread: true) || changed;
@@ -812,7 +826,7 @@ class CellSearch<T> with ChangeListenable {
     }
     // An item a filter hid stays in the cache: it may show again.
     for (final key in removed) {
-      if (collection[key] == null) {
+      if (!collection.containsKey(key)) {
         if (_rowOf[key] case final row?) _freeRow(row);
       }
     }

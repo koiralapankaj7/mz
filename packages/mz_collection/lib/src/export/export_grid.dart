@@ -146,12 +146,15 @@ final class ExportGrid {
         'state="frozen"/></sheetView></sheetViews>',
       );
     }
-    if (columnWidths case final widths? when widths.any((w) => w != null)) {
+    if (columnWidths case final widths?
+        when widths.any((w) => w != null && w.isFinite && w > 0)) {
       sheet.write('<cols>');
       for (var c = 0; c < widths.length; c++) {
-        if (widths[c] case final pixels?) {
-          // Excel's character width for 7-pixel digits (Calibri 11).
-          final width = ((pixels - 5) / 7 * 100).truncate() / 100;
+        if (widths[c] case final pixels? when pixels.isFinite && pixels > 0) {
+          // Excel's character width for 7-pixel digits (Calibri 11), capped
+          // at Excel's maximum column width of 255 characters.
+          final raw = ((pixels - 5) / 7).clamp(0.0, 255.0);
+          final width = (raw * 100).truncate() / 100;
           final fixed = width.toStringAsFixed(2);
           final formatted = fixed.endsWith('0')
               ? fixed.substring(0, fixed.length - 1)
@@ -187,9 +190,16 @@ final class ExportGrid {
           case ExportCell(value: final bool b):
             sheet.write('<c r="$ref" t="b"$style><v>${b ? 1 : 0}</v></c>');
           case ExportCell(:final text) when text.isNotEmpty:
-            final cut = text.length > maxXlsxText
-                ? text.substring(0, maxXlsxText)
-                : text;
+            final String cut;
+            if (text.length > maxXlsxText) {
+              final last = text.codeUnitAt(maxXlsxText - 1);
+              final end = last >= 0xD800 && last <= 0xDBFF
+                  ? maxXlsxText - 1
+                  : maxXlsxText;
+              cut = text.substring(0, end);
+            } else {
+              cut = text;
+            }
             sheet.write(
               '<c r="$ref" t="inlineStr"$style><is><t xml:space="preserve">'
               '${_xmlEscape(cut)}</t></is></c>',
@@ -257,8 +267,8 @@ final class ExportGrid {
       date.second,
       date.millisecond,
     );
-    final micros = shown.difference(DateTime.utc(1899, 12, 30)).inMicroseconds;
-    final days = micros / Duration.microsecondsPerDay;
+    final millis = shown.difference(DateTime.utc(1899, 12, 30)).inMilliseconds;
+    final days = millis / Duration.millisecondsPerDay;
     return days == days.truncateToDouble() ? days.toInt() : days;
   }
 

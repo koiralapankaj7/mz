@@ -12,6 +12,7 @@ Use `package:mz_collection/mz_collection.dart` in Dart 3.11.5 or later. The pack
 - **Value filters & parsing**: `ValueFilter` (`contains`, `startsWith`, `endsWith`, `blank`, `notBlank`, `values`, `range`, `compare`, `boolean`, `where`, `all`, `any`, `not`), `FieldFilter<T>`, `ValueFilterParser`, and `FilterManager.countValues` (`distinctValues`).
 - **In-grid search & highlight rules**: `CellSearch<T>.collection(...)` (per-item text cache, incremental updates) and `HighlightRules<T, S>.collection(...)` (field statistics, `barFraction`, JSON round-trip). Always call `dispose()` on both at ownership end.
 - **Inverted selection & series fill**: `SelectionManager.selectAllExcept` (`isInverted`, `excludedKeys`, `selectedCount`) and `fillSeries(...)` (numeric, text, and calendar-month ISO date continuation).
+- **Reactive streams & local DB**: `CollectionController.bindStream` (`id`, `diff`, `equals`, `coalesce`) for snapshot streams (Drift `.watch()`, Firestore), `bindEvents` + `CollectionStreamEvent` (`CollectionStreamReplace`, `CollectionStreamUpsert`, `CollectionStreamRemove`, `CollectionStreamDiff`, `CollectionStreamClear`) for action/delta streams, and `unbindStream`/`unbindStreams`/`activeStreamCount` (auto-cancelled on `dispose()`).
 - **Spreadsheet export (`package:mz_collection/export.dart`)**: `ExportGrid` / `ExportCell` with `toCsv`, `toTsv`, `toHtml` (formula escaping), and `toXlsx`.
 - **Timeline scheduling (`package:mz_collection/scheduling.dart`)**: `Schedule<K>`, `ScheduleTask<K>`, `ScheduleLink<K>` (dependency conflicts, critical path, cascade moves; imports only `meta` + Dart SDK).
 
@@ -19,7 +20,7 @@ Use `package:mz_collection/mz_collection.dart` in Dart 3.11.5 or later. The pack
 
 Use `addAll` for first-wins insertion, `upsertAll` for last-wins replacement, `insert` and `move` for source order, `replaceAll` for replacement, and `applyDiff` for one coherent update. Updates retain their key; changing identity throws. Bulk admission consumes input once and stages the new projection before committing. Single-item `add`, `remove`, `update` and `upsert` patch the structure in place (about 0.1–1 ms at 100k items), and so do pages: `addAll` merges new items into their sections, `removeAll` / `removeWhere` compact by index, `upsertAll` / `applyDiff` re-sort updated items within their sections (a page of 100 at 100k items: 2–8 ms), each with one notification. They rebuild instead when the collection has remote sorts or filters or multi-value grouping, when a page is more than a quarter of the items, or when the change would create a sorted group or reorder unsorted groups. Item trees without an active filter patch single edits in place too (moves keep the subtree); removing an item that has children rebuilds. Use bulk admission for many writes.
 
-Use independent FilterManager, SortManager and GroupManager instances when queries are shared. CollectionController borrows those managers. Use CollectionProjection for indexed direct-object access: `isHeader`, `headerAt`, `getItem`, `depthAt`, `indexOfKey`. Headers are structural metadata; item getters return the original T. Collapsed groups hide their items without removing source data or selected keys.
+Use independent FilterManager, SortManager and GroupManager instances when queries are shared. CollectionController borrows those managers. Use CollectionProjection for indexed direct-object access: `isHeader`, `headerAt`, `getItem`, `depthAt`, `indexOfKey`, `slotKindAt` (`ProjectionSlotKind`), `sectionEndIndexAt`, and `revealKey` (plus `CollectionController.expandToKey` to expand ancestor groups/branches). Headers are structural metadata; item getters return the original T. Collapsed groups hide their items without removing source data or selected keys. For staged cell edits, use `CollectionEdits.dirtyFieldsOf` to inspect modified fields per key.
 
 For renderers, read `changes` after each projection notification: `ProjectionReset` means re-read everything; `ProjectionInsert` / `ProjectionRemove` (from collapsing or expanding one section) say which positions moved. Position lookups are O(1). To index positions, walk `projection.forEachRun` (runs of positions sharing a kind and section) and read every id at once with `projection.slotIds()` instead of calling `slotIdAt` per position.
 
@@ -62,7 +63,7 @@ void verifyDirectCollection() {
       throw StateError('Projection did not react to source changes');
     }
   } finally {
-    projection.close();
+    projection.dispose();
     controller.dispose();
   }
 }

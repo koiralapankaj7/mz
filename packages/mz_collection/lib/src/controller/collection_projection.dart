@@ -286,6 +286,9 @@ class CollectionProjection<T> with ChangeListenable {
     controller.addChangeListener(_changed);
     aggregations?.addChangeListener(_aggregationsChanged);
     _rebuild();
+    if (controller.hasPendingChanges) {
+      _rebuildPending = true;
+    }
   }
 
   /// Caller-owned data and query orchestration.
@@ -406,7 +409,7 @@ class CollectionProjection<T> with ChangeListenable {
     _follow();
     if (_closed || controller.isDisposed) return 0;
     if (!_multiValueSections &&
-        !(controller.isTree &&
+        !(controller.structureIsTree &&
             (controller.filter?.hasActiveLocalFilters ?? false))) {
       return controller.length;
     }
@@ -498,7 +501,7 @@ class CollectionProjection<T> with ChangeListenable {
   String? _sectionOf(_Range<T> range) => _sectionNodeOf(range)?.id;
 
   Node<T>? _sectionNodeOf(_Range<T> range) {
-    if (controller.isTree) return null;
+    if (controller.structureIsTree) return null;
     final node = range.header ? range.node.parent : range.node;
     if (node == null || !node.hasParent) return null;
     return node;
@@ -615,6 +618,17 @@ class CollectionProjection<T> with ChangeListenable {
     if (_closed || _length == 0) return -1;
     if (id.startsWith('\u0000')) return _runSlots()[id] ?? -1;
     if (_multiValueSections) {
+      if (id.startsWith('\u0001')) {
+        final split = id.indexOf('\u0000', 1);
+        if (split > 1) {
+          final len = int.tryParse(id.substring(1, split));
+          if (len != null && len >= 0 && split + 1 + len <= id.length) {
+            _runSlots();
+            final sectionId = id.substring(split + 1, split + 1 + len);
+            return _indexInRun(_itemRuns[sectionId], id, split + len);
+          }
+        }
+      }
       final split = id.indexOf('\u0000');
       if (split > 0) {
         _runSlots();
@@ -663,7 +677,7 @@ class CollectionProjection<T> with ChangeListenable {
   /// [range], or in a grouped tree (a section shows its items in several
   /// runs, in tree order) the items of all of the node's runs.
   Map<String, int> _keyPositionsOf(_Range<T> range, int revision) {
-    final runs = controller.isGroupedTree
+    final runs = controller.structureIsGroupedTree
         ? [
             for (final i in (_treeRuns ??= _indexTreeRuns())[range.node]!)
               _ranges[i],
@@ -699,8 +713,18 @@ class CollectionProjection<T> with ChangeListenable {
     final section = range.node;
     final key = controller.keyOf(section.at(range.offset + local));
     // Only multi-value grouping shows an item in several sections; prefix
-    // the section there so ids stay unique.
-    return multiValue && section.hasParent ? '${section.id}\u0000$key' : key;
+    // the section there so ids stay unique. Length-prefix empty or
+    // control-containing section ids with `\u0001<len>\u0000` so they never
+    // collide with header ids (`\u0000...`) or embedded `\u0000` separators.
+    if (multiValue && section.hasParent) {
+      final sectionId = section.id;
+      return sectionId.isEmpty ||
+              sectionId.contains('\u0000') ||
+              sectionId.startsWith('\u0001')
+          ? '\u0001${sectionId.length}\u0000$sectionId$key'
+          : '$sectionId\u0000$key';
+    }
+    return key;
   }
 
   /// Whether the structure shown is grouped: its positions hold section
@@ -712,7 +736,7 @@ class CollectionProjection<T> with ChangeListenable {
   ///
   /// False in item trees and for a grouping with no sections (no items).
   bool get isGrouped {
-    _follow();
+    _length;
     return _grouped;
   }
 
@@ -725,7 +749,7 @@ class CollectionProjection<T> with ChangeListenable {
   /// each with its own [slotIdAt] (its section's id and its key). Read
   /// from the structure this projection shows, like [isGrouped].
   bool get hasMultiValueSections {
-    _follow();
+    _length;
     return _multiValue;
   }
 
@@ -739,7 +763,7 @@ class CollectionProjection<T> with ChangeListenable {
   /// projection takes a change of the structure.
   void _readShape() {
     _grouped =
-        !controller.isTree &&
+        !controller.structureIsTree &&
         !controller.isDisposed &&
         controller.root.hasChildren;
     _multiValue = _grouped && controller.hasMultiValueSections;
@@ -748,7 +772,7 @@ class CollectionProjection<T> with ChangeListenable {
   /// Tree information for the row at [index] of an item tree, or null for
   /// out of bounds, structural headers and collections that are not trees.
   TreeRowInfo? treeAt(int index) {
-    if (controller.isGroupedTree) {
+    if (controller.structureIsGroupedTree) {
       final rangeIndex = _rangeIndex(index);
       if (rangeIndex < 0) return null;
       final range = _ranges[rangeIndex];
@@ -759,7 +783,7 @@ class CollectionProjection<T> with ChangeListenable {
         isExpanded: range.treeOpen,
       );
     }
-    if (!controller.isTree) return null;
+    if (!controller.structureIsTree) return null;
     final rangeIndex = _rangeIndex(index);
     if (rangeIndex < 0) return null;
     final range = _ranges[rangeIndex];
@@ -911,6 +935,7 @@ class CollectionProjection<T> with ChangeListenable {
   /// Kept as items change, like the aggregates of a section.
   AggregateResult? get totalAggregates {
     _follow();
+    if (_closed || controller.isDisposed) return null;
     if (aggregations?.isEmpty ?? true) return null;
     return _aggregatesOf(controller.root);
   }
@@ -954,31 +979,53 @@ class CollectionProjection<T> with ChangeListenable {
       _tallies.clear();
       return;
     }
+    Object? lastRemoved;
     for (final change in changes) {
       switch (change) {
         case CollectionItemUpdated(
           :final Node<T> section,
           replacement: (final previous, final item),
         ):
-          _eachTally(section, (t) => t.replace(previous as T, item as T));
+          lastRemoved = null;
+          if (identical(previous, item)) {
+            _invalidateTallies(section);
+          } else {
+            _eachTally(section, (t) => t.replace(previous as T, item as T));
+          }
         case CollectionItemInserted(
           :final Node<T> section,
           entry: (final item,),
         ):
-          _eachTally(section, (t) => t.add(item as T));
+          final sameMutated = item != null && identical(lastRemoved, item);
+          lastRemoved = null;
+          if (sameMutated) {
+            _invalidateTallies(section);
+          } else {
+            _eachTally(section, (t) => t.add(item as T));
+          }
         case CollectionItemRemoved(
           :final Node<T> section,
           entry: (final item,),
         ):
+          lastRemoved = item;
           _eachTally(section, (t) => t.remove(item as T));
         case CollectionSectionMoved() ||
             CollectionExpansionChanged() ||
             CollectionPagingChanged():
-          break;
+          lastRemoved = null;
         default:
           _tallies.clear();
           return;
       }
+    }
+  }
+
+  /// Drops cached tallies for [section] and its ancestors so they recompute
+  /// fresh on the next read (needed after an in-place mutation of a mutable
+  /// object where `previous` and `item` are the same instance).
+  void _invalidateTallies(Node<T> section) {
+    for (Node<T>? node = section; node != null; node = node.parent) {
+      _tallies.remove(node);
     }
   }
 
@@ -1087,7 +1134,7 @@ class CollectionProjection<T> with ChangeListenable {
     // Trees and groups have a run per section or leaf block (about 20,000
     // in a 100k-row tree): find the node's run through the run index. A
     // flat list has one run and needs no index.
-    if (controller.isTree || controller.group != null) {
+    if (controller.structureIsTree || controller.group != null) {
       return _treePosition(node, local);
     }
     for (var i = 0; i < _ranges.length; i++) {
@@ -1160,8 +1207,12 @@ class CollectionProjection<T> with ChangeListenable {
   /// ([CollectionController.setExpanded]), so every projection of it and
   /// its other listeners follow.
   void toggleCollapse(String groupId) {
-    final node = controller.root.findNode(groupId);
-    if (node != null) _collapse(groupId, !node.isCollapsed);
+    if (_closed || controller.isDisposed) return;
+    if (controller.root.findNode(groupId) != null ||
+        (controller.structureIsGroupedTree &&
+            controller.containsKey(groupId))) {
+      _collapse(groupId, controller.isExpanded(groupId));
+    }
   }
 
   /// Hides descendants while preserving the section header.
@@ -1212,7 +1263,7 @@ class CollectionProjection<T> with ChangeListenable {
     }
     final runs = <_Range<T>>[];
     final depth = _ranges[header].depth + 1;
-    if (controller.isTree) {
+    if (controller.structureIsTree) {
       _appendTree(runs, node, depth, 0);
     } else {
       _appendChildren(runs, node, depth, 0);
@@ -1299,7 +1350,7 @@ class CollectionProjection<T> with ChangeListenable {
   List<ProjectionChange>? _applyControllerChanges(
     List<CollectionChange> changes,
   ) {
-    if (controller.isTree) {
+    if (controller.structureIsTree) {
       if (changes.every((c) => c is CollectionPagingChanged)) {
         return loadMore ? null : const [];
       }
@@ -1538,7 +1589,7 @@ class CollectionProjection<T> with ChangeListenable {
     }
     // A grouped tree shows a section's items in tree order: its runs by
     // their first item, for the search above.
-    if (controller.isGroupedTree) {
+    if (controller.structureIsGroupedTree) {
       for (final own in runs.values) {
         own.sort((a, b) => _ranges[a].offset - _ranges[b].offset);
       }
@@ -1822,6 +1873,10 @@ class CollectionProjection<T> with ChangeListenable {
   /// Aggregate definitions changed: header values change, so re-read.
   void _aggregationsChanged() {
     if (_closed) return;
+    if (_midDispatch) {
+      _rebuildPending = true;
+      return;
+    }
     _rebuild();
     notifyChanged();
   }
@@ -1944,7 +1999,7 @@ class CollectionProjection<T> with ChangeListenable {
     _tallies.clear();
     _resetKeyIndices();
     _rebuildPending = false;
-    if (controller.isTree) {
+    if (controller.structureIsTree) {
       _appendTree(_ranges, controller.root, 0, 0);
     } else {
       _appendChildren(_ranges, controller.root, 0, 0);
@@ -2062,7 +2117,8 @@ class CollectionProjection<T> with ChangeListenable {
     final children = <int, List<int>>{};
     final parents = List<int>.filled(count, -1);
     for (var i = 0; i < count; i++) {
-      final parent = local[controller.parentKeyOf(section.at(i)) ?? ''];
+      final parentKey = controller.parentKeyOf(section.at(i));
+      final parent = parentKey == null ? null : local[parentKey];
       if (parent == null || parent == i) continue;
       parents[i] = parent;
       (children[parent] ??= <int>[]).add(i);
@@ -2180,7 +2236,7 @@ class CollectionProjection<T> with ChangeListenable {
         continue;
       }
       if (frame.kind == 1) {
-        if (controller.isGroupedTree) {
+        if (controller.structureIsGroupedTree) {
           position = _appendSectionTree(out, current, frame.depth, position);
           continue;
         }

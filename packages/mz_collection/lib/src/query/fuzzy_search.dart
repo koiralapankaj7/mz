@@ -178,6 +178,13 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
          ),
          singleSelect: true,
        ) {
+    if (minSimilarity != null && !minSimilarity!.isFinite) {
+      throw ArgumentError.value(
+        minSimilarity,
+        'minSimilarity',
+        'must be a finite number',
+      );
+    }
     if (query != null && query.isNotEmpty) {
       add(query);
     }
@@ -669,7 +676,7 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
     final lengthDiff = (aLength - bLength).abs();
 
     final int cutoff;
-    if (minSimilarity == null) {
+    if (minSimilarity == null || !minSimilarity.isFinite) {
       // Quick length check - only if minSimilarity not set
       // (minSimilarity might still match even with large length differences)
       if (lengthDiff > allowed) return false;
@@ -677,7 +684,9 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
     } else {
       final maxLen = math.max(aLength, bLength);
       if (maxLen == 0) return true;
-      final simMaxDist = ((1.0 - minSimilarity) * maxLen).ceil();
+      final simMaxDist = minSimilarity <= 0.0
+          ? maxLen
+          : ((1.0 - minSimilarity) * maxLen).ceil();
       cutoff = math.max(allowed, simMaxDist);
       if (lengthDiff > cutoff) return false;
     }

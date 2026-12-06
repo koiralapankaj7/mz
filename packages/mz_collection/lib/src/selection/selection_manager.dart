@@ -344,8 +344,8 @@ class SelectionManager with ChangeListenable {
     Tristate state = Tristate.yes,
   }) {
     ensureActive();
-    final selected = <String>[];
-    final deselected = <String>[];
+    final selected = <String>{};
+    final deselected = <String>{};
     final inverted = _inverted.contains(scope);
     final set = _byScope.putIfAbsent(scope, () => <String>{});
 
@@ -364,7 +364,11 @@ class SelectionManager with ChangeListenable {
         } else {
           set.remove(key);
         }
-        (shouldSelect ? selected : deselected).add(key);
+        if (shouldSelect) {
+          if (!deselected.remove(key)) selected.add(key);
+        } else {
+          if (!selected.remove(key)) deselected.add(key);
+        }
       }
     }
 
@@ -373,8 +377,8 @@ class SelectionManager with ChangeListenable {
       _changed(
         SelectionChange(
           scope: scope,
-          selected: selected,
-          deselected: deselected,
+          selected: selected.toList(),
+          deselected: deselected.toList(),
         ),
       );
     }
@@ -717,6 +721,7 @@ class SelectionManager with ChangeListenable {
   void dispose() {
     _byScope.clear();
     _inverted.clear();
+    _lastChange = null;
     super.dispose();
   }
 

@@ -977,7 +977,9 @@ class ComparatorSortOption<T> extends SortOption<T, Never> {
     b,
     comparator,
     ascending: ascending,
-    secondary: hasSecondary ? secondaryComparator : null,
+    secondary: hasSecondary && !_secondarySortOrder.isNone
+        ? secondaryComparator
+        : null,
     secondaryAscending: secondaryAscending,
   );
 
@@ -1466,10 +1468,10 @@ class SortManager<T> with ChangeListenable {
     option.addChangeListener(listener);
   }
 
-  void _removeOptionListener(String id) {
-    final listener = _optionListeners.remove(id);
+  void _removeOptionListener(SortOption<T, dynamic> option) {
+    final listener = _optionListeners.remove(option.id);
     if (listener != null) {
-      _options[id]?.removeChangeListener(listener);
+      option.removeChangeListener(listener);
     }
   }
 
@@ -1545,7 +1547,11 @@ class SortManager<T> with ChangeListenable {
     if (existingIndex >= 0) {
       // Update order if specified
       if (order != null) {
-        _activeSorts[existingIndex].sortOrder = order;
+        if (silent) {
+          _activeSorts[existingIndex].silentUpdate(order);
+        } else {
+          _activeSorts[existingIndex].sortOrder = order;
+        }
       }
       return true;
     }
@@ -1570,7 +1576,14 @@ class SortManager<T> with ChangeListenable {
     ensureActive();
     if (options == null) return;
     for (final option in options.nonNulls) {
-      if (option.id == current?.id) {
+      final activeIndex = _activeSorts.indexWhere((o) => o.id == option.id);
+      if (activeIndex >= 0 && !identical(_activeSorts[activeIndex], option)) {
+        final previous = _activeSorts[activeIndex];
+        option.silentUpdate(previous.sortOrder);
+        _removeOptionListener(previous);
+        _activeSorts[activeIndex] = option;
+        _addOptionListener(option);
+      } else if (option.id == current?.id) {
         option.silentUpdate(current?.sortOrder);
       }
       _options[option.id] = option;
@@ -1600,6 +1613,7 @@ class SortManager<T> with ChangeListenable {
     Iterable<SortOption<T, dynamic>> options, {
     bool silent = false,
   }) {
+    ensureActive();
     var removedSome = false;
     for (final option in options) {
       // Check if this is the current option BEFORE removing
@@ -1633,8 +1647,8 @@ class SortManager<T> with ChangeListenable {
   void _removeFromActive(String id) {
     final index = _activeSorts.indexWhere((o) => o.id == id);
     if (index >= 0) {
-      _activeSorts.removeAt(index);
-      _removeOptionListener(id);
+      final removed = _activeSorts.removeAt(index);
+      _removeOptionListener(removed);
     }
   }
 
@@ -1651,6 +1665,7 @@ class SortManager<T> with ChangeListenable {
     bool silent = false,
     bool? triState,
   }) {
+    ensureActive();
     if (option == null) return;
     add(option, reset: true, silent: silent, triState: triState);
   }
@@ -1661,6 +1676,7 @@ class SortManager<T> with ChangeListenable {
   /// Does nothing if no option with that id exists.
   /// {@endtemplate}
   void setCurrentById(String id, {bool silent = false}) {
+    ensureActive();
     final option = _options[id];
     if (option != null) setCurrent(option, silent: silent);
   }
@@ -1669,20 +1685,20 @@ class SortManager<T> with ChangeListenable {
   /// Removes the sort with [id] from the active chain.
   /// {@endtemplate}
   void removeFromChain(String id) {
+    ensureActive();
     final index = _activeSorts.indexWhere((o) => o.id == id);
     if (index >= 0) {
-      _activeSorts.removeAt(index);
-      _removeOptionListener(id);
+      final removed = _activeSorts.removeAt(index);
+      _removeOptionListener(removed);
       onSortChanged?.call(current);
       notifyChanged();
     }
   }
 
   void _clearActive() {
-    for (final option in _activeSorts) {
-      _removeOptionListener(option.id);
-    }
-    _activeSorts.clear();
+    _activeSorts
+      ..forEach(_removeOptionListener)
+      ..clear();
   }
 
   /// {@template mz_collection.sort_manager_clear_sorts}
@@ -1691,6 +1707,7 @@ class SortManager<T> with ChangeListenable {
   /// After clearing, [compare] returns 0 for all comparisons.
   /// {@endtemplate}
   void clearSorts() {
+    ensureActive();
     if (_activeSorts.isEmpty) return;
     _clearActive();
     onSortChanged?.call(null);
@@ -1706,6 +1723,7 @@ class SortManager<T> with ChangeListenable {
   /// and neither listeners nor [onSortChanged] are notified.
   /// {@endtemplate}
   void setSortOrder(SortOrder order) {
+    ensureActive();
     if (current == null || current!.sortOrder == order) return;
     current!.sortOrder = order;
   }
@@ -1720,6 +1738,7 @@ class SortManager<T> with ChangeListenable {
   /// (see [setSortOrder]).
   /// {@endtemplate}
   void toggleOrder({bool? triState}) {
+    ensureActive();
     current?.toggle(triState: triState ?? this.triState);
   }
 
@@ -1850,7 +1869,7 @@ class SortManager<T> with ChangeListenable {
         final typed = _typedKeys(
           rawKeys,
           descending: false,
-          caseSensitive: option is ValueSortOption && option.caseSensitive,
+          caseSensitive: option.caseSensitive,
         );
         if (typed is Float64List) {
           var end = n;
@@ -2070,8 +2089,10 @@ class SortManager<T> with ChangeListenable {
       final option = _options[entry.id];
       if (option != null) {
         option.silentUpdate(entry.order);
-        _activeSorts.add(option);
-        _addOptionListener(option);
+        if (!_optionListeners.containsKey(entry.id)) {
+          _activeSorts.add(option);
+          _addOptionListener(option);
+        }
       }
     }
 

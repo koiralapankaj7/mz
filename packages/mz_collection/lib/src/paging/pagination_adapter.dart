@@ -91,16 +91,23 @@ class CollectionPaginationAdapter<T> {
     );
     _pending = operation;
     operation.generation = _paginator.onStart(request)!;
-    state.startLoading(id);
+    try {
+      state.startLoading(id);
+    } catch (_) {
+      if (identical(_pending, operation)) {
+        _pending = null;
+        _paginator.reset();
+      }
+      rethrow;
+    }
     if (_current(operation)) {
       unawaited(_run(operation));
-    } else if (!operation.completion.isCompleted) {
-      operation.completion.complete();
     }
     return operation.completion.future;
   }
 
   Future<void> _run(_Operation<T> operation) async {
+    var owned = false;
     try {
       final response = await Future.sync(() => _loader!(operation.request));
       if (!_current(operation)) return;
@@ -111,10 +118,17 @@ class CollectionPaginationAdapter<T> {
       );
       // Applying data may synchronously reset/dispose the collection.
       if (_current(operation)) {
+        _pending = null;
+        owned = true;
         state.complete(id, nextToken: response.nextToken);
       }
     } catch (error, stack) {
-      if (!_current(operation)) return;
+      if (!_current(operation)) {
+        if (owned) rethrow;
+        return;
+      }
+      _pending = null;
+      owned = true;
       _paginator.onError(
         engine.PageError(
           asyncError: AsyncError(error, stack),
@@ -131,7 +145,10 @@ class CollectionPaginationAdapter<T> {
       // over ([handOver]) to whoever completes it.
       if (identical(_pending, operation)) {
         _pending = null;
-        if (!operation.completion.isCompleted) operation.completion.complete();
+        owned = true;
+      }
+      if (owned && !operation.completion.isCompleted) {
+        operation.completion.complete();
       }
     }
   }

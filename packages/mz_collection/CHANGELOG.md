@@ -7,10 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.1.0
 
-- **Reactive stream & local-DB bindings (`CollectionController.bindStream`, `bindEvents`, `CollectionStreamEvent`)**:
+- **Reactive stream & local-DB bindings (`CollectionController.bindStream`, `bindEvents`, `unbindStream`, `unbindStreams`, `CollectionStreamEvent`)**:
   - `bindStream` attaches snapshot streams (e.g. Drift `.watch()`, Firestore, repository list streams) with key-based incremental diffing (`diff: true`, custom `equals`, zero-notification no-op detection) and optional `coalesce` burst collapsing.
   - `bindEvents` attaches action/delta streams (`CollectionStreamReplace`, `Upsert`, `Remove`, `Diff`, `Clear`) with optional `coalesce` single-`batch()` flushing for 120 FPS WebSocket/repository feeds.
-  - All bound subscriptions and coalesce timers are tracked (`activeStreamCount`) and automatically cancelled on `controller.dispose()`.
+  - Subscriptions can be detached individually with `unbindStream(id)` or all at once with `unbindStreams()`; all bound subscriptions and coalesce timers are tracked (`activeStreamCount`) and automatically cancelled on `controller.dispose()`.
 - **Layered UI ergonomics & API consolidation**:
   - `CollectionController.expandToKey` & `CollectionProjection.revealKey`, `CollectionProjection.sectionEndIndexAt`, zero-alloc `CollectionProjection.slotKindAt` (`ProjectionSlotKind`), `CollectionEdits.dirtyFieldsOf`, `SelectionManager.removeKey`, `HighlightRules.rulesToJson`, `activeFields`, `hasRowRules`, and `SortByBool`/`GroupByNum` typedefs.
   - Eliminated spurious `CollectionProjection` notifications on selection-only changes; unified terminal post-dispose `addListener` checks on `CollectionController` and `CollectionProjection`; fixed `SelectionManager.dispose()` (`_inverted` cleanup & safe `toString()`), `LinkManager.dispose()` silence, `FilterManager.clear()` single notification, `AggregationManager.configure()` / `addAll([])` / type-safe `computeOne<R>`, and `loadChildren` `extra` merging.

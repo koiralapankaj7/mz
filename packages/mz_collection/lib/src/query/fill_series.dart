@@ -48,13 +48,17 @@ List<String>? _numbers(List<String> source, int count) {
     if (_groupedNumber.hasMatch(text)) {
       grouped = true;
       text = text.replaceAll(',', '');
-    } else if (num.tryParse(text) == null) {
-      return null;
+    } else {
+      final parsed = num.tryParse(text);
+      if (parsed == null || !parsed.isFinite) return null;
     }
     texts.add(text);
   }
   if (texts.length == 1) return List.filled(count, source.single.trim());
-  String group(String text) => grouped ? _withGroups(text) : text;
+  String group(String text) =>
+      grouped && !text.contains('e') && !text.contains('E')
+      ? _withGroups(text)
+      : text;
   // Whole numbers with a whole step continue exactly, however long.
   if (texts.every(_wholeNumber.hasMatch)) {
     final last = BigInt.parse(texts.last);
@@ -69,14 +73,27 @@ List<String>? _numbers(List<String> source, int count) {
     }
   }
   final values = [for (final text in texts) num.parse(text)];
+  if (values.any((v) => !v.isFinite)) return null;
   final decimals = texts
       .map((t) => t.contains('.') ? t.split('.').last.length : 0)
-      .fold<int>(0, math.max);
+      .fold<int>(0, math.max)
+      .clamp(0, 20);
   final step = (values.last - values.first) / (values.length - 1);
-  String show(num value) => decimals == 0 && step == step.roundToDouble()
+  if (!step.isFinite) return null;
+  String show(num value) =>
+      decimals == 0 &&
+          value.isFinite &&
+          value.abs() <= 9007199254740992 &&
+          step == step.roundToDouble()
       ? value.round().toString()
       : value.toStringAsFixed(decimals);
-  return [for (var i = 1; i <= count; i++) group(show(values.last + step * i))];
+  final out = <String>[];
+  for (var i = 1; i <= count; i++) {
+    final next = values.last + step * i;
+    if (!next.isFinite) return null;
+    out.add(group(show(next)));
+  }
+  return out;
 }
 
 /// [number] (digits, an optional sign and decimal part) with `,` between
@@ -194,7 +211,7 @@ List<String>? _names(List<String> source, int count) {
     final indexes = [for (final text in source) indexOf(text)];
     if (indexes.contains(null)) continue;
     final last = source.last.trim();
-    final short = last.length == 3;
+    final short = source.every((s) => s.trim().length == 3);
     String cased(String name) {
       final word = short ? name.substring(0, 3) : name;
       if (last == last.toUpperCase()) return word.toUpperCase();
@@ -204,9 +221,19 @@ List<String>? _names(List<String> source, int count) {
       return word;
     }
 
-    final step = indexes.length < 2
-        ? 1
-        : (indexes.last! - indexes.first!) ~/ (indexes.length - 1);
+    final int step;
+    if (indexes.length < 2) {
+      step = 1;
+    } else {
+      final n = cycle.length;
+      var total = 0;
+      for (var i = 1; i < indexes.length; i++) {
+        var delta = (indexes[i]! - indexes[i - 1]!) % n;
+        if (delta > n ~/ 2) delta -= n;
+        total += delta;
+      }
+      step = total ~/ (indexes.length - 1);
+    }
     return [
       for (var i = 1; i <= count; i++)
         cased(cycle[(indexes.last! + step * i) % cycle.length]),
@@ -234,5 +261,10 @@ List<String>? _suffixed(List<String> source, int count) {
   ];
 }
 
-String _suffix(BigInt value, int width, bool padded) =>
-    padded ? '$value'.padLeft(width, '0') : '$value';
+String _suffix(BigInt value, int width, bool padded) {
+  if (!padded) return '$value';
+  if (value.isNegative) {
+    return '-${value.abs().toString().padLeft(width, '0')}';
+  }
+  return '$value'.padLeft(width, '0');
+}

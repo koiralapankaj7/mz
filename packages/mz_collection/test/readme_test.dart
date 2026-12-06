@@ -1,5 +1,7 @@
 // Compiles and executes every README Quick Start & Recipe snippet on VM + Web.
 
+import 'dart:async';
+
 import 'package:mz_collection/export.dart';
 import 'package:mz_collection/mz_collection.dart';
 import 'package:mz_collection/pagination.dart';
@@ -8,6 +10,7 @@ import 'package:test/test.dart';
 typedef _Task = ({String id, String title, String team, int priority});
 typedef _Folder = ({String id, String? parentId, String name});
 typedef _Order = ({String id, String customer, int total});
+typedef _Todo = ({String id, String title, bool done});
 
 void main() {
   group('README snippets', () {
@@ -116,6 +119,42 @@ void main() {
 
       expect(grid.toCsv(), contains("'=SUM(A1:A2)"));
       expect(grid.toXlsx(), isNotEmpty);
+    });
+
+    test('Recipe: reactive streams & local DB', () async {
+      final driftWatch = StreamController<List<_Todo>>();
+      final repoActions = StreamController<CollectionStreamEvent<_Todo>>();
+      final controller = CollectionController<_Todo>(keyOf: (t) => t.id);
+
+      controller.bindStream(
+        driftWatch.stream,
+        id: 'todos',
+        diff: true,
+        coalesce: const Duration(milliseconds: 8),
+      );
+      controller.bindEvents(
+        repoActions.stream,
+        coalesce: const Duration(milliseconds: 8),
+      );
+      expect(controller.activeStreamCount, 2);
+
+      driftWatch.add([(id: '0', title: 'Watch DB', done: true)]);
+      repoActions.add(
+        const CollectionStreamUpsert([(id: '1', title: 'Ship', done: false)]),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+
+      expect(controller.length, 2);
+      expect(controller['0']?.title, 'Watch DB');
+      expect(controller['1']?.title, 'Ship');
+
+      controller.dispose();
+      expect(controller.activeStreamCount, 0);
+      expect(driftWatch.hasListener, isFalse);
+      expect(repoActions.hasListener, isFalse);
+
+      await driftWatch.close();
+      await repoActions.close();
     });
 
     test('Recipe: standalone Paginator', () {
