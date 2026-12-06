@@ -59,7 +59,8 @@ void main() {
         print(boxBot);
         controller.main();
       },
-      skip: 'Run manually: '
+      skip:
+          'Run manually: '
           'flutter test test/benchmark/collection_controller_benchmark.dart',
     );
 

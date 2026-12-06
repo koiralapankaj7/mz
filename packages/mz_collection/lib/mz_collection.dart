@@ -3,54 +3,83 @@
 
 /// Pure Dart collection state management for lists, grids, tables, and trees.
 ///
-/// This library provides a comprehensive set of tools for managing collection
-/// state including:
-///
-/// - **CollectionController** - Central controller that owns data and
-///   coordinates managers
-/// - **Node** - Tree structure with items, children, and collapse state
-/// - **FilterManager** - Filter definitions with search and fuzzy search
-/// - **SortManager** - Multi-level sorting with custom comparators
-/// - **GroupManager** - Dynamic grouping with multi-value support
-/// - **SelectionManager** - Flat storage selection with scopes
-/// - **PaginationState** - Multi-directional pagination
+/// - **CollectionController** - Owns direct domain objects by key and applies
+///   the borrowed managers; exposes the result as a `Node` tree
+/// - **Reactive stream bindings** - `CollectionController.bindStream`,
+///   `bindEvents`, and `CollectionStreamEvent` for Drift/Firestore snapshots
+///   and delta feeds with optional diffing and coalescing
+/// - **FilterManager** / **SortManager** / **GroupManager** - Independent
+///   query managers (filters with search and fuzzy search, multi-level
+///   sorting, nested and multi-value grouping)
+/// - **SelectionManager** - Selected keys per scope with tri-state queries
+/// - **CollectionProjection** - Indexed view (headers, items, tree rows) for
+///   virtualized rendering
+/// - **CollectionEdits** - Undoable edits with dirty tracking
+/// - **AggregationManager** - Group-level aggregates
+/// - **ValueFilter** / **FieldFilter** / **ValueFilterParser** - Column
+///   value filters, typed filter text and JSON
+/// - **CellSearch** - Find in grid over cell texts
+/// - **HighlightRules** - Conditional formatting rules and their column
+///   statistics
+/// - **fillSeries** - What a fill handle continues
+/// - Export writers (CSV, TSV, HTML, XLSX) are in
+///   `package:mz_collection/export.dart`; standalone pagination is in
+///   `package:mz_collection/pagination.dart`; timeline scheduling is in
+///   `package:mz_collection/scheduling.dart`
 /// - **LinkManager** - DAG relationships between nodes
-/// - **AggregationManager** - Group-level aggregations
-/// - **SlotManager** - Virtualized rendering support
-/// - **DataLoader** - Function type for external data sources
+/// - **DataLoader**, **PageRequest**, **PageResponse**, **PageToken** -
+///   Remote pages through `CollectionController.load`
+/// - **CollectionSnapshot** - Query, selection and expansion state as JSON
+///   or a query string
 ///
 /// ## Quick Start
 ///
 /// ```dart
 /// import 'package:mz_collection/mz_collection.dart';
 ///
-/// // Create a collection controller
-/// final controller = CollectionController<Task>(
-///   keyOf: (task) => task.id,
-/// );
+/// typedef Task = ({String id, String status});
 ///
-/// // Add items directly to controller
-/// controller.addAll(tasks);
+/// void main() {
+///   final filter = FilterManager<Task>(
+///     filters: [
+///       Filter<Task, String>(id: 'status', test: (t, s) => t.status == s),
+///     ],
+///   );
+///   final controller = CollectionController<Task>(
+///     keyOf: (task) => task.id,
+///     filter: filter,
+///   )..addAll([(id: '1', status: 'active'), (id: '2', status: 'done')]);
 ///
-/// // Apply filters
-/// controller.filter?.add(StatusFilter.active);
+///   controller.addChangeListener(() {
+///     print('Collection changed: ${controller.length} items');
+///   });
+///   filter['status']!.add('active'); // Collection changed: 1 items
 ///
-/// // Listen to changes
-/// controller.addChangeListener(() {
-///   print('Collection changed: ${controller.root.length} items');
-/// });
+///   controller.dispose();
+///   filter.close();
+/// }
 /// ```
 library;
 
-export 'src/aggregation.dart';
-export 'src/collection_controller.dart';
-export 'src/core.dart';
-export 'src/filter_manager.dart';
-export 'src/fuzzy_search.dart';
-export 'src/group_manager.dart';
-export 'src/link_manager.dart';
-export 'src/node.dart';
-export 'src/pagination.dart';
-export 'src/selection_manager.dart';
-export 'src/slot_manager.dart';
-export 'src/sort_manager.dart';
+export 'src/controller/collection_controller.dart';
+export 'src/controller/collection_edits.dart';
+export 'src/controller/collection_projection.dart';
+export 'src/controller/collection_stream.dart';
+export 'src/core/core.dart';
+export 'src/core/sliced_work.dart';
+export 'src/paging/pagination.dart';
+export 'src/paging/pagination_adapter.dart';
+export 'src/query/aggregation.dart' hide AggregateTally;
+export 'src/query/cell_search.dart';
+export 'src/query/fill_series.dart';
+export 'src/query/filter_manager.dart';
+export 'src/query/fuzzy_search.dart';
+export 'src/query/group_manager.dart';
+export 'src/query/highlight_rules.dart';
+// sortPositions is @internal: the controller imports it from its file.
+export 'src/query/sort_manager.dart' hide sortPositions;
+export 'src/query/value_filter.dart'
+    hide calendarDay, civilDayNumber, compareToOperand, isDateOnly;
+export 'src/selection/selection_manager.dart';
+export 'src/structure/link_manager.dart';
+export 'src/structure/node.dart';

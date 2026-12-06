@@ -88,17 +88,23 @@ void _runStorageOverheadBenchmarks() {
     final nodeMemory = nodeEnd - nodeStart;
 
     // Calculate overhead
-    final controllerOverhead =
-        rawListMemory > 0 ? (controllerMemory / rawListMemory - 1) * 100 : 0;
-    final nodeOverhead =
-        rawListMemory > 0 ? (nodeMemory / rawListMemory - 1) * 100 : 0;
+    final controllerOverhead = rawListMemory > 0
+        ? (controllerMemory / rawListMemory - 1) * 100
+        : 0;
+    final nodeOverhead = rawListMemory > 0
+        ? (nodeMemory / rawListMemory - 1) * 100
+        : 0;
 
     print('Item count: $count');
     print('  Raw List:     ${_formatBytes(rawListMemory)}');
-    print('  Controller:   ${_formatBytes(controllerMemory)} '
-        '(${controllerOverhead.toStringAsFixed(0)}% overhead)');
-    print('  Node:         ${_formatBytes(nodeMemory)} '
-        '(${nodeOverhead.toStringAsFixed(0)}% overhead)');
+    print(
+      '  Controller:   ${_formatBytes(controllerMemory)} '
+      '(${controllerOverhead.toStringAsFixed(0)}% overhead)',
+    );
+    print(
+      '  Node:         ${_formatBytes(nodeMemory)} '
+      '(${nodeOverhead.toStringAsFixed(0)}% overhead)',
+    );
     print('  Per-item overhead:');
     print(
       '    Controller: ${((controllerMemory - rawListMemory) / count).toStringAsFixed(1)} bytes/item',
@@ -277,8 +283,10 @@ void _runCollectionControllerMemoryBenchmarks() {
     controller1.addAll(items);
     final basicEnd = _getMemory();
     final basicMemory = basicEnd - basicStart;
-    print('  Controller (basic):  ${_formatBytes(basicMemory)} '
-        '(+${_formatBytes(basicMemory - baselineMemory)})');
+    print(
+      '  Controller (basic):  ${_formatBytes(basicMemory)} '
+      '(+${_formatBytes(basicMemory - baselineMemory)})',
+    );
 
     // CollectionController with filter
     _forceGC();
@@ -296,8 +304,10 @@ void _runCollectionControllerMemoryBenchmarks() {
     controller2.addAll(items);
     final filterEnd = _getMemory();
     final filterMemory = filterEnd - filterStart;
-    print('  Controller + Filter: ${_formatBytes(filterMemory)} '
-        '(+${_formatBytes(filterMemory - baselineMemory)})');
+    print(
+      '  Controller + Filter: ${_formatBytes(filterMemory)} '
+      '(+${_formatBytes(filterMemory - baselineMemory)})',
+    );
 
     // CollectionController with sort
     _forceGC();
@@ -315,8 +325,10 @@ void _runCollectionControllerMemoryBenchmarks() {
     controller3.addAll(items);
     final sortEnd = _getMemory();
     final sortMemory = sortEnd - sortStart;
-    print('  Controller + Sort:   ${_formatBytes(sortMemory)} '
-        '(+${_formatBytes(sortMemory - baselineMemory)})');
+    print(
+      '  Controller + Sort:   ${_formatBytes(sortMemory)} '
+      '(+${_formatBytes(sortMemory - baselineMemory)})',
+    );
 
     // CollectionController with grouping
     _forceGC();
@@ -336,8 +348,10 @@ void _runCollectionControllerMemoryBenchmarks() {
     controller4.addAll(items);
     final groupEnd = _getMemory();
     final groupMemory = groupEnd - groupStart;
-    print('  Controller + Group:  ${_formatBytes(groupMemory)} '
-        '(+${_formatBytes(groupMemory - baselineMemory)})');
+    print(
+      '  Controller + Group:  ${_formatBytes(groupMemory)} '
+      '(+${_formatBytes(groupMemory - baselineMemory)})',
+    );
 
     // Full pipeline
     _forceGC();
@@ -373,8 +387,10 @@ void _runCollectionControllerMemoryBenchmarks() {
     controller5.addAll(items);
     final fullEnd = _getMemory();
     final fullMemory = fullEnd - fullStart;
-    print('  Full pipeline:       ${_formatBytes(fullMemory)} '
-        '(+${_formatBytes(fullMemory - baselineMemory)})');
+    print(
+      '  Full pipeline:       ${_formatBytes(fullMemory)} '
+      '(+${_formatBytes(fullMemory - baselineMemory)})',
+    );
 
     print('');
 

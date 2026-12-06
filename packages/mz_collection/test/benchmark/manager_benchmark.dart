@@ -7,10 +7,10 @@
 // Benchmark loops are intentional for timing measurements.
 // ignore_for_file: prefer_foreach
 
-import 'package:mz_collection/src/filter_manager.dart';
-import 'package:mz_collection/src/group_manager.dart';
-import 'package:mz_collection/src/selection_manager.dart';
-import 'package:mz_collection/src/sort_manager.dart';
+import 'package:mz_collection/src/query/filter_manager.dart';
+import 'package:mz_collection/src/query/group_manager.dart';
+import 'package:mz_collection/src/query/sort_manager.dart';
+import 'package:mz_collection/src/selection/selection_manager.dart';
 
 import 'benchmark_harness.dart';
 

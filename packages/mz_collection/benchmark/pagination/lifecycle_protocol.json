@@ -1,0 +1,32 @@
+{
+  "run_hook": "mzRunLifecycleSoak",
+  "read_hook": "mzReadLifecycleProbes",
+  "retain_hook": "mzRetainLifecycleControls",
+  "release_hook": "mzReleaseLifecycleControls",
+  "run_result": "Promise<JSONString>",
+  "read_result": "JSONString",
+  "retain_result": "number",
+  "retain_count": 8,
+  "control_bytes": 524288,
+  "control_checksum": 2359296,
+  "workload": "pagination",
+  "architecture": "recovered-paginator-lifecycle",
+  "per_completed_cycle": {
+    "requests_started": 8,
+    "responses_applied": 5,
+    "stale_responses_rejected": 2,
+    "explicit_retries": 1,
+    "borrowed_state_preserved": 1,
+    "retained_disposed_owners": 1,
+    "registrations_by_family": {"payload": 1, "store": 1, "state": 2, "paginator": 2}
+  },
+  "post_gc_live_family_expectations": {
+    "payload": "0",
+    "store": "0",
+    "control": "0 after release",
+    "paginator": "completed_cycles",
+    "state": "completed_cycles"
+  },
+  "required_zero_root_graph_fields": ["rooted_store_items", "rooted_state_ids", "rooted_loading_owners", "rooted_listeners"],
+  "scope": "held closed owners intentionally survive; actual direct entity payloads must release; frame and forced-GC runs separate"
+}

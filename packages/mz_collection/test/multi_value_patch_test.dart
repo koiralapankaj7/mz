@@ -1,0 +1,218 @@
+// Updates under a multi-value grouping (GroupOption.multi) patch the
+// structure in place: an item is replaced in the sections it stays in,
+// leaves the ones its new values drop and joins the ones they add, and the
+// structure (and a projection over it) is the one a rebuild makes, at the
+// cost of a single-value update.
+
+import 'dart:math' as math;
+
+import 'package:mz_collection/mz_collection.dart';
+import 'package:test/test.dart';
+
+import '_fuzz/fuzz_seeds.dart';
+
+typedef _R = ({String id, String team, List<String> tags, int n});
+
+int _valueReads = 0;
+
+GroupOption<_R, String> _team({bool sorted = false}) => GroupOption<_R, String>(
+  id: 'team',
+  valueBuilder: (r) => r.team,
+  sortOption: sorted
+      ? ValueSortOption<String, String>(id: 'v', sortIdentifier: (v) => v)
+      : null,
+);
+
+GroupOption<_R, String> _tags({bool sorted = false}) =>
+    GroupOption<_R, String>.multi(
+      id: 'tags',
+      valuesBuilder: (r) {
+        _valueReads++;
+        return r.tags;
+      },
+      sortOption: sorted
+          ? ValueSortOption<String, String>(id: 'v', sortIdentifier: (v) => v)
+          : null,
+    );
+
+/// The structure as nested lists: `id[items](children)`, expansion left
+/// out.
+String _shape(Node<_R> node) {
+  final items = [for (final r in node) r.id].join(',');
+  final children = [for (final child in node.children) _shape(child)];
+  final id = node.hasParent ? node.id : 'root';
+  return '$id[$items]${children.isEmpty ? '' : '(${children.join(' ')})'}';
+}
+
+final class _Fx {
+  _Fx(
+    List<GroupOption<_R, dynamic>> Function() options, {
+    bool sorted = false,
+    bool filtered = false,
+  }) : _options = options,
+       _sorted = sorted,
+       _filtered = filtered;
+
+  final List<GroupOption<_R, dynamic>> Function() _options;
+  final bool _sorted;
+  final bool _filtered;
+  final _disposers = <void Function()>[];
+
+  CollectionController<_R> make(List<_R> items) {
+    final group = GroupManager<_R>(options: _options());
+    final sort = _sorted
+        ? SortManager<_R>(
+            options: [
+              ValueSortOption<_R, int>(id: 'n', sortIdentifier: (r) => r.n),
+            ],
+          )
+        : null;
+    final filter = _filtered
+        ? FilterManager<_R>(
+            filters: [Filter<_R, int>(id: 'min', test: (r, v) => r.n >= v)],
+          )
+        : null;
+    final controller = CollectionController<_R>(
+      keyOf: (r) => r.id,
+      group: group,
+      sort: sort,
+      filter: filter,
+    )..addAll(items);
+    filter?['min']!.add(3);
+    _disposers.add(() {
+      controller.dispose();
+      group.dispose();
+      sort?.dispose();
+      filter?.dispose();
+    });
+    return controller;
+  }
+
+  void dispose() {
+    for (final dispose in _disposers) {
+      dispose();
+    }
+  }
+}
+
+List<_R> _records(int count) => [
+  for (var i = 0; i < count; i++)
+    (
+      id: 'r$i',
+      team: 't${i % 2}',
+      tags: [if (i.isEven) 'x', if (i % 3 == 0) 'y', if (i % 5 == 0) 'z'],
+      n: i,
+    ),
+];
+
+void main() {
+  test('an update that keeps its sections patches them, no rebuild', () {
+    final fx = _Fx(() => [_tags()], sorted: true);
+    addTearDown(fx.dispose);
+    final c = fx.make(_records(200));
+    final changes = <CollectionChange>[];
+    c.addChangeListener(() => changes.addAll(c.changes));
+    _valueReads = 0;
+    // r6 is in x and y; a new n moves it within both.
+    c.update('r6', (r) => (id: r.id, team: r.team, tags: r.tags, n: 150));
+    expect(_valueReads, lessThan(10));
+    expect(changes.whereType<CollectionRebuilt>(), isEmpty);
+    expect(_shape(c.root), _shape(fx.make(c.sourceItems.toList()).root));
+  });
+
+  test('an update that changes its sections re-places it', () {
+    final fx = _Fx(() => [_team(), _tags()]);
+    addTearDown(fx.dispose);
+    final c = fx.make(_records(30));
+    _valueReads = 0;
+    // r6 (x, y) goes to y and z.
+    c.update('r6', (r) => (id: r.id, team: r.team, tags: ['y', 'z'], n: r.n));
+    expect(_valueReads, lessThan(10));
+    expect(_shape(c.root), _shape(fx.make(c.sourceItems.toList()).root));
+    // To no tags: it stays at its team.
+    c.update('r6', (r) => (id: r.id, team: r.team, tags: const [], n: r.n));
+    expect(_shape(c.root), _shape(fx.make(c.sourceItems.toList()).root));
+  });
+
+  test('a projection over the patched structure is a fresh one', () {
+    final fx = _Fx(() => [_team(), _tags()], sorted: true);
+    addTearDown(fx.dispose);
+    final c = fx.make(_records(40));
+    final projection = CollectionProjection<_R>(controller: c);
+    addTearDown(projection.dispose);
+    projection.slotIds();
+    c
+      ..update('r6', (r) => (id: r.id, team: r.team, tags: ['z'], n: 1))
+      ..update('r9', (r) => (id: r.id, team: 't0', tags: ['x', 'q'], n: 99));
+    final fresh = CollectionProjection<_R>(
+      controller: fx.make(c.sourceItems.toList()),
+    );
+    addTearDown(fresh.dispose);
+    expect(projection.slotIds(), fresh.slotIds());
+  });
+
+  for (final (name, options, sorted, filtered) in [
+    ('tags', () => [_tags()], false, false),
+    ('tags, sorted items', () => [_tags()], true, false),
+    ('team and tags, sorted items', () => [_team(), _tags()], true, true),
+    ('sorted team and tags', () => [_team(sorted: true), _tags()], true, false),
+    ('sorted tags, sorted items', () => [_tags(sorted: true)], true, false),
+    ('team and tags, filtered', () => [_team(), _tags()], false, true),
+    (
+      'sorted team and sorted tags',
+      () => [_team(sorted: true), _tags(sorted: true)],
+      true,
+      false,
+    ),
+  ]) {
+    test('random updates match a rebuild ($name)', () {
+      var patched = 0;
+      for (final seed in fuzzSeeds(20)) {
+        final random = math.Random(seed);
+        final fx = _Fx(options, sorted: sorted, filtered: filtered);
+        final c = fx.make(_records(24));
+        final projection = CollectionProjection<_R>(controller: c);
+        var rebuilt = false;
+        c.addChangeListener(
+          () => rebuilt |= c.changes.any((e) => e is CollectionRebuilt),
+        );
+        const pool = ['x', 'y', 'z', 'w'];
+        for (var step = 0; step < 30; step++) {
+          final id = 'r${random.nextInt(24)}';
+          rebuilt = false;
+          c.update(
+            id,
+            (r) => (
+              id: r.id,
+              team: random.nextBool() ? r.team : 't${random.nextInt(3)}',
+              tags: [
+                for (final tag in pool)
+                  if (random.nextInt(3) == 0) tag,
+              ],
+              n: random.nextInt(30),
+            ),
+          );
+          final fresh = fx.make(c.sourceItems.toList());
+          final freshProjection = CollectionProjection<_R>(controller: fresh);
+          expect(
+            _shape(c.root),
+            _shape(fresh.root),
+            reason: 'seed $seed step $step',
+          );
+          expect(
+            projection.slotIds(),
+            freshProjection.slotIds(),
+            reason: 'seed $seed step $step',
+          );
+          freshProjection.dispose();
+          if (!rebuilt) patched++;
+        }
+        projection.dispose();
+        fx.dispose();
+      }
+      // Most updates patch; a sorted multi-value level always rebuilds (its
+      // sections follow their first items' values).
+      expect(patched, name.contains('sorted tags') ? 0 : greaterThan(100));
+    });
+  }
+}

@@ -550,7 +550,9 @@ void _runTreeManipulationBenchmarks() {
       setup: () {
         root = createFlatTree();
         for (var i = 0; i < count; i++) {
-          root.child('node_$i')?.add(
+          root
+              .child('node_$i')
+              ?.add(
                 BenchmarkItem(
                   id: 'item_$i',
                   name: 'Item $i',
@@ -575,7 +577,9 @@ void _runTreeManipulationBenchmarks() {
       setup: () {
         root = createFlatTree();
         for (var i = 0; i < count; i++) {
-          root.child('node_$i')?.add(
+          root
+              .child('node_$i')
+              ?.add(
                 BenchmarkItem(
                   id: 'item_$i',
                   name: 'Item $i',

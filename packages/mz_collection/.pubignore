@@ -2,6 +2,19 @@
 plan.md
 todo.md
 architecture.md
+UI_FEATURES.md
 
-# Test benchmarks (not needed for package users)
+# Build, generated, and benchmark artifacts
+build/
+doc/api/
+benchmark/
+coverage/
+.dart_tool/
+pubspec.lock
+example/.dart_tool/
+example/build/
+example/pubspec.lock
+.DS_Store
+
+# Manual benchmark tests (not needed for package users)
 test/benchmark/
