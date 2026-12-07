@@ -8,6 +8,7 @@ import 'package:flutter/services.dart'
         MouseTrackerAnnotation,
         PointerEnterEventListener,
         PointerExitEventListener;
+import 'package:mz_slivers/mz_slivers.dart' show MzTreeGuideStyle;
 import 'package:mz_table/src/rendering/mz_cell_parent_data.dart';
 import 'package:mz_table/src/rendering/mz_cursor_range_marks.dart';
 import 'package:mz_table/src/rendering/mz_row_cell.dart';
@@ -29,9 +30,14 @@ final class MzRowHits {
   late final _MzRowHover _rowHover = _MzRowHover(row);
 
   /// Whether [local] is on the row's disclosure marker: from its cell's start
-  /// through the text padding, the lead, the marker and its gap, at least
-  /// [_kMinTouchTarget] wide for a finger.
-  bool onDisclosure(Offset local, {required bool touch}) {
+  /// (or from the marker itself when [excludeRails] is true so clickable guide
+  /// rails to its left remain distinct) through the marker and its gap, at
+  /// least [_kMinTouchTarget] wide for a finger.
+  bool onDisclosure(
+    Offset local, {
+    required bool touch,
+    bool excludeRails = false,
+  }) {
     final disclosure = row.disclosure;
     // A group row toggles from a tap anywhere on it (its row shape's).
     if (disclosure?.expanded == null || row.role == .group) return false;
@@ -45,21 +51,20 @@ final class MzRowHits {
       if (local.dx < clip.left || local.dx >= clip.right) return false;
       final into = row.rtl ? left + width - local.dx : local.dx - left;
       final pad = row.texts.paddingOf(cell);
-      final extent =
-          (row.rtl ? pad.right : pad.left) +
-          disclosure!.lead +
-          row.texts.toggleSize +
-          kMzToggleGap;
+      final leadStart = (row.rtl ? pad.right : pad.left) + disclosure!.lead;
+      final extent = leadStart + row.texts.toggleSize + kMzToggleGap;
       final limit = math.min(
         width,
         touch ? math.max(extent, _kMinTouchTarget) : extent,
       );
-      return into >= 0 && into < limit;
+      final start = excludeRails ? leadStart : 0.0;
+      return into >= start && into < limit;
     }
     return false;
   }
 
-  /// Resolves the guide column level (`0 .. depth - 1`) under row-local
+  /// Resolves the guide column level (`0 .. depth - 1`, or `0` for a root
+  /// [MzTreeGuideStyle.thread] item with `connectsToNext`) under row-local
   /// [local] inside the disclosed tree cell, or `null` when guides are
   /// disabled or the pointer is outside all ancestor guide rails.
   int? onGuideLevel(Offset local) {
@@ -68,7 +73,12 @@ final class MzRowHits {
       return null;
     }
     final info = row.treeInfoAt(row.index);
-    if (info == null || info.depth <= 0) return null;
+    if (info == null) return null;
+    if (info.depth <= 0 &&
+        !(guides.style == MzTreeGuideStyle.thread &&
+            (info.connectsToNext || info.connectsToPrevious))) {
+      return null;
+    }
     for (final cell in row.windowCells) {
       if (!row.disclosesIn(cell)) continue;
       final place = row.cellPlaceOf(cell);

@@ -15,7 +15,10 @@ export 'src/material/mz_material_table_slots.dart'
         MzCellEditorDecorationBuilder,
         MzMaterialTableSlots,
         MzMaterialTableTheme,
-        MzTableThemeExtension;
+        MzTableThemeExtension,
+        mzTableColorsFromColorScheme,
+        mzTableTokensFromMaterial,
+        mzTableTypographyFromTextTheme;
 export 'src/material/mz_table_material_context_menu.dart'
     show MzTableMaterialContextMenu;
 export 'src/material/mz_table_pager.dart' show MzTablePager;

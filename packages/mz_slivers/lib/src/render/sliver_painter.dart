@@ -178,6 +178,7 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     childManager.didPaint();
     reorderPaint?.decorationsFollowDrag = false;
     if (itemCount == 0 || !geometry!.visible) {
+      treeGuidesController?.pauseForOffscreen();
       return disposePaintLayers(clearSections: true);
     }
     _syncPaintMetrics();
@@ -190,7 +191,10 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
         return _paintContents(context, offset);
       }
     }
-    if (clipStart >= _extent) return disposePaintLayers(clearSections: true);
+    if (clipStart >= _extent) {
+      treeGuidesController?.pauseForOffscreen();
+      return disposePaintLayers(clearSections: true);
+    }
     _selfClipLayer.layer = context.pushClipRect(
       needsCompositing,
       offset,
@@ -476,20 +480,11 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     (RRect, Clip)? corner, {
     bool pinned = false,
   }) {
-    void paintItem(PaintingContext ctx, Offset off) {
-      final guides = pinned ? treeGuidesController : null;
-      if (guides != null &&
-          guides.guides.paintOrder == MzTreeGuidePaintOrder.behindItems) {
-        guides.paintPinnedChild(ctx.canvas, off, child);
-      }
-      _paintChild(ctx, off, child);
-      if (guides != null &&
-          guides.guides.paintOrder == MzTreeGuidePaintOrder.aboveItems) {
-        guides.paintPinnedChild(ctx.canvas, off, child);
-      }
+    final hasPinnedGuides = pinned && treeGuidesController != null;
+    if (corner == null) {
+      if (!hasPinnedGuides) return _paintChild(context, offset, child);
+      return _paintPinnedChildWithGuides(context, offset, child);
     }
-
-    if (corner == null) return paintItem(context, offset);
     final (rrect, clip) = corner;
     if (rrect.isEmpty) return;
     final pool = pinned ? _pinnedCornerClipLayers : _cornerClipLayers;
@@ -502,10 +497,27 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
       offset,
       rrect.outerRect,
       rrect,
-      paintItem,
+      (ctx, off) => hasPinnedGuides
+          ? _paintPinnedChildWithGuides(ctx, off, child)
+          : _paintChild(ctx, off, child),
       clipBehavior: clip,
       oldLayer: handle.layer,
     );
+  }
+
+  void _paintPinnedChildWithGuides(
+    PaintingContext ctx,
+    Offset off,
+    RenderBox child,
+  ) {
+    final guides = treeGuidesController!;
+    if (guides.guides.paintOrder == MzTreeGuidePaintOrder.behindItems) {
+      guides.paintPinnedChild(ctx.canvas, off, child);
+    }
+    _paintChild(ctx, off, child);
+    if (guides.guides.paintOrder == MzTreeGuidePaintOrder.aboveItems) {
+      guides.paintPinnedChild(ctx.canvas, off, child);
+    }
   }
 
   ({int index, bool isHeader, int depthPos}) _pinnedAtPaintOrder(int k) {

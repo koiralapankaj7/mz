@@ -401,6 +401,46 @@ class RenderMzTableRow extends RenderBox
   /// target, or null when inactive.
   (int, int)? get activeGuideSpan => _scope.activeGuideSpan;
 
+  /// Notifies the owning table when this row evaluates `alwaysGlowWhen` to
+  /// `true` while the shared glow animation is paused.
+  void notifyConditionalGuideGlow() => _scope.onConditionalGuideGlow?.call();
+
+  /// Cached resting tree-guide shader for testing scroll cache invariance.
+  @visibleForTesting
+  Shader? get debugCachedRestingGuideShader =>
+      _painter.debugCachedRestingShader;
+
+  /// Cached resting tree-guide shader rect for testing gradient continuity.
+  @visibleForTesting
+  Rect? get debugCachedRestingGuideRect => _painter.debugCachedRestingRect;
+
+  /// Computes the vertical bounds of branch [span] relative to this row's
+  /// [rect], respecting `MzSliverTable.itemExtentBuilder` when rows have
+  /// variable heights.
+  Rect guideSpanBounds((int, int) span, Rect rect) {
+    final extentBuilder = _scope.table?.itemExtentBuilder;
+    final h = rect.height;
+    if (extentBuilder == null) {
+      final top = rect.top - (index - span.$1) * h;
+      final bottom = rect.bottom + (span.$2 - index) * h;
+      return Rect.fromLTRB(rect.left, top, rect.right, bottom);
+    }
+    var above = 0.0;
+    for (var i = span.$1; i < index; i++) {
+      above += extentBuilder(i) ?? h;
+    }
+    var below = 0.0;
+    for (var i = index + 1; i <= span.$2; i++) {
+      below += extentBuilder(i) ?? h;
+    }
+    return Rect.fromLTRB(
+      rect.left,
+      rect.top - above,
+      rect.right,
+      rect.bottom + below,
+    );
+  }
+
   /// Whether this row participated in the glowing branch on its last paint.
   bool inGlowingBranch = false;
 
@@ -431,10 +471,11 @@ class RenderMzTableRow extends RenderBox
 
   /// Indent step resolved from active tree guides, tree config, or theme.
   double get resolvedTreeIndent {
+    if (_scope.table?.tree case final tree?) {
+      return mzResolvedTreeIndent(tree, theme);
+    }
     final g = treeGuides?.indent;
     if (g != null && g.isFinite && g > 0) return g;
-    final ti = _scope.table?.tree?.indent;
-    if (ti != null && ti.isFinite && ti > 0) return ti;
     final th = theme.toggleTheme.indent;
     if (th != null && th.isFinite && th > 0) return th;
     return kMzTreeIndent;
@@ -604,7 +645,15 @@ class RenderMzTableRow extends RenderBox
       }
       if (!identical(scope.theme, oldScope.theme)) {
         if (scope.theme.equalsLayoutForRows(oldScope.theme)) {
-          _cells.forEach(_text.restyle);
+          if (scope.theme.equalsPaintTextForRows(oldScope.theme)) {
+            _cells.forEach(_text.restyle);
+          } else {
+            _rowText = _text.rowTextStyle(_rowStyle, _rowStates);
+            _text.recolor(_cells, _rowText, _rowStates);
+            if (_restyledCells case final cells?) {
+              _childManager?.restyleCells(_askedCells = cells);
+            }
+          }
           repaint = true;
         } else {
           textLayout = checkHeight = true;
@@ -1084,7 +1133,11 @@ class RenderMzTableRow extends RenderBox
   }
 
   void _guideGlowTick() {
-    if (_w.role == .data && inGlowingBranch) markNeedsPaint();
+    if (_w.role == .data &&
+        inGlowingBranch &&
+        !(_scope.isSuppressingGuideGlowTick?.call() ?? false)) {
+      markNeedsPaint();
+    }
   }
 
   /// The marks' key of this data row, or null when it has no marks.
@@ -1360,6 +1413,8 @@ class RenderMzTableRow extends RenderBox
     _bind(add: false);
     _syncSemanticsListener(active: false);
     _presses?.clear();
+    _guideTapLevel = null;
+    _guideTapPointer = null;
     _mouseOver = false;
     _semantics.clear();
     super.detach();
@@ -3000,6 +3055,9 @@ class RenderMzTableRow extends RenderBox
           if (treeGuides?.paintOrder == MzTreeGuidePaintOrder.aboveItems &&
               disclosesIn(cell)) {
             _painter.paintTreeGuides(context.canvas, offset, rect, cell);
+            if (cell.toggle case final toggle?) {
+              _painter.paintToggleGlyph(context.canvas, rect, toggle, cell);
+            }
           }
         }
       }
@@ -3188,15 +3246,22 @@ class RenderMzTableRow extends RenderBox
   TapGestureRecognizer? _toggleTap;
   TapGestureRecognizer? _guideTap;
   int? _guideTapLevel;
+  int? _guideTapPointer;
 
   void _toggled() => _w.onToggle?.call();
 
   void _guideTapped() {
     final level = _guideTapLevel;
     _guideTapLevel = null;
-    if (level != null) {
+    _guideTapPointer = null;
+    if (level != null && attached) {
       _scope.treeGuides?.onGuideTap?.call(index, level);
     }
+  }
+
+  void _guideTapCanceled() {
+    _guideTapLevel = null;
+    _guideTapPointer = null;
   }
 
   /// The pointers down on this data row: it paints its [WidgetState.pressed]
@@ -3228,20 +3293,37 @@ class RenderMzTableRow extends RenderBox
   void handleEvent(PointerEvent event, HitTestEntry entry) {
     _press(event);
     if (event is PointerDownEvent) {
-      if (_scope.treeGuides?.onGuideTap != null) {
+      final hasGuideTap = _scope.treeGuides?.onGuideTap != null;
+      final isTouch = event.kind == .touch;
+      // When guide rails are tappable, give the disclosure chevron itself
+      // priority so clicking expand/collapse never triggers onGuideTap.
+      if (hasGuideTap &&
+          _w.onToggle != null &&
+          _hits.onDisclosure(
+            event.localPosition,
+            touch: isTouch,
+            excludeRails: true,
+          )) {
+        (_toggleTap ??= TapGestureRecognizer(
+          debugOwner: this,
+        )..onTap = _toggled).addPointer(event);
+        return;
+      }
+      if (hasGuideTap) {
         if (_hits.onGuideLevel(event.localPosition) case final level?) {
-          _guideTapLevel = level;
-          (_guideTap ??= TapGestureRecognizer(
-            debugOwner: this,
-          )..onTap = _guideTapped).addPointer(event);
+          if (_guideTapPointer == null || _guideTapPointer == event.pointer) {
+            _guideTapPointer = event.pointer;
+            _guideTapLevel = level;
+            (_guideTap ??= TapGestureRecognizer(debugOwner: this)
+                  ..onTap = _guideTapped
+                  ..onTapCancel = _guideTapCanceled)
+                .addPointer(event);
+          }
           return;
         }
       }
       if (_w.onToggle != null &&
-          _hits.onDisclosure(
-            event.localPosition,
-            touch: event.kind == .touch,
-          )) {
+          _hits.onDisclosure(event.localPosition, touch: isTouch)) {
         (_toggleTap ??= TapGestureRecognizer(
           debugOwner: this,
         )..onTap = _toggled).addPointer(event);

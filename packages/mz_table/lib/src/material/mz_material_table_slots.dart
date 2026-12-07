@@ -19,6 +19,7 @@ import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
+import 'package:mz_table/src/theme/mz_table_tokens.dart';
 
 /// The Material looks of a table's built-in UI, for the slots of
 /// [MzTableSlots]: the column menu as a Material menu panel, the tooltip
@@ -627,6 +628,56 @@ Widget mzMaterialCheckbox(
   ),
 );
 
+final _fromMaterial = Expando<MzTableTokens>('MzTableTokens');
+
+/// Colours from a Material [ColorScheme]; [success] and [warning] (which
+/// Material lacks) can be passed.
+MzTableColors mzTableColorsFromColorScheme(
+  ColorScheme scheme, {
+  Color? success,
+  Color? warning,
+}) {
+  final dark = scheme.brightness == Brightness.dark;
+  return MzTableColors(
+    primary: scheme.primary,
+    onPrimary: scheme.onPrimary,
+    surface: scheme.surface,
+    onSurface: scheme.onSurface,
+    surfaceVariant: scheme.surfaceContainerHighest,
+    outline: scheme.outlineVariant,
+    error: scheme.error,
+    success:
+        success ??
+        (dark ? MzTableColors.neutralDark : MzTableColors.neutral).success,
+    warning:
+        warning ??
+        (dark ? MzTableColors.neutralDark : MzTableColors.neutral).warning,
+    shadow: scheme.shadow,
+  );
+}
+
+/// Typography from a Material [TextTheme] (`bodyMedium`, `labelLarge`,
+/// `bodySmall`).
+MzTableTypography mzTableTypographyFromTextTheme(TextTheme theme) =>
+    MzTableTypography(
+      body: theme.bodyMedium,
+      label: theme.labelLarge,
+      caption: theme.bodySmall,
+    );
+
+/// Design tokens derived from a Material [theme]: its colour scheme, text
+/// theme and density. Cached per [ThemeData] instance.
+MzTableTokens mzTableTokensFromMaterial(ThemeData theme) =>
+    _fromMaterial[theme] ??= MzTableTokens(
+      colors: mzTableColorsFromColorScheme(theme.colorScheme),
+      typography: mzTableTypographyFromTextTheme(theme.textTheme),
+      density: switch (theme.visualDensity.vertical) {
+        < 0 => MzTableDensity.compact,
+        > 0 => MzTableDensity.comfortable,
+        _ => MzTableDensity.standard,
+      },
+    );
+
 /// A table theme kept in a Material [ThemeData.extensions], so that it
 /// switches and animates with the app's light and dark themes.
 ///
@@ -694,7 +745,7 @@ class MzMaterialTableTheme extends StatelessWidget {
     final extension = theme.extension<MzTableThemeExtension>();
     final outer = MzTableTheme.maybeOf(context);
     final s = MzTableSlots.maybeOf(context);
-    Widget result = MzTableSlots(
+    final Widget result = MzTableSlots(
       columnMenuBuilder:
           s?.columnMenuBuilder ?? MzMaterialTableSlots.columnMenu,
       tooltipBuilder: s?.tooltipBuilder ?? MzMaterialTableSlots.tooltip,
@@ -719,13 +770,14 @@ class MzMaterialTableTheme extends StatelessWidget {
       groupChipBuilder: s?.groupChipBuilder ?? MzMaterialTableSlots.groupChip,
       child: child,
     );
-    final data = switch ((extension?.data, outer)) {
+    final merged = switch ((extension?.data, outer)) {
       (null, final o) => o,
       (final e?, null) => e,
       (final e?, final o?) => e.merge(o),
     };
-    if (data != null) result = MzTableTheme(data: data, child: result);
-    return result;
+    final tokens = merged?.tokens ?? mzTableTokensFromMaterial(theme);
+    final data = (merged ?? const MzTableThemeData()).copyWith(tokens: tokens);
+    return MzTableTheme(data: data, child: result);
   }
 }
 

@@ -515,10 +515,28 @@ class MzTableThemeData with Diagnosticable {
         other.groupPanelTheme,
         t,
       ),
-      rowDecoration: _pick(rowDecoration, other.rowDecoration, t),
+      rowDecoration: rowDecoration == other.rowDecoration
+          ? rowDecoration
+          : WidgetStateProperty.lerp<MzRowDecoration?>(
+              rowDecoration,
+              other.rowDecoration,
+              t,
+              MzRowDecoration.lerp,
+            ),
       cellStyle: MzCellStyle.lerp(cellStyle, other.cellStyle, t),
-      stripeDecoration: _pick(stripeDecoration, other.stripeDecoration, t),
-      rowTextStyle: _pick(rowTextStyle, other.rowTextStyle, t),
+      stripeDecoration: MzRowDecoration.lerp(
+        stripeDecoration,
+        other.stripeDecoration,
+        t,
+      ),
+      rowTextStyle: rowTextStyle == other.rowTextStyle
+          ? rowTextStyle
+          : WidgetStateProperty.lerp<TextStyle?>(
+              rowTextStyle,
+              other.rowTextStyle,
+              t,
+              TextStyle.lerp,
+            ),
       border: MzTableBorder.lerp(border, other.border, t),
       scrollbars: MzTableScrollbars.lerp(scrollbars, other.scrollbars, t),
       cellTheme: MzTableCellThemeData.lerp(cellTheme, other.cellTheme, t),
@@ -652,35 +670,51 @@ class MzTableThemeData with Diagnosticable {
           other.cellStyle == cellStyle &&
           other.scrollbars == scrollbars;
 
-  /// Whether layout-affecting fields (everything except [border] and guide
-  /// visuals inside [toggleTheme]) match [other].
+  /// Whether layout-affecting fields (heights, paddings, alignments, icon
+  /// sizes, indent, density, spacing, and text metrics) match [other].
+  ///
+  /// Paint-only fields (colors, borders, shadows, row/stripe decorations,
+  /// token colors, toggle icon/guide colors) are excluded so
+  /// `MzAnimatedTableTheme` transitions repaint rows at 120 FPS without
+  /// triggering full row relayouts.
   @internal
   bool equalsLayoutForRows(MzTableThemeData other) =>
       identical(this, other) ||
-      other.tokens == tokens &&
-          other.pinTheme == pinTheme &&
+      other.dataRowHeight == dataRowHeight &&
+          _sameTokenLayout(tokens, other.tokens) &&
           other.toggleTheme.equalsExceptGuides(toggleTheme) &&
-          other.selectionCheckbox == selectionCheckbox &&
-          other.swipeActionTheme == swipeActionTheme &&
-          other.editorTheme == editorTheme &&
-          other.headerCellTheme == headerCellTheme &&
-          other.cellTheme == cellTheme &&
-          other.color == color &&
-          other.shape == shape &&
-          other.elevation == elevation &&
-          other.shadowColor == shadowColor &&
-          other.dataRowHeight == dataRowHeight &&
-          other.headerTheme == headerTheme &&
-          other.footerTheme == footerTheme &&
-          other.bandTheme == bandTheme &&
-          other.groupTheme == groupTheme &&
-          other.filterRowTheme == filterRowTheme &&
-          other.groupPanelTheme == groupPanelTheme &&
-          other.rowDecoration == rowDecoration &&
-          other.stripeDecoration == stripeDecoration &&
-          other.rowTextStyle == rowTextStyle &&
-          other.cellStyle == cellStyle &&
-          other.scrollbars == scrollbars;
+          _sameHeaderCellLayout(headerCellTheme, other.headerCellTheme) &&
+          _sameRowThemeLayout(headerTheme, other.headerTheme) &&
+          _sameRowThemeLayout(footerTheme, other.footerTheme) &&
+          _sameRowThemeLayout(bandTheme, other.bandTheme) &&
+          _sameRowThemeLayout(groupTheme, other.groupTheme) &&
+          _sameRowThemeLayout(filterRowTheme, other.filterRowTheme) &&
+          _sameRowThemeLayout(groupPanelTheme, other.groupPanelTheme) &&
+          _sameStateTextMetrics(rowTextStyle, other.rowTextStyle) &&
+          _sameCellStyleLayout(cellStyle, other.cellStyle);
+
+  /// Whether text and glyph colors baked into cached `Paragraph`s match
+  /// [other] (assumed called when [equalsLayoutForRows] is true).
+  @internal
+  bool equalsPaintTextForRows(MzTableThemeData other) =>
+      identical(this, other) ||
+      other.rowTextStyle == rowTextStyle &&
+          other.cellStyle?.textStyle == cellStyle?.textStyle &&
+          other.toggleTheme.iconColor == toggleTheme.iconColor &&
+          other.headerTheme?.textStyle == headerTheme?.textStyle &&
+          other.headerTheme?.cellStyle?.textStyle ==
+              headerTheme?.cellStyle?.textStyle &&
+          other.footerTheme?.textStyle == footerTheme?.textStyle &&
+          other.footerTheme?.cellStyle?.textStyle ==
+              footerTheme?.cellStyle?.textStyle &&
+          other.bandTheme?.textStyle == bandTheme?.textStyle &&
+          other.groupTheme?.textStyle == groupTheme?.textStyle &&
+          other.groupTheme?.cellStyle?.textStyle ==
+              groupTheme?.cellStyle?.textStyle &&
+          other.filterRowTheme?.textStyle == filterRowTheme?.textStyle &&
+          other.headerCellTheme.labelStyle == headerCellTheme.labelStyle &&
+          other.headerCellTheme.style?.textStyle ==
+              headerCellTheme.style?.textStyle;
 
   @override
   int get hashCode => Object.hashAll([
@@ -721,6 +755,97 @@ double? mzLerpExtent(double? a, double? b, double t) => a == null || b == null
     : math.max(0, ui.lerpDouble(a, b, t)!);
 
 T _pick<T>(T a, T b, double t) => t < 0.5 ? a : b;
+
+const List<Set<WidgetState>> _kTextMetricStates = [
+  <WidgetState>{},
+  {WidgetState.disabled},
+  {WidgetState.selected},
+  {WidgetState.hovered},
+  {WidgetState.focused},
+];
+
+bool _sameTextMetrics(TextStyle? a, TextStyle? b) {
+  if (a == b) return true;
+  if (a == null || b == null) return false;
+  return a.inherit == b.inherit &&
+      a.fontSize == b.fontSize &&
+      a.fontWeight == b.fontWeight &&
+      a.fontStyle == b.fontStyle &&
+      a.letterSpacing == b.letterSpacing &&
+      a.wordSpacing == b.wordSpacing &&
+      a.textBaseline == b.textBaseline &&
+      a.height == b.height &&
+      a.leadingDistribution == b.leadingDistribution &&
+      a.locale == b.locale &&
+      a.fontFamily == b.fontFamily &&
+      listEquals(a.fontFamilyFallback, b.fontFamilyFallback) &&
+      listEquals(a.fontFeatures, b.fontFeatures) &&
+      listEquals(a.fontVariations, b.fontVariations) &&
+      a.overflow == b.overflow;
+}
+
+bool _sameStateTextMetrics(
+  WidgetStateProperty<TextStyle?>? a,
+  WidgetStateProperty<TextStyle?>? b,
+) {
+  if (a == b) return true;
+  if (a == null || b == null) return false;
+  for (final s in _kTextMetricStates) {
+    if (!_sameTextMetrics(a.resolve(s), b.resolve(s))) return false;
+  }
+  return true;
+}
+
+bool _sameCellStyleLayout(MzCellStyle? a, MzCellStyle? b) {
+  if (a == b) return true;
+  if (a == null || b == null) return false;
+  return a.padding == b.padding &&
+      a.alignment == b.alignment &&
+      _sameStateTextMetrics(a.textStyle, b.textStyle);
+}
+
+bool _sameRowThemeLayout(MzTableRowThemeData? a, MzTableRowThemeData? b) {
+  if (a == b) return true;
+  if (a == null || b == null) return false;
+  return a.height == b.height &&
+      _sameTextMetrics(a.textStyle, b.textStyle) &&
+      _sameCellStyleLayout(a.cellStyle, b.cellStyle);
+}
+
+bool _sameHeaderLabelMetrics(MzHeaderLabelStyle? a, MzHeaderLabelStyle? b) {
+  if (a == b) return true;
+  if (a == null || b == null) return false;
+  return _sameTextMetrics(a.sorted, b.sorted) &&
+      _sameTextMetrics(a.filtered, b.filtered) &&
+      _sameTextMetrics(a.hovered, b.hovered) &&
+      _sameTextMetrics(a.focused, b.focused);
+}
+
+bool _sameHeaderCellLayout(
+  MzTableHeaderCellThemeData a,
+  MzTableHeaderCellThemeData b,
+) =>
+    identical(a, b) ||
+    _sameCellStyleLayout(a.style, b.style) &&
+        a.labelPadding == b.labelPadding &&
+        a.alignsWithCells == b.alignsWithCells &&
+        a.bandLayout == b.bandLayout &&
+        a.sortIconSize == b.sortIconSize &&
+        a.sortIconPosition == b.sortIconPosition &&
+        a.filterIconSize == b.filterIconSize &&
+        a.menuIconSize == b.menuIconSize &&
+        _sameHeaderLabelMetrics(a.labelStyle, b.labelStyle);
+
+bool _sameTokenLayout(MzTableTokens? a, MzTableTokens? b) {
+  if (a == b) return true;
+  if (a == null || b == null) return false;
+  return a.spacing == b.spacing &&
+      a.density == b.density &&
+      a.icons == b.icons &&
+      _sameTextMetrics(a.typography.body, b.typography.body) &&
+      _sameTextMetrics(a.typography.label, b.typography.label) &&
+      _sameTextMetrics(a.typography.caption, b.typography.caption);
+}
 
 BorderSide? _lerpSide(BorderSide? a, BorderSide? b, double t) =>
     a == null || b == null ? _pick(a, b, t) : BorderSide.lerp(a, b, t);
@@ -854,7 +979,7 @@ class MzTableRowThemeData with Diagnosticable {
     if (t == 1) return b;
     return MzTableRowThemeData(
       height: mzLerpExtent(a?.height, b?.height, t),
-      decoration: _pick(a?.decoration, b?.decoration, t),
+      decoration: MzRowDecoration.lerp(a?.decoration, b?.decoration, t),
       textStyle: TextStyle.lerp(a?.textStyle, b?.textStyle, t),
       cellStyle: MzCellStyle.lerp(a?.cellStyle, b?.cellStyle, t),
     );
@@ -937,12 +1062,12 @@ class MzTableToggleThemeData with Diagnosticable {
   /// tree guides when `MzTreeGuides.highlight` is null.
   final MzTreeGuideHighlight? guideHighlight;
 
-  /// Whether toggle geometry fields excluding tree guide visuals match [other].
+  /// Whether toggle geometry fields excluding paint-only icon/guide visuals
+  /// match [other].
   @internal
   bool equalsExceptGuides(MzTableToggleThemeData other) =>
       other.indent == indent &&
       other.labelPadding == labelPadding &&
-      other.iconColor == iconColor &&
       other.iconSize == iconSize;
 
   /// This theme with the non-null fields of [other] on top.

@@ -1107,7 +1107,9 @@ void main() {
                     child: MzTable.builder(
                       rowCount: nodes.length,
                       rowKey: (i) => nodes[i].$1,
-                      treeAt: (i) => nodes[i].$2,
+                      treeAt: (i) => i == 0
+                          ? nodes[i].$2.copyWith(connectsToNext: true)
+                          : nodes[i].$2,
                       tree: MzTableTree(guides: guides),
                       columns: [
                         MzColumn(
@@ -1205,7 +1207,9 @@ void main() {
                     child: MzTable.builder(
                       rowCount: nodes.length,
                       rowKey: (i) => nodes[i].$1,
-                      treeAt: (i) => nodes[i].$2,
+                      treeAt: (i) => i == 0
+                          ? nodes[i].$2.copyWith(connectsToNext: true)
+                          : nodes[i].$2,
                       tree: const MzTableTree(column: 'treeCol'),
                       columns: [
                         MzColumn(
@@ -1303,7 +1307,9 @@ void main() {
                     child: MzTable.builder(
                       rowCount: nodes.length,
                       rowKey: (i) => nodes[i].$1,
-                      treeAt: (i) => nodes[i].$2,
+                      treeAt: (i) => i == 0
+                          ? nodes[i].$2.copyWith(connectsToNext: true)
+                          : nodes[i].$2,
                       tree: MzTableTree(
                         guides: MzTreeGuides.rail(
                           indent: 20,
@@ -1810,7 +1816,603 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'gradient tree guides do not leak shader onto subsequent row borders',
+      (tester) async {
+        const dividerColor = Color(0xff123456);
+        final nodes = [
+          (
+            'root',
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          ),
+          (
+            'child',
+            const MzTreeNode(
+              depth: 1,
+              hasChildren: false,
+              expanded: false,
+              isLastSibling: true,
+              ancestorLines: [false],
+            ),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTableTheme(
+                  data: const MzTableThemeData(
+                    headerTheme: MzTableRowThemeData(height: 40),
+                    dataRowHeight: 40,
+                    border: MzTableBorder.all(BorderSide(color: dividerColor)),
+                  ),
+                  child: MzTable.builder(
+                    rowCount: nodes.length,
+                    rowKey: (i) => nodes[i].$1,
+                    treeAt: (i) => nodes[i].$2,
+                    tree: const MzTableTree(
+                      guides: MzTreeGuides.solid(
+                        gradient: LinearGradient(
+                          colors: [Color(0xffff0000), Color(0xff0000ff)],
+                        ),
+                      ),
+                    ),
+                    columns: [
+                      MzColumn(
+                        id: 'tree',
+                        width: const MzColumnWidth.fixed(150),
+                        text: (i) => nodes[i].$1,
+                      ),
+                      MzColumn(
+                        id: 'other',
+                        width: const MzColumnWidth.fixed(150),
+                        text: (i) => 'val$i',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Record the row's painted lines directly and verify the column
+        // divider painted AFTER the tree column has shader == null.
+        final rowBox = renderRow(tester, dataRow(1));
+        final paintsSeen = <Paint>[];
+        final recorder = _RecordingCanvas(paintsSeen);
+        final layer = ContainerLayer();
+        addTearDown(layer.dispose);
+        final context = _RecordingPaintingContext(
+          layer,
+          recorder,
+          Offset.zero & rowBox.size,
+        );
+        rowBox.paint(context, Offset.zero);
+
+        final dividerPaints = paintsSeen.where(
+          (p) => p.color.toARGB32() == dividerColor.toARGB32(),
+        );
+        expect(dividerPaints, isNotEmpty);
+        for (final p in dividerPaints) {
+          expect(p.shader, isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'hover-triggered guide glow is live on first hover without table rebuild',
+      (tester) async {
+        final nodes = [
+          (
+            'root',
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          ),
+          (
+            'child',
+            const MzTreeNode(
+              depth: 1,
+              hasChildren: false,
+              expanded: false,
+              isLastSibling: true,
+              ancestorLines: [false],
+            ),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 300,
+                  height: 200,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      headerTheme: MzTableRowThemeData(height: 40),
+                      dataRowHeight: 40,
+                    ),
+                    child: MzTable.builder(
+                      rowCount: nodes.length,
+                      rowKey: (i) => nodes[i].$1,
+                      treeAt: (i) => i == 0
+                          ? nodes[i].$2.copyWith(connectsToNext: true)
+                          : nodes[i].$2,
+                      tree: const MzTableTree(
+                        guides: MzTreeGuides.solid(
+                          hoverColor: Color(0xfff59e0b),
+                          highlight: MzTreeGuideHighlight(
+                            glowColor: Color(0xff38bdf8),
+                            duration: Duration(milliseconds: 400),
+                          ),
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => nodes[i].$1,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final row1 = renderRow(tester, dataRow(1));
+        // Eagerly bound animation exists immediately (stopped while idle).
+        expect(row1.treeGuideGlow, isNotNull);
+        expect(row1.treeGuideGlow!.value, 0.0);
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        // Hover row 1 for the very first time (no table rebuild occurs).
+        await mouse.moveTo(tester.getRect(dataRow(1)).center);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(row1.treeGuideGlow!.value, greaterThan(0.0));
+      },
+    );
+
+    testWidgets('canonical indent syncs disclosure lead with guides.indent and '
+        'disclosure chevron beats onGuideTap (including depth-0 thread tap)', (
+      tester,
+    ) async {
+      final expanded = <Object?>[];
+      final guideTaps = <(int, int)>[];
+      final nodes = [
+        ('root', const MzTreeNode(depth: 0, hasChildren: true, expanded: true)),
+        (
+          'branch',
+          const MzTreeNode(
+            depth: 1,
+            hasChildren: true,
+            expanded: true,
+            ancestorLines: [true],
+          ),
+        ),
+        (
+          'leaf',
+          const MzTreeNode(
+            depth: 2,
+            hasChildren: false,
+            expanded: false,
+            isLastSibling: true,
+            ancestorLines: [true, false],
+          ),
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                height: 240,
+                child: MzTableTheme(
+                  data: const MzTableThemeData(
+                    headerTheme: MzTableRowThemeData(height: 40),
+                    dataRowHeight: 40,
+                    toggleTheme: MzTableToggleThemeData(
+                      guideColor: Color(0xff00ff00),
+                    ),
+                  ),
+                  child: MzTable.builder(
+                    rowCount: nodes.length,
+                    rowKey: (i) => nodes[i].$1,
+                    treeAt: (i) => i == 0
+                        ? nodes[i].$2.copyWith(connectsToNext: true)
+                        : nodes[i].$2,
+                    tree: MzTableTree(
+                      onExpansionChanged: (e) => expanded.add(e.key),
+                      guides: MzTreeGuides.solid(
+                        indent: 24,
+                        // Explicit default sentinel color must not be
+                        // clobbered by toggleTheme.guideColor when
+                        // tree.guides is explicitly provided.
+                        // ignore: avoid_redundant_argument_values
+                        color: const Color(0x33000000),
+                        onGuideTap: (index, level) =>
+                            guideTaps.add((index, level)),
+                      ),
+                    ),
+                    columns: [
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(260),
+                        text: (i) => nodes[i].$1,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Disclosure lead uses guides.indent (24) rather than default 16.
+      final row1 = renderRow(tester, dataRow(1));
+      expect(row1.disclosure!.lead, 24);
+      expect(row1.resolvedTreeIndent, 24);
+      expect(row1.treeGuides!.color, const Color(0x33000000));
+
+      // Tapping the disclosure chevron at x = pad(8) + lead(24) + 6 = 38
+      // on row 1 (y = 40 + 40 + 20 = 100) toggles expansion, NOT onGuideTap.
+      await tester.tapAt(const Offset(38, 100));
+      await tester.pump();
+      expect(expanded, ['branch']);
+      expect(guideTaps, isEmpty);
+
+      // Tapping ancestor rail 0 at x = pad(8) + 8 = 16 fires onGuideTap.
+      await tester.tapAt(const Offset(16, 100));
+      await tester.pump();
+      expect(guideTaps, [(1, 0)]);
+
+      // Depth-0 thread guide with connectsToNext (expanded parent) is
+      // hittable when tapping below/on its rail when onToggle is absent.
+      guideTaps.clear();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                height: 240,
+                child: MzTableTheme(
+                  data: const MzTableThemeData(
+                    headerTheme: MzTableRowThemeData(height: 40),
+                    dataRowHeight: 40,
+                  ),
+                  child: MzTable.builder(
+                    rowCount: nodes.length,
+                    rowKey: (i) => nodes[i].$1,
+                    treeAt: (i) => i == 0
+                        ? nodes[i].$2.copyWith(connectsToNext: true)
+                        : nodes[i].$2,
+                    tree: MzTableTree(
+                      guides: MzTreeGuides.thread(
+                        indent: 24,
+                        anchorX: 16,
+                        onGuideTap: (index, level) =>
+                            guideTaps.add((index, level)),
+                      ),
+                    ),
+                    columns: [
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(260),
+                        text: (i) => nodes[i].$1,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      // Row 0 is depth 0 with expanded: true -> connectsToNext == true;
+      // thread line is at x = pad(8) + anchorX(16) = 24, y = 40 + 20 = 60.
+      await tester.tapAt(const Offset(24, 60));
+      await tester.pump();
+      expect(guideTaps, [(0, 0)]);
+    });
+
+    testWidgets(
+      'offscreen sliver pauses repeating guide glow and resumes when visible',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+        final nodes = [
+          (
+            'root',
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          ),
+          (
+            'child',
+            const MzTreeNode(
+              depth: 1,
+              hasChildren: false,
+              expanded: false,
+              isLastSibling: true,
+              ancestorLines: [false],
+            ),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 200,
+                child: CustomScrollView(
+                  controller: scrollController,
+                  slivers: [
+                    const SliverToBoxAdapter(child: SizedBox(height: 600)),
+                    MzSliverTable(
+                      delegate: MzTableBuilderDelegate(
+                        rowCount: nodes.length,
+                        rowKey: (i) => nodes[i].$1,
+                        treeAt: (i) => nodes[i].$2,
+                      ),
+                      tree: MzTableTree(
+                        guides: MzTreeGuides.solid(
+                          highlight: MzTreeGuideHighlight(
+                            glowColor: const Color(0xff38bdf8),
+                            duration: const Duration(milliseconds: 300),
+                            repeat: true,
+                            alwaysGlowWhen: (i, info) => info.depth == 1,
+                          ),
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) => nodes[i].$1,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Table is completely below the 200px viewport -> glow ticker stopped,
+        // so pumpAndSettle completes immediately instead of timing out!
+        await tester.pumpAndSettle();
+
+        // Scroll table into view -> repeating glow resumes.
+        scrollController.jumpTo(580);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final row1 = renderRow(tester, dataRow(1));
+        expect(row1.treeGuideGlow, isNotNull);
+        expect(row1.treeGuideGlow!.value, greaterThan(0.0));
+
+        // Scroll back offscreen -> glow pauses cleanly again.
+        scrollController.jumpTo(0);
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'resting gradient shader stays cached across vertical scroll when '
+      'total > viewport band and adjacent rows get distinct gradient offsets',
+      (tester) async {
+        final vScroll = ScrollController();
+        addTearDown(vScroll.dispose);
+        // 30 rows × 40px = 1200px > 200px viewport band.
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTableTheme(
+                  data: const MzTableThemeData(
+                    headerTheme: MzTableRowThemeData(height: 40),
+                    dataRowHeight: 40,
+                  ),
+                  child: MzTable.builder(
+                    rowCount: 30,
+                    rowKey: (i) => i,
+                    verticalDetails: ScrollableDetails.vertical(
+                      controller: vScroll,
+                    ),
+                    treeAt: (i) => i == 0
+                        ? const MzTreeNode(
+                            depth: 0,
+                            hasChildren: true,
+                            expanded: true,
+                          )
+                        : const MzTreeNode(
+                            depth: 1,
+                            hasChildren: false,
+                            expanded: false,
+                            ancestorLines: [true],
+                          ),
+                    tree: const MzTableTree(
+                      guides: MzTreeGuides.solid(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0xff06b6d4), Color(0xffec4899)],
+                        ),
+                      ),
+                    ),
+                    columns: [
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(240),
+                        text: (i) => 'row $i',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final row1 = renderRow(tester, dataRow(1));
+        final row2 = renderRow(tester, dataRow(2));
+        final shaderBefore = row1.debugCachedRestingGuideShader;
+        final rect1 = row1.debugCachedRestingGuideRect;
+        final rect2 = row2.debugCachedRestingGuideRect;
+
+        expect(shaderBefore, isNotNull);
+        expect(rect1, isNotNull);
+        expect(rect2, isNotNull);
+        // Adjacent rows receive distinct continuous offsets (40px apart).
+        expect((rect1!.top - rect2!.top).abs(), closeTo(40.0, 0.5));
+
+        // Scroll vertically while row 1 stays onscreen -> shader stays cached.
+        vScroll.jumpTo(20);
+        await tester.pump();
+        expect(
+          identical(row1.debugCachedRestingGuideShader, shaderBefore),
+          isTrue,
+        );
+        expect(row1.debugCachedRestingGuideRect, rect1);
+      },
+    );
+
+    testWidgets(
+      'scrolling past initial 256-row scan to alwaysGlowWhen row starts glow '
+      'without triggering markNeedsPaint during paint',
+      (tester) async {
+        final vScroll = ScrollController();
+        addTearDown(vScroll.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTableTheme(
+                  data: const MzTableThemeData(
+                    headerTheme: MzTableRowThemeData(height: 40),
+                    dataRowHeight: 40,
+                  ),
+                  child: MzTable.builder(
+                    rowCount: 300,
+                    rowKey: (i) => i,
+                    verticalDetails: ScrollableDetails.vertical(
+                      controller: vScroll,
+                    ),
+                    treeAt: (i) => i == 0
+                        ? const MzTreeNode(
+                            depth: 0,
+                            hasChildren: true,
+                            expanded: true,
+                          )
+                        : const MzTreeNode(
+                            depth: 1,
+                            hasChildren: false,
+                            expanded: false,
+                            ancestorLines: [true],
+                          ),
+                    tree: MzTableTree(
+                      guides: MzTreeGuides.solid(
+                        activeIndex: 268,
+                        highlight: MzTreeGuideHighlight(
+                          glowColor: const Color(0xff38bdf8),
+                          duration: const Duration(milliseconds: 200),
+                          alwaysGlowWhen: (i, info) => i == 270,
+                        ),
+                      ),
+                    ),
+                    columns: [
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(240),
+                        text: (i) => 'row $i',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Let the initial one-shot active sweep finish so _guideGlow stops.
+        await tester.pumpAndSettle();
+
+        // Jump so both active row 268 (inGlowingBranch == true) and row 270
+        // (alwaysGlowWhen == true, beyond the 256-row initial scan) paint in
+        // the same frame. Must not assert !debugDoingPaint.
+        vScroll.jumpTo(268 * 40.0);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(tester.takeException(), isNull);
+        final row270 = renderRow(tester, dataRow(270));
+        expect(row270.treeGuideGlow, isNotNull);
+        expect(row270.treeGuideGlow!.value, greaterThan(0.0));
+      },
+    );
   });
+}
+
+class _RecordingCanvas implements Canvas {
+  _RecordingCanvas(this.paints);
+
+  final List<Paint> paints;
+
+  @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    paints.add(
+      Paint()
+        ..color = paint.color
+        ..shader = paint.shader
+        ..strokeWidth = paint.strokeWidth,
+    );
+  }
+
+  @override
+  void drawRect(Rect rect, Paint paint) {
+    paints.add(
+      Paint()
+        ..color = paint.color
+        ..shader = paint.shader
+        ..strokeWidth = paint.strokeWidth,
+    );
+  }
+
+  @override
+  void noSuchMethod(Invocation invocation) {}
+}
+
+class _RecordingPaintingContext extends PaintingContext {
+  _RecordingPaintingContext(
+    super.containerLayer,
+    this._canvas,
+    super.estimatedBounds,
+  );
+
+  final Canvas _canvas;
+
+  @override
+  Canvas get canvas => _canvas;
 }
 
 const _collapsed = [

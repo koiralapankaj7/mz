@@ -3,9 +3,8 @@ library;
 
 import 'dart:ui' show lerpDouble;
 
-import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart' show internal;
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart' show MzTableTheme;
 
 // ============================================================================
@@ -16,10 +15,10 @@ import 'package:mz_table/src/theme/mz_table_theme.dart' show MzTableTheme;
 // icons). [MzTableThemeData.fromTokens] derives table defaults from these,
 // so an app maps its design system once at the root and every table follows.
 // Resolution of the ambient tokens: the nearest [MzTableTheme]'s
-// [MzTableThemeData.tokens], else an [MzTableTokens] extension of the
-// Material [Theme], else [MzTableTokens.fromMaterial] of that theme, else
-// [MzTableTokens.fromCupertino] of a [CupertinoTheme], else the neutral
-// [MzTableTokens.fallback].
+// [MzTableThemeData.tokens], else the neutral [MzTableTokens.fallback] (or
+// [MzTableTokens.fallbackDark] under a dark platform brightness). Material
+// apps derive tokens from `ThemeData` via `MzMaterialTableTheme` or
+// `mzTableTokensFromMaterial` in `package:mz_table/material.dart`.
 
 /// Colour tokens of an [MzTableTokens].
 ///
@@ -43,32 +42,6 @@ class MzTableColors {
     this._hover,
     this._focus,
   });
-
-  /// Colours from a Material [ColorScheme]; [success] and [warning] (which
-  /// Material lacks) can be passed.
-  factory MzTableColors.fromColorScheme(
-    ColorScheme scheme, {
-    Color? success,
-    Color? warning,
-  }) {
-    final dark = scheme.brightness == Brightness.dark;
-    return MzTableColors(
-      primary: scheme.primary,
-      onPrimary: scheme.onPrimary,
-      surface: scheme.surface,
-      onSurface: scheme.onSurface,
-      surfaceVariant: scheme.surfaceContainerHighest,
-      outline: scheme.outlineVariant,
-      error: scheme.error,
-      success:
-          success ??
-          (dark ? MzTableColors.neutralDark : MzTableColors.neutral).success,
-      warning:
-          warning ??
-          (dark ? MzTableColors.neutralDark : MzTableColors.neutral).warning,
-      shadow: scheme.shadow,
-    );
-  }
 
   /// Interpolates every colour between [a] and [b].
   ///
@@ -242,14 +215,6 @@ class MzTableColors {
 class MzTableTypography {
   /// Creates typography tokens.
   const MzTableTypography({this.body, this.label, this.caption});
-
-  /// Typography from a Material [TextTheme] (`bodyMedium`, `labelLarge`,
-  /// `bodySmall`).
-  factory MzTableTypography.fromTextTheme(TextTheme theme) => MzTableTypography(
-    body: theme.bodyMedium,
-    label: theme.labelLarge,
-    caption: theme.bodySmall,
-  );
 
   /// Interpolates between [a] and [b].
   factory MzTableTypography.lerp(
@@ -481,23 +446,74 @@ typedef MzTableIconBuilder = Widget Function(
 /// always use the glyphs, since they are drawn without widgets.
 @immutable
 class MzTableIcons {
-  /// Creates an icon set; the defaults are Material icon glyphs.
+  /// Creates an icon set; the defaults are Material icon glyphs (defined as
+  /// pure [IconData] constants so core stays free of Material imports).
   const MzTableIcons({
-    this.expand = Icons.chevron_right,
-    this.collapse = Icons.expand_more,
-    this.sortAscending = Icons.arrow_upward,
-    this.sortDescending = Icons.arrow_downward,
-    this.filter = Icons.filter_alt,
-    this.menu = Icons.more_vert,
-    this.dragHandle = Icons.drag_indicator,
-    this.firstPage = Icons.first_page,
-    this.previousPage = Icons.chevron_left,
-    this.nextPage = Icons.chevron_right,
-    this.lastPage = Icons.last_page,
-    this.search = Icons.search,
-    this.clear = Icons.close,
+    this.expand = _kChevronRight,
+    this.collapse = _kExpandMore,
+    this.sortAscending = _kArrowUpward,
+    this.sortDescending = _kArrowDownward,
+    this.filter = _kFilterAlt,
+    this.menu = _kMoreVert,
+    this.dragHandle = _kDragIndicator,
+    this.firstPage = _kFirstPage,
+    this.previousPage = _kChevronLeft,
+    this.nextPage = _kChevronRight,
+    this.lastPage = _kLastPage,
+    this.search = _kSearch,
+    this.clear = _kClose,
     this.builder,
   });
+
+  static const IconData _kChevronRight = IconData(
+    0xe15f,
+    fontFamily: 'MaterialIcons',
+    matchTextDirection: true,
+  );
+  static const IconData _kExpandMore = IconData(
+    0xe246,
+    fontFamily: 'MaterialIcons',
+  );
+  static const IconData _kArrowUpward = IconData(
+    0xe0a0,
+    fontFamily: 'MaterialIcons',
+  );
+  static const IconData _kArrowDownward = IconData(
+    0xe097,
+    fontFamily: 'MaterialIcons',
+  );
+  static const IconData _kFilterAlt = IconData(
+    0xe27a,
+    fontFamily: 'MaterialIcons',
+  );
+  static const IconData _kMoreVert = IconData(
+    0xe404,
+    fontFamily: 'MaterialIcons',
+  );
+  static const IconData _kDragIndicator = IconData(
+    0xe207,
+    fontFamily: 'MaterialIcons',
+  );
+  static const IconData _kFirstPage = IconData(
+    0xe28b,
+    fontFamily: 'MaterialIcons',
+    matchTextDirection: true,
+  );
+  static const IconData _kChevronLeft = IconData(
+    0xe15e,
+    fontFamily: 'MaterialIcons',
+    matchTextDirection: true,
+  );
+  static const IconData _kLastPage = IconData(
+    0xe36b,
+    fontFamily: 'MaterialIcons',
+    matchTextDirection: true,
+  );
+  static const IconData _kSearch = IconData(
+    0xe567,
+    fontFamily: 'MaterialIcons',
+  );
+  static const IconData _kClose = IconData(0xe16a, fontFamily: 'MaterialIcons');
 
   /// See [MzTableIconRole.expand].
   final IconData expand;
@@ -646,15 +662,15 @@ class MzTableIcons {
 /// Design tokens for mz_table widgets.
 ///
 /// Provide it through [MzTableTheme] (`MzTableTheme(data:
-/// MzTableThemeData(tokens: ...))` or `MzTableThemeData.fromTokens(...)`) or
-/// as a Material theme extension
-/// (`ThemeData(extensions: [MzTableTokens(...)])`); without either, tables
-/// derive it from the ambient Material or Cupertino theme
-/// ([MzTableTokens.fromMaterial], [MzTableTokens.fromCupertino]) or use the
-/// neutral [MzTableTokens.fallback]. Map another design system with a
-/// factory of your own at the app root.
+/// MzTableThemeData(tokens: ...))` or `MzTableThemeData.fromTokens(...)`).
+/// Material apps can use `MzMaterialTableTheme` or
+/// `mzTableTokensFromMaterial` from `package:mz_table/material.dart`. Without
+/// an enclosing [MzTableTheme] with tokens, tables use the neutral
+/// [MzTableTokens.fallback] (or [MzTableTokens.fallbackDark] under dark
+/// platform brightness). Map another design system with a factory of your own
+/// at the app root.
 @immutable
-class MzTableTokens extends ThemeExtension<MzTableTokens> {
+class MzTableTokens {
   /// Creates design tokens; unset groups are neutral.
   const MzTableTokens({
     this.colors = MzTableColors.neutral,
@@ -666,68 +682,17 @@ class MzTableTokens extends ThemeExtension<MzTableTokens> {
     this.icons = const MzTableIcons(),
   });
 
-  /// Tokens of a Material [theme]: its colour scheme, text theme and
-  /// density. Cached per [ThemeData] instance.
-  factory MzTableTokens.fromMaterial(ThemeData theme) =>
-      _fromMaterial[theme] ??= MzTableTokens(
-        colors: MzTableColors.fromColorScheme(theme.colorScheme),
-        typography: MzTableTypography.fromTextTheme(theme.textTheme),
-        density: switch (theme.visualDensity.vertical) {
-          < 0 => MzTableDensity.compact,
-          > 0 => MzTableDensity.comfortable,
-          _ => MzTableDensity.standard,
-        },
-      );
-
-  /// Tokens of a resolved Cupertino [theme] (as from
-  /// `CupertinoTheme.of(context)`).
-  factory MzTableTokens.fromCupertino(CupertinoThemeData theme) {
-    final dark = theme.brightness == Brightness.dark;
-    Color pick(CupertinoDynamicColor color) =>
-        dark ? color.darkColor : color.color;
-    // High-contrast Cupertino shades keep error text >= 4.5:1 on surface and
-    // error/success/warning marks >= 3:1 on surface and selected rows (WCAG AA).
-    Color pickContrast(CupertinoDynamicColor color) =>
-        dark ? color.darkHighContrastColor : color.highContrastColor;
-    final neutral = dark ? MzTableColors.neutralDark : MzTableColors.neutral;
-    return MzTableTokens(
-      colors: MzTableColors(
-        primary: theme.primaryColor,
-        onPrimary: theme.primaryContrastingColor,
-        surface: theme.scaffoldBackgroundColor,
-        onSurface: theme.textTheme.textStyle.color ?? neutral.onSurface,
-        surfaceVariant: theme.barBackgroundColor,
-        outline: pick(CupertinoColors.separator),
-        error: pickContrast(CupertinoColors.systemRed),
-        success: pickContrast(CupertinoColors.systemGreen),
-        warning: pickContrast(CupertinoColors.systemOrange),
-        shadow: neutral.shadow,
-      ),
-      typography: MzTableTypography(
-        body: theme.textTheme.textStyle,
-        label: theme.textTheme.actionTextStyle,
-        caption: theme.textTheme.tabLabelTextStyle,
-      ),
-    );
-  }
-
-  static final _fromMaterial = Expando<MzTableTokens>('MzTableTokens');
-
   /// Neutral light tokens.
   static const fallback = MzTableTokens();
 
   /// Neutral dark tokens.
   static const fallbackDark = MzTableTokens(colors: MzTableColors.neutralDark);
 
-  /// The nearest [MzTableTheme]'s [MzTableThemeData.tokens], or the Material
-  /// [Theme]'s [MzTableTokens] extension, or null.
+  /// The nearest [MzTableTheme]'s [MzTableThemeData.tokens], or null.
   static MzTableTokens? maybeOf(BuildContext context) =>
-      MzTableTheme.maybeOf(context)?.tokens ??
-      Theme.of(context).extension<MzTableTokens>();
+      MzTableTheme.maybeOf(context)?.tokens;
 
-  /// The tokens in effect: [maybeOf], else derived from the ambient
-  /// Material theme ([MzTableTokens.fromMaterial]) or Cupertino theme
-  /// ([MzTableTokens.fromCupertino]), else [MzTableTokens.fallback] (or
+  /// The tokens in effect: [maybeOf], else [MzTableTokens.fallback] (or
   /// [MzTableTokens.fallbackDark] under a dark platform brightness).
   static MzTableTokens of(BuildContext context) =>
       MzTableTheme.maybeOf(context)?.tokens ?? mzAmbientTableTokensOf(context);
@@ -753,7 +718,7 @@ class MzTableTokens extends ThemeExtension<MzTableTokens> {
   /// Icons.
   final MzTableIcons icons;
 
-  @override
+  /// A copy with the given token groups replaced.
   MzTableTokens copyWith({
     MzTableColors? colors,
     MzTableTypography? typography,
@@ -772,8 +737,8 @@ class MzTableTokens extends ThemeExtension<MzTableTokens> {
     icons: icons ?? this.icons,
   );
 
-  @override
-  MzTableTokens lerp(covariant MzTableTokens? other, double t) {
+  /// Linearly interpolates between this token set and [other].
+  MzTableTokens lerp(MzTableTokens? other, double t) {
     if (other == null || identical(this, other)) return this;
     return MzTableTokens(
       colors: MzTableColors.lerp(colors, other.colors, t),
@@ -803,20 +768,10 @@ class MzTableTokens extends ThemeExtension<MzTableTokens> {
       Object.hash(colors, typography, spacing, density, radii, motion, icons);
 }
 
-/// The ambient tokens from the Material or Cupertino theme, or the neutral
-/// fallback, ignoring any enclosing [MzTableTheme].
+/// The ambient fallback tokens from platform brightness, ignoring any
+/// enclosing [MzTableTheme].
 @internal
-MzTableTokens mzAmbientTableTokensOf(BuildContext context) {
-  if (Theme.of(context).extension<MzTableTokens>() case final data?) {
-    return data;
-  }
-  if (context.findAncestorWidgetOfExactType<Theme>() != null) {
-    return MzTableTokens.fromMaterial(Theme.of(context));
-  }
-  if (context.findAncestorWidgetOfExactType<CupertinoTheme>() != null) {
-    return MzTableTokens.fromCupertino(CupertinoTheme.of(context));
-  }
-  return MediaQuery.maybePlatformBrightnessOf(context) == Brightness.dark
-      ? MzTableTokens.fallbackDark
-      : MzTableTokens.fallback;
-}
+MzTableTokens mzAmbientTableTokensOf(BuildContext context) =>
+    MediaQuery.maybePlatformBrightnessOf(context) == Brightness.dark
+    ? MzTableTokens.fallbackDark
+    : MzTableTokens.fallback;

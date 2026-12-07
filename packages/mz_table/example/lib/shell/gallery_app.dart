@@ -67,13 +67,40 @@ class _GalleryAppState extends State<GalleryApp> {
     },
   );
 
+  static MzTableTokens _cupertinoTokens(CupertinoThemeData theme) {
+    final dark = theme.brightness == Brightness.dark;
+    Color pick(CupertinoDynamicColor c) => dark ? c.darkColor : c.color;
+    Color pickContrast(CupertinoDynamicColor c) =>
+        dark ? c.darkHighContrastColor : c.highContrastColor;
+    final neutral = dark ? MzTableColors.neutralDark : MzTableColors.neutral;
+    return MzTableTokens(
+      colors: MzTableColors(
+        primary: theme.primaryColor,
+        onPrimary: theme.primaryContrastingColor,
+        surface: theme.scaffoldBackgroundColor,
+        onSurface: theme.textTheme.textStyle.color ?? neutral.onSurface,
+        surfaceVariant: theme.barBackgroundColor,
+        outline: pick(CupertinoColors.separator),
+        error: pickContrast(CupertinoColors.systemRed),
+        success: pickContrast(CupertinoColors.systemGreen),
+        warning: pickContrast(CupertinoColors.systemOrange),
+        shadow: neutral.shadow,
+      ),
+      typography: MzTableTypography(
+        body: theme.textTheme.textStyle,
+        label: theme.textTheme.actionTextStyle,
+        caption: theme.textTheme.tabLabelTextStyle,
+      ),
+    );
+  }
+
   MzTableTokens _tokensOf(BuildContext context, ThemeData theme) {
     final look = _settings.look;
     final key = (theme, look, _settings.density, _settings.icons);
     if (_tokens.length > 8) _tokens.clear();
     return _tokens[key] ??= switch (look) {
-      GalleryLook.material => MzTableTokens.fromMaterial(theme),
-      GalleryLook.cupertino => MzTableTokens.fromCupertino(
+      GalleryLook.material => mzTableTokensFromMaterial(theme),
+      GalleryLook.cupertino => _cupertinoTokens(
         // Resolved as CupertinoTheme.of resolves it, for this brightness.
         CupertinoThemeData(brightness: theme.brightness).resolveFrom(context),
       ),

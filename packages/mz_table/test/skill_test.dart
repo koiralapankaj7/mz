@@ -489,7 +489,6 @@ publish_to: none
 environment:
   sdk: '>=3.13.0 <4.0.0'
 dependencies:
-  cupertino_ui: any
   flutter:
     sdk: flutter
   material_ui: any

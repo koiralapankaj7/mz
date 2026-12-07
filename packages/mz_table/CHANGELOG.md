@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.2.1
+
+* **Pure-widgets core & decoupled Material token adapters**:
+  - Removed `cupertino_ui` from runtime `dependencies` completely; core
+    `package:mz_table/mz_table.dart` (including `MzTableTokens` and
+    `MzTableIcons`) is now 100% pure `package:flutter/widgets.dart` with zero
+    Material or Cupertino imports.
+  - Moved Material token adapters to `package:mz_table/material.dart`
+    (`mzTableTokensFromMaterial`, `mzTableColorsFromColorScheme`,
+    `mzTableTypographyFromTextTheme`), automatically derived by
+    `MzMaterialTableTheme` when no explicit tokens are provided, while keeping
+    the Material layer on Flutter 3.47+/3.50+ `package:material_ui`.
+* **Tree guide shader, lifecycle, indent & hit-testing hardening**:
+  - Isolated tree guide painting onto a dedicated `Paint` (`_guideLinePaint`)
+    so resting/hover/active/glow shaders never bleed onto subsequent row
+    borders, column dividers, or validation outlines.
+  - Disposed transient per-frame `activeShader`/`glowShader` instances after
+    paint, disposed `_cachedRestingShader` when `gradient` becomes `null`, and
+    painted built-in guides in cell-local coordinates so resting gradient
+    shaders stay cached across vertical and horizontal scroll frames.
+  - Fixed dead first-hover glow animation by eagerly allocating `_guideGlow`
+    (stopped while idle) when `highlight` is configured; moved guide controller
+    lifecycle out of `build()` into `didChangeDependencies` / `didUpdateWidget`
+    / `_rowsChanged`, paused ticks on `deactivate()` and when scrolled
+    offscreen (`paintExtent == 0`), bounded initial `alwaysGlowWhen` scans, and
+    replaced hash-based highlight change detection with field equality.
+  - Unified tree indent resolution (`mzResolvedTreeIndent`) across disclosure
+    leads, fit-column measurement, guide painting, and hit-testing; made
+    `toggleTheme.guideColor` and `guideStrokeWidth` fallback symmetric so
+    explicit `MzTableTree.guides` colors are never clobbered.
+  - Prioritized disclosure chevron taps ahead of `onGuideTap`, added optional
+    `connectsToPrevious`/`connectsToNext` on `MzTreeNode` and depth-0 `thread`
+    hit-testing, cleared `_guideTapLevel` on `onTapCancel`/`detach()`,
+    precomputed `hoverGuideSpan` once per hover change, supported variable-height
+    `itemExtentBuilder` branch bounds, and aligned widget-cell toggle z-order
+    with painted cells under `MzTreeGuidePaintOrder.aboveItems`.
+* **120 FPS `MzAnimatedTableTheme` & null-safe `lerp`**:
+  - Made `MzTableThemeDataTween.lerp` null-safe when `begin` or `end` is null
+    and added `debugFillProperties` on `_MzAnimatedTableThemeState`.
+  - Smoothly interpolated `rowDecoration`, `stripeDecoration`, `rowTextStyle`,
+    and `MzTableRowThemeData.decoration` instead of midpoint snapping.
+  - Narrowed `MzTableThemeData.equalsLayoutForRows` to layout-affecting fields
+    and added paint-only cell text/toggle recoloring so `MzAnimatedTableTheme`
+    color and light/dark transitions repaint at 120 FPS with zero row relayouts.
+
 ## 0.2.0
 
 * **Native zero-widget tree & thread connector guides (`MzTableTree.guides`)**:

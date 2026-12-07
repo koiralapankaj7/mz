@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart'
     show mzTableThemeWithTextScale;
@@ -772,8 +773,8 @@ void main() {
           final cases = <String, MzTableTokens>{
             'neutral light': MzTableTokens.fallback,
             'neutral dark': MzTableTokens.fallbackDark,
-            'material light': MzTableTokens.fromMaterial(ThemeData.light()),
-            'material dark': MzTableTokens.fromMaterial(ThemeData.dark()),
+            'material light': mzTableTokensFromMaterial(ThemeData.light()),
+            'material dark': mzTableTokensFromMaterial(ThemeData.dark()),
           };
           for (final MapEntry(:key, value: tokens) in cases.entries) {
             final theme = MzTableThemeData.fromTokens(tokens);

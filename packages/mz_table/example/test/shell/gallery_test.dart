@@ -353,7 +353,7 @@ void main() {
       MaterialApp(
         home: MzTableTheme(
           data: MzTableThemeData(
-            tokens: MzTableTokens.fromMaterial(ThemeData()),
+            tokens: mzTableTokensFromMaterial(ThemeData()),
           ),
           child: Material(
             child: RatingStarsEditor(

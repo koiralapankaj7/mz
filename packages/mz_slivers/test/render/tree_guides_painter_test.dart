@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
@@ -36,19 +37,20 @@ Widget _interactiveTreeApp({
               itemBuilder: (context, index) {
                 onBuild?.call(index);
                 final (id, info) = nodes[index];
-                return GestureDetector(
-                  key: ValueKey('row:$id'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onRowTap == null ? null : () => onRowTap(index),
-                  child: SizedBox(
-                    height: rowHeight,
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Padding(
-                        padding: EdgeInsetsDirectional.only(
-                          start: 8.0 + info.depth * 24.0,
+                return Padding(
+                  padding: EdgeInsetsDirectional.only(start: info.depth * 24.0),
+                  child: GestureDetector(
+                    key: ValueKey('row:$id'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onRowTap == null ? null : () => onRowTap(index),
+                    child: SizedBox(
+                      height: rowHeight,
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 8),
+                          child: Text(id),
                         ),
-                        child: Text(id),
                       ),
                     ),
                   ),
@@ -182,7 +184,7 @@ void main() {
 
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
-        await mouse.addPointer(location: Offset.zero);
+        await mouse.addPointer(location: const Offset(500, 500));
         await tester.pump();
 
         // Move onto rail 0 of row 2 ('leafA').
@@ -1085,6 +1087,539 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'resting shader is cached across identical frames and disposed on '
+      'change, removal, and detach',
+      (tester) async {
+        const gradA = LinearGradient(colors: [_restColor, _activeColor]);
+        const gradB = LinearGradient(colors: [_hoverColor, _glowColor]);
+
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: const MzTreeGuides.solid(gradient: gradA, indent: 24),
+          ),
+        );
+        final ctrl = _rawSliverRender(tester).treeGuidesController!;
+        final shader1 = ctrl.debugCachedRestingShader;
+        expect(shader1, isNotNull);
+
+        // Repaint without changing gradient or viewport: reuses exact shader.
+        _rawSliverRender(tester).markNeedsPaint();
+        await tester.pump();
+        expect(identical(ctrl.debugCachedRestingShader, shader1), isTrue);
+
+        // Changing gradient replaces and disposes the old cached shader.
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: const MzTreeGuides.solid(gradient: gradB, indent: 24),
+          ),
+        );
+        final shader2 = ctrl.debugCachedRestingShader;
+        expect(shader2, isNotNull);
+        expect(identical(shader2, shader1), isFalse);
+
+        // Removing gradient clears and disposes the cached shader.
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: const MzTreeGuides.solid(color: _restColor, indent: 24),
+          ),
+        );
+        expect(ctrl.debugCachedRestingShader, isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'hover updates on scroll under stationary cursor and clears on data '
+      'shrink and detach',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+        final hovers = <(int?, int?)>[];
+        final manyNodes = List.generate(
+          20,
+          (i) => (
+            'item$i',
+            MzTreeItemInfo(depth: i == 0 ? 0 : 1, ancestorLines: const [true]),
+          ),
+        );
+
+        Widget buildList(int count) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 200)),
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: 200,
+                child: CustomScrollView(
+                  controller: scrollController,
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: count,
+                      itemExtent: 40,
+                      treeInfoBuilder: (i) => manyNodes[i].$2,
+                      treeGuides: MzTreeGuides.rail(
+                        color: _restColor,
+                        hoverColor: _hoverColor,
+                        indent: 24,
+                        onGuideHover: (i, l) => hovers.add((i, l)),
+                      ),
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 40, child: Text(manyNodes[i].$1)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(buildList(manyNodes.length));
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(500, 500));
+        await mouse.moveTo(const Offset(12, 100));
+        await tester.pump();
+        expect(hovers.last, (2, 0));
+
+        // Scroll by 2 rows (80px) without moving the stationary mouse cursor.
+        scrollController.jumpTo(80);
+        await tester.pump();
+        expect(hovers.last, (4, 0));
+
+        // Shrink itemCount below hovered index (4 -> 2): clears hover state.
+        await tester.pumpWidget(buildList(2));
+        await tester.pump();
+        final ctrl = _rawSliverRender(tester).treeGuidesController!;
+        expect(ctrl.debugHoveredIndex, isNull);
+        expect(hovers.last, (null, null));
+
+        // Hover row 1 and unmount: detach fires onGuideHover(null, null).
+        scrollController.jumpTo(0);
+        await tester.pump();
+        await mouse.moveTo(const Offset(12, 60));
+        await tester.pump();
+        expect(hovers.last, (1, 0));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(hovers.last, (null, null));
+      },
+    );
+
+    testWidgets(
+      'hitTest priority: gutter child wins taps, colored row allows guide '
+      'taps, transparent hover passes through, multi-touch is safe',
+      (tester) async {
+        final guideTaps = <(int, int)>[];
+        var chevronTaps = 0;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 300)),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 400,
+                  height: 300,
+                  child: CustomScrollView(
+                    slivers: [
+                      MzSliver.builder(
+                        itemCount: nodes.length,
+                        itemExtent: 40,
+                        treeInfoBuilder: (i) => nodes[i].$2,
+                        treeGuides: MzTreeGuides.rail(
+                          color: _restColor,
+                          indent: 24,
+                          onGuideTap: (i, l) => guideTaps.add((i, l)),
+                        ),
+                        itemBuilder: (_, i) {
+                          if (i == 2) {
+                            // Row 2 has an explicit interactive button inside
+                            // the gutter at x = 0..24, and a ColoredBox behind
+                            // rail 1 (x = 24..48) with no GestureDetector.
+                            return ColoredBox(
+                              color: const Color(0xFFF8FAFC),
+                              child: Row(
+                                children: [
+                                  GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => chevronTaps++,
+                                    child: const SizedBox(
+                                      width: 24,
+                                      height: 40,
+                                    ),
+                                  ),
+                                  const Expanded(child: Text('leafA')),
+                                ],
+                              ),
+                            );
+                          }
+                          return ColoredBox(
+                            color: const Color(0xFFFFFFFF),
+                            child: SizedBox(
+                              height: 40,
+                              child: Text(nodes[i].$1),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Tap on the gutter child button (x = 12, y = 100): child button wins!
+        await tester.tapAt(const Offset(12, 100));
+        await tester.pump();
+        expect(chevronTaps, 1);
+        expect(guideTaps, isEmpty);
+
+        // Tap on rail 1 over ColoredBox (no GestureDetector): guide tap fires!
+        await tester.tapAt(const Offset(36, 100));
+        await tester.pump();
+        expect(guideTaps, [(2, 1)]);
+
+        // Dragging cancels tap candidate cleanly so subsequent taps still fire.
+        final drag = await tester.startGesture(const Offset(36, 100));
+        await drag.moveBy(const Offset(0, -60));
+        await drag.up();
+        await tester.pump();
+        await tester.tapAt(const Offset(36, 100));
+        await tester.pump();
+        expect(guideTaps, [(2, 1), (2, 1)]);
+
+        // Multi-touch (non-scrolling view so finger 2 does not win Scrollable
+        // drag): finger 1 down on (3, 0), finger 2 down on (3, 1), finger 1 up
+        // -> fires (3, 0), never overwritten by finger 2.
+        guideTaps.clear();
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 300)),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 400,
+                  height: 300,
+                  child: CustomScrollView(
+                    physics: const NeverScrollableScrollPhysics(),
+                    slivers: [
+                      MzSliver.builder(
+                        itemCount: nodes.length,
+                        itemExtent: 40,
+                        treeInfoBuilder: (i) => nodes[i].$2,
+                        treeGuides: MzTreeGuides.rail(
+                          color: _restColor,
+                          indent: 24,
+                          onGuideTap: (i, l) => guideTaps.add((i, l)),
+                        ),
+                        itemBuilder: (_, i) => ColoredBox(
+                          color: const Color(0xFFFFFFFF),
+                          child: SizedBox(height: 40, child: Text(nodes[i].$1)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final g1 = await tester.startGesture(const Offset(12, 140));
+        final g2 = await tester.startGesture(const Offset(36, 140));
+        await g1.up();
+        await g2.cancel();
+        await tester.pump();
+        expect(guideTaps, [(3, 0)]);
+
+        // Transparent IgnorePointer child with hover-only guides does not
+        // claim an opaque sliver hit.
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 300)),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 400,
+                  height: 300,
+                  child: CustomScrollView(
+                    slivers: [
+                      MzSliver.builder(
+                        itemCount: nodes.length,
+                        itemExtent: 40,
+                        treeInfoBuilder: (i) => nodes[i].$2,
+                        treeGuides: const MzTreeGuides.rail(
+                          color: _restColor,
+                          hoverColor: _hoverColor,
+                          indent: 24,
+                        ),
+                        itemBuilder: (_, i) => IgnorePointer(
+                          child: SizedBox(height: 40, child: Text(nodes[i].$1)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final sliver = _rawSliverRender(tester);
+        final hitResult = SliverHitTestResult();
+        final hitOpaque = sliver.hitTest(
+          hitResult,
+          mainAxisPosition: 100,
+          crossAxisPosition: 120,
+        );
+        expect(hitOpaque, isFalse);
+      },
+    );
+
+    testWidgets('glow controller pauses offscreen, scans visible rows only for '
+        'alwaysGlowWhen, and stops repeating when repeat flips true -> false', (
+      tester,
+    ) async {
+      final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
+      final manyNodes = List.generate(
+        30,
+        (i) => (
+          'n$i',
+          MzTreeItemInfo(depth: i == 0 ? 0 : 1, ancestorLines: const [true]),
+        ),
+      );
+
+      Widget build({
+        required bool repeat,
+        bool leadingSpacer = false,
+        MzTreeGuideGlowPredicate? alwaysGlowWhen,
+        int? activeIndex,
+      }) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(size: Size(400, 200)),
+          child: SizedBox(
+            width: 400,
+            height: 200,
+            child: CustomScrollView(
+              controller: scrollController,
+              slivers: [
+                if (leadingSpacer)
+                  const SliverToBoxAdapter(child: SizedBox(height: 600)),
+                MzSliver.builder(
+                  itemCount: manyNodes.length,
+                  itemExtent: 40,
+                  treeInfoBuilder: (i) => manyNodes[i].$2,
+                  treeGuides: MzTreeGuides.solid(
+                    color: _restColor,
+                    indent: 24,
+                    activeIndex: activeIndex,
+                    highlight: MzTreeGuideHighlight(
+                      glowColor: _glowColor,
+                      duration: const Duration(milliseconds: 200),
+                      repeat: repeat,
+                      alwaysGlowWhen: alwaysGlowWhen,
+                    ),
+                  ),
+                  itemBuilder: (_, i) =>
+                      SizedBox(height: 40, child: Text(manyNodes[i].$1)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // 1. Sliver starts offscreen below a 600px leading spacer -> idle.
+      await tester.pumpWidget(
+        build(repeat: true, leadingSpacer: true, activeIndex: 1),
+      );
+      final ctrl1 = tester
+          .renderObject<RenderMzSliver>(
+            find.byType(RawMzSliver, skipOffstage: false),
+          )
+          .treeGuidesController!;
+      expect(ctrl1.debugIsGlowAnimating, isFalse);
+
+      // Scroll sliver into view -> ticker starts.
+      scrollController.jumpTo(600);
+      await tester.pump();
+      expect(ctrl1.debugIsGlowAnimating, isTrue);
+
+      // Scroll back offscreen -> ticker stops cleanly!
+      scrollController.jumpTo(0);
+      await tester.pump();
+      expect(ctrl1.debugIsGlowAnimating, isFalse);
+
+      // Scroll back in view -> ticker resumes!
+      scrollController.jumpTo(600);
+      await tester.pump();
+      expect(ctrl1.debugIsGlowAnimating, isTrue);
+
+      // Flip repeat: true -> false -> completes single sweep and stops.
+      await tester.pumpWidget(
+        build(repeat: false, leadingSpacer: true, activeIndex: 1),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(ctrl1.debugIsGlowAnimating, isFalse);
+
+      // 2. alwaysGlowWhen only matches row 1 (depth 1) -> scrolling row 1 out
+      // of viewport (still in cache extent) pauses the glow ticker.
+      scrollController.jumpTo(0);
+      await tester.pumpWidget(
+        build(repeat: false, alwaysGlowWhen: (i, _) => i == 1),
+      );
+      final ctrl2 = _rawSliverRender(tester).treeGuidesController!;
+      expect(ctrl2.debugIsGlowAnimating, isTrue);
+
+      scrollController.jumpTo(120);
+      await tester.pump();
+      expect(ctrl2.debugIsGlowAnimating, isFalse);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets(
+      'reversed vertical & horizontal CustomScrollViews populate isReversed, '
+      'paint-space glowAnchorRatio, and focused level',
+      (tester) async {
+        for (final scrollDir in Axis.values) {
+          final seenDetails = <MzTreeGuideDetails>[];
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: MediaQuery(
+                data: const MediaQueryData(size: Size(400, 300)),
+                child: SizedBox(
+                  width: 400,
+                  height: 300,
+                  child: CustomScrollView(
+                    scrollDirection: scrollDir,
+                    reverse: true,
+                    slivers: [
+                      MzSliver.builder(
+                        itemCount: nodes.length,
+                        itemExtent: 40,
+                        layout: const MzListLayout(spacing: 8),
+                        treeInfoBuilder: (i) => nodes[i].$2,
+                        treeGuides: MzTreeGuides.custom(
+                          style: MzTreeGuideStyle.rounded,
+                          color: _restColor,
+                          indent: 24,
+                          activeIndex: 2,
+                          activeLevel: 1,
+                          highlight: const MzTreeGuideHighlight(
+                            direction: MzTreeGlowDirection.bidirectional,
+                            glowColor: _glowColor,
+                            duration: Duration(milliseconds: 300),
+                          ),
+                          painter: (canvas, gutterRect, details) {
+                            seenDetails.add(details);
+                            MzTreeGuides.paintDefaultGuides(
+                              canvas,
+                              gutterRect,
+                              details,
+                            );
+                          },
+                        ),
+                        itemBuilder: (_, i) => SizedBox(
+                          width: 40,
+                          height: 40,
+                          child: Text(nodes[i].$1),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(seenDetails, isNotEmpty);
+          expect(seenDetails.every((d) => d.isReversed), isTrue);
+          final row2 = seenDetails.firstWhere((d) => d.index == 2);
+          expect(row2.level, 1);
+          expect(row2.glowAnchorRatio, inInclusiveRange(0.0, 1.0));
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('set data avoids spurious markNeedsPaint when dataVersion and '
+        'treeInfoBuilder are unchanged', (tester) async {
+      MzTreeItemInfo? stableInfo(int i) => nodes[i].$2;
+
+      Widget build(int buildNum) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(size: Size(400, 300)),
+          child: SizedBox(
+            width: 400,
+            height: 300,
+            child: CustomScrollView(
+              slivers: [
+                MzSliver(
+                  delegate: MzSliverChildBuilderDelegate(
+                    builder: (_, i) => SizedBox(
+                      height: 40,
+                      child: Text('${nodes[i].$1}$buildNum'),
+                    ),
+                    childCount: nodes.length,
+                    itemExtent: 40,
+                    dataVersion: 1,
+                    treeInfoBuilder: stableInfo,
+                  ),
+                  treeGuides: const MzTreeGuides.solid(
+                    color: _restColor,
+                    indent: 24,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(build(0));
+      final sliver = _rawSliverRender(tester);
+      expect(sliver.debugNeedsPaint, isFalse);
+
+      // Re-assign a new delegate with identical dataVersion and
+      // treeInfoBuilder directly to exercise set data without extra paints.
+      sliver.data = MzSliverChildBuilderDelegate(
+        builder: (_, i) => SizedBox(height: 40, child: Text(nodes[i].$1)),
+        childCount: nodes.length,
+        itemExtent: 40,
+        dataVersion: 1,
+        treeInfoBuilder: stableInfo,
+      );
+      expect(sliver.debugNeedsPaint, isFalse);
+
+      // Assigning a delegate with a new treeInfoBuilder DOES trigger paint.
+      sliver.data = MzSliverChildBuilderDelegate(
+        builder: (_, i) => SizedBox(height: 40, child: Text(nodes[i].$1)),
+        childCount: nodes.length,
+        itemExtent: 40,
+        dataVersion: 1,
+        treeInfoBuilder: (i) => nodes[i].$2,
+      );
+      expect(sliver.debugNeedsPaint, isTrue);
+    });
   });
 }
 

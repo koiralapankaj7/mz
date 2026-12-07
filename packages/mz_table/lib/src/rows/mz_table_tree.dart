@@ -13,6 +13,8 @@ import 'package:mz_table/src/rows/mz_row_details.dart';
 import 'package:mz_table/src/rows/mz_row_reordering.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
+import 'package:mz_table/src/theme/mz_table_theme_data.dart'
+    show MzTableThemeData;
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableIcons, MzTableTokens;
 
@@ -32,6 +34,8 @@ class MzTreeNode {
     required this.expanded,
     this.isLastSibling = false,
     this.ancestorLines,
+    this.connectsToPrevious = false,
+    this.connectsToNext = false,
   });
 
   /// Nesting level, 0 for roots.
@@ -50,6 +54,14 @@ class MzTreeNode {
   /// `0 .. depth - 1`.
   final List<bool>? ancestorLines;
 
+  /// Whether a vertical thread connector enters from the previous row
+  /// (used by `MzTreeGuideStyle.thread`).
+  final bool connectsToPrevious;
+
+  /// Whether a vertical thread connector continues to the next row
+  /// (used by `MzTreeGuideStyle.thread`).
+  final bool connectsToNext;
+
   /// Converts this node metadata into a sliver [MzTreeItemInfo] for guide
   /// layout and painting.
   MzTreeItemInfo toTreeItemInfo() => MzTreeItemInfo(
@@ -58,6 +70,8 @@ class MzTreeNode {
     expanded: expanded,
     isLastSibling: isLastSibling,
     ancestorLines: ancestorLines,
+    connectsToPrevious: connectsToPrevious,
+    connectsToNext: connectsToNext,
   );
 
   /// Returns a copy of this node with the given fields replaced.
@@ -67,12 +81,16 @@ class MzTreeNode {
     bool? expanded,
     bool? isLastSibling,
     List<bool>? ancestorLines,
+    bool? connectsToPrevious,
+    bool? connectsToNext,
   }) => MzTreeNode(
     depth: depth ?? this.depth,
     hasChildren: hasChildren ?? this.hasChildren,
     expanded: expanded ?? this.expanded,
     isLastSibling: isLastSibling ?? this.isLastSibling,
     ancestorLines: ancestorLines ?? this.ancestorLines,
+    connectsToPrevious: connectsToPrevious ?? this.connectsToPrevious,
+    connectsToNext: connectsToNext ?? this.connectsToNext,
   );
 
   @override
@@ -83,6 +101,8 @@ class MzTreeNode {
           other.hasChildren == hasChildren &&
           other.expanded == expanded &&
           other.isLastSibling == isLastSibling &&
+          other.connectsToPrevious == connectsToPrevious &&
+          other.connectsToNext == connectsToNext &&
           listEquals(other.ancestorLines, ancestorLines);
 
   @override
@@ -91,6 +111,8 @@ class MzTreeNode {
     hasChildren,
     expanded,
     isLastSibling,
+    connectsToPrevious,
+    connectsToNext,
     ancestorLines == null ? null : Object.hashAll(ancestorLines!),
   );
 
@@ -181,12 +203,36 @@ class MzTableTree with Diagnosticable {
   }
 }
 
+/// Resolves the canonical per-depth indent step shared by tree disclosure
+/// leads, fit-column measurement, guide painting, and guide hit-testing so
+/// chevrons, text, and connector rails stay aligned.
+@internal
+double mzResolvedTreeIndent(MzTableTree tree, MzTableThemeData theme) {
+  final guideIndent = tree.guides?.indent ?? theme.toggleTheme.guides?.indent;
+  if (guideIndent != null && guideIndent.isFinite && guideIndent > 0) {
+    return guideIndent;
+  }
+  if (tree.indent != kMzTreeIndent && tree.indent.isFinite && tree.indent > 0) {
+    return tree.indent;
+  }
+  final themeIndent = theme.toggleTheme.indent;
+  if (themeIndent != null && themeIndent.isFinite && themeIndent > 0) {
+    return themeIndent;
+  }
+  return tree.indent.isFinite && tree.indent > 0 ? tree.indent : kMzTreeIndent;
+}
+
 /// Screen-only hover target for tree guide rails (`MzTableScope`), storing
 /// primitive coordinates without holding app configuration objects.
 @internal
 final class MzTreeGuideHoverState extends ChangeNotifier {
   int? _index;
   int? _level;
+
+  /// Precomputed inclusive `[startIndex, endIndex]` branch span for the
+  /// currently hovered target, updated once per hover change by
+  /// `MzSliverTable`.
+  (int, int)? span;
 
   int? get index => _index;
   int? get level => _level;
@@ -197,6 +243,7 @@ final class MzTreeGuideHoverState extends ChangeNotifier {
     if (_index == nextIndex && _level == nextLevel) return false;
     _index = nextIndex;
     _level = nextLevel;
+    if (nextIndex == null) span = null;
     notifyListeners();
     return true;
   }
@@ -252,9 +299,8 @@ mixin MzRowExpansion on State<MzSliverTable>, MzGroupRowBuilder {
   bool detailOpen(int index, Object? key) =>
       widget.rowDetails?.expanded.contains(key ?? index) ?? false;
 
-  static double _treeLead(MzTreeNode node, MzTableTree tree) =>
-      math.max(0, node.depth) *
-      (tree.indent.isFinite && tree.indent > 0 ? tree.indent : 0.0);
+  double _treeLead(MzTreeNode node, MzTableTree tree) =>
+      math.max(0, node.depth) * mzResolvedTreeIndent(tree, theme);
 
   /// The expand marker of the data row at [index]: its tree branch's in
   /// the tree column, else its detail toggle (with a details callback).

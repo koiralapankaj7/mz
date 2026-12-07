@@ -658,8 +658,11 @@ class RenderMzSliver extends RenderMzSliverBase
     // Read from the previous layout, so before the data swap.
     if (changed) _anchor?.record();
     _data = value;
+    _treeGuides?.onDataChanged(value.childCount);
     if (!changed) {
-      if (_treeGuides != null) markNeedsPaint();
+      if (_treeGuides != null && _treeInfoChanged(old, value)) {
+        markNeedsPaint();
+      }
       return;
     }
     _rowsAnnounced = value.dataVersion != old.dataVersion;
@@ -668,6 +671,18 @@ class RenderMzSliver extends RenderMzSliverBase
     layoutDirty = true;
     spliceStart = -1;
     markNeedsLayout();
+  }
+
+  static bool _treeInfoChanged(
+    MzSliverChildDelegate old,
+    MzSliverChildDelegate next,
+  ) {
+    if (old.dataVersion != next.dataVersion) return true;
+    if (old is MzSliverChildBuilderDelegate &&
+        next is MzSliverChildBuilderDelegate) {
+      return !identical(old.treeInfoBuilder, next.treeInfoBuilder);
+    }
+    return false;
   }
 
   /// The spacing of section start [h] from [spacing], null for none.
@@ -3115,6 +3130,7 @@ class RenderMzSliver extends RenderMzSliverBase
           constraints.overlap > 0,
     );
     if (itemCount == 0 || !geometry!.visible) {
+      _treeGuides?.pauseForOffscreen();
       disposePaintLayers(clearSections: true);
     }
     _transition?.start();
@@ -3287,10 +3303,6 @@ class RenderMzSliver extends RenderMzSliverBase
         mainAxisPosition < geometry!.hitTestExtent &&
         crossAxisPosition >= 0.0 &&
         crossAxisPosition < constraints.crossAxisExtent) {
-      final hit = guides.hitTestAt(mainAxisPosition, crossAxisPosition);
-      if (hit != null) {
-        guides.addRailHitEntryIfNeeded(result, hit);
-      }
       final childHit =
           hitTestChildren(
             result,
@@ -3301,18 +3313,13 @@ class RenderMzSliver extends RenderMzSliverBase
             mainAxisPosition: mainAxisPosition,
             crossAxisPosition: crossAxisPosition,
           );
+      final hit = guides.hitTestAt(mainAxisPosition, crossAxisPosition);
+      var addedRail = false;
       if (hit != null) {
+        addedRail = guides.addRailHitEntryIfNeeded(result, hit);
         guides.addBodyHitEntry(result, hit);
-        result.add(
-          SliverHitTestEntry(
-            this,
-            mainAxisPosition: mainAxisPosition,
-            crossAxisPosition: crossAxisPosition,
-          ),
-        );
-        return true;
       }
-      if (childHit) {
+      if (childHit || addedRail) {
         result.add(
           SliverHitTestEntry(
             this,

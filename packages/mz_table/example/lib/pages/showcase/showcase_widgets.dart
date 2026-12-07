@@ -4,6 +4,7 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzDropEdge;
+import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 
 // ---- Design tokens ----------------------------------------------------------
@@ -382,7 +383,7 @@ class ShowcaseTheme extends StatelessWidget {
       data: theme,
       child: MzTableTheme.merge(
         data: MzTableThemeData(
-          tokens: MzTableTokens.fromMaterial(theme)
+          tokens: mzTableTokensFromMaterial(theme)
               .copyWith(density: ambient.density, icons: ambient.icons),
         ),
         child: DefaultTextStyle.merge(

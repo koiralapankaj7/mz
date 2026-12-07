@@ -1,6 +1,6 @@
-import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 
 const _red = Color(0xffff0000);
@@ -43,9 +43,9 @@ void main() {
       expect(tokens.copyWith(), tokens);
     });
 
-    test('fromColorScheme maps the scheme', () {
+    test('mzTableColorsFromColorScheme maps the scheme', () {
       final scheme = ColorScheme.fromSeed(seedColor: _blue);
-      final tokens = MzTableColors.fromColorScheme(scheme, success: _red);
+      final tokens = mzTableColorsFromColorScheme(scheme, success: _red);
       expect(tokens.primary, scheme.primary);
       expect(tokens.surface, scheme.surface);
       expect(tokens.outline, scheme.outlineVariant);
@@ -98,8 +98,8 @@ void main() {
 
     test('a lerp ends at its target and starts at its origin', () {
       // A theme animation (AnimatedTheme) ends on lerp(a, b, 1), not on b.
-      final dark = MzTableTokens.fromMaterial(ThemeData.dark());
-      final light = MzTableTokens.fromMaterial(ThemeData.light());
+      final dark = mzTableTokensFromMaterial(ThemeData.dark());
+      final light = mzTableTokensFromMaterial(ThemeData.light());
       expect(light.lerp(dark, 1), dark);
       expect(light.lerp(dark, 0), light);
       expect(light.lerp(dark, 1).hashCode, dark.hashCode);
@@ -187,106 +187,42 @@ void main() {
       }
     });
 
-    test('fromMaterial maps the theme and is cached per instance', () {
-      final theme = ThemeData(
-        colorSchemeSeed: _red,
-        visualDensity: VisualDensity.compact,
-      );
-      final tokens = MzTableTokens.fromMaterial(theme);
-      expect(tokens.colors.primary, theme.colorScheme.primary);
-      expect(tokens.typography.body, theme.textTheme.bodyMedium);
-      expect(tokens.density, MzTableDensity.compact);
-      expect(MzTableTokens.fromMaterial(theme), same(tokens));
-    });
-
-    test('fromCupertino maps a resolved theme', () {
-      const theme = CupertinoThemeData(
-        brightness: Brightness.dark,
-        primaryColor: _blue,
-      );
-      final tokens = MzTableTokens.fromCupertino(theme);
-      expect(tokens.colors.primary, _blue);
-      expect(
-        tokens.colors.error,
-        CupertinoColors.systemRed.darkHighContrastColor,
-      );
-      expect(
-        tokens.colors.success,
-        CupertinoColors.systemGreen.darkHighContrastColor,
-      );
-      expect(
-        tokens.colors.warning,
-        CupertinoColors.systemOrange.darkHighContrastColor,
-      );
-    });
-
-    testWidgets(
-      'fromCupertino meets WCAG AA contrast for error, success, and warning '
-      'in Light and Dark',
-      (tester) async {
-        double contrast(Color a, Color b) {
-          final la = a.computeLuminance();
-          final lb = b.computeLuminance();
-          return la > lb
-              ? (la + 0.05) / (lb + 0.05)
-              : (lb + 0.05) / (la + 0.05);
-        }
-
-        for (final brightness in Brightness.values) {
-          final tokens = await _resolve(
-            tester,
-            (child) => CupertinoApp(
-              theme: CupertinoThemeData(brightness: brightness),
-              home: child,
-            ),
-          );
-          final theme = MzTableThemeData.fromTokens(tokens);
-          final surface = tokens.colors.surface;
-          final selectedRow = Color.alphaBlend(
-            theme.rowDecorationFor(WidgetState.selected)!.color!,
-            surface,
-          );
-          final errorTextColor = theme.cellTheme.errorTextStyle!.color!;
-          final errorColor = theme.cellTheme.errorColor!;
-          final successColor = tokens.colors.success;
-          final warningColor = theme.cellTheme.warningColor!;
-
-          expect(
-            contrast(errorTextColor, surface),
-            greaterThanOrEqualTo(4.5),
-            reason: '$brightness errorTextStyle on surface >= 4.5:1',
-          );
-          expect(
-            contrast(errorColor, selectedRow),
-            greaterThanOrEqualTo(3.0),
-            reason: '$brightness errorColor on selectedRow >= 3.0:1',
-          );
-          expect(
-            contrast(successColor, surface),
-            greaterThanOrEqualTo(3.0),
-            reason: '$brightness success on surface >= 3.0:1',
-          );
-          expect(
-            contrast(warningColor, surface),
-            greaterThanOrEqualTo(3.0),
-            reason: '$brightness warningColor on surface >= 3.0:1',
-          );
-        }
+    test(
+      'mzTableTokensFromMaterial maps the theme and is cached per instance',
+      () {
+        final theme = ThemeData(
+          colorSchemeSeed: _red,
+          visualDensity: VisualDensity.compact,
+        );
+        final tokens = mzTableTokensFromMaterial(theme);
+        expect(tokens.colors.primary, theme.colorScheme.primary);
+        expect(tokens.typography.body, theme.textTheme.bodyMedium);
+        expect(tokens.density, MzTableDensity.compact);
+        expect(mzTableTokensFromMaterial(theme), same(tokens));
       },
     );
   });
 
   group('MzTableTokens resolution', () {
-    testWidgets('MzTableTheme(fromTokens) wins over the Material theme', (
+    testWidgets('MzTableTheme(fromTokens) wins over MzMaterialTableTheme', (
       tester,
     ) async {
       final data = await _resolve(
         tester,
         (child) => MaterialApp(
-          theme: ThemeData(extensions: const [MzTableTokens.fallbackDark]),
-          home: MzTableTheme(
-            data: MzTableThemeData.fromTokens(_custom),
-            child: child,
+          theme: ThemeData(
+            colorSchemeSeed: _blue,
+            extensions: const [
+              MzTableThemeExtension(
+                MzTableThemeData(tokens: MzTableTokens.fallbackDark),
+              ),
+            ],
+          ),
+          home: MzMaterialTableTheme(
+            child: MzTableTheme(
+              data: MzTableThemeData.fromTokens(_custom),
+              child: child,
+            ),
           ),
         ),
       );
@@ -320,36 +256,37 @@ void main() {
       expect(theme.rowHeight, 36);
     });
 
-    testWidgets('a Material theme extension comes next', (tester) async {
-      final data = await _resolve(
-        tester,
-        (child) => MaterialApp(
-          theme: ThemeData(extensions: [_custom]),
-          home: child,
-        ),
-      );
-      expect(data, _custom);
-    });
-
-    testWidgets('then tokens derived from the Material theme', (tester) async {
+    testWidgets('MzMaterialTableTheme derives tokens from Material ThemeData', (
+      tester,
+    ) async {
       final theme = ThemeData(colorSchemeSeed: _blue);
       final data = await _resolve(
         tester,
-        (child) => MaterialApp(theme: theme, home: child),
+        (child) => MaterialApp(
+          theme: theme,
+          home: MzMaterialTableTheme(child: child),
+        ),
       );
       expect(data.colors.primary, theme.colorScheme.primary);
     });
 
-    testWidgets('then tokens derived from a Cupertino theme', (tester) async {
-      final data = await _resolve(
-        tester,
-        (child) => CupertinoApp(
-          theme: const CupertinoThemeData(primaryColor: _red),
-          home: child,
-        ),
-      );
-      expect(data.colors.primary, _red);
-    });
+    testWidgets(
+      'MzMaterialTableTheme prefers MzTableThemeExtension tokens when set',
+      (tester) async {
+        final data = await _resolve(
+          tester,
+          (child) => MaterialApp(
+            theme: ThemeData(
+              extensions: [
+                MzTableThemeExtension(MzTableThemeData(tokens: _custom)),
+              ],
+            ),
+            home: MzMaterialTableTheme(child: child),
+          ),
+        );
+        expect(data, _custom);
+      },
+    );
 
     testWidgets('then the neutral fallback, dark under dark brightness', (
       tester,

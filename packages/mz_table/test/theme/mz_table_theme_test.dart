@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart' show MzTableThemeCache;
 
@@ -690,15 +691,16 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(home: SizedBox(width: 300, height: 300, child: _rows(2))),
+        MaterialApp(
+          home: MzMaterialTableTheme(
+            child: SizedBox(width: 300, height: 300, child: _rows(2)),
+          ),
+        ),
       );
-      // Without an app MzTableTheme, a cell's MzTableTokens.of finds the
-      // table's, resolved once from the Material theme, as Theme provides
-      // ThemeData.fallback without a MaterialApp.
       final cell = tester.element(find.text('a0'));
       expect(
         cell.dependOnInheritedWidgetOfExactType<MzTableTheme>()?.data.tokens,
-        MzTableTokens.fromMaterial(Theme.of(cell)),
+        mzTableTokensFromMaterial(Theme.of(cell)),
       );
     });
 
