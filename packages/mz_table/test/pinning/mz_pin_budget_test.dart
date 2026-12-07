@@ -11,8 +11,8 @@
 // compares by value, so it checks that the new budget resolves and that
 // an equal pinning is equal.
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/pinning/mz_pin_budget.dart'
     show mzPinnedGrowthRoom;

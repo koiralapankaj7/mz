@@ -3,9 +3,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/extension.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/mz_text_cache.dart';

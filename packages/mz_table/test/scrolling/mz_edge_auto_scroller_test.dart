@@ -6,8 +6,8 @@
 // cases (test/legacy/scrolling/mz_table_edge_scroll_test.dart).
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/scrolling/mz_edge_auto_scroller.dart';

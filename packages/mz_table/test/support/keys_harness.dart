@@ -5,11 +5,10 @@
 // range and clipboard reports it collects; and the taps and keys the tests
 // send.
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
-
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 
 import 'table_harness.dart';

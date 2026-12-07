@@ -43,7 +43,9 @@ const _gates = <String, (List<String>, int)>{
   // +130: native tree guide resolution, lazy hover/glow state, precomputed
   // activeGuideSpan, and MzTableScope wiring; +57: interaction sweep restart,
   // cached alwaysGlowWhen & toggleTheme.guideHighlight inheritance.
-  'table': (['table'], 2342),
+  // +121: 0.2.1 eager glow controller, offscreen visibility pause, bounded
+  // alwaysGlowWhen scan, paint-safe glow tick guard, precomputed hover span.
+  'table': (['table'], 2463),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -52,7 +54,9 @@ const _gates = <String, (List<String>, int)>{
   // +10: contrast-safe destructive swipe action foreground color.
   // +77: MzTreeNode isLastSibling/ancestorLines, MzTableTree.guides,
   // MzTreeGuideHoverState, and guide hover/cursor routing.
-  'rows': (['rows'], 4523),
+  // +30: 0.2.1 canonical mzResolvedTreeIndent, precomputed hover span, and
+  // MzTreeNode connectsToPrevious/connectsToNext thread topology.
+  'rows': (['rows'], 4553),
   // +51: RTL glyph mirroring, multiline centered sticky band paint, active-edit
   // fill-handle suppression, spanRows autoHeight skip, disabled hitsDataRow,
   // MzTipSlot strip state; -18: Dart 3.13 private named initializing formals;
@@ -74,7 +78,10 @@ const _gates = <String, (List<String>, int)>{
   // hit-testing/tapping, continuous content-space resting gradient, and
   // selective branch-only glow invalidation; +48: mirrored gradient bands,
   // custom gradientRect, lazy bit buffers & alwaysGlowWhen row glow.
-  'rendering': (['rendering'], 7304),
+  // +209: 0.2.1 dedicated guide Paint, ephemeral shader disposal, cell-local
+  // resting gradient cache, disclosure-first hits, depth-0 thread hits,
+  // variable-height span bounds, widget-cell toggle z-order, recolor path.
+  'rendering': (['rendering'], 7513),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -158,7 +165,10 @@ const _gates = <String, (List<String>, int)>{
   // +2: Cupertino high-contrast error & warning tokens.
   // +150: MzAnimatedTableTheme, MzTableThemeDataTween, and
   // MzTableToggleThemeData guide + guideHighlight theming & lerp (+15).
-  'theme + localizations': (['theme', 'localizations'], 2936),
+  // +98: 0.2.1 pure-widgets MzTableTokens (zero Material/Cupertino imports),
+  // null-safe MzTableThemeDataTween, smooth decoration/text lerp, layout-only
+  // equalsLayoutForRows + equalsPaintTextForRows.
+  'theme + localizations': (['theme', 'localizations'], 3034),
   // +20: Material filterInput slot wiring, RTL hint alignment, active
   // column-panel primary icon highlight, dimmed disabled pager icons.
   // +33: narrow-column clipping on set/boolean filter inputs & vertical
@@ -169,7 +179,10 @@ const _gates = <String, (List<String>, int)>{
   // +87: _MzScrollDismissMenuMixin on Material filter set & boolean menus;
   // direction-keyed InputDecorator for RTL hint alignment & layout safety;
   // +8: narrow-phone textScaler clamp on showDateRangePicker.
-  'material': (['material'], 1932),
+  // +41: 0.2.1 standard flutter/material.dart token adapters
+  // (mzTableTokensFromMaterial / mzTableColorsFromColorScheme /
+  // mzTableTypographyFromTextTheme) wired in MzMaterialTableTheme.
+  'material': (['material'], 1973),
 };
 
 /// Groups over their gate today, each with the decision it waits on and
@@ -233,7 +246,9 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-06: Native zero-widget tree & thread guides + MzAnimatedTableTheme
 // (+765 net code lines), interaction glow sweep, alwaysGlowWhen, lazy row
 // bit buffers & toggleTheme.guideHighlight theming (+120).
-const _libCap = 43405;
+// 2026-12-07: 0.2.1 tree-guide shader/lifecycle/hit-test hardening, zero-relayout
+// MzAnimatedTableTheme, pure-widgets core & standard flutter/material.dart (+496).
+const _libCap = 43901;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
@@ -353,7 +353,7 @@ void main() {
       MaterialApp(
         home: MzTableTheme(
           data: MzTableThemeData(
-            tokens: MzTableTokens.fromMaterial(ThemeData()),
+            tokens: mzTableTokensFromMaterial(ThemeData()),
           ),
           child: Material(
             child: RatingStarsEditor(

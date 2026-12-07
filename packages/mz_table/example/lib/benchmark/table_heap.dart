@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
 import 'package:mz_table/extension.dart' show MzTextCache;
 import 'package:mz_table/mz_table.dart';

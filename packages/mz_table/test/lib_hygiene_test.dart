@@ -166,10 +166,10 @@ const _allowed = <String, Map<String, Allowed>>{
           'shows, as the row reads its cells again on every build (A6)',
     ),
   },
-  'lib/src/theme/mz_table_tokens.dart': {
+  'lib/src/material/mz_material_table_slots.dart': {
     'Expando': (
       1,
-      'caches MzTableTokens.fromMaterial per ThemeData instance without '
+      'caches mzTableTokensFromMaterial per ThemeData instance without '
           'retaining disposed themes',
     ),
   },
@@ -331,11 +331,7 @@ void main() {
     ],
     allowed: _allowed,
     stored: _stored,
-    material: const {
-      'lib/material.dart',
-      'lib/src/material/',
-      'lib/src/theme/mz_table_tokens.dart',
-    },
+    material: const {'lib/material.dart', 'lib/src/material/'},
     patterns: const {
       // The row that shows a gone cursor row's focus is the keys' one rule,
       // asked as the rows paint (MzCursorRangeMarks.standInRow) and kept by

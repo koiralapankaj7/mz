@@ -400,7 +400,7 @@ sample row count.
 - [ ] `MzTableThemeDataTween`: no page
 - [x] `MzTableToggleThemeData`: showcase/showcase_widgets, theming/dark_mode_page, theming/table_theme_spec
 - [x] `MzTableTokens`: basics/playground_page, basics/quick_start_page, basics/row_states_page (+45)
-- [ ] `MzTableTypography`: no page
+- [x] `MzTableTypography`: shell/gallery_app
 - [ ] `MzTooltipBuilder`: no page
 
 ## package:mz_table/material.dart
@@ -413,6 +413,9 @@ sample row count.
 - [x] `MzTableMaterialContextMenu`: basics/playground_page, i18n/localization_page, menus/context_menu_page (+3)
 - [x] `MzTablePager`: data_loading/pagination_page, i18n/accessibility_page, i18n/localization_page (+1)
 - [x] `MzTableThemeExtension`: theming/dark_mode_page
+- [x] `mzTableColorsFromColorScheme`: theming/dark_mode_page
+- [x] `mzTableTokensFromMaterial`: shell/gallery_app, showcase/showcase_widgets, theming/dark_mode_page
+- [ ] `mzTableTypographyFromTextTheme`: no page
 
 ## package:mz_table/extension.dart
 

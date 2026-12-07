@@ -794,7 +794,7 @@ Topic guides:
   - Constructors: `MzChoicePickerDetails({required List<String> labels, required int? current, required void Function(int) onPicked})`
   - Properties: `List<String> get labels`, `int? get current`, `void Function(int) get onPicked`
 - **`MzTableColors`** (`class MzTableColors`)
-  - Constructors: `MzTableColors({required Color primary, required Color onPrimary, required Color surface, required Color onSurface, required Color surfaceVariant, required Color outline, required Color error, required Color success, required Color warning, required Color shadow, Color? selection, Color? hover, Color? focus})`; `MzTableColors.fromColorScheme(ColorScheme scheme, {Color? success, Color? warning})`; `MzTableColors.lerp(MzTableColors a, MzTableColors b, double t)`
+  - Constructors: `MzTableColors({required Color primary, required Color onPrimary, required Color surface, required Color onSurface, required Color surfaceVariant, required Color outline, required Color error, required Color success, required Color warning, required Color shadow, Color? selection, Color? hover, Color? focus})`; `MzTableColors.lerp(MzTableColors a, MzTableColors b, double t)`
   - Properties: `error`, `focus`, `hover`, `onPrimary`, `onSurface`, `outline`, `primary`, `selection`, `shadow`, `success`, `surface`, `surfaceVariant`, `warning`, `neutral`, `neutralDark`
   - Methods: `MzTableColors copyWith({Color? primary, Color? onPrimary, Color? surface, Color? onSurface, Color? surfaceVariant, Color? outline, Color? error, Color? success, Color? warning, Color? shadow, Color? selection, Color? hover, Color? focus})`
 - **`MzDatePickerDetails`** (`class MzDatePickerDetails`)
@@ -874,21 +874,24 @@ Topic guides:
   - Constructors: `MzTableToggleThemeData({double? indent, EdgeInsetsGeometry? labelPadding, Color? iconColor, double? iconSize, MzTreeGuides? guides, Color? guideColor, Color? guideHoverColor, Color? guideActiveColor, double? guideStrokeWidth, MzTreeGuideHighlight? guideHighlight})`
   - Properties: `Color? get iconColor`, `EdgeInsetsGeometry? get labelPadding`, `double? get iconSize`, `double? get indent`, `MzTreeGuides? get guides`, `Color? get guideColor`, `Color? get guideHoverColor`, `Color? get guideActiveColor`, `double? get guideStrokeWidth`, `MzTreeGuideHighlight? get guideHighlight`
   - Methods: `MzTableToggleThemeData copyWith({double? indent, EdgeInsetsGeometry? labelPadding, Color? iconColor, double? iconSize, MzTreeGuides? guides, Color? guideColor, Color? guideHoverColor, Color? guideActiveColor, double? guideStrokeWidth, MzTreeGuideHighlight? guideHighlight})`; `MzTableToggleThemeData lerp(MzTableToggleThemeData a, MzTableToggleThemeData b, double t)`; `MzTableToggleThemeData merge(MzTableToggleThemeData? other)`
-- **`MzTableTokens`** (`class MzTableTokens extends ThemeExtension<MzTableTokens>`)
-  - Constructors: `MzTableTokens({MzTableColors colors = MzTableColors.neutral, MzTableTypography typography = const MzTableTypography(), double spacing = 4, MzTableDensity density = MzTableDensity.standard, MzTableRadii radii = const MzTableRadii(), MzTableMotion motion = const MzTableMotion(), MzTableIcons icons = const MzTableIcons()})`; `MzTableTokens.fromCupertino(CupertinoThemeData theme)`; `MzTableTokens.fromMaterial(ThemeData theme)`
+- **`MzTableTokens`** (`class MzTableTokens`)
+  - Constructors: `MzTableTokens({MzTableColors colors = MzTableColors.neutral, MzTableTypography typography = const MzTableTypography(), double spacing = 4, MzTableDensity density = MzTableDensity.standard, MzTableRadii radii = const MzTableRadii(), MzTableMotion motion = const MzTableMotion(), MzTableIcons icons = const MzTableIcons()})`
   - Properties: `MzTableColors get colors`, `MzTableDensity get density`, `MzTableIcons get icons`, `MzTableMotion get motion`, `MzTableRadii get radii`, `MzTableTokens get fallback`, `MzTableTokens get fallbackDark`, `MzTableTypography get typography`, `double get spacing`
   - Methods: `MzTableTokens of(BuildContext context)`; `MzTableTokens? maybeOf(BuildContext context)`; `MzTableTokens copyWith({MzTableColors? colors, MzTableTypography? typography, double? spacing, MzTableDensity? density, MzTableRadii? radii, MzTableMotion? motion, MzTableIcons? icons})`; `MzTableTokens lerp(MzTableTokens? other, double t)`
 - **`MzTooltipBuilder`** (`typedef`): `typedef MzTooltipBuilder = Widget Function(BuildContext, String)`
 - **`MzTableTypography`** (`class MzTableTypography`)
-  - Constructors: `MzTableTypography({TextStyle? body, TextStyle? label, TextStyle? caption})`; `MzTableTypography.fromTextTheme(TextTheme theme)`; `MzTableTypography.lerp(MzTableTypography a, MzTableTypography b, double t)`
+  - Constructors: `MzTableTypography({TextStyle? body, TextStyle? label, TextStyle? caption})`; `MzTableTypography.lerp(MzTableTypography a, MzTableTypography b, double t)`
   - Properties: `TextStyle? get body`, `TextStyle? get caption`, `TextStyle? get label`
   - Methods: `MzTableTypography copyWith({TextStyle? body, TextStyle? label, TextStyle? caption})`
 
 ---
 
-## Material Defaults (`package:mz_table/material.dart`) (6)
+## Material Defaults (`package:mz_table/material.dart`) (9)
 
 - **`MzCellEditorDecorationBuilder`** (`typedef`): `typedef MzCellEditorDecorationBuilder = InputDecoration Function(BuildContext, MzCellEditorKind, InputDecoration)`
+- **`mzTableColorsFromColorScheme`** (`MzTableColors mzTableColorsFromColorScheme(ColorScheme scheme, {Color? success, Color? warning})`)
+- **`mzTableTokensFromMaterial`** (`MzTableTokens mzTableTokensFromMaterial(ThemeData theme)`)
+- **`mzTableTypographyFromTextTheme`** (`MzTableTypography mzTableTypographyFromTextTheme(TextTheme theme)`)
 - **`MzMaterialTableSlots`** (`abstract final class MzMaterialTableSlots`)
   - Methods: `Future<DateTime?> showDatePicker(BuildContext context, MzDatePickerDetails details)`; `Future<void> showFilterBox(BuildContext context, MzColumnFilterField field)`; `Future<void> showFilterDialog(BuildContext context, MzColumnFilterDetails details)`; `Future<void> showSideSheet(BuildContext context, MzSideSheetDetails details)`; `Widget checkbox(BuildContext context, bool value, void Function(bool?)? onChanged)`; `Widget choicePicker(BuildContext context, MzChoicePickerDetails details)`; `Widget columnChooser(BuildContext context, MzColumnPanelDetails details)`; `Widget columnMenu(BuildContext context, MzColumnMenuDetails details)`; `Widget columnPanel(BuildContext context, MzColumnPanelDetails details)`; `Widget decoratedEditors({required InputDecoration Function(BuildContext, MzCellEditorKind, InputDecoration) decorationBuilder, required Widget child})`; `Widget editorBox(BuildContext context, MzCellEditorBoxDetails details)`; `Widget filterBox(BuildContext context, MzFilterBoxDetails details)`; `Widget groupChip(BuildContext context, MzGroupChipDetails details)`; `Widget scrollbar(BuildContext context, MzScrollbarDetails details)`; `Widget tooltip(BuildContext context, String message)`; `Widget? filterInput(BuildContext context, MzColumnFilterField field)`
 - **`MzMaterialTableTheme`** (`class MzMaterialTableTheme extends StatelessWidget`)

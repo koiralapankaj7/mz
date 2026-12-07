@@ -569,8 +569,23 @@ class _MzSliverTableState extends State<MzSliverTable>
   int? _lastGuideHoverLevel;
   int? _lastGuideActiveIndex;
   int? _lastGuideActiveLevel;
-  int? _lastGuideHighlightHash;
+  Duration? _lastGuideDuration;
+  bool _lastGuideRepeat = false;
+  bool _lastGuideTraceHover = false;
+  bool _lastGuideTraceActive = false;
+  int _lastGuideEffect = -1;
+  int _lastGuideDirection = -1;
+  int? _lastGuideGlowColor;
+  double _lastGuideBlur = -1;
+  double _lastGuidePulse = -1;
+  bool _guideGlowRepeating = false;
+  bool _suppressingGuideGlowTick = false;
+  bool _guideVisible = true;
   bool _hasCondGuideGlow = false;
+
+  static const Color _kDefaultGuideColor = Color(0x33000000);
+  static const double _kDefaultGuideStrokeWidth = 1.5;
+  static const int _kMaxCondGlowScan = 256;
 
   MzTreeGuides? _resolvedTreeGuides(MzTableThemeData resolvedTheme) {
     final tree = widget.tree;
@@ -578,25 +593,22 @@ class _MzSliverTableState extends State<MzSliverTable>
     final raw = tree.guides ?? resolvedTheme.toggleTheme.guides;
     if (raw == null) return null;
     final toggle = resolvedTheme.toggleTheme;
-    final safeIndent = tree.indent.isFinite && tree.indent > 0
-        ? tree.indent
-        : (toggle.indent != null &&
-                  toggle.indent!.isFinite &&
-                  toggle.indent! > 0
-              ? toggle.indent!
-              : kMzTreeIndent);
+    final safeIndent = mzResolvedTreeIndent(tree, resolvedTheme);
+    final fromTheme = tree.guides == null;
     final resolvedColor =
-        raw.color == const Color(0x33000000) && toggle.guideColor != null
+        fromTheme &&
+            raw.color == _kDefaultGuideColor &&
+            toggle.guideColor != null
         ? toggle.guideColor!
         : raw.color;
     final resolvedStroke =
-        tree.guides == null &&
-            raw.strokeWidth == 1.5 &&
+        fromTheme &&
+            raw.strokeWidth == _kDefaultGuideStrokeWidth &&
             toggle.guideStrokeWidth != null
         ? toggle.guideStrokeWidth!
         : raw.strokeWidth;
     return raw.copyWith(
-      indent: raw.indent ?? safeIndent,
+      indent: safeIndent,
       color: resolvedColor,
       hoverColor: raw.hoverColor ?? toggle.guideHoverColor,
       activeColor: raw.activeColor ?? toggle.guideActiveColor,
@@ -605,8 +617,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     );
   }
 
-  (int, int)? _computeActiveGuideSpan(MzTreeGuides? guides) {
-    final target = guides?.activeIndex;
+  (int, int)? _computeGuideSpan(MzTreeGuides? guides, int? target, int? level) {
     if (guides == null || target == null) return null;
     final count = widget.delegate.rowCount;
     if (target < 0 || target >= count) return null;
@@ -617,7 +628,7 @@ class _MzSliverTableState extends State<MzSliverTable>
       rangeEnd: target,
       treeInfoAt: (i) => widget.delegate.treeAt(i)?.toTreeItemInfo(),
       targetIndex: target,
-      targetLevel: guides.activeLevel,
+      targetLevel: level,
       style: guides.style,
       outBits: scratch,
     );
@@ -626,7 +637,7 @@ class _MzSliverTableState extends State<MzSliverTable>
   bool _scanConditionalGuideGlow(MzTreeGuideHighlight hl) {
     final pred = hl.alwaysGlowWhen;
     if (pred == null) return false;
-    final count = widget.delegate.rowCount;
+    final count = math.min(widget.delegate.rowCount, _kMaxCondGlowScan);
     for (var i = 0; i < count; i++) {
       final info = widget.delegate.treeAt(i)?.toTreeItemInfo();
       if (info != null && pred(i, info)) return true;
@@ -634,16 +645,52 @@ class _MzSliverTableState extends State<MzSliverTable>
     return false;
   }
 
+  bool _isSuppressingGuideGlowTick() => _suppressingGuideGlowTick;
+
+  void _onConditionalGuideGlowSeen() {
+    if (!mounted || !_guideVisible || _hasCondGuideGlow) return;
+    _hasCondGuideGlow = true;
+    final ctrl = _guideGlow;
+    if (ctrl != null && !_guideGlowRepeating) {
+      _guideGlowRepeating = true;
+      _suppressingGuideGlowTick = true;
+      try {
+        ctrl.repeat();
+      } finally {
+        _suppressingGuideGlowTick = false;
+      }
+    }
+  }
+
+  @override
+  void onSliverVisibilityChanged({required bool visible}) {
+    if (_guideVisible == visible) return;
+    _guideVisible = visible;
+    if (!visible) {
+      _guideGlow?.stop();
+      _guideGlowRepeating = false;
+      return;
+    }
+    if (mounted) _syncGuideGlow(_resolvedTreeGuides(theme));
+  }
+
   void _onGuideHoverChanged() {
     if (!mounted) return;
-    _syncGuideGlow(_resolvedTreeGuides(theme));
+    final guides = _resolvedTreeGuides(theme);
+    if (_guideHover case final gh?) {
+      gh.span = _computeGuideSpan(guides, gh.index, gh.level);
+    }
+    _syncGuideGlow(guides);
   }
 
   void _syncGuideGlow(MzTreeGuides? guides, {bool rescan = false}) {
     if (guides == null || !guides.needsPointerHitTesting) {
-      _guideHover?.removeListener(_onGuideHoverChanged);
-      _guideHover?.dispose();
-      _guideHover = null;
+      if (_guideHover case final gh?) {
+        gh
+          ..removeListener(_onGuideHoverChanged)
+          ..dispose();
+        _guideHover = null;
+      }
     } else {
       (_guideHover ??= MzTreeGuideHoverState())
         ..removeListener(_onGuideHoverChanged)
@@ -663,53 +710,91 @@ class _MzSliverTableState extends State<MzSliverTable>
         (activeIdx != _lastGuideActiveIndex ||
             activeLvl != _lastGuideActiveLevel) &&
         activeIdx != null;
-    final hlHash = hl?.hashCode;
-    final hlChanged = hlHash != _lastGuideHighlightHash;
+    final nextDuration = hl?.duration;
+    final nextRepeat = hl?.repeat ?? false;
+    final nextTraceHover = hl?.traceOnHover ?? false;
+    final nextTraceActive = hl?.traceOnActive ?? false;
+    final nextEffect = hl?.effect.index ?? -1;
+    final nextDirection = hl?.direction.index ?? -1;
+    final nextGlowColor = hl?.glowColor?.toARGB32();
+    final nextBlur = hl?.blurRadius ?? -1;
+    final nextPulse = hl?.pulseLength ?? -1;
+    final hlChanged =
+        nextDuration != _lastGuideDuration ||
+        nextRepeat != _lastGuideRepeat ||
+        nextTraceHover != _lastGuideTraceHover ||
+        nextTraceActive != _lastGuideTraceActive ||
+        nextEffect != _lastGuideEffect ||
+        nextDirection != _lastGuideDirection ||
+        nextGlowColor != _lastGuideGlowColor ||
+        nextBlur != _lastGuideBlur ||
+        nextPulse != _lastGuidePulse;
     _lastGuideHoverIndex = hoverIdx;
     _lastGuideHoverLevel = hoverLvl;
     _lastGuideActiveIndex = activeIdx;
     _lastGuideActiveLevel = activeLvl;
-    _lastGuideHighlightHash = hlHash;
+    _lastGuideDuration = nextDuration;
+    _lastGuideRepeat = nextRepeat;
+    _lastGuideTraceHover = nextTraceHover;
+    _lastGuideTraceActive = nextTraceActive;
+    _lastGuideEffect = nextEffect;
+    _lastGuideDirection = nextDirection;
+    _lastGuideGlowColor = nextGlowColor;
+    _lastGuideBlur = nextBlur;
+    _lastGuidePulse = nextPulse;
 
-    if (rescan) {
-      _hasCondGuideGlow =
-          hl != null &&
-          hl.duration > Duration.zero &&
-          _scanConditionalGuideGlow(hl);
-    }
-    final hasAlways =
-        hl != null && hl.duration > Duration.zero && _hasCondGuideGlow;
-    final hasInteraction =
-        hl != null &&
-        hl.duration > Duration.zero &&
-        ((hl.traceOnHover && hoverIdx != null) ||
-            (hl.traceOnActive && activeIdx != null));
-    if (!hasAlways && !hasInteraction) {
-      if (_guideGlow case final ctrl?) {
-        if (hl == null || hl.duration <= Duration.zero) {
-          ctrl.dispose();
-          _guideGlow = null;
-        } else {
-          ctrl.stop();
-        }
-      }
+    if (hl == null || hl.duration <= Duration.zero) {
+      _hasCondGuideGlow = false;
+      _guideGlowRepeating = false;
+      _guideGlow?.dispose();
+      _guideGlow = null;
       return;
     }
+
+    // Allocate the controller eagerly whenever highlight is configured (stopped
+    // while idle) so MzTableScope always holds a live Animation<double> and
+    // hover-triggered glow animates immediately on the first hover with zero
+    // widget rebuilds.
     var ctrl = _guideGlow;
-    final needsRestart = ctrl == null || ctrl.duration != hl.duration;
+    final durationChanged = ctrl == null || ctrl.duration != hl.duration;
     if (ctrl == null) {
       ctrl = _guideGlow = AnimationController(
         vsync: this,
         duration: hl.duration,
       );
+      _guideGlowRepeating = false;
     } else if (ctrl.duration != hl.duration) {
       ctrl.duration = hl.duration;
     }
+
+    if (rescan) {
+      _hasCondGuideGlow = _scanConditionalGuideGlow(hl);
+    }
+    if (!_guideVisible) {
+      ctrl.stop();
+      _guideGlowRepeating = false;
+      return;
+    }
+    final hasAlways = _hasCondGuideGlow;
+    final hasInteraction =
+        (hl.traceOnHover && hoverIdx != null) ||
+        (hl.traceOnActive && activeIdx != null);
+    if (!hasAlways && !hasInteraction) {
+      ctrl.stop();
+      _guideGlowRepeating = false;
+      return;
+    }
     if (hl.repeat || hasAlways) {
-      if (!ctrl.isAnimating || needsRestart) ctrl.repeat();
+      if (!ctrl.isAnimating || !_guideGlowRepeating || durationChanged) {
+        _guideGlowRepeating = true;
+        ctrl.repeat();
+      }
     } else {
+      final wasRepeating = _guideGlowRepeating;
+      _guideGlowRepeating = false;
       final restartSweep =
-          needsRestart ||
+          wasRepeating ||
+          durationChanged ||
           hlChanged ||
           (hl.traceOnHover && hoverChanged) ||
           (hl.traceOnActive && activeChanged);
@@ -1145,6 +1230,21 @@ class _MzSliverTableState extends State<MzSliverTable>
     _takeController();
     resolveColumnPlan();
     if (_swipeScroll != null) _syncSwipeScroll();
+    _syncGuideGlow(_resolvedTreeGuides(theme), rescan: true);
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _guideVisible = true;
+    _syncGuideGlow(_resolvedTreeGuides(theme), rescan: true);
+  }
+
+  @override
+  void deactivate() {
+    _guideGlow?.stop();
+    _guideGlowRepeating = false;
+    super.deactivate();
   }
 
   @override
@@ -1181,6 +1281,17 @@ class _MzSliverTableState extends State<MzSliverTable>
           mzDebugCheckRowKeys(delegate, _followsData(widget)),
       'a table whose features follow data has row keys',
     );
+    final guides = _resolvedTreeGuides(theme);
+    if (_guideHover case final gh?) {
+      if (gh.index case final hi? when hi >= delegate.rowCount) {
+        if (gh.setHover(null, null)) {
+          guides?.onGuideHover?.call(null, null);
+        }
+      } else {
+        gh.span = _computeGuideSpan(guides, gh.index, gh.level);
+      }
+    }
+    _syncGuideGlow(guides, rescan: true);
   }
 
   /// The table that [table] makes, when one of its features follows its
@@ -1448,6 +1559,17 @@ class _MzSliverTableState extends State<MzSliverTable>
       _controller?.existingDraft,
       () => _screenStateFollows(rows: true, columns: false),
     );
+    final guides = _resolvedTreeGuides(theme);
+    if (_guideHover case final gh?) {
+      if (gh.index case final hi? when hi >= widget.delegate.rowCount) {
+        if (gh.setHover(null, null)) {
+          guides?.onGuideHover?.call(null, null);
+        }
+      } else {
+        gh.span = _computeGuideSpan(guides, gh.index, gh.level);
+      }
+    }
+    _syncGuideGlow(guides, rescan: true);
   });
 
   // ---- Derived values (R12) ------------------------------------------------
@@ -1847,8 +1969,11 @@ class _MzSliverTableState extends State<MzSliverTable>
         ? outerTheme!
         : (outerTheme ?? const MzTableThemeData()).copyWith(tokens: tokens);
     final treeGuides = _resolvedTreeGuides(theme);
-    _syncGuideGlow(treeGuides, rescan: true);
-    final activeGuideSpan = _computeActiveGuideSpan(treeGuides);
+    final activeGuideSpan = _computeGuideSpan(
+      treeGuides,
+      treeGuides?.activeIndex,
+      treeGuides?.activeLevel,
+    );
     return MzTableTheme(
       data: scopedTheme,
       child: MzTableLocalizations.scope(
@@ -1858,6 +1983,12 @@ class _MzSliverTableState extends State<MzSliverTable>
           treeGuideHover: _guideHover,
           treeGuideGlow: _guideGlow,
           activeGuideSpan: activeGuideSpan,
+          onConditionalGuideGlow: _guideGlow != null
+              ? _onConditionalGuideGlowSeen
+              : null,
+          isSuppressingGuideGlowTick: _guideGlow != null
+              ? _isSuppressingGuideGlowTick
+              : null,
           cursorMarks: hasMarks
               ? MzCursorRangeMarks(
                   cursor: controller.cursor,

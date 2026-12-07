@@ -4,8 +4,8 @@
 // make are pinned by columns/mz_column_reordering_test.
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/header/mz_header_drag.dart';
 

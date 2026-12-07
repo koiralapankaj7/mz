@@ -1,9 +1,9 @@
 import 'dart:ui' show Tristate;
 
+import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart' show mzStandInRow;
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
@@ -13,8 +13,8 @@ import '../support/action_cost_budgets.dart' show ActionKeys;
 import '../support/action_table.dart' show MatrixRows;
 import '../support/counting_delegate.dart';
 import '../support/edit_harness.dart';
-import '../support/keys_table.dart' hide tapCell;
 import '../support/keys_table.dart' as kt show tapCell;
+import '../support/keys_table.dart' hide tapCell;
 import '../support/perf_harness.dart';
 import '../support/selection_harness.dart';
 import '../support/semantics.dart';

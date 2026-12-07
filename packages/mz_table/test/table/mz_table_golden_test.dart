@@ -14,9 +14,9 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 
@@ -184,9 +184,12 @@ Future<void> _pump(
           child: Directionality(
             textDirection: direction,
             child: Scaffold(
-              body: theme == null
-                  ? table
-                  : MzTableTheme(data: theme, child: table),
+              body: MzTableTheme(
+                data: (theme ?? const MzTableThemeData()).copyWith(
+                  tokens: mzTableTokensFromMaterial(Theme.of(context)),
+                ),
+                child: table,
+              ),
             ),
           ),
         ),
@@ -581,7 +584,7 @@ void main() {
     ];
     await _pumpScene(
       tester,
-      MzTableTheme(
+      MzTableTheme.merge(
         data: const MzTableThemeData(
           scrollbars: MzTableScrollbars(
             horizontalPlacement: MzScrollbarPlacement.outside,
@@ -633,8 +636,15 @@ Future<void> _pumpScene(WidgetTester tester, Widget child) async {
         colorSchemeSeed: const Color(0xFF1565C0),
         fontFamily: 'Roboto',
       ),
-      home: Scaffold(
-        body: KeyedSubtree(key: _sceneKey, child: child),
+      home: Builder(
+        builder: (context) => MzTableTheme(
+          data: MzTableThemeData(
+            tokens: mzTableTokensFromMaterial(Theme.of(context)),
+          ),
+          child: Scaffold(
+            body: KeyedSubtree(key: _sceneKey, child: child),
+          ),
+        ),
       ),
     ),
   );

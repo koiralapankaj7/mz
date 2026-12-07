@@ -4,8 +4,8 @@
 // [MatrixRows]) and runs the matrix on them ([matrixTarget]), as
 // legacy/support/action_cost_budgets.dart does for the legacy table.
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';

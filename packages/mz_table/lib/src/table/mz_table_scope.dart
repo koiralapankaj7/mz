@@ -95,6 +95,8 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
     this.treeGuideHover,
     this.treeGuideGlow,
     this.activeGuideSpan,
+    this.onConditionalGuideGlow,
+    this.isSuppressingGuideGlowTick,
     super.key,
   });
 
@@ -187,6 +189,14 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
   /// in O(1).
   final (int, int)? activeGuideSpan;
 
+  /// Invoked when a visible row matches `alwaysGlowWhen` while the shared
+  /// glow animation is paused.
+  final VoidCallback? onConditionalGuideGlow;
+
+  /// Whether `_guideGlow` is currently starting from within a row paint pass
+  /// (suppresses synchronous `markNeedsPaint()` during paint).
+  final bool Function()? isSuppressingGuideGlowTick;
+
   /// The scope of the table around [context], read as the user acts: the
   /// current one, with no dependency (an event handler builds nothing),
   /// as `Actions.invoke` finds its `Actions` without depending on it.
@@ -237,6 +247,8 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
       treeGuideHover: s.treeGuideHover,
       treeGuideGlow: s.treeGuideGlow,
       activeGuideSpan: s.activeGuideSpan,
+      onConditionalGuideGlow: s.onConditionalGuideGlow,
+      isSuppressingGuideGlowTick: s.isSuppressingGuideGlowTick,
       child: child,
     );
   }

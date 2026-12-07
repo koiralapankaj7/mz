@@ -1,8 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderCustomPaint;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/material/mz_material_table_slots.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart'
@@ -928,6 +930,63 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Dark tip'), findsOneWidget);
         expect(find.text('Off'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'MzMaterialTableTheme works with standard flutter/material.dart '
+      'MaterialApp, derives tokens, and opens filter dialog cleanly',
+      (tester) async {
+        const seed = Color(0xff0f766e);
+        final appTheme = ThemeData(colorSchemeSeed: seed);
+        late MzTableTokens resolvedTokens;
+        late BuildContext capturedContext;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: appTheme,
+            builder: MzMaterialTableTheme.builder,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  capturedContext = context;
+                  resolvedTokens = MzTableTokens.of(context);
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(resolvedTokens.colors.primary, appTheme.colorScheme.primary);
+        expect(
+          resolvedTokens,
+          mzTableTokensFromMaterial(Theme.of(capturedContext)),
+        );
+
+        // Open the Material filter dialog (contains InkWell/Material widgets)
+        // under standard flutter/material.dart Scaffold without throwing.
+        unawaited(
+          MzMaterialTableSlots.showFilterDialog(
+            capturedContext,
+            MzColumnFilterDetails(
+              column: _columns.first,
+              title: 'Filter A',
+              query: '',
+              values: const ['Alpha', 'Beta'],
+              checked: const <Object?>{},
+              format: (v) => '$v',
+              onChanged: (_) {},
+              counts: const {'Alpha': 2, 'Beta': 1},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Alpha'), findsOneWidget);
+        expect(find.text('Beta'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        Navigator.of(capturedContext).pop();
+        await tester.pumpAndSettle();
       },
     );
   });

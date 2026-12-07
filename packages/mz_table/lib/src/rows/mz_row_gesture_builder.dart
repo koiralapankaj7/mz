@@ -605,6 +605,9 @@ class MzRowGestureBuilder
         when guides.needsPointerHitTesting) {
       final shape = shapeOf(row);
       final box = shape?.row;
+      // Returns the rail column index when over a guide rail, or null when
+      // hovering the row body; passing (index, null) matches mz_slivers so
+      // hovering anywhere on a row traces its branch to root.
       final level = shape != null && box is RenderMzTableRow
           ? box.hitTestGuideLevel(e.localPosition - shape.rowOffset)
           : null;

@@ -1,8 +1,8 @@
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/header/mz_header_cell.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart'

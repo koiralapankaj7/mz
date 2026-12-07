@@ -3,9 +3,9 @@
 // edges, the focused cell, and a row repaints only when its part of them
 // changed, so a cursor move repaints two rows.
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/rendering/mz_cursor_range_marks.dart';

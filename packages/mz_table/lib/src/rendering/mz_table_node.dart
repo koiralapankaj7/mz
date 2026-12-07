@@ -206,7 +206,12 @@ class MzTableNode
     this.columnDropIndicator,
     this.columnDropColor,
     this.displaceColumns = true,
+    this.onVisibilityChanged,
   });
+
+  /// Called when the table sliver transitions between visible
+  /// (`paintExtent > 0`) and offscreen (`paintExtent == 0` or detached).
+  final ValueChanged<bool>? onVisibilityChanged;
 
   /// Vertical alignment of unified multi-row merged cell content painted by
   /// [RenderMzTableNode], or null when per-row painting handles it (`top` or
@@ -631,10 +636,16 @@ class RenderMzTableNode extends RenderSliver
     _bindAll(add: true);
   }
 
+  bool _wasVisible = true;
+
   @override
   void detach() {
     _bindAll(add: false);
     _wrappers.clear();
+    if (_wasVisible) {
+      _wasVisible = false;
+      _w.onVisibilityChanged?.call(false);
+    }
     super.detach();
   }
 
@@ -680,6 +691,11 @@ class RenderMzTableNode extends RenderSliver
       if (geometry!.scrollOffsetCorrection != null) return;
     }
     final extent = geometry!.paintExtent;
+    final visible = extent > 0 && geometry!.visible;
+    if (visible != _wasVisible) {
+      _wasVisible = visible;
+      _w.onVisibilityChanged?.call(visible);
+    }
     Size boxSize(double main) => constraints.axis == .vertical
         ? Size(constraints.crossAxisExtent, main)
         : Size(main, constraints.crossAxisExtent);
@@ -1478,6 +1494,10 @@ mixin MzTableNodeBuilder
   /// Height of the pinned footer and trailing rows below scrolling body rows.
   double get trailingPinnedExtent;
 
+  /// Called when the table sliver enters or leaves the visible viewport.
+  @protected
+  void onSliverVisibilityChanged({required bool visible}) {}
+
   /// The table's one sliver around its rows: the table node, the
   /// sideways positions' dimensions and pointer input, and the overlay
   /// layer: the keys' box over the visible part (the focus node,
@@ -1522,6 +1542,8 @@ mixin MzTableNodeBuilder
         columnDropIndicator: widget.columnReordering?.dropIndicator,
         columnDropColor: MzTableTokens.of(context).colors.primary,
         displaceColumns: widget.columnReordering?.displaceColumns ?? true,
+        onVisibilityChanged: (visible) =>
+            onSliverVisibilityChanged(visible: visible),
         label: () => rowWords.tableSummary!(
           widget.delegate.rowCount,
           columnPlan.leaves.length,

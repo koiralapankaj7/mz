@@ -1,5 +1,4 @@
-import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
@@ -41,7 +40,7 @@ class _DarkModePageState extends State<DarkModePage> {
   bool _tableExtension = true;
 
   /// Material themes by brand and brightness, so their tokens (cached per
-  /// ThemeData by [MzTableTokens.fromMaterial]) stay identical between
+  /// ThemeData by [mzTableTokensFromMaterial]) stay identical between
   /// builds.
   final Map<(Color, Brightness), ThemeData> _themes = {};
 
@@ -55,7 +54,7 @@ class _DarkModePageState extends State<DarkModePage> {
   /// colours from the theme's own tokens, so [MzTableThemeData.lerp]
   /// interpolates them while [AnimatedTheme] runs.
   static MzTableThemeData _extensionOf(ThemeData theme) {
-    final colors = MzTableColors.fromColorScheme(theme.colorScheme);
+    final colors = mzTableColorsFromColorScheme(theme.colorScheme);
     return MzTableThemeData(
       color: colors.surface,
       headerTheme: MzTableRowThemeData(
@@ -78,10 +77,9 @@ class _DarkModePageState extends State<DarkModePage> {
       child: Builder(
         builder: (context) {
           final tokens = switch (_source) {
-            _Source.material => MzTableTokens.fromMaterial(theme),
-            _Source.cupertino => MzTableTokens.fromCupertino(
-              CupertinoThemeData(brightness: brightness).resolveFrom(context),
-            ),
+            _Source.material => mzTableTokensFromMaterial(theme),
+            _Source.cupertino =>
+              dark ? MzTableTokens.fallbackDark : MzTableTokens.fallback,
             _Source.neutral =>
               dark ? MzTableTokens.fallbackDark : MzTableTokens.fallback,
           }.copyWith(density: settings.density, icons: settings.icons);
@@ -131,7 +129,7 @@ class _DarkModePageState extends State<DarkModePage> {
           // (the app-root MzTableTheme would otherwise win over it).
           final theme = Theme.of(context);
           final extension = theme.extension<MzTableThemeExtension>()?.data;
-          final tokens = MzTableTokens.fromMaterial(theme)
+          final tokens = mzTableTokensFromMaterial(theme)
               .copyWith(density: settings.density, icons: settings.icons);
           return MzTableTheme(
             data: settings

@@ -164,11 +164,9 @@ void main() {
     for (final root in [
       'lib',
       ..._packageRoots(const {
-        'cupertino_ui',
         'flutter',
         'flutter_test',
         'listen',
-        'material_ui',
         'mz_slivers',
         'sky_engine',
       }),

@@ -84,6 +84,55 @@ final class MzRowText {
     ..columnStyle = columnStyleOf(cell)
     ..enabled = row.cellEnabled(cell);
 
+  /// Re-colors already laid-out painted cells when only paint-only theme
+  /// properties (e.g. text or toggle icon colors during `MzAnimatedTableTheme`
+  /// transitions) changed while layout geometry stayed identical.
+  void recolor(
+    List<MzRowCell> cells,
+    TextStyle rowText,
+    Set<WidgetState> states,
+  ) {
+    for (final cell in cells) {
+      restyle(cell);
+      if (cell.minimized || cell.child != null) continue;
+      final style = widgetTextStyle(cell, rowText, states);
+      if (cell.text != null &&
+          cell.content != null &&
+          style != cell.textStyle) {
+        final next = _textIn(
+          cell,
+          cell.content!,
+          style,
+          cell.width,
+          cell.room,
+          store: true,
+          hasIcon: cell.icon != null,
+        );
+        cell.text?.paragraph.release();
+        cell.restyled?.$2.paragraph.release();
+        cell
+          ..restyled = null
+          ..textStyle = style
+          ..text = next;
+      }
+      if (cell.toggle != null && row.disclosesIn(cell)) {
+        cell.toggle?.release();
+        cell.toggle = null;
+        layoutToggle(cell, style);
+      }
+      if (cell.icon != null && row.role == .data) {
+        if (row.markKey case final key?
+            when row.marks!.markedColumns.contains(cell.column.id)) {
+          if (row.marks!.iconAt(key, cell.column.id) case final ic?) {
+            cell.icon?.release();
+            cell.icon = null;
+            layoutIcon(cell, ic, style, cell.width);
+          }
+        }
+      }
+    }
+  }
+
   /// The style of [cell] in this row: the column's (or the theme's), the
   /// app's for the column, then the row's own format. A band cell takes
   /// the style of the column it starts at, and in spanned bands a group

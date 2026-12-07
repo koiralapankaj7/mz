@@ -3,7 +3,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/src/columns/mz_column_menu.dart' show mzPlaceMenu;
 import 'package:mz_table/src/context_menu/mz_table_context_menu.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';

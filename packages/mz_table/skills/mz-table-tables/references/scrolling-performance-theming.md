@@ -161,14 +161,17 @@ Widget buildSyncedTables(
 Look resolves most-specific first: widget parameter (`MzTable.style`,
 `MzColumn.cellStyle`, `MzColumn.headerStyle`) -> nearest `MzTableTheme`
 (`MzTableTheme.merge` layers over ambient) -> `MzTableThemeData.fromTokens`
-derived from `MzTableTokens` (via `MzTableThemeData.tokens`, Material
-`ThemeExtension`, or ambient Material/Cupertino theme).
+derived from `MzTableTokens` (via `MzTableThemeData.tokens`,
+`MzMaterialTableTheme` / `mzTableTokensFromMaterial` in
+`package:mz_table/material.dart`, or neutral platform-brightness fallback).
 
-- **Design tokens**: `MzTableTokens` (`.of`, `.maybeOf`, `.fromMaterial`,
-  `.fromCupertino`, `.fallback`, `.fallbackDark`),
-  `MzTableColors` (`.neutral`, `.neutralDark`, `.fromColorScheme`),
+- **Design tokens**: `MzTableTokens` (`.of`, `.maybeOf`, `.fallback`,
+  `.fallbackDark`), `MzTableColors` (`.neutral`, `.neutralDark`),
   `MzTableDensity` (`compact`, `standard`, `comfortable`), `MzTableTypography`,
-  `MzTableRadii`, `MzTableMotion`, `MzTableIcons`, `MzTableIconRole`, `MzTableIconBuilder`.
+  `MzTableRadii`, `MzTableMotion`, `MzTableIcons`, `MzTableIconRole`,
+  `MzTableIconBuilder`, plus `mzTableTokensFromMaterial`,
+  `mzTableColorsFromColorScheme`, and `mzTableTypographyFromTextTheme` in
+  `package:mz_table/material.dart`.
 - **`MzTableThemeData`**:
   - Surface & sizing: `color`, `shape`, `elevation`, `shadowColor`,
     `dataRowHeight`, `withDensity(MzTableDensity)`.
@@ -232,7 +235,7 @@ Import `package:mz_table/material.dart` in Material apps:
   `onPageChanged`, `pageSizes`, `onPageSizeChanged`).
 
 ```dart
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 

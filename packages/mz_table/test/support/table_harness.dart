@@ -3,10 +3,11 @@
 // render objects (`RenderMzTableRow.debugCellTexts`), as a test of `Text`
 // reads `RenderParagraph.text`.
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart'
     show MzSliverCounters, debugMzSliverCounters;
+import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
@@ -276,9 +277,14 @@ Future<void> pumpBigTable(WidgetTester tester, Widget table) async {
     MaterialApp(
       theme: ThemeData(platform: TargetPlatform.linux),
       home: Scaffold(
-        body: MzTableTheme.merge(
-          data: const MzTableThemeData(dataRowHeight: rowH),
-          child: table,
+        body: Builder(
+          builder: (context) => MzTableTheme(
+            data: MzTableThemeData(
+              tokens: mzTableTokensFromMaterial(Theme.of(context)),
+              dataRowHeight: rowH,
+            ),
+            child: table,
+          ),
         ),
       ),
     ),

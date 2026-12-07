@@ -1,9 +1,9 @@
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kLongPressTimeout, kSecondaryButton;
+import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction, SemanticsRole;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/columns/mz_column.dart' show mzLeavesOf;
 import 'package:mz_table/src/columns/mz_column_menu.dart' show mzPinUpToChange;

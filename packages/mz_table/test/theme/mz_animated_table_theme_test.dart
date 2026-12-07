@@ -1,6 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 
 void main() {
@@ -173,5 +173,127 @@ void main() {
         containsAll(['data', 'duration', 'curve']),
       );
     });
+
+    test(
+      'MzTableThemeDataTween.lerp is null-safe when begin or end is null',
+      () {
+        const target = MzTableThemeData(
+          dataRowHeight: 48,
+          color: Color(0xff112233),
+        );
+        expect(
+          () => MzTableThemeDataTween(end: target).lerp(0.5),
+          returnsNormally,
+        );
+        expect(
+          () => MzTableThemeDataTween(begin: target).lerp(0.5),
+          returnsNormally,
+        );
+        expect(MzTableThemeDataTween().lerp(0.5), const MzTableThemeData());
+        expect(MzTableThemeDataTween(end: target).lerp(1), target);
+      },
+    );
+
+    test(
+      'MzTableThemeData.lerp smoothly interpolates decorations and text',
+      () {
+        const a = MzTableThemeData(
+          stripeDecoration: MzRowDecoration(color: Color(0xff000000)),
+          headerTheme: MzTableRowThemeData(
+            decoration: MzRowDecoration(color: Color(0xff000000)),
+          ),
+          rowDecoration: WidgetStatePropertyAll(
+            MzRowDecoration(color: Color(0xff000000)),
+          ),
+          rowTextStyle: WidgetStatePropertyAll(
+            TextStyle(color: Color(0xff000000)),
+          ),
+        );
+        const b = MzTableThemeData(
+          stripeDecoration: MzRowDecoration(color: Color(0xffffffff)),
+          headerTheme: MzTableRowThemeData(
+            decoration: MzRowDecoration(color: Color(0xffffffff)),
+          ),
+          rowDecoration: WidgetStatePropertyAll(
+            MzRowDecoration(color: Color(0xffffffff)),
+          ),
+          rowTextStyle: WidgetStatePropertyAll(
+            TextStyle(color: Color(0xffffffff)),
+          ),
+        );
+        final q = a.lerp(b, 0.25);
+        final expected = Color.lerp(
+          const Color(0xff000000),
+          const Color(0xffffffff),
+          0.25,
+        );
+        expect(q.stripeDecoration?.color, expected);
+        expect(q.headerTheme?.decoration?.color, expected);
+        expect(q.rowDecoration?.resolve(const {})?.color, expected);
+        expect(q.rowTextStyle?.resolve(const {})?.color, expected);
+      },
+    );
+
+    testWidgets(
+      'paint-only and light/dark token transitions repaint without row relayout',
+      (tester) async {
+        final light = MzTableThemeData.fromTokens(MzTableTokens.fallback);
+        final dark = MzTableThemeData.fromTokens(MzTableTokens.fallbackDark);
+        // Same layout metrics across light <-> dark token transition.
+        expect(light.equalsLayoutForRows(dark), isTrue);
+        expect(light.equalsLayoutForRows(light.lerp(dark, 0.5)), isTrue);
+        expect(light.equalsPaintTextForRows(light.lerp(dark, 0.5)), isFalse);
+
+        var isDark = false;
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) => Directionality(
+              textDirection: TextDirection.ltr,
+              child: MzAnimatedTableTheme(
+                data: isDark ? dark : light,
+                child: Column(
+                  children: [
+                    GestureDetector(
+                      onTap: () => setState(() => isDark = !isDark),
+                      child: const Text('Switch'),
+                    ),
+                    Expanded(
+                      child: MzTable.builder(
+                        rowCount: 3,
+                        rowKey: (i) => i,
+                        columns: [
+                          MzColumn(
+                            id: 'name',
+                            width: const MzColumnWidth.fixed(180),
+                            text: (i) => 'Row $i',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final state = tester.state(find.byType(MzAnimatedTableTheme));
+        final props = DiagnosticPropertiesBuilder();
+        state.debugFillProperties(props);
+        expect(
+          props.properties.any((p) => p.value is MzTableThemeDataTween),
+          isTrue,
+        );
+
+        await tester.tap(find.text('Switch'));
+        await tester.pump();
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

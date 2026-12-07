@@ -10,7 +10,12 @@ class MzTableThemeDataTween extends Tween<MzTableThemeData> {
   MzTableThemeDataTween({super.begin, super.end});
 
   @override
-  MzTableThemeData lerp(double t) => begin!.lerp(end, t);
+  MzTableThemeData lerp(double t) => switch ((begin, end)) {
+    (final a?, final b?) => a.lerp(b, t),
+    (final a?, null) => a.lerp(const MzTableThemeData(), t),
+    (null, final b?) => const MzTableThemeData().lerp(b, t),
+    (null, null) => const MzTableThemeData(),
+  };
 }
 
 /// Animated version of [MzTableTheme] that smoothly transitions [data]
@@ -68,4 +73,17 @@ class _MzAnimatedTableThemeState
   @override
   Widget build(BuildContext context) =>
       MzTableTheme(data: _data!.evaluate(animation), child: widget.child);
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder description) {
+    super.debugFillProperties(description);
+    description.add(
+      DiagnosticsProperty<MzTableThemeDataTween>(
+        'data',
+        _data,
+        showName: false,
+        defaultValue: null,
+      ),
+    );
+  }
 }
