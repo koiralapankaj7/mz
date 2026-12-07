@@ -125,7 +125,7 @@ final class MzRowCellPainter {
     MzColumnSolution solution,
   ) {
     if (!row.hasMinimized) {
-      clearStripClips();
+      _trimStripClips(0);
       return;
     }
     final fill = row.theme.pinTheme.minimizedFill;

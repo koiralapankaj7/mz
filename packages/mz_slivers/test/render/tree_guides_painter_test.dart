@@ -570,5 +570,528 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'dynamic updates, repaint swap, hover-disable cleanup, duration change, '
+      'resyncVsync, and same-version delegate refresh',
+      (tester) async {
+        final repaintA = ChangeNotifier();
+        final repaintB = ChangeNotifier();
+        addTearDown(repaintA.dispose);
+        addTearDown(repaintB.dispose);
+
+        final hovers = <(int?, int?)>[];
+        final taps = <(int, int)>[];
+
+        Widget buildWith({
+          required MzTreeGuides guides,
+          Object? dataVersion,
+          bool swapTickerMode = false,
+        }) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 600)),
+            child: TickerMode(
+              enabled: !swapTickerMode,
+              child: SizedBox(
+                width: 400,
+                height: 600,
+                child: CustomScrollView(
+                  slivers: [
+                    MzSliver(
+                      delegate: MzSliverChildBuilderDelegate(
+                        builder: (context, index) =>
+                            SizedBox(height: 40, child: Text(nodes[index].$1)),
+                        childCount: nodes.length,
+                        itemExtent: 40,
+                        dataVersion: dataVersion,
+                        treeInfoBuilder: (i) => nodes[i].$2,
+                      ),
+                      treeGuides: guides,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(
+          buildWith(
+            dataVersion: 1,
+            guides: MzTreeGuides.solid(
+              color: _restColor,
+              hoverColor: _hoverColor,
+              hoverGradient: const LinearGradient(
+                colors: [_hoverColor, _glowColor],
+              ),
+              activeColor: _activeColor,
+              activeGradient: const LinearGradient(
+                colors: [_activeColor, _glowColor],
+              ),
+              indent: 24,
+              repaint: repaintA,
+              onGuideHover: (i, l) => hovers.add((i, l)),
+              onGuideTap: (i, l) => taps.add((i, l)),
+              highlight: const MzTreeGuideHighlight(
+                glowColor: _glowColor,
+                blurRadius: 4,
+                duration: Duration(milliseconds: 400),
+              ),
+            ),
+          ),
+        );
+
+        // Hover over rail 1 of row 2: exercises _GuideRailTarget MouseTracker
+        // properties (cursor, onEnter, onExit, validForMouseTracker).
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(const Offset(36, 100));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(hovers.last, (2, 1));
+
+        // Move off rail while onGuideTap is still active -> exercises
+        // _GuideRailTarget.onExit cleanly.
+        await mouse.moveTo(const Offset(120, 100));
+        await tester.pump();
+        await mouse.moveTo(const Offset(36, 100));
+        await tester.pump();
+
+        // Update guides: change blurRadius, repaint listenable, activeIndex,
+        // duration, paintOrder, and traceOnHover/traceOnActive flags while
+        // keeping hover/active stroke widths (and gradients in next step).
+        await tester.pumpWidget(
+          buildWith(
+            dataVersion: 1,
+            guides: MzTreeGuides.solid(
+              color: _restColor,
+              hoverStrokeWidth: 2.5,
+              activeStrokeWidth: 3,
+              indent: 24,
+              activeIndex: 2,
+              activeLevel: 1,
+              paintOrder: MzTreeGuidePaintOrder.behindItems,
+              repaint: repaintB,
+              onGuideHover: (i, l) => hovers.add((i, l)),
+              highlight: const MzTreeGuideHighlight(
+                glowColor: _glowColor,
+                traceOnHover: false,
+                traceOnActive: false,
+                duration: Duration(milliseconds: 200),
+              ),
+            ),
+          ),
+        );
+        repaintB.notifyListeners();
+        await tester.pump();
+
+        // Hover off rail while onGuideTap is active to exercise
+        // _GuideRailTarget.onExit cleanly.
+        await mouse.moveTo(const Offset(120, 100));
+        await tester.pump();
+
+        // Update with painter != null & no hoverColor/highlight so hover still
+        // triggers repaint via _guides.painter != null.
+        await tester.pumpWidget(
+          buildWith(
+            dataVersion: 1,
+            guides: MzTreeGuides.custom(
+              color: _restColor,
+              indent: 24,
+              onGuideHover: (i, l) => hovers.add((i, l)),
+              painter: MzTreeGuides.paintDefaultGuides,
+            ),
+          ),
+        );
+        await mouse.moveTo(const Offset(12, 100));
+        await tester.pump();
+
+        // Disable pointer hit testing while hovered: clears hover & notifies
+        // old.onGuideHover(null, null).
+        await tester.pumpWidget(
+          buildWith(
+            dataVersion: 1,
+            guides: const MzTreeGuides.solid(color: _restColor, indent: 24),
+          ),
+        );
+        await tester.pump();
+        expect(hovers.last, (null, null));
+
+        // Now enable a non-repeating active highlight so we can test
+        // resyncVsync, detach/attach mid-sweep resume, and highlight removal.
+        await tester.pumpWidget(
+          buildWith(
+            dataVersion: 1,
+            guides: const MzTreeGuides.solid(
+              color: _restColor,
+              indent: 24,
+              activeIndex: 1,
+              highlight: MzTreeGuideHighlight(
+                glowColor: _glowColor,
+                duration: Duration(milliseconds: 300),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        // Exercise resyncVsync and debugFillProperties on RenderMzSliver.
+        final sliver = _rawSliverRender(tester);
+        expect(
+          sliver.toDiagnosticsNode().toStringDeep(),
+          contains('treeGuides'),
+        );
+        sliver.treeGuidesController?.resyncVsync();
+
+        // Detach + re-attach mid-sweep so non-completed non-repeating glow
+        // resumes cleanly, then remove highlight to dispose glow controller.
+        sliver.treeGuidesController?.detach();
+        sliver.treeGuidesController?.attach();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        await tester.pumpWidget(
+          buildWith(
+            dataVersion: 1,
+            guides: const MzTreeGuides.solid(color: _restColor, indent: 24),
+          ),
+        );
+        await tester.pump();
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'pinned items with tree guides paint behind/above, bridge spacing gaps, '
+      'and support pinned hover/active/alwaysGlow/custom painter & hit tests',
+      (tester) async {
+        final pinnedNodes = <(String, MzTreeItemInfo)>[
+          (
+            'hdr',
+            const MzTreeItemInfo(
+              depth: 1,
+              hasChildren: true,
+              expanded: true,
+              connectsToNext: true,
+              ancestorLines: [true],
+            ),
+          ),
+          ('c1', const MzTreeItemInfo(depth: 1, ancestorLines: [true])),
+          ('c2', const MzTreeItemInfo(depth: 1, ancestorLines: [true])),
+          (
+            'c3',
+            const MzTreeItemInfo(
+              depth: 1,
+              isLastSibling: true,
+              ancestorLines: [false],
+            ),
+          ),
+          ...List.generate(
+            12,
+            (i) => (
+              'row$i',
+              const MzTreeItemInfo(depth: 1, ancestorLines: [true]),
+            ),
+          ),
+        ];
+
+        final taps = <(int, int)>[];
+        final hovers = <(int?, int?)>[];
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        Widget buildPinned(MzTreeGuides guides) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 200)),
+            child: SizedBox(
+              width: 400,
+              height: 200,
+              child: CustomScrollView(
+                controller: scrollController,
+                slivers: [
+                  MzSliver.builder(
+                    itemCount: pinnedNodes.length,
+                    itemExtent: 40,
+                    sectionSpacing: const MzSectionSpacing(afterHeader: 16),
+                    itemKindBuilder: (i) => i == 0
+                        ? const MzSliverItemKind.header(level: 0)
+                        : MzSliverItemKind.item,
+                    treeInfoBuilder: (i) => pinnedNodes[i].$2,
+                    treeGuides: guides,
+                    itemBuilder: (_, i) =>
+                        SizedBox(height: 40, child: Text(pinnedNodes[i].$1)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(
+          buildPinned(
+            MzTreeGuides.solid(
+              color: _restColor,
+              hoverColor: _hoverColor,
+              hoverGradient: const LinearGradient(
+                colors: [_hoverColor, _glowColor],
+              ),
+              activeColor: _activeColor,
+              activeGradient: const LinearGradient(
+                colors: [_activeColor, _glowColor],
+              ),
+              indent: 24,
+              activeIndex: 0,
+              activeLevel: 0,
+              paintOrder: MzTreeGuidePaintOrder.behindItems,
+              onGuideTap: (i, l) => taps.add((i, l)),
+              onGuideHover: (i, l) => hovers.add((i, l)),
+              highlight: MzTreeGuideHighlight(
+                glowColor: _glowColor,
+                duration: const Duration(milliseconds: 300),
+                alwaysGlowWhen: (i, info) => i == 0,
+              ),
+            ),
+          ),
+        );
+
+        // Scroll slightly (6px) so pinned header's natural bottom gap (16px)
+        // stays visible below the pinned header band.
+        scrollController.jumpTo(6);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+
+        // Hover and tap on the pinned header's guide rail (y = 20, x = 12).
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(const Offset(12, 20));
+        await tester.pump();
+        expect(hovers.last, (0, 0));
+
+        await tester.tapAt(const Offset(12, 20));
+        await tester.pump();
+        expect(taps, [(0, 0)]);
+
+        // Also test custom painter on pinned header with hover-only gradient.
+        var customPinnedPainted = false;
+        await tester.pumpWidget(
+          buildPinned(
+            MzTreeGuides.custom(
+              color: _restColor,
+              hoverGradient: const LinearGradient(
+                colors: [_hoverColor, _glowColor],
+              ),
+              indent: 24,
+              onGuideHover: (i, l) => hovers.add((i, l)),
+              painter: (canvas, gutterRect, details) {
+                if (details.isPinned) customPinnedPainted = true;
+                MzTreeGuides.paintDefaultGuides(canvas, gutterRect, details);
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(customPinnedPainted, isTrue);
+
+        // Non-custom pinned with hoverGradient (no activeIndex) + aboveItems.
+        await tester.pumpWidget(
+          buildPinned(
+            MzTreeGuides.solid(
+              color: _restColor,
+              hoverGradient: const LinearGradient(
+                colors: [_hoverColor, _glowColor],
+              ),
+              indent: 24,
+              onGuideHover: (i, l) => hovers.add((i, l)),
+            ),
+          ),
+        );
+        await mouse.moveTo(const Offset(12, 20));
+        await tester.pump();
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets(
+      'horizontal axis, built-in alwaysGlowWhen across styles, mountPacing '
+      'unmounted items, null treeInfo hitTest, and base delegate treeInfoOf',
+      (tester) async {
+        // 1. Base MzSliverChildDelegate.treeInfoOf default returns null.
+        final baseDelegate = _MinimalDelegate();
+        expect(baseDelegate.treeInfoOf(0), isNull);
+
+        // 2. Horizontal CustomScrollView with pinned header, spacing, gradient,
+        // activeIndex, and hover -> covers all horizontal Rect branches
+        // including pinned-header trailing gap (15 items > 400px viewport).
+        final hNodes = <(String, MzTreeItemInfo)>[
+          ...nodes,
+          ...List.generate(
+            10,
+            (i) =>
+                ('h$i', const MzTreeItemInfo(depth: 1, ancestorLines: [true])),
+          ),
+        ];
+        final hScroll = ScrollController();
+        addTearDown(hScroll.dispose);
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 200)),
+              child: SizedBox(
+                width: 400,
+                height: 200,
+                child: CustomScrollView(
+                  scrollDirection: Axis.horizontal,
+                  controller: hScroll,
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: hNodes.length,
+                      itemExtent: 60,
+                      sectionSpacing: const MzSectionSpacing(afterHeader: 16),
+                      itemKindBuilder: (i) => i == 0
+                          ? const MzSliverItemKind.header(level: 0)
+                          : MzSliverItemKind.item,
+                      treeInfoBuilder: (i) => hNodes[i].$2,
+                      treeGuides: const MzTreeGuides.solid(
+                        color: _restColor,
+                        gradient: LinearGradient(
+                          colors: [_restColor, _activeColor],
+                        ),
+                        hoverColor: _hoverColor,
+                        activeColor: _activeColor,
+                        indent: 24,
+                        activeIndex: 2,
+                        highlight: MzTreeGuideHighlight(
+                          glowColor: _glowColor,
+                          duration: Duration(milliseconds: 300),
+                        ),
+                      ),
+                      itemBuilder: (_, i) =>
+                          SizedBox(width: 60, child: Text(hNodes[i].$1)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        hScroll.jumpTo(4);
+        await tester.pump();
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(const Offset(150, 24));
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(tester.takeException(), isNull);
+
+        // 3. Built-in (non-custom) alwaysGlowWhen across thread, rail, and
+        // depth-0 connectsToNext -> covers ensureCondShaders & _selfLevelBits.
+        final threadNodes = <(String, MzTreeItemInfo)>[
+          ('r0', const MzTreeItemInfo(connectsToNext: true)),
+          ('c1', const MzTreeItemInfo(depth: 1, ancestorLines: [true])),
+          ('c2', const MzTreeItemInfo(depth: 2, ancestorLines: [true, true])),
+        ];
+        for (final guides in [
+          MzTreeGuides.solid(
+            color: _restColor,
+            indent: 24,
+            highlight: MzTreeGuideHighlight(
+              glowColor: _glowColor,
+              duration: const Duration(milliseconds: 250),
+              alwaysGlowWhen: (i, info) => true,
+            ),
+          ),
+          MzTreeGuides.thread(
+            color: _restColor,
+            indent: 24,
+            highlight: MzTreeGuideHighlight(
+              glowColor: _glowColor,
+              duration: const Duration(milliseconds: 250),
+              alwaysGlowWhen: (i, info) => true,
+            ),
+          ),
+          MzTreeGuides.rail(
+            color: _restColor,
+            indent: 24,
+            highlight: MzTreeGuideHighlight(
+              glowColor: _glowColor,
+              duration: const Duration(milliseconds: 250),
+              alwaysGlowWhen: (i, info) => true,
+            ),
+          ),
+        ]) {
+          await tester.pumpWidget(
+            _interactiveTreeApp(nodes: threadNodes, treeGuides: guides),
+          );
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(tester.takeException(), isNull);
+        }
+
+        // 4. Mount pacing leaves trailing visible items unmounted on frame 1
+        // (covers synthetic rect branch), plus tapping an item whose
+        // treeInfoBuilder returns null (covers hit == null && childHit) and
+        // tapping an empty gap (covers hitTestSelf).
+        var row0Tapped = false;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 300)),
+              child: SizedBox(
+                width: 400,
+                height: 300,
+                child: CustomScrollView(
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: nodes.length,
+                      itemExtent: 40,
+                      layout: const MzListLayout(spacing: 12),
+                      pacing: const MzMountPacing(
+                        chunkedMountBudget: 1,
+                        firstLayoutFrames: 3,
+                        progressiveMounting: true,
+                      ),
+                      treeInfoBuilder: (i) => i == 0 ? null : nodes[i].$2,
+                      treeGuides: MzTreeGuides.solid(
+                        color: _restColor,
+                        indent: 24,
+                        onGuideTap: (_, _) {},
+                      ),
+                      itemBuilder: (_, i) => GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: i == 0 ? () => row0Tapped = true : null,
+                        child: SizedBox(height: 40, child: Text(nodes[i].$1)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        // Frame 1: only item 0 is mounted; items 1..4 paint via synthetic rect.
+        await tester.tapAt(const Offset(100, 20));
+        // Tap inside the 12px spacing gap between item 0 and item 1 (y = 46).
+        await tester.tapAt(const Offset(100, 46));
+        await tester.pump();
+        expect(row0Tapped, isTrue);
+
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
+}
+
+class _MinimalDelegate extends MzSliverChildDelegate {
+  @override
+  int get childCount => 1;
+
+  @override
+  Widget build(BuildContext context, int index) => const SizedBox.shrink();
 }
