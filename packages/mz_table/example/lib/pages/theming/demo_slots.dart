@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 
 /// Every [MzTableSlots] entry, and the two parts of the 2.0 table that

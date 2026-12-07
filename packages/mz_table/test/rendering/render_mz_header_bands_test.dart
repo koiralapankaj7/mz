@@ -13,9 +13,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart'
     show PointerScrollEvent, kDoubleTapTimeout;
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_header_bands.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';

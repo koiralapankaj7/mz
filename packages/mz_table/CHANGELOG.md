@@ -2,18 +2,16 @@
 
 ## 0.2.1
 
-* **Pure-widgets core & standard `package:flutter/material.dart`**:
-  - Removed `material_ui` and `cupertino_ui` dependencies completely; core
+* **Pure-widgets core & decoupled Material token adapters**:
+  - Removed `cupertino_ui` from runtime `dependencies` completely; core
     `package:mz_table/mz_table.dart` (including `MzTableTokens` and
-    `MzTableIcons`) is now 100% pure `package:flutter/widgets.dart`.
-  - Switched all `package:mz_table/material.dart` widgets and slots to standard
-    `package:flutter/material.dart` so `MzMaterialTableTheme` and dialogs
-    (`MzMaterialTableSlots.showFilterDialog`, `InkWell`, `Theme`) work cleanly
-    inside standard Flutter `MaterialApp`/`Scaffold` apps.
+    `MzTableIcons`) is now 100% pure `package:flutter/widgets.dart` with zero
+    Material or Cupertino imports.
   - Moved Material token adapters to `package:mz_table/material.dart`
     (`mzTableTokensFromMaterial`, `mzTableColorsFromColorScheme`,
     `mzTableTypographyFromTextTheme`), automatically derived by
-    `MzMaterialTableTheme` when no explicit tokens are provided.
+    `MzMaterialTableTheme` when no explicit tokens are provided, while keeping
+    the Material layer on Flutter 3.47+/3.50+ `package:material_ui`.
 * **Tree guide shader, lifecycle, indent & hit-testing hardening**:
   - Isolated tree guide painting onto a dedicated `Paint` (`_guideLinePaint`)
     so resting/hover/active/glow shaders never bleed onto subsequent row

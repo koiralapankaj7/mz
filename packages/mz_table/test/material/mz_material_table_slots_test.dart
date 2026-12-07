@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderCustomPaint;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/material/mz_material_table_slots.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart'
@@ -934,8 +934,8 @@ void main() {
     );
 
     testWidgets(
-      'MzMaterialTableTheme works with standard flutter/material.dart '
-      'MaterialApp, derives tokens, and opens filter dialog cleanly',
+      'MzMaterialTableTheme works with MaterialApp, derives tokens, and opens '
+      'filter dialog cleanly',
       (tester) async {
         const seed = Color(0xff0f766e);
         final appTheme = ThemeData(colorSchemeSeed: seed);

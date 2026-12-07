@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_table_example/shell/gallery_frame.dart';
 import 'package:mz_table_example/shell/source_view.dart';
 

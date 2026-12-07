@@ -7,9 +7,10 @@
 // does), a mutable static or top-level variable (state shared outside the
 // widget and render trees), or a Scrollable.ensureVisible (reveal with
 // showOnScreen), a hand-written listener list (ObserverList), an import of
-// package:flutter/material.dart or package:flutter/cupertino.dart
-// outside lib/material.dart and lib/src/material/
-// (and never decoupled material_ui or cupertino_ui imports anywhere in lib/). What lib/ has already is listed by its test
+// package:material_ui/material_ui.dart outside lib/material.dart and
+// lib/src/material/ (and never cupertino_ui or deprecated
+// package:flutter/material.dart / package:flutter/cupertino.dart anywhere in
+// lib/). What lib/ has already is listed by its test
 // (test/lib_hygiene_test), each with the reason it stays; a new one needs
 // a reason too, written next to it.
 //
@@ -51,9 +52,12 @@ const _patterns = <String, String>{
   // A notifier is a ChangeNotifier with an owner that disposes it, not a
   // hand-written listener list (which the leak tracker cannot see).
   'ObserverList': r'\b(Hashed)?ObserverList\b',
-  'decoupled material_ui/cupertino_ui import': r'''^\s*import\s+['"]package:(?:material_ui/material_ui|cupertino_ui/cupertino_ui)\.dart['"]''',
-  'material import':
+  'flutter material/cupertino import':
       r'''^\s*import\s+['"]package:flutter/(?:material|cupertino)\.dart['"]''',
+  'cupertino import':
+      r'''^\s*import\s+['"]package:cupertino_ui/cupertino_ui\.dart['"]''',
+  'material import':
+      r'''^\s*import\s+['"]package:material_ui/material_ui\.dart['"]''',
   // Hooks that synced copies of the rows into features: a delegate that
   // changes in place is a Listenable the table listens to, and the rows
   // stamp decides what changed (stage 7).

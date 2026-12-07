@@ -2,9 +2,9 @@
 // material/mz_table_pager_test unchanged: the range, the page buttons, the
 // focus kept in the pager, its live region and page size.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 
 import '../support/semantics.dart';

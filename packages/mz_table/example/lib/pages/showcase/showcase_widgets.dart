@@ -2,7 +2,7 @@
 // and filter row, the pager footer, status dots and avatars. They are plain
 // Material widgets; only the table comes from mz_table.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzDropEdge;
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';

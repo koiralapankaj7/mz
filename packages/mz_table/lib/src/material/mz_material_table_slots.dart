@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' as material show showDatePicker;
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' as material show showDatePicker;
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/src/columns/mz_column_menu.dart';
 import 'package:mz_table/src/columns/mz_column_panel.dart';
 import 'package:mz_table/src/editing/mz_cell_editor_theme.dart';

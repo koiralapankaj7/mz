@@ -3,9 +3,9 @@
 // and data rows), read by index, as the legacy MzGroupedRows; the finders
 // of its group rows; the legacy row harness's 400 x 400 table.
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';

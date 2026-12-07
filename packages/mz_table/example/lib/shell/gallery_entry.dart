@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Feature areas of the gallery's navigation, in display order.
 enum GalleryGroup {

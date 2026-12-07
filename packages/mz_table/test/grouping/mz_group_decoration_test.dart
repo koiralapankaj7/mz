@@ -3,8 +3,8 @@
 // resolved decoration differs, so each factory must give equal values for
 // equal arguments. Also the gutter band's own painting, both directions.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
 import 'package:mz_table/mz_table.dart';
 

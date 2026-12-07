@@ -235,7 +235,7 @@ Import `package:mz_table/material.dart` in Material apps:
   `onPageChanged`, `pageSizes`, `onPageSizeChanged`).
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 

@@ -1,9 +1,9 @@
 // Shared helpers of the keyboard tests on the new table: columns of one
 // text per row, a host box, and key, chord and tap helpers. The rows are
 // indexes (row i is keyed 'k$i' where a test gives keys).
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 

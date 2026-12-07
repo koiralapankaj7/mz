@@ -1,8 +1,8 @@
 // MzRowDecoration and its scopes as values: rows compare them to decide
 // whether to repaint, and theme animations interpolate them.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 
 import '../support/value_semantics.dart';

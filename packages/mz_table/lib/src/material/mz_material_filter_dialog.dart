@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:meta/meta.dart';
 import 'package:mz_table/src/columns/mz_column_type.dart' show MzColumnType;
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';

@@ -3,8 +3,8 @@
 // render objects (`RenderMzTableRow.debugCellTexts`), as a test of `Text`
 // reads `RenderParagraph.text`.
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart'
     show MzSliverCounters, debugMzSliverCounters;
 import 'package:mz_table/material.dart';
