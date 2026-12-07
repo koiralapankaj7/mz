@@ -666,8 +666,7 @@ final class MzRowCellPainter {
         ? activeSpan
         : (isItemHovered ? hoverSpan : null);
     final band = _continuousGradientBand(rect, itemCount);
-    final branchBounds =
-        spanToBounds(targetSpan) ?? (condGlow ? band.rect : rect);
+    final branchBounds = spanToBounds(targetSpan) ?? rect;
     final targetIndex = isItemActive ? guides.activeIndex : hoveredIdx;
     var anchorRatio = 0.5;
     if (targetSpan != null &&
@@ -700,6 +699,7 @@ final class MzRowCellPainter {
       activeLevel: guides.activeLevel,
       glowProgress: glowProgress,
       glowDirection: hl?.direction,
+      glowAnchorRatio: anchorRatio,
       isHovered: hoveredIdx == row.index,
       isActive: guides.activeIndex == row.index,
       isBranchHovered: isItemHovered,

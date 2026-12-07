@@ -218,6 +218,7 @@ sample row count.
 - [x] `MzSectionSpacing`: rows/custom_rows_page
 - [ ] `MzSliverPinning`: no page
 - [x] `MzTreeGlowDirection`: tree/tree_rows_page
+- [x] `MzTreeGlowEffect`: tree/tree_rows_page
 - [x] `MzTreeGuideDetails`: tree/tree_rows_page
 - [ ] `MzTreeGuideGlowPredicate`: no page
 - [x] `MzTreeGuideHighlight`: tree/tree_rows_page

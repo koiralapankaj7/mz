@@ -62,6 +62,7 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
   _GuidePreset _guidePreset = _GuidePreset.solid;
   bool _rounded = true;
   _GlowPreset _glowPreset = _GlowPreset.bidirectional;
+  MzTreeGlowEffect _glowEffect = MzTreeGlowEffect.comet;
   bool _alwaysGlow = false;
   _ThemePreset _themePreset = _ThemePreset.inherited;
   MzTreeGuidePaintOrder _paintOrder = MzTreeGuidePaintOrder.behindItems;
@@ -192,20 +193,36 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
           )
         : null;
     final cond = _alwaysGlow ? _alwaysGlowManagers : null;
+    final isDark = scheme.brightness == Brightness.dark;
+    final beamColor = isDark
+        ? const Color(0xFF38BDF8)
+        : const Color(0xFF0284C7);
+    final traceBaseColor = _glowEffect == MzTreeGlowEffect.trace
+        ? hoverColor
+        : hoverColor.withValues(alpha: 0.35);
     final highlight = switch (_glowPreset) {
       _GlowPreset.off => null,
       _GlowPreset.parentToChild => MzTreeGuideHighlight(
-        glowColor: const Color(0xFFFFFFFF),
+        effect: _glowEffect,
+        color: traceBaseColor,
+        glowColor: beamColor,
+        duration: const Duration(milliseconds: 1100),
         alwaysGlowWhen: cond,
       ),
       _GlowPreset.childToParent => MzTreeGuideHighlight(
         direction: MzTreeGlowDirection.childToParent,
-        glowColor: const Color(0xFFFFFFFF),
+        effect: _glowEffect,
+        color: traceBaseColor,
+        glowColor: beamColor,
+        duration: const Duration(milliseconds: 1100),
         alwaysGlowWhen: cond,
       ),
       _GlowPreset.bidirectional => MzTreeGuideHighlight(
         direction: MzTreeGlowDirection.bidirectional,
-        glowColor: const Color(0xFFFFFFFF),
+        effect: _glowEffect,
+        color: traceBaseColor,
+        glowColor: beamColor,
+        duration: const Duration(milliseconds: 1100),
         alwaysGlowWhen: cond,
       ),
     };
@@ -458,13 +475,26 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
               options: {for (final g in _GlowPreset.values) g: g.label},
               onChanged: (v) => setState(() => _glowPreset = v),
             ),
-            if (_glowPreset != _GlowPreset.off)
+            if (_glowPreset != _GlowPreset.off) ...[
+              ChoiceControl<MzTreeGlowEffect>(
+                label: 'Glow effect',
+                help: 'MzTreeGlowEffect progressive path animation style',
+                value: _glowEffect,
+                options: const {
+                  MzTreeGlowEffect.comet: 'Comet',
+                  MzTreeGlowEffect.trace: 'Trace',
+                  MzTreeGlowEffect.beam: 'Beam',
+                  MzTreeGlowEffect.pulse: 'Pulse',
+                },
+                onChanged: (v) => setState(() => _glowEffect = v),
+              ),
               SwitchControl(
                 label: 'Always glow managers',
                 help: 'MzTreeGuideHighlight.alwaysGlowWhen conditional glow',
                 value: _alwaysGlow,
                 onChanged: (v) => setState(() => _alwaysGlow = v),
               ),
+            ],
             ChoiceControl<MzTreeGuidePaintOrder>(
               label: 'Paint order',
               help: 'MzTreeGuides.paintOrder',

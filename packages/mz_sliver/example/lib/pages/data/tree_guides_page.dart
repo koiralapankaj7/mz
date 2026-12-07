@@ -76,6 +76,7 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
   bool _alwaysGlow = false;
   bool _behindItems = false;
   MzTreeGlowDirection _glowDirection = MzTreeGlowDirection.parentToChild;
+  MzTreeGlowEffect _glowEffect = MzTreeGlowEffect.comet;
   double _spacing = 4;
 
   final _repaintHook = ValueNotifier<int>(0);
@@ -341,12 +342,20 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
             colors: [Color(0xFF0284C7), Color(0xFF7C3AED), Color(0xFFDB2777)],
           )
         : null;
+    final isDark = scheme.brightness == Brightness.dark;
+    final beamColor = isDark
+        ? const Color(0xFF38BDF8)
+        : const Color(0xFF0284C7);
     final highlight = _enableGlow
         ? MzTreeGuideHighlight(
             direction: _glowDirection,
-            color: activeColor,
-            glowColor: const Color(0xFFFFFFFF),
+            effect: _glowEffect,
+            color: _glowEffect == MzTreeGlowEffect.trace
+                ? activeColor
+                : activeColor.withValues(alpha: 0.35),
+            glowColor: beamColor,
             strokeWidth: 2.5,
+            duration: const Duration(milliseconds: 1100),
             alwaysGlowWhen: _alwaysGlow ? _alwaysGlowBranches : null,
           )
         : null;
@@ -555,6 +564,18 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
               onChanged: (v) => setState(() => _enableGlow = v),
             ),
             if (_enableGlow) ...[
+              ChoiceControl<MzTreeGlowEffect>(
+                label: 'Glow effect',
+                values: MzTreeGlowEffect.values,
+                value: _glowEffect,
+                labelOf: (e) => switch (e) {
+                  MzTreeGlowEffect.comet => 'Comet',
+                  MzTreeGlowEffect.trace => 'Trace',
+                  MzTreeGlowEffect.beam => 'Beam',
+                  MzTreeGlowEffect.pulse => 'Pulse',
+                },
+                onChanged: (e) => setState(() => _glowEffect = e),
+              ),
               ChoiceControl<MzTreeGlowDirection>(
                 label: 'Glow direction',
                 values: MzTreeGlowDirection.values,

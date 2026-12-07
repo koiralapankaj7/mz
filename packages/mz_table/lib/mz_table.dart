@@ -31,6 +31,7 @@ export 'package:mz_sliver/mz_sliver.dart'
         MzSectionSpacing,
         MzSliverPinning,
         MzTreeGlowDirection,
+        MzTreeGlowEffect,
         MzTreeGuideDetails,
         MzTreeGuideGlowPredicate,
         MzTreeGuideHighlight,

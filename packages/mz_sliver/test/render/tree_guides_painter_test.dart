@@ -491,16 +491,48 @@ void main() {
         await tester.pump(const Duration(milliseconds: 120));
         expect(seenGradientRect, isNotNull);
         expect(seenGradientRect!.height, greaterThan(40));
-        // Both the base active stroke (_activeColor) and the in-line glow
-        // shader stroke (0xFFFFFFFF) are painted by paintDefaultGuides.
+        // Both the base active stroke (_activeColor) and the traveling comet
+        // sub-segment strokes are painted by paintDefaultGuides.
         expect(
           _sliverRender(tester),
           paints
             ..path(color: _activeColor)
-            ..path(color: const Color(0xFFFFFFFF)),
+            ..line(),
         );
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    for (final effect in MzTreeGlowEffect.values) {
+      testWidgets(
+        'MzTreeGlowEffect.$effect paints across rounded dashed & solid '
+        'branches in all directions',
+        (tester) async {
+          for (final dir in MzTreeGlowDirection.values) {
+            await tester.pumpWidget(
+              _interactiveTreeApp(
+                nodes: nodes,
+                treeGuides: MzTreeGuides.dashed(
+                  indent: 24,
+                  cornerRadius: 8,
+                  activeIndex: 2,
+                  activeColor: _activeColor,
+                  highlight: MzTreeGuideHighlight(
+                    direction: dir,
+                    effect: effect,
+                    pulseLength: 0.3,
+                    glowColor: _glowColor,
+                    duration: const Duration(milliseconds: 300),
+                  ),
+                ),
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 120));
+            expect(tester.takeException(), isNull);
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
   });
 }

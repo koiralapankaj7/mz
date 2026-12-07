@@ -341,6 +341,10 @@ Topic guides:
 
 - Values: `parentToChild`, `childToParent`, `bidirectional`
 
+### `MzTreeGlowEffect` (`enum`)
+
+- Values: `comet`, `trace`, `beam`, `pulse`
+
 ### `MzTreeGuidePaintOrder` (`enum`)
 
 - Values: `behindItems`, `aboveItems`
@@ -352,12 +356,12 @@ Topic guides:
 
 ### `MzTreeGuideHighlight` (`with Diagnosticable`)
 
-- `const MzTreeGuideHighlight({MzTreeGlowDirection direction = MzTreeGlowDirection.parentToChild, Color? color, Gradient? gradient, double? strokeWidth, Color? glowColor, Gradient? glowGradient, double? glowWidth, double blurRadius = 0.0, Duration duration = const Duration(milliseconds: 900), Curve curve = Curves.easeInOut, bool repeat = false, bool traceOnHover = true, bool traceOnActive = true, MzTreeGuideGlowPredicate? alwaysGlowWhen})`
+- `const MzTreeGuideHighlight({MzTreeGlowDirection direction = MzTreeGlowDirection.parentToChild, MzTreeGlowEffect effect = MzTreeGlowEffect.comet, double pulseLength = 0.28, Color? color, Gradient? gradient, double? strokeWidth, Color? glowColor, Gradient? glowGradient, double? glowWidth, double blurRadius = 0.0, Duration duration = const Duration(milliseconds: 900), Curve curve = Curves.easeInOut, bool repeat = false, bool traceOnHover = true, bool traceOnActive = true, MzTreeGuideGlowPredicate? alwaysGlowWhen})`
 - Methods: `copyWith(...)`, `static MzTreeGuideHighlight? lerp(MzTreeGuideHighlight? a, MzTreeGuideHighlight? b, double t)`
 
 ### `MzTreeGuideDetails` (`with Diagnosticable`)
 
-- `const MzTreeGuideDetails({required int index, required MzTreeItemInfo info, required Rect itemRect, required Rect gutterRect, MzTreeGuides guides = const MzTreeGuides(), int level = -1, double nextGap = 0.0, MzTreeItemInfo? previousInfo, MzTreeItemInfo? nextInfo, int? hoveredIndex, int? hoveredLevel, int? activeIndex, int? activeLevel, double glowProgress = 0.0, MzTreeGlowDirection? glowDirection, bool isHovered = false, bool isActive = false, bool isBranchHovered = false, bool isBranchActive = false, TextDirection textDirection = TextDirection.ltr, Axis axis = Axis.vertical, double indent = 24.0, double startIndent = 0.0, double? anchorX, double? anchorY, double anchorGap = 0.0, Rect? branchRect, Rect? gradientRect, int highlightedLevelBits = 0, bool isPinned = false})`
+- `const MzTreeGuideDetails({required int index, required MzTreeItemInfo info, required Rect itemRect, required Rect gutterRect, MzTreeGuides guides = const MzTreeGuides(), int level = -1, double nextGap = 0.0, MzTreeItemInfo? previousInfo, MzTreeItemInfo? nextInfo, int? hoveredIndex, int? hoveredLevel, int? activeIndex, int? activeLevel, double glowProgress = 0.0, MzTreeGlowDirection? glowDirection, double glowAnchorRatio = 0.5, bool isHovered = false, bool isActive = false, bool isBranchHovered = false, bool isBranchActive = false, TextDirection textDirection = TextDirection.ltr, Axis axis = Axis.vertical, double indent = 24.0, double startIndent = 0.0, double? anchorX, double? anchorY, double anchorGap = 0.0, Rect? branchRect, Rect? gradientRect, int highlightedLevelBits = 0, bool isPinned = false})`
 
 ### `MzTreeGuides` (`with Diagnosticable`)
 

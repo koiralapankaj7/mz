@@ -827,6 +827,8 @@ final class MzSliverTreeGuidesController {
               hoverGlowShader: hoverGlowShader,
               restingShader: restingShader,
               viewportRect: viewportRect,
+              activeAnchorRatio: activeAnchorRatio,
+              hoverAnchorRatio: hoverAnchorRatio,
               isCondGlow: isCondGlow,
               condBranchShader: condBranchShader,
               condGlowShader: condGlowShader,
@@ -904,6 +906,8 @@ final class MzSliverTreeGuidesController {
         hoverGlowShader: hoverGlowShader,
         restingShader: restingShader,
         viewportRect: viewportRect,
+        activeAnchorRatio: activeAnchorRatio,
+        hoverAnchorRatio: hoverAnchorRatio,
         isCondGlow: isCondGlow,
         condBranchShader: condBranchShader,
         condGlowShader: condGlowShader,
@@ -974,6 +978,8 @@ final class MzSliverTreeGuidesController {
     required Shader? hoverGlowShader,
     required Shader? restingShader,
     required Rect viewportRect,
+    required double activeAnchorRatio,
+    required double hoverAnchorRatio,
     required bool isCondGlow,
     required Shader? condBranchShader,
     required Shader? condGlowShader,
@@ -988,9 +994,10 @@ final class MzSliverTreeGuidesController {
     final isItemHovered = hBits != 0 || _hoveredIndex == index;
     final branchBounds = isItemActive && (hl?.traceOnActive ?? false)
         ? (activeBounds ?? itemRect)
-        : (isItemHovered
-              ? (hoverBounds ?? itemRect)
-              : (isCondGlow ? viewportRect : itemRect));
+        : (isItemHovered ? (hoverBounds ?? itemRect) : itemRect);
+    final glowAnchor = isItemActive && (hl?.traceOnActive ?? false)
+        ? activeAnchorRatio
+        : (isItemHovered ? hoverAnchorRatio : 0.5);
     final hasCustom = _guides.painter != null;
     final isThread = _guides.style == MzTreeGuideStyle.thread;
     final needNext = hasCustom || isThread || nextGap > 0;
@@ -1012,6 +1019,7 @@ final class MzSliverTreeGuidesController {
       activeLevel: _guides.activeLevel,
       glowProgress: _glowProgress,
       glowDirection: hl?.direction,
+      glowAnchorRatio: glowAnchor,
       isHovered: _hoveredIndex == index,
       isActive: _guides.activeIndex == index,
       isBranchHovered: isItemHovered,

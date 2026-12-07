@@ -141,6 +141,7 @@ export 'src/widgets/sliver.dart'
 export 'src/widgets/tree_guides.dart'
     show
         MzTreeGlowDirection,
+        MzTreeGlowEffect,
         MzTreeGuideDetails,
         MzTreeGuideGlowPredicate,
         MzTreeGuideHighlight,

@@ -46,6 +46,24 @@ enum MzTreeGlowDirection {
   bidirectional,
 }
 
+/// Visual animation style for [MzTreeGuideHighlight] traveling along tree and
+/// thread connector lines.
+enum MzTreeGlowEffect {
+  /// Focused luminous comet (bright leading head with a smooth fading tail)
+  /// that travels progressively along trunks, around elbows, and across arms.
+  comet,
+
+  /// Progressive path trace that illuminates the branch from start to end
+  /// with a bright advancing tip, leaving the path lit behind it.
+  trace,
+
+  /// Tight symmetric light bead gliding smoothly along the path.
+  beam,
+
+  /// Gentle full-branch breathing pulse.
+  pulse,
+}
+
 /// Paint layer order of tree guides relative to sliver row widgets.
 enum MzTreeGuidePaintOrder {
   /// Paints after item children (before list dividers) inside pinned and
@@ -238,6 +256,8 @@ class MzTreeGuideHighlight with Diagnosticable {
   /// or set `repeat: true` to loop while hovered/active.
   const MzTreeGuideHighlight({
     this.direction = MzTreeGlowDirection.parentToChild,
+    this.effect = MzTreeGlowEffect.comet,
+    this.pulseLength = 0.28,
     this.color,
     this.gradient,
     this.strokeWidth,
@@ -251,7 +271,11 @@ class MzTreeGuideHighlight with Diagnosticable {
     this.traceOnHover = true,
     this.traceOnActive = true,
     this.alwaysGlowWhen,
-  }) : assert(glowWidth == null || glowWidth >= 0, 'glowWidth must be >= 0'),
+  }) : assert(
+         pulseLength > 0 && pulseLength <= 1.0,
+         'pulseLength must be in (0, 1]',
+       ),
+       assert(glowWidth == null || glowWidth >= 0, 'glowWidth must be >= 0'),
        assert(blurRadius >= 0, 'blurRadius must be >= 0'),
        assert(
          strokeWidth == null || strokeWidth >= 0,
@@ -260,6 +284,15 @@ class MzTreeGuideHighlight with Diagnosticable {
 
   /// Direction in which the animated glow pulse travels along the branch.
   final MzTreeGlowDirection direction;
+
+  /// Visual animation effect painted along the highlighted branch path
+  /// ([MzTreeGlowEffect.comet], [MzTreeGlowEffect.trace],
+  /// [MzTreeGlowEffect.beam], or [MzTreeGlowEffect.pulse]).
+  final MzTreeGlowEffect effect;
+
+  /// Fraction of the branch path length (`0 < pulseLength <= 1.0`) occupied by
+  /// the traveling comet tail, beam width, or trace leading tip.
+  final double pulseLength;
 
   /// Core highlighted stroke color when tracing the active or hovered branch.
   final Color? color;
@@ -338,6 +371,9 @@ class MzTreeGuideHighlight with Diagnosticable {
     final pick = t < 0.5 ? a : b;
     return MzTreeGuideHighlight(
       direction: pick.direction,
+      effect: pick.effect,
+      pulseLength:
+          lerpDouble(a.pulseLength, b.pulseLength, t) ?? pick.pulseLength,
       color: Color.lerp(a.color, b.color, t),
       gradient: Gradient.lerp(a.gradient, b.gradient, t),
       strokeWidth: lerpDouble(a.strokeWidth, b.strokeWidth, t),
@@ -357,6 +393,8 @@ class MzTreeGuideHighlight with Diagnosticable {
   /// Returns a copy of this highlight config with the given fields replaced.
   MzTreeGuideHighlight copyWith({
     MzTreeGlowDirection? direction,
+    MzTreeGlowEffect? effect,
+    double? pulseLength,
     Color? color,
     Gradient? gradient,
     double? strokeWidth,
@@ -372,6 +410,8 @@ class MzTreeGuideHighlight with Diagnosticable {
     MzTreeGuideGlowPredicate? alwaysGlowWhen,
   }) => MzTreeGuideHighlight(
     direction: direction ?? this.direction,
+    effect: effect ?? this.effect,
+    pulseLength: pulseLength ?? this.pulseLength,
     color: color ?? this.color,
     gradient: gradient ?? this.gradient,
     strokeWidth: strokeWidth ?? this.strokeWidth,
@@ -392,6 +432,8 @@ class MzTreeGuideHighlight with Diagnosticable {
       identical(this, other) ||
       other is MzTreeGuideHighlight &&
           direction == other.direction &&
+          effect == other.effect &&
+          pulseLength == other.pulseLength &&
           color == other.color &&
           gradient == other.gradient &&
           strokeWidth == other.strokeWidth &&
@@ -409,6 +451,8 @@ class MzTreeGuideHighlight with Diagnosticable {
   @override
   int get hashCode => Object.hash(
     direction,
+    effect,
+    pulseLength,
     color,
     gradient,
     strokeWidth,
@@ -429,6 +473,14 @@ class MzTreeGuideHighlight with Diagnosticable {
     super.debugFillProperties(properties);
     properties
       ..add(EnumProperty<MzTreeGlowDirection>('direction', direction))
+      ..add(
+        EnumProperty<MzTreeGlowEffect>(
+          'effect',
+          effect,
+          defaultValue: MzTreeGlowEffect.comet,
+        ),
+      )
+      ..add(DoubleProperty('pulseLength', pulseLength, defaultValue: 0.28))
       ..add(ColorProperty('color', color, defaultValue: null))
       ..add(
         DiagnosticsProperty<Gradient>('gradient', gradient, defaultValue: null),
@@ -492,6 +544,7 @@ class MzTreeGuideDetails with Diagnosticable {
     this.activeLevel,
     this.glowProgress = 0.0,
     this.glowDirection,
+    this.glowAnchorRatio = 0.5,
     this.isHovered = false,
     this.isActive = false,
     this.isBranchHovered = false,
@@ -553,6 +606,10 @@ class MzTreeGuideDetails with Diagnosticable {
 
   /// Effective glow direction for this item's highlight pass, or `null`.
   final MzTreeGlowDirection? glowDirection;
+
+  /// Normalized origin (`0..1`) within [branchRect] from which bidirectional
+  /// glow waves radiate outward.
+  final double glowAnchorRatio;
 
   /// Whether this specific item is directly hovered by the pointer.
   final bool isHovered;
@@ -671,6 +728,7 @@ class MzTreeGuideDetails with Diagnosticable {
           activeLevel == other.activeLevel &&
           glowProgress == other.glowProgress &&
           glowDirection == other.glowDirection &&
+          glowAnchorRatio == other.glowAnchorRatio &&
           isHovered == other.isHovered &&
           isActive == other.isActive &&
           isBranchHovered == other.isBranchHovered &&
@@ -704,6 +762,7 @@ class MzTreeGuideDetails with Diagnosticable {
     activeLevel,
     glowProgress,
     glowDirection,
+    glowAnchorRatio,
     isHovered,
     isActive,
     isBranchHovered,
@@ -757,6 +816,9 @@ class MzTreeGuideDetails with Diagnosticable {
           glowDirection,
           defaultValue: null,
         ),
+      )
+      ..add(
+        DoubleProperty('glowAnchorRatio', glowAnchorRatio, defaultValue: 0.5),
       )
       ..add(FlagProperty('isHovered', value: isHovered, ifTrue: 'hovered'))
       ..add(FlagProperty('isActive', value: isActive, ifTrue: 'active'))
@@ -1281,7 +1343,7 @@ class MzTreeGuides with Diagnosticable {
             branchBounds: details.branchRect ?? gutterRect,
             highlight: highlight,
             glowProgress: details.glowProgress,
-            anchorRatio: 0.5,
+            anchorRatio: details.glowAnchorRatio,
             axis: details.axis,
             baseColor: details.isBranchActive
                 ? (activeColor ?? color)
@@ -1620,6 +1682,22 @@ class MzTreeGuides with Diagnosticable {
     final isRtl = details.textDirection == TextDirection.rtl;
     final sign = isRtl ? -1.0 : 1.0;
 
+    final branchBounds = details.branchRect ?? itemRect;
+    final bStart = isVertical ? branchBounds.top : branchBounds.left;
+    final bEnd = isVertical ? branchBounds.bottom : branchBounds.right;
+    final bSpan = math.max<double>(1, bEnd - bStart);
+    final armSpan =
+        info.depth > 0 &&
+            style != MzTreeGuideStyle.rail &&
+            style != MzTreeGuideStyle.thread
+        ? (details.elbowEndX(info.depth) - details.xForLevel(info.depth - 1))
+              .abs()
+        : 0.0;
+    final totalSpan = bSpan + armSpan;
+    double sOfMain(double m) => ((m - bStart) / totalSpan).clamp(0.0, 1.0);
+    double sOfArm(double cornerMain, double dist) =>
+        (((cornerMain - bStart) + dist) / totalSpan).clamp(0.0, 1.0);
+
     if (style == MzTreeGuideStyle.thread) {
       _paintThreadItem(
         canvas: canvas,
@@ -1631,6 +1709,7 @@ class MzTreeGuides with Diagnosticable {
         gapBottom: gapBottom,
         midMain: midMain,
         isVertical: isVertical,
+        sOfMain: sOfMain,
         linePaint: linePaint,
         glowPaint: glowPaint,
         scratchPath: scratchPath,
@@ -1651,6 +1730,7 @@ class MzTreeGuides with Diagnosticable {
           toMain: mainBottom,
           gapToMain: nextGap > 0 ? gapBottom : null,
           isVertical: isVertical,
+          sOfMain: sOfMain,
           linePaint: linePaint,
           glowPaint: glowPaint,
           scratchPath: scratchPath,
@@ -1688,6 +1768,8 @@ class MzTreeGuides with Diagnosticable {
         y1: mainTop,
         x2: railCross,
         y2: endMain,
+        s0: sOfMain(mainTop),
+        s1: sOfMain(endMain),
         isVerticalAxis: isVertical,
         linePaint: linePaint,
         glowPaint: glowPaint,
@@ -1718,12 +1800,12 @@ class MzTreeGuides with Diagnosticable {
       final vertEnd = info.isLastSibling
           ? midMain
           : (bridge ? gapBottom : mainBottom);
+      Offset pt(double cross, double main) =>
+          isVertical ? Offset(cross, main) : Offset(main, cross);
+      final curveSign = isVertical ? sign : 1.0;
 
       scratchPath.reset();
       if (isDashed) {
-        Offset pt(double cross, double main) =>
-            isVertical ? Offset(cross, main) : Offset(main, cross);
-        final curveSign = isVertical ? sign : 1.0;
         if (!info.isLastSibling) {
           _appendDashedSegment(
             scratchPath,
@@ -1847,17 +1929,43 @@ class MzTreeGuides with Diagnosticable {
             ..lineTo(midMain, tx);
         }
       }
-      _drawConfiguredPath(
-        canvas: canvas,
+      final state = _resolveLevelVisualState(
         details: details,
         level: branchLevel,
-        path: scratchPath,
         linePaint: linePaint,
         glowPaint: glowPaint,
         restingShader: restingShader,
         glowShader: glowShader,
         activeShader: activeShader,
       );
+      if (state.mode < 0) {
+        _paintClippedOuterHalo(canvas, details, () {
+          canvas.drawPath(scratchPath, glowPaint);
+        });
+      }
+      canvas.drawPath(scratchPath, linePaint);
+      if (state.mode == 1) {
+        canvas.drawPath(scratchPath, glowPaint);
+      } else if (state.mode == 2) {
+        _paintTravelingElbow(
+          canvas: canvas,
+          details: details,
+          state: state,
+          glowPaint: glowPaint,
+          isDashed: isDashed,
+          isLastSibling: info.isLastSibling,
+          pt: pt,
+          lx: lx,
+          tx: tx,
+          mainTop: mainTop,
+          midMain: midMain,
+          vertEnd: vertEnd,
+          r: r,
+          curveSign: curveSign,
+          sOfMain: sOfMain,
+          sOfArm: sOfArm,
+        );
+      }
       return;
     }
 
@@ -1878,6 +1986,8 @@ class MzTreeGuides with Diagnosticable {
       y1: mainTop,
       x2: lx,
       y2: vertEnd,
+      s0: sOfMain(mainTop),
+      s1: sOfMain(vertEnd),
       isVerticalAxis: isVertical,
       linePaint: linePaint,
       glowPaint: glowPaint,
@@ -1894,6 +2004,8 @@ class MzTreeGuides with Diagnosticable {
       y1: midMain,
       x2: tx,
       y2: midMain,
+      s0: sOfArm(midMain, 0),
+      s1: sOfArm(midMain, (tx - lx).abs()),
       isVerticalAxis: isVertical,
       linePaint: linePaint,
       glowPaint: glowPaint,
@@ -1914,6 +2026,7 @@ class MzTreeGuides with Diagnosticable {
     required double gapBottom,
     required double midMain,
     required bool isVertical,
+    required double Function(double) sOfMain,
     required Paint linePaint,
     required Paint glowPaint,
     required Path scratchPath,
@@ -1934,6 +2047,7 @@ class MzTreeGuides with Diagnosticable {
           toMain: topEnd,
           gapToMain: null,
           isVertical: isVertical,
+          sOfMain: sOfMain,
           linePaint: linePaint,
           glowPaint: glowPaint,
           scratchPath: scratchPath,
@@ -1956,6 +2070,7 @@ class MzTreeGuides with Diagnosticable {
         toMain: mainBottom,
         gapToMain: bridgeGap ? gapBottom : null,
         isVertical: isVertical,
+        sOfMain: sOfMain,
         linePaint: linePaint,
         glowPaint: glowPaint,
         scratchPath: scratchPath,
@@ -1974,6 +2089,7 @@ class MzTreeGuides with Diagnosticable {
     required double toMain,
     required double? gapToMain,
     required bool isVertical,
+    required double Function(double) sOfMain,
     required Paint linePaint,
     required Paint glowPaint,
     required Path scratchPath,
@@ -1991,6 +2107,8 @@ class MzTreeGuides with Diagnosticable {
         y1: fromMain,
         x2: cross,
         y2: toMain,
+        s0: sOfMain(fromMain),
+        s1: sOfMain(toMain),
         isVerticalAxis: isVertical,
         linePaint: linePaint,
         glowPaint: glowPaint,
@@ -2009,6 +2127,8 @@ class MzTreeGuides with Diagnosticable {
         y1: toMain,
         x2: cross,
         y2: gapToMain,
+        s0: sOfMain(toMain),
+        s1: sOfMain(gapToMain),
         isVerticalAxis: isVertical,
         linePaint: linePaint,
         glowPaint: glowPaint,
@@ -2028,6 +2148,8 @@ class MzTreeGuides with Diagnosticable {
     required double y1,
     required double x2,
     required double y2,
+    required double s0,
+    required double s1,
     required bool isVerticalAxis,
     required Paint linePaint,
     required Paint glowPaint,
@@ -2038,23 +2160,7 @@ class MzTreeGuides with Diagnosticable {
   }) {
     final p1 = isVerticalAxis ? Offset(x1, y1) : Offset(y1, x1);
     final p2 = isVerticalAxis ? Offset(x2, y2) : Offset(y2, x2);
-    if (style == MzTreeGuideStyle.dashed) {
-      scratchPath.reset();
-      _appendDashedLine(scratchPath, p1, p2, dashLength, dashGap);
-      _drawConfiguredPath(
-        canvas: canvas,
-        details: details,
-        level: level,
-        path: scratchPath,
-        linePaint: linePaint,
-        glowPaint: glowPaint,
-        restingShader: restingShader,
-        glowShader: glowShader,
-        activeShader: activeShader,
-      );
-      return;
-    }
-    final glowMode = _resolveLevelVisualState(
+    final state = _resolveLevelVisualState(
       details: details,
       level: level,
       linePaint: linePaint,
@@ -2063,45 +2169,51 @@ class MzTreeGuides with Diagnosticable {
       glowShader: glowShader,
       activeShader: activeShader,
     );
-    if (glowMode < 0) {
+    if (style == MzTreeGuideStyle.dashed) {
+      scratchPath.reset();
+      _appendDashedLine(scratchPath, p1, p2, dashLength, dashGap);
+      if (state.mode < 0) {
+        _paintClippedOuterHalo(canvas, details, () {
+          canvas.drawPath(scratchPath, glowPaint);
+        });
+      }
+      canvas.drawPath(scratchPath, linePaint);
+      if (state.mode == 1) {
+        canvas.drawPath(scratchPath, glowPaint);
+      } else if (state.mode == 2) {
+        _paintTravelingDashedSegment(
+          canvas: canvas,
+          details: details,
+          state: state,
+          glowPaint: glowPaint,
+          p1: p1,
+          p2: p2,
+          s0: s0,
+          s1: s1,
+          phase: 0,
+        );
+      }
+      return;
+    }
+    if (state.mode < 0) {
       _paintClippedOuterHalo(canvas, details, () {
         canvas.drawLine(p1, p2, glowPaint);
       });
     }
     canvas.drawLine(p1, p2, linePaint);
-    if (glowMode > 0) {
+    if (state.mode == 1) {
       canvas.drawLine(p1, p2, glowPaint);
-    }
-  }
-
-  void _drawConfiguredPath({
-    required Canvas canvas,
-    required MzTreeGuideDetails details,
-    required int level,
-    required Path path,
-    required Paint linePaint,
-    required Paint glowPaint,
-    Shader? restingShader,
-    Shader? glowShader,
-    Shader? activeShader,
-  }) {
-    final glowMode = _resolveLevelVisualState(
-      details: details,
-      level: level,
-      linePaint: linePaint,
-      glowPaint: glowPaint,
-      restingShader: restingShader,
-      glowShader: glowShader,
-      activeShader: activeShader,
-    );
-    if (glowMode < 0) {
-      _paintClippedOuterHalo(canvas, details, () {
-        canvas.drawPath(path, glowPaint);
-      });
-    }
-    canvas.drawPath(path, linePaint);
-    if (glowMode > 0) {
-      canvas.drawPath(path, glowPaint);
+    } else if (state.mode == 2) {
+      _paintTravelingSegment(
+        canvas: canvas,
+        details: details,
+        state: state,
+        glowPaint: glowPaint,
+        p1: p1,
+        p2: p2,
+        s0: s0,
+        s1: s1,
+      );
     }
   }
 
@@ -2121,11 +2233,32 @@ class MzTreeGuides with Diagnosticable {
     canvas.restore();
   }
 
-  /// Resolves stroke paints for [level] and returns glow mode:
-  /// `0` = no glow pass, `1` = crisp in-line glow painted on top of [linePaint]
-  /// strictly inside the stroke, `-1` = opt-in outer/blurred halo under
-  /// [linePaint].
-  int _resolveLevelVisualState({
+  static Color _defaultCometColor(Color base) {
+    final hsl = HSLColor.fromColor(base);
+    final isVeryBright = hsl.lightness > 0.65;
+    return hsl
+        .withSaturation((hsl.saturation + 0.25).clamp(0.65, 1.0))
+        .withLightness(
+          isVeryBright ? 0.42 : (hsl.lightness + 0.16).clamp(0.45, 0.68),
+        )
+        .toColor();
+  }
+
+  /// Resolves stroke paints for [level] and returns glow mode & resolved
+  /// traveling colors:
+  /// `0` = no glow pass, `1` = shader/pulse in-line overlay on top of
+  /// [linePaint], `2` = progressive path-traveling effect (`comet`, `trace`,
+  /// `beam`) drawn along exact sub-segments, `-1` = opt-in outer/blurred halo
+  /// clipped beneath [linePaint].
+  ({
+    int mode,
+    Color activeColor,
+    Color glowColor,
+    double width,
+    StrokeCap cap,
+    Shader? activeShader,
+  })
+  _resolveLevelVisualState({
     required MzTreeGuideDetails details,
     required int level,
     required Paint linePaint,
@@ -2173,34 +2306,34 @@ class MzTreeGuides with Diagnosticable {
         ? StrokeCap.butt
         : StrokeCap.round;
 
-    // Highlight color / shader wins when explicitly tracing active/hovered
-    // branch (or conditional always-glow rows).
     final hl = highlight;
     var glowMode = 0;
+    var effectiveGlowWidth = resolvedWidth;
+    var resolvedGlowColor = resolvedColor;
+    var resolvedActiveColor = resolvedColor;
+    var resolvedActiveShader = resolvedShader;
+    var baseLineColor = resolvedColor;
+    var baseLineShader = resolvedShader;
+    var baseLineWidth = resolvedWidth;
+
     if (hl != null && (levelHighlighted || levelHovered || levelActive)) {
-      if (hl.color case final c?) resolvedColor = c;
+      if (hl.color case final c?) resolvedActiveColor = c;
       if (hl.strokeWidth case final sw?) resolvedWidth = sw;
-      if (activeShader != null) resolvedShader = activeShader;
-      final effectiveGlowWidth = hl.glowWidth ?? resolvedWidth;
+      if (activeShader != null) resolvedActiveShader = activeShader;
+      baseLineColor = resolvedActiveColor;
+      baseLineShader = resolvedActiveShader;
+      baseLineWidth = resolvedWidth;
+      effectiveGlowWidth = hl.glowWidth ?? resolvedWidth;
+      resolvedGlowColor =
+          hl.glowColor ?? _defaultCometColor(resolvedActiveColor);
+
       if (effectiveGlowWidth > 0) {
         final isOuterHalo =
             hl.blurRadius > 0 || effectiveGlowWidth > resolvedWidth + 0.01;
-        if (!isOuterHalo) {
-          if (glowShader != null) {
-            glowMode = 1;
-            glowPaint
-              ..style = PaintingStyle.stroke
-              ..strokeCap = strokeCap
-              ..strokeJoin = StrokeJoin.round
-              ..strokeWidth = effectiveGlowWidth
-              ..color = const Color(0xFFFFFFFF)
-              ..shader = glowShader
-              ..maskFilter = null;
-          }
-        } else {
+        if (isOuterHalo) {
           glowMode = -1;
           final baseGlow =
-              hl.glowColor ?? resolvedColor.withValues(alpha: 0.45);
+              hl.glowColor ?? resolvedActiveColor.withValues(alpha: 0.45);
           glowPaint
             ..style = PaintingStyle.stroke
             ..strokeCap = StrokeCap.round
@@ -2216,6 +2349,41 @@ class MzTreeGuides with Diagnosticable {
               hl.blurRadius * 0.57735 + 0.5,
             );
           }
+        } else if (hl.duration > Duration.zero) {
+          if (hl.glowGradient != null && glowShader != null) {
+            glowMode = 1;
+            glowPaint
+              ..style = PaintingStyle.stroke
+              ..strokeCap = strokeCap
+              ..strokeJoin = StrokeJoin.round
+              ..strokeWidth = effectiveGlowWidth
+              ..color = const Color(0xFFFFFFFF)
+              ..shader = glowShader
+              ..maskFilter = null;
+          } else if (hl.effect == MzTreeGlowEffect.pulse) {
+            glowMode = 1;
+            final wave =
+                0.5 - 0.5 * math.cos(details.glowProgress * 2 * math.pi);
+            glowPaint
+              ..style = PaintingStyle.stroke
+              ..strokeCap = strokeCap
+              ..strokeJoin = StrokeJoin.round
+              ..strokeWidth = effectiveGlowWidth
+              ..color = resolvedGlowColor.withValues(
+                alpha: (resolvedGlowColor.a * wave).clamp(0.0, 1.0),
+              )
+              ..shader = null
+              ..maskFilter = null;
+          } else {
+            // Progressive path-traveling effect (`comet`, `trace`, `beam`).
+            glowMode = 2;
+            if (hl.effect == MzTreeGlowEffect.trace) {
+              // Base wire stays resting; traced active wire advances over it.
+              baseLineColor = color;
+              baseLineShader = restingShader;
+              baseLineWidth = baseWidth;
+            }
+          }
         }
       }
     }
@@ -2224,11 +2392,513 @@ class MzTreeGuides with Diagnosticable {
       ..style = PaintingStyle.stroke
       ..strokeCap = strokeCap
       ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = resolvedWidth
-      ..color = resolvedShader != null ? const Color(0xFFFFFFFF) : resolvedColor
-      ..shader = resolvedShader;
+      ..strokeWidth = baseLineWidth
+      ..color = baseLineShader != null ? const Color(0xFFFFFFFF) : baseLineColor
+      ..shader = baseLineShader;
 
-    return glowMode;
+    return (
+      mode: glowMode,
+      activeColor: resolvedActiveColor,
+      glowColor: resolvedGlowColor,
+      width: effectiveGlowWidth,
+      cap: strokeCap,
+      activeShader: resolvedActiveShader,
+    );
+  }
+
+  void _paintTravelingElbow({
+    required Canvas canvas,
+    required MzTreeGuideDetails details,
+    required ({
+      int mode,
+      Color activeColor,
+      Color glowColor,
+      double width,
+      StrokeCap cap,
+      Shader? activeShader,
+    })
+    state,
+    required Paint glowPaint,
+    required bool isDashed,
+    required bool isLastSibling,
+    required Offset Function(double cross, double main) pt,
+    required double lx,
+    required double tx,
+    required double mainTop,
+    required double midMain,
+    required double vertEnd,
+    required double r,
+    required double curveSign,
+    required double Function(double) sOfMain,
+    required double Function(double, double) sOfArm,
+  }) {
+    final arcLen = 1.5707963267948966 * r;
+    final straightArm = math.max<double>(0, (tx - lx).abs() - r);
+
+    void paintSeg(Offset a, Offset b, double s0, double s1, double phase) {
+      if (isDashed) {
+        _paintTravelingDashedSegment(
+          canvas: canvas,
+          details: details,
+          state: state,
+          glowPaint: glowPaint,
+          p1: a,
+          p2: b,
+          s0: s0,
+          s1: s1,
+          phase: phase,
+        );
+      } else {
+        _paintTravelingSegment(
+          canvas: canvas,
+          details: details,
+          state: state,
+          glowPaint: glowPaint,
+          p1: a,
+          p2: b,
+          s0: s0,
+          s1: s1,
+        );
+      }
+    }
+
+    double paintQuad(
+      Offset p0,
+      Offset p1,
+      Offset p2,
+      double cornerMain,
+      double initialPhase,
+    ) {
+      const steps = 6;
+      var prev = p0;
+      var curPhase = initialPhase;
+      for (var i = 1; i <= steps; i++) {
+        final f = i / steps;
+        final inv = 1.0 - f;
+        final next = Offset(
+          inv * inv * p0.dx + 2 * inv * f * p1.dx + f * f * p2.dx,
+          inv * inv * p0.dy + 2 * inv * f * p1.dy + f * f * p2.dy,
+        );
+        final segS0 = sOfArm(cornerMain, (i - 1) / steps * arcLen);
+        final segS1 = sOfArm(cornerMain, i / steps * arcLen);
+        if (isDashed) {
+          curPhase = _paintTravelingDashedSegment(
+            canvas: canvas,
+            details: details,
+            state: state,
+            glowPaint: glowPaint,
+            p1: prev,
+            p2: next,
+            s0: segS0,
+            s1: segS1,
+            phase: curPhase,
+          );
+        } else {
+          _paintTravelingSegment(
+            canvas: canvas,
+            details: details,
+            state: state,
+            glowPaint: glowPaint,
+            p1: prev,
+            p2: next,
+            s0: segS0,
+            s1: segS1,
+          );
+        }
+        prev = next;
+      }
+      return curPhase;
+    }
+
+    if (!isLastSibling) {
+      paintSeg(
+        pt(lx, mainTop),
+        pt(lx, vertEnd),
+        sOfMain(mainTop),
+        sOfMain(vertEnd),
+        0,
+      );
+      if (r > 0) {
+        final phase = paintQuad(
+          pt(lx, midMain - r),
+          pt(lx, midMain),
+          pt(lx + curveSign * r, midMain),
+          midMain - r,
+          0,
+        );
+        paintSeg(
+          pt(lx + curveSign * r, midMain),
+          pt(tx, midMain),
+          sOfArm(midMain - r, arcLen),
+          sOfArm(midMain - r, arcLen + straightArm),
+          phase,
+        );
+      } else {
+        paintSeg(
+          pt(lx, midMain),
+          pt(tx, midMain),
+          sOfArm(midMain, 0),
+          sOfArm(midMain, (tx - lx).abs()),
+          0,
+        );
+      }
+    } else if (r > 0) {
+      var phase = 0.0;
+      if (isDashed) {
+        phase = _paintTravelingDashedSegment(
+          canvas: canvas,
+          details: details,
+          state: state,
+          glowPaint: glowPaint,
+          p1: pt(lx, mainTop),
+          p2: pt(lx, midMain - r),
+          s0: sOfMain(mainTop),
+          s1: sOfMain(midMain - r),
+          phase: 0,
+        );
+      } else {
+        _paintTravelingSegment(
+          canvas: canvas,
+          details: details,
+          state: state,
+          glowPaint: glowPaint,
+          p1: pt(lx, mainTop),
+          p2: pt(lx, midMain - r),
+          s0: sOfMain(mainTop),
+          s1: sOfMain(midMain - r),
+        );
+      }
+      phase = paintQuad(
+        pt(lx, midMain - r),
+        pt(lx, midMain),
+        pt(lx + curveSign * r, midMain),
+        midMain - r,
+        phase,
+      );
+      paintSeg(
+        pt(lx + curveSign * r, midMain),
+        pt(tx, midMain),
+        sOfArm(midMain - r, arcLen),
+        sOfArm(midMain - r, arcLen + straightArm),
+        phase,
+      );
+    } else {
+      var phase = 0.0;
+      if (isDashed) {
+        phase = _paintTravelingDashedSegment(
+          canvas: canvas,
+          details: details,
+          state: state,
+          glowPaint: glowPaint,
+          p1: pt(lx, mainTop),
+          p2: pt(lx, midMain),
+          s0: sOfMain(mainTop),
+          s1: sOfMain(midMain),
+          phase: 0,
+        );
+      } else {
+        _paintTravelingSegment(
+          canvas: canvas,
+          details: details,
+          state: state,
+          glowPaint: glowPaint,
+          p1: pt(lx, mainTop),
+          p2: pt(lx, midMain),
+          s0: sOfMain(mainTop),
+          s1: sOfMain(midMain),
+        );
+      }
+      paintSeg(
+        pt(lx, midMain),
+        pt(tx, midMain),
+        sOfArm(midMain, 0),
+        sOfArm(midMain, (tx - lx).abs()),
+        phase,
+      );
+    }
+  }
+
+  double _paintTravelingDashedSegment({
+    required Canvas canvas,
+    required MzTreeGuideDetails details,
+    required ({
+      int mode,
+      Color activeColor,
+      Color glowColor,
+      double width,
+      StrokeCap cap,
+      Shader? activeShader,
+    })
+    state,
+    required Paint glowPaint,
+    required Offset p1,
+    required Offset p2,
+    required double s0,
+    required double s1,
+    required double phase,
+  }) {
+    final dx = p2.dx - p1.dx;
+    final dy = p2.dy - p1.dy;
+    final total = math.sqrt(dx * dx + dy * dy);
+    if (total <= 0.001) return phase;
+    final period = dashLength + dashGap;
+    if (period <= 0.001) {
+      _paintTravelingSegment(
+        canvas: canvas,
+        details: details,
+        state: state,
+        glowPaint: glowPaint,
+        p1: p1,
+        p2: p2,
+        s0: s0,
+        s1: s1,
+      );
+      return 0;
+    }
+    final ux = dx / total;
+    final uy = dy / total;
+    final ds = s1 - s0;
+    var pos = 0.0;
+    var curPhase = phase % period;
+    while (pos < total) {
+      if (curPhase < dashLength) {
+        final step = math.min(dashLength - curPhase, total - pos);
+        final f0 = pos / total;
+        final f1 = (pos + step) / total;
+        _paintTravelingSegment(
+          canvas: canvas,
+          details: details,
+          state: state,
+          glowPaint: glowPaint,
+          p1: Offset(p1.dx + ux * pos, p1.dy + uy * pos),
+          p2: Offset(p1.dx + ux * (pos + step), p1.dy + uy * (pos + step)),
+          s0: s0 + ds * f0,
+          s1: s0 + ds * f1,
+        );
+        pos += step;
+        curPhase = (curPhase + step) % period;
+      } else {
+        final step = math.min(period - curPhase, total - pos);
+        pos += step;
+        curPhase = (curPhase + step) % period;
+      }
+    }
+    return curPhase;
+  }
+
+  void _paintTravelingSegment({
+    required Canvas canvas,
+    required MzTreeGuideDetails details,
+    required ({
+      int mode,
+      Color activeColor,
+      Color glowColor,
+      double width,
+      StrokeCap cap,
+      Shader? activeShader,
+    })
+    state,
+    required Paint glowPaint,
+    required Offset p1,
+    required Offset p2,
+    required double s0,
+    required double s1,
+  }) {
+    final hl = highlight;
+    if (hl == null) return;
+    final t = details.glowProgress;
+    final dir = hl.direction;
+    final effect = hl.effect;
+    final len = hl.pulseLength;
+    final anchor = details.glowAnchorRatio.clamp(0.0, 1.0);
+    final segSpan = s1 - s0;
+    final segDist = (p2 - p1).distance;
+    if (segDist <= 0.001) return;
+
+    Offset atS(double s) {
+      if (segSpan.abs() <= 1e-6) return p1;
+      final u = ((s - s0) / segSpan).clamp(0.0, 1.0);
+      return Offset(p1.dx + (p2.dx - p1.dx) * u, p1.dy + (p2.dy - p1.dy) * u);
+    }
+
+    void drawGradedWindow(
+      double winStart,
+      double winEnd,
+      double Function(double s) intensityOf,
+      Color baseColor,
+    ) {
+      final a = math.max(s0, winStart);
+      final b = math.min(s1, winEnd);
+      if (b <= a + 1e-6) return;
+      final qA = atS(a);
+      final qB = atS(b);
+      final dist = (qB - qA).distance;
+      if (dist <= 0.001) return;
+      final steps = math.max(2, (dist / 6.0).ceil()).clamp(2, 8);
+      glowPaint
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = state.width
+        ..shader = null
+        ..maskFilter = null;
+      for (var k = 0; k < steps; k++) {
+        final f0 = k / steps;
+        final f1 = (k + 1) / steps;
+        final sMid = a + (b - a) * (f0 + f1) * 0.5;
+        final intensity = intensityOf(sMid).clamp(0.0, 1.0);
+        if (intensity <= 0.01) continue;
+        final m0 = Offset(
+          qA.dx + (qB.dx - qA.dx) * f0,
+          qA.dy + (qB.dy - qA.dy) * f0,
+        );
+        final m1 = Offset(
+          qA.dx + (qB.dx - qA.dx) * f1,
+          qA.dy + (qB.dy - qA.dy) * f1,
+        );
+        glowPaint
+          ..strokeCap = (k == 0 || k == steps - 1) ? state.cap : StrokeCap.butt
+          ..color = baseColor.withValues(
+            alpha: (baseColor.a * intensity).clamp(0.0, 1.0),
+          );
+        canvas.drawLine(m0, m1, glowPaint);
+      }
+    }
+
+    if (effect == MzTreeGlowEffect.trace) {
+      // 1. Draw the traced active wire from start up to the advancing head.
+      void drawTracedWire(double wStart, double wEnd) {
+        final a = math.max(s0, wStart);
+        final b = math.min(s1, wEnd);
+        if (b <= a + 1e-6) return;
+        glowPaint
+          ..style = PaintingStyle.stroke
+          ..strokeCap = state.cap
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = state.width
+          ..color = state.activeShader != null
+              ? const Color(0xFFFFFFFF)
+              : state.activeColor
+          ..shader = state.activeShader
+          ..maskFilter = null;
+        canvas.drawLine(atS(a), atS(b), glowPaint);
+      }
+
+      final tipLen = len * 0.55;
+      final tipFade = (!hl.repeat && t > 0.9)
+          ? ((1.0 - t) / 0.1).clamp(0.0, 1.0)
+          : (t < 0.05 ? (t / 0.05).clamp(0.0, 1.0) : 1.0);
+      switch (dir) {
+        case MzTreeGlowDirection.parentToChild:
+          drawTracedWire(0, t);
+          if (tipFade > 0.01) {
+            drawGradedWindow(t - tipLen, t, (s) {
+              final f = ((s - (t - tipLen)) / tipLen).clamp(0.0, 1.0);
+              return f * f * tipFade;
+            }, state.glowColor);
+          }
+        case MzTreeGlowDirection.childToParent:
+          final head = 1.0 - t;
+          drawTracedWire(head, 1);
+          if (tipFade > 0.01) {
+            drawGradedWindow(head, head + tipLen, (s) {
+              final f = (((head + tipLen) - s) / tipLen).clamp(0.0, 1.0);
+              return f * f * tipFade;
+            }, state.glowColor);
+          }
+        case MzTreeGlowDirection.bidirectional:
+          final d = t * math.max(anchor, 1.0 - anchor);
+          final lo = (anchor - d).clamp(0.0, 1.0);
+          final hi = (anchor + d).clamp(0.0, 1.0);
+          drawTracedWire(lo, hi);
+          if (tipFade > 0.01) {
+            drawGradedWindow(lo, math.min(anchor, lo + tipLen), (s) {
+              final f = (((lo + tipLen) - s) / tipLen).clamp(0.0, 1.0);
+              return f * f * tipFade;
+            }, state.glowColor);
+            drawGradedWindow(math.max(anchor, hi - tipLen), hi, (s) {
+              final f = ((s - (hi - tipLen)) / tipLen).clamp(0.0, 1.0);
+              return f * f * tipFade;
+            }, state.glowColor);
+          }
+      }
+      return;
+    }
+
+    final entryFade = t < 0.04 ? (t / 0.04).clamp(0.0, 1.0) : 1.0;
+    if (effect == MzTreeGlowEffect.comet) {
+      switch (dir) {
+        case MzTreeGlowDirection.parentToChild:
+          final head = lerpDouble(0.0, 1.0 + len, t)!;
+          final tail = head - len;
+          drawGradedWindow(tail, head, (s) {
+            final f = ((s - tail) / len).clamp(0.0, 1.0);
+            return f * f * entryFade;
+          }, state.glowColor);
+        case MzTreeGlowDirection.childToParent:
+          final head = lerpDouble(1.0, -len, t)!;
+          final tail = head + len;
+          drawGradedWindow(head, tail, (s) {
+            final f = ((tail - s) / len).clamp(0.0, 1.0);
+            return f * f * entryFade;
+          }, state.glowColor);
+        case MzTreeGlowDirection.bidirectional:
+          final upHead = lerpDouble(anchor, -len, t)!;
+          final upTail = math.min(anchor, upHead + len);
+          drawGradedWindow(upHead, upTail, (s) {
+            final f = (((upHead + len) - s) / len).clamp(0.0, 1.0);
+            return f * f * entryFade;
+          }, state.glowColor);
+          final downHead = lerpDouble(anchor, 1.0 + len, t)!;
+          final downTail = math.max(anchor, downHead - len);
+          drawGradedWindow(downTail, downHead, (s) {
+            final f = ((s - (downHead - len)) / len).clamp(0.0, 1.0);
+            return f * f * entryFade;
+          }, state.glowColor);
+      }
+      return;
+    }
+
+    // MzTreeGlowEffect.beam: crisp symmetric bead gliding along the path.
+    final half = len * 0.5;
+    double bell(double s, double c) {
+      final d = ((s - c) / half).abs().clamp(0.0, 1.0);
+      final inv = 1.0 - d * d;
+      return inv * inv * entryFade;
+    }
+
+    switch (dir) {
+      case MzTreeGlowDirection.parentToChild:
+        final c = lerpDouble(-half, 1.0 + half, t)!;
+        drawGradedWindow(
+          c - half,
+          c + half,
+          (s) => bell(s, c),
+          state.glowColor,
+        );
+      case MzTreeGlowDirection.childToParent:
+        final c = lerpDouble(1.0 + half, -half, t)!;
+        drawGradedWindow(
+          c - half,
+          c + half,
+          (s) => bell(s, c),
+          state.glowColor,
+        );
+      case MzTreeGlowDirection.bidirectional:
+        final upC = lerpDouble(anchor, -half, t)!;
+        drawGradedWindow(
+          upC - half,
+          math.min(anchor, upC + half),
+          (s) => bell(s, upC),
+          state.glowColor,
+        );
+        final downC = lerpDouble(anchor, 1.0 + half, t)!;
+        drawGradedWindow(
+          math.max(anchor, downC - half),
+          downC + half,
+          (s) => bell(s, downC),
+          state.glowColor,
+        );
+    }
   }
 
   static void _appendDashedLine(
