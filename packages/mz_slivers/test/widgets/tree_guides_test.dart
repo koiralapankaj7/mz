@@ -133,6 +133,16 @@ void main() {
       expect(copy.direction, MzTreeGlowDirection.bidirectional);
       expect(copy, isNot(equals(a)));
 
+      // Null-endpoint lerp & t=0/t=1 short-circuits.
+      expect(MzTreeGuideHighlight.lerp(null, null, 0.5), isNull);
+      expect(MzTreeGuideHighlight.lerp(a, b, 0), a);
+      expect(MzTreeGuideHighlight.lerp(a, b, 1), b);
+      final fromNull = MzTreeGuideHighlight.lerp(null, b, 0.5)!;
+      expect(fromNull.blurRadius, closeTo(5.0, 1e-6));
+      final toNull = MzTreeGuideHighlight.lerp(a, null, 0.5)!;
+      expect(toNull.blurRadius, closeTo(1.0, 1e-6));
+      expect(a.hashCode, equals(a.copyWith().hashCode));
+
       final builder = DiagnosticPropertiesBuilder();
       a.debugFillProperties(builder);
       expect(
@@ -140,6 +150,109 @@ void main() {
         containsAll(['direction', 'glowWidth', 'blurRadius', 'duration']),
       );
     });
+
+    test(
+      'MzTreeGuideDetails equality, hashCode, geometry helpers & diagnostics',
+      () {
+        const guides = MzTreeGuides.solid(
+          color: _gray,
+          indent: 24,
+          connectorLength: 10,
+        );
+        const info = MzTreeItemInfo(
+          depth: 2,
+          hasChildren: true,
+          expanded: true,
+          ancestorLines: [true, true],
+        );
+        const d1 = MzTreeGuideDetails(
+          index: 2,
+          info: info,
+          itemRect: Rect.fromLTWH(0, 80, 200, 40),
+          gutterRect: Rect.fromLTWH(0, 80, 200, 40),
+          guides: guides,
+          hoveredIndex: 2,
+          hoveredLevel: 1,
+          activeIndex: 2,
+          activeLevel: 1,
+          glowProgress: 0.4,
+          glowDirection: MzTreeGlowDirection.parentToChild,
+          isHovered: true,
+          isActive: true,
+          isBranchHovered: true,
+          isBranchActive: true,
+          branchRect: Rect.fromLTWH(0, 0, 200, 160),
+          gradientRect: Rect.fromLTWH(0, 0, 200, 600),
+          highlightedLevelBits: 2,
+          isPinned: true,
+        );
+        const d2 = MzTreeGuideDetails(
+          index: 2,
+          info: info,
+          itemRect: Rect.fromLTWH(0, 80, 200, 40),
+          gutterRect: Rect.fromLTWH(0, 80, 200, 40),
+          guides: guides,
+          hoveredIndex: 2,
+          hoveredLevel: 1,
+          activeIndex: 2,
+          activeLevel: 1,
+          glowProgress: 0.4,
+          glowDirection: MzTreeGlowDirection.parentToChild,
+          isHovered: true,
+          isActive: true,
+          isBranchHovered: true,
+          isBranchActive: true,
+          branchRect: Rect.fromLTWH(0, 0, 200, 160),
+          gradientRect: Rect.fromLTWH(0, 0, 200, 600),
+          highlightedLevelBits: 2,
+          isPinned: true,
+        );
+        expect(d1, equals(d2));
+        expect(d1.hashCode, equals(d2.hashCode));
+        expect(d1.elbowEndX(), closeTo(d1.xForLevel(1) + 10, 1e-6));
+
+        const dRtl = MzTreeGuideDetails(
+          index: 2,
+          info: info,
+          itemRect: Rect.fromLTWH(0, 80, 200, 40),
+          gutterRect: Rect.fromLTWH(0, 80, 200, 40),
+          guides: guides,
+          textDirection: TextDirection.rtl,
+        );
+        expect(dRtl.elbowEndX(), closeTo(dRtl.xForLevel(1) - 10, 1e-6));
+
+        const dHoriz = MzTreeGuideDetails(
+          index: 2,
+          info: info,
+          itemRect: Rect.fromLTWH(80, 0, 40, 200),
+          gutterRect: Rect.fromLTWH(80, 0, 40, 200),
+          guides: guides,
+          axis: Axis.horizontal,
+        );
+        expect(dHoriz.elbowEndX(), closeTo(dHoriz.xForLevel(1) + 10, 1e-6));
+        expect(dHoriz.yForAnchor(), closeTo(100, 1e-6));
+
+        final diag = DiagnosticPropertiesBuilder();
+        d1.debugFillProperties(diag);
+        expect(
+          diag.properties.map((p) => p.name),
+          containsAll(['index', 'info', 'itemRect', 'gutterRect', 'isPinned']),
+        );
+
+        // MzTreeGuides null-endpoint lerp, copyWith, == and hashCode.
+        expect(MzTreeGuides.lerp(null, null, 0.5), isNull);
+        expect(
+          MzTreeGuides.lerp(guides, null, 0.5)!.strokeWidth,
+          closeTo(0.75, 1e-6),
+        );
+        expect(
+          MzTreeGuides.lerp(null, guides, 0.5)!.strokeWidth,
+          closeTo(0.75, 1e-6),
+        );
+        expect(guides.copyWith(), equals(guides));
+        expect(guides.copyWith().hashCode, equals(guides.hashCode));
+      },
+    );
   });
 
   group('MzTreeGuides value semantics & geometry', () {

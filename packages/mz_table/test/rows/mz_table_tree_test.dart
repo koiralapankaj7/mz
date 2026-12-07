@@ -1544,6 +1544,272 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'activeIndex branch span, behindItems/aboveItems widget cells, dynamic '
+      'glow lifecycle, clearHover, theme indent fallback, thread/rail '
+      'alwaysGlowWhen, null treeAt rows, and MzTreeNode.copyWith',
+      (tester) async {
+        // 1. MzTreeNode.copyWith & equality on isLastSibling / ancestorLines.
+        const baseNode = MzTreeNode(
+          depth: 2,
+          hasChildren: true,
+          expanded: true,
+          ancestorLines: [true, false],
+        );
+        expect(baseNode.copyWith(), equals(baseNode));
+        expect(baseNode.copyWith(isLastSibling: true), isNot(equals(baseNode)));
+        expect(
+          baseNode.copyWith(ancestorLines: const [true, true]),
+          isNot(equals(baseNode)),
+        );
+
+        final nodes = <(String, MzTreeNode?)>[
+          ('nullRow', null),
+          (
+            'root',
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          ),
+          (
+            'branch',
+            const MzTreeNode(
+              depth: 1,
+              hasChildren: true,
+              expanded: true,
+              ancestorLines: [true],
+            ),
+          ),
+          (
+            'leafA',
+            const MzTreeNode(
+              depth: 2,
+              hasChildren: false,
+              expanded: false,
+              ancestorLines: [true, true],
+            ),
+          ),
+          (
+            'leafB',
+            const MzTreeNode(
+              depth: 2,
+              hasChildren: false,
+              expanded: false,
+              isLastSibling: true,
+              ancestorLines: [true, false],
+            ),
+          ),
+        ];
+
+        final hovers = <(int?, int?)>[];
+        Widget buildTable({
+          MzTreeGuides? guides,
+          double treeIndent = 20,
+          double? themeIndent,
+          bool widgetCell = false,
+          int? rowCountOverride,
+        }) => MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              height: 260,
+              child: MzTableTheme(
+                data: MzTableThemeData(
+                  toggleTheme: MzTableToggleThemeData(indent: themeIndent),
+                ),
+                child: MzTable.builder(
+                  rowCount: rowCountOverride ?? nodes.length,
+                  rowKey: (i) => nodes[i].$1,
+                  treeAt: (i) => nodes[i].$2,
+                  tree: MzTableTree(indent: treeIndent, guides: guides),
+                  columns: [
+                    if (widgetCell)
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(220),
+                        cellBuilder: (context, cell) =>
+                            Text(nodes[cell.row].$1),
+                      )
+                    else
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(220),
+                        text: (i) => nodes[i].$1,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // 2. Start with guides == null, then enable guides dynamically on the
+        // same mounted rows -> exercises bindScope guideHoverChanged /
+        // guideGlowChanged, behindItems paintOrder, activeIndex span,
+        // resting gradient cache hit on repaint, and invalid treeIndent
+        // fallback to toggleTheme.indent.
+        final repaintGrad = ValueNotifier<int>(0);
+        addTearDown(repaintGrad.dispose);
+        await tester.pumpWidget(buildTable());
+        await tester.pumpWidget(
+          buildTable(
+            treeIndent: 0,
+            themeIndent: 22,
+            guides: MzTreeGuides.solid(
+              color: const Color(0xff94a3b8),
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xff06b6d4), Color(0xffec4899)],
+              ),
+              hoverStrokeWidth: 2.5,
+              activeStrokeWidth: 3,
+              activeColor: const Color(0xff2563eb),
+              activeIndex: 3,
+              activeLevel: 1,
+              paintOrder: MzTreeGuidePaintOrder.behindItems,
+              repaint: repaintGrad,
+              onGuideHover: (i, l) => hovers.add((i, l)),
+              highlight: const MzTreeGuideHighlight(
+                glowColor: Color(0xff38bdf8),
+                duration: Duration(milliseconds: 400),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        // Repaint same row with same gradient + band rect -> hits shader cache.
+        repaintGrad.value++;
+        await tester.pump();
+        // Change activeIndex while highlight is unchanged (covers activeChanged
+        // restart branch in _syncGuideGlow).
+        await tester.pumpWidget(
+          buildTable(
+            treeIndent: 0,
+            themeIndent: 22,
+            guides: MzTreeGuides.solid(
+              color: const Color(0xff94a3b8),
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xff06b6d4), Color(0xffec4899)],
+              ),
+              activeColor: const Color(0xff2563eb),
+              activeIndex: 4,
+              activeLevel: 1,
+              paintOrder: MzTreeGuidePaintOrder.behindItems,
+              repaint: repaintGrad,
+              onGuideHover: (i, l) => hovers.add((i, l)),
+              highlight: const MzTreeGuideHighlight(
+                glowColor: Color(0xff38bdf8),
+                duration: Duration(milliseconds: 400),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        // Change activeIndex and highlight duration (restarts sweep & updates
+        // controller duration), plus test traceOnHover/traceOnActive == false.
+        await tester.pumpWidget(
+          buildTable(
+            treeIndent: 0,
+            guides: MzTreeGuides.solid(
+              color: const Color(0xff94a3b8),
+              hoverStrokeWidth: 2.5,
+              activeStrokeWidth: 3,
+              activeIndex: 2,
+              activeLevel: 0,
+              onGuideHover: (i, l) => hovers.add((i, l)),
+              highlight: const MzTreeGuideHighlight(
+                glowColor: Color(0xff38bdf8),
+                traceOnHover: false,
+                traceOnActive: false,
+                duration: Duration(milliseconds: 200),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Hover row 3, then shrink rowCount so row 3 unmounts and calls
+        // clearHover(3) while _guideHover.index == 3.
+        await tester.pumpWidget(
+          buildTable(
+            guides: MzTreeGuides.solid(
+              color: const Color(0xff94a3b8),
+              hoverColor: const Color(0xfff59e0b),
+              activeIndex: 2,
+              onGuideHover: (i, l) => hovers.add((i, l)),
+              highlight: const MzTreeGuideHighlight(
+                glowColor: Color(0xff38bdf8),
+                duration: Duration(milliseconds: 300),
+              ),
+            ),
+          ),
+        );
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        final row3Box = tester.getRect(dataRow(3));
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(row3Box.centerLeft + const Offset(24, 0));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(hovers.last.$1, 3);
+
+        // Removing row 3 triggers clearHover(3) -> clears _guideHover to null.
+        await tester.pumpWidget(
+          buildTable(
+            rowCountOverride: 3,
+            guides: MzTreeGuides.solid(
+              color: const Color(0xff94a3b8),
+              hoverColor: const Color(0xfff59e0b),
+              onGuideHover: (i, l) => hovers.add((i, l)),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(hovers.last, (null, null));
+
+        // 3. Widget cell with default aboveItems paintOrder (covers widget-cell
+        // guide pass) + thread & rail styles with alwaysGlowWhen (covers
+        // _selfLevelBits for thread, rail, and depth 0).
+        for (final guides in [
+          MzTreeGuides.thread(
+            color: const Color(0xff94a3b8),
+            highlight: MzTreeGuideHighlight(
+              glowColor: const Color(0xff38bdf8),
+              duration: const Duration(milliseconds: 250),
+              alwaysGlowWhen: (i, info) => true,
+            ),
+          ),
+          MzTreeGuides.rail(
+            color: const Color(0xff94a3b8),
+            highlight: MzTreeGuideHighlight(
+              glowColor: const Color(0xff38bdf8),
+              duration: const Duration(milliseconds: 250),
+              alwaysGlowWhen: (i, info) => true,
+            ),
+          ),
+          MzTreeGuides.custom(
+            color: const Color(0xff94a3b8),
+            highlight: MzTreeGuideHighlight(
+              glowColor: const Color(0xff38bdf8),
+              duration: const Duration(milliseconds: 250),
+              alwaysGlowWhen: (i, info) => info.depth == 0,
+            ),
+            painter: MzTreeGuides.paintDefaultGuides,
+          ),
+        ]) {
+          await tester.pumpWidget(buildTable(widgetCell: true, guides: guides));
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(tester.takeException(), isNull);
+        }
+
+        // Remove highlight completely -> disposes _guideGlow cleanly.
+        await tester.pumpWidget(buildTable(guides: const MzTreeGuides.solid()));
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 }
 

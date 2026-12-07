@@ -1546,6 +1546,67 @@ void main() {
         addTearDown(stale.dispose);
         expect(stale.rowStyle, isNull);
         expect(tester.takeException(), isNull);
+
+        // Standalone scope (table: null) covers resolvedTreeIndent theme/default
+        // fallbacks and disclosure-derived treeInfoAt.
+        final standaloneTheme = scope.theme.copyWith(
+          toggleTheme: const MzTableToggleThemeData(indent: 20),
+        );
+        final standaloneScope = MzTableScope(
+          plan: scope.plan,
+          columns: scope.columns,
+          theme: standaloneTheme,
+          textCache: scope.textCache,
+          textStyle: scope.textStyle,
+          textScaler: scope.textScaler,
+          horizontal: scope.horizontal,
+          style: null,
+          columnCacheExtent: 0,
+          treeGuides: const MzTreeGuides.solid(),
+          child: const SizedBox.shrink(),
+        );
+        final standalone = RenderMzTableRow(
+          const RawMzTableRow(
+            role: MzTableRowRole.data,
+            index: 1,
+            disclosure: MzRowDisclosure(
+              column: 'name',
+              lead: 40,
+              expanded: true,
+            ),
+          ),
+          standaloneScope,
+          TextDirection.ltr,
+        );
+        addTearDown(standalone.dispose);
+        expect(standalone.resolvedTreeIndent, 20);
+        expect(standalone.treeInfoAt(0), isNull);
+        final derived = standalone.treeInfoAt(1)!;
+        expect(derived.depth, 2);
+        expect(derived.hasChildren, isTrue);
+        expect(derived.expanded, isTrue);
+
+        // Fallback to kMzTreeIndent when guides, table, and theme omit indent.
+        final bareScope = MzTableScope(
+          plan: scope.plan,
+          columns: scope.columns,
+          theme: const MzTableThemeData(),
+          textCache: scope.textCache,
+          textStyle: scope.textStyle,
+          textScaler: scope.textScaler,
+          horizontal: scope.horizontal,
+          style: null,
+          columnCacheExtent: 0,
+          child: const SizedBox.shrink(),
+        );
+        final bare = RenderMzTableRow(
+          const RawMzTableRow(role: MzTableRowRole.data),
+          bareScope,
+          TextDirection.ltr,
+        );
+        addTearDown(bare.dispose);
+        expect(bare.resolvedTreeIndent, kMzTreeIndent);
+        expect(bare.treeInfoAt(0), isNull);
       },
     );
   });
