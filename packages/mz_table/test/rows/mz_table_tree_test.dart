@@ -1472,6 +1472,76 @@ void main() {
           ),
         );
         expect(renderRow(tester, dataRow(1)), paints..path());
+
+        // Combinable dashed + rounded elbows + conditional alwaysGlowWhen +
+        // scrolled continuous resting gradient across multiple viewport bands.
+        final tall = List<(String, MzTreeNode)>.generate(
+          36,
+          (i) => i == 0
+              ? (
+                  'Root',
+                  const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+                )
+              : (
+                  'Node $i',
+                  MzTreeNode(
+                    depth: i % 3 == 1 ? 1 : 2,
+                    hasChildren: i % 3 == 1,
+                    expanded: i % 3 == 1,
+                    isLastSibling: i == 35,
+                    ancestorLines: i % 3 == 1 ? const [] : const [true],
+                  ),
+                ),
+        );
+        final vScroll = ScrollController();
+        addTearDown(vScroll.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 240,
+                child: MzTable.builder(
+                  rowCount: tall.length,
+                  rowKey: (i) => tall[i].$1,
+                  treeAt: (i) => tall[i].$2,
+                  verticalDetails: ScrollableDetails.vertical(
+                    controller: vScroll,
+                  ),
+                  tree: MzTableTree(
+                    guides: MzTreeGuides.dashed(
+                      cornerRadius: 6,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xff06b6d4), Color(0xffec4899)],
+                      ),
+                      highlight: MzTreeGuideHighlight(
+                        glowColor: const Color(0xffffffff),
+                        duration: const Duration(milliseconds: 300),
+                        alwaysGlowWhen: (i, info) =>
+                            info.hasChildren && info.depth > 0,
+                      ),
+                    ),
+                  ),
+                  columns: [
+                    MzColumn(
+                      id: 'name',
+                      width: const MzColumnWidth.fixed(220),
+                      text: (i) => tall[i].$1,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        // Scroll deep into odd viewport band to exercise mirrored gradient.
+        vScroll.jumpTo(320);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
       },
     );
   });

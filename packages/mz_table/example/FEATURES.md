@@ -219,6 +219,7 @@ sample row count.
 - [ ] `MzSliverPinning`: no page
 - [x] `MzTreeGlowDirection`: tree/tree_rows_page
 - [x] `MzTreeGuideDetails`: tree/tree_rows_page
+- [ ] `MzTreeGuideGlowPredicate`: no page
 - [x] `MzTreeGuideHighlight`: tree/tree_rows_page
 - [x] `MzTreeGuideHoverCallback`: tree/tree_rows_page
 - [x] `MzTreeGuidePaintOrder`: tree/tree_rows_page
@@ -226,7 +227,7 @@ sample row count.
 - [x] `MzTreeGuideStyle`: tree/tree_rows_page
 - [x] `MzTreeGuideTapCallback`: tree/tree_rows_page
 - [x] `MzTreeGuides`: tree/tree_rows_page
-- [ ] `MzTreeItemInfo`: no page
+- [x] `MzTreeItemInfo`: tree/tree_rows_page
 
 ### navigation
 

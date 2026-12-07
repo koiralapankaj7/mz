@@ -352,7 +352,7 @@ Topic guides:
 
 ### `MzTreeGuideHighlight` (`with Diagnosticable`)
 
-- `const MzTreeGuideHighlight({MzTreeGlowDirection direction = MzTreeGlowDirection.parentToChild, Color? color, Gradient? gradient, double? strokeWidth, Color? glowColor, Gradient? glowGradient, double glowWidth = 6.0, double blurRadius = 6.0, Duration duration = const Duration(milliseconds: 900), Curve curve = Curves.easeInOut, bool repeat = true, bool traceOnHover = true, bool traceOnActive = true})`
+- `const MzTreeGuideHighlight({MzTreeGlowDirection direction = MzTreeGlowDirection.parentToChild, Color? color, Gradient? gradient, double? strokeWidth, Color? glowColor, Gradient? glowGradient, double? glowWidth, double blurRadius = 0.0, Duration duration = const Duration(milliseconds: 900), Curve curve = Curves.easeInOut, bool repeat = false, bool traceOnHover = true, bool traceOnActive = true, MzTreeGuideGlowPredicate? alwaysGlowWhen})`
 - Methods: `copyWith(...)`, `static MzTreeGuideHighlight? lerp(MzTreeGuideHighlight? a, MzTreeGuideHighlight? b, double t)`
 
 ### `MzTreeGuideDetails` (`with Diagnosticable`)
@@ -361,13 +361,14 @@ Topic guides:
 
 ### `MzTreeGuides` (`with Diagnosticable`)
 
-- Constructors: `MzTreeGuides(...)`, `MzTreeGuides.solid(...)`, `MzTreeGuides.dashed(...)`, `MzTreeGuides.rounded(...)`, `MzTreeGuides.rail(...)`, `MzTreeGuides.thread(...)`, `MzTreeGuides.custom({required MzTreeGuidePainter painter, ...})`
-- Key fields: `style`, `color`, `gradient`, `hoverColor`, `hoverGradient`, `activeColor`, `activeGradient`, `strokeWidth`, `hoverStrokeWidth`, `activeStrokeWidth`, `indent`, `startIndent`, `elbowRadius`, `dashLength`, `dashGap`, `anchorX`, `anchorY`, `anchorGap`, `hitSlop`, `paintOrder`, `spanSpacingGaps`, `connectToParentToggle`, `activeIndex`, `activeLevel`, `highlight`, `painter`, `repaint`, `onGuideTap`, `onGuideHover`
-- Methods: `copyWith(...)`, `static MzTreeGuides? lerp(MzTreeGuides? a, MzTreeGuides? b, double t)`, `static void paintDefault(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
+- Constructors: `MzTreeGuides(...)`, `MzTreeGuides.solid({double cornerRadius = 0.0, ...})`, `MzTreeGuides.dashed({double dashLength = 4.0, double dashGap = 3.0, double cornerRadius = 0.0, ...})`, `MzTreeGuides.rounded({double cornerRadius = 6.0, bool dashed = false, double dashLength = 4.0, double dashGap = 3.0, ...})`, `MzTreeGuides.rail(...)`, `MzTreeGuides.thread(...)`, `MzTreeGuides.custom({required MzTreeGuidePainter painter, ...})`
+- Key fields: `style`, `color`, `gradient`, `hoverColor`, `hoverGradient`, `activeColor`, `activeGradient`, `strokeWidth`, `hoverStrokeWidth`, `activeStrokeWidth`, `indent`, `startIndent`, `cornerRadius`, `dashLength`, `dashGap`, `anchorX`, `anchorY`, `anchorGap`, `connectorLength`, `railWidth`, `paintOrder`, `activeIndex`, `activeLevel`, `highlight`, `painter`, `repaint`, `onGuideTap`, `onGuideHover`
+- Methods: `copyWith(...)`, `static MzTreeGuides? lerp(MzTreeGuides? a, MzTreeGuides? b, double t)`, `static void paintDefaultGuides(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
 
-### Tree Guide Callback Typedefs (4)
+### Tree Guide Callback Typedefs (5)
 
-- `MzTreeInfoBuilder = MzTreeItemInfo? Function(int index)`
+- `MzTreeItemInfoBuilder = MzTreeItemInfo? Function(int index)`
 - `MzTreeGuidePainter = void Function(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
 - `MzTreeGuideTapCallback = void Function(int index, int level)`
 - `MzTreeGuideHoverCallback = void Function(int? index, int? level)`
+- `MzTreeGuideGlowPredicate = bool Function(int index, MzTreeItemInfo info)`

@@ -69,17 +69,19 @@ class TreeGuidesPage extends StatefulWidget {
 
 class _TreeGuidesPageState extends State<TreeGuidesPage> {
   _GuideDemoMode _mode = _GuideDemoMode.fileTree;
-  MzTreeGuideStyle _fileStyle = MzTreeGuideStyle.rounded;
+  bool _dashed = false;
+  bool _rounded = true;
   bool _useGradient = true;
   bool _enableGlow = true;
+  bool _alwaysGlow = false;
   bool _behindItems = false;
   MzTreeGlowDirection _glowDirection = MzTreeGlowDirection.parentToChild;
   double _spacing = 4;
 
   final _repaintHook = ValueNotifier<int>(0);
   final _hoverReadout = ValueNotifier<String>('none');
-  final _activeReadout = ValueNotifier<String>('row 2');
-  int? _activeIndex = 2;
+  final _activeReadout = ValueNotifier<String>('none');
+  int? _activeIndex;
   int? _activeLevel;
   int _rowBuilds = 0;
   int _version = 0;
@@ -235,8 +237,8 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
         ),
     ];
 
-    if (_visible.isNotEmpty) {
-      _activeIndex = math.min(2, _visible.length - 1);
+    if (_activeIndex != null && _activeIndex! >= _visible.length) {
+      _activeIndex = null;
     }
   }
 
@@ -318,35 +320,34 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
   List<_GuideRowData> get _activeItems =>
       _mode == _GuideDemoMode.thread ? _threads : _visible;
 
+  static bool _alwaysGlowBranches(int index, MzTreeItemInfo info) =>
+      info.hasChildren && info.depth > 0;
+
   MzTreeGuides _buildGuides(ColorScheme scheme) {
     final baseColor = scheme.outline;
     final activeColor = scheme.primary;
     final hoverColor = scheme.tertiary;
     final restGradient = _useGradient
-        ? LinearGradient(
+        ? const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              scheme.primary.withValues(alpha: 0.45),
-              scheme.secondary.withValues(alpha: 0.45),
-              scheme.tertiary.withValues(alpha: 0.45),
-            ],
+            colors: [Color(0xFF06B6D4), Color(0xFF6366F1), Color(0xFFEC4899)],
           )
         : null;
     final activeGradient = _useGradient
-        ? LinearGradient(
+        ? const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [scheme.primary, scheme.tertiary],
+            colors: [Color(0xFF0284C7), Color(0xFF7C3AED), Color(0xFFDB2777)],
           )
         : null;
     final highlight = _enableGlow
         ? MzTreeGuideHighlight(
             direction: _glowDirection,
             color: activeColor,
-            glowColor: scheme.primary.withValues(alpha: 0.65),
-            glowWidth: 7,
+            glowColor: const Color(0xFFFFFFFF),
             strokeWidth: 2.5,
+            alwaysGlowWhen: _alwaysGlow ? _alwaysGlowBranches : null,
           )
         : null;
     final order = _behindItems
@@ -363,8 +364,11 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
 
     switch (_mode) {
       case _GuideDemoMode.fileTree:
+        final style = _dashed
+            ? MzTreeGuideStyle.dashed
+            : (_rounded ? MzTreeGuideStyle.rounded : MzTreeGuideStyle.solid);
         return MzTreeGuides(
-          style: _fileStyle,
+          style: style,
           indent: 24,
           startIndent: 12,
           color: baseColor,
@@ -372,10 +376,10 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
           hoverColor: hoverColor,
           activeColor: activeColor,
           activeGradient: activeGradient,
-          strokeWidth: 1.75,
+          strokeWidth: _useGradient ? 2.25 : 1.75,
           hoverStrokeWidth: 2.5,
           activeStrokeWidth: 2.5,
-          cornerRadius: 8,
+          cornerRadius: _rounded ? 8 : 0,
           highlight: highlight,
           paintOrder: order,
           activeIndex: _activeIndex,
@@ -503,22 +507,25 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
               labelOf: (m) => m.label,
               onChanged: (m) => setState(() {
                 _mode = m;
-                _activeIndex = items.isEmpty ? null : 0;
+                _activeIndex = null;
                 _activeLevel = null;
+                _activeReadout.value = 'none';
               }),
             ),
-            if (_mode == _GuideDemoMode.fileTree)
-              ChoiceControl<MzTreeGuideStyle>(
-                label: 'Line style',
-                values: const [
-                  MzTreeGuideStyle.solid,
-                  MzTreeGuideStyle.dashed,
-                  MzTreeGuideStyle.rounded,
-                ],
-                value: _fileStyle,
-                labelOf: (s) => s.name,
-                onChanged: (s) => setState(() => _fileStyle = s),
+            if (_mode == _GuideDemoMode.fileTree) ...[
+              ChoiceControl<bool>(
+                label: 'Line pattern',
+                values: const [false, true],
+                value: _dashed,
+                labelOf: (d) => d ? 'Dashed' : 'Solid',
+                onChanged: (d) => setState(() => _dashed = d),
               ),
+              SwitchControl(
+                label: 'Rounded elbows',
+                value: _rounded,
+                onChanged: (v) => setState(() => _rounded = v),
+              ),
+            ],
             SliderControl(
               label: 'Row spacing',
               value: _spacing,
@@ -543,7 +550,7 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
               value: _enableGlow,
               onChanged: (v) => setState(() => _enableGlow = v),
             ),
-            if (_enableGlow)
+            if (_enableGlow) ...[
               ChoiceControl<MzTreeGlowDirection>(
                 label: 'Glow direction',
                 values: MzTreeGlowDirection.values,
@@ -555,6 +562,12 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
                 },
                 onChanged: (d) => setState(() => _glowDirection = d),
               ),
+              SwitchControl(
+                label: 'Always glow',
+                value: _alwaysGlow,
+                onChanged: (v) => setState(() => _alwaysGlow = v),
+              ),
+            ],
             SwitchControl(
               label: 'Paint behind rows',
               value: _behindItems,

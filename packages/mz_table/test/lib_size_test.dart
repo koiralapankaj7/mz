@@ -41,8 +41,9 @@ const _gates = <String, (List<String>, int)>{
   // hold.
   // +5: fill-drag source column disappear cancel & row-count shrink clamp.
   // +130: native tree guide resolution, lazy hover/glow state, precomputed
-  // activeGuideSpan, and MzTableScope wiring.
-  'table': (['table'], 2285),
+  // activeGuideSpan, and MzTableScope wiring; +56: interaction sweep restart &
+  // cached alwaysGlowWhen conditional glow check.
+  'table': (['table'], 2341),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -71,8 +72,9 @@ const _gates = <String, (List<String>, int)>{
   // +6: rowDx span offset & detach semantics cache clear.
   // +408: zero-widget RenderMzTableRow tree guide painting, O(1) rail
   // hit-testing/tapping, continuous content-space resting gradient, and
-  // selective branch-only glow invalidation.
-  'rendering': (['rendering'], 7256),
+  // selective branch-only glow invalidation; +45: positive-height mirrored
+  // gradient bands & alwaysGlowWhen conditional row glow.
+  'rendering': (['rendering'], 7301),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -229,8 +231,9 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-05: Pre-release P2 fixes: controller-swap error popover sync (+6)
 // & narrow-phone date range picker textScaler clamp (+8).
 // 2026-12-06: Native zero-widget tree & thread guides + MzAnimatedTableTheme
-// (+765 net code lines across table, rows, rendering, and theme).
-const _libCap = 43285;
+// (+765 net code lines across table, rows, rendering, and theme), plus
+// interaction glow sweep, alwaysGlowWhen & mirrored gradient bands (+101).
+const _libCap = 43386;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

@@ -9,7 +9,8 @@ import 'package:mz_sliver/mz_sliver.dart'
         MzTreeGuideDetails,
         MzTreeGuidePaintOrder,
         MzTreeGuideStyle,
-        MzTreeGuides;
+        MzTreeGuides,
+        MzTreeItemInfo;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart'
     show MzRowSpanAlignment;
 import 'package:mz_table/src/columns/mz_column.dart';
@@ -49,6 +50,7 @@ final class MzRowCellPainter {
   double _cachedGlowRadius = -1;
   Gradient? _cachedRestingGrad;
   Rect? _cachedRestingRect;
+  bool _cachedRestingMirrored = false;
   Shader? _cachedRestingShader;
   final List<int> _guideHoverBits = <int>[0];
   final List<int> _guideActiveBits = <int>[0];
@@ -641,7 +643,9 @@ final class MzRowCellPainter {
       }
     }
 
-    final bits = hoverBits | activeBits;
+    final condGlow = hl?.alwaysGlowWhen?.call(row.index, info) ?? false;
+    final condBits = condGlow ? _selfLevelBits(info, guides.style) : 0;
+    final bits = hoverBits | activeBits | condBits;
     Rect? spanToBounds((int, int)? span) {
       if (span == null) return null;
       final h = rect.height;
@@ -655,12 +659,15 @@ final class MzRowCellPainter {
     row.inGlowingBranch =
         hl != null &&
         hl.duration > Duration.zero &&
-        ((isItemActive && hl.traceOnActive) ||
+        (condGlow ||
+            (isItemActive && hl.traceOnActive) ||
             (isItemHovered && hl.traceOnHover));
     final targetSpan = isItemActive && (hl?.traceOnActive ?? false)
         ? activeSpan
         : (isItemHovered ? hoverSpan : null);
-    final branchBounds = spanToBounds(targetSpan) ?? rect;
+    final band = _continuousGradientBand(rect, itemCount);
+    final branchBounds =
+        spanToBounds(targetSpan) ?? (condGlow ? band.rect : rect);
     final targetIndex = isItemActive ? guides.activeIndex : hoveredIdx;
     var anchorRatio = 0.5;
     if (targetSpan != null &&
@@ -696,7 +703,7 @@ final class MzRowCellPainter {
       isHovered: hoveredIdx == row.index,
       isActive: guides.activeIndex == row.index,
       isBranchHovered: isItemHovered,
-      isBranchActive: isItemActive,
+      isBranchActive: isItemActive || condGlow,
       textDirection: row.textDirection,
       indent: indent,
       startIndent: guides.startIndent,
@@ -723,27 +730,41 @@ final class MzRowCellPainter {
 
       Shader? restingShader;
       if (guides.gradient case final grad?) {
-        final gradRect = _continuousGradientRect(rect, itemCount);
-        if (_cachedRestingGrad == grad && _cachedRestingRect == gradRect) {
+        if (_cachedRestingGrad == grad &&
+            _cachedRestingRect == band.rect &&
+            _cachedRestingMirrored == band.mirrored) {
           restingShader = _cachedRestingShader;
         } else {
           _cachedRestingShader?.dispose();
           _cachedRestingGrad = grad;
-          _cachedRestingRect = gradRect;
-          restingShader = _cachedRestingShader = grad.createShader(gradRect);
+          _cachedRestingRect = band.rect;
+          _cachedRestingMirrored = band.mirrored;
+          final effectiveGrad = band.mirrored && grad is LinearGradient
+              ? LinearGradient(
+                  begin: grad.end,
+                  end: grad.begin,
+                  colors: grad.colors,
+                  stops: grad.stops,
+                  tileMode: grad.tileMode,
+                  transform: grad.transform,
+                )
+              : grad;
+          restingShader = _cachedRestingShader = effectiveGrad.createShader(
+            band.rect,
+          );
         }
       }
-      final activeGrad = activeBits != 0
+      final activeGrad = activeBits != 0 || condGlow
           ? guides.activeGradient
           : guides.hoverGradient;
-      final shaders = (bits != 0 || isItemHovered || isItemActive)
+      final shaders = (bits != 0 || isItemHovered || isItemActive || condGlow)
           ? MzTreeGuides.buildBranchShaders(
               branchBounds: branchBounds,
               highlight: hl,
               glowProgress: glowProgress,
               anchorRatio: anchorRatio,
               axis: Axis.vertical,
-              baseColor: activeBits != 0
+              baseColor: activeBits != 0 || condGlow
                   ? (guides.activeColor ?? guides.color)
                   : (guides.hoverColor ?? guides.color),
               activeGradient: activeGrad,
@@ -772,27 +793,54 @@ final class MzRowCellPainter {
     }
   }
 
-  /// Continuous content-space rect for resting [MzTreeGuides.gradient] so
-  /// vertical gradients flow seamlessly across adjacent rows without per-row
-  /// banding or invalidating row `RepaintBoundary` caches during scroll.
-  Rect _continuousGradientRect(Rect rect, int itemCount) {
+  static int _selfLevelBits(MzTreeItemInfo info, MzTreeGuideStyle style) {
+    if (style == MzTreeGuideStyle.thread) {
+      return info.depth < 30 ? (1 << info.depth) : 0;
+    }
+    if (info.depth <= 0) {
+      return info.connectsToNext ? 1 : 0;
+    }
+    if (style == MzTreeGuideStyle.rail) {
+      var bits = 0;
+      final limit = math.min(info.depth, 30);
+      for (var l = 0; l < limit; l++) {
+        bits |= 1 << l;
+      }
+      return bits;
+    }
+    final branchLevel = info.depth - 1;
+    return branchLevel < 30 ? (1 << branchLevel) : 0;
+  }
+
+  /// Continuous positive-height content-space rect for resting
+  /// [MzTreeGuides.gradient] so vertical gradients flow seamlessly across
+  /// adjacent rows without per-row banding or invalidating row
+  /// `RepaintBoundary` caches during scroll.
+  ({Rect rect, bool mirrored}) _continuousGradientBand(
+    Rect rect,
+    int itemCount,
+  ) {
     final vctx = row.guideVerticalContext;
-    if (vctx == null || rect.height <= 0) return rect;
+    if (vctx == null || rect.height <= 0) {
+      return (rect: rect, mirrored: false);
+    }
     final total = itemCount * rect.height;
     final band = vctx.viewportExtent;
     if (total <= band && total > 0) {
-      final top = rect.top - vctx.scrollOffset;
-      return Rect.fromLTRB(rect.left, top, rect.right, top + total);
+      final top = rect.top - row.index * rect.height;
+      return (
+        rect: Rect.fromLTRB(rect.left, top, rect.right, top + total),
+        mirrored: false,
+      );
     }
     final off = vctx.scrollOffset < 0 ? 0.0 : vctx.scrollOffset;
     final tile = off ~/ band;
     final inTile = off - tile * band;
-    if (tile.isEven) {
-      final top = rect.top - inTile;
-      return Rect.fromLTRB(rect.left, top, rect.right, top + band);
-    }
-    final top = rect.top + (band - inTile);
-    return Rect.fromLTRB(rect.left, top, rect.right, top - band);
+    final top = rect.top - inTile;
+    return (
+      rect: Rect.fromLTRB(rect.left, top, rect.right, top + band),
+      mirrored: tile.isOdd,
+    );
   }
 
   void _paintGlyph(

@@ -14,7 +14,6 @@ enum _GuidePreset {
   off('Off'),
   solid('Solid'),
   dashed('Dashed'),
-  rounded('Rounded'),
   rail('Rail'),
   custom('Custom');
 
@@ -60,8 +59,10 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
   Object _treeColumn = _first;
   bool _filterRow = true;
   bool _rowNavigation = true;
-  _GuidePreset _guidePreset = _GuidePreset.rounded;
+  _GuidePreset _guidePreset = _GuidePreset.solid;
+  bool _rounded = true;
   _GlowPreset _glowPreset = _GlowPreset.bidirectional;
+  bool _alwaysGlow = false;
   _ThemePreset _themePreset = _ThemePreset.inherited;
   MzTreeGuidePaintOrder _paintOrder = MzTreeGuidePaintOrder.behindItems;
   bool _useGradient = false;
@@ -198,73 +199,86 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
     }
   }
 
+  static bool _alwaysGlowManagers(int index, MzTreeItemInfo info) =>
+      info.hasChildren && info.depth > 0;
+
   MzTreeGuides? _buildGuides(ColorScheme scheme) {
     if (_guidePreset == _GuidePreset.off) return null;
     final baseColor = scheme.outlineVariant;
     final hoverColor = scheme.primary;
     final activeColor = scheme.tertiary;
     final gradient = _useGradient
-        ? LinearGradient(
+        ? const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [scheme.primary, scheme.tertiary],
+            colors: [Color(0xFF06B6D4), Color(0xFF6366F1), Color(0xFFEC4899)],
           )
         : null;
+    final cond = _alwaysGlow ? _alwaysGlowManagers : null;
     final highlight = switch (_glowPreset) {
       _GlowPreset.off => null,
       _GlowPreset.parentToChild => MzTreeGuideHighlight(
-        glowColor: scheme.primary,
-        blurRadius: 4,
+        glowColor: const Color(0xFFFFFFFF),
+        alwaysGlowWhen: cond,
       ),
       _GlowPreset.childToParent => MzTreeGuideHighlight(
         direction: MzTreeGlowDirection.childToParent,
-        glowColor: scheme.tertiary,
-        blurRadius: 4,
+        glowColor: const Color(0xFFFFFFFF),
+        alwaysGlowWhen: cond,
       ),
       _GlowPreset.bidirectional => MzTreeGuideHighlight(
         direction: MzTreeGlowDirection.bidirectional,
-        glowColor: scheme.primary,
-        blurRadius: 5,
+        glowColor: const Color(0xFFFFFFFF),
+        alwaysGlowWhen: cond,
       ),
     };
+    final cornerRadius = _rounded ? 6.0 : 0.0;
+    final strokeWidth = _useGradient ? 2.2 : 1.5;
 
     return switch (_guidePreset) {
       _GuidePreset.off => null,
-      _GuidePreset.solid => MzTreeGuides.solid(
-        color: baseColor,
-        gradient: gradient,
-        hoverColor: hoverColor,
-        activeColor: activeColor,
-        hoverStrokeWidth: 2,
-        activeStrokeWidth: 2.2,
-        activeIndex: _activeIndex,
-        paintOrder: _paintOrder,
-        highlight: highlight,
-        repaint: _repaint,
-        onGuideTap: _onGuideTap,
-        onGuideHover: _onGuideHover,
-      ),
+      _GuidePreset.solid =>
+        _rounded
+            ? MzTreeGuides.rounded(
+                color: baseColor,
+                gradient: gradient,
+                hoverColor: hoverColor,
+                activeColor: activeColor,
+                strokeWidth: strokeWidth,
+                hoverStrokeWidth: 2.2,
+                activeStrokeWidth: 2.4,
+                cornerRadius: cornerRadius,
+                activeIndex: _activeIndex,
+                paintOrder: _paintOrder,
+                highlight: highlight,
+                repaint: _repaint,
+                onGuideTap: _onGuideTap,
+                onGuideHover: _onGuideHover,
+              )
+            : MzTreeGuides.solid(
+                color: baseColor,
+                gradient: gradient,
+                hoverColor: hoverColor,
+                activeColor: activeColor,
+                strokeWidth: strokeWidth,
+                hoverStrokeWidth: 2.2,
+                activeStrokeWidth: 2.4,
+                activeIndex: _activeIndex,
+                paintOrder: _paintOrder,
+                highlight: highlight,
+                repaint: _repaint,
+                onGuideTap: _onGuideTap,
+                onGuideHover: _onGuideHover,
+              ),
       _GuidePreset.dashed => MzTreeGuides.dashed(
         color: baseColor,
         gradient: gradient,
         hoverColor: hoverColor,
         activeColor: activeColor,
-        hoverStrokeWidth: 2,
-        activeStrokeWidth: 2.2,
-        activeIndex: _activeIndex,
-        paintOrder: _paintOrder,
-        highlight: highlight,
-        repaint: _repaint,
-        onGuideTap: _onGuideTap,
-        onGuideHover: _onGuideHover,
-      ),
-      _GuidePreset.rounded => MzTreeGuides.rounded(
-        color: baseColor,
-        gradient: gradient,
-        hoverColor: hoverColor,
-        activeColor: activeColor,
-        hoverStrokeWidth: 2,
-        activeStrokeWidth: 2.2,
+        strokeWidth: strokeWidth,
+        hoverStrokeWidth: 2.2,
+        activeStrokeWidth: 2.4,
+        cornerRadius: cornerRadius,
         activeIndex: _activeIndex,
         paintOrder: _paintOrder,
         highlight: highlight,
@@ -362,9 +376,8 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
     ];
     final styleName = switch (_guidePreset) {
       _GuidePreset.off => 'off',
-      _GuidePreset.solid => MzTreeGuideStyle.solid.name,
-      _GuidePreset.dashed => MzTreeGuideStyle.dashed.name,
-      _GuidePreset.rounded => MzTreeGuideStyle.rounded.name,
+      _GuidePreset.solid => _rounded ? 'solid+rounded' : 'solid',
+      _GuidePreset.dashed => _rounded ? 'dashed+rounded' : 'dashed',
       _GuidePreset.rail => MzTreeGuideStyle.rail.name,
       _GuidePreset.custom => 'custom',
     };
@@ -444,13 +457,28 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
               options: {for (final p in _GuidePreset.values) p: p.label},
               onChanged: (v) => setState(() => _guidePreset = v),
             ),
+            if (_guidePreset == _GuidePreset.solid ||
+                _guidePreset == _GuidePreset.dashed)
+              SwitchControl(
+                label: 'Rounded elbows',
+                help: 'Combine cornerRadius with solid or dashed strokes',
+                value: _rounded,
+                onChanged: (v) => setState(() => _rounded = v),
+              ),
             ChoiceControl<_GlowPreset>(
               label: 'Branch glow',
-              help: 'MzTreeGuideHighlight directional paint-only glow',
+              help: 'MzTreeGuideHighlight in-line glow on hover/click',
               value: _glowPreset,
               options: {for (final g in _GlowPreset.values) g: g.label},
               onChanged: (v) => setState(() => _glowPreset = v),
             ),
+            if (_glowPreset != _GlowPreset.off)
+              SwitchControl(
+                label: 'Always glow managers',
+                help: 'MzTreeGuideHighlight.alwaysGlowWhen conditional glow',
+                value: _alwaysGlow,
+                onChanged: (v) => setState(() => _alwaysGlow = v),
+              ),
             ChoiceControl<MzTreeGuidePaintOrder>(
               label: 'Paint order',
               help: 'MzTreeGuides.paintOrder',

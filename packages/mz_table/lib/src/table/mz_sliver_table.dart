@@ -565,6 +565,13 @@ class _MzSliverTableState extends State<MzSliverTable>
   /// Lazy screen-only hover & glow state for tree guides when enabled.
   MzTreeGuideHoverState? _guideHover;
   AnimationController? _guideGlow;
+  int? _lastGuideHoverIndex;
+  int? _lastGuideHoverLevel;
+  int? _lastGuideActiveIndex;
+  int? _lastGuideActiveLevel;
+  MzTreeGuideHighlight? _lastGuideHighlight;
+  (Object?, int, Object?)? _condGlowCacheKey;
+  bool _condGlowCacheValue = false;
 
   MzTreeGuides? _resolvedTreeGuides(MzTableThemeData resolvedTheme) {
     final tree = widget.tree;
@@ -616,6 +623,25 @@ class _MzSliverTableState extends State<MzSliverTable>
     );
   }
 
+  bool _hasConditionalGuideGlow(MzTreeGuideHighlight hl) {
+    final pred = hl.alwaysGlowWhen;
+    if (pred == null) return false;
+    final count = widget.delegate.rowCount;
+    final key = (widget.delegate.dataVersion, count, pred);
+    if (_condGlowCacheKey == key) return _condGlowCacheValue;
+    var found = false;
+    for (var i = 0; i < count; i++) {
+      final info = widget.delegate.treeAt(i)?.toTreeItemInfo();
+      if (info != null && pred(i, info)) {
+        found = true;
+        break;
+      }
+    }
+    _condGlowCacheKey = key;
+    _condGlowCacheValue = found;
+    return found;
+  }
+
   void _onGuideHoverChanged() {
     if (!mounted) return;
     _syncGuideGlow(_resolvedTreeGuides(theme));
@@ -633,12 +659,35 @@ class _MzSliverTableState extends State<MzSliverTable>
     }
 
     final hl = guides?.highlight;
-    final active =
+    final hoverIdx = _guideHover?.index;
+    final hoverLvl = _guideHover?.level;
+    final activeIdx = guides?.activeIndex;
+    final activeLvl = guides?.activeLevel;
+    final hoverChanged =
+        (hoverIdx != _lastGuideHoverIndex ||
+            hoverLvl != _lastGuideHoverLevel) &&
+        hoverIdx != null;
+    final activeChanged =
+        (activeIdx != _lastGuideActiveIndex ||
+            activeLvl != _lastGuideActiveLevel) &&
+        activeIdx != null;
+    final hlChanged = hl != _lastGuideHighlight;
+    _lastGuideHoverIndex = hoverIdx;
+    _lastGuideHoverLevel = hoverLvl;
+    _lastGuideActiveIndex = activeIdx;
+    _lastGuideActiveLevel = activeLvl;
+    _lastGuideHighlight = hl;
+
+    final hasAlways =
         hl != null &&
         hl.duration > Duration.zero &&
-        ((hl.traceOnHover && (_guideHover?.index != null)) ||
-            (hl.traceOnActive && guides?.activeIndex != null));
-    if (!active) {
+        _hasConditionalGuideGlow(hl);
+    final hasInteraction =
+        hl != null &&
+        hl.duration > Duration.zero &&
+        ((hl.traceOnHover && hoverIdx != null) ||
+            (hl.traceOnActive && activeIdx != null));
+    if (!hasAlways && !hasInteraction) {
       if (_guideGlow case final ctrl?) {
         if (hl == null || hl.duration <= Duration.zero) {
           ctrl.dispose();
@@ -659,10 +708,19 @@ class _MzSliverTableState extends State<MzSliverTable>
     } else if (ctrl.duration != hl.duration) {
       ctrl.duration = hl.duration;
     }
-    if (hl.repeat) {
+    if (hl.repeat || hasAlways) {
       if (!ctrl.isAnimating || needsRestart) ctrl.repeat();
-    } else if (needsRestart || (!ctrl.isCompleted && !ctrl.isAnimating)) {
-      ctrl.forward(from: ctrl.value == 1 ? 0.0 : ctrl.value);
+    } else {
+      final restartSweep =
+          needsRestart ||
+          hlChanged ||
+          (hl.traceOnHover && hoverChanged) ||
+          (hl.traceOnActive && activeChanged);
+      if (restartSweep) {
+        ctrl.forward(from: 0);
+      } else if (!ctrl.isCompleted && !ctrl.isAnimating) {
+        ctrl.forward(from: ctrl.value == 1 ? 0.0 : ctrl.value);
+      }
     }
   }
 

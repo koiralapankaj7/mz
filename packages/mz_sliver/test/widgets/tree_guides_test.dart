@@ -636,6 +636,73 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'rounded and dashed styles combine orthogonally (LTR & RTL) and '
+      'resting gradient uses opaque shader color',
+      (tester) async {
+        const defaultHighlight = MzTreeGuideHighlight();
+        expect(defaultHighlight.glowWidth, isNull);
+        expect(defaultHighlight.blurRadius, 0.0);
+        expect(defaultHighlight.repeat, isFalse);
+        expect(defaultHighlight.alwaysGlowWhen, isNull);
+
+        const dashedRounded = MzTreeGuides.dashed(
+          color: _gray,
+          indent: 24,
+          cornerRadius: 8,
+        );
+        expect(dashedRounded.style, MzTreeGuideStyle.dashed);
+        expect(dashedRounded.cornerRadius, 8.0);
+
+        const roundedDashed = MzTreeGuides.rounded(
+          color: _gray,
+          indent: 24,
+          dashed: true,
+        );
+        expect(roundedDashed.style, MzTreeGuideStyle.dashed);
+        expect(roundedDashed.cornerRadius, 6.0);
+
+        const solidRounded = MzTreeGuides.solid(
+          color: _gray,
+          indent: 24,
+          cornerRadius: 8,
+        );
+        expect(solidRounded.style, MzTreeGuideStyle.solid);
+        expect(solidRounded.cornerRadius, 8.0);
+
+        for (final dir in TextDirection.values) {
+          await tester.pumpWidget(
+            _treeApp(
+              nodes: sampleTree,
+              direction: dir,
+              treeGuides: dashedRounded,
+            ),
+          );
+          expect(_sliverRender(tester), paints..path(color: _gray));
+        }
+
+        // Resting gradient must render with opaque white Paint.color so Skia
+        // does not alpha-multiply the shader by the translucent default color.
+        await tester.pumpWidget(
+          _treeApp(
+            nodes: sampleTree,
+            treeGuides: const MzTreeGuides.solid(
+              indent: 24,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF06B6D4), Color(0xFFEC4899)],
+              ),
+            ),
+          ),
+        );
+        expect(
+          _sliverRender(tester),
+          paints..line(color: const Color(0xFFFFFFFF)),
+        );
+      },
+    );
   });
 }
 

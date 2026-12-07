@@ -368,7 +368,6 @@ void main() {
               direction: MzTreeGlowDirection.childToParent,
               glowColor: _glowColor,
               duration: Duration(milliseconds: 300),
-              repeat: false,
             ),
           ),
         ),
@@ -378,5 +377,86 @@ void main() {
       await tester.pumpWidget(_interactiveTreeApp(nodes: nodes));
       await tester.pumpAndSettle();
     });
+
+    testWidgets(
+      'default glow is idle without interaction, sweeps once on hover, and '
+      'alwaysGlowWhen glows matching rows conditionally',
+      (tester) async {
+        final hoveredProgress = <double>[];
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: MzTreeGuides.custom(
+              color: _restColor,
+              indent: 24,
+              highlight: const MzTreeGuideHighlight(
+                glowColor: _glowColor,
+                duration: Duration(milliseconds: 200),
+              ),
+              painter: (canvas, gutterRect, details) {
+                if (details.isBranchHovered) {
+                  hoveredProgress.add(details.glowProgress);
+                }
+                MzTreeGuides.paintDefaultGuides(canvas, gutterRect, details);
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+        // Idle at rest: no scheduled animation frames.
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // Hover row 1 triggers a single sweep that completes cleanly.
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: const Offset(500, 700));
+        await mouse.moveTo(const Offset(60, 60));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump();
+        expect(hoveredProgress, isNotEmpty);
+        expect(hoveredProgress.last, closeTo(1.0, 1e-3));
+        // Completed single sweep stops ticking.
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // Moving hover to another row restarts a fresh sweep from 0.
+        hoveredProgress.clear();
+        await mouse.moveTo(const Offset(60, 100));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(hoveredProgress, isNotEmpty);
+        expect(hoveredProgress.first, lessThan(0.5));
+        await mouse.moveTo(const Offset(500, 700));
+        await tester.pump();
+
+        // Conditional alwaysGlowWhen keeps matching rows glowing at rest.
+        final glowingRows = <int>{};
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: MzTreeGuides.custom(
+              color: _restColor,
+              indent: 24,
+              highlight: MzTreeGuideHighlight(
+                glowColor: _glowColor,
+                duration: const Duration(milliseconds: 300),
+                alwaysGlowWhen: (i, info) => info.hasChildren && info.depth > 0,
+              ),
+              painter: (canvas, gutterRect, details) {
+                if (details.isBranchActive) {
+                  glowingRows.add(details.index);
+                }
+                MzTreeGuides.paintDefaultGuides(canvas, gutterRect, details);
+              },
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(glowingRows, contains(1));
+        expect(glowingRows, isNot(contains(2)));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 }

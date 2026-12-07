@@ -47,6 +47,7 @@ final class MzSliverTreeGuidesController {
   int? _tapCandidateLevel;
 
   bool _attached = false;
+  bool _sawConditionalGlow = false;
 
   MzTreeGuides get guides => _guides;
 
@@ -73,7 +74,12 @@ final class MzSliverTreeGuidesController {
         old.onGuideHover?.call(null, null);
       }
     }
-    _syncGlowController();
+    final activeChanged =
+        (old.activeIndex != next.activeIndex ||
+            old.activeLevel != next.activeLevel) &&
+        next.activeIndex != null;
+    final hlChanged = old.highlight != next.highlight;
+    _syncGlowController(restartSweep: activeChanged || hlChanged);
     if (visualChanged) {
       _sliver.markNeedsPaint();
     }
@@ -155,12 +161,36 @@ final class MzSliverTreeGuidesController {
     return false;
   }
 
-  void _syncGlowController() {
+  bool get _hasConditionalGlowTarget {
+    final pred = _guides.highlight?.alwaysGlowWhen;
+    if (pred == null) return false;
+    if (_sawConditionalGlow) return true;
+    final treeInfoAt = _sliver.data.treeInfoOf;
+    final mounted = _sliver.mountedChildren;
+    if (mounted.isNotEmpty) {
+      for (var k = 0; k < mounted.length; k++) {
+        final idx = pdOf(mounted[k]).itemIndex;
+        final info = treeInfoAt(idx);
+        if (info != null && pred(idx, info)) return true;
+      }
+      return false;
+    }
+    final limit = math.min(_sliver.itemCount, 32);
+    for (var i = 0; i < limit; i++) {
+      final info = treeInfoAt(i);
+      if (info != null && pred(i, info)) return true;
+    }
+    return false;
+  }
+
+  void _syncGlowController({bool restartSweep = false}) {
     final hl = _guides.highlight;
+    final hasAlways = hl != null && _hasConditionalGlowTarget;
+    final hasInteraction = _hasActiveGlowTarget;
     if (!_attached ||
         hl == null ||
         hl.duration <= Duration.zero ||
-        !_hasActiveGlowTarget) {
+        (!hasAlways && !hasInteraction)) {
       if (_glowController case final ctrl?) {
         if (hl == null || hl.duration <= Duration.zero || !_attached) {
           ctrl.dispose();
@@ -182,12 +212,14 @@ final class MzSliverTreeGuidesController {
       ctrl.duration = hl.duration;
     }
 
-    if (hl.repeat) {
+    if (hl.repeat || hasAlways) {
       if (!ctrl.isAnimating || needsRestart) {
         ctrl.repeat();
       }
     } else {
-      if (needsRestart || !ctrl.isCompleted && !ctrl.isAnimating) {
+      if (restartSweep || needsRestart) {
+        ctrl.forward(from: 0);
+      } else if (!ctrl.isCompleted && !ctrl.isAnimating) {
         ctrl.forward(from: ctrl.value == 1.0 ? 0.0 : ctrl.value);
       }
     }
@@ -344,17 +376,11 @@ final class MzSliverTreeGuidesController {
 
   void _onHover(int index, int? level) {
     if (_hoveredIndex == index && _hoveredLevel == level) return;
-    final hadTarget = _hoveredIndex != null;
     _hoveredIndex = index;
     _hoveredLevel = level;
     _guides.onGuideHover?.call(index, level);
     if (_guides.highlight != null) {
-      if (!hadTarget) {
-        _syncGlowController();
-      } else if (_guides.highlight!.direction ==
-          MzTreeGlowDirection.bidirectional) {
-        _sliver.markNeedsPaint();
-      }
+      _syncGlowController(restartSweep: _guides.highlight!.traceOnHover);
     }
     if (_guides.hoverColor != null ||
         _guides.hoverGradient != null ||
@@ -457,6 +483,10 @@ final class MzSliverTreeGuidesController {
         outBits: activeBits,
       );
       bits |= activeBits[0];
+    }
+    final condGlow = hl?.alwaysGlowWhen?.call(index, info) ?? false;
+    if (condGlow) {
+      bits |= _selfLevelBits(info, _guides.style);
     }
 
     final details = MzTreeGuideDetails(
@@ -695,19 +725,44 @@ final class MzSliverTreeGuidesController {
     final hasCustom = _guides.painter != null;
     final isThread = _guides.style == MzTreeGuideStyle.thread;
     final crossExtent = _sliver.constraints.crossAxisExtent;
+    final viewportRect = isVertical
+        ? Rect.fromLTWH(offset.dx, offset.dy, crossExtent, ext)
+        : Rect.fromLTWH(offset.dx, offset.dy, ext, crossExtent);
     final restingShader = hasCustom
         ? null
-        : _guides.gradient?.createShader(
-            isVertical
-                ? Rect.fromLTWH(offset.dx, offset.dy, crossExtent, ext)
-                : Rect.fromLTWH(offset.dx, offset.dy, ext, crossExtent),
-          );
+        : _guides.gradient?.createShader(viewportRect);
+    final condPredicate = hl?.alwaysGlowWhen;
+    Shader? condBranchShader;
+    Shader? condGlowShader;
+    var condShadersBuilt = false;
+    var sawConditionalGlow = false;
+
+    void ensureCondShaders() {
+      if (condShadersBuilt || hasCustom || hl == null) return;
+      condShadersBuilt = true;
+      final res = MzTreeGuides.buildBranchShaders(
+        branchBounds: viewportRect,
+        highlight: hl,
+        glowProgress: _glowProgress,
+        anchorRatio: 0.5,
+        axis: constraintsAxis,
+        baseColor: _guides.activeColor ?? _guides.color,
+        activeGradient: _guides.activeGradient,
+      );
+      condBranchShader = res.activeShader;
+      condGlowShader = res.glowShader;
+    }
 
     for (var i = first; i <= last; i++) {
       final info = treeInfoAt(i);
       if (info == null) continue;
       if (!hasCustom && !isThread && info.depth <= 0 && !info.connectsToNext) {
         continue;
+      }
+      final isCondGlow = condPredicate != null && condPredicate(i, info);
+      if (isCondGlow) {
+        sawConditionalGlow = true;
+        ensureCondShaders();
       }
       final child = _sliver.itemChildren[i];
       if (child != null && pdOf(child).isPinned) {
@@ -768,6 +823,9 @@ final class MzSliverTreeGuidesController {
               hoverBranchShader: hoverBranchShader,
               hoverGlowShader: hoverGlowShader,
               restingShader: restingShader,
+              isCondGlow: isCondGlow,
+              condBranchShader: condBranchShader,
+              condGlowShader: condGlowShader,
             );
           }
         }
@@ -841,7 +899,15 @@ final class MzSliverTreeGuidesController {
         hoverBranchShader: hoverBranchShader,
         hoverGlowShader: hoverGlowShader,
         restingShader: restingShader,
+        isCondGlow: isCondGlow,
+        condBranchShader: condBranchShader,
+        condGlowShader: condGlowShader,
       );
+    }
+
+    if (sawConditionalGlow != _sawConditionalGlow) {
+      _sawConditionalGlow = sawConditionalGlow;
+      _syncGlowController();
     }
   }
 
@@ -861,6 +927,25 @@ final class MzSliverTreeGuidesController {
     final bLen = isVertical ? bounds.height : bounds.width;
     if (bLen <= 0) return 0.5;
     return ((mid - bTop) / bLen).clamp(0.0, 1.0);
+  }
+
+  static int _selfLevelBits(MzTreeItemInfo info, MzTreeGuideStyle style) {
+    if (style == MzTreeGuideStyle.thread) {
+      return info.depth < 30 ? (1 << info.depth) : 0;
+    }
+    if (info.depth <= 0) {
+      return info.connectsToNext ? 1 : 0;
+    }
+    if (style == MzTreeGuideStyle.rail) {
+      var bits = 0;
+      final limit = math.min(info.depth, 30);
+      for (var l = 0; l < limit; l++) {
+        bits |= 1 << l;
+      }
+      return bits;
+    }
+    final branchLevel = info.depth - 1;
+    return branchLevel < 30 ? (1 << branchLevel) : 0;
   }
 
   void _paintItem({
@@ -883,11 +968,15 @@ final class MzSliverTreeGuidesController {
     required Shader? hoverBranchShader,
     required Shader? hoverGlowShader,
     required Shader? restingShader,
+    required bool isCondGlow,
+    required Shader? condBranchShader,
+    required Shader? condGlowShader,
   }) {
     final slot = index - first;
     final hBits = _hoverBits[slot];
     final aBits = _activeBits[slot];
-    final bits = hBits | aBits;
+    final cBits = isCondGlow ? _selfLevelBits(info, _guides.style) : 0;
+    final bits = hBits | aBits | cBits;
 
     final isItemActive = aBits != 0 || _guides.activeIndex == index;
     final isItemHovered = hBits != 0 || _hoveredIndex == index;
@@ -918,7 +1007,7 @@ final class MzSliverTreeGuidesController {
       isHovered: _hoveredIndex == index,
       isActive: _guides.activeIndex == index,
       isBranchHovered: isItemHovered,
-      isBranchActive: isItemActive,
+      isBranchActive: isItemActive || isCondGlow,
       textDirection: textDirection,
       axis: constraintsAxis,
       indent: indent,
@@ -936,8 +1025,13 @@ final class MzSliverTreeGuidesController {
     }
 
     final useActive = aBits != 0;
-    final activeShader = useActive ? activeBranchShader : hoverBranchShader;
-    final glowShader = useActive ? activeGlowShader : hoverGlowShader;
+    final useHover = !useActive && hBits != 0;
+    final activeShader = useActive
+        ? activeBranchShader
+        : (useHover ? hoverBranchShader : condBranchShader);
+    final glowShader = useActive
+        ? activeGlowShader
+        : (useHover ? hoverGlowShader : condGlowShader);
 
     _guides.paintRowWithScratch(
       canvas: canvas,

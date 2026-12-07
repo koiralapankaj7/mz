@@ -1437,8 +1437,8 @@ Widget _table(
           activeIndex: activeIndex,
           highlight: const MzTreeGuideHighlight(
             direction: MzTreeGlowDirection.bidirectional,
-            glowColor: Color(0xff38bdf8),
-            blurRadius: 4,
+            glowColor: Color(0xFFFFFFFF),
+            repeat: true,
             traceOnHover: false,
           ),
         ),

@@ -142,6 +142,7 @@ export 'src/widgets/tree_guides.dart'
     show
         MzTreeGlowDirection,
         MzTreeGuideDetails,
+        MzTreeGuideGlowPredicate,
         MzTreeGuideHighlight,
         MzTreeGuideHoverCallback,
         MzTreeGuidePaintOrder,

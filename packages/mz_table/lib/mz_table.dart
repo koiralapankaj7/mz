@@ -32,6 +32,7 @@ export 'package:mz_sliver/mz_sliver.dart'
         MzSliverPinning,
         MzTreeGlowDirection,
         MzTreeGuideDetails,
+        MzTreeGuideGlowPredicate,
         MzTreeGuideHighlight,
         MzTreeGuideHoverCallback,
         MzTreeGuidePaintOrder,

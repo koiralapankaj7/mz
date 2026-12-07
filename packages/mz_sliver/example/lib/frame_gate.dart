@@ -520,8 +520,8 @@ Widget _scene(
           highlight: const MzTreeGuideHighlight(
             direction: MzTreeGlowDirection.bidirectional,
             color: Color(0xFF2563EB),
-            glowColor: Color(0x8838BDF8),
-            blurRadius: 5,
+            glowColor: Color(0xFFFFFFFF),
+            repeat: true,
             traceOnHover: false,
           ),
         ),
