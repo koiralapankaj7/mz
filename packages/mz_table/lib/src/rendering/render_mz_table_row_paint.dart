@@ -3,7 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show ClipRectLayer, LayerHandle;
 import 'package:flutter/widgets.dart';
-import 'package:mz_slivers/mz_slivers.dart' show MzDragSourceMode;
+import 'package:mz_slivers/mz_slivers.dart'
+    show
+        MzDragSourceMode,
+        MzTreeGuideDetails,
+        MzTreeGuidePaintOrder,
+        MzTreeGuideStyle,
+        MzTreeGuides,
+        MzTreeItemInfo;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart'
     show MzRowSpanAlignment;
 import 'package:mz_table/src/columns/mz_column.dart';
@@ -39,6 +46,14 @@ final class MzRowCellPainter {
   final Paint _stroke = Paint()..style = .stroke;
   final Paint _ghostLayer = Paint()..color = const Color(0x59FFFFFF);
   final Path _notePath = Path();
+  Paint? _guideGlowPaint;
+  double _cachedGlowRadius = -1;
+  Gradient? _cachedRestingGrad;
+  Rect? _cachedRestingRect;
+  bool _cachedRestingMirrored = false;
+  Shader? _cachedRestingShader;
+  List<int>? _guideHoverBits;
+  List<int>? _guideActiveBits;
   List<LayerHandle<ClipRectLayer>>? _stripClips;
   List<MzColumn>? _passLeaves;
   Map<Object, int>? _passIndex;
@@ -88,8 +103,14 @@ final class MzRowCellPainter {
     }
   }
 
-  /// Releases retained minimized-strip clip layers.
-  void clearStripClips() => _trimStripClips(0);
+  /// Releases retained minimized-strip clip layers and cached guide shaders.
+  void clearStripClips() {
+    _trimStripClips(0);
+    _cachedRestingShader?.dispose();
+    _cachedRestingShader = null;
+    _cachedRestingGrad = null;
+    _cachedRestingRect = null;
+  }
 
   /// The minimized columns' strips (R17.1): one plain fill
   /// (`MzTablePinThemeData.minimizedFill`) over the row's stripes, lines
@@ -431,6 +452,12 @@ final class MzRowCellPainter {
     final ghosting = dragMode == MzDragSourceMode.ghost;
     if (ghosting) canvas().saveLayer(rect, _ghostLayer);
     var painted = false;
+    final guides = row.treeGuides;
+    if (guides != null &&
+        guides.paintOrder == MzTreeGuidePaintOrder.behindItems &&
+        row.disclosesIn(cell)) {
+      paintTreeGuides(canvas(), offset, rect, cell);
+    }
     if (row.role == .placeholder) _paintSkeleton(canvas(), rect, cell);
     if (row.role == .group && cell.column.id == row.checkboxColumn) {
       cell.column.paint?.call(canvas(), rect, row.index);
@@ -498,6 +525,12 @@ final class MzRowCellPainter {
     if (cell.icon case final icon?) {
       _paintGlyph(canvas(), rect, icon, cell.iconX, cell.iconMirror);
     }
+    if (guides != null &&
+        guides.paintOrder == MzTreeGuidePaintOrder.aboveItems &&
+        cell.child == null &&
+        row.disclosesIn(cell)) {
+      paintTreeGuides(canvas(), offset, rect, cell);
+    }
     if (cell.toggle case final toggle?) {
       _paintGlyph(canvas(), rect, toggle, cell.toggleX, cell.toggleMirror);
     }
@@ -510,6 +543,307 @@ final class MzRowCellPainter {
       }
     }
     if (ghosting) canvas().restore();
+  }
+
+  /// Paints tree connector lines inside [cell]'s clipped bounds when
+  /// [RenderMzTableRow.treeGuides] is active and [cell] holds disclosure.
+  void paintTreeGuides(
+    Canvas canvas,
+    Offset offset,
+    Rect rect,
+    MzRowCell cell,
+  ) {
+    final guides = row.treeGuides;
+    if (guides == null || row.role != .data || !row.disclosesIn(cell)) {
+      row.inGlowingBranch = false;
+      return;
+    }
+    final info = row.treeInfoAt(row.index);
+    if (info == null) {
+      row.inGlowingBranch = false;
+      return;
+    }
+    final custom = guides.painter;
+    final isThread = guides.style == MzTreeGuideStyle.thread;
+    if (custom == null &&
+        !isThread &&
+        info.depth <= 0 &&
+        !info.connectsToNext) {
+      row.inGlowingBranch = false;
+      return;
+    }
+
+    final pad = row.texts.paddingOf(cell);
+    final gutter = Rect.fromLTRB(
+      rect.left + (row.rtl ? 0 : pad.left),
+      rect.top,
+      rect.right - (row.rtl ? pad.right : 0),
+      rect.bottom,
+    );
+    if (gutter.isEmpty) return;
+
+    final itemCount = row.treeItemCount;
+    final indent = row.resolvedTreeIndent;
+    final anchorX = guides.anchorX ?? row.texts.toggleSize * 0.5;
+    final hoverState = row.treeGuideHover;
+    final hoveredIdx = hoverState?.index;
+    final hoveredLvl = hoverState?.level;
+    final glowVal = row.treeGuideGlow?.value ?? 0.0;
+    final hl = guides.highlight;
+    final glowProgress = hl == null ? 0.0 : hl.curve.transform(glowVal);
+
+    final useHover =
+        hl == null ||
+        hl.traceOnHover ||
+        guides.hoverColor != null ||
+        guides.hoverGradient != null ||
+        guides.hoverStrokeWidth != null;
+    final useActive =
+        hl == null ||
+        hl.traceOnActive ||
+        guides.activeColor != null ||
+        guides.activeGradient != null ||
+        guides.activeStrokeWidth != null;
+
+    var hoverBits = 0;
+    (int, int)? hoverSpan;
+    if (useHover && hoveredIdx != null) {
+      final buf = _guideHoverBits ??= <int>[0];
+      buf[0] = 0;
+      hoverSpan = MzTreeGuides.computeBranchBits(
+        itemCount: itemCount,
+        rangeStart: row.index,
+        rangeEnd: row.index,
+        treeInfoAt: row.treeInfoAt,
+        targetIndex: hoveredIdx,
+        targetLevel: hoveredLvl,
+        style: guides.style,
+        outBits: buf,
+      );
+      hoverBits = buf[0];
+    }
+
+    var activeBits = 0;
+    (int, int)? activeSpan;
+    if (useActive && guides.activeIndex != null) {
+      final preSpan = row.activeGuideSpan;
+      if (preSpan == null ||
+          (row.index >= preSpan.$1 && row.index <= preSpan.$2)) {
+        final buf = _guideActiveBits ??= <int>[0];
+        buf[0] = 0;
+        activeSpan = MzTreeGuides.computeBranchBits(
+          itemCount: itemCount,
+          rangeStart: row.index,
+          rangeEnd: row.index,
+          treeInfoAt: row.treeInfoAt,
+          targetIndex: guides.activeIndex,
+          targetLevel: guides.activeLevel,
+          style: guides.style,
+          outBits: buf,
+        );
+        activeBits = buf[0];
+      }
+    }
+
+    final condGlow = hl?.alwaysGlowWhen?.call(row.index, info) ?? false;
+    final condBits = condGlow ? _selfLevelBits(info, guides.style) : 0;
+    final bits = hoverBits | activeBits | condBits;
+    Rect? spanToBounds((int, int)? span) {
+      if (span == null) return null;
+      final h = rect.height;
+      final top = rect.top - (row.index - span.$1) * h;
+      final bottom = rect.bottom + (span.$2 - row.index) * h;
+      return Rect.fromLTRB(rect.left, top, rect.right, bottom);
+    }
+
+    final isItemActive = activeBits != 0 || guides.activeIndex == row.index;
+    final isItemHovered = hoverBits != 0 || hoveredIdx == row.index;
+    row.inGlowingBranch =
+        hl != null &&
+        hl.duration > Duration.zero &&
+        (condGlow ||
+            (isItemActive && hl.traceOnActive) ||
+            (isItemHovered && hl.traceOnHover));
+    final targetSpan = isItemActive && (hl?.traceOnActive ?? false)
+        ? activeSpan
+        : (isItemHovered ? hoverSpan : null);
+    final band = _continuousGradientBand(rect, itemCount);
+    final branchBounds = spanToBounds(targetSpan) ?? rect;
+    final targetIndex = isItemActive ? guides.activeIndex : hoveredIdx;
+    var anchorRatio = 0.5;
+    if (targetSpan != null &&
+        targetIndex != null &&
+        targetSpan.$2 > targetSpan.$1) {
+      anchorRatio =
+          ((targetIndex - targetSpan.$1) + 0.5) /
+          (targetSpan.$2 - targetSpan.$1 + 1);
+    }
+
+    final needNext = custom != null || isThread;
+    final prevInfo = custom != null && row.index > 0
+        ? row.treeInfoAt(row.index - 1)
+        : null;
+    final nextInfo = needNext && row.index + 1 < itemCount
+        ? row.treeInfoAt(row.index + 1)
+        : null;
+
+    final details = MzTreeGuideDetails(
+      index: row.index,
+      info: info,
+      itemRect: rect,
+      gutterRect: gutter,
+      guides: guides,
+      previousInfo: prevInfo,
+      nextInfo: nextInfo,
+      hoveredIndex: hoveredIdx,
+      hoveredLevel: hoveredLvl,
+      activeIndex: guides.activeIndex,
+      activeLevel: guides.activeLevel,
+      glowProgress: glowProgress,
+      glowDirection: hl?.direction,
+      glowAnchorRatio: anchorRatio,
+      isHovered: hoveredIdx == row.index,
+      isActive: guides.activeIndex == row.index,
+      isBranchHovered: isItemHovered,
+      isBranchActive: isItemActive || condGlow,
+      textDirection: row.textDirection,
+      indent: indent,
+      startIndent: guides.startIndent,
+      anchorX: anchorX,
+      anchorY: guides.anchorY,
+      anchorGap: guides.anchorGap,
+      branchRect: branchBounds,
+      gradientRect: band.rect,
+      highlightedLevelBits: bits,
+    );
+
+    final needsClip =
+        guides.startIndent + info.depth * indent > gutter.width ||
+        guides.painter != null;
+    if (needsClip) {
+      canvas
+        ..save()
+        ..clipRect(rect);
+    }
+    try {
+      if (custom != null) {
+        custom(canvas, gutter, details);
+        return;
+      }
+
+      Shader? restingShader;
+      if (guides.gradient case final grad?) {
+        if (_cachedRestingGrad == grad &&
+            _cachedRestingRect == band.rect &&
+            _cachedRestingMirrored == band.mirrored) {
+          restingShader = _cachedRestingShader;
+        } else {
+          _cachedRestingShader?.dispose();
+          _cachedRestingGrad = grad;
+          _cachedRestingRect = band.rect;
+          _cachedRestingMirrored = band.mirrored;
+          final effectiveGrad = band.mirrored && grad is LinearGradient
+              ? LinearGradient(
+                  begin: grad.end,
+                  end: grad.begin,
+                  colors: grad.colors,
+                  stops: grad.stops,
+                  tileMode: grad.tileMode,
+                  transform: grad.transform,
+                )
+              : grad;
+          restingShader = _cachedRestingShader = effectiveGrad.createShader(
+            band.rect,
+          );
+        }
+      }
+      final activeGrad = activeBits != 0 || condGlow
+          ? guides.activeGradient
+          : guides.hoverGradient;
+      final shaders = (bits != 0 || isItemHovered || isItemActive || condGlow)
+          ? MzTreeGuides.buildBranchShaders(
+              branchBounds: branchBounds,
+              highlight: hl,
+              glowProgress: glowProgress,
+              anchorRatio: anchorRatio,
+              axis: Axis.vertical,
+              baseColor: activeBits != 0 || condGlow
+                  ? (guides.activeColor ?? guides.color)
+                  : (guides.hoverColor ?? guides.color),
+              activeGradient: activeGrad,
+            )
+          : (activeShader: null, glowShader: null);
+
+      final glowPaint = _guideGlowPaint ??= Paint();
+      final nextBlur = hl?.blurRadius ?? -1;
+      if (_cachedGlowRadius != nextBlur) {
+        _cachedGlowRadius = nextBlur;
+        glowPaint.maskFilter = null;
+      }
+      guides.paintRowWithScratch(
+        canvas: canvas,
+        gutterRect: gutter,
+        details: details,
+        linePaint: _stroke,
+        glowPaint: glowPaint,
+        scratchPath: _notePath,
+        restingShader: restingShader,
+        glowShader: shaders.glowShader,
+        activeShader: shaders.activeShader,
+      );
+    } finally {
+      if (needsClip) canvas.restore();
+    }
+  }
+
+  static int _selfLevelBits(MzTreeItemInfo info, MzTreeGuideStyle style) {
+    if (style == MzTreeGuideStyle.thread) {
+      return info.depth < 30 ? (1 << info.depth) : 0;
+    }
+    if (info.depth <= 0) {
+      return info.connectsToNext ? 1 : 0;
+    }
+    if (style == MzTreeGuideStyle.rail) {
+      var bits = 0;
+      final limit = math.min(info.depth, 30);
+      for (var l = 0; l < limit; l++) {
+        bits |= 1 << l;
+      }
+      return bits;
+    }
+    final branchLevel = info.depth - 1;
+    return branchLevel < 30 ? (1 << branchLevel) : 0;
+  }
+
+  /// Continuous positive-height content-space rect for resting
+  /// [MzTreeGuides.gradient] so vertical gradients flow seamlessly across
+  /// adjacent rows without per-row banding or invalidating row
+  /// `RepaintBoundary` caches during scroll.
+  ({Rect rect, bool mirrored}) _continuousGradientBand(
+    Rect rect,
+    int itemCount,
+  ) {
+    final vctx = row.guideVerticalContext;
+    if (vctx == null || rect.height <= 0) {
+      return (rect: rect, mirrored: false);
+    }
+    final total = itemCount * rect.height;
+    final band = vctx.viewportExtent;
+    if (total <= band && total > 0) {
+      final top = rect.top - row.index * rect.height;
+      return (
+        rect: Rect.fromLTRB(rect.left, top, rect.right, top + total),
+        mirrored: false,
+      );
+    }
+    final off = vctx.scrollOffset < 0 ? 0.0 : vctx.scrollOffset;
+    final tile = off ~/ band;
+    final inTile = off - tile * band;
+    final top = rect.top - inTile;
+    return (
+      rect: Rect.fromLTRB(rect.left, top, rect.right, top + band),
+      mirrored: tile.isOdd,
+    );
   }
 
   void _paintGlyph(

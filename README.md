@@ -16,9 +16,9 @@
 
 ## Showcase
 
-| `mz_table` — Enterprise Data Table | `mz_sliver` — One Lazy Sliver for Every Layout |
+| `mz_table` — Enterprise Data Table | `mz_slivers` — One Lazy Sliver for Every Layout |
 | :---: | :---: |
-| ![mz_table live demo](packages/mz_table/doc/screenshots/playground_demo.webp)<br /><sub>100k+ rows, 365+ cols, pinned bands, inline editing &amp; range selection</sub> | ![mz_sliver live demo](packages/mz_sliver/doc/screenshots/playground_demo.webp)<br /><sub>Lists, grids, masonry, nested pinned sections &amp; drag reorder</sub> |
+| ![mz_table live demo](packages/mz_table/doc/screenshots/playground_demo.webp)<br /><sub>100k+ rows, 365+ cols, pinned bands, inline editing &amp; range selection</sub> | ![mz_sliver live demo](packages/mz_slivers/doc/screenshots/playground_demo.webp)<br /><sub>Lists, grids, masonry, nested pinned sections &amp; drag reorder</sub> |
 
 ## Packages
 
@@ -26,7 +26,7 @@
 | --- | :---: | :---: | :---: | --- |
 | [**mz_core**](packages/mz_core/) | [![pub](https://img.shields.io/pub/v/mz_core.svg)](https://pub.dev/packages/mz_core) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_core)](https://codecov.io/gh/koiralapankaj7/mz) | Pure Dart | Notifications, event queues, disposal scopes, scheduling, memoization, undo history, and structured logging |
 | [**mz_collection**](packages/mz_collection/) | [![pub](https://img.shields.io/pub/v/mz_collection.svg)](https://pub.dev/packages/mz_collection) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_collection)](https://codecov.io/gh/koiralapankaj7/mz) | Pure Dart | Collection state management with filtering, sorting, grouping, trees, selection, pagination, and aggregation |
-| [**mz_sliver**](packages/mz_sliver/) | [![pub](https://img.shields.io/pub/v/mz_slivers.svg)](https://pub.dev/packages/mz_slivers) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_sliver)](https://codecov.io/gh/koiralapankaj7/mz) | Flutter | One lazy sliver for lists, grids, masonry & custom layouts with nested pinned headers/footers and drag reorder |
+| [**mz_sliver**](packages/mz_slivers/) | [![pub](https://img.shields.io/pub/v/mz_slivers.svg)](https://pub.dev/packages/mz_slivers) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_sliver)](https://codecov.io/gh/koiralapankaj7/mz) | Flutter | One lazy sliver for lists, grids, masonry & custom layouts with nested pinned headers/footers and drag reorder |
 | [**mz_table**](packages/mz_table/) | [![pub](https://img.shields.io/pub/v/mz_table.svg)](https://pub.dev/packages/mz_table) | [![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_table)](https://codecov.io/gh/koiralapankaj7/mz) | Flutter | Virtualized enterprise data table (`MzTable` & `MzSliverTable`) with pinning, editing, range selection & export |
 | [**mz_lints**](packages/mz_lints/) | [![pub](https://img.shields.io/pub/v/mz_lints.svg)](https://pub.dev/packages/mz_lints) | - | Analyzer | Custom Dart lint rules and IDE quick fixes for Flutter apps |
 
@@ -80,7 +80,7 @@ dependencies:
 ```
 
 ```dart
-import 'package:mz_sliver/mz_sliver.dart';
+import 'package:mz_slivers/mz_slivers.dart';
 
 CustomScrollView(
   slivers: [

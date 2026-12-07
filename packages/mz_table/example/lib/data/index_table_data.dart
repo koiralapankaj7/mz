@@ -2245,13 +2245,53 @@ final class _DataRows<T> extends ItemRows<T> {
     final row => row,
   };
 
+  List<({bool isLast, List<bool> ancestors})?>? _treeMeta;
+
+  List<({bool isLast, List<bool> ancestors})?> _ensureTreeMeta() {
+    if (_treeMeta case final cached?) return cached;
+    final count = _rows.totalSlots;
+    final meta = List<({bool isLast, List<bool> ancestors})?>.filled(
+      count,
+      null,
+    );
+    var hasNext = <bool>[];
+    for (var i = count - 1; i >= 0; i--) {
+      final node = _rows.treeAt(i);
+      if (node == null) {
+        hasNext.fillRange(0, hasNext.length, false);
+        continue;
+      }
+      final d = node.depth;
+      if (d >= hasNext.length) {
+        hasNext = [...hasNext, for (var k = hasNext.length; k <= d; k++) false];
+      }
+      final isLast = !hasNext[d];
+      final ancestors = d <= 1
+          ? const <bool>[]
+          : List<bool>.generate(d - 1, (level) => hasNext[level + 1]);
+      meta[i] = (isLast: isLast, ancestors: ancestors);
+      hasNext[d] = true;
+      for (var k = d + 1; k < hasNext.length; k++) {
+        hasNext[k] = false;
+      }
+    }
+    return _treeMeta = meta;
+  }
+
   @override
   MzTreeNode? treeAt(int index) => switch (_rows.treeAt(index)) {
-    final node? => MzTreeNode(
-      depth: node.depth,
-      hasChildren: node.isBranch,
-      expanded: node.isExpanded,
-    ),
+    final node? => () {
+      final meta = _ensureTreeMeta()[index];
+      return MzTreeNode(
+        depth: node.depth,
+        hasChildren: node.isBranch,
+        expanded: node.isExpanded,
+        isLastSibling: meta?.isLast ?? false,
+        ancestorLines: meta == null || meta.ancestors.isEmpty
+            ? null
+            : meta.ancestors,
+      );
+    }(),
     null => null,
   };
 }

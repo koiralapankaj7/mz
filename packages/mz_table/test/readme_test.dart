@@ -46,6 +46,23 @@ Widget peopleTable() => MzTable.builder(
   columns: columns,
 );
 
+// README, Auto-fit columns.
+class PersonBadge extends StatelessWidget {
+  const PersonBadge(this.person, {super.key});
+  final Person person;
+
+  @override
+  Widget build(BuildContext context) => Text(person.name);
+}
+
+final nameColumn = MzColumn(
+  id: 'name',
+  title: 'Name',
+  width: const MzColumnWidth.fit(),
+  measure: (measure, row) => 32 + measure.text(people[row].name),
+  cellBuilder: (context, cell) => PersonBadge(people[cell.row]),
+);
+
 // README, Features.
 class Order {
   const Order(this.id, this.customer);
@@ -111,7 +128,13 @@ List<String> _lines(String text) => [
 /// own, and the rest line for line.
 bool _holds(List<String> lines, List<String> snippet) {
   final imports = snippet.takeWhile((line) => line.startsWith('import '));
-  if (!imports.every(lines.contains)) return false;
+  final hasMaterialUi = lines.contains(
+    "import 'package:material_ui/material_ui.dart';",
+  );
+  bool hasImport(String line) =>
+      lines.contains(line) ||
+      (hasMaterialUi && line == "import 'package:flutter/widgets.dart';");
+  if (!imports.every(hasImport)) return false;
   final code = snippet.skip(imports.length).toList();
   if (code.isEmpty) return true;
   for (var i = 0; i + code.length <= lines.length; i++) {

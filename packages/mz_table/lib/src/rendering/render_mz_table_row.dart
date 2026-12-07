@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_slivers/mz_slivers.dart' show MzDragSourceMode;
+import 'package:mz_slivers/mz_slivers.dart'
+    show MzDragSourceMode, MzTreeGuidePaintOrder, MzTreeGuides, MzTreeItemInfo;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/cells/mz_cell_marks.dart';
 import 'package:mz_table/src/cells/mz_cell_style.dart';
@@ -29,6 +30,7 @@ import 'package:mz_table/src/rendering/render_mz_table_row_show_on_screen.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row_text.dart';
 import 'package:mz_table/src/rows/mz_row_decoration.dart';
 import 'package:mz_table/src/rows/mz_row_style.dart';
+import 'package:mz_table/src/rows/mz_table_tree.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
@@ -386,6 +388,80 @@ class RenderMzTableRow extends RenderBox
   /// The table's flash animation.
   Animation<double>? get flash => _scope.flash;
 
+  /// Resolved paint-only tree connector guides for this table, or `null`.
+  MzTreeGuides? get treeGuides => _scope.treeGuides;
+
+  /// Shared screen-only hover state for tree guide rails.
+  MzTreeGuideHoverState? get treeGuideHover => _scope.treeGuideHover;
+
+  /// Shared glow animation controller value for highlighted branches.
+  Animation<double>? get treeGuideGlow => _scope.treeGuideGlow;
+
+  /// Precomputed `[startIndex, endIndex]` branch span for the active guide
+  /// target, or null when inactive.
+  (int, int)? get activeGuideSpan => _scope.activeGuideSpan;
+
+  /// Whether this row participated in the glowing branch on its last paint.
+  bool inGlowingBranch = false;
+
+  /// Scroll offset of this row and its enclosing sliver's viewport extent,
+  /// used to align continuous resting tree-guide gradients across rows.
+  ({double scrollOffset, double viewportExtent})? get guideVerticalContext {
+    for (
+      RenderObject? n = this, up = parent;
+      up != null;
+      n = up, up = up.parent
+    ) {
+      if (up is RenderSliver) {
+        final p = up.constraints.viewportMainAxisExtent;
+        if (up.childScrollOffset(n!) case final off?) {
+          return (
+            scrollOffset: off,
+            viewportExtent: p.isFinite && p > 0 ? p : 600.0,
+          );
+        }
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /// Total data row count for bounded branch scans.
+  int get treeItemCount => _scope.table?.delegate.rowCount ?? (index + 1);
+
+  /// Indent step resolved from active tree guides, tree config, or theme.
+  double get resolvedTreeIndent {
+    final g = treeGuides?.indent;
+    if (g != null && g.isFinite && g > 0) return g;
+    final ti = _scope.table?.tree?.indent;
+    if (ti != null && ti.isFinite && ti > 0) return ti;
+    final th = theme.toggleTheme.indent;
+    if (th != null && th.isFinite && th > 0) return th;
+    return kMzTreeIndent;
+  }
+
+  /// Resolves [MzTreeItemInfo] for data row [rowIndex].
+  MzTreeItemInfo? treeInfoAt(int rowIndex) {
+    final delegate = _scope.table?.delegate;
+    if (delegate != null) {
+      if (rowIndex < 0 || rowIndex >= delegate.rowCount) return null;
+      return delegate.treeAt(rowIndex)?.toTreeItemInfo();
+    }
+    if (rowIndex != index) return null;
+    final d = disclosure;
+    if (d == null) return null;
+    final step = resolvedTreeIndent;
+    return MzTreeItemInfo(
+      depth: step > 0 ? math.max(0, (d.lead / step).round()) : 0,
+      hasChildren: d.expanded != null,
+      expanded: d.expanded ?? false,
+    );
+  }
+
+  /// Returns the guide rail column (`0 .. depth - 1`) under row-local [local],
+  /// or `null`.
+  int? hitTestGuideLevel(Offset local) => _hits.onGuideLevel(local);
+
   /// The reading direction.
   TextDirection get textDirection => _textDirection;
 
@@ -480,12 +556,36 @@ class RenderMzTableRow extends RenderBox
       final hoverChanged = !identical(scope.hover, oldScope.hover);
       final marksChanged = !identical(scope.marks, oldScope.marks);
       final flashChanged = !identical(scope.flash, oldScope.flash);
+      final guideHoverChanged = !identical(
+        scope.treeGuideHover,
+        oldScope.treeGuideHover,
+      );
+      final guideGlowChanged = !identical(
+        scope.treeGuideGlow,
+        oldScope.treeGuideGlow,
+      );
+      final guideRepaintChanged = !identical(
+        scope.treeGuides?.repaint,
+        oldScope.treeGuides?.repaint,
+      );
+      final guidesChanged =
+          scope.treeGuides != oldScope.treeGuides ||
+          scope.activeGuideSpan != oldScope.activeGuideSpan;
       void bindScope({required bool add}) {
         if (planChanged) _bindPlan(add: add);
         if (horizChanged) _bindHorizontal(add: add);
         if (hoverChanged) _listen(_scope.hover, _hoverChanged, add: add);
         if (marksChanged) _listen(_scope.marks, _marksChanged, add: add);
         if (flashChanged) _listen(_scope.flash, _flashTick, add: add);
+        if (guideHoverChanged) {
+          _listen(_scope.treeGuideHover, _guideRepaintTick, add: add);
+        }
+        if (guideGlowChanged) {
+          _listen(_scope.treeGuideGlow, _guideGlowTick, add: add);
+        }
+        if (guideRepaintChanged) {
+          _listen(_scope.treeGuides?.repaint, _guideRepaintTick, add: add);
+        }
       }
 
       if (attached) bindScope(add: false);
@@ -503,7 +603,7 @@ class RenderMzTableRow extends RenderBox
         textLayout = true;
       }
       if (!identical(scope.theme, oldScope.theme)) {
-        if (scope.theme.equalsButBorder(oldScope.theme)) {
+        if (scope.theme.equalsLayoutForRows(oldScope.theme)) {
           _cells.forEach(_text.restyle);
           repaint = true;
         } else {
@@ -537,7 +637,13 @@ class RenderMzTableRow extends RenderBox
         _readHover();
         repaint = true;
       }
-      if (flashChanged) repaint = true;
+      if (flashChanged ||
+          guidesChanged ||
+          guideHoverChanged ||
+          guideGlowChanged ||
+          guideRepaintChanged) {
+        repaint = true;
+      }
       if (scope.tooltips != oldScope.tooltips) textLayout = semantics = true;
     }
 
@@ -973,6 +1079,14 @@ class RenderMzTableRow extends RenderBox
     if (_flashing) markNeedsPaint();
   }
 
+  void _guideRepaintTick() {
+    if (_w.role == .data && _scope.treeGuides != null) markNeedsPaint();
+  }
+
+  void _guideGlowTick() {
+    if (_w.role == .data && inGlowingBranch) markNeedsPaint();
+  }
+
   /// The marks' key of this data row, or null when it has no marks.
   Object? get markKey =>
       _w.role == .data && _scope.marks != null ? _w.rowKey : null;
@@ -1165,6 +1279,9 @@ class RenderMzTableRow extends RenderBox
     _listen(_scope.hover, _hoverChanged, add: add);
     _listen(_scope.marks, _marksChanged, add: add);
     _listen(_scope.flash, _flashTick, add: add);
+    _listen(_scope.treeGuideHover, _guideRepaintTick, add: add);
+    _listen(_scope.treeGuideGlow, _guideGlowTick, add: add);
+    _listen(_scope.treeGuides?.repaint, _guideRepaintTick, add: add);
     _listen(_moveActions, markNeedsSemanticsUpdate, add: add);
   }
 
@@ -1268,6 +1385,7 @@ class RenderMzTableRow extends RenderBox
     _leafIndexFor = _leafIndex = null;
     _semanticsField?.clear();
     _toggleTap?.dispose();
+    _guideTap?.dispose();
     super.dispose();
   }
 
@@ -2879,6 +2997,10 @@ class RenderMzTableRow extends RenderBox
           } else {
             context.paintChild(child, childOffset);
           }
+          if (treeGuides?.paintOrder == MzTreeGuidePaintOrder.aboveItems &&
+              disclosesIn(cell)) {
+            _painter.paintTreeGuides(context.canvas, offset, rect, cell);
+          }
         }
       }
     }
@@ -3064,8 +3186,18 @@ class RenderMzTableRow extends RenderBox
   /// goes down on it, as the Material slider's render object adds its
   /// pointers to its own recognizers; made at the first such press.
   TapGestureRecognizer? _toggleTap;
+  TapGestureRecognizer? _guideTap;
+  int? _guideTapLevel;
 
   void _toggled() => _w.onToggle?.call();
+
+  void _guideTapped() {
+    final level = _guideTapLevel;
+    _guideTapLevel = null;
+    if (level != null) {
+      _scope.treeGuides?.onGuideTap?.call(index, level);
+    }
+  }
 
   /// The pointers down on this data row: it paints its [WidgetState.pressed]
   /// look while one is (the 1.x table's pressed pointers), screen state of the
@@ -3095,12 +3227,25 @@ class RenderMzTableRow extends RenderBox
   @override
   void handleEvent(PointerEvent event, HitTestEntry entry) {
     _press(event);
-    if (event is PointerDownEvent &&
-        _w.onToggle != null &&
-        _hits.onDisclosure(event.localPosition, touch: event.kind == .touch)) {
-      (_toggleTap ??= TapGestureRecognizer(
-        debugOwner: this,
-      )..onTap = _toggled).addPointer(event);
+    if (event is PointerDownEvent) {
+      if (_scope.treeGuides?.onGuideTap != null) {
+        if (_hits.onGuideLevel(event.localPosition) case final level?) {
+          _guideTapLevel = level;
+          (_guideTap ??= TapGestureRecognizer(
+            debugOwner: this,
+          )..onTap = _guideTapped).addPointer(event);
+          return;
+        }
+      }
+      if (_w.onToggle != null &&
+          _hits.onDisclosure(
+            event.localPosition,
+            touch: event.kind == .touch,
+          )) {
+        (_toggleTap ??= TapGestureRecognizer(
+          debugOwner: this,
+        )..onTap = _toggled).addPointer(event);
+      }
     }
   }
 

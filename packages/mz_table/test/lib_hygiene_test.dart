@@ -314,6 +314,9 @@ const _stored = <String, String>{
   'lib/src/table/mz_table_controller.dart MzTableController._filterDrafts':
       "the controller's filter drafts by column id (the app's controller "
       'holds its value)',
+  'lib/src/theme/mz_animated_table_theme.dart _MzAnimatedTableThemeState._data':
+      'ImplicitlyAnimatedWidget tween state managed across rebuilds by '
+      'AnimatedWidgetBaseState.forEachTween',
   'lib/src/theme/mz_table_theme.dart MzTableThemeResolution._themeCache':
       _themeResolved,
 };

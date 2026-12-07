@@ -36,7 +36,7 @@ Cupertino — import `package:mz_table/material.dart` for Material defaults
 | Keyboard cursor, shortcuts & intents | `MzTableNavigation.rows` / `.cells`, `MzTableController`, `MzTableIntent` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
 | Inline cell/row/batch editing, validation, fill & clipboard | `MzTableEditing`, `MzEditDraft`, `MzValidation`, `MzTableClipboard`, `mzFillRange` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
 | Grouped rows, trees, row details, row reorder & swipe | `MzTableGrouping`, `MzTableTree`, `MzRowDetails`, `MzRowReordering`, `MzRowSwiping`, `MzTableGestures` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
-| Totals footer, status bar, pager & Material theme | `MzTableFooter`, `MzTableStatusBar`, `MzTableTheme`, `MzMaterialTableTheme`, `MzTablePager` | [`references/scrolling-performance-theming.md`](references/scrolling-performance-theming.md) |
+| Totals footer, status bar, pager & animated theme | `MzTableFooter`, `MzTableStatusBar`, `MzTableTheme`, `MzAnimatedTableTheme`, `MzMaterialTableTheme`, `MzTablePager` | [`references/scrolling-performance-theming.md`](references/scrolling-performance-theming.md) |
 | 120 FPS tuning for large tables or heavy widget cells | `dataVersion`, `itemExtent`, `mountOverFrames`, `MzTablePerformance(pacing: MzMountPacing(...))` | [`references/scrolling-performance-theming.md`](references/scrolling-performance-theming.md) |
 | Complete exported API (all 313 symbols across all 3 barrels) | Exact signatures & defaults | [`references/api-cheatsheet.md`](references/api-cheatsheet.md) |
 | Custom cell painters, cell marks, custom editors, custom rows/headers, `MzTableSlots`, or `extension.dart` | `MzCellPainter`, `MzCellMarks`, `MzCellEditorBuilder`, `MzTableRow.cells`, `MzTableSlots`, `MzTextCache`, `MzTableForeground` | Companion skill `mz-table-customization` |
@@ -122,7 +122,7 @@ Read only the reference relevant to your task:
   `MzTableHorizontalScroll`, `MzTableThemeData`, `MzTableBorder`,
   `MzTableLocalizations`, and `package:mz_table/material.dart`.
 - [`references/api-cheatsheet.md`](references/api-cheatsheet.md) —
-  Complete symbol-by-symbol reference for all **313 exported symbols** across
+  Complete symbol-by-symbol reference for all **325 exported symbols** across
   `mz_table.dart`, `material.dart`, and `extension.dart`.
 
 ## Minimal Executable Example

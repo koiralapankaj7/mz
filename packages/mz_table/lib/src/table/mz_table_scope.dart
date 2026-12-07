@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzTreeGuides;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/cells/mz_cell_marks.dart';
 import 'package:mz_table/src/cells/mz_cell_tooltips.dart';
@@ -9,6 +10,8 @@ import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/rendering/mz_cursor_range_marks.dart';
 import 'package:mz_table/src/rendering/mz_text_cache.dart';
+import 'package:mz_table/src/rows/mz_table_tree.dart'
+    show MzTreeGuideHoverState;
 import 'package:mz_table/src/selection/mz_table_selection.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
@@ -88,6 +91,10 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
     this.swipeOpen,
     this.rowSelection,
     this.textDirection,
+    this.treeGuides,
+    this.treeGuideHover,
+    this.treeGuideGlow,
+    this.activeGuideSpan,
     super.key,
   });
 
@@ -166,6 +173,20 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
   /// test scopes (rows fall back to `Directionality.of`).
   final TextDirection? textDirection;
 
+  /// Resolved paint-only tree connector guides for this table; null when off.
+  final MzTreeGuides? treeGuides;
+
+  /// Shared screen-only hover state for tree guide rails.
+  final MzTreeGuideHoverState? treeGuideHover;
+
+  /// Shared paint-only animation progress for highlighted branch glow.
+  final Animation<double>? treeGuideGlow;
+
+  /// Precomputed `[startIndex, endIndex]` branch span for
+  /// [MzTreeGuides.activeIndex], letting non-branch rows skip branch tracing
+  /// in O(1).
+  final (int, int)? activeGuideSpan;
+
   /// The scope of the table around [context], read as the user acts: the
   /// current one, with no dependency (an event handler builds nothing),
   /// as `Actions.invoke` finds its `Actions` without depending on it.
@@ -212,6 +233,10 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
       swipeOpen: s.swipeOpen,
       rowSelection: s.rowSelection,
       textDirection: s.textDirection,
+      treeGuides: s.treeGuides,
+      treeGuideHover: s.treeGuideHover,
+      treeGuideGlow: s.treeGuideGlow,
+      activeGuideSpan: s.activeGuideSpan,
       child: child,
     );
   }
@@ -301,5 +326,9 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
       !identical(marks, oldWidget.marks) ||
       !identical(flash, oldWidget.flash) ||
       cursorMarks != oldWidget.cursorMarks ||
-      tooltips != oldWidget.tooltips;
+      tooltips != oldWidget.tooltips ||
+      treeGuides != oldWidget.treeGuides ||
+      activeGuideSpan != oldWidget.activeGuideSpan ||
+      !identical(treeGuideHover, oldWidget.treeGuideHover) ||
+      !identical(treeGuideGlow, oldWidget.treeGuideGlow);
 }

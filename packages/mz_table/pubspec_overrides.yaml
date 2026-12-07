@@ -1,0 +1,3 @@
+dependency_overrides:
+  mz_slivers:
+    path: ../mz_slivers

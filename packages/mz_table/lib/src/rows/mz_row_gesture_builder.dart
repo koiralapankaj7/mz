@@ -183,8 +183,13 @@ class MzRowGestureBuilder
   /// The mouse cursor at shape-local [local] of data row [row]: its
   /// cell's style's, else its row style's (`RenderMzTableRow.cursorOver`).
   MouseCursor _cursorAt(BuildContext row, Offset local) {
-    final box = shapeOf(row)?.row;
-    if (box is! RenderMzTableRow) return MouseCursor.defer;
+    final shape = shapeOf(row);
+    final box = shape?.row;
+    if (shape == null || box is! RenderMzTableRow) return MouseCursor.defer;
+    if (box.treeGuides?.onGuideTap != null &&
+        box.hitTestGuideLevel(local - shape.rowOffset) != null) {
+      return SystemMouseCursors.click;
+    }
     final id = columnAt(row, local);
     return box.cursorOver(id == null ? null : _scope(row).plan.columnById(id));
   }
@@ -575,7 +580,13 @@ class MzRowGestureBuilder
   void _dataExit(int index, BuildContext row, PointerExitEvent e) {
     if (row.mounted ? shapeOf(row)?.row : null
         case final RenderMzTableRow box) {
-      if (_scope(row).hover!.value?.row == box.index) _setHover(row, null);
+      final scope = _scope(row);
+      if (scope.hover!.value?.row == box.index) _setHover(row, null);
+      if (scope.treeGuideHover case final gh? when gh.index == box.index) {
+        if (gh.setHover(null, null)) {
+          scope.treeGuides?.onGuideHover?.call(null, null);
+        }
+      }
       _dropWaiting(box.index);
     } else {
       delegate.clearHover(index);
@@ -584,11 +595,23 @@ class MzRowGestureBuilder
   }
 
   void _rowHover(int index, Object? key, BuildContext row, PointerEvent e) {
+    final scope = _scope(row);
     final column = columnAt(row, e.localPosition);
     final at = column == null
         ? null
         : MzTableVicinity(row: index, column: column, rowKey: key);
-    if (_scope(row).hover!.value != at) _setHover(row, at);
+    if (scope.hover!.value != at) _setHover(row, at);
+    if (scope.treeGuides case final guides?
+        when guides.needsPointerHitTesting) {
+      final shape = shapeOf(row);
+      final box = shape?.row;
+      final level = shape != null && box is RenderMzTableRow
+          ? box.hitTestGuideLevel(e.localPosition - shape.rowOffset)
+          : null;
+      if (scope.treeGuideHover?.setHover(index, level) ?? false) {
+        guides.onGuideHover?.call(index, level);
+      }
+    }
     showTip(row, index, hovers(e.kind) ? column : null);
   }
 

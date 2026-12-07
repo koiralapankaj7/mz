@@ -14,11 +14,16 @@ dependencies:
   material_ui: ^1.12.0
   mz_collection:
     path: ../../mz_collection
-  mz_slivers: ^0.1.1
+  mz_slivers:
+    path: ../../mz_slivers
   mz_table:
     path: ../
   syntax_highlight: ^0.4.0
   web: ^1.1.1
+
+dependency_overrides:
+  mz_slivers:
+    path: ../../mz_slivers
 dev_dependencies:
   flutter_test:
     sdk: flutter

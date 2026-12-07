@@ -217,6 +217,19 @@ sample row count.
 - [x] `MzSectionDropIndicator`: rows/group_drag_page
 - [x] `MzSectionSpacing`: rows/custom_rows_page
 - [ ] `MzSliverPinning`: no page
+- [x] `MzTreeGlowDirection`: tree/tree_rows_page
+- [x] `MzTreeGlowEffect`: tree/tree_rows_page
+- [ ] `MzTreeGlowEffectBuilder`: no page
+- [x] `MzTreeGuideDetails`: tree/tree_rows_page
+- [ ] `MzTreeGuideGlowPredicate`: no page
+- [x] `MzTreeGuideHighlight`: tree/tree_rows_page
+- [x] `MzTreeGuideHoverCallback`: tree/tree_rows_page
+- [x] `MzTreeGuidePaintOrder`: tree/tree_rows_page
+- [x] `MzTreeGuidePainter`: tree/tree_rows_page
+- [x] `MzTreeGuideStyle`: tree/tree_rows_page
+- [x] `MzTreeGuideTapCallback`: tree/tree_rows_page
+- [x] `MzTreeGuides`: tree/tree_rows_page
+- [x] `MzTreeItemInfo`: tree/tree_rows_page
 
 ### navigation
 
@@ -353,6 +366,7 @@ sample row count.
 
 ### theme
 
+- [x] `MzAnimatedTableTheme`: tree/tree_rows_page
 - [ ] `MzCellEditorBoxBuilder`: no page
 - [ ] `MzCellEditorBoxDetails`: no page
 - [x] `MzCellPaintDetails`: basics/painted_cells_page
@@ -368,8 +382,8 @@ sample row count.
 - [ ] `MzShowFilterBox`: no page
 - [x] `MzTableBorder`: basics/playground_page, pinning/pin_sides_page, pinning/scroll_areas_page (+6)
 - [x] `MzTableCellThemeData`: basics/playground_page, basics/row_states_page, cells/cell_notes_page (+8)
-- [x] `MzTableColors`: basics/row_states_page, cells/cell_notes_page, cells/conditional_formatting_page (+21)
-- [x] `MzTableDensity`: shell/gallery_app, shell/gallery_settings, shell/gallery_shell (+1)
+- [x] `MzTableColors`: basics/row_states_page, cells/cell_notes_page, cells/conditional_formatting_page (+22)
+- [x] `MzTableDensity`: shell/gallery_app, shell/gallery_settings, shell/gallery_shell (+2)
 - [x] `MzTableHeaderCellThemeData`: basics/playground_page, columns/header_hooks_page, showcase/showcase_widgets (+3)
 - [ ] `MzTableIconBuilder`: no page
 - [x] `MzTableIconRole`: theming/theme_tokens_page
@@ -381,10 +395,11 @@ sample row count.
 - [x] `MzTableState`: basics/row_states_page, editing/edit_modes_page, editing/undo_redo_page (+2)
 - [x] `MzTableStates`: cells/highlight_rules_page
 - [x] `MzTableStyle`: basics/painted_cells_page, basics/row_states_page, cells/cell_notes_page (+8)
-- [x] `MzTableTheme`: basics/painted_cells_page, basics/playground_page, basics/quick_start_page (+40)
-- [x] `MzTableThemeData`: basics/playground_page, basics/quick_start_page, basics/row_states_page (+32)
+- [x] `MzTableTheme`: basics/painted_cells_page, basics/playground_page, basics/quick_start_page (+41)
+- [x] `MzTableThemeData`: basics/playground_page, basics/quick_start_page, basics/row_states_page (+33)
+- [ ] `MzTableThemeDataTween`: no page
 - [x] `MzTableToggleThemeData`: showcase/showcase_widgets, theming/dark_mode_page, theming/table_theme_spec
-- [x] `MzTableTokens`: basics/playground_page, basics/quick_start_page, basics/row_states_page (+44)
+- [x] `MzTableTokens`: basics/playground_page, basics/quick_start_page, basics/row_states_page (+45)
 - [ ] `MzTableTypography`: no page
 - [ ] `MzTooltipBuilder`: no page
 
