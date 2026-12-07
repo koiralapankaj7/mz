@@ -94,6 +94,7 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
     this.treeGuides,
     this.treeGuideHover,
     this.treeGuideGlow,
+    this.activeGuideSpan,
     super.key,
   });
 
@@ -181,6 +182,11 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
   /// Shared paint-only animation progress for highlighted branch glow.
   final Animation<double>? treeGuideGlow;
 
+  /// Precomputed `[startIndex, endIndex]` branch span for
+  /// [MzTreeGuides.activeIndex], letting non-branch rows skip branch tracing
+  /// in O(1).
+  final (int, int)? activeGuideSpan;
+
   /// The scope of the table around [context], read as the user acts: the
   /// current one, with no dependency (an event handler builds nothing),
   /// as `Actions.invoke` finds its `Actions` without depending on it.
@@ -230,6 +236,7 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
       treeGuides: s.treeGuides,
       treeGuideHover: s.treeGuideHover,
       treeGuideGlow: s.treeGuideGlow,
+      activeGuideSpan: s.activeGuideSpan,
       child: child,
     );
   }
@@ -321,6 +328,7 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
       cursorMarks != oldWidget.cursorMarks ||
       tooltips != oldWidget.tooltips ||
       treeGuides != oldWidget.treeGuides ||
+      activeGuideSpan != oldWidget.activeGuideSpan ||
       !identical(treeGuideHover, oldWidget.treeGuideHover) ||
       !identical(treeGuideGlow, oldWidget.treeGuideGlow);
 }

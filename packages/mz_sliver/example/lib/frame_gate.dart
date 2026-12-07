@@ -522,6 +522,7 @@ Widget _scene(
             color: Color(0xFF2563EB),
             glowColor: Color(0x8838BDF8),
             blurRadius: 5,
+            traceOnHover: false,
           ),
         ),
         _ => null,

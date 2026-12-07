@@ -1439,6 +1439,7 @@ Widget _table(
             direction: MzTreeGlowDirection.bidirectional,
             glowColor: Color(0xff38bdf8),
             blurRadius: 4,
+            traceOnHover: false,
           ),
         ),
       ),

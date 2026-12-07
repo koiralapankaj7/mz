@@ -1938,10 +1938,15 @@ class MzTreeGuides with Diagnosticable {
           ..strokeJoin = StrokeJoin.round
           ..strokeWidth = hl.glowWidth
           ..color = baseGlow
-          ..shader = glowShader
-          ..maskFilter = hl.blurRadius > 0
-              ? MaskFilter.blur(BlurStyle.normal, hl.blurRadius * 0.57735 + 0.5)
-              : null;
+          ..shader = glowShader;
+        if (hl.blurRadius <= 0) {
+          glowPaint.maskFilter = null;
+        } else {
+          glowPaint.maskFilter ??= MaskFilter.blur(
+            BlurStyle.normal,
+            hl.blurRadius * 0.57735 + 0.5,
+          );
+        }
       }
     }
 

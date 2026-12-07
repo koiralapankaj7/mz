@@ -397,6 +397,35 @@ class RenderMzTableRow extends RenderBox
   /// Shared glow animation controller value for highlighted branches.
   Animation<double>? get treeGuideGlow => _scope.treeGuideGlow;
 
+  /// Precomputed `[startIndex, endIndex]` branch span for the active guide
+  /// target, or null when inactive.
+  (int, int)? get activeGuideSpan => _scope.activeGuideSpan;
+
+  /// Whether this row participated in the glowing branch on its last paint.
+  bool inGlowingBranch = false;
+
+  /// Scroll offset of this row and its enclosing sliver's viewport extent,
+  /// used to align continuous resting tree-guide gradients across rows.
+  ({double scrollOffset, double viewportExtent})? get guideVerticalContext {
+    for (
+      RenderObject? n = this, up = parent;
+      up != null;
+      n = up, up = up.parent
+    ) {
+      if (up is RenderSliver) {
+        final p = up.constraints.viewportMainAxisExtent;
+        if (up.childScrollOffset(n!) case final off?) {
+          return (
+            scrollOffset: off,
+            viewportExtent: p.isFinite && p > 0 ? p : 600.0,
+          );
+        }
+        return null;
+      }
+    }
+    return null;
+  }
+
   /// Total data row count for bounded branch scans.
   int get treeItemCount => _scope.table?.delegate.rowCount ?? (index + 1);
 
@@ -539,7 +568,9 @@ class RenderMzTableRow extends RenderBox
         scope.treeGuides?.repaint,
         oldScope.treeGuides?.repaint,
       );
-      final guidesChanged = scope.treeGuides != oldScope.treeGuides;
+      final guidesChanged =
+          scope.treeGuides != oldScope.treeGuides ||
+          scope.activeGuideSpan != oldScope.activeGuideSpan;
       void bindScope({required bool add}) {
         if (planChanged) _bindPlan(add: add);
         if (horizChanged) _bindHorizontal(add: add);
@@ -547,13 +578,13 @@ class RenderMzTableRow extends RenderBox
         if (marksChanged) _listen(_scope.marks, _marksChanged, add: add);
         if (flashChanged) _listen(_scope.flash, _flashTick, add: add);
         if (guideHoverChanged) {
-          _listen(_scope.treeGuideHover, _flashTick, add: add);
+          _listen(_scope.treeGuideHover, _guideRepaintTick, add: add);
         }
         if (guideGlowChanged) {
-          _listen(_scope.treeGuideGlow, _flashTick, add: add);
+          _listen(_scope.treeGuideGlow, _guideGlowTick, add: add);
         }
         if (guideRepaintChanged) {
-          _listen(_scope.treeGuides?.repaint, _flashTick, add: add);
+          _listen(_scope.treeGuides?.repaint, _guideRepaintTick, add: add);
         }
       }
 
@@ -1048,6 +1079,14 @@ class RenderMzTableRow extends RenderBox
     if (_flashing) markNeedsPaint();
   }
 
+  void _guideRepaintTick() {
+    if (_w.role == .data && _scope.treeGuides != null) markNeedsPaint();
+  }
+
+  void _guideGlowTick() {
+    if (_w.role == .data && inGlowingBranch) markNeedsPaint();
+  }
+
   /// The marks' key of this data row, or null when it has no marks.
   Object? get markKey =>
       _w.role == .data && _scope.marks != null ? _w.rowKey : null;
@@ -1240,9 +1279,9 @@ class RenderMzTableRow extends RenderBox
     _listen(_scope.hover, _hoverChanged, add: add);
     _listen(_scope.marks, _marksChanged, add: add);
     _listen(_scope.flash, _flashTick, add: add);
-    _listen(_scope.treeGuideHover, _flashTick, add: add);
-    _listen(_scope.treeGuideGlow, _flashTick, add: add);
-    _listen(_scope.treeGuides?.repaint, _flashTick, add: add);
+    _listen(_scope.treeGuideHover, _guideRepaintTick, add: add);
+    _listen(_scope.treeGuideGlow, _guideGlowTick, add: add);
+    _listen(_scope.treeGuides?.repaint, _guideRepaintTick, add: add);
     _listen(_moveActions, markNeedsSemanticsUpdate, add: add);
   }
 

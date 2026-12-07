@@ -65,8 +65,8 @@ const _gates = <String, int>{
   // 2026-12-04 widgets-only refactor: offstage drag-proxy portal slot (+15).
   // 2026-12-05 Flutter 3.47+ semantics reparenting fix in detach/attach (+2).
   // 2026-12-06 MzTreeGuides render controller, hit-testing & paint integration
-  // (+1007).
-  'render': 6010,
+  // (+1020).
+  'render': 6023,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -89,8 +89,8 @@ const _gates = <String, int>{
   // debugFillProperties (+213).
   // 2026-12-04 widgets-only refactor: mount drag-proxy OverlayPortal (+36).
   // 2026-12-06 MzTreeGuides, MzTreeItemInfo, MzTreeGuideHighlight & MzSliver
-  // wiring (+1917).
-  'widgets': 5864,
+  // wiring (+1922).
+  'widgets': 5869,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -110,8 +110,8 @@ const _gates = <String, int>{
 // 2026-12-03 Bucket A API/SDK polish pass across all 5 folders (+498).
 // 2026-12-04 0.1.1 widgets-only refactor (no flutter/material.dart, +157).
 // 2026-12-05 Flutter 3.47+ semantics reparenting fix in detach/attach (+2).
-// 2026-12-06 Zero-widget MzTreeGuides + pointer hit-testing + glow (+2929).
-const _libCap = 19759;
+// 2026-12-06 Zero-widget MzTreeGuides + pointer hit-testing + glow (+2947).
+const _libCap = 19777;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

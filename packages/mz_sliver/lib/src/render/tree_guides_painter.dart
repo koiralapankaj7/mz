@@ -55,6 +55,9 @@ final class MzSliverTreeGuidesController {
     if (identical(old, next)) return;
     final visualChanged = _visualsChanged(old, next);
     _guides = next;
+    if (old.highlight?.blurRadius != next.highlight?.blurRadius) {
+      _glowPaint.maskFilter = null;
+    }
 
     if (!identical(old.repaint, next.repaint)) {
       _syncRepaintListener();
@@ -489,7 +492,13 @@ final class MzSliverTreeGuidesController {
     if (_guides.painter case final custom?) {
       custom(canvas, itemRect, details);
     } else {
-      final restingShader = _guides.gradient?.createShader(itemRect);
+      final paintExt = _sliver.geometry?.paintExtent ?? 0.0;
+      final gradRect = paintExt > 0
+          ? (constraintsAxis == Axis.vertical
+                ? Rect.fromLTWH(itemRect.left, 0, itemRect.width, paintExt)
+                : Rect.fromLTWH(0, itemRect.top, paintExt, itemRect.height))
+          : itemRect;
+      final restingShader = _guides.gradient?.createShader(gradRect);
       final shaders =
           (bits != 0 || _hoveredIndex == index || _guides.activeIndex == index)
           ? MzTreeGuides.buildBranchShaders(
@@ -683,10 +692,23 @@ final class MzSliverTreeGuidesController {
     }
 
     final transition = _sliver.transitionActive;
+    final hasCustom = _guides.painter != null;
+    final isThread = _guides.style == MzTreeGuideStyle.thread;
+    final crossExtent = _sliver.constraints.crossAxisExtent;
+    final restingShader = hasCustom
+        ? null
+        : _guides.gradient?.createShader(
+            isVertical
+                ? Rect.fromLTWH(offset.dx, offset.dy, crossExtent, ext)
+                : Rect.fromLTWH(offset.dx, offset.dy, ext, crossExtent),
+          );
 
     for (var i = first; i <= last; i++) {
       final info = treeInfoAt(i);
       if (info == null) continue;
+      if (!hasCustom && !isThread && info.depth <= 0 && !info.connectsToNext) {
+        continue;
+      }
       final child = _sliver.itemChildren[i];
       if (child != null && pdOf(child).isPinned) {
         // Pinned header's trailing spacing gap (if entering viewport below
@@ -745,6 +767,7 @@ final class MzSliverTreeGuidesController {
               activeGlowShader: activeGlowShader,
               hoverBranchShader: hoverBranchShader,
               hoverGlowShader: hoverGlowShader,
+              restingShader: restingShader,
             );
           }
         }
@@ -817,6 +840,7 @@ final class MzSliverTreeGuidesController {
         activeGlowShader: activeGlowShader,
         hoverBranchShader: hoverBranchShader,
         hoverGlowShader: hoverGlowShader,
+        restingShader: restingShader,
       );
     }
   }
@@ -858,6 +882,7 @@ final class MzSliverTreeGuidesController {
     required Shader? activeGlowShader,
     required Shader? hoverBranchShader,
     required Shader? hoverGlowShader,
+    required Shader? restingShader,
   }) {
     final slot = index - first;
     final hBits = _hoverBits[slot];
@@ -869,6 +894,9 @@ final class MzSliverTreeGuidesController {
     final branchBounds = isItemActive && (hl?.traceOnActive ?? false)
         ? (activeBounds ?? itemRect)
         : (isItemHovered ? (hoverBounds ?? itemRect) : itemRect);
+    final hasCustom = _guides.painter != null;
+    final isThread = _guides.style == MzTreeGuideStyle.thread;
+    final needNext = hasCustom || isThread || nextGap > 0;
 
     final details = MzTreeGuideDetails(
       index: index,
@@ -877,8 +905,10 @@ final class MzSliverTreeGuidesController {
       gutterRect: itemRect,
       guides: _guides,
       nextGap: nextGap,
-      previousInfo: index > 0 ? treeInfoAt(index - 1) : null,
-      nextInfo: index + 1 < itemCount ? treeInfoAt(index + 1) : null,
+      previousInfo: hasCustom && index > 0 ? treeInfoAt(index - 1) : null,
+      nextInfo: needNext && index + 1 < itemCount
+          ? treeInfoAt(index + 1)
+          : null,
       hoveredIndex: _hoveredIndex,
       hoveredLevel: _hoveredLevel,
       activeIndex: _guides.activeIndex,
@@ -905,23 +935,6 @@ final class MzSliverTreeGuidesController {
       return;
     }
 
-    final restingShader = _guides.gradient?.createShader(
-      itemRect.expandToInclude(
-        constraintsAxis == Axis.vertical
-            ? Rect.fromLTWH(
-                itemRect.left,
-                itemRect.top,
-                itemRect.width,
-                itemRect.height + nextGap,
-              )
-            : Rect.fromLTWH(
-                itemRect.left,
-                itemRect.top,
-                itemRect.width + nextGap,
-                itemRect.height,
-              ),
-      ),
-    );
     final useActive = aBits != 0;
     final activeShader = useActive ? activeBranchShader : hoverBranchShader;
     final glowShader = useActive ? activeGlowShader : hoverGlowShader;

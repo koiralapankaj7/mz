@@ -598,6 +598,24 @@ class _MzSliverTableState extends State<MzSliverTable>
     );
   }
 
+  (int, int)? _computeActiveGuideSpan(MzTreeGuides? guides) {
+    final target = guides?.activeIndex;
+    if (guides == null || target == null) return null;
+    final count = widget.delegate.rowCount;
+    if (target < 0 || target >= count) return null;
+    final scratch = <int>[0];
+    return MzTreeGuides.computeBranchBits(
+      itemCount: count,
+      rangeStart: target,
+      rangeEnd: target,
+      treeInfoAt: (i) => widget.delegate.treeAt(i)?.toTreeItemInfo(),
+      targetIndex: target,
+      targetLevel: guides.activeLevel,
+      style: guides.style,
+      outBits: scratch,
+    );
+  }
+
   void _onGuideHoverChanged() {
     if (!mounted) return;
     _syncGuideGlow(_resolvedTreeGuides(theme));
@@ -1775,6 +1793,7 @@ class _MzSliverTableState extends State<MzSliverTable>
         : (outerTheme ?? const MzTableThemeData()).copyWith(tokens: tokens);
     final treeGuides = _resolvedTreeGuides(theme);
     _syncGuideGlow(treeGuides);
+    final activeGuideSpan = _computeActiveGuideSpan(treeGuides);
     return MzTableTheme(
       data: scopedTheme,
       child: MzTableLocalizations.scope(
@@ -1783,6 +1802,7 @@ class _MzSliverTableState extends State<MzSliverTable>
           treeGuides: treeGuides,
           treeGuideHover: _guideHover,
           treeGuideGlow: _guideGlow,
+          activeGuideSpan: activeGuideSpan,
           cursorMarks: hasMarks
               ? MzCursorRangeMarks(
                   cursor: controller.cursor,

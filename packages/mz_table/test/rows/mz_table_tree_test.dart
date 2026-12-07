@@ -1368,6 +1368,112 @@ void main() {
         expect(hovers.last, (null, null));
       },
     );
+
+    testWidgets(
+      'repaint hook & continuous resting gradient repaint rows with 0 rebuilds',
+      (tester) async {
+        final repaint = ValueNotifier<int>(0);
+        addTearDown(repaint.dispose);
+        var paintsCount = 0;
+        var builds = 0;
+
+        final nodes = [
+          (
+            'root',
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          ),
+          (
+            'child',
+            const MzTreeNode(
+              depth: 1,
+              hasChildren: false,
+              expanded: false,
+              isLastSibling: true,
+            ),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTable.builder(
+                  rowCount: nodes.length,
+                  rowKey: (i) => nodes[i].$1,
+                  treeAt: (i) => nodes[i].$2,
+                  tree: MzTableTree(
+                    guides: MzTreeGuides.custom(
+                      repaint: repaint,
+                      painter: (canvas, gutterRect, details) {
+                        paintsCount++;
+                        details.guides.paintDefault(
+                          canvas,
+                          gutterRect,
+                          details,
+                        );
+                      },
+                    ),
+                  ),
+                  columns: [
+                    MzColumn(
+                      id: 'name',
+                      width: const MzColumnWidth.fixed(220),
+                      text: (i) {
+                        builds++;
+                        return nodes[i].$1;
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final beforePaints = paintsCount;
+        final beforeBuilds = builds;
+        repaint.value++;
+        await tester.pump();
+        expect(paintsCount, greaterThan(beforePaints));
+        expect(builds, beforeBuilds);
+
+        // Continuous resting gradient shader disposes cleanly without leaks.
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTable.builder(
+                  rowCount: nodes.length,
+                  rowKey: (i) => nodes[i].$1,
+                  treeAt: (i) => nodes[i].$2,
+                  tree: const MzTableTree(
+                    guides: MzTreeGuides.rounded(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xff38bdf8), Color(0xff818cf8)],
+                      ),
+                    ),
+                  ),
+                  columns: [
+                    MzColumn(
+                      id: 'name',
+                      width: const MzColumnWidth.fixed(220),
+                      text: (i) => nodes[i].$1,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(renderRow(tester, dataRow(1)), paints..path());
+      },
+    );
   });
 }
 
