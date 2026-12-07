@@ -4,7 +4,7 @@ import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
-import 'package:mz_slivers/mz_slivers.dart'
+import 'package:mz_sliver/mz_sliver.dart'
     show MzSectionDecoration, MzSectionInfo, MzSliverState;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';

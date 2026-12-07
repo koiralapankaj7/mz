@@ -1,5 +1,38 @@
 # Changelog
 
+## [Unreleased]
+
+* **Native zero-widget tree & thread connector guides (`MzTableTree.guides`)**:
+  - Depends on monorepo `mz_sliver: ^0.1.0` and re-exports `MzTreeGuides`,
+    `MzTreeItemInfo`, `MzTreeGuideStyle`, `MzTreeGlowDirection`,
+    `MzTreeGuidePaintOrder`, `MzTreeGuideHighlight`, `MzTreeGuideDetails`,
+    `MzTreeGuidePainter`, `MzTreeGuideTapCallback`, and
+    `MzTreeGuideHoverCallback` from `package:mz_table/mz_table.dart`.
+  - Extended `MzTreeNode` backwards-compatibly with optional `isLastSibling`
+    and `ancestorLines` (plus `toTreeItemInfo()` and `copyWith()`).
+  - Paints guides directly inside `RenderMzTableRow` within the tree column's
+    clipped `Rect` (zero cell widget wrappers, RTL-aware, respecting horizontal
+    scrolling and leading/trailing pinned columns), with O(1) gutter pointer
+    hit-testing (`onGuideTap`, `onGuideHover`), `Gradient` shader support,
+    paint-only `repaint` hook, and directional branch highlight/glow animations
+    (`parentToChild`, `childToParent`, `bidirectional`) with zero widget
+    rebuilds.
+* **Guide theming in `MzTableToggleThemeData`**:
+  - Added `guides`, `guideColor`, `guideHoverColor`, `guideActiveColor`, and
+    `guideStrokeWidth` (with full `copyWith`, `merge`, `lerp`, and token
+    derivation in `MzTableThemeData.fromTokens` while keeping `guides: null` by
+    default for zero overhead when disabled).
+* **`MzAnimatedTableTheme` & `MzTableThemeDataTween`**:
+  - Added `ImplicitlyAnimatedWidget`-based `MzAnimatedTableTheme` and
+    `MzTableThemeDataTween` using `MzTableThemeData.lerp` for smooth color,
+    light/dark, density, border, and tree-guide transitions in both Material
+    and standalone non-Material apps.
+* **Example gallery & benchmarks**:
+  - Updated `TreeRowsPage` to showcase all tree guide presets (`solid`,
+    `dashed`, `rounded`, clickable `rail`, custom `MzTreeGuidePainter`),
+    gradients, directional branch glow, and `MzAnimatedTableTheme` transitions,
+    and added `treeGuides` and `treeGuidesGlow` 120 FPS frame-gate scenes.
+
 ## 0.1.0
 
 Initial pub.dev release of `mz_table`.

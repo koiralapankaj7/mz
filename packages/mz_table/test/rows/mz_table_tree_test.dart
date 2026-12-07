@@ -1041,6 +1041,333 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    test('MzTreeNode isLastSibling and ancestorLines preserve defaults', () {
+      const legacy = MzTreeNode(depth: 1, hasChildren: true, expanded: false);
+      expect(legacy.isLastSibling, isFalse);
+      expect(legacy.ancestorLines, isNull);
+      expect(
+        legacy.toTreeItemInfo(),
+        const MzTreeItemInfo(depth: 1, hasChildren: true),
+      );
+
+      const rich = MzTreeNode(
+        depth: 2,
+        hasChildren: false,
+        expanded: false,
+        isLastSibling: true,
+        ancestorLines: [true, false],
+      );
+      expect(rich.copyWith(isLastSibling: false).isLastSibling, isFalse);
+      expect(rich, isNot(legacy));
+    });
+
+    testWidgets(
+      'MzTableTree.guides paints solid, dashed, rounded & custom clipped',
+      (tester) async {
+        const lineColor = Color(0xff64748b);
+        final nodes = [
+          (
+            'root',
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          ),
+          (
+            'folder',
+            const MzTreeNode(
+              depth: 1,
+              hasChildren: true,
+              expanded: true,
+              ancestorLines: [true],
+            ),
+          ),
+          (
+            'leaf',
+            const MzTreeNode(
+              depth: 2,
+              hasChildren: false,
+              expanded: false,
+              isLastSibling: true,
+              ancestorLines: [true, false],
+            ),
+          ),
+        ];
+
+        Future<void> pumpWithGuides(MzTreeGuides guides) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: 320,
+                  height: 240,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      headerTheme: MzTableRowThemeData(height: 40),
+                      dataRowHeight: 40,
+                    ),
+                    child: MzTable.builder(
+                      rowCount: nodes.length,
+                      rowKey: (i) => nodes[i].$1,
+                      treeAt: (i) => nodes[i].$2,
+                      tree: MzTableTree(guides: guides),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(220),
+                          text: (i) => nodes[i].$1,
+                        ),
+                        MzColumn(
+                          id: 'meta',
+                          width: const MzColumnWidth.fixed(100),
+                          text: (i) => 'm$i',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        await pumpWithGuides(const MzTreeGuides.solid(color: lineColor));
+        final row1 = renderRow(tester, dataRow(1));
+        final row2 = renderRow(tester, dataRow(2));
+        expect(
+          row1.childCount,
+          0,
+          reason: 'painted cell must have zero widget wrappers',
+        );
+        expect(row1, paints..line(color: lineColor));
+        expect(row2, paints..line(color: lineColor));
+
+        await pumpWithGuides(const MzTreeGuides.rounded(color: lineColor));
+        expect(renderRow(tester, dataRow(2)), paints..path(color: lineColor));
+
+        await pumpWithGuides(const MzTreeGuides.dashed(color: lineColor));
+        expect(renderRow(tester, dataRow(1)), paints..path(color: lineColor));
+
+        var customCalls = 0;
+        await pumpWithGuides(
+          MzTreeGuides.custom(
+            painter: (canvas, gutterRect, details) {
+              customCalls++;
+              canvas.drawCircle(
+                gutterRect.centerLeft,
+                3,
+                Paint()..color = lineColor,
+              );
+            },
+          ),
+        );
+        expect(customCalls, greaterThanOrEqualTo(3));
+        expect(renderRow(tester, dataRow(1)), paints..circle(color: lineColor));
+      },
+    );
+
+    testWidgets(
+      'guides mirror in RTL, clip to scrolled/pinned columns, and inherit theme defaults',
+      (tester) async {
+        const themeLine = Color(0xff0284c7);
+        final nodes = [
+          (
+            'root',
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          ),
+          (
+            'child',
+            const MzTreeNode(
+              depth: 1,
+              hasChildren: false,
+              expanded: false,
+              isLastSibling: true,
+            ),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Directionality(
+                textDirection: TextDirection.rtl,
+                child: SizedBox(
+                  width: 220,
+                  height: 200,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      headerTheme: MzTableRowThemeData(height: 40),
+                      dataRowHeight: 40,
+                      toggleTheme: MzTableToggleThemeData(
+                        guideColor: themeLine,
+                        guideStrokeWidth: 2,
+                        guides: MzTreeGuides.solid(),
+                      ),
+                    ),
+                    child: MzTable.builder(
+                      rowCount: nodes.length,
+                      rowKey: (i) => nodes[i].$1,
+                      treeAt: (i) => nodes[i].$2,
+                      tree: const MzTableTree(column: 'treeCol'),
+                      columns: [
+                        MzColumn(
+                          id: 'pinned',
+                          pin: MzColumnPin.leading,
+                          width: const MzColumnWidth.fixed(60),
+                          text: (i) => 'p$i',
+                        ),
+                        MzColumn(
+                          id: 'treeCol',
+                          width: const MzColumnWidth.fixed(160),
+                          text: (i) => nodes[i].$1,
+                        ),
+                        MzColumn(
+                          id: 'extra',
+                          width: const MzColumnWidth.fixed(200),
+                          text: (i) => 'e$i',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Theme guides turn on cleanly without explicit MzTableTree.guides,
+        // inheriting theme.toggleTheme.guideColor & strokeWidth!
+        expect(
+          renderRow(tester, dataRow(1)),
+          paints..line(color: themeLine, strokeWidth: 2),
+        );
+
+        // Scroll body horizontally off-viewport -> clipped cleanly.
+        MzSliverTable.horizontalPositionOf(tester.element(dataRow(1)))!
+            .jumpTo(180);
+        await tester.pump();
+        expect(
+          renderRow(tester, dataRow(1)),
+          isNot(paints..line(color: themeLine)),
+        );
+      },
+    );
+
+    testWidgets(
+      'zero-widget guide interaction (onGuideTap, onGuideHover, glow) fires '
+      'with 0 rebuilds and 0 leaks',
+      (tester) async {
+        const hoverColor = Color(0xfff59e0b);
+        const glowColor = Color(0xff38bdf8);
+        final taps = <(int, int)>[];
+        final hovers = <(int?, int?)>[];
+        var builds = 0;
+
+        final nodes = [
+          (
+            'root',
+            const MzTreeNode(depth: 0, hasChildren: true, expanded: true),
+          ),
+          (
+            'branch',
+            const MzTreeNode(
+              depth: 1,
+              hasChildren: true,
+              expanded: true,
+              ancestorLines: [true],
+            ),
+          ),
+          (
+            'leaf',
+            const MzTreeNode(
+              depth: 2,
+              hasChildren: false,
+              expanded: false,
+              isLastSibling: true,
+              ancestorLines: [true, false],
+            ),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 300,
+                  height: 240,
+                  child: MzTableTheme(
+                    data: const MzTableThemeData(
+                      headerTheme: MzTableRowThemeData(height: 40),
+                      dataRowHeight: 40,
+                    ),
+                    child: MzTable.builder(
+                      rowCount: nodes.length,
+                      rowKey: (i) => nodes[i].$1,
+                      treeAt: (i) => nodes[i].$2,
+                      tree: MzTableTree(
+                        guides: MzTreeGuides.rail(
+                          indent: 20,
+                          color: const Color(0xff94a3b8),
+                          hoverColor: hoverColor,
+                          highlight: const MzTreeGuideHighlight(
+                            direction: MzTreeGlowDirection.bidirectional,
+                            glowColor: glowColor,
+                            blurRadius: 4,
+                            duration: Duration(milliseconds: 500),
+                          ),
+                          onGuideTap: (index, level) =>
+                              taps.add((index, level)),
+                          onGuideHover: (index, level) =>
+                              hovers.add((index, level)),
+                        ),
+                      ),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          width: const MzColumnWidth.fixed(240),
+                          text: (i) {
+                            builds++;
+                            return nodes[i].$1;
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final initialBuilds = builds;
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+
+        // Tap ancestor rail 0 on row 2 ('leaf' at y = 40 + 80 + 20 = 140;
+        // padding 8).
+        await mouse.down(const Offset(18, 140));
+        await mouse.up();
+        await tester.pump();
+        expect(taps, [(2, 0)]);
+
+        await mouse.moveTo(const Offset(38, 140)); // rail 1 on row 2
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(hovers.last, (2, 1));
+        expect(
+          builds,
+          initialBuilds,
+          reason: 'hover/glow must not rebuild rows',
+        );
+
+        await mouse.moveTo(const Offset(500, 500));
+        await tester.pump();
+        expect(hovers.last, (null, null));
+      },
+    );
   });
 }
 

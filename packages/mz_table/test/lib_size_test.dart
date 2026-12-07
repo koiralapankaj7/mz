@@ -40,14 +40,17 @@ const _gates = <String, (List<String>, int)>{
   // +24: fill-drag cancel on row shrink & web BrowserContextMenu open-menu
   // hold.
   // +5: fill-drag source column disappear cancel & row-count shrink clamp.
-  'table': (['table'], 2155),
+  // +107: native tree guide resolution, lazy hover/glow state, MzTableScope wiring.
+  'table': (['table'], 2262),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
   // +5: MzRowDetails Escape DismissIntent & _MzRowSwipe Directionality/null close.
   // +7: clean press-drag cancellation on row unmount/disable.
   // +10: contrast-safe destructive swipe action foreground color.
-  'rows': (['rows'], 4446),
+  // +77: MzTreeNode isLastSibling/ancestorLines, MzTableTree.guides,
+  // MzTreeGuideHoverState, and guide hover/cursor routing.
+  'rows': (['rows'], 4523),
   // +51: RTL glyph mirroring, multiline centered sticky band paint, active-edit
   // fill-handle suppression, spanRows autoHeight skip, disabled hitsDataRow,
   // MzTipSlot strip state; -18: Dart 3.13 private named initializing formals;
@@ -65,7 +68,9 @@ const _gates = <String, (List<String>, int)>{
   // +89: RenderMzTableNode.bodyViewport, trailing padding clip & pinTheme.fill
   // paint order.
   // +6: rowDx span offset & detach semantics cache clear.
-  'rendering': (['rendering'], 6848),
+  // +306: zero-widget RenderMzTableRow tree guide painting, O(1) rail
+  // hit-testing/tapping, and paint-only glow invalidation.
+  'rendering': (['rendering'], 7154),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -147,7 +152,9 @@ const _gates = <String, (List<String>, int)>{
   // MzTableThemeData.tokens + clean @override on MzTableState/_MzStateOp.
   // +11: MzTableCellThemeData.rowSpanAlignment.
   // +2: Cupertino high-contrast error & warning tokens.
-  'theme + localizations': (['theme', 'localizations'], 2771),
+  // +150: MzAnimatedTableTheme, MzTableThemeDataTween, and
+  // MzTableToggleThemeData guide theming & lerp.
+  'theme + localizations': (['theme', 'localizations'], 2921),
   // +20: Material filterInput slot wiring, RTL hint alignment, active
   // column-panel primary icon highlight, dimmed disabled pager icons.
   // +33: narrow-column clipping on set/boolean filter inputs & vertical
@@ -219,7 +226,9 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-05: Back-to-back QA loop Pass 13 RTL filter-box fixes (+39).
 // 2026-12-05: Pre-release P2 fixes: controller-swap error popover sync (+6)
 // & narrow-phone date range picker textScaler clamp (+8).
-const _libCap = 42520;
+// 2026-12-06: Native zero-widget tree & thread guides + MzAnimatedTableTheme
+// (+640 net code lines across table, rows, rendering, and theme).
+const _libCap = 43160;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

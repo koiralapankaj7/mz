@@ -21,3 +21,6 @@ example/pubspec.lock
 test/goldens/
 test/**/failures/
 example/test/**/failures/
+
+# Local monorepo override (excluded when publishing)
+pubspec_overrides.yaml

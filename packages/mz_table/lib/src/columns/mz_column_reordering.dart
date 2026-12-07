@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_slivers/mz_slivers.dart'
+import 'package:mz_sliver/mz_sliver.dart'
     show MzDragSourceMode, MzDropIndicator;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_hiding.dart';

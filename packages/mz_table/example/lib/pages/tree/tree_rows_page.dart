@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
@@ -8,9 +10,41 @@ import 'package:mz_table_example/shell/controls.dart';
 import 'package:mz_table_example/shell/event_log.dart';
 import 'package:mz_table_example/shell/gallery_page.dart';
 
+enum _GuidePreset {
+  off('Off'),
+  solid('Solid'),
+  dashed('Dashed'),
+  rounded('Rounded'),
+  rail('Rail'),
+  custom('Custom');
+
+  const _GuidePreset(this.label);
+  final String label;
+}
+
+enum _GlowPreset {
+  off('Off'),
+  parentToChild('Parent → child'),
+  childToParent('Child → parent'),
+  bidirectional('Bidirectional');
+
+  const _GlowPreset(this.label);
+  final String label;
+}
+
+enum _ThemePreset {
+  inherited('Inherited'),
+  oceanCompact('Ocean compact'),
+  darkNeon('Dark neon');
+
+  const _ThemePreset(this.label);
+  final String label;
+}
+
 /// Tree rows: an org chart (an [IndexTableData] with each employee under its
-/// manager) gives each row an [MzTreeNode] (depth, children, expanded)
-/// through `MzTableDelegate.treeAt`.
+/// manager) gives each row an [MzTreeNode] (depth, children, expanded,
+/// isLastSibling, ancestorLines) through `MzTableDelegate.treeAt`, with
+/// paint-only [MzTreeGuides] and [MzAnimatedTableTheme].
 class TreeRowsPage extends StatefulWidget {
   const TreeRowsPage({super.key});
 
@@ -22,9 +56,18 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
   static const _first = '';
 
   final _log = EventLog();
+  final _repaint = ValueNotifier<int>(0);
   Object _treeColumn = _first;
   bool _filterRow = true;
   bool _rowNavigation = true;
+  _GuidePreset _guidePreset = _GuidePreset.rounded;
+  _GlowPreset _glowPreset = _GlowPreset.bidirectional;
+  _ThemePreset _themePreset = _ThemePreset.inherited;
+  MzTreeGuidePaintOrder _paintOrder = MzTreeGuidePaintOrder.behindItems;
+  bool _useGradient = false;
+  int? _activeIndex;
+  int? _hoveredIndex;
+  int? _hoveredLevel;
 
   @override
   List<MzColumnNode> buildColumns(EmployeeColumns columns) => [
@@ -74,8 +117,232 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
     MzExpansionChange(key, expanded: expanded ?? !data.isExpanded(key)),
   );
 
+  void _collapseAncestorAt(int index, int level) {
+    final rows = data.rows;
+    for (var i = index; i >= 0; i--) {
+      final node = rows.treeAt(i);
+      if (node != null && node.depth == level && node.hasChildren) {
+        final key = rows.rowKey(i);
+        if (key != null) {
+          _toggle(key, expanded: false);
+          _log.add('collapsed ancestor $key at level $level');
+        }
+        return;
+      }
+    }
+  }
+
+  void _handleGuideTap(int index, int level) {
+    _log.add('onGuideTap row=$index level=$level');
+    if (_guidePreset == _GuidePreset.rail) {
+      _collapseAncestorAt(index, level);
+    } else {
+      setState(() => _activeIndex = _activeIndex == index ? null : index);
+    }
+  }
+
+  void _handleGuideHover(int? index, int? level) {
+    _hoveredIndex = index;
+    _hoveredLevel = level;
+  }
+
+  MzTreeGuideTapCallback get _onGuideTap => _handleGuideTap;
+
+  MzTreeGuideHoverCallback get _onGuideHover => _handleGuideHover;
+
+  MzTreeGuidePainter get _customPainter => _paintCustomGuides;
+
+  void _paintCustomGuides(
+    Canvas canvas,
+    Rect gutterRect,
+    MzTreeGuideDetails details,
+  ) {
+    final info = details.info;
+    final accent = details.isBranchActive || details.isBranchHovered
+        ? const Color(0xff0284c7)
+        : const Color(0xff64748b);
+    final pulse = (_repaint.value % 3) * 0.6;
+    final paint = Paint()
+      ..color = accent
+      ..strokeWidth = 1.6 + pulse
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final rtl = details.textDirection == TextDirection.rtl;
+    final anchor = details.anchorX ?? 0;
+    double xFor(int level) => rtl
+        ? gutterRect.right - anchor - level * details.indent
+        : gutterRect.left + anchor + level * details.indent;
+
+    for (var level = 0; level < info.depth; level++) {
+      if (level < info.depth - 1 && !info.hasAncestorLineAt(level)) {
+        continue;
+      }
+      final x = xFor(level);
+      final isCurrent = level == info.depth - 1;
+      final bottom = isCurrent && info.isLastSibling
+          ? gutterRect.center.dy
+          : gutterRect.bottom;
+      canvas.drawLine(Offset(x, gutterRect.top), Offset(x, bottom), paint);
+    }
+    if (info.depth > 0) {
+      final x = xFor(info.depth - 1);
+      final cy = gutterRect.center.dy;
+      final endX = rtl ? x - details.indent * 0.65 : x + details.indent * 0.65;
+      canvas
+        ..drawLine(Offset(x, cy), Offset(endX, cy), paint)
+        ..drawCircle(
+          Offset(endX, cy),
+          2.6 + math.min(pulse, 1.0),
+          Paint()..color = accent,
+        );
+    }
+  }
+
+  MzTreeGuides? _buildGuides(ColorScheme scheme) {
+    if (_guidePreset == _GuidePreset.off) return null;
+    final baseColor = scheme.outlineVariant;
+    final hoverColor = scheme.primary;
+    final activeColor = scheme.tertiary;
+    final gradient = _useGradient
+        ? LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [scheme.primary, scheme.tertiary],
+          )
+        : null;
+    final highlight = switch (_glowPreset) {
+      _GlowPreset.off => null,
+      _GlowPreset.parentToChild => MzTreeGuideHighlight(
+        glowColor: scheme.primary,
+        blurRadius: 4,
+      ),
+      _GlowPreset.childToParent => MzTreeGuideHighlight(
+        direction: MzTreeGlowDirection.childToParent,
+        glowColor: scheme.tertiary,
+        blurRadius: 4,
+      ),
+      _GlowPreset.bidirectional => MzTreeGuideHighlight(
+        direction: MzTreeGlowDirection.bidirectional,
+        glowColor: scheme.primary,
+        blurRadius: 5,
+      ),
+    };
+
+    return switch (_guidePreset) {
+      _GuidePreset.off => null,
+      _GuidePreset.solid => MzTreeGuides.solid(
+        color: baseColor,
+        gradient: gradient,
+        hoverColor: hoverColor,
+        activeColor: activeColor,
+        hoverStrokeWidth: 2,
+        activeStrokeWidth: 2.2,
+        activeIndex: _activeIndex,
+        paintOrder: _paintOrder,
+        highlight: highlight,
+        repaint: _repaint,
+        onGuideTap: _onGuideTap,
+        onGuideHover: _onGuideHover,
+      ),
+      _GuidePreset.dashed => MzTreeGuides.dashed(
+        color: baseColor,
+        gradient: gradient,
+        hoverColor: hoverColor,
+        activeColor: activeColor,
+        hoverStrokeWidth: 2,
+        activeStrokeWidth: 2.2,
+        activeIndex: _activeIndex,
+        paintOrder: _paintOrder,
+        highlight: highlight,
+        repaint: _repaint,
+        onGuideTap: _onGuideTap,
+        onGuideHover: _onGuideHover,
+      ),
+      _GuidePreset.rounded => MzTreeGuides.rounded(
+        color: baseColor,
+        gradient: gradient,
+        hoverColor: hoverColor,
+        activeColor: activeColor,
+        hoverStrokeWidth: 2,
+        activeStrokeWidth: 2.2,
+        activeIndex: _activeIndex,
+        paintOrder: _paintOrder,
+        highlight: highlight,
+        repaint: _repaint,
+        onGuideTap: _onGuideTap,
+        onGuideHover: _onGuideHover,
+      ),
+      _GuidePreset.rail => MzTreeGuides.rail(
+        color: baseColor,
+        gradient: gradient,
+        hoverColor: hoverColor,
+        activeColor: activeColor,
+        hoverStrokeWidth: 2.5,
+        activeStrokeWidth: 2.5,
+        activeIndex: _activeIndex,
+        paintOrder: _paintOrder,
+        highlight: highlight,
+        repaint: _repaint,
+        onGuideTap: _onGuideTap,
+        onGuideHover: _onGuideHover,
+      ),
+      _GuidePreset.custom => MzTreeGuides.custom(
+        painter: _customPainter,
+        activeIndex: _activeIndex,
+        paintOrder: _paintOrder,
+        highlight: highlight,
+        repaint: _repaint,
+        onGuideTap: _onGuideTap,
+        onGuideHover: _onGuideHover,
+      ),
+    };
+  }
+
+  MzTableThemeData _animatedThemeFor(BuildContext context) {
+    final base = MzTableTheme.of(context);
+    return switch (_themePreset) {
+      _ThemePreset.inherited => base,
+      _ThemePreset.oceanCompact =>
+        MzTableThemeData.fromTokens(
+          MzTableTokens.fallback.copyWith(
+            colors: MzTableColors.neutral.copyWith(
+              primary: const Color(0xff0284c7),
+              surface: const Color(0xfff0f9ff),
+              outline: const Color(0xffbae6fd),
+            ),
+            density: MzTableDensity.compact,
+          ),
+        ).copyWith(
+          toggleTheme: base.toggleTheme.copyWith(
+            guideColor: const Color(0xff38bdf8),
+            guideHoverColor: const Color(0xff0369a1),
+            guideStrokeWidth: 1.5,
+          ),
+        ),
+      _ThemePreset.darkNeon =>
+        MzTableThemeData.fromTokens(
+          MzTableTokens.fallbackDark.copyWith(
+            colors: MzTableColors.neutralDark.copyWith(
+              primary: const Color(0xff38bdf8),
+              surface: const Color(0xff0f172a),
+              onSurface: const Color(0xffe2e8f0),
+              outline: const Color(0xff334155),
+            ),
+            density: MzTableDensity.comfortable,
+          ),
+        ).copyWith(
+          toggleTheme: base.toggleTheme.copyWith(
+            guideColor: const Color(0xff38bdf8),
+            guideHoverColor: const Color(0xfff472b6),
+            guideStrokeWidth: 1.8,
+          ),
+        ),
+    };
+  }
+
   @override
   void dispose() {
+    _repaint.dispose();
     _log.dispose();
     super.dispose();
   }
@@ -93,8 +360,21 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
     final sort = [
       for (final key in data.sortKeys) '${key.columnId} ${key.order.name}',
     ];
+    final styleName = switch (_guidePreset) {
+      _GuidePreset.off => 'off',
+      _GuidePreset.solid => MzTreeGuideStyle.solid.name,
+      _GuidePreset.dashed => MzTreeGuideStyle.dashed.name,
+      _GuidePreset.rounded => MzTreeGuideStyle.rounded.name,
+      _GuidePreset.rail => MzTreeGuideStyle.rail.name,
+      _GuidePreset.custom => 'custom',
+    };
+    final glowText =
+        'guides: $styleName (glow: ${_glowPreset.label}, '
+        'active: ${_activeIndex ?? 'none'}, '
+        'hover: ${_hoveredIndex ?? '-'}:${_hoveredLevel ?? '-'})';
     return [
       'rows shown: ${rows.rowCount} (roots: $roots, expanded: $open)',
+      glowText,
       'sort.keys: ${sort.isEmpty ? 'none' : sort.join(', ')}',
       'filters active: ${data.filters.isNotEmpty}',
     ].join('\n');
@@ -108,43 +388,100 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
 
   Widget _page(BuildContext context) {
     final leaves = data.leaves;
+    final scheme = Theme.of(context).colorScheme;
+    final guides = _buildGuides(scheme);
     return GalleryPage(
       title: 'Tree rows',
       description:
           'A delegate can return tree rows: MzTableDelegate.treeAt(index) '
-          'gives each row an MzTreeNode (depth, hasChildren, expanded); '
-          'tree: MzTableTree(column:) indents that column and paints the '
-          'expand marker. Click a manager’s marker to show its reports (the '
-          'table reports MzTableTree.onExpansionChanged; the page opens the '
-          'branch). With MzTableNavigation.rows(), click a row and use '
-          'Arrow Up / Down to move, Arrow Right / Left to expand / collapse. '
-          'Click a header to sort: siblings sort within their manager. Type '
-          'in the filter row: matching reports stay visible under their '
-          'manager (IndexTableData in lib/data, over mz_collection).',
-      table: MzTable(
-        delegate: data.rows,
-        columns: data.columns,
-        controller: controller,
-        tree: MzTableTree(
-          column: _treeColumn == _first ? null : _treeColumn,
-          onExpansionChanged: (change) {
-            _log.add('onExpansionChanged $change');
-            data.onExpansionChanged(change);
-          },
-        ),
-        sorting: data.sorting,
-        filtering: data.filtering(filterRow: _filterRow),
-        navigation: _rowNavigation
-            ? MzTableNavigation.rows(onCursorChanged: _logFocus)
-            : null,
-        gestures: MzTableGestures(
-          onRowTap: (tap) => _log.add(
-            'onRowTap ${data.itemAt(tap.index)?.name} (row ${tap.index})',
+          'gives each row an MzTreeNode (depth, hasChildren, expanded, '
+          'isLastSibling, ancestorLines); MzTableTree(column:, guides:) '
+          'indents that column and paints zero-widget tree connector lines '
+          'directly inside the clipped cell rect (solid, dashed, rounded, '
+          'clickable rail, or custom MzTreeGuidePainter), with optional '
+          'gradient shaders, paint-only bidirectional glow, and smooth '
+          'MzAnimatedTableTheme transitions.',
+      table: MzAnimatedTableTheme(
+        data: _animatedThemeFor(context),
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeInOutCubic,
+        child: MzTable(
+          delegate: data.rows,
+          columns: data.columns,
+          controller: controller,
+          tree: MzTableTree(
+            column: _treeColumn == _first ? null : _treeColumn,
+            guides: guides,
+            onExpansionChanged: (change) {
+              _log.add('onExpansionChanged $change');
+              data.onExpansionChanged(change);
+            },
+          ),
+          sorting: data.sorting,
+          filtering: data.filtering(filterRow: _filterRow),
+          navigation: _rowNavigation
+              ? MzTableNavigation.rows(onCursorChanged: _logFocus)
+              : null,
+          gestures: MzTableGestures(
+            onRowTap: (tap) {
+              setState(() => _activeIndex = tap.index);
+              _log.add(
+                'onRowTap ${data.itemAt(tap.index)?.name} (row ${tap.index})',
+              );
+            },
           ),
         ),
       ),
       below: EventLogView(log: _log),
       controls: [
+        ControlSection(
+          title: 'Tree guides',
+          children: [
+            ChoiceControl<_GuidePreset>(
+              label: 'Guide style',
+              help: 'MzTableTree.guides (zero-widget canvas connectors)',
+              value: _guidePreset,
+              options: {for (final p in _GuidePreset.values) p: p.label},
+              onChanged: (v) => setState(() => _guidePreset = v),
+            ),
+            ChoiceControl<_GlowPreset>(
+              label: 'Branch glow',
+              help: 'MzTreeGuideHighlight directional paint-only glow',
+              value: _glowPreset,
+              options: {for (final g in _GlowPreset.values) g: g.label},
+              onChanged: (v) => setState(() => _glowPreset = v),
+            ),
+            ChoiceControl<MzTreeGuidePaintOrder>(
+              label: 'Paint order',
+              help: 'MzTreeGuides.paintOrder',
+              value: _paintOrder,
+              options: const {
+                MzTreeGuidePaintOrder.behindItems: 'Behind cells',
+                MzTreeGuidePaintOrder.aboveItems: 'Above cells',
+              },
+              onChanged: (v) => setState(() => _paintOrder = v),
+            ),
+            SwitchControl(
+              label: 'Gradient shader',
+              help: 'MzTreeGuides.gradient (Paint.shader)',
+              value: _useGradient,
+              onChanged: (v) => setState(() => _useGradient = v),
+            ),
+            ChoiceControl<_ThemePreset>(
+              label: 'Animated theme',
+              help: 'MzAnimatedTableTheme smooth color/density/guide lerp',
+              value: _themePreset,
+              options: {for (final t in _ThemePreset.values) t: t.label},
+              onChanged: (v) => setState(() => _themePreset = v),
+            ),
+            ActionsControl(
+              actions: {
+                'Pulse repaint': () => _repaint.value++,
+                'Clear active': () => setState(() => _activeIndex = null),
+              },
+            ),
+          ],
+        ),
         ControlSection(
           title: 'Tree',
           children: [
@@ -171,9 +508,9 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
               },
             ),
             const HintControl(
-              'IndexTableData.onExpansionChanged on the page; the table '
-              'reports marker taps and arrow keys to '
-              'MzTableTree.onExpansionChanged.',
+              'Click any rail in Rail style to collapse its ancestor branch; '
+              'hover any row or guide rail to trace the glowing branch with '
+              'zero widget rebuilds.',
             ),
           ],
         ),

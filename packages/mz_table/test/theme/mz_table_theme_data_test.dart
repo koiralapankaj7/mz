@@ -662,6 +662,39 @@ void main() {
       expect(other.hashCode, toggle.hashCode);
       expect(toggle.copyWith(iconSize: 21), isNot(toggle));
     });
+
+    test('guide fields support copyWith, merge, lerp and equality', () {
+      const a = MzTableToggleThemeData(
+        guideColor: _toggleRed,
+        guideHoverColor: Color(0xff00aa00),
+        guideActiveColor: Color(0xff0000ff),
+        guideStrokeWidth: 2,
+        guides: MzTreeGuides.solid(color: _toggleRed, strokeWidth: 2),
+      );
+      const b = MzTableToggleThemeData(
+        guideColor: Color(0xff0000ff),
+        guideHoverColor: Color(0xff00ff00),
+        guideActiveColor: _toggleRed,
+        guideStrokeWidth: 4,
+        guides: MzTreeGuides.rounded(color: Color(0xff0000ff), strokeWidth: 4),
+      );
+      final copied = a.copyWith(guideStrokeWidth: 3);
+      expect(copied.guideStrokeWidth, 3);
+      expect(copied.guideColor, _toggleRed);
+
+      final merged = a.merge(
+        const MzTableToggleThemeData(guideColor: Color(0xff222222)),
+      );
+      expect(merged.guideColor, const Color(0xff222222));
+      expect(merged.guideStrokeWidth, 2);
+
+      expect(MzTableToggleThemeData.lerp(a, b, 0), same(a));
+      expect(MzTableToggleThemeData.lerp(a, b, 1), same(b));
+      final mid = MzTableToggleThemeData.lerp(a, b, 0.5);
+      expect(mid.guideStrokeWidth, 3);
+      expect(mid.guideColor, Color.lerp(_toggleRed, b.guideColor, 0.5));
+      expect(mid.guides?.strokeWidth, 3);
+    });
   });
   group('tokens', () {
     group('MzTableThemeData.fromTokens', () {
@@ -679,6 +712,11 @@ void main() {
           _tokens.colors.success.withValues(alpha: 0.16),
         );
         expect(theme.toggleTheme.iconColor, _tokens.colors.onSurface);
+        expect(theme.toggleTheme.guideColor, _tokens.colors.outline);
+        expect(theme.toggleTheme.guideHoverColor, _tokens.colors.primary);
+        expect(theme.toggleTheme.guideActiveColor, _tokens.colors.primary);
+        expect(theme.toggleTheme.guideStrokeWidth, 1);
+        expect(theme.toggleTheme.guides, isNull);
         expect(theme.headerCellTheme.focusColor, _tokens.colors.focus);
         expect(
           theme.rowDecorationFor(WidgetState.hovered)?.color,

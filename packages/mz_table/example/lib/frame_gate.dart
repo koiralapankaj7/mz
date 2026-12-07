@@ -242,6 +242,13 @@ enum TableScene {
   /// [scroll] with row-spanning (`mergesDown`) and column-spanning
   /// (`columnSpan`) [MzMergedCells].
   mergedCellsScroll,
+
+  /// [scroll] over a 3-level tree with rounded zero-widget [MzTreeGuides].
+  treeGuides,
+
+  /// [treeGuides] with a gradient shader and active bidirectional
+  /// [MzTreeGuideHighlight] glow animating every frame during scroll.
+  treeGuidesGlow,
 }
 
 /// The decoration level a scene is drawn with: a scene name takes it as
@@ -346,6 +353,7 @@ Future<Map<String, Object?>> _run(
   final timings = <FrameTiming>[];
   // Each run starts from the app's first state.
   _selected.value = MzSelectedRows.none;
+  _glowActiveIndex.value = null;
   _resizeColumns.value = _resizableColumns;
   _resizeBandColumns.value = _resizableBandColumns;
   _filter.value = (const {}, 1);
@@ -387,6 +395,8 @@ Future<Map<String, Object?>> _run(
           TableScene.cellRangeScroll ||
           TableScene.autoHeightScroll ||
           TableScene.mergedCellsScroll ||
+          TableScene.treeGuides ||
+          TableScene.treeGuidesGlow ||
           TableScene.mountTwin ||
           TableScene.mountTwinText ||
           TableScene.mountTwinHeavy ||
@@ -634,6 +644,9 @@ Future<Map<String, Object?>> _run(
   }
   await binding.endOfFrame;
   final jumpSpan = (jumpStart, await _settle());
+  if (scene == TableScene.treeGuidesGlow && rows > 0) {
+    _glowActiveIndex.value = rows > 5005 ? 5005 : rows - 1;
+  }
   for (var i = 0; i < warmup; i++) {
     await step();
   }
@@ -1387,6 +1400,50 @@ Widget _table(
       mergesDown: (row, col) => col.id == 2 && row % 4 < 2,
     ),
   ),
+  TableScene.treeGuides => MzTable.builder(
+    rowCount: rows,
+    columns: _columns,
+    itemExtent: _rowHeight,
+    cacheExtent: _cacheExtent,
+    performance: _performance(),
+    verticalDetails: ScrollableDetails.vertical(controller: vertical),
+    horizontalDetails: horizontalDetails,
+    treeAt: _gateTreeNodeAt,
+    tree: const MzTableTree(
+      guides: MzTreeGuides.rounded(color: Color(0xff94a3b8)),
+    ),
+  ),
+  TableScene.treeGuidesGlow => ValueListenableBuilder<int?>(
+    valueListenable: _glowActiveIndex,
+    builder: (context, activeIndex, _) => MzTable.builder(
+      rowCount: rows,
+      columns: _columns,
+      itemExtent: _rowHeight,
+      cacheExtent: _cacheExtent,
+      performance: _performance(),
+      verticalDetails: ScrollableDetails.vertical(controller: vertical),
+      horizontalDetails: horizontalDetails,
+      treeAt: _gateTreeNodeAt,
+      tree: MzTableTree(
+        guides: MzTreeGuides.rounded(
+          color: const Color(0xff94a3b8),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xff38bdf8), Color(0xff818cf8)],
+          ),
+          activeColor: const Color(0xff38bdf8),
+          activeStrokeWidth: 2.2,
+          activeIndex: activeIndex,
+          highlight: const MzTreeGuideHighlight(
+            direction: MzTreeGlowDirection.bidirectional,
+            glowColor: Color(0xff38bdf8),
+            blurRadius: 4,
+          ),
+        ),
+      ),
+    ),
+  ),
   TableScene.widgetTextSidewaysTwin ||
   TableScene.heavySidewaysTwin => _SidewaysTwin(
     rows: rows,
@@ -1431,6 +1488,8 @@ const _scrollsAfterMount = {
   TableScene.scrollAreasSideways,
   TableScene.autoHeightScroll,
   TableScene.mergedCellsScroll,
+  TableScene.treeGuides,
+  TableScene.treeGuidesGlow,
   TableScene.widgetTextScroll,
   TableScene.widgetTextSideways,
   TableScene.heavyScroll,
@@ -1447,6 +1506,58 @@ const _sidewaysTwins = {
   TableScene.widgetTextSidewaysTwin,
   TableScene.heavySidewaysTwin,
 };
+
+/// Active branch index for [TableScene.treeGuidesGlow]: null during mount so
+/// mount-settle measures real mount cost, then activated on the first scroll
+/// step so every warmup and measured scroll frame animates the glow live.
+final _glowActiveIndex = ValueNotifier<int?>(null);
+
+/// Synthetic 3-level tree node for [TableScene.treeGuides] and
+/// [TableScene.treeGuidesGlow] (12-row repeating subtrees, O(1) per row).
+MzTreeNode _gateTreeNodeAt(int index) {
+  final slot = index % 12;
+  return switch (slot) {
+    0 => const MzTreeNode(
+      depth: 0,
+      hasChildren: true,
+      expanded: true,
+      isLastSibling: true,
+    ),
+    1 => const MzTreeNode(depth: 1, hasChildren: true, expanded: true),
+    2 || 3 => const MzTreeNode(
+      depth: 2,
+      hasChildren: false,
+      expanded: false,
+      ancestorLines: [true],
+    ),
+    4 => const MzTreeNode(
+      depth: 2,
+      hasChildren: false,
+      expanded: false,
+      isLastSibling: true,
+      ancestorLines: [true],
+    ),
+    5 => const MzTreeNode(
+      depth: 1,
+      hasChildren: true,
+      expanded: true,
+      isLastSibling: true,
+    ),
+    11 => const MzTreeNode(
+      depth: 2,
+      hasChildren: false,
+      expanded: false,
+      isLastSibling: true,
+      ancestorLines: [false],
+    ),
+    _ => const MzTreeNode(
+      depth: 2,
+      hasChildren: false,
+      expanded: false,
+      ancestorLines: [false],
+    ),
+  };
+}
 
 /// The mount twins ([TableScene.mountTwin]).
 const _mountTwins = {

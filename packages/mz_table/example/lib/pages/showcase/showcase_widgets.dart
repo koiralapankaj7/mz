@@ -3,7 +3,7 @@
 // Material widgets; only the table comes from mz_table.
 
 import 'package:material_ui/material_ui.dart';
-import 'package:mz_slivers/mz_slivers.dart' show MzDropEdge;
+import 'package:mz_sliver/mz_sliver.dart' show MzDropEdge;
 import 'package:mz_table/mz_table.dart';
 
 // ---- Design tokens ----------------------------------------------------------

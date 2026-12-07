@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_sliver/mz_sliver.dart' show MzTreeGuides;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart'
     show MzRowSpanAlignment;
 import 'package:mz_table/src/cells/mz_cell_style.dart';
@@ -151,7 +152,13 @@ class MzTableThemeData with Diagnosticable {
         ),
       ),
       headerCellTheme: MzTableHeaderCellThemeData(focusColor: colors.focus),
-      toggleTheme: MzTableToggleThemeData(iconColor: colors.onSurface),
+      toggleTheme: MzTableToggleThemeData(
+        iconColor: colors.onSurface,
+        guideColor: colors.outline,
+        guideHoverColor: colors.primary,
+        guideActiveColor: colors.primary,
+        guideStrokeWidth: 1,
+      ),
       selectionCheckbox: MzCheckboxStyle(
         activeColor: focusRing,
         checkColor: colors.onPrimary,
@@ -644,6 +651,36 @@ class MzTableThemeData with Diagnosticable {
           other.cellStyle == cellStyle &&
           other.scrollbars == scrollbars;
 
+  /// Whether layout-affecting fields (everything except [border] and guide
+  /// visuals inside [toggleTheme]) match [other].
+  @internal
+  bool equalsLayoutForRows(MzTableThemeData other) =>
+      identical(this, other) ||
+      other.tokens == tokens &&
+          other.pinTheme == pinTheme &&
+          other.toggleTheme.equalsExceptGuides(toggleTheme) &&
+          other.selectionCheckbox == selectionCheckbox &&
+          other.swipeActionTheme == swipeActionTheme &&
+          other.editorTheme == editorTheme &&
+          other.headerCellTheme == headerCellTheme &&
+          other.cellTheme == cellTheme &&
+          other.color == color &&
+          other.shape == shape &&
+          other.elevation == elevation &&
+          other.shadowColor == shadowColor &&
+          other.dataRowHeight == dataRowHeight &&
+          other.headerTheme == headerTheme &&
+          other.footerTheme == footerTheme &&
+          other.bandTheme == bandTheme &&
+          other.groupTheme == groupTheme &&
+          other.filterRowTheme == filterRowTheme &&
+          other.groupPanelTheme == groupPanelTheme &&
+          other.rowDecoration == rowDecoration &&
+          other.stripeDecoration == stripeDecoration &&
+          other.rowTextStyle == rowTextStyle &&
+          other.cellStyle == cellStyle &&
+          other.scrollbars == scrollbars;
+
   @override
   int get hashCode => Object.hashAll([
     tokens,
@@ -847,8 +884,9 @@ class MzTableRowThemeData with Diagnosticable {
 
 /// The looks of the expand and collapse toggles of a table's group and
 /// tree rows ([MzTableThemeData.toggleTheme]): the icons, their colour
-/// and size, the indent per nesting level and the padding of the label
-/// after them. A null field keeps the table's default.
+/// and size, the indent per nesting level, the padding of the label
+/// after them, and optional paint-only tree connector guides. A null field
+/// keeps the table's default.
 @immutable
 class MzTableToggleThemeData with Diagnosticable {
   /// Toggle looks; every one is optional.
@@ -857,6 +895,11 @@ class MzTableToggleThemeData with Diagnosticable {
     this.labelPadding,
     this.iconColor,
     this.iconSize,
+    this.guides,
+    this.guideColor,
+    this.guideHoverColor,
+    this.guideActiveColor,
+    this.guideStrokeWidth,
   });
 
   /// Indent per nesting level of group row labels; 16 when null.
@@ -872,6 +915,30 @@ class MzTableToggleThemeData with Diagnosticable {
   /// Size of the expand / collapse markers; 16 when null.
   final double? iconSize;
 
+  /// Default paint-only tree connector configuration applied when a table's
+  /// `MzTableTree.guides` is null.
+  final MzTreeGuides? guides;
+
+  /// Default resting color for tree connector lines (tokens: outline).
+  final Color? guideColor;
+
+  /// Default color for hovered tree guide rails/branches (tokens: primary).
+  final Color? guideHoverColor;
+
+  /// Default color for active tree guide rails/branches (tokens: primary).
+  final Color? guideActiveColor;
+
+  /// Default stroke thickness for tree connector lines; 1 when from tokens.
+  final double? guideStrokeWidth;
+
+  /// Whether toggle geometry fields excluding tree guide visuals match [other].
+  @internal
+  bool equalsExceptGuides(MzTableToggleThemeData other) =>
+      other.indent == indent &&
+      other.labelPadding == labelPadding &&
+      other.iconColor == iconColor &&
+      other.iconSize == iconSize;
+
   /// This theme with the non-null fields of [other] on top.
   MzTableToggleThemeData merge(MzTableToggleThemeData? other) {
     if (other == null) return this;
@@ -880,6 +947,11 @@ class MzTableToggleThemeData with Diagnosticable {
       labelPadding: other.labelPadding ?? labelPadding,
       iconColor: other.iconColor ?? iconColor,
       iconSize: other.iconSize ?? iconSize,
+      guides: other.guides ?? guides,
+      guideColor: other.guideColor ?? guideColor,
+      guideHoverColor: other.guideHoverColor ?? guideHoverColor,
+      guideActiveColor: other.guideActiveColor ?? guideActiveColor,
+      guideStrokeWidth: other.guideStrokeWidth ?? guideStrokeWidth,
     );
   }
 
@@ -889,11 +961,21 @@ class MzTableToggleThemeData with Diagnosticable {
     EdgeInsetsGeometry? labelPadding,
     Color? iconColor,
     double? iconSize,
+    MzTreeGuides? guides,
+    Color? guideColor,
+    Color? guideHoverColor,
+    Color? guideActiveColor,
+    double? guideStrokeWidth,
   }) => MzTableToggleThemeData(
     indent: indent ?? this.indent,
     labelPadding: labelPadding ?? this.labelPadding,
     iconColor: iconColor ?? this.iconColor,
     iconSize: iconSize ?? this.iconSize,
+    guides: guides ?? this.guides,
+    guideColor: guideColor ?? this.guideColor,
+    guideHoverColor: guideHoverColor ?? this.guideHoverColor,
+    guideActiveColor: guideActiveColor ?? this.guideActiveColor,
+    guideStrokeWidth: guideStrokeWidth ?? this.guideStrokeWidth,
   );
 
   /// Interpolates between [a] and [b]; [a] at 0 and [b] at 1.
@@ -911,6 +993,11 @@ class MzTableToggleThemeData with Diagnosticable {
       labelPadding: EdgeInsetsGeometry.lerp(a.labelPadding, b.labelPadding, t),
       iconColor: Color.lerp(a.iconColor, b.iconColor, t),
       iconSize: mzLerpExtent(a.iconSize, b.iconSize, t),
+      guides: MzTreeGuides.lerp(a.guides, b.guides, t),
+      guideColor: Color.lerp(a.guideColor, b.guideColor, t),
+      guideHoverColor: Color.lerp(a.guideHoverColor, b.guideHoverColor, t),
+      guideActiveColor: Color.lerp(a.guideActiveColor, b.guideActiveColor, t),
+      guideStrokeWidth: mzLerpExtent(a.guideStrokeWidth, b.guideStrokeWidth, t),
     );
   }
 
@@ -920,10 +1007,25 @@ class MzTableToggleThemeData with Diagnosticable {
       other.indent == indent &&
       other.labelPadding == labelPadding &&
       other.iconColor == iconColor &&
-      other.iconSize == iconSize;
+      other.iconSize == iconSize &&
+      other.guides == guides &&
+      other.guideColor == guideColor &&
+      other.guideHoverColor == guideHoverColor &&
+      other.guideActiveColor == guideActiveColor &&
+      other.guideStrokeWidth == guideStrokeWidth;
 
   @override
-  int get hashCode => Object.hash(indent, labelPadding, iconColor, iconSize);
+  int get hashCode => Object.hash(
+    indent,
+    labelPadding,
+    iconColor,
+    iconSize,
+    guides,
+    guideColor,
+    guideHoverColor,
+    guideActiveColor,
+    guideStrokeWidth,
+  );
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -934,7 +1036,24 @@ class MzTableToggleThemeData with Diagnosticable {
         DiagnosticsProperty('labelPadding', labelPadding, defaultValue: null),
       )
       ..add(ColorProperty('iconColor', iconColor, defaultValue: null))
-      ..add(DoubleProperty('iconSize', iconSize, defaultValue: null));
+      ..add(DoubleProperty('iconSize', iconSize, defaultValue: null))
+      ..add(
+        DiagnosticsProperty<MzTreeGuides>('guides', guides, defaultValue: null),
+      )
+      ..add(ColorProperty('guideColor', guideColor, defaultValue: null))
+      ..add(
+        ColorProperty('guideHoverColor', guideHoverColor, defaultValue: null),
+      )
+      ..add(
+        ColorProperty('guideActiveColor', guideActiveColor, defaultValue: null),
+      )
+      ..add(
+        DoubleProperty(
+          'guideStrokeWidth',
+          guideStrokeWidth,
+          defaultValue: null,
+        ),
+      );
   }
 }
 

@@ -108,7 +108,7 @@ void main() {
         declared.add(m[1]!);
       }
     }
-    for (final package in _packageRoots(const {'mz_slivers'})) {
+    for (final package in _packageRoots(const {'mz_sliver'})) {
       for (final file in _dartFiles(package)) {
         for (final m in _external.allMatches(file.readAsStringSync())) {
           declared.add(m[1]!);
@@ -169,7 +169,7 @@ void main() {
         'flutter_test',
         'listen',
         'material_ui',
-        'mz_slivers',
+        'mz_sliver',
         'sky_engine',
       }),
     ]) {

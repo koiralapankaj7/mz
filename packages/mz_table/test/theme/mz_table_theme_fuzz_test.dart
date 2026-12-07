@@ -418,6 +418,19 @@ Map<Symbol, Object?> _argsMzTableToggleTheme(Random r, {bool full = false}) => {
       : null,
   #iconColor: full || r.nextInt(3) != 0 ? _color(r) : null,
   #iconSize: full || r.nextInt(3) != 0 ? _double(r) : null,
+  #guides: full || r.nextInt(3) != 0
+      ? MzTreeGuides(
+          style: MzTreeGuideStyle
+              .values[r.nextInt(MzTreeGuideStyle.values.length)],
+          color: _color(r),
+          strokeWidth: _double(r),
+          cornerRadius: _double(r),
+        )
+      : null,
+  #guideColor: full || r.nextInt(3) != 0 ? _color(r) : null,
+  #guideHoverColor: full || r.nextInt(3) != 0 ? _color(r) : null,
+  #guideActiveColor: full || r.nextInt(3) != 0 ? _color(r) : null,
+  #guideStrokeWidth: full || r.nextInt(3) != 0 ? _double(r) : null,
 };
 
 MzTableToggleThemeData _genMzTableToggleTheme(Random r, {bool full = false}) =>
@@ -433,6 +446,11 @@ final _fieldsMzTableToggleTheme =
       (#labelPadding, (o) => o.labelPadding),
       (#iconColor, (o) => o.iconColor),
       (#iconSize, (o) => o.iconSize),
+      (#guides, (o) => o.guides),
+      (#guideColor, (o) => o.guideColor),
+      (#guideHoverColor, (o) => o.guideHoverColor),
+      (#guideActiveColor, (o) => o.guideActiveColor),
+      (#guideStrokeWidth, (o) => o.guideStrokeWidth),
     ];
 
 Map<Symbol, Object?> _argsMzTablePinTheme(Random r, {bool full = false}) => {
@@ -1019,7 +1037,17 @@ void main() {
       seeds: seeds,
       lerp: (a, b, t) => MzTableToggleThemeData.lerp(a!, b!, t),
       nullableLerp: false,
-      nullable: const {#indent, #labelPadding, #iconColor, #iconSize},
+      nullable: const {
+        #indent,
+        #labelPadding,
+        #iconColor,
+        #iconSize,
+        #guides,
+        #guideColor,
+        #guideHoverColor,
+        #guideActiveColor,
+        #guideStrokeWidth,
+      },
       merge: (a, b) => (a! as dynamic).merge(b),
     );
   });

@@ -9,7 +9,7 @@ import 'package:flutter/services.dart'
         PointerEnterEventListener,
         PointerExitEventListener;
 import 'package:flutter/widgets.dart';
-import 'package:mz_slivers/mz_slivers.dart'
+import 'package:mz_sliver/mz_sliver.dart'
     show
         MzDropEdge,
         MzDropIndicator,

@@ -1,4 +1,4 @@
-/// @docImport 'package:mz_slivers/mz_slivers.dart';
+/// @docImport 'package:mz_sliver/mz_sliver.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column.dart';
 /// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
@@ -7,7 +7,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_slivers/mz_slivers.dart' show MzSliverPinning;
+import 'package:mz_sliver/mz_sliver.dart' show MzSliverPinning;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/grouping/mz_group_decoration.dart';

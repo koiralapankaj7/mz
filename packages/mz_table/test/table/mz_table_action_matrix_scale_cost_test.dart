@@ -1,9 +1,9 @@
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mz_slivers/mz_slivers.dart'
+import 'package:mz_sliver/mz_sliver.dart'
     show MzSliverCounters, debugMzSliverCounters;
-import 'package:mz_slivers/src/render/render_mz_sliver.dart';
+import 'package:mz_sliver/src/render/render_mz_sliver.dart';
 
 import '../support/action_cost_budgets.dart';
 import '../support/action_table.dart';

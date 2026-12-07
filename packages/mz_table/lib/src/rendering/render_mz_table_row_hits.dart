@@ -59,6 +59,43 @@ final class MzRowHits {
     return false;
   }
 
+  /// Resolves the guide column level (`0 .. depth - 1`) under row-local
+  /// [local] inside the disclosed tree cell, or `null` when guides are
+  /// disabled or the pointer is outside all ancestor guide rails.
+  int? onGuideLevel(Offset local) {
+    final guides = row.treeGuides;
+    if (guides == null || row.role != .data || row.disclosure == null) {
+      return null;
+    }
+    final info = row.treeInfoAt(row.index);
+    if (info == null || info.depth <= 0) return null;
+    for (final cell in row.windowCells) {
+      if (!row.disclosesIn(cell)) continue;
+      final place = row.cellPlaceOf(cell);
+      if (place == null) return null;
+      final (left, width) = place;
+      if (cell.region == .none && _underStuck(local)) return null;
+      final clip = row.regionRect(row.solution!, cell.region);
+      if (local.dx < clip.left || local.dx >= clip.right) return null;
+      final pad = row.texts.paddingOf(cell);
+      final gutter = Rect.fromLTRB(
+        left + (row.rtl ? 0 : pad.left),
+        0,
+        left + width - (row.rtl ? pad.right : 0),
+        row.size.height,
+      );
+      return guides.hitTestLevel(
+        localPosition: local,
+        gutterRect: gutter,
+        info: info,
+        textDirection: row.textDirection,
+        defaultIndent: row.resolvedTreeIndent,
+        defaultAnchorX: row.texts.toggleSize * 0.5,
+      );
+    }
+    return null;
+  }
+
   /// What of the row is under [position], as the row's
   /// `hitTestChildren`: the fill handle's and an app row's annotations,
   /// then its widget cells in the order they paint, front first.

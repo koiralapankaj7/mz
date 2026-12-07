@@ -179,11 +179,20 @@ derived from `MzTableTokens` (via `MzTableThemeData.tokens`, Material
     over it), `stripeDecoration`, `rowTextStyle`, `cellStyle`.
   - Component sub-themes: `cellTheme` (`MzTableCellThemeData`),
     `headerCellTheme` (`MzTableHeaderCellThemeData`), `toggleTheme`
-    (`MzTableToggleThemeData`), `selectionCheckbox` (`MzCheckboxStyle`),
+    (`MzTableToggleThemeData` — including `guides`, `guideColor`,
+    `guideHoverColor`, `guideActiveColor`, and `guideStrokeWidth`),
+    `selectionCheckbox` (`MzCheckboxStyle`),
     `swipeActionTheme` (`MzSwipeActionThemeData`), `editorTheme`
     (`MzCellEditorThemeData`), `border` (`MzTableBorder`: `.all`, `.horizontal`,
     `.vertical`), `pinTheme` (`MzTablePinThemeData`), `scrollbars`
     (`MzTableScrollbars`).
+- **Animated theme transitions (`MzAnimatedTableTheme` & `MzTableThemeDataTween`)**:
+  - Wrap a subtree in `MzAnimatedTableTheme(data:, duration:, curve:, onEnd:, child:)`
+    to smoothly interpolate `MzTableThemeData` (colors, light/dark tokens,
+    density row heights, borders, and tree guides via `MzTableThemeData.lerp`)
+    in both Material and standalone non-Material apps.
+  - Use `MzTableThemeDataTween(begin:, end:)` directly with custom
+    `AnimationController`s when explicit animation control is needed.
 - **Localizations & semantics**:
   - `MzTableLocalizations.of(context)` provides all UI strings (defaults to
     `DefaultMzTableLocalizations` in English without a delegate).

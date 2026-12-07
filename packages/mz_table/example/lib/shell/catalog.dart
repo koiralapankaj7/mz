@@ -643,9 +643,13 @@ final List<GalleryEntry> galleryEntries = [
     summary: 'An org chart with expandable child rows',
     keywords: const [
       'MzTreeNode',
+      'MzTreeGuides',
+      'MzAnimatedTableTheme',
       'treeAt',
       'treeColumn',
       'toggleTree',
+      'guides',
+      'glow',
       'tree',
       'data',
     ],

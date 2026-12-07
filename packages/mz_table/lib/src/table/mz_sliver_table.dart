@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_slivers/mz_slivers.dart';
+import 'package:mz_sliver/mz_sliver.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/cells/mz_cell_marks.dart';
 import 'package:mz_table/src/cells/mz_cell_tooltips.dart';
@@ -562,14 +562,107 @@ class _MzSliverTableState extends State<MzSliverTable>
   /// The cell under the mouse: rows listen to it and only repaint (§2.6).
   final ValueNotifier<MzTableVicinity?> _hover = ValueNotifier(null);
 
+  /// Lazy screen-only hover & glow state for tree guides when enabled.
+  MzTreeGuideHoverState? _guideHover;
+  AnimationController? _guideGlow;
+
+  MzTreeGuides? _resolvedTreeGuides(MzTableThemeData resolvedTheme) {
+    final tree = widget.tree;
+    if (tree == null) return null;
+    final raw = tree.guides ?? resolvedTheme.toggleTheme.guides;
+    if (raw == null) return null;
+    final toggle = resolvedTheme.toggleTheme;
+    final safeIndent = tree.indent.isFinite && tree.indent > 0
+        ? tree.indent
+        : (toggle.indent != null &&
+                  toggle.indent!.isFinite &&
+                  toggle.indent! > 0
+              ? toggle.indent!
+              : kMzTreeIndent);
+    final resolvedColor =
+        raw.color == const Color(0x33000000) && toggle.guideColor != null
+        ? toggle.guideColor!
+        : raw.color;
+    final resolvedStroke =
+        tree.guides == null &&
+            raw.strokeWidth == 1.5 &&
+            toggle.guideStrokeWidth != null
+        ? toggle.guideStrokeWidth!
+        : raw.strokeWidth;
+    return raw.copyWith(
+      indent: raw.indent ?? safeIndent,
+      color: resolvedColor,
+      hoverColor: raw.hoverColor ?? toggle.guideHoverColor,
+      activeColor: raw.activeColor ?? toggle.guideActiveColor,
+      strokeWidth: resolvedStroke,
+    );
+  }
+
+  void _onGuideHoverChanged() {
+    if (!mounted) return;
+    _syncGuideGlow(_resolvedTreeGuides(theme));
+  }
+
+  void _syncGuideGlow(MzTreeGuides? guides) {
+    if (guides == null || !guides.needsPointerHitTesting) {
+      _guideHover?.removeListener(_onGuideHoverChanged);
+      _guideHover?.dispose();
+      _guideHover = null;
+    } else {
+      (_guideHover ??= MzTreeGuideHoverState())
+        ..removeListener(_onGuideHoverChanged)
+        ..addListener(_onGuideHoverChanged);
+    }
+
+    final hl = guides?.highlight;
+    final active =
+        hl != null &&
+        hl.duration > Duration.zero &&
+        ((hl.traceOnHover && (_guideHover?.index != null)) ||
+            (hl.traceOnActive && guides?.activeIndex != null));
+    if (!active) {
+      if (_guideGlow case final ctrl?) {
+        if (hl == null || hl.duration <= Duration.zero) {
+          ctrl.dispose();
+          _guideGlow = null;
+        } else {
+          ctrl.stop();
+        }
+      }
+      return;
+    }
+    var ctrl = _guideGlow;
+    final needsRestart = ctrl == null || ctrl.duration != hl.duration;
+    if (ctrl == null) {
+      ctrl = _guideGlow = AnimationController(
+        vsync: this,
+        duration: hl.duration,
+      );
+    } else if (ctrl.duration != hl.duration) {
+      ctrl.duration = hl.duration;
+    }
+    if (hl.repeat) {
+      if (!ctrl.isAnimating || needsRestart) ctrl.repeat();
+    } else if (needsRestart || (!ctrl.isCompleted && !ctrl.isAnimating)) {
+      ctrl.forward(from: ctrl.value == 1 ? 0.0 : ctrl.value);
+    }
+  }
+
   @override
   ValueListenable<MzTableVicinity?> get hover => _hover;
 
   @override
   void clearHover(int index) {
-    if (!mounted || _hover.value?.row != index) return;
-    _hover.value = null;
-    widget.gestures?.onCellHover?.call(null);
+    if (!mounted) return;
+    if (_hover.value?.row == index) {
+      _hover.value = null;
+      widget.gestures?.onCellHover?.call(null);
+    }
+    if (_guideHover case final gh? when gh.index == index) {
+      if (gh.setHover(null, null)) {
+        _resolvedTreeGuides(theme)?.onGuideHover?.call(null, null);
+      }
+    }
   }
 
   /// The cell whose tooltip may show (under the mouse, or pressed long),
@@ -1244,6 +1337,9 @@ class _MzSliverTableState extends State<MzSliverTable>
     _marks.dispose();
     textCache.dispose();
     _hover.dispose();
+    _guideHover?.removeListener(_onGuideHoverChanged);
+    _guideHover?.dispose();
+    _guideGlow?.dispose();
     tip.dispose();
     _swipeScroll?.removeListener(_closeSwipeOnScroll);
     _swipeScroll = null;
@@ -1677,11 +1773,16 @@ class _MzSliverTableState extends State<MzSliverTable>
     final scopedTheme = outerTheme?.tokens != null
         ? outerTheme!
         : (outerTheme ?? const MzTableThemeData()).copyWith(tokens: tokens);
+    final treeGuides = _resolvedTreeGuides(theme);
+    _syncGuideGlow(treeGuides);
     return MzTableTheme(
       data: scopedTheme,
       child: MzTableLocalizations.scope(
         context,
         child: MzTableScope(
+          treeGuides: treeGuides,
+          treeGuideHover: _guideHover,
+          treeGuideGlow: _guideGlow,
           cursorMarks: hasMarks
               ? MzCursorRangeMarks(
                   cursor: controller.cursor,

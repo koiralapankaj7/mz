@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_sliver/mz_sliver.dart' show MzTreeGuides, MzTreeItemInfo;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/grouping/mz_group_rows.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
@@ -20,7 +21,8 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart'
 // ============================================================================
 
 /// A row's place in a tree ([MzTableDelegate.treeAt]): its depth, whether
-/// it has children and whether they show.
+/// it has children and whether they show, plus optional sibling/ancestor
+/// continuation hints for painting tree connector guides.
 @immutable
 class MzTreeNode {
   /// The place of a row at [depth].
@@ -28,6 +30,8 @@ class MzTreeNode {
     required this.depth,
     required this.hasChildren,
     required this.expanded,
+    this.isLastSibling = false,
+    this.ancestorLines,
   });
 
   /// Nesting level, 0 for roots.
@@ -39,16 +43,56 @@ class MzTreeNode {
   /// Whether its children are shown.
   final bool expanded;
 
+  /// Whether this node is the last visible sibling under its immediate parent.
+  final bool isLastSibling;
+
+  /// Optional vertical trunk continuation flags for ancestor depths
+  /// `0 .. depth - 1`.
+  final List<bool>? ancestorLines;
+
+  /// Converts this node metadata into a sliver [MzTreeItemInfo] for guide
+  /// layout and painting.
+  MzTreeItemInfo toTreeItemInfo() => MzTreeItemInfo(
+    depth: depth < 0 ? 0 : depth,
+    hasChildren: hasChildren,
+    expanded: expanded,
+    isLastSibling: isLastSibling,
+    ancestorLines: ancestorLines,
+  );
+
+  /// Returns a copy of this node with the given fields replaced.
+  MzTreeNode copyWith({
+    int? depth,
+    bool? hasChildren,
+    bool? expanded,
+    bool? isLastSibling,
+    List<bool>? ancestorLines,
+  }) => MzTreeNode(
+    depth: depth ?? this.depth,
+    hasChildren: hasChildren ?? this.hasChildren,
+    expanded: expanded ?? this.expanded,
+    isLastSibling: isLastSibling ?? this.isLastSibling,
+    ancestorLines: ancestorLines ?? this.ancestorLines,
+  );
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is MzTreeNode &&
           other.depth == depth &&
           other.hasChildren == hasChildren &&
-          other.expanded == expanded;
+          other.expanded == expanded &&
+          other.isLastSibling == isLastSibling &&
+          listEquals(other.ancestorLines, ancestorLines);
 
   @override
-  int get hashCode => Object.hash(depth, hasChildren, expanded);
+  int get hashCode => Object.hash(
+    depth,
+    hasChildren,
+    expanded,
+    isLastSibling,
+    ancestorLines == null ? null : Object.hashAll(ancestorLines!),
+  );
 
   @override
   String toString() =>
@@ -87,6 +131,7 @@ class MzTableTree with Diagnosticable {
     this.column,
     this.indent = kMzTreeIndent,
     this.onExpansionChanged,
+    this.guides,
   });
 
   /// The id of the column that shows the tree; null for the first column
@@ -103,12 +148,20 @@ class MzTableTree with Diagnosticable {
   /// `ExpansionTile.onExpansionChanged` is.
   final ValueChanged<MzExpansionChange>? onExpansionChanged;
 
-  @override
-  bool operator ==(Object other) =>
-      other is MzTableTree && other.column == column && other.indent == indent;
+  /// Optional paint-only tree connector configuration rendered inside the
+  /// tree column's clipped cell rect; defaults to `null` (or
+  /// `MzTableToggleThemeData.guides` when set in the active theme).
+  final MzTreeGuides? guides;
 
   @override
-  int get hashCode => Object.hash(column, indent);
+  bool operator ==(Object other) =>
+      other is MzTableTree &&
+      other.column == column &&
+      other.indent == indent &&
+      other.guides == guides;
+
+  @override
+  int get hashCode => Object.hash(column, indent, guides);
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -121,7 +174,31 @@ class MzTableTree with Diagnosticable {
           'onExpansionChanged',
           onExpansionChanged,
         ),
+      )
+      ..add(
+        DiagnosticsProperty<MzTreeGuides>('guides', guides, defaultValue: null),
       );
+  }
+}
+
+/// Screen-only hover target for tree guide rails (`MzTableScope`), storing
+/// primitive coordinates without holding app configuration objects.
+@internal
+final class MzTreeGuideHoverState extends ChangeNotifier {
+  int? _index;
+  int? _level;
+
+  int? get index => _index;
+  int? get level => _level;
+
+  /// Updates the hovered `(rowIndex, guideLevel)` and notifies listeners only
+  /// when the target changed. Returns `true` if changed.
+  bool setHover(int? nextIndex, int? nextLevel) {
+    if (_index == nextIndex && _level == nextLevel) return false;
+    _index = nextIndex;
+    _level = nextLevel;
+    notifyListeners();
+    return true;
   }
 }
 

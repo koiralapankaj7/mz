@@ -18,7 +18,7 @@
 /// `package:mz_table/extension.dart`.
 library;
 
-export 'package:mz_slivers/mz_slivers.dart'
+export 'package:mz_sliver/mz_sliver.dart'
     show
         MzDragSourceMode,
         MzDropIndicator,
@@ -29,7 +29,17 @@ export 'package:mz_slivers/mz_slivers.dart'
         MzSectionDropArea,
         MzSectionDropIndicator,
         MzSectionSpacing,
-        MzSliverPinning;
+        MzSliverPinning,
+        MzTreeGlowDirection,
+        MzTreeGuideDetails,
+        MzTreeGuideHighlight,
+        MzTreeGuideHoverCallback,
+        MzTreeGuidePaintOrder,
+        MzTreeGuidePainter,
+        MzTreeGuideStyle,
+        MzTreeGuideTapCallback,
+        MzTreeGuides,
+        MzTreeItemInfo;
 
 export 'src/cells/mz_cell_geometry.dart'
     show MzMergedCells, MzRowSpanAlignment, MzTableVicinity;
@@ -312,6 +322,8 @@ export 'src/table/mz_sliver_table.dart'
 export 'src/table/mz_table.dart' show MzTable;
 export 'src/table/mz_table_controller.dart'
     show MzDefaultTableController, MzTableController;
+export 'src/theme/mz_animated_table_theme.dart'
+    show MzAnimatedTableTheme, MzTableThemeDataTween;
 export 'src/theme/mz_table_border.dart' show MzTableBorder;
 export 'src/theme/mz_table_slots.dart'
     show

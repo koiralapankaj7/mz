@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_slivers/mz_slivers.dart' show MzReorderSemanticActions;
+import 'package:mz_sliver/mz_sliver.dart' show MzReorderSemanticActions;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/editing/mz_table_edit_scope.dart';

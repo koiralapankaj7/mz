@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:mz_slivers/mz_slivers.dart';
+import 'package:mz_sliver/mz_sliver.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/shell/controls.dart';

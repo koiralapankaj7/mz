@@ -289,10 +289,23 @@ class _EditableTasksTableState extends State<EditableTasksTable> {
   - Place `MzTableGroupPanel(columns:, grouping:, hint:, height:)` above the
     table for drag-to-group chips (`MzGroupChip`, `MzGroupChipDetails`,
     `MzGroupChipBuilder`).
-- **Tree (`MzTableTree` & `MzTreeNode`)**:
-  - Delegate's `treeAt(index)` returns `MzTreeNode(depth:, hasChildren:, expanded:)`.
-  - Pass `tree: MzTableTree(column:, indent:, onExpansionChanged:)` (apply via
-    `change.applyTo(expandedKeys)`).
+- **Tree (`MzTableTree`, `MzTreeNode` & `MzTreeGuides`)**:
+  - Delegate's `treeAt(index)` returns `MzTreeNode(depth:, hasChildren:, expanded:, isLastSibling:, ancestorLines:)`
+    (`isLastSibling` and `ancestorLines` are optional and power exact connector
+    elbows and ancestor rails; call `toTreeItemInfo()` for `MzTreeItemInfo`).
+  - Pass `tree: MzTableTree(column:, indent:, guides:, onExpansionChanged:)`
+    (apply via `change.applyTo(expandedKeys)`).
+  - Paint zero-widget tree connector lines directly inside the tree column's
+    clipped cell rect (RTL-aware, respecting horizontal scroll and pinned
+    columns) via `MzTableTree.guides` or `MzTableToggleThemeData.guides`:
+    - Built-in presets on `MzTreeGuides`: `.solid(...)`, `.dashed(...)`,
+      `.rounded(...)`, `.rail(...)`, `.thread(...)`, or `.custom(painter: MzTreeGuidePainter)`.
+    - Supports solid colors and `Gradient` shaders for resting, hovered, and
+      active states, `paintOrder` (`MzTreeGuidePaintOrder`), paint-only
+      `Listenable? repaint`, O(1) gutter pointer hit-testing
+      (`onGuideTap: MzTreeGuideTapCallback`, `onGuideHover: MzTreeGuideHoverCallback`),
+      and paint-only directional branch highlight/glow animations via
+      `MzTreeGuideHighlight(direction: MzTreeGlowDirection.parentToChild | childToParent | bidirectional, ...)`.
 - **Row details (`MzRowDetails`)**:
   - `MzRowDetails(builder: MzRowDetailsBuilder, expanded: Set<Object>, onExpansionChanged:, toggleColumn:)`
     renders an expandable detail panel below expanded rows.

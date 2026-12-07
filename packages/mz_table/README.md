@@ -40,7 +40,7 @@
   <tr>
     <td width="50%" valign="top">
       <strong>⚡ 2D Virtualization at 120 FPS</strong><br />
-      Rows lay out lazily via <code>mz_slivers</code> and off-viewport columns are culled (<code>MzTablePerformance.columnCacheExtent</code>). Painted text cells draw directly with <code>dart:ui</code> paragraphs, and optional <code>mountOverFrames</code> spreads heavy widget rows across frames.
+      Rows lay out lazily via <code>mz_sliver</code> and off-viewport columns are culled (<code>MzTablePerformance.columnCacheExtent</code>). Painted text cells draw directly with <code>dart:ui</code> paragraphs, and optional <code>mountOverFrames</code> spreads heavy widget rows across frames.
     </td>
     <td width="50%" valign="top">
       <strong>📌 Unified Column &amp; Row Pinning</strong><br />
@@ -64,7 +64,7 @@
     </td>
     <td width="50%" valign="top">
       <strong>🎨 Tokenized Theming &amp; Pluggable Slots</strong><br />
-      Layered styling (<code>MzTableTokens</code> → <code>MzTableTheme</code> → <code>MzTableStyle</code> → <code>MzCellStyle</code>), pluggable UI slots (<code>MzTableSlots</code> + <code>package:mz_table/material.dart</code>), full RTL support, and localization.
+      Layered styling (<code>MzTableTokens</code> → <code>MzTableTheme</code> / <code>MzAnimatedTableTheme</code> → <code>MzTableStyle</code> → <code>MzCellStyle</code>), pluggable UI slots (<code>MzTableSlots</code> + <code>package:mz_table/material.dart</code>), full RTL support, and localization.
     </td>
   </tr>
 </table>
@@ -106,9 +106,10 @@
 flutter pub add mz_table
 ```
 
+Import `mz_table.dart` (and optionally `material.dart` for Material slots, editors, filter inputs, and context menus):
+
 ```dart
 import 'package:mz_table/mz_table.dart';
-// Optional Material slots, editors, filter inputs & context menu:
 import 'package:mz_table/material.dart';
 ```
 
@@ -167,7 +168,7 @@ Every optional feature is a single parameter (`null` = off, zero cost):
 | `pinning` | `MzTablePinning(leadingRowCount:, trailingRowCount:, budget:, onPinChanged:)` | `MzColumnPinChange` |
 | `columnMenu` | `MzColumnMenu()` | Sort, filter, pin, hide, group |
 | `grouping` | `MzTableGrouping(onExpansionChanged:, onGroupingChanged:)` | `MzExpansionChange`, `MzGroupingChange` |
-| `tree` | `MzTableTree(column:, onExpansionChanged:)` | `MzExpansionChange` |
+| `tree` | `MzTableTree(column:, guides:, onExpansionChanged:)` | `MzExpansionChange`, `onGuideTap`, `onGuideHover` |
 | `rowDetails` | `MzRowDetails(builder:, onExpansionChanged:)` | `MzExpansionChange` |
 | `rowReordering` | `MzRowReordering(onReorder:)` | `MzRowReorderEvent` (`applyTo`) |
 | `rowSwiping` | `MzRowSwiping(start:, end:)` | Start / end swipe actions |
@@ -220,6 +221,7 @@ class _OrdersTableState extends State<OrdersTable> {
   Widget build(BuildContext context) => MzTable.builder(
     rowCount: _shown.length,
     rowKey: (row) => _shown[row].id,
+    // A sort makes a new list: the rows changed.
     dataVersion: _shown,
     columns: orderColumns,
     itemExtent: 36,
@@ -237,13 +239,13 @@ class _OrdersTableState extends State<OrdersTable> {
 - Size any column to its content with `MzColumnWidth.fit()`. Painted text columns measure automatically; widget columns provide a `measure` hook:
 
 ```dart
-MzColumn(
+final nameColumn = MzColumn(
   id: 'name',
   title: 'Name',
   width: const MzColumnWidth.fit(),
   measure: (measure, row) => 32 + measure.text(people[row].name),
-  cellBuilder: (context, row) => PersonBadge(people[row]),
-)
+  cellBuilder: (context, cell) => PersonBadge(people[cell.row]),
+);
 ```
 
 - Paint custom group or summary rows aligned to the table's columns with `MzTableRow.cells(plan: MzSliverTable.planOf(context), ...)`, and sync horizontal scrolling across stacked tables with `MzTableHorizontalScroll`.
@@ -263,7 +265,7 @@ Pass an optional `MzTableController` to observe or drive table-owned UI state ou
 
 ## Theming & Material Slots
 
-- **Layered theme resolution:** Widget parameter (`MzTable.style`, `MzColumn.cellStyle`, `MzColumn.headerStyle`) → nearest `MzTableTheme` (`MzTableTheme.merge`) → `MzTableThemeData.fromTokens(MzTableTokens)`.
+- **Layered theme resolution:** Widget parameter (`MzTable.style`, `MzColumn.cellStyle`, `MzColumn.headerStyle`) → nearest `MzTableTheme` / `MzAnimatedTableTheme` (`MzTableTheme.merge`) → `MzTableThemeData.fromTokens(MzTableTokens)`.
 - **Material defaults:** Import `package:mz_table/material.dart` for `MzMaterialTableSlots.defaults`, built-in Material editors, filter fields, menus, scrollbars, pagers, and `MzTableMaterialContextMenu`.
 - **Localization:** Built-in English strings via `MzTableLocalizations.of(context)`; supply a `LocalizationsDelegate` for additional locales.
 
@@ -299,7 +301,7 @@ dart pub global run skills get
 | --- | --- |
 | [**mz_core**](https://pub.dev/packages/mz_core) | Pure-Dart notifications, event queues, disposal scopes, scheduling, memoization, undo history, and logging |
 | [**mz_collection**](https://pub.dev/packages/mz_collection) | Pure-Dart collection state management (filter, sort, group, tree, selection, pagination) |
-| [**mz_sliver**](https://pub.dev/packages/mz_slivers) | One lazy sliver for lists, grids, masonry, and nested pinned sections (powers `mz_table`) |
+| [**mz_sliver**](https://pub.dev/packages/mz_sliver) | One lazy sliver for lists, grids, masonry, tree/thread guides, and nested pinned sections (powers `mz_table`) |
 | [**mz_lints**](https://pub.dev/packages/mz_lints) | Custom Dart lint rules for Flutter apps |
 
 ## License
