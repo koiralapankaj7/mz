@@ -1,0 +1,367 @@
+name: Reusable Dart & Flutter CI
+
+on:
+  workflow_call:
+    inputs:
+      flutter-channel:
+        description: "Flutter SDK channel when flutter-version and flutter-version-file are unset"
+        type: string
+        default: stable
+      flutter-version:
+        description: "Optional pinned Flutter SDK version"
+        type: string
+        default: ""
+      flutter-version-file:
+        description: "Optional path to Flutter version file (e.g. .fvmrc or pubspec.yaml)"
+        type: string
+        default: ""
+      dart-sdk:
+        description: "Dart SDK version for pure-Dart packages"
+        type: string
+        default: stable
+      exclude-tags:
+        description: "Comma-separated or ||-separated test tags to exclude"
+        type: string
+        default: "golden,perf"
+      config-file:
+        description: "Optional CI tuning JSON file relative to repo root"
+        type: string
+        default: ".github/ci-test-config.json"
+      max-runners:
+        description: "Maximum parallel test runners across all changed packages"
+        type: number
+        default: 14
+      tools-repo:
+        description: "GitHub repository hosting tool/ci scripts when caller lacks tool/ci/"
+        type: string
+        default: "koiralapankaj7/mz"
+      tools-ref:
+        description: "Git ref for tools-repo checkout when caller lacks tool/ci/"
+        type: string
+        default: "main"
+      run-all:
+        description: "Force analyzing and full sharded testing of default packages"
+        type: boolean
+        default: false
+      coverage:
+        description: "Collect and merge LCOV coverage and upload to Codecov on full runs"
+        type: boolean
+        default: true
+      cache-pub:
+        description: "Cache ~/.pub-cache across runs and try offline pub get first"
+        type: boolean
+        default: true
+      runs-on:
+        description: "Runner label"
+        type: string
+        default: ubuntu-latest
+    secrets:
+      CODECOV_TOKEN:
+        required: false
+
+jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ${{ inputs.runs-on }}
+    outputs:
+      analyze_packages: ${{ steps.plan.outputs.analyze_packages }}
+      has_analyze: ${{ steps.plan.outputs.has_analyze }}
+      test_shards: ${{ steps.plan.outputs.test_shards }}
+      has_tests: ${{ steps.plan.outputs.has_tests }}
+      coverage_packages: ${{ steps.plan.outputs.coverage_packages }}
+      has_coverage: ${{ steps.plan.outputs.has_coverage }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Resolve CI tools
+        run: |
+          if [ -d tool/ci ]; then
+            echo "CI_TOOLS_DIR=tool/ci" >> "$GITHUB_ENV"
+          else
+            TOOLS_URL="https://github.com/${{ inputs.tools-repo }}.git"
+            TOOLS_REF="${{ inputs.tools-ref }}"
+            if ! git clone --depth=1 --filter=blob:none --sparse --branch "$TOOLS_REF" "$TOOLS_URL" /tmp/mz_ci_tools 2>/dev/null; then
+              rm -rf /tmp/mz_ci_tools
+              git clone --filter=blob:none --no-checkout --sparse "$TOOLS_URL" /tmp/mz_ci_tools
+              git -C /tmp/mz_ci_tools sparse-checkout set tool/ci
+              git -C /tmp/mz_ci_tools checkout "$TOOLS_REF"
+            else
+              git -C /tmp/mz_ci_tools sparse-checkout set tool/ci
+            fi
+            echo "CI_TOOLS_DIR=/tmp/mz_ci_tools/tool/ci" >> "$GITHUB_ENV"
+          fi
+
+      - name: Plan analyze and sharded test matrices
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          RUN_ALL: ${{ inputs.run-all }}
+          EXCLUDE_TAGS: ${{ inputs.exclude-tags }}
+          CONFIG_FILE: ${{ inputs.config-file }}
+          MAX_RUNNERS: ${{ inputs.max-runners }}
+        run: |
+          ARGS=(
+            --repo-root .
+            --head HEAD
+            --exclude-tags "$EXCLUDE_TAGS"
+            --config "$CONFIG_FILE"
+            --max-runners "$MAX_RUNNERS"
+            --github-output "$GITHUB_OUTPUT"
+          )
+
+          if [ "$RUN_ALL" = "true" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            ARGS+=(--all)
+          elif [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ]; then
+            BASE_SHA=$(git merge-base "$PR_BASE" HEAD 2>/dev/null || echo "$PR_BASE")
+            ARGS+=(--base "$BASE_SHA")
+          elif [ -n "$PUSH_BEFORE" ] && ! echo "$PUSH_BEFORE" | grep -Eq '^0+$' && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            ARGS+=(--base "$PUSH_BEFORE")
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            ARGS+=(--base HEAD~1)
+          else
+            ARGS+=(--all)
+          fi
+
+          python3 "$CI_TOOLS_DIR/plan.py" "${ARGS[@]}"
+
+  analyze:
+    name: Analyze ${{ matrix.package.name }}
+    needs: [changes]
+    if: needs.changes.outputs.has_analyze == 'true'
+    runs-on: ${{ inputs.runs-on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.changes.outputs.analyze_packages) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Cache Pub packages
+        if: inputs.cache-pub
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-cache-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'packages/*/pubspec.yaml', 'packages/*/pubspec_overrides.yaml', '.fvmrc') }}
+          restore-keys: |
+            pub-cache-${{ runner.os }}-
+
+      - name: Setup Flutter
+        if: matrix.package.is_flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ inputs.flutter-channel }}
+          flutter-version: ${{ inputs.flutter-version }}
+          flutter-version-file: ${{ inputs.flutter-version-file }}
+          cache: true
+
+      - name: Setup Dart
+        if: ${{ !matrix.package.is_flutter }}
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: ${{ inputs.dart-sdk }}
+
+      - name: Get dependencies
+        working-directory: ${{ matrix.package.path }}
+        run: |
+          if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
+            flutter pub get --no-example --offline || flutter pub get --no-example
+          else
+            dart pub get --no-example --offline || dart pub get --no-example
+          fi
+
+      - name: Analyze
+        working-directory: ${{ matrix.package.path }}
+        run: |
+          TARGETS=""
+          for d in lib test bin; do
+            if [ -d "$d" ]; then TARGETS="$TARGETS $d"; fi
+          done
+          if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
+            flutter analyze --no-pub --fatal-infos $TARGETS
+          else
+            dart analyze --fatal-infos $TARGETS
+          fi
+
+      - name: Check Formatting
+        working-directory: ${{ matrix.package.path }}
+        run: |
+          TARGETS=""
+          for d in lib test bin; do
+            if [ -d "$d" ]; then TARGETS="$TARGETS $d"; fi
+          done
+          if [ -n "$TARGETS" ]; then
+            dart format --output=none --set-exit-if-changed $TARGETS
+          fi
+
+  test:
+    name: Test ${{ matrix.shard.name }} (${{ matrix.shard.shard_label }})
+    needs: [changes]
+    if: needs.changes.outputs.has_tests == 'true'
+    runs-on: ${{ inputs.runs-on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.changes.outputs.test_shards) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Resolve CI tools
+        run: |
+          if [ -d tool/ci ]; then
+            echo "CI_TOOLS_DIR=tool/ci" >> "$GITHUB_ENV"
+          else
+            TOOLS_URL="https://github.com/${{ inputs.tools-repo }}.git"
+            TOOLS_REF="${{ inputs.tools-ref }}"
+            if ! git clone --depth=1 --filter=blob:none --sparse --branch "$TOOLS_REF" "$TOOLS_URL" /tmp/mz_ci_tools 2>/dev/null; then
+              rm -rf /tmp/mz_ci_tools
+              git clone --filter=blob:none --no-checkout --sparse "$TOOLS_URL" /tmp/mz_ci_tools
+              git -C /tmp/mz_ci_tools sparse-checkout set tool/ci
+              git -C /tmp/mz_ci_tools checkout "$TOOLS_REF"
+            else
+              git -C /tmp/mz_ci_tools sparse-checkout set tool/ci
+            fi
+            echo "CI_TOOLS_DIR=/tmp/mz_ci_tools/tool/ci" >> "$GITHUB_ENV"
+          fi
+
+      - name: Cache Pub packages
+        if: inputs.cache-pub
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-cache-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'packages/*/pubspec.yaml', 'packages/*/pubspec_overrides.yaml', '.fvmrc') }}
+          restore-keys: |
+            pub-cache-${{ runner.os }}-
+
+      - name: Setup Flutter
+        if: matrix.shard.is_flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ inputs.flutter-channel }}
+          flutter-version: ${{ inputs.flutter-version }}
+          flutter-version-file: ${{ inputs.flutter-version-file }}
+          cache: true
+
+      - name: Setup Dart
+        if: ${{ !matrix.shard.is_flutter }}
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: ${{ inputs.dart-sdk }}
+
+      - name: Get dependencies
+        working-directory: ${{ matrix.shard.path }}
+        run: |
+          if [ "${{ matrix.shard.is_flutter }}" = "true" ]; then
+            flutter pub get --no-example --offline || flutter pub get --no-example
+          else
+            dart pub get --no-example --offline || dart pub get --no-example
+          fi
+
+      - name: Run Tests
+        env:
+          CI_SHARD_SPEC: ${{ toJson(matrix.shard) }}
+          COLLECT_COVERAGE: ${{ inputs.coverage && matrix.shard.mode == 'full' }}
+        run: |
+          EXTRA_ARGS=()
+          if [ "$COLLECT_COVERAGE" != "true" ]; then
+            EXTRA_ARGS+=(--no-coverage)
+          fi
+          python3 "$CI_TOOLS_DIR/run_shard.py" --repo-root . "${EXTRA_ARGS[@]}"
+
+      - name: Upload Coverage Shard
+        if: inputs.coverage && matrix.shard.mode == 'full'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lcov--${{ matrix.shard.name }}--${{ matrix.shard.shard_index }}
+          path: ${{ matrix.shard.path }}/coverage/lcov.info
+          if-no-files-found: ignore
+          retention-days: 1
+
+  coverage:
+    name: Coverage ${{ matrix.package.name }}
+    needs: [changes, test]
+    if: inputs.coverage && needs.changes.outputs.has_coverage == 'true' && needs.test.result == 'success'
+    runs-on: ${{ inputs.runs-on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.changes.outputs.coverage_packages) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Resolve CI tools
+        run: |
+          if [ -d tool/ci ]; then
+            echo "CI_TOOLS_DIR=tool/ci" >> "$GITHUB_ENV"
+          else
+            TOOLS_URL="https://github.com/${{ inputs.tools-repo }}.git"
+            TOOLS_REF="${{ inputs.tools-ref }}"
+            if ! git clone --depth=1 --filter=blob:none --sparse --branch "$TOOLS_REF" "$TOOLS_URL" /tmp/mz_ci_tools 2>/dev/null; then
+              rm -rf /tmp/mz_ci_tools
+              git clone --filter=blob:none --no-checkout --sparse "$TOOLS_URL" /tmp/mz_ci_tools
+              git -C /tmp/mz_ci_tools sparse-checkout set tool/ci
+              git -C /tmp/mz_ci_tools checkout "$TOOLS_REF"
+            else
+              git -C /tmp/mz_ci_tools sparse-checkout set tool/ci
+            fi
+            echo "CI_TOOLS_DIR=/tmp/mz_ci_tools/tool/ci" >> "$GITHUB_ENV"
+          fi
+
+      - name: Download Coverage Shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: lcov--${{ matrix.package.name }}--*
+          path: _cov_shards
+          merge-multiple: false
+
+      - name: Merge Coverage LCOV
+        run: |
+          python3 "$CI_TOOLS_DIR/merge_lcov.py" \
+            --out "${{ matrix.package.path }}/coverage/lcov.info" \
+            --allow-empty \
+            _cov_shards
+
+      - name: Upload Coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          files: ${{ matrix.package.path }}/coverage/lcov.info
+          flags: ${{ matrix.package.name }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
+  ci-gate:
+    name: Workflow Status
+    needs: [changes, analyze, test, coverage]
+    if: always()
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      - name: Verify all executed jobs succeeded
+        run: |
+          check_job() {
+            local name=$1
+            local result=$2
+            local required=$3
+            if [ "$result" = "success" ]; then
+              echo "✅ $name: passed"
+              return 0
+            elif [ "$result" = "skipped" ] && [ "$required" = "false" ]; then
+              echo "⏭️  $name: skipped"
+              return 0
+            else
+              echo "❌ $name: $result"
+              return 1
+            fi
+          }
+
+          FAILED=0
+          check_job "Detect Changes" "${{ needs.changes.result }}" "true" || FAILED=1
+          check_job "Analyze" "${{ needs.analyze.result }}" "false" || FAILED=1
+          check_job "Test" "${{ needs.test.result }}" "false" || FAILED=1
+          check_job "Coverage" "${{ needs.coverage.result }}" "false" || FAILED=1
+
+          if [ $FAILED -ne 0 ]; then
+            exit 1
+          fi

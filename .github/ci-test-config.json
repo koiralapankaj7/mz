@@ -1,0 +1,87 @@
+{
+  "max_total_runners": 14,
+  "min_shard_threshold": 55,
+  "bundle_target_weight": 18,
+  "max_files_per_bundle": 20,
+  "heavy_slice_threshold": 45,
+  "global_trigger_packages": [
+    "mz_core",
+    "mz_collection",
+    "mz_slivers",
+    "mz_table"
+  ],
+  "packages": {
+    "mz_slivers": {
+      "slices": [
+        {
+          "file": "test/widgets/sliver_model_based_test.dart",
+          "name": "^model based list",
+          "shards": 3,
+          "weights": [32, 32, 32]
+        },
+        {
+          "file": "test/widgets/sliver_model_based_test.dart",
+          "name": "^(?!model based list)",
+          "shards": 2,
+          "weights": [28, 28]
+        }
+      ],
+      "weights": {
+        "test/render/scroll_anchoring_test.dart": 33,
+        "test/widgets/mz_sliver_element_test.dart": 25,
+        "test/reorder/drag_engine_lifecycle_and_hardening_test.dart": 15,
+        "test/render/render_mz_sliver_frame_cost_test.dart": 13,
+        "test/render/pin_chains_test.dart": 12,
+        "test/widgets/extent_easing_test.dart": 11,
+        "test/widgets/mz_sliver_element_parking_test.dart": 11,
+        "test/widgets/sliver_leak_test.dart": 8
+      }
+    },
+    "mz_table": {
+      "slices": [
+        {
+          "file": "test/table/mz_table_contract_fuzz_test.dart",
+          "name": "^mz table contract fuzz contract fuzz: contract$",
+          "weight": 20
+        },
+        {
+          "file": "test/table/mz_table_contract_fuzz_test.dart",
+          "name": "^mz table contract fuzz contract fuzz: (?!contract$)",
+          "shards": 2,
+          "weights": [32, 32]
+        },
+        {
+          "file": "test/table/mz_table_contract_fuzz_test.dart",
+          "name": "^(?!mz table contract fuzz contract fuzz: )",
+          "weight": 18
+        },
+        {
+          "file": "test/table/mz_table_action_matrix_scale_cost_test.dart",
+          "shards": 3,
+          "weights": [30, 30, 30]
+        },
+        {
+          "file": "test/table/mz_sliver_table_screen_state_test.dart",
+          "shards": 3,
+          "weights": [28, 28, 28]
+        }
+      ],
+      "weights": {
+        "test/navigation/mz_table_keys_fuzz_test.dart": 28,
+        "test/header/mz_table_header_fold_test.dart": 27,
+        "test/rows/raw_mz_table_row_test.dart": 21,
+        "test/rendering/mz_text_cache_test.dart": 16,
+        "test/rows/mz_row_gesture_builder_test.dart": 16,
+        "test/table/mz_table_feature_cost_test.dart": 14,
+        "test/grouping/mz_table_grouping_cost_test.dart": 13,
+        "test/skill_test.dart": 12,
+        "test/rendering/mz_table_node_test.dart": 12,
+        "test/editing/mz_table_editing_test.dart": 11,
+        "test/navigation/mz_cell_cursor_test.dart": 10,
+        "test/table/mz_sliver_table_cost_test.dart": 10,
+        "test/columns/mz_column_reordering_test.dart": 10,
+        "test/theme/mz_table_theme_fuzz_test.dart": 3
+      }
+    }
+  }
+}

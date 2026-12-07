@@ -5,293 +5,36 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_all:
+        description: "Analyze and run full sharded test suites for default packages"
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Dynamically detect changed packages and the minimal jobs each needs
-  changes:
-    name: Detect Changes
-    runs-on: ubuntu-latest
-    outputs:
-      analyze_packages: ${{ steps.detect.outputs.analyze_packages }}
-      has_analyze: ${{ steps.detect.outputs.has_analyze }}
-      test_packages: ${{ steps.detect.outputs.test_packages }}
-      has_tests: ${{ steps.detect.outputs.has_tests }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Detect changed packages and scope
-        id: detect
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          python3 - <<'PY'
-          import json, os, pathlib, re, subprocess
-
-          event = os.environ["EVENT_NAME"]
-          if event == "pull_request":
-              base = os.environ["PR_BASE"]
-          else:
-              before = os.environ.get("PUSH_BEFORE", "")
-              base = before if before and set(before) != {"0"} else "HEAD~1"
-
-          try:
-              out = subprocess.check_output(
-                  ["git", "diff", "--name-only", base, "HEAD"],
-                  text=True,
-              )
-              changed_files = [l.strip() for l in out.splitlines() if l.strip()]
-          except subprocess.CalledProcessError:
-              changed_files = []
-
-          pkg_files: dict[str, list[str]] = {}
-          for path in changed_files:
-              parts = path.split("/")
-              if len(parts) >= 3 and parts[0] == "packages":
-                  pkg_files.setdefault(parts[1], []).append("/".join(parts[2:]))
-
-          analyze_matrix = []
-          test_matrix = []
-
-          for pkg in sorted(pkg_files):
-              pkg_dir = pathlib.Path("packages") / pkg
-              pubspec = pkg_dir / "pubspec.yaml"
-              if not pubspec.is_file():
-                  continue
-
-              text = pubspec.read_text(encoding="utf-8")
-              is_flutter = bool(
-                  re.search(r"^\s*flutter\s*:", text, re.MULTILINE)
-              )
-              rel_files = pkg_files[pkg]
-
-              # Classify which files changed inside packages/<pkg>/
-              needs_analyze = False
-              needs_full_test = False
-              changed_tests: set[str] = set()
-              skills_changed = False
-
-              for rel in rel_files:
-                  top = rel.split("/")[0]
-                  if rel in ("pubspec.yaml", "pubspec.lock", "dart_test.yaml"):
-                      needs_analyze = True
-                      needs_full_test = True
-                  elif rel == "analysis_options.yaml":
-                      needs_analyze = True
-                  elif top in ("lib", "bin"):
-                      needs_analyze = True
-                      needs_full_test = True
-                  elif top == "test":
-                      needs_analyze = True
-                      if rel.endswith("_test.dart") and (pkg_dir / rel).is_file():
-                          changed_tests.add(rel)
-                      else:
-                          # Shared test harness/support/goldens changed
-                          needs_full_test = True
-                  elif top == "skills":
-                      skills_changed = True
-
-              if needs_analyze:
-                  analyze_matrix.append(
-                      {"name": pkg, "is_flutter": is_flutter}
-                  )
-
-              if needs_full_test:
-                  test_matrix.append(
-                      {
-                          "name": pkg,
-                          "is_flutter": is_flutter,
-                          "mode": "full",
-                          "targets": "",
-                      }
-                  )
-              else:
-                  if skills_changed and (pkg_dir / "test/skill_test.dart").is_file():
-                      changed_tests.add("test/skill_test.dart")
-                  if changed_tests:
-                      test_matrix.append(
-                          {
-                              "name": pkg,
-                              "is_flutter": is_flutter,
-                              "mode": "targeted",
-                              "targets": " ".join(sorted(changed_tests)),
-                          }
-                      )
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-              f.write(f"analyze_packages={json.dumps(analyze_matrix)}\n")
-              f.write(f"has_analyze={'true' if analyze_matrix else 'false'}\n")
-              f.write(f"test_packages={json.dumps(test_matrix)}\n")
-              f.write(f"has_tests={'true' if test_matrix else 'false'}\n")
-
-          print("Analyze matrix:", json.dumps(analyze_matrix))
-          print("Test matrix:", json.dumps(test_matrix))
-          PY
-
-  analyze:
-    name: Analyze ${{ matrix.package.name }}
-    needs: changes
-    if: needs.changes.outputs.has_analyze == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJson(needs.changes.outputs.analyze_packages) }}
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup Flutter
-        if: matrix.package.is_flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Setup Dart
-        if: ${{ !matrix.package.is_flutter }}
-        uses: dart-lang/setup-dart@v1
-        with:
-          sdk: "stable"
-
-      - name: Get dependencies
-        working-directory: packages/${{ matrix.package.name }}
-        run: |
-          if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
-            flutter pub get --no-example
-          else
-            dart pub get --no-example
-          fi
-
-      - name: Analyze
-        working-directory: packages/${{ matrix.package.name }}
-        run: |
-          TARGETS=""
-          for d in lib test bin; do
-            if [ -d "$d" ]; then TARGETS="$TARGETS $d"; fi
-          done
-          if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
-            flutter analyze --no-pub --fatal-infos $TARGETS
-          else
-            dart analyze --fatal-infos $TARGETS
-          fi
-
-      - name: Check Formatting
-        working-directory: packages/${{ matrix.package.name }}
-        run: |
-          TARGETS=""
-          for d in lib test bin; do
-            if [ -d "$d" ]; then TARGETS="$TARGETS $d"; fi
-          done
-          if [ -n "$TARGETS" ]; then
-            dart format --output=none --set-exit-if-changed $TARGETS
-          fi
-
-  test:
-    name: Test ${{ matrix.package.name }} (${{ matrix.package.mode }})
-    needs: [changes, analyze]
-    if: |
-      always() &&
-      needs.changes.outputs.has_tests == 'true' &&
-      (needs.analyze.result == 'success' || needs.analyze.result == 'skipped')
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJson(needs.changes.outputs.test_packages) }}
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup Flutter
-        if: matrix.package.is_flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Setup Dart
-        if: ${{ !matrix.package.is_flutter }}
-        uses: dart-lang/setup-dart@v1
-        with:
-          sdk: "stable"
-
-      - name: Get dependencies
-        working-directory: packages/${{ matrix.package.name }}
-        run: |
-          if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
-            flutter pub get --no-example
-          else
-            dart pub get --no-example
-          fi
-
-      - name: Run Tests
-        working-directory: packages/${{ matrix.package.name }}
-        run: |
-          if [ "${{ matrix.package.mode }}" = "targeted" ]; then
-            if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
-              flutter test --no-pub -x "golden || perf" ${{ matrix.package.targets }}
-            else
-              dart test ${{ matrix.package.targets }}
-            fi
-          else
-            if [ "${{ matrix.package.is_flutter }}" = "true" ]; then
-              flutter test --no-pub -x "golden || perf" --coverage
-            else
-              dart pub global activate coverage
-              dart test --coverage=coverage
-              dart pub global run coverage:format_coverage \
-                --lcov --in=coverage --out=coverage/lcov.info --report-on=lib
-            fi
-          fi
-
-      - name: Upload Coverage to Codecov
-        if: matrix.package.mode == 'full'
-        uses: codecov/codecov-action@v5
-        with:
-          files: packages/${{ matrix.package.name }}/coverage/lcov.info
-          flags: ${{ matrix.package.name }}
-          token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false
+  pipeline:
+    uses: ./.github/workflows/dart-flutter-ci.yml
+    with:
+      run-all: ${{ github.event_name == 'workflow_dispatch' && inputs.run_all }}
+    secrets: inherit
 
   # Required status check for branch protection (context: "CI")
   ci-status:
     name: CI
-    needs: [changes, analyze, test]
+    needs: [pipeline]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check CI status
         run: |
-          check_job() {
-            local name=$1
-            local result=$2
-            local required=$3
-            if [ "$result" = "success" ]; then
-              echo "✅ $name: passed"
-              return 0
-            elif [ "$result" = "skipped" ] && [ "$required" = "false" ]; then
-              echo "⏭️  $name: skipped (not needed for these changes)"
-              return 0
-            else
-              echo "❌ $name: $result"
-              return 1
-            fi
-          }
-
-          FAILED=0
-          check_job "Detect Changes" "${{ needs.changes.result }}" "true" || FAILED=1
-          check_job "Analyze" "${{ needs.analyze.result }}" "false" || FAILED=1
-          check_job "Test" "${{ needs.test.result }}" "false" || FAILED=1
-
-          if [ $FAILED -eq 0 ]; then
+          if [ "${{ needs.pipeline.result }}" = "success" ]; then
             echo "🎉 All CI checks passed!"
           else
-            echo "💥 Some CI checks failed!"
+            echo "💥 CI pipeline failed (${{ needs.pipeline.result }})"
             exit 1
           fi
