@@ -1,3 +1,5 @@
+import 'dart:ui' show PictureRecorder;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -70,19 +72,21 @@ RenderMzSliver _rawSliverRender(WidgetTester tester) =>
 void main() {
   group('MzTreeItemInfo', () {
     test('defaults, ancestorLines helper, equality and diagnostics', () {
-      const a = MzTreeItemInfo(
+      final anc = <bool>[true, true];
+      final a = MzTreeItemInfo(
         depth: 2,
         hasChildren: true,
         expanded: true,
-        ancestorLines: [true, true],
+        ancestorLines: anc,
       );
-      const b = MzTreeItemInfo(
+      final b = MzTreeItemInfo(
         depth: 2,
         hasChildren: true,
         expanded: true,
-        ancestorLines: [true, true],
+        ancestorLines: anc,
       );
       expect(a, equals(b));
+      expect(a.copyWith(), equals(a));
       expect(a.hashCode, equals(b.hashCode));
       expect(a.hasAncestorLineAt(0), isTrue);
       expect(a.hasAncestorLineAt(1), isTrue);
@@ -165,11 +169,12 @@ void main() {
           expanded: true,
           ancestorLines: [true, true],
         );
-        const d1 = MzTreeGuideDetails(
-          index: 2,
+        final idx2 = [2].first;
+        final d1 = MzTreeGuideDetails(
+          index: idx2,
           info: info,
-          itemRect: Rect.fromLTWH(0, 80, 200, 40),
-          gutterRect: Rect.fromLTWH(0, 80, 200, 40),
+          itemRect: const Rect.fromLTWH(0, 80, 200, 40),
+          gutterRect: const Rect.fromLTWH(0, 80, 200, 40),
           guides: guides,
           hoveredIndex: 2,
           hoveredLevel: 1,
@@ -181,16 +186,16 @@ void main() {
           isActive: true,
           isBranchHovered: true,
           isBranchActive: true,
-          branchRect: Rect.fromLTWH(0, 0, 200, 160),
-          gradientRect: Rect.fromLTWH(0, 0, 200, 600),
+          branchRect: const Rect.fromLTWH(0, 0, 200, 160),
+          gradientRect: const Rect.fromLTWH(0, 0, 200, 600),
           highlightedLevelBits: 2,
           isPinned: true,
         );
-        const d2 = MzTreeGuideDetails(
-          index: 2,
+        final d2 = MzTreeGuideDetails(
+          index: idx2,
           info: info,
-          itemRect: Rect.fromLTWH(0, 80, 200, 40),
-          gutterRect: Rect.fromLTWH(0, 80, 200, 40),
+          itemRect: const Rect.fromLTWH(0, 80, 200, 40),
+          gutterRect: const Rect.fromLTWH(0, 80, 200, 40),
           guides: guides,
           hoveredIndex: 2,
           hoveredLevel: 1,
@@ -202,8 +207,8 @@ void main() {
           isActive: true,
           isBranchHovered: true,
           isBranchActive: true,
-          branchRect: Rect.fromLTWH(0, 0, 200, 160),
-          gradientRect: Rect.fromLTWH(0, 0, 200, 600),
+          branchRect: const Rect.fromLTWH(0, 0, 200, 160),
+          gradientRect: const Rect.fromLTWH(0, 0, 200, 600),
           highlightedLevelBits: 2,
           isPinned: true,
         );
@@ -816,6 +821,345 @@ void main() {
         );
       },
     );
+
+    test('computeBranchBits thread chains, multi-level ancestor walking, '
+        'glowGradient transforms, and sharp/horizontal/halo paint paths', () {
+      // 1. Thread chain scanning (upward + downward) with and without
+      // explicit targetLevel.
+      final threadInfos = <MzTreeItemInfo>[
+        const MzTreeItemInfo(connectsToNext: true),
+        const MzTreeItemInfo(connectsToPrevious: true, connectsToNext: true),
+        const MzTreeItemInfo(connectsToPrevious: true),
+        const MzTreeItemInfo(depth: 1, connectsToNext: true),
+        const MzTreeItemInfo(depth: 1, connectsToPrevious: true),
+      ];
+      final bits = List<int>.filled(threadInfos.length, 0);
+      final spanWithLevel = MzTreeGuides.computeBranchBits(
+        itemCount: threadInfos.length,
+        rangeStart: 0,
+        rangeEnd: threadInfos.length - 1,
+        treeInfoAt: (i) => threadInfos[i],
+        targetIndex: 1,
+        targetLevel: 0,
+        style: MzTreeGuideStyle.thread,
+        outBits: bits,
+      );
+      expect(spanWithLevel, (0, 2));
+      expect(bits.sublist(0, 3), [1, 1, 1]);
+
+      bits.fillRange(0, bits.length, 0);
+      final spanAuto = MzTreeGuides.computeBranchBits(
+        itemCount: threadInfos.length,
+        rangeStart: 0,
+        rangeEnd: threadInfos.length - 1,
+        treeInfoAt: (i) => threadInfos[i],
+        targetIndex: 1,
+        targetLevel: null,
+        style: MzTreeGuideStyle.thread,
+        outBits: bits,
+      );
+      expect(spanAuto, (0, 2));
+      expect(bits[0], 1);
+
+      // Multi-level tree ancestor walk (depth 3 -> depth 2 -> depth 1).
+      final deepTree = <MzTreeItemInfo>[
+        const MzTreeItemInfo(hasChildren: true, expanded: true),
+        const MzTreeItemInfo(depth: 1, hasChildren: true, expanded: true),
+        const MzTreeItemInfo(
+          depth: 2,
+          hasChildren: true,
+          expanded: true,
+          ancestorLines: [true, true],
+        ),
+        const MzTreeItemInfo(
+          depth: 3,
+          isLastSibling: true,
+          ancestorLines: [true, true, false],
+        ),
+      ];
+      final deepBits = List<int>.filled(deepTree.length, 0);
+      final deepSpan = MzTreeGuides.computeBranchBits(
+        itemCount: deepTree.length,
+        rangeStart: 0,
+        rangeEnd: deepTree.length - 1,
+        treeInfoAt: (i) => deepTree[i],
+        targetIndex: 3,
+        targetLevel: null,
+        style: MzTreeGuideStyle.solid,
+        outBits: deepBits,
+      );
+      expect(deepSpan, (0, 3));
+      expect(deepBits[1], isNonZero);
+      expect(deepBits[2], isNonZero);
+      expect(deepBits[3], isNonZero);
+
+      // 2. buildBranchShaders with LinearGradient (_BranchPulseTransform
+      // across all 3 directions + vertical/horizontal) & RadialGradient.
+      const linearGlow = LinearGradient(
+        colors: [Color(0x0038BDF8), Color(0xFF38BDF8), Color(0x0038BDF8)],
+      );
+      const radialGlow = RadialGradient(
+        colors: [Color(0xFF38BDF8), Color(0x0038BDF8)],
+      );
+      for (final axis in Axis.values) {
+        for (final dir in MzTreeGlowDirection.values) {
+          final res = MzTreeGuides.buildBranchShaders(
+            branchBounds: const Rect.fromLTWH(0, 0, 120, 120),
+            highlight: MzTreeGuideHighlight(
+              direction: dir,
+              glowGradient: linearGlow,
+            ),
+            glowProgress: 0.4,
+            anchorRatio: 0.5,
+            axis: axis,
+            baseColor: _blue,
+          );
+          expect(res.glowShader, isNotNull);
+          res.glowShader!.dispose();
+          res.activeShader?.dispose();
+        }
+        // Non-linear glowGradient + empty bounds guard.
+        final rad = MzTreeGuides.buildBranchShaders(
+          branchBounds: const Rect.fromLTWH(0, 0, 100, 100),
+          highlight: const MzTreeGuideHighlight(glowGradient: radialGlow),
+          glowProgress: 0.5,
+          anchorRatio: 0.5,
+          axis: axis,
+          baseColor: _blue,
+        );
+        expect(rad.glowShader, isNotNull);
+        rad.glowShader!.dispose();
+        rad.activeShader?.dispose();
+      }
+      // Zero-extent bounds triggers _BranchPulseTransform span <= 0 guard.
+      final emptyRes = MzTreeGuides.buildBranchShaders(
+        branchBounds: Rect.zero,
+        highlight: const MzTreeGuideHighlight(glowGradient: linearGlow),
+        glowProgress: 0.5,
+        anchorRatio: 0.5,
+        axis: Axis.vertical,
+        baseColor: _blue,
+      );
+      emptyRes.glowShader?.dispose();
+      emptyRes.activeShader?.dispose();
+
+      // 3. Direct paintRowWithScratch exercising:
+      // - sharp dashed & solid elbows (non-last & last sibling) with glow
+      // - horizontal sharp & rounded elbows + horizontal outer halo
+      // - outer halo (blurRadius > 0, glowWidth > strokeWidth) on solid,
+      //   dashed, rounded & thread
+      // - custom glowGradient shader on thread, dashed & solid
+      // - beam fade-out tail (glowProgress = 0.96)
+      // - effectBuilder in childToParent & bidirectional directions
+      // - zero-length segment degenerate dash guard (connectorLength: 0)
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      final linePaint = Paint();
+      final glowPaint = Paint();
+      final scratch = Path();
+
+      void paintSample({
+        required MzTreeGuides guides,
+        required MzTreeItemInfo info,
+        MzTreeItemInfo? nextInfo,
+        Axis axis = Axis.vertical,
+        double glowProgress = 0.5,
+        int bits = 3,
+        Shader? glowShader,
+      }) {
+        final rect = axis == Axis.vertical
+            ? const Rect.fromLTWH(0, 40, 200, 40)
+            : const Rect.fromLTWH(40, 0, 40, 200);
+        final details = MzTreeGuideDetails(
+          index: 1,
+          info: info,
+          itemRect: rect,
+          gutterRect: rect,
+          guides: guides,
+          nextGap: 8,
+          nextInfo: nextInfo,
+          glowProgress: glowProgress,
+          glowDirection: guides.highlight?.direction,
+          isActive: true,
+          isBranchActive: true,
+          axis: axis,
+          branchRect: axis == Axis.vertical
+              ? const Rect.fromLTWH(0, 0, 200, 160)
+              : const Rect.fromLTWH(0, 0, 160, 200),
+          gradientRect: rect,
+          highlightedLevelBits: bits,
+        );
+        guides.paintRowWithScratch(
+          canvas: canvas,
+          gutterRect: rect,
+          details: details,
+          linePaint: linePaint,
+          glowPaint: glowPaint,
+          scratchPath: scratch,
+          glowShader: glowShader,
+        );
+      }
+
+      const midChild = MzTreeItemInfo(depth: 2, ancestorLines: [true, true]);
+      const lastChild = MzTreeItemInfo(
+        depth: 2,
+        isLastSibling: true,
+        ancestorLines: [true, false],
+      );
+      const threadMid = MzTreeItemInfo(
+        connectsToPrevious: true,
+        connectsToNext: true,
+      );
+
+      // Sharp dashed (r == 0) + solid (r == 0) + rounded + thread with outer
+      // halo & glowGradient shader across both axes and beam fade-out tail.
+      final glowShader = linearGlow.createShader(
+        const Rect.fromLTWH(0, 0, 200, 160),
+      );
+      for (final styleGuides in [
+        const MzTreeGuides.dashed(
+          indent: 24,
+          highlight: MzTreeGuideHighlight(
+            glowColor: _blue,
+            glowWidth: 5,
+            blurRadius: 4,
+            effect: MzTreeGlowEffect.beam,
+          ),
+        ),
+        const MzTreeGuides.dashed(
+          indent: 24,
+          highlight: MzTreeGuideHighlight(
+            glowGradient: linearGlow,
+            glowWidth: 4,
+            blurRadius: 3,
+          ),
+        ),
+        const MzTreeGuides.solid(
+          indent: 24,
+          highlight: MzTreeGuideHighlight(
+            glowColor: _blue,
+            glowWidth: 5,
+            blurRadius: 4,
+            effect: MzTreeGlowEffect.beam,
+          ),
+        ),
+        const MzTreeGuides.solid(
+          indent: 24,
+          connectorLength: 0,
+          highlight: MzTreeGuideHighlight(glowGradient: linearGlow),
+        ),
+        const MzTreeGuides.rounded(
+          indent: 24,
+          highlight: MzTreeGuideHighlight(
+            glowColor: _blue,
+            glowWidth: 5,
+            blurRadius: 4,
+          ),
+        ),
+        const MzTreeGuides.thread(
+          indent: 24,
+          highlight: MzTreeGuideHighlight(
+            glowColor: _blue,
+            glowWidth: 5,
+            blurRadius: 4,
+          ),
+        ),
+        const MzTreeGuides.thread(
+          indent: 24,
+          highlight: MzTreeGuideHighlight(glowGradient: linearGlow),
+        ),
+      ]) {
+        final isThread = styleGuides.style == MzTreeGuideStyle.thread;
+        final shader = styleGuides.highlight?.glowGradient != null
+            ? glowShader
+            : null;
+        for (final axis in Axis.values) {
+          paintSample(
+            guides: styleGuides,
+            info: isThread ? threadMid : midChild,
+            nextInfo: isThread ? threadMid : lastChild,
+            axis: axis,
+            glowProgress: 0.96,
+            glowShader: shader,
+          );
+          paintSample(
+            guides: styleGuides,
+            info: isThread ? threadMid : lastChild,
+            axis: axis,
+            glowProgress: 0.45,
+            glowShader: shader,
+          );
+        }
+      }
+      // Horizontal non-highlighted sharp & rounded elbows + zero-length dash,
+      // plus rounded/dashed-rounded with clamped r == 0 (connectorLength: 0)
+      // and dashed-rounded lastChild with traveling glow.
+      paintSample(
+        guides: const MzTreeGuides.solid(indent: 24),
+        info: lastChild,
+        axis: Axis.horizontal,
+        bits: 0,
+      );
+      paintSample(
+        guides: const MzTreeGuides.rounded(indent: 24),
+        info: lastChild,
+        axis: Axis.horizontal,
+        bits: 0,
+      );
+      paintSample(
+        guides: const MzTreeGuides.rounded(indent: 24, cornerRadius: 0),
+        info: lastChild,
+        axis: Axis.horizontal,
+        bits: 0,
+      );
+      paintSample(
+        guides: const MzTreeGuides.dashed(indent: 24, connectorLength: 0),
+        info: lastChild,
+        bits: 0,
+      );
+      for (final clamped in [
+        const MzTreeGuides.rounded(
+          indent: 24,
+          cornerRadius: 0,
+          highlight: MzTreeGuideHighlight(glowColor: _blue),
+        ),
+        const MzTreeGuides.dashed(
+          indent: 24,
+          cornerRadius: 6,
+          connectorLength: 0,
+          highlight: MzTreeGuideHighlight(glowColor: _blue),
+        ),
+        const MzTreeGuides.dashed(
+          indent: 24,
+          cornerRadius: 6,
+          highlight: MzTreeGuideHighlight(glowColor: _blue),
+        ),
+      ]) {
+        paintSample(guides: clamped, info: midChild);
+        paintSample(guides: clamped, info: lastChild);
+      }
+
+      // effectBuilder in childToParent & bidirectional directions.
+      for (final dir in [
+        MzTreeGlowDirection.childToParent,
+        MzTreeGlowDirection.bidirectional,
+      ]) {
+        paintSample(
+          guides: MzTreeGuides.solid(
+            indent: 24,
+            highlight: MzTreeGuideHighlight(
+              direction: dir,
+              effectBuilder: (pos, progress) =>
+                  _blue.withValues(alpha: 1 - (pos - progress).abs()),
+            ),
+          ),
+          info: midChild,
+        );
+      }
+
+      glowShader.dispose();
+      recorder.endRecording().dispose();
+    });
   });
 }
 
