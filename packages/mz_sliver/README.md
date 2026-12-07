@@ -67,6 +67,12 @@
       <code>revealIndex</code>, <code>ensureVisible</code>, <code>visibleRange</code>, <code>scrollAnchoring</code>, roving <kbd>Tab</kbd> stops, and 4-axis <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> traversal across vertical, horizontal, RTL, and reversed scroll views.
     </td>
   </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <strong>🌿 Zero-Widget Tree &amp; Thread Guides</strong><br />
+      Paint-only <code>MzTreeGuides</code> (<code>.solid</code>, <code>.dashed</code>, <code>.rounded</code>, clickable <code>.rail</code>, avatar-center <code>.thread</code> across spacing gaps, or custom <code>MzTreeGuidePainter</code>) with gradient shaders, O(1) gutter hit-testing (<code>onGuideTap</code> / <code>onGuideHover</code>), <code>repaint</code> hooks, and bidirectional branch glow animations at 120 FPS with zero extra widgets.
+    </td>
+  </tr>
 </table>
 
 ## Showcase
@@ -274,6 +280,7 @@ MzSliver.builder(
 | **Sliver & Delegation** | `MzSliver`, `MzSliver.builder`, `MzSliver.list`, `MzSliverState`, `MzSliverChildBuilderDelegate`, `MzSliverChildListDelegate`, `MzSliverIndex`, `MzSliverItemKind` |
 | **Layouts** | `MzListLayout`, `MzGridLayout`, `MzMasonryLayout`, `MzSliverLayout`, `MzItemLayoutSink`, `MzSliverPaintContext`, `MzSliverDivider` |
 | **Pinning & Sections** | `MzSliverPinning`, `MzPinRelease`, `MzSliverGroup`, `MzSliverHeader`, `MzSliverFooter`, `MzSectionDecoration`, `MzSectionSpacing`, `MzSectionBackground` |
+| **Tree & Thread Guides** | `MzTreeGuides`, `MzTreeItemInfo`, `MzTreeGuideStyle`, `MzTreeGuideHighlight`, `MzTreeGlowDirection`, `MzTreeGuidePaintOrder`, `MzTreeGuideDetails`, `MzTreeGuidePainter` |
 | **Drag Reorder** | `MzReorderConfig`, `MzReorderDrop`, `MzDragHandle`, `MzProxyDecorators`, `MzDropIndicator`, `MzIndexRange`, `MzDragSourceMode` |
 | **Navigation, Focus & Perf** | `MzSliverFocus`, `MzMountPacing`, `MzSliverItemReuse`, `MzExtentEasing`, `revealIndex`, `ensureVisible`, `scrollAnchoring` |
 
@@ -292,7 +299,7 @@ cd example && flutter run -d chrome
 | **Basics** | Playground, List layout, Row API |
 | **Layouts** | Grid, Masonry, Custom layout, Layout swap & FLIP transition |
 | **Sections & Cards** | Pinned headers & footers, Sibling slivers, Dividers, Section backgrounds |
-| **Data & Index** | Indexed data & revisions, Index edits & compile, Tree |
+| **Data & Index** | Indexed data & revisions, Index edits & compile, Tree, Tree & thread guides |
 | **Reorder** | List reorder, Grid & masonry reorder |
 | **Navigation & Focus** | Reveal & scroll to item, Focus traversal, Feed & scroll anchoring |
 | **Performance & Platform** | Heavy rows & mount pacing, 100k rows, Keep-alive, RTL, Accessibility, Theming |
@@ -305,7 +312,7 @@ See [`example/FEATURES.md`](example/FEATURES.md) for the full feature-to-page ma
 
 | Skill | Covers |
 | --- | --- |
-| **`mz-sliver-lazy-layouts`** | Layouts, pinning, section cards, drag reorder, 120 FPS scaling, focus, and all 67 public exports |
+| **`mz-sliver-lazy-layouts`** | Layouts, pinning, section cards, tree/thread guides, drag reorder, 120 FPS scaling, focus, and all 78 public exports |
 | **`mz-sliver-custom-layouts`** | Authoring custom `MzSliverLayout` subclasses (invariants, RTL/axis resolution, reorder preview, painting, testing) |
 
 ```sh

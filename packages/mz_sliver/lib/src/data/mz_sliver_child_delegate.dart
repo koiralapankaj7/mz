@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_sliver/src/data/mz_sliver_index.dart';
 import 'package:mz_sliver/src/data/mz_sliver_item_kind.dart';
 import 'package:mz_sliver/src/widgets/sliver.dart';
+import 'package:mz_sliver/src/widgets/tree_guides.dart';
 
 /// Supplies the items of an `MzSliver`, like Flutter's
 /// [SliverChildDelegate]: how many there are, what each builds, and each
@@ -110,7 +111,12 @@ abstract class MzSliverChildDelegate {
   /// built widget instead, so Flutter skips its subtree. Change the
   /// revision whenever anything the item's widget depends on changes,
   /// except inherited widgets, whose changes still rebuild it.
+  /// Returns the content revision of item [index], or `null` when untracked.
   Object? revisionOf(int index) => null;
+
+  /// Returns optional tree or conversation-thread metadata for item [index]
+  /// used to paint [MzSliver.treeGuides]. Returns `null` by default.
+  MzTreeItemInfo? treeInfoOf(int index) => null;
 
   /// A token that promises the item structure did not change: a non-null
   /// version `==` to the previous delegate's says the kinds, the declared
@@ -238,6 +244,7 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
     this.itemSectionEndBuilder,
     this.findChildIndexCallback,
     this.revisionBuilder,
+    this.treeInfoBuilder,
     this.dataVersion,
   }) : assert(childCount >= 0, 'childCount must be >= 0'),
        assert(
@@ -278,6 +285,9 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
 
   /// The content revision of each item; see [revisionOf].
   final Object? Function(int index)? revisionBuilder;
+
+  /// Optional per-index tree/thread metadata for [MzSliver.treeGuides].
+  final MzTreeItemInfoBuilder? treeInfoBuilder;
 
   @override
   final Object? dataVersion;
@@ -328,6 +338,9 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
 
   @override
   Object? revisionOf(int index) => revisionBuilder?.call(index);
+
+  @override
+  MzTreeItemInfo? treeInfoOf(int index) => treeInfoBuilder?.call(index);
 
   /// Rules 1 to 3 of [MzSliverChildDelegate.structureChanged], then rule 4:
   /// whether the kinds or extents are given another way. That is another

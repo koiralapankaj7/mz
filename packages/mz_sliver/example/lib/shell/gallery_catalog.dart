@@ -2,6 +2,7 @@ import 'package:mz_sliver_example/pages/basics/item_api_page.dart';
 import 'package:mz_sliver_example/pages/basics/list_layout_page.dart';
 import 'package:mz_sliver_example/pages/basics/playground_page.dart';
 import 'package:mz_sliver_example/pages/data/indexed_data_page.dart';
+import 'package:mz_sliver_example/pages/data/tree_guides_page.dart';
 import 'package:mz_sliver_example/pages/data/tree_page.dart';
 import 'package:mz_sliver_example/pages/decoration/dividers_page.dart';
 import 'package:mz_sliver_example/pages/decoration/section_background_page.dart';
@@ -175,6 +176,22 @@ final List<GalleryPageSpec> galleryPages = [
     summary: 'Expand / collapse edits, drop into folders, reveal',
     keywords: const ['onReorder', 'allowDropInto', 'tree'],
     builder: (_) => const TreePage(),
+  ),
+  GalleryPageSpec(
+    id: 'tree-guides',
+    area: GalleryArea.data,
+    title: 'Tree & thread guides',
+    summary: 'Paint-only tree, Reddit rails, X threads, custom Canvas & glow',
+    keywords: const [
+      'MzTreeGuides',
+      'MzTreeItemInfo',
+      'MzTreeGuideHighlight',
+      'MzTreeGuidePainter',
+      'onGuideTap',
+      'onGuideHover',
+      'repaint',
+    ],
+    builder: (_) => const TreeGuidesPage(),
   ),
   GalleryPageSpec(
     id: 'reveal',

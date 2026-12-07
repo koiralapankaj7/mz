@@ -17,6 +17,7 @@ import 'package:mz_sliver/src/render/render_parent_data.dart';
 import 'package:mz_sliver/src/reorder/paint_state.dart';
 import 'package:mz_sliver/src/reorder/types.dart';
 import 'package:mz_sliver/src/widgets/section_decoration.dart';
+import 'package:mz_sliver/src/widgets/tree_guides.dart';
 
 /// Painting of a [RenderMzSliver]: section backgrounds and decorations,
 /// skeletons, rows, dividers, pinned items, the rows' clip at pinned edges,
@@ -475,7 +476,20 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     (RRect, Clip)? corner, {
     bool pinned = false,
   }) {
-    if (corner == null) return _paintChild(context, offset, child);
+    void paintItem(PaintingContext ctx, Offset off) {
+      final guides = pinned ? treeGuidesController : null;
+      if (guides != null &&
+          guides.guides.paintOrder == MzTreeGuidePaintOrder.behindItems) {
+        guides.paintPinnedChild(ctx.canvas, off, child);
+      }
+      _paintChild(ctx, off, child);
+      if (guides != null &&
+          guides.guides.paintOrder == MzTreeGuidePaintOrder.aboveItems) {
+        guides.paintPinnedChild(ctx.canvas, off, child);
+      }
+    }
+
+    if (corner == null) return paintItem(context, offset);
     final (rrect, clip) = corner;
     if (rrect.isEmpty) return;
     final pool = pinned ? _pinnedCornerClipLayers : _cornerClipLayers;
@@ -488,7 +502,7 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
       offset,
       rrect.outerRect,
       rrect,
-      (ctx, off) => _paintChild(ctx, off, child),
+      paintItem,
       clipBehavior: clip,
       oldLayer: handle.layer,
     );
@@ -589,6 +603,17 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     _SectionPaint? sections,
   ) {
     sections?.paintBackgrounds(context.canvas, offset, pinned: false);
+    final guides = treeGuidesController;
+    final clipStart = _paintOverlap;
+    if (guides != null &&
+        guides.guides.paintOrder == MzTreeGuidePaintOrder.behindItems) {
+      guides.paintVisibleUnpinned(
+        context.canvas,
+        offset,
+        clipStart: clipStart,
+        clipEnd: _extent,
+      );
+    }
     if (skeleton case final s?) {
       _paintSkeletons(context.canvas, offset, s, sections);
     }
@@ -597,7 +622,6 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     final hasClips = sections != null && sections.hasCornerClips;
     final isVertical = constraints.axis == .vertical;
     final scroll = constraints.scrollOffset;
-    final clipStart = _paintOverlap;
     final transition = transitionActive;
     final batch = _rectClipBatch..clear();
     Rect? batchRect;
@@ -639,6 +663,15 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
       _paintWithCorner(context, offset, child, corner);
     }
     flush();
+    if (guides != null &&
+        guides.guides.paintOrder == MzTreeGuidePaintOrder.aboveItems) {
+      guides.paintVisibleUnpinned(
+        context.canvas,
+        offset,
+        clipStart: clipStart,
+        clipEnd: _extent,
+      );
+    }
     _rows = (context: context, offset: offset);
     _paintedPopulated = false;
     try {

@@ -106,6 +106,14 @@ enum GateScene {
   /// A four-column [MzMasonryLayout] with varied declared tile extents,
   /// scrolled 40 px per frame.
   masonry,
+
+  /// 10,000 tree rows with zero-widget [MzTreeGuides.solid] lines and
+  /// [MzListLayout.spacing] gaps, scrolled 40 px per frame.
+  treeGuides,
+
+  /// 10,000 tree rows with active directional branch glow animating purely
+  /// on paint while scrolling 40 px per frame.
+  treeGuidesGlow,
 }
 
 const double _rowExtent = 48;
@@ -114,6 +122,12 @@ const int _sectionRows = 50;
 
 /// The width of the [GateScene.gridResize] scene.
 final _width = ValueNotifier<double>(1280);
+
+/// Active branch index for [GateScene.treeGuidesGlow]: null during mount so
+/// mount-settle measures real mount cost rather than 60 frames of repeating
+/// glow, then activated on the first scroll step so every warmup and measured
+/// frame animates the directional glow live.
+final _glowActiveIndex = ValueNotifier<int?>(null);
 
 /// The data version of the expand and collapse scenes.
 final _version = ValueNotifier<int>(0);
@@ -193,6 +207,7 @@ Future<Map<String, Object?>> _run(
   final binding = SchedulerBinding.instance;
   final controller = ScrollController();
   _collapsed = false;
+  _glowActiveIndex.value = null;
   final timings = <FrameTiming>[];
   void collect(List<FrameTiming> batch) => timings.addAll(batch);
   binding.addTimingsCallback(collect);
@@ -243,7 +258,13 @@ Future<Map<String, Object?>> _run(
           GateScene.grid ||
           GateScene.sectionDecoration ||
           GateScene.sectionSpacing ||
-          GateScene.masonry:
+          GateScene.masonry ||
+          GateScene.treeGuides:
+        position.jumpTo(position.pixels + _step);
+      case GateScene.treeGuidesGlow:
+        if (_glowActiveIndex.value == null && rows > 0) {
+          _glowActiveIndex.value = math.min(5002, rows - 1);
+        }
         position.jumpTo(position.pixels + _step);
       case GateScene.jump:
         if (frame % 16 < 8) {
@@ -416,6 +437,8 @@ Widget _scene(
       expand;
   final grid = scene == GateScene.grid || scene == GateScene.gridResize;
   final masonry = scene == GateScene.masonry;
+  final hasTreeGuides =
+      scene == GateScene.treeGuides || scene == GateScene.treeGuidesGlow;
   if (flutter && expand) {
     list = ValueListenableBuilder<int>(
       valueListenable: _version,
@@ -463,7 +486,7 @@ Widget _scene(
       ),
     );
   } else {
-    list = MzSliver.builder(
+    Widget buildSliver(int? glowActiveIndex) => MzSliver.builder(
       itemCount: rows,
       itemExtent: masonry ? null : _rowExtent,
       itemExtentBuilder: masonry ? _masonryExtent : null,
@@ -471,6 +494,7 @@ Widget _scene(
       // The README's grouped shape: the list reads the rows it shows and
       // their section starts, not every row up front.
       itemSectionBuilder: grouped ? _sectionOf : null,
+      treeInfoBuilder: hasTreeGuides ? _treeGuideInfoOf : null,
       // The scene's rows never change: a rebuild reads only those shown.
       dataVersion: (scene, rows),
       layout: grid
@@ -482,7 +506,26 @@ Widget _scene(
               crossAxisSpacing: 8,
               estimatedItemExtent: _rowExtent * 2,
             )
-          : const MzListLayout(),
+          : MzListLayout(spacing: hasTreeGuides ? 4 : 0),
+      treeGuides: switch (scene) {
+        GateScene.treeGuides => const MzTreeGuides.solid(
+          color: Color(0xFF94A3B8),
+          indent: 20,
+        ),
+        GateScene.treeGuidesGlow => MzTreeGuides.solid(
+          color: const Color(0xFF94A3B8),
+          activeColor: const Color(0xFF2563EB),
+          indent: 20,
+          activeIndex: glowActiveIndex,
+          highlight: const MzTreeGuideHighlight(
+            direction: MzTreeGlowDirection.bidirectional,
+            color: Color(0xFF2563EB),
+            glowColor: Color(0x8838BDF8),
+            blurRadius: 5,
+          ),
+        ),
+        _ => null,
+      },
       sectionDecoration: scene == GateScene.sectionDecoration
           ? const MzSectionDecoration.builder(_sectionCardDecoration)
           : null,
@@ -495,6 +538,12 @@ Widget _scene(
         height: masonry ? _masonryExtent(index) : _rowExtent,
       ),
     );
+    list = scene == GateScene.treeGuidesGlow
+        ? ValueListenableBuilder<int?>(
+            valueListenable: _glowActiveIndex,
+            builder: (context, activeIndex, _) => buildSliver(activeIndex),
+          )
+        : buildSliver(null);
   }
   Widget body = CustomScrollView(controller: controller, slivers: [list]);
   if (scene == GateScene.gridResize) {
@@ -681,6 +730,27 @@ MzSliverItemKind _groupedKind(int index) => index % 1000 == 0
     : index % _sectionRows == 0
     ? const MzSliverItemKind.header(level: 1)
     : MzSliverItemKind.item;
+
+MzTreeItemInfo _treeGuideInfoOf(int index) {
+  final mod = index % 6;
+  return switch (mod) {
+    0 => const MzTreeItemInfo(hasChildren: true, expanded: true),
+    1 => const MzTreeItemInfo(
+      depth: 1,
+      hasChildren: true,
+      expanded: true,
+      ancestorLines: [true],
+    ),
+    2 => const MzTreeItemInfo(depth: 2, ancestorLines: [true, true]),
+    3 => const MzTreeItemInfo(
+      depth: 2,
+      isLastSibling: true,
+      ancestorLines: [true, false],
+    ),
+    4 => const MzTreeItemInfo(depth: 1, ancestorLines: [true]),
+    _ => const MzTreeItemInfo(depth: 1, isLastSibling: true),
+  };
+}
 
 /// Whether the rows are one colored box each (an `@light` scene).
 var _light = false;

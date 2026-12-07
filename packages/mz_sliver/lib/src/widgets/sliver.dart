@@ -18,6 +18,7 @@ import 'package:mz_sliver/src/widgets/mount_pacing.dart';
 import 'package:mz_sliver/src/widgets/mz_sliver_element.dart';
 import 'package:mz_sliver/src/widgets/row_keeper.dart';
 import 'package:mz_sliver/src/widgets/section_decoration.dart';
+import 'package:mz_sliver/src/widgets/tree_guides.dart';
 
 // ============================================================================
 // MzSliver — public widget surface
@@ -103,6 +104,7 @@ class MzSliver extends StatefulWidget {
     this.pacing,
     this.itemReuse,
     this.extentEasing,
+    this.treeGuides,
   }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0');
 
   /// Creates a sliver list of [itemCount] items built on demand by
@@ -144,6 +146,7 @@ class MzSliver extends StatefulWidget {
     int? Function(int index)? itemSectionEndBuilder,
     ChildIndexGetter? findChildIndexCallback,
     Object? Function(int index)? revisionBuilder,
+    MzTreeItemInfoBuilder? treeInfoBuilder,
     Object? dataVersion,
     this.layout = const MzListLayout(),
     this.addRepaintBoundaries = true,
@@ -163,6 +166,7 @@ class MzSliver extends StatefulWidget {
     this.pacing,
     this.itemReuse,
     this.extentEasing,
+    this.treeGuides,
   }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0'),
        delegate = MzSliverChildBuilderDelegate(
          childCount: itemCount,
@@ -174,6 +178,7 @@ class MzSliver extends StatefulWidget {
          itemSectionEndBuilder: itemSectionEndBuilder,
          findChildIndexCallback: findChildIndexCallback,
          revisionBuilder: revisionBuilder,
+         treeInfoBuilder: treeInfoBuilder,
          dataVersion: dataVersion,
        );
 
@@ -205,6 +210,7 @@ class MzSliver extends StatefulWidget {
     this.pacing,
     this.itemReuse,
     this.extentEasing,
+    this.treeGuides,
   }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0'),
        delegate = MzSliverChildListDelegate(children);
 
@@ -423,6 +429,12 @@ class MzSliver extends StatefulWidget {
   /// Defaults to null: the list reports its estimated extent as it
   /// changes, and no easing code runs.
   final MzExtentEasing? extentEasing;
+
+  /// Paint-only configuration for tree and conversation-thread connector
+  /// lines rendered directly onto the sliver canvas; see [MzTreeGuides].
+  ///
+  /// Defaults to null (zero widgets, zero overhead).
+  final MzTreeGuides? treeGuides;
 
   /// The index of the item of the nearest [MzSliver] that holds
   /// [context], as the list last placed it: after a data update and before

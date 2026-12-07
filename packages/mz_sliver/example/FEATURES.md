@@ -93,6 +93,13 @@ on small data.
 - [x] Text scale → global toolbar, `accessibility`
 - [x] Semantics (`IndexedSemantics`, reorder announcements, reorder without dragging) → `accessibility`
 
+## Tree and thread guides
+
+- [x] `MzTreeGuides` presets (`solid`, `dashed`, `rounded`, `rail`, `thread`) & `MzTreeItemInfo` → `tree-guides`
+- [x] Zero-widget O(1) guide interaction (`onGuideTap`, `onGuideHover`) & `repaint: Listenable` hook → `tree-guides`
+- [x] Gradients, hover/active states, directional glow (`parentToChild`, `childToParent`, `bidirectional`) → `tree-guides`
+- [x] `MzTreeGuidePainter` custom Canvas escape hatch & `MzTreeGuideDetails` → `tree-guides`
+
 ## All-in-one playground & original lab
 
 - [x] Combined interactive feature playground (list/grid/masonry swap, nested collapsible pinned headers & footers, section decorations & spacing, spring-loaded hover expand, section drag, horizontal/reverse/RTL, scroll anchoring, reveal, focus traversal, mount pacing) → `playground`

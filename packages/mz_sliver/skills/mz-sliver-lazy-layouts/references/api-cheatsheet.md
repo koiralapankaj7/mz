@@ -1,6 +1,6 @@
 # API Cheatsheet (`package:mz_sliver/mz_sliver.dart`)
 
-Complete alphabetized surface for all **67 exported symbols** of
+Complete alphabetized surface for all **78 exported symbols** of
 `package:mz_sliver/mz_sliver.dart` (exact constructors, parameters, defaults,
 methods, enums, typedefs, and debug hooks).
 
@@ -17,8 +17,8 @@ Topic guides:
 
 ### `MzSliver` (`StatefulWidget`)
 
-- `const MzSliver({Key? key, required MzSliverChildDelegate delegate, MzSliverLayout layout = const MzListLayout(), bool addRepaintBoundaries = true, bool addAutomaticKeepAlives = true, bool addSemanticIndexes = true, bool addTickerModes = false, int semanticIndexOffset = 0, int? Function(Widget, int)? semanticIndexCallback, MzSliverFocus focus = const MzSliverFocus(), MzSliverPinning pinning = const MzSliverPinning(), bool scrollAnchoring = false, AnimationStyle? layoutTransition, MzSectionDecoration? sectionDecoration, MzSectionSpacing? sectionSpacing, MzSliverSkeleton? skeleton, MzReorderConfig? reorder, MzMountPacing? pacing, MzSliverItemReuse? itemReuse, MzExtentEasing? extentEasing})`
-- `MzSliver.builder({Key? key, required int itemCount, required Widget Function(BuildContext, int) itemBuilder, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, int? Function(int)? itemSectionBuilder, int? Function(int)? itemSectionEndBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion, ...same layout/option params as default constructor})`
+- `const MzSliver({Key? key, required MzSliverChildDelegate delegate, MzSliverLayout layout = const MzListLayout(), bool addRepaintBoundaries = true, bool addAutomaticKeepAlives = true, bool addSemanticIndexes = true, bool addTickerModes = false, int semanticIndexOffset = 0, int? Function(Widget, int)? semanticIndexCallback, MzSliverFocus focus = const MzSliverFocus(), MzSliverPinning pinning = const MzSliverPinning(), bool scrollAnchoring = false, AnimationStyle? layoutTransition, MzSectionDecoration? sectionDecoration, MzSectionSpacing? sectionSpacing, MzTreeGuides? treeGuides, MzSliverSkeleton? skeleton, MzReorderConfig? reorder, MzMountPacing? pacing, MzSliverItemReuse? itemReuse, MzExtentEasing? extentEasing})`
+- `MzSliver.builder({Key? key, required int itemCount, required Widget Function(BuildContext, int) itemBuilder, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, int? Function(int)? itemSectionBuilder, int? Function(int)? itemSectionEndBuilder, MzTreeItemInfo? Function(int)? treeInfoBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion, ...same layout/option params as default constructor})`
 - `MzSliver.list({Key? key, required List<Widget> children, ...same layout/option params as default constructor})`
 - Static lookups (work inside row subtrees and lifted drag overlay proxies):
   - `static MzSliverState of(BuildContext context)`
@@ -62,11 +62,11 @@ Topic guides:
 
 - `const MzSliverChildDelegate()`
 - Required overrides: `int get childCount`, `Widget build(BuildContext context, int index)`
-- Optional overrides: `MzSliverItemKind kindOf(int index)`, `double? get itemExtent`, `double? extentOf(int index)`, `int? sectionOf(int index)`, `int? sectionEndOf(int index)`, `bool get tellsSections`, `bool get uniformItems`, `int? Function(Key)? get findChildIndexCallback`, `int? findIndexByKey(Key key)`, `Object? revisionOf(int index)`, `Object? get dataVersion`, `bool structureChanged(MzSliverChildDelegate oldDelegate)`
+- Optional overrides: `MzSliverItemKind kindOf(int index)`, `double? get itemExtent`, `double? extentOf(int index)`, `int? sectionOf(int index)`, `int? sectionEndOf(int index)`, `MzTreeItemInfo? treeInfoOf(int index)`, `bool get tellsSections`, `bool get uniformItems`, `int? Function(Key)? get findChildIndexCallback`, `int? findIndexByKey(Key key)`, `Object? revisionOf(int index)`, `Object? get dataVersion`, `bool structureChanged(MzSliverChildDelegate oldDelegate)`
 
 ### `MzSliverChildBuilderDelegate` (`extends MzSliverChildDelegate`)
 
-- `const MzSliverChildBuilderDelegate({required Widget Function(BuildContext, int) builder, required int childCount, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, int? Function(int)? itemSectionBuilder, int? Function(int)? itemSectionEndBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion})`
+- `const MzSliverChildBuilderDelegate({required Widget Function(BuildContext, int) builder, required int childCount, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, int? Function(int)? itemSectionBuilder, int? Function(int)? itemSectionEndBuilder, MzTreeItemInfo? Function(int)? treeInfoBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion})`
 
 ### `MzSliverChildListDelegate` (`extends MzSliverChildDelegate`)
 
@@ -328,3 +328,46 @@ Topic guides:
 - `MzSliverCounters? debugMzSliverCounters` (get/set; zero cost when `null`, reset to `null` in test `tearDown`)
 - `int Function()? debugMzSliverMountClock` (get/set; deterministic microsecond clock override for mount-budget tests)
 - `bool debugAssertAllMzSliverVarsUnset(String reason)` (throws `FlutterError` in debug builds if either debug hook is non-null)
+
+---
+
+## Tree & Thread Guides (11)
+
+### `MzTreeGuideStyle` (`enum`)
+
+- Values: `solid`, `dashed`, `rounded`, `rail`, `thread`
+
+### `MzTreeGlowDirection` (`enum`)
+
+- Values: `parentToChild`, `childToParent`, `bidirectional`
+
+### `MzTreeGuidePaintOrder` (`enum`)
+
+- Values: `behindItems`, `aboveItems`
+
+### `MzTreeItemInfo` (`with Diagnosticable`)
+
+- `const MzTreeItemInfo({required int depth, bool hasChildren = false, bool expanded = false, bool isLastSibling = false, List<bool>? ancestorLines, bool connectsToPrevious = false, bool connectsToNext = false})`
+- Methods: `bool hasAncestorLineAt(int level)`, `MzTreeItemInfo copyWith(...)`
+
+### `MzTreeGuideHighlight` (`with Diagnosticable`)
+
+- `const MzTreeGuideHighlight({MzTreeGlowDirection direction = MzTreeGlowDirection.parentToChild, Color? color, Gradient? gradient, double? strokeWidth, Color? glowColor, Gradient? glowGradient, double glowWidth = 6.0, double blurRadius = 6.0, Duration duration = const Duration(milliseconds: 900), Curve curve = Curves.easeInOut, bool repeat = true, bool traceOnHover = true, bool traceOnActive = true})`
+- Methods: `copyWith(...)`, `static MzTreeGuideHighlight? lerp(MzTreeGuideHighlight? a, MzTreeGuideHighlight? b, double t)`
+
+### `MzTreeGuideDetails` (`with Diagnosticable`)
+
+- `const MzTreeGuideDetails({required int index, required MzTreeItemInfo info, required Rect itemRect, required Rect gutterRect, MzTreeGuides guides = const MzTreeGuides(), int level = -1, double nextGap = 0.0, MzTreeItemInfo? previousInfo, MzTreeItemInfo? nextInfo, int? hoveredIndex, int? hoveredLevel, int? activeIndex, int? activeLevel, double glowProgress = 0.0, MzTreeGlowDirection? glowDirection, bool isHovered = false, bool isActive = false, bool isBranchHovered = false, bool isBranchActive = false, TextDirection textDirection = TextDirection.ltr, Axis axis = Axis.vertical, double indent = 24.0, double startIndent = 0.0, double? anchorX, double? anchorY, double anchorGap = 0.0, Rect? branchRect, int highlightedLevelBits = 0, bool isPinned = false})`
+
+### `MzTreeGuides` (`with Diagnosticable`)
+
+- Constructors: `MzTreeGuides(...)`, `MzTreeGuides.solid(...)`, `MzTreeGuides.dashed(...)`, `MzTreeGuides.rounded(...)`, `MzTreeGuides.rail(...)`, `MzTreeGuides.thread(...)`, `MzTreeGuides.custom({required MzTreeGuidePainter painter, ...})`
+- Key fields: `style`, `color`, `gradient`, `hoverColor`, `hoverGradient`, `activeColor`, `activeGradient`, `strokeWidth`, `hoverStrokeWidth`, `activeStrokeWidth`, `indent`, `startIndent`, `elbowRadius`, `dashLength`, `dashGap`, `anchorX`, `anchorY`, `anchorGap`, `hitSlop`, `paintOrder`, `spanSpacingGaps`, `connectToParentToggle`, `activeIndex`, `activeLevel`, `highlight`, `painter`, `repaint`, `onGuideTap`, `onGuideHover`
+- Methods: `copyWith(...)`, `static MzTreeGuides? lerp(MzTreeGuides? a, MzTreeGuides? b, double t)`, `static void paintDefault(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
+
+### Tree Guide Callback Typedefs (4)
+
+- `MzTreeInfoBuilder = MzTreeItemInfo? Function(int index)`
+- `MzTreeGuidePainter = void Function(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
+- `MzTreeGuideTapCallback = void Function(int index, int level)`
+- `MzTreeGuideHoverCallback = void Function(int? index, int? level)`

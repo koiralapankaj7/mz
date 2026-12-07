@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+- **Zero-widget paint-only tree & thread connector guides (`MzTreeGuides`)**:
+  - Added `MzTreeGuides` (`.solid`, `.dashed`, `.rounded`, `.rail`, `.thread`,
+    `.custom`), `MzTreeItemInfo`, `MzTreeInfoBuilder`, `MzTreeGuideStyle`,
+    `MzTreeGlowDirection`, `MzTreeGuidePaintOrder`, `MzTreeGuideHighlight`,
+    `MzTreeGuideDetails`, `MzTreeGuidePainter`, `MzTreeGuideTapCallback`, and
+    `MzTreeGuideHoverCallback`.
+  - Wired `treeGuides` and `treeInfoBuilder` into `MzSliver`, `MzSliver.builder`,
+    `MzSliverChildDelegate.treeInfoOf`, and `RenderMzSliver` with a zero-cost
+    fast path when `treeGuides == null`.
+  - Paints directly on `RenderMzSliver`'s canvas with zero extra widgets or
+    `RenderObject`s per row, seamlessly spanning `MzListLayout.spacing` and
+    `MzSectionSpacing` gaps, mirroring in RTL, and respecting pinned headers /
+    section card clips.
+  - Supports solid colors and `Gradient` shaders across resting, hovered, and
+    active states, O(1) gutter pointer hit-testing (`onGuideTap`,
+    `onGuideHover`), paint-only `Listenable? repaint` invalidation, and
+    directional (`parentToChild`, `childToParent`, `bidirectional`) paint-only
+    branch highlight/glow animations with zero widget rebuilds.
+  - Added an interactive `Tree & thread guides` gallery page and `treeGuides` /
+    `treeGuidesGlow` 120 FPS frame-gate benchmark scenes in `example/`.
+
 ## 0.1.0
 
 Initial release of `mz_sliver` (renamed from `mz_slivers`).

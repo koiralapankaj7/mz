@@ -1,0 +1,661 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mz_sliver/mz_sliver.dart';
+import 'package:mz_sliver/src/render/render_mz_sliver.dart';
+import 'package:mz_sliver/src/widgets/sliver.dart';
+
+import '../support/test_rows.dart';
+
+const _gray = Color(0xff888888);
+const _blue = Color(0xff2563eb);
+const _green = Color(0xff16a34a);
+
+Widget _treeApp({
+  required List<(String id, MzTreeItemInfo info, double height)> nodes,
+  MzTreeGuides? treeGuides,
+  MzSliverLayout layout = const MzListLayout(),
+  TextDirection direction = TextDirection.ltr,
+  void Function(int index)? onBuild,
+  ScrollController? controller,
+}) => Directionality(
+  textDirection: direction,
+  child: MediaQuery(
+    data: const MediaQueryData(size: Size(400, 600)),
+    child: Align(
+      alignment: Alignment.topLeft,
+      child: SizedBox(
+        width: 400,
+        height: 600,
+        child: CustomScrollView(
+          controller: controller,
+          slivers: [
+            MzSliver.builder(
+              itemCount: nodes.length,
+              itemExtentBuilder: (i) => nodes[i].$3,
+              treeInfoBuilder: (i) => nodes[i].$2,
+              treeGuides: treeGuides,
+              layout: layout,
+              itemBuilder: (context, index) {
+                onBuild?.call(index);
+                final (id, info, height) = nodes[index];
+                return SizedBox(
+                  key: ValueKey(id),
+                  height: height,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        start: 8.0 + info.depth * 24.0,
+                      ),
+                      child: Text(id),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  ),
+);
+
+RenderObject _sliverRender(WidgetTester tester) =>
+    tester.renderObject(find.byType(MzSliver));
+
+RenderMzSliver _rawSliverRender(WidgetTester tester) =>
+    tester.renderObject<RenderMzSliver>(find.byType(RawMzSliver));
+
+void main() {
+  group('MzTreeItemInfo', () {
+    test('defaults, ancestorLines helper, equality and diagnostics', () {
+      const a = MzTreeItemInfo(
+        depth: 2,
+        hasChildren: true,
+        expanded: true,
+        ancestorLines: [true, true],
+      );
+      const b = MzTreeItemInfo(
+        depth: 2,
+        hasChildren: true,
+        expanded: true,
+        ancestorLines: [true, true],
+      );
+      expect(a, equals(b));
+      expect(a.hashCode, equals(b.hashCode));
+      expect(a.hasAncestorLineAt(0), isTrue);
+      expect(a.hasAncestorLineAt(1), isTrue);
+      expect(a.hasAncestorLineAt(-1), isFalse);
+      expect(a.hasAncestorLineAt(2), isFalse);
+
+      final last = a.copyWith(isLastSibling: true, ancestorLines: [false]);
+      expect(last.hasAncestorLineAt(0), isFalse);
+      expect(last.hasAncestorLineAt(1), isFalse);
+      expect(last, isNot(equals(a)));
+
+      final builder = DiagnosticPropertiesBuilder();
+      a.debugFillProperties(builder);
+      expect(
+        builder.properties.map((p) => p.name),
+        containsAll(['depth', 'hasChildren', 'expanded', 'isLastSibling']),
+      );
+    });
+  });
+
+  group('MzTreeGuideHighlight', () {
+    test('copyWith, lerp, equality and diagnostics', () {
+      const a = MzTreeGuideHighlight(
+        color: Color(0xff000000),
+        glowColor: Color(0x44000000),
+        strokeWidth: 2,
+        glowWidth: 4,
+        blurRadius: 2,
+        duration: Duration(milliseconds: 600),
+      );
+      const b = MzTreeGuideHighlight(
+        direction: MzTreeGlowDirection.childToParent,
+        color: Color(0xffffffff),
+        glowColor: Color(0x88ffffff),
+        strokeWidth: 4,
+        glowWidth: 8,
+        blurRadius: 10,
+        duration: Duration(milliseconds: 1000),
+      );
+      final mid = MzTreeGuideHighlight.lerp(a, b, 0.5)!;
+      expect(mid.strokeWidth, closeTo(3.0, 1e-6));
+      expect(mid.glowWidth, closeTo(6.0, 1e-6));
+      expect(mid.blurRadius, closeTo(6.0, 1e-6));
+      expect(mid.color, equals(Color.lerp(a.color, b.color, 0.5)));
+      expect(mid.direction, MzTreeGlowDirection.childToParent);
+
+      final copy = a.copyWith(direction: MzTreeGlowDirection.bidirectional);
+      expect(copy.direction, MzTreeGlowDirection.bidirectional);
+      expect(copy, isNot(equals(a)));
+
+      final builder = DiagnosticPropertiesBuilder();
+      a.debugFillProperties(builder);
+      expect(
+        builder.properties.map((p) => p.name),
+        containsAll(['direction', 'glowWidth', 'blurRadius', 'duration']),
+      );
+    });
+  });
+
+  group('MzTreeGuides value semantics & geometry', () {
+    test('presets, lerp, copyWith, hitTestLevel LTR/RTL and diagnostics', () {
+      const solid = MzTreeGuides.solid(color: _gray, indent: 20);
+      const dashed = MzTreeGuides.dashed(color: _gray, dashLength: 5);
+      const rounded = MzTreeGuides.rounded(color: _gray, cornerRadius: 8);
+      const rail = MzTreeGuides.rail(color: _gray, railWidth: 3);
+      const thread = MzTreeGuides.thread(color: _blue);
+      void customPainter(Canvas c, Rect r, MzTreeGuideDetails d) {}
+      final custom = MzTreeGuides.custom(painter: customPainter);
+
+      expect(solid.style, MzTreeGuideStyle.solid);
+      expect(dashed.style, MzTreeGuideStyle.dashed);
+      expect(rounded.style, MzTreeGuideStyle.rounded);
+      expect(rail.style, MzTreeGuideStyle.rail);
+      expect(thread.style, MzTreeGuideStyle.thread);
+      expect(thread.anchorX, 28);
+      expect(custom.painter, same(customPainter));
+
+      final lerped = MzTreeGuides.lerp(solid, rounded, 0.5)!;
+      expect(lerped.indent, 22.0);
+      expect(lerped.cornerRadius, closeTo(4.0, 1e-6));
+
+      const ltrInfo = MzTreeItemInfo(depth: 2, ancestorLines: [true]);
+      const gutter = Rect.fromLTWH(0, 0, 400, 40);
+      expect(
+        solid.hitTestLevel(
+          localPosition: const Offset(10, 20),
+          gutterRect: gutter,
+          info: ltrInfo,
+        ),
+        0,
+      );
+      expect(
+        solid.hitTestLevel(
+          localPosition: const Offset(30, 20),
+          gutterRect: gutter,
+          info: ltrInfo,
+        ),
+        1,
+      );
+      expect(
+        solid.hitTestLevel(
+          localPosition: const Offset(80, 20),
+          gutterRect: gutter,
+          info: ltrInfo,
+        ),
+        isNull,
+      );
+
+      // RTL mirrors from right edge: [380..400) -> level 0, [360..380) -> 1.
+      expect(
+        solid.hitTestLevel(
+          localPosition: const Offset(390, 20),
+          gutterRect: gutter,
+          info: ltrInfo,
+          textDirection: TextDirection.rtl,
+        ),
+        0,
+      );
+      expect(
+        solid.hitTestLevel(
+          localPosition: const Offset(370, 20),
+          gutterRect: gutter,
+          info: ltrInfo,
+          textDirection: TextDirection.rtl,
+        ),
+        1,
+      );
+
+      final builder = DiagnosticPropertiesBuilder();
+      solid.debugFillProperties(builder);
+      expect(
+        builder.properties.map((p) => p.name),
+        containsAll(['style', 'indent', 'color', 'strokeWidth']),
+      );
+    });
+  });
+
+  group('MzSliver tree guides painting', () {
+    final sampleTree = <(String, MzTreeItemInfo, double)>[
+      ('root', const MzTreeItemInfo(hasChildren: true, expanded: true), 40),
+      (
+        'childA',
+        const MzTreeItemInfo(
+          depth: 1,
+          hasChildren: true,
+          expanded: true,
+          ancestorLines: [true],
+        ),
+        40,
+      ),
+      (
+        'leaf1',
+        const MzTreeItemInfo(
+          depth: 2,
+          isLastSibling: true,
+          ancestorLines: [true, false],
+        ),
+        40,
+      ),
+      ('childB', const MzTreeItemInfo(depth: 1, isLastSibling: true), 40),
+    ];
+
+    testWidgets(
+      'fast path when null reads zero treeInfoOf and paints zero guides',
+      (tester) async {
+        var infoReads = 0;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: CustomScrollView(
+              slivers: [
+                MzSliver.builder(
+                  itemCount: sampleTree.length,
+                  itemExtent: 40,
+                  treeInfoBuilder: (i) {
+                    infoReads++;
+                    return sampleTree[i].$2;
+                  },
+                  itemBuilder: (_, i) =>
+                      SizedBox(height: 40, child: Text(sampleTree[i].$1)),
+                ),
+              ],
+            ),
+          ),
+        );
+        expect(infoReads, 0);
+        expect(_sliverRender(tester), isNot(paints..line(color: _gray)));
+        expect(_sliverRender(tester), isNot(paints..path(color: _gray)));
+      },
+    );
+
+    testWidgets('solid style paints vertical trunk and elbow lines', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _treeApp(
+          nodes: sampleTree,
+          treeGuides: const MzTreeGuides.solid(color: _gray, indent: 24),
+        ),
+      );
+      // Level 0 at x=12, Level 1 at x=36; childA (40..80), leaf1 (80..120)
+      expect(
+        _sliverRender(tester),
+        paints
+          ..line(
+            p1: const Offset(12, 40),
+            p2: const Offset(12, 80),
+            color: _gray,
+          )
+          ..line(
+            p1: const Offset(12, 60),
+            p2: const Offset(24, 60),
+            color: _gray,
+          )
+          ..line(
+            p1: const Offset(12, 80),
+            p2: const Offset(12, 120),
+            color: _gray,
+          )
+          ..line(
+            p1: const Offset(36, 80),
+            p2: const Offset(36, 100),
+            color: _gray,
+          )
+          ..line(
+            p1: const Offset(36, 100),
+            p2: const Offset(48, 100),
+            color: _gray,
+          )
+          ..line(
+            p1: const Offset(12, 120),
+            p2: const Offset(12, 140),
+            color: _gray,
+          )
+          ..line(
+            p1: const Offset(12, 140),
+            p2: const Offset(24, 140),
+            color: _gray,
+          ),
+      );
+    });
+
+    testWidgets('dashed style paints segmented dashes cleanly', (tester) async {
+      await tester.pumpWidget(
+        _treeApp(
+          nodes: sampleTree,
+          treeGuides: const MzTreeGuides.dashed(
+            color: _gray,
+            indent: 24,
+            dashGap: 4,
+          ),
+        ),
+      );
+      // Dashed connector emits multiple small segments or a dashed Path.
+      expect(_sliverRender(tester), paints..path(color: _gray));
+    });
+
+    testWidgets('rounded style paints curved Bezier elbows', (tester) async {
+      await tester.pumpWidget(
+        _treeApp(
+          nodes: sampleTree,
+          treeGuides: const MzTreeGuides.rounded(color: _gray, indent: 24),
+        ),
+      );
+      expect(_sliverRender(tester), paints..path(color: _gray));
+    });
+
+    testWidgets(
+      'rail style spans continuous vertical bars across spacing gaps',
+      (tester) async {
+        await tester.pumpWidget(
+          _treeApp(
+            nodes: sampleTree,
+            layout: const MzListLayout(spacing: 8),
+            treeGuides: const MzTreeGuides.rail(
+              color: _gray,
+              indent: 24,
+              railWidth: 2,
+            ),
+          ),
+        );
+        // root 0..40, gap 40..48, childA 48..88, gap 88..96, leaf1 96..136,
+        // gap 136..144, childB 144..184.
+        // Rail level 0 continues across gaps 88..96 and 136..144!
+        expect(
+          _sliverRender(tester),
+          paints
+            ..line(
+              p1: const Offset(12, 48),
+              p2: const Offset(12, 96),
+              color: _gray,
+              strokeWidth: 2,
+            )
+            ..line(
+              p1: const Offset(12, 96),
+              p2: const Offset(12, 144),
+              color: _gray,
+              strokeWidth: 2,
+            ),
+        );
+      },
+    );
+
+    testWidgets(
+      'thread style connects avatar anchorX across variable heights and gaps',
+      (tester) async {
+        final threadNodes = <(String, MzTreeItemInfo, double)>[
+          ('t0', const MzTreeItemInfo(connectsToNext: true), 64),
+          (
+            't1',
+            const MzTreeItemInfo(
+              connectsToPrevious: true,
+              connectsToNext: true,
+            ),
+            92,
+          ),
+          ('t2', const MzTreeItemInfo(connectsToPrevious: true), 56),
+        ];
+        await tester.pumpWidget(
+          _treeApp(
+            nodes: threadNodes,
+            layout: const MzListLayout(spacing: 12),
+            treeGuides: const MzTreeGuides.thread(
+              color: _blue,
+              anchorY: 28,
+              anchorGap: 32, // skips [28-16..28+16] around avatar center
+            ),
+          ),
+        );
+        // t0: 0..64 -> bottom stem 44..64 + gap 64..76
+        // t1: 76..168 -> top 76..88 (104-16), bottom 120..168 + gap 168..180
+        // t2: 180..236 -> top stem 180..192 (208-16)
+        expect(
+          _sliverRender(tester),
+          paints
+            ..line(
+              p1: const Offset(28, 44),
+              p2: const Offset(28, 64),
+              color: _blue,
+              strokeWidth: 2,
+            )
+            ..line(
+              p1: const Offset(28, 64),
+              p2: const Offset(28, 76),
+              color: _blue,
+              strokeWidth: 2,
+            )
+            ..line(
+              p1: const Offset(28, 76),
+              p2: const Offset(28, 88),
+              color: _blue,
+              strokeWidth: 2,
+            )
+            ..line(
+              p1: const Offset(28, 120),
+              p2: const Offset(28, 168),
+              color: _blue,
+              strokeWidth: 2,
+            )
+            ..line(
+              p1: const Offset(28, 168),
+              p2: const Offset(28, 180),
+              color: _blue,
+              strokeWidth: 2,
+            )
+            ..line(
+              p1: const Offset(28, 180),
+              p2: const Offset(28, 192),
+              color: _blue,
+              strokeWidth: 2,
+            ),
+        );
+      },
+    );
+
+    testWidgets('RTL mirrors lines and elbows from right edge', (tester) async {
+      await tester.pumpWidget(
+        _treeApp(
+          nodes: sampleTree,
+          direction: TextDirection.rtl,
+          treeGuides: const MzTreeGuides.solid(color: _gray, indent: 24),
+        ),
+      );
+      // Width 400 -> Level 0 at 400 - 12 = 388, Level 1 at 400 - 36 = 364.
+      expect(
+        _sliverRender(tester),
+        paints
+          ..line(
+            p1: const Offset(388, 40),
+            p2: const Offset(388, 80),
+            color: _gray,
+          )
+          ..line(
+            p1: const Offset(388, 60),
+            p2: const Offset(376, 60),
+            color: _gray,
+          )
+          ..line(
+            p1: const Offset(388, 80),
+            p2: const Offset(388, 120),
+            color: _gray,
+          )
+          ..line(
+            p1: const Offset(364, 80),
+            p2: const Offset(364, 100),
+            color: _gray,
+          )
+          ..line(
+            p1: const Offset(364, 100),
+            p2: const Offset(352, 100),
+            color: _gray,
+          ),
+      );
+    });
+
+    testWidgets('custom Canvas painter receives exact gutterRect and details', (
+      tester,
+    ) async {
+      final recorded = <MzTreeGuideDetails>[];
+      await tester.pumpWidget(
+        _treeApp(
+          nodes: sampleTree,
+          layout: const MzListLayout(spacing: 6),
+          treeGuides: MzTreeGuides.custom(
+            indent: 20,
+            painter: (canvas, gutterRect, details) {
+              recorded.add(details);
+              canvas.drawCircle(
+                Offset(
+                  details.xForLevel(details.info.depth),
+                  gutterRect.center.dy,
+                ),
+                3,
+                Paint()..color = _green,
+              );
+            },
+          ),
+        ),
+      );
+      expect(recorded.length, sampleTree.length);
+      expect(recorded[1].index, 1);
+      expect(recorded[1].nextGap, 6);
+      expect(recorded[1].nextInfo, sampleTree[2].$2);
+      expect(_sliverRender(tester), paints..circle(color: _green, radius: 3));
+    });
+
+    testWidgets(
+      'repaint Listenable triggers paint-only without builds or layouts',
+      (tester) async {
+        final repaint = ValueNotifier<int>(0);
+        addTearDown(repaint.dispose);
+        var builds = 0;
+        var tickColor = _gray;
+
+        await tester.pumpWidget(
+          _treeApp(
+            nodes: sampleTree,
+            onBuild: (_) => builds++,
+            treeGuides: MzTreeGuides.custom(
+              repaint: repaint,
+              painter: (canvas, gutterRect, details) {
+                if (details.info.depth > 0) {
+                  canvas.drawLine(
+                    Offset(details.xForLevel(0), gutterRect.top),
+                    Offset(details.xForLevel(0), gutterRect.bottom),
+                    Paint()..color = tickColor,
+                  );
+                }
+              },
+            ),
+          ),
+        );
+        final sliver = _rawSliverRender(tester);
+        final initialBuilds = builds;
+        final initialLayouts = sliver.debugFullLayouts;
+        expect(_sliverRender(tester), paints..line(color: _gray));
+
+        tickColor = _blue;
+        repaint.value++;
+        await tester.pump();
+
+        expect(
+          builds,
+          initialBuilds,
+          reason: 'repaint must not rebuild children',
+        );
+        expect(
+          sliver.debugFullLayouts,
+          initialLayouts,
+          reason: 'repaint must not relayout',
+        );
+        expect(_sliverRender(tester), paints..line(color: _blue));
+      },
+    );
+
+    testWidgets(
+      'pinned header + MzSectionDecoration clips scrolled guides under pin',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        final delegate = testIndexed(
+          itemCount: 16,
+          idAt: (i) => i == 0 ? 'h0' : 'r$i',
+          kindAt: (i) => i == 0 ? TestRowKind.header : TestRowKind.item,
+          sectionIdAt: (i) => i == 0 ? null : 'h0',
+          extentAt: (_) => 40,
+          itemBuilder: (_, i) =>
+              SizedBox(height: 40, child: Text(i == 0 ? 'h0' : 'r$i')),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CustomScrollView(
+              controller: controller,
+              slivers: [
+                MzSliver(
+                  delegate: _TreeTestDelegate(
+                    delegate,
+                    (i) => i == 0
+                        ? const MzTreeItemInfo(
+                            hasChildren: true,
+                            expanded: true,
+                          )
+                        : MzTreeItemInfo(depth: 1, isLastSibling: i == 15),
+                  ),
+                  sectionDecoration: MzSectionDecoration(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: _gray),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                  ),
+                  treeGuides: const MzTreeGuides.solid(
+                    color: _blue,
+                    indent: 24,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        controller.jumpTo(55);
+        await tester.pump();
+
+        // Pinned header occupies [0..40]; non-pinned guides clip to y >= 40.
+        expect(
+          _sliverRender(tester),
+          paints
+            ..clipRect(rect: const Rect.fromLTRB(0, 0, 800, 585))
+            ..clipRect(rect: const Rect.fromLTRB(0, 40, 800, 585))
+            ..line(color: _blue),
+        );
+      },
+    );
+  });
+}
+
+class _TreeTestDelegate extends MzSliverChildDelegate {
+  _TreeTestDelegate(this.inner, this.treeAt);
+  final MzSliverChildDelegate inner;
+  final MzTreeItemInfo? Function(int index) treeAt;
+
+  @override
+  int get childCount => inner.childCount;
+  @override
+  Widget build(BuildContext context, int index) => inner.build(context, index);
+  @override
+  MzSliverItemKind kindOf(int index) => inner.kindOf(index);
+  @override
+  double? extentOf(int index) => inner.extentOf(index);
+  @override
+  int? sectionOf(int index) => inner.sectionOf(index);
+  @override
+  int? sectionEndOf(int index) => inner.sectionEndOf(index);
+  @override
+  MzTreeItemInfo? treeInfoOf(int index) => treeAt(index);
+}

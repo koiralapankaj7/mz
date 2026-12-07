@@ -21,7 +21,8 @@ const _gates = <String, int>{
   // 2026-12-03 audit + dead-code ratchet: -35 under prior gate.
   // 2026-12-03 Bucket A polish: @internal pin-flag helpers on MzSliverIndex
   // (+28).
-  'data': 1125,
+  // 2026-12-06 treeInfoOf / treeInfoBuilder (+5).
+  'data': 1130,
   // owner-approved 2026-11-27: 1M-row group expand flat (H9-7).
   // 2026-11-28 re-architecture: each folder lowered to its size after the
   // code moved by subject (item store and its interface to layout/, the
@@ -63,7 +64,9 @@ const _gates = <String, int>{
   // readability (+69).
   // 2026-12-04 widgets-only refactor: offstage drag-proxy portal slot (+15).
   // 2026-12-05 Flutter 3.47+ semantics reparenting fix in detach/attach (+2).
-  'render': 5003,
+  // 2026-12-06 MzTreeGuides render controller, hit-testing & paint integration
+  // (+1007).
+  'render': 6010,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -85,7 +88,9 @@ const _gates = <String, int>{
   // 2026-12-03 Bucket A polish: revisionBuilder, 4x copyWith, flat SDK
   // debugFillProperties (+213).
   // 2026-12-04 widgets-only refactor: mount drag-proxy OverlayPortal (+36).
-  'widgets': 3945,
+  // 2026-12-06 MzTreeGuides, MzTreeItemInfo, MzTreeGuideHighlight & MzSliver
+  // wiring (+1917).
+  'widgets': 5864,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -105,7 +110,8 @@ const _gates = <String, int>{
 // 2026-12-03 Bucket A API/SDK polish pass across all 5 folders (+498).
 // 2026-12-04 0.1.1 widgets-only refactor (no flutter/material.dart, +157).
 // 2026-12-05 Flutter 3.47+ semantics reparenting fix in detach/attach (+2).
-const _libCap = 16828;
+// 2026-12-06 Zero-widget MzTreeGuides + pointer hit-testing + glow (+2929).
+const _libCap = 19759;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

@@ -28,10 +28,11 @@ external dependencies beyond Flutter (`>=3.41.7` / Dart `>=3.11.5`).
 | Skip rebuilding unchanged rows | `MzSliver.builder(..., revisionBuilder: ...)` (or `MzSliverChildBuilderDelegate`) | `references/layouts-and-delegates.md` |
 | Multi-level pinned headers & footers | `itemKindBuilder` + `MzSliverItemKind` + `pinning: MzSliverPinning(...)` | `references/pinning-and-sections.md` |
 | Section cards, rounded borders & spacing | `sectionDecoration: MzSectionDecoration(...)` + `sectionSpacing: MzSectionSpacing(...)` | `references/pinning-and-sections.md` |
+| Zero-widget tree & thread connector guides | `treeGuides: MzTreeGuides.rounded(...)` + `treeInfoBuilder` | `references/pinning-and-sections.md` |
 | Drag-and-drop reorder / section drag / tree drop-into | `reorder: MzReorderConfig(...)` + `MzDragHandle` / `MzDragHandle.longPress` | `references/reorder.md` |
 | Heavy rows / 120 FPS at 100k–1M rows | `itemExtent` / `itemExtentBuilder` + `itemSectionBuilder` + `MzMountPacing` + `MzSliverItemReuse` + `MzExtentEasing` | `references/performance-and-focus.md` |
 | Animated layout swap / feed prepend / keyboard arrows | `layoutTransition: AnimationStyle(...)`, `scrollAnchoring: true`, `focus: MzSliverFocus(arrowKeyTraversal: true)` | `references/performance-and-focus.md` |
-| Exact constructors, fields & defaults (all 67 exports) | Complete alphabetized surface | `references/api-cheatsheet.md` |
+| Exact constructors, fields & defaults (all 78 exports) | Complete alphabetized surface | `references/api-cheatsheet.md` |
 | Writing a custom `MzSliverLayout` subclass (spotlight, waterfall, timeline, painted rails) | Subclass `MzSliverLayout` / `MzMasonryGridDelegate` | Companion skill `mz-sliver-custom-layouts` |
 
 ## Golden Rules & Production Pitfalls ("Never Do This")

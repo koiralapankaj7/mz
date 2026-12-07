@@ -138,3 +138,16 @@ export 'src/widgets/sliver.dart'
         MzSliverGroup,
         MzSliverHeader,
         MzSliverState;
+export 'src/widgets/tree_guides.dart'
+    show
+        MzTreeGlowDirection,
+        MzTreeGuideDetails,
+        MzTreeGuideHighlight,
+        MzTreeGuideHoverCallback,
+        MzTreeGuidePaintOrder,
+        MzTreeGuidePainter,
+        MzTreeGuideStyle,
+        MzTreeGuideTapCallback,
+        MzTreeGuides,
+        MzTreeItemInfo,
+        MzTreeItemInfoBuilder;

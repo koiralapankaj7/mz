@@ -152,3 +152,30 @@ Widget buildSectionCards(int itemCount) => CustomScrollView(
   ],
 );
 ```
+
+## Tree & Thread Guides (`MzTreeGuides`)
+
+Paint-only tree and conversation-thread connector lines draw directly on
+`RenderMzSliver`'s canvas with zero extra widgets or `RenderObject`s per row
+(and zero cost when `treeGuides == null`):
+
+- Supply per-row hierarchy metadata via `treeInfoBuilder` on `MzSliver.builder`
+  (or `MzSliverChildDelegate.treeInfoOf(int index)`), returning
+  `MzTreeItemInfo(depth:, hasChildren:, expanded:, isLastSibling:, ancestorLines:, connectsToPrevious:, connectsToNext:)`.
+- Pick a preset on `MzTreeGuides`:
+  - `MzTreeGuides.solid(...)`, `MzTreeGuides.dashed(...)`,
+    `MzTreeGuides.rounded(...)` (curved elbows for classic file trees).
+  - `MzTreeGuides.rail(...)` (continuous vertical depth rails with optional
+    O(1) gutter tap/hover callbacks `onGuideTap(index, level)` and
+    `onGuideHover(index, level)` to collapse ancestor threads).
+  - `MzTreeGuides.thread(...)` (avatar-center vertical connectors via `anchorX`
+    / `anchorY` / `anchorGap` spanning variable item heights and
+    `MzListLayout.spacing` / `MzSectionSpacing` gaps).
+  - `MzTreeGuides.custom(painter: MzTreeGuidePainter)` for arbitrary `Canvas`
+    drawing (optionally delegating to `MzTreeGuides.paintDefault`).
+- Customize visual states with resting/hover/active solid colors or `Gradient`
+  shaders (`color`, `gradient`, `hoverColor`, `hoverGradient`, `activeColor`,
+  `activeGradient`, `strokeWidth`, `hoverStrokeWidth`, `activeStrokeWidth`),
+  paint order (`MzTreeGuidePaintOrder.behindItems` / `.aboveItems`),
+  paint-only `Listenable? repaint`, and directional branch glow via
+  `MzTreeGuideHighlight(direction: MzTreeGlowDirection.parentToChild | childToParent | bidirectional, glowColor:, glowGradient:, blurRadius:, duration:)`.

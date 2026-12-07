@@ -23,6 +23,7 @@ import 'package:mz_sliver/src/render/render_parent_data.dart';
 import 'package:mz_sliver/src/render/scroll_anchoring.dart';
 import 'package:mz_sliver/src/render/sliver_painter.dart';
 import 'package:mz_sliver/src/render/sliver_reveal.dart';
+import 'package:mz_sliver/src/render/tree_guides_painter.dart';
 import 'package:mz_sliver/src/reorder/paint_state.dart';
 import 'package:mz_sliver/src/widgets/extent_easing.dart';
 import 'package:mz_sliver/src/widgets/section_decoration.dart';
@@ -158,6 +159,13 @@ abstract class RenderMzSliverBase extends RenderSliver
   /// Optional FLIP layout-transition controller; allocated lazily only when
   /// a transition duration is set.
   MzLayoutTransition? _transition;
+
+  /// Optional paint-only tree-guides controller; allocated lazily only when
+  /// [MzSliver.treeGuides] is non-null.
+  MzSliverTreeGuidesController? _treeGuides;
+
+  @internal
+  MzSliverTreeGuidesController? get treeGuidesController => _treeGuides;
 
   /// Whether a layout transition is sliding items right now.
   bool get transitionActive => _transition?.active ?? false;
@@ -534,6 +542,7 @@ class RenderMzSliver extends RenderMzSliverBase
     if (!identical(widget.vsync, _vsync)) {
       _vsync = widget.vsync;
       _transition?.resyncVsync();
+      _treeGuides?.resyncVsync();
     }
     reorderPaint = widget.reorderEngine?.paintOf(this);
     final slide = list.pinning.release == MzPinRelease.slide;
@@ -592,6 +601,21 @@ class RenderMzSliver extends RenderMzSliverBase
       }
       markNeedsPaint();
     }
+    final nextGuides = list.treeGuides;
+    if (nextGuides == null) {
+      if (_treeGuides != null) {
+        _treeGuides!.dispose();
+        _treeGuides = null;
+        markNeedsPaint();
+      }
+    } else if (_treeGuides case final ctrl?) {
+      ctrl.update(nextGuides);
+    } else {
+      final ctrl = MzSliverTreeGuidesController(this, nextGuides);
+      if (attached) ctrl.attach();
+      _treeGuides = ctrl;
+      markNeedsPaint();
+    }
     // Data before layout: a data change re-indexes the items, and the
     // layout setter then no-ops when the layout is unchanged.
     data = list.delegate;
@@ -634,7 +658,10 @@ class RenderMzSliver extends RenderMzSliverBase
     // Read from the previous layout, so before the data swap.
     if (changed) _anchor?.record();
     _data = value;
-    if (!changed) return;
+    if (!changed) {
+      if (_treeGuides != null) markNeedsPaint();
+      return;
+    }
     _rowsAnnounced = value.dataVersion != old.dataVersion;
     _indexItems(compiledIndex);
     _rowsAnnounced = false;
@@ -2064,6 +2091,7 @@ class RenderMzSliver extends RenderMzSliverBase
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
+    _treeGuides?.attach();
     for (final child in _children) {
       child.attach(owner);
     }
@@ -2082,6 +2110,7 @@ class RenderMzSliver extends RenderMzSliverBase
   void detach() {
     _resetTransient();
     _transition?.detach();
+    _treeGuides?.detach();
     disposePaintLayers();
     // Clear cached semantics links so reparenting this sliver into a new
     // viewport (e.g. via GlobalKey) does not leave stale parent pointers.
@@ -2125,8 +2154,10 @@ class RenderMzSliver extends RenderMzSliverBase
   void dispose() {
     _resetTransient();
     _transition?.dispose();
+    _treeGuides?.dispose();
     _reorderPaint?.dispose();
     _transition = null;
+    _treeGuides = null;
     _reorderPaint = null;
     _anchor = null;
     _clearSpacing();
@@ -3239,6 +3270,63 @@ class RenderMzSliver extends RenderMzSliverBase
   // ---- Hit testing -----------------------------------------------------
 
   @override
+  bool hitTest(
+    SliverHitTestResult result, {
+    required double mainAxisPosition,
+    required double crossAxisPosition,
+  }) {
+    final guides = _treeGuides;
+    if (guides == null || !guides.guides.needsPointerHitTesting) {
+      return super.hitTest(
+        result,
+        mainAxisPosition: mainAxisPosition,
+        crossAxisPosition: crossAxisPosition,
+      );
+    }
+    if (mainAxisPosition >= 0.0 &&
+        mainAxisPosition < geometry!.hitTestExtent &&
+        crossAxisPosition >= 0.0 &&
+        crossAxisPosition < constraints.crossAxisExtent) {
+      final hit = guides.hitTestAt(mainAxisPosition, crossAxisPosition);
+      if (hit != null) {
+        guides.addRailHitEntryIfNeeded(result, hit);
+      }
+      final childHit =
+          hitTestChildren(
+            result,
+            mainAxisPosition: mainAxisPosition,
+            crossAxisPosition: crossAxisPosition,
+          ) ||
+          hitTestSelf(
+            mainAxisPosition: mainAxisPosition,
+            crossAxisPosition: crossAxisPosition,
+          );
+      if (hit != null) {
+        guides.addBodyHitEntry(result, hit);
+        result.add(
+          SliverHitTestEntry(
+            this,
+            mainAxisPosition: mainAxisPosition,
+            crossAxisPosition: crossAxisPosition,
+          ),
+        );
+        return true;
+      }
+      if (childHit) {
+        result.add(
+          SliverHitTestEntry(
+            this,
+            mainAxisPosition: mainAxisPosition,
+            crossAxisPosition: crossAxisPosition,
+          ),
+        );
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
   bool hitTestChildren(
     SliverHitTestResult result, {
     required double mainAxisPosition,
@@ -3362,7 +3450,8 @@ class RenderMzSliver extends RenderMzSliverBase
       ..add(EnumProperty('textDirection', _textDirection))
       ..add(debugSetting('skeleton', _skeleton))
       ..add(debugSetting('sectionDecoration', _sectionDecoration))
-      ..add(debugSetting('sectionSpacing', _sectionSpacing));
+      ..add(debugSetting('sectionSpacing', _sectionSpacing))
+      ..add(debugSetting('treeGuides', _treeGuides?.guides));
     _transition?.debugFillProperties(properties);
   }
 
