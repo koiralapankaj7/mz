@@ -569,9 +569,8 @@ class _MzSliverTableState extends State<MzSliverTable>
   int? _lastGuideHoverLevel;
   int? _lastGuideActiveIndex;
   int? _lastGuideActiveLevel;
-  MzTreeGuideHighlight? _lastGuideHighlight;
-  (Object?, int, Object?)? _condGlowCacheKey;
-  bool _condGlowCacheValue = false;
+  int? _lastGuideHighlightHash;
+  bool _hasCondGuideGlow = false;
 
   MzTreeGuides? _resolvedTreeGuides(MzTableThemeData resolvedTheme) {
     final tree = widget.tree;
@@ -624,23 +623,15 @@ class _MzSliverTableState extends State<MzSliverTable>
     );
   }
 
-  bool _hasConditionalGuideGlow(MzTreeGuideHighlight hl) {
+  bool _scanConditionalGuideGlow(MzTreeGuideHighlight hl) {
     final pred = hl.alwaysGlowWhen;
     if (pred == null) return false;
     final count = widget.delegate.rowCount;
-    final key = (widget.delegate.dataVersion, count, pred);
-    if (_condGlowCacheKey == key) return _condGlowCacheValue;
-    var found = false;
     for (var i = 0; i < count; i++) {
       final info = widget.delegate.treeAt(i)?.toTreeItemInfo();
-      if (info != null && pred(i, info)) {
-        found = true;
-        break;
-      }
+      if (info != null && pred(i, info)) return true;
     }
-    _condGlowCacheKey = key;
-    _condGlowCacheValue = found;
-    return found;
+    return false;
   }
 
   void _onGuideHoverChanged() {
@@ -648,7 +639,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     _syncGuideGlow(_resolvedTreeGuides(theme));
   }
 
-  void _syncGuideGlow(MzTreeGuides? guides) {
+  void _syncGuideGlow(MzTreeGuides? guides, {bool rescan = false}) {
     if (guides == null || !guides.needsPointerHitTesting) {
       _guideHover?.removeListener(_onGuideHoverChanged);
       _guideHover?.dispose();
@@ -672,17 +663,22 @@ class _MzSliverTableState extends State<MzSliverTable>
         (activeIdx != _lastGuideActiveIndex ||
             activeLvl != _lastGuideActiveLevel) &&
         activeIdx != null;
-    final hlChanged = hl != _lastGuideHighlight;
+    final hlHash = hl?.hashCode;
+    final hlChanged = hlHash != _lastGuideHighlightHash;
     _lastGuideHoverIndex = hoverIdx;
     _lastGuideHoverLevel = hoverLvl;
     _lastGuideActiveIndex = activeIdx;
     _lastGuideActiveLevel = activeLvl;
-    _lastGuideHighlight = hl;
+    _lastGuideHighlightHash = hlHash;
 
+    if (rescan) {
+      _hasCondGuideGlow =
+          hl != null &&
+          hl.duration > Duration.zero &&
+          _scanConditionalGuideGlow(hl);
+    }
     final hasAlways =
-        hl != null &&
-        hl.duration > Duration.zero &&
-        _hasConditionalGuideGlow(hl);
+        hl != null && hl.duration > Duration.zero && _hasCondGuideGlow;
     final hasInteraction =
         hl != null &&
         hl.duration > Duration.zero &&
@@ -1851,7 +1847,7 @@ class _MzSliverTableState extends State<MzSliverTable>
         ? outerTheme!
         : (outerTheme ?? const MzTableThemeData()).copyWith(tokens: tokens);
     final treeGuides = _resolvedTreeGuides(theme);
-    _syncGuideGlow(treeGuides);
+    _syncGuideGlow(treeGuides, rescan: true);
     final activeGuideSpan = _computeActiveGuideSpan(treeGuides);
     return MzTableTheme(
       data: scopedTheme,
