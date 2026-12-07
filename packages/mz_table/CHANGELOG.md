@@ -1,37 +1,40 @@
 # Changelog
 
-## [Unreleased]
+## 0.2.0
 
 * **Native zero-widget tree & thread connector guides (`MzTableTree.guides`)**:
-  - Depends on monorepo `mz_sliver: ^0.1.0` and re-exports `MzTreeGuides`,
+  - Depends on `mz_slivers: ^0.2.0` and re-exports `MzTreeGuides`,
     `MzTreeItemInfo`, `MzTreeGuideStyle`, `MzTreeGlowDirection`,
+    `MzTreeGlowEffect`, `MzTreeGlowEffectBuilder`, `MzTreeGuideGlowPredicate`,
     `MzTreeGuidePaintOrder`, `MzTreeGuideHighlight`, `MzTreeGuideDetails`,
     `MzTreeGuidePainter`, `MzTreeGuideTapCallback`, and
     `MzTreeGuideHoverCallback` from `package:mz_table/mz_table.dart`.
   - Extended `MzTreeNode` backwards-compatibly with optional `isLastSibling`
     and `ancestorLines` (plus `toTreeItemInfo()` and `copyWith()`).
   - Paints guides directly inside `RenderMzTableRow` within the tree column's
-    clipped `Rect` (zero cell widget wrappers, RTL-aware, respecting horizontal
-    scrolling and leading/trailing pinned columns), with O(1) gutter pointer
-    hit-testing (`onGuideTap`, `onGuideHover`), `Gradient` shader support,
-    paint-only `repaint` hook, and directional branch highlight/glow animations
-    (`parentToChild`, `childToParent`, `bidirectional`) with zero widget
-    rebuilds.
-* **Guide theming in `MzTableToggleThemeData`**:
-  - Added `guides`, `guideColor`, `guideHoverColor`, `guideActiveColor`, and
-    `guideStrokeWidth` (with full `copyWith`, `merge`, `lerp`, and token
-    derivation in `MzTableThemeData.fromTokens` while keeping `guides: null` by
-    default for zero overhead when disabled).
+    clipped `Rect` (zero cell wrappers, zero overhead when opted out,
+    RTL-aware, respecting horizontal scrolling and leading/trailing pinned
+    columns), with O(1) gutter pointer hit-testing (`onGuideTap`,
+    `onGuideHover`), continuous multi-row `Gradient` shaders, paint-only
+    `repaint` hook, and single-controller progressive path-traveling glow
+    effects (`comet`, `trace`, `beam`, `pulse`, `effectBuilder`,
+    `alwaysGlowWhen`) with zero widget rebuilds.
+* **Guide & glow theming in `MzTableToggleThemeData`**:
+  - Added `guides`, `guideColor`, `guideHoverColor`, `guideActiveColor`,
+    `guideStrokeWidth`, and `guideHighlight` (with full `copyWith`, `merge`,
+    `lerp`, and token derivation in `MzTableThemeData.fromTokens` while
+    keeping `guides: null` by default for zero overhead when disabled).
 * **`MzAnimatedTableTheme` & `MzTableThemeDataTween`**:
   - Added `ImplicitlyAnimatedWidget`-based `MzAnimatedTableTheme` and
     `MzTableThemeDataTween` using `MzTableThemeData.lerp` for smooth color,
-    light/dark, density, border, and tree-guide transitions in both Material
-    and standalone non-Material apps.
+    light/dark, density, border, and tree-guide/glow transitions in both
+    Material and standalone non-Material apps.
 * **Example gallery & benchmarks**:
-  - Updated `TreeRowsPage` to showcase all tree guide presets (`solid`,
-    `dashed`, `rounded`, clickable `rail`, custom `MzTreeGuidePainter`),
-    gradients, directional branch glow, and `MzAnimatedTableTheme` transitions,
-    and added `treeGuides` and `treeGuidesGlow` 120 FPS frame-gate scenes.
+  - Updated `TreeRowsPage` to showcase orthogonal solid/dashed + rounded
+    elbows, clickable `rail`, custom `MzTreeGuidePainter`, continuous
+    gradients, all `MzTreeGlowEffect` modes + `effectBuilder`, conditional
+    `alwaysGlowWhen`, and `MzAnimatedTableTheme` transitions, plus `treeGuides`
+    and `treeGuidesGlow` 120 FPS frame-gate scenes.
 
 ## 0.1.0
 

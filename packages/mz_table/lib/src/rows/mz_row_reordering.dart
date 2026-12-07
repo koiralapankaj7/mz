@@ -7,7 +7,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_sliver/mz_sliver.dart';
+import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';

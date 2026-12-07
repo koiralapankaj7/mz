@@ -5,7 +5,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mz_sliver/mz_sliver.dart' show MzSliver;
+import 'package:mz_slivers/mz_slivers.dart' show MzSliver;
 import 'package:mz_table/mz_table.dart';
 
 import '../support/value_semantics.dart';

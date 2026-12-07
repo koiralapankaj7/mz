@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_sliver/mz_sliver.dart' show MzTreeGuides, MzTreeItemInfo;
+import 'package:mz_slivers/mz_slivers.dart' show MzTreeGuides, MzTreeItemInfo;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/grouping/mz_group_rows.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';

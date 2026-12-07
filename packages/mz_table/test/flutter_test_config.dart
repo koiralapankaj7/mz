@@ -14,7 +14,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mz_sliver/mz_sliver.dart'
+import 'package:mz_slivers/mz_slivers.dart'
     show debugAssertAllMzSliverVarsUnset, debugMzSliverMountClock;
 
 import 'support/leak_probes.dart';

@@ -205,7 +205,7 @@ sample row count.
 - [x] `MzTableLocalizations`: clipboard/export_page, i18n/accessibility_page, i18n/localization_page (+2)
 - [x] `MzTableSemanticsLabels`: i18n/accessibility_page, i18n/localization_page
 
-### mz_sliver
+### mz_slivers
 
 - [x] `MzDragSourceMode`: basics/playground_page, columns/column_reorder_page
 - [x] `MzDropIndicator`: showcase/showcase_widgets
@@ -219,6 +219,7 @@ sample row count.
 - [ ] `MzSliverPinning`: no page
 - [x] `MzTreeGlowDirection`: tree/tree_rows_page
 - [x] `MzTreeGlowEffect`: tree/tree_rows_page
+- [ ] `MzTreeGlowEffectBuilder`: no page
 - [x] `MzTreeGuideDetails`: tree/tree_rows_page
 - [ ] `MzTreeGuideGlowPredicate`: no page
 - [x] `MzTreeGuideHighlight`: tree/tree_rows_page

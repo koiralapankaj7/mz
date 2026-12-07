@@ -3,7 +3,7 @@
 Complete symbol-by-symbol reference for all **325 exported top-level symbols**
 across all three public barrels of `package:mz_table`:
 
-- `package:mz_table/mz_table.dart` — **315 symbols** (core table engine, features, columns, pinning, theming, tokens, and re-exported `mz_sliver` types)
+- `package:mz_table/mz_table.dart` — **315 symbols** (core table engine, features, columns, pinning, theming, tokens, and re-exported `mz_slivers` types)
 - `package:mz_table/material.dart` — **6 symbols** (Material theme bridge, slots, context menu, and pager)
 - `package:mz_table/extension.dart` — **4 symbols** (low-level text cache, foreground positioning, and cursor-row lookup)
 
@@ -677,23 +677,24 @@ Topic guides:
 - **`MzTableTree`** (`class MzTableTree with Diagnosticable`)
   - Constructors: `MzTableTree({Object? column, double indent = kMzTreeIndent, void Function(MzExpansionChange)? onExpansionChanged, MzTreeGuides? guides})`
   - Properties: `Object? get column`, `double get indent`, `MzTreeGuides? get guides`, `void Function(MzExpansionChange)? get onExpansionChanged`
-- **`MzTreeGlowDirection`** (`enum MzTreeGlowDirection`, re-exported from `mz_sliver`): values `parentToChild, childToParent, bidirectional`
-- **`MzTreeGlowEffect`** (`enum MzTreeGlowEffect`, re-exported from `mz_sliver`): values `comet, trace, beam, pulse`
-- **`MzTreeGuideDetails`** (`class MzTreeGuideDetails with Diagnosticable`, re-exported from `mz_sliver`)
+- **`MzTreeGlowDirection`** (`enum MzTreeGlowDirection`, re-exported from `mz_slivers`): values `parentToChild, childToParent, bidirectional`
+- **`MzTreeGlowEffect`** (`enum MzTreeGlowEffect`, re-exported from `mz_slivers`): values `comet, trace, beam, pulse`
+- **`MzTreeGlowEffectBuilder`** (`typedef`, re-exported from `mz_slivers`): `typedef MzTreeGlowEffectBuilder = Color? Function(double position, double progress)`
+- **`MzTreeGuideDetails`** (`class MzTreeGuideDetails with Diagnosticable`, re-exported from `mz_slivers`)
   - Properties: `index`, `info`, `itemRect`, `gutterRect`, `guides`, `level`, `nextGap`, `previousInfo`, `nextInfo`, `hoveredIndex`, `hoveredLevel`, `activeIndex`, `activeLevel`, `glowProgress`, `glowDirection`, `glowAnchorRatio`, `isHovered`, `isActive`, `isBranchHovered`, `isBranchActive`, `textDirection`, `axis`, `indent`, `startIndent`, `anchorX`, `anchorY`, `anchorGap`, `branchRect`, `gradientRect`, `highlightedLevelBits`, `isPinned`
-- **`MzTreeGuideGlowPredicate`** (`typedef`, re-exported from `mz_sliver`): `typedef MzTreeGuideGlowPredicate = bool Function(int index, MzTreeItemInfo info)`
-- **`MzTreeGuideHighlight`** (`class MzTreeGuideHighlight with Diagnosticable`, re-exported from `mz_sliver`)
-  - Constructors: `MzTreeGuideHighlight({MzTreeGlowDirection direction = MzTreeGlowDirection.parentToChild, MzTreeGlowEffect effect = MzTreeGlowEffect.comet, double pulseLength = 0.28, Color? color, Gradient? gradient, double? strokeWidth, Color? glowColor, Gradient? glowGradient, double? glowWidth, double blurRadius = 0.0, Duration duration = const Duration(milliseconds: 900), Curve curve = Curves.easeInOut, bool repeat = false, bool traceOnHover = true, bool traceOnActive = true, MzTreeGuideGlowPredicate? alwaysGlowWhen})`
+- **`MzTreeGuideGlowPredicate`** (`typedef`, re-exported from `mz_slivers`): `typedef MzTreeGuideGlowPredicate = bool Function(int index, MzTreeItemInfo info)`
+- **`MzTreeGuideHighlight`** (`class MzTreeGuideHighlight with Diagnosticable`, re-exported from `mz_slivers`)
+  - Constructors: `MzTreeGuideHighlight({MzTreeGlowDirection direction = MzTreeGlowDirection.parentToChild, MzTreeGlowEffect effect = MzTreeGlowEffect.comet, MzTreeGlowEffectBuilder? effectBuilder, double pulseLength = 0.28, Color? color, Gradient? gradient, double? strokeWidth, Color? glowColor, Gradient? glowGradient, double? glowWidth, double blurRadius = 0.0, Duration duration = const Duration(milliseconds: 900), Curve curve = Curves.easeInOut, bool repeat = false, bool traceOnHover = true, bool traceOnActive = true, MzTreeGuideGlowPredicate? alwaysGlowWhen})`
   - Methods: `copyWith(...)`, `static MzTreeGuideHighlight? lerp(MzTreeGuideHighlight? a, MzTreeGuideHighlight? b, double t)`
-- **`MzTreeGuideHoverCallback`** (`typedef`, re-exported from `mz_sliver`): `typedef MzTreeGuideHoverCallback = void Function(int? index, int? level)`
-- **`MzTreeGuidePaintOrder`** (`enum MzTreeGuidePaintOrder`, re-exported from `mz_sliver`): values `behindItems, aboveItems`
-- **`MzTreeGuidePainter`** (`typedef`, re-exported from `mz_sliver`): `typedef MzTreeGuidePainter = void Function(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
-- **`MzTreeGuideStyle`** (`enum MzTreeGuideStyle`, re-exported from `mz_sliver`): values `solid, dashed, rounded, rail, thread`
-- **`MzTreeGuideTapCallback`** (`typedef`, re-exported from `mz_sliver`): `typedef MzTreeGuideTapCallback = void Function(int index, int level)`
-- **`MzTreeGuides`** (`class MzTreeGuides with Diagnosticable`, re-exported from `mz_sliver`)
+- **`MzTreeGuideHoverCallback`** (`typedef`, re-exported from `mz_slivers`): `typedef MzTreeGuideHoverCallback = void Function(int? index, int? level)`
+- **`MzTreeGuidePaintOrder`** (`enum MzTreeGuidePaintOrder`, re-exported from `mz_slivers`): values `behindItems, aboveItems`
+- **`MzTreeGuidePainter`** (`typedef`, re-exported from `mz_slivers`): `typedef MzTreeGuidePainter = void Function(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
+- **`MzTreeGuideStyle`** (`enum MzTreeGuideStyle`, re-exported from `mz_slivers`): values `solid, dashed, rounded, rail, thread`
+- **`MzTreeGuideTapCallback`** (`typedef`, re-exported from `mz_slivers`): `typedef MzTreeGuideTapCallback = void Function(int index, int level)`
+- **`MzTreeGuides`** (`class MzTreeGuides with Diagnosticable`, re-exported from `mz_slivers`)
   - Constructors: `MzTreeGuides(...)`, `MzTreeGuides.solid(...)`, `MzTreeGuides.dashed(...)`, `MzTreeGuides.rounded(...)`, `MzTreeGuides.rail(...)`, `MzTreeGuides.thread(...)`, `MzTreeGuides.custom({required MzTreeGuidePainter painter, ...})`
   - Methods: `copyWith(...)`, `static MzTreeGuides? lerp(MzTreeGuides? a, MzTreeGuides? b, double t)`, `static void paintDefault(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details)`
-- **`MzTreeItemInfo`** (`class MzTreeItemInfo with Diagnosticable`, re-exported from `mz_sliver`)
+- **`MzTreeItemInfo`** (`class MzTreeItemInfo with Diagnosticable`, re-exported from `mz_slivers`)
   - Constructors: `MzTreeItemInfo({required int depth, bool hasChildren = false, bool expanded = false, bool isLastSibling = false, List<bool>? ancestorLines, bool connectsToPrevious = false, bool connectsToNext = false})`
   - Methods: `bool hasAncestorLineAt(int level)`, `copyWith(...)`
 - **`MzTreeNode`** (`class MzTreeNode`)
@@ -870,9 +871,9 @@ Topic guides:
   - Constructors: `MzTableThemeDataTween({MzTableThemeData? begin, MzTableThemeData? end})`
   - Methods: `MzTableThemeData lerp(double t)`
 - **`MzTableToggleThemeData`** (`class MzTableToggleThemeData with Diagnosticable`)
-  - Constructors: `MzTableToggleThemeData({double? indent, EdgeInsetsGeometry? labelPadding, Color? iconColor, double? iconSize, MzTreeGuides? guides, Color? guideColor, Color? guideHoverColor, Color? guideActiveColor, double? guideStrokeWidth})`
-  - Properties: `Color? get iconColor`, `EdgeInsetsGeometry? get labelPadding`, `double? get iconSize`, `double? get indent`, `MzTreeGuides? get guides`, `Color? get guideColor`, `Color? get guideHoverColor`, `Color? get guideActiveColor`, `double? get guideStrokeWidth`
-  - Methods: `MzTableToggleThemeData copyWith({double? indent, EdgeInsetsGeometry? labelPadding, Color? iconColor, double? iconSize, MzTreeGuides? guides, Color? guideColor, Color? guideHoverColor, Color? guideActiveColor, double? guideStrokeWidth})`; `MzTableToggleThemeData lerp(MzTableToggleThemeData a, MzTableToggleThemeData b, double t)`; `MzTableToggleThemeData merge(MzTableToggleThemeData? other)`
+  - Constructors: `MzTableToggleThemeData({double? indent, EdgeInsetsGeometry? labelPadding, Color? iconColor, double? iconSize, MzTreeGuides? guides, Color? guideColor, Color? guideHoverColor, Color? guideActiveColor, double? guideStrokeWidth, MzTreeGuideHighlight? guideHighlight})`
+  - Properties: `Color? get iconColor`, `EdgeInsetsGeometry? get labelPadding`, `double? get iconSize`, `double? get indent`, `MzTreeGuides? get guides`, `Color? get guideColor`, `Color? get guideHoverColor`, `Color? get guideActiveColor`, `double? get guideStrokeWidth`, `MzTreeGuideHighlight? get guideHighlight`
+  - Methods: `MzTableToggleThemeData copyWith({double? indent, EdgeInsetsGeometry? labelPadding, Color? iconColor, double? iconSize, MzTreeGuides? guides, Color? guideColor, Color? guideHoverColor, Color? guideActiveColor, double? guideStrokeWidth, MzTreeGuideHighlight? guideHighlight})`; `MzTableToggleThemeData lerp(MzTableToggleThemeData a, MzTableToggleThemeData b, double t)`; `MzTableToggleThemeData merge(MzTableToggleThemeData? other)`
 - **`MzTableTokens`** (`class MzTableTokens extends ThemeExtension<MzTableTokens>`)
   - Constructors: `MzTableTokens({MzTableColors colors = MzTableColors.neutral, MzTableTypography typography = const MzTableTypography(), double spacing = 4, MzTableDensity density = MzTableDensity.standard, MzTableRadii radii = const MzTableRadii(), MzTableMotion motion = const MzTableMotion(), MzTableIcons icons = const MzTableIcons()})`; `MzTableTokens.fromCupertino(CupertinoThemeData theme)`; `MzTableTokens.fromMaterial(ThemeData theme)`
   - Properties: `MzTableColors get colors`, `MzTableDensity get density`, `MzTableIcons get icons`, `MzTableMotion get motion`, `MzTableRadii get radii`, `MzTableTokens get fallback`, `MzTableTokens get fallbackDark`, `MzTableTypography get typography`, `double get spacing`

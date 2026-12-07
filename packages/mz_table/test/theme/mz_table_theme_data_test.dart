@@ -670,6 +670,10 @@ void main() {
         guideActiveColor: Color(0xff0000ff),
         guideStrokeWidth: 2,
         guides: MzTreeGuides.solid(color: _toggleRed, strokeWidth: 2),
+        guideHighlight: MzTreeGuideHighlight(
+          glowColor: _toggleRed,
+          pulseLength: 0.2,
+        ),
       );
       const b = MzTableToggleThemeData(
         guideColor: Color(0xff0000ff),
@@ -677,16 +681,23 @@ void main() {
         guideActiveColor: _toggleRed,
         guideStrokeWidth: 4,
         guides: MzTreeGuides.rounded(color: Color(0xff0000ff), strokeWidth: 4),
+        guideHighlight: MzTreeGuideHighlight(
+          effect: MzTreeGlowEffect.trace,
+          glowColor: Color(0xff0000ff),
+          pulseLength: 0.4,
+        ),
       );
       final copied = a.copyWith(guideStrokeWidth: 3);
       expect(copied.guideStrokeWidth, 3);
       expect(copied.guideColor, _toggleRed);
+      expect(copied.guideHighlight, a.guideHighlight);
 
       final merged = a.merge(
         const MzTableToggleThemeData(guideColor: Color(0xff222222)),
       );
       expect(merged.guideColor, const Color(0xff222222));
       expect(merged.guideStrokeWidth, 2);
+      expect(merged.guideHighlight, a.guideHighlight);
 
       expect(MzTableToggleThemeData.lerp(a, b, 0), same(a));
       expect(MzTableToggleThemeData.lerp(a, b, 1), same(b));
@@ -694,6 +705,11 @@ void main() {
       expect(mid.guideStrokeWidth, 3);
       expect(mid.guideColor, Color.lerp(_toggleRed, b.guideColor, 0.5));
       expect(mid.guides?.strokeWidth, 3);
+      expect(mid.guideHighlight?.pulseLength, closeTo(0.3, 1e-6));
+      expect(
+        mid.guideHighlight?.glowColor,
+        Color.lerp(_toggleRed, const Color(0xff0000ff), 0.5),
+      );
     });
   });
   group('tokens', () {

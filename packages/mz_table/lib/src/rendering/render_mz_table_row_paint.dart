@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show ClipRectLayer, LayerHandle;
 import 'package:flutter/widgets.dart';
-import 'package:mz_sliver/mz_sliver.dart'
+import 'package:mz_slivers/mz_slivers.dart'
     show
         MzDragSourceMode,
         MzTreeGuideDetails,
@@ -52,8 +52,8 @@ final class MzRowCellPainter {
   Rect? _cachedRestingRect;
   bool _cachedRestingMirrored = false;
   Shader? _cachedRestingShader;
-  final List<int> _guideHoverBits = <int>[0];
-  final List<int> _guideActiveBits = <int>[0];
+  List<int>? _guideHoverBits;
+  List<int>? _guideActiveBits;
   List<LayerHandle<ClipRectLayer>>? _stripClips;
   List<MzColumn>? _passLeaves;
   Map<Object, int>? _passIndex;
@@ -608,7 +608,8 @@ final class MzRowCellPainter {
     var hoverBits = 0;
     (int, int)? hoverSpan;
     if (useHover && hoveredIdx != null) {
-      _guideHoverBits[0] = 0;
+      final buf = _guideHoverBits ??= <int>[0];
+      buf[0] = 0;
       hoverSpan = MzTreeGuides.computeBranchBits(
         itemCount: itemCount,
         rangeStart: row.index,
@@ -617,9 +618,9 @@ final class MzRowCellPainter {
         targetIndex: hoveredIdx,
         targetLevel: hoveredLvl,
         style: guides.style,
-        outBits: _guideHoverBits,
+        outBits: buf,
       );
-      hoverBits = _guideHoverBits[0];
+      hoverBits = buf[0];
     }
 
     var activeBits = 0;
@@ -628,7 +629,8 @@ final class MzRowCellPainter {
       final preSpan = row.activeGuideSpan;
       if (preSpan == null ||
           (row.index >= preSpan.$1 && row.index <= preSpan.$2)) {
-        _guideActiveBits[0] = 0;
+        final buf = _guideActiveBits ??= <int>[0];
+        buf[0] = 0;
         activeSpan = MzTreeGuides.computeBranchBits(
           itemCount: itemCount,
           rangeStart: row.index,
@@ -637,9 +639,9 @@ final class MzRowCellPainter {
           targetIndex: guides.activeIndex,
           targetLevel: guides.activeLevel,
           style: guides.style,
-          outBits: _guideActiveBits,
+          outBits: buf,
         );
-        activeBits = _guideActiveBits[0];
+        activeBits = buf[0];
       }
     }
 

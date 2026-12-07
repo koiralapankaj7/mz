@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_sliver/mz_sliver.dart'
+import 'package:mz_slivers/mz_slivers.dart'
     show MzDragSourceMode, MzTreeGuidePaintOrder, MzTreeGuides, MzTreeItemInfo;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/cells/mz_cell_marks.dart';

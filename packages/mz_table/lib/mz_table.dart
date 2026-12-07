@@ -18,7 +18,7 @@
 /// `package:mz_table/extension.dart`.
 library;
 
-export 'package:mz_sliver/mz_sliver.dart'
+export 'package:mz_slivers/mz_slivers.dart'
     show
         MzDragSourceMode,
         MzDropIndicator,
@@ -32,6 +32,7 @@ export 'package:mz_sliver/mz_sliver.dart'
         MzSliverPinning,
         MzTreeGlowDirection,
         MzTreeGlowEffect,
+        MzTreeGlowEffectBuilder,
         MzTreeGuideDetails,
         MzTreeGuideGlowPredicate,
         MzTreeGuideHighlight,

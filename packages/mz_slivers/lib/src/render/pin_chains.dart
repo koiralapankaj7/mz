@@ -1,0 +1,403 @@
+// ignore_for_file: cascade_invocations
+
+/// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
+library;
+
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:mz_slivers/src/data/mz_sliver_index.dart';
+import 'package:mz_slivers/src/render/render_mz_sliver.dart';
+import 'package:mz_slivers/src/render/render_parent_data.dart';
+
+/// The pinned header and footer chains of a [RenderMzSliver]: which
+/// headers and footers are active at a scroll offset, where they pin,
+/// and how much of the viewport they cover.
+@internal
+mixin MzPinChains on RenderMzSliverBase {
+  // ---- Depth-indexed active chains (built per frame) -------------------
+  Int32List activeHeaderByDepth = Int32List(0);
+  Int32List activeFooterByDepth = Int32List(0);
+
+  /// Active leading chain in item order (shallowest-first, so ascending
+  /// item indices). Populated in Phase 5a.
+  final List<int> pinnedHeaders = <int>[];
+
+  /// Active trailing chain, shallowest-first: an outer group's footer
+  /// closes after its inner ones, so descending item indices. Populated in
+  /// Phase 5b.
+  final List<int> pinnedFooters = <int>[];
+
+  /// How many items this layout holds pinned.
+  int get pinnedCount => pinnedHeaders.length + pinnedFooters.length;
+
+  /// The [k]th held item in paint order: headers deepest first, then
+  /// footers deepest first, so the shallowest of a chain paints on top and
+  /// footers over headers where they meet. Hit testing walks it backwards.
+  int pinnedInPaintOrder(int k) {
+    final headers = pinnedHeaders.length;
+    return k < headers
+        ? pinnedHeaders[headers - 1 - k]
+        : pinnedFooters[pinnedFooters.length - 1 - (k - headers)];
+  }
+
+  // ---- Cached active-chain extents (exposed for reorder auto-scroll) ---
+  double _activeLeadingExtent = 0;
+  double _activeTrailingExtent = 0;
+  double get activeLeadingExtent => _activeLeadingExtent;
+  double get activeTrailingExtent => _activeTrailingExtent;
+
+  /// Fills `activeHeaderByDepth` / `activeFooterByDepth` for the given
+  /// scroll position. Pure typed-array ops.
+  ///
+  /// Runs again when measurements move the items, so it leaves the
+  /// membership sets to the pinning phases: an item it found active before
+  /// the measurements may scroll with the rows after them, and must paint
+  /// with them.
+  void computeActiveChains(double scrollOffset) {
+    final maxDepth = compiledIndex.maxPinDepth;
+    if (maxDepth < 0) return;
+
+    activeHeaderByDepth.fillRange(0, maxDepth + 1, -1);
+    activeFooterByDepth.fillRange(0, maxDepth + 1, -1);
+
+    // Headers — forward walk; latest header with naturalY ≤ scrollOffset +
+    // stackedTop is active at depth D. Stacks from `constraints.overlap`
+    // so the chain switches at the right scroll position when other pinned
+    // slivers (a SliverAppBar) precede us.
+    var leadingFloor = constraints.overlap;
+    if (compiledIndex.hasHeaders) {
+      final headers = compiledIndex.headerIndices;
+      final pinLine = scrollOffset + constraints.overlap;
+      // Every header at or above the pin line pins at its depth, a later
+      // one replacing the one before: the last of them and its ancestors
+      // are the chain so far, and the walk goes on after it. Headers below
+      // `limit` cannot reach any depth's stacked pin line.
+      final last = _lastHeaderPositionAtOrAbove(pinLine);
+      var from = 0;
+      if (last >= 0) {
+        _seedLeadingChain(headers[last]);
+        from = last + 1;
+      }
+      final limit = pinLine + maxDepth * _maxHeaderExtent();
+      var k = from;
+      for (; k < headers.length; k++) {
+        final i = headers[k];
+        if (items.offsetAt(i) > limit) break;
+        final depth = compiledIndex.depthAt(i);
+        // A nested header pins only below its own parent: while a sibling
+        // section of the parent is still pinned, it scrolls with the rows.
+        if (depth > 0 &&
+            activeHeaderByDepth[depth - 1] != compiledIndex.pinParentAt(i)) {
+          continue;
+        }
+        var stackedTop = constraints.overlap;
+        for (var d = 0; d < depth; d++) {
+          final activeAtD = activeHeaderByDepth[d];
+          if (activeAtD >= 0) stackedTop += items.extentAt(activeAtD);
+        }
+        if (items.offsetAt(i) <= scrollOffset + stackedTop) {
+          activeHeaderByDepth.fillRange(depth, maxDepth + 1, -1);
+          activeHeaderByDepth[depth] = i;
+        }
+      }
+      assert(() {
+        var seeded = 0;
+        if (last >= 0 && from == last + 1) {
+          for (
+            var h = headers[last];
+            h >= 0;
+            h = compiledIndex.pinParentAt(h)
+          ) {
+            seeded++;
+          }
+        }
+        debugChainHeadersVisited =
+            seeded + k - from + (k < headers.length ? 1 : 0);
+        return true;
+      }(), 'counts the walk in debug builds');
+      // The chain gives way once a header's section closed by a non-header
+      // (an `itemAt` row, a loose header, or rows after a footer) has slid
+      // completely behind its parent chain, or where it would leave no room
+      // for a row: that header and the deeper ones release / scroll with
+      // their rows.
+      var stackedTop = constraints.overlap;
+      var coveredBottom = constraints.overlap;
+      for (var d = 0; d <= maxDepth; d++) {
+        final header = activeHeaderByDepth[d];
+        if (header < 0) continue;
+        final nextBoundary = compiledIndex.nextHeaderBoundaryOf(header);
+        final end = sectionEnd(compiledIndex, header);
+        final closedEarly = end < itemCount && end != nextBoundary;
+        if ((closedEarly &&
+                items.offsetAt(end) - spaceBefore(end) - scrollOffset <=
+                    coveredBottom) ||
+            !_pinFits(header, stackedTop)) {
+          activeHeaderByDepth.fillRange(d, maxDepth + 1, -1);
+          break;
+        }
+        final pushY = _headerPushBoundaryY(header, end, nextBoundary);
+        final h = items.extentAt(header);
+        final bottom = pushY.isFinite
+            ? math.min(stackedTop + h, pushY - scrollOffset)
+            : stackedTop + h;
+        coveredBottom = math.max(coveredBottom, bottom);
+        stackedTop += h;
+      }
+      leadingFloor = coveredBottom;
+    }
+
+    if (compiledIndex.hasFooters && constraints.remainingPaintExtent > kEps) {
+      // The list's own visible end: content before it in the viewport
+      // (a box, another list) leaves it less than the viewport.
+      final viewportBottom = scrollOffset + constraints.remainingPaintExtent;
+      final byDepth = compiledIndex.footersByDepth!;
+      // Footers outside any section have no anchor: the list's start.
+      final anchorMap = compiledIndex.anchorOfFooter;
+      // Room taken at the bottom by the shallower active footers. Depths
+      // ascend, so it accumulates.
+      var stackedBottom = 0.0;
+      for (final depth in compiledIndex.sortedFooterDepths) {
+        final visibleBottom = viewportBottom - stackedBottom;
+        // Footers at one depth are in item order, so their bottoms
+        // (offset + extent) ascend: find the first footer still at or below
+        // the viewport bottom, then check its anchor (or fall back to the
+        // first remaining top-level footer at depth 0, whose anchor is 0).
+        final footers = byDepth[depth]!;
+        final k = firstBottomPast(footers, visibleBottom, strict: true);
+        var candidate = -1;
+        if (k < footers.length) {
+          final f = footers[k];
+          final a = anchorMap?[f];
+          if ((a == null ? 0.0 : items.offsetAt(a)) < visibleBottom) {
+            candidate = f;
+          }
+        }
+        if (candidate == -1 && depth == 0 && visibleBottom > 0) {
+          if (compiledIndex.topLevelFooters case final top?) {
+            final t = firstBottomPast(top, visibleBottom, strict: true);
+            if (t < top.length) candidate = top[t];
+          }
+        }
+        if (candidate == -1) continue;
+        final footerHeight = items.extentAt(candidate);
+        final pinItemTop =
+            constraints.remainingPaintExtent - stackedBottom - footerHeight;
+        if (pinItemTop < leadingFloor - kEps) break;
+        final a = anchorMap?[candidate];
+        final anchorBottom = a == null
+            ? 0.0
+            : items.offsetAt(a) + items.extentAt(a);
+        activeFooterByDepth[depth] = candidate;
+        stackedBottom += _trailingPinRoom(
+          visibleBottom,
+          footerHeight,
+          anchorBottom,
+        );
+      }
+    }
+  }
+
+  /// Sets [header] and its ancestors as the active leading chain. O(depth).
+  void _seedLeadingChain(int header) {
+    for (var a = header; a >= 0; a = compiledIndex.pinParentAt(a)) {
+      activeHeaderByDepth[compiledIndex.depthAt(a)] = a;
+    }
+  }
+
+  /// Room an active footer [height] tall takes at the bottom of the pin
+  /// stack, whose top is [stackBottom]: all of it when pinned there, less
+  /// (or none) while its own section header ([anchorBottom]) holds it
+  /// lower. Deeper footers stack above that.
+  static double _trailingPinRoom(
+    double stackBottom,
+    double height,
+    double anchorBottom,
+  ) {
+    final top = math.max(stackBottom - height, anchorBottom);
+    return (stackBottom - top).clamp(0.0, height);
+  }
+
+  /// Position in [MzSliverIndex.headerIndices] of the last header whose
+  /// top is at or above [line], or -1.
+  int _lastHeaderPositionAtOrAbove(double line) {
+    final headers = compiledIndex.headerIndices;
+    var lo = 0;
+    var hi = headers.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >>> 1;
+      items.offsetAt(headers[mid]) <= line ? lo = mid + 1 : hi = mid;
+    }
+    return lo - 1;
+  }
+
+  /// Position of header [item] in [MzSliverIndex.headerIndices].
+  int headerPositionOf(int item) =>
+      mzLowerBound(compiledIndex.headerIndices, item);
+
+  /// Upper bound on header extents, for the active-chain walk window.
+  /// Negative when stale.
+  double maxHeaderExtentBound = -1;
+
+  double _maxHeaderExtent() {
+    if (maxHeaderExtentBound < 0) {
+      var max = 0.0;
+      for (final h in compiledIndex.headerIndices) {
+        if (items.extentAt(h) > max) max = items.extentAt(h);
+      }
+      maxHeaderExtentBound = max;
+    }
+    return maxHeaderExtentBound;
+  }
+
+  /// The extent of the headers that pin over an item whose innermost
+  /// enclosing header is [header] (-1 for none): [header] and its
+  /// ancestors, from the outermost, up to the first that gives way
+  /// ([_pinFits]). O(depth).
+  double chainExtentOver(int header) {
+    if (header < 0) return 0;
+    final ancestors = <int>[];
+    for (var a = header; a >= 0; a = compiledIndex.pinParentAt(a)) {
+      ancestors.add(a);
+    }
+    var extent = 0.0;
+    for (var k = ancestors.length - 1; k >= 0; k--) {
+      final a = ancestors[k];
+      if (!_pinFits(a, constraints.overlap + extent)) break;
+      extent += items.extentAt(a);
+    }
+    return extent;
+  }
+
+  /// Whether [header] pins below the chain stacked to [stackedTop]: the
+  /// viewport still fits the item after it (a row of its section, say)
+  /// below it. A chain taller than that gives way, as a pinned header
+  /// that hides every row is no use: on a short viewport (a phone on its
+  /// side at large text) the deeper headers scroll with their rows.
+  bool _pinFits(int header, double stackedTop) {
+    final next = header + 1;
+    final room = next < itemCount ? items.extentAt(next) : 0.0;
+    return stackedTop + items.extentAt(header) + room <=
+        constraints.viewportMainAxisExtent + kEps;
+  }
+
+  /// Headers the last walk for the active leading chain looked at.
+  @visibleForTesting
+  int debugChainHeadersVisited = 0;
+
+  /// Natural main-axis offset where pinned [header] starts pushing off so its
+  /// trailing edge docks flush against it:
+  ///  * when the section has its own footer (pinned or loose), the footer's
+  ///    leading edge so header and footer dock cleanly without colliding;
+  ///  * otherwise the section's trailing edge (less trailing section spacing).
+  double _headerPushBoundaryY(int header, int secEnd, int nextBoundary) {
+    if (isOwnFooter(header, secEnd - 1)) return items.offsetAt(secEnd - 1);
+    final boundary = nextBoundary >= 0 && nextBoundary < secEnd
+        ? nextBoundary
+        : secEnd;
+    if (boundary < itemCount) {
+      return items.offsetAt(boundary) - spaceBefore(boundary);
+    }
+    return pinChainSlidesIntoSibling
+        ? double.infinity
+        : items.totalExtent - spaceBefore(itemCount);
+  }
+
+  /// Holds the mounted child of [item], if any, at main-axis offset [at],
+  /// and adds [item] to its [chain].
+  void _pin(int item, double at, List<int> chain) {
+    final pd = itemChildren[item]?.parentData as MzSliverParentData?;
+    if (pd == null) return;
+    pd
+      ..mainAxisOffset = at
+      ..isPinned = true
+      ..pinnedAwayFromNatural = (at - items.offsetAt(item)).abs() > kEps;
+    chain.add(item);
+  }
+
+  /// Pins the active chains [computeActiveChains] found: places each
+  /// active header and footer, fills [pinnedHeaders] and [pinnedFooters]
+  /// and their sets, and sets [activeLeadingExtent] and
+  /// [activeTrailingExtent].
+  void placePins({required double scrollOffset, required double paintExtent}) {
+    final maxDepth = compiledIndex.maxPinDepth;
+    final hasHeaders = compiledIndex.hasHeaders;
+    final hasFooters = compiledIndex.hasFooters;
+    // ---- Phase 5a: pin active headers.
+    if (hasHeaders) {
+      // Optional slide-into-sibling mode: shift the entire chain up by the
+      // amount of viewport space the trailing sibling currently occupies.
+      final chainShift = pinChainSlidesIntoSibling
+          ? math.max(
+              0,
+              scrollOffset +
+                  constraints.remainingPaintExtent -
+                  items.totalExtent,
+            )
+          : 0.0;
+      var stackedTop = constraints.overlap - chainShift;
+      var coveredBottom = constraints.overlap;
+      for (var d = 0; d <= maxDepth; d++) {
+        final headerIndex = activeHeaderByDepth[d];
+        if (headerIndex < 0) continue;
+        final headerHeight = items.extentAt(headerIndex);
+        final boundaryNaturalY = _headerPushBoundaryY(
+          headerIndex,
+          sectionEnd(compiledIndex, headerIndex),
+          compiledIndex.nextHeaderBoundaryOf(headerIndex),
+        );
+        final boundaryViewportY = boundaryNaturalY - scrollOffset;
+        final pushedTop = boundaryViewportY - headerHeight;
+        var pinnedTop = pushedTop < stackedTop ? pushedTop : stackedTop;
+        // A chain sliding into the sibling never lifts a header above its
+        // own place: in a list shorter than the space left to it, the
+        // header scrolls with its rows.
+        if (chainShift > 0) {
+          final naturalTop = items.offsetAt(headerIndex) - scrollOffset;
+          if (pinnedTop < naturalTop) pinnedTop = naturalTop;
+        }
+
+        _pin(headerIndex, scrollOffset + pinnedTop, pinnedHeaders);
+        final bottom = pinnedTop + headerHeight;
+        if (bottom > coveredBottom) coveredBottom = bottom;
+        stackedTop += headerHeight;
+      }
+      _activeLeadingExtent = math.max(0, coveredBottom);
+    } else {
+      _activeLeadingExtent = 0;
+    }
+
+    // ---- Phase 5b: pin active footers.
+    if (hasFooters && paintExtent > kEps) {
+      // Footers outside any section have no anchor: the list's start.
+      final anchorMap = compiledIndex.anchorOfFooter;
+      final leadingFloor = math.max(constraints.overlap, _activeLeadingExtent);
+      var stackedBottom = 0.0;
+      for (var d = 0; d <= maxDepth; d++) {
+        final footerIndex = activeFooterByDepth[d];
+        if (footerIndex < 0) continue;
+        final footerHeight = items.extentAt(footerIndex);
+        final pinItemTop = paintExtent - stackedBottom - footerHeight;
+        if (pinItemTop < leadingFloor - kEps) {
+          activeFooterByDepth.fillRange(d, maxDepth + 1, -1);
+          break;
+        }
+        final a = anchorMap?[footerIndex];
+        final anchorBottom =
+            (a == null ? 0.0 : items.offsetAt(a) + items.extentAt(a)) -
+            scrollOffset;
+        final pinnedTop = math.max(pinItemTop, anchorBottom);
+        final room = _trailingPinRoom(
+          paintExtent - stackedBottom,
+          footerHeight,
+          anchorBottom,
+        );
+        _pin(footerIndex, scrollOffset + pinnedTop, pinnedFooters);
+        stackedBottom += room;
+      }
+      _activeTrailingExtent = stackedBottom;
+    } else {
+      _activeTrailingExtent = 0;
+    }
+  }
+}

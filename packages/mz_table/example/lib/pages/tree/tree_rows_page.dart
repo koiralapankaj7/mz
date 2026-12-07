@@ -63,6 +63,7 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
   bool _rounded = true;
   _GlowPreset _glowPreset = _GlowPreset.bidirectional;
   MzTreeGlowEffect _glowEffect = MzTreeGlowEffect.comet;
+  bool _customEffect = false;
   bool _alwaysGlow = false;
   _ThemePreset _themePreset = _ThemePreset.inherited;
   MzTreeGuidePaintOrder _paintOrder = MzTreeGuidePaintOrder.behindItems;
@@ -180,6 +181,15 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
   static bool _alwaysGlowManagers(int index, MzTreeItemInfo info) =>
       info.hasChildren && info.depth > 0;
 
+  static Color? _rainbowWaveEffect(double position, double progress) {
+    final head = progress * 1.3;
+    final tail = head - 0.35;
+    if (position < tail || position > head) return null;
+    final frac = ((position - tail) / 0.35).clamp(0.0, 1.0);
+    final hue = ((position * 180) + progress * 180) % 360;
+    return HSLColor.fromAHSL(frac * frac, hue, 0.9, 0.52).toColor();
+  }
+
   MzTreeGuides? _buildGuides(ColorScheme scheme) {
     if (_guidePreset == _GuidePreset.off) return null;
     final baseColor = scheme.outlineVariant;
@@ -197,13 +207,16 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
     final beamColor = isDark
         ? const Color(0xFF38BDF8)
         : const Color(0xFF0284C7);
-    final traceBaseColor = _glowEffect == MzTreeGlowEffect.trace
+    final traceBaseColor =
+        _glowEffect == MzTreeGlowEffect.trace && !_customEffect
         ? hoverColor
         : hoverColor.withValues(alpha: 0.35);
+    final effectBuilder = _customEffect ? _rainbowWaveEffect : null;
     final highlight = switch (_glowPreset) {
       _GlowPreset.off => null,
       _GlowPreset.parentToChild => MzTreeGuideHighlight(
         effect: _glowEffect,
+        effectBuilder: effectBuilder,
         color: traceBaseColor,
         glowColor: beamColor,
         duration: const Duration(milliseconds: 1100),
@@ -212,6 +225,7 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
       _GlowPreset.childToParent => MzTreeGuideHighlight(
         direction: MzTreeGlowDirection.childToParent,
         effect: _glowEffect,
+        effectBuilder: effectBuilder,
         color: traceBaseColor,
         glowColor: beamColor,
         duration: const Duration(milliseconds: 1100),
@@ -220,6 +234,7 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
       _GlowPreset.bidirectional => MzTreeGuideHighlight(
         direction: MzTreeGlowDirection.bidirectional,
         effect: _glowEffect,
+        effectBuilder: effectBuilder,
         color: traceBaseColor,
         glowColor: beamColor,
         duration: const Duration(milliseconds: 1100),
@@ -334,6 +349,9 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
             guideColor: const Color(0xff38bdf8),
             guideHoverColor: const Color(0xff0369a1),
             guideStrokeWidth: 1.5,
+            guideHighlight: const MzTreeGuideHighlight(
+              glowColor: Color(0xff0284c7),
+            ),
           ),
         ),
       _ThemePreset.darkNeon =>
@@ -352,6 +370,10 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
             guideColor: const Color(0xff38bdf8),
             guideHoverColor: const Color(0xfff472b6),
             guideStrokeWidth: 1.8,
+            guideHighlight: const MzTreeGuideHighlight(
+              effect: MzTreeGlowEffect.trace,
+              glowColor: Color(0xfff472b6),
+            ),
           ),
         ),
     };
@@ -486,7 +508,16 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
                   MzTreeGlowEffect.beam: 'Beam',
                   MzTreeGlowEffect.pulse: 'Pulse',
                 },
-                onChanged: (v) => setState(() => _glowEffect = v),
+                onChanged: (v) => setState(() {
+                  _glowEffect = v;
+                  _customEffect = false;
+                }),
+              ),
+              SwitchControl(
+                label: 'Custom wave callback',
+                help: 'MzTreeGlowEffectBuilder rainbow wave without Canvas',
+                value: _customEffect,
+                onChanged: (v) => setState(() => _customEffect = v),
               ),
               SwitchControl(
                 label: 'Always glow managers',

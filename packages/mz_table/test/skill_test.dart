@@ -296,7 +296,7 @@ void main() {
       final sliverRoots = [
         for (final p
             in (pkgConfig['packages']! as List).cast<Map<String, Object?>>())
-          if (p['name'] == 'mz_sliver')
+          if (p['name'] == 'mz_slivers')
             pkgBase
                 .resolve('${p['rootUri']}/')
                 .resolve('${p['packageUri']}')

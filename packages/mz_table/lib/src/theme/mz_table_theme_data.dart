@@ -3,7 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_sliver/mz_sliver.dart' show MzTreeGuides;
+import 'package:mz_slivers/mz_slivers.dart'
+    show MzTreeGuideHighlight, MzTreeGuides;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart'
     show MzRowSpanAlignment;
 import 'package:mz_table/src/cells/mz_cell_style.dart';
@@ -900,6 +901,7 @@ class MzTableToggleThemeData with Diagnosticable {
     this.guideHoverColor,
     this.guideActiveColor,
     this.guideStrokeWidth,
+    this.guideHighlight,
   });
 
   /// Indent per nesting level of group row labels; 16 when null.
@@ -931,6 +933,10 @@ class MzTableToggleThemeData with Diagnosticable {
   /// Default stroke thickness for tree connector lines; 1 when from tokens.
   final double? guideStrokeWidth;
 
+  /// Default paint-only branch highlight and traveling glow effect applied to
+  /// tree guides when `MzTreeGuides.highlight` is null.
+  final MzTreeGuideHighlight? guideHighlight;
+
   /// Whether toggle geometry fields excluding tree guide visuals match [other].
   @internal
   bool equalsExceptGuides(MzTableToggleThemeData other) =>
@@ -952,6 +958,7 @@ class MzTableToggleThemeData with Diagnosticable {
       guideHoverColor: other.guideHoverColor ?? guideHoverColor,
       guideActiveColor: other.guideActiveColor ?? guideActiveColor,
       guideStrokeWidth: other.guideStrokeWidth ?? guideStrokeWidth,
+      guideHighlight: other.guideHighlight ?? guideHighlight,
     );
   }
 
@@ -966,6 +973,7 @@ class MzTableToggleThemeData with Diagnosticable {
     Color? guideHoverColor,
     Color? guideActiveColor,
     double? guideStrokeWidth,
+    MzTreeGuideHighlight? guideHighlight,
   }) => MzTableToggleThemeData(
     indent: indent ?? this.indent,
     labelPadding: labelPadding ?? this.labelPadding,
@@ -976,6 +984,7 @@ class MzTableToggleThemeData with Diagnosticable {
     guideHoverColor: guideHoverColor ?? this.guideHoverColor,
     guideActiveColor: guideActiveColor ?? this.guideActiveColor,
     guideStrokeWidth: guideStrokeWidth ?? this.guideStrokeWidth,
+    guideHighlight: guideHighlight ?? this.guideHighlight,
   );
 
   /// Interpolates between [a] and [b]; [a] at 0 and [b] at 1.
@@ -998,6 +1007,11 @@ class MzTableToggleThemeData with Diagnosticable {
       guideHoverColor: Color.lerp(a.guideHoverColor, b.guideHoverColor, t),
       guideActiveColor: Color.lerp(a.guideActiveColor, b.guideActiveColor, t),
       guideStrokeWidth: mzLerpExtent(a.guideStrokeWidth, b.guideStrokeWidth, t),
+      guideHighlight: MzTreeGuideHighlight.lerp(
+        a.guideHighlight,
+        b.guideHighlight,
+        t,
+      ),
     );
   }
 
@@ -1012,7 +1026,8 @@ class MzTableToggleThemeData with Diagnosticable {
       other.guideColor == guideColor &&
       other.guideHoverColor == guideHoverColor &&
       other.guideActiveColor == guideActiveColor &&
-      other.guideStrokeWidth == guideStrokeWidth;
+      other.guideStrokeWidth == guideStrokeWidth &&
+      other.guideHighlight == guideHighlight;
 
   @override
   int get hashCode => Object.hash(
@@ -1025,6 +1040,7 @@ class MzTableToggleThemeData with Diagnosticable {
     guideHoverColor,
     guideActiveColor,
     guideStrokeWidth,
+    guideHighlight,
   );
 
   @override
@@ -1051,6 +1067,13 @@ class MzTableToggleThemeData with Diagnosticable {
         DoubleProperty(
           'guideStrokeWidth',
           guideStrokeWidth,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        DiagnosticsProperty<MzTreeGuideHighlight>(
+          'guideHighlight',
+          guideHighlight,
           defaultValue: null,
         ),
       );

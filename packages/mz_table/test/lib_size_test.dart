@@ -41,9 +41,9 @@ const _gates = <String, (List<String>, int)>{
   // hold.
   // +5: fill-drag source column disappear cancel & row-count shrink clamp.
   // +130: native tree guide resolution, lazy hover/glow state, precomputed
-  // activeGuideSpan, and MzTableScope wiring; +56: interaction sweep restart &
-  // cached alwaysGlowWhen conditional glow check.
-  'table': (['table'], 2341),
+  // activeGuideSpan, and MzTableScope wiring; +57: interaction sweep restart,
+  // cached alwaysGlowWhen & toggleTheme.guideHighlight inheritance.
+  'table': (['table'], 2342),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -72,9 +72,9 @@ const _gates = <String, (List<String>, int)>{
   // +6: rowDx span offset & detach semantics cache clear.
   // +408: zero-widget RenderMzTableRow tree guide painting, O(1) rail
   // hit-testing/tapping, continuous content-space resting gradient, and
-  // selective branch-only glow invalidation; +46: positive-height mirrored
-  // gradient bands, custom gradientRect & alwaysGlowWhen conditional row glow.
-  'rendering': (['rendering'], 7302),
+  // selective branch-only glow invalidation; +48: mirrored gradient bands,
+  // custom gradientRect, lazy bit buffers & alwaysGlowWhen row glow.
+  'rendering': (['rendering'], 7304),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -157,8 +157,8 @@ const _gates = <String, (List<String>, int)>{
   // +11: MzTableCellThemeData.rowSpanAlignment.
   // +2: Cupertino high-contrast error & warning tokens.
   // +150: MzAnimatedTableTheme, MzTableThemeDataTween, and
-  // MzTableToggleThemeData guide theming & lerp.
-  'theme + localizations': (['theme', 'localizations'], 2921),
+  // MzTableToggleThemeData guide + guideHighlight theming & lerp (+15).
+  'theme + localizations': (['theme', 'localizations'], 2936),
   // +20: Material filterInput slot wiring, RTL hint alignment, active
   // column-panel primary icon highlight, dimmed disabled pager icons.
   // +33: narrow-column clipping on set/boolean filter inputs & vertical
@@ -231,9 +231,9 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-05: Pre-release P2 fixes: controller-swap error popover sync (+6)
 // & narrow-phone date range picker textScaler clamp (+8).
 // 2026-12-06: Native zero-widget tree & thread guides + MzAnimatedTableTheme
-// (+765 net code lines across table, rows, rendering, and theme), plus
-// interaction glow sweep, alwaysGlowWhen & mirrored gradient bands (+102).
-const _libCap = 43387;
+// (+765 net code lines), interaction glow sweep, alwaysGlowWhen, lazy row
+// bit buffers & toggleTheme.guideHighlight theming (+120).
+const _libCap = 43405;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

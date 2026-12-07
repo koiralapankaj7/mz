@@ -301,7 +301,7 @@ dart pub global run skills get
 | --- | --- |
 | [**mz_core**](https://pub.dev/packages/mz_core) | Pure-Dart notifications, event queues, disposal scopes, scheduling, memoization, undo history, and logging |
 | [**mz_collection**](https://pub.dev/packages/mz_collection) | Pure-Dart collection state management (filter, sort, group, tree, selection, pagination) |
-| [**mz_sliver**](https://pub.dev/packages/mz_sliver) | One lazy sliver for lists, grids, masonry, tree/thread guides, and nested pinned sections (powers `mz_table`) |
+| [**mz_sliver**](https://pub.dev/packages/mz_slivers) | One lazy sliver for lists, grids, masonry, tree/thread guides, and nested pinned sections (powers `mz_table`) |
 | [**mz_lints**](https://pub.dev/packages/mz_lints) | Custom Dart lint rules for Flutter apps |
 
 ## License

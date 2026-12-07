@@ -5,7 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_sliver/mz_sliver.dart'
+import 'package:mz_slivers/mz_slivers.dart'
     show MzSectionDecoration, MzSectionSpacing;
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/theme/mz_table_border.dart';

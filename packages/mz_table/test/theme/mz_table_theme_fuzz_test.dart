@@ -431,6 +431,16 @@ Map<Symbol, Object?> _argsMzTableToggleTheme(Random r, {bool full = false}) => {
   #guideHoverColor: full || r.nextInt(3) != 0 ? _color(r) : null,
   #guideActiveColor: full || r.nextInt(3) != 0 ? _color(r) : null,
   #guideStrokeWidth: full || r.nextInt(3) != 0 ? _double(r) : null,
+  #guideHighlight: full || r.nextInt(3) != 0
+      ? MzTreeGuideHighlight(
+          direction: MzTreeGlowDirection
+              .values[r.nextInt(MzTreeGlowDirection.values.length)],
+          effect: MzTreeGlowEffect
+              .values[r.nextInt(MzTreeGlowEffect.values.length)],
+          glowColor: _color(r),
+          strokeWidth: _double(r),
+        )
+      : null,
 };
 
 MzTableToggleThemeData _genMzTableToggleTheme(Random r, {bool full = false}) =>
@@ -451,6 +461,7 @@ final _fieldsMzTableToggleTheme =
       (#guideHoverColor, (o) => o.guideHoverColor),
       (#guideActiveColor, (o) => o.guideActiveColor),
       (#guideStrokeWidth, (o) => o.guideStrokeWidth),
+      (#guideHighlight, (o) => o.guideHighlight),
     ];
 
 Map<Symbol, Object?> _argsMzTablePinTheme(Random r, {bool full = false}) => {

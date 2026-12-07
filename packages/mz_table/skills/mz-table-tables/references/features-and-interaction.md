@@ -298,14 +298,17 @@ class _EditableTasksTableState extends State<EditableTasksTable> {
   - Paint zero-widget tree connector lines directly inside the tree column's
     clipped cell rect (RTL-aware, respecting horizontal scroll and pinned
     columns) via `MzTableTree.guides` or `MzTableToggleThemeData.guides`:
-    - Built-in presets on `MzTreeGuides`: `.solid(...)`, `.dashed(...)`,
-      `.rounded(...)`, `.rail(...)`, `.thread(...)`, or `.custom(painter: MzTreeGuidePainter)`.
+    - Built-in presets on `MzTreeGuides`: `.solid(cornerRadius:)`, `.dashed(cornerRadius:)`,
+      `.rounded(dashed:)`, `.rail(...)`, `.thread(...)`, or `.custom(painter: MzTreeGuidePainter)`.
     - Supports solid colors and `Gradient` shaders for resting, hovered, and
       active states, `paintOrder` (`MzTreeGuidePaintOrder`), paint-only
       `Listenable? repaint`, O(1) gutter pointer hit-testing
       (`onGuideTap: MzTreeGuideTapCallback`, `onGuideHover: MzTreeGuideHoverCallback`),
-      and paint-only directional branch highlight/glow animations via
-      `MzTreeGuideHighlight(direction: MzTreeGlowDirection.parentToChild | childToParent | bidirectional, ...)`.
+      theme defaults via `MzTableToggleThemeData` (`guides`, `guideColor`,
+      `guideHoverColor`, `guideActiveColor`, `guideStrokeWidth`, `guideHighlight`,
+      smoothly animated with `MzAnimatedTableTheme`), and progressive
+      path-traveling branch glow via
+      `MzTreeGuideHighlight(direction: MzTreeGlowDirection.parentToChild | childToParent | bidirectional, effect: MzTreeGlowEffect.comet | trace | beam | pulse, effectBuilder: MzTreeGlowEffectBuilder, alwaysGlowWhen: MzTreeGuideGlowPredicate, duration:, curve:)`.
 - **Row details (`MzRowDetails`)**:
   - `MzRowDetails(builder: MzRowDetailsBuilder, expanded: Set<Object>, onExpansionChanged:, toggleColumn:)`
     renders an expandable detail panel below expanded rows.
