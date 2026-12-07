@@ -66,7 +66,10 @@ const _gates = <String, int>{
   // 2026-12-05 Flutter 3.47+ semantics reparenting fix in detach/attach (+2).
   // 2026-12-06 MzTreeGuides render controller, hit-testing & paint integration
   // (+1020), sweep & alwaysGlowWhen (+90), gradient/anchor metadata (+16).
-  'render': 6129,
+  // 2026-12-07 0.2.1 audit fixes: shader caching/disposal, scroll hover
+  // tracking, hitTest priority & multi-touch, offscreen glow pause, reversed
+  // axes, zero-alloc row input (+371).
+  'render': 6500,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -91,7 +94,9 @@ const _gates = <String, int>{
   // 2026-12-06 MzTreeGuides, MzTreeItemInfo, MzTreeGuideHighlight & MzSliver
   // wiring (+1922), rounded+dashed, in-line glow, gradients, paintDefault,
   // MzTreeGlowEffect path engine & MzTreeGlowEffectBuilder (+973).
-  'widgets': 6842,
+  // 2026-12-07 0.2.1 audit fixes: MzTreeGuideRowInput/MzMutableTreeGuideInput,
+  // reversed axes & horizontal elbow, clamped lerp, named asserts (+442).
+  'widgets': 7284,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -113,7 +118,8 @@ const _gates = <String, int>{
 // 2026-12-05 Flutter 3.47+ semantics reparenting fix in detach/attach (+2).
 // 2026-12-06 Zero-widget MzTreeGuides + pointer hit-testing + glow (+2947),
 // rounded+dashed, paintDefault, MzTreeGlowEffect & effectBuilder (+1079).
-const _libCap = 20856;
+// 2026-12-07 0.2.1 audit fixes across render/ and widgets/ (+813).
+const _libCap = 21669;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

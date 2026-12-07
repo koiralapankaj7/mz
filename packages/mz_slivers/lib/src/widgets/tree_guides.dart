@@ -9,6 +9,12 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+double? _lerpNonNegative(double? a, double? b, double t) {
+  final v = lerpDouble(a, b, t);
+  if (v == null || !v.isFinite) return null;
+  return v < 0.0 ? 0.0 : v;
+}
+
 /// Visual preset for paint-only tree and thread connector guides in [MzSliver]
 /// (and `MzTableTree` when re-exported by `mz_table`).
 enum MzTreeGuideStyle {
@@ -376,19 +382,31 @@ class MzTreeGuideHighlight with Diagnosticable {
       final bCol = b!;
       return bCol.copyWith(
         color: Color.lerp(bCol.color?.withAlpha(0), bCol.color, t),
+        gradient: Gradient.lerp(null, bCol.gradient, t),
+        strokeWidth: bCol.strokeWidth == null
+            ? null
+            : _lerpNonNegative(0, bCol.strokeWidth, t),
         glowColor: Color.lerp(bCol.glowColor?.withAlpha(0), bCol.glowColor, t),
+        glowGradient: Gradient.lerp(null, bCol.glowGradient, t),
         glowWidth: bCol.glowWidth == null
             ? null
-            : lerpDouble(0, bCol.glowWidth, t),
-        blurRadius: lerpDouble(0, bCol.blurRadius, t) ?? bCol.blurRadius,
+            : _lerpNonNegative(0, bCol.glowWidth, t),
+        blurRadius: _lerpNonNegative(0, bCol.blurRadius, t) ?? bCol.blurRadius,
       );
     }
     if (b == null) {
       return a.copyWith(
         color: Color.lerp(a.color, a.color?.withAlpha(0), t),
+        gradient: Gradient.lerp(a.gradient, null, t),
+        strokeWidth: a.strokeWidth == null
+            ? null
+            : _lerpNonNegative(a.strokeWidth, 0, t),
         glowColor: Color.lerp(a.glowColor, a.glowColor?.withAlpha(0), t),
-        glowWidth: a.glowWidth == null ? null : lerpDouble(a.glowWidth, 0, t),
-        blurRadius: lerpDouble(a.blurRadius, 0, t) ?? a.blurRadius,
+        glowGradient: Gradient.lerp(a.glowGradient, null, t),
+        glowWidth: a.glowWidth == null
+            ? null
+            : _lerpNonNegative(a.glowWidth, 0, t),
+        blurRadius: _lerpNonNegative(a.blurRadius, 0, t) ?? a.blurRadius,
       );
     }
     final pick = t < 0.5 ? a : b;
@@ -397,14 +415,16 @@ class MzTreeGuideHighlight with Diagnosticable {
       effect: pick.effect,
       effectBuilder: pick.effectBuilder,
       pulseLength:
-          lerpDouble(a.pulseLength, b.pulseLength, t) ?? pick.pulseLength,
+          (lerpDouble(a.pulseLength, b.pulseLength, t) ?? pick.pulseLength)
+              .clamp(1e-4, 1.0),
       color: Color.lerp(a.color, b.color, t),
       gradient: Gradient.lerp(a.gradient, b.gradient, t),
-      strokeWidth: lerpDouble(a.strokeWidth, b.strokeWidth, t),
+      strokeWidth: _lerpNonNegative(a.strokeWidth, b.strokeWidth, t),
       glowColor: Color.lerp(a.glowColor, b.glowColor, t),
       glowGradient: Gradient.lerp(a.glowGradient, b.glowGradient, t),
-      glowWidth: lerpDouble(a.glowWidth, b.glowWidth, t),
-      blurRadius: lerpDouble(a.blurRadius, b.blurRadius, t) ?? pick.blurRadius,
+      glowWidth: _lerpNonNegative(a.glowWidth, b.glowWidth, t),
+      blurRadius:
+          _lerpNonNegative(a.blurRadius, b.blurRadius, t) ?? pick.blurRadius,
       duration: pick.duration,
       curve: pick.curve,
       repeat: pick.repeat,
@@ -558,146 +578,41 @@ class MzTreeGuideHighlight with Diagnosticable {
   }
 }
 
-/// Geometry and interactive state passed to [MzTreeGuidePainter] and
-/// [MzTreeGuides.paintDefault] when painting a single item's connector guides.
-@immutable
-class MzTreeGuideDetails with Diagnosticable {
-  /// Creates paint details for a single tree or conversation thread item.
-  const MzTreeGuideDetails({
-    required this.index,
-    required this.info,
-    required this.itemRect,
-    required this.gutterRect,
-    this.guides = const MzTreeGuides(),
-    this.level = -1,
-    this.nextGap = 0.0,
-    this.previousInfo,
-    this.nextInfo,
-    this.hoveredIndex,
-    this.hoveredLevel,
-    this.activeIndex,
-    this.activeLevel,
-    this.glowProgress = 0.0,
-    this.glowDirection,
-    this.glowAnchorRatio = 0.5,
-    this.isHovered = false,
-    this.isActive = false,
-    this.isBranchHovered = false,
-    this.isBranchActive = false,
-    this.textDirection = TextDirection.ltr,
-    this.axis = Axis.vertical,
-    this.indent = 24.0,
-    this.startIndent = 0.0,
-    this.anchorX,
-    this.anchorY,
-    this.anchorGap = 0.0,
-    this.branchRect,
-    this.gradientRect,
-    this.highlightedLevelBits = 0,
-    this.isPinned = false,
-  });
+/// Internal read-only view over per-row guide geometry and highlight state,
+/// implemented by both immutable [MzTreeGuideDetails] and the reusable
+/// zero-allocation [MzMutableTreeGuideInput] scratch object.
+@internal
+abstract mixin class MzTreeGuideRowInput {
+  int get index;
+  MzTreeItemInfo get info;
+  Rect get itemRect;
+  Rect get gutterRect;
+  MzTreeGuides get guides;
+  double get nextGap;
+  MzTreeItemInfo? get nextInfo;
+  int? get hoveredIndex;
+  int? get hoveredLevel;
+  int? get activeIndex;
+  int? get activeLevel;
+  double get glowProgress;
+  double get glowAnchorRatio;
+  bool get isBranchHovered;
+  bool get isBranchActive;
+  TextDirection get textDirection;
+  Axis get axis;
+  bool get isReversed;
+  double get indent;
+  double get startIndent;
+  double? get anchorX;
+  double? get anchorY;
+  double get anchorGap;
+  Rect? get branchRect;
+  int get highlightedLevelBits;
 
-  /// Data index of this item.
-  final int index;
-
-  /// Tree/thread metadata for this item.
-  final MzTreeItemInfo info;
-
-  /// Full item rectangle in paint coordinates.
-  final Rect itemRect;
-
-  /// Clipped gutter rectangle passed as `gutterRect` to [MzTreeGuidePainter].
-  final Rect gutterRect;
-
-  /// Resolved [MzTreeGuides] configuration painting this row.
-  final MzTreeGuides guides;
-
-  /// Focused or hovered guide level (`-1` when not scoped to a single column).
-  final int level;
-
-  /// Main-axis gap between the end of this item and the start of the next item.
-  final double nextGap;
-
-  /// Metadata of `index - 1`, when available.
-  final MzTreeItemInfo? previousInfo;
-
-  /// Metadata of `index + 1`, when available.
-  final MzTreeItemInfo? nextInfo;
-
-  /// Index of the item currently under the pointer, or `null`.
-  final int? hoveredIndex;
-
-  /// Guide column currently under the pointer, or `null`.
-  final int? hoveredLevel;
-
-  /// Active item index from [MzTreeGuides.activeIndex] or interaction.
-  final int? activeIndex;
-
-  /// Active guide level from [MzTreeGuides.activeLevel] or interaction.
-  final int? activeLevel;
-
-  /// Animated progress in `0.0..1.0` for [MzTreeGuideHighlight].
-  final double glowProgress;
-
-  /// Effective glow direction for this item's highlight pass, or `null`.
-  final MzTreeGlowDirection? glowDirection;
-
-  /// Normalized origin (`0..1`) within [branchRect] from which bidirectional
-  /// glow waves radiate outward.
-  final double glowAnchorRatio;
-
-  /// Whether this specific item is directly hovered by the pointer.
-  final bool isHovered;
-
-  /// Whether this specific item matches [activeIndex].
-  final bool isActive;
-
-  /// Whether any part of this item belongs to the currently hovered branch.
-  final bool isBranchHovered;
-
-  /// Whether any part of this item belongs to the currently active branch.
-  final bool isBranchActive;
-
-  /// Layout text direction used to resolve LTR/RTL gutter mirroring.
-  final TextDirection textDirection;
-
-  /// Scroll axis (`Axis.vertical` for lists/tables; `Axis.horizontal` swaps
-  /// cross/main axes).
-  final Axis axis;
-
-  /// Resolved width of a single indentation depth step.
-  final double indent;
-
-  /// Leading inset before depth `0` begins.
-  final double startIndent;
-
-  /// Optional cross-axis anchor offset inside a depth step (`null` centers in
-  /// `indent * 0.5`).
-  final double? anchorX;
-
-  /// Optional main-axis anchor offset from item start (`null` centers).
-  final double? anchorY;
-
-  /// Vertical skip clearance centered at `yForAnchor()`.
-  final double anchorGap;
-
-  /// Vertical bounding rect covering the currently highlighted branch, when
-  /// known, so shaders/glows sweep continuously across rows.
-  final Rect? branchRect;
-
-  /// Continuous bounding rect covering the visible guide band so resting
-  /// [MzTreeGuides.gradient] shaders flow seamlessly across rows even when a
-  /// custom [MzTreeGuidePainter] calls [MzTreeGuides.paintDefaultGuides].
-  final Rect? gradientRect;
-
-  /// Bitmask of levels (`0..29`) belonging to the highlighted branch.
-  final int highlightedLevelBits;
-
-  /// Whether this item is currently painted in a pinned header/footer band.
-  final bool isPinned;
-
-  /// Returns `true` when [columnLevel] on this item is part of the
+  /// Returns `true` when [columnLevel] (`0..29`) on this item is part of the
   /// highlighted/glowing branch.
+  ///
+  /// Levels `>= 30` fall outside the JS-safe 30-bit bitmask and return `false`.
   bool isLevelHighlighted(int columnLevel) =>
       columnLevel >= 0 &&
       columnLevel < 30 &&
@@ -743,6 +658,236 @@ class MzTreeGuideDetails with Diagnosticable {
     final local = anchorY ?? itemRect.height * 0.5;
     return (itemRect.top + local).clamp(itemRect.top, itemRect.bottom);
   }
+}
+
+/// Reusable mutable scratch input used by `MzSliverTreeGuidesController` when
+/// painting built-in styles (`MzTreeGuides.painter == null`) with zero
+/// per-row [MzTreeGuideDetails] allocations.
+@internal
+final class MzMutableTreeGuideInput with MzTreeGuideRowInput {
+  @override
+  int index = 0;
+  @override
+  MzTreeItemInfo info = const MzTreeItemInfo();
+  @override
+  Rect itemRect = Rect.zero;
+  @override
+  Rect gutterRect = Rect.zero;
+  @override
+  MzTreeGuides guides = const MzTreeGuides();
+  @override
+  double nextGap = 0;
+  @override
+  MzTreeItemInfo? nextInfo;
+  @override
+  int? hoveredIndex;
+  @override
+  int? hoveredLevel;
+  @override
+  int? activeIndex;
+  @override
+  int? activeLevel;
+  @override
+  double glowProgress = 0;
+  @override
+  double glowAnchorRatio = 0.5;
+  @override
+  bool isBranchHovered = false;
+  @override
+  bool isBranchActive = false;
+  @override
+  TextDirection textDirection = TextDirection.ltr;
+  @override
+  Axis axis = Axis.vertical;
+  @override
+  bool isReversed = false;
+  @override
+  double indent = 24;
+  @override
+  double startIndent = 0;
+  @override
+  double? anchorX;
+  @override
+  double? anchorY;
+  @override
+  double anchorGap = 0;
+  @override
+  Rect? branchRect;
+  @override
+  int highlightedLevelBits = 0;
+}
+
+/// Geometry and interactive state passed to [MzTreeGuidePainter] and
+/// [MzTreeGuides.paintDefault] when painting a single item's connector guides.
+@immutable
+class MzTreeGuideDetails with Diagnosticable, MzTreeGuideRowInput {
+  /// Creates paint details for a single tree or conversation thread item.
+  const MzTreeGuideDetails({
+    required this.index,
+    required this.info,
+    required this.itemRect,
+    required this.gutterRect,
+    this.guides = const MzTreeGuides(),
+    this.level = -1,
+    this.nextGap = 0.0,
+    this.previousInfo,
+    this.nextInfo,
+    this.hoveredIndex,
+    this.hoveredLevel,
+    this.activeIndex,
+    this.activeLevel,
+    this.glowProgress = 0.0,
+    this.glowDirection,
+    this.glowAnchorRatio = 0.5,
+    this.isHovered = false,
+    this.isActive = false,
+    this.isBranchHovered = false,
+    this.isBranchActive = false,
+    this.textDirection = TextDirection.ltr,
+    this.axis = Axis.vertical,
+    this.isReversed = false,
+    this.indent = 24.0,
+    this.startIndent = 0.0,
+    this.anchorX,
+    this.anchorY,
+    this.anchorGap = 0.0,
+    this.branchRect,
+    this.gradientRect,
+    this.highlightedLevelBits = 0,
+    this.isPinned = false,
+  });
+
+  /// Data index of this item.
+  @override
+  final int index;
+
+  /// Tree/thread metadata for this item.
+  @override
+  final MzTreeItemInfo info;
+
+  /// Full item rectangle in paint coordinates.
+  @override
+  final Rect itemRect;
+
+  /// Clipped gutter rectangle passed as `gutterRect` to [MzTreeGuidePainter].
+  @override
+  final Rect gutterRect;
+
+  /// Resolved [MzTreeGuides] configuration painting this row.
+  @override
+  final MzTreeGuides guides;
+
+  /// Focused or hovered guide level (`-1` when not scoped to a single column).
+  final int level;
+
+  /// Main-axis gap between the end of this item and the start of the next item.
+  @override
+  final double nextGap;
+
+  /// Metadata of `index - 1`, when available.
+  final MzTreeItemInfo? previousInfo;
+
+  /// Metadata of `index + 1`, when available.
+  @override
+  final MzTreeItemInfo? nextInfo;
+
+  /// Index of the item currently under the pointer, or `null`.
+  @override
+  final int? hoveredIndex;
+
+  /// Guide column currently under the pointer, or `null`.
+  @override
+  final int? hoveredLevel;
+
+  /// Active item index from [MzTreeGuides.activeIndex] or interaction.
+  @override
+  final int? activeIndex;
+
+  /// Active guide level from [MzTreeGuides.activeLevel] or interaction.
+  @override
+  final int? activeLevel;
+
+  /// Animated progress in `0.0..1.0` for [MzTreeGuideHighlight].
+  @override
+  final double glowProgress;
+
+  /// Effective glow direction for this item's highlight pass, or `null`.
+  final MzTreeGlowDirection? glowDirection;
+
+  /// Normalized origin (`0..1`) within [branchRect] from which bidirectional
+  /// glow waves radiate outward.
+  @override
+  final double glowAnchorRatio;
+
+  /// Whether this specific item is directly hovered by the pointer.
+  final bool isHovered;
+
+  /// Whether this specific item matches [activeIndex].
+  final bool isActive;
+
+  /// Whether any part of this item belongs to the currently hovered branch.
+  @override
+  final bool isBranchHovered;
+
+  /// Whether any part of this item belongs to the currently active branch.
+  @override
+  final bool isBranchActive;
+
+  /// Layout text direction used to resolve LTR/RTL gutter mirroring.
+  @override
+  final TextDirection textDirection;
+
+  /// Scroll axis (`Axis.vertical` for lists/tables; `Axis.horizontal` swaps
+  /// cross/main axes).
+  @override
+  final Axis axis;
+
+  /// Whether the main paint axis is reversed (`AxisDirection.up` or
+  /// `AxisDirection.left`), placing `index + 1` before [itemRect] in paint
+  /// coordinates.
+  @override
+  final bool isReversed;
+
+  /// Resolved width of a single indentation depth step.
+  @override
+  final double indent;
+
+  /// Leading inset before depth `0` begins.
+  @override
+  final double startIndent;
+
+  /// Optional cross-axis anchor offset inside a depth step (`null` centers in
+  /// `indent * 0.5`).
+  @override
+  final double? anchorX;
+
+  /// Optional main-axis anchor offset from item start (`null` centers).
+  @override
+  final double? anchorY;
+
+  /// Vertical skip clearance centered at `yForAnchor()`.
+  @override
+  final double anchorGap;
+
+  /// Vertical bounding rect covering the currently highlighted branch, when
+  /// known, so shaders/glows sweep continuously across rows.
+  @override
+  final Rect? branchRect;
+
+  /// Continuous bounding rect covering the visible guide band so resting
+  /// [MzTreeGuides.gradient] shaders flow seamlessly across rows even when a
+  /// custom [MzTreeGuidePainter] calls [MzTreeGuides.paintDefaultGuides].
+  final Rect? gradientRect;
+
+  /// Bitmask of levels (`0..29`) belonging to the highlighted branch.
+  ///
+  /// Uses a JS-safe 30-bit mask; trees deeper than 30 levels do not track
+  /// per-level branch highlight bits for levels `>= 30`.
+  @override
+  final int highlightedLevelBits;
+
+  /// Whether this item is currently painted in a pinned header/footer band.
+  final bool isPinned;
 
   @override
   bool operator ==(Object other) =>
@@ -770,6 +915,7 @@ class MzTreeGuideDetails with Diagnosticable {
           isBranchActive == other.isBranchActive &&
           textDirection == other.textDirection &&
           axis == other.axis &&
+          isReversed == other.isReversed &&
           indent == other.indent &&
           startIndent == other.startIndent &&
           anchorX == other.anchorX &&
@@ -804,6 +950,7 @@ class MzTreeGuideDetails with Diagnosticable {
     isBranchActive,
     textDirection,
     axis,
+    isReversed,
     indent,
     startIndent,
     anchorX,
@@ -873,6 +1020,7 @@ class MzTreeGuideDetails with Diagnosticable {
       )
       ..add(EnumProperty<TextDirection>('textDirection', textDirection))
       ..add(EnumProperty<Axis>('axis', axis))
+      ..add(FlagProperty('isReversed', value: isReversed, ifTrue: 'reversed'))
       ..add(DoubleProperty('indent', indent, defaultValue: 24.0))
       ..add(DoubleProperty('startIndent', startIndent, defaultValue: 0.0))
       ..add(DoubleProperty('anchorX', anchorX, defaultValue: null))
@@ -959,6 +1107,16 @@ class MzTreeGuides with Diagnosticable {
          'strokeWidth must be finite and >= 0',
        ),
        assert(
+         hoverStrokeWidth == null ||
+             (hoverStrokeWidth >= 0 && hoverStrokeWidth < double.infinity),
+         'hoverStrokeWidth must be finite and >= 0',
+       ),
+       assert(
+         activeStrokeWidth == null ||
+             (activeStrokeWidth >= 0 && activeStrokeWidth < double.infinity),
+         'activeStrokeWidth must be finite and >= 0',
+       ),
+       assert(
          dashLength > 0 && dashLength < double.infinity,
          'dashLength must be finite and > 0',
        ),
@@ -970,6 +1128,15 @@ class MzTreeGuides with Diagnosticable {
          cornerRadius == null ||
              (cornerRadius >= 0 && cornerRadius < double.infinity),
          'cornerRadius must be finite and >= 0',
+       ),
+       assert(
+         connectorLength == null ||
+             (connectorLength >= 0 && connectorLength < double.infinity),
+         'connectorLength must be finite and >= 0',
+       ),
+       assert(
+         railWidth == null || (railWidth >= 0 && railWidth < double.infinity),
+         'railWidth must be finite and >= 0',
        );
 
   /// Classic crisp orthogonal L/T tree connector lines, optionally with
@@ -1004,8 +1171,24 @@ class MzTreeGuides with Diagnosticable {
        railWidth = null,
        painter = null,
        assert(
-         cornerRadius >= 0 && cornerRadius < double.infinity,
-         'cornerRadius must be finite and >= 0',
+         (indent == null || (indent >= 0 && indent < double.infinity)) &&
+             startIndent >= 0 &&
+             startIndent < double.infinity &&
+             anchorGap >= 0 &&
+             anchorGap < double.infinity &&
+             strokeWidth >= 0 &&
+             strokeWidth < double.infinity &&
+             (hoverStrokeWidth == null ||
+                 (hoverStrokeWidth >= 0 &&
+                     hoverStrokeWidth < double.infinity)) &&
+             (activeStrokeWidth == null ||
+                 (activeStrokeWidth >= 0 &&
+                     activeStrokeWidth < double.infinity)) &&
+             cornerRadius >= 0 &&
+             cornerRadius < double.infinity &&
+             (connectorLength == null ||
+                 (connectorLength >= 0 && connectorLength < double.infinity)),
+         'dimensions must be finite and non-negative',
        );
 
   /// Dashed tree connector lines, optionally combining rounded elbows via
@@ -1040,8 +1223,28 @@ class MzTreeGuides with Diagnosticable {
        railWidth = null,
        painter = null,
        assert(
-         cornerRadius >= 0 && cornerRadius < double.infinity,
-         'cornerRadius must be finite and >= 0',
+         (indent == null || (indent >= 0 && indent < double.infinity)) &&
+             startIndent >= 0 &&
+             startIndent < double.infinity &&
+             anchorGap >= 0 &&
+             anchorGap < double.infinity &&
+             strokeWidth >= 0 &&
+             strokeWidth < double.infinity &&
+             (hoverStrokeWidth == null ||
+                 (hoverStrokeWidth >= 0 &&
+                     hoverStrokeWidth < double.infinity)) &&
+             (activeStrokeWidth == null ||
+                 (activeStrokeWidth >= 0 &&
+                     activeStrokeWidth < double.infinity)) &&
+             dashLength > 0 &&
+             dashLength < double.infinity &&
+             dashGap >= 0 &&
+             dashGap < double.infinity &&
+             cornerRadius >= 0 &&
+             cornerRadius < double.infinity &&
+             (connectorLength == null ||
+                 (connectorLength >= 0 && connectorLength < double.infinity)),
+         'dimensions must be finite and valid (dashLength > 0)',
        );
 
   /// Vertical rails with rounded elbows (`cornerRadius`), optionally rendered
@@ -1075,7 +1278,31 @@ class MzTreeGuides with Diagnosticable {
     this.repaint,
   }) : style = dashed ? MzTreeGuideStyle.dashed : MzTreeGuideStyle.rounded,
        railWidth = null,
-       painter = null;
+       painter = null,
+       assert(
+         (indent == null || (indent >= 0 && indent < double.infinity)) &&
+             startIndent >= 0 &&
+             startIndent < double.infinity &&
+             anchorGap >= 0 &&
+             anchorGap < double.infinity &&
+             strokeWidth >= 0 &&
+             strokeWidth < double.infinity &&
+             (hoverStrokeWidth == null ||
+                 (hoverStrokeWidth >= 0 &&
+                     hoverStrokeWidth < double.infinity)) &&
+             (activeStrokeWidth == null ||
+                 (activeStrokeWidth >= 0 &&
+                     activeStrokeWidth < double.infinity)) &&
+             dashLength > 0 &&
+             dashLength < double.infinity &&
+             dashGap >= 0 &&
+             dashGap < double.infinity &&
+             cornerRadius >= 0 &&
+             cornerRadius < double.infinity &&
+             (connectorLength == null ||
+                 (connectorLength >= 0 && connectorLength < double.infinity)),
+         'dimensions must be finite and valid (dashLength > 0)',
+       );
 
   /// Reddit-style continuous vertical depth rails with optional O(1) gutter
   /// click/hover handlers for collapsing ancestor subtrees.
@@ -1107,7 +1334,23 @@ class MzTreeGuides with Diagnosticable {
        dashGap = 3.0,
        cornerRadius = 0.0,
        connectorLength = null,
-       painter = null;
+       painter = null,
+       assert(
+         (indent == null || (indent >= 0 && indent < double.infinity)) &&
+             startIndent >= 0 &&
+             startIndent < double.infinity &&
+             strokeWidth >= 0 &&
+             strokeWidth < double.infinity &&
+             (hoverStrokeWidth == null ||
+                 (hoverStrokeWidth >= 0 &&
+                     hoverStrokeWidth < double.infinity)) &&
+             (activeStrokeWidth == null ||
+                 (activeStrokeWidth >= 0 &&
+                     activeStrokeWidth < double.infinity)) &&
+             (railWidth == null ||
+                 (railWidth >= 0 && railWidth < double.infinity)),
+         'dimensions must be finite and non-negative',
+       );
 
   /// Twitter/X-style avatar-aligned vertical conversation connectors spanning
   /// variable card heights and spacing gaps.
@@ -1139,7 +1382,23 @@ class MzTreeGuides with Diagnosticable {
        cornerRadius = 0.0,
        connectorLength = null,
        railWidth = null,
-       painter = null;
+       painter = null,
+       assert(
+         (indent == null || (indent >= 0 && indent < double.infinity)) &&
+             startIndent >= 0 &&
+             startIndent < double.infinity &&
+             anchorGap >= 0 &&
+             anchorGap < double.infinity &&
+             strokeWidth >= 0 &&
+             strokeWidth < double.infinity &&
+             (hoverStrokeWidth == null ||
+                 (hoverStrokeWidth >= 0 &&
+                     hoverStrokeWidth < double.infinity)) &&
+             (activeStrokeWidth == null ||
+                 (activeStrokeWidth >= 0 &&
+                     activeStrokeWidth < double.infinity)),
+         'dimensions must be finite and non-negative',
+       );
 
   /// Full `Canvas` escape hatch delegating per-row guide painting to [painter].
   const MzTreeGuides.custom({
@@ -1172,7 +1431,33 @@ class MzTreeGuides with Diagnosticable {
     this.onGuideHover,
     this.repaint,
   }) : cornerRadius =
-           cornerRadius ?? (style == MzTreeGuideStyle.rounded ? 6.0 : 0.0);
+           cornerRadius ?? (style == MzTreeGuideStyle.rounded ? 6.0 : 0.0),
+       assert(
+         (indent == null || (indent >= 0 && indent < double.infinity)) &&
+             startIndent >= 0 &&
+             startIndent < double.infinity &&
+             anchorGap >= 0 &&
+             anchorGap < double.infinity &&
+             strokeWidth >= 0 &&
+             strokeWidth < double.infinity &&
+             (hoverStrokeWidth == null ||
+                 (hoverStrokeWidth >= 0 &&
+                     hoverStrokeWidth < double.infinity)) &&
+             (activeStrokeWidth == null ||
+                 (activeStrokeWidth >= 0 &&
+                     activeStrokeWidth < double.infinity)) &&
+             dashLength > 0 &&
+             dashLength < double.infinity &&
+             dashGap >= 0 &&
+             dashGap < double.infinity &&
+             (cornerRadius == null ||
+                 (cornerRadius >= 0 && cornerRadius < double.infinity)) &&
+             (connectorLength == null ||
+                 (connectorLength >= 0 && connectorLength < double.infinity)) &&
+             (railWidth == null ||
+                 (railWidth >= 0 && railWidth < double.infinity)),
+         'dimensions must be finite and valid (dashLength > 0)',
+       );
 
   /// Preset style when [painter] is null (or fallback style for
   /// [paintDefault]).
@@ -1272,7 +1557,7 @@ class MzTreeGuides with Diagnosticable {
       hoverColor != null ||
       hoverGradient != null ||
       hoverStrokeWidth != null ||
-      highlight != null;
+      (highlight?.traceOnHover ?? false);
 
   /// Resolves which guide column (`0 .. depth - 1`, or `depth` for
   /// [MzTreeGuideStyle.thread]) contains [localPosition] inside [gutterRect],
@@ -1325,17 +1610,22 @@ class MzTreeGuides with Diagnosticable {
     required double? defaultAnchorX,
     required double hitPadding,
   }) {
+    final effAnchor =
+        anchorX ??
+        defaultAnchorX ??
+        (style == MzTreeGuideStyle.thread ? 28.0 : step * 0.5);
     if (style == MzTreeGuideStyle.thread) {
       if (!info.connectsToPrevious && !info.connectsToNext && info.depth == 0) {
         return null;
       }
-      final anchor =
-          startIndent + info.depth * step + (anchorX ?? defaultAnchorX ?? 28.0);
+      final anchor = startIndent + info.depth * step + effAnchor;
       final half = math.max(step * 0.5, strokeWidth + hitPadding);
       if ((dist - anchor).abs() <= half) return info.depth;
     }
     if (info.depth <= 0 || step <= 0) return null;
-    final rel = dist - startIndent;
+    // Column `l` paints its rail centered at
+    // `startIndent + l * step + effAnchor`.
+    final rel = dist - startIndent - effAnchor + step * 0.5;
     if (rel < -hitPadding) return null;
     final totalGutter = info.depth * step;
     if (rel > totalGutter + hitPadding) return null;
@@ -1380,6 +1670,7 @@ class MzTreeGuides with Diagnosticable {
             glowProgress: details.glowProgress,
             anchorRatio: details.glowAnchorRatio,
             axis: details.axis,
+            isReversed: details.isReversed,
             baseColor: details.isBranchActive
                 ? (activeColor ?? color)
                 : (hoverColor ?? color),
@@ -1388,17 +1679,27 @@ class MzTreeGuides with Diagnosticable {
                 : hoverGradient,
           )
         : (activeShader: null, glowShader: null);
-    paintRowWithScratch(
-      canvas: canvas,
-      gutterRect: gutterRect,
-      details: details,
-      linePaint: Paint(),
-      glowPaint: Paint(),
-      scratchPath: Path(),
-      restingShader: restingShader,
-      glowShader: shaders.glowShader,
-      activeShader: shaders.activeShader,
-    );
+    final linePaint = Paint();
+    final glowPaint = Paint();
+    try {
+      paintRowInputWithScratch(
+        canvas: canvas,
+        gutterRect: gutterRect,
+        details: details,
+        linePaint: linePaint,
+        glowPaint: glowPaint,
+        scratchPath: Path(),
+        restingShader: restingShader,
+        glowShader: shaders.glowShader,
+        activeShader: shaders.activeShader,
+      );
+    } finally {
+      linePaint.shader = null;
+      glowPaint.shader = null;
+      restingShader?.dispose();
+      shaders.activeShader?.dispose();
+      shaders.glowShader?.dispose();
+    }
   }
 
   /// Static convenience wrapper forwarding to `details.guides.paintDefault`.
@@ -1411,8 +1712,9 @@ class MzTreeGuides with Diagnosticable {
   /// Computes per-row highlighted level bitmasks in `[rangeStart .. rangeEnd]`
   /// in bounded O(visible) time, writing bitmasks into `outBits`.
   ///
-  /// Returns `(branchStart, branchEnd)` inclusive item indices spanning the
-  /// traced branch, or `null` if [targetIndex] has no metadata.
+  /// Uses a JS-safe 30-bit mask (`0..29`); levels `>= 30` are omitted from
+  /// `outBits`. Returns `(branchStart, branchEnd)` inclusive item indices
+  /// spanning the traced branch, or `null` if [targetIndex] has no metadata.
   static (int startIndex, int endIndex)? computeBranchBits({
     required int itemCount,
     required int rangeStart,
@@ -1552,6 +1854,9 @@ class MzTreeGuides with Diagnosticable {
 
   /// Creates the branch-aligned active & directional glow [Shader]s for a
   /// highlighted branch spanning [branchBounds].
+  ///
+  /// Callers own the returned [Shader] instances and must dispose them after
+  /// painting (once detached from any [Paint]).
   static ({Shader? activeShader, Shader? glowShader}) buildBranchShaders({
     required Rect branchBounds,
     required MzTreeGuideHighlight? highlight,
@@ -1560,6 +1865,7 @@ class MzTreeGuides with Diagnosticable {
     required Axis axis,
     required Color baseColor,
     Gradient? activeGradient,
+    bool isReversed = false,
   }) {
     if (branchBounds.isEmpty) return (activeShader: null, glowShader: null);
     final activeGrad = activeGradient ?? highlight?.gradient;
@@ -1570,14 +1876,15 @@ class MzTreeGuides with Diagnosticable {
     final glowEnabled =
         hl != null && (hl.glowWidth == null || hl.glowWidth! > 0);
     if (glowEnabled) {
+      final isOuterHalo = hl.blurRadius > 0 || hl.glowWidth != null;
       if (hl.glowGradient case final LinearGradient gg) {
         glowShader = LinearGradient(
           begin: axis == Axis.vertical
-              ? Alignment.topCenter
-              : Alignment.centerLeft,
+              ? (isReversed ? Alignment.bottomCenter : Alignment.topCenter)
+              : (isReversed ? Alignment.centerRight : Alignment.centerLeft),
           end: axis == Axis.vertical
-              ? Alignment.bottomCenter
-              : Alignment.centerRight,
+              ? (isReversed ? Alignment.topCenter : Alignment.bottomCenter)
+              : (isReversed ? Alignment.centerLeft : Alignment.centerRight),
           colors: gg.colors,
           stops: gg.stops,
           tileMode: TileMode.mirror,
@@ -1585,32 +1892,25 @@ class MzTreeGuides with Diagnosticable {
             progress: glowProgress,
             direction: hl.direction,
             axis: axis,
+            isReversed: isReversed,
           ),
         ).createShader(branchBounds);
       } else if (hl.glowGradient case final gg?) {
         glowShader = gg.createShader(branchBounds);
-      } else if (hl.duration > Duration.zero) {
-        final isInline = hl.blurRadius <= 0 && hl.glowWidth == null;
-        final pulseBase =
-            hl.glowColor ??
-            (isInline
-                ? Color.lerp(
-                    hl.color ?? baseColor,
-                    const Color(0xFFFFFFFF),
-                    0.65,
-                  )!
-                : (hl.color ?? baseColor));
+      } else if (isOuterHalo && hl.duration > Duration.zero) {
+        final pulseBase = hl.glowColor ?? (hl.color ?? baseColor);
         final dim = pulseBase.withValues(
-          alpha: isInline ? 0.0 : (pulseBase.a * 0.2).clamp(0.0, 1.0),
+          alpha: (pulseBase.a * 0.2).clamp(0.0, 1.0),
         );
         final bright = pulseBase.withValues(
-          alpha: isInline ? 1.0 : math.min(1, math.max(pulseBase.a, 0.9)),
+          alpha: math.min(1, math.max(pulseBase.a, 0.9)),
         );
         glowShader = _directionalPulseGradient(
           direction: hl.direction,
           t: glowProgress,
-          anchorRatio: anchorRatio,
+          anchorRatio: isReversed ? 1.0 - anchorRatio : anchorRatio,
           axis: axis,
+          isReversed: isReversed,
           dim: dim,
           bright: bright,
         ).createShader(branchBounds);
@@ -1624,15 +1924,16 @@ class MzTreeGuides with Diagnosticable {
     required double t,
     required double anchorRatio,
     required Axis axis,
+    required bool isReversed,
     required Color dim,
     required Color bright,
   }) {
     final begin = axis == Axis.vertical
-        ? Alignment.topCenter
-        : Alignment.centerLeft;
+        ? (isReversed ? Alignment.bottomCenter : Alignment.topCenter)
+        : (isReversed ? Alignment.centerRight : Alignment.centerLeft);
     final end = axis == Axis.vertical
-        ? Alignment.bottomCenter
-        : Alignment.centerRight;
+        ? (isReversed ? Alignment.topCenter : Alignment.bottomCenter)
+        : (isReversed ? Alignment.centerLeft : Alignment.centerRight);
     final edgeFade = t < 0.05
         ? (t / 0.05).clamp(0.0, 1.0)
         : (t > 0.95 ? ((1.0 - t) / 0.05).clamp(0.0, 1.0) : 1.0);
@@ -1704,23 +2005,51 @@ class MzTreeGuides with Diagnosticable {
     Shader? restingShader,
     Shader? glowShader,
     Shader? activeShader,
+  }) => paintRowInputWithScratch(
+    canvas: canvas,
+    gutterRect: gutterRect,
+    details: details,
+    linePaint: linePaint,
+    glowPaint: glowPaint,
+    scratchPath: scratchPath,
+    restingShader: restingShader,
+    glowShader: glowShader,
+    activeShader: activeShader,
+  );
+
+  /// Internal row & gap painter accepting either immutable [MzTreeGuideDetails]
+  /// or the reusable [MzMutableTreeGuideInput] scratch holder.
+  @internal
+  void paintRowInputWithScratch({
+    required Canvas canvas,
+    required Rect gutterRect,
+    required MzTreeGuideRowInput details,
+    required Paint linePaint,
+    required Paint glowPaint,
+    required Path scratchPath,
+    Shader? restingShader,
+    Shader? glowShader,
+    Shader? activeShader,
   }) {
     final info = details.info;
     final isVertical = details.axis == Axis.vertical;
+    final isReversed = details.isReversed;
     final itemRect = details.itemRect;
     final mainTop = isVertical ? itemRect.top : itemRect.left;
     final mainBottom = isVertical ? itemRect.bottom : itemRect.right;
+    final mainStart = isReversed ? mainBottom : mainTop;
+    final mainEnd = isReversed ? mainTop : mainBottom;
+    final mainDir = isReversed ? -1.0 : 1.0;
     final midMain = details.yForAnchor();
     final nextGap = details.nextGap;
-    final gapBottom = mainBottom + nextGap;
+    final gapEnd = isReversed ? mainTop - nextGap : mainBottom + nextGap;
     final nextInfo = details.nextInfo;
-    final isRtl = details.textDirection == TextDirection.rtl;
-    final sign = isRtl ? -1.0 : 1.0;
 
     final branchBounds = details.branchRect ?? itemRect;
-    final bStart = isVertical ? branchBounds.top : branchBounds.left;
-    final bEnd = isVertical ? branchBounds.bottom : branchBounds.right;
-    final bSpan = math.max<double>(1, bEnd - bStart);
+    final bTop = isVertical ? branchBounds.top : branchBounds.left;
+    final bBottom = isVertical ? branchBounds.bottom : branchBounds.right;
+    final bOrigin = isReversed ? bBottom : bTop;
+    final bSpan = math.max<double>(1, bBottom - bTop);
     final armSpan =
         info.depth > 0 &&
             style != MzTreeGuideStyle.rail &&
@@ -1729,9 +2058,13 @@ class MzTreeGuides with Diagnosticable {
               .abs()
         : 0.0;
     final totalSpan = bSpan + armSpan;
-    double sOfMain(double m) => ((m - bStart) / totalSpan).clamp(0.0, 1.0);
+    double sOfMain(double m) =>
+        (((m - bOrigin) * mainDir) / totalSpan).clamp(0.0, 1.0);
     double sOfArm(double cornerMain, double dist) =>
-        (((cornerMain - bStart) + dist) / totalSpan).clamp(0.0, 1.0);
+        ((((cornerMain - bOrigin) * mainDir) + dist) / totalSpan).clamp(
+          0.0,
+          1.0,
+        );
 
     if (style == MzTreeGuideStyle.thread) {
       _paintThreadItem(
@@ -1741,7 +2074,10 @@ class MzTreeGuides with Diagnosticable {
         nextInfo: nextInfo,
         mainTop: mainTop,
         mainBottom: mainBottom,
-        gapBottom: gapBottom,
+        mainStart: mainStart,
+        mainEnd: mainEnd,
+        mainDir: mainDir,
+        gapEnd: gapEnd,
         midMain: midMain,
         isVertical: isVertical,
         sOfMain: sOfMain,
@@ -1761,9 +2097,13 @@ class MzTreeGuides with Diagnosticable {
           canvas: canvas,
           details: details,
           level: 0,
-          fromMain: (midMain + anchorGap * 0.5).clamp(mainTop, mainBottom),
-          toMain: mainBottom,
-          gapToMain: nextGap > 0 ? gapBottom : null,
+          fromMain: (midMain + mainDir * anchorGap * 0.5).clamp(
+            mainTop,
+            mainBottom,
+          ),
+          toMain: mainEnd,
+          gapToMain: nextGap > 0 ? gapEnd : null,
+          mainDir: mainDir,
           isVertical: isVertical,
           sOfMain: sOfMain,
           linePaint: linePaint,
@@ -1794,16 +2134,16 @@ class MzTreeGuides with Diagnosticable {
                   ? nextInfo.depth > l
                   : (nextInfo.hasAncestorLineAt(l) ||
                         nextInfo.depth - 1 == l)));
-      final endMain = bridgeGap ? gapBottom : mainBottom;
+      final endMain = bridgeGap ? gapEnd : mainEnd;
       _strokeSegmentOrDashed(
         canvas: canvas,
         details: details,
         level: l,
         x1: railCross,
-        y1: mainTop,
+        y1: mainStart,
         x2: railCross,
         y2: endMain,
-        s0: sOfMain(mainTop),
+        s0: sOfMain(mainStart),
         s1: sOfMain(endMain),
         isVerticalAxis: isVertical,
         linePaint: linePaint,
@@ -1823,28 +2163,29 @@ class MzTreeGuides with Diagnosticable {
     final tx = details.elbowEndX(info.depth);
     final useRounded = cornerRadius > 0;
     final isDashed = style == MzTreeGuideStyle.dashed;
+    final curveSign = tx >= lx ? 1.0 : -1.0;
 
     if (useRounded) {
-      final maxV = math.max<double>(0, midMain - mainTop);
+      final maxV = (midMain - mainStart).abs();
       final maxH = (tx - lx).abs();
       final r = math.min(cornerRadius, math.min(maxV, maxH));
+      final cornerMain = midMain - mainDir * r;
       final bridge =
           !info.isLastSibling &&
           nextGap > 0 &&
           (nextInfo == null || nextInfo.depth >= info.depth);
       final vertEnd = info.isLastSibling
           ? midMain
-          : (bridge ? gapBottom : mainBottom);
+          : (bridge ? gapEnd : mainEnd);
       Offset pt(double cross, double main) =>
           isVertical ? Offset(cross, main) : Offset(main, cross);
-      final curveSign = isVertical ? sign : 1.0;
 
       scratchPath.reset();
       if (isDashed) {
         if (!info.isLastSibling) {
           _appendDashedSegment(
             scratchPath,
-            pt(lx, mainTop),
+            pt(lx, mainStart),
             pt(lx, vertEnd),
             dashLength,
             dashGap,
@@ -1853,7 +2194,7 @@ class MzTreeGuides with Diagnosticable {
           if (r > 0) {
             final phase = _appendDashedQuadBezier(
               scratchPath,
-              pt(lx, midMain - r),
+              pt(lx, cornerMain),
               pt(lx, midMain),
               pt(lx + curveSign * r, midMain),
               dashLength,
@@ -1881,15 +2222,15 @@ class MzTreeGuides with Diagnosticable {
         } else if (r > 0) {
           var phase = _appendDashedSegment(
             scratchPath,
-            pt(lx, mainTop),
-            pt(lx, midMain - r),
+            pt(lx, mainStart),
+            pt(lx, cornerMain),
             dashLength,
             dashGap,
             0,
           );
           phase = _appendDashedQuadBezier(
             scratchPath,
-            pt(lx, midMain - r),
+            pt(lx, cornerMain),
             pt(lx, midMain),
             pt(lx + curveSign * r, midMain),
             dashLength,
@@ -1907,7 +2248,7 @@ class MzTreeGuides with Diagnosticable {
         } else {
           final phase = _appendDashedSegment(
             scratchPath,
-            pt(lx, mainTop),
+            pt(lx, mainStart),
             pt(lx, midMain),
             dashLength,
             dashGap,
@@ -1925,12 +2266,12 @@ class MzTreeGuides with Diagnosticable {
       } else if (isVertical) {
         if (!info.isLastSibling) {
           scratchPath
-            ..moveTo(lx, mainTop)
+            ..moveTo(lx, mainStart)
             ..lineTo(lx, vertEnd);
           if (r > 0) {
             scratchPath
-              ..moveTo(lx, midMain - r)
-              ..quadraticBezierTo(lx, midMain, lx + sign * r, midMain)
+              ..moveTo(lx, cornerMain)
+              ..quadraticBezierTo(lx, midMain, lx + curveSign * r, midMain)
               ..lineTo(tx, midMain);
           } else {
             scratchPath
@@ -1939,28 +2280,41 @@ class MzTreeGuides with Diagnosticable {
           }
         } else if (r > 0) {
           scratchPath
-            ..moveTo(lx, mainTop)
-            ..lineTo(lx, midMain - r)
-            ..quadraticBezierTo(lx, midMain, lx + sign * r, midMain)
+            ..moveTo(lx, mainStart)
+            ..lineTo(lx, cornerMain)
+            ..quadraticBezierTo(lx, midMain, lx + curveSign * r, midMain)
             ..lineTo(tx, midMain);
         } else {
           scratchPath
-            ..moveTo(lx, mainTop)
+            ..moveTo(lx, mainStart)
             ..lineTo(lx, midMain)
             ..lineTo(tx, midMain);
         }
       } else {
-        scratchPath
-          ..moveTo(mainTop, lx)
-          ..lineTo(vertEnd, lx);
-        if (r > 0) {
+        if (!info.isLastSibling) {
           scratchPath
-            ..moveTo(midMain - r, lx)
-            ..quadraticBezierTo(midMain, lx, midMain, lx + r)
+            ..moveTo(mainStart, lx)
+            ..lineTo(vertEnd, lx);
+          if (r > 0) {
+            scratchPath
+              ..moveTo(cornerMain, lx)
+              ..quadraticBezierTo(midMain, lx, midMain, lx + curveSign * r)
+              ..lineTo(midMain, tx);
+          } else {
+            scratchPath
+              ..moveTo(midMain, lx)
+              ..lineTo(midMain, tx);
+          }
+        } else if (r > 0) {
+          scratchPath
+            ..moveTo(mainStart, lx)
+            ..lineTo(cornerMain, lx)
+            ..quadraticBezierTo(midMain, lx, midMain, lx + curveSign * r)
             ..lineTo(midMain, tx);
         } else {
           scratchPath
-            ..moveTo(midMain, lx)
+            ..moveTo(mainStart, lx)
+            ..lineTo(midMain, lx)
             ..lineTo(midMain, tx);
         }
       }
@@ -1992,7 +2346,8 @@ class MzTreeGuides with Diagnosticable {
           pt: pt,
           lx: lx,
           tx: tx,
-          mainTop: mainTop,
+          mainStart: mainStart,
+          cornerMain: cornerMain,
           midMain: midMain,
           vertEnd: vertEnd,
           r: r,
@@ -2009,19 +2364,17 @@ class MzTreeGuides with Diagnosticable {
         !info.isLastSibling &&
         nextGap > 0 &&
         (nextInfo == null || nextInfo.depth >= info.depth);
-    final vertEnd = info.isLastSibling
-        ? midMain
-        : (bridge ? gapBottom : mainBottom);
+    final vertEnd = info.isLastSibling ? midMain : (bridge ? gapEnd : mainEnd);
 
     _strokeSegmentOrDashed(
       canvas: canvas,
       details: details,
       level: branchLevel,
       x1: lx,
-      y1: mainTop,
+      y1: mainStart,
       x2: lx,
       y2: vertEnd,
-      s0: sOfMain(mainTop),
+      s0: sOfMain(mainStart),
       s1: sOfMain(vertEnd),
       isVerticalAxis: isVertical,
       linePaint: linePaint,
@@ -2053,12 +2406,15 @@ class MzTreeGuides with Diagnosticable {
 
   void _paintThreadItem({
     required Canvas canvas,
-    required MzTreeGuideDetails details,
+    required MzTreeGuideRowInput details,
     required MzTreeItemInfo info,
     required MzTreeItemInfo? nextInfo,
     required double mainTop,
     required double mainBottom,
-    required double gapBottom,
+    required double mainStart,
+    required double mainEnd,
+    required double mainDir,
+    required double gapEnd,
     required double midMain,
     required bool isVertical,
     required double Function(double) sOfMain,
@@ -2072,15 +2428,16 @@ class MzTreeGuides with Diagnosticable {
     final level = info.depth;
     final halfGap = anchorGap * 0.5;
     if (info.connectsToPrevious) {
-      final topEnd = (midMain - halfGap).clamp(mainTop, mainBottom);
-      if (topEnd > mainTop) {
+      final prevEnd = (midMain - mainDir * halfGap).clamp(mainTop, mainBottom);
+      if (mainDir > 0 ? prevEnd > mainStart : prevEnd < mainStart) {
         _paintVerticalThreadStem(
           canvas: canvas,
           details: details,
           level: level,
-          fromMain: mainTop,
-          toMain: topEnd,
+          fromMain: mainStart,
+          toMain: prevEnd,
           gapToMain: null,
+          mainDir: mainDir,
           isVertical: isVertical,
           sOfMain: sOfMain,
           linePaint: linePaint,
@@ -2093,7 +2450,10 @@ class MzTreeGuides with Diagnosticable {
       }
     }
     if (info.connectsToNext) {
-      final bottomStart = (midMain + halfGap).clamp(mainTop, mainBottom);
+      final nextStart = (midMain + mainDir * halfGap).clamp(
+        mainTop,
+        mainBottom,
+      );
       final bridgeGap =
           details.nextGap > 0 &&
           (nextInfo == null || nextInfo.connectsToPrevious);
@@ -2101,9 +2461,10 @@ class MzTreeGuides with Diagnosticable {
         canvas: canvas,
         details: details,
         level: level,
-        fromMain: bottomStart,
-        toMain: mainBottom,
-        gapToMain: bridgeGap ? gapBottom : null,
+        fromMain: nextStart,
+        toMain: mainEnd,
+        gapToMain: bridgeGap ? gapEnd : null,
+        mainDir: mainDir,
         isVertical: isVertical,
         sOfMain: sOfMain,
         linePaint: linePaint,
@@ -2118,11 +2479,12 @@ class MzTreeGuides with Diagnosticable {
 
   void _paintVerticalThreadStem({
     required Canvas canvas,
-    required MzTreeGuideDetails details,
+    required MzTreeGuideRowInput details,
     required int level,
     required double fromMain,
     required double toMain,
     required double? gapToMain,
+    required double mainDir,
     required bool isVertical,
     required double Function(double) sOfMain,
     required Paint linePaint,
@@ -2133,7 +2495,7 @@ class MzTreeGuides with Diagnosticable {
     Shader? activeShader,
   }) {
     final cross = details.xForLevel(level);
-    if (toMain > fromMain) {
+    if (mainDir > 0 ? toMain > fromMain : toMain < fromMain) {
       _strokeSegmentOrDashed(
         canvas: canvas,
         details: details,
@@ -2153,7 +2515,8 @@ class MzTreeGuides with Diagnosticable {
         activeShader: activeShader,
       );
     }
-    if (gapToMain != null && gapToMain > toMain) {
+    if (gapToMain != null &&
+        (mainDir > 0 ? gapToMain > toMain : gapToMain < toMain)) {
       _strokeSegmentOrDashed(
         canvas: canvas,
         details: details,
@@ -2177,7 +2540,7 @@ class MzTreeGuides with Diagnosticable {
 
   void _strokeSegmentOrDashed({
     required Canvas canvas,
-    required MzTreeGuideDetails details,
+    required MzTreeGuideRowInput details,
     required int level,
     required double x1,
     required double y1,
@@ -2254,13 +2617,37 @@ class MzTreeGuides with Diagnosticable {
 
   static void _paintClippedOuterHalo(
     Canvas canvas,
-    MzTreeGuideDetails details,
+    MzTreeGuideRowInput details,
     VoidCallback paint,
   ) {
     final g = details.gutterRect;
     final clip = details.axis == Axis.vertical
-        ? Rect.fromLTRB(g.left, g.top, g.right, g.bottom + details.nextGap)
-        : Rect.fromLTRB(g.left, g.top, g.right + details.nextGap, g.bottom);
+        ? (details.isReversed
+              ? Rect.fromLTRB(
+                  g.left,
+                  g.top - details.nextGap,
+                  g.right,
+                  g.bottom,
+                )
+              : Rect.fromLTRB(
+                  g.left,
+                  g.top,
+                  g.right,
+                  g.bottom + details.nextGap,
+                ))
+        : (details.isReversed
+              ? Rect.fromLTRB(
+                  g.left - details.nextGap,
+                  g.top,
+                  g.right,
+                  g.bottom,
+                )
+              : Rect.fromLTRB(
+                  g.left,
+                  g.top,
+                  g.right + details.nextGap,
+                  g.bottom,
+                ));
     canvas
       ..save()
       ..clipRect(clip);
@@ -2269,14 +2656,44 @@ class MzTreeGuides with Diagnosticable {
   }
 
   static Color _defaultCometColor(Color base) {
-    final hsl = HSLColor.fromColor(base);
-    final isVeryBright = hsl.lightness > 0.65;
-    return hsl
-        .withSaturation((hsl.saturation + 0.25).clamp(0.65, 1.0))
-        .withLightness(
-          isVeryBright ? 0.42 : (hsl.lightness + 0.16).clamp(0.45, 0.68),
-        )
-        .toColor();
+    final r = base.r;
+    final g = base.g;
+    final b = base.b;
+    final maxC = math.max(r, math.max(g, b));
+    final minC = math.min(r, math.min(g, b));
+    final d = maxC - minC;
+    final l = (maxC + minC) * 0.5;
+    final s = d == 0.0 ? 0.0 : d / (1.0 - (2.0 * l - 1.0).abs());
+    var h = 0.0;
+    if (d != 0.0) {
+      if (maxC == r) {
+        h = 60.0 * (((g - b) / d) % 6.0);
+      } else if (maxC == g) {
+        h = 60.0 * (((b - r) / d) + 2.0);
+      } else {
+        h = 60.0 * (((r - g) / d) + 4.0);
+      }
+      if (h < 0.0) h += 360.0;
+    }
+    final newS = (s + 0.25).clamp(0.65, 1.0);
+    final newL = l > 0.65 ? 0.42 : (l + 0.16).clamp(0.45, 0.68);
+    final c = (1.0 - (2.0 * newL - 1.0).abs()) * newS;
+    final x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    final m = newL - c * 0.5;
+    final (r1, g1, b1) = switch ((h ~/ 60) % 6) {
+      0 => (c, x, 0.0),
+      1 => (x, c, 0.0),
+      2 => (0.0, c, x),
+      3 => (0.0, x, c),
+      4 => (x, 0.0, c),
+      _ => (c, 0.0, x),
+    };
+    return Color.from(
+      alpha: base.a,
+      red: (r1 + m).clamp(0.0, 1.0),
+      green: (g1 + m).clamp(0.0, 1.0),
+      blue: (b1 + m).clamp(0.0, 1.0),
+    );
   }
 
   /// Resolves stroke paints for [level] and returns glow mode & resolved
@@ -2294,7 +2711,7 @@ class MzTreeGuides with Diagnosticable {
     Shader? activeShader,
   })
   _resolveLevelVisualState({
-    required MzTreeGuideDetails details,
+    required MzTreeGuideRowInput details,
     required int level,
     required Paint linePaint,
     required Paint glowPaint,
@@ -2445,7 +2862,7 @@ class MzTreeGuides with Diagnosticable {
 
   void _paintTravelingElbow({
     required Canvas canvas,
-    required MzTreeGuideDetails details,
+    required MzTreeGuideRowInput details,
     required ({
       int mode,
       Color activeColor,
@@ -2461,7 +2878,8 @@ class MzTreeGuides with Diagnosticable {
     required Offset Function(double cross, double main) pt,
     required double lx,
     required double tx,
-    required double mainTop,
+    required double mainStart,
+    required double cornerMain,
     required double midMain,
     required double vertEnd,
     required double r,
@@ -2503,7 +2921,7 @@ class MzTreeGuides with Diagnosticable {
       Offset p0,
       Offset p1,
       Offset p2,
-      double cornerMain,
+      double cornerM,
       double initialPhase,
     ) {
       const steps = 6;
@@ -2516,8 +2934,8 @@ class MzTreeGuides with Diagnosticable {
           inv * inv * p0.dx + 2 * inv * f * p1.dx + f * f * p2.dx,
           inv * inv * p0.dy + 2 * inv * f * p1.dy + f * f * p2.dy,
         );
-        final segS0 = sOfArm(cornerMain, (i - 1) / steps * arcLen);
-        final segS1 = sOfArm(cornerMain, i / steps * arcLen);
+        final segS0 = sOfArm(cornerM, (i - 1) / steps * arcLen);
+        final segS1 = sOfArm(cornerM, i / steps * arcLen);
         if (isDashed) {
           curPhase = _paintTravelingDashedSegment(
             canvas: canvas,
@@ -2549,25 +2967,25 @@ class MzTreeGuides with Diagnosticable {
 
     if (!isLastSibling) {
       paintSeg(
-        pt(lx, mainTop),
+        pt(lx, mainStart),
         pt(lx, vertEnd),
-        sOfMain(mainTop),
+        sOfMain(mainStart),
         sOfMain(vertEnd),
         0,
       );
       if (r > 0) {
         final phase = paintQuad(
-          pt(lx, midMain - r),
+          pt(lx, cornerMain),
           pt(lx, midMain),
           pt(lx + curveSign * r, midMain),
-          midMain - r,
+          cornerMain,
           0,
         );
         paintSeg(
           pt(lx + curveSign * r, midMain),
           pt(tx, midMain),
-          sOfArm(midMain - r, arcLen),
-          sOfArm(midMain - r, arcLen + straightArm),
+          sOfArm(cornerMain, arcLen),
+          sOfArm(cornerMain, arcLen + straightArm),
           phase,
         );
       } else {
@@ -2587,10 +3005,10 @@ class MzTreeGuides with Diagnosticable {
           details: details,
           state: state,
           glowPaint: glowPaint,
-          p1: pt(lx, mainTop),
-          p2: pt(lx, midMain - r),
-          s0: sOfMain(mainTop),
-          s1: sOfMain(midMain - r),
+          p1: pt(lx, mainStart),
+          p2: pt(lx, cornerMain),
+          s0: sOfMain(mainStart),
+          s1: sOfMain(cornerMain),
           phase: 0,
         );
       } else {
@@ -2599,24 +3017,24 @@ class MzTreeGuides with Diagnosticable {
           details: details,
           state: state,
           glowPaint: glowPaint,
-          p1: pt(lx, mainTop),
-          p2: pt(lx, midMain - r),
-          s0: sOfMain(mainTop),
-          s1: sOfMain(midMain - r),
+          p1: pt(lx, mainStart),
+          p2: pt(lx, cornerMain),
+          s0: sOfMain(mainStart),
+          s1: sOfMain(cornerMain),
         );
       }
       phase = paintQuad(
-        pt(lx, midMain - r),
+        pt(lx, cornerMain),
         pt(lx, midMain),
         pt(lx + curveSign * r, midMain),
-        midMain - r,
+        cornerMain,
         phase,
       );
       paintSeg(
         pt(lx + curveSign * r, midMain),
         pt(tx, midMain),
-        sOfArm(midMain - r, arcLen),
-        sOfArm(midMain - r, arcLen + straightArm),
+        sOfArm(cornerMain, arcLen),
+        sOfArm(cornerMain, arcLen + straightArm),
         phase,
       );
     } else {
@@ -2627,9 +3045,9 @@ class MzTreeGuides with Diagnosticable {
           details: details,
           state: state,
           glowPaint: glowPaint,
-          p1: pt(lx, mainTop),
+          p1: pt(lx, mainStart),
           p2: pt(lx, midMain),
-          s0: sOfMain(mainTop),
+          s0: sOfMain(mainStart),
           s1: sOfMain(midMain),
           phase: 0,
         );
@@ -2639,9 +3057,9 @@ class MzTreeGuides with Diagnosticable {
           details: details,
           state: state,
           glowPaint: glowPaint,
-          p1: pt(lx, mainTop),
+          p1: pt(lx, mainStart),
           p2: pt(lx, midMain),
-          s0: sOfMain(mainTop),
+          s0: sOfMain(mainStart),
           s1: sOfMain(midMain),
         );
       }
@@ -2657,7 +3075,7 @@ class MzTreeGuides with Diagnosticable {
 
   double _paintTravelingDashedSegment({
     required Canvas canvas,
-    required MzTreeGuideDetails details,
+    required MzTreeGuideRowInput details,
     required ({
       int mode,
       Color activeColor,
@@ -2725,7 +3143,7 @@ class MzTreeGuides with Diagnosticable {
 
   void _paintTravelingSegment({
     required Canvas canvas,
-    required MzTreeGuideDetails details,
+    required MzTreeGuideRowInput details,
     required ({
       int mode,
       Color activeColor,
@@ -3068,26 +3486,51 @@ class MzTreeGuides with Diagnosticable {
       final bVal = b!;
       return bVal.copyWith(
         color: Color.lerp(bVal.color.withAlpha(0), bVal.color, t),
+        gradient: Gradient.lerp(null, bVal.gradient, t),
         hoverColor: Color.lerp(
           bVal.hoverColor?.withAlpha(0),
           bVal.hoverColor,
           t,
         ),
+        hoverGradient: Gradient.lerp(null, bVal.hoverGradient, t),
         activeColor: Color.lerp(
           bVal.activeColor?.withAlpha(0),
           bVal.activeColor,
           t,
         ),
-        strokeWidth: lerpDouble(0, bVal.strokeWidth, t) ?? bVal.strokeWidth,
+        activeGradient: Gradient.lerp(null, bVal.activeGradient, t),
+        strokeWidth:
+            _lerpNonNegative(0, bVal.strokeWidth, t) ?? bVal.strokeWidth,
+        hoverStrokeWidth: bVal.hoverStrokeWidth == null
+            ? null
+            : _lerpNonNegative(0, bVal.hoverStrokeWidth, t),
+        activeStrokeWidth: bVal.activeStrokeWidth == null
+            ? null
+            : _lerpNonNegative(0, bVal.activeStrokeWidth, t),
+        railWidth: bVal.railWidth == null
+            ? null
+            : _lerpNonNegative(0, bVal.railWidth, t),
         highlight: MzTreeGuideHighlight.lerp(null, bVal.highlight, t),
       );
     }
     if (b == null) {
       return a.copyWith(
         color: Color.lerp(a.color, a.color.withAlpha(0), t),
+        gradient: Gradient.lerp(a.gradient, null, t),
         hoverColor: Color.lerp(a.hoverColor, a.hoverColor?.withAlpha(0), t),
+        hoverGradient: Gradient.lerp(a.hoverGradient, null, t),
         activeColor: Color.lerp(a.activeColor, a.activeColor?.withAlpha(0), t),
-        strokeWidth: lerpDouble(a.strokeWidth, 0, t) ?? a.strokeWidth,
+        activeGradient: Gradient.lerp(a.activeGradient, null, t),
+        strokeWidth: _lerpNonNegative(a.strokeWidth, 0, t) ?? a.strokeWidth,
+        hoverStrokeWidth: a.hoverStrokeWidth == null
+            ? null
+            : _lerpNonNegative(a.hoverStrokeWidth, 0, t),
+        activeStrokeWidth: a.activeStrokeWidth == null
+            ? null
+            : _lerpNonNegative(a.activeStrokeWidth, 0, t),
+        railWidth: a.railWidth == null
+            ? null
+            : _lerpNonNegative(a.railWidth, 0, t),
         highlight: MzTreeGuideHighlight.lerp(a.highlight, null, t),
       );
     }
@@ -3096,12 +3539,13 @@ class MzTreeGuides with Diagnosticable {
       style: pick.style,
       indent: a.indent == null && b.indent == null
           ? null
-          : lerpDouble(a.indent ?? 24.0, b.indent ?? 24.0, t),
+          : _lerpNonNegative(a.indent ?? 24.0, b.indent ?? 24.0, t),
       startIndent:
-          lerpDouble(a.startIndent, b.startIndent, t) ?? pick.startIndent,
+          _lerpNonNegative(a.startIndent, b.startIndent, t) ?? pick.startIndent,
       anchorX: lerpDouble(a.anchorX, b.anchorX, t),
       anchorY: lerpDouble(a.anchorY, b.anchorY, t),
-      anchorGap: lerpDouble(a.anchorGap, b.anchorGap, t) ?? pick.anchorGap,
+      anchorGap:
+          _lerpNonNegative(a.anchorGap, b.anchorGap, t) ?? pick.anchorGap,
       color: Color.lerp(a.color, b.color, t) ?? pick.color,
       gradient: Gradient.lerp(a.gradient, b.gradient, t),
       hoverColor: Color.lerp(a.hoverColor, b.hoverColor, t),
@@ -3109,19 +3553,29 @@ class MzTreeGuides with Diagnosticable {
       activeColor: Color.lerp(a.activeColor, b.activeColor, t),
       activeGradient: Gradient.lerp(a.activeGradient, b.activeGradient, t),
       strokeWidth:
-          lerpDouble(a.strokeWidth, b.strokeWidth, t) ?? pick.strokeWidth,
-      hoverStrokeWidth: lerpDouble(a.hoverStrokeWidth, b.hoverStrokeWidth, t),
-      activeStrokeWidth: lerpDouble(
+          _lerpNonNegative(a.strokeWidth, b.strokeWidth, t) ?? pick.strokeWidth,
+      hoverStrokeWidth: _lerpNonNegative(
+        a.hoverStrokeWidth,
+        b.hoverStrokeWidth,
+        t,
+      ),
+      activeStrokeWidth: _lerpNonNegative(
         a.activeStrokeWidth,
         b.activeStrokeWidth,
         t,
       ),
-      dashLength: lerpDouble(a.dashLength, b.dashLength, t) ?? pick.dashLength,
-      dashGap: lerpDouble(a.dashGap, b.dashGap, t) ?? pick.dashGap,
+      dashLength: (lerpDouble(a.dashLength, b.dashLength, t) ?? pick.dashLength)
+          .clamp(1e-6, double.maxFinite),
+      dashGap: _lerpNonNegative(a.dashGap, b.dashGap, t) ?? pick.dashGap,
       cornerRadius:
-          lerpDouble(a.cornerRadius, b.cornerRadius, t) ?? pick.cornerRadius,
-      connectorLength: lerpDouble(a.connectorLength, b.connectorLength, t),
-      railWidth: lerpDouble(a.railWidth, b.railWidth, t),
+          _lerpNonNegative(a.cornerRadius, b.cornerRadius, t) ??
+          pick.cornerRadius,
+      connectorLength: _lerpNonNegative(
+        a.connectorLength,
+        b.connectorLength,
+        t,
+      ),
+      railWidth: _lerpNonNegative(a.railWidth, b.railWidth, t),
       highlight: MzTreeGuideHighlight.lerp(a.highlight, b.highlight, t),
       paintOrder: pick.paintOrder,
       activeIndex: pick.activeIndex,
@@ -3345,23 +3799,40 @@ class _BranchPulseTransform extends GradientTransform {
     required this.progress,
     required this.direction,
     required this.axis,
+    this.isReversed = false,
   });
 
   final double progress;
   final MzTreeGlowDirection direction;
   final Axis axis;
+  final bool isReversed;
 
   @override
   Matrix4? transform(Rect bounds, {TextDirection? textDirection}) {
     final span = axis == Axis.vertical ? bounds.height : bounds.width;
     if (span <= 0) return null;
-    final shift = switch (direction) {
-      MzTreeGlowDirection.parentToChild => progress * span,
-      MzTreeGlowDirection.childToParent => -progress * span,
-      MzTreeGlowDirection.bidirectional => (progress - 0.5) * span,
-    };
+    final dirSign = isReversed ? -1.0 : 1.0;
+    final shift =
+        dirSign *
+        switch (direction) {
+          MzTreeGlowDirection.parentToChild => progress * span,
+          MzTreeGlowDirection.childToParent => -progress * span,
+          MzTreeGlowDirection.bidirectional => (progress - 0.5) * span,
+        };
     return axis == Axis.vertical
         ? Matrix4.translationValues(0, shift, 0)
         : Matrix4.translationValues(shift, 0, 0);
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _BranchPulseTransform &&
+          progress == other.progress &&
+          direction == other.direction &&
+          axis == other.axis &&
+          isReversed == other.isReversed;
+
+  @override
+  int get hashCode => Object.hash(progress, direction, axis, isReversed);
 }

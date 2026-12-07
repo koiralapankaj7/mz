@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.2.1
+
+- **Tree guide shader lifecycle & performance (`MzTreeGuides`)**:
+  - Cached static resting `Gradient` shaders keyed by `(gradient, viewportRect)`
+    and disposed all transient per-frame active/hover/glow shaders in
+    `try`/`finally` after clearing `Paint.shader`, as well as on `detach()` and
+    `dispose()`.
+  - Gated `MzTreeGuides.buildBranchShaders` so default in-line glow modes
+    (`blurRadius == 0 && glowWidth == null && glowGradient == null`) and custom
+    `MzTreeGuides.painter` callbacks skip wasted native shader allocations.
+  - Eliminated per-row `MzTreeGuideDetails` allocations on built-in guide
+    styles, reused pinned scratch buffers, hoisted the `_paintWithCorner` fast
+    path out of closure allocation, and replaced per-segment `HSLColor`
+    allocations in default comet color derivation with zero-allocation math.
+- **Hover, hit-testing & multi-touch hardening**:
+  - Updated hover targets automatically when scrolling under a stationary mouse
+    cursor via per-cell `MouseTrackerAnnotation` enter tracking, and cleared
+    hover state (notifying `onGuideHover(null, null)`) on `detach()` and when
+    `itemCount` shrinks below the hovered index.
+  - Evaluated child hit-testing before guide rails so interactive gutter widgets
+    (chevrons, avatars) win taps, preserved transparent hit-through when neither
+    child nor rail claims an opaque hit, made rail taps multi-touch and
+    tap-cancel safe, and cancelled tap recognizers on `detach()`.
+  - Offset `MzTreeGuides.hitTestLevel` ancestor columns by `anchorX` so
+    `thread` and custom-`anchorX` trees hit-test accurately.
+  - Narrowed `MzTreeGuides.needsPointerHitTesting` to `highlight?.traceOnHover`
+    and avoided spurious repaints in `RenderMzSliver.data` when `dataVersion`
+    and `treeInfoBuilder` are unchanged.
+- **Glow ticker lifecycle & geometry fixes**:
+  - Paused the internal glow `AnimationController` whenever the sliver is
+    offscreen, empty, or fully clipped (`performLayout` and `paint`), prevented
+    synchronous `markNeedsPaint()` during `paint()`, restricted
+    `alwaysGlowWhen` scans to visible rows (+ pinned), and transitioned cleanly
+    when `highlight.repeat` flips `true` to `false`.
+  - Fixed horizontal rounded last-sibling elbow stem spike and cross-axis sign,
+    aligned reversed-axis (`AxisDirection.up`/`left`) gap bridging, outer-halo
+    clipping, and paint-space `glowAnchorRatio` (adding
+    `MzTreeGuideDetails.isReversed`), and aligned pinned-child shader/offset
+    and active-vs-hover logic with unpinned rows.
+  - Clamped `MzTreeGuides.lerp` and `MzTreeGuideHighlight.lerp` outputs for
+    overshooting curves (`t < 0` / `t > 1`), interpolated gradients and nullable
+    stroke widths in null-endpoint `lerp` branches, added consistent dimension
+    assertions across all named constructors, populated
+    `MzTreeGuideDetails.level`, documented the JS-safe 30-level bitmask cap,
+    and added value equality on `_BranchPulseTransform`.
+
 ## 0.2.0
 
 - **Package name aligned with pub.dev (`mz_slivers`)** (`package:mz_slivers/mz_slivers.dart`).

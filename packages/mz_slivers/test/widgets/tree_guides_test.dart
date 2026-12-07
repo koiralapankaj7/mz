@@ -1160,6 +1160,385 @@ void main() {
       glowShader.dispose();
       recorder.endRecording().dispose();
     });
+
+    test('buildBranchShaders skips glowShader in default inline mode', () {
+      const bounds = Rect.fromLTWH(0, 0, 200, 120);
+      final inline = MzTreeGuides.buildBranchShaders(
+        branchBounds: bounds,
+        highlight: const MzTreeGuideHighlight(
+          glowColor: _blue,
+          duration: Duration(milliseconds: 500),
+        ),
+        glowProgress: 0.4,
+        anchorRatio: 0.5,
+        axis: Axis.vertical,
+        baseColor: _blue,
+      );
+      expect(inline.activeShader, isNull);
+      expect(inline.glowShader, isNull);
+
+      final halo = MzTreeGuides.buildBranchShaders(
+        branchBounds: bounds,
+        highlight: const MzTreeGuideHighlight(
+          glowColor: _blue,
+          blurRadius: 4,
+          duration: Duration(milliseconds: 500),
+        ),
+        glowProgress: 0.4,
+        anchorRatio: 0.5,
+        axis: Axis.vertical,
+        baseColor: _blue,
+      );
+      expect(halo.glowShader, isNotNull);
+      halo.glowShader!.dispose();
+
+      final grad = MzTreeGuides.buildBranchShaders(
+        branchBounds: bounds,
+        highlight: const MzTreeGuideHighlight(
+          glowGradient: LinearGradient(colors: [_blue, _gray]),
+          duration: Duration(milliseconds: 500),
+        ),
+        glowProgress: 0.4,
+        anchorRatio: 0.5,
+        axis: Axis.vertical,
+        baseColor: _blue,
+      );
+      expect(grad.glowShader, isNotNull);
+      grad.glowShader!.dispose();
+    });
+
+    test('horizontal rounded last-sibling elbow has no spike and reversed axes '
+        'bridge gaps toward index + 1', () {
+      // 1. Horizontal rounded last-sibling elbow: stem must stop at
+      // midMain - r (no spike to midMain).
+      final hPaths = <Path>[];
+      final hRecorder = PictureRecorder();
+      final hCanvas = Canvas(hRecorder);
+      const hGuides = MzTreeGuides.rounded(color: _gray, indent: 24);
+      const hRect = Rect.fromLTWH(0, 0, 60, 100);
+      const lastInfo = MzTreeItemInfo(depth: 1, isLastSibling: true);
+      const hDetails = MzTreeGuideDetails(
+        index: 1,
+        info: lastInfo,
+        itemRect: hRect,
+        gutterRect: hRect,
+        guides: hGuides,
+        axis: Axis.horizontal,
+      );
+      final scratch = Path();
+      final linePaint = Paint();
+      final glowPaint = Paint();
+      hGuides.paintRowWithScratch(
+        canvas: hCanvas,
+        gutterRect: hRect,
+        details: hDetails,
+        linePaint: linePaint,
+        glowPaint: glowPaint,
+        scratchPath: scratch,
+      );
+      hPaths.add(Path.from(scratch));
+      // midMain = 30, lx = 12, r = 6 -> corner curves from (24, 12) to
+      // (30, 18), so the sharp corner point (30, 12) is NOT on the curve.
+      final bounds = hPaths.single.getBounds();
+      expect(bounds.left, closeTo(0, 0.5));
+      expect(bounds.right, closeTo(30, 0.5));
+      expect(bounds.top, closeTo(12, 0.5));
+      expect(bounds.bottom, closeTo(24, 0.5));
+      // Verify metrics length equals stem(24) + quarter-arc(~9.42) + arm(6)
+      // (~39.42) rather than having a 6px spike (~45.42).
+      final metricLen = hPaths.single.computeMetrics().fold<double>(
+        0,
+        (sum, m) => sum + m.length,
+      );
+      expect(metricLen, lessThan(41.5));
+      hRecorder.endRecording().dispose();
+
+      // 2. Reversed vertical & horizontal gap bridging + outer halo clip.
+      for (final axis in Axis.values) {
+        final revRecorder = PictureRecorder();
+        final revCanvas = Canvas(revRecorder);
+        const itemRect = Rect.fromLTWH(20, 40, 80, 40);
+        final details = MzTreeGuideDetails(
+          index: 1,
+          info: const MzTreeItemInfo(
+            depth: 2,
+            ancestorLines: [true, true],
+            connectsToPrevious: true,
+            connectsToNext: true,
+          ),
+          itemRect: itemRect,
+          gutterRect: itemRect,
+          guides: const MzTreeGuides.rounded(
+            color: _gray,
+            indent: 20,
+            cornerRadius: 4,
+            highlight: MzTreeGuideHighlight(
+              glowColor: _blue,
+              blurRadius: 3,
+              duration: Duration(milliseconds: 200),
+            ),
+          ),
+          nextGap: 12,
+          axis: axis,
+          isReversed: true,
+          isBranchActive: true,
+          highlightedLevelBits: 0x3,
+          glowProgress: 0.5,
+        );
+        details.guides.paintDefault(revCanvas, itemRect, details);
+        const MzTreeGuides.thread(
+          color: _gray,
+          indent: 20,
+          anchorGap: 8,
+        ).paintDefault(revCanvas, itemRect, details);
+        revRecorder.endRecording().dispose();
+      }
+    });
+
+    test('MzTreeGuides.lerp and MzTreeGuideHighlight.lerp clamp overshooting '
+        'curves and interpolate null-endpoint gradients/strokeWidths', () {
+      const gradA = LinearGradient(colors: [_gray, _blue]);
+      const gradB = LinearGradient(colors: [_blue, _gray]);
+      const hlA = MzTreeGuideHighlight(
+        pulseLength: 0.1,
+        color: _gray,
+        gradient: gradA,
+        strokeWidth: 0,
+        glowColor: _gray,
+        glowGradient: gradA,
+        glowWidth: 0,
+      );
+      const hlB = MzTreeGuideHighlight(
+        pulseLength: 1,
+        color: _blue,
+        gradient: gradB,
+        strokeWidth: 4,
+        glowColor: _blue,
+        glowGradient: gradB,
+        glowWidth: 8,
+        blurRadius: 6,
+      );
+      const guidesA = MzTreeGuides(
+        indent: 0,
+        color: _gray,
+        gradient: gradA,
+        hoverColor: _gray,
+        hoverGradient: gradA,
+        activeColor: _gray,
+        activeGradient: gradA,
+        strokeWidth: 0,
+        hoverStrokeWidth: 0,
+        activeStrokeWidth: 0,
+        dashLength: 0.5,
+        dashGap: 0,
+        cornerRadius: 0,
+        connectorLength: 0,
+        railWidth: 0,
+        highlight: hlA,
+      );
+      const guidesB = MzTreeGuides(
+        indent: 32,
+        startIndent: 12,
+        anchorGap: 10,
+        color: _blue,
+        gradient: gradB,
+        hoverColor: _blue,
+        hoverGradient: gradB,
+        activeColor: _blue,
+        activeGradient: gradB,
+        strokeWidth: 3,
+        hoverStrokeWidth: 4,
+        activeStrokeWidth: 5,
+        dashLength: 8,
+        dashGap: 6,
+        cornerRadius: 10,
+        connectorLength: 16,
+        railWidth: 4,
+        highlight: hlB,
+      );
+
+      for (final t in [-0.35, 1.35]) {
+        final lerped = MzTreeGuides.lerp(guidesA, guidesB, t)!;
+        expect(lerped.indent, greaterThanOrEqualTo(0));
+        expect(lerped.startIndent, greaterThanOrEqualTo(0));
+        expect(lerped.anchorGap, greaterThanOrEqualTo(0));
+        expect(lerped.strokeWidth, greaterThanOrEqualTo(0));
+        expect(lerped.hoverStrokeWidth, greaterThanOrEqualTo(0));
+        expect(lerped.activeStrokeWidth, greaterThanOrEqualTo(0));
+        expect(lerped.dashLength, greaterThan(0));
+        expect(lerped.dashGap, greaterThanOrEqualTo(0));
+        expect(lerped.cornerRadius, greaterThanOrEqualTo(0));
+        expect(lerped.connectorLength, greaterThanOrEqualTo(0));
+        expect(lerped.railWidth, greaterThanOrEqualTo(0));
+        expect(lerped.highlight!.pulseLength, inInclusiveRange(1e-4, 1.0));
+        expect(lerped.highlight!.strokeWidth, greaterThanOrEqualTo(0));
+        expect(lerped.highlight!.glowWidth, greaterThanOrEqualTo(0));
+        expect(lerped.highlight!.blurRadius, greaterThanOrEqualTo(0));
+      }
+
+      // Null-endpoint branches interpolate gradients and nullable widths too.
+      final fromNull = MzTreeGuides.lerp(null, guidesB, 0.5)!;
+      expect(fromNull.gradient, isNotNull);
+      expect(fromNull.hoverGradient, isNotNull);
+      expect(fromNull.activeGradient, isNotNull);
+      expect(fromNull.hoverStrokeWidth, closeTo(2, 1e-6));
+      expect(fromNull.activeStrokeWidth, closeTo(2.5, 1e-6));
+      expect(fromNull.railWidth, closeTo(2, 1e-6));
+      expect(fromNull.highlight!.strokeWidth, closeTo(2, 1e-6));
+      expect(fromNull.highlight!.gradient, isNotNull);
+      expect(fromNull.highlight!.glowGradient, isNotNull);
+
+      final toNull = MzTreeGuides.lerp(guidesB, null, 0.5)!;
+      expect(toNull.gradient, isNotNull);
+      expect(toNull.hoverStrokeWidth, closeTo(2, 1e-6));
+      expect(toNull.activeStrokeWidth, closeTo(2.5, 1e-6));
+      expect(toNull.railWidth, closeTo(2, 1e-6));
+      expect(toNull.highlight!.strokeWidth, closeTo(2, 1e-6));
+
+      // Overshooting null-endpoint lerp never throws.
+      expect(MzTreeGuides.lerp(null, guidesB, -0.2)!.strokeWidth, 0);
+      expect(MzTreeGuides.lerp(guidesB, null, 1.2)!.strokeWidth, 0);
+    });
+
+    test('hitTestLevel honors anchorX for ancestor columns', () {
+      const gutter = Rect.fromLTWH(0, 0, 200, 40);
+      const info = MzTreeItemInfo(
+        depth: 2,
+        ancestorLines: [true, true],
+        connectsToPrevious: true,
+        connectsToNext: true,
+      );
+
+      // Thread mode: indent=24, anchorX=28 -> centers at 28, 52, 76.
+      const threadGuides = MzTreeGuides.thread(indent: 24);
+      expect(
+        threadGuides.hitTestLevel(
+          localPosition: const Offset(28, 20),
+          gutterRect: gutter,
+          info: info,
+        ),
+        0,
+      );
+      expect(
+        threadGuides.hitTestLevel(
+          localPosition: const Offset(52, 20),
+          gutterRect: gutter,
+          info: info,
+        ),
+        1,
+      );
+      expect(
+        threadGuides.hitTestLevel(
+          localPosition: const Offset(76, 20),
+          gutterRect: gutter,
+          info: info,
+        ),
+        2,
+      );
+      expect(
+        threadGuides.hitTestLevel(
+          localPosition: const Offset(4, 20),
+          gutterRect: gutter,
+          info: info,
+        ),
+        isNull,
+      );
+
+      // Custom anchorX rail: startIndent=8, indent=24, anchorX=4 -> 12, 36.
+      const customAnchor = MzTreeGuides.rail(
+        indent: 24,
+        startIndent: 8,
+        anchorX: 4,
+      );
+      expect(
+        customAnchor.hitTestLevel(
+          localPosition: const Offset(12, 20),
+          gutterRect: gutter,
+          info: info,
+        ),
+        0,
+      );
+      expect(
+        customAnchor.hitTestLevel(
+          localPosition: const Offset(36, 20),
+          gutterRect: gutter,
+          info: info,
+        ),
+        1,
+      );
+    });
+
+    test('named constructors validate invariants and needsPointerHitTesting '
+        'respects traceOnHover', () {
+      expect(() => MzTreeGuides(railWidth: -1), throwsAssertionError);
+      expect(() => MzTreeGuides(connectorLength: -1), throwsAssertionError);
+      expect(() => MzTreeGuides.solid(strokeWidth: -1), throwsAssertionError);
+      expect(() => MzTreeGuides.dashed(dashLength: 0), throwsAssertionError);
+      expect(
+        () => MzTreeGuides.rounded(cornerRadius: -1),
+        throwsAssertionError,
+      );
+      expect(() => MzTreeGuides.rail(railWidth: -1), throwsAssertionError);
+      expect(() => MzTreeGuides.thread(anchorGap: -1), throwsAssertionError);
+      expect(
+        () => MzTreeGuides.custom(
+          painter: MzTreeGuides.paintDefaultGuides,
+          hoverStrokeWidth: -1,
+        ),
+        throwsAssertionError,
+      );
+
+      // Active-only highlight does not require pointer hit-testing.
+      const activeOnly = MzTreeGuides.solid(
+        activeIndex: 1,
+        highlight: MzTreeGuideHighlight(traceOnHover: false),
+      );
+      expect(activeOnly.needsPointerHitTesting, isFalse);
+
+      // Hover-tracing highlight enables pointer hit-testing.
+      const hoverHighlight = MzTreeGuides.solid(
+        highlight: MzTreeGuideHighlight(),
+      );
+      expect(hoverHighlight.needsPointerHitTesting, isTrue);
+    });
+
+    test('30-level bitmask cap is JS-safe and MzTreeGuideDetails tracks '
+        'isReversed', () {
+      const detailsA = MzTreeGuideDetails(
+        index: 0,
+        info: MzTreeItemInfo(depth: 35),
+        itemRect: Rect.fromLTWH(0, 0, 100, 40),
+        gutterRect: Rect.fromLTWH(0, 0, 100, 40),
+        highlightedLevelBits: 1,
+      );
+      const detailsB = MzTreeGuideDetails(
+        index: 0,
+        info: MzTreeItemInfo(depth: 35),
+        itemRect: Rect.fromLTWH(0, 0, 100, 40),
+        gutterRect: Rect.fromLTWH(0, 0, 100, 40),
+        isReversed: true,
+        highlightedLevelBits: 1,
+      );
+      expect(detailsA.isLevelHighlighted(0), isTrue);
+      expect(detailsA.isLevelHighlighted(30), isFalse);
+      expect(detailsA.isLevelHighlighted(32), isFalse);
+      expect(detailsA == detailsB, isFalse);
+      expect(detailsB.toDiagnosticsNode().toStringDeep(), contains('reversed'));
+
+      final outBits = [0, 0];
+      final span = MzTreeGuides.computeBranchBits(
+        itemCount: 2,
+        rangeStart: 0,
+        rangeEnd: 1,
+        treeInfoAt: (i) => MzTreeItemInfo(depth: i == 0 ? 31 : 32),
+        targetIndex: 1,
+        targetLevel: null,
+        style: MzTreeGuideStyle.solid,
+        outBits: outBits,
+      );
+      expect(span, (0, 1));
+      expect(outBits, [0, 0]);
+    });
   });
 }
 
