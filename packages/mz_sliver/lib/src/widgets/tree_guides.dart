@@ -504,6 +504,7 @@ class MzTreeGuideDetails with Diagnosticable {
     this.anchorY,
     this.anchorGap = 0.0,
     this.branchRect,
+    this.gradientRect,
     this.highlightedLevelBits = 0,
     this.isPinned = false,
   });
@@ -592,6 +593,11 @@ class MzTreeGuideDetails with Diagnosticable {
   /// known, so shaders/glows sweep continuously across rows.
   final Rect? branchRect;
 
+  /// Continuous bounding rect covering the visible guide band so resting
+  /// [MzTreeGuides.gradient] shaders flow seamlessly across rows even when a
+  /// custom [MzTreeGuidePainter] calls [MzTreeGuides.paintDefaultGuides].
+  final Rect? gradientRect;
+
   /// Bitmask of levels (`0..29`) belonging to the highlighted branch.
   final int highlightedLevelBits;
 
@@ -677,6 +683,7 @@ class MzTreeGuideDetails with Diagnosticable {
           anchorY == other.anchorY &&
           anchorGap == other.anchorGap &&
           branchRect == other.branchRect &&
+          gradientRect == other.gradientRect &&
           highlightedLevelBits == other.highlightedLevelBits &&
           isPinned == other.isPinned;
 
@@ -709,6 +716,7 @@ class MzTreeGuideDetails with Diagnosticable {
     anchorY,
     anchorGap,
     branchRect,
+    gradientRect,
     highlightedLevelBits,
     isPinned,
   ]);
@@ -775,6 +783,13 @@ class MzTreeGuideDetails with Diagnosticable {
       ..add(DoubleProperty('anchorGap', anchorGap, defaultValue: 0.0))
       ..add(
         DiagnosticsProperty<Rect>('branchRect', branchRect, defaultValue: null),
+      )
+      ..add(
+        DiagnosticsProperty<Rect>(
+          'gradientRect',
+          gradientRect,
+          defaultValue: null,
+        ),
       )
       ..add(
         IntProperty(
@@ -1240,7 +1255,9 @@ class MzTreeGuides with Diagnosticable {
     return null;
   }
 
-  /// Paints the built-in preset for [details] using temporary scratch buffers.
+  /// Paints the built-in preset for [details] using temporary scratch buffers,
+  /// including resting [gradient], active/hover gradients, and directional
+  /// [highlight] glow shaders.
   ///
   /// Custom [MzTreeGuidePainter] callbacks can call this directly (or via
   /// [paintDefaultGuides]) to draw standard guides beneath/behind custom dots,
@@ -1250,6 +1267,30 @@ class MzTreeGuides with Diagnosticable {
     Rect gutterRect,
     MzTreeGuideDetails details,
   ) {
+    final restingShader = gradient?.createShader(
+      details.gradientRect ?? gutterRect,
+    );
+    final isHot =
+        details.highlightedLevelBits != 0 ||
+        details.isBranchActive ||
+        details.isBranchHovered ||
+        details.isActive ||
+        details.isHovered;
+    final shaders = isHot
+        ? buildBranchShaders(
+            branchBounds: details.branchRect ?? gutterRect,
+            highlight: highlight,
+            glowProgress: details.glowProgress,
+            anchorRatio: 0.5,
+            axis: details.axis,
+            baseColor: details.isBranchActive
+                ? (activeColor ?? color)
+                : (hoverColor ?? color),
+            activeGradient: details.isBranchActive
+                ? activeGradient
+                : hoverGradient,
+          )
+        : (activeShader: null, glowShader: null);
     paintRowWithScratch(
       canvas: canvas,
       gutterRect: gutterRect,
@@ -1257,6 +1298,9 @@ class MzTreeGuides with Diagnosticable {
       linePaint: Paint(),
       glowPaint: Paint(),
       scratchPath: Path(),
+      restingShader: restingShader,
+      glowShader: shaders.glowShader,
+      activeShader: shaders.activeShader,
     );
   }
 

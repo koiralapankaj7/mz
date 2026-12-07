@@ -158,45 +158,22 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
     Rect gutterRect,
     MzTreeGuideDetails details,
   ) {
-    final info = details.info;
-    final accent = details.isBranchActive || details.isBranchHovered
-        ? const Color(0xff0284c7)
-        : const Color(0xff64748b);
+    MzTreeGuides.paintDefaultGuides(canvas, gutterRect, details);
+    if (details.info.depth <= 0) return;
+    final isHot =
+        details.isBranchActive ||
+        details.isBranchHovered ||
+        details.isActive ||
+        details.isHovered;
+    final accent = isHot ? const Color(0xff0284c7) : const Color(0xff64748b);
     final pulse = (_repaint.value % 3) * 0.6;
-    final paint = Paint()
-      ..color = accent
-      ..strokeWidth = 1.6 + pulse
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    final rtl = details.textDirection == TextDirection.rtl;
-    final anchor = details.anchorX ?? 0;
-    double xFor(int level) => rtl
-        ? gutterRect.right - anchor - level * details.indent
-        : gutterRect.left + anchor + level * details.indent;
-
-    for (var level = 0; level < info.depth; level++) {
-      if (level < info.depth - 1 && !info.hasAncestorLineAt(level)) {
-        continue;
-      }
-      final x = xFor(level);
-      final isCurrent = level == info.depth - 1;
-      final bottom = isCurrent && info.isLastSibling
-          ? gutterRect.center.dy
-          : gutterRect.bottom;
-      canvas.drawLine(Offset(x, gutterRect.top), Offset(x, bottom), paint);
-    }
-    if (info.depth > 0) {
-      final x = xFor(info.depth - 1);
-      final cy = gutterRect.center.dy;
-      final endX = rtl ? x - details.indent * 0.65 : x + details.indent * 0.65;
-      canvas
-        ..drawLine(Offset(x, cy), Offset(endX, cy), paint)
-        ..drawCircle(
-          Offset(endX, cy),
-          2.6 + math.min(pulse, 1.0),
-          Paint()..color = accent,
-        );
-    }
+    final endX = details.elbowEndX();
+    final cy = details.yForAnchor();
+    canvas.drawCircle(
+      Offset(endX, cy),
+      (isHot ? 3.2 : 2.4) + math.min(pulse, 1.0),
+      Paint()..color = accent,
+    );
   }
 
   static bool _alwaysGlowManagers(int index, MzTreeItemInfo info) =>
@@ -302,6 +279,15 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
       ),
       _GuidePreset.custom => MzTreeGuides.custom(
         painter: _customPainter,
+        style: _rounded ? MzTreeGuideStyle.rounded : MzTreeGuideStyle.solid,
+        color: baseColor,
+        gradient: gradient,
+        hoverColor: hoverColor,
+        activeColor: activeColor,
+        strokeWidth: strokeWidth,
+        hoverStrokeWidth: 2.2,
+        activeStrokeWidth: 2.4,
+        cornerRadius: cornerRadius,
         activeIndex: _activeIndex,
         paintOrder: _paintOrder,
         highlight: highlight,

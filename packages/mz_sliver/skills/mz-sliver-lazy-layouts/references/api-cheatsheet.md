@@ -357,7 +357,7 @@ Topic guides:
 
 ### `MzTreeGuideDetails` (`with Diagnosticable`)
 
-- `const MzTreeGuideDetails({required int index, required MzTreeItemInfo info, required Rect itemRect, required Rect gutterRect, MzTreeGuides guides = const MzTreeGuides(), int level = -1, double nextGap = 0.0, MzTreeItemInfo? previousInfo, MzTreeItemInfo? nextInfo, int? hoveredIndex, int? hoveredLevel, int? activeIndex, int? activeLevel, double glowProgress = 0.0, MzTreeGlowDirection? glowDirection, bool isHovered = false, bool isActive = false, bool isBranchHovered = false, bool isBranchActive = false, TextDirection textDirection = TextDirection.ltr, Axis axis = Axis.vertical, double indent = 24.0, double startIndent = 0.0, double? anchorX, double? anchorY, double anchorGap = 0.0, Rect? branchRect, int highlightedLevelBits = 0, bool isPinned = false})`
+- `const MzTreeGuideDetails({required int index, required MzTreeItemInfo info, required Rect itemRect, required Rect gutterRect, MzTreeGuides guides = const MzTreeGuides(), int level = -1, double nextGap = 0.0, MzTreeItemInfo? previousInfo, MzTreeItemInfo? nextInfo, int? hoveredIndex, int? hoveredLevel, int? activeIndex, int? activeLevel, double glowProgress = 0.0, MzTreeGlowDirection? glowDirection, bool isHovered = false, bool isActive = false, bool isBranchHovered = false, bool isBranchActive = false, TextDirection textDirection = TextDirection.ltr, Axis axis = Axis.vertical, double indent = 24.0, double startIndent = 0.0, double? anchorX, double? anchorY, double anchorGap = 0.0, Rect? branchRect, Rect? gradientRect, int highlightedLevelBits = 0, bool isPinned = false})`
 
 ### `MzTreeGuides` (`with Diagnosticable`)
 

@@ -72,9 +72,9 @@ const _gates = <String, (List<String>, int)>{
   // +6: rowDx span offset & detach semantics cache clear.
   // +408: zero-widget RenderMzTableRow tree guide painting, O(1) rail
   // hit-testing/tapping, continuous content-space resting gradient, and
-  // selective branch-only glow invalidation; +45: positive-height mirrored
-  // gradient bands & alwaysGlowWhen conditional row glow.
-  'rendering': (['rendering'], 7301),
+  // selective branch-only glow invalidation; +46: positive-height mirrored
+  // gradient bands, custom gradientRect & alwaysGlowWhen conditional row glow.
+  'rendering': (['rendering'], 7302),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -232,8 +232,8 @@ const _knownOver = <String, (String, int)>{};
 // & narrow-phone date range picker textScaler clamp (+8).
 // 2026-12-06: Native zero-widget tree & thread guides + MzAnimatedTableTheme
 // (+765 net code lines across table, rows, rendering, and theme), plus
-// interaction glow sweep, alwaysGlowWhen & mirrored gradient bands (+101).
-const _libCap = 43386;
+// interaction glow sweep, alwaysGlowWhen & mirrored gradient bands (+102).
+const _libCap = 43387;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

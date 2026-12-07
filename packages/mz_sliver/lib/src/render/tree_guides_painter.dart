@@ -489,6 +489,13 @@ final class MzSliverTreeGuidesController {
       bits |= _selfLevelBits(info, _guides.style);
     }
 
+    final paintExt = _sliver.geometry?.paintExtent ?? 0.0;
+    final gradRect = paintExt > 0
+        ? (constraintsAxis == Axis.vertical
+              ? Rect.fromLTWH(itemRect.left, 0, itemRect.width, paintExt)
+              : Rect.fromLTWH(0, itemRect.top, paintExt, itemRect.height))
+        : itemRect;
+
     final details = MzTreeGuideDetails(
       index: index,
       info: info,
@@ -506,7 +513,8 @@ final class MzSliverTreeGuidesController {
       isHovered: _hoveredIndex == index,
       isActive: _guides.activeIndex == index,
       isBranchHovered: hoverBits[0] != 0 || _hoveredIndex == index,
-      isBranchActive: activeBits[0] != 0 || _guides.activeIndex == index,
+      isBranchActive:
+          activeBits[0] != 0 || _guides.activeIndex == index || condGlow,
       textDirection: _sliver.textDirection,
       axis: constraintsAxis,
       indent: _guides.effectiveIndent(),
@@ -515,6 +523,7 @@ final class MzSliverTreeGuidesController {
       anchorY: _guides.anchorY,
       anchorGap: _guides.anchorGap,
       branchRect: itemRect,
+      gradientRect: gradRect,
       highlightedLevelBits: bits,
       isPinned: true,
     );
@@ -522,12 +531,6 @@ final class MzSliverTreeGuidesController {
     if (_guides.painter case final custom?) {
       custom(canvas, itemRect, details);
     } else {
-      final paintExt = _sliver.geometry?.paintExtent ?? 0.0;
-      final gradRect = paintExt > 0
-          ? (constraintsAxis == Axis.vertical
-                ? Rect.fromLTWH(itemRect.left, 0, itemRect.width, paintExt)
-                : Rect.fromLTWH(0, itemRect.top, paintExt, itemRect.height))
-          : itemRect;
       final restingShader = _guides.gradient?.createShader(gradRect);
       final shaders =
           (bits != 0 || _hoveredIndex == index || _guides.activeIndex == index)
@@ -823,6 +826,7 @@ final class MzSliverTreeGuidesController {
               hoverBranchShader: hoverBranchShader,
               hoverGlowShader: hoverGlowShader,
               restingShader: restingShader,
+              viewportRect: viewportRect,
               isCondGlow: isCondGlow,
               condBranchShader: condBranchShader,
               condGlowShader: condGlowShader,
@@ -899,6 +903,7 @@ final class MzSliverTreeGuidesController {
         hoverBranchShader: hoverBranchShader,
         hoverGlowShader: hoverGlowShader,
         restingShader: restingShader,
+        viewportRect: viewportRect,
         isCondGlow: isCondGlow,
         condBranchShader: condBranchShader,
         condGlowShader: condGlowShader,
@@ -968,6 +973,7 @@ final class MzSliverTreeGuidesController {
     required Shader? hoverBranchShader,
     required Shader? hoverGlowShader,
     required Shader? restingShader,
+    required Rect viewportRect,
     required bool isCondGlow,
     required Shader? condBranchShader,
     required Shader? condGlowShader,
@@ -982,7 +988,9 @@ final class MzSliverTreeGuidesController {
     final isItemHovered = hBits != 0 || _hoveredIndex == index;
     final branchBounds = isItemActive && (hl?.traceOnActive ?? false)
         ? (activeBounds ?? itemRect)
-        : (isItemHovered ? (hoverBounds ?? itemRect) : itemRect);
+        : (isItemHovered
+              ? (hoverBounds ?? itemRect)
+              : (isCondGlow ? viewportRect : itemRect));
     final hasCustom = _guides.painter != null;
     final isThread = _guides.style == MzTreeGuideStyle.thread;
     final needNext = hasCustom || isThread || nextGap > 0;
@@ -1016,6 +1024,7 @@ final class MzSliverTreeGuidesController {
       anchorY: _guides.anchorY,
       anchorGap: _guides.anchorGap,
       branchRect: branchBounds,
+      gradientRect: viewportRect,
       highlightedLevelBits: bits,
     );
 

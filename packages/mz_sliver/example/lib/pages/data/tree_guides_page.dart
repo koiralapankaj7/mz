@@ -456,7 +456,11 @@ class _TreeGuidesPageState extends State<TreeGuidesPage> {
                 details.elbowEndX(),
                 details.yForAnchor(),
               );
-              final isHot = details.isHovered || details.isActive;
+              final isHot =
+                  details.isBranchHovered ||
+                  details.isBranchActive ||
+                  details.isHovered ||
+                  details.isActive;
               canvas.drawCircle(
                 dotCenter,
                 isHot ? 4.2 : 2.8,

@@ -711,6 +711,7 @@ final class MzRowCellPainter {
       anchorY: guides.anchorY,
       anchorGap: guides.anchorGap,
       branchRect: branchBounds,
+      gradientRect: band.rect,
       highlightedLevelBits: bits,
     );
 

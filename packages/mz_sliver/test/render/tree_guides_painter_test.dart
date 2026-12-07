@@ -458,5 +458,49 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'MzTreeGuides.custom calling paintDefaultGuides paints both resting '
+      'gradient and animated in-line glow',
+      (tester) async {
+        Rect? seenGradientRect;
+        await tester.pumpWidget(
+          _interactiveTreeApp(
+            nodes: nodes,
+            treeGuides: MzTreeGuides.custom(
+              style: MzTreeGuideStyle.rounded,
+              indent: 24,
+              activeIndex: 1,
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFF06B6D4), Color(0xFFEC4899)],
+              ),
+              activeColor: _activeColor,
+              highlight: const MzTreeGuideHighlight(
+                glowColor: Color(0xFFFFFFFF),
+                duration: Duration(milliseconds: 300),
+              ),
+              painter: (canvas, gutterRect, details) {
+                seenGradientRect ??= details.gradientRect;
+                MzTreeGuides.paintDefaultGuides(canvas, gutterRect, details);
+              },
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(seenGradientRect, isNotNull);
+        expect(seenGradientRect!.height, greaterThan(40));
+        // Both the base active stroke (_activeColor) and the in-line glow
+        // shader stroke (0xFFFFFFFF) are painted by paintDefaultGuides.
+        expect(
+          _sliverRender(tester),
+          paints
+            ..path(color: _activeColor)
+            ..path(color: const Color(0xFFFFFFFF)),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 }
