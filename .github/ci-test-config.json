@@ -5,7 +5,6 @@
   "max_files_per_bundle": 20,
   "heavy_slice_threshold": 45,
   "global_trigger_packages": [
-    "mz_core",
     "mz_collection",
     "mz_slivers",
     "mz_table"
@@ -42,13 +41,13 @@
         {
           "file": "test/table/mz_table_contract_fuzz_test.dart",
           "name": "^mz table contract fuzz contract fuzz: contract$",
-          "weight": 20
+          "weight": 22
         },
         {
           "file": "test/table/mz_table_contract_fuzz_test.dart",
           "name": "^mz table contract fuzz contract fuzz: (?!contract$)",
-          "shards": 2,
-          "weights": [32, 32]
+          "shards": 3,
+          "weights": [45, 45, 45]
         },
         {
           "file": "test/table/mz_table_contract_fuzz_test.dart",
@@ -58,12 +57,12 @@
         {
           "file": "test/table/mz_table_action_matrix_scale_cost_test.dart",
           "shards": 3,
-          "weights": [30, 30, 30]
+          "weights": [35, 35, 35]
         },
         {
           "file": "test/table/mz_sliver_table_screen_state_test.dart",
           "shards": 3,
-          "weights": [28, 28, 28]
+          "weights": [42, 48, 42]
         }
       ],
       "weights": {

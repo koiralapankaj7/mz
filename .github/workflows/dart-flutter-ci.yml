@@ -323,6 +323,7 @@ jobs:
             --out "${{ matrix.package.path }}/coverage/lcov.info" \
             --allow-empty \
             _cov_shards
+          rm -rf _cov_shards
 
       - name: Upload Coverage to Codecov
         uses: codecov/codecov-action@v5

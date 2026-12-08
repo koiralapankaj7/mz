@@ -216,7 +216,7 @@ class DiscoverAndPlanTests(unittest.TestCase):
         alloc = allocate_runners([], cfg)
         self.assertEqual(alloc, {})
         names = {s["name"] for s in plan["test_shards"]}
-        self.assertEqual(names, {"mz_core", "mz_collection", "mz_slivers", "mz_table"})
+        self.assertEqual(names, {"mz_collection", "mz_slivers", "mz_table"})
 
     def test_global_trigger_packages_filter_global_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
