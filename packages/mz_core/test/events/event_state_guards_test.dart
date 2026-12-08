@@ -335,11 +335,11 @@ void main() {
       for (final event in [sync, async]) {
         event.listen(onDone: (_) => seen.add(event.state));
       }
-      manager.addEventToQueue(sync);
+      expect(manager.addEventToQueue(sync), 1);
       await manager.addEventToQueue(async);
       // Reuse after completion publishes a fresh completion too.
       sync.listen(onDone: (_) => seen.add(sync.state));
-      manager.addEventToQueue(sync);
+      expect(manager.addEventToQueue(sync), 1);
       expect(seen, hasLength(3));
       expect(seen, everyElement(isA<EventComplete>()));
     });

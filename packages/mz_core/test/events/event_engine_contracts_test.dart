@@ -14,6 +14,18 @@ void _benchmarkOutput(String? message) {
   print(message);
 }
 
+void _fire(FutureOr<Object?> value) {
+  if (value is Future<Object?>) unawaited(value);
+}
+
+extension _FireEventX<T> on EventManager<T> {
+  void fireEvent<E extends BaseEvent<T>>(
+    E event, {
+    OnDone<T, E>? onDone,
+    OnError<T>? onError,
+  }) => _fire(addEventToQueue(event, onDone: onDone, onError: onError));
+}
+
 // ============== Test Helpers ==============
 
 /// Test event implementation with configurable behavior.
@@ -556,9 +568,9 @@ void main() {
         final event3 = TestEvent<String>(onExecute: () => 'result');
         manager
           ..pauseEvents()
-          ..addEventToQueue(event1)
-          ..addEventToQueue(event2)
-          ..addEventToQueue(event3);
+          ..fireEvent(event1)
+          ..fireEvent(event2)
+          ..fireEvent(event3);
         expect(manager.queueLength, 3);
         expect(manager.hasEvents, true);
         expect(manager.pendingEvents, [event1, event2, event3]);
@@ -566,7 +578,7 @@ void main() {
           onExecute: () => 'result',
           delay: const Duration(milliseconds: 100),
         );
-        manager.addEventToQueue(event4);
+        manager.fireEvent(event4);
         expect(manager.queueLength, 4);
         expect(manager.pendingEvents, [event1, event2, event3, event4]);
         final event5 = TestEvent<String>(
@@ -576,7 +588,7 @@ void main() {
           },
           delay: const Duration(milliseconds: 100),
         );
-        manager.addEventToQueue(event5);
+        manager.fireEvent(event5);
         expect(manager.queueLength, 5);
         expect(
           manager.pendingEvents,
@@ -648,7 +660,7 @@ void main() {
               return null;
             },
           );
-          manager.addEventToQueue(event);
+          manager.fireEvent(event);
         }
         await completer.future;
         expect(order, equals([200, 100, 50]));
@@ -726,9 +738,9 @@ void main() {
         );
         manager
           ..pauseEvents()
-          ..addEventToQueue(event1)
-          ..addEventToQueue(event2)
-          ..addEventToQueue(event3);
+          ..fireEvent(event1)
+          ..fireEvent(event2)
+          ..fireEvent(event3);
         expect(manager.queueLength, 3);
         manager.resumeEvents();
         await completer.future;
@@ -742,7 +754,7 @@ void main() {
         final future1 = manager.addEventToQueue(event1);
         expect(manager.queueLength, 1);
         manager
-          ..addEventToQueue(event2)
+          ..fireEvent(event2)
           ..clearEvents();
         expect(event1.state, isA<EventCancel>());
         await expectLater(event2.state, isA<EventCancel>());
@@ -762,7 +774,7 @@ void main() {
         final processed = <int>[];
         manager.pauseEvents();
         for (var i = 1; i <= 5; i++) {
-          manager.addEventToQueue(
+          manager.fireEvent(
             TestEvent<String>(onExecute: () => processed.add(i)),
           );
         }
@@ -784,19 +796,19 @@ void main() {
 
         manager
           ..pauseEvents()
-          ..addEventToQueue(
+          ..fireEvent(
             TestEvent<String>(onExecute: () => processed.add('sync1')),
           )
-          ..addEventToQueue(
+          ..fireEvent(
             TestEvent<String>(
               delay: const Duration(milliseconds: 50),
               onExecute: () => processed.add('async1'),
             ),
           )
-          ..addEventToQueue(
+          ..fireEvent(
             TestEvent<String>(onExecute: () => processed.add('sync2')),
           )
-          ..addEventToQueue(
+          ..fireEvent(
             TestEvent<String>(
               delay: const Duration(milliseconds: 50),
               onExecute: () => processed.add('async2'),
@@ -815,7 +827,7 @@ void main() {
         );
         final processed = <int>[];
 
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             onExecute: () {
               processed.add(1);
@@ -846,8 +858,8 @@ void main() {
         final event3 = TestEvent<String>(debugKey: 'event3');
 
         limitedManager
-          ..addEventToQueue(event1)
-          ..addEventToQueue(event2);
+          ..fireEvent(event1)
+          ..fireEvent(event2);
         final result = limitedManager.addEventToQueue(event3);
 
         expect(result, isNull);
@@ -870,9 +882,9 @@ void main() {
         final event3 = TestEvent<String>(debugKey: 'event3');
 
         limitedManager
-          ..addEventToQueue(event1)
-          ..addEventToQueue(event2)
-          ..addEventToQueue(event3);
+          ..fireEvent(event1)
+          ..fireEvent(event2)
+          ..fireEvent(event3);
 
         expect(limitedManager.queueLength, 2);
         expect(event1.isCancelled, isTrue);
@@ -894,8 +906,8 @@ void main() {
         limitedManager.pauseEvents();
 
         limitedManager
-          ..addEventToQueue(TestEvent<String>())
-          ..addEventToQueue(TestEvent<String>());
+          ..fireEvent(TestEvent<String>())
+          ..fireEvent(TestEvent<String>());
 
         expect(
           () => limitedManager.addEventToQueue(TestEvent<String>()),
@@ -1008,14 +1020,14 @@ void main() {
         var executeCount = 0;
         final event = TestEvent<String>(onExecute: () => ++executeCount);
 
-        manager.addEventToQueue(event);
+        manager.fireEvent(event);
         await pumpEventQueue();
         expect(executeCount, 1);
         expect(event.isUsed, isTrue);
         expect(event.canRetry, isTrue);
 
         // Re-add directly - auto-resets
-        manager.addEventToQueue(event);
+        manager.fireEvent(event);
         await pumpEventQueue();
         expect(executeCount, 2);
       });
@@ -1029,7 +1041,7 @@ void main() {
         expect(event.canRetry, isTrue);
 
         // Re-add directly - auto-resets
-        manager.addEventToQueue(event);
+        manager.fireEvent(event);
         await pumpEventQueue();
         expect(event.state?.isCompleted, isTrue);
       });
@@ -1043,7 +1055,7 @@ void main() {
         expect(event.canRetry, isFalse);
 
         // Re-adding non-retriable event should not execute
-        manager.addEventToQueue(event);
+        manager.fireEvent(event);
         await pumpEventQueue();
         expect(event.state?.isCancelled, isTrue); // Still cancelled
       });
@@ -1089,7 +1101,7 @@ void main() {
           onExecute: () => throw Exception('Test error'),
         );
         final normalEvent = TestEvent<String>(onExecute: () => 'success');
-        manager.addEventToQueue(errorEvent);
+        manager.fireEvent(errorEvent);
         final successResult = manager.addEventToQueue(normalEvent);
         expect(errorEvent.state, isA<EventError>());
         expect(successResult, 'success');
@@ -1192,9 +1204,9 @@ void main() {
           onExecute: () => onExecute(3),
         );
         manager
-          ..addEventToQueue(event1)
-          ..addEventToQueue(event2)
-          ..addEventToQueue(event3);
+          ..fireEvent(event1)
+          ..fireEvent(event2)
+          ..fireEvent(event3);
         token.cancel();
         await Future<void>.delayed(const Duration(milliseconds: 300));
         expect(manager.queueLength, 0);
@@ -1205,9 +1217,9 @@ void main() {
         // Events cancelled using token should not be processed without retry
         results.clear();
         manager
-          ..addEventToQueue(event1)
-          ..addEventToQueue(event2)
-          ..addEventToQueue(event3);
+          ..fireEvent(event1)
+          ..fireEvent(event2)
+          ..fireEvent(event3);
         await Future<void>.delayed(const Duration(milliseconds: 300));
         expect(manager.queueLength, 0);
         expect(results, isEmpty); // No executions
@@ -1231,16 +1243,16 @@ void main() {
 
         // Execute first time
         manager
-          ..addEventToQueue(event1)
-          ..addEventToQueue(event2);
+          ..fireEvent(event1)
+          ..fireEvent(event2);
         await pumpEventQueue();
         expect(results, [1, 2]);
 
         // Re-add and execute - auto-resets
         results.clear();
         manager
-          ..addEventToQueue(event1)
-          ..addEventToQueue(event2);
+          ..fireEvent(event1)
+          ..fireEvent(event2);
         await pumpEventQueue();
         expect(results, [1, 2]);
       });
@@ -1251,7 +1263,7 @@ void main() {
         final event = TestEvent<String>(onExecute: () => 'data');
         final listenerResults = <Object?>[];
         final listenerErrors = <BaseError>[];
-        manager.addEventToQueue(
+        manager.fireEvent(
           event,
           onDone: (e, data) => listenerResults.add(data),
           onError: listenerErrors.add,
@@ -1358,7 +1370,7 @@ void main() {
         final event = TestEvent<String>(onExecute: () => 'data');
         var callbackCount = 0;
         event.listen(onDone: (_) => callbackCount++);
-        manager.addEventToQueue(event);
+        manager.fireEvent(event);
         await pumpEventQueue();
         expect(manager.queueLength, 0);
         expect(callbackCount, 1);
@@ -2312,7 +2324,7 @@ void main() {
         delay: const Duration(seconds: 1),
         onExecute: () => 'never',
       );
-      manager.addEventToQueue(event);
+      manager.fireEvent(event);
       await Future<void>.delayed(const Duration(milliseconds: 10));
       event.cancel(reason: 'test cancel');
 
@@ -2377,7 +2389,7 @@ void main() {
         logger.addPayloadListener((_, value) {
           if (value is LogEntry) entries.add(value.name);
         });
-        manager.addEventToQueue(event);
+        manager.fireEvent(event);
         await Future<void>.delayed(const Duration(milliseconds: 5));
         expect(event.state, isA<EventStart>());
         token.pause();
@@ -2479,7 +2491,7 @@ void main() {
       expect(errorState.error.onRetry, isNotNull);
 
       // Call onRetry to re-add event (auto-resets)
-      errorState.error.onRetry?.call();
+      _fire(errorState.error.onRetry?.call());
       await pumpEventQueue();
 
       // Event should now be complete
@@ -2776,9 +2788,9 @@ void main() {
       );
 
       // Add in order: low, high, medium
-      manager.addEventToQueue(lowPriority);
-      manager.addEventToQueue(highPriority);
-      manager.addEventToQueue(mediumPriority);
+      manager.fireEvent(lowPriority);
+      manager.fireEvent(highPriority);
+      manager.fireEvent(mediumPriority);
 
       manager.resumeEvents();
       await pumpEventQueue();
@@ -2811,9 +2823,9 @@ void main() {
         onComplete: () => results.add('third'),
       );
 
-      manager.addEventToQueue(first);
-      manager.addEventToQueue(second);
-      manager.addEventToQueue(third);
+      manager.fireEvent(first);
+      manager.fireEvent(second);
+      manager.fireEvent(third);
 
       manager.resumeEvents();
       await pumpEventQueue();
@@ -2835,7 +2847,7 @@ void main() {
       final results = <String>[];
 
       // Add low priority first
-      manager.addEventToQueue(
+      manager.fireEvent(
         PriorityEvent(
           priorityValue: 0,
           result: 'low',
@@ -2844,7 +2856,7 @@ void main() {
       );
 
       // Add highest priority - should go to front
-      manager.addEventToQueue(
+      manager.fireEvent(
         PriorityEvent(
           priorityValue: 100,
           result: 'high',
@@ -3272,8 +3284,8 @@ void main() {
         },
       );
 
-      manager.addEventToQueue(blockingEvent);
-      manager.addEventToQueue(event1);
+      manager.fireEvent(blockingEvent);
+      manager.fireEvent(event1);
 
       // Pause the token while event1 is still in queue
       token.pause();
@@ -3311,8 +3323,8 @@ void main() {
         },
       );
 
-      manager.addEventToQueue(blockingEvent);
-      manager.addEventToQueue(event);
+      manager.fireEvent(blockingEvent);
+      manager.fireEvent(event);
       token.pause();
 
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -3393,8 +3405,8 @@ void main() {
         onExecute: () => 'done',
       );
 
-      manager.addEventToQueue(blockingEvent);
-      manager.addEventToQueue(event);
+      manager.fireEvent(blockingEvent);
+      manager.fireEvent(event);
 
       // Pause the event while it's still in queue
       event.pause();
@@ -3417,8 +3429,8 @@ void main() {
         onExecute: () => 'done',
       );
 
-      manager.addEventToQueue(blockingEvent);
-      manager.addEventToQueue(event);
+      manager.fireEvent(blockingEvent);
+      manager.fireEvent(event);
       event.pause();
 
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -3457,7 +3469,7 @@ void main() {
         },
       );
 
-      manager.addEventToQueue(event);
+      manager.fireEvent(event);
       await Future<void>.delayed(const Duration(milliseconds: 10));
 
       // Event is now running
@@ -3506,8 +3518,8 @@ void main() {
 
       final event = TestEvent<String>(onExecute: () => 'done');
 
-      manager.addEventToQueue(blockingEvent);
-      manager.addEventToQueue(event);
+      manager.fireEvent(blockingEvent);
+      manager.fireEvent(event);
 
       // Pause while event is in queue
       event.pause();
@@ -3522,7 +3534,7 @@ void main() {
       final manager = EventManager<String>(turnScheduler: _dispatchTurn);
       final event = TestEvent<String>(onExecute: () => 'done');
 
-      manager.addEventToQueue(event);
+      manager.fireEvent(event);
       await pumpEventQueue();
       event.resume(); // Not paused
 
@@ -3584,8 +3596,8 @@ void main() {
       );
 
       manager.pauseEvents();
-      manager.addEventToQueue(event1);
-      manager.addEventToQueue(event2);
+      manager.fireEvent(event1);
+      manager.fireEvent(event2);
 
       event1.pause();
       manager.resumeEvents();
@@ -3617,8 +3629,8 @@ void main() {
         },
       );
 
-      manager.addEventToQueue(blockingEvent);
-      manager.addEventToQueue(event);
+      manager.fireEvent(blockingEvent);
+      manager.fireEvent(event);
 
       // Cancel the event while it's still waiting in the queue
       event.cancel(reason: 'direct cancel');
@@ -3669,7 +3681,7 @@ void main() {
         onExecute: () => 'done',
       );
 
-      manager.addEventToQueue(event);
+      manager.fireEvent(event);
 
       // Wait briefly - event is now processing (async with delay)
       await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -3775,7 +3787,7 @@ void main() {
       // Add 5 async events
       for (var i = 0; i < 5; i++) {
         final index = i;
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             delay: const Duration(milliseconds: 100),
             onExecute: () {
@@ -3835,7 +3847,7 @@ void main() {
       // Add 10 async events
       for (var i = 0; i < 10; i++) {
         final index = i;
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             delay: const Duration(milliseconds: 100),
             onExecute: () {
@@ -3878,7 +3890,7 @@ void main() {
       expect(manager.activeEventCount, 0);
 
       // Add an async event
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           delay: const Duration(milliseconds: 100),
           onExecute: () => 'event1',
@@ -3890,7 +3902,7 @@ void main() {
       expect(manager.activeEventCount, 1);
 
       // Add another async event
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           delay: const Duration(milliseconds: 100),
           onExecute: () => 'event2',
@@ -3915,7 +3927,7 @@ void main() {
 
       // Add sync events (no delay)
       for (var i = 0; i < 5; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(onExecute: () => 'sync$i'),
         );
       }
@@ -3940,7 +3952,7 @@ void main() {
         manager.pauseEvents();
 
         // Add events with different priorities using PriorityEvent
-        manager.addEventToQueue(
+        manager.fireEvent(
           PriorityEvent(
             priorityValue: 10,
             onComplete: () => startOrder.add('low'),
@@ -3948,7 +3960,7 @@ void main() {
           ),
         );
 
-        manager.addEventToQueue(
+        manager.fireEvent(
           PriorityEvent(
             priorityValue: 100,
             onComplete: () => startOrder.add('high'),
@@ -3956,7 +3968,7 @@ void main() {
           ),
         );
 
-        manager.addEventToQueue(
+        manager.fireEvent(
           PriorityEvent(
             priorityValue: 50,
             onComplete: () => startOrder.add('medium'),
@@ -3986,7 +3998,7 @@ void main() {
       final errors = <String>[];
 
       // Add 3 events - one will throw
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           delay: const Duration(milliseconds: 50),
           onExecute: () => 'event1',
@@ -3994,7 +4006,7 @@ void main() {
         onDone: (e, data) => completed.add('event1'),
       );
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           delay: const Duration(milliseconds: 50),
           onExecute: () => throw Exception('Intentional error'),
@@ -4002,7 +4014,7 @@ void main() {
         onError: (error) => errors.add('event2'),
       );
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           delay: const Duration(milliseconds: 50),
           onExecute: () => 'event3',
@@ -4031,7 +4043,7 @@ void main() {
       // Add events
       for (var i = 0; i < 5; i++) {
         final index = i;
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             delay: const Duration(milliseconds: 100),
             onExecute: () => 'event$index',
@@ -4079,7 +4091,7 @@ void main() {
 
       // Add 3 events rapidly
       for (var i = 0; i < 3; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             onExecute: () {
               executionTimes.add(_now());
@@ -4116,7 +4128,7 @@ void main() {
       DateTime? firstExecutionTime;
       final startTime = _now();
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           onExecute: () {
             firstExecutionTime = _now();
@@ -4147,7 +4159,7 @@ void main() {
 
       // Add events
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('first');
@@ -4155,7 +4167,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('second');
@@ -4188,7 +4200,7 @@ void main() {
 
       // Add 2 events
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('first');
@@ -4196,7 +4208,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('second');
@@ -4236,7 +4248,7 @@ void main() {
 
       // Add 2 events
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('first');
@@ -4244,7 +4256,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('second');
@@ -4279,7 +4291,7 @@ void main() {
 
       // Add async event that takes 50ms
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             delay: const Duration(milliseconds: 50),
             onExecute: () {
@@ -4288,7 +4300,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executionTimes.add(_now());
@@ -4331,7 +4343,7 @@ void main() {
 
       // Add 5 events
       for (var i = 0; i < 5; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             onExecute: () {
               executionTimes.add(_now());
@@ -4365,7 +4377,7 @@ void main() {
 
       // Add 4 events
       for (var i = 0; i < 4; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('event$i');
@@ -4399,7 +4411,7 @@ void main() {
 
       // Add 2 events (fill the window)
       for (var i = 0; i < 2; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('batch1_$i');
@@ -4417,7 +4429,7 @@ void main() {
 
       // Add 2 more events
       for (var i = 0; i < 2; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('batch2_$i');
@@ -4446,7 +4458,7 @@ void main() {
 
       // Add 2 events (second will be queued)
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('first');
@@ -4454,7 +4466,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('second');
@@ -4486,7 +4498,7 @@ void main() {
 
       // Add 2 events (second will be queued)
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('first');
@@ -4494,7 +4506,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('second');
@@ -4536,7 +4548,7 @@ void main() {
 
       // Add 2 events (second will be queued)
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('first');
@@ -4544,7 +4556,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('second');
@@ -4582,7 +4594,7 @@ void main() {
 
       // Add 3 events with same token
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             token: token,
             onExecute: () {
@@ -4591,7 +4603,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             token: token,
             onExecute: () {
@@ -4600,7 +4612,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             token: token,
             onExecute: () {
@@ -4640,7 +4652,7 @@ void main() {
 
       // Add 3 events with same token
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             token: token,
             onExecute: () {
@@ -4649,7 +4661,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             token: token,
             onExecute: () {
@@ -4658,7 +4670,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             token: token,
             onExecute: () {
@@ -4706,7 +4718,7 @@ void main() {
       final errors = <Object>[];
 
       // Add event that will fail
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           onExecute: () => throw Exception('Event failed'),
         ),
@@ -4715,7 +4727,7 @@ void main() {
 
       // Add successful events
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('event1');
@@ -4723,7 +4735,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('event2');
@@ -4762,7 +4774,7 @@ void main() {
       // Add 3 async events
       for (var i = 0; i < 3; i++) {
         final index = i;
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             delay: const Duration(milliseconds: 50),
             onExecute: () {
@@ -4824,8 +4836,8 @@ void main() {
 
         // Add events
         manager
-          ..addEventToQueue(event1)
-          ..addEventToQueue(event2);
+          ..fireEvent(event1)
+          ..fireEvent(event2);
 
         // First executes immediately
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -4865,7 +4877,7 @@ void main() {
 
       // Add events to fill the limit
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('batch1_event0');
@@ -4873,7 +4885,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('batch1_event1');
@@ -4881,7 +4893,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('batch1_event2');
@@ -4899,7 +4911,7 @@ void main() {
 
       // Add new events
       manager
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('batch2_event0');
@@ -4907,7 +4919,7 @@ void main() {
             },
           ),
         )
-        ..addEventToQueue(
+        ..fireEvent(
           TestEvent<String>(
             onExecute: () {
               executed.add('batch2_event1');
@@ -4941,7 +4953,7 @@ void main() {
 
         // Add async event that takes longer than window
         manager
-          ..addEventToQueue(
+          ..fireEvent(
             TestEvent<String>(
               delay: const Duration(milliseconds: 100),
               onExecute: () {
@@ -4950,7 +4962,7 @@ void main() {
               },
             ),
           )
-          ..addEventToQueue(
+          ..fireEvent(
             TestEvent<String>(
               onExecute: () {
                 executed.add('event1');
@@ -4982,7 +4994,7 @@ void main() {
       final executed = <String>[];
 
       // Add event
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           onExecute: () {
             executed.add('event0');
@@ -4999,7 +5011,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 30));
 
       // Add another event - window has expired, should execute immediately
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           onExecute: () {
             executed.add('event1');
@@ -5070,7 +5082,7 @@ void main() {
           concurrent: true,
         );
 
-        manager.addEventToQueue(
+        manager.fireEvent(
           batchEvent,
           onDone: (e, data) => results.addAll(data! as List),
         );
@@ -5121,7 +5133,7 @@ void main() {
         concurrent: true,
       );
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         batchEvent,
         onError: (error) {
           errorReceived = true;
@@ -5165,7 +5177,7 @@ void main() {
         concurrent: true,
       );
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         batchEvent,
         onError: (error) {
           errorReceived = true;
@@ -5265,7 +5277,7 @@ void main() {
         concurrent: true,
       );
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         batchEvent,
         onDone: (e, data) => results.addAll(data! as List),
       );
@@ -5290,7 +5302,7 @@ void main() {
         concurrent: true,
       );
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         batchEvent,
         onDone: (e, data) => results.addAll(data! as List),
       );
@@ -5691,12 +5703,12 @@ void main() {
 
           manager.pauseEvents();
           for (var i = 0; i < totalEvents; i++) {
-            manager.addEventToQueue(
+            manager.fireEvent(
               BenchmarkEvent<String>(result: i),
             );
           }
 
-          manager.addEventToQueue(
+          manager.fireEvent(
             BenchmarkEvent<String>(onComplete: completer.complete),
           );
 
@@ -5732,9 +5744,9 @@ void main() {
 
           manager.pauseEvents();
           for (var i = 0; i < totalEvents; i++) {
-            manager.addEventToQueue(BenchmarkEvent<String>(result: i));
+            manager.fireEvent(BenchmarkEvent<String>(result: i));
           }
-          manager.addEventToQueue(
+          manager.fireEvent(
             BenchmarkEvent<String>(onComplete: completer.complete),
           );
 
@@ -5868,7 +5880,7 @@ void main() {
         for (var i = 0; i < iterations; i++) {
           final event = BenchmarkEvent<String>(result: 'x');
           event.listen(onDone: (_) => listenerCalls++);
-          manager.addEventToQueue(event);
+          manager.fireEvent(event);
         }
         stopwatch.stop();
 
@@ -5901,7 +5913,7 @@ void main() {
           for (var j = 0; j < listenersPerEvent; j++) {
             event.listen(onDone: (_) => listenerCalls++);
           }
-          manager.addEventToQueue(event);
+          manager.fireEvent(event);
         }
         stopwatch.stop();
 
@@ -6252,7 +6264,7 @@ void main() {
 
         final stopwatch = Stopwatch()..start();
         for (var i = 0; i < queueSize; i++) {
-          manager.addEventToQueue(
+          manager.fireEvent(
             BenchmarkEvent<String>(result: 'event_$i'),
           );
         }
@@ -6342,7 +6354,7 @@ void main() {
             final cellId = '${String.fromCharCode(65 + col)}${row + 1}';
             final value = 'value_$cellId';
 
-            manager.addEventToQueue(
+            manager.fireEvent(
               TestEvent<String>(
                 debugKey: 'EditCell:$cellId',
                 onExecute: () => mockSaveCell(cellId, value),
@@ -6407,7 +6419,7 @@ void main() {
             onExecute: () => mockSaveCell(cellId),
           );
           events.add(event);
-          manager.addEventToQueue(event);
+          manager.fireEvent(event);
         }
 
         // Wait for first 2 events to complete (100ms each)
@@ -6467,7 +6479,7 @@ void main() {
       final errors = <BaseError>[];
 
       // Queue cell edit with retry configuration using RetryEvent
-      manager.addEventToQueue(
+      manager.fireEvent(
         RetryEvent(
           maxAttempts: 3,
           backoff: const RetryBackoff.constant(Duration(milliseconds: 30)),
@@ -6533,7 +6545,7 @@ void main() {
         ];
 
         for (final cellId in cells) {
-          manager.addEventToQueue(
+          manager.fireEvent(
             TestEvent<String>(
               debugKey: 'EditCell:$cellId',
               onExecute: () => mockSaveCell(cellId),
@@ -6588,7 +6600,7 @@ void main() {
       // Queue 8 cell edits
       for (var i = 0; i < 8; i++) {
         final cellId = 'cell_$i'; // Capture in local variable
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             debugKey: 'EditCell:$i',
             onExecute: () => mockSaveCell(cellId),
@@ -6648,7 +6660,7 @@ void main() {
 
       // Rapid-fire 5 edits
       for (var i = 0; i < 5; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             debugKey: 'EditCell:$i',
             onExecute: () => mockSaveCell('cell_$i'),
@@ -6710,7 +6722,7 @@ void main() {
       const fillValue = 'FILLED';
       for (var row = 1; row <= 50; row++) {
         final cellId = 'A$row';
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             debugKey: 'FillCell:$cellId',
             onExecute: () => mockSaveCell(cellId, fillValue),
@@ -6770,7 +6782,7 @@ void main() {
 
       var errorReceived = false;
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         editEvent,
         onError: (error) {
           errorReceived = true;
@@ -6804,7 +6816,7 @@ void main() {
 
       var saveFailed = false;
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           debugKey: 'SaveCell:B2',
           onExecute: () async {
@@ -6896,7 +6908,7 @@ void main() {
       final manager = EventManager<String>(turnScheduler: _dispatchTurn);
 
       // Event that updates A1 and triggers B1 recalculation
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           debugKey: 'UpdateA1',
           onExecute: () {
@@ -6938,7 +6950,7 @@ void main() {
       final manager = EventManager<String>(turnScheduler: _dispatchTurn);
 
       // Valid cell edit
-      manager.addEventToQueue(
+      manager.fireEvent(
         _ValidatedCellEdit(
           cellId: 'A1',
           value: '42',
@@ -6949,7 +6961,7 @@ void main() {
       );
 
       // Invalid cell edit
-      manager.addEventToQueue(
+      manager.fireEvent(
         _ValidatedCellEdit(
           cellId: 'A2',
           value: 'not_a_number',
@@ -6978,7 +6990,7 @@ void main() {
       manager.pauseEvents();
 
       // Queue auto-save (lower priority = 10)
-      manager.addEventToQueue(
+      manager.fireEvent(
         _PriorityEvent(
           eventPriority: 10,
           debugKey: 'AutoSave',
@@ -6991,7 +7003,7 @@ void main() {
       );
 
       // Queue user edit (higher priority = 100) - added after but runs first
-      manager.addEventToQueue(
+      manager.fireEvent(
         _PriorityEvent(
           eventPriority: 100,
           debugKey: 'UserEdit',
@@ -7028,7 +7040,7 @@ void main() {
 
       // Queue all paste events
       for (var i = 0; i < totalCells; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             debugKey: 'PasteCell:$i',
             onExecute: () async {
@@ -7088,7 +7100,7 @@ void main() {
           },
         );
         events.add(event);
-        manager.addEventToQueue(event);
+        manager.fireEvent(event);
       }
 
       // Cancel all but the latest (debounce behavior)
@@ -7176,7 +7188,7 @@ void main() {
 
       // Queue individual RetryEvents for each cell
       // A1 and C3 succeed immediately, B2 fails first then succeeds
-      manager.addEventToQueue(
+      manager.fireEvent(
         RetryEvent(
           maxAttempts: 1,
           backoff: const RetryBackoff.constant(Duration(milliseconds: 10)),
@@ -7187,7 +7199,7 @@ void main() {
         ),
       );
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         RetryEvent(
           maxAttempts: 3,
           backoff: const RetryBackoff.constant(Duration(milliseconds: 30)),
@@ -7202,7 +7214,7 @@ void main() {
         ),
       );
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         RetryEvent(
           maxAttempts: 1,
           backoff: const RetryBackoff.constant(Duration(milliseconds: 10)),
@@ -7284,7 +7296,7 @@ void main() {
       );
 
       // Start saving A1
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           debugKey: 'SaveA1:first',
           onExecute: () => saveCell('A1', 'first'),
@@ -7293,7 +7305,7 @@ void main() {
 
       // Try to edit A1 again while save is in progress
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           debugKey: 'SaveA1:second',
           onExecute: () => saveCell('A1', 'second'),
@@ -7325,7 +7337,7 @@ void main() {
 
       // Queue all events
       for (var i = 0; i < eventCount; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             debugKey: 'Event:$i',
             onExecute: () {
@@ -7363,7 +7375,7 @@ void main() {
       );
 
       for (var i = 0; i < eventCount; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             debugKey: 'RateLimitedEvent:$i',
             onExecute: () {
@@ -7412,7 +7424,7 @@ void main() {
           final manager = EventManager<String>(turnScheduler: _dispatchTurn);
 
           for (var i = 0; i < eventsPerCycle; i++) {
-            manager.addEventToQueue(
+            manager.fireEvent(
               TestEvent<String>(
                 debugKey: 'Cycle$cycle:Event$i',
                 onExecute: () => 'done',
@@ -7442,7 +7454,7 @@ void main() {
         final token = EventToken();
         tokens.add(token);
 
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             token: token,
             debugKey: 'TokenEvent:$i',
@@ -7480,7 +7492,7 @@ void main() {
       for (var wave = 0; wave < waves; wave++) {
         // Add a wave of events
         for (var i = 0; i < eventsPerWave; i++) {
-          manager.addEventToQueue(
+          manager.fireEvent(
             TestEvent<String>(
               debugKey: 'Wave$wave:Event$i',
               onExecute: () {
@@ -7520,7 +7532,7 @@ void main() {
           onExecute: () => 'done:$i',
         );
         addedEvents.add(event);
-        manager.addEventToQueue(event);
+        manager.fireEvent(event);
       }
 
       // Only first 10 should be in queue (rest dropped)
@@ -7550,7 +7562,7 @@ void main() {
 
       final executedIds = <int>[];
       for (var i = 0; i < 20; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             debugKey: 'Overflow:$i',
             onExecute: () {
@@ -7585,7 +7597,7 @@ void main() {
 
       // Fill queue
       for (var i = 0; i < 5; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             debugKey: 'Fill:$i',
             onExecute: () => 'done:$i',
@@ -7620,7 +7632,7 @@ void main() {
         manager.pauseEvents();
 
         // Add low priority event first
-        manager.addEventToQueue(
+        manager.fireEvent(
           _PriorityEvent(
             eventPriority: 1,
             debugKey: 'LowPriority',
@@ -7633,7 +7645,7 @@ void main() {
 
         // Add high priority events
         for (var i = 0; i < 5; i++) {
-          manager.addEventToQueue(
+          manager.fireEvent(
             _PriorityEvent(
               eventPriority: 100,
               debugKey: 'HighPriority:$i',
@@ -7672,7 +7684,7 @@ void main() {
 
         // Phase 1 events that add more events
         for (var i = 0; i < 10; i++) {
-          manager.addEventToQueue(
+          manager.fireEvent(
             TestEvent<String>(
               debugKey: 'Phase1:$i',
               onExecute: () {
@@ -7715,7 +7727,7 @@ void main() {
         var errorCount = 0;
 
         for (var i = 0; i < 100; i++) {
-          manager.addEventToQueue(
+          manager.fireEvent(
             TestEvent<String>(
               debugKey: 'Event:$i',
               onExecute: () {
@@ -7751,7 +7763,7 @@ void main() {
 
       // Add slow events
       for (var i = 0; i < 20; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             debugKey: 'SlowEvent:$i',
             onExecute: () async {
@@ -7781,7 +7793,7 @@ void main() {
       var executionStarted = false;
       var executionCompleted = false;
 
-      manager.addEventToQueue(
+      manager.fireEvent(
         TestEvent<String>(
           token: token,
           debugKey: 'RaceEvent',
@@ -7818,7 +7830,7 @@ void main() {
 
       // Add events
       for (var i = 0; i < 50; i++) {
-        manager.addEventToQueue(
+        manager.fireEvent(
           TestEvent<String>(
             debugKey: 'ToggleEvent:$i',
             onExecute: () {
@@ -7854,7 +7866,7 @@ void main() {
       for (var i = 0; i < 20; i++) {
         if (i.isEven) {
           // Sync event
-          manager.addEventToQueue(
+          manager.fireEvent(
             TestEvent<String>(
               debugKey: 'Sync:$i',
               onExecute: () {
@@ -7865,7 +7877,7 @@ void main() {
           );
         } else {
           // Async event
-          manager.addEventToQueue(
+          manager.fireEvent(
             TestEvent<String>(
               debugKey: 'Async:$i',
               delay: const Duration(milliseconds: 10),
