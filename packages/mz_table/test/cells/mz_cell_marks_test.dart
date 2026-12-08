@@ -729,6 +729,47 @@ void main() {
         ..changed([0]);
       await tester.pumpAndSettle();
       expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Reparenting via GlobalKey exercises deactivate() and activate(), and
+      // notifying marks while deactivated never touches inactive elements.
+      final tableKey = GlobalKey();
+      var wrapped = false;
+      await pumpApp(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            final table = MzTable.builder(
+              key: tableKey,
+              rowCount: 2,
+              rowKey: (i) => i,
+              columns: [
+                MzColumn(
+                  id: 'b',
+                  width: const MzColumnWidth.fixed(100),
+                  text: (i) => 'b$i',
+                ),
+              ],
+              cellMarks: marks,
+            );
+            return wrapped ? SizedBox(child: table) : table;
+          },
+        ),
+      );
+      marks
+        ..saving = {(0, 'b')}
+        ..changed([0]);
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      rebuild(() => wrapped = true);
+      await tester.pump();
+      marks.changed([0]);
+      await tester.pump();
+      marks
+        ..saving = {}
+        ..changed([0]);
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
     },
   );
 }

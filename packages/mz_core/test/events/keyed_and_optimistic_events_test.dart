@@ -665,13 +665,45 @@ void main() {
         expect(counter[0], 8);
         expect(undo.undoCount, 1); // merged!
 
-        // 5. Keyless async event finishes cleanly and frees keyless lane.
+        // 5. Keyless async event serializes subsequent keyless events by
+        // priority while still letting distinct keyed events run in parallel.
+        final keylessOrder = <String>[];
         final keylessC = Completer<Object?>();
         final kf = _asFuture(
-          manager.enqueue(_SyncEvent((_) => keylessC.future)),
+          manager.enqueue(
+            _SyncEvent((_) async {
+              keylessOrder.add('gate-start');
+              final value = await keylessC.future;
+              keylessOrder.add('gate-end');
+              return value;
+            }),
+          ),
         );
+        final kfLow = _asFuture(
+          manager.enqueue(
+            _SyncEvent((_) {
+              keylessOrder.add('low');
+              return 'low';
+            }),
+          ),
+        );
+        final kfHigh = _asFuture(
+          manager.enqueue(
+            _SyncEvent(
+              (_) {
+                keylessOrder.add('high');
+                return 'high';
+              },
+              eventPriority: 10,
+            ),
+          ),
+        );
+        expect(keylessOrder, ['gate-start']);
         keylessC.complete('keyless-async');
         expect(await kf, 'keyless-async');
+        expect(await kfHigh, 'high');
+        expect(await kfLow, 'low');
+        expect(keylessOrder, ['gate-start', 'gate-end', 'high', 'low']);
 
         // Promoted fast-async keyless event (with onDone) also frees keyless
         // lane.
@@ -843,12 +875,14 @@ void main() {
       expect(pump.remove(wRemoved), isTrue);
       expect(pump.removeOldest(), same(wOldest));
 
-      // Exercise _areRemainingPaused / _isWorkBlocked on busy key + paused work.
+      // Exercise _areRemainingPaused / _isWorkBlocked on busy key, active
+      // keyless lane, and paused work.
       var pauseTriggered = false;
       final wBusyKey = _BareKeyedWork(
         concurrencyKey: 'ka',
         onExecute: () => 'busy',
       );
+      final wBlockedKeyless = _BareKeyedWork(onExecute: () => 'blocked');
       final wPauseBreak = _PauseTriggerWork(
         onIsPaused: () {
           if (!pauseTriggered) {
@@ -860,9 +894,11 @@ void main() {
       );
       pump
         ..add(wBusyKey)
+        ..add(wBlockedKeyless)
         ..add(wPauseBreak)
         ..processQueue();
       expect(pump.removeQueuedForKey('ka'), [same(wBusyKey)]);
+      expect(pump.remove(wBlockedKeyless), isTrue);
       expect(pump.remove(wPauseBreak), isTrue);
       pump.resumeEvents();
 

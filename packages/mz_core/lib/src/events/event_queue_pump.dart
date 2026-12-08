@@ -396,8 +396,10 @@ class EventQueuePump<E extends EventQueueWork> {
       !_isPaused &&
       !_dispatching &&
       _admitting == 0 &&
-      (_canStartMore ||
-          (_allowKeylessSyncBypass && isKeyless && _keylessActiveCount == 0));
+      (isKeyless
+          ? _keylessActiveCount == 0 &&
+                (_canStartMore || _allowKeylessSyncBypass)
+          : _canStartMore);
 
   bool get _canBypassKeylessNow =>
       _allowKeylessSyncBypass &&
@@ -632,8 +634,11 @@ class EventQueuePump<E extends EventQueueWork> {
         continue;
       }
       final itemKey = _isKeyed ? _keyOf(completer) : null;
+      final blockedByKeyless =
+          _isKeyed && itemKey == null && _keylessActiveCount > 0;
       final blockedByCapacity = itemKey != null && !_canStartMore;
       if (paused ||
+          blockedByKeyless ||
           blockedByCapacity ||
           (itemKey != null && (_activeByKey?.containsKey(itemKey) ?? false))) {
         cursor++;
@@ -755,9 +760,8 @@ class EventQueuePump<E extends EventQueueWork> {
     if (completer.isPaused) return true;
     if (_isKeyed) {
       final key = _keyOf(completer);
-      if (key != null && (_activeByKey?.containsKey(key) ?? false)) {
-        return true;
-      }
+      if (key == null) return _keylessActiveCount > 0;
+      if (_activeByKey?.containsKey(key) ?? false) return true;
     }
     return false;
   }
@@ -947,7 +951,10 @@ class EventQueuePump<E extends EventQueueWork> {
   }
 
   void _scheduleNext() {
-    if (_closed || _queue.isEmpty || _isPaused || !_canStartMore) {
+    if (_closed ||
+        _queue.isEmpty ||
+        _isPaused ||
+        (!_canStartMore && !_canBypassKeylessNow)) {
       if (_activeCount == 0) _isProcessing = false;
       return;
     }

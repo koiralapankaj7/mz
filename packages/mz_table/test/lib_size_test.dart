@@ -111,9 +111,9 @@ const _gates = <String, (List<String>, int)>{
   // +15: expandedDetails breaking spanRows vertical merges.
   // +4: MzRowSpanAlignment enum; MzCellTooltips instant default waitDuration.
   // +13: break row spans at leading/trailing pinned row boundaries.
-  // +111: 0.3.0 MzCellMarks.isSavingAt & zero-cost shared saving ticker
-  // controller lifecycle in MzCellMarksFlash.
-  'cells': (['cells'], 967),
+  // +124: 0.3.0 MzCellMarks.isSavingAt & zero-cost shared saving ticker
+  // controller lifecycle in MzCellMarksFlash (incl. deactivate/activate guard).
+  'cells': (['cells'], 980),
   // +41: _groupMove & leaveDetail merged-cell navigation, focusAfterRows &
   // group pastEnd, pressRow/pressCell row-mode commits, ancestry _cellControls.
   // +10: single-click checkbox toggle in row edit + MzRowEditors.all.
@@ -265,8 +265,8 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-07: real-world scenario P1 fixes (clamp token/radii/motion lerp +
 // table-owned zombie-editor clear) (+11).
 // 2026-12-08: 0.3.0 non-blocking customizable cell saving visual system &
-// fast 10-key spreadsheet keyboard entry (tabToEditable/enterMove) (+480).
-const _libCap = 44392;
+// fast 10-key spreadsheet keyboard entry (tabToEditable/enterMove) (+493).
+const _libCap = 44405;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

@@ -191,6 +191,7 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   AnimationController? _flashController;
   AnimationController? _savingController;
   bool _disableAnimations = false;
+  bool _marksActive = false;
   bool _savingFromMarks = false;
   bool _suppressingSavingTick = false;
 
@@ -323,7 +324,21 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   @override
   void initState() {
     super.initState();
+    _marksActive = true;
     widget.cellMarks?.addListener(_marksChanged);
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _marksActive = true;
+  }
+
+  @override
+  void deactivate() {
+    _marksActive = false;
+    _savingController?.stop();
+    super.deactivate();
   }
 
   @override
@@ -357,7 +372,7 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   /// unless the platform asks for reduced motion
   /// (`MediaQueryData.disableAnimations`), where no flash shows.
   void _marksChanged() {
-    if (!mounted || widget.cellMarks == null) return;
+    if (!_marksActive || widget.cellMarks == null) return;
     _savingFromMarks = _scanMarksSaving();
     syncCellSaving();
     final duration =
