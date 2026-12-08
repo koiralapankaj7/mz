@@ -1,9 +1,9 @@
 # API Cheatsheet (`package:mz_table`)
 
-Complete symbol-by-symbol reference for all **325 exported top-level symbols**
+Complete symbol-by-symbol reference for all **331 exported top-level symbols**
 across all three public barrels of `package:mz_table`:
 
-- `package:mz_table/mz_table.dart` — **315 symbols** (core table engine, features, columns, pinning, theming, tokens, and re-exported `mz_slivers` types)
+- `package:mz_table/mz_table.dart` — **321 symbols** (core table engine, features, columns, pinning, theming, tokens, and re-exported `mz_slivers` types)
 - `package:mz_table/material.dart` — **6 symbols** (Material theme bridge, slots, context menu, and pager)
 - `package:mz_table/extension.dart` — **4 symbols** (low-level text cache, foreground positioning, and cursor-row lookup)
 
@@ -476,7 +476,7 @@ Topic guides:
 
 ---
 
-## Inline Editing, Editors & Validation (26)
+## Inline Editing, Editors & Validation (30)
 
 - **`MzCellCheckboxEditor`** (`class MzCellCheckboxEditor extends StatefulWidget`)
   - Constructors: `MzCellCheckboxEditor({required MzTableVicinity cell, required MzEditDraft draft, Key? key, MzCellEditorStyle? editorStyle})`
@@ -494,6 +494,13 @@ Topic guides:
 - **`MzCellEditEvent`** (`abstract class MzCellEditEvent`)
   - Constructors: `MzCellEditEvent({required int row, required Object? rowKey, required Object columnId})`
   - Properties: `Object get columnId`, `Object get rowId`, `Object? get rowKey`, `int get row`
+- **`MzCellEditorController`** (`class MzCellEditorController`)
+  - Properties: `MzTableVicinity get cell`, `MzEditDraft get draft`, `FocusNode get focusNode`, `TextEditingController? get textController`, `Object? get value`, `bool get ownsDraft`, `bool get entering`, `String? get errorText`, `MzValidation? get validation`
+  - Methods: `void setText(String text)`; `void setValue(Object? value)`; `void commit([Object? value])`; `void cancel()`
+- **`MzCellEditorHost`** (`class MzCellEditorHost extends StatefulWidget`)
+  - Constructors: `MzCellEditorHost({required MzTableVicinity cell, required MzEditDraft draft, required Widget Function(BuildContext, MzCellEditorController) builder, Key? key, MzCellEditorKind kind = MzCellEditorKind.text, MzCellEditorStyle? editorStyle, bool showErrorPopover = true, bool commitOnFocusLoss = true, bool handleNavigationKeys = true})`
+  - Properties: `MzTableVicinity get cell`, `MzEditDraft get draft`, `Widget Function(BuildContext, MzCellEditorController) get builder`, `MzCellEditorKind get kind`, `MzCellEditorStyle? get editorStyle`, `bool get showErrorPopover`, `bool get commitOnFocusLoss`, `bool get handleNavigationKeys`
+- **`MzCellEditorHostBuilder`** (`typedef`): `typedef MzCellEditorHostBuilder = Widget Function(BuildContext, MzCellEditorController)`
 - **`MzCellEditorKind`** (`enum MzCellEditorKind`): values `checkbox, choice, date, number, text`
 - **`MzCellEditorStyle`** (`class MzCellEditorStyle with Diagnosticable`)
   - Constructors: `MzCellEditorStyle({TextStyle? textStyle, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment, EdgeInsetsGeometry? contentPadding, ShapeBorder? border, ShapeBorder? enabledBorder, ShapeBorder? focusedBorder, ShapeBorder? errorBorder, Color? fillColor})`; `MzCellEditorStyle.outlined({Color? color, Color? focusedColor, double width = 1, double radius = 4, EdgeInsetsGeometry? padding = const EdgeInsets.symmetric(horizontal: 4, vertical: 4), EdgeInsetsGeometry contentPadding = const EdgeInsets.symmetric(horizontal: 8, vertical: 8), Color? fillColor, TextStyle? textStyle})`
@@ -530,6 +537,7 @@ Topic guides:
 - **`MzEditMode`** (`enum MzEditMode`): values `batch, cell, row`
 - **`MzEditRedo`** (`class MzEditRedo`)
   - Constructors: `MzEditRedo()`
+- **`MzEditTrigger`** (`enum MzEditTrigger`): values `doubleTap, focusedTap, manual, tap`
 - **`MzEditUndo`** (`class MzEditUndo`)
   - Constructors: `MzEditUndo()`
 - **`MzEnterMove`** (`enum MzEnterMove`): values `stay, down, nextEditable`
@@ -539,8 +547,8 @@ Topic guides:
 - **`MzRowEditors`** (`enum MzRowEditors`): values `active, all`
 - **`MzRowValidator`** (`typedef`): `typedef MzRowValidator = Object? Function(int, Map<Object, Object?>)`
 - **`MzTableEditing`** (`class MzTableEditing with Diagnosticable`)
-  - Constructors: `MzTableEditing({Widget Function(BuildContext, MzTableVicinity, MzEditDraft)? Function(MzColumn)? editorFor, MzEditMode mode = MzEditMode.cell, MzRowEditors rowEditors = MzRowEditors.active, Object? Function(MzColumn, String)? parse, Object? Function(int, MzColumn, Object?)? validate, Object? Function(int, Map<Object, Object?>)? validateRow, void Function(MzCellEditEvent)? onEdit, Map<Object, Map<Object, Object?>> pending = const {}, Map<Object, Map<Object, MzValidation>> errors = const {}, Map<Object, Set<Object>> saving = const {}, MzCellSavingStyle? savingStyle, MzCellSavingPainter? savingPainter, MzEnterMove enterMove = MzEnterMove.stay, bool tabToEditable = false, void Function(MzCellFill)? onFill, void Function(MzEditUndo)? onUndo, void Function(MzEditRedo)? onRedo})`
-  - Properties: `errors`, `pending`, `saving`, `savingStyle`, `savingPainter`, `enterMove`, `tabToEditable`, `mode`, `rowEditors`, `parse`, `validateRow`, `validate`, `editorFor`, `onEdit`, `onFill`, `onRedo`, `onUndo`
+  - Constructors: `MzTableEditing({Widget Function(BuildContext, MzTableVicinity, MzEditDraft)? Function(MzColumn)? editorFor, MzEditMode mode = MzEditMode.cell, MzRowEditors rowEditors = MzRowEditors.active, MzEditTrigger trigger = MzEditTrigger.focusedTap, bool selectAllOnEdit = false, Object? Function(MzColumn, String)? parse, Object? Function(int, MzColumn, Object?)? validate, Object? Function(int, Map<Object, Object?>)? validateRow, void Function(MzCellEditEvent)? onEdit, Map<Object, Map<Object, Object?>> pending = const {}, Map<Object, Map<Object, MzValidation>> errors = const {}, Map<Object, Set<Object>> saving = const {}, MzCellSavingStyle? savingStyle, MzCellSavingPainter? savingPainter, MzEnterMove enterMove = MzEnterMove.stay, bool tabToEditable = false, void Function(MzCellFill)? onFill, void Function(MzEditUndo)? onUndo, void Function(MzEditRedo)? onRedo})`
+  - Properties: `errors`, `pending`, `saving`, `savingStyle`, `savingPainter`, `enterMove`, `tabToEditable`, `trigger`, `selectAllOnEdit`, `mode`, `rowEditors`, `parse`, `validateRow`, `validate`, `editorFor`, `onEdit`, `onFill`, `onRedo`, `onUndo`
 - **`MzValidation`** (`final class MzValidation`)
   - Constructors: `MzValidation(String message, MzValidationSeverity severity)`; `MzValidation.error(String message)`; `MzValidation.info(String message)`; `MzValidation.warning(String message)`
   - Properties: `MzValidationSeverity get severity`, `String get message`, `bool get isError`
@@ -707,7 +715,7 @@ Topic guides:
 
 ---
 
-## Cells, Marks, Tooltips, Merged Cells & Context Menu (15)
+## Cells, Marks, Tooltips, Merged Cells & Context Menu (17)
 
 - **`MzCellBar`** (`final class MzCellBar`)
   - Constructors: `MzCellBar(double fraction, Color color)`
@@ -724,13 +732,17 @@ Topic guides:
   - Constructors: `MzCellSemantics({bool? enabled, bool? selected, bool? focused, Map<CustomSemanticsAction, void Function()>? actions})`
   - Properties: `Map<CustomSemanticsAction, void Function()>? get actions`, `bool? get enabled`, `bool? get focused`, `bool? get selected`
 - **`MzCellStyle`** (`class MzCellStyle with Diagnosticable`)
-  - Constructors: `MzCellStyle({WidgetStateProperty<Color?>? background, Gradient? gradient, WidgetStateProperty<BoxBorder?>? border, BorderRadius? borderRadius, WidgetStateProperty<TextStyle?>? textStyle, WidgetStateProperty<MouseCursor?>? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle.from({Color? background, Color? hoveredBackground, Color? focusedBackground, Color? selectedBackground, Color? disabledBackground, Gradient? gradient, BoxBorder? border, BoxBorder? focusedBorder, BorderRadius? borderRadius, TextStyle? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`
+  - Constructors: `MzCellStyle({WidgetStateProperty<Color?>? background, Gradient? gradient, WidgetStateProperty<BoxBorder?>? border, BorderRadius? borderRadius, WidgetStateProperty<TextStyle?>? textStyle, WidgetStateProperty<MouseCursor?>? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle.from({Color? background, Color? hoveredBackground, Color? focusedBackground, Color? selectedBackground, Color? disabledBackground, Gradient? gradient, BoxBorder? border, BoxBorder? focusedBorder, BorderRadius? borderRadius, TextStyle? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle.inputField({Color? fillColor, Color? hoverFillColor, Color? borderColor, Color? hoverBorderColor, BorderRadius? borderRadius, double borderWidth = 1, MouseCursor? cursor = SystemMouseCursors.text})`
   - Properties: `AlignmentGeometry? get alignment`, `BorderRadius? get borderRadius`, `EdgeInsetsGeometry? get padding`, `Gradient? get gradient`, `WidgetStateProperty<BoxBorder?>? get border`, `WidgetStateProperty<Color?>? get background`, `WidgetStateProperty<MouseCursor?>? get cursor`, `WidgetStateProperty<TextStyle?>? get textStyle`
   - Methods: `MzCellStyle copyWith({WidgetStateProperty<Color?>? background, Gradient? gradient, WidgetStateProperty<BoxBorder?>? border, BorderRadius? borderRadius, WidgetStateProperty<TextStyle?>? textStyle, WidgetStateProperty<MouseCursor?>? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle merge(MzCellStyle? other)`; `MzCellStyle? lerp(MzCellStyle? a, MzCellStyle? b, double t)`
 - **`MzCellStyleBuilder`** (`typedef`): `typedef MzCellStyleBuilder = MzCellStyle? Function(MzColumn)`
+- **`MzCellTooltipBuilder`** (`typedef`): `typedef MzCellTooltipBuilder = Widget? Function(BuildContext, MzCellTooltipDetails)`
+- **`MzCellTooltipDetails`** (`class MzCellTooltipDetails with Diagnosticable`)
+  - Constructors: `MzCellTooltipDetails({required int row, required Object? rowKey, required Object columnId, required String? message, required MzValidation? validation, required bool isSaving, required bool isDirty, required bool isCut, required void Function() dismiss})`
+  - Properties: `int get row`, `Object? get rowKey`, `Object get columnId`, `String? get message`, `MzValidation? get validation`, `bool get isSaving`, `bool get isDirty`, `bool get isCut`, `void Function() get dismiss`
 - **`MzCellTooltips`** (`class MzCellTooltips with Diagnosticable`)
-  - Constructors: `MzCellTooltips({Duration waitDuration = const Duration(milliseconds: 200), bool overflow = false})`
-  - Properties: `Duration get waitDuration`, `bool get overflow`
+  - Constructors: `MzCellTooltips({Duration waitDuration = const Duration(milliseconds: 200), bool overflow = false, Widget? Function(BuildContext, MzCellTooltipDetails)? builder, bool interactive = false, Duration exitDuration = const Duration(milliseconds: 180)})`
+  - Properties: `Duration get waitDuration`, `bool get overflow`, `Widget? Function(BuildContext, MzCellTooltipDetails)? get builder`, `bool get interactive`, `Duration get exitDuration`
 - **`MzMergedCells`** (`class MzMergedCells with Diagnosticable`)
   - Constructors: `MzMergedCells({int Function(int, MzColumn)? columnSpan, bool Function(int, MzColumn)? mergesDown})`
   - Properties: `bool Function(int, MzColumn)? get mergesDown`, `int Function(int, MzColumn)? get columnSpan`
@@ -830,9 +842,9 @@ Topic guides:
   - Properties: `column`, `footer`, `footerBottom`, `group`, `groupTop`, `header`, `headerTop`, `pinned`, `row`, `rowTop`, `columnAtRegionEnds`, `columnBeforeGap`, `outerColumns`, `skipFirst`
   - Methods: `MzTableBorder copyWith({BorderSide? column, BorderSide? row, BorderSide? header, BorderSide? footer, BorderSide? pinned, bool? skipFirst, BorderSide? rowTop, BorderSide? headerTop, BorderSide? footerBottom, BorderSide? group, BorderSide? groupTop, bool? outerColumns, bool? columnAtRegionEnds, bool? columnBeforeGap})`; `MzTableBorder? lerp(MzTableBorder? a, MzTableBorder? b, double t)`
 - **`MzTableCellThemeData`** (`class MzTableCellThemeData with Diagnosticable`)
-  - Constructors: `MzTableCellThemeData({WidgetStateProperty<Color?>? color, BorderSide? focusedBorder, BorderSide? rangeBorder, Color? noteMarkerColor, Color? errorColor, TextStyle? errorTextStyle, Color? warningColor, Color? infoColor, Color? fillHandleColor, Color? placeholderColor, Color? flashColor, Duration? flashDuration, Color? savingColor, MzCellSavingStyle? savingStyle, AlignmentGeometry? savingAlignment, double? savingThickness, double? savingSize, Duration? savingPeriod, MzCellSavingPainter? savingPainter, Color? rowSpanColor, MzRowSpanAlignment? rowSpanAlignment, MzRowDecoration? highlightedColumnDecoration})`
-  - Properties: `focusedBorder`, `rangeBorder`, `errorColor`, `fillHandleColor`, `flashColor`, `infoColor`, `noteMarkerColor`, `placeholderColor`, `savingColor`, `savingStyle`, `savingAlignment`, `savingThickness`, `savingSize`, `savingPeriod`, `savingPainter`, `rowSpanColor`, `rowSpanAlignment`, `warningColor`, `flashDuration`, `highlightedColumnDecoration`, `errorTextStyle`, `color`
-  - Methods: `Color? colorFor(WidgetStatesConstraint state)`; `MzTableCellThemeData copyWith({WidgetStateProperty<Color?>? color, BorderSide? focusedBorder, BorderSide? rangeBorder, Color? noteMarkerColor, Color? errorColor, TextStyle? errorTextStyle, Color? warningColor, Color? infoColor, Color? fillHandleColor, Color? placeholderColor, Color? flashColor, Duration? flashDuration, Color? savingColor, MzCellSavingStyle? savingStyle, AlignmentGeometry? savingAlignment, double? savingThickness, double? savingSize, Duration? savingPeriod, MzCellSavingPainter? savingPainter, Color? rowSpanColor, MzRowSpanAlignment? rowSpanAlignment, MzRowDecoration? highlightedColumnDecoration})`; `MzTableCellThemeData lerp(MzTableCellThemeData a, MzTableCellThemeData b, double t)`; `MzTableCellThemeData merge(MzTableCellThemeData? other)`
+  - Constructors: `MzTableCellThemeData({WidgetStateProperty<Color?>? color, BorderSide? focusedBorder, BorderSide? rangeBorder, Color? noteMarkerColor, Color? errorColor, TextStyle? errorTextStyle, Color? warningColor, Color? infoColor, Color? fillHandleColor, Color? placeholderColor, Color? flashColor, Duration? flashDuration, Color? savingColor, MzCellSavingStyle? savingStyle, AlignmentGeometry? savingAlignment, double? savingThickness, double? savingSize, Duration? savingPeriod, MzCellSavingPainter? savingPainter, Color? rowSpanColor, MzRowSpanAlignment? rowSpanAlignment, MzRowDecoration? highlightedColumnDecoration, MzCellStyle? editableCellStyle, EdgeInsetsGeometry? editableCellInset})`
+  - Properties: `focusedBorder`, `rangeBorder`, `errorColor`, `fillHandleColor`, `flashColor`, `infoColor`, `noteMarkerColor`, `placeholderColor`, `savingColor`, `savingStyle`, `savingAlignment`, `savingThickness`, `savingSize`, `savingPeriod`, `savingPainter`, `rowSpanColor`, `rowSpanAlignment`, `warningColor`, `flashDuration`, `highlightedColumnDecoration`, `editableCellStyle`, `editableCellInset`, `errorTextStyle`, `color`
+  - Methods: `Color? colorFor(WidgetStatesConstraint state)`; `MzTableCellThemeData copyWith({WidgetStateProperty<Color?>? color, BorderSide? focusedBorder, BorderSide? rangeBorder, Color? noteMarkerColor, Color? errorColor, TextStyle? errorTextStyle, Color? warningColor, Color? infoColor, Color? fillHandleColor, Color? placeholderColor, Color? flashColor, Duration? flashDuration, Color? savingColor, MzCellSavingStyle? savingStyle, AlignmentGeometry? savingAlignment, double? savingThickness, double? savingSize, Duration? savingPeriod, MzCellSavingPainter? savingPainter, Color? rowSpanColor, MzRowSpanAlignment? rowSpanAlignment, MzRowDecoration? highlightedColumnDecoration, MzCellStyle? editableCellStyle, EdgeInsetsGeometry? editableCellInset})`; `MzTableCellThemeData lerp(MzTableCellThemeData a, MzTableCellThemeData b, double t)`; `MzTableCellThemeData merge(MzTableCellThemeData? other)`
 - **`MzTableHeaderCellThemeData`** (`class MzTableHeaderCellThemeData with Diagnosticable`)
   - Constructors: `MzTableHeaderCellThemeData({MzCellStyle? style, MzHeaderLabelStyle? labelStyle, EdgeInsetsGeometry? labelPadding, Color? focusColor, bool? alignsWithCells, MzBandLayout? bandLayout, Color? sortIconColor, double? sortIconSize, MzSortIconPosition? sortIconPosition, double? filterIconSize, double? menuIconSize, Color? reorderShadowColor})`
   - Properties: `focusColor`, `reorderShadowColor`, `sortIconColor`, `labelPadding`, `bandLayout`, `style`, `labelStyle`, `sortIconPosition`, `alignsWithCells`, `filterIconSize`, `menuIconSize`, `sortIconSize`

@@ -1460,6 +1460,8 @@ class MzTableCellThemeData with Diagnosticable {
     this.rowSpanColor,
     this.rowSpanAlignment,
     this.highlightedColumnDecoration,
+    this.editableCellStyle,
+    this.editableCellInset,
   }) : assert(
          savingThickness == null ||
              (savingThickness > 0 && savingThickness < double.infinity),
@@ -1577,6 +1579,17 @@ class MzTableCellThemeData with Diagnosticable {
   /// the ambient text color when null).
   final MzRowDecoration? highlightedColumnDecoration;
 
+  /// Optional canvas-painted resting and hover affordance drawn on enabled
+  /// editable cells when no editor is open (for example
+  /// [MzCellStyle.inputField]). Null (the default) paints nothing at zero
+  /// cost.
+  final MzCellStyle? editableCellStyle;
+
+  /// Inset inside each editable cell's bounds used to paint
+  /// [editableCellStyle]; defaults to `EdgeInsets.symmetric(horizontal: 4,
+  /// vertical: 4)` when null.
+  final EdgeInsetsGeometry? editableCellInset;
+
   /// This theme with the non-null fields of [other] on top.
   MzTableCellThemeData merge(MzTableCellThemeData? other) {
     if (other == null) return this;
@@ -1605,6 +1618,10 @@ class MzTableCellThemeData with Diagnosticable {
       rowSpanAlignment: other.rowSpanAlignment ?? rowSpanAlignment,
       highlightedColumnDecoration:
           other.highlightedColumnDecoration ?? highlightedColumnDecoration,
+      editableCellStyle:
+          editableCellStyle?.merge(other.editableCellStyle) ??
+          other.editableCellStyle,
+      editableCellInset: other.editableCellInset ?? editableCellInset,
     );
   }
 
@@ -1632,6 +1649,8 @@ class MzTableCellThemeData with Diagnosticable {
     Color? rowSpanColor,
     MzRowSpanAlignment? rowSpanAlignment,
     MzRowDecoration? highlightedColumnDecoration,
+    MzCellStyle? editableCellStyle,
+    EdgeInsetsGeometry? editableCellInset,
   }) => MzTableCellThemeData(
     color: color ?? this.color,
     focusedBorder: focusedBorder ?? this.focusedBorder,
@@ -1656,6 +1675,8 @@ class MzTableCellThemeData with Diagnosticable {
     rowSpanAlignment: rowSpanAlignment ?? this.rowSpanAlignment,
     highlightedColumnDecoration:
         highlightedColumnDecoration ?? this.highlightedColumnDecoration,
+    editableCellStyle: editableCellStyle ?? this.editableCellStyle,
+    editableCellInset: editableCellInset ?? this.editableCellInset,
   );
 
   /// Interpolates between [a] and [b]; [a] at 0 and [b] at 1.
@@ -1701,6 +1722,16 @@ class MzTableCellThemeData with Diagnosticable {
         b.highlightedColumnDecoration,
         t,
       ),
+      editableCellStyle: MzCellStyle.lerp(
+        a.editableCellStyle,
+        b.editableCellStyle,
+        t,
+      ),
+      editableCellInset: EdgeInsetsGeometry.lerp(
+        a.editableCellInset,
+        b.editableCellInset,
+        t,
+      ),
     );
   }
 
@@ -1728,7 +1759,9 @@ class MzTableCellThemeData with Diagnosticable {
       other.savingPainter == savingPainter &&
       other.rowSpanColor == rowSpanColor &&
       other.rowSpanAlignment == rowSpanAlignment &&
-      other.highlightedColumnDecoration == highlightedColumnDecoration;
+      other.highlightedColumnDecoration == highlightedColumnDecoration &&
+      other.editableCellStyle == editableCellStyle &&
+      other.editableCellInset == editableCellInset;
 
   @override
   int get hashCode => Object.hashAll([
@@ -1754,6 +1787,8 @@ class MzTableCellThemeData with Diagnosticable {
     rowSpanColor,
     rowSpanAlignment,
     highlightedColumnDecoration,
+    editableCellStyle,
+    editableCellInset,
   ]);
 
   @override
@@ -1813,6 +1848,20 @@ class MzTableCellThemeData with Diagnosticable {
         DiagnosticsProperty(
           'highlightedColumnDecoration',
           highlightedColumnDecoration,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        DiagnosticsProperty(
+          'editableCellStyle',
+          editableCellStyle,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        DiagnosticsProperty(
+          'editableCellInset',
+          editableCellInset,
           defaultValue: null,
         ),
       );

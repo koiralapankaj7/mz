@@ -1606,7 +1606,467 @@ void main() {
       expect(find.text('tip 2'), findsNothing);
       expect(tester.takeException(), isNull);
     });
+
+    group('interactive popovers, custom builder & saving status (0.3.0)', () {
+      test(
+        'MzCellTooltipDetails and MzCellTooltips equality & diagnostics',
+        () {
+          void dismissA() {}
+          void dismissB() {}
+          final d1 = MzCellTooltipDetails(
+            row: 1,
+            rowKey: 'k1',
+            columnId: 'c1',
+            message: 'msg',
+            validation: const MzValidation.error('err'),
+            isSaving: true,
+            isDirty: true,
+            isCut: true,
+            dismiss: dismissA,
+          );
+          final d2 = MzCellTooltipDetails(
+            row: 1,
+            rowKey: 'k1',
+            columnId: 'c1',
+            message: 'msg',
+            validation: const MzValidation.error('err'),
+            isSaving: true,
+            isDirty: true,
+            isCut: true,
+            dismiss: dismissB,
+          );
+          expect(d1, d2);
+          expect(d1.hashCode, d2.hashCode);
+          expect(
+            d1,
+            isNot(
+              MzCellTooltipDetails(
+                row: 2,
+                rowKey: 'k1',
+                columnId: 'c1',
+                message: 'msg',
+                validation: const MzValidation.error('err'),
+                isSaving: true,
+                isDirty: true,
+                isCut: true,
+                dismiss: dismissA,
+              ),
+            ),
+          );
+          final dDesc = d1.toString();
+          expect(dDesc, contains('row: 1'));
+          expect(dDesc, contains('rowKey: k1'));
+          expect(dDesc, contains('columnId: c1'));
+          expect(dDesc, contains('message: "msg"'));
+          expect(dDesc, contains('saving'));
+          expect(dDesc, contains('dirty'));
+          expect(dDesc, contains('cut'));
+
+          Widget? builder(BuildContext _, MzCellTooltipDetails _) =>
+              const SizedBox.shrink();
+          final t1 = MzCellTooltips(
+            waitDuration: const Duration(milliseconds: 100),
+            overflow: true,
+            builder: builder,
+            interactive: true,
+            exitDuration: const Duration(milliseconds: 250),
+          );
+          final t2 = MzCellTooltips(
+            waitDuration: const Duration(milliseconds: 100),
+            overflow: true,
+            builder: builder,
+            interactive: true,
+            exitDuration: const Duration(milliseconds: 250),
+          );
+          expect(t1, t2);
+          expect(t1.hashCode, t2.hashCode);
+          expect(t1, isNot(const MzCellTooltips()));
+          final tDesc = t1.toString();
+          expect(tDesc, contains('has builder'));
+          expect(tDesc, contains('interactive'));
+          expect(tDesc, contains('exitDuration'));
+        },
+      );
+
+      testWidgets('auto-surfaces savingCell status from editing.saving and '
+          'cellMarks.isSavingAt, and supports custom non-interactive builder '
+          '(including null suppression)', (tester) async {
+        final marks = _TooltipTestMarks();
+        addTearDown(marks.dispose);
+        MzCellTooltipDetails? lastDetails;
+        var suppress = false;
+        late StateSetter rebuild;
+
+        await _pump(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 480,
+                  height: 240,
+                  child: MzTable.builder(
+                    rowCount: 3,
+                    rowKey: (i) => i,
+                    itemExtent: 30,
+                    cellMarks: marks,
+                    editing: MzTableEditing(
+                      saving: const {
+                        0: {'a'},
+                      },
+                      pending: const {
+                        1: {'a': 'edited'},
+                      },
+                      errors: const {
+                        1: {'a': MzValidation.error('Must be positive')},
+                      },
+                      onEdit: (_) {},
+                    ),
+                    tooltips: MzCellTooltips(
+                      waitDuration: Duration.zero,
+                      builder: (context, details) {
+                        lastDetails = details;
+                        if (suppress) return null;
+                        return Text(
+                          'custom:${details.message}:'
+                          's=${details.isSaving}:d=${details.isDirty}',
+                        );
+                      },
+                    ),
+                    columns: [
+                      MzColumn(
+                        id: 'a',
+                        width: const MzColumnWidth.fixed(160),
+                        title: 'A',
+                        text: (i) => 'r$i',
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+
+        final mouse = await _mouse(tester);
+        Offset rowCenter(int index) => rowsOf(
+          tester,
+          role: MzTableRowRole.data,
+        )[index].localToGlobal(const Offset(60, 15));
+
+        // Row 0 is in editing.saving: auto surfaces 'saving' + isSaving.
+        await _rest(tester, mouse, rowCenter(0));
+        expect(lastDetails?.isSaving, isTrue);
+        expect(lastDetails?.isDirty, isFalse);
+        expect(lastDetails?.message, contains('saving'));
+        expect(find.textContaining('custom:saving'), findsOneWidget);
+        expect(find.bySubtype<RawTooltip>(), findsOneWidget);
+
+        // Row 1 has pending + error -> isDirty & validation populated.
+        lastDetails!.dismiss();
+        await tester.pump();
+        await _rest(tester, mouse, rowCenter(1));
+        expect(lastDetails?.isSaving, isFalse);
+        expect(lastDetails?.isDirty, isTrue);
+        expect(lastDetails?.validation?.message, 'Must be positive');
+
+        // Row 2 marked saving + dirty via MzCellMarks.
+        marks
+          ..saving = const {(2, 'a')}
+          ..dirty = const {(2, 'a')}
+          ..notify();
+        lastDetails!.dismiss();
+        await tester.pump();
+        await _rest(tester, mouse, rowCenter(2));
+        expect(lastDetails?.isSaving, isTrue);
+        expect(lastDetails?.isDirty, isTrue);
+
+        // Returning null from builder suppresses the tooltip cleanly.
+        rebuild(() => suppress = true);
+        await tester.pump();
+        expect(find.textContaining('custom:'), findsNothing);
+      });
+
+      testWidgets('interactive popover bridges pointer, runs actions + '
+          'dismiss(), auto-dismisses on exit, and closes on edit start', (
+        tester,
+      ) async {
+        var retries = 0;
+        var exitDuration = const Duration(milliseconds: 180);
+
+        await _pump(
+          tester,
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 480,
+              height: 260,
+              child: MzTable.builder(
+                rowCount: 3,
+                rowKey: (i) => i,
+                itemExtent: 36,
+                navigation: const MzTableNavigation.cells(),
+                editing: MzTableEditing(
+                  trigger: MzEditTrigger.tap,
+                  errors: const {
+                    0: {'a': MzValidation.error('Save failed')},
+                    1: {'a': MzValidation.error('Offline')},
+                  },
+                  onEdit: (_) {},
+                ),
+                tooltips: MzCellTooltips(
+                  waitDuration: Duration.zero,
+                  interactive: true,
+                  exitDuration: exitDuration,
+                  builder: (context, details) => Container(
+                    color: const Color(0xff222222),
+                    padding: const EdgeInsets.all(6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(details.message ?? ''),
+                        GestureDetector(
+                          key: const Key('retry-btn'),
+                          onTap: () {
+                            retries++;
+                            details.dismiss();
+                          },
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 6),
+                            child: Text('Retry'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'a',
+                    width: const MzColumnWidth.fixed(180),
+                    title: 'A',
+                    text: (i) => 'row$i',
+                    editor: (_, cell, draft) =>
+                        MzCellTextEditor(cell: cell, draft: draft),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        final mouse = await _mouse(tester);
+        final cell0 = _at(tester, 1, 60);
+        await _rest(tester, mouse, cell0);
+        expect(find.byKey(const Key('retry-btn')), findsOneWidget);
+
+        // Move pointer off cell onto the popover within exitDuration:
+        // hover bridge keeps popover alive!
+        final retryCenter = tester.getCenter(
+          find.byKey(const Key('retry-btn')),
+        );
+        await mouse.moveTo(retryCenter);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.byKey(const Key('retry-btn')), findsOneWidget);
+
+        // Clicking Retry invokes action and details.dismiss() closes it.
+        await tester.tapAt(retryCenter);
+        await tester.pump();
+        expect(retries, 1);
+        expect(find.byKey(const Key('retry-btn')), findsNothing);
+
+        // Hover row 1, then move pointer away to empty space: stays alive
+        // during exitDuration, auto-dismisses after exitDuration.
+        final cell1 = _at(tester, 2, 60);
+        await _rest(tester, mouse, cell1);
+        expect(find.text('Offline'), findsOneWidget);
+        await mouse.moveTo(const Offset(450, 240));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('Offline'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('Offline'), findsNothing);
+
+        // Hover row 0, then click to start editing -> dismisses immediately.
+        await _rest(tester, mouse, cell0);
+        expect(find.byKey(const Key('retry-btn')), findsOneWidget);
+        await tester.tapAt(cell0);
+        await tester.pump();
+        expect(find.byKey(const Key('retry-btn')), findsNothing);
+
+        // Hover row 0, enter popover, scroll slightly (updates layout &
+        // shouldRelayout), then scroll offscreen (visible: false -> hide)
+        // and back (visible: true -> show), then leave popover to hit onExit!
+        final vScroll = ScrollController();
+        addTearDown(vScroll.dispose);
+        var useBuilder = true;
+        late StateSetter rebuild2;
+        await _pump(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild2 = setState;
+              return Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 480,
+                  height: 180,
+                  child: MzTable.builder(
+                    rowCount: 30,
+                    rowKey: (i) => i,
+                    itemExtent: 36,
+                    verticalDetails: ScrollableDetails.vertical(
+                      controller: vScroll,
+                    ),
+                    editing: MzTableEditing(
+                      errors: const {
+                        0: {'a': MzValidation.error('Err0')},
+                      },
+                      onEdit: (_) {},
+                    ),
+                    tooltips: MzCellTooltips(
+                      waitDuration: Duration.zero,
+                      interactive: true,
+                      exitDuration: exitDuration,
+                      builder: useBuilder
+                          ? (context, details) => details.message == null
+                                ? null
+                                : Container(
+                                    color: const Color(0xff222222),
+                                    padding: const EdgeInsets.all(6),
+                                    child: Text(
+                                      details.message!,
+                                      key: const Key('pop-text'),
+                                    ),
+                                  )
+                          : null,
+                    ),
+                    columns: [
+                      MzColumn(
+                        id: 'a',
+                        width: const MzColumnWidth.fixed(180),
+                        title: 'A',
+                        text: (i) => 'row$i',
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+        final cell0b = rowsOf(
+          tester,
+          role: MzTableRowRole.data,
+        ).first.localToGlobal(const Offset(60, 18));
+        await _rest(tester, mouse, cell0b);
+        expect(find.byKey(const Key('pop-text')), findsOneWidget);
+
+        // Move pointer onto popover (entered: true), then scroll slightly so
+        // _MzInteractiveCellTip updates and shouldRelayout runs.
+        await mouse.moveTo(tester.getCenter(find.byKey(const Key('pop-text'))));
+        await tester.pump();
+        vScroll.jumpTo(10);
+        await tester.pump();
+        // Move pointer off the column (within 180ms exit grace) and scroll
+        // row 0 offscreen (info.visible == false -> hides) and back (shows).
+        await mouse.moveTo(const Offset(450, 100));
+        vScroll.jumpTo(500);
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(const Key('pop-text')), findsNothing);
+        vScroll.jumpTo(0);
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(const Key('pop-text')), findsOneWidget);
+
+        // Move pointer onto popover, then leave popover -> onExit(false) ->
+        // scheduleTipExit -> dismisses after exitDuration!
+        await mouse.moveTo(tester.getCenter(find.byKey(const Key('pop-text'))));
+        await tester.pump();
+        await mouse.moveTo(const Offset(460, 170));
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(find.byKey(const Key('pop-text')), findsNothing);
+
+        // Interactive without custom builder: hover row 0 (error), then move
+        // onto row 1 (no tooltip -> data == null) schedules exit grace!
+        rebuild2(() => useBuilder = false);
+        await tester.pump();
+        await _rest(tester, mouse, cell0b);
+        expect(find.text('Err0'), findsOneWidget);
+        final row1b = rowsOf(
+          tester,
+          role: MzTableRowRole.data,
+        )[1].localToGlobal(const Offset(160, 18));
+        await mouse.moveTo(row1b);
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(find.text('Err0'), findsNothing);
+
+        // Hover row 0, enter popover, switch exitDuration to Duration.zero,
+        // then leave popover -> immediate dismiss!
+        rebuild2(() {
+          useBuilder = true;
+          exitDuration = const Duration(milliseconds: 180);
+        });
+        await tester.pump();
+        await _rest(tester, mouse, cell0b);
+        await mouse.moveTo(tester.getCenter(find.byKey(const Key('pop-text'))));
+        await tester.pump();
+        rebuild2(() => exitDuration = Duration.zero);
+        await tester.pump();
+        await mouse.moveTo(const Offset(460, 170));
+        await tester.pump();
+        expect(find.byKey(const Key('pop-text')), findsNothing);
+      });
+    });
   });
+}
+
+final class _TooltipTestMarks extends ChangeNotifier implements MzCellMarks {
+  Set<(Object, Object)> saving = const {};
+  Set<(Object, Object)> dirty = const {};
+
+  @override
+  Iterable<Object>? get changedRowKeys => null;
+
+  @override
+  Set<Object> get markedColumns => const {'a'};
+
+  @override
+  bool isSavingAt(Object rowKey, Object columnId) =>
+      saving.contains((rowKey, columnId));
+
+  @override
+  bool isDirtyAt(Object rowKey, Object columnId) =>
+      dirty.contains((rowKey, columnId));
+
+  @override
+  MzCellStyle? formatAt(Object rowKey, Object columnId) => null;
+
+  @override
+  List<MzTextMark>? textMarksAt(Object rowKey, Object columnId) => null;
+
+  @override
+  bool flashesAt(Object rowKey, Object columnId) => false;
+
+  @override
+  MzCellIcon? iconAt(Object rowKey, Object columnId) => null;
+
+  @override
+  MzCellBar? barAt(Object rowKey, Object columnId) => null;
+
+  @override
+  TextStyle get matchStyle => MzCellMarks.defaultMatchStyle;
+
+  @override
+  TextStyle get currentMatchStyle => MzCellMarks.defaultCurrentMatchStyle;
+
+  @override
+  TextSpan spanOf(String text, List<MzTextMark> marks) => TextSpan(text: text);
+
+  void notify() => notifyListeners();
 }
 
 class _ShrinkingDelegate extends MzTableDelegate {

@@ -588,6 +588,10 @@ class MzRowGestureBuilder
         }
       }
       _dropWaiting(box.index);
+      if ((scope.table?.tooltips?.interactive ?? false) &&
+          scope.tip?.value != null) {
+        scheduleTipExit(scope.tip!, scope.table!.tooltips!.exitDuration);
+      }
     } else {
       delegate.clearHover(index);
       _dropWaiting(index);
@@ -661,7 +665,7 @@ class MzRowGestureBuilder
   /// Stops a press's edge scroll and a tip's wait (the table goes away).
   void dispose() {
     disposePress();
-    stopWaiting();
+    disposeTipTimers();
   }
 }
 

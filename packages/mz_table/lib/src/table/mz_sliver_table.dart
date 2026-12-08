@@ -810,6 +810,17 @@ class _MzSliverTableState extends State<MzSliverTable>
   ({int first, int last})? get savingScanRange => rowsInView;
 
   @override
+  void dismissTip() => gestures.dismissTip(tip);
+
+  @override
+  void onTipPopoverHover({required bool entered}) => gestures.onPopoverHover(
+    entered: entered,
+    tips: tip,
+    exitDuration:
+        widget.tooltips?.exitDuration ?? const Duration(milliseconds: 180),
+  );
+
+  @override
   ValueListenable<MzTableVicinity?> get hover => _hover;
 
   @override
@@ -1940,6 +1951,7 @@ class _MzSliverTableState extends State<MzSliverTable>
                 selection: widget.selection,
                 rowSelection: rowSel,
                 focusOutline: _focusOutline(cells.focusedBorder),
+                onDismissTip: dismissTip,
                 clipboard: widget.clipboard,
                 editing: widget.editing,
                 filterRow: showsFilterRow,

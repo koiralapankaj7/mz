@@ -990,7 +990,11 @@ class RenderMzTableRow extends RenderBox
     if (now == _hovered) {
       final cellChanged = col != _hoveredColumn;
       _hoveredColumn = col;
-      if ((cellChanged && _cells.any((c) => c.style?.followsHover ?? false)) ||
+      if ((cellChanged &&
+              (_cells.any((c) => c.style?.followsHover ?? false) ||
+                  (_edits != null &&
+                      (_scope.theme.cellTheme.editableCellStyle?.followsHover ??
+                          false)))) ||
           (colChanged &&
               _cells.any((c) => c.columnStyle?.decoration != null))) {
         markNeedsPaint();
@@ -1124,6 +1128,19 @@ class RenderMzTableRow extends RenderBox
       id == _editingColumn ||
       (_edits?.showsEditor(
             id,
+            row: _w.index,
+            rowKey: _w.rowKey,
+            enabled: _rowStyle?.enabled ?? true,
+          ) ??
+          false);
+
+  /// Whether [cell] is currently editable (data row, cell and row enabled,
+  /// column has an editor, and permitted by `canActivate`).
+  bool isEditableCell(MzRowCell cell) =>
+      _w.role == .data &&
+      cell.enabled &&
+      (_edits?.edits(
+            cell.column.id,
             row: _w.index,
             rowKey: _w.rowKey,
             enabled: _rowStyle?.enabled ?? true,
@@ -1702,8 +1719,16 @@ class RenderMzTableRow extends RenderBox
         WidgetState.hovered,
         MzTableState.rowHovered,
       ]);
-      final own = _cellById(column.id)?.style?.cursor?.resolve(states);
+      final cell = _cellById(column.id);
+      final own = cell?.style?.cursor?.resolve(states);
       if (own != null && own != MouseCursor.defer) return own;
+      if (cell != null && isEditableCell(cell) && !showsEditor(column.id)) {
+        final editCursor = _scope.theme.cellTheme.editableCellStyle?.cursor
+            ?.resolve(states);
+        if (editCursor != null && editCursor != MouseCursor.defer) {
+          return editCursor;
+        }
+      }
     }
     return rowStyle?.cursor ?? MouseCursor.defer;
   }

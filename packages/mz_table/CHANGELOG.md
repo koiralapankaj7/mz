@@ -10,6 +10,14 @@
 * **Fast 10-key spreadsheet keyboard entry (`MzTableEditing`)**:
   - Added `MzEnterMove` (`stay`, `down`, `nextEditable`) and `MzTableEditing.enterMove` (default `MzEnterMove.stay`) to advance focus after committing a cell with Enter.
   - Added `MzTableEditing.tabToEditable` (default `false`) to skip read-only and feature columns on `Tab` / `Shift+Tab` in Enter mode.
+  - Added `MzEditTrigger` (`focusedTap`, `tap`, `doubleTap`, `manual`) with `MzTableEditing.trigger` (default `MzEditTrigger.focusedTap`) and `MzTableEditing.selectAllOnEdit` (default `false`) for 1-click editing and instant replacement selection.
+* **Headless custom editor host (`MzCellEditorHost` & `MzCellEditorController`)**:
+  - Added `MzCellEditorHost`, `MzCellEditorController`, and `MzCellEditorHostBuilder` so any caller widget (text field, stepper, dropdown, date picker, or design-system input) automatically gets cell auto-focus, `Tab`/`Shift+Tab`/arrow/`Escape`/`F2` keyboard navigation, window-switch-safe focus-loss commit, outside-tap commit, optional `editorStyle` boxing, and optional inline validation error popover.
+* **Interactive customizable cell tooltips & automatic saving status (`MzCellTooltips`)**:
+  - Added `MzCellTooltipDetails` and `MzCellTooltipBuilder` with `MzCellTooltips.builder`, `interactive`, and `exitDuration` so callers can render custom rich or interactive hover popovers (e.g. `[Retry]` / `[Revert]` actions on failed saves) with a hover bridge that keeps the popover alive while moving the pointer onto it and dismisses immediately on leave or edit start; zero cost when unused.
+  - Automatically surfaced `MzTableLocalizations.savingCell` in cell tooltip messages and `MzCellTooltipDetails.isSaving` while a cell is saving.
+* **Themeable canvas-painted editable cell affordance**:
+  - Added `MzCellStyle.inputField(...)` and `MzTableCellThemeData.editableCellStyle` / `editableCellInset` (null by default, zero cost when unused) to paint resting and hovered input-field boxes and text cursors directly on canvas for enabled editable cells without mounting extra widgets.
 
 ## 0.2.2
 

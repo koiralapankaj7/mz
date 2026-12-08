@@ -102,6 +102,26 @@ typedef MzCellSavingPainter = void Function(
   TextDirection textDirection,
 );
 
+/// How pointer taps open an inline cell editor (`MzTableEditing.trigger`).
+enum MzEditTrigger {
+  /// Default spreadsheet gesture: clicking an unfocused cell focuses it first,
+  /// and clicking an already-focused cell opens its editor (without
+  /// `MzTableNavigation`, any click edits immediately).
+  focusedTap,
+
+  /// Single-click instant edit: clicking any editable cell immediately focuses
+  /// it, dismisses any hover tooltip, and opens its editor on click 1 (even
+  /// when switching directly from another open editor).
+  tap,
+
+  /// Double-tap opens the editor; single taps only move focus/selection.
+  doubleTap,
+
+  /// Pointer taps never open an editor; editing starts only from keyboard
+  /// gestures (F2, Enter, typing) or programmatically via the controller.
+  manual,
+}
+
 /// Where keyboard focus moves after committing a cell edit with Enter in
 /// [MzEditMode.cell] or [MzEditMode.batch] (`MzTableEditing.enterMove`).
 enum MzEnterMove {
@@ -396,6 +416,8 @@ class MzTableEditing with Diagnosticable {
     this.saving = const {},
     this.savingStyle,
     this.savingPainter,
+    this.trigger = MzEditTrigger.focusedTap,
+    this.selectAllOnEdit = false,
     this.enterMove = MzEnterMove.stay,
     this.tabToEditable = false,
     this.onFill,
@@ -480,6 +502,15 @@ class MzTableEditing with Diagnosticable {
   /// [MzTableCellThemeData.savingPainter] and [savingStyle].
   final MzCellSavingPainter? savingPainter;
 
+  /// How pointer taps open an editable cell's editor. Defaults to
+  /// [MzEditTrigger.focusedTap].
+  final MzEditTrigger trigger;
+
+  /// Whether opening a text-based editor (by tap, double-tap, F2, Enter, or
+  /// Tab — not by typing a replacement character) selects all existing text.
+  /// Defaults to `false`.
+  final bool selectAllOnEdit;
+
   /// Where focus moves after committing a cell edit with Enter in
   /// [MzEditMode.cell] or [MzEditMode.batch]. Defaults to [MzEnterMove.stay].
   final MzEnterMove enterMove;
@@ -512,6 +543,14 @@ class MzTableEditing with Diagnosticable {
     a(IntProperty('errors', errors.length, defaultValue: 0));
     a(IntProperty('saving', saving.length, defaultValue: 0));
     a(EnumProperty('savingStyle', savingStyle, defaultValue: null));
+    a(EnumProperty('trigger', trigger, defaultValue: MzEditTrigger.focusedTap));
+    a(
+      FlagProperty(
+        'selectAllOnEdit',
+        value: selectAllOnEdit,
+        ifTrue: 'selectAllOnEdit',
+      ),
+    );
     a(EnumProperty('enterMove', enterMove, defaultValue: MzEnterMove.stay));
     a(
       FlagProperty(
@@ -642,6 +681,16 @@ class MzEditDraft extends ChangeNotifier {
   /// The value of a non-text editor.
   Object? get value => _value;
   Object? _value;
+  bool _customValue = false;
+
+  /// Whether [value] was explicitly written after [begin] (for custom editors
+  /// using `MzCellEditorController.setValue` on columns that also have text).
+  @internal
+  bool get hasCustomValue => _customValue;
+
+  /// Clears [hasCustomValue] when the text controller takes precedence again.
+  @internal
+  void clearCustomValue() => _customValue = false;
 
   /// The text the edit started from.
   String? get initialText => _initialText;
@@ -690,6 +739,7 @@ class MzEditDraft extends ChangeNotifier {
   }) {
     _cell = cell;
     _value = value;
+    _customValue = false;
     _initialText = text ?? typed;
     _texts = text != null;
     if (text != null) {
@@ -703,8 +753,9 @@ class MzEditDraft extends ChangeNotifier {
 
   /// Sets the non-text value, clearing any validation error.
   set value(Object? value) {
-    if (value == _value && _error == null) return;
+    if (value == _value && _error == null && _customValue) return;
     _value = value;
+    _customValue = true;
     _error = null;
     notifyListeners();
   }
@@ -723,7 +774,7 @@ class MzEditDraft extends ChangeNotifier {
   /// Drops the draft.
   void clear() {
     if (_cell == null) return;
-    _texts = _entering = _moved = false;
+    _texts = _entering = _moved = _customValue = false;
     _cell = _value = _initialText = _error = null;
     notifyListeners();
   }

@@ -1193,6 +1193,52 @@ void main() {
           throwsAssertionError,
         );
       });
+
+      test('editableCellStyle & editableCellInset support copyWith, merge, '
+          'lerp, equality, and diagnostics', () {
+        final styleA = MzCellStyle.inputField(
+          fillColor: const Color(0xFF111111),
+          borderColor: const Color(0xFF222222),
+        );
+        final styleB = MzCellStyle.inputField(
+          fillColor: const Color(0xFFEEEEEE),
+          borderColor: const Color(0xFFDDDDDD),
+        );
+        final a = MzTableCellThemeData(
+          editableCellStyle: styleA,
+          editableCellInset: const EdgeInsets.all(2),
+        );
+        final b = MzTableCellThemeData(
+          editableCellStyle: styleB,
+          editableCellInset: const EdgeInsets.all(6),
+        );
+        expect(a.copyWith(), a);
+        expect(a.copyWith().hashCode, a.hashCode);
+        expect(a.copyWith(editableCellStyle: styleB), isNot(a));
+        expect(
+          a.copyWith(editableCellInset: const EdgeInsets.all(8)),
+          isNot(a),
+        );
+
+        final merged = a.merge(b);
+        expect(merged.editableCellInset, const EdgeInsets.all(6));
+        expect(
+          merged.editableCellStyle?.background?.resolve(MzTableStates.none),
+          const Color(0xFFEEEEEE),
+        );
+        expect(a.merge(const MzTableCellThemeData()), a);
+
+        final mid = MzTableCellThemeData.lerp(a, b, 0.5);
+        expect(mid.editableCellInset, const EdgeInsets.all(4));
+        expect(
+          mid.editableCellStyle?.background?.resolve(MzTableStates.none),
+          Color.lerp(const Color(0xFF111111), const Color(0xFFEEEEEE), 0.5),
+        );
+
+        final desc = a.toString();
+        expect(desc, contains('editableCellStyle'));
+        expect(desc, contains('editableCellInset'));
+      });
     });
   });
 }

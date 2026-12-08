@@ -443,6 +443,40 @@ final class MzRowCellPainter {
       );
     }
     _paintColumnLine(canvas, rect, offset, cell);
+    if (row.theme.cellTheme.editableCellStyle case final editStyle?
+        when editStyle.paints &&
+            row.isEditableCell(cell) &&
+            !row.showsEditor(cell.column.id)) {
+      final inset =
+          (row.theme.cellTheme.editableCellInset ??
+                  const EdgeInsets.symmetric(horizontal: 4, vertical: 4))
+              .resolve(row.textDirection);
+      final box = inset.deflateRect(rect);
+      if (box.width > 0 && box.height > 0) {
+        final radius = editStyle.borderRadius;
+        if (editStyle.gradient case final gradient?) {
+          final paint = _fill
+            ..color = const Color(0xff000000)
+            ..shader = gradient.createShader(
+              box,
+              textDirection: row.textDirection,
+            );
+          _drawRect(canvas(), box, paint, radius);
+          paint.shader = null;
+        }
+        if (editStyle.background?.resolve(states) case final color?) {
+          _drawRect(canvas(), box, _fill..color = color, radius);
+        }
+        if (editStyle.border?.resolve(states) case final border?) {
+          border.paint(
+            canvas(),
+            box,
+            borderRadius: radius,
+            textDirection: row.textDirection,
+          );
+        }
+      }
+    }
     if (cell.bar case final bar? when bar.fraction > 0) {
       final inner = kMzCellBarInset.deflateRect(rect);
       if (inner.width > 0 && inner.height > 0) {

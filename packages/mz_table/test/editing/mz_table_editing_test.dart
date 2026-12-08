@@ -4875,6 +4875,144 @@ void main() {
         expect(ctrl.cursor.value?.column, 'a');
       },
     );
+
+    testWidgets(
+      'MzEditTrigger (tap, doubleTap, manual, focusedTap) and selectAllOnEdit',
+      (tester) async {
+        final ctrl = MzTableController();
+        addTearDown(ctrl.dispose);
+        final commits = <(int, Object, Object?)>[];
+        var trigger = MzEditTrigger.tap;
+        const selectAll = true;
+        late StateSetter rebuild;
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return MzTable.builder(
+                rowCount: 3,
+                rowKey: (i) => i,
+                controller: ctrl,
+                itemExtent: editRowHeight,
+                navigation: const MzTableNavigation.cells(),
+                tooltips: const MzCellTooltips(waitDuration: Duration.zero),
+                editing: MzTableEditing(
+                  trigger: trigger,
+                  selectAllOnEdit: selectAll,
+                  onEdit: (e) {
+                    if (e is MzCellEditEnd && !e.cancelled) {
+                      commits.add((e.row, e.columnId, e.value));
+                    }
+                  },
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'a',
+                    title: 'A',
+                    width: const MzColumnWidth.fixed(120),
+                    text: (i) => 'alpha$i',
+                    tooltip: (i) => 'tip-a-$i',
+                    editor: textEditor,
+                  ),
+                  MzColumn(
+                    id: 'b',
+                    title: 'B',
+                    width: const MzColumnWidth.fixed(120),
+                    text: (i) => 'beta$i',
+                    editor: textEditor,
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+
+        // Hover (0, 'a') so tooltip is visible, then 1-click with trigger.tap:
+        // opens editor immediately, dismisses tooltip, and selects all text!
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: cellCenterOf(tester, 0, 'a'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('tip-a-0'), findsOneWidget);
+
+        await tapCell(tester, 0, 'a');
+        expect(ctrl.cursor.value?.active, isTrue);
+        expect(ctrl.cursor.value?.column, 'a');
+        expect(find.text('tip-a-0'), findsNothing);
+        expect(
+          ctrl.draft.text!.selection,
+          const TextSelection(baseOffset: 0, extentOffset: 6),
+        );
+
+        // Single-click cell (0, 'b') while editing (0, 'a'): commits (0, 'a')
+        // and immediately opens (0, 'b') in 1 click with selectAll!
+        await tester.enterText(find.byType(EditableText), 'newA');
+        await tapCell(tester, 0, 'b');
+        expect(commits.last, (0, 'a', 'newA'));
+        expect(ctrl.cursor.value?.active, isTrue);
+        expect(ctrl.cursor.value?.column, 'b');
+        expect(
+          ctrl.draft.text!.selection,
+          const TextSelection(baseOffset: 0, extentOffset: 5),
+        );
+
+        // Escape closes editor; typing a replacement character does NOT select
+        // all (caret stays collapsed at 1).
+        await sendKey(tester, LogicalKeyboardKey.escape);
+        expect(ctrl.cursor.value?.active, isFalse);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.pump();
+        await tester.pump();
+        expect(ctrl.cursor.value?.active, isTrue);
+        expect(ctrl.draft.text!.text, 'z');
+        expect(
+          ctrl.draft.text!.selection,
+          const TextSelection.collapsed(offset: 1),
+        );
+        await sendKey(tester, LogicalKeyboardKey.escape);
+
+        // MzEditTrigger.doubleTap: single click focuses; double-click edits.
+        rebuild(() => trigger = MzEditTrigger.doubleTap);
+        await tester.pump();
+        await tapCell(tester, 1, 'a');
+        expect(ctrl.cursor.value?.row, 1);
+        expect(ctrl.cursor.value?.active, isFalse);
+        await tester.tapAt(cellCenterOf(tester, 1, 'a'));
+        await tester.pump(const Duration(milliseconds: 40));
+        await tester.tapAt(cellCenterOf(tester, 1, 'a'));
+        await tester.pump();
+        await tester.pump();
+        expect(ctrl.cursor.value?.active, isTrue);
+        await sendKey(tester, LogicalKeyboardKey.escape);
+
+        // MzEditTrigger.manual: taps never open editor; F2 still does.
+        rebuild(() => trigger = MzEditTrigger.manual);
+        await tester.pump();
+        await tapCell(tester, 2, 'a');
+        expect(ctrl.cursor.value?.row, 2);
+        expect(ctrl.cursor.value?.active, isFalse);
+        await tapCell(tester, 2, 'a');
+        expect(ctrl.cursor.value?.active, isFalse);
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        expect(ctrl.cursor.value?.active, isTrue);
+        expect(
+          ctrl.draft.text!.selection,
+          const TextSelection(baseOffset: 0, extentOffset: 6),
+        );
+        await sendKey(tester, LogicalKeyboardKey.escape);
+
+        // Diagnostics coverage for trigger and selectAllOnEdit.
+        final editing = MzTableEditing(
+          trigger: MzEditTrigger.tap,
+          selectAllOnEdit: true,
+        );
+        expect(editing.toString(), contains('trigger: tap'));
+        expect(editing.toString(), contains('selectAllOnEdit'));
+      },
+    );
   });
 }
 
