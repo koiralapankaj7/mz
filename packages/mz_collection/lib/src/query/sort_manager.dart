@@ -2853,15 +2853,28 @@ class SortSnapshot {
   }
 
   /// Creates a snapshot from a JSON map.
+  ///
+  /// Malformed 'sorts' values or entries without a string 'id' are skipped
+  /// instead of throwing.
   factory SortSnapshot.fromJson(Map<String, dynamic> json) {
-    final sortsList = json['sorts'] as List<dynamic>?;
-    if (sortsList == null || sortsList.isEmpty) {
+    final sortsList = json['sorts'];
+    if (sortsList is! List || sortsList.isEmpty) {
       return const SortSnapshot.empty();
     }
-    final entries = sortsList
-        .whereType<Map<String, dynamic>>()
-        .map(SortEntry.fromJson)
-        .toList();
+    final entries = <SortEntry>[];
+    for (final raw in sortsList) {
+      if (raw is! Map) continue;
+      final id = raw['id'];
+      if (id is! String) continue;
+      final rawOrder = raw['order'];
+      entries.add(
+        SortEntry(
+          id: id,
+          order: SortEntry._parseOrder(rawOrder is String ? rawOrder : null),
+        ),
+      );
+    }
+    if (entries.isEmpty) return const SortSnapshot.empty();
     return SortSnapshot._(List.unmodifiable(entries));
   }
 

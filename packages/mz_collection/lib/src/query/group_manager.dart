@@ -1437,20 +1437,23 @@ class GroupSnapshot {
   }
 
   /// Creates a snapshot from a JSON map.
+  ///
+  /// Malformed entries or fields are skipped instead of throwing.
   factory GroupSnapshot.fromJson(Map<String, dynamic> json) {
-    final activeIdsList = json['activeIds'] as List<dynamic>?;
-    final ordersMap = json['orders'] as Map<String, dynamic>?;
-
-    if (activeIdsList == null || activeIdsList.isEmpty) {
+    final activeIdsList = json['activeIds'];
+    if (activeIdsList is! List || activeIdsList.isEmpty) {
       return const GroupSnapshot.empty();
     }
 
     final activeIds = activeIdsList.whereType<String>().toList();
+    if (activeIds.isEmpty) return const GroupSnapshot.empty();
+
     final orders = <String, int>{};
-    if (ordersMap != null) {
-      for (final entry in ordersMap.entries) {
-        if (entry.value is int) {
-          orders[entry.key] = entry.value as int;
+    final ordersMap = json['orders'];
+    if (ordersMap is Map) {
+      for (final MapEntry(:key, :value) in ordersMap.entries) {
+        if (key is String && value is int) {
+          orders[key] = value;
         }
       }
     }
