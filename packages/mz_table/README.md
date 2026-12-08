@@ -50,7 +50,7 @@
   <tr>
     <td width="50%" valign="top">
       <strong>✏️ Inline Cell &amp; Row Editing</strong><br />
-      Typed editors, validation with live error popovers, draft preservation across scrolls, drag-to-fill series (<code>onFill</code>), and undo/redo hooks — keyed by row identity so edits follow rows across moves.
+      Typed editors, pluggable custom inputs (<code>MzCellEditorHost</code> / <code>MzCellEditorController</code>), configurable edit triggers (<code>MzEditTrigger</code>, <code>selectAllOnEdit</code>, <code>tabToEditable</code>, <code>enterMove</code>), canvas-painted input-field styling (<code>MzCellStyle.inputField</code>), async saving indicators (<code>MzCellSavingStyle</code> / <code>MzCellSavingPainter</code>), validation popovers, drag-to-fill series (<code>onFill</code>), and undo/redo hooks — keyed by row identity.
     </td>
     <td width="50%" valign="top">
       <strong>📋 Spreadsheet Selection &amp; Clipboard</strong><br />
@@ -160,7 +160,7 @@ Every optional feature is a single parameter (`null` = off, zero cost):
 | `filtering` | `MzTableFiltering(onChanged:)` | `MzFilterChange` |
 | `selection` | `MzTableSelection.rows(...)` / `.cells(...)` / `.columns(...)` | `MzRowSelectionChange`, `MzCellRangeChange` |
 | `navigation` | `MzTableNavigation.rows(...)` / `.cells(...)` | `MzCursorChange`, `MzCursorPastEnd`, `MzCellActivate` |
-| `editing` | `MzTableEditing(editorFor:, mode:, onEdit:, onFill:, onUndo:, onRedo:)` | `MzCellEditStart/Update/End`, `MzRowEditEnd`, `MzCellFill` |
+| `editing` | `MzTableEditing(editorFor:, mode:, trigger:, selectAllOnEdit:, tabToEditable:, enterMove:, saving:, savingStyle:, savingPainter:, onEdit:, onFill:, onUndo:, onRedo:)` | `MzCellEditStart/Update/End`, `MzRowEditEnd`, `MzCellFill` |
 | `clipboard` | `MzTableClipboard(onPaste:, onCut:, onClear:)` | Copy + `MzCellPaste`, `MzCellCut`, `MzCellClear` |
 | `columnResizing` | `MzColumnResizing(onResize:)` | `MzColumnResizeEvent` (`applyTo`) |
 | `columnReordering` | `MzColumnReordering(onReorder:)` | `MzColumnReorderEvent` (`applyTo`) |
@@ -174,7 +174,7 @@ Every optional feature is a single parameter (`null` = off, zero cost):
 | `rowSwiping` | `MzRowSwiping(start:, end:)` | Start / end swipe actions |
 | `gestures` | `MzTableGestures(onRowTap:, onCellTap:, ...)` | `MzRowTapDetails`, hover, double-tap |
 | `style` | `MzTableStyle(row:, column:, cell:, painter:)` | Per-row / per-column `WidgetStateProperty` styling |
-| `mergedCells` / `cellMarks` / `tooltips` / `placeholder` | `MzMergedCells`, `MzCellMarks`, `MzCellTooltips`, `MzTablePlaceholder` | Spans, corner notes, tooltips, empty states |
+| `mergedCells` / `cellMarks` / `tooltips` / `placeholder` | `MzMergedCells`, `MzCellMarks`, `MzCellTooltips(interactive:, builder:)`, `MzTablePlaceholder` | Spans, corner notes, interactive hover popovers (`MzCellTooltipDetails`), empty states |
 
 ## Recipes
 
@@ -249,6 +249,90 @@ final nameColumn = MzColumn(
 ```
 
 - Paint custom group or summary rows aligned to the table's columns with `MzTableRow.cells(plan: MzSliverTable.planOf(context), ...)`, and sync horizontal scrolling across stacked tables with `MzTableHorizontalScroll`.
+
+</details>
+
+<details>
+<summary><strong>✏️ Custom input fields (<code>MzCellEditorHost</code>), edit triggers, saving indicators &amp; interactive tooltips</strong></summary>
+
+- Host any custom input widget (such as a Material `TextField` or stepper) with full focus, `Enter`/`Tab`/`Escape`, outside-tap commit, and error-popover wiring via `MzCellEditorHost` and `MzCellEditorController`:
+- Paint editable cells as outlined input fields at rest with zero extra widgets using `MzCellStyle.inputField` on `MzTableCellThemeData.editableCellStyle` / `editableCellInset`.
+- Configure single-click editing (`MzEditTrigger.tap`), `selectAllOnEdit`, 10-key navigation (`tabToEditable`, `MzEnterMove`), built-in or custom async saving indicators (`MzCellSavingStyle` / `MzCellSavingPainter`), and interactive hover popovers (`MzCellTooltips(interactive: true, builder:)` receiving `MzCellTooltipDetails`):
+
+```dart
+MzTableTheme.merge(
+  data: MzTableThemeData(
+    cellTheme: MzTableCellThemeData(
+      editableCellStyle: MzCellStyle.inputField(
+        borderColor: const Color(0xFFCBD5E1),
+        hoverBorderColor: const Color(0xFF2563EB),
+        borderRadius: const BorderRadius.all(Radius.circular(6)),
+      ),
+      editableCellInset: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+    ),
+  ),
+  child: MzTable.builder(
+    rowCount: people.length,
+    rowKey: (row) => people[row].id,
+    columns: [
+      MzColumn(
+        id: 'name',
+        title: 'Name',
+        text: (row) => people[row].name,
+        editor: (context, cell, draft) => MzCellEditorHost(
+          cell: cell,
+          draft: draft,
+          builder: (context, MzCellEditorController editor) => TextField(
+            focusNode: editor.focusNode,
+            controller: editor.textController,
+            onSubmitted: (_) => editor.commit(),
+            decoration: const InputDecoration(isDense: true),
+          ),
+        ),
+      ),
+    ],
+    editing: MzTableEditing(
+      trigger: MzEditTrigger.tap,
+      selectAllOnEdit: true,
+      tabToEditable: true,
+      enterMove: MzEnterMove.down,
+      saving: savingCells,
+      savingStyle: MzCellSavingStyle.line,
+      onEdit: handleEdit,
+    ),
+    tooltips: MzCellTooltips(
+      interactive: true,
+      waitDuration: const Duration(milliseconds: 120),
+      builder: (context, MzCellTooltipDetails details) {
+        if (!details.isSaving && details.validation == null) return null;
+        return DecoratedBox(
+          decoration: const BoxDecoration(color: Color(0xFF1E293B)),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  details.isSaving
+                      ? 'Saving…'
+                      : details.validation!.message,
+                ),
+                GestureDetector(
+                  onTap: () {
+                    retrySave(details.rowKey, details.columnId);
+                    details.dismiss();
+                  },
+                  child: const Text(' Retry'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  ),
+);
+```
 
 </details>
 

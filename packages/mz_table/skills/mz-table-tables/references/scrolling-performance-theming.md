@@ -180,7 +180,12 @@ derived from `MzTableTokens` (via `MzTableThemeData.tokens`,
     `filterRowTheme`, `groupPanelTheme`.
   - Data row defaults: `rowDecoration` (no-state value is base; states paint
     over it), `stripeDecoration`, `rowTextStyle`, `cellStyle`.
-  - Component sub-themes: `cellTheme` (`MzTableCellThemeData`),
+  - Component sub-themes: `cellTheme` (`MzTableCellThemeData` — including
+    canvas-painted resting editable-cell styling via
+    `editableCellStyle: MzCellStyle.inputField(...)` and `editableCellInset`
+    with zero widgets until editing starts, plus async saving defaults
+    `savingColor`, `savingStyle`, `savingAlignment`, `savingThickness`,
+    `savingSize`, `savingPeriod`, `savingPainter`),
     `headerCellTheme` (`MzTableHeaderCellThemeData`), `toggleTheme`
     (`MzTableToggleThemeData` — including `guides`, `guideColor`,
     `guideHoverColor`, `guideActiveColor`, and `guideStrokeWidth`),

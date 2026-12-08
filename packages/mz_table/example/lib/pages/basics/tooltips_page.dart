@@ -21,7 +21,9 @@ class _TooltipsPageState extends State<TooltipsPage> with EmployeeTableData {
   bool _headerTooltips = true;
   bool _notes = true;
   bool _nameAsWidget = false;
+  bool _interactivePopover = false;
   double _waitMs = 200;
+  String? _lastAction;
 
   // Name sorts by name, also while it is a widget cell (no text).
   @override
@@ -208,6 +210,8 @@ class _TooltipsPageState extends State<TooltipsPage> with EmployeeTableData {
       ),
       tooltips: MzCellTooltips(
         waitDuration: Duration(milliseconds: _waitMs.round()),
+        interactive: _interactivePopover,
+        builder: _interactivePopover ? _buildInteractivePopover : null,
       ),
     ),
     controls: [
@@ -238,6 +242,14 @@ class _TooltipsPageState extends State<TooltipsPage> with EmployeeTableData {
             value: _nameAsWidget,
             onChanged: (v) => _setColumnOption(() => _nameAsWidget = v),
           ),
+          SwitchControl(
+            label: 'Interactive custom popover',
+            help: 'MzCellTooltips(interactive: true, builder:)',
+            value: _interactivePopover,
+            onChanged: (v) => setState(() => _interactivePopover = v),
+          ),
+          if (_lastAction != null)
+            HintControl('Last popover action: $_lastAction'),
         ],
       ),
       ControlSection(
@@ -267,9 +279,48 @@ class _TooltipsPageState extends State<TooltipsPage> with EmployeeTableData {
             format: (v) => '${v.round()} ms',
             onChanged: (v) => setState(() => _waitMs = v),
           ),
-          const HintControl('MzCellTooltips.waitDuration: 500 ms by default.'),
+          const HintControl('MzCellTooltips.waitDuration: 200 ms by default.'),
         ],
       ),
     ],
   );
+
+  Widget? _buildInteractivePopover(
+    BuildContext context,
+    MzCellTooltipDetails details,
+  ) {
+    final employee = itemAt(details.row);
+    if (employee == null) return null;
+    final text = details.message;
+    if (text == null && !details.isSaving && !details.isDirty) return null;
+    return Material(
+      elevation: 4,
+      borderRadius: const BorderRadius.all(Radius.circular(8)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                text ?? '${employee.name} (${details.columnId})',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: () {
+                setState(
+                  () => _lastAction = '${employee.name} · ${details.columnId}',
+                );
+                details.dismiss();
+              },
+              child: const Text('Inspect'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

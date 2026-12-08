@@ -29,11 +29,34 @@ Future<void> main() async {
   controller.notifyListeners(key: 'status', value: 'ready');
   counter.value = 1;
 
-  // 2. EventManager with priority FIFO execution.
-  final manager = EventManager<void>();
+  // 2. Keyed EventManager with OptimisticEvent, keyless sync bypass, and
+  //    lazy per-key OperationTracker.
+  final store = <String, String>{'A1': 'draft', 'B1': 'draft'};
+  final manager = EventManager<void>(
+    mode: const ExecutionMode.keyed(
+      maxConcurrency: 4,
+      defaultConflict: KeyConflictPolicy.supersede,
+    ),
+  );
   scope.add(manager.disposeAsync);
-  final result = await manager.enqueue(_GreetEvent('mz_core'));
-  stdout.writeln('EventManager result: $result');
+
+  void onCellStatus() => stdout.writeln(
+    'Operation[A1] => ${manager.operations.statusOf('A1').status.name}',
+  );
+  manager.operations.addKeyListener('A1', onCellStatus);
+  scope.add(() => manager.operations.removeKeyListener('A1', onCellStatus));
+
+  final saveA1 = manager.enqueue(_SaveCellEvent(store, 'A1', 'final'));
+  final saveB1 = manager.enqueue(_SaveCellEvent(store, 'B1', 'ready'));
+  // Keyless sync event bypasses in-flight keyed work with 0 Futures.
+  final greeting = manager.enqueue(_GreetEvent('mz_core'));
+  stdout.writeln(
+    'Sync bypass result: $greeting | optimistic store: $store',
+  );
+  await Future.wait([
+    Future<Object?>.value(saveA1),
+    Future<Object?>.value(saveB1),
+  ]);
 
   // 3. Owner-scoped Debouncer & Throttler.
   final debouncer = Debouncer(const Duration(milliseconds: 20));
@@ -88,6 +111,31 @@ final class _GreetEvent extends BaseEvent<void> {
   final String target;
 
   @override
-  Future<String> buildAction(EventManager<void> manager) async =>
-      'Hello, $target!';
+  String buildAction(EventManager<void> manager) => 'Hello, $target!';
+}
+
+final class _SaveCellEvent extends OptimisticEvent<void> {
+  _SaveCellEvent(this.store, this.cellKey, this.nextValue);
+
+  final Map<String, String> store;
+  final String cellKey;
+  final String nextValue;
+
+  @override
+  Object get concurrencyKey => cellKey;
+
+  @override
+  Object? applyOptimistic(EventManager<void> manager) {
+    final previous = store[cellKey];
+    store[cellKey] = nextValue;
+    return previous;
+  }
+
+  @override
+  Future<String> commit(EventManager<void> manager) async => nextValue;
+
+  @override
+  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
+    if (snapshot is String) store[cellKey] = snapshot;
+  }
 }

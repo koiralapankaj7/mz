@@ -14,6 +14,33 @@ class _GreetEvent extends BaseEvent<void> {
   FutureOr<Object?> buildAction(EventManager<void> manager) => 'Hello, $target';
 }
 
+class _ReadmeSaveCellEvent extends OptimisticEvent<void> {
+  _ReadmeSaveCellEvent(this.store, this.cellKey, this.nextValue, this.persist);
+
+  final Map<String, String> store;
+  final String cellKey;
+  final String nextValue;
+  final Future<String> Function(String value) persist;
+
+  @override
+  Object get concurrencyKey => cellKey;
+
+  @override
+  Object? applyOptimistic(EventManager<void> manager) {
+    final previous = store[cellKey];
+    store[cellKey] = nextValue;
+    return previous;
+  }
+
+  @override
+  FutureOr<Object?> commit(EventManager<void> manager) => persist(nextValue);
+
+  @override
+  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
+    store[cellKey] = snapshot! as String;
+  }
+}
+
 void main() {
   group('README quick-start snippets', () {
     test('ValueController.addValueListener and DisposalScope.disposeSync', () {
@@ -60,6 +87,54 @@ void main() {
           expect(result, 'Hello, Dart');
           expect(completed, 'Hello, Dart');
         } finally {
+          await manager.disposeAsync();
+        }
+      },
+    );
+
+    test(
+      'Keyed ExecutionMode, OptimisticEvent, and OperationTracker recipe',
+      () async {
+        final store = <String, String>{'A1': 'draft', 'B1': 'draft'};
+        final manager = EventManager<void>(
+          mode: const ExecutionMode.keyed(
+            maxConcurrency: 4,
+            defaultConflict: KeyConflictPolicy.supersede,
+          ),
+        );
+        final transitions = <OperationStatus>[];
+        void onA1() =>
+            transitions.add(manager.operations.statusOf('A1').status);
+        manager.operations.addKeyListener('A1', onA1);
+
+        try {
+          final saveA1 = manager.enqueue(
+            _ReadmeSaveCellEvent(store, 'A1', 'final', (v) async => v),
+          );
+          final saveB1 = manager.enqueue(
+            _ReadmeSaveCellEvent(store, 'B1', 'ready', (v) async => v),
+          );
+          expect(store['A1'], 'final');
+          expect(store['B1'], 'ready');
+
+          await Future.wait([
+            Future<Object?>.value(saveA1),
+            Future<Object?>.value(saveB1),
+          ]);
+          expect(
+            manager.operations.statusOf('A1').status,
+            OperationStatus.idle,
+          );
+          expect(
+            transitions,
+            containsAllInOrder([
+              OperationStatus.queued,
+              OperationStatus.running,
+              OperationStatus.idle,
+            ]),
+          );
+        } finally {
+          manager.operations.removeKeyListener('A1', onA1);
           await manager.disposeAsync();
         }
       },

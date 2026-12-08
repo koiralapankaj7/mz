@@ -38,6 +38,7 @@ exits non-zero if an invariant fails.
 | --- | --- |
 | `playground.dart` | Interactive + `--qa` full public API sweep (all 10 modules) |
 | `events_playground.dart` | EventManager queueing, cancellation, retries and tokens |
+| `keyed_optimistic_events.dart` | `ExecutionMode.keyed`, `KeyConflictPolicy`, `OptimisticEvent`, 0-Future keyless bypass & `OperationTracker` |
 | `backpressure.dart` | Bounded queues with `maxQueueSize` and `OverflowPolicy` |
 | `batch_execution.dart` | `EventBatchExecution` over plain inputs, ordered results |
 | `event_log_history.dart` | EventLogger bounded history and disposal |

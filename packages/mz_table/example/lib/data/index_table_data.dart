@@ -1591,6 +1591,13 @@ class IndexTableData<T> extends ChangeNotifier {
   MzTableEditing editing({
     MzEditMode mode = MzEditMode.cell,
     MzRowEditors rowEditors = MzRowEditors.active,
+    MzEditTrigger trigger = MzEditTrigger.focusedTap,
+    bool selectAllOnEdit = false,
+    bool tabToEditable = false,
+    MzEnterMove enterMove = MzEnterMove.stay,
+    Map<Object, Set<Object>> saving = const {},
+    MzCellSavingStyle? savingStyle,
+    MzCellSavingPainter? savingPainter,
     Object? Function(T item, Map<Object, Object?> values)? validateRow,
     ValueChanged<MzCellFill>? onFill,
     ValueChanged<MzCellEditEvent>? log,
@@ -1600,6 +1607,13 @@ class IndexTableData<T> extends ChangeNotifier {
     return MzTableEditing(
       mode: mode,
       rowEditors: mode == MzEditMode.row ? rowEditors : MzRowEditors.active,
+      trigger: trigger,
+      selectAllOnEdit: selectAllOnEdit,
+      tabToEditable: tabToEditable,
+      enterMove: enterMove,
+      saving: saving,
+      savingStyle: savingStyle,
+      savingPainter: savingPainter,
       validateRow: validateRow == null
           ? null
           : (row, values) => switch (itemAt(row)) {

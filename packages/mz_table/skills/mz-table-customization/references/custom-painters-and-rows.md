@@ -16,7 +16,10 @@ and cells dynamically over `MzTableThemeData`:
   `onEnter`, `onExit`.
 - **`MzCellStyle` (`MzCellStyleBuilder`)**: `WidgetStateProperty` fields for
   `background`, `border`, `textStyle`, `cursor` plus `gradient`, `borderRadius`,
-  `padding`, `alignment` (or convenience `MzCellStyle.from(...)`).
+  `padding`, `alignment` (convenience `MzCellStyle.from(...)`, plus
+  `MzCellStyle.inputField(fillColor:, hoverFillColor:, borderColor:, hoverBorderColor:, borderRadius:, borderWidth:, cursor:)`
+  for canvas-painted editable-cell input boxes via
+  `MzTableCellThemeData.{editableCellStyle, editableCellInset}`).
 - **`MzTableState` & `MzTableStates`**: table-specific `WidgetStatesConstraint`
   values (`highlighted`, `editing`, `dirty`, `columnHighlighted`, `rowHovered`)
   combinable with Flutter `WidgetState` via `&`, `|`, and `~` inside
@@ -51,6 +54,8 @@ without widget rebuilds:
   `currentMatchStyle` via inherited `spanOf`).
 - `bool flashesAt(Object rowKey, Object columnId)` — triggers flash fade on notify.
 - `bool isDirtyAt(Object rowKey, Object columnId)` — marks unsaved dirty cells.
+- `bool isSavingAt(Object rowKey, Object columnId)` — drives zero-rebuild async
+  saving indicators (`MzCellSavingStyle` / `MzCellSavingPainter`).
 - `MzCellIcon? iconAt(Object rowKey, Object columnId)` — leading glyph.
 - `MzCellBar? barAt(Object rowKey, Object columnId)` — proportional background bar.
 
@@ -99,10 +104,17 @@ class SearchCellMarks extends MzCellMarks with ChangeNotifier {
   equal values (or custom `MzRowSpanPredicate(int a, int b)`). Control merged
   label placement via `MzTableCellThemeData.rowSpanAlignment`
   (`MzRowSpanAlignment.sticky` default, `.center`, or `.top`).
-- **`MzCellTooltips(waitDuration: Duration(milliseconds: 200), overflow: false)`**:
-  shows tooltips for `MzColumn.tooltip`, `MzColumn.headerTooltip`,
-  `MzColumn.noteOf`, and truncated painted cells when `overflow: true` (or
-  `MzColumn.overflowTooltip: true`).
+- **`MzCellTooltips(waitDuration: Duration(milliseconds: 200), overflow: false, interactive: false, exitDuration: Duration(milliseconds: 180), builder: MzCellTooltipBuilder)`**:
+  shows tooltips for validation errors, saving status, `MzColumn.tooltip`,
+  `MzColumn.headerTooltip`, `MzColumn.noteOf`, and truncated painted cells when
+  `overflow: true` (or `MzColumn.overflowTooltip: true`).
+  - Supply `builder: (context, MzCellTooltipDetails details) => ...` to render
+    custom status cards (reading `row`, `rowKey`, `columnId`, `message`,
+    `validation`, `isSaving`, `isDirty`, `isCut`, and calling `details.dismiss()`);
+    return `null` to suppress the tooltip for clean cells.
+  - Set `interactive: true` so the pointer can travel from the cell onto the
+    popover within `exitDuration` to click action buttons (such as Retry or
+    Revert).
 
 ## 5. Custom Rows (`MzTableRow`) & Custom Headers (`MzTableHeader`)
 

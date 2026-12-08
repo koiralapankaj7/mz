@@ -22,20 +22,21 @@ Import `package:mz_table/mz_table.dart` for app-level customization,
 `package:mz_table/extension.dart` for low-level extensions (such as Gantt
 timelines or cross-row overlays) that share the table's text cache, foreground
 layer, and cursor lookup. For general table setup, columns & pinning, built-in
-features, theming, and the complete 313-symbol API cheatsheet, use companion
+features, theming, and the complete 325-symbol API cheatsheet, use companion
 skill **`mz-table-tables`**.
 
 ## Quick Decision Guide (Pick the Lightest Extension Point)
 
 | Customization Need | Lightest Hook | Deep Guide |
 |---|---|---|
-| Per-column or per-row colors, borders, state highlights (`hovered`, `dirty`, `editing`, `highlighted`) | `MzColumn.cellStyle` / `cellFormat`, `MzTableStyle(row:, column:, cell:)` + `MzTableState` | [`references/custom-painters-and-rows.md`](references/custom-painters-and-rows.md) |
-| Live find-match highlights, data bars, leading icons, or flash animations without rebuilding rows | `MzCellMarks` (`MzTextMark`, `MzCellIcon`, `MzCellBar`) | [`references/custom-painters-and-rows.md`](references/custom-painters-and-rows.md) |
+| Per-column, per-row, or resting editable-cell input styling (`hovered`, `dirty`, `editing`, `highlighted`) | `MzColumn.cellStyle` / `cellFormat`, `MzCellStyle.inputField` on `MzTableCellThemeData.editableCellStyle`, `MzTableStyle(row:, column:, cell:)` + `MzTableState` | [`references/custom-painters-and-rows.md`](references/custom-painters-and-rows.md) |
+| Live find-match highlights, saving indicators, data bars, leading icons, or flash animations without rebuilding rows | `MzCellMarks` (`MzTextMark`, `MzCellIcon`, `MzCellBar`, `isSavingAt`) | [`references/custom-painters-and-rows.md`](references/custom-painters-and-rows.md) |
 | Custom Canvas visuals at 120 FPS (bars, sparklines, status dots, badges) | `MzColumn.paint` (`MzCellPaints.progress`) or `MzTableStyle.painter` (`MzCellPainter`) | [`references/custom-painters-and-rows.md`](references/custom-painters-and-rows.md) |
-| Horizontal/vertical cell merging or custom cell tooltips | `MzMergedCells`, `MzColumn.spanRows` / `spanRowsWhen`, `MzCellTooltips` | [`references/custom-painters-and-rows.md`](references/custom-painters-and-rows.md) |
+| Horizontal/vertical cell merging or interactive hover tooltips/popovers | `MzMergedCells`, `MzColumn.spanRows` / `spanRowsWhen`, `MzCellTooltips(interactive:, builder: MzCellTooltipBuilder)` + `MzCellTooltipDetails` | [`references/custom-painters-and-rows.md`](references/custom-painters-and-rows.md) |
 | Custom group rows, summary rows, or headers aligned to table columns | `MzTableRow.cells(plan: MzSliverTable.planOf(context), ...)` and `MzTableHeader(partsBuilder: / cellBuilder:)` | [`references/custom-painters-and-rows.md`](references/custom-painters-and-rows.md) |
 | Styling built-in editors or customizing Material `InputDecoration` | `MzCellEditorStyle` / `MzCellEditorThemeData` / `MzMaterialTableSlots.decoratedEditors` | [`references/custom-editors-and-slots.md`](references/custom-editors-and-slots.md) |
-| Authoring a custom inline cell editor (stepper, slider, autocomplete) | `MzCellEditorBuilder` + `MzEditDraft` + `MzCommitEditIntent` / `MzCancelEditIntent` | [`references/custom-editors-and-slots.md`](references/custom-editors-and-slots.md) |
+| Hosting any caller-owned input widget (`TextField`, stepper, chip picker) with auto focus/keys/validation | `MzCellEditorHost` + `MzCellEditorController` (`MzCellEditorHostBuilder`) | [`references/custom-editors-and-slots.md`](references/custom-editors-and-slots.md) |
+| Low-level custom inline cell editor without `MzCellEditorHost` | `MzCellEditorBuilder` + `MzEditDraft` + `MzCommitEditIntent` / `MzCancelEditIntent` | [`references/custom-editors-and-slots.md`](references/custom-editors-and-slots.md) |
 | Lazy focus-on-demand editor inside a widget cell outside `MzTableEditing` | `MzDeferredEditor` | [`references/custom-editors-and-slots.md`](references/custom-editors-and-slots.md) |
 | Replacing built-in menus, dialogs, filter boxes, date/choice pickers, tooltips, chips, or scrollbars | `MzTableSlots` / `MzTableSlots.merge` | [`references/custom-editors-and-slots.md`](references/custom-editors-and-slots.md) |
 | Cross-row overlays, shared paragraph cache, or live cursor-row lookup | `package:mz_table/extension.dart` (`MzTextCache`, `MzCachedParagraph`, `MzTableForeground`, `mzTableCursorRowOf`) | [`references/custom-painters-and-rows.md`](references/custom-painters-and-rows.md) |

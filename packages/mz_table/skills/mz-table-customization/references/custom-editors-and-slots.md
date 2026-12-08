@@ -27,7 +27,48 @@ Style built-in editors at three layers (most specific wins):
 3. Material `InputDecoration` override via `package:mz_table/material.dart`:
    `MzMaterialTableSlots.decoratedEditors(decorationBuilder: MzCellEditorDecorationBuilder, child:)`.
 
-## 2. Authoring a Custom `MzCellEditorBuilder`
+## 2. Hosting Any Custom Input with `MzCellEditorHost` (Recommended)
+
+Use `MzCellEditorHost` inside `MzColumn.editor` or `MzTableEditing.editorFor`
+to host any caller-owned widget (such as a Material `TextField`, `DropdownMenu`,
+or custom stepper) without re-implementing focus, keyboard shortcuts
+(`Enter`, `Tab`, `Shift+Tab`, `Escape`), outside-tap commit, `MzRowEditors.all`
+inactive previews, or validation error popovers:
+
+- **`MzCellEditorHost(cell:, draft:, builder: MzCellEditorHostBuilder, kind:, editorStyle:, showErrorPopover: true, commitOnFocusLoss: true, handleNavigationKeys: true)`**
+- **`MzCellEditorController`**: passed to `builder(context, editor)` exposing
+  `focusNode`, `textController` (shared `TextEditingController` wired to
+  `MzEditChangedIntent` and `selectAllOnEdit`), `value`, `validation`,
+  `ownsDraft`, `isFocused`, `setText(...)`, `setValue(...)`, `commit([value])`,
+  and `cancel()`.
+
+```dart
+import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/mz_table.dart';
+
+Widget buildCustomTextFieldEditor(
+  BuildContext context,
+  MzTableVicinity cell,
+  MzEditDraft draft,
+) => MzCellEditorHost(
+  cell: cell,
+  draft: draft,
+  builder: (context, editor) => TextField(
+    focusNode: editor.focusNode,
+    controller: editor.textController,
+    autofillHints: null,
+    onSubmitted: (_) => editor.commit(),
+    decoration: InputDecoration(
+      isDense: true,
+      border: const OutlineInputBorder(),
+      errorText: editor.validation?.isError ?? false ? '' : null,
+      errorStyle: const TextStyle(height: 0, fontSize: 0),
+    ),
+  ),
+);
+```
+
+## 3. Authoring a Low-Level `MzCellEditorBuilder`
 
 A custom editor matches:
 
@@ -179,7 +220,7 @@ Key contract points when writing a custom editor:
 - Inspect `draft.error` (a `String?`) to display validation failure feedback
   while the editor stays open.
 
-## 3. Lazy Widget-Cell Editing with `MzDeferredEditor`
+## 4. Lazy Widget-Cell Editing with `MzDeferredEditor`
 
 When a widget cell (`MzColumn.cellBuilder`) manages its own inline field
 outside `MzTableEditing`, wrap it in `MzDeferredEditor` so hundreds of visible
@@ -213,7 +254,7 @@ Widget buildDeferredNoteCell(TextEditingController controller) =>
     );
 ```
 
-## 4. Replacing Built-In UI Chrome with `MzTableSlots`
+## 5. Replacing Built-In UI Chrome with `MzTableSlots`
 
 `MzTableSlots` is an `InheritedTheme` (so opened routes/dialogs inherit it)
 holding 16 pluggable UI builder slots. Always prefer `MzTableSlots.merge(...)`

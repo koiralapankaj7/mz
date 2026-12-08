@@ -37,6 +37,8 @@ sample row count.
 - [ ] `MzCellSemantics`: no page
 - [x] `MzCellStyle`: basics/painted_cells_page, cells/cell_notes_page, cells/conditional_formatting_page (+24)
 - [ ] `MzCellStyleBuilder`: no page
+- [ ] `MzCellTooltipBuilder`: no page
+- [x] `MzCellTooltipDetails`: basics/tooltips_page
 - [x] `MzCellTooltips`: basics/painted_cells_page, basics/playground_page, basics/tooltips_page (+4)
 - [x] `MzMergedCells`: basics/playground_page, rows/custom_rows_page, spans/column_spans_page
 - [x] `MzRowSpanAlignment`: basics/playground_page, spans/row_spans_page
@@ -129,10 +131,15 @@ sample row count.
 - [x] `MzCellEditEvent`: editing/edit_modes_page, editing/immutable_items_page
 - [x] `MzCellEditStart`: editing/edit_modes_page
 - [ ] `MzCellEditUpdate`: no page
+- [x] `MzCellEditorController`: editing/editors_page
+- [x] `MzCellEditorHost`: editing/editors_page
+- [ ] `MzCellEditorHostBuilder`: no page
 - [x] `MzCellEditorKind`: editing/editor_styles_page, showcase/advanced_log_page
 - [x] `MzCellEditorStyle`: editing/editor_styles_page, showcase/advanced_log_page
 - [x] `MzCellEditorThemeData`: editing/editor_styles_page, showcase/advanced_log_page
 - [x] `MzCellFill`: basics/playground_page, editing/fill_series_page
+- [ ] `MzCellSavingPainter`: no page
+- [x] `MzCellSavingStyle`: editing/editors_page
 - [x] `MzCellTextEditor`: editing/editors_page, editing/fill_series_page, editing/immutable_items_page (+1)
 - [ ] `MzCellValidator`: no page
 - [x] `MzDeferredEditor`: cells/deferred_editor_page
@@ -140,7 +147,9 @@ sample row count.
 - [x] `MzEditDraft`: editing/editing_widgets, editing/editors_page, editing/fill_series_page (+2)
 - [x] `MzEditMode`: basics/playground_page, editing/edit_modes_page, editing/editing_widgets (+3)
 - [ ] `MzEditRedo`: no page
+- [x] `MzEditTrigger`: editing/editors_page
 - [ ] `MzEditUndo`: no page
+- [x] `MzEnterMove`: editing/editors_page
 - [x] `MzRowEditEnd`: editing/edit_modes_page
 - [x] `MzRowEditors`: basics/playground_page, editing/edit_modes_page, editing/editor_styles_page (+1)
 - [ ] `MzRowValidator`: no page
@@ -381,7 +390,7 @@ sample row count.
 - [ ] `MzShowDatePicker`: no page
 - [ ] `MzShowFilterBox`: no page
 - [x] `MzTableBorder`: basics/playground_page, pinning/pin_sides_page, pinning/scroll_areas_page (+6)
-- [x] `MzTableCellThemeData`: basics/playground_page, basics/row_states_page, cells/cell_notes_page (+8)
+- [x] `MzTableCellThemeData`: basics/playground_page, basics/row_states_page, cells/cell_notes_page (+9)
 - [x] `MzTableColors`: basics/row_states_page, cells/cell_notes_page, cells/conditional_formatting_page (+22)
 - [x] `MzTableDensity`: shell/gallery_app, shell/gallery_settings, shell/gallery_shell (+2)
 - [x] `MzTableHeaderCellThemeData`: basics/playground_page, columns/header_hooks_page, showcase/showcase_widgets (+3)
@@ -395,11 +404,11 @@ sample row count.
 - [x] `MzTableState`: basics/row_states_page, editing/edit_modes_page, editing/undo_redo_page (+2)
 - [x] `MzTableStates`: cells/highlight_rules_page
 - [x] `MzTableStyle`: basics/painted_cells_page, basics/row_states_page, cells/cell_notes_page (+8)
-- [x] `MzTableTheme`: basics/painted_cells_page, basics/playground_page, basics/quick_start_page (+41)
-- [x] `MzTableThemeData`: basics/playground_page, basics/quick_start_page, basics/row_states_page (+33)
+- [x] `MzTableTheme`: basics/painted_cells_page, basics/playground_page, basics/quick_start_page (+42)
+- [x] `MzTableThemeData`: basics/playground_page, basics/quick_start_page, basics/row_states_page (+34)
 - [ ] `MzTableThemeDataTween`: no page
 - [x] `MzTableToggleThemeData`: showcase/showcase_widgets, theming/dark_mode_page, theming/table_theme_spec
-- [x] `MzTableTokens`: basics/playground_page, basics/quick_start_page, basics/row_states_page (+45)
+- [x] `MzTableTokens`: basics/playground_page, basics/quick_start_page, basics/row_states_page (+46)
 - [x] `MzTableTypography`: shell/gallery_app
 - [ ] `MzTooltipBuilder`: no page
 
