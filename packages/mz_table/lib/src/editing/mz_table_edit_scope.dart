@@ -214,6 +214,7 @@ class MzTableEditScope extends InheritedModel<Object> {
         identityOf(open.row, open.rowKey) == identity;
     final pending = editing.pending[identity];
     final errors = editing.errors[identity];
+    final saving = editing.saving[identity];
     return MzRowEdits(
       localizations: MzTableLocalizations.of(context),
       editors: editors,
@@ -222,6 +223,9 @@ class MzTableEditScope extends InheritedModel<Object> {
           : table.navigation?.canActivate,
       pending: pending == null ? null : Map.of(pending),
       errors: errors == null ? null : Map.of(errors),
+      saving: saving == null || saving.isEmpty ? null : Set.of(saving),
+      savingStyle: editing.savingStyle,
+      savingPainter: editing.savingPainter,
       editing: rowEdit,
       allEditors: rowEdit && editing.rowEditors == MzRowEditors.all,
     );
@@ -282,6 +286,9 @@ class MzRowEdits {
     this.canActivate,
     this.pending,
     this.errors,
+    this.saving,
+    this.savingStyle,
+    this.savingPainter,
     this.editing = false,
     this.allEditors = false,
   });
@@ -321,6 +328,15 @@ class MzRowEdits {
   /// its cell and is said with it.
   final Map<Object, MzValidation>? errors;
 
+  /// Column ids of this row currently saving (`MzTableEditing.saving`).
+  final Set<Object>? saving;
+
+  /// Optional per-table saving indicator style override.
+  final MzCellSavingStyle? savingStyle;
+
+  /// Optional per-table custom saving painter override.
+  final MzCellSavingPainter? savingPainter;
+
   /// Whether a row edit ([MzEditMode.row]) is open in the row: it has the
   /// `MzTableState.editing` state.
   final bool editing;
@@ -348,7 +364,10 @@ class MzRowEdits {
       // Not `canActivate`: a function, asked as the row lays out and
       // builds its semantics (a new one is no news by itself).
       mapEquals(other.pending, pending) &&
-      mapEquals(other.errors, errors);
+      mapEquals(other.errors, errors) &&
+      setEquals(other.saving, saving) &&
+      other.savingStyle == savingStyle &&
+      other.savingPainter == savingPainter;
 
   @override
   int get hashCode => Object.hash(
@@ -356,5 +375,8 @@ class MzRowEdits {
     Object.hashAllUnordered(editors),
     pending == null ? null : Object.hashAllUnordered(pending!.keys),
     errors == null ? null : Object.hashAllUnordered(errors!.keys),
+    saving == null ? null : Object.hashAllUnordered(saving!),
+    savingStyle,
+    savingPainter,
   );
 }

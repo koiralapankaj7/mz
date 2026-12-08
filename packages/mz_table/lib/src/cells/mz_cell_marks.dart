@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/cells/mz_cell_style.dart';
+import 'package:mz_table/src/editing/mz_table_editing.dart'
+    show MzCellSavingStyle;
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
@@ -79,6 +81,11 @@ abstract class MzCellMarks implements Listenable {
   /// Whether the cell holds a change not saved yet: it gets the theme's
   /// dirty colour.
   bool isDirtyAt(Object rowKey, Object columnId) => false;
+
+  /// Whether the cell's edit is currently saving: it paints the table's
+  /// non-blocking saving indicator (`MzCellSavingStyle` /
+  /// `MzTableCellThemeData`) without rebuilding row widgets.
+  bool isSavingAt(Object rowKey, Object columnId) => false;
 
   /// An icon at the start of the cell, before its text (a highlight
   /// rule's); null for none.
@@ -173,12 +180,20 @@ final class MzCellBar {
 /// the rows repaint on it.
 @internal
 mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
-  /// The table's theme, which times the flash.
+  /// The table's theme, which times the flash and saving indicator.
   MzTableThemeData get theme;
+
+  /// Visible row range scanned when [MzSliverTable.cellMarks] notifies so the
+  /// shared saving ticker stops immediately once no visible cell is saving.
+  ({int first, int last})? get savingScanRange;
 
   /// Made with the first cell marks: a table without marks has none.
   AnimationController? _flashController;
+  AnimationController? _savingController;
   bool _disableAnimations = false;
+  bool _marksActive = false;
+  bool _savingFromMarks = false;
+  bool _suppressingSavingTick = false;
 
   AnimationController get _flash =>
       _flashController ??= AnimationController(vsync: this, value: 1);
@@ -186,10 +201,144 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   /// The flash the rows repaint on while the table has cell marks.
   Animation<double>? get cellFlash => widget.cellMarks == null ? null : _flash;
 
+  bool get _savingDisabled {
+    final painter =
+        widget.editing?.savingPainter ?? theme.cellTheme.savingPainter;
+    final style =
+        widget.editing?.savingStyle ??
+        theme.cellTheme.savingStyle ??
+        MzCellSavingStyle.line;
+    return painter == null && style == MzCellSavingStyle.none;
+  }
+
+  bool get _hasEditingSaving {
+    final saving = widget.editing?.saving;
+    if (saving == null || saving.isEmpty) return false;
+    return saving.values.any((cols) => cols.isNotEmpty);
+  }
+
+  /// Whether reduced motion suppresses saving-indicator animation.
+  bool get savingReducedMotion => _disableAnimations;
+
+  /// Shared saving-indicator animation for rows to repaint on; `null` when
+  /// saving visuals are disabled or unused (zero allocation and zero tickers).
+  Animation<double>? get cellSaving {
+    if (_savingDisabled) return null;
+    if (_savingController != null) return _savingController;
+    if (widget.cellMarks != null && !_disableAnimations) {
+      return _savingController = AnimationController(
+        vsync: this,
+        duration: _resolvedSavingPeriod(),
+      );
+    }
+    return null;
+  }
+
+  /// Callback rows invoke during layout when a cell reports `isSavingAt` while
+  /// the shared saving ticker is idle.
+  VoidCallback? get onSavingCellSeen =>
+      _savingDisabled || _disableAnimations ? null : _onSavingCellSeen;
+
+  /// Guard suppressing redundant `markNeedsPaint` on synchronous `repeat()`.
+  bool Function()? get isSuppressingSavingTick =>
+      _savingController == null ? null : _isSuppressingSavingTick;
+
+  bool _isSuppressingSavingTick() => _suppressingSavingTick;
+
+  Duration _resolvedSavingPeriod() {
+    final period =
+        theme.cellTheme.savingPeriod ?? const Duration(milliseconds: 1200);
+    return period > Duration.zero ? period : const Duration(milliseconds: 1200);
+  }
+
+  bool _scanMarksSaving() {
+    final marks = widget.cellMarks;
+    if (marks == null || marks.markedColumns.isEmpty) return false;
+    final delegate = widget.delegate;
+    final rowCount = delegate.rowCount;
+    if (rowCount == 0) return false;
+    final range = savingScanRange;
+    final start = range == null ? 0 : range.first.clamp(0, rowCount - 1);
+    final end = range == null
+        ? (rowCount < 64 ? rowCount - 1 : 63)
+        : range.last.clamp(0, rowCount - 1);
+    final cols = marks.markedColumns;
+    for (var i = start; i <= end; i++) {
+      final key = delegate.rowKey(i);
+      if (key == null) continue;
+      for (final colId in cols) {
+        if (marks.isSavingAt(key, colId)) return true;
+      }
+    }
+    return false;
+  }
+
+  void _startSaving(Duration period) {
+    final ctrl = _savingController ??= AnimationController(
+      vsync: this,
+      duration: period,
+    );
+    if (ctrl.duration != period) ctrl.duration = period;
+    if (!ctrl.isAnimating) {
+      _suppressingSavingTick = true;
+      try {
+        ctrl.repeat();
+      } finally {
+        _suppressingSavingTick = false;
+      }
+    }
+  }
+
+  /// Synchronizes the single table-level saving [AnimationController] with
+  /// current editing/marks saving state, theme period, and reduced motion.
+  void syncCellSaving() {
+    if (_savingDisabled) {
+      _savingFromMarks = false;
+      _savingController?.dispose();
+      _savingController = null;
+      return;
+    }
+    final period = _resolvedSavingPeriod();
+    final hasEditing = _hasEditingSaving;
+    final hasMarks = !hasEditing && (_savingFromMarks || _scanMarksSaving());
+    final hasActive = hasEditing || hasMarks;
+    if (!hasActive || _disableAnimations) {
+      _savingFromMarks = false;
+      if (_savingController case final ctrl?) {
+        ctrl.stop();
+        if (!hasActive && widget.cellMarks == null) {
+          ctrl.dispose();
+          _savingController = null;
+        }
+      }
+      return;
+    }
+    _startSaving(period);
+  }
+
+  void _onSavingCellSeen() {
+    _savingFromMarks = true;
+    _startSaving(_resolvedSavingPeriod());
+  }
+
   @override
   void initState() {
     super.initState();
+    _marksActive = true;
     widget.cellMarks?.addListener(_marksChanged);
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _marksActive = true;
+  }
+
+  @override
+  void deactivate() {
+    _marksActive = false;
+    _savingController?.stop();
+    super.deactivate();
   }
 
   @override
@@ -204,7 +353,10 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
     if (!identical(widget.cellMarks, oldWidget.cellMarks)) {
       oldWidget.cellMarks?.removeListener(_marksChanged);
       widget.cellMarks?.addListener(_marksChanged);
-      if (widget.cellMarks == null) _flashController?.stop();
+      if (widget.cellMarks == null) {
+        _flashController?.stop();
+        _savingFromMarks = false;
+      }
     }
   }
 
@@ -212,6 +364,7 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   void dispose() {
     widget.cellMarks?.removeListener(_marksChanged);
     _flashController?.dispose();
+    _savingController?.dispose();
     super.dispose();
   }
 
@@ -219,7 +372,9 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   /// unless the platform asks for reduced motion
   /// (`MediaQueryData.disableAnimations`), where no flash shows.
   void _marksChanged() {
-    if (!mounted || widget.cellMarks == null) return;
+    if (!_marksActive || widget.cellMarks == null) return;
+    _savingFromMarks = _scanMarksSaving();
+    syncCellSaving();
     final duration =
         theme.cellTheme.flashDuration ?? const Duration(milliseconds: 600);
     if (_disableAnimations || duration <= Duration.zero) {

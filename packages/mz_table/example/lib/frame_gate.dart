@@ -1968,6 +1968,9 @@ final class _FrameGateMarks extends ChangeNotifier implements MzCellMarks {
       columnId == 2 && rowKey is int && rowKey.isEven;
 
   @override
+  bool isSavingAt(Object rowKey, Object columnId) => false;
+
+  @override
   MzCellIcon? iconAt(Object rowKey, Object columnId) =>
       columnId == 3 && rowKey is int && rowKey % 5 == 0
       ? const MzCellIcon(Icons.trending_up, color: Color(0xFF2E7D32))

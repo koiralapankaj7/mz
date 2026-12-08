@@ -11,6 +11,7 @@ import '../support/counting_delegate.dart';
 import '../support/edit_harness.dart';
 import '../support/perf_harness.dart';
 import '../support/row_counters.dart';
+import '../support/semantics.dart';
 import '../support/table_harness.dart';
 
 MzColumn _s3Column(
@@ -4359,4 +4360,566 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.linux),
     );
   });
+
+  group('cell saving visuals & fast keyboard entry (0.3.0)', () {
+    test(
+      'MzTableEditing.debugFillProperties reports saving & entry fields',
+      () {
+        void customPainter(
+          Canvas canvas,
+          Rect rect,
+          double progress,
+          Color color,
+          TextDirection textDirection,
+        ) {}
+
+        final editing = MzTableEditing(
+          saving: const {
+            'r0': {'a'},
+          },
+          savingStyle: MzCellSavingStyle.spinner,
+          savingPainter: customPainter,
+          enterMove: MzEnterMove.down,
+          tabToEditable: true,
+        );
+        final desc = editing.toString();
+        expect(desc, contains('saving'));
+        expect(desc, contains('savingStyle'));
+        expect(desc, contains('has savingPainter'));
+        expect(desc, contains('enterMove'));
+        expect(desc, contains('tabToEditable'));
+      },
+    );
+
+    testWidgets(
+      'zero tickers when unused or style none; all 4 styles + RTL + '
+      'widget cells + custom painter + reduced motion + semantics',
+      (tester) => withSemantics(tester, () async {
+        var saving = <Object, Set<Object>>{};
+        MzCellSavingStyle? editStyle;
+        MzCellSavingPainter? editPainter;
+        MzCellSavingStyle? themeStyle;
+        AlignmentGeometry? savingAlignment;
+        var textDirection = TextDirection.ltr;
+        var disableAnimations = false;
+        final painterCalls = <(Rect, double, Color, TextDirection)>[];
+        late StateSetter rebuild;
+
+        void recordPainter(
+          Canvas canvas,
+          Rect rect,
+          double progress,
+          Color color,
+          TextDirection dir,
+        ) {
+          painterCalls.add((rect, progress, color, dir));
+        }
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(disableAnimations: disableAnimations),
+                child: Directionality(
+                  textDirection: textDirection,
+                  child: MzTableTheme(
+                    data: MzTableThemeData(
+                      cellTheme: MzTableCellThemeData(
+                        savingColor: const Color(0xFF0066CC),
+                        savingStyle: themeStyle,
+                        savingAlignment: savingAlignment,
+                        savingThickness: 2,
+                        savingSize: 12,
+                      ),
+                    ),
+                    child: SizedBox(
+                      width: 420,
+                      height: 220,
+                      child: MzTable.builder(
+                        rowCount: 2,
+                        rowKey: (i) => i,
+                        itemExtent: 36,
+                        navigation: const MzTableNavigation.cells(),
+                        editing: MzTableEditing(
+                          saving: saving,
+                          savingStyle: editStyle,
+                          savingPainter: editPainter,
+                        ),
+                        columns: [
+                          MzColumn(
+                            id: 'a',
+                            title: 'A',
+                            width: const MzColumnWidth.fixed(120),
+                            text: (i) => 'a$i',
+                            editor: textEditor,
+                          ),
+                          MzColumn(
+                            id: 'w',
+                            title: 'W',
+                            width: const MzColumnWidth.fixed(120),
+                            cellBuilder: (context, i) => Text('w$i'),
+                          ),
+                          MzColumn(
+                            id: 'tiny',
+                            title: 'T',
+                            width: const MzColumnWidth.fixed(2),
+                            text: (i) => '',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+
+        // 1. Idle (empty map & empty column set) -> zero active tickers.
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        rebuild(() => saving = const {0: <Object>{}});
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // 2. Style none -> zero active tickers even when cells are saving.
+        rebuild(() {
+          saving = const {
+            0: {'a', 'w', 'tiny'},
+          };
+          editStyle = MzCellSavingStyle.none;
+        });
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // 3. All 4 built-in styles in LTR and RTL (top & bottom line).
+        for (final dir in const [TextDirection.ltr, TextDirection.rtl]) {
+          for (final style in const [
+            MzCellSavingStyle.line,
+            MzCellSavingStyle.shimmer,
+            MzCellSavingStyle.spinner,
+            MzCellSavingStyle.dot,
+          ]) {
+            rebuild(() {
+              textDirection = dir;
+              editStyle = style;
+              savingAlignment =
+                  style == MzCellSavingStyle.line && dir == TextDirection.rtl
+                  ? Alignment.topCenter
+                  : null;
+            });
+            await tester.pump(const Duration(milliseconds: 200));
+            expect(tester.binding.hasScheduledFrame, isTrue);
+          }
+        }
+
+        // 4. Screen-reader semantics exposes 'saving' in the cell hint.
+        final hints = <String>[];
+        void collectHints(SemanticsNode node) {
+          if (node.hint.isNotEmpty) hints.add(node.hint);
+          node.visitChildren((child) {
+            collectHints(child);
+            return true;
+          });
+        }
+
+        collectHints(
+          tester
+              .binding
+              .renderViews
+              .first
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!,
+        );
+        expect(hints.any((h) => h.contains('saving')), isTrue);
+
+        // 5. Custom savingPainter overrides MzCellSavingStyle.none & animates.
+        painterCalls.clear();
+        rebuild(() {
+          textDirection = TextDirection.ltr;
+          editStyle = MzCellSavingStyle.none;
+          editPainter = recordPainter;
+        });
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(painterCalls, isNotEmpty);
+        expect(painterCalls.last.$3, const Color(0xFF0066CC));
+        expect(painterCalls.last.$4, TextDirection.ltr);
+        expect(tester.binding.hasScheduledFrame, isTrue);
+
+        // 6. Reduced motion: zero tickers + static fallback for all styles +
+        // custom painter receives progress == 0.0.
+        painterCalls.clear();
+        rebuild(() => disableAnimations = true);
+        await tester.pump();
+        await tester.pump();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(painterCalls, isNotEmpty);
+        expect(painterCalls.last.$2, 0.0);
+
+        for (final style in const [
+          MzCellSavingStyle.line,
+          MzCellSavingStyle.shimmer,
+          MzCellSavingStyle.spinner,
+          MzCellSavingStyle.dot,
+        ]) {
+          rebuild(() {
+            editPainter = null;
+            editStyle = style;
+          });
+          await tester.pump();
+          expect(tester.binding.hasScheduledFrame, isFalse);
+        }
+
+        // 7. Clearing saving disposes ticker cleanly (0 scheduled frames).
+        rebuild(() {
+          disableAnimations = false;
+          editStyle = MzCellSavingStyle.line;
+          saving = const {};
+        });
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      }),
+    );
+
+    testWidgets(
+      'saving updates never disrupt active EditableText focus and saving cells '
+      'remain immediately re-editable',
+      (tester) async {
+        final ctrl = MzTableController();
+        addTearDown(ctrl.dispose);
+        final marks = _SavingTestMarks();
+        addTearDown(marks.dispose);
+        var saving = <Object, Set<Object>>{};
+        late StateSetter rebuild;
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return SizedBox(
+                width: 400,
+                height: 220,
+                child: MzTable.builder(
+                  controller: ctrl,
+                  rowCount: 3,
+                  rowKey: (i) => i,
+                  itemExtent: 36,
+                  navigation: const MzTableNavigation.cells(),
+                  cellMarks: marks,
+                  editing: MzTableEditing(saving: saving),
+                  columns: [
+                    MzColumn(
+                      id: 'a',
+                      title: 'A',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => 'a$i',
+                      editor: textEditor,
+                    ),
+                    MzColumn(
+                      id: 'b',
+                      title: 'B',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => 'b$i',
+                      editor: textEditor,
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+
+        // Open editor in (0, 'b') and capture its FocusNode.
+        await tapCell(tester, 0, 'b');
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        final editorFinder = find.byType(EditableText);
+        expect(editorFinder, findsOneWidget);
+        final initialNode = tester.widget<EditableText>(editorFinder).focusNode;
+        expect(initialNode.hasFocus, isTrue);
+
+        // Flip sibling cell (0, 'a') saving -> idle via MzTableEditing.saving.
+        rebuild(
+          () => saving = const {
+            0: {'a'},
+          },
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          tester.widget<EditableText>(editorFinder).focusNode,
+          same(initialNode),
+        );
+        expect(initialNode.hasFocus, isTrue);
+
+        rebuild(() => saving = const {});
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(initialNode.hasFocus, isTrue);
+
+        // Flip sibling cell (0, 'a') saving -> idle via MzCellMarks.isSavingAt.
+        marks
+          ..saving = {(0, 'a')}
+          ..changed([0]);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          tester.widget<EditableText>(editorFinder).focusNode,
+          same(initialNode),
+        );
+        expect(initialNode.hasFocus, isTrue);
+
+        // Saving cell (0, 'a') is 100% re-editable while saving (and editor
+        // suppresses the saving overlay while open).
+        await sendKey(tester, LogicalKeyboardKey.escape);
+        await tapCell(tester, 0, 'a');
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        expect(
+          ctrl.draft.cell,
+          const MzTableVicinity(row: 0, column: 'a', rowKey: 0),
+        );
+        expect(find.byType(EditableText), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Cleanup saving state before test completes.
+        marks
+          ..saving = {}
+          ..changed([0]);
+        await tester.pump(const Duration(milliseconds: 700));
+      },
+    );
+
+    testWidgets(
+      'tabToEditable skips read-only columns on Tab/Shift+Tab in Enter mode',
+      (tester) async {
+        final ctrl = MzTableController();
+        addTearDown(ctrl.dispose);
+
+        Widget buildTable({required bool tabToEditable}) => SizedBox(
+          width: 480,
+          height: 220,
+          child: MzTable.builder(
+            controller: ctrl,
+            rowCount: 3,
+            rowKey: (i) => i,
+            itemExtent: 36,
+            navigation: const MzTableNavigation.cells(),
+            editing: MzTableEditing(tabToEditable: tabToEditable),
+            columns: [
+              MzColumn(
+                id: 'a',
+                title: 'A',
+                width: const MzColumnWidth.fixed(120),
+                text: (i) => 'a$i',
+                editor: textEditor,
+              ),
+              MzColumn(
+                id: 'ro',
+                title: 'RO',
+                width: const MzColumnWidth.fixed(120),
+                text: (i) => 'ro$i',
+              ),
+              MzColumn(
+                id: 'b',
+                title: 'B',
+                width: const MzColumnWidth.fixed(120),
+                text: (i) => 'b$i',
+                editor: textEditor,
+              ),
+            ],
+          ),
+        );
+
+        // Default tabToEditable: false -> typing starts Enter mode
+        // (draft.entering == true) and Tab lands on read-only 'ro'.
+        await pumpApp(tester, buildTable(tabToEditable: false));
+        await tapCell(tester, 0, 'a');
+        await sendKey(tester, LogicalKeyboardKey.keyX);
+        expect(ctrl.draft.entering, isTrue);
+        expect(
+          ctrl.draft.cell,
+          const MzTableVicinity(row: 0, column: 'a', rowKey: 0),
+        );
+        await sendKey(tester, LogicalKeyboardKey.tab);
+        expect(ctrl.cursor.value?.column, 'ro');
+
+        // tabToEditable: true -> Tab in Enter mode skips 'ro' to 'b', and
+        // Shift+Tab skips 'ro' back to 'a'.
+        await pumpApp(tester, buildTable(tabToEditable: true));
+        await tapCell(tester, 0, 'a');
+        await sendKey(tester, LogicalKeyboardKey.keyX);
+        expect(ctrl.draft.entering, isTrue);
+        expect(
+          ctrl.draft.cell,
+          const MzTableVicinity(row: 0, column: 'a', rowKey: 0),
+        );
+        await sendKey(tester, LogicalKeyboardKey.tab);
+        expect(ctrl.cursor.value?.column, 'b');
+
+        await sendKey(tester, LogicalKeyboardKey.keyY);
+        expect(ctrl.draft.entering, isTrue);
+        expect(
+          ctrl.draft.cell,
+          const MzTableVicinity(row: 0, column: 'b', rowKey: 0),
+        );
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expect(ctrl.cursor.value?.column, 'a');
+      },
+    );
+
+    testWidgets(
+      'enterMove supports stay, down, nextEditable, and blocks move on '
+      'validation error',
+      (tester) async {
+        final ctrl = MzTableController();
+        addTearDown(ctrl.dispose);
+        var enterMove = MzEnterMove.stay;
+        var reject = false;
+        late StateSetter rebuild;
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return SizedBox(
+                width: 480,
+                height: 220,
+                child: MzTable.builder(
+                  controller: ctrl,
+                  rowCount: 3,
+                  rowKey: (i) => i,
+                  itemExtent: 36,
+                  navigation: const MzTableNavigation.cells(),
+                  editing: MzTableEditing(
+                    enterMove: enterMove,
+                    validate: (_, _, _) => reject ? 'invalid' : null,
+                  ),
+                  columns: [
+                    MzColumn(
+                      id: 'a',
+                      title: 'A',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => 'a$i',
+                      editor: textEditor,
+                    ),
+                    MzColumn(
+                      id: 'ro',
+                      title: 'RO',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => 'ro$i',
+                    ),
+                    MzColumn(
+                      id: 'b',
+                      title: 'B',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (i) => 'b$i',
+                      editor: textEditor,
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+
+        // 1. MzEnterMove.stay (default) stays on (0, 'a').
+        await tapCell(tester, 0, 'a');
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(ctrl.cursor.value?.row, 0);
+        expect(ctrl.cursor.value?.column, 'a');
+
+        // 2. MzEnterMove.down moves from (0, 'a') to (1, 'a').
+        rebuild(() => enterMove = MzEnterMove.down);
+        await tester.pump();
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(ctrl.cursor.value?.row, 1);
+        expect(ctrl.cursor.value?.column, 'a');
+
+        // 3. MzEnterMove.nextEditable skips read-only 'ro' to (1, 'b'), then
+        // wraps to (2, 'a').
+        rebuild(() => enterMove = MzEnterMove.nextEditable);
+        await tester.pump();
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(ctrl.cursor.value?.row, 1);
+        expect(ctrl.cursor.value?.column, 'b');
+
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(ctrl.cursor.value?.row, 2);
+        expect(ctrl.cursor.value?.column, 'a');
+
+        // 4. Validation error prevents moving and keeps editor open.
+        rebuild(() => reject = true);
+        await tester.pump();
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(
+          ctrl.draft.cell,
+          const MzTableVicinity(row: 2, column: 'a', rowKey: 2),
+        );
+        expect(ctrl.cursor.value?.row, 2);
+        expect(ctrl.cursor.value?.column, 'a');
+      },
+    );
+  });
+}
+
+final class _SavingTestMarks extends ChangeNotifier implements MzCellMarks {
+  Set<(Object, Object)> saving = {};
+
+  @override
+  Iterable<Object>? changedRowKeys;
+
+  @override
+  Set<Object> get markedColumns => const {'a'};
+
+  @override
+  bool isSavingAt(Object rowKey, Object columnId) =>
+      saving.contains((rowKey, columnId));
+
+  @override
+  MzCellStyle? formatAt(Object rowKey, Object columnId) => null;
+
+  @override
+  List<MzTextMark>? textMarksAt(Object rowKey, Object columnId) => null;
+
+  @override
+  bool flashesAt(Object rowKey, Object columnId) => false;
+
+  @override
+  bool isDirtyAt(Object rowKey, Object columnId) => false;
+
+  @override
+  MzCellIcon? iconAt(Object rowKey, Object columnId) => null;
+
+  @override
+  MzCellBar? barAt(Object rowKey, Object columnId) => null;
+
+  @override
+  TextStyle get matchStyle => MzCellMarks.defaultMatchStyle;
+
+  @override
+  TextStyle get currentMatchStyle => MzCellMarks.defaultCurrentMatchStyle;
+
+  @override
+  TextSpan spanOf(String text, List<MzTextMark> marks) => TextSpan(text: text);
+
+  void changed([Iterable<Object>? rows]) {
+    changedRowKeys = rows;
+    notifyListeners();
+  }
 }

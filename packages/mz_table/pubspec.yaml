@@ -3,7 +3,7 @@ description: >-
   A virtualized data table for Flutter: sort, filter and group controls,
   selection, keyboard navigation, cell editing, column resizing and
   pinning. The app owns the data.
-version: 0.2.2
+version: 0.3.0
 repository: https://github.com/koiralapankaj7/mz/tree/main/packages/mz_table
 issue_tracker: https://github.com/koiralapankaj7/mz/issues
 topics:

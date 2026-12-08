@@ -388,6 +388,12 @@ class RenderMzTableRow extends RenderBox
   /// The table's flash animation.
   Animation<double>? get flash => _scope.flash;
 
+  /// Shared paint-only saving indicator animation.
+  Animation<double>? get saving => _scope.saving;
+
+  /// Whether reduced motion suppresses animated saving indicators.
+  bool get savingReducedMotion => _scope.savingReducedMotion;
+
   /// Resolved paint-only tree connector guides for this table, or `null`.
   MzTreeGuides? get treeGuides => _scope.treeGuides;
 
@@ -597,6 +603,9 @@ class RenderMzTableRow extends RenderBox
       final hoverChanged = !identical(scope.hover, oldScope.hover);
       final marksChanged = !identical(scope.marks, oldScope.marks);
       final flashChanged = !identical(scope.flash, oldScope.flash);
+      final savingChanged = !identical(scope.saving, oldScope.saving);
+      final savingReducedChanged =
+          scope.savingReducedMotion != oldScope.savingReducedMotion;
       final guideHoverChanged = !identical(
         scope.treeGuideHover,
         oldScope.treeGuideHover,
@@ -618,6 +627,7 @@ class RenderMzTableRow extends RenderBox
         if (hoverChanged) _listen(_scope.hover, _hoverChanged, add: add);
         if (marksChanged) _listen(_scope.marks, _marksChanged, add: add);
         if (flashChanged) _listen(_scope.flash, _flashTick, add: add);
+        if (savingChanged) _listen(_scope.saving, _savingTick, add: add);
         if (guideHoverChanged) {
           _listen(_scope.treeGuideHover, _guideRepaintTick, add: add);
         }
@@ -687,6 +697,8 @@ class RenderMzTableRow extends RenderBox
         repaint = true;
       }
       if (flashChanged ||
+          savingChanged ||
+          savingReducedChanged ||
           guidesChanged ||
           guideHoverChanged ||
           guideGlowChanged ||
@@ -789,6 +801,12 @@ class RenderMzTableRow extends RenderBox
         old?.errors,
         edits?.errors,
       ).any((id) => _scope.plan.columnById(id)?.cellBuilder == null)) {
+        repaint = true;
+      }
+      if (!setEquals(old?.saving, edits?.saving) ||
+          old?.savingStyle != edits?.savingStyle ||
+          old?.savingPainter != edits?.savingPainter) {
+        _syncSavingCells();
         repaint = true;
       }
       semantics = true;
@@ -1120,12 +1138,38 @@ class RenderMzTableRow extends RenderBox
   }
 
   bool _flashing = false;
+  bool _saving = false;
 
   /// Whether a cell of the row's window flashes (read in layout).
   bool get flashing => _flashing;
 
   void _flashTick() {
     if (_flashing) markNeedsPaint();
+  }
+
+  void _savingTick() {
+    if (_saving && !(_scope.isSuppressingSavingTick?.call() ?? false)) {
+      markNeedsPaint();
+    }
+  }
+
+  void _syncSavingCells() {
+    final editSaving = _edits?.saving;
+    final key = markKey;
+    final marks = key == null ? null : _scope.marks;
+    var anySaving = false;
+    for (final cell in _cells) {
+      final id = cell.column.id;
+      final isSaving =
+          (editSaving != null && editSaving.contains(id)) ||
+          (marks != null &&
+              marks.markedColumns.contains(id) &&
+              marks.isSavingAt(key!, id));
+      cell.saving = isSaving;
+      if (isSaving) anySaving = true;
+    }
+    _saving = anySaving;
+    if (anySaving) _scope.onSavingCellSeen?.call();
   }
 
   void _guideRepaintTick() {
@@ -1332,6 +1376,7 @@ class RenderMzTableRow extends RenderBox
     _listen(_scope.hover, _hoverChanged, add: add);
     _listen(_scope.marks, _marksChanged, add: add);
     _listen(_scope.flash, _flashTick, add: add);
+    _listen(_scope.saving, _savingTick, add: add);
     _listen(_scope.treeGuideHover, _guideRepaintTick, add: add);
     _listen(_scope.treeGuideGlow, _guideGlowTick, add: add);
     _listen(_scope.treeGuides?.repaint, _guideRepaintTick, add: add);
@@ -2190,6 +2235,7 @@ class RenderMzTableRow extends RenderBox
         _w.role == .data &&
         _scope.style == null &&
         _edits?.pending == null &&
+        _edits?.saving == null &&
         markKey == null;
     final themeCellStyle = _scope.theme.cellStyle;
     for (final cell in window) {
@@ -2204,6 +2250,7 @@ class RenderMzTableRow extends RenderBox
         if (fastStyle && col.cellFormat == null && col.enabledOf == null) {
           cell
             ..flashes = false
+            ..saving = false
             ..style = col.cellStyle ?? themeCellStyle
             ..columnStyle = null
             ..enabled = true;
@@ -2427,6 +2474,8 @@ class RenderMzTableRow extends RenderBox
       if (cell.shownIn != pass) cell.release();
     }
     _flashing = window.any((cell) => cell.flashes);
+    _saving = window.any((cell) => cell.saving);
+    if (_saving) _scope.onSavingCellSeen?.call();
     _hasMinimized = anyMinimized;
 
     if (hasChildren) {
@@ -3058,6 +3107,9 @@ class RenderMzTableRow extends RenderBox
             if (cell.toggle case final toggle?) {
               _painter.paintToggleGlyph(context.canvas, rect, toggle, cell);
             }
+          }
+          if (cell.saving && !showsEditor(cell.column.id)) {
+            _painter.paintSaving(context.canvas, rect);
           }
         }
       }

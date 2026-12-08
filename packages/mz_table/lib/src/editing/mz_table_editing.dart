@@ -10,7 +10,8 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show TextEditingController;
+import 'package:flutter/widgets.dart'
+    show Canvas, Color, Rect, TextDirection, TextEditingController;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
@@ -65,6 +66,54 @@ enum MzRowEditors {
   /// start from their (pending) values and commit as the focus leaves
   /// them.
   all,
+}
+
+/// Built-in non-blocking indicator styles painted on cells whose edit is
+/// currently saving (`MzTableEditing.saving` or `MzCellMarks.isSavingAt`).
+enum MzCellSavingStyle {
+  /// Paints no saving indicator and starts no animation ticker.
+  none,
+
+  /// Sweeping indeterminate progress hairline along a cell edge (bottom by
+  /// default).
+  line,
+
+  /// Subtle animated shimmer highlight sweeping across the cell background.
+  shimmer,
+
+  /// Compact rotating arc spinner in a cell corner (top-end by default).
+  spinner,
+
+  /// Softly pulsing dot in a cell corner (top-end by default).
+  dot,
+}
+
+/// Custom canvas painter overriding the built-in [MzCellSavingStyle] indicator
+/// for a cell currently saving (`MzTableEditing.saving` or
+/// `MzCellMarks.isSavingAt`).
+///
+/// [progress] runs linearly in `[0, 1)` over the theme's `savingPeriod` (or
+/// stays at `0.0` when reduced motion is enabled).
+typedef MzCellSavingPainter = void Function(
+  Canvas canvas,
+  Rect cellRect,
+  double progress,
+  Color color,
+  TextDirection textDirection,
+);
+
+/// Where keyboard focus moves after committing a cell edit with Enter in
+/// [MzEditMode.cell] or [MzEditMode.batch] (`MzTableEditing.enterMove`).
+enum MzEnterMove {
+  /// Keeps focus on the committed cell (default).
+  stay,
+
+  /// Moves focus down to the next data row in the same column (spreadsheet
+  /// numeric entry).
+  down,
+
+  /// Moves focus to the next editable cell in reading order.
+  nextEditable,
 }
 
 /// How a cell's edit ended ([MzCellEditEnd.reason], [MzRowEditEnd.reason]).
@@ -344,6 +393,11 @@ class MzTableEditing with Diagnosticable {
     this.onEdit,
     this.pending = const {},
     this.errors = const {},
+    this.saving = const {},
+    this.savingStyle,
+    this.savingPainter,
+    this.enterMove = MzEnterMove.stay,
+    this.tabToEditable = false,
     this.onFill,
     this.onUndo,
     this.onRedo,
@@ -410,6 +464,31 @@ class MzTableEditing with Diagnosticable {
   /// message.
   final Map<Object, Map<Object, MzValidation>> errors;
 
+  /// Cells whose edits are currently saving, by row key (the row's index
+  /// without keys) to the set of saving column ids.
+  ///
+  /// Saving cells paint a non-blocking indicator (controlled by [savingStyle],
+  /// [savingPainter], and [MzTableCellThemeData]) and remain editable.
+  final Map<Object, Set<Object>> saving;
+
+  /// Per-table override for the built-in saving indicator style; overrides
+  /// [MzTableCellThemeData.savingStyle]. Set to [MzCellSavingStyle.none] to
+  /// opt out with zero animation cost.
+  final MzCellSavingStyle? savingStyle;
+
+  /// Per-table custom canvas painter for saving cells; overrides
+  /// [MzTableCellThemeData.savingPainter] and [savingStyle].
+  final MzCellSavingPainter? savingPainter;
+
+  /// Where focus moves after committing a cell edit with Enter in
+  /// [MzEditMode.cell] or [MzEditMode.batch]. Defaults to [MzEnterMove.stay].
+  final MzEnterMove enterMove;
+
+  /// Whether Tab and Shift+Tab skip read-only and feature columns even when
+  /// committing from Enter mode (an edit started by typing directly on a
+  /// focused cell). Defaults to `false`.
+  final bool tabToEditable;
+
   /// Called when the fill handle is dragged (or Ctrl/Cmd+D fills down,
   /// Alt+Shift+Down or Up fills a row); with it the active range shows the
   /// handle.
@@ -431,12 +510,23 @@ class MzTableEditing with Diagnosticable {
     a(EnumProperty('rowEditors', rowEditors, defaultValue: active));
     a(IntProperty('pending', pending.length, defaultValue: 0));
     a(IntProperty('errors', errors.length, defaultValue: 0));
+    a(IntProperty('saving', saving.length, defaultValue: 0));
+    a(EnumProperty('savingStyle', savingStyle, defaultValue: null));
+    a(EnumProperty('enterMove', enterMove, defaultValue: MzEnterMove.stay));
+    a(
+      FlagProperty(
+        'tabToEditable',
+        value: tabToEditable,
+        ifTrue: 'tabToEditable',
+      ),
+    );
     for (final (name, fn) in <(String, Function?)>[
       ('editorFor', editorFor),
       ('parse', parse),
       ('validate', validate),
       ('validateRow', validateRow),
       ('onEdit', onEdit),
+      ('savingPainter', savingPainter),
       ('onFill', onFill),
       ('onUndo', onUndo),
       ('onRedo', onRedo),

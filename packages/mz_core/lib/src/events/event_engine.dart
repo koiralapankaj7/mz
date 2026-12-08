@@ -507,6 +507,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 
+import 'package:listen/listen.dart' show Listenable;
 import 'package:meta/meta.dart';
 
 import '../controllers/controllers.dart';
@@ -519,6 +520,8 @@ import 'event_log_tracking.dart';
 import 'event_ownership.dart';
 import 'event_queue_pump.dart';
 import 'event_state_store.dart';
+
+part 'operation_tracker.dart';
 
 /// Receives an event token state change.
 typedef EventCallback = void Function();
@@ -1328,7 +1331,7 @@ abstract class BaseEvent<T> with PropertyStore {
     if (error is BaseError) return error;
     return BaseError(
       asyncError: AsyncError(error, stackTrace),
-      onRetry: () => manager.addEventToQueue(this),
+      onRetry: () => manager.enqueue(cloneForRetry()),
     );
   }
 
@@ -1460,6 +1463,32 @@ abstract class BaseEvent<T> with PropertyStore {
   ///
   /// Returns `null` by default (no automatic retry).
   RetryPolicy? get retryPolicy => null;
+
+  /// Optional concurrency lane key for [Keyed] execution mode and
+  /// [EventManager.operations] tracking.
+  ///
+  /// Events with distinct non-null keys run concurrently (up to
+  /// [Keyed.maxConcurrency]), while events sharing the same key obey
+  /// [conflictPolicy] (or [Keyed.defaultConflict]). Events with a `null` key
+  /// remain keyless and can use the zero-Future synchronous fast path.
+  Object? get concurrencyKey => null;
+
+  /// Optional per-event conflict policy override when [EventManager.mode] is
+  /// [Keyed] and [concurrencyKey] is non-null.
+  ///
+  /// When `null`, [Keyed.defaultConflict] is used.
+  KeyConflictPolicy? get conflictPolicy => null;
+
+  /// Returns the event instance to enqueue when retried via
+  /// [BaseError.onRetry] or [OperationTracker.retryKey].
+  ///
+  /// Defaults to returning `this`. Override when retries require a fresh
+  /// instance (for example with a new [EventToken]); [OptimisticEvent]
+  /// subclasses can call [OptimisticEvent.copyOptimisticStateTo] on the clone
+  /// to avoid re-running [OptimisticEvent.applyOptimistic].
+  // Identity default allows subclasses to opt into cloning without overhead.
+  // ignore: avoid_returning_this
+  BaseEvent<T> cloneForRetry() => this;
 
   /// Reports progress during event execution.
   ///
@@ -1706,12 +1735,29 @@ abstract class BaseEvent<T> with PropertyStore {
   /// Internal non-generic flag avoiding parameterized `is UndoableEvent<T>` checks.
   bool get _isUndoable => false;
 
+  /// Internal non-generic flag avoiding parameterized `is OptimisticEvent<T>` checks.
+  bool get _isOptimistic => false;
+
   /// The state controller for testing purposes.
   @visibleForTesting
   EventController get stateController => _stateController;
 }
 
 // ======================= Execution Mode ==========================
+
+/// Policy governing how [Keyed] execution handles a new event whose
+/// [BaseEvent.concurrencyKey] already has an active or queued event.
+enum KeyConflictPolicy {
+  /// Queue the new event behind existing work for the same key (FIFO per key).
+  queue,
+
+  /// Cancel active and queued events for the same key and run the latest event
+  /// immediately.
+  supersede,
+
+  /// Ignore the new event when the same key is already active or queued.
+  drop,
+}
 
 /// {@template mz_core.ExecutionMode}
 /// Defines how [EventManager] processes events from its queue.
@@ -1720,6 +1766,8 @@ abstract class BaseEvent<T> with PropertyStore {
 ///
 /// * [Sequential] - Process events one at a time, in order (default).
 /// * [Concurrent] - Process multiple events simultaneously.
+/// * [Keyed] - Run distinct concurrency keys in parallel while serializing,
+///   superseding, or dropping conflicts on the same key.
 /// * [RateLimited] - Limit event processing to a maximum rate.
 ///
 /// ## Example
@@ -1730,6 +1778,14 @@ abstract class BaseEvent<T> with PropertyStore {
 ///
 /// // Process up to 5 events concurrently
 /// EventManager(mode: const Concurrent(maxConcurrency: 5));
+///
+/// // Run distinct row/cell keys concurrently, superseding edits to the same cell
+/// EventManager(
+///   mode: const Keyed(
+///     maxConcurrency: 8,
+///     defaultConflict: KeyConflictPolicy.supersede,
+///   ),
+/// );
 ///
 /// // Rate limit to 60 events per minute
 /// EventManager(mode: const RateLimited(limit: 60, window: Duration(minutes: 1)));
@@ -1749,6 +1805,13 @@ sealed class ExecutionMode {
 
   /// Creates a [Concurrent] execution mode.
   const factory ExecutionMode.concurrent({int? maxConcurrency}) = Concurrent;
+
+  /// Creates a [Keyed] execution mode.
+  const factory ExecutionMode.keyed({
+    int? maxConcurrency,
+    KeyConflictPolicy defaultConflict,
+    bool allowKeylessSyncBypass,
+  }) = Keyed;
 
   /// Creates a [RateLimited] execution mode.
   const factory ExecutionMode.rateLimited({
@@ -1825,6 +1888,63 @@ final class Concurrent extends ExecutionMode {
 
   @override
   String toString() => 'Concurrent(maxConcurrency: $maxConcurrency)';
+}
+
+/// {@template mz_core.Keyed}
+/// Processes events with distinct [BaseEvent.concurrencyKey] values
+/// concurrently while enforcing [defaultConflict] (or per-event
+/// [BaseEvent.conflictPolicy]) for events sharing the same key.
+///
+/// When [allowKeylessSyncBypass] is `true` (the default), synchronous events
+/// with a `null` [BaseEvent.concurrencyKey] execute inline on the zero-Future
+/// fast path even while keyed asynchronous operations are in flight.
+/// {@endtemplate}
+final class Keyed extends ExecutionMode {
+  /// Creates a keyed execution mode.
+  ///
+  /// [maxConcurrency] must be `null` (unlimited) or greater than `0`.
+  const Keyed({
+    this.maxConcurrency,
+    this.defaultConflict = KeyConflictPolicy.queue,
+    this.allowKeylessSyncBypass = true,
+  }) : assert(
+         maxConcurrency == null || maxConcurrency > 0,
+         'maxConcurrency must be greater than 0',
+       );
+
+  /// Maximum number of concurrent executions across distinct keys, or `null`
+  /// for unlimited concurrency.
+  final int? maxConcurrency;
+
+  /// Default conflict policy for events sharing the same non-null
+  /// [BaseEvent.concurrencyKey] when [BaseEvent.conflictPolicy] is `null`.
+  final KeyConflictPolicy defaultConflict;
+
+  /// Whether keyless synchronous events (`concurrencyKey == null`) may bypass
+  /// in-flight keyed work on the zero-Future synchronous fast path.
+  final bool allowKeylessSyncBypass;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Keyed &&
+          other.maxConcurrency == maxConcurrency &&
+          other.defaultConflict == defaultConflict &&
+          other.allowKeylessSyncBypass == allowKeylessSyncBypass;
+
+  @override
+  int get hashCode => Object.hash(
+    runtimeType,
+    maxConcurrency,
+    defaultConflict,
+    allowKeylessSyncBypass,
+  );
+
+  @override
+  String toString() =>
+      'Keyed(maxConcurrency: $maxConcurrency, '
+      'defaultConflict: $defaultConflict, '
+      'allowKeylessSyncBypass: $allowKeylessSyncBypass)';
 }
 
 /// {@template mz_core.RateLimited}
@@ -2190,6 +2310,88 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
   /// Only called if [canMergeWith] returns true. Return a new event
   /// that represents the combined action, or null to keep them separate.
   UndoableEvent<T>? mergeWith(UndoableEvent<T> other) => null;
+}
+
+/// {@template mz_core.OptimisticEvent}
+/// An event with a synchronous optimistic phase followed by a synchronous or
+/// asynchronous commit phase, confirmation hook, and terminal-failure rollback.
+///
+/// Execution lifecycle:
+/// 1. [applyOptimistic] runs synchronously to update local state immediately
+///    and returns an optional rollback snapshot.
+/// 2. [commit] runs immediately afterward. Returning a synchronous value
+///    completes the event without allocating a [Future].
+/// 3. On non-cancelled, non-superseded completion, [onConfirmed] is invoked
+///    with the commit result.
+/// 4. On terminal failure (after any [retryPolicy] attempts are exhausted),
+///    [rollback] is invoked with the snapshot returned by [applyOptimistic]
+///    and the terminal [BaseError].
+///
+/// When retried via [retryPolicy] or [OperationTracker.retryKey],
+/// [isOptimisticApplied] prevents [applyOptimistic] from running a second
+/// time. Subclasses that override [cloneForRetry] to construct a new instance
+/// can call [copyOptimisticStateTo] to preserve the applied flag and snapshot.
+/// {@endtemplate}
+abstract class OptimisticEvent<T> extends BaseEvent<T> {
+  /// Creates an optimistic event with optional debugging key and cancellation
+  /// token.
+  OptimisticEvent({super.debugKey, super.token});
+
+  bool _optimisticApplied = false;
+  Object? _optimisticSnapshot;
+  bool _superseded = false;
+
+  @override
+  bool get _isOptimistic => true;
+
+  /// Whether [applyOptimistic] has already succeeded for this event.
+  bool get isOptimisticApplied => _optimisticApplied;
+
+  /// Whether this optimistic event was superseded by a newer event on the same
+  /// [concurrencyKey].
+  bool get isSuperseded => _superseded;
+
+  /// Copies internal optimistic state ([isOptimisticApplied] and the captured
+  /// rollback snapshot) onto [target] when overriding [cloneForRetry].
+  @protected
+  void copyOptimisticStateTo(OptimisticEvent<T> target) {
+    target
+      .._optimisticApplied = _optimisticApplied
+      .._optimisticSnapshot = _optimisticSnapshot;
+  }
+
+  /// Synchronously applies the optimistic local state mutation before [commit]
+  /// runs, returning an optional snapshot passed to [rollback] if [commit]
+  /// fails terminally.
+  @protected
+  Object? applyOptimistic(EventManager<T> manager);
+
+  /// Commits the optimistic mutation synchronously or asynchronously.
+  ///
+  /// Returning a non-[Future] value completes the event synchronously without
+  /// allocating a [Future].
+  @protected
+  FutureOr<Object?> commit(EventManager<T> manager);
+
+  /// Called when [commit] succeeds and the event was neither cancelled nor
+  /// superseded.
+  @protected
+  void onConfirmed(EventManager<T> manager, Object? result) {}
+
+  /// Called when [commit] fails terminally (after any [retryPolicy] retries
+  /// are exhausted), provided [applyOptimistic] succeeded and the event was
+  /// not superseded.
+  @protected
+  void rollback(EventManager<T> manager, Object? snapshot, BaseError error) {}
+
+  @override
+  FutureOr<Object?> buildAction(EventManager<T> manager) {
+    if (!_optimisticApplied) {
+      _optimisticSnapshot = applyOptimistic(manager);
+      _optimisticApplied = true;
+    }
+    return commit(manager);
+  }
 }
 
 /// {@template mz_core.EventController}
@@ -2794,6 +2996,13 @@ class EventManager<T> extends Controller {
         if (maxConcurrency != null && maxConcurrency <= 0) {
           throw ArgumentError.value(maxConcurrency, 'maxConcurrency');
         }
+      case Keyed(:final maxConcurrency):
+        if (maxConcurrency != null && maxConcurrency <= 0) {
+          // coverage:ignore-start
+          // Guarded by Keyed's const assert in debug/test builds.
+          throw ArgumentError.value(maxConcurrency, 'maxConcurrency');
+          // coverage:ignore-end
+        }
       case RateLimited(:final limit, :final window):
         if (limit <= 0 || window <= Duration.zero) {
           throw ArgumentError.value(mode, 'mode');
@@ -2906,6 +3115,14 @@ class EventManager<T> extends Controller {
   final _shutdown = EventShutdown();
   final _deferredRetries =
       LinkedHashSet<_QueuedEvent<T, BaseEvent<T>>>.identity();
+  OperationTracker<T>? _operations;
+
+  /// Lazily initialized reactive per-key tracker for keyed operations.
+  ///
+  /// Nothing is allocated until this getter is accessed or an event with a
+  /// non-null [BaseEvent.concurrencyKey] is enqueued.
+  OperationTracker<T> get operations =>
+      _operations ??= OperationTracker<T>._(this);
 
   /// The optional event logger used to track event processing, or null when
   /// logging is disabled (the default).
@@ -3215,9 +3432,11 @@ class EventManager<T> extends Controller {
       _fastActiveEvent == null &&
       _pump.canRunFastSync &&
       isInitialized &&
+      event.concurrencyKey == null &&
+      !event._isOptimistic &&
       _hasNoFastToken(event) &&
       event._stateControllerField == null &&
-      !event._isUndoable &&
+      (!event._isUndoable || undoManager == null) &&
       event._inlineState is! EventPause &&
       _isNotFastPaused(event) &&
       _isNotFastCancelledPreEnter(event) &&
@@ -3282,6 +3501,9 @@ class EventManager<T> extends Controller {
 
     FutureOr<Object?> action;
     try {
+      if (event case final UndoableEvent<T> undoable) {
+        undoable.captureState(this);
+      }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
       return _handleFastSyncThrowNoDone(
@@ -3462,6 +3684,9 @@ class EventManager<T> extends Controller {
 
     FutureOr<Object?> action;
     try {
+      if (event case final UndoableEvent<T> undoable) {
+        undoable.captureState(this);
+      }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
       final elapsedMicros = readFastEventClockMicros(log) - startMicros;
@@ -4132,7 +4357,9 @@ class EventManager<T> extends Controller {
     Object? precomputedTimeoutError;
     StackTrace? precomputedTimeoutStack;
     var canInlineFastAsync = false;
-    if (!alreadyCancelled && event._stateControllerField == null) {
+    if (!alreadyCancelled &&
+        !event._isUndoable &&
+        event._stateControllerField == null) {
       try {
         precomputedTimeout = event.timeout;
         hasPrecomputedTimeout = true;
@@ -4543,6 +4770,68 @@ class EventManager<T> extends Controller {
     }
   }
 
+  bool _resolveKeyConflict(BaseEvent<T> event) {
+    final executionMode = mode;
+    if (executionMode is! Keyed) return true;
+    final key = event.concurrencyKey;
+    if (key == null) return true;
+    final policy = event.conflictPolicy ?? executionMode.defaultConflict;
+    switch (policy) {
+      case KeyConflictPolicy.queue:
+        return true;
+      case KeyConflictPolicy.drop:
+        return !_pump.hasKey(key);
+      case KeyConflictPolicy.supersede:
+        _supersedeKey(key, incomingToken: event.token);
+        return !_closed;
+    }
+  }
+
+  void _supersedeKey(Object key, {EventToken? incomingToken}) {
+    final queued = _pump.removeQueuedForKey(key);
+    for (final entry in queued) {
+      entry._markSuperseded();
+      final token = entry._event.token;
+      if (token != null && !identical(token, incomingToken)) {
+        token.cancel(reason: 'Superseded by newer event', retriable: false);
+      }
+      entry.cancel('Superseded by newer event', this, retriable: false);
+    }
+    final active = _pump.activeForKey(key);
+    if (active != null) {
+      active._markSuperseded();
+      final token = active._event.token;
+      if (token != null && !identical(token, incomingToken)) {
+        token.cancel(reason: 'Superseded by newer event', retriable: false);
+      }
+      active
+        ..cancel('Superseded by newer event', this, retriable: false)
+        ..releaseSlotEarly();
+      _operations?._markCancelled(key, active);
+    }
+  }
+
+  bool _cancelKey(Object key, {required Object reason}) {
+    var cancelled = false;
+    final queued = _pump.removeQueuedForKey(key);
+    for (final entry in queued) {
+      cancelled = true;
+      entry._event.token?.cancel(reason: reason, retriable: false);
+      entry.cancel(reason, this, retriable: false);
+      _operations?._markCancelled(key, entry);
+    }
+    final active = _pump.activeForKey(key) ?? _operations?._owners[key];
+    if (active != null && !active.isTerminated) {
+      cancelled = true;
+      active._event.token?.cancel(reason: reason, retriable: false);
+      active
+        ..cancel(reason, this, retriable: false)
+        ..releaseSlotEarly();
+      _operations?._markCancelled(key, active);
+    }
+    return cancelled;
+  }
+
   FutureOr<Object?> _addEventGeneralNoDone(
     BaseEvent<T> event,
     OnError<T>? onError, {
@@ -4555,6 +4844,7 @@ class EventManager<T> extends Controller {
       if ((!precheckedEnabled && !event.isEnabled(this)) || _closed) {
         return null;
       }
+      if (!_resolveKeyConflict(event)) return null;
       if (!_admissionGate.acquire(event)) return null;
       try {
         queuedEvent = _QueuedEvent<T, BaseEvent<T>>(
@@ -4571,7 +4861,11 @@ class EventManager<T> extends Controller {
       }
     }
     if (isInitialized) {
-      if (!_isProcessing) {
+      if (!_isProcessing ||
+          (mode is Keyed &&
+              _pump.canStartImmediately(
+                isKeyless: event.concurrencyKey == null,
+              ))) {
         queuedEvent.beginSyncDispatch();
         var threw = false;
         try {
@@ -4655,6 +4949,9 @@ class EventManager<T> extends Controller {
 
     FutureOr<Object?> action;
     try {
+      if (event case final UndoableEvent<T> undoable) {
+        undoable.captureState(this);
+      }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
       final stillOwned = _stillOwnsFastRun(event, runGen);
@@ -4985,6 +5282,7 @@ class EventManager<T> extends Controller {
       if ((!precheckedEnabled && !event.isEnabled(this)) || _closed) {
         return null;
       }
+      if (!_resolveKeyConflict(event)) return null;
       if (!_admissionGate.acquire(event)) return null;
       try {
         queuedEvent = _QueuedEvent<T, E>(
@@ -5002,7 +5300,11 @@ class EventManager<T> extends Controller {
       }
     }
     if (isInitialized) {
-      if (!_isProcessing) {
+      if (!_isProcessing ||
+          (mode is Keyed &&
+              _pump.canStartImmediately(
+                isKeyless: event.concurrencyKey == null,
+              ))) {
         queuedEvent.beginSyncDispatch();
         var threw = false;
         try {
@@ -5256,6 +5558,7 @@ class EventManager<T> extends Controller {
       )
       ..invoke(() => clearEvents('Event manager disposed'));
     _deferredRetries.clear();
+    _operations?._dispose();
     errors
       ..invoke(super.dispose)
       ..rethrowIfPresent();
@@ -5267,7 +5570,8 @@ class EventManager<T> extends Controller {
 /// Handles the full event lifecycle: queue → run → complete/error/cancel.
 /// Optimized to keep synchronous events synchronous (no Future overhead).
 class _QueuedEvent<T, E extends BaseEvent<T>>
-    extends EventAdmission<EventManager<T>, EventState, BaseError> {
+    extends EventAdmission<EventManager<T>, EventState, BaseError>
+    implements EventQueueKeyedWork {
   _QueuedEvent({
     required E event,
     this.onDone,
@@ -5338,6 +5642,20 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   final OnDone<T, E>? onDone;
   final OnError<T>? onError;
   bool _observingState = false;
+  EventManager<T>? _owningManager;
+  bool _superseded = false;
+  int _attemptCount = 0;
+  BaseError? _lastFailure;
+
+  @override
+  Object? get concurrencyKey => _event.concurrencyKey;
+
+  void _markSuperseded() {
+    _superseded = true;
+    if (_event case final OptimisticEvent<T> optimistic) {
+      optimistic._superseded = true;
+    }
+  }
 
   @override
   bool get isPaused => _event.isPaused;
@@ -5369,6 +5687,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 
   @override
   void attachToOwner(EventManager<T> manager) {
+    _owningManager = manager;
     manager._ownership.attach(this, _event.token);
   }
 
@@ -5406,6 +5725,11 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       _event._inlineState = state;
     }
     if (EventManager._isDebug) _event._recordState(state);
+    if (state is EventCancel) {
+      if (_event.concurrencyKey case final key?) {
+        _owningManager?._operations?._markCancelled(key, this);
+      }
+    }
   }
 
   @override
@@ -5418,12 +5742,24 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   EventState cancelState({Object? reason, bool retriable = true}) =>
       EventState.cancel(reason: reason, retriable: retriable);
   @override
-  EventState retryState(int attempt, Duration delay) =>
-      EventState.retry(attempt: attempt, delay: delay);
+  EventState retryState(int attempt, Duration delay) {
+    if (_event.concurrencyKey case final key?) {
+      _owningManager?._operations?._markRetrying(
+        key,
+        this,
+        attempt: attempt,
+        error: _lastFailure,
+      );
+    }
+    return EventState.retry(attempt: attempt, delay: delay);
+  }
 
   void _onStateChange(EventState? state) {
     if (isTerminated) return;
     if (state is EventCancel) {
+      if (_event.concurrencyKey case final key?) {
+        _owningManager?._operations?._markCancelled(key, this);
+      }
       terminate(attachedManager);
     }
   }
@@ -5443,6 +5779,9 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     final log = manager.logger;
     log?.addEvent(_event);
     publishState(EventState.queue());
+    if (_event.concurrencyKey case final key?) {
+      manager.operations._markQueued(key, this);
+    }
     if (pausedBeforeAdmission) _event._stateController._onPause();
   }
 
@@ -5479,6 +5818,10 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 
   @override
   FutureOr<Object?> buildAction(EventManager<T> manager) {
+    _attemptCount++;
+    if (_event.concurrencyKey case final key?) {
+      manager.operations._markRunning(key, this, attempt: _attemptCount);
+    }
     if (_event case final UndoableEvent<T> undoableEvent) {
       undoableEvent.captureState(manager);
     }
@@ -5497,14 +5840,51 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     Object error,
     StackTrace stackTrace,
     EventManager<T> manager,
-  ) => error is BaseError
-      ? error
-      : _event.buildError(error, stackTrace, manager);
+  ) {
+    final failure = error is BaseError
+        ? error
+        : _event.buildError(error, stackTrace, manager);
+    _lastFailure = failure;
+    return failure;
+  }
 
   @override
-  void completed(Object? data) => onDone?.call(_event, data);
+  void completed(Object? data) {
+    final manager = _owningManager;
+    if (!_superseded && manager != null && !manager._closed) {
+      if (_event.concurrencyKey case final key?) {
+        manager._operations?._markCompleted(key, this);
+      }
+      if (_event case final OptimisticEvent<T> optimistic) {
+        optimistic.onConfirmed(manager, data);
+      }
+    }
+    onDone?.call(_event, data);
+  }
+
   @override
-  void failed(BaseError failure) => onError?.call(failure);
+  void failed(BaseError failure) {
+    final manager = _owningManager;
+    if (!_superseded && manager != null && !manager._closed) {
+      if (_event.concurrencyKey case final key?) {
+        manager._operations?._markFailed(
+          key,
+          this,
+          failure,
+          attempt: _attemptCount == 0 ? 1 : _attemptCount,
+        );
+      }
+      if (_event case final OptimisticEvent<T> optimistic
+          when optimistic._optimisticApplied) {
+        optimistic.rollback(
+          manager,
+          optimistic._optimisticSnapshot,
+          failure,
+        );
+      }
+    }
+    onError?.call(failure);
+  }
 }
 
 // ======================= Base Error ==========================

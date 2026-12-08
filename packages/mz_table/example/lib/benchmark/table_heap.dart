@@ -860,6 +860,9 @@ final class _HeapMarks extends ChangeNotifier implements MzCellMarks {
       rowKey == _flashedRow && columnId == 4;
 
   @override
+  bool isSavingAt(Object rowKey, Object columnId) => false;
+
+  @override
   MzCellStyle? formatAt(Object rowKey, Object columnId) => null;
 
   @override

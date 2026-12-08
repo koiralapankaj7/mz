@@ -102,6 +102,10 @@ final class MzRowCell {
   /// resolved.
   bool flashes = false;
 
+  /// Whether the cell's edit is currently saving (`MzTableEditing.saving` or
+  /// `MzCellMarks.isSavingAt`), as its style was resolved.
+  bool saving = false;
+
   MzRowCellText? text;
 
   /// The plain text of [text], as `RenderParagraph.text` keeps its span.

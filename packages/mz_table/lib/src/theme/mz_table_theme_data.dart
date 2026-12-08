@@ -10,6 +10,8 @@ import 'package:mz_table/src/cells/mz_cell_geometry.dart'
 import 'package:mz_table/src/cells/mz_cell_style.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/editing/mz_cell_editor_theme.dart';
+import 'package:mz_table/src/editing/mz_table_editing.dart'
+    show MzCellSavingPainter, MzCellSavingStyle;
 import 'package:mz_table/src/header/mz_header_cell.dart';
 import 'package:mz_table/src/pinning/mz_pin_shadow.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
@@ -141,6 +143,7 @@ class MzTableThemeData with Diagnosticable {
         placeholderColor: colors.onSurface.withValues(alpha: 0.08),
         flashColor: colors.primary.withValues(alpha: 0.24),
         flashDuration: tokens.motion.long * 2,
+        savingColor: colors.primary,
         rowSpanColor: colors.surface,
         // Focus and selection show at 3:1 against the rows (WCAG 1.4.11):
         // a ring and a leading bar in the accent, a darker checkbox outline.
@@ -1447,10 +1450,25 @@ class MzTableCellThemeData with Diagnosticable {
     this.placeholderColor,
     this.flashColor,
     this.flashDuration,
+    this.savingColor,
+    this.savingStyle,
+    this.savingAlignment,
+    this.savingThickness,
+    this.savingSize,
+    this.savingPeriod,
+    this.savingPainter,
     this.rowSpanColor,
     this.rowSpanAlignment,
     this.highlightedColumnDecoration,
-  });
+  }) : assert(
+         savingThickness == null ||
+             (savingThickness > 0 && savingThickness < double.infinity),
+         'savingThickness must be finite and positive.',
+       ),
+       assert(
+         savingSize == null || (savingSize > 0 && savingSize < double.infinity),
+         'savingSize must be finite and positive.',
+       );
 
   /// Fill of data cells in each state, as Flutter's
   /// `DataTable.dataRowColor` is for rows: [WidgetState.selected]
@@ -1515,6 +1533,34 @@ class MzTableCellThemeData with Diagnosticable {
   /// reduced motion, `MzTableMotion.none`, turns flashing off).
   final Duration? flashDuration;
 
+  /// Colour of the saving indicator painted on cells currently saving
+  /// (`MzTableEditing.saving` or `MzCellMarks.isSavingAt`; tokens: primary).
+  final Color? savingColor;
+
+  /// Built-in indicator style for saving cells; defaults to
+  /// [MzCellSavingStyle.line] when null.
+  final MzCellSavingStyle? savingStyle;
+
+  /// Placement of the saving indicator within the cell (resolved with the
+  /// table's [TextDirection]): defaults to bottom edge for
+  /// [MzCellSavingStyle.line] and [AlignmentDirectional.topEnd] for
+  /// [MzCellSavingStyle.spinner] and [MzCellSavingStyle.dot].
+  final AlignmentGeometry? savingAlignment;
+
+  /// Stroke thickness of the [MzCellSavingStyle.line] and
+  /// [MzCellSavingStyle.spinner] saving indicators; defaults to `2.0`.
+  final double? savingThickness;
+
+  /// Diameter of the [MzCellSavingStyle.spinner] (default `12.0`) and
+  /// [MzCellSavingStyle.dot] (default `6.0`) saving indicators.
+  final double? savingSize;
+
+  /// Cycle duration of animated saving indicators; defaults to `1200ms`.
+  final Duration? savingPeriod;
+
+  /// Optional custom canvas painter overriding [savingStyle] for saving cells.
+  final MzCellSavingPainter? savingPainter;
+
   /// Fill of a cell merged over several rows ([MzColumn.spanRows]),
   /// painted over the row decorations it covers (tokens: surface).
   final Color? rowSpanColor;
@@ -1548,6 +1594,13 @@ class MzTableCellThemeData with Diagnosticable {
       placeholderColor: other.placeholderColor ?? placeholderColor,
       flashColor: other.flashColor ?? flashColor,
       flashDuration: other.flashDuration ?? flashDuration,
+      savingColor: other.savingColor ?? savingColor,
+      savingStyle: other.savingStyle ?? savingStyle,
+      savingAlignment: other.savingAlignment ?? savingAlignment,
+      savingThickness: other.savingThickness ?? savingThickness,
+      savingSize: other.savingSize ?? savingSize,
+      savingPeriod: other.savingPeriod ?? savingPeriod,
+      savingPainter: other.savingPainter ?? savingPainter,
       rowSpanColor: other.rowSpanColor ?? rowSpanColor,
       rowSpanAlignment: other.rowSpanAlignment ?? rowSpanAlignment,
       highlightedColumnDecoration:
@@ -1569,6 +1622,13 @@ class MzTableCellThemeData with Diagnosticable {
     Color? placeholderColor,
     Color? flashColor,
     Duration? flashDuration,
+    Color? savingColor,
+    MzCellSavingStyle? savingStyle,
+    AlignmentGeometry? savingAlignment,
+    double? savingThickness,
+    double? savingSize,
+    Duration? savingPeriod,
+    MzCellSavingPainter? savingPainter,
     Color? rowSpanColor,
     MzRowSpanAlignment? rowSpanAlignment,
     MzRowDecoration? highlightedColumnDecoration,
@@ -1585,6 +1645,13 @@ class MzTableCellThemeData with Diagnosticable {
     placeholderColor: placeholderColor ?? this.placeholderColor,
     flashColor: flashColor ?? this.flashColor,
     flashDuration: flashDuration ?? this.flashDuration,
+    savingColor: savingColor ?? this.savingColor,
+    savingStyle: savingStyle ?? this.savingStyle,
+    savingAlignment: savingAlignment ?? this.savingAlignment,
+    savingThickness: savingThickness ?? this.savingThickness,
+    savingSize: savingSize ?? this.savingSize,
+    savingPeriod: savingPeriod ?? this.savingPeriod,
+    savingPainter: savingPainter ?? this.savingPainter,
     rowSpanColor: rowSpanColor ?? this.rowSpanColor,
     rowSpanAlignment: rowSpanAlignment ?? this.rowSpanAlignment,
     highlightedColumnDecoration:
@@ -1616,6 +1683,17 @@ class MzTableCellThemeData with Diagnosticable {
       placeholderColor: Color.lerp(a.placeholderColor, b.placeholderColor, t),
       flashColor: Color.lerp(a.flashColor, b.flashColor, t),
       flashDuration: _pick(a.flashDuration, b.flashDuration, t),
+      savingColor: Color.lerp(a.savingColor, b.savingColor, t),
+      savingStyle: _pick(a.savingStyle, b.savingStyle, t),
+      savingAlignment: AlignmentGeometry.lerp(
+        a.savingAlignment,
+        b.savingAlignment,
+        t,
+      ),
+      savingThickness: ui.lerpDouble(a.savingThickness, b.savingThickness, t),
+      savingSize: ui.lerpDouble(a.savingSize, b.savingSize, t),
+      savingPeriod: _pick(a.savingPeriod, b.savingPeriod, t),
+      savingPainter: _pick(a.savingPainter, b.savingPainter, t),
       rowSpanColor: Color.lerp(a.rowSpanColor, b.rowSpanColor, t),
       rowSpanAlignment: _pick(a.rowSpanAlignment, b.rowSpanAlignment, t),
       highlightedColumnDecoration: _pick(
@@ -1641,12 +1719,19 @@ class MzTableCellThemeData with Diagnosticable {
       other.placeholderColor == placeholderColor &&
       other.flashColor == flashColor &&
       other.flashDuration == flashDuration &&
+      other.savingColor == savingColor &&
+      other.savingStyle == savingStyle &&
+      other.savingAlignment == savingAlignment &&
+      other.savingThickness == savingThickness &&
+      other.savingSize == savingSize &&
+      other.savingPeriod == savingPeriod &&
+      other.savingPainter == savingPainter &&
       other.rowSpanColor == rowSpanColor &&
       other.rowSpanAlignment == rowSpanAlignment &&
       other.highlightedColumnDecoration == highlightedColumnDecoration;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     color,
     focusedBorder,
     rangeBorder,
@@ -1659,10 +1744,17 @@ class MzTableCellThemeData with Diagnosticable {
     placeholderColor,
     flashColor,
     flashDuration,
+    savingColor,
+    savingStyle,
+    savingAlignment,
+    savingThickness,
+    savingSize,
+    savingPeriod,
+    savingPainter,
     rowSpanColor,
     rowSpanAlignment,
     highlightedColumnDecoration,
-  );
+  ]);
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
@@ -1696,6 +1788,23 @@ class MzTableCellThemeData with Diagnosticable {
       ..add(
         DiagnosticsProperty('flashDuration', flashDuration, defaultValue: null),
       )
+      ..add(ColorProperty('savingColor', savingColor, defaultValue: null))
+      ..add(EnumProperty('savingStyle', savingStyle, defaultValue: null))
+      ..add(
+        DiagnosticsProperty(
+          'savingAlignment',
+          savingAlignment,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        DoubleProperty('savingThickness', savingThickness, defaultValue: null),
+      )
+      ..add(DoubleProperty('savingSize', savingSize, defaultValue: null))
+      ..add(
+        DiagnosticsProperty('savingPeriod', savingPeriod, defaultValue: null),
+      )
+      ..add(ObjectFlagProperty<Function>.has('savingPainter', savingPainter))
       ..add(ColorProperty('rowSpanColor', rowSpanColor, defaultValue: null))
       ..add(
         EnumProperty('rowSpanAlignment', rowSpanAlignment, defaultValue: null),

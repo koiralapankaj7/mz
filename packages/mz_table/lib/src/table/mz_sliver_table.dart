@@ -807,6 +807,9 @@ class _MzSliverTableState extends State<MzSliverTable>
   }
 
   @override
+  ({int first, int last})? get savingScanRange => rowsInView;
+
+  @override
   ValueListenable<MzTableVicinity?> get hover => _hover;
 
   @override
@@ -1977,6 +1980,7 @@ class _MzSliverTableState extends State<MzSliverTable>
       treeGuides?.activeIndex,
       treeGuides?.activeLevel,
     );
+    syncCellSaving();
     return MzTableTheme(
       data: scopedTheme,
       child: MzTableLocalizations.scope(
@@ -2037,6 +2041,10 @@ class _MzSliverTableState extends State<MzSliverTable>
           rowSelection: rowSel,
           marks: widget.cellMarks,
           flash: cellFlash,
+          saving: cellSaving,
+          savingReducedMotion: savingReducedMotion,
+          onSavingCellSeen: onSavingCellSeen,
+          isSuppressingSavingTick: isSuppressingSavingTick,
           tooltips: widget.tooltips,
           child: rowSel == null
               ? actionsChild

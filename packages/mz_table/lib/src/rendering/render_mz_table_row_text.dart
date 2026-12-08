@@ -165,9 +165,15 @@ final class MzRowText {
       final under = WidgetStatePropertyAll<BoxBorder?>(Border(bottom: line));
       return style?.copyWith(border: under) ?? MzCellStyle(border: under);
     }
-    cell.flashes = false;
+    cell
+      ..flashes = false
+      ..saving = false;
     if (row.role != .data) {
       return _mergeStyle(style, row.cellText?.styleOf(column));
+    }
+    final saving = row.edits?.saving;
+    if (saving != null && saving.contains(column.id)) {
+      cell.saving = true;
     }
     final tableCell = row.style?.cell;
     final cellFormat = column.cellFormat;
@@ -191,6 +197,9 @@ final class MzRowText {
         style = _mergeStyle(style, _dirtyStyle());
       }
       cell.flashes = marks.flashesAt(markKey, column.id);
+      if (marks.isSavingAt(markKey, column.id)) {
+        cell.saving = true;
+      }
     }
     return style;
   }

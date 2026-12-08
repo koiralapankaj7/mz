@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+* **Non-blocking, customizable, zero-cost cell saving visual system**:
+  - Added pure-widgets public types `MzCellSavingStyle` (`none`, `line`, `shimmer`, `spinner`, `dot`) and `MzCellSavingPainter` exported from `package:mz_table/mz_table.dart`.
+  - Added `saving` (`Map<Object, Set<Object>>`), `savingStyle`, and `savingPainter` to `MzTableEditing`, plus `isSavingAt(Object rowKey, Object columnId)` on `MzCellMarks` for zero-widget-rebuild saving updates via `changedRowKeys`.
+  - Added full theme customization on `MzTableCellThemeData` (`savingColor`, `savingStyle`, `savingAlignment`, `savingThickness`, `savingSize`, `savingPeriod`, `savingPainter`) with `fromTokens`, `copyWith`, `merge`, `lerp`, equality, and diagnostics.
+  - Shared a single table-level `AnimationController` that runs only while cells are saving and animations are enabled (0 active tickers when idle, `MzCellSavingStyle.none`, or reduced motion `MediaQuery.disableAnimations`, with static non-animated fallbacks, RTL-aware painting, and screen-reader `MzTableLocalizations.savingCell` semantics). Saving cells never block active sibling `EditableText` focus and remain immediately re-editable.
+* **Fast 10-key spreadsheet keyboard entry (`MzTableEditing`)**:
+  - Added `MzEnterMove` (`stay`, `down`, `nextEditable`) and `MzTableEditing.enterMove` (default `MzEnterMove.stay`) to advance focus after committing a cell with Enter.
+  - Added `MzTableEditing.tabToEditable` (default `false`) to skip read-only and feature columns on `Tab` / `Shift+Tab` in Enter mode.
+
 ## 0.2.2
 
 * **Animated theme & editing lifecycle fixes**:

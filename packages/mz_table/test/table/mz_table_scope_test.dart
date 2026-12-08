@@ -253,4 +253,44 @@ void main() {
       expect(seenMode, MzCellFocusMode.row);
     },
   );
+
+  testWidgets('capture forwards saving animation and callbacks', (
+    tester,
+  ) async {
+    final offset = ViewportOffset.zero();
+    addTearDown(offset.dispose);
+    const saving = AlwaysStoppedAnimation<double>(0.5);
+    void onSeen() {}
+    bool suppressing() => false;
+    late MzTableScope captured;
+
+    await tester.pumpWidget(
+      MzTableScope(
+        plan: plan,
+        columns: plan.columns,
+        theme: theme,
+        textCache: cache,
+        textStyle: const TextStyle(),
+        textScaler: TextScaler.noScaling,
+        horizontal: (body: offset, leading: null, trailing: null),
+        style: null,
+        columnCacheExtent: 0,
+        saving: saving,
+        savingReducedMotion: true,
+        onSavingCellSeen: onSeen,
+        isSuppressingSavingTick: suppressing,
+        child: Builder(
+          builder: (context) {
+            captured =
+                MzTableScope.capture(context, const SizedBox()) as MzTableScope;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    expect(captured.saving, same(saving));
+    expect(captured.savingReducedMotion, isTrue);
+    expect(captured.onSavingCellSeen, same(onSeen));
+    expect(captured.isSuppressingSavingTick, same(suppressing));
+  });
 }

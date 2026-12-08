@@ -80,6 +80,10 @@ abstract class EventAdmission<M, S, F extends Object>
     release();
   }
 
+  /// Releases the queue slot early (for example, when superseded or cancelled
+  /// by key) without waiting for the physical future to settle.
+  void releaseSlotEarly() => _releaseSlotOnce();
+
   @override
   bool executeSelfSettling(void Function() onSlotComplete) {
     final manager = _manager;

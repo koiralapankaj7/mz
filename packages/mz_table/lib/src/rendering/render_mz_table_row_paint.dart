@@ -559,6 +559,9 @@ final class MzRowCellPainter {
       if (row.edits?.errors?[cell.column.id] case final result?) {
         _paintValidation(canvas(), rect, result);
       }
+      if (cell.saving && !row.showsEditor(cell.column.id)) {
+        paintSaving(canvas(), rect);
+      }
     }
     if (ghosting) canvas().restore();
   }
@@ -1002,6 +1005,125 @@ final class MzRowCellPainter {
         ..color = color
         ..strokeWidth = 1.5,
     );
+  }
+
+  /// Paints the non-blocking saving indicator inside [rect] according to the
+  /// active `MzTableEditing` / `MzTableCellThemeData` saving configuration.
+  void paintSaving(Canvas canvas, Rect rect) {
+    if (rect.width <= 2 || rect.height <= 2) return;
+    final cells = row.theme.cellTheme;
+    final customPainter = row.edits?.savingPainter ?? cells.savingPainter;
+    final style =
+        row.edits?.savingStyle ?? cells.savingStyle ?? MzCellSavingStyle.line;
+    final color = cells.savingColor ?? const Color(0xFF000000);
+    final reducedMotion = row.savingReducedMotion;
+    final progress = reducedMotion ? 0.0 : (row.saving?.value ?? 0.0);
+    if (customPainter != null) {
+      customPainter(canvas, rect, progress, color, row.textDirection);
+      return;
+    }
+    switch (style) {
+      case MzCellSavingStyle.none:
+        return;
+      case MzCellSavingStyle.line:
+        final thickness = math.min(cells.savingThickness ?? 2.0, rect.height);
+        final resolved = (cells.savingAlignment ?? Alignment.bottomCenter)
+            .resolve(row.textDirection);
+        final y = resolved.y < 0 ? rect.top : rect.bottom - thickness;
+        if (reducedMotion) {
+          canvas.drawRect(
+            Rect.fromLTWH(rect.left, y, rect.width, thickness),
+            _fill..color = color.withValues(alpha: 0.45),
+          );
+          return;
+        }
+        canvas.drawRect(
+          Rect.fromLTWH(rect.left, y, rect.width, thickness),
+          _fill..color = color.withValues(alpha: 0.16),
+        );
+        final barWidth = rect.width * 0.35;
+        final travel = rect.width + barWidth;
+        final start = row.rtl
+            ? rect.right - progress * travel
+            : rect.left - barWidth + progress * travel;
+        final barLeft = start.clamp(rect.left, rect.right);
+        final barRight = (start + barWidth).clamp(rect.left, rect.right);
+        if (barRight > barLeft) {
+          canvas.drawRect(
+            Rect.fromLTRB(barLeft, y, barRight, y + thickness),
+            _fill..color = color,
+          );
+        }
+      case MzCellSavingStyle.shimmer:
+        if (reducedMotion) {
+          canvas.drawRect(rect, _fill..color = color.withValues(alpha: 0.10));
+          return;
+        }
+        final center = row.rtl ? 1.5 - progress * 2.0 : -0.5 + progress * 2.0;
+        final shader = LinearGradient(
+          begin: Alignment(center - 0.5, 0),
+          end: Alignment(center + 0.5, 0),
+          colors: [
+            color.withValues(alpha: 0),
+            color.withValues(alpha: 0.18),
+            color.withValues(alpha: 0),
+          ],
+        ).createShader(rect);
+        final paint = _fill..shader = shader;
+        canvas.drawRect(rect, paint);
+        paint.shader = null;
+        shader.dispose();
+      case MzCellSavingStyle.spinner:
+        final insetPad = math.min<double>(
+          4,
+          math.min(rect.width, rect.height) * 0.15,
+        );
+        final inset = rect.deflate(insetPad);
+        final diameter = math.min(
+          cells.savingSize ?? 12.0,
+          math.min(inset.width, inset.height),
+        );
+        final box = (cells.savingAlignment ?? AlignmentDirectional.topEnd)
+            .resolve(row.textDirection)
+            .inscribe(Size.square(diameter), inset);
+        final strokeW = math.min(cells.savingThickness ?? 2.0, diameter * 0.4);
+        final track = _stroke
+          ..color = color.withValues(alpha: 0.2)
+          ..strokeWidth = strokeW
+          ..strokeCap = StrokeCap.round;
+        canvas.drawOval(box, track);
+        final startAngle = reducedMotion
+            ? -math.pi / 2
+            : progress * math.pi * 2 - math.pi / 2;
+        canvas.drawArc(
+          box,
+          startAngle,
+          math.pi * 1.35,
+          false,
+          _stroke
+            ..color = color
+            ..strokeWidth = strokeW
+            ..strokeCap = StrokeCap.round,
+        );
+        _stroke.strokeCap = StrokeCap.butt;
+      case MzCellSavingStyle.dot:
+        final insetPad = math.min<double>(
+          4,
+          math.min(rect.width, rect.height) * 0.15,
+        );
+        final inset = rect.deflate(insetPad);
+        final diameter = math.min(
+          cells.savingSize ?? 6.0,
+          math.min(inset.width, inset.height),
+        );
+        final box = (cells.savingAlignment ?? AlignmentDirectional.topEnd)
+            .resolve(row.textDirection)
+            .inscribe(Size.square(diameter), inset);
+        final alpha = reducedMotion
+            ? 0.75
+            : 0.35 + 0.65 * (0.5 - 0.5 * math.cos(progress * math.pi * 2));
+        canvas.drawOval(box, _fill..color = color.withValues(alpha: alpha));
+    }
   }
 
   void _paintSideEdges(

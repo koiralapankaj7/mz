@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:mz_core/src/events/event_engine.dart'
-    show Concurrent, ExecutionMode, RateLimited, Sequential;
+    show Concurrent, ExecutionMode, Keyed, RateLimited, Sequential;
 import 'package:mz_core/src/events/event_ownership.dart'
     show EventCallbackErrors;
 import 'package:mz_core/src/scheduling/event_turn.dart';
@@ -82,6 +82,13 @@ abstract interface class EventQueueSelfSettling {
   bool executeSelfSettling(void Function() onSlotComplete);
 }
 
+/// Optional protocol exposing an event's concurrency lane key for [Keyed]
+/// scheduling.
+abstract interface class EventQueueKeyedWork {
+  /// Optional lane key. Work sharing the same non-null key never overlaps.
+  Object? get concurrencyKey;
+}
+
 /// Optional protocol allowing an admission to abort and report a synchronous
 /// failure encountered while inspecting its queued state (such as
 /// [EventQueueWork.isPaused]).
@@ -119,7 +126,9 @@ class EventQueuePump<E extends EventQueueWork> {
   }) : _elapsedTime = elapsedTime,
        _batchStopwatch = batchStopwatch,
        _hasCustomStopwatch = batchStopwatch != null,
-       _isRateLimited = mode is RateLimited {
+       _isRateLimited = mode is RateLimited,
+       _isKeyed = mode is Keyed,
+       _allowKeylessSyncBypass = mode is Keyed && mode.allowKeylessSyncBypass {
     if (maxBatchSize <= 0) {
       throw ArgumentError.value(maxBatchSize, 'maxBatchSize');
     }
@@ -132,6 +141,13 @@ class EventQueuePump<E extends EventQueueWork> {
       case Concurrent(:final maxConcurrency):
         if (maxConcurrency != null && maxConcurrency <= 0) {
           throw ArgumentError.value(maxConcurrency, 'maxConcurrency');
+        }
+      case Keyed(:final maxConcurrency):
+        if (maxConcurrency != null && maxConcurrency <= 0) {
+          // coverage:ignore-start
+          // Guarded by Keyed's const assert in debug/test builds.
+          throw ArgumentError.value(maxConcurrency, 'maxConcurrency');
+          // coverage:ignore-end
         }
       case RateLimited(:final limit, :final window):
         if (limit <= 0 || window <= Duration.zero) {
@@ -162,6 +178,11 @@ class EventQueuePump<E extends EventQueueWork> {
   final _queue = ListQueue<E>();
   final bool _hasCustomStopwatch;
   final bool _isRateLimited;
+  final bool _isKeyed;
+  final bool _allowKeylessSyncBypass;
+  Map<Object, E>? _activeByKey;
+  int _keylessActiveCount = 0;
+  int _keylessQueuedCount = 0;
   LinkedHashSet<E>? _insertionOrder;
   int _scanCursor = 0;
   bool _isProcessing = false;
@@ -195,21 +216,80 @@ class EventQueuePump<E extends EventQueueWork> {
         final oldest = order.first;
         order.remove(oldest);
         if (_removeIdentical(oldest)) {
+          _onQueuedRemoved(oldest);
           _scanCursor = 0;
           return oldest;
         }
       }
     }
     _scanCursor = 0;
-    return _queue.removeFirst();
+    final oldest = _queue.removeFirst();
+    _onQueuedRemoved(oldest);
+    return oldest;
   }
 
   /// Removes a specific admission by identity and keeps insertion order synced.
   bool remove(E work) {
     _insertionOrder?.remove(work);
     final removed = _removeIdentical(work);
-    if (removed) _scanCursor = 0;
+    if (removed) {
+      _onQueuedRemoved(work);
+      _scanCursor = 0;
+    }
     return removed;
+  }
+
+  /// Returns the currently executing work for [key] in [Keyed] mode, if any.
+  E? activeForKey(Object key) => _activeByKey?[key];
+
+  Object? _keyOf(E work) {
+    if (work case final EventQueueKeyedWork keyed) {
+      return keyed.concurrencyKey;
+    }
+    return null;
+  }
+
+  /// Returns whether [key] currently has active or queued work.
+  bool hasKey(Object key) {
+    if (_activeByKey?.containsKey(key) ?? false) return true;
+    for (final queued in _queue) {
+      if (_keyOf(queued) == key) return true;
+    }
+    return false;
+  }
+
+  /// Removes and returns all queued admissions whose
+  /// [EventQueueKeyedWork.concurrencyKey] equals [key], updating their queued
+  /// membership flag to `false`.
+  List<E> removeQueuedForKey(Object key) {
+    if (_queue.isEmpty) return const [];
+    final removed = <E>[];
+    final survivors = <E>[];
+    for (final queued in _queue) {
+      if (_keyOf(queued) == key) {
+        removed.add(queued);
+      } else {
+        survivors.add(queued);
+      }
+    }
+    if (removed.isEmpty) return const [];
+    _queue
+      ..clear()
+      ..addAll(survivors);
+    for (final work in removed) {
+      _insertionOrder?.remove(work);
+      work.setQueued(value: false);
+    }
+    _scanCursor = 0;
+    return removed;
+  }
+
+  bool _isKeylessWork(E work) => _keyOf(work) == null;
+
+  void _onQueuedRemoved(E work) {
+    if (_isKeyed && _isKeylessWork(work) && _keylessQueuedCount > 0) {
+      _keylessQueuedCount--;
+    }
   }
 
   /// Adapter-owned queue membership; owners remove terminated admissions here.
@@ -264,13 +344,14 @@ class EventQueuePump<E extends EventQueueWork> {
     try {
       first ? _queue.addFirst(work) : _insertByPriority(work);
       _insertionOrder?.add(work);
+      if (_isKeyed && _isKeylessWork(work)) _keylessQueuedCount++;
       _scanCursor = 0;
       inserted = true;
       work.setQueued(value: true);
     } on Object catch (error, stack) {
       if (inserted) {
         _insertionOrder?.remove(work);
-        _removeIdentical(work);
+        if (_removeIdentical(work)) _onQueuedRemoved(work);
         _restoreMembership(work, false, (error, stack));
       }
       rethrow;
@@ -301,11 +382,29 @@ class EventQueuePump<E extends EventQueueWork> {
   bool get _canStartMore => switch (mode) {
     Sequential() => _canStartSequential,
     Concurrent(:final maxConcurrency) => _canStartConcurrent(maxConcurrency),
+    Keyed(:final maxConcurrency) => _canStartConcurrent(maxConcurrency),
     RateLimited(:final limit, :final window) => _canStartRateLimited(
       limit,
       window,
     ),
   };
+
+  /// Whether newly admitted work in [Keyed] mode can begin synchronously in
+  /// the current turn.
+  bool canStartImmediately({required bool isKeyless}) =>
+      !_closed &&
+      !_isPaused &&
+      !_dispatching &&
+      _admitting == 0 &&
+      (isKeyless
+          ? _keylessActiveCount == 0 &&
+                (_canStartMore || _allowKeylessSyncBypass)
+          : _canStartMore);
+
+  bool get _canBypassKeylessNow =>
+      _allowKeylessSyncBypass &&
+      _keylessActiveCount == 0 &&
+      _keylessQueuedCount > 0;
 
   bool get _canStartSequential => _activeCount < 1;
 
@@ -350,23 +449,25 @@ class EventQueuePump<E extends EventQueueWork> {
   bool get canRunFastSync =>
       !_closed &&
       !_isPaused &&
-      !_isProcessing &&
       !_dispatching &&
       _admitting == 0 &&
-      _activeCount == 0 &&
-      _queue.isEmpty &&
-      !_isRateLimited;
+      !_isRateLimited &&
+      (_allowKeylessSyncBypass
+          ? _keylessActiveCount == 0 && _keylessQueuedCount == 0
+          : !_isProcessing && _activeCount == 0 && _queue.isEmpty);
 
   /// Enters the inline synchronous execution slot.
   void enterFastSync() {
     _isProcessing = true;
     _dispatching = true;
-    _activeCount = 1;
+    _activeCount++;
+    if (_isKeyed) _keylessActiveCount++;
   }
 
   /// Exits the inline synchronous execution slot, draining any work enqueued
   /// re-entrantly during the action or its completion callback.
   void exitFastSync({required bool failed}) {
+    if (_isKeyed && _keylessActiveCount > 0) _keylessActiveCount--;
     _releaseActive();
     if (failed) {
       _dispatching = false;
@@ -406,7 +507,13 @@ class EventQueuePump<E extends EventQueueWork> {
 
   /// Releases the slot held by a fast-path async action started via
   /// [enterFastSync] + [beginFastAsync].
-  void finishFastAsync() => _onEventComplete();
+  void finishFastAsync() {
+    if (_isKeyed) {
+      _onKeylessEventComplete();
+    } else {
+      _onEventComplete();
+    }
+  }
 
   /// Promotes an inline fast-path attempt whose action returned a [Future] to
   /// normal asynchronous settlement without re-queuing.
@@ -415,7 +522,11 @@ class EventQueuePump<E extends EventQueueWork> {
     void releaseSlot() {
       if (released) return;
       released = true;
-      _onEventComplete();
+      if (_isKeyed) {
+        _onKeylessEventComplete();
+      } else {
+        _onEventComplete();
+      }
     }
 
     if (work case final EventQueueSlotAware aware) {
@@ -480,7 +591,7 @@ class EventQueuePump<E extends EventQueueWork> {
             budget == null ||
             stopwatch == null ||
             stopwatch.elapsedMicroseconds < budget) &&
-        _canStartMore) {
+        (_canStartMore || _canBypassKeylessNow)) {
       if (stopwatch == null && budget != null && started > alreadyStarted) {
         stopwatch = (_batchStopwatch ??= Stopwatch())
           ..reset()
@@ -522,7 +633,14 @@ class EventQueuePump<E extends EventQueueWork> {
         wrapped = false;
         continue;
       }
-      if (paused) {
+      final itemKey = _isKeyed ? _keyOf(completer) : null;
+      final blockedByKeyless =
+          _isKeyed && itemKey == null && _keylessActiveCount > 0;
+      final blockedByCapacity = itemKey != null && !_canStartMore;
+      if (paused ||
+          blockedByKeyless ||
+          blockedByCapacity ||
+          (itemKey != null && (_activeByKey?.containsKey(itemKey) ?? false))) {
         cursor++;
         skippedInTurn++;
         continue;
@@ -560,17 +678,32 @@ class EventQueuePump<E extends EventQueueWork> {
         _insertionOrder?.remove(completer);
         _removeIdentical(completer);
       }
+      if (_isKeyed && itemKey == null && _keylessQueuedCount > 0) {
+        _keylessQueuedCount--;
+      }
       cursor = 0;
       skippedInTurn = 0;
       wrapped = false;
       started++;
       _activeCount++;
+      if (_isKeyed) {
+        if (itemKey != null) {
+          (_activeByKey ??= <Object, E>{})[itemKey] = completer;
+        } else {
+          _keylessActiveCount++;
+        }
+      }
       _recordExecution();
 
       try {
         if (completer case final EventQueueSelfSettling selfSettling) {
-          if (!selfSettling.executeSelfSettling(_onEventCompleteRef)) {
-            _releaseActive();
+          final onSlotComplete = !_isKeyed
+              ? _onEventCompleteRef
+              : itemKey != null
+              ? () => _onKeyedEventComplete(itemKey, completer)
+              : _onKeylessEventCompleteRef;
+          if (!selfSettling.executeSelfSettling(onSlotComplete)) {
+            _releaseWorkSlot(itemKey, completer);
           }
         } else {
           final result = completer.execute();
@@ -579,7 +712,7 @@ class EventQueuePump<E extends EventQueueWork> {
             void releaseSlot() {
               if (released) return;
               released = true;
-              _onEventComplete();
+              _completeWorkSlot(itemKey, completer);
             }
 
             if (completer case final EventQueueSlotAware aware) {
@@ -587,11 +720,11 @@ class EventQueuePump<E extends EventQueueWork> {
             }
             unawaited(_settle(result, completer, releaseSlot));
           } else {
-            _releaseActive();
+            _releaseWorkSlot(itemKey, completer);
           }
         }
       } on Object {
-        _releaseActive();
+        _releaseWorkSlot(itemKey, completer);
         _stopBatchClock();
         _scheduleNextBasedOnMode();
         rethrow;
@@ -623,8 +756,18 @@ class EventQueuePump<E extends EventQueueWork> {
     // else: active events running, they'll trigger next batch on complete
   }
 
-  /// Checks whether every remaining queued item starting at [from] is paused,
-  /// without mutating queue order.
+  bool _isWorkBlocked(E completer) {
+    if (completer.isPaused) return true;
+    if (_isKeyed) {
+      final key = _keyOf(completer);
+      if (key == null) return _keylessActiveCount > 0;
+      if (_activeByKey?.containsKey(key) ?? false) return true;
+    }
+    return false;
+  }
+
+  /// Checks whether every remaining queued item starting at [from] is paused
+  /// or waiting on a busy concurrency key, without mutating queue order.
   bool _areRemainingPaused({required int from}) {
     final queue = _queue;
     final maxFailures = queue.length;
@@ -633,7 +776,7 @@ class EventQueuePump<E extends EventQueueWork> {
     for (var index = from; index < queue.length; index++) {
       final completer = queue.elementAt(index);
       try {
-        if (!completer.isPaused) return false;
+        if (!_isWorkBlocked(completer)) return false;
       } on Object catch (error, stackTrace) {
         if (completer case final EventQueueFailureHandler handler) {
           _failQueuedWork(completer, handler, error, stackTrace);
@@ -648,7 +791,7 @@ class EventQueuePump<E extends EventQueueWork> {
     for (var index = 0; index < from && index < queue.length; index++) {
       final completer = queue.elementAt(index);
       try {
-        if (!completer.isPaused) return false;
+        if (!_isWorkBlocked(completer)) return false;
       } on Object catch (error, stackTrace) {
         if (completer case final EventQueueFailureHandler handler) {
           _failQueuedWork(completer, handler, error, stackTrace);
@@ -707,6 +850,48 @@ class EventQueuePump<E extends EventQueueWork> {
     releaseSlot();
   }
 
+  void _releaseWorkSlot(Object? itemKey, E completer) {
+    if (_isKeyed) {
+      if (itemKey != null) {
+        final active = _activeByKey;
+        if (active != null && identical(active[itemKey], completer)) {
+          active.remove(itemKey);
+        }
+      } else if (_keylessActiveCount > 0) {
+        _keylessActiveCount--;
+      }
+    }
+    _releaseActive();
+  }
+
+  void _completeWorkSlot(Object? itemKey, E completer) {
+    if (_isKeyed) {
+      if (itemKey != null) {
+        _onKeyedEventComplete(itemKey, completer);
+        return;
+      }
+      _onKeylessEventComplete();
+      return;
+    }
+    _onEventComplete();
+  }
+
+  void _onKeyedEventComplete(Object key, E completer) {
+    final active = _activeByKey;
+    if (active != null && identical(active[key], completer)) {
+      active.remove(key);
+    }
+    _onEventComplete();
+  }
+
+  void _onKeylessEventComplete() {
+    if (_keylessActiveCount > 0) _keylessActiveCount--;
+    _onEventComplete();
+  }
+
+  late final void Function() _onKeylessEventCompleteRef =
+      _onKeylessEventComplete;
+
   /// Called when an async event completes to potentially start more events.
   void _onEventComplete() {
     _releaseActive();
@@ -730,6 +915,7 @@ class EventQueuePump<E extends EventQueueWork> {
     switch (mode) {
       case Sequential():
       case Concurrent():
+      case Keyed():
         _scheduleNext();
       case RateLimited(:final limit, :final window):
         _scheduleRateLimited(limit, window);
@@ -765,7 +951,10 @@ class EventQueuePump<E extends EventQueueWork> {
   }
 
   void _scheduleNext() {
-    if (_closed || _queue.isEmpty || _isPaused || !_canStartMore) {
+    if (_closed ||
+        _queue.isEmpty ||
+        _isPaused ||
+        (!_canStartMore && !_canBypassKeylessNow)) {
       if (_activeCount == 0) _isProcessing = false;
       return;
     }
@@ -834,6 +1023,7 @@ class EventQueuePump<E extends EventQueueWork> {
     final pending = _queue.toList();
     _queue.clear();
     _insertionOrder?.clear();
+    _keylessQueuedCount = 0;
     final errors = EventCallbackErrors();
     for (final completer in pending) {
       errors

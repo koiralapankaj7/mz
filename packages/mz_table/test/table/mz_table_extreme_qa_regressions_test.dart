@@ -43,6 +43,9 @@ final class _TreeMarks extends ChangeNotifier implements MzCellMarks {
   bool isDirtyAt(Object rowKey, Object columnId) => false;
 
   @override
+  bool isSavingAt(Object rowKey, Object columnId) => false;
+
+  @override
   TextStyle get matchStyle => MzCellMarks.defaultMatchStyle;
 
   @override
