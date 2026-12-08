@@ -1329,7 +1329,11 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
 
   void _onOutsideTapUp(Offset position) {}
 
-  void _commitOutsideTap(Offset position, Object? value) {
+  void _commitOutsideTap(
+    Offset position,
+    Object? value, {
+    bool picked = false,
+  }) {
     final inTable = _inTable(context, position);
     final error = Actions.maybeInvoke(
       context,
@@ -1337,6 +1341,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
         _cell,
         value,
         inTable ? MzCellEditEndReason.tap : MzCellEditEndReason.focusLeft,
+        picked: picked,
       ),
     );
     if (error == null && !inTable) _unfocusOutside();
@@ -1815,5 +1820,384 @@ class _MzErrorFrameState extends State<_MzErrorFrame> {
       );
     }
     return Semantics(liveRegion: error != null, hint: error, child: body);
+  }
+}
+
+const Object _mzUseDraftInput = Object();
+
+/// Builder signature for [MzCellEditorHost], receiving the table-managed
+/// [MzCellEditorController] so any custom input widget can plug into the
+/// table's editing lifecycle without re-implementing shortcuts, focus
+/// management, outside-tap commits, or validation error popovers.
+typedef MzCellEditorHostBuilder = Widget Function(
+  BuildContext context,
+  MzCellEditorController editor,
+);
+
+/// Controller provided by [MzCellEditorHost] to wrap any custom input widget
+/// (`TextField`, `CupertinoTextField`, custom numeric/date/lookup field) with
+/// full table editing integration.
+class MzCellEditorController {
+  MzCellEditorController._(this._state);
+
+  final _MzCellEditorHostState _state;
+
+  /// The cell being edited.
+  MzTableVicinity get cell => _state.widget.cell;
+
+  /// The table's shared edit draft.
+  MzEditDraft get draft => _state.widget.draft;
+
+  /// The `TextEditingController` backed by `draft.text` while this cell owns
+  /// the draft, or a preview controller when mounted as an inactive editor in
+  /// `MzRowEditors.all`.
+  TextEditingController? get textController => _state._activeTextController;
+
+  /// The focus node managed by [MzCellEditorHost] and focused on mount.
+  FocusNode get focusNode => _state._focus;
+
+  /// Current draft value while this cell owns the draft, else the cell's
+  /// starting value (`MzTableEditScope.startOfCell`).
+  Object? get value => _state._currentValue;
+
+  /// Whether this cell currently owns the table's active [draft].
+  bool get ownsDraft => _state._ownsDraft;
+
+  /// Whether this edit began by typing directly onto the cell (Enter mode).
+  bool get entering => ownsDraft && draft.entering;
+
+  /// Active validation error message for this cell, if any.
+  String? get errorText => ownsDraft ? draft.error : null;
+
+  /// Active validation result for this cell from `MzTableEditing.errors`, or
+  /// an error constructed from [errorText], if any.
+  MzValidation? get validation => _state._currentValidation;
+
+  /// Updates the draft text and notifies the table (`MzCellEditUpdate`).
+  void setText(String text) => _state._setText(text);
+
+  /// Updates the draft value directly and notifies the table.
+  void setValue(Object? value) => _state._setValue(value);
+
+  /// Commits [value] (defaulting to the current draft text or value) through
+  /// the table's parse, validate, and `onEdit` pipeline.
+  void commit([Object? value = _mzUseDraftInput]) => _state._commit(value);
+
+  /// Cancels the active edit (equivalent to pressing Escape).
+  void cancel() => _state._cancel();
+}
+
+/// Headless host widget that adapts any custom input widget into a full
+/// first-class `MzTable` cell editor.
+///
+/// Handles auto-focus on mount, table navigation shortcuts (Tab, Shift+Tab,
+/// Up/Down arrows, Enter-mode Left/Right arrows, Escape, F2, and Ctrl+Tab),
+/// focus-loss commits (window-switch safe),
+/// outside-tap pointer routing, optional [MzCellEditorStyle] boxing, and
+/// validation error popovers — leaving the caller responsible only for
+/// rendering their input widget and forwarding its value.
+class MzCellEditorHost extends StatefulWidget {
+  /// Creates a headless editor host for [cell] on [draft].
+  const MzCellEditorHost({
+    required this.cell,
+    required this.draft,
+    required this.builder,
+    super.key,
+    this.kind = MzCellEditorKind.text,
+    this.editorStyle,
+    this.showErrorPopover = true,
+    this.commitOnFocusLoss = true,
+    this.handleNavigationKeys = true,
+  });
+
+  /// The cell being edited.
+  final MzTableVicinity cell;
+
+  /// The table's edit draft from `MzCellEditorBuilder`.
+  final MzEditDraft draft;
+
+  /// Builds the caller's custom input widget using the managed
+  /// [MzCellEditorController].
+  final MzCellEditorHostBuilder builder;
+
+  /// What kind of value this editor edits (affects sideways-arrow shortcut
+  /// handling and theme editor style lookup).
+  final MzCellEditorKind kind;
+
+  /// Optional editor box style; when non-null, wraps the built child with
+  /// [MzCellEditorStyle] box decoration and padding.
+  final MzCellEditorStyle? editorStyle;
+
+  /// Whether to render the table's floating validation error popover when
+  /// validation fails. Set to `false` when the custom input renders its own
+  /// inline error decoration.
+  final bool showErrorPopover;
+
+  /// Whether moving focus away from this editor (or tapping outside the table)
+  /// automatically commits the current value.
+  final bool commitOnFocusLoss;
+
+  /// Whether to bind the table's editor navigation shortcuts (`Tab`,
+  /// Shift+Tab, Up/Down arrows, Escape, F2, Ctrl+Tab).
+  final bool handleNavigationKeys;
+
+  @override
+  State<MzCellEditorHost> createState() => _MzCellEditorHostState();
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty('cell', cell))
+      ..add(DiagnosticsProperty('draft', draft))
+      ..add(ObjectFlagProperty<Function>.has('builder', builder))
+      ..add(EnumProperty('kind', kind, defaultValue: MzCellEditorKind.text))
+      ..add(DiagnosticsProperty('editorStyle', editorStyle, defaultValue: null))
+      ..add(
+        FlagProperty(
+          'showErrorPopover',
+          value: showErrorPopover,
+          ifFalse: 'no error popover',
+        ),
+      )
+      ..add(
+        FlagProperty(
+          'commitOnFocusLoss',
+          value: commitOnFocusLoss,
+          ifFalse: 'no commit on focus loss',
+        ),
+      )
+      ..add(
+        FlagProperty(
+          'handleNavigationKeys',
+          value: handleNavigationKeys,
+          ifFalse: 'no navigation keys',
+        ),
+      );
+  }
+}
+
+class _MzCellEditorHostState extends State<MzCellEditorHost>
+    with _MzDraftEditorMixin<MzCellEditorHost> {
+  late final MzCellEditorController _controller = MzCellEditorController._(
+    this,
+  );
+  TextEditingController? _previewText;
+  TextEditingController? _watchedText;
+  bool _valueOverridden = false;
+  bool _active = true;
+
+  @override
+  MzEditDraft _draftOf(MzCellEditorHost w) => w.draft;
+
+  @override
+  MzTableVicinity get _cell => widget.cell;
+
+  @override
+  MzCellEditorKind get _kind => widget.kind;
+
+  @override
+  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
+
+  @override
+  String get _focusLabel => 'MzCellEditorHost';
+
+  TextEditingController? get _activeTextController =>
+      _ownsDraft ? _draft.text : _previewText;
+
+  Object? get _currentValue => _ownsDraft
+      ? _draft.value
+      : MzTableEditScope.startOfCell(context, widget.cell)?.$1;
+
+  MzValidation? get _currentValidation {
+    if (_ownsDraft && _draft.error != null) {
+      return MzValidation.error(_draft.error!);
+    }
+    final identity = MzTableEditScope.identityOf(
+      widget.cell.row,
+      widget.cell.rowKey,
+    );
+    return MzTableEditScope.maybeOf(context)
+        ?.editing
+        ?.errors[identity]?[widget.cell.column];
+  }
+
+  Object? get _draftInput => _valueOverridden || _draft.text == null
+      ? _draft.value
+      : _draft.text!.text;
+
+  bool get _isPicked => _valueOverridden || _draft.text == null;
+
+  Object? _ask(Intent intent) =>
+      mounted && _active ? Actions.maybeInvoke(context, intent) : null;
+
+  void _syncWatchedText() {
+    final next = _ownsDraft ? _draft.text : null;
+    if (identical(_watchedText, next)) return;
+    _watchedText?.removeListener(_onTextControllerChanged);
+    _watchedText = next;
+    _watchedText?.addListener(_onTextControllerChanged);
+  }
+
+  void _onTextControllerChanged() {
+    if (!_ownsDraft || !mounted || !_active) return;
+    final ctrl = _watchedText;
+    if (ctrl == null) return;
+    _valueOverridden = false;
+    _draft.clearCustomValue();
+    _ask(MzEditChangedIntent(widget.cell, ctrl.value));
+  }
+
+  void _setText(String text) {
+    if (!_ownsDraft) return;
+    _valueOverridden = false;
+    _draft.clearCustomValue();
+    final ctrl = _draft.text;
+    if (ctrl != null && ctrl.text != text) {
+      ctrl.text = text;
+    }
+  }
+
+  void _setValue(Object? value) {
+    if (!_ownsDraft) return;
+    _valueOverridden = true;
+    _draft.value = value;
+  }
+
+  void _commit([Object? value = _mzUseDraftInput]) {
+    if (!_ownsDraft) return;
+    final explicit = !identical(value, _mzUseDraftInput);
+    final input = explicit ? value : _draftInput;
+    final picked = explicit ? value is! String : _isPicked;
+    _ask(
+      MzCommitEditIntent(
+        widget.cell,
+        input,
+        MzCellEditEndReason.enter,
+        picked: picked,
+      ),
+    );
+  }
+
+  void _cancel() {
+    if (!_ownsDraft) return;
+    _ask(MzCancelEditIntent(widget.cell));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_focusChanged);
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _active = true;
+  }
+
+  @override
+  void deactivate() {
+    _active = false;
+    super.deactivate();
+  }
+
+  @override
+  void _follow() {
+    _syncWatchedText();
+    if (_ownsDraft) {
+      if (!_focus.hasFocus) _focus.requestFocus();
+    } else {
+      _valueOverridden = false;
+      final text = MzTableEditScope.startOfCell(context, widget.cell)?.$2;
+      if (text != null) {
+        final preview = _previewText ??= TextEditingController();
+        if (preview.text != text) preview.text = text;
+      }
+    }
+  }
+
+  void _focusChanged() {
+    if (!mounted || !_active) return;
+    setState(() {});
+    if (!widget.commitOnFocusLoss ||
+        _focus.hasFocus ||
+        !_focusLeftToOther(_focus) ||
+        !_ownsDraft) {
+      return;
+    }
+    _ask(
+      MzCommitEditIntent(
+        widget.cell,
+        _draftInput,
+        MzCellEditEndReason.focusLeft,
+        picked: _isPicked,
+      ),
+    );
+  }
+
+  @override
+  void _onOutsideTapUp(Offset position) {
+    if (_hitsDataRow(context, position)) return;
+    if (_ownsDraft && widget.commitOnFocusLoss) {
+      return _commitOutsideTap(position, _draftInput, picked: _isPicked);
+    }
+    if (!_inTable(context, position)) _unfocusOutside();
+  }
+
+  @override
+  void dispose() {
+    _watchedText?.removeListener(_onTextControllerChanged);
+    _previewText?.dispose();
+    _focus.removeListener(_focusChanged);
+    super.dispose();
+  }
+
+  Map<ShortcutActivator, Intent> _shortcuts() {
+    if (_ownsDraft && _draft.entering) return _enteringKeys;
+    if (widget.kind == MzCellEditorKind.checkbox ||
+        widget.kind == MzCellEditorKind.choice) {
+      return _sidewaysKeys;
+    }
+    return _editingKeys;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _syncWatchedText();
+    final owns = _ownsDraft;
+    final look = widget.editorStyle == null ? null : _look();
+    var child = widget.builder(context, _controller);
+    if (look != null) {
+      final text = _activeTextController?.text;
+      child = _mzBoxedEditor(
+        context,
+        kind: widget.kind,
+        look: look,
+        focused: _hasFocus,
+        error: owns && _draft.error != null,
+        empty: text != null && text.isEmpty,
+        child: child,
+      );
+    }
+    if (widget.handleNavigationKeys) {
+      child = Shortcuts(
+        includeSemantics: false,
+        shortcuts: _shortcuts(),
+        child: child,
+      );
+    }
+    if (widget.showErrorPopover) {
+      child = _MzErrorFrame(
+        draft: _draft,
+        cell: widget.cell,
+        showBorder: look?.errorBorder == null,
+        child: child,
+      );
+    }
+    if (owns) {
+      child = TapRegion(onTapOutside: _watchOutsideTap, child: child);
+    }
+    return child;
   }
 }

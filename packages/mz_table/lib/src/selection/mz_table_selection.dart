@@ -1108,6 +1108,7 @@ mixin MzCellRangePress {
       column,
       extend: keys.isShiftPressed,
       add: keys.isControlPressed || keys.isMetaPressed,
+      tapCount: d.consecutiveTapCount,
     );
   }
 

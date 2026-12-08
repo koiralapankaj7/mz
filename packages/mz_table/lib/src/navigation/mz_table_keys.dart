@@ -96,6 +96,7 @@ class MzTableKeys extends StatefulWidget {
     this.sorting,
     this.rowSelection,
     this.focusOutline,
+    this.onDismissTip,
   });
 
   /// The table's columns.
@@ -109,6 +110,10 @@ class MzTableKeys extends StatefulWidget {
   /// (WCAG 2.4.7), or null: it paints inside the keys' box, which covers
   /// the visible part, so the box stays the overlay's own child.
   final Widget? focusOutline;
+
+  /// Dismisses any active or waiting hover tooltip immediately when an edit
+  /// starts or a cell is clicked to edit.
+  final VoidCallback? onDismissTip;
 
   /// The width the table's rows lay out at now; null before its first
   /// layout.
@@ -938,6 +943,7 @@ class MzTableKeysState extends State<MzTableKeys>
     bool extend = false,
     bool add = false,
     bool edit = true,
+    int tapCount = 1,
   }) {
     if (row < 0 || row >= widget.delegate.rowCount) return;
     final targetKey = widget.delegate.rowKey(row);
@@ -976,17 +982,25 @@ class MzTableKeysState extends State<MzTableKeys>
     // a row edit, a press on another cell of the row goes on editing
     // there.
     final focused = cursorAt();
+    final trigger = widget.editing?.trigger ?? MzEditTrigger.focusedTap;
+    final triggerAllows = switch (trigger) {
+      MzEditTrigger.tap => true,
+      MzEditTrigger.doubleTap => tapCount >= 2,
+      MzEditTrigger.manual => false,
+      MzEditTrigger.focusedTap =>
+        _keysOff ||
+            (open == null &&
+                focused != null &&
+                focused.$1 == target &&
+                (_rowFocus || widget.leaves[focused.$2].id == column)),
+    };
     final edits =
         edit &&
         widget.editing != null &&
         !extend &&
         !add &&
-        (_keysOff ||
-            keepsRowEdit ||
-            (open == null &&
-                focused != null &&
-                focused.$1 == target &&
-                (_rowFocus || widget.leaves[focused.$2].id == column)));
+        (keepsRowEdit || triggerAllows);
+    if (edits) widget.onDismissTip?.call();
     // A press on a cell takes the keyboard focus to the table, as a
     // spreadsheet's cell does (from a filter box or a field elsewhere
     // too): the keys and the clipboard then act on the table.

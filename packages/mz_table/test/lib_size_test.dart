@@ -49,7 +49,8 @@ const _gates = <String, (List<String>, int)>{
   // column loses its editor.
   // +21: 0.3.0 MzSliverTable/MzTableScope cell saving ticker wiring &
   // savingScanRange.
-  'table': (['table'], 2487),
+  // +10: 0.3.0 dismissTip / onTipPopoverHover delegation & MzTableKeys wiring.
+  'table': (['table'], 2497),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -60,7 +61,9 @@ const _gates = <String, (List<String>, int)>{
   // MzTreeGuideHoverState, and guide hover/cursor routing.
   // +30: 0.2.1 canonical mzResolvedTreeIndent, precomputed hover span, and
   // MzTreeNode connectsToPrevious/connectsToNext thread topology.
-  'rows': (['rows'], 4553),
+  // +4: 0.3.0 interactive tooltip exit grace & timer cleanup in
+  // MzRowGestureBuilder.
+  'rows': (['rows'], 4557),
   // +51: RTL glyph mirroring, multiline centered sticky band paint, active-edit
   // fill-handle suppression, spanRows autoHeight skip, disabled hitsDataRow,
   // MzTipSlot strip state; -18: Dart 3.13 private named initializing formals;
@@ -88,7 +91,9 @@ const _gates = <String, (List<String>, int)>{
   // +178: 0.3.0 zero-widget cell saving painters (line/shimmer/spinner/dot +
   // custom savingPainter), RTL & reduced-motion fallback, repaint-only diff,
   // and saving semantics hint.
-  'rendering': (['rendering'], 7691),
+  // +58: 0.3.0 editableCellStyle canvas paint, hover repaint, cursorOver &
+  // MzTableNodeBuilder tooltip dismissal hooks.
+  'rendering': (['rendering'], 7749),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -113,11 +118,14 @@ const _gates = <String, (List<String>, int)>{
   // +13: break row spans at leading/trailing pinned row boundaries.
   // +124: 0.3.0 MzCellMarks.isSavingAt & zero-cost shared saving ticker
   // controller lifecycle in MzCellMarksFlash (incl. deactivate/activate guard).
-  'cells': (['cells'], 980),
+  // +316: 0.3.0 interactive MzCellTooltips/MzCellTooltipDetails popover hover
+  // bridge + auto saving status & MzCellStyle.inputField factory.
+  'cells': (['cells'], 1296),
   // +41: _groupMove & leaveDetail merged-cell navigation, focusAfterRows &
   // group pastEnd, pressRow/pressCell row-mode commits, ancestry _cellControls.
   // +10: single-click checkbox toggle in row edit + MzRowEditors.all.
-  'navigation': (['navigation'], 2088),
+  // +11: 0.3.0 MzEditTrigger routing & tooltip dismissal on edit tap.
+  'navigation': (['navigation'], 2099),
   // +78: merged-cell/pending-aware copy/paste, rangesSelectable Ctrl+A/paste,
   // fill-drag cancel, rows()-mode editing clicks; +2: formatter wrap.
   // +36: live fillPreview ValueNotifier & Escape-cancel drag guard.
@@ -125,7 +133,8 @@ const _gates = <String, (List<String>, int)>{
   // intersection, lower-half fill-handle hit-testing.
   // +21: fill-drag silent cancel & loaded-scope disabled/clamped select-all.
   // +16: clampFillDragTo on partial rowCount shrink.
-  'selection + clipboard': (['selection', 'clipboard'], 2496),
+  // +1: 0.3.0 forward consecutiveTapCount to pressCell for MzEditTrigger.
+  'selection + clipboard': (['selection', 'clipboard'], 2497),
   // +165: non-text editor validation error frame & outside-tap/focus-loss
   // commits, row-mode Enter+Tab commit, date sideways nav, disabled-fill guard;
   // +36: detachable _MzTextInputClient proxy & non-GlobalKey _requestKeyboard.
@@ -140,7 +149,9 @@ const _gates = <String, (List<String>, int)>{
   // +6: _MzErrorFrameState.didUpdateWidget portal sync on controller swap.
   // +81: 0.3.0 MzCellSavingStyle/MzCellSavingPainter/MzEnterMove, saving
   // propagation in MzRowEdits, and tabToEditable/enterMove keyboard entry.
-  'editing': (['editing'], 3475),
+  // +312: 0.3.0 headless MzCellEditorHost/MzCellEditorController, MzEditTrigger,
+  // selectAllOnEdit, and MzEditDraft custom-value tracking.
+  'editing': (['editing'], 3787),
   // +6: filter-row ArrowDown focusCell reveal & ArrowLeft/Right showOnScreen;
   // +2: formatter wrap.
   // +16: date range filter text formatting & min/max clearing.
@@ -182,7 +193,8 @@ const _gates = <String, (List<String>, int)>{
   // +8: clamp MzTableTokens/Radii/Motion.lerp against negative overshoot.
   // +89: 0.3.0 MzTableCellThemeData saving theme properties (copyWith/merge/
   // lerp/equality/diagnostics) & MzTableLocalizations.savingCell.
-  'theme + localizations': (['theme', 'localizations'], 3128),
+  // +40: 0.3.0 MzTableCellThemeData editableCellStyle & editableCellInset.
+  'theme + localizations': (['theme', 'localizations'], 3168),
   // +20: Material filterInput slot wiring, RTL hint alignment, active
   // column-panel primary icon highlight, dimmed disabled pager icons.
   // +33: narrow-column clipping on set/boolean filter inputs & vertical
@@ -266,7 +278,10 @@ const _knownOver = <String, (String, int)>{};
 // table-owned zombie-editor clear) (+11).
 // 2026-12-08: 0.3.0 non-blocking customizable cell saving visual system &
 // fast 10-key spreadsheet keyboard entry (tabToEditable/enterMove) (+493).
-const _libCap = 44405;
+// 2026-12-08: 0.3.0 PR #40 headless MzCellEditorHost/Controller, MzEditTrigger
+// & selectAllOnEdit, interactive MzCellTooltips + saving status, and
+// canvas-painted editableCellStyle/MzCellStyle.inputField (+752).
+const _libCap = 45157;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

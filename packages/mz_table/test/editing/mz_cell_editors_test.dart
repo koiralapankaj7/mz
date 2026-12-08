@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show Checkbox, MaterialApp, Scaffold;
+    show Checkbox, MaterialApp, Scaffold, TextField;
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/mz_text_cache.dart';
@@ -1666,5 +1666,456 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    group('MzCellEditorHost (0.3.0)', () {
+      testWidgets(
+        'wraps a custom TextField with auto-focus, text sync, Tab/Shift+Tab/ '
+        'Arrow/F2/Escape navigation, explicit commit, and validation popover',
+        (tester) async {
+          final ctrl = MzTableController();
+          addTearDown(ctrl.dispose);
+          final updates = <String>[];
+          final commits = <(int, Object, Object?, MzCellEditEndReason)>[];
+          MzCellEditorController? latest;
+          var rejectBad = true;
+          var showErrorPopover = true;
+
+          Widget buildHost(
+            BuildContext context,
+            MzTableVicinity cell,
+            MzEditDraft draft,
+          ) => MzCellEditorHost(
+            cell: cell,
+            draft: draft,
+            editorStyle: MzCellEditorStyle.outlined(),
+            showErrorPopover: showErrorPopover,
+            builder: (context, editor) {
+              latest = editor;
+              return TextField(
+                focusNode: editor.focusNode,
+                controller: editor.textController,
+                onSubmitted: (_) => editor.commit(),
+              );
+            },
+          );
+
+          late StateSetter rebuild;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) {
+                    rebuild = setState;
+                    return SizedBox(
+                      width: 480,
+                      height: 300,
+                      child: MzTable.builder(
+                        rowCount: 3,
+                        rowKey: (i) => i,
+                        controller: ctrl,
+                        navigation: const MzTableNavigation.cells(),
+                        editing: MzTableEditing(
+                          validate: (row, col, value) =>
+                              rejectBad && value == 'bad' ? 'Bad value' : null,
+                          onEdit: (e) {
+                            if (e is MzCellEditUpdate) {
+                              updates.add(e.text.text);
+                            } else if (e is MzCellEditEnd) {
+                              commits.add((
+                                e.row,
+                                e.columnId,
+                                e.value,
+                                e.reason,
+                              ));
+                            }
+                          },
+                        ),
+                        columns: [
+                          MzColumn(
+                            id: 'a',
+                            title: 'A',
+                            width: const MzColumnWidth.fixed(160),
+                            text: (i) => 'a$i',
+                            editor: buildHost,
+                          ),
+                          MzColumn(
+                            id: 'b',
+                            title: 'B',
+                            width: const MzColumnWidth.fixed(160),
+                            text: (i) => 'b$i',
+                            editor: buildHost,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+
+          // Open cell (0, 'a') via tap + F2.
+          await tapCell(tester, 0, 'a');
+          await sendKey(tester, LogicalKeyboardKey.f2);
+          expect(latest, isNotNull);
+          expect(latest!.ownsDraft, isTrue);
+          expect(latest!.entering, isFalse);
+          expect(
+            latest!.cell,
+            const MzTableVicinity(row: 0, column: 'a', rowKey: 0),
+          );
+          expect(latest!.draft, same(ctrl.draft));
+          expect(latest!.value, 'a0');
+          expect(latest!.errorText, isNull);
+          expect(latest!.validation, isNull);
+          expect(latest!.focusNode.hasFocus, isTrue);
+
+          // Programmatic setText updates textController and emits update.
+          latest!.setText('hello');
+          await tester.pump();
+          expect(latest!.textController!.text, 'hello');
+          expect(updates, contains('hello'));
+
+          // Tab commits and moves to (0, 'b').
+          await sendKey(tester, LogicalKeyboardKey.tab);
+          expect(commits.last, (0, 'a', 'hello', MzCellEditEndReason.tab));
+          expect(ctrl.cursor.value?.column, 'b');
+
+          // Enter validation failure: errorText & validation exposed + popover.
+          latest!.setText('bad');
+          await tester.pump();
+          latest!.commit();
+          await tester.pump();
+          expect(latest!.errorText, 'Bad value');
+          expect(latest!.validation?.message, 'Bad value');
+          expect(find.text('Bad value'), findsOneWidget);
+
+          // Hide error popover when showErrorPopover is false.
+          rebuild(() => showErrorPopover = false);
+          await tester.pump();
+          expect(find.text('Bad value'), findsNothing);
+
+          // Cancel via controller restores and exits edit.
+          latest!.cancel();
+          await tester.pump();
+          expect(commits.last.$4, MzCellEditEndReason.escape);
+          expect(ctrl.cursor.value?.active, isFalse);
+
+          // Explicit commit(value) including commit(null).
+          await sendKey(tester, LogicalKeyboardKey.f2);
+          latest!.commit('forced');
+          await tester.pump();
+          expect(commits.last, (0, 'b', 'forced', MzCellEditEndReason.enter));
+
+          await sendKey(tester, LogicalKeyboardKey.f2);
+          latest!.commit(null);
+          await tester.pump();
+          expect(commits.last, (0, 'b', null, MzCellEditEndReason.enter));
+
+          // Enter mode (typing) + F2 toggles Enter mode + ArrowDown commits.
+          await tapCell(tester, 0, 'a');
+          await sendKey(tester, LogicalKeyboardKey.f2);
+          expect(latest!.draft.entering, isFalse);
+          await sendKey(tester, LogicalKeyboardKey.f2);
+          expect(latest!.draft.entering, isTrue);
+          await sendKey(tester, LogicalKeyboardKey.arrowDown);
+          expect(commits.last.$4, MzCellEditEndReason.arrow);
+          expect(ctrl.cursor.value?.row, 1);
+          rejectBad = false;
+        },
+      );
+
+      testWidgets(
+        'custom non-text stepper uses setValue across Tab, outside tap, '
+        'commitOnFocusLoss, handleNavigationKeys, and MzRowEditors.all preview',
+        (tester) async {
+          final ctrl = MzTableController();
+          addTearDown(ctrl.dispose);
+          final commits = <(int, Object, Object?, MzCellEditEndReason)>[];
+          var commitOnFocusLoss = true;
+          var handleNavigationKeys = true;
+          var rowMode = false;
+          var keyHandlerHits = 0;
+          final controllers = <Object, MzCellEditorController>{};
+
+          Widget stepperEditor(
+            BuildContext context,
+            MzTableVicinity cell,
+            MzEditDraft draft,
+          ) => MzCellEditorHost(
+            cell: cell,
+            draft: draft,
+            kind: MzCellEditorKind.number,
+            commitOnFocusLoss: commitOnFocusLoss,
+            handleNavigationKeys: handleNavigationKeys,
+            builder: (context, editor) {
+              controllers[cell.column] = editor;
+              final current = (editor.value as num?) ?? 0;
+              return Focus(
+                focusNode: editor.focusNode,
+                onKeyEvent: (node, event) {
+                  if (!handleNavigationKeys &&
+                      event is KeyDownEvent &&
+                      event.logicalKey == LogicalKeyboardKey.escape) {
+                    keyHandlerHits++;
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('v:$current'),
+                    GestureDetector(
+                      key: ValueKey('inc-${cell.column}'),
+                      onTap: () => editor.setValue(current + 1),
+                      child: const Text('+'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+
+          late StateSetter rebuild;
+          final outsideFocus = FocusNode();
+          addTearDown(outsideFocus.dispose);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) {
+                    rebuild = setState;
+                    return Column(
+                      children: [
+                        Focus(
+                          focusNode: outsideFocus,
+                          child: const SizedBox(
+                            key: Key('outside-box'),
+                            width: 100,
+                            height: 30,
+                          ),
+                        ),
+                        Expanded(
+                          child: SizedBox(
+                            width: 480,
+                            child: MzTable.builder(
+                              rowCount: 2,
+                              rowKey: (i) => i,
+                              controller: ctrl,
+                              navigation: const MzTableNavigation.cells(),
+                              editing: MzTableEditing(
+                                mode: rowMode
+                                    ? MzEditMode.row
+                                    : MzEditMode.cell,
+                                rowEditors: rowMode
+                                    ? MzRowEditors.all
+                                    : MzRowEditors.active,
+                                onEdit: (e) {
+                                  if (e is MzCellEditEnd) {
+                                    commits.add((
+                                      e.row,
+                                      e.columnId,
+                                      e.value,
+                                      e.reason,
+                                    ));
+                                  }
+                                },
+                              ),
+                              columns: [
+                                MzColumn(
+                                  id: 'qty',
+                                  title: 'Qty',
+                                  width: const MzColumnWidth.fixed(160),
+                                  value: (i) => (i + 1) * 10,
+                                  editor: stepperEditor,
+                                ),
+                                MzColumn(
+                                  id: 'max',
+                                  title: 'Max',
+                                  width: const MzColumnWidth.fixed(160),
+                                  value: (i) => (i + 1) * 100,
+                                  editor: stepperEditor,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+
+          // Open (0, 'qty'), tap '+' -> setValue(11), then Tab commits 11!
+          await tapCell(tester, 0, 'qty');
+          await sendKey(tester, LogicalKeyboardKey.f2);
+          await tester.tap(find.byKey(const ValueKey('inc-qty')));
+          await tester.pump();
+          expect(controllers['qty']!.value, 11);
+          await sendKey(tester, LogicalKeyboardKey.tab);
+          expect(commits.last, (0, 'qty', 11, MzCellEditEndReason.tab));
+
+          // Now on (0, 'max'): tap '+' -> 101, then focus leaves -> commits!
+          await tester.tap(find.byKey(const ValueKey('inc-max')));
+          await tester.pump();
+          outsideFocus.requestFocus();
+          await tester.pump();
+          expect(commits.last, (0, 'max', 101, MzCellEditEndReason.focusLeft));
+
+          // commitOnFocusLoss: false keeps edit open on focus loss & outside
+          // tap.
+          rebuild(() => commitOnFocusLoss = false);
+          await tester.pump();
+          await tapCell(tester, 0, 'qty');
+          await sendKey(tester, LogicalKeyboardKey.f2);
+          final beforeCount = commits.length;
+          outsideFocus.requestFocus();
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('outside-box')));
+          await tester.pump();
+          expect(commits.length, beforeCount);
+          expect(ctrl.cursor.value?.active, isTrue);
+
+          // With commitOnFocusLoss: true, outside tap commits the custom value!
+          rebuild(() => commitOnFocusLoss = true);
+          await tester.pump();
+          controllers['qty']!.setValue(42);
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('outside-box')));
+          await tester.pump();
+          expect(commits.last, (0, 'qty', 42, MzCellEditEndReason.focusLeft));
+
+          // handleNavigationKeys: false lets child intercept Escape.
+          rebuild(() {
+            commitOnFocusLoss = true;
+            handleNavigationKeys = false;
+          });
+          await tester.pump();
+          await tapCell(tester, 0, 'qty');
+          await sendKey(tester, LogicalKeyboardKey.f2);
+          await sendKey(tester, LogicalKeyboardKey.escape);
+          expect(keyHandlerHits, 1);
+          expect(ctrl.cursor.value?.active, isTrue);
+          controllers['qty']!.cancel();
+          await tester.pump();
+
+          // MzRowEditors.all mounts inactive preview host on sibling 'max'.
+          rebuild(() {
+            handleNavigationKeys = true;
+            rowMode = true;
+          });
+          await tester.pump();
+          controllers.clear();
+          await tapCell(tester, 0, 'qty');
+          await sendKey(tester, LogicalKeyboardKey.f2);
+          expect(controllers['qty']!.ownsDraft, isTrue);
+          expect(controllers['max']!.ownsDraft, isFalse);
+          expect(controllers['max']!.entering, isFalse);
+          expect(controllers['max']!.textController?.text, '100');
+          expect(controllers['max']!.errorText, isNull);
+          expect(controllers['max']!.validation, isNull);
+          expect(controllers['max']!.value, 100);
+          // Inactive preview controller methods are safe no-ops.
+          controllers['max']!.setText('ignored');
+          controllers['max']!.setValue(999);
+          controllers['max']!.commit();
+          controllers['max']!.cancel();
+          await tester.pump();
+
+          // Diagnostics coverage on MzCellEditorHost.
+          final host = MzCellEditorHost(
+            cell: const MzTableVicinity(row: 0, column: 'qty'),
+            draft: ctrl.draft,
+            kind: MzCellEditorKind.number,
+            editorStyle: MzCellEditorStyle.outlined(),
+            showErrorPopover: false,
+            commitOnFocusLoss: false,
+            handleNavigationKeys: false,
+            builder: (_, _) => const SizedBox.shrink(),
+          );
+          final desc = host.toStringDeep();
+          expect(desc, contains('cell'));
+          expect(desc, contains('number'));
+          expect(desc, contains('editorStyle'));
+          expect(desc, contains('no error popover'));
+          expect(desc, contains('no commit on focus loss'));
+          expect(desc, contains('no navigation keys'));
+        },
+      );
+
+      testWidgets(
+        'supports choice/checkbox sideways shortcuts and reparenting activate()',
+        (tester) async {
+          final ctrl = MzTableController();
+          addTearDown(ctrl.dispose);
+          final hostKey = GlobalKey();
+          var reparent = false;
+          late StateSetter rebuild;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) {
+                    rebuild = setState;
+                    return SizedBox(
+                      width: 320,
+                      height: 200,
+                      child: MzTable.builder(
+                        rowCount: 2,
+                        rowKey: (i) => i,
+                        controller: ctrl,
+                        navigation: const MzTableNavigation.cells(),
+                        editing: MzTableEditing(onEdit: (_) {}),
+                        columns: [
+                          MzColumn(
+                            id: 'role',
+                            title: 'Role',
+                            width: const MzColumnWidth.fixed(160),
+                            text: (i) => 'r$i',
+                            editor: (context, cell, draft) {
+                              final host = MzCellEditorHost(
+                                key: hostKey,
+                                cell: cell,
+                                draft: draft,
+                                kind: MzCellEditorKind.choice,
+                                builder: (context, editor) => Focus(
+                                  focusNode: editor.focusNode,
+                                  child: Text('${editor.value}'),
+                                ),
+                              );
+                              return reparent
+                                  ? SizedBox(child: host)
+                                  : Padding(
+                                      padding: EdgeInsets.zero,
+                                      child: host,
+                                    );
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+
+          await tapCell(tester, 0, 'role');
+          await sendKey(tester, LogicalKeyboardKey.f2);
+          expect(ctrl.cursor.value?.active, isTrue);
+          // Reparenting the GlobalKey triggers deactivate() -> activate().
+          rebuild(() => reparent = true);
+          await tester.pump();
+          expect(ctrl.cursor.value?.active, isTrue);
+          await sendKey(tester, LogicalKeyboardKey.escape);
+          expect(ctrl.cursor.value?.active, isFalse);
+        },
+      );
+    });
   });
 }

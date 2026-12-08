@@ -192,7 +192,9 @@ mixin MzTableEditActions on State<MzTableKeys> {
   /// What the open editor commits from the table's side (a press
   /// elsewhere, Tab): the draft's text, else its value.
   @protected
-  Object? get draftInput => draft.text?.text ?? draft.value;
+  Object? get draftInput => draft.text == null || draft.hasCustomValue
+      ? draft.value
+      : draft.text!.text;
 
   Map<Object, Object?>? _pendingOf(int row) =>
       _editing?.pending[MzTableEditScope.identityOf(
@@ -234,6 +236,11 @@ mixin MzTableEditActions on State<MzTableKeys> {
         ..text!.selection = TextSelection.collapsed(offset: typed.length)
         // Begun by typing: Enter mode, as a spreadsheet's.
         ..entering = true;
+    } else if (texts && (_editing?.selectAllOnEdit ?? false)) {
+      draft.text!.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: draft.text!.text.length,
+      );
     }
   }
 
@@ -283,6 +290,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     bool moved = false,
   }) {
     if (!editsAt(row, column)) return false;
+    widget.onDismissTip?.call();
     final rows = widget.delegate;
     final pointer = MzScreenPointer.at(rows, row);
     final at = widget.leaves.indexWhere((c) => c.id == column);
@@ -799,7 +807,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
       open,
       draftInput,
       reason,
-      picked: draft.text == null,
+      picked: draft.text == null || draft.hasCustomValue,
       focusTable: target == null,
       close: target == null || entering,
       endsRow:

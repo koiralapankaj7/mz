@@ -50,7 +50,8 @@ export 'src/cells/mz_cell_marks.dart'
     show MzCellBar, MzCellIcon, MzCellMarks, MzTextMark;
 export 'src/cells/mz_cell_style.dart'
     show MzCellPaints, MzCellSemantics, MzCellStyle, MzCellStyleBuilder;
-export 'src/cells/mz_cell_tooltips.dart' show MzCellTooltips;
+export 'src/cells/mz_cell_tooltips.dart'
+    show MzCellTooltipBuilder, MzCellTooltipDetails, MzCellTooltips;
 export 'src/clipboard/mz_table_clipboard.dart'
     show MzCellClear, MzCellCut, MzCellPaste, MzTableClipboard, mzFillRange;
 export 'src/columns/mz_column.dart'
@@ -137,6 +138,9 @@ export 'src/editing/mz_cell_editors.dart'
         MzCellCheckboxEditor,
         MzCellChoiceEditor,
         MzCellDateEditor,
+        MzCellEditorController,
+        MzCellEditorHost,
+        MzCellEditorHostBuilder,
         MzCellEditorKind,
         MzCellTextEditor;
 export 'src/editing/mz_deferred_editor.dart'
@@ -155,6 +159,7 @@ export 'src/editing/mz_table_editing.dart'
         MzEditDraft,
         MzEditMode,
         MzEditRedo,
+        MzEditTrigger,
         MzEditUndo,
         MzEnterMove,
         MzRowEditEnd,

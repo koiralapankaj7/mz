@@ -101,6 +101,44 @@ class MzCellStyle with Diagnosticable {
     alignment: alignment,
   );
 
+  /// An input-field resting and hover style for editable cells
+  /// ([MzTableCellThemeData.editableCellStyle]): paints an inset box with
+  /// optional [fillColor] / [hoverFillColor], [borderColor] /
+  /// [hoverBorderColor] (at [borderWidth]), [borderRadius], and mouse
+  /// [cursor] (defaults to [SystemMouseCursors.text]).
+  factory MzCellStyle.inputField({
+    Color? fillColor,
+    Color? hoverFillColor,
+    Color? borderColor,
+    Color? hoverBorderColor,
+    BorderRadius? borderRadius,
+    double borderWidth = 1,
+    MouseCursor? cursor = SystemMouseCursors.text,
+  }) => MzCellStyle(
+    background: fillColor == null && hoverFillColor == null
+        ? null
+        : WidgetStateProperty<Color?>.fromMap({
+            if (hoverFillColor != null) WidgetState.hovered: hoverFillColor,
+            WidgetState.any: fillColor,
+          }),
+    border: borderColor == null && hoverBorderColor == null
+        ? null
+        : WidgetStateProperty<BoxBorder?>.fromMap({
+            if (hoverBorderColor != null)
+              WidgetState.hovered: Border.all(
+                color: hoverBorderColor,
+                width: borderWidth,
+              ),
+            if (borderColor != null)
+              WidgetState.any: Border.all(
+                color: borderColor,
+                width: borderWidth,
+              ),
+          }),
+    borderRadius: borderRadius,
+    cursor: mzAllStates(cursor),
+  );
+
   /// Fill of the whole cell, under its content. Ignored where [gradient]
   /// is set.
   final WidgetStateProperty<Color?>? background;

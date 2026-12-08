@@ -3,7 +3,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1206,6 +1206,187 @@ void main() {
         cursor: WidgetStatePropertyAll(SystemMouseCursors.click),
       );
       expect(a1.hashCode, isA<int>());
+    });
+
+    group('MzCellStyle.inputField & editableCellStyle (0.3.0)', () {
+      test(
+        'inputField resolves resting/hover fill, border, radius and cursor',
+        () {
+          final empty = MzCellStyle.inputField();
+          expect(empty.background, isNull);
+          expect(empty.border, isNull);
+          expect(
+            empty.cursor?.resolve(MzTableStates.none),
+            SystemMouseCursors.text,
+          );
+          expect(MzCellStyle.inputField().cursor, isNotNull);
+          expect(MzCellStyle.inputField(cursor: null).cursor, isNull);
+
+          final styled = MzCellStyle.inputField(
+            fillColor: _grey,
+            hoverFillColor: _green,
+            borderColor: _red,
+            hoverBorderColor: _blue,
+            borderRadius: _radius,
+            borderWidth: 2,
+          );
+          expect(styled.paints, isTrue);
+          expect(styled.followsHover, isTrue);
+          expect(styled.borderRadius, _radius);
+          expect(styled.background?.resolve(MzTableStates.none), _grey);
+          expect(
+            styled.background?.resolve(_in([WidgetState.hovered])),
+            _green,
+          );
+          expect(
+            (styled.border?.resolve(MzTableStates.none) as Border?)?.top,
+            const BorderSide(color: _red, width: 2),
+          );
+          expect(
+            (styled.border?.resolve(
+              _in([WidgetState.hovered]),
+            ) as Border?)?.top,
+            const BorderSide(color: _blue, width: 2),
+          );
+        },
+      );
+
+      testWidgets(
+        'paints editableCellStyle on enabled editable cells only, updates on '
+        'hover with text cursor, hides while editing, and paints gradient',
+        (tester) async {
+          final ctrl = MzTableController();
+          addTearDown(ctrl.dispose);
+          MzCellStyle? editStyle = MzCellStyle.inputField(
+            fillColor: _grey,
+            hoverFillColor: _green,
+            borderColor: _black,
+            hoverBorderColor: _blue,
+            borderRadius: _radius,
+          );
+          late StateSetter rebuild;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 360,
+                  height: 200,
+                  child: StatefulBuilder(
+                    builder: (context, setState) {
+                      rebuild = setState;
+                      return MzTableTheme(
+                        data: MzTableThemeData(
+                          dataRowHeight: 40,
+                          cellTheme: MzTableCellThemeData(
+                            editableCellStyle: editStyle,
+                            editableCellInset: const EdgeInsets.all(3),
+                          ),
+                        ),
+                        child: MzTable.builder(
+                          rowCount: 2,
+                          rowKey: (i) => i,
+                          controller: ctrl,
+                          navigation: const MzTableNavigation.cells(),
+                          editing: MzTableEditing(onEdit: (_) {}),
+                          columns: [
+                            MzColumn(
+                              id: 'edit',
+                              title: 'Edit',
+                              width: const MzColumnWidth.fixed(100),
+                              text: (i) => 'e$i',
+                              editor: (_, _, _) => const SizedBox.expand(),
+                            ),
+                            MzColumn(
+                              id: 'ro',
+                              title: 'RO',
+                              width: const MzColumnWidth.fixed(100),
+                              text: (i) => 'r$i',
+                            ),
+                            MzColumn(
+                              id: 'dis',
+                              title: 'Dis',
+                              width: const MzColumnWidth.fixed(100),
+                              text: (i) => 'd$i',
+                              enabledOf: (_) => false,
+                              editor: textEditor,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          // At rest: editable cell paints _grey rrect; read-only & disabled do
+          // not.
+          final row0 = dataRow(0);
+          expect(
+            row0,
+            paints
+              ..rrect(color: _grey)
+              ..drrect(color: _black),
+          );
+
+          // Hover editable cell: repaints with hover fill/border + text cursor.
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          addTearDown(mouse.removePointer);
+          await mouse.addPointer(location: cellCenterOf(tester, 0, 'edit'));
+          await tester.pump();
+          expect(
+            RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+            SystemMouseCursors.text,
+          );
+          expect(
+            row0,
+            paints
+              ..rrect(color: _green)
+              ..drrect(color: _blue),
+          );
+
+          // Moving to read-only cell on the same row repaints back to rest and
+          // drops text cursor.
+          await mouse.moveTo(cellCenterOf(tester, 0, 'ro'));
+          await tester.pump();
+          expect(
+            RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+            isNot(SystemMouseCursors.text),
+          );
+          expect(row0, paints..rrect(color: _grey));
+
+          // Gradient branch on editableCellStyle paints cleanly.
+          rebuild(() {
+            editStyle = const MzCellStyle(
+              gradient: LinearGradient(colors: [_red, _blue]),
+            );
+          });
+          await tester.pump();
+          expect(row0, paints..rect());
+
+          // Opening editor on (0, 'edit') hides the resting affordance.
+          rebuild(() {
+            editStyle = MzCellStyle.inputField(fillColor: _grey);
+          });
+          await tester.pump();
+          ctrl.cursor.value = const MzCellPosition(
+            row: 0,
+            rowKey: 0,
+            column: 'edit',
+            active: true,
+          );
+          await tester.pump();
+          await tester.pump();
+          expect(row0, isNot(paints..rect(color: _grey)));
+          ctrl.endEdit(cancel: true);
+          await tester.pump();
+        },
+      );
     });
   });
 }
