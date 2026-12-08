@@ -1862,6 +1862,78 @@ void main() {
         externalRepaint.value++;
         await tester.pump();
         expect(tester.takeException(), isNull);
+
+        // 8. Shrink rows with active pinned headers AND attach treeGuides with
+        // alwaysGlowWhen on the same frame rows shrink (guards stale pinned &
+        // mounted indices in _hasConditionalGlowTarget against RangeError).
+        var pinnedRows = _buildNestedSections(topGroups: 2, subGroupsPerTop: 1);
+        var pinnedVer = 0;
+        var attachGuides = true;
+        final pinnedScroll = ScrollController();
+        addTearDown(pinnedScroll.dispose);
+        late StateSetter setPinnedState;
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setPinnedState = setState;
+              return _appShell(
+                surfaceSize: const Size(480, 320),
+                child: CustomScrollView(
+                  controller: pinnedScroll,
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: pinnedRows.length,
+                      dataVersion: pinnedVer,
+                      itemKindBuilder: (i) => pinnedRows[i].kind,
+                      treeInfoBuilder: (i) => pinnedRows[i].treeInfo,
+                      treeGuides: attachGuides
+                          ? MzTreeGuides.solid(
+                              indent: 20,
+                              highlight: MzTreeGuideHighlight(
+                                duration: const Duration(milliseconds: 200),
+                                alwaysGlowWhen: (_, _) => false,
+                              ),
+                            )
+                          : null,
+                      itemBuilder: (_, i) => SizedBox(
+                        height: pinnedRows[i].extent,
+                        child: Text(pinnedRows[i].label),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+        // Scroll so Group 1's pinned header (idx >= 8) is active, then shrink
+        // to 3 rows -> stale pinned index >= count is skipped safely!
+        pinnedScroll.jumpTo(pinnedScroll.position.maxScrollExtent * 0.7);
+        await tester.pumpAndSettle();
+        setPinnedState(() {
+          pinnedRows = pinnedRows.take(3).toList();
+          pinnedVer++;
+        });
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Rebuild with full rows & treeGuides == null, then simultaneously
+        // attach treeGuides + shrink rows so mountedChildren holds stale
+        // indices >= count while _lastVisibleFirst == -1!
+        setPinnedState(() {
+          pinnedRows = _buildNestedSections(topGroups: 2, subGroupsPerTop: 1);
+          pinnedVer++;
+          attachGuides = false;
+        });
+        await tester.pumpAndSettle();
+        setPinnedState(() {
+          pinnedRows = pinnedRows.take(2).toList();
+          pinnedVer++;
+          attachGuides = true;
+        });
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
       },
     );
 
