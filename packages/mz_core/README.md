@@ -43,8 +43,8 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>⚙️ Priority &amp; Retry Event Queues</strong><br />
-      <code>EventManager</code> orchestrates async <code>BaseEvent</code> queues with priority ordering, concurrency limits, <code>RetryPolicy</code>, backpressure, batches (<code>BatchEvent</code>), and undo/redo (<code>UndoRedoManager</code>).
+      <strong>⚙️ Priority, Keyed &amp; Optimistic Event Queues</strong><br />
+      <code>EventManager</code> orchestrates sync/async <code>BaseEvent</code> &amp; <code>OptimisticEvent</code> queues with <code>Keyed</code> per-key concurrency (<code>queue</code>/<code>supersede</code>/<code>drop</code>), lazy <code>OperationTracker</code>, <code>RetryPolicy</code>, backpressure, batches (<code>BatchEvent</code>), and undo/redo (<code>UndoRedoManager</code>).
     </td>
     <td width="50%" valign="top">
       <strong>⏱️ Owner-Scoped &amp; Tagged Scheduling</strong><br />
@@ -69,7 +69,7 @@
 | --- | --- | --- |
 | **Controllers** | `Controller`, `ValueController`, `ValueState`, `Listenable`, `ValueListenable` | Lightweight reactive state & keyed notifications |
 | **Disposal** | `DisposalScope`, `ListenerSubscription`, `DisposalRegistration`, `DisposalException` | Deterministic teardown of controllers, timers & listeners |
-| **Events** | `EventManager`, `BaseEvent`, `EventToken`, `RetryPolicy`, `BatchEvent`, `UndoableEvent`, `UndoRedoManager`, `EventLogger` | Queued async workflows with retries, cancellation & undo |
+| **Events** | `EventManager`, `BaseEvent`, `OptimisticEvent`, `ExecutionMode` (`Sequential`, `Concurrent`, `Keyed`, `RateLimited`), `KeyConflictPolicy`, `OperationTracker`, `OperationStatus`, `OperationSnapshot`, `EventToken`, `RetryPolicy`, `BatchEvent`, `UndoableEvent`, `UndoRedoManager`, `EventLogger` | Queued, keyed & optimistic async workflows with retries, cancellation & undo |
 | **Undo History** | `UndoHistoryStore`, `HistoryEntry` | Standalone bounded async undo/redo stack |
 | **Scheduling** | `Debouncer`, `Throttler`, `scheduleEventTurn` | Rate-limiting search, scroll, save & resize handlers |
 | **Memoization** | `MemoizationCache`, `Memoizer` | Caching expensive sync/async lookups with TTL & deduplication |
@@ -86,7 +86,7 @@ Or add it to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  mz_core: ^2.0.0
+  mz_core: ^2.1.0
 ```
 
 ## Quick Start
@@ -150,6 +150,78 @@ Future<void> runEventExample() async {
     assert(result == 'Hello, Dart');
     assert(completed == 'Hello, Dart');
   } finally {
+    await manager.disposeAsync();
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><strong>⚡ Keyed concurrency, <code>OptimisticEvent</code> &amp; <code>OperationTracker</code></strong></summary>
+
+`ExecutionMode.keyed` runs distinct `BaseEvent.concurrencyKey` lanes in parallel while enforcing `KeyConflictPolicy` (`queue`, `supersede`, or `drop`) on the same key and letting keyless sync events (`concurrencyKey == null`) bypass in-flight keyed work with 0 Futures. `OptimisticEvent` applies local state synchronously at T=0ms, commits synchronously or asynchronously, and rolls back only on terminal non-superseded failure. `manager.operations` is allocated lazily and supports O(1) per-key listeners (`addKeyListener`) plus `retryKey`, `retryAllFailed`, `cancelKey`, and `dismissKey`.
+
+```dart
+import 'dart:async';
+import 'package:mz_core/mz_core.dart';
+
+class SaveCellEvent extends OptimisticEvent<void> {
+  SaveCellEvent(this.store, this.cellKey, this.nextValue, this.persist);
+
+  final Map<String, String> store;
+  final String cellKey;
+  final String nextValue;
+  final Future<String> Function(String value) persist;
+
+  @override
+  Object get concurrencyKey => cellKey;
+
+  @override
+  Object? applyOptimistic(EventManager<void> manager) {
+    final previous = store[cellKey];
+    store[cellKey] = nextValue;
+    return previous;
+  }
+
+  @override
+  FutureOr<Object?> commit(EventManager<void> manager) => persist(nextValue);
+
+  @override
+  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
+    store[cellKey] = snapshot! as String;
+  }
+}
+
+Future<void> runKeyedOptimisticExample() async {
+  final store = <String, String>{'A1': 'draft', 'B1': 'draft'};
+  final manager = EventManager<void>(
+    mode: const ExecutionMode.keyed(
+      maxConcurrency: 4,
+      defaultConflict: KeyConflictPolicy.supersede,
+    ),
+  );
+  final transitions = <OperationStatus>[];
+  void onA1() => transitions.add(manager.operations.statusOf('A1').status);
+  manager.operations.addKeyListener('A1', onA1);
+
+  try {
+    final saveA1 = manager.enqueue(
+      SaveCellEvent(store, 'A1', 'final', (v) async => v),
+    );
+    final saveB1 = manager.enqueue(
+      SaveCellEvent(store, 'B1', 'ready', (v) async => v),
+    );
+    // Optimistic writes are immediately visible before any await.
+    assert(store['A1'] == 'final' && store['B1'] == 'ready');
+
+    await Future.wait([
+      Future<Object?>.value(saveA1),
+      Future<Object?>.value(saveB1),
+    ]);
+    assert(manager.operations.statusOf('A1').status == OperationStatus.idle);
+  } finally {
+    manager.operations.removeKeyListener('A1', onA1);
     await manager.disposeAsync();
   }
 }
@@ -335,7 +407,7 @@ Future<void> configureNativeFileLogging(String path) async {
 | [**Getting Started**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/getting_started.md) | Installation, barrel selection, and step-by-step pure-Dart walkthroughs |
 | [**Core Concepts**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/core_concepts.md) | Architecture, ownership contracts, event lifecycles, keyed notifications, scheduling, memoization, and logging |
 | [**Troubleshooting**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/doc/troubleshooting.md) | Common pitfalls, lifecycle errors, backpressure, web/native splits, and diagnostics |
-| [**Runnable CLI Examples**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/example/README.md) | 17 standalone pure-Dart programs verifying every subsystem (`cd example && dart pub get && dart run bin/events_playground.dart`) |
+| [**Runnable CLI Examples**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/example/README.md) | 18 standalone pure-Dart programs verifying every subsystem (`cd example && dart pub get && dart run bin/keyed_optimistic_events.dart`) |
 
 ## Bundled AI Skills
 
@@ -344,7 +416,7 @@ Future<void> configureNativeFileLogging(String path) async {
 | Skill | Covers |
 | --- | --- |
 | [**`mz-core`**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/skills/mz-core/SKILL.md) | Controllers, keyed/payload notifications, disposal scopes, scheduling, memoization, structured logging, `logging_io.dart`, and extensions |
-| [**`mz-core-events`**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/skills/mz-core-events/SKILL.md) | `EventManager`, `BaseEvent`, tokens, retries, execution modes, batches, `EventLogger`, and undo/redo history |
+| [**`mz-core-events`**](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_core/skills/mz-core-events/SKILL.md) | `EventManager`, `BaseEvent`, `OptimisticEvent`, `Keyed` concurrency, `OperationTracker`, tokens, retries, batches, `EventLogger`, and undo/redo history |
 
 ```sh
 dart pub global activate skills

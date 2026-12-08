@@ -119,6 +119,82 @@ class _OrdersTableState extends State<OrdersTable> {
   );
 }
 
+// README, Custom input fields, edit triggers, saving & interactive tooltips.
+Widget editablePeopleTable({
+  required Map<Object, Set<Object>> savingCells,
+  required ValueChanged<MzCellEditEvent> handleEdit,
+  required void Function(Object? rowKey, Object columnId) retrySave,
+}) => MzTableTheme.merge(
+  data: MzTableThemeData(
+    cellTheme: MzTableCellThemeData(
+      editableCellStyle: MzCellStyle.inputField(
+        borderColor: const Color(0xFFCBD5E1),
+        hoverBorderColor: const Color(0xFF2563EB),
+        borderRadius: const BorderRadius.all(Radius.circular(6)),
+      ),
+      editableCellInset: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+    ),
+  ),
+  child: MzTable.builder(
+    rowCount: people.length,
+    rowKey: (row) => people[row].id,
+    columns: [
+      MzColumn(
+        id: 'name',
+        title: 'Name',
+        text: (row) => people[row].name,
+        editor: (context, cell, draft) => MzCellEditorHost(
+          cell: cell,
+          draft: draft,
+          builder: (context, editor) => TextField(
+            focusNode: editor.focusNode,
+            controller: editor.textController,
+            onSubmitted: (_) => editor.commit(),
+            decoration: const InputDecoration(isDense: true),
+          ),
+        ),
+      ),
+    ],
+    editing: MzTableEditing(
+      trigger: MzEditTrigger.tap,
+      selectAllOnEdit: true,
+      tabToEditable: true,
+      enterMove: MzEnterMove.down,
+      saving: savingCells,
+      savingStyle: MzCellSavingStyle.line,
+      onEdit: handleEdit,
+    ),
+    tooltips: MzCellTooltips(
+      interactive: true,
+      waitDuration: const Duration(milliseconds: 120),
+      builder: (context, details) {
+        if (!details.isSaving && details.validation == null) return null;
+        return DecoratedBox(
+          decoration: const BoxDecoration(color: Color(0xFF1E293B)),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  details.isSaving ? 'Saving…' : details.validation!.message,
+                ),
+                GestureDetector(
+                  onTap: () {
+                    retrySave(details.rowKey, details.columnId);
+                    details.dismiss();
+                  },
+                  child: const Text(' Retry'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  ),
+);
+
 List<String> _lines(String text) => [
   for (final line in text.split('\n'))
     if (line.trim().isNotEmpty) line.trim(),
@@ -192,7 +268,7 @@ void main() {
       ).allMatches(readme))
         m[1]!,
     ];
-    expect(snippets, hasLength(4));
+    expect(snippets, hasLength(5));
     final source = _lines(File('test/readme_test.dart').readAsStringSync());
     for (final snippet in snippets) {
       expect(_holds(source, _lines(snippet)), isTrue, reason: snippet);
@@ -218,6 +294,19 @@ void main() {
     expect(state._sort.single.columnId, 'customer');
     // The app sorted its orders: Acme before Initech.
     expect([for (final o in state._shown) o.customer], ['Acme', 'Initech']);
+
+    await tester.pumpWidget(
+      host(
+        editablePeopleTable(
+          savingCells: const {
+            1: {'name'},
+          },
+          handleEdit: (_) {},
+          retrySave: (_, _) {},
+        ),
+      ),
+    );
+    expect(find.semantics.byLabel('Carol'), findsOne);
 
     semantics.dispose();
   });

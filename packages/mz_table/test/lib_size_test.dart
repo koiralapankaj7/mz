@@ -120,7 +120,8 @@ const _gates = <String, (List<String>, int)>{
   // controller lifecycle in MzCellMarksFlash (incl. deactivate/activate guard).
   // +316: 0.3.0 interactive MzCellTooltips/MzCellTooltipDetails popover hover
   // bridge + auto saving status & MzCellStyle.inputField factory.
-  'cells': (['cells'], 1296),
+  // +16: 0.3.0 MzCellStyle.inputField underlined/disabled/padding/textStyle.
+  'cells': (['cells'], 1312),
   // +41: _groupMove & leaveDetail merged-cell navigation, focusAfterRows &
   // group pastEnd, pressRow/pressCell row-mode commits, ancestry _cellControls.
   // +10: single-click checkbox toggle in row edit + MzRowEditors.all.
@@ -151,7 +152,9 @@ const _gates = <String, (List<String>, int)>{
   // propagation in MzRowEdits, and tabToEditable/enterMove keyboard entry.
   // +312: 0.3.0 headless MzCellEditorHost/MzCellEditorController, MzEditTrigger,
   // selectAllOnEdit, and MzEditDraft custom-value tracking.
-  'editing': (['editing'], 3787),
+  // +9: 0.3.0 native TextSelectionGestureDetectorBuilder pointer selection on
+  // MzCellTextEditor.
+  'editing': (['editing'], 3796),
   // +6: filter-row ArrowDown focusCell reveal & ArrowLeft/Right showOnScreen;
   // +2: formatter wrap.
   // +16: date range filter text formatting & min/max clearing.
@@ -208,7 +211,8 @@ const _gates = <String, (List<String>, int)>{
   // +41: 0.2.1 standard flutter/material.dart token adapters
   // (mzTableTokensFromMaterial / mzTableColorsFromColorScheme /
   // mzTableTypographyFromTextTheme) wired in MzMaterialTableTheme.
-  'material': (['material'], 1973),
+  // +75: 0.3.0 mzCellStyleFromInputDecoration adapter.
+  'material': (['material'], 2048),
 };
 
 /// Groups over their gate today, each with the decision it waits on and
@@ -281,7 +285,10 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-08: 0.3.0 PR #40 headless MzCellEditorHost/Controller, MzEditTrigger
 // & selectAllOnEdit, interactive MzCellTooltips + saving status, and
 // canvas-painted editableCellStyle/MzCellStyle.inputField (+752).
-const _libCap = 45157;
+// 2026-12-08: 0.3.0 PR #41 MzCellTextEditor native pointer selection,
+// MzCellStyle.inputField underlined/disabled/padding/textStyle, and
+// mzCellStyleFromInputDecoration (+99).
+const _libCap = 45256;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

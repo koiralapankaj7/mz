@@ -989,6 +989,182 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    group('mzCellStyleFromInputDecoration (0.3.0)', () {
+      testWidgets(
+        'converts OutlineInputBorder, UnderlineInputBorder, InputBorder.none, '
+        'fill/hover/disabled states, and theme defaults to Canvas MzCellStyle',
+        (tester) async {
+          late MzCellStyle defaultStyle;
+          late MzCellStyle outlineStyle;
+          late MzCellStyle underlineFilledStyle;
+          late MzCellStyle noneHoverOnlyStyle;
+          late MzCellStyle themeDefaultFillStyle;
+
+          const fillCol = Color(0xFFF1F5F9);
+          const disabledFill = Color(0xFFE2E8F0);
+          const hoverCol = Color(0x14000000);
+          const borderCol = Color(0xFF94A3B8);
+          const focusedCol = Color(0xFF2563EB);
+          const disabledCol = Color(0xFFCBD5E1);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(
+                inputDecorationTheme: const InputDecorationTheme(
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                ),
+              ),
+              home: Builder(
+                builder: (context) {
+                  defaultStyle = mzCellStyleFromInputDecoration(context);
+                  outlineStyle = mzCellStyleFromInputDecoration(
+                    context,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: WidgetStateColor.resolveWith(
+                        (states) => states.contains(WidgetState.disabled)
+                            ? disabledFill
+                            : fillCol,
+                      ),
+                      hoverColor: hoverCol,
+                      enabledBorder: const OutlineInputBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                        borderSide: BorderSide(color: borderCol),
+                      ),
+                      focusedBorder: const OutlineInputBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                        borderSide: BorderSide(color: focusedCol, width: 2),
+                      ),
+                      disabledBorder: const OutlineInputBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                        borderSide: BorderSide(color: disabledCol),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                  );
+                  underlineFilledStyle = mzCellStyleFromInputDecoration(
+                    context,
+                    decoration: const InputDecoration(
+                      filled: true,
+                      border: UnderlineInputBorder(borderSide: BorderSide.none),
+                    ),
+                  );
+                  noneHoverOnlyStyle = mzCellStyleFromInputDecoration(
+                    context,
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      hoverColor: hoverCol,
+                    ),
+                  );
+                  themeDefaultFillStyle = mzCellStyleFromInputDecoration(
+                    context,
+                    decoration: const InputDecoration(border: InputBorder.none),
+                  );
+                  return MzTableTheme.merge(
+                    data: MzTableThemeData(
+                      cellTheme: MzTableCellThemeData(
+                        editableCellStyle: outlineStyle,
+                      ),
+                    ),
+                    child: MzTable.builder(
+                      rowCount: 2,
+                      rowKey: (i) => i,
+                      editing: MzTableEditing(onEdit: (_) {}),
+                      columns: [
+                        MzColumn(
+                          id: 'name',
+                          title: 'Name',
+                          text: (i) => 'Row $i',
+                          editor: (context, cell, draft) =>
+                              MzCellTextEditor(cell: cell, draft: draft),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+
+          // 1. Default decoration inherits UnderlineInputBorder & padding.
+          expect(defaultStyle.border!.resolve(const {}), isA<Border>());
+          expect(
+            (defaultStyle.border!.resolve(const {})! as Border).top,
+            BorderSide.none,
+          );
+          expect(
+            defaultStyle.padding,
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          );
+          expect(
+            defaultStyle.cursor!.resolve(const {}),
+            SystemMouseCursors.text,
+          );
+
+          // 2. OutlineInputBorder maps radius, enabled/focused/hover/disabled
+          //    borders, WidgetStateColor fill, alpha-blended hover, padding.
+          expect(
+            outlineStyle.borderRadius,
+            const BorderRadius.all(Radius.circular(8)),
+          );
+          expect(outlineStyle.background!.resolve(const {}), fillCol);
+          expect(
+            outlineStyle.background!.resolve({WidgetState.disabled}),
+            disabledFill,
+          );
+          expect(
+            outlineStyle.background!.resolve({WidgetState.hovered}),
+            Color.alphaBlend(hoverCol, fillCol),
+          );
+          expect(
+            outlineStyle.border!.resolve(const {}),
+            Border.all(color: borderCol),
+          );
+          expect(
+            outlineStyle.border!.resolve({WidgetState.focused}),
+            Border.all(color: focusedCol, width: 2),
+          );
+          expect(
+            outlineStyle.border!.resolve({WidgetState.hovered}),
+            Border.all(color: focusedCol, width: 2),
+          );
+          expect(
+            outlineStyle.border!.resolve({WidgetState.disabled}),
+            Border.all(color: disabledCol),
+          );
+          expect(
+            outlineStyle.padding,
+            const EdgeInsets.symmetric(horizontal: 6),
+          );
+
+          // 3. Filled UnderlineInputBorder with BorderSide.none falls back to
+          //    theme outline color and surfaceContainerHighest fill.
+          expect(underlineFilledStyle.background!.resolve(const {}), isNotNull);
+          expect(underlineFilledStyle.borderRadius, isNotNull);
+          final underlineBorder =
+              underlineFilledStyle.border!.resolve(const {})! as Border;
+          expect(underlineBorder.bottom, isNot(BorderSide.none));
+          expect(underlineBorder.top, BorderSide.none);
+
+          // 4. InputBorder.none produces null border & null radius; standalone
+          //    hoverColor still maps into background.
+          expect(noneHoverOnlyStyle.border, isNull);
+          expect(noneHoverOnlyStyle.borderRadius, isNull);
+          expect(
+            noneHoverOnlyStyle.background!.resolve({WidgetState.hovered}),
+            hoverCol,
+          );
+          expect(themeDefaultFillStyle.border, isNull);
+          expect(themeDefaultFillStyle.background, isNull);
+        },
+      );
+    });
   });
 }
 

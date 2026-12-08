@@ -1,10 +1,10 @@
 # API Cheatsheet (`package:mz_table`)
 
-Complete symbol-by-symbol reference for all **331 exported top-level symbols**
+Complete symbol-by-symbol reference for all **332 exported top-level symbols**
 across all three public barrels of `package:mz_table`:
 
-- `package:mz_table/mz_table.dart` — **321 symbols** (core table engine, features, columns, pinning, theming, tokens, and re-exported `mz_slivers` types)
-- `package:mz_table/material.dart` — **6 symbols** (Material theme bridge, slots, context menu, and pager)
+- `package:mz_table/mz_table.dart` — **318 symbols** (core table engine, features, columns, pinning, theming, tokens, and re-exported `mz_slivers` types)
+- `package:mz_table/material.dart` — **10 symbols** (Material theme bridge, slots, `InputDecoration` style adapter, context menu, and pager)
 - `package:mz_table/extension.dart` — **4 symbols** (low-level text cache, foreground positioning, and cursor-row lookup)
 
 Topic guides:
@@ -732,7 +732,7 @@ Topic guides:
   - Constructors: `MzCellSemantics({bool? enabled, bool? selected, bool? focused, Map<CustomSemanticsAction, void Function()>? actions})`
   - Properties: `Map<CustomSemanticsAction, void Function()>? get actions`, `bool? get enabled`, `bool? get focused`, `bool? get selected`
 - **`MzCellStyle`** (`class MzCellStyle with Diagnosticable`)
-  - Constructors: `MzCellStyle({WidgetStateProperty<Color?>? background, Gradient? gradient, WidgetStateProperty<BoxBorder?>? border, BorderRadius? borderRadius, WidgetStateProperty<TextStyle?>? textStyle, WidgetStateProperty<MouseCursor?>? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle.from({Color? background, Color? hoveredBackground, Color? focusedBackground, Color? selectedBackground, Color? disabledBackground, Gradient? gradient, BoxBorder? border, BoxBorder? focusedBorder, BorderRadius? borderRadius, TextStyle? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle.inputField({Color? fillColor, Color? hoverFillColor, Color? borderColor, Color? hoverBorderColor, BorderRadius? borderRadius, double borderWidth = 1, MouseCursor? cursor = SystemMouseCursors.text})`
+  - Constructors: `MzCellStyle({WidgetStateProperty<Color?>? background, Gradient? gradient, WidgetStateProperty<BoxBorder?>? border, BorderRadius? borderRadius, WidgetStateProperty<TextStyle?>? textStyle, WidgetStateProperty<MouseCursor?>? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle.from({Color? background, Color? hoveredBackground, Color? focusedBackground, Color? selectedBackground, Color? disabledBackground, Gradient? gradient, BoxBorder? border, BoxBorder? focusedBorder, BorderRadius? borderRadius, TextStyle? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle.inputField({Color? fillColor, Color? hoverFillColor, Color? disabledFillColor, Color? borderColor, Color? hoverBorderColor, Color? disabledBorderColor, BorderRadius? borderRadius, double borderWidth = 1, bool underlined = false, EdgeInsetsGeometry? padding, TextStyle? textStyle, MouseCursor? cursor = SystemMouseCursors.text})`
   - Properties: `AlignmentGeometry? get alignment`, `BorderRadius? get borderRadius`, `EdgeInsetsGeometry? get padding`, `Gradient? get gradient`, `WidgetStateProperty<BoxBorder?>? get border`, `WidgetStateProperty<Color?>? get background`, `WidgetStateProperty<MouseCursor?>? get cursor`, `WidgetStateProperty<TextStyle?>? get textStyle`
   - Methods: `MzCellStyle copyWith({WidgetStateProperty<Color?>? background, Gradient? gradient, WidgetStateProperty<BoxBorder?>? border, BorderRadius? borderRadius, WidgetStateProperty<TextStyle?>? textStyle, WidgetStateProperty<MouseCursor?>? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})`; `MzCellStyle merge(MzCellStyle? other)`; `MzCellStyle? lerp(MzCellStyle? a, MzCellStyle? b, double t)`
 - **`MzCellStyleBuilder`** (`typedef`): `typedef MzCellStyleBuilder = MzCellStyle? Function(MzColumn)`
@@ -901,9 +901,10 @@ Topic guides:
 
 ---
 
-## Material Defaults (`package:mz_table/material.dart`) (9)
+## Material Defaults (`package:mz_table/material.dart`) (10)
 
 - **`MzCellEditorDecorationBuilder`** (`typedef`): `typedef MzCellEditorDecorationBuilder = InputDecoration Function(BuildContext, MzCellEditorKind, InputDecoration)`
+- **`mzCellStyleFromInputDecoration`** (`MzCellStyle mzCellStyleFromInputDecoration(BuildContext context, {InputDecoration? decoration})`)
 - **`mzTableColorsFromColorScheme`** (`MzTableColors mzTableColorsFromColorScheme(ColorScheme scheme, {Color? success, Color? warning})`)
 - **`mzTableTokensFromMaterial`** (`MzTableTokens mzTableTokensFromMaterial(ThemeData theme)`)
 - **`mzTableTypographyFromTextTheme`** (`MzTableTypography mzTableTypographyFromTextTheme(TextTheme theme)`)

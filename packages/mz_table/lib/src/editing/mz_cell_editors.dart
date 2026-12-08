@@ -173,7 +173,18 @@ class MzCellTextEditor extends StatefulWidget {
 }
 
 class _MzCellTextEditorState extends State<MzCellTextEditor>
-    with _MzDraftEditorMixin<MzCellTextEditor> {
+    with _MzDraftEditorMixin<MzCellTextEditor>
+    implements TextSelectionGestureDetectorBuilderDelegate {
+  @override
+  final GlobalKey<EditableTextState> editableTextKey =
+      GlobalKey<EditableTextState>();
+
+  @override
+  bool get forcePressEnabled => false;
+
+  @override
+  bool get selectionEnabled => _ownsDraft;
+
   bool _wasEmpty = true;
 
   /// The text a row's other editor shows (`MzRowEditors.all`): its cell's
@@ -297,15 +308,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
 
   void _requestKeyboard() {
     _focus.requestFocus();
-    void visit(Element e) {
-      if (e case StatefulElement(state: final EditableTextState s)) {
-        s.requestKeyboard();
-      } else {
-        e.visitChildren(visit);
-      }
-    }
-
-    if (mounted) (context as Element).visitChildren(visit);
+    editableTextKey.currentState?.requestKeyboard();
   }
 
   void _changed(String _) {
@@ -346,11 +349,12 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
           onTap: owns ? _requestKeyboard : null,
           onFocus: owns ? _requestKeyboard : null,
           child: EditableText(
+            key: editableTextKey,
             controller: controller,
             focusNode: _focus,
             autofillHints: null,
             readOnly: !owns,
-            rendererIgnoresPointer: !owns,
+            rendererIgnoresPointer: true,
             selectAllOnFocus: false,
             style: style,
             textScaler: mzFieldTextScalerOf(context),
@@ -380,28 +384,35 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
         child: field,
       );
     }
+    var boxed = _mzBoxedEditor(
+      context,
+      kind: widget.kind,
+      look: look,
+      focused: owns && _focus.hasFocus,
+      error: error != null,
+      empty: controller.text.isEmpty,
+      plain: (c) => Padding(
+        padding:
+            scope.theme.cellStyle?.padding ??
+            const EdgeInsets.symmetric(horizontal: 8),
+        child: Align(alignment: AlignmentDirectional.centerStart, child: c),
+      ),
+      wrap: (c) => Align(alignment: AlignmentDirectional.centerStart, child: c),
+      child: field,
+    );
+    if (owns) {
+      boxed = TextSelectionGestureDetectorBuilder(delegate: this)
+          .buildGestureDetector(
+            behavior: HitTestBehavior.translucent,
+            child: boxed,
+          );
+    }
     return _MzErrorFrame(
       draft: draft,
       cell: widget.cell,
       showBorder: look?.errorBorder == null,
       liveLabel: true,
-      child: _mzBoxedEditor(
-        context,
-        kind: widget.kind,
-        look: look,
-        focused: owns && _focus.hasFocus,
-        error: error != null,
-        empty: controller.text.isEmpty,
-        plain: (c) => Padding(
-          padding:
-              scope.theme.cellStyle?.padding ??
-              const EdgeInsets.symmetric(horizontal: 8),
-          child: Align(alignment: AlignmentDirectional.centerStart, child: c),
-        ),
-        wrap: (c) =>
-            Align(alignment: AlignmentDirectional.centerStart, child: c),
-        child: field,
-      ),
+      child: boxed,
     );
   }
 }

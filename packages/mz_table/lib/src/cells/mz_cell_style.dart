@@ -101,43 +101,61 @@ class MzCellStyle with Diagnosticable {
     alignment: alignment,
   );
 
-  /// An input-field resting and hover style for editable cells
-  /// ([MzTableCellThemeData.editableCellStyle]): paints an inset box with
-  /// optional [fillColor] / [hoverFillColor], [borderColor] /
-  /// [hoverBorderColor] (at [borderWidth]), [borderRadius], and mouse
-  /// [cursor] (defaults to [SystemMouseCursors.text]).
+  /// An input-field resting, hover, and disabled style for editable cells
+  /// ([MzTableCellThemeData.editableCellStyle]): paints an inset outlined or
+  /// [underlined] box with optional [fillColor] / [hoverFillColor] /
+  /// [disabledFillColor], [borderColor] / [hoverBorderColor] /
+  /// [disabledBorderColor] (at [borderWidth]), [borderRadius], [padding],
+  /// [textStyle], and mouse [cursor] (defaults to [SystemMouseCursors.text]).
   factory MzCellStyle.inputField({
     Color? fillColor,
     Color? hoverFillColor,
+    Color? disabledFillColor,
     Color? borderColor,
     Color? hoverBorderColor,
+    Color? disabledBorderColor,
     BorderRadius? borderRadius,
     double borderWidth = 1,
+    bool underlined = false,
+    EdgeInsetsGeometry? padding,
+    TextStyle? textStyle,
     MouseCursor? cursor = SystemMouseCursors.text,
-  }) => MzCellStyle(
-    background: fillColor == null && hoverFillColor == null
-        ? null
-        : WidgetStateProperty<Color?>.fromMap({
-            if (hoverFillColor != null) WidgetState.hovered: hoverFillColor,
-            WidgetState.any: fillColor,
-          }),
-    border: borderColor == null && hoverBorderColor == null
-        ? null
-        : WidgetStateProperty<BoxBorder?>.fromMap({
-            if (hoverBorderColor != null)
-              WidgetState.hovered: Border.all(
-                color: hoverBorderColor,
-                width: borderWidth,
-              ),
-            if (borderColor != null)
-              WidgetState.any: Border.all(
-                color: borderColor,
-                width: borderWidth,
-              ),
-          }),
-    borderRadius: borderRadius,
-    cursor: mzAllStates(cursor),
-  );
+  }) {
+    BoxBorder makeBorder(Color color) {
+      final side = BorderSide(color: color, width: borderWidth);
+      return underlined ? Border(bottom: side) : Border.fromBorderSide(side);
+    }
+
+    return MzCellStyle(
+      background:
+          fillColor == null &&
+              hoverFillColor == null &&
+              disabledFillColor == null
+          ? null
+          : WidgetStateProperty<Color?>.fromMap({
+              if (disabledFillColor != null)
+                WidgetState.disabled: disabledFillColor,
+              if (hoverFillColor != null) WidgetState.hovered: hoverFillColor,
+              WidgetState.any: fillColor,
+            }),
+      border:
+          borderColor == null &&
+              hoverBorderColor == null &&
+              disabledBorderColor == null
+          ? null
+          : WidgetStateProperty<BoxBorder?>.fromMap({
+              if (disabledBorderColor != null)
+                WidgetState.disabled: makeBorder(disabledBorderColor),
+              if (hoverBorderColor != null)
+                WidgetState.hovered: makeBorder(hoverBorderColor),
+              if (borderColor != null) WidgetState.any: makeBorder(borderColor),
+            }),
+      borderRadius: borderRadius,
+      padding: padding,
+      textStyle: mzAllStates(textStyle),
+      cursor: mzAllStates(cursor),
+    );
+  }
 
   /// Fill of the whole cell, under its content. Ignored where [gradient]
   /// is set.

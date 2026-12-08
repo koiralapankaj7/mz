@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' as material show showDatePicker;
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/src/cells/mz_cell_style.dart';
 import 'package:mz_table/src/columns/mz_column_menu.dart';
 import 'package:mz_table/src/columns/mz_column_panel.dart';
 import 'package:mz_table/src/editing/mz_cell_editor_theme.dart';
@@ -779,6 +780,93 @@ class MzMaterialTableTheme extends StatelessWidget {
     final data = (merged ?? const MzTableThemeData()).copyWith(tokens: tokens);
     return MzTableTheme(data: data, child: result);
   }
+}
+
+/// Converts a Material [InputDecoration] (resolved over
+/// `Theme.of(context).inputDecorationTheme`) into a Canvas-painted
+/// [MzCellStyle] for `MzTableCellThemeData.editableCellStyle`.
+///
+/// Maps [OutlineInputBorder] (with its border radius and side),
+/// [UnderlineInputBorder] (bottom border side and top fill radius),
+/// [InputBorder.none], `enabledBorder` / `focusedBorder` / `disabledBorder`,
+/// `filled` / `fillColor`, `hoverColor`, `contentPadding`, and
+/// [SystemMouseCursors.text] with zero per-cell widgets until editing starts.
+MzCellStyle mzCellStyleFromInputDecoration(
+  BuildContext context, {
+  InputDecoration? decoration,
+}) {
+  final theme = Theme.of(context);
+  final effective = (decoration ?? const InputDecoration()).applyDefaults(
+    theme.inputDecorationTheme,
+  );
+  final filled = effective.filled ?? false;
+  final fill = filled
+      ? (WidgetStateProperty.resolveAs(
+              effective.fillColor,
+              const <WidgetState>{},
+            ) ??
+            theme.colorScheme.surfaceContainerHighest)
+      : null;
+  final disabledFill = filled
+      ? WidgetStateProperty.resolveAs(effective.fillColor, const <WidgetState>{
+          WidgetState.disabled,
+        })
+      : null;
+  final rawHover = WidgetStateProperty.resolveAs(
+    effective.hoverColor,
+    const <WidgetState>{WidgetState.hovered},
+  );
+  final hoverFill = fill != null
+      ? Color.alphaBlend(rawHover ?? theme.hoverColor, fill)
+      : rawHover;
+
+  BoxBorder? toBoxBorder(InputBorder border, Color fallbackColor) {
+    if (border == InputBorder.none) return null;
+    final side = border.borderSide == BorderSide.none
+        ? BorderSide(color: fallbackColor)
+        : border.borderSide;
+    return border is UnderlineInputBorder
+        ? Border(bottom: side)
+        : Border.fromBorderSide(side);
+  }
+
+  final enabledInput =
+      effective.enabledBorder ??
+      effective.border ??
+      const UnderlineInputBorder();
+  final enabledBox = toBoxBorder(enabledInput, theme.colorScheme.outline);
+  final focusedBox = effective.focusedBorder == null
+      ? null
+      : toBoxBorder(effective.focusedBorder!, theme.colorScheme.primary);
+  final disabledBox = effective.disabledBorder == null
+      ? null
+      : toBoxBorder(effective.disabledBorder!, theme.disabledColor);
+  final borderRadius = switch (enabledInput) {
+    OutlineInputBorder(:final borderRadius) => borderRadius,
+    UnderlineInputBorder(:final borderRadius) => borderRadius,
+    _ => null,
+  };
+
+  return MzCellStyle(
+    background: fill == null && hoverFill == null && disabledFill == null
+        ? null
+        : WidgetStateProperty<Color?>.fromMap({
+            if (disabledFill != null) WidgetState.disabled: disabledFill,
+            if (hoverFill != null) WidgetState.hovered: hoverFill,
+            WidgetState.any: fill,
+          }),
+    border: enabledBox == null && focusedBox == null && disabledBox == null
+        ? null
+        : WidgetStateProperty<BoxBorder?>.fromMap({
+            if (disabledBox != null) WidgetState.disabled: disabledBox,
+            if (focusedBox != null) WidgetState.focused: focusedBox,
+            if (focusedBox != null) WidgetState.hovered: focusedBox,
+            if (enabledBox != null) WidgetState.any: enabledBox,
+          }),
+    borderRadius: borderRadius,
+    padding: effective.contentPadding,
+    cursor: const WidgetStatePropertyAll<MouseCursor>(SystemMouseCursors.text),
+  );
 }
 
 class _MzClampedInterval extends Animatable<double> {

@@ -166,6 +166,29 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
     (default) for active-cell-only.
   - `MzEditMode.batch` — stage committed values in `pending` until the app saves
     or discards the batch.
+- **Edit triggers & 10-key spreadsheet flow**:
+  - `trigger: MzEditTrigger` selects the pointer gesture opening an editor:
+    `MzEditTrigger.focusedTap` (default — first tap focuses, second tap edits),
+    `MzEditTrigger.tap` (single click edits immediately),
+    `MzEditTrigger.doubleTap` (double-click to edit), or
+    `MzEditTrigger.manual` (keyboard/programmatic only).
+  - `selectAllOnEdit: true` selects existing text when a text editor opens so
+    typing immediately replaces the value.
+  - `tabToEditable: true` skips read-only/feature columns on `Tab` /
+    `Shift+Tab` during Enter-mode typing, and `enterMove: MzEnterMove`
+    (`stay` default, `down`, or `nextEditable`) moves focus after committing
+    with Enter.
+- **Async saving indicators**: pass active saving cells via
+  `MzTableEditing(saving: Map<Object, Set<Object>>)` (or `MzCellMarks.isSavingAt`
+  for repaint-only updates) and choose `savingStyle: MzCellSavingStyle`
+  (`line` default, `shimmer`, `spinner`, `dot`, or `none`) or a custom
+  `savingPainter: MzCellSavingPainter`. A single table-level ticker runs only
+  while cells are saving (0 active tickers when idle, `none`, or reduced
+  motion), and saving cells stay immediately re-editable.
+- **Custom input widgets**: wrap any caller-owned widget (such as a Material
+  `TextField` or stepper) in `MzCellEditorHost` (receiving
+  `MzCellEditorController`) inside `MzColumn.editor` or `editorFor` — see
+  companion skill `mz-table-customization` for a complete guide.
 - **Stable editor builders**: `MzTableEditing.editorFor` and `MzColumn.editor`
   are compared by identity — keep top-level functions or tear-offs stable so
   rebuilds do not unnecessarily remount open editors.

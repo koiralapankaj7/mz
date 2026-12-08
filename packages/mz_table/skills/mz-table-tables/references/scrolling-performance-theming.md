@@ -180,7 +180,12 @@ derived from `MzTableTokens` (via `MzTableThemeData.tokens`,
     `filterRowTheme`, `groupPanelTheme`.
   - Data row defaults: `rowDecoration` (no-state value is base; states paint
     over it), `stripeDecoration`, `rowTextStyle`, `cellStyle`.
-  - Component sub-themes: `cellTheme` (`MzTableCellThemeData`),
+  - Component sub-themes: `cellTheme` (`MzTableCellThemeData` — including
+    canvas-painted resting editable-cell styling via
+    `editableCellStyle: MzCellStyle.inputField(...)` and `editableCellInset`
+    with zero widgets until editing starts, plus async saving defaults
+    `savingColor`, `savingStyle`, `savingAlignment`, `savingThickness`,
+    `savingSize`, `savingPeriod`, `savingPainter`),
     `headerCellTheme` (`MzTableHeaderCellThemeData`), `toggleTheme`
     (`MzTableToggleThemeData` — including `guides`, `guideColor`,
     `guideHoverColor`, `guideActiveColor`, and `guideStrokeWidth`),
@@ -231,6 +236,12 @@ Import `package:mz_table/material.dart` in Material apps:
   `clipboard:`) and `details.rowActions` — do not duplicate Copy in
   `buttonItems`. On the default constructor, custom `buttonItems` callbacks
   must call `details.hide()` (`.popup` closes automatically).
+- **`mzCellStyleFromInputDecoration(context, decoration:)`**: converts any
+  Material `InputDecoration` (`OutlineInputBorder`, `UnderlineInputBorder`,
+  `InputBorder.none`, `enabledBorder` / `focusedBorder` / `disabledBorder`,
+  `filled` / `fillColor`, `hoverColor`, `contentPadding`), resolved over
+  `Theme.of(context).inputDecorationTheme`, into a Canvas-painted `MzCellStyle`
+  for `MzTableCellThemeData.editableCellStyle`.
 - **`MzTablePager`**: Material pagination bar (`page`, `pageSize`, `totalRows`,
   `onPageChanged`, `pageSizes`, `onPageSizeChanged`).
 

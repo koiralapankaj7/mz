@@ -16,6 +16,7 @@ export 'src/material/mz_material_table_slots.dart'
         MzMaterialTableSlots,
         MzMaterialTableTheme,
         MzTableThemeExtension,
+        mzCellStyleFromInputDecoration,
         mzTableColorsFromColorScheme,
         mzTableTokensFromMaterial,
         mzTableTypographyFromTextTheme;

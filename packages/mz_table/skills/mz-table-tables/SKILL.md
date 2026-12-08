@@ -34,12 +34,12 @@ Cupertino — import `package:mz_table/material.dart` for Material defaults
 | Sorting, filtering, value checklists | `MzTableSorting`, `MzTableFiltering`, `MzValueChecklist` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
 | Row, cell-range, or column selection + checkboxes | `MzTableSelection.rows` / `.cells` / `.columns`, `MzSelectedRows`, `MzCheckboxColumn`, `MzCellRangeController` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
 | Keyboard cursor, shortcuts & intents | `MzTableNavigation.rows` / `.cells`, `MzTableController`, `MzTableIntent` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
-| Inline cell/row/batch editing, validation, fill & clipboard | `MzTableEditing`, `MzEditDraft`, `MzValidation`, `MzTableClipboard`, `mzFillRange` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
+| Inline cell/row/batch editing, custom input host, saving visuals, triggers, validation, fill & clipboard | `MzTableEditing`, `MzEditTrigger`, `MzEnterMove`, `MzCellSavingStyle`, `MzCellEditorHost`, `MzEditDraft`, `MzValidation`, `MzTableClipboard`, `mzFillRange` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
 | Grouped rows, trees, row details, row reorder & swipe | `MzTableGrouping`, `MzTableTree`, `MzRowDetails`, `MzRowReordering`, `MzRowSwiping`, `MzTableGestures` | [`references/features-and-interaction.md`](references/features-and-interaction.md) |
 | Totals footer, status bar, pager & animated theme | `MzTableFooter`, `MzTableStatusBar`, `MzTableTheme`, `MzAnimatedTableTheme`, `MzMaterialTableTheme`, `MzTablePager` | [`references/scrolling-performance-theming.md`](references/scrolling-performance-theming.md) |
 | 120 FPS tuning for large tables or heavy widget cells | `dataVersion`, `itemExtent`, `mountOverFrames`, `MzTablePerformance(pacing: MzMountPacing(...))` | [`references/scrolling-performance-theming.md`](references/scrolling-performance-theming.md) |
-| Complete exported API (all 313 symbols across all 3 barrels) | Exact signatures & defaults | [`references/api-cheatsheet.md`](references/api-cheatsheet.md) |
-| Custom cell painters, cell marks, custom editors, custom rows/headers, `MzTableSlots`, or `extension.dart` | `MzCellPainter`, `MzCellMarks`, `MzCellEditorBuilder`, `MzTableRow.cells`, `MzTableSlots`, `MzTextCache`, `MzTableForeground` | Companion skill `mz-table-customization` |
+| Complete exported API (all 325 symbols across all 3 barrels) | Exact signatures & defaults | [`references/api-cheatsheet.md`](references/api-cheatsheet.md) |
+| Custom cell painters, cell marks, `MzCellEditorHost` / custom editors, interactive `MzCellTooltips`, `MzCellStyle.inputField`, custom rows/headers, `MzTableSlots`, or `extension.dart` | `MzCellPainter`, `MzCellMarks`, `MzCellEditorHost`, `MzCellTooltips`, `MzCellStyle.inputField`, `MzTableRow.cells`, `MzTableSlots`, `MzTextCache`, `MzTableForeground` | Companion skill `mz-table-customization` |
 
 ## 12 Golden Rules & Production Pitfalls ("Never Do This")
 

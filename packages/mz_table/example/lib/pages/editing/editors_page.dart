@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
@@ -20,6 +22,15 @@ class EditorsPage extends StatefulWidget {
 
 class _EditorsPageState extends State<EditorsPage> with EmployeeTableData {
   bool _cellNavigation = true;
+  MzEditTrigger _trigger = MzEditTrigger.focusedTap;
+  bool _selectAllOnEdit = false;
+  bool _tabToEditable = false;
+  MzEnterMove _enterMove = MzEnterMove.stay;
+  bool _inputFieldLook = false;
+  bool _useEditorHost = false;
+  String _savingStyleChoice = 'off';
+  final Map<Object, Set<Object>> _saving = {};
+  final List<Timer> _savingTimers = [];
   final _log = EventLog();
   final _current = ValueNotifier<Employee?>(null);
   Object? _lastColumn;
@@ -44,13 +55,14 @@ class _EditorsPageState extends State<EditorsPage> with EmployeeTableData {
     columns.bio(),
   ];
 
-  /// A text editor with an email keyboard.
+  /// A text editor with an email keyboard, or a caller-owned Material
+  /// [TextField] wrapped in [MzCellEditorHost] when [_useEditorHost] is on.
   MzColumn _email(EmployeeColumns columns) => columns.column(
     MzColumn(
       id: 'email',
       title: 'Email',
       width: columns.width('email', 230),
-      editor: _emailEditor,
+      editor: _useEditorHost ? _emailHostEditor : _emailEditor,
     ),
     text: (e) => e.email,
     validate: (e, value) =>
@@ -67,6 +79,30 @@ class _EditorsPageState extends State<EditorsPage> with EmployeeTableData {
     draft: draft,
     keyboardType: TextInputType.emailAddress,
   );
+
+  static Widget _emailHostBuilder(
+    BuildContext context,
+    MzCellEditorController editor,
+  ) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+    child: TextField(
+      focusNode: editor.focusNode,
+      controller: editor.textController,
+      keyboardType: TextInputType.emailAddress,
+      onSubmitted: (_) => editor.commit(),
+      decoration: const InputDecoration(
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        border: OutlineInputBorder(),
+      ),
+    ),
+  );
+
+  static Widget _emailHostEditor(
+    BuildContext context,
+    MzTableVicinity cell,
+    MzEditDraft draft,
+  ) => MzCellEditorHost(cell: cell, draft: draft, builder: _emailHostBuilder);
 
   /// A text editor that only accepts up to two digits.
   MzColumn _projects(EmployeeColumns columns) => columns.column(
@@ -146,10 +182,60 @@ class _EditorsPageState extends State<EditorsPage> with EmployeeTableData {
 
   @override
   void dispose() {
+    for (final timer in _savingTimers) {
+      timer.cancel();
+    }
+    _savingTimers.clear();
     controller.cursor.removeListener(_onCursor);
     _current.dispose();
     _log.dispose();
     super.dispose();
+  }
+
+  static void _customSavingPainter(
+    Canvas canvas,
+    Rect rect,
+    double progress,
+    Color color,
+    TextDirection textDirection,
+  ) {
+    final width = (rect.width * 0.35).clamp(12.0, 44.0);
+    final travel = rect.width - width;
+    final dx = rect.left + travel * (0.5 - 0.5 * (1 - 2 * progress).abs());
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(dx, rect.bottom - 3, width, 3),
+        const Radius.circular(1.5),
+      ),
+      Paint()..color = color,
+    );
+  }
+
+  MzCellSavingStyle? get _resolvedSavingStyle => switch (_savingStyleChoice) {
+    'line' => MzCellSavingStyle.line,
+    'shimmer' => MzCellSavingStyle.shimmer,
+    'spinner' => MzCellSavingStyle.spinner,
+    'dot' => MzCellSavingStyle.dot,
+    'custom' => MzCellSavingStyle.none,
+    _ => null,
+  };
+
+  void _simulateAsyncSave(Object rowKey, Object columnId) {
+    if (_savingStyleChoice == 'off') return;
+    setState(() {
+      (_saving[rowKey] ??= <Object>{}).add(columnId);
+    });
+    late final Timer timer;
+    timer = Timer(const Duration(milliseconds: 800), () {
+      _savingTimers.remove(timer);
+      if (!mounted) return;
+      setState(() {
+        final cols = _saving[rowKey];
+        cols?.remove(columnId);
+        if (cols != null && cols.isEmpty) _saving.remove(rowKey);
+      });
+    });
+    _savingTimers.add(timer);
   }
 
   void _edit(Object column) {
@@ -195,37 +281,53 @@ class _EditorsPageState extends State<EditorsPage> with EmployeeTableData {
         '(MzTableEditing.onEdit) and the data of the page writes it; the '
         'log shows each commit with its row index (the MzCellEditEnd '
         'onEdit reports, by row key).',
-    table: MzTable(
-      delegate: data.rows,
-      columns: data.columns,
-      columnHiding: columnHiding,
-      pinning: tablePinning,
-      controller: controller,
-      sorting: data.sorting,
-      columnResizing: columnResizing,
-      navigation: _cellNavigation
-          ? MzTableNavigation.cells(
-              onCellActivate: (event) => _log.add(
-                'MzCellActivate row ${event.row} / ${event.column} '
-                '(no editor)',
-              ),
-            )
-          : null,
-      // The data writes each value (onEdit); the page logs each commit
-      // with its row's index, found by the key the table reports.
-      editing: data.editing(
-        log: (event) {
-          if (event is MzCellEditEnd) _cancelled = event.cancelled;
-          if (event case MzCellEditEnd(cancelled: false)) {
-            final index = switch (event.rowKey) {
-              final key? => data.indexOfRowKey(key),
-              null => event.row,
-            };
-            _log.add(
-              'MzCellEditEnd row #$index ${event.columnId}: ${event.value}',
-            );
-          }
-        },
+    table: _wrapInputFieldTheme(
+      context,
+      MzTable(
+        delegate: data.rows,
+        columns: data.columns,
+        columnHiding: columnHiding,
+        pinning: tablePinning,
+        controller: controller,
+        sorting: data.sorting,
+        columnResizing: columnResizing,
+        navigation: _cellNavigation
+            ? MzTableNavigation.cells(
+                onCellActivate: (event) => _log.add(
+                  'MzCellActivate row ${event.row} / ${event.column} '
+                  '(no editor)',
+                ),
+              )
+            : null,
+        // The data writes each value (onEdit); the page logs each commit
+        // with its row's index, found by the key the table reports.
+        editing: data.editing(
+          trigger: _trigger,
+          selectAllOnEdit: _selectAllOnEdit,
+          tabToEditable: _tabToEditable,
+          enterMove: _enterMove,
+          saving: {
+            for (final MapEntry(:key, :value) in _saving.entries)
+              key: Set<Object>.of(value),
+          },
+          savingStyle: _resolvedSavingStyle,
+          savingPainter: _savingStyleChoice == 'custom'
+              ? _customSavingPainter
+              : null,
+          log: (event) {
+            if (event is MzCellEditEnd) _cancelled = event.cancelled;
+            if (event case MzCellEditEnd(cancelled: false)) {
+              final index = switch (event.rowKey) {
+                final key? => data.indexOfRowKey(key),
+                null => event.row,
+              };
+              _log.add(
+                'MzCellEditEnd row #$index ${event.columnId}: ${event.value}',
+              );
+              _simulateAsyncSave(event.rowId, event.columnId);
+            }
+          },
+        ),
       ),
     ),
     below: EventLogView(log: _log),
@@ -241,6 +343,70 @@ class _EditorsPageState extends State<EditorsPage> with EmployeeTableData {
                 'MzCellActivate (onCellActivate)',
             value: _cellNavigation,
             onChanged: (v) => setState(() => _cellNavigation = v),
+          ),
+          ChoiceControl<MzEditTrigger>(
+            label: 'Edit trigger',
+            help: 'MzTableEditing.trigger',
+            value: _trigger,
+            options: const {
+              MzEditTrigger.focusedTap: 'focusedTap (default)',
+              MzEditTrigger.tap: 'tap (single click)',
+              MzEditTrigger.doubleTap: 'doubleTap',
+              MzEditTrigger.manual: 'manual (F2 / Enter)',
+            },
+            onChanged: (v) => setState(() => _trigger = v),
+          ),
+          SwitchControl(
+            label: 'Select all on edit',
+            help: 'MzTableEditing.selectAllOnEdit',
+            value: _selectAllOnEdit,
+            onChanged: (v) => setState(() => _selectAllOnEdit = v),
+          ),
+          SwitchControl(
+            label: 'Tab to editable',
+            help: 'MzTableEditing.tabToEditable skips read-only columns',
+            value: _tabToEditable,
+            onChanged: (v) => setState(() => _tabToEditable = v),
+          ),
+          ChoiceControl<MzEnterMove>(
+            label: 'Enter moves focus',
+            help: 'MzTableEditing.enterMove',
+            value: _enterMove,
+            options: const {
+              MzEnterMove.stay: 'stay (default)',
+              MzEnterMove.down: 'down (10-key)',
+              MzEnterMove.nextEditable: 'nextEditable',
+            },
+            onChanged: (v) => setState(() => _enterMove = v),
+          ),
+          SwitchControl(
+            label: 'Input-field look',
+            help: 'MzCellStyle.inputField via editableCellStyle',
+            value: _inputFieldLook,
+            onChanged: (v) => setState(() => _inputFieldLook = v),
+          ),
+          SwitchControl(
+            label: 'Custom TextField (Email)',
+            help: 'MzCellEditorHost + MzCellEditorController',
+            value: _useEditorHost,
+            onChanged: (v) => setState(() {
+              _useEditorHost = v;
+              data.columns = buildColumns(columns);
+            }),
+          ),
+          ChoiceControl<String>(
+            label: 'Async saving visual',
+            help: 'MzCellSavingStyle / MzCellSavingPainter (800 ms on commit)',
+            value: _savingStyleChoice,
+            options: const {
+              'off': 'off',
+              'line': 'line',
+              'shimmer': 'shimmer',
+              'spinner': 'spinner',
+              'dot': 'dot',
+              'custom': 'custom painter',
+            },
+            onChanged: (v) => setState(() => _savingStyleChoice = v),
           ),
           ActionsControl(
             actions: {
@@ -283,4 +449,27 @@ class _EditorsPageState extends State<EditorsPage> with EmployeeTableData {
       ),
     ],
   );
+
+  Widget _wrapInputFieldTheme(BuildContext context, Widget child) {
+    if (!_inputFieldLook) return child;
+    final colors = MzTableTokens.of(context).colors;
+    return MzTableTheme.merge(
+      data: MzTableThemeData(
+        cellTheme: MzTableCellThemeData(
+          editableCellStyle: MzCellStyle.inputField(
+            fillColor: colors.surface,
+            hoverFillColor: colors.surfaceVariant,
+            borderColor: colors.outline,
+            hoverBorderColor: colors.primary,
+            borderRadius: const BorderRadius.all(Radius.circular(6)),
+          ),
+          editableCellInset: const EdgeInsets.symmetric(
+            horizontal: 4,
+            vertical: 3,
+          ),
+        ),
+      ),
+      child: child,
+    );
+  }
 }
