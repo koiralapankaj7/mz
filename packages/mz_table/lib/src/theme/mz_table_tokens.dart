@@ -270,9 +270,9 @@ class MzTableRadii {
   /// Interpolates between [a] and [b].
   factory MzTableRadii.lerp(MzTableRadii a, MzTableRadii b, double t) =>
       MzTableRadii(
-        small: lerpDouble(a.small, b.small, t)!,
-        medium: lerpDouble(a.medium, b.medium, t)!,
-        large: lerpDouble(a.large, b.large, t)!,
+        small: lerpDouble(a.small, b.small, t)!.clamp(0.0, double.infinity),
+        medium: lerpDouble(a.medium, b.medium, t)!.clamp(0.0, double.infinity),
+        large: lerpDouble(a.large, b.large, t)!.clamp(0.0, double.infinity),
       );
 
   /// Small elements (cells, chips, handles).
@@ -319,7 +319,11 @@ class MzTableMotion {
   /// at the midpoint.
   factory MzTableMotion.lerp(MzTableMotion a, MzTableMotion b, double t) {
     Duration d(Duration x, Duration y) => Duration(
-      microseconds: lerpDouble(x.inMicroseconds, y.inMicroseconds, t)!.round(),
+      microseconds: lerpDouble(
+        x.inMicroseconds,
+        y.inMicroseconds,
+        t,
+      )!.clamp(0.0, double.infinity).round(),
     );
     return MzTableMotion(
       short: d(a.short, b.short),
@@ -743,7 +747,11 @@ class MzTableTokens {
     return MzTableTokens(
       colors: MzTableColors.lerp(colors, other.colors, t),
       typography: MzTableTypography.lerp(typography, other.typography, t),
-      spacing: lerpDouble(spacing, other.spacing, t)!,
+      spacing: lerpDouble(
+        spacing,
+        other.spacing,
+        t,
+      )!.clamp(0.0, double.infinity),
       density: t < 0.5 ? density : other.density,
       radii: MzTableRadii.lerp(radii, other.radii, t),
       motion: MzTableMotion.lerp(motion, other.motion, t),
