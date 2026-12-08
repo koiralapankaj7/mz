@@ -471,7 +471,7 @@ final class MzRowCellPainter {
           border.paint(
             canvas(),
             box,
-            borderRadius: radius,
+            borderRadius: border.isUniform ? radius : null,
             textDirection: row.textDirection,
           );
         }

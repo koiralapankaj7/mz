@@ -1385,6 +1385,51 @@ void main() {
           expect(row0, isNot(paints..rect(color: _grey)));
           ctrl.endEdit(cancel: true);
           await tester.pump();
+
+          // Underlined inputField with disabled colors, padding, textStyle, and
+          // top-rounded fill paints cleanly without uniform-border assertion.
+          final underlined = MzCellStyle.inputField(
+            fillColor: _grey,
+            hoverFillColor: _green,
+            disabledFillColor: _red,
+            borderColor: _black,
+            hoverBorderColor: _blue,
+            disabledBorderColor: _red,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(4),
+              topRight: Radius.circular(4),
+            ),
+            borderWidth: 2,
+            underlined: true,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            textStyle: const TextStyle(fontSize: 13),
+          );
+          expect(underlined.background!.resolve({WidgetState.disabled}), _red);
+          expect(
+            underlined.border!.resolve(const {}),
+            const Border(bottom: BorderSide(width: 2)),
+          );
+          expect(
+            underlined.border!.resolve({WidgetState.hovered}),
+            const Border(bottom: BorderSide(color: _blue, width: 2)),
+          );
+          expect(
+            underlined.border!.resolve({WidgetState.disabled}),
+            const Border(bottom: BorderSide(color: _red, width: 2)),
+          );
+          expect(
+            underlined.padding,
+            const EdgeInsets.symmetric(horizontal: 10),
+          );
+          expect(
+            underlined.textStyle!.resolve(const {}),
+            const TextStyle(fontSize: 13),
+          );
+
+          rebuild(() => editStyle = underlined);
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(row0, paints..rrect(color: _grey));
         },
       );
     });

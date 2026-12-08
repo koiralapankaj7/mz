@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerScrollEvent;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -2112,6 +2113,149 @@ void main() {
           rebuild(() => reparent = true);
           await tester.pump();
           expect(ctrl.cursor.value?.active, isTrue);
+          await sendKey(tester, LogicalKeyboardKey.escape);
+          expect(ctrl.cursor.value?.active, isFalse);
+        },
+      );
+    });
+
+    group('MzCellTextEditor native pointer selection (0.3.0)', () {
+      testWidgets(
+        'supports click caret placement, drag select, double-click word/number '
+        'select, triple-click select all, and Shift+click extend',
+        (tester) async {
+          final ctrl = MzTableController();
+          addTearDown(ctrl.dispose);
+          final commits = <(Object, Object?)>[];
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: 560,
+                  height: 240,
+                  child: MzTable.builder(
+                    rowCount: 2,
+                    rowKey: (i) => i,
+                    controller: ctrl,
+                    navigation: const MzTableNavigation.cells(),
+                    editing: MzTableEditing(
+                      trigger: MzEditTrigger.tap,
+                      onEdit: (e) {
+                        if (e is MzCellEditEnd && !e.cancelled) {
+                          commits.add((e.columnId, e.value));
+                        }
+                      },
+                    ),
+                    columns: [
+                      MzColumn(
+                        id: 'text',
+                        title: 'Text',
+                        width: const MzColumnWidth.fixed(260),
+                        text: (i) => i == 0 ? 'hello world' : 'alpha beta',
+                        editor: (context, cell, draft) => MzCellTextEditor(
+                          cell: cell,
+                          draft: draft,
+                          editorStyle: MzCellEditorStyle.outlined(),
+                        ),
+                      ),
+                      MzColumn(
+                        id: 'num',
+                        title: 'Num',
+                        width: const MzColumnWidth.fixed(180),
+                        type: MzColumnType.number(
+                          value: (i) => i == 0 ? 12345 : 67890,
+                          editable: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          // 1. Open text cell ('hello world') via single click.
+          await tapCell(tester, 0, 'text');
+          expect(ctrl.cursor.value?.active, isTrue);
+          final textCtrl = ctrl.draft.text!;
+          expect(textCtrl.text, 'hello world');
+
+          final editableRect = tester.getRect(find.byType(EditableText));
+          final leftPos = Offset(
+            editableRect.left + 14,
+            editableRect.center.dy,
+          );
+          final rightPos = Offset(
+            editableRect.left + 96,
+            editableRect.center.dy,
+          );
+
+          // 2. Single-click places caret inside text.
+          await tester.tapAt(leftPos);
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(textCtrl.selection.isCollapsed, isTrue);
+          final caretOffset = textCtrl.selection.baseOffset;
+          expect(caretOffset, lessThan(textCtrl.text.length));
+
+          // 3. Shift+click extends selection from caret toward rightPos.
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.tapAt(rightPos);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(textCtrl.selection.isCollapsed, isFalse);
+          expect(textCtrl.selection.extentOffset, greaterThan(caretOffset));
+
+          // 4. Drag-to-select selects a substring across mouse drag.
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          addTearDown(mouse.removePointer);
+          await mouse.down(leftPos);
+          await tester.pump(const Duration(milliseconds: 50));
+          await mouse.moveTo(rightPos);
+          await tester.pump(const Duration(milliseconds: 50));
+          await mouse.up();
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(textCtrl.selection.isCollapsed, isFalse);
+          expect(
+            textCtrl.selection.textInside(textCtrl.text).isNotEmpty,
+            isTrue,
+          );
+
+          // 5. Double-click selects word 'hello' (0..5).
+          await tester.tapAt(leftPos);
+          await tester.pump(const Duration(milliseconds: 40));
+          await tester.tapAt(leftPos);
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(textCtrl.selection.textInside(textCtrl.text), 'hello');
+
+          // 6. Triple-click selects the entire line 'hello world'.
+          await tester.tapAt(leftPos);
+          await tester.pump(const Duration(milliseconds: 40));
+          await tester.tapAt(leftPos);
+          await tester.pump(const Duration(milliseconds: 40));
+          await tester.tapAt(leftPos);
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(textCtrl.selection.textInside(textCtrl.text), 'hello world');
+
+          // Commit via Enter (TextInputAction.done) still works cleanly.
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+          await tester.pump();
+          expect(commits.last, ('text', 'hello world'));
+
+          // 7. Double-click on numeric cell selects entire number '12345'.
+          await tapCell(tester, 0, 'num');
+          expect(ctrl.cursor.value?.active, isTrue);
+          final numCtrl = ctrl.draft.text!;
+          final numRect = tester.getRect(find.byType(EditableText));
+          final numPos = Offset(numRect.right - 20, numRect.center.dy);
+          await tester.tapAt(numPos);
+          await tester.pump(const Duration(milliseconds: 40));
+          await tester.tapAt(numPos);
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(numCtrl.selection.textInside(numCtrl.text), '12345');
+
           await sendKey(tester, LogicalKeyboardKey.escape);
           expect(ctrl.cursor.value?.active, isFalse);
         },

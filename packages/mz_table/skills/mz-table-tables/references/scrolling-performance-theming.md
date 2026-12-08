@@ -236,6 +236,12 @@ Import `package:mz_table/material.dart` in Material apps:
   `clipboard:`) and `details.rowActions` — do not duplicate Copy in
   `buttonItems`. On the default constructor, custom `buttonItems` callbacks
   must call `details.hide()` (`.popup` closes automatically).
+- **`mzCellStyleFromInputDecoration(context, decoration:)`**: converts any
+  Material `InputDecoration` (`OutlineInputBorder`, `UnderlineInputBorder`,
+  `InputBorder.none`, `enabledBorder` / `focusedBorder` / `disabledBorder`,
+  `filled` / `fillColor`, `hoverColor`, `contentPadding`), resolved over
+  `Theme.of(context).inputDecorationTheme`, into a Canvas-painted `MzCellStyle`
+  for `MzTableCellThemeData.editableCellStyle`.
 - **`MzTablePager`**: Material pagination bar (`page`, `pageSize`, `totalRows`,
   `onPageChanged`, `pageSizes`, `onPageSizeChanged`).
 

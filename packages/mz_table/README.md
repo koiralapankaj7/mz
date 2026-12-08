@@ -255,8 +255,8 @@ final nameColumn = MzColumn(
 <details>
 <summary><strong>✏️ Custom input fields (<code>MzCellEditorHost</code>), edit triggers, saving indicators &amp; interactive tooltips</strong></summary>
 
-- Host any custom input widget (such as a Material `TextField` or stepper) with full focus, `Enter`/`Tab`/`Escape`, outside-tap commit, and error-popover wiring via `MzCellEditorHost` and `MzCellEditorController`:
-- Paint editable cells as outlined input fields at rest with zero extra widgets using `MzCellStyle.inputField` on `MzTableCellThemeData.editableCellStyle` / `editableCellInset`.
+- Host any custom input widget (such as a Material `TextField` or stepper) with full focus, `Enter`/`Tab`/`Escape`, outside-tap commit, and error-popover wiring via `MzCellEditorHost` and `MzCellEditorController` (the built-in `MzCellTextEditor` also supports full click-caret, drag-select, double-click word/number, triple-click select-all, and Shift+click selection out of the box).
+- Paint editable cells as outlined or underlined input fields at rest with zero extra widgets using `MzCellStyle.inputField(...)` (or `mzCellStyleFromInputDecoration(context, decoration: ...)` from `package:mz_table/material.dart`) on `MzTableCellThemeData.editableCellStyle` / `editableCellInset`.
 - Configure single-click editing (`MzEditTrigger.tap`), `selectAllOnEdit`, 10-key navigation (`tabToEditable`, `MzEnterMove`), built-in or custom async saving indicators (`MzCellSavingStyle` / `MzCellSavingPainter`), and interactive hover popovers (`MzCellTooltips(interactive: true, builder:)` receiving `MzCellTooltipDetails`):
 
 ```dart

@@ -422,6 +422,7 @@ sample row count.
 - [x] `MzTableMaterialContextMenu`: basics/playground_page, i18n/localization_page, menus/context_menu_page (+3)
 - [x] `MzTablePager`: data_loading/pagination_page, i18n/accessibility_page, i18n/localization_page (+1)
 - [x] `MzTableThemeExtension`: theming/dark_mode_page
+- [ ] `mzCellStyleFromInputDecoration`: no page
 - [x] `mzTableColorsFromColorScheme`: theming/dark_mode_page
 - [x] `mzTableTokensFromMaterial`: shell/gallery_app, showcase/showcase_widgets, theming/dark_mode_page
 - [ ] `mzTableTypographyFromTextTheme`: no page

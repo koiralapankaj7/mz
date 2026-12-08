@@ -16,8 +16,11 @@
 * **Interactive customizable cell tooltips & automatic saving status (`MzCellTooltips`)**:
   - Added `MzCellTooltipDetails` and `MzCellTooltipBuilder` with `MzCellTooltips.builder`, `interactive`, and `exitDuration` so callers can render custom rich or interactive hover popovers (e.g. `[Retry]` / `[Revert]` actions on failed saves) with a hover bridge that keeps the popover alive while moving the pointer onto it and dismisses immediately on leave or edit start; zero cost when unused.
   - Automatically surfaced `MzTableLocalizations.savingCell` in cell tooltip messages and `MzCellTooltipDetails.isSaving` while a cell is saving.
-* **Themeable canvas-painted editable cell affordance**:
-  - Added `MzCellStyle.inputField(...)` and `MzTableCellThemeData.editableCellStyle` / `editableCellInset` (null by default, zero cost when unused) to paint resting and hovered input-field boxes and text cursors directly on canvas for enabled editable cells without mounting extra widgets.
+* **Native pointer text selection on `MzCellTextEditor`**:
+  - Implemented `TextSelectionGestureDetectorBuilderDelegate` in pure `package:flutter/widgets.dart` so the default `MzCellTextEditor` supports click-to-place-caret, drag-to-select, double-click word/number selection, triple-click select-all, and Shift+click selection extension out of the box.
+* **Themeable canvas-painted editable cell affordance & `InputDecoration` adapter**:
+  - Added `MzCellStyle.inputField(...)` (supporting outlined and `underlined` boxes, `fillColor` / `hoverFillColor` / `disabledFillColor`, `borderColor` / `hoverBorderColor` / `disabledBorderColor`, `borderRadius`, `padding`, `textStyle`, and `cursor`) and `MzTableCellThemeData.editableCellStyle` / `editableCellInset` (null by default, zero cost when unused) to paint resting and hovered input-field boxes directly on canvas for enabled editable cells without mounting extra widgets.
+  - Added `mzCellStyleFromInputDecoration(BuildContext context, {InputDecoration? decoration})` in `package:mz_table/material.dart` to convert any Material `InputDecoration` (`OutlineInputBorder`, `UnderlineInputBorder`, `InputBorder.none`, `enabledBorder` / `focusedBorder` / `disabledBorder`, `filled` / `fillColor`, `hoverColor`, `contentPadding`) resolved over `Theme.of(context).inputDecorationTheme` into a 120 FPS canvas `MzCellStyle`.
 
 ## 0.2.2
 
