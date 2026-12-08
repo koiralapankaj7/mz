@@ -260,7 +260,11 @@ final nameColumn = MzColumn(
 - Configure single-click editing (`MzEditTrigger.tap`), `selectAllOnEdit`, 10-key navigation (`tabToEditable`, `MzEnterMove`), built-in or custom async saving indicators (`MzCellSavingStyle` / `MzCellSavingPainter`), and interactive hover popovers (`MzCellTooltips(interactive: true, builder:)` receiving `MzCellTooltipDetails`):
 
 ```dart
-MzTableTheme.merge(
+Widget editablePeopleTable({
+  required Map<Object, Set<Object>> savingCells,
+  required ValueChanged<MzCellEditEvent> handleEdit,
+  required void Function(Object? rowKey, Object columnId) retrySave,
+}) => MzTableTheme.merge(
   data: MzTableThemeData(
     cellTheme: MzTableCellThemeData(
       editableCellStyle: MzCellStyle.inputField(
@@ -282,7 +286,7 @@ MzTableTheme.merge(
         editor: (context, cell, draft) => MzCellEditorHost(
           cell: cell,
           draft: draft,
-          builder: (context, MzCellEditorController editor) => TextField(
+          builder: (context, editor) => TextField(
             focusNode: editor.focusNode,
             controller: editor.textController,
             onSubmitted: (_) => editor.commit(),
@@ -303,7 +307,7 @@ MzTableTheme.merge(
     tooltips: MzCellTooltips(
       interactive: true,
       waitDuration: const Duration(milliseconds: 120),
-      builder: (context, MzCellTooltipDetails details) {
+      builder: (context, details) {
         if (!details.isSaving && details.validation == null) return null;
         return DecoratedBox(
           decoration: const BoxDecoration(color: Color(0xFF1E293B)),
@@ -313,9 +317,7 @@ MzTableTheme.merge(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  details.isSaving
-                      ? 'Saving…'
-                      : details.validation!.message,
+                  details.isSaving ? 'Saving…' : details.validation!.message,
                 ),
                 GestureDetector(
                   onTap: () {
