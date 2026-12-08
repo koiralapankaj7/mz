@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from discover import CiConfig, classify_test_file, discover_packages  # noqa: E402
+from impact import compute_impacted_tests  # noqa: E402
 from merge_lcov import merge_files  # noqa: E402
 from plan import (  # noqa: E402
     WorkItem,
@@ -272,6 +273,165 @@ class DiscoverAndPlanTests(unittest.TestCase):
             and {"s.dart", "b1.dart"} in flat,
             f"Unexpected shard grouping: {flat}",
         )
+
+
+class ImpactAnalysisTests(unittest.TestCase):
+    def _create_sample_pkg(self, root: pathlib.Path) -> pathlib.Path:
+        pkg = root / "packages" / "demo_pkg"
+        (pkg / "lib" / "src").mkdir(parents=True)
+        (pkg / "test" / "support").mkdir(parents=True)
+        (pkg / "pubspec.yaml").write_text("name: demo_pkg\n", encoding="utf-8")
+
+        (pkg / "lib" / "demo_pkg.dart").write_text(
+            "export 'src/alpha.dart';\n"
+            "export 'src/beta.dart';\n"
+            "export 'src/ext.dart';\n"
+            "export 'src/part_host.dart';\n",
+            encoding="utf-8",
+        )
+        (pkg / "lib" / "src" / "alpha.dart").write_text(
+            "class AlphaWidget {}\n", encoding="utf-8"
+        )
+        (pkg / "lib" / "src" / "beta.dart").write_text(
+            "class BetaWidget {}\n", encoding="utf-8"
+        )
+        (pkg / "lib" / "src" / "ext.dart").write_text(
+            "extension StringHelpers on String { int get len => length; }\n",
+            encoding="utf-8",
+        )
+        (pkg / "lib" / "src" / "part_host.dart").write_text(
+            "part 'part_leaf.dart';\nclass HostModel {}\n", encoding="utf-8"
+        )
+        (pkg / "lib" / "src" / "part_leaf.dart").write_text(
+            "part of 'part_host.dart';\nclass LeafPartSymbol {}\n",
+            encoding="utf-8",
+        )
+        (pkg / "test" / "support" / "alpha_helper.dart").write_text(
+            "import 'package:demo_pkg/demo_pkg.dart';\n"
+            "AlphaWidget makeAlpha() => AlphaWidget();\n",
+            encoding="utf-8",
+        )
+        (pkg / "test" / "alpha_test.dart").write_text(
+            "import 'support/alpha_helper.dart';\n"
+            "void main() { makeAlpha(); }\n",
+            encoding="utf-8",
+        )
+        (pkg / "test" / "beta_test.dart").write_text(
+            "import 'package:demo_pkg/demo_pkg.dart';\n"
+            "void main() { BetaWidget(); }\n",
+            encoding="utf-8",
+        )
+        (pkg / "test" / "part_test.dart").write_text(
+            "import 'package:demo_pkg/demo_pkg.dart';\n"
+            "void main() { LeafPartSymbol(); }\n",
+            encoding="utf-8",
+        )
+        (pkg / "test" / "lib_hygiene_test.dart").write_text(
+            "import 'dart:io';\n"
+            "void main() { Directory('lib'); }\n",
+            encoding="utf-8",
+        )
+        for i in range(6):
+            (pkg / "test" / f"unrelated_{i}_test.dart").write_text(
+                "import 'package:demo_pkg/demo_pkg.dart';\n"
+                "void main() {}\n",
+                encoding="utf-8",
+            )
+        return pkg
+
+    def test_barrel_pruning_parts_extensions_and_fallbacks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = pathlib.Path(tmp)
+            pkg = self._create_sample_pkg(repo)
+            active = {
+                str(p.relative_to(pkg)).replace("\\", "/")
+                for p in (pkg / "test").rglob("*_test.dart")
+            }
+
+            # 1. Editing alpha.dart hits alpha_test (via alpha_helper -> barrel) + lib_hygiene_test,
+            #    NOT beta_test or unrelated_*_test!
+            res_alpha = compute_impacted_tests(
+                pkg, "demo_pkg", ["lib/src/alpha.dart"], active
+            )
+            self.assertEqual(res_alpha.mode, "targeted")
+            self.assertEqual(
+                set(res_alpha.affected_tests),
+                {"test/alpha_test.dart", "test/lib_hygiene_test.dart"},
+            )
+
+            # 2. Editing a `part` file propagates through owning library + barrel.
+            res_part = compute_impacted_tests(
+                pkg, "demo_pkg", ["lib/src/part_leaf.dart"], active
+            )
+            self.assertEqual(res_part.mode, "targeted")
+            self.assertEqual(
+                set(res_part.affected_tests),
+                {"test/part_test.dart", "test/lib_hygiene_test.dart"},
+            )
+
+            # 3. Editing an implicit extension file conservatively reaches barrel consumers -> full.
+            res_ext = compute_impacted_tests(
+                pkg, "demo_pkg", ["lib/src/ext.dart"], active
+            )
+            self.assertEqual(res_ext.mode, "full")
+
+            # 4. Editing a test helper hits only tests importing that helper (no lib_hygiene).
+            res_helper = compute_impacted_tests(
+                pkg, "demo_pkg", ["test/support/alpha_helper.dart"], active
+            )
+            self.assertEqual(res_helper.mode, "targeted")
+            self.assertEqual(
+                set(res_helper.affected_tests), {"test/alpha_test.dart"}
+            )
+
+            # 5. Config / deleted files force full fallback.
+            res_cfg = compute_impacted_tests(
+                pkg, "demo_pkg", ["pubspec.yaml"], active
+            )
+            self.assertEqual(res_cfg.mode, "full")
+            res_del = compute_impacted_tests(
+                pkg, "demo_pkg", ["lib/src/removed.dart"], active
+            )
+            self.assertEqual(res_del.mode, "full")
+
+    def test_plan_ci_bundles_large_targeted_tia_and_supports_skip_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = pathlib.Path(tmp)
+            pkg = self._create_sample_pkg(repo)
+            # Create 6 test files importing alpha_helper so targeted bundling activates (>4 files).
+            for i in range(6):
+                (pkg / "test" / f"alpha_extra_{i}_test.dart").write_text(
+                    "import 'support/alpha_helper.dart';\n"
+                    "void main() { makeAlpha(); }\n",
+                    encoding="utf-8",
+                )
+            pkgs = discover_packages(repo)
+            an, ts = detect_package_scopes(
+                repo,
+                pkgs,
+                ["packages/demo_pkg/test/support/alpha_helper.dart"],
+                run_all=False,
+                enable_tia=True,
+                tia_threshold=0.95,
+            )
+            self.assertEqual([p.name for p in an], ["demo_pkg"])
+            self.assertEqual(len(ts), 1)
+            self.assertEqual(ts[0][1], "targeted")
+            self.assertEqual(len(ts[0][2]), 7)
+
+            # Verify skip_tests suppresses test_shards and coverage while keeping analyze.
+            skipped = plan_ci(
+                repo_root=repo,
+                base=None,
+                head="HEAD",
+                exclude_tags={"golden", "perf"},
+                ci_config=CiConfig(),
+                run_all=True,
+                skip_tests=True,
+            )
+            self.assertTrue(skipped["has_analyze"])
+            self.assertFalse(skipped["has_tests"])
+            self.assertFalse(skipped["has_coverage"])
 
 
 if __name__ == "__main__":

@@ -3,6 +3,10 @@ name: Reusable Dart & Flutter CI
 on:
   workflow_call:
     inputs:
+      mode:
+        description: "Preset: 'auto' (detects public vs private repo), 'public', or 'private'"
+        type: string
+        default: auto
       flutter-channel:
         description: "Flutter SDK channel when flutter-version and flutter-version-file are unset"
         type: string
@@ -28,9 +32,25 @@ on:
         type: string
         default: ".github/ci-test-config.json"
       max-runners:
-        description: "Maximum parallel test runners across all changed packages"
+        description: "Max parallel test runners (0 = auto: 14 for public, 5 for private)"
         type: number
-        default: 14
+        default: 0
+      coverage-mode:
+        description: "Coverage policy: 'auto' (always on public, main-only on private), 'always', 'main-only', or 'never'"
+        type: string
+        default: auto
+      tia-mode:
+        description: "Test Impact Analysis: 'auto' (pr-only on private, never on public), 'pr-only', or 'never'"
+        type: string
+        default: auto
+      tia-threshold:
+        description: "Promote TIA to full sharded suite when impacted test ratio >= threshold"
+        type: string
+        default: "0.65"
+      skip-tests-on-draft:
+        description: "Skip test jobs on draft PRs: 'auto' (true on private, false on public), 'true', or 'false'"
+        type: string
+        default: auto
       tools-repo:
         description: "GitHub repository hosting tool/ci scripts when caller lacks tool/ci/"
         type: string
@@ -43,12 +63,12 @@ on:
         description: "Force analyzing and full sharded testing of default packages"
         type: boolean
         default: false
-      coverage:
-        description: "Collect and merge LCOV coverage and upload to Codecov on full runs"
-        type: boolean
-        default: true
       cache-pub:
         description: "Cache ~/.pub-cache across runs and try offline pub get first"
+        type: boolean
+        default: true
+      enable-gate:
+        description: "Run internal Workflow Status gate job (set false when caller defines its own status job)"
         type: boolean
         default: true
       runs-on:
@@ -70,6 +90,8 @@ jobs:
       has_tests: ${{ steps.plan.outputs.has_tests }}
       coverage_packages: ${{ steps.plan.outputs.coverage_packages }}
       has_coverage: ${{ steps.plan.outputs.has_coverage }}
+      collect_coverage: ${{ steps.plan.outputs.collect_coverage }}
+      effective_mode: ${{ steps.plan.outputs.effective_mode }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -97,21 +119,105 @@ jobs:
         id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
+          IS_PRIVATE_REPO: ${{ github.event.repository.private }}
+          IS_DRAFT_PR: ${{ github.event.pull_request.draft }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_MAX_RUNNERS: ${{ inputs.max-runners }}
+          INPUT_COVERAGE_MODE: ${{ inputs.coverage-mode }}
+          INPUT_TIA_MODE: ${{ inputs.tia-mode }}
+          INPUT_TIA_THRESHOLD: ${{ inputs.tia-threshold }}
+          INPUT_SKIP_DRAFT: ${{ inputs.skip-tests-on-draft }}
           RUN_ALL: ${{ inputs.run-all }}
           EXCLUDE_TAGS: ${{ inputs.exclude-tags }}
           CONFIG_FILE: ${{ inputs.config-file }}
-          MAX_RUNNERS: ${{ inputs.max-runners }}
         run: |
+          if [ "$INPUT_MODE" = "auto" ]; then
+            if [ "$IS_PRIVATE_REPO" = "true" ]; then
+              EFFECTIVE_MODE="private"
+            else
+              EFFECTIVE_MODE="public"
+            fi
+          else
+            EFFECTIVE_MODE="$INPUT_MODE"
+          fi
+
+          if [ "$INPUT_MAX_RUNNERS" -gt 0 ] 2>/dev/null; then
+            MAX_RUNNERS="$INPUT_MAX_RUNNERS"
+          elif [ "$EFFECTIVE_MODE" = "private" ]; then
+            MAX_RUNNERS=5
+          else
+            MAX_RUNNERS=14
+          fi
+
+          COV_POLICY="$INPUT_COVERAGE_MODE"
+          if [ "$COV_POLICY" = "auto" ]; then
+            if [ "$EFFECTIVE_MODE" = "private" ]; then
+              COV_POLICY="main-only"
+            else
+              COV_POLICY="always"
+            fi
+          fi
+          if [ "$COV_POLICY" = "always" ]; then
+            COLLECT_COVERAGE="true"
+          elif [ "$COV_POLICY" = "main-only" ]; then
+            if [ "$EVENT_NAME" = "pull_request" ]; then
+              COLLECT_COVERAGE="false"
+            else
+              COLLECT_COVERAGE="true"
+            fi
+          else
+            COLLECT_COVERAGE="false"
+          fi
+
+          TIA_POLICY="$INPUT_TIA_MODE"
+          if [ "$TIA_POLICY" = "auto" ]; then
+            if [ "$EFFECTIVE_MODE" = "private" ]; then
+              TIA_POLICY="pr-only"
+            else
+              TIA_POLICY="never"
+            fi
+          fi
+          USE_TIA="false"
+          if [ "$TIA_POLICY" = "pr-only" ] && [ "$EVENT_NAME" = "pull_request" ] && [ "$RUN_ALL" != "true" ]; then
+            USE_TIA="true"
+          fi
+
+          SKIP_DRAFT="$INPUT_SKIP_DRAFT"
+          if [ "$SKIP_DRAFT" = "auto" ]; then
+            if [ "$EFFECTIVE_MODE" = "private" ]; then
+              SKIP_DRAFT="true"
+            else
+              SKIP_DRAFT="false"
+            fi
+          fi
+          SKIP_TESTS="false"
+          if [ "$SKIP_DRAFT" = "true" ] && [ "$EVENT_NAME" = "pull_request" ] && [ "$IS_DRAFT_PR" = "true" ]; then
+            SKIP_TESTS="true"
+            COLLECT_COVERAGE="false"
+          fi
+
+          echo "effective_mode=$EFFECTIVE_MODE" >> "$GITHUB_OUTPUT"
+          echo "collect_coverage=$COLLECT_COVERAGE" >> "$GITHUB_OUTPUT"
+          echo "CI preset: mode=$EFFECTIVE_MODE max_runners=$MAX_RUNNERS coverage=$COLLECT_COVERAGE tia=$USE_TIA skip_tests=$SKIP_TESTS"
+
           ARGS=(
             --repo-root .
             --head HEAD
             --exclude-tags "$EXCLUDE_TAGS"
             --config "$CONFIG_FILE"
             --max-runners "$MAX_RUNNERS"
+            --tia-threshold "$INPUT_TIA_THRESHOLD"
             --github-output "$GITHUB_OUTPUT"
           )
+
+          if [ "$USE_TIA" = "true" ]; then
+            ARGS+=(--tia)
+          fi
+          if [ "$SKIP_TESTS" = "true" ]; then
+            ARGS+=(--skip-tests)
+          fi
 
           if [ "$RUN_ALL" = "true" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             ARGS+=(--all)
@@ -263,7 +369,7 @@ jobs:
       - name: Run Tests
         env:
           CI_SHARD_SPEC: ${{ toJson(matrix.shard) }}
-          COLLECT_COVERAGE: ${{ inputs.coverage && matrix.shard.mode == 'full' }}
+          COLLECT_COVERAGE: ${{ needs.changes.outputs.collect_coverage == 'true' && matrix.shard.mode == 'full' }}
         run: |
           EXTRA_ARGS=()
           if [ "$COLLECT_COVERAGE" != "true" ]; then
@@ -272,7 +378,7 @@ jobs:
           python3 "$CI_TOOLS_DIR/run_shard.py" --repo-root . "${EXTRA_ARGS[@]}"
 
       - name: Upload Coverage Shard
-        if: inputs.coverage && matrix.shard.mode == 'full'
+        if: needs.changes.outputs.collect_coverage == 'true' && matrix.shard.mode == 'full'
         uses: actions/upload-artifact@v4
         with:
           name: lcov--${{ matrix.shard.name }}--${{ matrix.shard.shard_index }}
@@ -283,7 +389,7 @@ jobs:
   coverage:
     name: Coverage ${{ matrix.package.name }}
     needs: [changes, test]
-    if: inputs.coverage && needs.changes.outputs.has_coverage == 'true' && needs.test.result == 'success'
+    if: needs.changes.outputs.collect_coverage == 'true' && needs.changes.outputs.has_coverage == 'true' && needs.test.result == 'success'
     runs-on: ${{ inputs.runs-on }}
     strategy:
       fail-fast: false
@@ -336,7 +442,7 @@ jobs:
   ci-gate:
     name: Workflow Status
     needs: [changes, analyze, test, coverage]
-    if: always()
+    if: inputs.enable-gate && always()
     runs-on: ${{ inputs.runs-on }}
     steps:
       - name: Verify all executed jobs succeeded

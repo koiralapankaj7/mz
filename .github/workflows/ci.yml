@@ -21,6 +21,7 @@ jobs:
     uses: ./.github/workflows/dart-flutter-ci.yml
     with:
       run-all: ${{ github.event_name == 'workflow_dispatch' && inputs.run_all }}
+      enable-gate: false
     secrets: inherit
 
   # Required status check for branch protection (context: "CI")

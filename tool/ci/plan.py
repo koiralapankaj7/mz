@@ -29,6 +29,7 @@ from discover import (  # noqa: E402
     discover_package_tests,
     discover_packages,
 )
+from impact import compute_impacted_tests  # noqa: E402
 
 # Files outside `packages/<pkg>/` that require running all packages when changed.
 _GLOBAL_CI_TRIGGERS = (
@@ -103,6 +104,10 @@ def detect_package_scopes(
     changed_files: list[str] | None,
     run_all: bool,
     global_trigger_packages: list[str] | None = None,
+    exclude_tags: set[str] | None = None,
+    ci_config: CiConfig | None = None,
+    enable_tia: bool = False,
+    tia_threshold: float = 0.65,
 ) -> tuple[list[PackageInfo], list[tuple[PackageInfo, str, list[str]]]]:
     """Return `(analyze_list, test_list)` where test entries are `(pkg, mode, targets)`."""
     if run_all or changed_files is None:
@@ -178,6 +183,32 @@ def detect_package_scopes(
         if needs_analyze:
             analyze_pkgs.append(pkg)
 
+        if enable_tia and (needs_full_test or changed_tests or skills_changed):
+            pkg_cfg = ci_config.packages.get(pkg.name, {}) if ci_config else {}
+            discovered = discover_package_tests(
+                pkg_root=pkg_dir,
+                is_flutter=pkg.is_flutter,
+                exclude_tags=exclude_tags or set(),
+                pkg_config=pkg_cfg,
+            )
+            active_paths = {
+                t.rel_path for t in discovered if t.excluded_reason is None
+            }
+            impact = compute_impacted_tests(
+                pkg_root=pkg_dir,
+                pkg_name=pkg.name,
+                changed_rel_files=rel_files,
+                active_test_paths=active_paths,
+                full_threshold=tia_threshold,
+            )
+            if impact.mode == "full":
+                test_pkgs.append((pkg, "full", []))
+            elif impact.affected_tests:
+                test_pkgs.append(
+                    (pkg, "targeted", list(impact.affected_tests))
+                )
+            continue
+
         if needs_full_test:
             test_pkgs.append((pkg, "full", []))
         else:
@@ -229,6 +260,7 @@ def build_package_work_units(
     exclude_tags: set[str],
     ci_config: CiConfig,
     runner_count_hint: int,
+    allowed_files: set[str] | None = None,
 ) -> list[WorkItem]:
     """Build balanced work items (slices, standalone files, and bundles)."""
     pkg_cfg = ci_config.packages.get(pkg.name, {})
@@ -238,7 +270,12 @@ def build_package_work_units(
         exclude_tags=exclude_tags,
         pkg_config=pkg_cfg,
     )
-    active = [t for t in tests if t.excluded_reason is None]
+    active = [
+        t
+        for t in tests
+        if t.excluded_reason is None
+        and (allowed_files is None or t.rel_path in allowed_files)
+    ]
     if not active:
         return []
 
@@ -488,6 +525,9 @@ def plan_ci(
     exclude_tags: set[str],
     ci_config: CiConfig,
     run_all: bool = False,
+    enable_tia: bool = False,
+    tia_threshold: float = 0.65,
+    skip_tests: bool = False,
 ) -> dict:
     """Compute analyze, test shard, and coverage matrices for GitHub Actions."""
     packages = discover_packages(repo_root)
@@ -500,12 +540,26 @@ def plan_ci(
         changed_files=changed_files,
         run_all=run_all,
         global_trigger_packages=ci_config.global_trigger_packages,
+        exclude_tags=exclude_tags,
+        ci_config=ci_config,
+        enable_tia=enable_tia,
+        tia_threshold=tia_threshold,
     )
 
     analyze_matrix = [
         {"name": p.name, "path": p.rel_path, "is_flutter": p.is_flutter}
         for p in analyze_pkgs
     ]
+
+    if skip_tests:
+        return {
+            "analyze_packages": analyze_matrix,
+            "has_analyze": bool(analyze_matrix),
+            "test_shards": [],
+            "has_tests": False,
+            "coverage_packages": [],
+            "has_coverage": False,
+        }
 
     full_with_weights = [
         (
@@ -524,18 +578,42 @@ def plan_ci(
 
     for pkg, mode, targets in test_pkgs:
         if mode == "targeted":
-            test_shards.append({
-                "name": pkg.name,
-                "path": pkg.rel_path,
-                "is_flutter": pkg.is_flutter,
-                "mode": "targeted",
-                "shard_label": "targeted",
-                "shard_index": 0,
-                "total_shards": 1,
-                "exclude_tags": sorted(exclude_tags),
-                "targets": targets,
-                "tasks": [],
-            })
+            if len(targets) > 4:
+                items = build_package_work_units(
+                    pkg_root=repo_root / pkg.rel_path,
+                    pkg=pkg,
+                    exclude_tags=exclude_tags,
+                    ci_config=ci_config,
+                    runner_count_hint=1,
+                    allowed_files=set(targets),
+                )
+                if not items:
+                    continue
+                test_shards.append({
+                    "name": pkg.name,
+                    "path": pkg.rel_path,
+                    "is_flutter": pkg.is_flutter,
+                    "mode": "targeted",
+                    "shard_label": f"targeted ({len(targets)} files)",
+                    "shard_index": 0,
+                    "total_shards": 1,
+                    "exclude_tags": sorted(exclude_tags),
+                    "targets": [],
+                    "tasks": [item.to_dict() for item in items],
+                })
+            else:
+                test_shards.append({
+                    "name": pkg.name,
+                    "path": pkg.rel_path,
+                    "is_flutter": pkg.is_flutter,
+                    "mode": "targeted",
+                    "shard_label": "targeted",
+                    "shard_index": 0,
+                    "total_shards": 1,
+                    "exclude_tags": sorted(exclude_tags),
+                    "targets": targets,
+                    "tasks": [],
+                })
             continue
 
         runners = runner_alloc.get(pkg.name, 1)
@@ -601,6 +679,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--max-runners", type=int, default=0)
     parser.add_argument("--all", action="store_true")
+    parser.add_argument(
+        "--tia",
+        action="store_true",
+        help="Use Dart import-graph Test Impact Analysis on changed files.",
+    )
+    parser.add_argument(
+        "--tia-threshold",
+        type=float,
+        default=0.65,
+        help="Promote TIA to full sharded suite when impacted ratio >= threshold.",
+    )
+    parser.add_argument(
+        "--skip-tests",
+        action="store_true",
+        help="Plan analyze only (e.g. draft PRs on private repos).",
+    )
     parser.add_argument("--github-output", type=pathlib.Path, default=None)
     args = parser.parse_args(argv)
 
@@ -624,6 +718,9 @@ def main(argv: list[str] | None = None) -> int:
         exclude_tags=exclude_tags,
         ci_config=ci_config,
         run_all=args.all,
+        enable_tia=args.tia,
+        tia_threshold=args.tia_threshold,
+        skip_tests=args.skip_tests,
     )
 
     if args.github_output:

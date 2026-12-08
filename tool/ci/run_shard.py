@@ -204,7 +204,7 @@ def run_shard(
     exclude_expr = " || ".join(exclude_tags)
     cores = max(2, min(max_cores, os.cpu_count() or 4))
 
-    if mode == "targeted":
+    if mode == "targeted" and not spec.get("tasks"):
         targets = spec.get("targets", [])
         if not targets:
             print("No targeted tests to run.")
