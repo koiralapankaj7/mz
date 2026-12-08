@@ -45,7 +45,9 @@ const _gates = <String, (List<String>, int)>{
   // cached alwaysGlowWhen & toggleTheme.guideHighlight inheritance.
   // +121: 0.2.1 eager glow controller, offscreen visibility pause, bounded
   // alwaysGlowWhen scan, paint-safe glow tick guard, precomputed hover span.
-  'table': (['table'], 2463),
+  // +3: table-owned controller clears open edit when editing disabled or
+  // column loses its editor.
+  'table': (['table'], 2466),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -168,7 +170,8 @@ const _gates = <String, (List<String>, int)>{
   // +98: 0.2.1 pure-widgets MzTableTokens (zero Material/Cupertino imports),
   // null-safe MzTableThemeDataTween, smooth decoration/text lerp, layout-only
   // equalsLayoutForRows + equalsPaintTextForRows.
-  'theme + localizations': (['theme', 'localizations'], 3034),
+  // +8: clamp MzTableTokens/Radii/Motion.lerp against negative overshoot.
+  'theme + localizations': (['theme', 'localizations'], 3039),
   // +20: Material filterInput slot wiring, RTL hint alignment, active
   // column-panel primary icon highlight, dimmed disabled pager icons.
   // +33: narrow-column clipping on set/boolean filter inputs & vertical
@@ -248,7 +251,9 @@ const _knownOver = <String, (String, int)>{};
 // bit buffers & toggleTheme.guideHighlight theming (+120).
 // 2026-12-07: 0.2.1 tree-guide shader/lifecycle/hit-test hardening, zero-relayout
 // MzAnimatedTableTheme, pure-widgets core & standard flutter/material.dart (+496).
-const _libCap = 43901;
+// 2026-12-07: real-world scenario P1 fixes (clamp token/radii/motion lerp +
+// table-owned zombie-editor clear) (+11).
+const _libCap = 43912;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.

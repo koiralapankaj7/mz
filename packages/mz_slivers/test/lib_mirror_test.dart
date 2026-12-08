@@ -25,9 +25,10 @@ const _testedElsewhere = <String, String>{
 };
 
 /// The test folders that mirror no lib folder: the helpers, the golden
-/// images, and the timing diagnostics, which run with their own test
-/// config (no leak tracker) and the `perf` tag.
-const _ownFolders = {'support', 'goldens', 'perf'};
+/// images, the real-world stateful scenario / chaos suites, and the timing
+/// diagnostics, which run with their own test config (no leak tracker) and
+/// the `perf` tag.
+const _ownFolders = {'support', 'goldens', 'perf', 'scenarios'};
 
 void main() => mirrorTests(
   libRoot: 'lib/src',

@@ -2446,9 +2446,10 @@ class CollapseSnapshot {
   /// Creates a snapshot from a JSON map.
   ///
   /// The map should have a 'collapsedIds' field with a list of node IDs.
+  /// Malformed values are skipped instead of throwing.
   factory CollapseSnapshot.fromJson(Map<String, dynamic> json) {
-    final idsList = json['collapsedIds'] as List<dynamic>?;
-    if (idsList == null || idsList.isEmpty) {
+    final idsList = json['collapsedIds'];
+    if (idsList is! List || idsList.isEmpty) {
       return const CollapseSnapshot.empty();
     }
     final ids = idsList.whereType<String>().toSet();

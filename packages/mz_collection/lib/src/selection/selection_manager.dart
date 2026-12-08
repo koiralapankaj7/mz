@@ -968,16 +968,23 @@ class SelectionSnapshot {
 
   /// Creates a snapshot from a JSON map.
   ///
-  /// The map should have a 'keys' field with a list of key values.
+  /// The map should have a 'keys' field with a list of key values, or
+  /// `{'inverted': true, 'excluded': [...]}` for an inverted selection.
+  /// Malformed values or non-string keys are skipped instead of throwing.
   factory SelectionSnapshot.fromJson(Map<String, dynamic> json) {
-    if (json case {'inverted': true, 'excluded': final List<dynamic> keys}) {
-      return SelectionSnapshot.allExcept(keys.cast<String>());
+    if (json['inverted'] == true) {
+      final excluded = json['excluded'];
+      if (excluded is List) {
+        return SelectionSnapshot.allExcept(excluded.whereType<String>());
+      }
+      return SelectionSnapshot.allExcept(const []);
     }
-    final keysList = json['keys'] as List<dynamic>?;
-    if (keysList == null || keysList.isEmpty) {
+    final keysList = json['keys'];
+    if (keysList is! List || keysList.isEmpty) {
       return const SelectionSnapshot.empty();
     }
-    final keys = keysList.cast<String>().toSet();
+    final keys = keysList.whereType<String>().toSet();
+    if (keys.isEmpty) return const SelectionSnapshot.empty();
     return SelectionSnapshot._(Set.unmodifiable(keys));
   }
 

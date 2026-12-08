@@ -130,6 +130,19 @@ const _allowed = <String, Map<String, (int, String)>>{
       'the post-frame notification above for MzReorderSemanticActions',
     ),
   },
+  'lib/src/render/tree_guides_painter.dart': {
+    'addPostFrameCallback': (
+      1,
+      'MzSliverTreeGuidesController defers onGuideHover(null, null) when hover '
+          'clears during update/data-change/detach so listeners calling '
+          'setState never throw setState() called during build',
+    ),
+    'SchedulerBinding': (
+      1,
+      'the post-frame hover-exit notification above for '
+          'MzSliverTreeGuidesController',
+    ),
+  },
 };
 
 /// [source] without comments, so that docs may name what code may not do.

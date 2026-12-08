@@ -1390,9 +1390,12 @@ class _MzSliverTableState extends State<MzSliverTable>
     final cell = ctrl.existingDraft?.cell;
     if (cell == null || at == null || !at.active) return;
     bool columnGone() =>
-        columns &&
+        widget.editing == null ||
         !columnPlan.leaves.any(
-          (c) => c.id == cell.column && MzTableKeysState.takesKeys(c),
+          (c) =>
+              c.id == cell.column &&
+              MzTableKeysState.takesKeys(c) &&
+              (widget.editing!.editorFor?.call(c) ?? c.editor) != null,
         );
     if ((cell.rowKey == null && (counted || rowGone(cell))) ||
         (own && (columnGone() || rowGone(cell)))) {

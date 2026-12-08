@@ -2305,11 +2305,12 @@ class FilterSnapshot {
   /// Creates a snapshot from a JSON map.
   ///
   /// The map should have filter IDs as keys and lists of values as values.
+  /// Non-list values are skipped instead of throwing.
   factory FilterSnapshot.fromJson(Map<String, dynamic> json) {
     final values = <String, List<dynamic>>{};
     for (final entry in json.entries) {
-      if (entry.value is List) {
-        values[entry.key] = (entry.value as List).cast<dynamic>();
+      if (entry.value case final List<dynamic> list) {
+        values[entry.key] = List<dynamic>.unmodifiable(list);
       }
     }
     return FilterSnapshot._(Map.unmodifiable(values));

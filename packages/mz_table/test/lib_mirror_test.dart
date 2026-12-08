@@ -28,4 +28,5 @@ void main() => mirrorTests(
   rootFiles: _rootFiles,
   testedElsewhere: _testedElsewhere,
   barrels: const {'extension.dart', 'material.dart', 'mz_table.dart'},
+  ownFolders: const {'support', 'goldens', 'scenarios'},
 );

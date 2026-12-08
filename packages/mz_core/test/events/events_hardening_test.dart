@@ -1145,9 +1145,9 @@ void main() {
             Object? thrown;
             try {
               if (mode == 'withDone') {
-                manager.enqueue(ev, onDone: (_, _) {});
+                await manager.enqueue(ev, onDone: (_, _) {});
               } else {
-                manager.enqueue(ev);
+                await manager.enqueue(ev);
               }
             } on Object catch (e) {
               thrown = e;

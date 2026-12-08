@@ -6,6 +6,7 @@ import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
@@ -48,6 +49,7 @@ final class MzSliverTreeGuidesController {
   _GuideTapGestureRecognizer? _tapRecognizer;
   Listenable? _repaintListenable;
   _GuideCellHoverTarget? _cellHoverTarget;
+  MzTreeGuideHoverCallback? _pendingHoverExit;
 
   int? _hoveredIndex;
   int? _hoveredLevel;
@@ -97,12 +99,7 @@ final class MzSliverTreeGuidesController {
       _disposeTapRecognizer();
     }
     if (!next.needsPointerHitTesting) {
-      if (_hoveredIndex != null || _hoveredLevel != null) {
-        _hoveredIndex = null;
-        _hoveredLevel = null;
-        _cellHoverTarget = null;
-        old.onGuideHover?.call(null, null);
-      }
+      _clearHoverDeferred(old.onGuideHover);
     }
     final activeChanged =
         (old.activeIndex != next.activeIndex ||
@@ -160,11 +157,7 @@ final class MzSliverTreeGuidesController {
     _glowPaint.shader = null;
     _disposeRestingShader();
     _cellHoverTarget = null;
-    if (_hoveredIndex != null || _hoveredLevel != null) {
-      _hoveredIndex = null;
-      _hoveredLevel = null;
-      _guides.onGuideHover?.call(null, null);
-    }
+    _clearHoverDeferred(_guides.onGuideHover);
   }
 
   void resyncVsync() {
@@ -182,11 +175,34 @@ final class MzSliverTreeGuidesController {
 
   void onDataChanged(int newItemCount) {
     if (_hoveredIndex != null && _hoveredIndex! >= newItemCount) {
-      _hoveredIndex = null;
-      _hoveredLevel = null;
-      _cellHoverTarget = null;
-      _guides.onGuideHover?.call(null, null);
-      _syncGlowController();
+      _clearHoverDeferred(_guides.onGuideHover);
+    }
+    _sawConditionalGlow = false;
+    if (newItemCount == 0) {
+      _lastVisibleFirst = -1;
+      _lastVisibleLast = -1;
+    }
+    _syncGlowController();
+  }
+
+  void _clearHoverDeferred(MzTreeGuideHoverCallback? callback) {
+    if (_hoveredIndex == null && _hoveredLevel == null) return;
+    _hoveredIndex = null;
+    _hoveredLevel = null;
+    _cellHoverTarget = null;
+    if (callback == null) return;
+    final scheduled = _pendingHoverExit != null;
+    _pendingHoverExit = callback;
+    if (!scheduled) {
+      SchedulerBinding.instance.addPostFrameCallback(_flushDeferredHoverExit);
+    }
+  }
+
+  void _flushDeferredHoverExit(Duration _) {
+    final cb = _pendingHoverExit;
+    _pendingHoverExit = null;
+    if (cb != null && _hoveredIndex == null && _hoveredLevel == null) {
+      cb(null, null);
     }
   }
 
@@ -260,7 +276,13 @@ final class MzSliverTreeGuidesController {
     final hl = _guides.highlight;
     if (hl == null) return false;
     if (hl.traceOnHover && _hoveredIndex != null) return true;
-    if (hl.traceOnActive && _guides.activeIndex != null) return true;
+    final active = _guides.activeIndex;
+    if (hl.traceOnActive &&
+        active != null &&
+        active >= 0 &&
+        active < _sliver.itemCount) {
+      return true;
+    }
     return false;
   }
 
@@ -274,15 +296,18 @@ final class MzSliverTreeGuidesController {
     final pred = _guides.highlight?.alwaysGlowWhen;
     if (pred == null) return false;
     if (_sawConditionalGlow) return true;
+    final count = _sliver.itemCount;
+    if (count == 0) return false;
     final treeInfoAt = _sliver.data.treeInfoOf;
     if (_lastVisibleFirst >= 0 && _lastVisibleLast >= _lastVisibleFirst) {
-      final end = math.min(_lastVisibleLast, _sliver.itemCount - 1);
+      final end = math.min(_lastVisibleLast, count - 1);
       for (var i = _lastVisibleFirst; i <= end; i++) {
         final info = treeInfoAt(i);
         if (info != null && _canPaintRow(info) && pred(i, info)) return true;
       }
       for (var k = 0; k < _sliver.pinnedCount; k++) {
         final idx = _sliver.pinnedInPaintOrder(k);
+        if (idx < 0 || idx >= count) continue;
         final info = treeInfoAt(idx);
         if (info != null && _canPaintRow(info) && pred(idx, info)) return true;
       }
@@ -292,12 +317,13 @@ final class MzSliverTreeGuidesController {
     if (mounted.isNotEmpty) {
       for (var k = 0; k < mounted.length; k++) {
         final idx = pdOf(mounted[k]).itemIndex;
+        if (idx < 0 || idx >= count) continue;
         final info = treeInfoAt(idx);
         if (info != null && _canPaintRow(info) && pred(idx, info)) return true;
       }
       return false;
     }
-    final limit = math.min(_sliver.itemCount, 32);
+    final limit = math.min(count, 32);
     for (var i = 0; i < limit; i++) {
       final info = treeInfoAt(i);
       if (info != null && _canPaintRow(info) && pred(i, info)) return true;
@@ -517,6 +543,7 @@ final class MzSliverTreeGuidesController {
   }
 
   void _onHover(int index, int? level) {
+    _pendingHoverExit = null;
     if (_hoveredIndex == index && _hoveredLevel == level) return;
     _hoveredIndex = index;
     _hoveredLevel = level;
@@ -534,6 +561,7 @@ final class MzSliverTreeGuidesController {
   }
 
   void _onExit() {
+    _pendingHoverExit = null;
     if (_hoveredIndex == null && _hoveredLevel == null) return;
     _hoveredIndex = null;
     _hoveredLevel = null;

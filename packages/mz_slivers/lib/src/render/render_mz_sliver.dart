@@ -601,10 +601,16 @@ class RenderMzSliver extends RenderMzSliverBase
       }
       markNeedsPaint();
     }
+    // Data before treeGuides and layout: treeGuides updates read itemCount and
+    // treeInfoOf from the current delegate, and the layout setter no-ops when
+    // the layout is unchanged.
+    data = list.delegate;
     final nextGuides = list.treeGuides;
     if (nextGuides == null) {
       if (_treeGuides != null) {
-        _treeGuides!.dispose();
+        _treeGuides!
+          ..detach()
+          ..dispose();
         _treeGuides = null;
         markNeedsPaint();
       }
@@ -616,9 +622,6 @@ class RenderMzSliver extends RenderMzSliverBase
       _treeGuides = ctrl;
       markNeedsPaint();
     }
-    // Data before layout: a data change re-indexes the items, and the
-    // layout setter then no-ops when the layout is unchanged.
-    data = list.delegate;
     _updateLayout(list.layout);
   }
 

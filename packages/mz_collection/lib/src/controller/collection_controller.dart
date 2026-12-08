@@ -6650,29 +6650,27 @@ class CollectionSnapshot {
       pagination = null;
 
   /// Creates a snapshot from a JSON map.
+  ///
+  /// Like [CollectionSnapshot.fromQueryString], malformed component values
+  /// (non-maps) are skipped instead of throwing, and maps without `String`
+  /// type arguments are accepted by keeping their `String`-keyed entries.
   factory CollectionSnapshot.fromJson(Map<String, dynamic> json) {
+    final filter = _snapshotJsonMap(json['filter']);
+    final sort = _snapshotJsonMap(json['sort']);
+    final group = _snapshotJsonMap(json['group']);
+    final selection = _snapshotJsonMap(json['selection']);
+    final collapse = _snapshotJsonMap(json['collapse']);
+    final pagination = _snapshotJsonMap(json['pagination']);
     return CollectionSnapshot(
-      filter: json['filter'] != null
-          ? FilterSnapshot.fromJson(json['filter'] as Map<String, dynamic>)
+      filter: filter != null ? FilterSnapshot.fromJson(filter) : null,
+      sort: sort != null ? SortSnapshot.fromJson(sort) : null,
+      group: group != null ? GroupSnapshot.fromJson(group) : null,
+      selection: selection != null
+          ? SelectionSnapshot.fromJson(selection)
           : null,
-      sort: json['sort'] != null
-          ? SortSnapshot.fromJson(json['sort'] as Map<String, dynamic>)
-          : null,
-      group: json['group'] != null
-          ? GroupSnapshot.fromJson(json['group'] as Map<String, dynamic>)
-          : null,
-      selection: json['selection'] != null
-          ? SelectionSnapshot.fromJson(
-              json['selection'] as Map<String, dynamic>,
-            )
-          : null,
-      collapse: json['collapse'] != null
-          ? CollapseSnapshot.fromJson(json['collapse'] as Map<String, dynamic>)
-          : null,
-      pagination: json['pagination'] != null
-          ? PaginationSnapshot.fromJson(
-              json['pagination'] as Map<String, dynamic>,
-            )
+      collapse: collapse != null ? CollapseSnapshot.fromJson(collapse) : null,
+      pagination: pagination != null
+          ? PaginationSnapshot.fromJson(pagination)
           : null,
     );
   }
@@ -6691,6 +6689,17 @@ class CollectionSnapshot {
       collapse: CollapseSnapshot.fromQueryString(queryString),
       pagination: PaginationSnapshot.fromQueryString(queryString),
     );
+  }
+
+  static Map<String, dynamic>? _snapshotJsonMap(Object? raw) {
+    if (raw is Map<String, dynamic>) return raw;
+    if (raw is Map) {
+      return {
+        for (final MapEntry(:key, :value) in raw.entries)
+          if (key is String) key: value,
+      };
+    }
+    return null;
   }
 
   /// Filter state snapshot.
