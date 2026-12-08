@@ -22,6 +22,10 @@ flag_management:
       paths:
         - packages/mz_lints/
       carryforward: true
+    - name: mz_slivers
+      paths:
+        - packages/mz_slivers/
+      carryforward: true
     - name: mz_table
       paths:
         - packages/mz_table/
