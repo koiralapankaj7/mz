@@ -1,6 +1,6 @@
 name: mz_slivers
 description: One lazy sliver for lists, grids and masonry with nested pinned headers and footers, drag reorder and scroll anchoring.
-version: 0.2.1
+version: 0.2.2
 repository: https://github.com/koiralapankaj7/mz/tree/main/packages/mz_slivers
 issue_tracker: https://github.com/koiralapankaj7/mz/issues
 topics:

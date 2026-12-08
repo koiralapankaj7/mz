@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.1.1
+
+- **Snapshot `fromJson` hardening against malformed, partial, or untyped persisted payloads**:
+  - `CollectionSnapshot.fromJson`: safely skips non-map component entries and accepts untyped `Map<Object?, Object?>` payloads (e.g. Hive/YAML/storage) instead of throwing `TypeError`.
+  - `CollapseSnapshot.fromJson`: guards non-`List` `collapsedIds` values.
+  - `GroupSnapshot.fromJson`: guards non-`List` `activeIds`, non-`Map`/untyped `orders`, and empty `activeIds`.
+  - `SortSnapshot.fromJson` / `SortEntry.fromJson`: guards non-`List` `sorts`, missing/non-`String` `id`/`order`, and untyped `Map<Object?, Object?>` entries.
+  - `SelectionSnapshot.fromJson`: replaces raw `.cast<String>()` / `as List<dynamic>?` with `is! List` + `whereType<String>()` and safe inverted-selection handling.
+  - `FilterSnapshot.fromJson`: wraps parsed values in a defensive `List<dynamic>.unmodifiable(...)` copy so external mutations cannot mutate an `@immutable FilterSnapshot`.
+
 ## 0.1.0
 
 - **Reactive stream & local-DB bindings (`CollectionController.bindStream`, `bindEvents`, `unbindStream`, `unbindStreams`, `CollectionStreamEvent`)**:
