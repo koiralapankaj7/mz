@@ -115,6 +115,7 @@ void main() {
     );
     expect(en.copy, 'Copy');
     expect(en.dismissMenu, 'Dismiss menu');
+    expect(en.savingCell, 'saving');
   });
 
   test('formatCount alone localizes the numbers', () {

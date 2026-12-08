@@ -83,6 +83,10 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
     this.hover,
     this.marks,
     this.flash,
+    this.saving,
+    this.savingReducedMotion = false,
+    this.onSavingCellSeen,
+    this.isSuppressingSavingTick,
     this.cursorMarks,
     this.tooltips,
     this.table,
@@ -142,6 +146,20 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
 
   /// The table's flash of marked cells, which rows repaint on.
   final Animation<double>? flash;
+
+  /// Shared paint-only animation progress for saving cells, or `null` when
+  /// saving indicators are disabled or unused.
+  final Animation<double>? saving;
+
+  /// Whether reduced motion suppresses animated saving indicators.
+  final bool savingReducedMotion;
+
+  /// Invoked when a visible row lays out a saving cell while the shared saving
+  /// ticker is idle.
+  final VoidCallback? onSavingCellSeen;
+
+  /// Guard preventing redundant `markNeedsPaint` on synchronous `repeat()`.
+  final bool Function()? isSuppressingSavingTick;
 
   /// What the data rows show of the keyboard cursor and the cell range
   /// (stage 3), or null.
@@ -236,6 +254,10 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
       columnCacheExtent: s.columnCacheExtent,
       marks: s.marks,
       flash: s.flash,
+      saving: s.saving,
+      savingReducedMotion: s.savingReducedMotion,
+      onSavingCellSeen: s.onSavingCellSeen,
+      isSuppressingSavingTick: s.isSuppressingSavingTick,
       tooltips: s.tooltips,
       table: s.table,
       controller: s.controller,
@@ -337,6 +359,8 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
       !identical(controller, oldWidget.controller) ||
       !identical(marks, oldWidget.marks) ||
       !identical(flash, oldWidget.flash) ||
+      !identical(saving, oldWidget.saving) ||
+      savingReducedMotion != oldWidget.savingReducedMotion ||
       cursorMarks != oldWidget.cursorMarks ||
       tooltips != oldWidget.tooltips ||
       treeGuides != oldWidget.treeGuides ||

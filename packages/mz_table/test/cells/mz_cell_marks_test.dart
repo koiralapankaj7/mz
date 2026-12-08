@@ -22,6 +22,7 @@ class _Marks extends ChangeNotifier implements MzCellMarks {
   Map<(Object, Object), List<MzTextMark>> texts = {};
   Set<(Object, Object)> flashing = {};
   Set<(Object, Object)> dirty = {};
+  Set<(Object, Object)> saving = {};
   Map<(Object, Object), MzCellIcon> icons = {};
   Map<(Object, Object), MzCellBar> bars = {};
   final asked = <Object>{};
@@ -49,6 +50,10 @@ class _Marks extends ChangeNotifier implements MzCellMarks {
   @override
   bool isDirtyAt(Object rowKey, Object columnId) =>
       dirty.contains((rowKey, columnId));
+
+  @override
+  bool isSavingAt(Object rowKey, Object columnId) =>
+      saving.contains((rowKey, columnId));
 
   @override
   MzCellIcon? iconAt(Object rowKey, Object columnId) =>
@@ -594,6 +599,136 @@ void main() {
       // Unmount completely, then notify marks -> no error.
       await tester.pumpWidget(const SizedBox());
       marks.changed([0]);
+    },
+  );
+
+  testWidgets(
+    'isSavingAt defaults false, runs saving ticker only while saving, '
+    'handles zero rows / null keys / period updates / style none',
+    (tester) async {
+      expect(_EmptyMarks().isSavingAt(0, 'b'), isFalse);
+
+      final marks = _Marks();
+      addTearDown(marks.dispose);
+      MzCellMarks? active = marks;
+      var rowCount = 3;
+      var withKeys = true;
+      var style = MzCellSavingStyle.line;
+      var period = const Duration(milliseconds: 1000);
+      late StateSetter rebuild;
+
+      await pumpApp(
+        tester,
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return MzTableTheme(
+              data: MzTableThemeData(
+                cellTheme: MzTableCellThemeData(
+                  savingStyle: style,
+                  savingPeriod: period,
+                ),
+              ),
+              child: MzTable.builder(
+                rowCount: rowCount,
+                rowKey: withKeys ? (i) => i : null,
+                columns: [
+                  MzColumn(
+                    id: 'b',
+                    width: const MzColumnWidth.fixed(100),
+                    text: (i) => 'b$i',
+                  ),
+                ],
+                cellMarks: active,
+              ),
+            );
+          },
+        ),
+      );
+
+      // Zero tickers when nothing is saving.
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Mark (0, 'b') saving via marks -> ticker starts and repaints.
+      marks
+        ..saving = {(0, 'b')}
+        ..changed([0]);
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(tester.binding.hasScheduledFrame, isTrue);
+
+      // Changing savingPeriod while running updates controller duration.
+      rebuild(() => period = const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.binding.hasScheduledFrame, isTrue);
+
+      // Setting savingStyle.none stops and disposes the ticker immediately.
+      rebuild(() => style = MzCellSavingStyle.none);
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Re-enabling style resumes ticker for still-saving cell.
+      rebuild(() => style = MzCellSavingStyle.line);
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, isTrue);
+
+      // Clearing saving via marks stops the ticker with zero rebuilds.
+      marks
+        ..saving = {}
+        ..changed([0]);
+      // Wait out the flash animation (default 600ms) so only saving could tick.
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Null rowKey and empty rowCount paths in _scanMarksSaving.
+      rebuild(() => withKeys = false);
+      await tester.pump();
+      marks.changed();
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      rebuild(() {
+        withKeys = true;
+        rowCount = 0;
+      });
+      await tester.pump();
+      marks.changed();
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Drop cellMarks while saving -> cleans up cleanly.
+      rebuild(() {
+        rowCount = 2;
+        period = const Duration(milliseconds: 800);
+        active = marks;
+      });
+      await tester.pump();
+      marks
+        ..saving = {(0, 'b')}
+        ..changed([0]);
+      await tester.pump(const Duration(milliseconds: 50));
+      rebuild(() => active = null);
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      // Non-positive savingPeriod falls back gracefully without throwing.
+      rebuild(() {
+        active = marks;
+        period = Duration.zero;
+      });
+      await tester.pump();
+      marks
+        ..saving = {(0, 'b')}
+        ..changed([0]);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      marks
+        ..saving = {}
+        ..changed([0]);
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
     },
   );
 }

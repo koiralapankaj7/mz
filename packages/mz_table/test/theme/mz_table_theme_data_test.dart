@@ -1094,6 +1094,105 @@ void main() {
           const Color(0xFF888888),
         );
       });
+
+      test('MzTableCellThemeData saving fields: fromTokens, copyWith, merge, '
+          'lerp, ==, hashCode, diagnostics, and asserts', () {
+        void painterA(Canvas c, Rect r, double p, Color col, TextDirection d) {}
+        void painterB(Canvas c, Rect r, double p, Color col, TextDirection d) {}
+
+        final fromTokens = MzTableThemeData.fromTokens(MzTableTokens.fallback);
+        expect(
+          fromTokens.cellTheme.savingColor,
+          MzTableTokens.fallback.colors.primary,
+        );
+
+        final a = MzTableCellThemeData(
+          savingColor: const Color(0xFF112233),
+          savingStyle: MzCellSavingStyle.line,
+          savingAlignment: Alignment.topCenter,
+          savingThickness: 2,
+          savingSize: 10,
+          savingPeriod: const Duration(milliseconds: 800),
+          savingPainter: painterA,
+        );
+        final b = MzTableCellThemeData(
+          savingColor: const Color(0xFF334455),
+          savingStyle: MzCellSavingStyle.spinner,
+          savingAlignment: Alignment.bottomCenter,
+          savingThickness: 4,
+          savingSize: 18,
+          savingPeriod: const Duration(milliseconds: 1600),
+          savingPainter: painterB,
+        );
+
+        expect(a.copyWith(), a);
+        expect(a.copyWith().hashCode, a.hashCode);
+        expect(a.copyWith(savingColor: const Color(0xFF999999)), isNot(a));
+        expect(a.copyWith(savingStyle: MzCellSavingStyle.dot), isNot(a));
+        expect(a.copyWith(savingAlignment: Alignment.center), isNot(a));
+        expect(a.copyWith(savingThickness: 3), isNot(a));
+        expect(a.copyWith(savingSize: 14), isNot(a));
+        expect(
+          a.copyWith(savingPeriod: const Duration(milliseconds: 500)),
+          isNot(a),
+        );
+        expect(a.copyWith(savingPainter: painterB), isNot(a));
+
+        final merged = a.merge(b);
+        expect(merged.savingColor, b.savingColor);
+        expect(merged.savingStyle, b.savingStyle);
+        expect(merged.savingAlignment, b.savingAlignment);
+        expect(merged.savingThickness, b.savingThickness);
+        expect(merged.savingSize, b.savingSize);
+        expect(merged.savingPeriod, b.savingPeriod);
+        expect(merged.savingPainter, b.savingPainter);
+        expect(a.merge(const MzTableCellThemeData()), a);
+
+        final mid = MzTableCellThemeData.lerp(a, b, 0.5);
+        expect(mid.savingColor, Color.lerp(a.savingColor, b.savingColor, .5));
+        expect(mid.savingStyle, b.savingStyle);
+        expect(mid.savingAlignment, Alignment.center);
+        expect(mid.savingThickness, 3);
+        expect(mid.savingSize, 14);
+        expect(mid.savingPeriod, b.savingPeriod);
+        expect(mid.savingPainter, b.savingPainter);
+
+        final early = MzTableCellThemeData.lerp(a, b, 0.25);
+        expect(early.savingStyle, a.savingStyle);
+        expect(early.savingPeriod, a.savingPeriod);
+        expect(early.savingPainter, a.savingPainter);
+
+        final desc = a.toString();
+        expect(desc, contains('savingColor'));
+        expect(desc, contains('savingStyle'));
+        expect(desc, contains('savingAlignment'));
+        expect(desc, contains('savingThickness'));
+        expect(desc, contains('savingSize'));
+        expect(desc, contains('savingPeriod'));
+        expect(desc, contains('has savingPainter'));
+
+        expect(
+          () => MzTableCellThemeData(savingThickness: 0),
+          throwsAssertionError,
+        );
+        expect(
+          () => MzTableCellThemeData(savingThickness: double.infinity),
+          throwsAssertionError,
+        );
+        expect(
+          () => MzTableCellThemeData(savingThickness: double.nan),
+          throwsAssertionError,
+        );
+        expect(() => MzTableCellThemeData(savingSize: 0), throwsAssertionError);
+        expect(
+          () => MzTableCellThemeData(savingSize: double.infinity),
+          throwsAssertionError,
+        );
+        expect(
+          () => MzTableCellThemeData(savingSize: double.nan),
+          throwsAssertionError,
+        );
+      });
     });
   });
 }

@@ -313,6 +313,9 @@ final class MzRowSemantics {
           ],
           if (edits?.errors?[id] case final result?)
             mzValidationText(result, strings!),
+          if (cell.saving)
+            (strings ?? table?.words ?? const DefaultMzTableLocalizations())
+                .savingCell,
           if (editable) strings!.editableCell,
         ];
         if (hint.isNotEmpty) {

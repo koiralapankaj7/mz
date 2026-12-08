@@ -625,5 +625,55 @@ void main() {
       );
       expect(seenRow?.canActivate, isNotNull);
     });
+
+    test('MzRowEdits equality and hashCode include saving fields', () {
+      void painterA(Canvas c, Rect r, double p, Color col, TextDirection dir) {}
+      void painterB(Canvas c, Rect r, double p, Color col, TextDirection dir) {}
+      const l10n = DefaultMzTableLocalizations();
+      final a = MzRowEdits(
+        localizations: l10n,
+        editors: const {'a'},
+        saving: const {'a'},
+        savingStyle: MzCellSavingStyle.dot,
+        savingPainter: painterA,
+      );
+      final sameA = MzRowEdits(
+        localizations: l10n,
+        editors: const {'a'},
+        saving: const {'a'},
+        savingStyle: MzCellSavingStyle.dot,
+        savingPainter: painterA,
+      );
+      final diffSaving = MzRowEdits(
+        localizations: l10n,
+        editors: const {'a'},
+        saving: const {'b'},
+        savingStyle: MzCellSavingStyle.dot,
+        savingPainter: painterA,
+      );
+      final diffStyle = MzRowEdits(
+        localizations: l10n,
+        editors: const {'a'},
+        saving: const {'a'},
+        savingStyle: MzCellSavingStyle.spinner,
+        savingPainter: painterA,
+      );
+      final diffPainter = MzRowEdits(
+        localizations: l10n,
+        editors: const {'a'},
+        saving: const {'a'},
+        savingStyle: MzCellSavingStyle.dot,
+        savingPainter: painterB,
+      );
+      const noSaving = MzRowEdits(localizations: l10n, editors: {'a'});
+
+      expect(a, sameA);
+      expect(a.hashCode, sameA.hashCode);
+      expect(a, isNot(diffSaving));
+      expect(a, isNot(diffStyle));
+      expect(a, isNot(diffPainter));
+      expect(a, isNot(noSaving));
+      expect(noSaving.hashCode, isNotNull);
+    });
   });
 }

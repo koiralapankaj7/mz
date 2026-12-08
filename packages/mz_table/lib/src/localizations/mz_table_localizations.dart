@@ -368,6 +368,9 @@ abstract class MzTableLocalizations {
   /// Semantics: hint of a body cell that edits (F2, Enter, or typing).
   String get editableCell;
 
+  /// Semantics: hint of a body cell whose edit is currently saving.
+  String get savingCell;
+
   /// Semantics: the action that opens an editable body cell's editor.
   String get editCell;
 
@@ -663,6 +666,9 @@ class DefaultMzTableLocalizations extends MzTableLocalizations {
 
   @override
   String get editableCell => 'editable';
+
+  @override
+  String get savingCell => 'saving';
 
   @override
   String get editCell => 'Edit';

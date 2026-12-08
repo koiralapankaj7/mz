@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.1.0
+
+- **Keyed execution mode (`Keyed` / `ExecutionMode.keyed`) & `KeyConflictPolicy`**:
+  - Added `KeyConflictPolicy` (`queue`, `supersede`, `drop`), `Keyed` execution mode
+    (`maxConcurrency`, `defaultConflict`, `allowKeylessSyncBypass`), and optional
+    `BaseEvent.concurrencyKey`, `BaseEvent.conflictPolicy`, and
+    `BaseEvent.cloneForRetry()` hooks.
+  - Distinct keys run concurrently up to `maxConcurrency` while same-key
+    conflicts obey `queue` (FIFO per key), `supersede` (cancel active & queued
+    attempts and run the latest immediately), or `drop`.
+  - Keyless synchronous events (`concurrencyKey == null`) bypass in-flight keyed
+    work on the zero-Future fast path when `allowKeylessSyncBypass` is enabled.
+  - Synchronous `UndoableEvent`s now run on the zero-Future fast-sync path when
+    idle while preserving `UndoRedoManager` recording and merging.
+- **Lazy per-key reactive `OperationTracker<T>` (`EventManager.operations`)**:
+  - Added `OperationStatus`, immutable `OperationSnapshot`, and
+    `OperationTracker<T>` implementing `Listenable` with O(1) scoped per-key
+    subscriptions (`addKeyListener` / `removeKeyListener`), `statusOf`,
+    `isKeyBusy`, `hasErrorFor`, `activeKeys`, `failedOperations`, `hasActive`,
+    `hasFailed`, and recovery helpers (`retryKey`, `retryAllFailed`,
+    `cancelKey`, `dismissKey`).
+  - Zero allocation when unused: only allocated when `EventManager.operations`
+    is accessed or a keyed event runs.
+- **First-class `OptimisticEvent<T>`**:
+  - Added `OptimisticEvent<T>` (`applyOptimistic`, `commit`, `onConfirmed`,
+    `rollback`, `isOptimisticApplied`, `copyOptimisticStateTo`) with synchronous
+    0-Future completion for sync commits, retry-safe `applyOptimistic` guarding,
+    and supersede-safe confirmation/rollback semantics.
+
 ## 2.0.0
 
 Major pure-Dart rewrite of `mz_core` — a 100% pure-Dart foundation library

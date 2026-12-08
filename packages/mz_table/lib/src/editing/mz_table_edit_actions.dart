@@ -498,13 +498,36 @@ mixin MzTableEditActions on State<MzTableKeys> {
       _reportEnd(open, oldValue, value, reason, validation: result);
       return null;
     }
-    return commitOpen(
+    final enterMove = reason == MzCellEditEndReason.enter && !rowMode
+        ? (_editing?.enterMove ?? MzEnterMove.stay)
+        : MzEnterMove.stay;
+    final target = switch (enterMove) {
+      MzEnterMove.stay => null,
+      MzEnterMove.down => _editTarget(open, MzTableMove.down, editable: false),
+      MzEnterMove.nextEditable => _editTarget(
+        open,
+        MzTableMove.nextCell,
+        editable: true,
+      ),
+    };
+    final at = target == null
+        ? null
+        : MzScreenPointer.at(widget.delegate, target.row);
+    final targetId = target == null ? null : widget.leaves[target.column].id;
+    final error = commitOpen(
       open,
       input,
       reason,
       focusTable: reason != MzCellEditEndReason.focusLeft,
       picked: picked || draft.text == null,
     );
+    if (error != null || !mounted || target == null) return error;
+    final row = widget.rowOf(at!);
+    final liveCol = widget.leaves.indexWhere((c) => c.id == targetId);
+    if (row != null && liveCol >= 0 && widget.navigation != null) {
+      focusCell(row, liveCol);
+    }
+    return null;
   }
 
   /// Commits [input] for the open cell [open]: reported ([MzCellEditEnd])
@@ -756,7 +779,9 @@ mixin MzTableEditActions on State<MzTableKeys> {
     final target = _editTarget(
       open,
       move,
-      editable: (tab || sideways) && !entering,
+      editable:
+          (tab && (!entering || (_editing?.tabToEditable ?? false))) ||
+          (sideways && !entering),
     );
     // Past the row's end the edit stays where it is.
     if (sideways &&

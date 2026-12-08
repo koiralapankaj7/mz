@@ -241,6 +241,7 @@ class _Walk {
   int? limitOf(EventManager<void> manager) => switch (manager.mode) {
     Sequential() => 1,
     Concurrent(:final maxConcurrency) => maxConcurrency,
+    Keyed(:final maxConcurrency) => maxConcurrency,
     RateLimited() => null,
   };
 

@@ -47,7 +47,9 @@ const _gates = <String, (List<String>, int)>{
   // alwaysGlowWhen scan, paint-safe glow tick guard, precomputed hover span.
   // +3: table-owned controller clears open edit when editing disabled or
   // column loses its editor.
-  'table': (['table'], 2466),
+  // +21: 0.3.0 MzSliverTable/MzTableScope cell saving ticker wiring &
+  // savingScanRange.
+  'table': (['table'], 2487),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -83,7 +85,10 @@ const _gates = <String, (List<String>, int)>{
   // +209: 0.2.1 dedicated guide Paint, ephemeral shader disposal, cell-local
   // resting gradient cache, disclosure-first hits, depth-0 thread hits,
   // variable-height span bounds, widget-cell toggle z-order, recolor path.
-  'rendering': (['rendering'], 7513),
+  // +178: 0.3.0 zero-widget cell saving painters (line/shimmer/spinner/dot +
+  // custom savingPainter), RTL & reduced-motion fallback, repaint-only diff,
+  // and saving semantics hint.
+  'rendering': (['rendering'], 7691),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -106,7 +111,9 @@ const _gates = <String, (List<String>, int)>{
   // +15: expandedDetails breaking spanRows vertical merges.
   // +4: MzRowSpanAlignment enum; MzCellTooltips instant default waitDuration.
   // +13: break row spans at leading/trailing pinned row boundaries.
-  'cells': (['cells'], 856),
+  // +111: 0.3.0 MzCellMarks.isSavingAt & zero-cost shared saving ticker
+  // controller lifecycle in MzCellMarksFlash.
+  'cells': (['cells'], 967),
   // +41: _groupMove & leaveDetail merged-cell navigation, focusAfterRows &
   // group pastEnd, pressRow/pressCell row-mode commits, ancestry _cellControls.
   // +10: single-click checkbox toggle in row edit + MzRowEditors.all.
@@ -131,7 +138,9 @@ const _gates = <String, (List<String>, int)>{
   // +12: _MzCellTextEditorState deactivate/activate focus guard.
   // +6: Web KeepAliveNotification absorption in MzCellTextEditor.
   // +6: _MzErrorFrameState.didUpdateWidget portal sync on controller swap.
-  'editing': (['editing'], 3394),
+  // +81: 0.3.0 MzCellSavingStyle/MzCellSavingPainter/MzEnterMove, saving
+  // propagation in MzRowEdits, and tabToEditable/enterMove keyboard entry.
+  'editing': (['editing'], 3475),
   // +6: filter-row ArrowDown focusCell reveal & ArrowLeft/Right showOnScreen;
   // +2: formatter wrap.
   // +16: date range filter text formatting & min/max clearing.
@@ -171,7 +180,9 @@ const _gates = <String, (List<String>, int)>{
   // null-safe MzTableThemeDataTween, smooth decoration/text lerp, layout-only
   // equalsLayoutForRows + equalsPaintTextForRows.
   // +8: clamp MzTableTokens/Radii/Motion.lerp against negative overshoot.
-  'theme + localizations': (['theme', 'localizations'], 3039),
+  // +89: 0.3.0 MzTableCellThemeData saving theme properties (copyWith/merge/
+  // lerp/equality/diagnostics) & MzTableLocalizations.savingCell.
+  'theme + localizations': (['theme', 'localizations'], 3128),
   // +20: Material filterInput slot wiring, RTL hint alignment, active
   // column-panel primary icon highlight, dimmed disabled pager icons.
   // +33: narrow-column clipping on set/boolean filter inputs & vertical
@@ -253,7 +264,9 @@ const _knownOver = <String, (String, int)>{};
 // MzAnimatedTableTheme, pure-widgets core & standard flutter/material.dart (+496).
 // 2026-12-07: real-world scenario P1 fixes (clamp token/radii/motion lerp +
 // table-owned zombie-editor clear) (+11).
-const _libCap = 43912;
+// 2026-12-08: 0.3.0 non-blocking customizable cell saving visual system &
+// fast 10-key spreadsheet keyboard entry (tabToEditable/enterMove) (+480).
+const _libCap = 44392;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import or export directive.
