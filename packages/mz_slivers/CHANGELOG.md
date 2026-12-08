@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+- **Tree guide hover, shrink & glow lifecycle fixes (`MzTreeGuides`)**:
+  - Deferred `onGuideHover(null, null)` notifications via a coalesced post-frame flush when hover clears during `update()`, `onDataChanged()`, or `detach()`, preventing `setState() or markNeedsBuild() called during build` crashes in stateful listeners.
+  - Reordered `RenderMzSliver.updateFrom` to assign `data = list.delegate` before updating `treeGuides` (and called `detach()` before `dispose()` on guide removal), eliminating `RangeError` crashes on simultaneous data shrink and tree-guide updates.
+  - Added `0 <= idx < count` bounds guards on stale `pinnedCount` and `mountedChildren` scans in `_hasConditionalGlowTarget`.
+  - Bounds-checked `activeIndex` against `itemCount`, reset `_sawConditionalGlow`, and re-synced the glow `AnimationController` on `onDataChanged()` so repeating glow tickers stop cleanly when a list shrinks or empties.
+
 ## 0.2.1
 
 - **Tree guide shader lifecycle & performance (`MzTreeGuides`)**:

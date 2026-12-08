@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+* **Animated theme & editing lifecycle fixes**:
+  - Clamped `MzTableTokens.lerp` (`spacing`), `MzTableRadii.lerp` (`small`/`medium`/`large`), and `MzTableMotion.lerp` (`short`/`medium`/`long`) to `>= 0` so overshooting animation curves (e.g. `Curves.easeInBack`) never produce negative padding or duration crashes.
+  - Cleared active cell/row edits and drafts on table-owned controllers (`controller: null`) when `editing` is disabled or the edited column loses its editor mid-edit, preventing stale zombie editors from reappearing when editing is re-enabled.
+  - Updated `mz_slivers` dependency to `^0.2.2`.
+
 ## 0.2.1
 
 * **Pure-widgets core & decoupled Material token adapters**:
