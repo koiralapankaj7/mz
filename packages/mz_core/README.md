@@ -432,7 +432,7 @@ dart pub global run skills get
 | Package | Role |
 | --- | --- |
 | [**mz_collection**](https://pub.dev/packages/mz_collection) | Pure-Dart collection state management (filter, sort, group, tree, selection, pagination) |
-| [**mz_sliver**](https://pub.dev/packages/mz_slivers) | One lazy sliver for lists, grids, masonry, and nested pinned sections |
+| [**mz_slivers**](https://pub.dev/packages/mz_slivers) | One lazy sliver for lists, grids, masonry, and nested pinned sections |
 | [**mz_table**](https://pub.dev/packages/mz_table) | Virtualized enterprise data table (`MzTable` & `MzSliverTable`) |
 | [**mz_lints**](https://pub.dev/packages/mz_lints) | Custom Dart lint rules for Flutter apps |
 
