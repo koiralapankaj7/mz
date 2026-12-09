@@ -95,7 +95,6 @@
 ///
 /// ## Quick Start
 ///
-/// {@tool snippet}
 /// Basic sorting with single option:
 ///
 /// ```dart
@@ -117,9 +116,7 @@
 /// // Sort a list
 /// users.sort(sortManager.compare);
 /// ```
-/// {@end-tool}
 ///
-/// {@tool snippet}
 /// Multi-level sorting (sort by name, then by date):
 ///
 /// ```dart
@@ -139,9 +136,7 @@
 /// // Compare function applies full chain
 /// users.sort(sortManager.compare);
 /// ```
-/// {@end-tool}
 ///
-/// {@tool snippet}
 /// Toggle sort direction:
 ///
 /// ```dart
@@ -152,16 +147,16 @@
 /// sortManager.toggleOrder(triState: false);
 ///
 /// // Set specific order
-/// sortManager.setOrder(SortOrder.descending);
+/// sortManager.setSortOrder(SortOrder.descending);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [SortOption] - Individual sort option with type-safe value extraction.
-/// * [SortOrder] - Ascending, descending, or none.
-/// * [SortManager] - Coordinates multiple sorts with priority chain.
-/// * [ChangeListenable] - Pure Dart change notification mixin.
+/// * [SortOption], which defines an individual sort option with type-safe
+///   value extraction.
+/// * [SortOrder], which represents ascending, descending, or unsorted order.
+/// * [SortManager], which coordinates multiple sorts in a priority chain.
+/// * [ChangeListenable], which provides pure-Dart change notifications.
 /// {@endtemplate}
 library;
 
@@ -180,7 +175,6 @@ export '../core/core.dart'
 /// The identifier receives the [item] being sorted and returns the value
 /// to compare against other items.
 ///
-/// {@tool snippet}
 /// Common identifier patterns:
 ///
 /// ```dart
@@ -195,7 +189,6 @@ export '../core/core.dart'
 /// SortIdentifier<Order, double> totalSort =
 ///     (order) => order.items.fold(0.0, (sum, i) => sum + i.price);
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 typedef SortIdentifier<T, SortBy> = SortBy Function(T item);
 
@@ -268,10 +261,10 @@ enum SortOrder {
   /// {@template mz_collection.sort_order_toggle}
   /// Returns the next sort order in the toggle cycle.
   ///
-  /// If [triState] is true (default), cycles through all three states:
+  /// If [triState] is `true` (default), cycles through all three states:
   /// ascending → descending → none → ascending
   ///
-  /// If [triState] is false, toggles between ascending and descending only.
+  /// If [triState] is `false`, toggles between ascending and descending only.
   /// {@endtemplate}
   SortOrder toggle({bool triState = true}) {
     if (!triState) {
@@ -291,7 +284,6 @@ enum SortOrder {
 /// Used when a sort option can sort by different fields that the user
 /// can choose between at runtime.
 ///
-/// {@tool snippet}
 /// Creating sort values:
 ///
 /// ```dart
@@ -300,7 +292,6 @@ enum SortOrder {
 ///   SortValue<Task>(id: 'updated', label: 'Updated', value: (t) => t.updated),
 /// ];
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 @immutable
 class SortValue<T> {
@@ -376,7 +367,6 @@ class SortValue<T> {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating sort options:
 ///
 /// ```dart
@@ -397,12 +387,11 @@ class SortValue<T> {
 /// // Sort a list
 /// users.sort(nameSort.compare);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [SortManager] - Manages multiple sort options.
-/// * [SortOrder] - Direction of sorting.
+/// * [SortManager], which manages multiple sort options in priority order.
+/// * [SortOrder], which represents the direction of sorting.
 /// {@endtemplate}
 abstract class SortOption<T, SortBy> with ChangeListenable {
   /// Creates a sort option with a value extractor.
@@ -423,7 +412,6 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   /// The [comparables] function returns a list of comparable values
   /// that are compared in order until a non-zero result is found.
   ///
-  /// {@tool snippet}
   /// Multi-field sorting:
   ///
   /// ```dart
@@ -433,7 +421,6 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   ///   comparables: (user) => [user.lastName, user.firstName, user.joinDate],
   /// );
   /// ```
-  /// {@end-tool}
   factory SortOption.withComparable({
     required String id,
     required ComparablesGetter<T> comparables,
@@ -448,7 +435,6 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   /// The [comparator] function directly compares two items.
   /// Optionally, a [secondaryComparator] can be provided for tie-breaking.
   ///
-  /// {@tool snippet}
   /// Custom comparison logic:
   ///
   /// ```dart
@@ -459,7 +445,6 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   ///   secondaryComparator: (a, b) => a.name.compareTo(b.name),
   /// );
   /// ```
-  /// {@end-tool}
   factory SortOption.withComparator({
     required String id,
     required SortComparator<T> comparator,
@@ -474,10 +459,10 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
 
   /// Creates a sort option with multiple selectable sort values.
   ///
-  /// Use this when the user can choose between different sort fields
-  /// for the same option (e.g., a dropdown with "Sort by: Name / Date").
+  /// Suited for UIs where users switch between different sort fields for the
+  /// same option (for example a dropdown selecting "Name", "Created", or
+  /// "Due Date").
   ///
-  /// {@tool snippet}
   /// Selectable sort values:
   ///
   /// ```dart
@@ -490,7 +475,6 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   ///   ],
   /// );
   /// ```
-  /// {@end-tool}
   factory SortOption.custom({
     required String id,
     required List<SortValue<T>> values,
@@ -511,13 +495,15 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
     SortOrder? sortOrder,
   }) : _sortOrder = sortOrder ?? SortOrder.ascending;
 
-  /// Whether null values sort after non-null ones when ascending (and so
-  /// before them when descending). By default nulls are the smallest
-  /// values: first when ascending.
+  /// Whether `null` values sort after non-`null` values when ascending (and
+  /// before them when descending).
+  ///
+  /// Defaults to `false` (`null` values sort first when ascending).
   final bool nullsLast;
 
-  /// Whether strings compare with their letter case ('B' before 'a'). By
-  /// default they compare ignoring case.
+  /// Whether string comparisons distinguish letter case (`'B'` before `'a'`).
+  ///
+  /// Defaults to `false` (case-insensitive comparison).
   final bool caseSensitive;
 
   /// {@template mz_collection.sort_option_none}
@@ -534,20 +520,17 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
 
   /// Optional display label for UI presentation.
   ///
-  /// If null, the [id] can be used as a fallback.
+  /// If `null`, the [id] can be used as a fallback.
   final String? label;
 
   /// Whether this sort option is enabled.
   final bool enabled;
 
-  /// Determines where this sort's processing occurs.
+  /// Execution location controlling where this sort's processing occurs.
   ///
-  /// The controller uses this to decide whether to:
-  /// - Apply the sort locally via [compare]
-  /// - Send sort parameters to the remote data source
-  /// - Do both
-  ///
-  /// See [TransformSource] for details on each mode.
+  /// Determines whether the controller applies the sort locally via [compare],
+  /// sends sort parameters to a remote data source, or both. Defaults to
+  /// [TransformSource.local].
   final TransformSource source;
 
   /// Whether this sort requires server processing.
@@ -592,9 +575,10 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   }
 
   /// {@template mz_collection.sort_option_sort_string}
-  /// Returns the sort string for API calls (e.g., 'name:asc').
+  /// The sort string formatted for API calls (for example, `'name:asc'`).
   ///
-  /// Returns empty string if sort order is [SortOrder.none] or id is empty.
+  /// Evaluates to an empty string when [sortOrder] is [SortOrder.none] or [id]
+  /// is empty.
   /// {@endtemplate}
   String get sortString {
     if (_sortOrder.isNone || id.trim().isEmpty) return '';
@@ -614,7 +598,7 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   int compare(T? a, T? b);
 
   /// The value [compare] orders [item] by, for the sorts that read each
-  /// item's value once ([sortPositions]); null for an option that compares
+  /// item's value once ([sortPositions]); `null` for an option that compares
   /// items itself ([ComparatorSortOption]).
   @internal
   Object? sortKeyOf(T item) => null;
@@ -669,7 +653,6 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating a value-based sort:
 ///
 /// ```dart
@@ -684,12 +667,12 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
 /// // Toggle direction
 /// nameSort.toggle();
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [SortOption] - Base class and factory constructors.
-/// * [ComparableSortOption] - For multi-field sorting within one option.
+/// * [SortOption], which provides the base class and factory constructors.
+/// * [ComparableSortOption], which supports multi-field sorting within one
+///   option.
 /// {@endtemplate}
 class ValueSortOption<T, SortBy> extends SortOption<T, SortBy> {
   /// Creates a value-based sort option.
@@ -786,7 +769,6 @@ class ValueSortOption<T, SortBy> extends SortOption<T, SortBy> {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating a multi-field sort:
 ///
 /// ```dart
@@ -798,12 +780,11 @@ class ValueSortOption<T, SortBy> extends SortOption<T, SortBy> {
 /// // Users sorted by lastName, then firstName, then joinDate
 /// users.sort(nameSort.compare);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [ValueSortOption] - For single-value sorting.
-/// * [ComparatorSortOption] - For custom comparison logic.
+/// * [ValueSortOption], which sorts by a single extracted value.
+/// * [ComparatorSortOption], which applies a custom comparator function.
 /// {@endtemplate}
 class ComparableSortOption<T> extends SortOption<T, Never> {
   /// Creates a comparable-based sort option.
@@ -869,11 +850,11 @@ class ComparableSortOption<T> extends SortOption<T, Never> {
 }
 
 /// {@template mz_collection.comparator_sort_option}
-/// A sort option that uses a custom comparator function.
+/// A sort option backed by a custom comparator function.
 ///
-/// Use this when you need full control over the comparison logic,
-/// or when comparing values that aren't directly [Comparable].
-/// Optionally supports a secondary comparator for tie-breaking.
+/// Suited for custom comparison logic or types that do not directly implement
+/// [Comparable], with optional secondary tie-breaking via
+/// [secondaryComparator].
 ///
 /// ## Architecture
 ///
@@ -901,7 +882,6 @@ class ComparableSortOption<T> extends SortOption<T, Never> {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating a custom comparator sort:
 ///
 /// ```dart
@@ -915,12 +895,12 @@ class ComparableSortOption<T> extends SortOption<T, Never> {
 /// // Tasks sorted by priority, then by name for same priority
 /// tasks.sort(prioritySort.compare);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [ValueSortOption] - For simple value extraction.
-/// * [ComparableSortOption] - For multi-field sorting with comparable values.
+/// * [ValueSortOption], which sorts by simple single-value extraction.
+/// * [ComparableSortOption], which supports multi-field sorting with
+///   comparable values.
 /// {@endtemplate}
 class ComparatorSortOption<T> extends SortOption<T, Never> {
   /// Creates a comparator-based sort option.
@@ -1028,8 +1008,8 @@ class ComparatorSortOption<T> extends SortOption<T, Never> {
 /// {@template mz_collection.custom_sort_option}
 /// A sort option with multiple selectable sort values.
 ///
-/// Use this when the user can choose between different sort fields
-/// at runtime (e.g., a dropdown with "Sort by: Name / Date / Priority").
+/// Suited for controls that switch between different sort fields at runtime
+/// (for example a dropdown offering "Name", "Date", or "Priority").
 ///
 /// ## Architecture
 ///
@@ -1059,7 +1039,6 @@ class ComparatorSortOption<T> extends SortOption<T, Never> {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating a selectable sort:
 ///
 /// ```dart
@@ -1077,12 +1056,11 @@ class ComparatorSortOption<T> extends SortOption<T, Never> {
 /// // Or by index
 /// dateSort.setCurrentIndex(0); // Sort by created
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [SortValue] - Represents a single selectable sort field.
-/// * [ValueSortOption] - For fixed single-value sorting.
+/// * [SortValue], which represents a single selectable sort field.
+/// * [ValueSortOption], which provides fixed single-value sorting.
 /// {@endtemplate}
 class CustomSortOption<T> extends SortOption<T, Never> {
   /// Creates a custom sort option with selectable values.
@@ -1108,13 +1086,12 @@ class CustomSortOption<T> extends SortOption<T, Never> {
   /// The list of available sort values.
   List<SortValue<T>> get values => _values;
 
-  /// The currently selected sort value, or null if no values.
+  /// The currently selected sort value, or `null` if [values] is empty.
   SortValue<T>? get current =>
       _currentIndex >= 0 && _currentIndex < _values.length
       ? _values[_currentIndex]
       : null;
 
-  /// Sets the current sort value.
   set current(SortValue<T>? value) {
     ensureActive();
     if (value == null) return;
@@ -1202,7 +1179,7 @@ class CustomSortOption<T> extends SortOption<T, Never> {
       'id: $id, sortOrder: $_sortOrder, current: ${current?.id})';
 }
 
-/// Sentinel sort option representing no sorting.
+// Sentinel sort option representing no sorting.
 class _NoSort extends SortOption<Never, Never> {
   _NoSort() : super._(id: '', label: null, enabled: false);
 
@@ -1282,7 +1259,6 @@ class _NoSort extends SortOption<Never, Never> {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating and using a sort manager:
 ///
 /// ```dart
@@ -1306,11 +1282,9 @@ class _NoSort extends SortOption<Never, Never> {
 /// // Get sort string for API
 /// final param = manager.sortString; // 'name:asc'
 /// ```
-/// {@end-tool}
 ///
 /// ## Multi-Level Sorting
 ///
-/// {@tool snippet}
 /// Sort by multiple fields:
 ///
 /// ```dart
@@ -1328,11 +1302,9 @@ class _NoSort extends SortOption<Never, Never> {
 /// // Users sorted by name, then by date within same name
 /// users.sort(manager.compare);
 /// ```
-/// {@end-tool}
 ///
 /// ## Listening to Changes
 ///
-/// {@tool snippet}
 /// React to sort changes:
 ///
 /// ```dart
@@ -1348,12 +1320,11 @@ class _NoSort extends SortOption<Never, Never> {
 ///   onSortChanged: (option) => print('Sort changed: ${option?.sortString}'),
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [SortOption] - Individual sort option definition.
-/// * [SortOrder] - Ascending, descending, or none.
+/// * [SortOption], which defines an individual sort option.
+/// * [SortOrder], which represents ascending, descending, or unsorted order.
 /// {@endtemplate}
 class SortManager<T> with ChangeListenable {
   /// {@template mz_collection.sort_manager_constructor}
@@ -1364,10 +1335,10 @@ class SortManager<T> with ChangeListenable {
   /// If [currentOptionIndex] is provided and valid, sets that option as the
   /// initial primary sort.
   ///
-  /// If [triState] is true (default), sort order toggles through all
-  /// three states. If false, toggles only between ascending/descending.
+  /// If [triState] is `true` (default), sort order toggles through all
+  /// three states. If `false`, toggles only between ascending/descending.
   ///
-  /// The [onSortChanged] callback is invoked when the active sort changes.
+  /// The [onSortChanged] callback is called when the active sort changes.
   /// {@endtemplate}
   SortManager({
     Iterable<SortOption<T, dynamic>>? options,
@@ -1384,59 +1355,53 @@ class SortManager<T> with ChangeListenable {
     }
   }
 
-  /// Whether sort order toggles through all three states.
+  /// Whether sort order cycles through all three states.
   ///
-  /// If true: ascending → descending → none → ascending
-  /// If false: ascending ↔ descending
+  /// When `true`: `ascending` -> `descending` -> `none` -> `ascending`.
+  /// When `false`: `ascending` <-> `descending`.
   final bool triState;
 
-  /// Optional callback invoked when the active sort changes.
+  /// Optional callback called whenever the active sort changes.
   final void Function(SortOption<T, dynamic>? option)? onSortChanged;
 
   final Map<String, SortOption<T, dynamic>> _options = {};
   final List<SortOption<T, dynamic>> _activeSorts = [];
   final Map<String, ChangeListener> _optionListeners = {};
 
-  /// All registered options including those not in the active chain.
-  ///
-  /// Returns options in insertion order.
+  /// All registered options in insertion order, including inactive ones.
   Iterable<SortOption<T, dynamic>> get allOptions => _options.values;
 
-  /// The number of registered options.
+  /// Total number of registered options.
   int get length => _options.length;
 
-  /// Returns the list of active sort options.
-  ///
-  /// The list is ordered by priority (index 0 is primary sort).
+  /// Unmodifiable list of active sort options ordered by priority (index `0`
+  /// is the primary sort).
   List<SortOption<T, dynamic>> get activeSorts =>
       List.unmodifiable(_activeSorts);
 
-  /// Returns active sorts that should be processed remotely.
-  ///
-  /// Includes sorts with [TransformSource.remote] or
-  /// [TransformSource.combined]. Use this when building API requests.
+  /// Active sort options configured for remote processing
+  /// ([TransformSource.remote] or [TransformSource.combined]).
   List<SortOption<T, dynamic>> get remoteSorts =>
       _activeSorts.where((s) => s.isRemote).toList();
 
-  /// Returns active sorts that should be processed locally.
-  ///
-  /// Includes sorts with [TransformSource.local] or [TransformSource.combined].
+  /// Active sort options configured for local processing
+  /// ([TransformSource.local] or [TransformSource.combined]).
   List<SortOption<T, dynamic>> get localSorts =>
       _activeSorts.where((s) => s.isLocal).toList();
 
-  /// Returns the number of active sorts in the chain.
+  /// Number of active sort options in the chain.
   int get activeSortCount => _activeSorts.length;
 
-  /// Returns true if there are no active sorts.
+  /// Whether there are no active sorts.
   bool get isEmpty => _activeSorts.isEmpty;
 
-  /// Returns true if there is at least one active sort.
+  /// Whether there is at least one active sort.
   bool get isNotEmpty => _activeSorts.isNotEmpty;
 
-  /// Returns the option with the given [id], or null if not found.
+  /// Returns the option with the given [id], or `null` if not found.
   SortOption<T, dynamic>? operator [](String id) => _options[id];
 
-  /// Returns the option with the given [id], or null if not found.
+  /// Returns the option with the given [id], or `null` if not found.
   SortOption<T, dynamic>? getOptionById(String id) => _options[id];
 
   /// Returns the option with the given [id] cast to [SortOption<T, V>].
@@ -1447,7 +1412,7 @@ class SortManager<T> with ChangeListenable {
   /// The primary (first) active sort option.
   ///
   /// With no active sort (for example after [clearSorts]) this falls back to
-  /// the first registered option, which is not in the chain; it is null only
+  /// the first registered option, which is not in the chain; it is `null` only
   /// when no option is registered.
   /// {@endtemplate}
   SortOption<T, dynamic>? get current =>
@@ -1491,7 +1456,7 @@ class SortManager<T> with ChangeListenable {
   ///
   /// ## Parameters
   ///
-  /// - [reset]: If true, clears the existing chain before adding.
+  /// - [reset]: If `true`, clears the existing chain before adding.
   ///   When the same option is added with `reset: true` and no [order]
   ///   specified, toggles the sort order instead (like clicking a column
   ///   header repeatedly).
@@ -1502,7 +1467,7 @@ class SortManager<T> with ChangeListenable {
   /// - [triState]: Overrides the manager's [triState] for toggle behavior.
   ///   Only applies when toggling (same option with `reset: true`).
   ///
-  /// - [silent]: If true, suppresses change notifications.
+  /// - [silent]: If `true`, suppresses change notifications.
   ///
   /// ## Behavior
   ///
@@ -1594,7 +1559,7 @@ class SortManager<T> with ChangeListenable {
   /// {@template mz_collection.sort_manager_remove}
   /// Removes a sort option by ID.
   ///
-  /// Returns the removed option, or null if not found.
+  /// Returns the removed option, or `null` if not found.
   ///
   /// Also removes the option from active sorts if present.
   /// {@endtemplate}
@@ -1658,7 +1623,7 @@ class SortManager<T> with ChangeListenable {
   /// This is a convenience method equivalent to `add(option, reset: true)`.
   ///
   /// If the same option is passed again, toggles its sort order instead.
-  /// If [option] is null, this is a no-op.
+  /// If [option] is `null`, this is a no-op.
   /// {@endtemplate}
   void setCurrent(
     SortOption<T, dynamic>? option, {
@@ -1750,7 +1715,6 @@ class SortManager<T> with ChangeListenable {
   ///
   /// Returns 0 if no active sorts or all sorts return 0.
   ///
-  /// {@tool snippet}
   /// Sorting a list:
   ///
   /// ```dart
@@ -1759,7 +1723,6 @@ class SortManager<T> with ChangeListenable {
   /// // Or use as comparator
   /// final sorted = users.toList()..sort(manager.compare);
   /// ```
-  /// {@end-tool}
   /// {@endtemplate}
   int compare(T a, T b) {
     for (final option in _activeSorts) {
@@ -1795,7 +1758,6 @@ class SortManager<T> with ChangeListenable {
   /// comparison: the sort's values (lowercased for text) are extracted
   /// first, then compared. Equal items keep their order.
   ///
-  /// {@tool snippet}
   /// Sorting a collection:
   ///
   /// ```dart
@@ -1808,7 +1770,6 @@ class SortManager<T> with ChangeListenable {
   /// // Chain with filtering
   /// final result = sortManager.sort(filterManager.filter(items).toList());
   /// ```
-  /// {@end-tool}
   /// {@endtemplate}
   List<T> sort(List<T> items) {
     final localSorts = _orderingLocalSorts;
@@ -1823,19 +1784,19 @@ class SortManager<T> with ChangeListenable {
   List<int> sortedPositions(List<T> items) =>
       sortPositions(items, _orderingLocalSorts);
 
-  /// The local sorts that order items: a sort set to [SortOrder.none]
-  /// compares every pair as equal, so it is left out (the typed fast paths
-  /// would otherwise read it as descending).
+  // The local sorts that order items: a sort set to [SortOrder.none]
+  // compares every pair as equal, so it is left out (the typed fast paths
+  // would otherwise read it as descending).
   List<SortOption<T, dynamic>> get _orderingLocalSorts => [
     for (final sort in _activeSorts)
       if (sort.isLocal && !sort.sortOrder.isNone) sort,
   ];
 
-  /// From this many items, [sortSliced] slices a one-level sort.
+  // From this many items, [sortSliced] slices a one-level sort.
   static const _sliceThreshold = 1000;
 
   /// Whether [reverseOrder] can turn a list sorted by the current chain into
-  /// one sorted with every direction flipped: false when a
+  /// one sorted with every direction flipped: `false` when a
   /// [ComparatorSortOption] in the chain has a secondary comparator, whose
   /// order does not flip with its primary order.
   bool get canReverseOrder => _orderingLocalSorts.every(
@@ -1845,10 +1806,11 @@ class SortManager<T> with ChangeListenable {
         sort.secondarySortOrder.isNone,
   );
 
-  /// [sorted] (ordered by the current sort chain with every direction
-  /// flipped) re-ordered for the current directions: runs of equal items
-  /// reverse, each run keeping its order. O(n), each sort value read once
-  /// per item. Only valid while [canReverseOrder]; otherwise sort again.
+  /// Re-orders [sorted] in O(n) time after every sort direction flips.
+  ///
+  /// Reverses runs of equal items while preserving each run's internal tie
+  /// order, reading each sort value once per item. Only valid when
+  /// [canReverseOrder] is `true`; otherwise call [sort].
   List<T> reverseOrder(List<T> sorted) {
     final localSorts = _orderingLocalSorts;
     final n = sorted.length;
@@ -1927,11 +1889,12 @@ class SortManager<T> with ChangeListenable {
     return result;
   }
 
-  /// Like [sort], in slices: [keepGoing] is awaited between bounded steps
-  /// (key extraction chunks and merge passes) and returns false to abandon
-  /// the sort, which then returns null. Sorts that cannot be sliced (several
-  /// levels, keys that are not all numbers or all text, small lists) run in
-  /// one step.
+  /// Sorts [items] asynchronously in bounded slices, awaiting [keepGoing]
+  /// between key-extraction chunks and merge passes.
+  ///
+  /// Returns `null` if [keepGoing] returns `false` to abort the sort. Sorts
+  /// that cannot be sliced (multi-level chains, heterogeneous keys, or small
+  /// lists) run synchronously via [sort].
   Future<List<T>?> sortSliced(
     List<T> items,
     Future<bool> Function() keepGoing,
@@ -1979,18 +1942,13 @@ class SortManager<T> with ChangeListenable {
   }
 
   /// {@template mz_collection.sort_manager_comparator}
-  /// Returns a comparator function for use with sorting methods.
-  ///
-  /// Equivalent to using [compare] directly.
+  /// Comparator function delegating to [compare].
   /// {@endtemplate}
   int Function(T, T) get comparator => compare;
 
   /// {@template mz_collection.sort_manager_sort_string}
-  /// Returns the sort string for API calls.
+  /// Comma-separated sort specification (`id:order,id:order`) for API calls.
   ///
-  /// Combines all active sorts in the format 'id:order,id:order'.
-  ///
-  /// {@tool snippet}
   /// Using sort string for API:
   ///
   /// ```dart
@@ -1998,7 +1956,6 @@ class SortManager<T> with ChangeListenable {
   ///   sortBy: manager.sortString, // 'name:asc,date:desc'
   /// );
   /// ```
-  /// {@end-tool}
   /// {@endtemplate}
   String get sortString {
     final parts = <String>[];
@@ -2009,6 +1966,12 @@ class SortManager<T> with ChangeListenable {
     return parts.join(',');
   }
 
+  /// Clears active and registered [SortOption]s, detaches their change
+  /// listeners, and removes all listeners from this manager without disposing
+  /// individual [SortOption]s or permanently closing this manager.
+  ///
+  /// For terminal disposal that rejects subsequent writes and listener
+  /// registrations, call [close].
   @override
   void dispose() {
     _clearActive();
@@ -2031,7 +1994,6 @@ class SortManager<T> with ChangeListenable {
   /// serialized to JSON or a query string for persistence, deep linking,
   /// or sharing.
   ///
-  /// {@tool snippet}
   /// Capturing and restoring sort state:
   ///
   /// ```dart
@@ -2050,7 +2012,6 @@ class SortManager<T> with ChangeListenable {
   /// final restored = SortSnapshot.fromJson(savedJson);
   /// manager.restoreState(restored);
   /// ```
-  /// {@end-tool}
   SortSnapshot captureState() {
     // Sorts in the chain without an order are kept too, so restoring the
     // snapshot keeps them in the chain.
@@ -2066,7 +2027,6 @@ class SortManager<T> with ChangeListenable {
   /// Existing sorts are cleared before restoring.
   /// Sort IDs in the snapshot that don't exist in this manager are ignored.
   ///
-  /// {@tool snippet}
   /// Restoring sort state from a URL:
   ///
   /// ```dart
@@ -2080,7 +2040,6 @@ class SortManager<T> with ChangeListenable {
   /// final fromJson = SortSnapshot.fromJson(savedJson);
   /// manager.restoreState(fromJson);
   /// ```
-  /// {@end-tool}
   void restoreState(SortSnapshot snapshot) {
     ensureActive();
     _clearActive();
@@ -2108,16 +2067,11 @@ class SortManager<T> with ChangeListenable {
 // Helper Functions
 // ============================================================================
 
-/// The positions of [items] in the order [sorts] (first one first) put
-/// them; equal items keep their order. A sort set to [SortOrder.none] is
-/// skipped, and with none left the positions are in order.
+/// Returns the stable sorted index permutation of [items] according to [sorts].
 ///
-/// Each sort reads the value of each item once ([SortOption.sortKeyOf]):
-/// the values are extracted first, numbers and text into typed lists
-/// (text lowercased once unless [SortOption.caseSensitive]), then the
-/// positions are sorted by comparing them, never by calling the value
-/// getters per comparison. A [ComparatorSortOption] compares the items
-/// themselves. The order is the one [SortOption.compare] gives.
+/// Options set to [SortOrder.none] are skipped; equal items preserve their
+/// original relative order. Each sort key is extracted once via
+/// [SortOption.sortKeyOf] into typed lists when possible.
 @internal
 List<int> sortPositions<T>(
   List<T> items,
@@ -2156,13 +2110,10 @@ List<int> sortPositions<T>(
   ]);
 }
 
-/// Up to this many items, [sortPositions] sorts by insertion over the
-/// extracted values: on a few items (a tree branch's children) typed lists
-/// cost more than they save.
+// Insertion-sort cutoff for small item lists (e.g. tree branch children).
 const _smallSort = 16;
 
-/// Positions of [items] ordered by [levels] (each with an order), by
-/// insertion: stable, each value read once per item.
+// Stable insertion-sort index permutation of items ordered by levels.
 List<int> _insertionOrder<T>(
   List<T> items,
   List<SortOption<T, dynamic>> levels,
@@ -2196,8 +2147,7 @@ List<int> _insertionOrder<T>(
   return order;
 }
 
-/// A comparator of positions in [items] for [option] over its values read
-/// once per item, compared as [SortOption.compare] compares the items.
+// Comparator over item indices using pre-extracted keys for option.
 int Function(int a, int b) _plainComparator<T>(
   List<T> items,
   SortOption<T, dynamic> option,
@@ -2218,8 +2168,7 @@ int Function(int a, int b) _plainComparator<T>(
   );
 }
 
-/// Positions 0 to [n] - 1 ordered by [comparators], first one first, then
-/// by position (a stable order; `List.sort` alone is not stable).
+// Stable index permutation of 0..n-1 ordered by comparators.
 List<int> _orderBy(int n, List<int Function(int a, int b)> comparators) {
   final order = List<int>.generate(n, (index) => index);
   if (comparators.length == 1) {
@@ -2238,11 +2187,10 @@ List<int> _orderBy(int n, List<int Function(int a, int b)> comparators) {
   });
 }
 
-/// Doubles represent integers exactly only up to 2^53.
+// Maximum integer represented exactly by IEEE 754 doubles (2^53).
 const _maxExactDouble = 9007199254740992;
 
-/// Typed sort keys (negated for descending numbers), or null when the
-/// keys are not all exact numbers (NaN and -0.0 excluded) or all strings.
+// Packs homogeneous exact-number or string keys into typed lists, or null.
 Object? _typedKeys(
   List<Object?> keys, {
   required bool descending,
@@ -2287,8 +2235,7 @@ Object? _typedKeys(
   );
 }
 
-/// Returns [s] unchanged when it is already lowercase ASCII (avoiding a new
-/// String allocation), otherwise falls back to [String.toLowerCase].
+// Returns s unchanged when already lowercase ASCII, else s.toLowerCase().
 String _toLowerAsciiFast(String s) {
   for (var i = 0; i < s.length; i++) {
     final c = s.codeUnitAt(i);
@@ -2297,12 +2244,10 @@ String _toLowerAsciiFast(String s) {
   return s;
 }
 
-/// Base run width for insertion sort in [_typedOrder].
+// Base run width for insertion sort in _typedOrder.
 const _insertionRunWidth = 16;
 
-/// Positions 0 to [n] - 1 ordered by typed [values] ([_typedKeys]) with a
-/// stable bottom-up merge sort seeded by insertion-sorted runs of width
-/// [_insertionRunWidth] (no comparator closure per comparison).
+// Stable bottom-up merge sort over typed keys without per-comparison closures.
 Int32List _typedOrder(Object values, int n) {
   var order = Int32List(n);
   for (var i = 0; i < n; i++) {
@@ -2321,7 +2266,7 @@ Int32List _typedOrder(Object values, int n) {
   return order;
 }
 
-/// Stable insertion sort on each contiguous chunk of [runWidth] in [order].
+// Stable insertion sort on contiguous runWidth chunks of order.
 void _insertionSortRuns(
   Int32List order,
   Object values,
@@ -2376,7 +2321,7 @@ void _insertionSortRuns(
   }
 }
 
-/// One bottom-up merge pass of [width] from [order] into [buffer]; stable.
+// One stable bottom-up merge pass of width from order into buffer.
 void _mergePass(Int32List order, Int32List buffer, Object values, int width) {
   final n = order.length;
   final numbers = values is Float64List ? values : null;
@@ -2448,8 +2393,8 @@ void _mergePass(Int32List order, Int32List buffer, Object values, int width) {
   }
 }
 
-/// A comparator of positions in [items] for one sort level, equivalent to
-/// [SortOption.compare] on the items, reading each item's value once.
+// A comparator of positions in [items] for one sort level, equivalent to
+// [SortOption.compare] on the items, reading each item's value once.
 int Function(int a, int b) _levelComparator<T>(
   List<T> items,
   SortOption<T, dynamic> option,
@@ -2462,9 +2407,9 @@ int Function(int a, int b) _levelComparator<T>(
   ]);
 }
 
-/// A comparator of positions by [keys], the [SortOption.sortKeyOf] values
-/// of [items] for [option] (not a [ComparatorSortOption]): typed for all
-/// numbers or all text, else by the rule of [compareSortValues].
+// A comparator of positions by [keys], the [SortOption.sortKeyOf] values
+// of [items] for [option] (not a [ComparatorSortOption]): typed for all
+// numbers or all text, else by the rule of [compareSortValues].
 int Function(int a, int b) _keyComparator<T>(
   List<T> items,
   SortOption<T, dynamic> option,
@@ -2516,9 +2461,8 @@ int Function(int a, int b) _keyComparator<T>(
   );
 }
 
-/// Compares two extracted keys as [SortOption.compare] compares their
-/// items: nulls first (last with [nullsLast]), lists element by element,
-/// then the order flips unless [ascending].
+// Compares two extracted sort keys applying nullsLast, caseSensitive, and
+// ascending direction.
 int _compareKeys(
   Object? a,
   Object? b,
@@ -2585,9 +2529,7 @@ int compareSortValues(
   return _compareMixedSortValues(a, b, nullsLast, caseSensitive);
 }
 
-/// Compares two strings ignoring ASCII case without allocating lowercased
-/// copies; falls back to [String.toLowerCase] when either string has a
-/// non-ASCII code unit.
+// Zero-allocation ASCII case-insensitive comparison with Unicode fallback.
 int _compareAsciiIgnoreCase(String a, String b) {
   final aLen = a.length;
   final bLen = b.length;
@@ -2606,9 +2548,8 @@ int _compareAsciiIgnoreCase(String a, String b) {
   return aLen < bLen ? -1 : 1;
 }
 
-/// [compareSortValues] for the other pairs: lists, and values of different
-/// kinds or types. Kept apart (it catches), so the common pairs stay
-/// inlinable.
+// Slow-path comparison for lists and mixed-type values (kept out-of-line so
+// compareSortValues remains inlinable).
 int _compareMixedSortValues(
   Object a,
   Object b,
@@ -2646,8 +2587,7 @@ int _compareMixedSortValues(
   return a.toString().compareTo(b.toString());
 }
 
-/// The rank of [value]'s kind in [compareSortValues]: numbers, text, then
-/// anything else.
+// Rank of value's kind in compareSortValues: numbers, text, then other.
 @pragma('vm:prefer-inline')
 int _sortKind(Object value) => switch (value) {
   num() => 0,
@@ -2703,14 +2643,12 @@ int compareWithComparators<T>(
 /// {@template mz_collection.sort_by_string}
 /// Type alias for sorting by String values.
 ///
-/// {@tool snippet}
 /// ```dart
 /// final nameSort = SortByString<User>(
 ///   id: 'name',
 ///   sortIdentifier: (user) => user.name,
 /// );
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 typedef SortByString<T> = SortOption<T, String>;
 
@@ -2793,14 +2731,13 @@ class SortEntry {
 }
 
 /// {@template mz_collection.sort_snapshot}
-/// A serializable snapshot of sort state.
+/// Serializable snapshot of active sort state.
 ///
-/// Use this to persist sort state, create shareable URLs, or restore
-/// sort configurations.
+/// Supports JSON and URL query-string serialization for persistence, deep
+/// linking, and restoring sort configurations.
 ///
 /// ## JSON Serialization
 ///
-/// {@tool snippet}
 /// Serialize sort state to JSON:
 ///
 /// ```dart
@@ -2813,11 +2750,9 @@ class SortEntry {
 /// // From JSON
 /// final restored = SortSnapshot.fromJson(json);
 /// ```
-/// {@end-tool}
 ///
 /// ## URL Query String
 ///
-/// {@tool snippet}
 /// Serialize sort state to URL query string:
 ///
 /// ```dart
@@ -2833,12 +2768,11 @@ class SortEntry {
 /// // From query string
 /// final restored = SortSnapshot.fromQueryString(query);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [SortManager.captureState] - Creates a snapshot from current state.
-/// * [SortManager.restoreState] - Restores state from a snapshot.
+/// * [SortManager.captureState], which creates a snapshot from live state.
+/// * [SortManager.restoreState], which restores state from a snapshot.
 /// {@endtemplate}
 @immutable
 class SortSnapshot {
@@ -2905,15 +2839,14 @@ class SortSnapshot {
 
   final List<SortEntry> _entries;
 
-  /// Returns all sort entries in this snapshot.
-  ///
-  /// Entries are ordered by priority (first is primary sort).
+  /// Unmodifiable list of sort entries ordered by priority (index `0` is the
+  /// primary sort).
   List<SortEntry> get entries => _entries;
 
-  /// Whether this snapshot has any sorts.
+  /// Whether this snapshot has no active sorts.
   bool get isEmpty => _entries.isEmpty;
 
-  /// Whether this snapshot has sorts.
+  /// Whether this snapshot has at least one active sort.
   bool get isNotEmpty => _entries.isNotEmpty;
 
   /// The number of sorts in this snapshot.
@@ -2973,7 +2906,6 @@ class SortSnapshot {
 ///
 /// ## Query Parameter Format
 ///
-/// {@tool snippet}
 /// Converting to query parameters:
 ///
 /// ```dart
@@ -2988,7 +2920,6 @@ class SortSnapshot {
 /// ]);
 /// // Result: {'sort': 'priority:desc,name:asc'}
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 @immutable
 class SortCriteria {

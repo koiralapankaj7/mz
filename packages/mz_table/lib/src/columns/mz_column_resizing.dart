@@ -1,3 +1,7 @@
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -24,67 +28,102 @@ import 'package:mz_table/src/table/mz_sliver_table.dart';
 // dragged to resize, double-tapped to fit; Alt+Left and Alt+Right.
 // ============================================================================
 
-/// How a resize is shared with the other columns
+/// Strategy controlling how resizing one column affects neighboring columns
 /// ([MzColumnResizing.behavior]).
 enum MzResizeBehavior {
-  /// Only the resized column changes width.
+  /// Resizes only the dragged column, leaving all other columns unchanged.
   normal,
 
-  /// The next resizable column gives up (or takes) the same width, so the
-  /// columns after it keep their positions.
+  /// Transfers width directly between the resized column and the immediately
+  /// following resizable sibling so subsequent columns stay in place.
   pushAndPull,
 
-  /// Like [pushAndPull], carried along the whole chain of sibling columns
-  /// (the same column group and pinned side): dragging an edge to the end
-  /// grows the columns before it, the grabbed one first and, once it
-  /// reaches its maximum, the one before it and so on, while the columns
-  /// after it give up the same width, nearest first, each down to its
-  /// minimum. Dragging to the start does the reverse. With no sibling
-  /// after the edge only the columns before it change.
+  /// Propagates width changes across all resizable siblings in the same
+  /// innermost column group and pinned section.
+  ///
+  /// Dragging toward the end grows columns before the handle (nearest first, up
+  /// to each column's maximum) while shrinking columns after the handle
+  /// (nearest first, down to each column's minimum). Dragging toward the start
+  /// reverses the transfer. When no sibling follows the handle, only preceding
+  /// columns change.
   cascade,
 
-  /// Like [cascade] over every resizable column of the pinned side (or the
-  /// body), groups aside, where a column whose actions hold
-  /// [MzColumnAction.minimize] shrinks on past its minimum down to its
-  /// strip (with `MzColumnHiding.onChanged` set, which the strips are
-  /// reported to): a column at its maximum pulls the ones before it, and
-  /// a strip keeps its edge, so it can be dragged open again. A pinned
-  /// side grows into the body down to `MzPinBudget.minBody`, or to a
-  /// strip of its own under `MzPinBudget.collapsibleBody`. A column left
-  /// between its strip and its minimum settles at the nearer one as the
-  /// drag ends; the minimize changes are reported as
-  /// `MzColumnMinimizeChange`s beside the [MzColumnResizeEnd].
+  /// Propagates width changes across every resizable column on the same pinned
+  /// side (or body), ignoring group boundaries, and allows eligible columns to
+  /// collapse into minimized strips.
+  ///
+  /// Columns whose [MzColumn.actions] contain [MzColumnAction.minimize] shrink
+  /// past their minimum down to their minimized strip width when
+  /// [MzColumnHiding.onChanged] is configured, and remain draggable from their
+  /// strip edge. A pinned side can grow into the body down to
+  /// [MzPinBudget.minBody] (or into a collapsed body strip under
+  /// [MzPinBudget.collapsibleBody]). Columns left between their strip width
+  /// and minimum settle to the nearer bound at drag end, reporting resulting
+  /// [MzColumnMinimizeChange] events alongside [MzColumnResizeEnd].
   chain,
 }
 
-/// Where a column's resize grab zone runs ([MzColumnResizing.vicinity]).
+/// Region along which a column's resize grab handle is interactive
+/// ([MzColumnResizing.vicinity]).
 enum MzResizeVicinity {
-  /// At the trailing edge of its header cell.
+  /// Restricts the resize grab zone to the trailing edge of the column's header
+  /// cell.
   header,
 
-  /// Down its whole trailing edge, header and rows. A mouse grabs it in
-  /// the rows (a press there is the zone's, not the row's); a finger only
-  /// in the header, so a swipe on the rows still scrolls them.
+  /// Extends the resize grab zone down the full height of the column's trailing
+  /// edge across both header and rows.
+  ///
+  /// Pointer devices (mouse/stylus) can grab the handle anywhere along the
+  /// column, whereas touch input only activates in the header so vertical
+  /// swipes on rows continue to scroll.
   column,
 }
 
-/// Column resizing of a table (`MzSliverTable.columnResizing`): a grab
-/// zone at the trailing edge of each resizable column, down the header
-/// and the rows ([vicinity]), dragged to resize and double-tapped to fit
-/// the column to its content; Alt+Left and Alt+Right narrow and widen the
-/// focused cell's column by [keyboardStep]; a screen reader's increase
-/// and decrease actions on a header cell do the same.
+/// Configuration for interactive column resizing on an [MzTable] or
+/// [MzSliverTable].
 ///
-/// Follows `Slider`: the widths are the app's ([MzColumn.width]); the
-/// table owns the drag, previews it while the user makes it and reports
-/// it to [onResize], and the app keeps the new widths by passing columns
-/// with them (`MzColumnResizeEnd.applyTo`). A resize the app does not
-/// apply snaps back when it ends. Columns resize when their width is
-/// [MzColumnWidth.resizable] or [MzColumnWidth.fit] and their actions
-/// hold [MzColumnAction.resize] (or [canResize] says so).
+/// Places a resize grab zone along the trailing edge of each resizable column
+/// (controlled by [vicinity]) supporting pointer dragging, double-tap
+/// auto-fitting ([fitOnDoubleTap]), keyboard stepping via Alt+Left and
+/// Alt+Right by [keyboardStep], and screen-reader increase/decrease actions on
+/// header cells.
+///
+/// The application owns column widths ([MzColumn.width]). While a drag is
+/// active, the table previews the updated widths without rebuilding rows and
+/// reports each phase to [onResize]. The application commits the result by
+/// rebuilding with updated columns (for example with
+/// [MzColumnResizeEnd.applyTo]); unapplied resizes snap back when the drag
+/// ends. A column is resizable when its width is [MzColumnWidth.resizable] or
+/// [MzColumnWidth.fit] and [canResize] (or [MzColumnAction.resize]) permits it.
+///
+/// ```dart
+/// MzTable(
+///   delegate: delegate,
+///   columns: columns,
+///   columnResizing: MzColumnResizing(
+///     behavior: MzResizeBehavior.pushAndPull,
+///     onResize: (event) {
+///       if (event case MzColumnResizeEnd(cancelled: false)) {
+///         setState(() {
+///           columns = event.applyTo(columns);
+///         });
+///       }
+///     },
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzSliverTable.columnResizing], where this configuration is supplied.
+///  * [MzColumnResizeEvent], the event hierarchy delivered to [onResize].
+///  * [MzColumnResizeThemeData], which configures handle widths and indicators.
 @immutable
 class MzColumnResizing with Diagnosticable {
-  /// Column resizing, reported to [onResize].
+  /// Creates an [MzColumnResizing] configuration reporting events to
+  /// [onResize].
+  ///
+  /// The [keyboardStep] argument must be finite and greater than `0`.
   const MzColumnResizing({
     required this.onResize,
     this.behavior,
@@ -98,51 +137,67 @@ class MzColumnResizing with Diagnosticable {
          'keyboardStep must be finite and > 0',
        );
 
-  /// Called with each phase of a resize the user makes: a drag of a
-  /// handle ([MzColumnResizeStart], an [MzColumnResizeUpdate] per step,
-  /// [MzColumnResizeEnd]), and a key's, a screen reader's or a fit's
-  /// resize (one [MzColumnResizeEnd], as `ReorderableListView` reports a
-  /// keyboard move only by `onReorder`). A width the app sets is not
-  /// reported. Read when the user resizes, as a `GestureDetector` reads
-  /// its `onTap`.
+  /// Callback called for each phase of a user-initiated column resize.
+  ///
+  /// Handle drags emit [MzColumnResizeStart], zero or more
+  /// [MzColumnResizeUpdate] events, and a final [MzColumnResizeEnd]. Keyboard,
+  /// screen-reader, auto-fit, and strip-restore resizes emit a single
+  /// [MzColumnResizeEnd]. Programmatic width changes are not reported. Not
+  /// compared by [operator ==].
   final ValueChanged<MzColumnResizeEvent> onResize;
 
-  /// How a resize is shared with the other columns; the [theme]'s
-  /// ([MzColumnResizeThemeData.behavior], normal by default) when null.
+  /// The neighbor-sharing resize behavior override.
+  ///
+  /// When `null`, inherits [MzColumnResizeThemeData.behavior] from [theme]
+  /// (defaulting to [MzResizeBehavior.normal]).
   final MzResizeBehavior? behavior;
 
-  /// Where a column's grab zone runs: its header cell's edge, or its
-  /// whole edge; the [theme]'s ([MzColumnResizeThemeData.vicinity], the
-  /// whole edge by default) when null.
+  /// The resize grab-zone extent override.
+  ///
+  /// When `null`, inherits [MzColumnResizeThemeData.vicinity] from [theme]
+  /// (defaulting to [MzResizeVicinity.column]).
   final MzResizeVicinity? vicinity;
 
-  /// The [behavior] a resize takes: the settings', else the [theme]'s.
+  /// The resolved [MzResizeBehavior] taking [behavior] over
+  /// [MzColumnResizeThemeData.behavior].
   @internal
   MzResizeBehavior get resolvedBehavior => behavior ?? theme.behavior;
 
-  /// The [vicinity] the grab zones take: the settings', else the
-  /// [theme]'s.
+  /// The resolved [MzResizeVicinity] taking [vicinity] over
+  /// [MzColumnResizeThemeData.vicinity].
   @internal
   MzResizeVicinity get resolvedVicinity => vicinity ?? theme.vicinity;
 
-  /// Whether a column shows a handle; [MzColumn.actions] when null.
+  /// Predicate that determines whether a column with a resizable or fit width
+  /// exposes a resize handle.
+  ///
+  /// When `null`, checks whether [MzColumn.actions] contains
+  /// [MzColumnAction.resize].
   final bool Function(MzColumn column)? canResize;
 
-  /// Whether a double tap on a handle fits the column to its content: its
-  /// title and the text of the rows on screen, plus the rows
-  /// `MzTableDelegate.fitRows` names (the app's sample of the rows off
-  /// screen; the table never measures every row).
+  /// Whether double-tapping a resize handle auto-fits the column to its
+  /// measured content.
+  ///
+  /// Measures the column header, visible data rows, and any rows returned by
+  /// [MzTableDelegate.fitRows]. Defaults to `true`.
   final bool fitOnDoubleTap;
 
-  /// How many pixels Alt+Left and Alt+Right (and a screen reader's step)
-  /// resize a column by.
+  /// The logical-pixel increment applied per Alt+Left/Alt+Right key press or
+  /// screen-reader step.
+  ///
+  /// Must be finite and greater than `0`. Defaults to `16`.
   final double keyboardStep;
 
-  /// The look of the handles.
+  /// Visual and default interaction settings for resize handles and indicators.
+  ///
+  /// Defaults to `const MzColumnResizeThemeData()`.
   final MzColumnResizeThemeData theme;
 
-  /// Whether [column] resizes: a resizable or fit width, and the resize
-  /// action.
+  /// Returns whether [column] can be resized interactively.
+  ///
+  /// Requires [MzColumn.width] to be [MzResizableColumnWidth] or
+  /// [MzFitColumnWidth], and [canResize] (or [MzColumnAction.resize] when
+  /// [canResize] is `null`) to return `true`.
   bool resizes(MzColumn column) =>
       _resizableWidth(column) &&
       (canResize?.call(column) ?? column.can(.resize));
@@ -173,34 +228,38 @@ class MzColumnResizing with Diagnosticable {
   }
 }
 
-/// What made a resize ([MzColumnResizeEnd.reason]).
+/// Trigger that initiated a completed column resize
+/// ([MzColumnResizeEnd.reason]).
 enum MzColumnResizeReason {
-  /// A drag of a resize handle.
+  /// Triggered by dragging a column resize handle.
   drag,
 
-  /// Alt+Left or Alt+Right.
+  /// Triggered by Alt+Left or Alt+Right keyboard shortcuts.
   keyboard,
 
-  /// A screen reader's increase or decrease action.
+  /// Triggered by a screen reader's increase or decrease semantic action.
   semantics,
 
-  /// A fit to the content: a double tap on a handle.
+  /// Triggered by double-tapping a resize handle or choosing an auto-fit menu
+  /// action.
   fit,
 
-  /// A minimized column the pin budget made opened from its strip: the
-  /// columns beside it give up the width it needs.
+  /// Triggered by restoring a collapsed body or budget-minimized strip, causing
+  /// neighboring pinned columns to yield width.
   restore,
 }
 
-/// A phase of a column resize the user makes ([MzColumnResizing.onResize]):
-/// [MzColumnResizeStart], [MzColumnResizeUpdate] or [MzColumnResizeEnd].
+/// Base class for lifecycle events reported to [MzColumnResizing.onResize].
 ///
-/// Each phase says all a resize changed since it started: one drag can
-/// change several columns ([MzResizeBehavior.pushAndPull] and cascade).
-/// The family is open (not sealed), as `ScrollNotification` is.
+/// Built-in subclasses are [MzColumnResizeStart], [MzColumnResizeUpdate], and
+/// [MzColumnResizeEnd]. Because a single drag can affect multiple columns
+/// (under [MzResizeBehavior.pushAndPull], [MzResizeBehavior.cascade], or
+/// [MzResizeBehavior.chain]), [widths] maps every affected column id to its
+/// width. This class is intentionally open (not `sealed`), matching
+/// [ScrollNotification].
 @immutable
 abstract class MzColumnResizeEvent {
-  /// A phase of the resize of [columnId].
+  /// Creates an [MzColumnResizeEvent] for the resize of [columnId].
   const MzColumnResizeEvent({
     required this.columnId,
     required this.widths,
@@ -209,28 +268,37 @@ abstract class MzColumnResizeEvent {
     this.position,
   });
 
-  /// The id of the column the user grabbed.
+  /// The identifier of the column whose edge was grabbed or targeted.
   final Object columnId;
 
-  /// The new width of every column the resize changed so far, by id
-  /// ([MzColumnResizeStart]: every shown column's width as it starts).
+  /// Unmodifiable map of affected column ids to their logical-pixel widths.
+  ///
+  /// For [MzColumnResizeStart], contains every visible column's starting width
+  /// so applications can snapshot widths for undo. For updates and ends,
+  /// contains only the columns whose widths changed.
   final Map<Object, double> widths;
 
-  /// How wide the leading pinned area is now.
+  /// The current total width of the leading pinned area in logical pixels.
+  ///
+  /// Defaults to `0`.
   final double leadingPinnedExtent;
 
-  /// How wide the trailing pinned area is now.
+  /// The current total width of the trailing pinned area in logical pixels.
+  ///
+  /// Defaults to `0`.
   final double trailingPinnedExtent;
 
-  /// The pointer's global position; null for a key, a screen reader or a
-  /// fit.
+  /// The pointer's global position during a drag, or `null` for keyboard,
+  /// semantics, fit, or restore resizes.
   final Offset? position;
 }
 
-/// A drag of a column's resize handle started; [widths] holds every
-/// shown column's width, so an app can keep them to undo the resize.
+/// Event emitted when the user begins dragging a column's resize handle.
+///
+/// The [widths] map holds every visible column's initial width so the
+/// application can record an undo snapshot.
 class MzColumnResizeStart extends MzColumnResizeEvent {
-  /// The start of a resize.
+  /// Creates an [MzColumnResizeStart] event.
   const MzColumnResizeStart({
     required super.columnId,
     required super.widths,
@@ -243,10 +311,10 @@ class MzColumnResizeStart extends MzColumnResizeEvent {
   String toString() => 'MzColumnResizeStart($columnId)';
 }
 
-/// A step of a resize drag: the widths the table shows now, as
-/// `Slider.onChanged` reports each value.
+/// Event emitted for each step of a column resize drag with the live preview
+/// [widths].
 class MzColumnResizeUpdate extends MzColumnResizeEvent {
-  /// A step of a resize.
+  /// Creates an [MzColumnResizeUpdate] event.
   const MzColumnResizeUpdate({
     required super.columnId,
     required super.widths,
@@ -259,10 +327,10 @@ class MzColumnResizeUpdate extends MzColumnResizeEvent {
   String toString() => 'MzColumnResizeUpdate($columnId, $widths)';
 }
 
-/// The end of a resize: of a drag, or the whole of a key's, a screen
-/// reader's or a fit's resize.
+/// Event emitted when a resize finishes, either at drag end/cancellation or as
+/// the sole event for a keyboard, semantics, fit, or restore resize.
 class MzColumnResizeEnd extends MzColumnResizeEvent {
-  /// The end of a resize.
+  /// Creates an [MzColumnResizeEnd] event.
   const MzColumnResizeEnd({
     required super.columnId,
     required super.widths,
@@ -274,24 +342,30 @@ class MzColumnResizeEnd extends MzColumnResizeEvent {
     this.bodyFloor,
   });
 
-  /// What made the resize.
+  /// The user action that caused this resize.
   final MzColumnResizeReason reason;
 
-  /// Whether the drag's pointer was cancelled rather than let go.
+  /// Whether the resize drag was canceled (for example, pointer cancellation or
+  /// Escape key press) rather than committed.
+  ///
+  /// Defaults to `false`.
   final bool cancelled;
 
-  /// The width the scrolling body keeps below `MzPinBudget.minBody` after
-  /// this resize (`MzPinBudget.collapsibleBody`: a chained resize grew
-  /// the pinned columns past it); null for none. Every end reports it,
-  /// so an app that keeps it in its `MzPinBudget.bodyFloor` keeps the
-  /// body where the user left it.
+  /// The resulting scrolling body width floor below [MzPinBudget.minBody] after
+  /// a chained resize under [MzPinBudget.collapsibleBody], or `null` when no
+  /// floor applies.
+  ///
+  /// Applications using [MzPinBudget.collapsibleBody] persist this value into
+  /// [MzPinBudget.bodyFloor] to preserve the collapsed body width.
   final double? bodyFloor;
 
-  /// [columns] with the new [widths]: a pure function, as
-  /// `TextEditingDelta.apply` is, so an app that owns the columns applies
-  /// the resize in one line. A changed [MzColumnWidth.resizable] width
-  /// keeps its bounds, a [MzColumnWidth.fit] one becomes resizable within
-  /// the fit's bounds. Groups are kept.
+  /// Returns a new column tree with [widths] applied to matching leaves.
+  ///
+  /// This is a pure transformation that preserves column groups and unaffected
+  /// nodes. Matching [MzResizableColumnWidth] columns keep their bounds,
+  /// matching [MzFitColumnWidth] columns become [MzColumnWidth.resizable] with
+  /// the fit column's bounds, and any other column width in [widths] becomes
+  /// [MzColumnWidth.fixed].
   List<MzColumnNode> applyTo(List<MzColumnNode> columns) =>
       mzMapLeaves(columns, (column) {
         final width = widths[column.id];
@@ -313,13 +387,13 @@ class MzColumnResizeEnd extends MzColumnResizeEvent {
 
 // ---- The resize, a pure function of the widths it starts from -------------
 
-/// Whether [column]'s width is one a resize changes: resizable or fit.
+// Whether column's width spec is resizable or fit.
 bool _resizableWidth(MzColumn column) => switch (column.width) {
   MzResizableColumnWidth() || MzFitColumnWidth() => true,
   _ => false,
 };
 
-/// The bounds a resize keeps [column] in.
+// (minExtent, maxExtent) resize bounds for column.
 (double, double) _resizeBoundsOf(MzColumn column) => switch (column.width) {
   MzResizableColumnWidth(:final minExtent, :final maxExtent) ||
   MzFitColumnWidth(
@@ -329,11 +403,9 @@ bool _resizableWidth(MzColumn column) => switch (column.width) {
   _ => (0, double.infinity),
 };
 
-/// The columns a resize of [id] carries to, from the
-/// columns [shown] in display order at [solution]: `before` is [id] and
-/// the resizable siblings before it, nearest first; `after` the ones
-/// after it, nearest first. Siblings are shown resizable columns of the
-/// same innermost group on the same pinned side, not minimized.
+/// Returns the `(before, after)` lists of resizable sibling columns in [shown]
+/// participating in a resize of [id] (same innermost group and pinned side,
+/// excluding minimized columns, ordered nearest-first).
 @internal
 ({List<MzColumn> before, List<MzColumn> after}) mzResizeChainOf(
   MzColumnPlan plan,
@@ -373,11 +445,9 @@ bool _resizableWidth(MzColumn column) => switch (column.width) {
   );
 }
 
-/// The widths a resize of the edge after `chain.before.first` by [delta]
-/// (positive: wider) gives under [behavior], from the widths [start]
-/// held as it began; only the widths it changes. A pure function of the
-/// start and the whole travel, so the edge keeps with the pointer: what
-/// the bounds held back is made up before the edge moves back.
+/// Computes the map of changed column widths resulting from moving the trailing
+/// edge of `chain.before.first` by [delta] logical pixels from [start] under
+/// [behavior].
 @internal
 Map<Object, double> mzResizedWidths(
   ({List<MzColumn> before, List<MzColumn> after}) chain,
@@ -444,22 +514,12 @@ Map<Object, double> mzResizedWidths(
 
 // ---- The session: the State side of a resize -------------------------------
 
-/// The resize side of a table's State (`MzSliverTable.columnResizing`,
-/// §2.12), as `EditableTextState` takes its roles from mixins: the drag
-/// a handle starts, a key's, a screen reader's and a fit's resize, each
-/// reported to `MzColumnResizing.onResize`.
-///
-/// As `Slider`: the app owns the widths, the table owns the drag. The
-/// preview ([columnPreview]) shows the drag's widths (the rows lay out
-/// again, building nothing) until it ends; the app applies the end to
-/// keep them. It reads the settings from the widget
-/// ([MzColumnStripSession]); the State gives the members marked
-/// `@protected` and abstract.
+/// State mixin on [MzSliverTable] that manages column resize drags, keyboard
+/// and semantics stepping, auto-fit operations, and chained settle animations.
 @internal
 mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
-  /// The widest content of [column]: its label and the cells of the data
-  /// rows on screen and of the rows `MzTableDelegate.fitRows` names (never
-  /// every row: O(visible) plus the app's sample).
+  /// Returns the measured content width of [column] across visible rows and
+  /// [MzTableDelegate.fitRows].
   @protected
   double contentWidthOf(MzColumn column);
 
@@ -568,23 +628,19 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     endChain(chain, .restore, moves: {chain.columnId: body - minBody});
   }
 
-  /// How long the columns a chained resize leaves between their strip and
-  /// their minimum take to settle (the 1.x table `_kSettleDuration`).
+  // Duration of the chained-resize settle animation.
   static const Duration _kSettleDuration = Duration(milliseconds: 160);
 
-  /// The settle of the chained resize that ended last, made with the first
-  /// one that settles (a table that never chains makes no ticker), as
-  /// `RawScrollbar` makes its fade controller.
+  // Lazily created settle animation controller, disposed in dispose().
   AnimationController? _settle;
 
-  /// The chained resize settling now, and the preview it showed last.
+  // Currently settling chain and its last emitted preview.
   MzResizeChain? _settling;
   MzColumnPreview? _settled;
 
-  /// Shows [chain]'s settle of [moves] (its [MzResizeChain.end]'s, already
-  /// reported): the preview animates there over 160 ms, eased, then the
-  /// app's columns show, as the 1.x table's settle ticker did. Without [chain]
-  /// (a cancelled resize) or [moves], the app's columns show at once.
+  /// Animates [chain]'s settle [moves] over 160 ms before clearing the drag
+  /// preview, or clears the preview immediately when [chain] is `null` or
+  /// [moves] is empty.
   void settleChain(MzResizeChain? chain, Map<Object, double> moves) {
     _stopSettle();
     if (chain == null || moves.isEmpty) {
@@ -616,23 +672,21 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     }
   }
 
-  /// Stops the settle where it is: a resize that starts now starts from
-  /// what it shows.
+  // Stops any active settle animation without clearing the preview.
   void _stopSettle() {
     _settle?.stop();
     _settling = _settled = null;
   }
 
-  /// The column a resize drag resizes now (its edge shows the indicator).
+  // Currently dragged column id (drives the active resize handle indicator).
   final ValueNotifier<Object?> _resizing = ValueNotifier(null);
 
-  /// The resize in progress: the widths it started from, the columns it
-  /// carries to (their ids: each step reads the app's columns, A7) and
-  /// the table's width then.
+  // Starting widths and sibling id chain captured when a resize begins.
   Map<Object, double>? _resizeFrom;
   late ({List<Object> before, List<Object> after}) _resizeChain;
 
-  /// The shown resizable columns of [ids] now; none once the first is gone.
+  // Resolves current visible resizable MzColumn entries for ids; empty if head
+  // is gone.
   List<MzColumn> _columnsOf(List<Object> ids) {
     final resizing = columnResizing;
     if (resizing == null) return const [];
@@ -682,14 +736,12 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     super.dispose();
   }
 
-  /// The render object holding the table's rows (its sliver), or null.
+  /// The render object backing the table's rows sliver, or `null`.
   @protected
   RenderObject? get rowsRender;
 
-  /// The handles of the resizable columns, for the overlay layer, under
-  /// a [header] that declares its height (bands included; null without a
-  /// header), bands [bandExtent] high in [bandLayout]; null without
-  /// resizing.
+  /// Builds the resize-handle overlay widget for the table, or returns `null`
+  /// when column resizing is disabled.
   @protected
   Widget? resizeHandles({
     required double? header,
@@ -713,17 +765,13 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     );
   }
 
-  /// The keys of the horizontal scrollbars' regions (the strip under the
-  /// rows), whose presses are the bars'.
+  /// Keys for horizontal scrollbar strips whose pointer hits take precedence
+  /// over resize grab zones.
   @protected
   List<GlobalKey> get scrollbarKeys;
 
-  /// Whether a press at the global [position] is left to what is under a
-  /// zone, as the 1.x table's `yieldsAt`: any scrollbar there (overlay
-  /// vertical, horizontal strip, or ancestor [MzTableHorizontalScroll]), or
-  /// the data/filter row there keeps it (`RenderMzTableRow.keepsPointerAt`:
-  /// the fill handle, the active cell's widget), found by hit testing the
-  /// rows there (the 1.x table `hitRows`), not by walking them.
+  // Returns whether a pointer press at global position should yield to a
+  // scrollbar or an interactive row element under the resize grab zone.
   bool _resizeYieldsAt(Offset position, {bool inHeader = false}) {
     if ((MzScrollbarHostScope.maybeOf(context)?.hitsScrollbarAt(position) ??
             false) ||
@@ -762,11 +810,8 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     return false;
   }
 
-  /// [child], [column]'s header cell, with its resize for a screen
-  /// reader, as `Slider` describes its value: the width as the node's
-  /// value (`MzTableLocalizations.columnWidth`), the increase and decrease
-  /// actions and the widths they give, and the keys that resize it as its
-  /// hint; [child] alone when the column does not resize.
+  /// Wraps [column]'s header cell [child] with semantic width values and
+  /// increase/decrease resize actions when [column] is resizable.
   @protected
   Widget resizeSemantics(BuildContext context, MzColumn column, Widget child) {
     final resizing = columnResizing;
@@ -794,8 +839,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     );
   }
 
-  /// The resize key's action (Alt+Left, Alt+Right) on the column that
-  /// has the cursor; one for the State's life.
+  /// Keyboard action handling [MzResizeColumnIntent] on the cursor column.
   @protected
   late final Action<MzResizeColumnIntent> resizeColumnAction =
       MzColumnKeyAction<MzResizeColumnIntent>(() => columnResizing != null, (
@@ -808,12 +852,11 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
         return resizeByStep(id, intent.left == rtl ? step : -step);
       }, () => cursorColumn);
 
-  /// The column of the cell that has the cursor, or null.
+  /// The column id currently holding the keyboard cursor, or `null`.
   @protected
   Object? get cursorColumn;
 
-  /// Starts a resize of [id] in a table [width] wide: the widths it starts
-  /// from, the columns it carries to (`MzColumnResizing.behavior`).
+  // Initializes resize state for column id at viewport width.
   bool _beginResize(Object id, double width) {
     final resizing = columnResizing;
     if (resizing == null || isMovingColumn) return false;
@@ -852,21 +895,17 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     return true;
   }
 
-  /// How far a minimizeFirst budget lets the resized pinned column grow.
+  // Remaining pinned growth budget for a minimizeFirst pin budget.
   double _resizeRoom = double.infinity;
 
-  /// The chained resize in progress ([MzResizeBehavior.chain]).
+  // Active chained resize solver when MzResizeBehavior.chain is in effect.
   MzResizeChain? _chain;
 
-  /// What a resize shows after [travel].
+  // Builds the preview snapshot after horizontal pointer travel.
   MzColumnPreview _resizePreview(double travel) =>
       _chain?.update(travel) ?? MzColumnPreview(widths: _resized(travel));
 
-  /// The widths a resize changed so far. A cascade steps from where the
-  /// last step left the columns, by the travel the edge has not carried
-  /// out yet, as the 1.x table's did: once every column before the edge stops,
-  /// the edge waits for the pointer, and the width it takes back goes to
-  /// the column at the edge first.
+  // Computes changed widths for non-chain behaviors after travel.
   Map<Object, double> _resized(double travel) {
     final behavior = columnResizing!.resolvedBehavior;
     final to = math.min(travel, _resizeRoom);
@@ -893,7 +932,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     };
   }
 
-  /// A cascade's widths after its last step, and how far its edge moved.
+  // Incremental cascade widths and cumulative edge travel.
   Map<Object, double>? _cascaded;
   double _cascadeTravel = 0;
 
@@ -976,12 +1015,11 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     columnPreview.value = null;
   }
 
-  /// Whether a column resize drag is active.
   @override
   bool get isResizingColumn => _resizing.value != null;
 
-  /// Cancels an active resize drag via Escape (reports `cancelled: true`);
-  /// returns whether a resize was active.
+  /// Cancels an active resize drag via Escape (reporting `cancelled: true`)
+  /// and returns whether a drag was active.
   bool cancelResizeByKey() {
     if (_resizing.value == null) return false;
     _resizeEnd(true);
@@ -1021,8 +1059,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     );
   }
 
-  /// A resize in one step (a key, a screen reader, a fit): [widths] of
-  /// [id], reported as one [MzColumnResizeEnd] for [reason].
+  // Reports a single-step resize (keyboard, semantics, or fit) as an end event.
   void _reportResize(
     Object id,
     Map<Object, double> widths,
@@ -1090,10 +1127,11 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     }, now);
   }
 
-  /// Shares the table's width among the shown resizable columns for the
-  /// user (the column menu's "Size columns to fit"), keeping their
-  /// proportions within their bounds: the columns a bound clamps keep it
-  /// and the rest share what is left (as in the 1.x table).
+  /// Shares the table's width among the shown resizable columns for the user
+  /// (the column menu's "Size columns to fit"), keeping their proportions
+  /// within their bounds: the columns a bound clamps keep it and the rest share
+  /// what is left (as in the 1.x table).
+  ///
   /// Reported as one end for the first of them.
   void sizeColumnsToFitByUser() {
     final width = columnsWidth;
@@ -1149,8 +1187,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     }, solution.widthById);
   }
 
-  /// The shown columns the user resizes: not minimized (by the app or the
-  /// pin budget).
+  // Visible non-minimized columns eligible for user resizing.
   Iterable<MzColumn> _sizable() {
     final resizing = columnResizing;
     if (resizing == null) return const [];
@@ -1163,8 +1200,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     );
   }
 
-  /// Reports the [widths] that differ from [now] as one fit, for the
-  /// first column that changes.
+  // Reports all widths differing from now as a single MzColumnResizeReason.fit.
   void _reportAll(Map<Object, double> widths, Map<Object, double> now) {
     final changed = {
       for (final MapEntry(:key, :value) in widths.entries)
@@ -1173,7 +1209,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     if (changed.isNotEmpty) _reportResize(changed.keys.first, changed, .fit);
   }
 
-  /// [column]'s width fitted to its content, within its bounds.
+  // Clamped content-fitted width for column.
   double _fitWidthOf(MzColumn column) {
     final (min, max) = _resizeBoundsOf(column);
     final padding = switch (column.width) {
@@ -1184,13 +1220,17 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
   }
 }
 
-/// The look of a table's resize handles ([MzColumnResizing.theme]).
+/// Visual styling and default interaction settings for column resize handles
+/// ([MzColumnResizing.theme]).
 ///
-/// Holds values only, as `ScrollbarThemeData` does: the table places the
-/// handles and carries out the resize.
+/// See also:
+///
+///  * [MzColumnResizing], which attaches this theme data to a table.
 @immutable
 class MzColumnResizeThemeData with Diagnosticable {
-  /// A resize look.
+  /// Creates an [MzColumnResizeThemeData].
+  ///
+  /// Both [handleWidth] and [touchHandleWidth] must be finite and non-negative.
   const MzColumnResizeThemeData({
     this.behavior = MzResizeBehavior.normal,
     this.vicinity = MzResizeVicinity.column,
@@ -1207,34 +1247,47 @@ class MzColumnResizeThemeData with Diagnosticable {
          'touchHandleWidth must be finite and >= 0',
        );
 
-  /// How a resize is shared with the other columns when the settings
-  /// give none ([MzColumnResizing.behavior]), as the 1.x table's theme did.
+  /// The default [MzResizeBehavior] used when [MzColumnResizing.behavior] is
+  /// `null`.
+  ///
+  /// Defaults to [MzResizeBehavior.normal].
   final MzResizeBehavior behavior;
 
-  /// Where a column's grab zone runs when the settings give none
-  /// ([MzColumnResizing.vicinity]): its whole edge by default.
+  /// The default [MzResizeVicinity] used when [MzColumnResizing.vicinity] is
+  /// `null`.
+  ///
+  /// Defaults to [MzResizeVicinity.column].
   final MzResizeVicinity vicinity;
 
-  /// Width of the grab zone inside each column's trailing edge.
+  /// The logical-pixel width of the pointer grab zone inside each resizable
+  /// column's trailing edge.
+  ///
+  /// Must be finite and non-negative. Defaults to `12`.
   final double handleWidth;
 
-  /// Width of the zone a finger grabs inside each column's trailing edge
-  /// in the header, when wider than [handleWidth]: 24 by default, the
-  /// smallest target WCAG 2.5.8 allows. A header's zone is the wider of
-  /// the two: a hit test does not know the pointer's kind.
+  /// The logical-pixel width of the touch grab zone inside each resizable
+  /// column's trailing edge in the header.
+  ///
+  /// Header hit testing uses the larger of [handleWidth] and
+  /// [touchHandleWidth]. Must be finite and non-negative. Defaults to `24`
+  /// (the minimum target size in WCAG 2.5.8).
   final double touchHandleWidth;
 
-  /// Line shown at a column's edge while the mouse is over its grab zone
-  /// and while it is dragged, so users see where to grab before they
-  /// press. A 2 px line in the theme's primary colour when null;
-  /// [BorderSide.none] hides it (the cursor still changes).
+  /// Border line painted along the column's trailing edge while a pointer
+  /// hovers over its grab zone or drags it.
+  ///
+  /// When `null`, draws a `2` px line in the table's primary color. Supplying
+  /// [BorderSide.none] hides the indicator while keeping the resize cursor.
   final BorderSide? hoverIndicator;
 
-  /// Line drawn down the whole table at the resized column's edge while
-  /// it is dragged; none when null.
+  /// Full-height guide line painted down the table at the resized column's edge
+  /// during an active drag.
+  ///
+  /// When `null`, no full-height guide line is drawn.
   final BorderSide? indicator;
 
-  /// A copy with the given fields replaced.
+  /// Returns a copy of this [MzColumnResizeThemeData] with the specified fields
+  /// replaced.
   MzColumnResizeThemeData copyWith({
     MzResizeBehavior? behavior,
     MzResizeVicinity? vicinity,
@@ -1285,9 +1338,7 @@ class MzColumnResizeThemeData with Diagnosticable {
 
 // ---- The chained resize (MzResizeBehavior.chain) ---------------------------
 
-/// One column of a chained resize: its bounds, the width it started at and
-/// the one the resize gives it (its column id lives in `MzResizeChain._ids`
-/// at [index]).
+// Mutable per-column link state during a chained resize drag.
 class _MzChainLink {
   _MzChainLink(this.index, this.min, this.high, this.low, this.start)
     : width = start;
@@ -1305,11 +1356,8 @@ class _MzChainLink {
       _MzChainLink(index, min, high, low, start)..width = width;
 }
 
-/// A chained resize ([MzResizeBehavior.chain]) of one column's trailing
-/// edge, from the plan and solution it starts at: the drag in progress
-/// (screen state, as a `Slider`'s drag), which [update] moves step by
-/// step as the 1.x table's `resizeChained` did, [end] reports and [settle]
-/// animates.
+/// Stateful solver for an active chained resize ([MzResizeBehavior.chain])
+/// along one column's trailing edge.
 @internal
 final class MzResizeChain {
   MzResizeChain._(
@@ -1326,9 +1374,8 @@ final class MzResizeChain {
     this._floor,
   );
 
-  /// The chain of the edge of [id] in [plan] at [solution], or null when
-  /// [id] does not resize ([resizes]). Columns whose actions hold
-  /// [MzColumnAction.minimize] shrink to strips when [strips].
+  /// Creates an [MzResizeChain] anchored at column [id] in [plan] and
+  /// [solution], or returns `null` if [id] is not resizable.
   static MzResizeChain? of(
     MzColumnPlan plan,
     MzColumnSolution solution,
@@ -1485,8 +1532,8 @@ final class MzResizeChain {
     if (at >= 0) _move(links, at, delta);
   }
 
-  /// What the resize shows once the pointer has travelled [travel] pixels
-  /// towards the end from where it started.
+  /// Advances the chain to cumulative horizontal [travel] and returns the
+  /// updated [MzColumnPreview].
   MzColumnPreview update(double travel) {
     _applied += _move(_links, _at, travel - _applied);
     return _previewOf(_links);
@@ -1530,8 +1577,8 @@ final class MzResizeChain {
             (k.width < (k.low + k.min) / 2 ? k.low : k.min) - k.width,
   };
 
-  /// Where the resize ends from where it is now, settling columns left
-  /// between their strip and minimum to the nearer one.
+  /// Computes the settled final widths, minimized/opened column lists, body
+  /// floor, and settle animation [moves].
   ({
     Map<Object, double> widths,
     List<Object> stripped,
@@ -1572,13 +1619,14 @@ final class MzResizeChain {
     );
   }
 
-  /// Starts animating [moves] (an [end]'s) from where the resize is now.
+  /// Begins animating settle [moves] from the chain's current state.
   void settle(Map<Object, double> moves) {
     _settleMoves = moves;
     _settleMoved = {for (final id in moves.keys) id: 0.0};
   }
 
-  /// What the settle shows at [t] of the way (eased, 0 to 1).
+  /// Advances the settle animation to eased fraction [t] in `[0.0, 1.0]` and
+  /// returns the resulting [MzColumnPreview].
   MzColumnPreview settleAt(double t) {
     for (final MapEntry(key: id, value: distance) in _settleMoves.entries) {
       final step = distance * t - _settleMoved[id]!;

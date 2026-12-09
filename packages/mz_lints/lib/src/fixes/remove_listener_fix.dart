@@ -2,21 +2,23 @@
 // Fixes require an analysis server context to test, which is not available
 // in unit tests. These are tested through integration tests with the IDE.
 
+/// @docImport 'package:mz_lints/src/rules/remove_listener.dart';
+library;
+
 import 'package:analysis_server_plugin/edit/dart/correction_producer.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
-/// A quick fix that adds a `removeListener` call to the `dispose()` method.
+/// A quick fix producer that adds a matching `removeListener` or
+/// `removeStatusListener` call to `dispose()`.
 ///
-/// This fix is triggered by the `remove_listener` lint rule when an
-/// `addListener` call is detected without a matching `removeListener` in
-/// `dispose()`.
-///
-/// ## Example
+/// Triggered by [RemoveListener] when an `addListener` or `addStatusListener`
+/// call is detected without a matching removal in `dispose()`.
 ///
 /// Before fix:
+///
 /// ```dart
 /// @override
 /// void initState() {
@@ -31,6 +33,7 @@ import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 /// ```
 ///
 /// After fix:
+///
 /// ```dart
 /// @override
 /// void initState() {
@@ -44,6 +47,12 @@ import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 ///   super.dispose();
 /// }
 /// ```
+///
+/// See also:
+///
+/// * [RemoveListener], which reports the diagnostic fixed by this producer.
+/// * [UseAutoDisposeListener], which replaces manual registration with
+///   `addAutoDisposeListener`.
 class AddRemoveListenerCall extends ResolvedCorrectionProducer {
   static const _fixKind = FixKind(
     'mz_lints.fix.addRemoveListenerCall',
@@ -60,20 +69,16 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
   /// Creates an [AddRemoveListenerCall] fix producer.
   AddRemoveListenerCall({required super.context});
 
-  /// This fix can be applied to multiple occurrences in a single file.
   @override
   CorrectionApplicability get applicability =>
       CorrectionApplicability.acrossSingleFile;
 
-  /// The kind of fix for single application.
   @override
   FixKind get fixKind => _fixKind;
 
-  /// The kind of fix for batch application across a file.
   @override
   FixKind get multiFixKind => _multiFixKind;
 
-  /// Computes and applies the fix by adding a `removeListener` call.
   @override
   Future<void> compute(ChangeBuilder builder) async {
     // The node should be the MethodInvocation (addListener call)
@@ -210,7 +215,7 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
     }
   }
 
-  /// Gets the offset of the start of the line containing [offset].
+  // Returns the offset of the start of the line containing offset.
   int _getLineStart(int offset) {
     final content = unitResult.content;
     int lineStart = offset;
@@ -235,25 +240,31 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
   }
 }
 
-/// A quick fix that replaces `addListener` with `addAutoDisposeListener`.
+/// A quick fix producer that replaces `addListener` with
+/// `addAutoDisposeListener`.
 ///
-/// This fix is an alternative to [AddRemoveListenerCall] that uses the
-/// mz_utils auto-dispose pattern instead of manual listener management.
-///
-/// ## Example
+/// Provides an alternative to [AddRemoveListenerCall] that delegates cleanup
+/// to a Flutter-layer or user-defined `addAutoDisposeListener` helper instead
+/// of manual removal in `dispose()`. Requires `addAutoDisposeListener` to be
+/// available in the enclosing scope.
 ///
 /// Before fix:
+///
 /// ```dart
 /// _controller.addListener(_onChanged);
 /// ```
 ///
 /// After fix:
+///
 /// ```dart
 /// addAutoDisposeListener(_controller, _onChanged);
 /// ```
 ///
-/// **Note:** This requires the `addAutoDisposeListener` extension method
-/// from mz_utils to be available in the current scope.
+/// See also:
+///
+/// * [RemoveListener], which reports the diagnostic fixed by this producer.
+/// * [AddRemoveListenerCall], which adds a manual `removeListener` call in
+///   `dispose()`.
 class UseAutoDisposeListener extends ResolvedCorrectionProducer {
   static const _fixKind = FixKind(
     'mz_lints.fix.useAutoDisposeListener',
@@ -270,20 +281,16 @@ class UseAutoDisposeListener extends ResolvedCorrectionProducer {
   /// Creates a [UseAutoDisposeListener] fix producer.
   UseAutoDisposeListener({required super.context});
 
-  /// This fix can be applied to multiple occurrences in a single file.
   @override
   CorrectionApplicability get applicability =>
       CorrectionApplicability.acrossSingleFile;
 
-  /// The kind of fix for single application.
   @override
   FixKind get fixKind => _fixKind;
 
-  /// The kind of fix for batch application across a file.
   @override
   FixKind get multiFixKind => _multiFixKind;
 
-  /// Computes and applies the fix by replacing with `addAutoDisposeListener`.
   @override
   Future<void> compute(ChangeBuilder builder) async {
     // The node should be the MethodInvocation (addListener call)

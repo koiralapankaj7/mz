@@ -22,11 +22,12 @@ import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
-/// The one rule for the rows stamp: whether a table whose delegate goes
-/// from [old] to [next] reads its whole list again (a new rows
-/// generation: the places of the rows it follows by key, their kinds and
-/// heights). It never decides what the rows on screen show: every build
-/// reads them again (contract A5).
+/// The one rule for the rows stamp: whether a table whose delegate goes from
+/// [old] to [next] reads its whole list again (a new rows generation: the
+/// places of the rows it follows by key, their kinds and heights).
+///
+/// It never decides what the rows on screen show: every build reads them again
+/// (contract A5).
 ///
 /// The same object never moves it; another type or a new row count does,
 /// as `SliverMultiBoxAdaptorElement` forgets its children's extents for a
@@ -46,15 +47,16 @@ bool mzTableRowsChanged(MzTableDelegate old, MzTableDelegate next) {
   return version == null || version != old.dataVersion;
 }
 
-/// Checks that [rows] have keys when a feature of the table follows its
-/// rows' data ([feature] names the table that has it: "An editable
-/// table", "A table with row selection", ...; null for none): editing,
-/// row selection, row details and tree expansion, and row drag follow a
-/// row by its key. The one check of them all, run in an assert as the
-/// rows or the feature come (`MzSliverTable`'s State). A row without a key
-/// is reported ([FlutterError.reportError], saying why) and the table
-/// builds on, as a `RenderFlex` reports its overflow and paints on.
-/// Checked on the first data row; always true.
+/// Checks that [rows] have keys when a feature of the table follows its rows'
+/// data ([feature] names the table that has it: "An editable table", "A table
+/// with row selection", ...; null for none): editing, row selection, row
+/// details and tree expansion, and row drag follow a row by its key.
+///
+/// The one check of them all, run in an assert as the rows or the feature come
+/// (`MzSliverTable`'s State). A row without a key is reported
+/// ([FlutterError.reportError], saying why) and the table builds on, as a
+/// `RenderFlex` reports its overflow and paints on. Checked on the first data
+/// row; always true.
 @internal
 bool mzDebugCheckRowKeys(MzTableDelegate rows, String? feature) {
   if (feature == null) return true;
@@ -98,7 +100,8 @@ bool mzDebugCheckRowKeys(MzTableDelegate rows, String? feature) {
 /// table's other keys, with the row it was built at ([at], not compared).
 @internal
 class MzRowKey extends ValueKey<Object> {
-  /// The key of the row named [value], built at [at].
+  /// Creates an [MzRowKey] representing the key of the row named [value], built
+  /// at [at].
   const MzRowKey(super.value, this.at);
 
   /// The index the row was built at: where the lookup (as
@@ -122,17 +125,17 @@ int? mzRowOfKey(
       (at < rowCount && delegate.rowKey(at) == key.value ? at : null);
 }
 
-/// The key of the footer slot, so it keeps its state when rows come or
-/// go and its slot moves.
+// The key of the footer slot, so it keeps its state when rows come or
+// go and its slot moves.
 const Key _kTrailingSlotKey = ValueKey<String>('mz-table trailing slot');
 
 /// The rows' list of a table's State ([MzSliverTable]): its slots as one
-/// `MzSliverChildBuilderDelegate` ([rowSlots]: the header slot with the
-/// header, the filter row and the leading pinned rows; the body rows; the
-/// footer slot with the trailing pinned rows, the footer and the
-/// scrollbar strip) and each data row in them, as
-/// `SliverChildBuilderDelegate` builds a list's children. A State mixin
-/// over the mixins whose rows it builds, listed in `on` as
+/// `MzSliverChildBuilderDelegate` ([rowSlots]: the header slot with the header,
+/// the filter row and the leading pinned rows; the body rows; the footer slot
+/// with the trailing pinned rows, the footer and the scrollbar strip) and each
+/// data row in them, as `SliverChildBuilderDelegate` builds a list's children.
+///
+/// A State mixin over the mixins whose rows it builds, listed in `on` as
 /// `RenderProxyBoxMixin` lists the mixins it builds on.
 @internal
 mixin MzTableRowSlots
@@ -254,9 +257,9 @@ mixin MzTableRowSlots
     );
   }
 
-  /// The row number's place of data row [index]
-  /// (`MzTableDelegate.itemIndexOf`), read only when a row-number column
-  /// shows.
+  // The row number's place of data row [index]
+  // (`MzTableDelegate.itemIndexOf`), read only when a row-number column
+  // shows.
   int? _itemIndexAt(int index) =>
       columnPlan.hasRowNumber ? widget.delegate.itemIndexOf(index) : null;
 
@@ -431,9 +434,9 @@ mixin MzTableRowSlots
   bool get showsEmpty =>
       widget.emptyBuilder != null && widget.delegate.rowCount == 0;
 
-  /// Whether the horizontal scrollbar strip is mounted inline inside
-  /// [trailingRows] (always true for [MzScrollbarPlacement.inside] and for
-  /// standalone [MzSliverTable] without an enclosing [MzTableScrollbarHost]).
+  // Whether the horizontal scrollbar strip is mounted inline inside
+  // [trailingRows] (always true for [MzScrollbarPlacement.inside] and for
+  // standalone [MzSliverTable] without an enclosing [MzTableScrollbarHost]).
   bool get _showsInlineScrollbarStrip =>
       showsScrollbarStrip &&
       !(MzScrollbarHostScope.maybeOf(context)?.handlesHorizontal ?? false);

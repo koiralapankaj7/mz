@@ -7,10 +7,10 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 
-/// Monotonic elapsed time shared by every [Memoizer] entry.
+// Monotonic elapsed time shared by every Memoizer entry.
 final Stopwatch _elapsed = Stopwatch()..start();
 
-/// The TTL clock: [Memoizer.debugElapsedTime] in debug builds, else real.
+// The TTL clock: Memoizer.debugElapsedTime in debug builds, else real.
 Duration _now() {
   Duration Function()? clock;
   assert(() {
@@ -20,10 +20,9 @@ Duration _now() {
   return clock?.call() ?? _elapsed.elapsed;
 }
 
-/// A cached entry with completer and optional expiration.
-///
-/// The TTL starts when the computation completes; pending entries never
-/// expire.
+// A cached entry with completer and optional expiration.
+//
+// The TTL starts when the computation completes; pending entries never expire.
 final class _MemoizerEntry<T> {
   _MemoizerEntry(this.completer, this.ttl);
 
@@ -38,38 +37,50 @@ final class _MemoizerEntry<T> {
     null => false,
   };
 
-  /// Records the value and TTL on completion.
+  // Records the value and TTL on completion.
   void recordValue(T value, Duration? expiry) {
     _cachedValue = value;
     _hasValue = true;
     _expiresAt = expiry;
   }
 
-  /// Gets the cached value (only valid after [recordValue] is called).
+  // Returns the cached value (only valid after recordValue is called).
   T? get value => _hasValue ? _cachedValue : null;
 
-  /// Whether we have a cached value.
+  // Whether this entry holds a cached value.
   bool get hasValue => _hasValue;
 }
 
-/// Static tag-based utility class for memoizing async operations globally.
+/// Static tag-based utility class for memoizing asynchronous operations
+/// globally.
 ///
-/// Prefer [MemoizationCache] for owner-scoped, capacity-bounded LRU caching.
+/// Consider [MemoizationCache] for owner-scoped, capacity-bounded LRU caching.
 /// [Memoizer] holds entries in an unbounded global map until explicitly cleared
-/// or evicted via [removeExpired].
+/// with [clear] or [clearAll], or evicted via [removeExpired].
+///
+/// ```dart
+/// final profile = await Memoizer.run(
+///   'profile:42',
+///   () => fetchProfile('42'),
+///   ttl: const Duration(minutes: 5),
+/// );
+/// Memoizer.clear('profile:42');
+/// ```
 ///
 /// See also:
 ///
-/// * [MemoizationCache], for owner-scoped bounded LRU caching.
+/// * [MemoizationCache], which provides owner-scoped bounded LRU caching.
 /// * [Debouncer], which delays execution until calls stop.
 /// * [Throttler], which limits execution frequency.
 abstract final class Memoizer {
   static final Map<String, _MemoizerEntry<dynamic>> _entries = {};
 
-  /// Replaces the monotonic TTL clock in debug builds, for fake-time tests.
+  /// An optional override for the monotonic TTL clock in debug builds,
+  /// intended for fake-time tests.
   ///
-  /// Must be nondecreasing. Ignored when assertions are disabled, so release
-  /// builds always use the real clock. Set it back to null after the test.
+  /// Must be non-decreasing. Ignored when assertions are disabled so release
+  /// builds always use the real clock. Resetting this field to `null` after a
+  /// test restores the default clock.
   @visibleForTesting
   static Duration Function()? debugElapsedTime;
 
@@ -179,7 +190,7 @@ abstract final class Memoizer {
     return value is T ? value : null;
   }
 
-  /// Returns `true` if there is a valid (non-expired) cached value for [tag].
+  /// Returns whether there is a valid (non-expired) cached value for [tag].
   static bool hasValue(String tag) {
     final entry = _entries[tag];
     if (entry == null) return false;
@@ -190,7 +201,7 @@ abstract final class Memoizer {
     return entry.hasValue;
   }
 
-  /// Returns `true` if there is an in-flight computation for [tag].
+  /// Returns whether there is an in-flight computation for [tag].
   static bool isPending(String tag) {
     final entry = _entries[tag];
     return entry != null && !entry.completer.isCompleted;
@@ -209,7 +220,7 @@ abstract final class Memoizer {
   /// Returns the number of retained entries (including pending).
   static int count() => _entries.length;
 
-  /// Returns an unmodifiable snapshot of all retained tags.
+  /// An unmodifiable snapshot of all retained tags.
   ///
   /// Safe to iterate while calling [clear] on matching tags.
   static List<String> get tags => List<String>.unmodifiable(_entries.keys);

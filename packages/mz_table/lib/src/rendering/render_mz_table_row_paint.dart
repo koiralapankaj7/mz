@@ -35,13 +35,13 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 /// widget cells paint themselves.
 @internal
 final class MzRowCellPainter {
-  /// The painter of [row]'s cells.
+  /// Creates an [MzRowCellPainter] representing the painter of [row]'s cells.
   MzRowCellPainter(this.row);
 
   /// The row it paints.
   final RenderMzTableRow row;
 
-  /// Shared paints and path reused across cells to avoid per-cell allocations.
+  // Shared paints and path reused across cells to avoid per-cell allocations.
   final Paint _fill = Paint();
   final Paint _stroke = Paint()..style = .stroke;
   final Paint _ghostLayer = Paint()..color = const Color(0x59FFFFFF);
@@ -90,7 +90,7 @@ final class MzRowCellPainter {
   /// Whether the current paint pass has resolved marks to draw.
   bool get hasMarksPass => _passRects != null;
 
-  /// Releases retained minimized-strip clip layers from [keep] onward.
+  // Releases retained minimized-strip clip layers from [keep] onward.
   void _trimStripClips(int keep) {
     final clips = _stripClips;
     if (clips == null) return;
@@ -125,12 +125,13 @@ final class MzRowCellPainter {
   }
 
   /// The minimized columns' strips (R17.1): one plain fill
-  /// (`MzTablePinThemeData.minimizedFill`) over the row's stripes, lines
-  /// and cells, leaving the column line at the strip's end showing, as a
-  /// `Flex` paints over its overflow. A strip shows only where its column
-  /// does: a body strip not under a pinned column, nor under a
-  /// scrolled-past one stuck at the body's edge. A header strip's widget
-  /// (its expand marker) paints over the fill.
+  /// (`MzTablePinThemeData.minimizedFill`) over the row's stripes, lines and
+  /// cells, leaving the column line at the strip's end showing, as a `Flex`
+  /// paints over its overflow.
+  ///
+  /// A strip shows only where its column does: a body strip not under a pinned
+  /// column, nor under a scrolled-past one stuck at the body's edge. A header
+  /// strip's widget (its expand marker) paints over the fill.
   void paintStrips(
     PaintingContext context,
     Offset offset,
@@ -917,11 +918,11 @@ final class MzRowCellPainter {
     }
   }
 
-  /// Bitmask of guide levels belonging directly to this row (`0 .. 29`).
-  ///
-  /// Clamped to 30 levels (`1 << 0 .. 1 << 29`) so bit shifts stay unsigned
-  /// and overflow-free across both Dart VM and JS/Web 32-bit integers; depths
-  /// >= 30 paint resting guides without per-level highlight bitmasking.
+  // Bitmask of guide levels belonging directly to this row (`0 .. 29`).
+  //
+  // Clamped to 30 levels (`1 << 0 .. 1 << 29`) so bit shifts stay unsigned
+  // and overflow-free across both Dart VM and JS/Web 32-bit integers; depths
+  // >= 30 paint resting guides without per-level highlight bitmasking.
   static int _selfLevelBits(MzTreeItemInfo info, MzTreeGuideStyle style) {
     if (style == MzTreeGuideStyle.thread) {
       return info.depth < 30 ? (1 << info.depth) : 0;
@@ -941,10 +942,10 @@ final class MzRowCellPainter {
     return branchLevel < 30 ? (1 << branchLevel) : 0;
   }
 
-  /// Continuous positive-height content-space rect for resting
-  /// [MzTreeGuides.gradient] so vertical gradients flow seamlessly across
-  /// adjacent rows without per-row banding or invalidating row
-  /// `RepaintBoundary` caches during scroll.
+  // Continuous positive-height content-space rect for resting
+  // [MzTreeGuides.gradient] so vertical gradients flow seamlessly across
+  // adjacent rows without per-row banding or invalidating row
+  // `RepaintBoundary` caches during scroll.
   ({Rect rect, bool mirrored}) _continuousGradientBand(
     Rect rect,
     int itemCount,
@@ -999,10 +1000,10 @@ final class MzRowCellPainter {
     canvas.restore();
   }
 
-  /// A placeholder row's skeleton bar in [cell]: a rounded bar inside its
-  /// text padding, placed as the column aligns its text, of a length
-  /// that varies by row and column but stays the same for each
-  /// (`MzTableCellThemeData.placeholderColor`).
+  // A placeholder row's skeleton bar in [cell]: a rounded bar inside its
+  // text padding, placed as the column aligns its text, of a length
+  // that varies by row and column but stays the same for each
+  // (`MzTableCellThemeData.placeholderColor`).
   void _paintSkeleton(Canvas canvas, Rect rect, MzRowCell cell) {
     final color = row.theme.cellTheme.placeholderColor;
     final inner = row.texts.paddingOf(cell).deflateRect(rect);
@@ -1022,9 +1023,9 @@ final class MzRowCellPainter {
     );
   }
 
-  /// The frame of a cell's validation [result], in the color of its
-  /// severity (`MzTableCellThemeData.errorColor`, `warningColor`,
-  /// `infoColor`).
+  // The frame of a cell's validation [result], in the color of its
+  // severity (`MzTableCellThemeData.errorColor`, `warningColor`,
+  // `infoColor`).
   void _paintValidation(Canvas canvas, Rect rect, MzValidation result) {
     final cells = row.theme.cellTheme;
     final color = switch (result.severity) {
@@ -1338,9 +1339,9 @@ final class MzRowCellPainter {
     }
   }
 
-  /// The highlight of [cell]'s column (`MzTableStyle.column`) over its
-  /// background: the style's decoration, else the theme's
-  /// `highlightedColumnDecoration`, else a faint tint of the text color.
+  // The highlight of [cell]'s column (`MzTableStyle.column`) over its
+  // background: the style's decoration, else the theme's
+  // `highlightedColumnDecoration`, else a faint tint of the text color.
   void _paintColumnHighlight(MzCanvasOf canvas, Rect rect, MzRowCell cell) {
     final style = cell.columnStyle;
     if (style == null) return;
@@ -1369,8 +1370,8 @@ final class MzRowCellPainter {
     _paintDecorationIn(canvas, target, decoration);
   }
 
-  /// The marker of a cell with a note: a small triangle in its top end
-  /// corner, in the theme's note colour.
+  // The marker of a cell with a note: a small triangle in its top end
+  // corner, in the theme's note colour.
   void _paintNoteMarker(MzCanvasOf canvas, Rect rect) {
     final color = row.theme.cellTheme.noteMarkerColor;
     if (color == null) return;
@@ -1387,8 +1388,8 @@ final class MzRowCellPainter {
     canvas().drawPath(_notePath, _fill..color = color);
   }
 
-  /// The flash of [cell], faded by the table's flash, over the cell's
-  /// background and under its text.
+  // The flash of [cell], faded by the table's flash, over the cell's
+  // background and under its text.
   void _paintFlash(Canvas canvas, Rect rect, MzRowCell cell) {
     final t = row.flash?.value ?? 1;
     final key = row.markKey;
@@ -1416,8 +1417,8 @@ final class MzRowCellPainter {
     );
   }
 
-  /// The line at the trailing edge of [cell] (`MzTableBorder.column`, or
-  /// the own [MzColumn.divider] of the last column the cell covers).
+  // The line at the trailing edge of [cell] (`MzTableBorder.column`, or
+  // the own [MzColumn.divider] of the last column the cell covers).
   void _paintColumnLine(
     MzCanvasOf canvas,
     Rect rect,
@@ -1459,11 +1460,11 @@ final class MzRowCellPainter {
     _drawVLine(canvas(), x, rect.top, rect.bottom, side);
   }
 
-  /// The blank space a region leaves after its last column [id]
-  /// (`MzTableBorder.columnBeforeGap`): decided from widths only, so it
-  /// holds at every scroll offset (a region whose columns overflow it
-  /// scrolls them at most up to its edge). Plain pins are as wide as
-  /// their columns.
+  // The blank space a region leaves after its last column [id]
+  // (`MzTableBorder.columnBeforeGap`): decided from widths only, so it
+  // holds at every scroll offset (a region whose columns overflow it
+  // scrolls them at most up to its edge). Plain pins are as wide as
+  // their columns.
   static double _gapAfter(MzColumnSolution s, Object id) {
     if (s.leadingScrollAreaIds.contains(id)) {
       return s.leadingScrollAreaWidth - s.leadingScrollAreaContentWidth;
@@ -1502,9 +1503,9 @@ final class MzRowCellPainter {
       ..blendMode = .srcOver;
   }
 
-  /// Paints the opaque backing, row decoration fill, and active row state
-  /// tints for a stuck scrolled-past cell so it occludes sliding cells without
-  /// overwriting header decorations, stripes, or selection/hover tints.
+  // Paints the opaque backing, row decoration fill, and active row state
+  // tints for a stuck scrolled-past cell so it occludes sliding cells without
+  // overwriting header decorations, stripes, or selection/hover tints.
   void _paintStuckBackdrop(
     MzCanvasOf canvas,
     Offset offset,

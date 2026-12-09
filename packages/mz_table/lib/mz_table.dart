@@ -1,20 +1,45 @@
-/// A data table for Flutter: `MzTable` (it scrolls itself) and
-/// `MzSliverTable` (a sliver for your own `CustomScrollView`), one engine
-/// in a box and in a sliver.
+/// @docImport 'package:flutter/widgets.dart';
+/// @docImport 'package:mz_table/extension.dart';
+/// @docImport 'package:mz_table/material.dart';
+/// @docImport 'package:mz_table/mz_table.dart';
 ///
-/// The table is stateless about the app's data, as `ListView` is: it
-/// reads its rows by index from an `MzTableDelegate`, and the rows, their
-/// order, the selection, the edits, the columns and the groups are the
-/// app's (or collection_view's). The table reports what people do through
-/// callbacks and keeps only screen state (hover, a drag preview, scroll,
-/// focus). Each optional feature is one settings object (`sorting:`,
-/// `filtering:`, `selection:`, `navigation:`, `editing:`, `grouping:`,
-/// ...); null means off and costs nothing.
+/// A virtualized data table library for Flutter providing [MzTable] and
+/// [MzSliverTable].
 ///
-/// Material looks (the row context menu, the pager, the table theme kept
-/// in `ThemeData.extensions`) are in `package:mz_table/material.dart`;
-/// timelines are in the package mz_timeline. What a package that extends
-/// the table builds on (the table's text cache, its foreground) is in
+/// [MzTable] is a self-scrolling box widget, while [MzSliverTable] is a sliver
+/// for use inside a [CustomScrollView]. Both share the same virtualized row and
+/// column engine.
+///
+/// The table is stateless with respect to application data, much like
+/// [ListView]: rows are read by index from an [MzTableDelegate], while the
+/// application owns row storage, ordering, selection, edits, columns, and
+/// groups. User interactions are reported through callbacks, and the table
+/// retains only transient view state such as hover, drag previews, scroll
+/// offsets, and focus.
+///
+/// Each optional capability is configured by a dedicated immutable feature
+/// object ([MzTableSorting], [MzTableFiltering], [MzTableSelection],
+/// [MzTableNavigation], [MzTableEditing], [MzTableGrouping], and siblings);
+/// leaving a feature parameter `null` disables it with zero runtime overhead.
+///
+/// ```dart
+/// MzTable.builder(
+///   rowCount: 2,
+///   columns: [
+///     MzColumn(id: 'name', title: 'Name', text: (row) => 'Item $row'),
+///     MzColumn(
+///       id: 'score',
+///       title: 'Score',
+///       width: const MzColumnWidth.fixed(80),
+///       text: (row) => '${(row + 1) * 10}',
+///     ),
+///   ],
+/// )
+/// ```
+///
+/// Material widgets, slots, and `ThemeData` theme extensions live in
+/// `package:mz_table/material.dart`. Extension primitives such as
+/// [MzTextCache], [MzTableForeground], and [mzTableCursorRowOf] live in
 /// `package:mz_table/extension.dart`.
 library;
 

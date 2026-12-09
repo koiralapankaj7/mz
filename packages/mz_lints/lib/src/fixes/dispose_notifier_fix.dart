@@ -2,20 +2,22 @@
 // Fixes require an analysis server context to test, which is not available
 // in unit tests. These are tested through integration tests with the IDE.
 
+/// @docImport 'package:mz_lints/src/rules/dispose_notifier.dart';
+library;
+
 import 'package:analysis_server_plugin/edit/dart/correction_producer.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
-/// A quick fix that creates a new `dispose()` method with notifier disposal.
+/// A quick fix producer that adds a `dispose()` method disposing a
+/// `ChangeNotifier` field.
 ///
-/// This fix is triggered by the `dispose_notifier` lint rule when a
-/// `ChangeNotifier` field is used but the `State` class has no `dispose()`
-/// method.
-///
-/// ## Example
+/// Triggered by [DisposeNotifier] when a used `ChangeNotifier` field belongs
+/// to a `State` class that does not yet declare a `dispose()` method.
 ///
 /// Before fix:
+///
 /// ```dart
 /// class _MyState extends State<MyWidget> {
 ///   final _controller = TextEditingController();
@@ -26,6 +28,7 @@ import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 /// ```
 ///
 /// After fix:
+///
 /// ```dart
 /// class _MyState extends State<MyWidget> {
 ///   final _controller = TextEditingController();
@@ -40,6 +43,11 @@ import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 ///   }
 /// }
 /// ```
+///
+/// See also:
+///
+/// * [DisposeNotifier], which reports the diagnostic fixed by this producer.
+/// * [AddDisposeCall], which inserts into an existing `dispose()` method.
 class AddDisposeMethod extends ResolvedCorrectionProducer {
   static const _fixKind = FixKind(
     'mz_lints.fix.addDisposeMethod',
@@ -56,20 +64,16 @@ class AddDisposeMethod extends ResolvedCorrectionProducer {
   /// Creates an [AddDisposeMethod] fix producer.
   AddDisposeMethod({required super.context});
 
-  /// This fix can be applied to multiple occurrences in a single file.
   @override
   CorrectionApplicability get applicability =>
       CorrectionApplicability.acrossSingleFile;
 
-  /// The kind of fix for single application.
   @override
   FixKind get fixKind => _fixKind;
 
-  /// The kind of fix for batch application across a file.
   @override
   FixKind get multiFixKind => _multiFixKind;
 
-  /// Computes and applies the fix by adding a complete `dispose()` method.
   @override
   Future<void> compute(ChangeBuilder builder) async {
     // Find the variable declaration
@@ -107,15 +111,14 @@ class AddDisposeMethod extends ResolvedCorrectionProducer {
   }
 }
 
-/// A quick fix that adds a dispose call to an existing `dispose()` method.
+/// A quick fix producer that inserts a `.dispose()` call into an existing
+/// `dispose()` method.
 ///
-/// This fix is triggered by the `dispose_notifier` lint rule when a
-/// `ChangeNotifier` field is used but not disposed, and a `dispose()` method
-/// already exists.
-///
-/// ## Example
+/// Triggered by [DisposeNotifier] when a used `ChangeNotifier` field is not
+/// disposed inside a `State` class that already defines `dispose()`.
 ///
 /// Before fix:
+///
 /// ```dart
 /// @override
 /// void dispose() {
@@ -124,6 +127,7 @@ class AddDisposeMethod extends ResolvedCorrectionProducer {
 /// ```
 ///
 /// After fix:
+///
 /// ```dart
 /// @override
 /// void dispose() {
@@ -131,6 +135,12 @@ class AddDisposeMethod extends ResolvedCorrectionProducer {
 ///   super.dispose();
 /// }
 /// ```
+///
+/// See also:
+///
+/// * [DisposeNotifier], which reports the diagnostic fixed by this producer.
+/// * [AddDisposeMethod], which generates a new `dispose()` method when none
+///   exists.
 class AddDisposeCall extends ResolvedCorrectionProducer {
   static const _fixKind = FixKind(
     'mz_lints.fix.addDisposeCall',
@@ -149,24 +159,19 @@ class AddDisposeCall extends ResolvedCorrectionProducer {
   /// Creates an [AddDisposeCall] fix producer.
   AddDisposeCall({required super.context});
 
-  /// This fix can be applied to multiple occurrences in a single file.
   @override
   CorrectionApplicability get applicability =>
       CorrectionApplicability.acrossSingleFile;
 
-  /// The kind of fix for single application.
   @override
   FixKind get fixKind => _fixKind;
 
-  /// The kind of fix for batch application across a file.
   @override
   FixKind get multiFixKind => _multiFixKind;
 
-  /// The arguments to substitute into the fix message.
   @override
   List<String> get fixArguments => [_fieldName ?? ''];
 
-  /// Computes and applies the fix by inserting a dispose call.
   @override
   Future<void> compute(ChangeBuilder builder) async {
     // Find the variable declaration
@@ -251,7 +256,7 @@ class AddDisposeCall extends ResolvedCorrectionProducer {
     });
   }
 
-  /// Gets the offset of the start of the line containing [offset].
+  // Returns the offset of the start of the line containing offset.
   int _getLineStart(int offset) {
     final content = unitResult.content;
     int lineStart = offset;

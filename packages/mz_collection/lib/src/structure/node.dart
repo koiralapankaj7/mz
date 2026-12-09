@@ -72,7 +72,6 @@
 ///
 /// ## Quick Start
 ///
-/// {@tool snippet}
 /// Basic tree operations:
 ///
 /// ```dart
@@ -97,9 +96,7 @@
 /// // Use Iterable methods
 /// final admins = root.where((u) => u.isAdmin);
 /// ```
-/// {@end-tool}
 ///
-/// {@tool snippet}
 /// Building hierarchical structures:
 ///
 /// ```dart
@@ -124,9 +121,7 @@
 /// // Get all items across the tree
 /// final allTasks = root.flattenedItems.toList();
 /// ```
-/// {@end-tool}
 ///
-/// {@tool snippet}
 /// Collapse and expand for tree views:
 ///
 /// ```dart
@@ -144,13 +139,12 @@
 /// // Collapse everything beyond level 2
 /// root.collapseToLevel(2);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [KeyOf] - Function type for extracting keys from items.
-/// * [Tristate] - Three-way state for collapse toggle operations.
-/// * [ChangeListenable] - Pure Dart change notification mixin.
+/// * [KeyOf], which defines the callback signature for extracting item keys.
+/// * [Tristate], which specifies set, clear, or toggle collapse operations.
+/// * [ChangeListenable], which provides pure-Dart change notifications.
 /// {@endtemplate}
 library;
 
@@ -197,7 +191,10 @@ typedef KeyOf<T> = String Function(T item);
 /// ```
 /// {@endtemplate}
 class Node<T> with ChangeListenable, Iterable<T> {
-  /// {@macro mz_collection.node}
+  /// Creates a [Node] with unique [id] and item key extractor [keyOf].
+  ///
+  /// Optional [items] and [children] are added without firing change
+  /// notifications.
   Node({
     required this.id,
     required this.keyOf,
@@ -217,14 +214,14 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// Unique identifier for this node.
   final String id;
 
-  /// Extracts a unique string key from an item.
+  /// Callback that extracts a unique string key from an item.
   final KeyOf<T> keyOf;
 
   /// Additional data associated with this node.
   final Object? extra;
 
   /// The group value of a section known without an item to read it from
-  /// (a declared section, `CollectionController.declareSection`); null
+  /// (a declared section, `CollectionController.declareSection`); `null`
   /// otherwise.
   final Object? sectionValue;
 
@@ -234,13 +231,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
   List<T> _items = [];
 
-  /// Key index, built on first keyed access (bulk builds skip it).
+  // Key index built lazily on first keyed access (skipped by bulk builds).
   Map<String, T>? _keyMap;
   Map<String, T> get _byKey =>
       _keyMap ??= {for (final item in _items) keyOf(item): item};
 
-  /// Position per key ([indexOfKey]), valid while [_version] equals
-  /// [_positionsVersion].
+  // Position per key for indexOfKey, valid while _version == _positionsVersion.
   Map<String, int>? _positions;
   int _positionsVersion = -1;
   final Map<String, Node<T>> _children = {};
@@ -285,7 +281,10 @@ class Node<T> with ChangeListenable, Iterable<T> {
   // Item Operations
   // ===========================================================================
 
-  /// Adds an item. Returns `true` if added, `false` if key already exists.
+  /// Adds [item] to this node.
+  ///
+  /// Returns `true` if added, or `false` if an item with the same key already
+  /// exists.
   bool add(T item, {bool notify = true}) {
     ensureActive();
     final key = keyOf(item);
@@ -301,7 +300,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return true;
   }
 
-  /// Adds multiple items. Returns count of items added.
+  /// Adds multiple [items] to this node and returns the number added.
   int addAll(Iterable<T> items, {bool notify = true}) {
     ensureActive();
     var count = 0;
@@ -312,7 +311,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return count;
   }
 
-  /// Inserts an item at index. Returns `false` if key exists.
+  /// Inserts [item] at [index] in this node.
+  ///
+  /// Returns `false` if an item with the same key already exists.
   bool insert(int index, T item, {bool notify = true}) {
     ensureActive();
     final key = keyOf(item);
@@ -327,7 +328,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return true;
   }
 
-  /// Removes an item. Returns the removed item or null.
+  /// Removes [item] from this node and returns the removed item, or `null` if
+  /// not found.
   T? remove(T item, {bool notify = true}) {
     ensureActive();
     final key = keyOf(item);
@@ -344,7 +346,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return existing;
   }
 
-  /// Removes an item by key. Returns the removed item or null.
+  /// Removes the item identified by [key] and returns it, or `null` if not
+  /// found.
   T? removeByKey(String key, {bool notify = true}) {
     ensureActive();
     final item = _byKey.remove(key);
@@ -358,9 +361,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return item;
   }
 
-  /// Whether this node lists a nullable T's null item with [key], which a
-  /// read by key returns as it returns an absent key. Asked only after such
-  /// a read gave null, so a non-null T pays one type test on a miss.
+  // Returns whether this node stores a nullable T's null item under key.
   bool _listsNull(String key) {
     if (null is! T) return false;
     for (final item in _items) {
@@ -369,7 +370,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return false;
   }
 
-  /// Removes items matching [test]. Returns removed items.
+  /// Removes items matching [test] and returns the removed items.
   List<T> removeWhere(bool Function(T) test, {bool notify = true}) {
     ensureActive();
     final removed = <T>[];
@@ -417,7 +418,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return true;
   }
 
-  /// Replaces item at [oldKey] with [item]. Handles key changes.
+  /// Replaces the item at [oldKey] with [item], updating its stored key when
+  /// the key changes.
   bool replaceByKey(String oldKey, T item, {bool notify = true}) {
     ensureActive();
     // O(1) map lookup to check existence first
@@ -442,7 +444,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return true;
   }
 
-  /// Clears all items. Returns `true` if any were removed.
+  /// Clears all items from this node and returns `true` if any were removed.
   bool clear({bool notify = true}) {
     ensureActive();
     if (_items.isEmpty) return false;
@@ -558,7 +560,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
     if (notify) notifyChanged();
   }
 
-  /// Sorts items using [compare]. If null, items must be Comparable.
+  /// Sorts items in place using [compare].
+  ///
+  /// When [compare] is `null`, items must implement [Comparable].
   void sort([Comparator<T>? compare]) {
     ensureActive();
     _items.sort(compare);
@@ -570,14 +574,14 @@ class Node<T> with ChangeListenable, Iterable<T> {
   // Item Navigation
   // ===========================================================================
 
-  /// Returns the item after [item], or null if at end or not found.
+  /// Returns the item after [item], or `null` if at end or not found.
   T? next(T item) {
     final index = indexOf(item);
     if (index == -1 || index >= _items.length - 1) return null;
     return _items[index + 1];
   }
 
-  /// Returns the item before [item], or null if at start or not found.
+  /// Returns the item before [item], or `null` if at start or not found.
   T? prev(T item) {
     final index = indexOf(item);
     if (index <= 0) return null;
@@ -588,13 +592,13 @@ class Node<T> with ChangeListenable, Iterable<T> {
   // Item Queries
   // ===========================================================================
 
-  /// Returns item by key, or null. O(1).
+  /// Returns the item identified by [key] in O(1) time, or `null` if absent.
   T? operator [](String key) => _byKey[key];
 
   /// Returns item at index.
   T at(int index) => _items[index];
 
-  /// Returns item at index, or null if out of bounds.
+  /// Returns item at index, or `null` if out of bounds.
   T? atOrNull(int index) =>
       index >= 0 && index < _items.length ? _items[index] : null;
 
@@ -619,14 +623,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// calls look the key up. A loop that reads positions while changing the
   /// node pays that read on every call, so read first and change after.
   ///
-  /// {@tool snippet}
   /// ```dart
   /// final inbox = Node<Task>(id: 'inbox', keyOf: (t) => t.id)
   ///   ..addAll([a, b, c]);
   /// inbox.indexOfKey(c.id); // 2
   /// inbox.indexOfKey('missing'); // -1
   /// ```
-  /// {@end-tool}
   int indexOfKey(String key) {
     var positions = _positions;
     if (positions == null || _positionsVersion != _version) {
@@ -638,10 +640,10 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return positions[key] ?? -1;
   }
 
-  /// Appends [items], whose keys are unique and not stored here yet, without
-  /// duplicate checks or building the key index now (it is built on the
-  /// first keyed access). For collection builders that guarantee unique
-  /// keys.
+  /// Appends [items] whose keys are guaranteed unique and absent from this
+  /// node without duplicate checks or eagerly building the key index.
+  ///
+  /// Intended for internal collection builders that guarantee key uniqueness.
   @internal
   void adoptUnique(List<T> items, {bool takeOwnership = false}) {
     final map = _keyMap;
@@ -844,7 +846,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return item;
   }
 
-  /// Whether node contains key. O(1).
+  /// Returns whether this node contains an item with [key] in O(1) time.
   bool containsKey(String key) => _byKey.containsKey(key);
 
   /// All keys in this node.
@@ -857,8 +859,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   // Child Operations
   // ===========================================================================
 
-  /// Throws when [child] is this node or one of its ancestors: adding it
-  /// would make a cycle.
+  // Throws ArgumentError if child is this node or one of its ancestors.
   void _checkCanAdopt(Node<T> child) {
     if (identical(child, this) || child.isAncestorOf(this)) {
       throw ArgumentError.value(
@@ -880,10 +881,10 @@ class Node<T> with ChangeListenable, Iterable<T> {
   ///
   /// A node attached elsewhere is not detached from its previous parent: it
   /// stays among that parent's [children] while its [parent] and [depth]
-  /// become this node's, so it is listed under both. Remove it from its
-  /// parent first ([removeChild]) or use [moveTo]. The same holds for
-  /// [addChildren], [insertChildAt] and the `children:` constructor
-  /// argument.
+  /// become this node's, so it is listed under both. Detaching from the
+  /// previous parent via [removeChild] or reparenting via [moveTo] avoids
+  /// duplicate membership. The same holds for [addChildren], [insertChildAt],
+  /// and the `children` constructor parameter.
   void addChild(Node<T> child, {bool notify = true}) {
     ensureActive();
     _checkCanAdopt(child);
@@ -906,7 +907,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
     }
   }
 
-  /// Removes a child node. Returns the removed node or null.
+  /// Removes the child node identified by [childId] and returns it, or `null`
+  /// if absent.
   Node<T>? removeChild(String childId, {bool notify = true}) {
     ensureActive();
     final child = _children.remove(childId);
@@ -923,7 +925,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return child;
   }
 
-  /// Clears all children. Returns `true` if any were removed.
+  /// Removes all child nodes and returns `true` if any were removed.
   bool clearChildren({bool notify = true}) {
     ensureActive();
     if (_children.isEmpty) return false;
@@ -942,7 +944,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return true;
   }
 
-  /// Returns child by id, or null. O(1).
+  /// Returns the direct child node identified by [childId] in O(1) time, or
+  /// `null` if absent.
   Node<T>? child(String childId) => _children[childId];
 
   /// Immediate children.
@@ -1142,10 +1145,10 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return removeChild(child.id, notify: notify);
   }
 
-  /// Sorts children using [compare].
+  /// Sorts direct children using [compare], or by node ID alphabetically when
+  /// [compare] is `null`.
   ///
-  /// If [compare] is null, sorts by node id alphabetically.
-  /// Set [recursive] to true to sort all descendants.
+  /// When [recursive] is `true`, sorts all descendant levels as well.
   void sortChildren({
     Comparator<Node<T>>? compare,
     bool recursive = false,
@@ -1180,7 +1183,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   // Tree Navigation
   // ===========================================================================
 
-  /// Parent node, or null if root.
+  /// Parent node, or `null` if root.
   Node<T>? get parent => _parent;
 
   /// Whether this node has a parent.
@@ -1216,7 +1219,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return _cachedHeight!;
   }
 
-  /// Invalidates the cached height and propagates to ancestors.
+  // Invalidates cached height and propagates up to ancestors.
   void _invalidateHeight() {
     Node<T>? node = this;
     while (node != null && node._cachedHeight != null) {
@@ -1225,7 +1228,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     }
   }
 
-  /// Invalidates the cached flattened length and propagates to ancestors.
+  // Invalidates cached flattened length and propagates up to ancestors.
   void _invalidateFlattenedLength() {
     Node<T>? node = this;
     while (node != null && node._cachedFlattenedLength != null) {
@@ -1256,7 +1259,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
   // Tree Search
   // ===========================================================================
 
-  /// Finds node by id in subtree. O(n) worst case.
+  /// Finds the node with [nodeId] within this subtree in O(n) worst-case time,
+  /// or returns `null` if absent.
   ///
   /// A node below this one with [nodeId] wins over this node: a
   /// collection's section keyed `'root'` is found under its root, whose id
@@ -1434,7 +1438,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return true;
   }
 
-  /// Updates depth for this node and all descendants.
+  // Updates depth for this node and all descendants.
   void _updateDepthRecursive(int newDepth) {
     _depth = newDepth;
     for (final child in _children.values) {
@@ -1587,10 +1591,10 @@ class Node<T> with ChangeListenable, Iterable<T> {
   // Tree Iteration
   // ===========================================================================
 
-  /// All nodes in subtree, including this node.
+  /// Returns all nodes in this subtree, including this node.
   ///
-  /// By default uses breadth-first (BFS) traversal. Set [depthFirst] to `true`
-  /// for depth-first (DFS) pre-order traversal.
+  /// Defaults to breadth-first (BFS) traversal; when [depthFirst] is `true`,
+  /// traverses in depth-first (DFS) pre-order instead.
   ///
   /// ```dart
   /// // BFS: root, child1, child2, grandchild1, grandchild2
@@ -1623,12 +1627,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
     }
   }
 
-  /// Visible nodes in subtree (skips children of collapsed nodes).
+  /// Returns visible nodes in this subtree, skipping children of collapsed
+  /// nodes.
   ///
-  /// Useful for rendering tree views where collapsed nodes hide children.
-  ///
-  /// By default uses breadth-first (BFS) traversal. Set [depthFirst] to `true`
-  /// for depth-first (DFS) pre-order traversal.
+  /// Useful for rendering tree views where collapsed nodes hide their
+  /// descendants. Defaults to breadth-first (BFS) traversal; when [depthFirst]
+  /// is `true`, traverses in depth-first (DFS) pre-order instead.
   Iterable<Node<T>> visibleDescendants({bool depthFirst = false}) sync* {
     if (depthFirst) {
       final stack = <Node<T>>[this];
@@ -1814,7 +1818,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return path;
   }
 
-  /// Whether this node is an ancestor of [other].
+  /// Returns whether this node is an ancestor of [other].
   ///
   /// Returns `false` if [other] is this node.
   bool isAncestorOf(Node<T> other) {
@@ -1826,12 +1830,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return false;
   }
 
-  /// Whether this node is a descendant of [other].
+  /// Returns whether this node is a descendant of [other].
   ///
   /// Returns `false` if [other] is this node.
   bool isDescendantOf(Node<T> other) => other.isAncestorOf(this);
 
-  /// Whether this node is a sibling of [other].
+  /// Returns whether this node is a sibling of [other].
   bool isSiblingOf(Node<T> other) =>
       _parent != null &&
       identical(_parent, other._parent) &&
@@ -1921,7 +1925,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     }
   }
 
-  /// Whether any item in the subtree matches [test].
+  /// Returns whether any item in this subtree matches [test].
   bool anyItem(bool Function(T item) test, {bool depthFirst = false}) {
     // Not through findFirstItem: a nullable T's null item may be the match.
     for (final node in descendants(depthFirst: depthFirst)) {
@@ -1932,9 +1936,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return false;
   }
 
-  /// Whether all items in the subtree match [test].
+  /// Returns whether all items in this subtree match [test].
   ///
-  /// Returns `true` for empty tree.
+  /// Returns `true` for an empty subtree.
   bool everyItem(bool Function(T item) test, {bool depthFirst = false}) {
     for (final node in descendants(depthFirst: depthFirst)) {
       for (final item in node._items) {
@@ -2028,7 +2032,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   ///
   /// Returns -1 if no matching node is found.
   ///
-  /// When [includeCollapsed] is false, collapsed nodes' children are skipped.
+  /// When [includeCollapsed] is `false`, collapsed nodes' children are skipped.
   ///
   /// ```dart
   /// // Useful for scrolling to a node in a virtual list
@@ -2087,8 +2091,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
   /// Creates a copy of this node.
   ///
-  /// By default creates a deep copy including all descendants. Set [deep] to
-  /// `false` for a shallow copy (only this node's items, no children).
+  /// Defaults to a deep copy including all descendants; when [deep] is `false`,
+  /// returns a shallow copy with only this node's items and no children.
   ///
   /// The [newId] parameter allows specifying a different id for the clone.
   ///
@@ -2266,9 +2270,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// Returns a [CollapseSnapshot] containing the IDs of all collapsed nodes
   /// in the subtree rooted at this node.
   ///
-  /// Use this to persist expand/collapse state for tree views.
+  /// Suitable for persisting expand/collapse state across sessions or URLs.
   ///
-  /// {@tool snippet}
   /// Capturing and restoring collapse state:
   ///
   /// ```dart
@@ -2287,7 +2290,6 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// final restored = CollapseSnapshot.fromJson(savedJson);
   /// root.restoreCollapseState(restored);
   /// ```
-  /// {@end-tool}
   CollapseSnapshot captureCollapseState() {
     final collapsedIds = <String>{};
 
@@ -2305,7 +2307,6 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// Nodes with IDs in the snapshot are collapsed; all others are expanded.
   /// Node IDs in the snapshot that don't exist in this tree are ignored.
   ///
-  /// {@tool snippet}
   /// Restoring collapse state from a URL:
   ///
   /// ```dart
@@ -2319,7 +2320,6 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// final fromJson = CollapseSnapshot.fromJson(savedJson);
   /// root.restoreCollapseState(fromJson);
   /// ```
-  /// {@end-tool}
   void restoreCollapseState(CollapseSnapshot snapshot, {bool notify = true}) {
     ensureActive();
     final changed = <Node<T>>[];
@@ -2344,6 +2344,13 @@ class Node<T> with ChangeListenable, Iterable<T> {
   // Lifecycle
   // ===========================================================================
 
+  /// Iteratively clears items, caches, child references, parent links, and
+  /// listeners across this node and all of its descendants without permanently
+  /// closing them.
+  ///
+  /// Uses an explicit stack rather than recursion so deep trees do not overflow
+  /// the call stack. For terminal disposal that rejects subsequent writes and
+  /// listener registrations, call [close].
   @override
   void dispose() {
     // IMPORTANT: Use iterative (not recursive) disposal to avoid stack
@@ -2383,14 +2390,13 @@ class Node<T> with ChangeListenable, Iterable<T> {
 // =============================================================================
 
 /// {@template mz_collection.collapse_snapshot}
-/// A serializable snapshot of tree collapse/expand state.
+/// Serializable snapshot of tree collapse/expand state.
 ///
-/// Use this to persist the expand/collapse state of tree views, create
-/// shareable URLs, or restore tree configurations.
+/// Supports JSON and URL query-string serialization for persisting and
+/// restoring tree expansion configurations.
 ///
 /// ## JSON Serialization
 ///
-/// {@tool snippet}
 /// Serialize collapse state to JSON:
 ///
 /// ```dart
@@ -2403,11 +2409,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
 /// // From JSON
 /// final restored = CollapseSnapshot.fromJson(json);
 /// ```
-/// {@end-tool}
 ///
 /// ## URL Query String
 ///
-/// {@tool snippet}
 /// Serialize collapse state to URL query string:
 ///
 /// ```dart
@@ -2423,12 +2427,11 @@ class Node<T> with ChangeListenable, Iterable<T> {
 /// // From query string
 /// final restored = CollapseSnapshot.fromQueryString(query);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [Node.captureCollapseState] - Creates a snapshot from current state.
-/// * [Node.restoreCollapseState] - Restores state from a snapshot.
+/// * [Node.captureCollapseState], which creates a snapshot from live state.
+/// * [Node.restoreCollapseState], which restores state from a snapshot.
 /// {@endtemplate}
 @immutable
 class CollapseSnapshot {
@@ -2475,19 +2478,19 @@ class CollapseSnapshot {
 
   final Set<String> _collapsedIds;
 
-  /// Returns all collapsed node IDs in this snapshot.
+  /// All collapsed node IDs recorded in this snapshot.
   Set<String> get collapsedIds => _collapsedIds;
 
-  /// Whether this snapshot has any collapsed nodes.
+  /// Whether this snapshot records no collapsed nodes.
   bool get isEmpty => _collapsedIds.isEmpty;
 
-  /// Whether this snapshot has collapsed nodes.
+  /// Whether this snapshot records at least one collapsed node.
   bool get isNotEmpty => _collapsedIds.isNotEmpty;
 
-  /// The number of collapsed nodes in this snapshot.
+  /// Number of collapsed node IDs in this snapshot.
   int get length => _collapsedIds.length;
 
-  /// Whether a node is collapsed in this snapshot.
+  /// Returns whether [nodeId] is collapsed in this snapshot.
   bool isCollapsed(String nodeId) => _collapsedIds.contains(nodeId);
 
   /// Converts this snapshot to a JSON-serializable map.

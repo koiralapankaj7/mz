@@ -1,5 +1,15 @@
+/// @docImport 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_reordering.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_resizing.dart';
+/// @docImport 'package:mz_table/src/editing/mz_table_editing.dart';
+/// @docImport 'package:mz_table/src/navigation/mz_cell_cursor.dart';
+/// @docImport 'package:mz_table/src/navigation/mz_table_navigation.dart';
+/// @docImport 'package:mz_table/src/rows/mz_row_reordering.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
 /// @docImport 'package:mz_table/src/selection/mz_cell_range.dart';
 /// @docImport 'package:mz_table/src/selection/mz_table_selection.dart';
+/// @docImport 'package:mz_table/src/sorting/mz_table_sorting.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
@@ -11,42 +21,63 @@ import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart'
     show MzCellEditEndReason;
 
-/// A built-in [MzTable] keyboard action.
+/// Base class for built-in keyboard and editing [Intent]s handled by
+/// [MzTable] and [MzSliverTable].
 ///
-/// The table maps keys to these intents ([MzTable.defaultShortcuts], with
-/// `MzTableNavigation.shortcuts` over them) and registers an [Action] for
-/// each one around its focus node, so:
+/// The table binds platform-appropriate shortcuts ([MzTable.defaultShortcuts],
+/// merged with [MzTableNavigation.shortcuts]) to these intents and registers
+/// overridable [Action] handlers around its focus node:
 ///
-///  * `MzTableNavigation.shortcuts` moves or adds bindings;
-///  * an [Actions] widget above the table, or `MzTableNavigation.actions`
-///    for one table, replaces what an intent does;
-///  * [Actions.invoke] with a context inside the table runs one, for
-///    example from a toolbar in a cell or a test.
+///  * [MzTableNavigation.shortcuts] remaps or adds key bindings.
+///  * [MzTableNavigation.actions] or an ancestor [Actions] widget overrides
+///    the behavior of any intent.
+///  * [Actions.invoke] from a descendant [BuildContext] triggers an intent
+///    programmatically (for example from a custom cell editor or toolbar).
 ///
-/// A built-in action that has nothing to do (Tab past the last cell,
-/// Control+A with nothing to select) leaves the key unhandled, so it
-/// reaches the [Shortcuts] above the table (Tab moves the focus on).
+/// When a built-in action cannot handle an intent (such as Tab past the last
+/// cell or Control+A when nothing is selectable), the key event remains
+/// unhandled so ancestor [Shortcuts] can process it.
+///
+/// ```dart
+/// MzTableNavigation.cells(
+///   actions: {
+///     MzActivateIntent: CallbackAction<MzActivateIntent>(
+///       onInvoke: (_) {
+///         openFocusedItem();
+///         return null;
+///       },
+///     ),
+///   },
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzTableNavigation], which configures custom shortcuts and action
+///    overrides.
+///  * [MzTable.defaultShortcuts], which returns the default shortcut map.
 @immutable
 sealed class MzTableIntent extends Intent {
-  /// Abstract const constructor, for subclasses.
+  /// Creates an [MzTableIntent] for const subclasses.
   const MzTableIntent();
 }
 
-/// Moves the focused row or cell ([MzTableMove]).
+/// An [MzTableIntent] that moves keyboard focus in the direction specified by
+/// [move].
 final class MzMoveIntent extends MzTableIntent {
-  /// Moves the focus by [move].
+  /// Creates an [MzMoveIntent] that moves keyboard focus by [move].
   const MzMoveIntent(this.move) : extendsRange = false;
 
-  /// The move a range extension ([MzExtendRangeIntent]) runs to take the
-  /// focus to the range's new end: it goes over group rows, and the
-  /// features hear no plain move (the ranges do not give way to it).
+  /// Creates an [MzMoveIntent] used internally by [MzExtendRangeIntent] to
+  /// move focus to the extended range endpoint without collapsing active cell
+  /// ranges.
   const MzMoveIntent.extendingRange(this.move) : extendsRange = true;
 
-  /// Where the focus goes.
+  /// The direction or target to move keyboard focus.
   final MzTableMove move;
 
-  /// Whether this is the move of a range extension
-  /// ([MzMoveIntent.extendingRange]).
+  /// Whether this move is part of a range extension created by
+  /// [MzMoveIntent.extendingRange].
   final bool extendsRange;
 
   @override
@@ -67,22 +98,22 @@ final class MzMoveIntent extends MzTableIntent {
   }
 }
 
-/// Extends the active cell range from its anchor by [move], as Shift with
-/// an arrow key does in a spreadsheet.
+/// An [MzTableIntent] that extends the active cell selection range from its
+/// anchor in the direction of [move].
 ///
-/// In range selection mode (`MzTableSelection.cells(range: true)`) with
-/// keyboard cells (`MzTableNavigation.cells`), the end of the active range
-/// opposite its anchor moves by [move] and takes the keyboard focus; with
-/// no range yet, one starts at the focused cell. Otherwise it moves the
-/// focus like an [MzMoveIntent] with the same [move].
+/// When range selection ([MzTableSelection.cells] with `range: true`) and cell
+/// focus ([MzTableNavigation.cells]) are active, the moving endpoint of the
+/// active range advances by [move] along with keyboard focus (starting a new
+/// range at the focused cell if none exists). Otherwise this intent behaves
+/// like an [MzMoveIntent] with the same [move].
 ///
-/// Shift with the arrow keys, Page Up / Down and Home / End (and with the
-/// command key, Home / End to the table's corners) are bound to it.
+/// Bound by default to Shift with arrow keys, Page Up, Page Down, Home, and
+/// End (and with Control or Command for table edges).
 final class MzExtendRangeIntent extends MzTableIntent {
-  /// Extends the range by [move].
+  /// Creates an [MzExtendRangeIntent] that extends the active range by [move].
   const MzExtendRangeIntent(this.move);
 
-  /// Where the range's moving end goes.
+  /// The direction or target to move the range's focus endpoint.
   final MzTableMove move;
 
   @override
@@ -99,51 +130,54 @@ final class MzExtendRangeIntent extends MzTableIntent {
   }
 }
 
-/// Activates the focused row or cell (`MzCellActivate` to
-/// `MzTableNavigation.onCursorChanged`), edits a cell with an editor,
-/// toggles a group row. An app's `MzTableNavigation.actions` for it
-/// replace what Enter does.
+/// An [MzTableIntent] that activates the focused row or cell.
+///
+/// Opens an inline editor when the focused cell is editable, toggles a focused
+/// group header row, or emits an [MzCellActivate] event to
+/// [MzTableNavigation.onCellActivate]. Bound by default to Enter and Numpad
+/// Enter.
 final class MzActivateIntent extends MzTableIntent {
-  /// Activates the focused row or cell.
+  /// Creates an [MzActivateIntent] to activate the focused row or cell.
   const MzActivateIntent();
 }
 
-/// Starts editing the focused cell when its column has an editor; when the
-/// focus rests on rows (`MzCellFocusMode.row`), the row's first editable
-/// cell. With a [cell], edits that cell (a screen reader's "Edit" action
-/// on it).
+/// An [MzTableIntent] that begins inline editing for [cell], or for the
+/// currently focused cell when [cell] is `null`.
+///
+/// In [MzCellFocusMode.row], edits the focused row's first editable cell when
+/// [cell] is `null`. Bound by default to F2 and F4.
 final class MzEditCellIntent extends MzTableIntent {
-  /// Edits [cell], else the focused cell.
+  /// Creates an [MzEditCellIntent] targeting [cell], or the focused cell when
+  /// [cell] is `null`.
   const MzEditCellIntent({this.cell});
 
-  /// The cell to edit; null for the focused one.
+  /// The specific cell to edit, or `null` to edit the focused cell.
   final MzTableVicinity? cell;
 }
 
-/// Drops a row edit `MzTableEditing.validateRow` left pending on the
-/// focused row.
+/// An [MzTableIntent] that cancels a pending row edit left open by
+/// [MzTableEditing.validateRow] on the focused row.
 ///
-/// With nothing to drop the key is left unhandled, so it reaches the
-/// [Shortcuts] above the table (Escape closes a dialog); the focused cell
-/// stays where it is.
+/// When no pending row edit or active drag can be canceled, the key event is
+/// left unhandled so enclosing [Shortcuts] (such as closing a dialog on
+/// Escape) can handle it without moving the cursor. Bound by default to
+/// Escape.
 final class MzCancelIntent extends MzTableIntent {
-  /// Cancels.
+  /// Creates an [MzCancelIntent].
   const MzCancelIntent();
 }
 
-/// Commits [input] (an editor's text, or the value it picked) as the end
-/// of the edit of [cell] by [reason]: the table parses and checks it and
-/// reports it (`MzCellEditEnd`), or keeps the editor open with the
-/// message that refuses it (the draft's `MzEditDraft.error`). The
-/// action's result is that message, or null.
+/// An [MzTableIntent] sent by an inline cell editor to commit [input] for
+/// [cell] with [reason].
 ///
-/// A cell editor invokes it from its own context ([Actions.invoke]), as
-/// `EditableText` invokes the text intents its field's actions answer: an
-/// editor (the built-in ones, or an app's `MzColumn.editor`) asks the
-/// table through the intents alone. An editor whose cell no longer shows
-/// it (its row or column gone) commits nothing.
+/// The table parses and validates [input], emitting [MzCellEditEnd] on success
+/// or keeping the editor open with the validation message in
+/// [MzEditDraft.error]. The action returns that error message, or `null` if
+/// the commit succeeded. Calling [Actions.invoke] when [cell] is no longer
+/// displayed commits nothing.
 final class MzCommitEditIntent extends MzTableIntent {
-  /// Commits [input] for [cell] by [reason].
+  /// Creates an [MzCommitEditIntent] committing [input] for [cell] with
+  /// [reason].
   const MzCommitEditIntent(
     this.cell,
     this.input,
@@ -151,66 +185,75 @@ final class MzCommitEditIntent extends MzTableIntent {
     this.picked = false,
   });
 
-  /// The cell whose edit ends.
+  /// The cell whose edit is committing.
   final MzTableVicinity cell;
 
-  /// The editor's text, or the value it picked.
+  /// The edited text or selected value produced by the cell editor.
   final Object? input;
 
-  /// Why the edit ends.
+  /// The trigger that caused the edit to finish.
   final MzCellEditEndReason reason;
 
-  /// Whether [input] was picked from the editor's picker (a choice list,
-  /// a date picker): in a row edit (`MzEditMode.row`) the pick joins the
-  /// row's values and the row's edit goes on, on the cell, its picker
-  /// waiting for Enter, Space or a tap; else the edit ends as by
-  /// [reason].
+  /// Whether [input] came from a picker overlay (such as a choice list or date
+  /// picker).
+  ///
+  /// Defaults to `false`. In [MzEditMode.row], a picked value updates the row
+  /// draft and keeps row editing open on the cell; otherwise the edit ends
+  /// according to [reason].
   final bool picked;
 }
 
-/// Cancels the edit of [cell] (`MzCellEditEnd` with
-/// [MzCellEditEndReason.escape]), as an editor's list closed without a
-/// pick does; in a row edit (`MzEditMode.row`) the row's edit goes on, on
-/// the cell, its picker waiting (Escape cancels the row). Invoked by an
-/// editor, as [MzCommitEditIntent] is.
+/// An [MzTableIntent] sent by an inline cell editor to cancel editing [cell].
+///
+/// Emits [MzCellEditEnd] with [MzCellEditEndReason.escape] in cell edit mode.
+/// In [MzEditMode.row], closing a picker keeps the row edit open until Escape
+/// cancels the entire row. Sent via [Actions.invoke] from the editor's
+/// context.
 final class MzCancelEditIntent extends MzTableIntent {
-  /// Cancels the edit of [cell].
+  /// Creates an [MzCancelEditIntent] canceling the edit of [cell].
   const MzCancelEditIntent(this.cell);
 
-  /// The cell whose edit is cancelled.
+  /// The cell whose edit is canceled.
   final MzTableVicinity cell;
 }
 
-/// The text of [cell]'s editor changed to [value] as the user typed: the
-/// table reports it (`MzCellEditUpdate`), as `EditableText` calls
-/// `onChanged`. Invoked by an editor, as [MzCommitEditIntent] is.
+/// An [MzTableIntent] sent by an inline cell editor whenever its text changes
+/// to [value].
+///
+/// Causes the table to report an [MzCellEditUpdate]. Sent via [Actions.invoke]
+/// from the editor's context.
 final class MzEditChangedIntent extends MzTableIntent {
-  /// [cell]'s editor now holds [value].
+  /// Creates an [MzEditChangedIntent] reporting that [cell]'s editor now holds
+  /// [value].
   const MzEditChangedIntent(this.cell, this.value);
 
-  /// The cell edited.
+  /// The cell currently being edited.
   final MzTableVicinity cell;
 
-  /// The editor's text.
+  /// The latest [TextEditingValue] in the editor.
   final TextEditingValue value;
 }
 
-/// Toggles the selection of the focused row (or a group row's expansion).
+/// An [MzTableIntent] that toggles selection of the focused data row or
+/// expansion of a focused group header row.
+///
+/// Bound by default to Space.
 final class MzToggleRowIntent extends MzTableIntent {
-  /// Toggles the focused row.
+  /// Creates an [MzToggleRowIntent].
   const MzToggleRowIntent();
 }
 
-/// Moves the focused row (with `MzTable.rowReordering`) as a drag would drop
-/// it: [MzTableMove.up] and [MzTableMove.down] past the row before or
-/// after it, [MzTableMove.tableStart] and [MzTableMove.tableEnd] to the
-/// first or last place; Alt+Up, Alt+Down, Alt+Home and Alt+End (Option on
-/// macOS), as the WAI-ARIA rearrangeable listbox does.
+/// An [MzTableIntent] that reorders the focused row when
+/// [MzTable.rowReordering] is enabled.
+///
+/// Supports [MzTableMove.up], [MzTableMove.down], [MzTableMove.tableStart],
+/// and [MzTableMove.tableEnd], bound by default to Alt+Up, Alt+Down, Alt+Home,
+/// and Alt+End (Option on macOS).
 final class MzMoveRowIntent extends MzTableIntent {
-  /// Moves the focused row by [move].
+  /// Creates an [MzMoveRowIntent] moving the focused row by [move].
   const MzMoveRowIntent(this.move);
 
-  /// Where the row goes.
+  /// The direction or boundary to move the focused row.
   final MzTableMove move;
 
   @override
@@ -221,16 +264,19 @@ final class MzMoveRowIntent extends MzTableIntent {
   int get hashCode => move.hashCode;
 }
 
-/// Moves the focused cell's column's trailing edge the way the arrow
-/// points (with `MzTable.columnResizing`), by
-/// `MzColumnResizing.keyboardStep`: Alt+Left and Alt+Right, so Alt+Right
-/// widens a column in left-to-right text and narrows it in right-to-left
-/// text, as `Slider`'s arrow keys step its value.
+/// An [MzTableIntent] that adjusts the trailing edge of the focused cell's
+/// column by [MzColumnResizing.keyboardStep] when [MzTable.columnResizing] is
+/// enabled.
+///
+/// Bound by default to Alt+Left (`left: true`) and Alt+Right (`left: false`),
+/// widening on Alt+Right in left-to-right text and narrowing in right-to-left
+/// text.
 final class MzResizeColumnIntent extends MzTableIntent {
-  /// Moves the edge left, or right without [left].
+  /// Creates an [MzResizeColumnIntent] moving the column edge left when [left]
+  /// is `true`, or right when [left] is `false`.
   const MzResizeColumnIntent({required this.left});
 
-  /// Whether the edge moves left.
+  /// Whether the column's trailing edge moves toward the left.
   final bool left;
 
   @override
@@ -241,16 +287,17 @@ final class MzResizeColumnIntent extends MzTableIntent {
   int get hashCode => Object.hash(MzResizeColumnIntent, left);
 }
 
-/// Moves the focused cell's column one place the way the arrow points
-/// (with `MzTable.columnReordering`), as a drag would drop it: the
-/// header's Ctrl+Shift+Left and Ctrl+Shift+Right, as the 1.x table bound them
-/// (in the rows Ctrl+Shift with an arrow extends the cell range to the
-/// data's edge, as in a spreadsheet).
+/// An [MzTableIntent] that moves the focused header cell's column one position
+/// left or right when [MzTable.columnReordering] is enabled.
+///
+/// Triggered in the header by Control+Shift+Left and Control+Shift+Right
+/// (Command+Shift on Apple platforms).
 final class MzMoveColumnIntent extends MzTableIntent {
-  /// Moves the column left, or right without [left].
+  /// Creates an [MzMoveColumnIntent] moving the focused column left when
+  /// [left] is `true`, or right when [left] is `false`.
   const MzMoveColumnIntent({required this.left});
 
-  /// Whether the column moves left.
+  /// Whether the column moves toward the left.
   final bool left;
 
   @override
@@ -261,20 +308,21 @@ final class MzMoveColumnIntent extends MzTableIntent {
   int get hashCode => Object.hash(MzMoveColumnIntent, left);
 }
 
-/// A column key's action: enabled while its setting is on and a cell has
-/// the cursor; it acts on that cell's column.
+/// An [Action] that dispatches a column keyboard intent to the currently
+/// focused column while its feature is enabled.
 @internal
 class MzColumnKeyAction<T extends Intent> extends Action<T> {
-  /// An action that calls [act] on [column] while [on].
+  /// Creates an [MzColumnKeyAction] guarded by [on] that runs [act] on the
+  /// column returned by [column].
   MzColumnKeyAction(this.on, this.act, this.column);
 
-  /// Whether the setting is on.
+  /// Predicate returning whether the associated column feature is enabled.
   final bool Function() on;
 
-  /// Acts on the column.
+  /// Callback performing the column action for the intent and column id.
   final bool Function(T intent, Object column) act;
 
-  /// The column the cursor is on.
+  /// Callback returning the currently focused column identifier, or `null`.
   final Object? Function() column;
 
   @override
@@ -284,18 +332,28 @@ class MzColumnKeyAction<T extends Intent> extends Action<T> {
   Object? invoke(T intent) => act(intent, column()!);
 }
 
-/// Selects every shown row, or every cell in range mode.
+/// An [MzTableIntent] that selects all rows in row selection mode or all cells
+/// in cell range selection mode.
+///
+/// Bound by default to Control+A (Command+A on Apple platforms).
 final class MzSelectAllIntent extends MzTableIntent {
-  /// Selects all.
+  /// Creates an [MzSelectAllIntent].
   const MzSelectAllIntent();
 }
 
-/// Copies the active cell range (range mode).
+/// An [MzTableIntent] that copies the active cell range to the clipboard.
+///
+/// Bound by default to Control+C (Command+C on Apple platforms) without
+/// headers, and Control+Shift+C (Command+Shift+C) with [includeHeaders] set
+/// to `true`.
 final class MzCopyIntent extends MzTableIntent {
-  /// Copies, with the column titles on top when [includeHeaders].
+  /// Creates an [MzCopyIntent], optionally prefixing copied data with column
+  /// titles when [includeHeaders] is `true`.
   const MzCopyIntent({this.includeHeaders = false});
 
-  /// Whether the copy starts with a row of column titles.
+  /// Whether the copied output starts with a header row of column titles.
+  ///
+  /// Defaults to `false`.
   final bool includeHeaders;
 
   @override
@@ -314,72 +372,95 @@ final class MzCopyIntent extends MzTableIntent {
   }
 }
 
-/// Pastes into the active cell range (range mode).
+/// An [MzTableIntent] that pastes clipboard data into the active cell range.
+///
+/// Bound by default to Control+V (Command+V on Apple platforms).
 final class MzPasteIntent extends MzTableIntent {
-  /// Pastes.
+  /// Creates an [MzPasteIntent].
   const MzPasteIntent();
 }
 
-/// Copies, then clears the active cell range (range mode).
+/// An [MzTableIntent] that copies and then clears the active cell range.
+///
+/// Bound by default to Control+X (Command+X on Apple platforms).
 final class MzCutIntent extends MzTableIntent {
-  /// Cuts.
+  /// Creates an [MzCutIntent].
   const MzCutIntent();
 }
 
-/// Hands the active cell range to `MzTableClipboard.onClear` (range mode).
+/// An [MzTableIntent] that clears the active cell range through
+/// [MzTableClipboard.onClear].
+///
+/// Bound by default to Delete and Backspace.
 final class MzClearIntent extends MzTableIntent {
-  /// Clears.
+  /// Creates an [MzClearIntent].
   const MzClearIntent();
 }
 
-/// Fills the active cell range down from its top row through
-/// `MzTableEditing.onFill`, as the fill handle does (range mode): a range
-/// of one row fills from the row above. Bound to Ctrl+D (Command+D on
-/// Apple platforms), as in spreadsheets.
+/// An [MzTableIntent] that fills the active cell range downward from its top
+/// row through [MzTableEditing.onFill].
+///
+/// When the active range spans a single row, fills from the row immediately
+/// above it. Bound by default to Control+D (Command+D on Apple platforms).
 final class MzFillDownIntent extends MzTableIntent {
-  /// Fills down.
+  /// Creates an [MzFillDownIntent].
   const MzFillDownIntent();
 }
 
-/// Fills the row below the active cell range (above it when [up]) from
-/// the range through `MzTableEditing.onFill`, as dragging the fill handle
-/// one row does (range mode): the range is the source, so a series goes
-/// on, and the range and the filled row end selected, so the next press
-/// fills one more. The keyboard's fill series and fill up. Bound to
-/// Alt+Shift+Down and Alt+Shift+Up.
+/// An [MzTableIntent] that extends and fills one row below (or above when [up]
+/// is `true`) the active cell range through [MzTableEditing.onFill].
+///
+/// Expands the active range to include the newly filled row so repeated
+/// presses continue filling a series. Bound by default to Alt+Shift+Down
+/// (`up: false`) and Alt+Shift+Up (`up: true`).
 final class MzFillRowIntent extends MzTableIntent {
-  /// Fills the next row, down or [up].
+  /// Creates an [MzFillRowIntent] filling downward by default, or upward when
+  /// [up] is `true`.
   const MzFillRowIntent({this.up = false});
 
-  /// Whether the row above the range fills.
+  /// Whether to fill the row immediately above the active range instead of the
+  /// row below it.
+  ///
+  /// Defaults to `false`.
   final bool up;
 }
 
-/// Undoes the last edit of an `MzTableEditing` source.
+/// An [MzTableIntent] that undoes the most recent edit through
+/// [MzTableEditing.onUndo].
+///
+/// Bound by default to Control+Z (Command+Z on Apple platforms).
 final class MzUndoIntent extends MzTableIntent {
-  /// Undoes.
+  /// Creates an [MzUndoIntent].
   const MzUndoIntent();
 }
 
-/// Redoes the last undone edit of an `MzTableEditing` source.
+/// An [MzTableIntent] that redoes the most recently undone edit through
+/// [MzTableEditing.onRedo].
+///
+/// Bound by default to Control+Y and Control+Shift+Z (Command+Y and
+/// Command+Shift+Z on Apple platforms).
 final class MzRedoIntent extends MzTableIntent {
-  /// Redoes.
+  /// Creates an [MzRedoIntent].
   const MzRedoIntent();
 }
 
-/// Moves the keyboard focus out of the table, to the next focusable widget
-/// after it ([forward]) or the one before it: the way out of a table whose
-/// Tab moves between cells (`MzTableNavigation.cells`).
+/// An [MzTableIntent] that moves keyboard focus out of the table to the next
+/// focusable widget ([forward] `true`) or previous focusable widget
+/// ([forward] `false`).
 ///
-/// Control+Tab and Control+Shift+Tab are bound to it on every platform (as
-/// on macOS, where Control+Tab leaves a text view). Browsers keep
-/// Control+Tab for their own tabs: on the web, Tab past the last cell (or
-/// Shift+Tab before the first) leaves the table.
+/// Bound by default to Control+Tab and Control+Shift+Tab on all platforms so
+/// keyboard users can exit tables where Tab moves between cells. On web
+/// browsers that reserve Control+Tab, Tab past the last cell or Shift+Tab
+/// before the first cell also exits the table.
 final class MzLeaveTableIntent extends MzTableIntent {
-  /// Leaves the table forward, or backward without [forward].
+  /// Creates an [MzLeaveTableIntent] moving focus forward by default, or
+  /// backward when [forward] is `false`.
   const MzLeaveTableIntent({this.forward = true});
 
-  /// Whether the focus goes to the widget after the table.
+  /// Whether keyboard focus advances to the focusable widget after the table
+  /// rather than the widget before it.
+  ///
+  /// Defaults to `true`.
   final bool forward;
 
   @override
@@ -390,9 +471,11 @@ final class MzLeaveTableIntent extends MzTableIntent {
   int get hashCode => Object.hash(MzLeaveTableIntent, forward);
 }
 
-/// Opens the context menu of the focused row or cell.
+/// An [MzTableIntent] that opens the context menu for the focused row or cell.
+///
+/// Bound by default to the Context Menu key and Shift+F10.
 final class MzContextMenuIntent extends MzTableIntent {
-  /// Opens the context menu.
+  /// Creates an [MzContextMenuIntent].
   const MzContextMenuIntent();
 }
 
@@ -402,8 +485,7 @@ final class MzContextMenuIntent extends MzTableIntent {
 // as Flutter's DefaultTextEditingShortcuts) leave most keys doing what they
 // do alone, and Shift with a move key extends the cell range.
 
-/// A modifier combination of a binding: none, Shift, the command key, or
-/// both.
+// Modifier combination for a shortcut binding.
 enum _Mods {
   none,
   shift,
@@ -520,38 +602,46 @@ final Map<ShortcutActivator, Intent> _appleShortcuts = _buildShortcuts(
   apple: true,
 );
 
-/// The default [MzTable] key bindings on [platform]: the command keys use
-/// Command on macOS and iOS and Control elsewhere.
+/// Returns an unmodifiable map of default [MzTable] key bindings for
+/// [platform].
+///
+/// Uses Command on [TargetPlatform.macOS] and [TargetPlatform.iOS] and Control
+/// on all other platforms.
 @internal
 Map<ShortcutActivator, Intent> mzTableShortcutsFor(TargetPlatform platform) =>
     platform == TargetPlatform.macOS || platform == TargetPlatform.iOS
     ? _appleShortcuts
     : _controlShortcuts;
 
-/// A move of the keyboard focus in an `MzTable`, for `MzMoveIntent`.
+/// A keyboard focus movement target used by [MzMoveIntent],
+/// [MzExtendRangeIntent], and [MzMoveRowIntent].
 enum MzTableMove {
-  /// The row (or cell) above.
+  /// One row or cell upward.
   up,
 
-  /// The row (or cell) below.
+  /// One row or cell downward.
   down,
 
-  /// The cell to the left; in row mode, collapses a tree or detail row.
+  /// One cell to the left, or collapses a tree branch or detail row in
+  /// [MzCellFocusMode.row].
   left,
 
-  /// The cell to the right; in row mode, expands a tree or detail row.
+  /// One cell to the right, or expands a tree branch or detail row in
+  /// [MzCellFocusMode.row].
   right,
 
-  /// One page of rows up.
+  /// One viewport page of rows upward.
   pageUp,
 
-  /// One page of rows down.
+  /// One viewport page of rows downward.
   pageDown,
 
-  /// The first cell of the row (the first row in row mode).
+  /// The first cell of the current row, or the first row in
+  /// [MzCellFocusMode.row].
   rowStart,
 
-  /// The last cell of the row (the last row in row mode).
+  /// The last cell of the current row, or the last row in
+  /// [MzCellFocusMode.row].
   rowEnd,
 
   /// The first cell of the first row.
@@ -560,71 +650,80 @@ enum MzTableMove {
   /// The last cell of the last row.
   tableEnd,
 
-  /// The next cell, wrapping to the next row; past the last cell focus
-  /// leaves the table.
+  /// The next cell in reading order, wrapping to the next row and leaving the
+  /// table past the last cell.
   nextCell,
 
-  /// The previous cell, wrapping to the previous row.
+  /// The previous cell in reading order, wrapping to the previous row and
+  /// leaving the table before the first cell.
   previousCell,
 
-  /// The first row, in the focused column (Control+Up, Command+Up on Apple
+  /// The first row in the current column (Control+Up, or Command+Up on Apple
   /// platforms).
   firstRow,
 
-  /// The last row, in the focused column (Control+Down).
+  /// The last row in the current column (Control+Down, or Command+Down on
+  /// Apple platforms).
   lastRow,
 
-  /// The leftmost cell of the row (Control+Left); in row mode as [left].
+  /// The leftmost cell of the current row (Control+Left, or Command+Left on
+  /// Apple platforms); behaves like [left] in [MzCellFocusMode.row].
   leftEdge,
 
-  /// The rightmost cell of the row (Control+Right); in row mode as
-  /// [right].
+  /// The rightmost cell of the current row (Control+Right, or Command+Right on
+  /// Apple platforms); behaves like [right] in [MzCellFocusMode.row].
   rightEdge,
 }
 
-/// Asks to fold or unfold the group row keyed [key] at [index] (Enter,
-/// Space, or Left / Right on the group row that holds the keyboard focus).
+/// An [Intent] requesting that the group header row keyed [key] at [index] be
+/// expanded, collapsed, or toggled.
 ///
-/// The table holds no grouping: the table's grouping feature handles the
-/// intent first, then any [Action] for it above the table, which writes
-/// the grouping (the app's or its collection's). [expand] is true for
-/// unfold, false for fold, null for flip.
+/// Dispatched on Enter, Space, or Left / Right when a group header row holds
+/// keyboard focus. Handled first by the table's grouping configuration and
+/// then by any enclosing [Action] registered above the table.
 @immutable
 class MzToggleGroupIntent extends Intent {
-  /// Asks to fold, unfold ([expand]) or flip the group row keyed [key].
+  /// Creates an [MzToggleGroupIntent] for the group row keyed [key] at
+  /// [index].
   const MzToggleGroupIntent({
     required this.key,
     required this.index,
     this.expand,
   });
 
-  /// The group row's key: its group's key (`MzTableDelegate.groupAt`),
-  /// else its row key, else its index.
+  /// The identifier of the group row: its group key from
+  /// [MzTableDelegate.groupAt], falling back to [MzTableDelegate.rowKey] or
+  /// [index].
   final Object key;
 
-  /// The group row's index in the delegate.
+  /// The zero-based index of the group row in the [MzTableDelegate].
   final int index;
 
-  /// True: unfold; false: fold; null: flip.
+  /// The requested expansion state: `true` to expand, `false` to collapse, or
+  /// `null` to toggle the current state.
   final bool? expand;
 }
 
-/// Ctrl/Cmd+Space in a table that selects columns
-/// ([MzTableSelection.cells] with `columns: true`): selects the focused
-/// cell's column (Shift adds it to the selected columns).
+/// An [Intent] bound to Control+Space (Command+Space on Apple platforms) that
+/// selects the focused cell's column when column selection is enabled.
+///
+/// Applies when [MzTableSelection.cells] has `columns: true` or when
+/// [MzTableSelection.columns] is active. Holding Shift adds the column to the
+/// existing column selection.
 final class MzSelectColumnIntent extends Intent {
-  /// Selects the focused cell's column.
+  /// Creates an [MzSelectColumnIntent].
   const MzSelectColumnIntent();
 }
 
-/// What a header tap does.
+/// The default action performed when a column header cell is tapped.
 enum MzColumnIntent {
-  /// Sort by the column (with `MzTableSorting`).
+  /// Sorts the table by the tapped column when [MzTableSorting] is active.
   sort,
 
-  /// Toggle the column in [MzCellRangeController].
+  /// Toggles selection of the tapped column in [MzCellRangeController].
   select,
 
-  /// Nothing more; the callback handled it.
+  /// Performs no built-in action because a custom callback already handled the
+  /// tap.
   handled,
 }

@@ -1,22 +1,46 @@
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_slots.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_tokens.dart';
+library;
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-/// Which edge of a row swipe actions sit on; see [MzRowSwiping].
+/// The horizontal edge of a table row on which swipe actions appear.
+///
+/// See also:
+///
+///  * [MzRowSwiping], which configures swipe actions for both edges.
 enum MzSwipeSide {
-  /// The leading edge (left in left-to-right text), revealed by dragging
-  /// the row toward the end.
+  /// The leading edge (left in left-to-right text), revealed by dragging the
+  /// row toward the trailing edge.
   start,
 
-  /// The trailing edge, revealed by dragging the row toward the start.
+  /// The trailing edge (right in left-to-right text), revealed by dragging the
+  /// row toward the leading edge.
   end,
 }
 
-/// A button a row swipe reveals; see [MzRowSwiping].
+/// An individual action button revealed by swiping a table row.
+///
+/// Each action is also registered as a custom semantics action on the row so
+/// assistive technologies can trigger it even when horizontal swiping is
+/// disabled.
+///
+/// See also:
+///
+///  * [MzRowSwiping], which attaches lists of [MzSwipeAction] objects to the
+///    leading and trailing edges of table rows.
+///  * [MzSwipeActionThemeData], which controls default colors, width, and text
+///    style for swipe actions.
 @immutable
 class MzSwipeAction {
-  /// Creates a swipe action that calls [onPressed] with the row's index.
+  /// Creates an [MzSwipeAction] that calls [onPressed] with the swiped row's
+  /// delegate index.
   const MzSwipeAction({
     required this.label,
     required this.onPressed,
@@ -26,24 +50,33 @@ class MzSwipeAction {
     this.foregroundColor,
   });
 
-  /// Localized text of the button (and of the row's semantics action).
+  /// The localized label shown on the action button and exposed as the row's
+  /// semantics action name.
   final String label;
 
-  /// Called with the row's index in the delegate; the row closes first.
+  /// Callback called with the row's index in the delegate after the swiped row
+  /// closes.
   final ValueChanged<int> onPressed;
 
-  /// Glyph over the label, or none.
+  /// The icon displayed above [label], or `null` for a text-only button.
   final IconData? icon;
 
-  /// Whether the action removes or discards something: it takes
+  /// Whether this action removes or discards data.
+  ///
+  /// Defaults to `false`. When `true` and [color] is `null`, the button uses
   /// [MzSwipeActionThemeData.destructiveColor] instead of
   /// [MzSwipeActionThemeData.color].
   final bool destructive;
 
-  /// Fill of this button only; the theme's colour when null.
+  /// The background fill color for this action button.
+  ///
+  /// When `null`, falls back to [MzSwipeActionThemeData.destructiveColor] if
+  /// [destructive] is `true`, or [MzSwipeActionThemeData.color] otherwise.
   final Color? color;
 
-  /// Icon and text colour of this button only; the theme's when null.
+  /// The icon and label color for this action button.
+  ///
+  /// When `null`, falls back to [MzSwipeActionThemeData.foregroundColor].
   final Color? foregroundColor;
 
   Object get _fields =>
@@ -58,63 +91,89 @@ class MzSwipeAction {
   int get hashCode => _fields.hashCode;
 }
 
-/// Swipe row actions of a table (`MzSliverTable.rowSwiping`): on touch, a
-/// row dragged toward the end reveals [start], toward the start reveals
-/// [end]. A fast or half-way drag opens the actions, tapping the row or
-/// opening another row closes them, and tapping an action closes the row
-/// and runs it.
+/// Configuration for touch-driven horizontal swipe actions on data rows of an
+/// [MzTable] or [MzSliverTable].
 ///
-/// Follows `Dismissible` (widgets/dismissible.dart): a horizontal drag
-/// moves the row by an `AnimationController`, and its end settles it open
-/// or closed. Rows swipe only while the columns fit the table's width (no
-/// sideways scroll), so the drag never competes with the scroll; mouse
-/// drags never swipe. Every action is also a semantics action of its row,
-/// so screen readers reach them whether or not rows can swipe; actions
-/// that share a label are numbered there ("Move", "Move (2)").
+/// On touch devices, dragging a row toward the trailing edge reveals [start]
+/// actions and dragging toward the leading edge reveals [end] actions. A fast
+/// fling or a drag past halfway settles the strip open; tapping the row or
+/// opening another row closes it, and tapping an action closes the row before
+/// running [MzSwipeAction.onPressed].
+///
+/// Horizontal swiping activates only when all columns fit within the table
+/// viewport (so swipe gestures never conflict with horizontal scrolling) and
+/// ignores mouse drags. Every action is also exposed as a custom semantics
+/// action on its row regardless of horizontal scrolling; duplicate labels are
+/// disambiguated with a numeric suffix (such as `"Move"`, `"Move (2)"`) via
+/// [semanticsLabel].
 ///
 /// ```dart
-/// rowSwiping: MzRowSwiping(
-///   end: [
-///     MzSwipeAction(
-///       label: 'Delete',
-///       destructive: true,
-///       onPressed: (index) => delete(orders[index]),
-///     ),
-///   ],
-/// ),
+/// MzTable.builder(
+///   rowCount: orders.length,
+///   columns: columns,
+///   rowSwiping: MzRowSwiping(
+///     end: [
+///       MzSwipeAction(
+///         label: 'Delete',
+///         destructive: true,
+///         onPressed: (index) => deleteOrder(orders[index]),
+///       ),
+///     ],
+///   ),
+/// );
 /// ```
+///
+/// See also:
+///
+///  * [MzSwipeAction], which defines an individual swipe button.
+///  * [MzSwipeActionThemeData], which styles the revealed action strip.
+///  * [MzSliverTable.rowSwiping], the table property that accepts this
+///    configuration.
 @immutable
 class MzRowSwiping with Diagnosticable {
-  /// Creates swipe actions for a table's rows.
+  /// Creates an [MzRowSwiping] configuration with optional [start] and [end]
+  /// action lists and a [canSwipe] predicate.
   const MzRowSwiping({
     this.start = const [],
     this.end = const [],
     this.canSwipe,
   });
 
-  /// Actions at the start edge, in order from the edge.
+  /// The actions revealed on the leading edge, ordered from the start edge
+  /// inward.
+  ///
+  /// Defaults to an empty list.
   final List<MzSwipeAction> start;
 
-  /// Actions at the end edge, in order from the start of the strip.
+  /// The actions revealed on the trailing edge, ordered from the start of the
+  /// revealed strip toward the end edge.
+  ///
+  /// Defaults to an empty list.
   final List<MzSwipeAction> end;
 
-  /// Whether the data row at an index has its actions; every row when
-  /// null.
+  /// Predicate that determines whether the data row at `index` exposes swipe
+  /// actions.
+  ///
+  /// When `null`, every data row exposes the configured [start] and [end]
+  /// actions.
   final bool Function(int index)? canSwipe;
 
-  /// Every action, [start] first, then [end] (for a context menu, which
-  /// the mouse and the keyboard reach).
+  /// All configured swipe actions in a newly created list, with [start]
+  /// actions followed by [end] actions.
   List<MzSwipeAction> get actions => [...start, ...end];
 
-  /// The actions on [side].
+  /// Returns the configured list of swipe actions for [side].
   List<MzSwipeAction> actionsOn(MzSwipeSide side) => switch (side) {
     MzSwipeSide.start => start,
     MzSwipeSide.end => end,
   };
 
-  /// The label of the semantics action of action [index] on [side]: its
-  /// label, numbered (n) when n - 1 actions before it ([start] first) have
-  /// the same label, since screen readers key a node's actions by label.
+  /// Returns the unique semantics action label for the action at [index] on
+  /// [side].
+  ///
+  /// If earlier actions (scanning [start] before [end]) share the same
+  /// [MzSwipeAction.label], appends `' (n)'` where `n` is the 1-based
+  /// occurrence count so screen readers can distinguish actions by label.
   String semanticsLabel(MzSwipeSide side, int index) {
     final label = actionsOn(side)[index].label;
     final prior = [
@@ -149,11 +208,16 @@ class MzRowSwiping with Diagnosticable {
   }
 }
 
-/// The action strip a swiped row reveals, as its builder
-/// ([MzSwipeActionsBuilder], `MzTableSlots.swipeActionsBuilder`) gets it.
+/// Parameters passed to an [MzSwipeActionsBuilder] to render the revealed
+/// action strip of a swiped row.
+///
+/// See also:
+///
+///  * [MzTableSlots.swipeActionsBuilder], which customizes how the action
+///    strip is built.
 @immutable
 class MzSwipeActionsDetails {
-  /// The strip of [actions] on [side].
+  /// Creates an [MzSwipeActionsDetails] for the [actions] revealed on [side].
   const MzSwipeActionsDetails({
     required this.side,
     required this.actions,
@@ -162,33 +226,47 @@ class MzSwipeActionsDetails {
     this.theme,
   });
 
-  /// The edge the strip sits on.
+  /// The horizontal edge of the row on which this strip sits.
   final MzSwipeSide side;
 
-  /// The actions, in order from the start of the strip.
+  /// The actions in this strip, ordered from the start of the strip.
   final List<MzSwipeAction> actions;
 
-  /// The width of each action: the strip is `actions.length *
-  /// actionWidth` wide and as tall as the row.
+  /// The logical pixel width allocated to each action button.
+  ///
+  /// The strip's total width is `actions.length * actionWidth` and its height
+  /// matches the swiped row.
   final double actionWidth;
 
-  /// The table's swipe action theme (`MzTableThemeData.swipeActionTheme`).
+  /// The active [MzTableThemeData.swipeActionTheme], if configured.
   final MzSwipeActionThemeData? theme;
 
-  /// Closes the row and runs the action at an index of [actions].
+  /// Callback that closes the swiped row and runs the action at the given
+  /// index in [actions].
   final ValueChanged<int> perform;
 }
 
-/// Builds the action strip of a swiped row.
+/// Signature for a builder that creates the revealed action strip of a swiped
+/// row.
+///
+/// See also:
+///
+///  * [MzTableSlots.swipeActionsBuilder], which accepts this builder.
+///  * [MzSwipeActionsDetails], the payload passed to the builder.
 typedef MzSwipeActionsBuilder = Widget Function(
   BuildContext context,
   MzSwipeActionsDetails details,
 );
 
-/// Look of the swipe action buttons (`MzTableThemeData.swipeActionTheme`).
+/// Visual theme properties for swipe action buttons configured in
+/// [MzTableThemeData.swipeActionTheme].
+///
+/// Any `null` property falls back to values derived from [MzTableTokens] (or
+/// [defaultActionWidth] for [actionWidth]).
 @immutable
 class MzSwipeActionThemeData with Diagnosticable {
-  /// Creates a swipe action theme.
+  /// Creates an [MzSwipeActionThemeData] with optional color, width, and text
+  /// style overrides.
   const MzSwipeActionThemeData({
     this.color,
     this.foregroundColor,
@@ -197,26 +275,38 @@ class MzSwipeActionThemeData with Diagnosticable {
     this.textStyle,
   });
 
-  /// Fill of actions (tokens: `MzTableColors.primary`).
+  /// The default background fill color for non-destructive actions.
+  ///
+  /// Falls back to [MzTableColors.primary] from [MzTableTokens] when `null`.
   final Color? color;
 
-  /// Icon and text colour of actions (tokens: `MzTableColors.onPrimary`).
+  /// The default icon and label color for action buttons.
+  ///
+  /// Falls back to [MzTableColors.onPrimary] from [MzTableTokens] when `null`.
   final Color? foregroundColor;
 
-  /// Fill of [MzSwipeAction.destructive] actions (tokens:
-  /// `MzTableColors.error`).
+  /// The default background fill color for [MzSwipeAction.destructive]
+  /// actions.
+  ///
+  /// Falls back to [MzTableColors.error] from [MzTableTokens] when `null`.
   final Color? destructiveColor;
 
-  /// Width of each action button; [defaultActionWidth] when null.
+  /// The logical pixel width of each action button.
+  ///
+  /// Defaults to [defaultActionWidth] (`80.0`) when `null`.
   final double? actionWidth;
 
-  /// Label style (tokens: the label typography).
+  /// The text style applied to action labels.
+  ///
+  /// Falls back to the label typography from [MzTableTokens] when `null`.
   final TextStyle? textStyle;
 
-  /// Action width when the theme sets none.
+  /// The fallback width in logical pixels of each action button when
+  /// [actionWidth] is `null`.
   static const double defaultActionWidth = 80;
 
-  /// A copy of this theme with the given fields replaced.
+  /// Creates a copy of this theme with the given fields replaced by the
+  /// non-null parameter values.
   MzSwipeActionThemeData copyWith({
     Color? color,
     Color? foregroundColor,
@@ -231,7 +321,11 @@ class MzSwipeActionThemeData with Diagnosticable {
     textStyle: textStyle ?? this.textStyle,
   );
 
-  /// This theme with [other]'s non-null fields on top.
+  /// Returns a new [MzSwipeActionThemeData] combining this theme with the
+  /// non-null properties of [other].
+  ///
+  /// Returns `this` unchanged when [other] is `null`. The [textStyle] field is
+  /// merged via [TextStyle.merge].
   MzSwipeActionThemeData merge(MzSwipeActionThemeData? other) => other == null
       ? this
       : MzSwipeActionThemeData(
@@ -242,7 +336,11 @@ class MzSwipeActionThemeData with Diagnosticable {
           textStyle: textStyle?.merge(other.textStyle) ?? other.textStyle,
         );
 
-  /// Interpolates [a] and [b] at [t].
+  /// Linearly interpolates between two [MzSwipeActionThemeData] objects.
+  ///
+  /// Returns [a] when [t] is `0.0` and [b] when [t] is `1.0`. If either [a] or
+  /// [b] is `null`, switches at `t < 0.5`. The interpolated [actionWidth] is
+  /// clamped to be non-negative.
   static MzSwipeActionThemeData? lerp(
     MzSwipeActionThemeData? a,
     MzSwipeActionThemeData? b,

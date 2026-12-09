@@ -1,3 +1,7 @@
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'dart:ui' as ui show lerpDouble;
 
 import 'package:flutter/foundation.dart';
@@ -15,25 +19,33 @@ import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableColors, MzTableTokens;
 
-/// The settings of a table's checkbox column (`MzTableSelection.rows(
-/// checkboxColumn:)`): a column of one checkbox per row, which toggles the
-/// row, and a select-all checkbox in its header.
+/// Configuration for the built-in row-selection checkbox column of an
+/// [MzTable] or [MzSliverTable].
 ///
-/// Follows `DataTable`'s checkbox column (material/data_table.dart, shown
-/// with `showCheckboxColumn` when rows have `onSelectChanged`): the boxes
-/// are painted by the rows (no widget per cell), the header's is a widget.
+/// Supplied via [MzTableSelection.checkboxColumn] on [MzTableSelection.rows].
+/// Row checkboxes are painted directly by each row render object without
+/// creating per-cell widgets, while the header cell renders an interactive
+/// tri-state select-all checkbox when [selectAll] is `true`.
 ///
 /// ```dart
-/// selection: MzTableSelection.rows(
-///   selected: _selected,
+/// MzTableSelection.rows(
+///   selected: selectedRows,
 ///   onChanged: (change) =>
-///       setState(() => _selected = change.applyTo(_selected)),
+///       setState(() => selectedRows = change.applyTo(selectedRows)),
 ///   checkboxColumn: const MzCheckboxColumn(),
-/// ),
+/// );
 /// ```
+///
+/// See also:
+///
+///  * [MzCheckboxStyle], which customizes checkbox geometry and colors.
+///  * [MzTableSelection.rows], which enables row selection and accepts this
+///    configuration.
 @immutable
 class MzCheckboxColumn with Diagnosticable {
-  /// Creates the settings of a checkbox column.
+  /// Creates an [MzCheckboxColumn] configuration.
+  ///
+  /// The [index] must be greater than or equal to `0`.
   const MzCheckboxColumn({
     this.id = 'select',
     this.width = const MzColumnWidth.fixed(40),
@@ -45,30 +57,47 @@ class MzCheckboxColumn with Diagnosticable {
     this.selectAllLabel,
   }) : assert(index >= 0, 'index must not be negative');
 
-  /// The column's id.
+  /// The column identifier assigned to the generated [MzColumn].
+  ///
+  /// Defaults to `'select'`.
   final Object id;
 
-  /// The column's width.
+  /// The width specification for the checkbox column.
+  ///
+  /// Defaults to `const MzColumnWidth.fixed(40)`.
   final MzColumnWidth width;
 
-  /// Where the column pins.
+  /// The pinned region in which the checkbox column is placed.
+  ///
+  /// Defaults to [MzColumnPin.leading].
   final MzColumnPin pin;
 
-  /// Where the column goes among the table's own top-level columns (after
-  /// [index] of them; after all of them when there are fewer).
+  /// The zero-based insertion index among the table's top-level columns.
+  ///
+  /// Defaults to `0` (before the first column). Clamped to the column list
+  /// length when greater than the number of columns. Must be non-negative.
   final int index;
 
-  /// The column's name for people; "Select" when null.
+  /// The accessible column title displayed in column menus and panels.
+  ///
+  /// Defaults to `'Select'` when `null`.
   final String? title;
 
-  /// Checkbox look; [MzTableThemeData.selectionCheckbox] when null, and
-  /// its colors fill null ones here.
+  /// Custom checkbox geometry and colors for this column.
+  ///
+  /// When `null`, uses [MzTableThemeData.selectionCheckbox] (falling back to
+  /// `const MzCheckboxStyle()`). Individual `null` color fields on [style]
+  /// inherit from [MzTableThemeData.selectionCheckbox].
   final MzCheckboxStyle? style;
 
-  /// Whether the header shows the select-all checkbox.
+  /// Whether the header cell displays a tri-state select-all checkbox.
+  ///
+  /// Defaults to `true`.
   final bool selectAll;
 
-  /// Semantics label of the header checkbox; "Select all rows" when null.
+  /// The semantics label announced for the header select-all checkbox.
+  ///
+  /// When `null`, falls back to [MzTableLocalizations.selectAllRows].
   final String? selectAllLabel;
 
   @override
@@ -112,17 +141,15 @@ class MzCheckboxColumn with Diagnosticable {
   }
 }
 
-/// The actions a checkbox column allows.
+// Column actions permitted on the generated checkbox column.
 const Set<MzColumnAction> _kCheckboxActions = {
   MzColumnAction.pin,
   MzColumnAction.hide,
   MzColumnAction.menu,
 };
 
-/// The table's columns with [settings]' checkbox column among them, at
-/// its [MzCheckboxColumn.index]: a plain [MzColumn] that [paint]s each
-/// row's box. A pure function of its inputs, made by the table's State
-/// when the columns or the settings are other objects (§1 of the design).
+/// Returns a new column list with the checkbox column described by [settings]
+/// inserted at [MzCheckboxColumn.index] and painted by [paint].
 @internal
 List<MzColumnNode> mzWithCheckboxColumn(
   List<MzColumnNode> columns,
@@ -146,8 +173,8 @@ Widget _selectAllHeader(BuildContext context) => const MzSelectAllCheckbox();
 
 Widget _noHeader(BuildContext context) => const SizedBox.shrink();
 
-/// [style] with its null colors from [theme]'s selection checkbox, or that
-/// checkbox when [style] is null.
+/// Resolves [style] against [theme]'s [MzTableThemeData.selectionCheckbox]
+/// defaults.
 @internal
 MzCheckboxStyle mzCheckboxStyle(
   MzCheckboxStyle? style,
@@ -157,13 +184,12 @@ MzCheckboxStyle mzCheckboxStyle(
   return style?.resolveFrom(base) ?? base;
 }
 
-/// What the header checkbox needs from its table: the state of select
-/// all, whether it can act, and its toggle. An inherited widget, as
-/// `DefaultTextStyle` hands its value down; a new [value] or [enabled]
-/// rebuilds the header checkbox only.
+/// An [InheritedWidget] providing tri-state select-all state, style, label,
+/// and toggle callback to [MzSelectAllCheckbox].
 @internal
 class MzSelectAllCheckboxScope extends InheritedWidget {
-  /// Hands select all to [child].
+  /// Creates an [MzSelectAllCheckboxScope] supplying select-all state to
+  /// [child].
   const MzSelectAllCheckboxScope({
     required this.value,
     required this.enabled,
@@ -174,10 +200,8 @@ class MzSelectAllCheckboxScope extends InheritedWidget {
     super.key,
   });
 
-  /// Select all of [selection] over [rows] (in [style]) by the table's
-  /// row selection [input]: always there, so turning selection on or off
-  /// keeps the rows; the box in [theme]'s look, with the checkbox
-  /// column's label or the strings'.
+  /// Creates an [MzSelectAllCheckboxScope] computed from [selection], [rows],
+  /// [style], and [theme] via [input].
   factory MzSelectAllCheckboxScope.rows(
     BuildContext context, {
     required MzRowSelectionInput input,
@@ -197,20 +221,20 @@ class MzSelectAllCheckboxScope extends InheritedWidget {
     child: child,
   );
 
-  /// Whether all (true), none (false) or some (null) of the rows are
-  /// selected.
+  /// The tri-state selection state: `true` for all selected, `false` for none
+  /// selected, and `null` for partially selected.
   final bool? value;
 
-  /// Whether select all can act.
+  /// Whether the select-all checkbox can currently be toggled.
   final bool enabled;
 
-  /// Asks for the rows select all selects (or for none).
+  /// Callback that toggles select-all state when activated.
   final VoidCallback onToggle;
 
-  /// The box's look.
+  /// The resolved [MzCheckboxStyle] for painting the checkbox.
   final MzCheckboxStyle style;
 
-  /// The box's semantics label.
+  /// The semantics label announced for the checkbox.
   final String label;
 
   @override
@@ -221,20 +245,19 @@ class MzSelectAllCheckboxScope extends InheritedWidget {
       label != oldWidget.label;
 }
 
-/// Space and Enter activate the focused control ([ActivateIntent]), nearer
-/// than the table's own shortcuts.
+// Local shortcuts activating the focused header checkbox with Space or Enter.
 const Map<ShortcutActivator, Intent> _kActivate = {
   SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
   SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
   SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
 };
 
-/// The tri-state select-all checkbox in a checkbox column's header, as
-/// `DataTable`'s heading checkbox (`Checkbox(tristate: true)`). Focusable:
-/// Enter or Space toggles it.
+/// Focusable tri-state select-all checkbox rendered in the checkbox column's
+/// header cell.
 @internal
 class MzSelectAllCheckbox extends StatefulWidget {
-  /// The checkbox of the [MzSelectAllCheckboxScope] above it.
+  /// Creates an [MzSelectAllCheckbox] driven by the enclosing
+  /// [MzSelectAllCheckboxScope].
   const MzSelectAllCheckbox({super.key});
 
   @override
@@ -292,23 +315,26 @@ class _MzSelectAllCheckboxState extends State<MzSelectAllCheckbox> {
   }
 }
 
-/// Paints one checkbox (the header's), as a `CustomPainter`.
+/// A [CustomPainter] that paints a single tri-state checkbox and optional
+/// focus halo for the header select-all control.
 @internal
 class MzCheckboxPainter extends CustomPainter {
-  /// A painter of a checkbox in [value]'s state, drawn in [style].
+  /// Creates an [MzCheckboxPainter] rendering [value] with [style].
   MzCheckboxPainter({
     required this.value,
     required this.style,
     this.focusColor,
   });
 
-  /// Whether the box is checked; null for the mixed state.
+  /// The tri-state checkbox value: `true` for checked, `false` for unchecked,
+  /// and `null` for indeterminate.
   final bool? value;
 
-  /// The look of the box.
+  /// The resolved [MzCheckboxStyle] used to paint the checkbox.
   final MzCheckboxStyle style;
 
-  /// Fill of a disc behind the box that shows keyboard focus.
+  /// Optional circular focus halo fill painted behind the checkbox when
+  /// focused.
   final Color? focusColor;
 
   @override
@@ -327,22 +353,24 @@ class MzCheckboxPainter extends CustomPainter {
       oldDelegate.focusColor != focusColor;
 }
 
-/// Look of the checkboxes of a checkbox column (`MzCheckboxColumn`); null
-/// colors come from [MzTableThemeData.selectionCheckbox], whose defaults
-/// derive from the [MzTableTokens] tokens (primary fill, onPrimary mark,
-/// outline border).
+/// Visual geometry and colors for checkboxes painted in an [MzCheckboxColumn].
+///
+/// Any `null` color falls back to [MzTableThemeData.selectionCheckbox] (which
+/// derives defaults from [MzTableTokens]), and ultimately to
+/// [MzTableColors.neutral] when [paint] is called on an unresolved style.
 ///
 /// See also:
 ///
-///  * `MzCheckboxColumn.style`, a checkbox column's own checkbox look.
-///  * [MzTableThemeData.selectionCheckbox], the look of every selection
-///    column without its own.
+///  * [MzCheckboxColumn.style], which overrides the theme's checkbox style for
+///    one column.
+///  * [MzTableThemeData.selectionCheckbox], which sets the default checkbox
+///    style for tables in a theme.
 @immutable
 class MzCheckboxStyle with Diagnosticable {
-  /// Creates a checkbox look.
+  /// Creates an [MzCheckboxStyle].
   ///
-  /// The [size] must be positive; the [radius] and [borderWidth] must not
-  /// be negative.
+  /// The [size] must be strictly positive (`> 0`), and [radius] and
+  /// [borderWidth] must be non-negative (`>= 0`).
   const MzCheckboxStyle({
     this.size = 16,
     this.radius = 3,
@@ -354,25 +382,42 @@ class MzCheckboxStyle with Diagnosticable {
        assert(radius >= 0, 'MzCheckboxStyle: radius must be >= 0'),
        assert(borderWidth >= 0, 'MzCheckboxStyle: borderWidth must be >= 0');
 
-  /// Side of the box in logical pixels.
+  /// The width and height of the checkbox square in logical pixels.
+  ///
+  /// Defaults to `16.0`. Must be greater than `0`.
   final double size;
 
-  /// Corner radius of the box.
+  /// The corner radius of the checkbox in logical pixels.
+  ///
+  /// Defaults to `3.0`. Must be greater than or equal to `0`.
   final double radius;
 
-  /// Width of the unchecked box's border and of the mark's stroke.
+  /// The stroke width of the unchecked border in logical pixels.
+  ///
+  /// Defaults to `1.5`. The check mark and indeterminate dash stroke width is
+  /// `borderWidth * 1.4`. Must be greater than or equal to `0`.
   final double borderWidth;
 
-  /// Fill of a checked or partly checked box.
+  /// The background fill color when checked or indeterminate.
+  ///
+  /// When `null`, falls back to [MzTableThemeData.selectionCheckbox] or
+  /// [MzTableColors.neutral]'s primary color.
   final Color? activeColor;
 
-  /// Color of the check mark and of the partial dash.
+  /// The stroke color of the check mark and indeterminate dash.
+  ///
+  /// When `null`, falls back to [MzTableThemeData.selectionCheckbox] or
+  /// [MzTableColors.neutral]'s `onPrimary` color.
   final Color? checkColor;
 
-  /// Border of an unchecked box.
+  /// The outline border color of an unchecked box.
+  ///
+  /// When `null`, falls back to [MzTableThemeData.selectionCheckbox] or
+  /// [MzTableColors.neutral]'s outline color.
   final Color? borderColor;
 
-  /// This style with null colors taken from [defaults].
+  /// Returns a copy of this style whose `null` color fields are filled from
+  /// [defaults], or `this` when [defaults] is `null`.
   MzCheckboxStyle resolveFrom(MzCheckboxStyle? defaults) => defaults == null
       ? this
       : MzCheckboxStyle(
@@ -384,7 +429,8 @@ class MzCheckboxStyle with Diagnosticable {
           borderColor: borderColor ?? defaults.borderColor,
         );
 
-  /// A copy with the given fields replaced.
+  /// Creates a copy of this style with the given fields replaced by the
+  /// non-null parameter values.
   MzCheckboxStyle copyWith({
     double? size,
     double? radius,
@@ -401,9 +447,11 @@ class MzCheckboxStyle with Diagnosticable {
     borderColor: borderColor ?? this.borderColor,
   );
 
-  /// Linearly interpolates between two checkbox looks.
+  /// Linearly interpolates between two [MzCheckboxStyle] objects.
   ///
-  /// When either side is null, the other one is taken at the midpoint.
+  /// Returns [a] when [t] is `0.0` and [b] when [t] is `1.0`. If either [a] or
+  /// [b] is `null`, switches at `t < 0.5`. Clamps interpolated [size] to be at
+  /// least `1e-6`, and [radius] and [borderWidth] to be non-negative.
   static MzCheckboxStyle? lerp(
     MzCheckboxStyle? a,
     MzCheckboxStyle? b,
@@ -425,10 +473,11 @@ class MzCheckboxStyle with Diagnosticable {
     );
   }
 
-  /// Paints a checkbox centered in [rect]: checked for true, unchecked for
-  /// false, partly checked (a dash) for null. Expects a resolved style
-  /// ([resolveFrom]); null colors fall back to the neutral
-  /// [MzTableColors].
+  /// Paints a tri-state checkbox centered inside [rect] on [canvas].
+  ///
+  /// Draws a checked mark when [value] is `true`, an unchecked outline when
+  /// `false`, and an indeterminate horizontal dash when `null`. Any `null`
+  /// colors fall back to [MzTableColors.neutral].
   void paint(Canvas canvas, Rect rect, {required bool? value}) {
     final box = RRect.fromRectAndRadius(
       Rect.fromCenter(center: rect.center, width: size, height: size),

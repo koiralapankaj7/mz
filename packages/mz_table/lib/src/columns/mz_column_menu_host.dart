@@ -23,20 +23,24 @@ import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
-/// The column menu's side of a table's State ([MzSliverTable.columnMenu]):
-/// what opens it (a right click on a header cell, the menu button of the
-/// hovered header cell, the context menu key on the cursor's column), its
-/// entries from the features as they are when it opens, and the changes a
-/// chosen entry reports. A State mixin, as `EditableTextState`'s role
-/// mixins are; the table's one menu anchor shows it (R9). Its fit and
-/// size entries are the resize session's actions, named in `on` as
-/// `RenderProxyBoxMixin` names the mixins it builds on (contract A4).
+/// The column menu's side of a table's State ([MzSliverTable.columnMenu]): what
+/// opens it (a right click on a header cell, the menu button of the hovered
+/// header cell, the context menu key on the cursor's column), its entries from
+/// the features as they are when it opens, and the changes a chosen entry
+/// reports.
+///
+/// A State mixin, as `EditableTextState`'s role mixins are; the table's one
+/// menu anchor shows it (R9). Its fit and size entries are the resize session's
+/// actions, named in `on` as `RenderProxyBoxMixin` names the mixins it builds
+/// on (contract A4).
 @internal
 mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
   /// The table's keys, which hold its one menu anchor and the columns and
-  /// controller it shows (`MzTableKeys.plan`, `MzTableKeys.controller`);
-  /// null without keys. As `TextSelectionGestureDetectorBuilderDelegate`
-  /// reaches `EditableText` through `editableTextKey`.
+  /// controller it shows (`MzTableKeys.plan`, `MzTableKeys.controller`); null
+  /// without keys.
+  ///
+  /// As `TextSelectionGestureDetectorBuilderDelegate` reaches `EditableText`
+  /// through `editableTextKey`.
   MzTableKeysState? get menuKeys;
 
   /// The table's resolved theme.
@@ -46,15 +50,15 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
   @override
   double? get columnsWidth;
 
-  /// Whether [column] has a menu: the table has one and the column does
+  /// Returns whether [column] has a menu: the table has one and the column does
   /// not opt out (the checkbox column has none).
   bool hasColumnMenu(MzColumn column) =>
       widget.columnMenu != null &&
       column.can(.menu) &&
       column.id != widget.selection?.checkboxColumn?.id;
 
-  /// Whether the header cell of [column] shows the mouse on it: it has a
-  /// menu button, or the theme styles a hovered label
+  /// Returns whether the header cell of [column] shows the mouse on it: it has
+  /// a menu button, or the theme styles a hovered label
   /// (`MzHeaderLabelStyle.hovered`).
   bool headerHovers(MzColumn column) =>
       hasColumnMenu(column) ||
@@ -71,12 +75,13 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
     return column != null && headerHovers(column) ? column.id : null;
   }
 
-  /// The menu button of the hovered header cell of [column] ([hovered] is
-  /// the hovered header column, [hoveredColumnOf]), at the cell's end;
-  /// null for another column, unless [always] (a parts builder's button,
-  /// `MzHeaderCellParts.menuButton`). A tap on it opens the menu under it.
-  /// Hover only: it adds no semantics (the header cell's own tap sorts;
-  /// the keys open the menu).
+  /// The menu button of the hovered header cell of [column] ([hovered] is the
+  /// hovered header column, [hoveredColumnOf]), at the cell's end; null for
+  /// another column, unless [always] (a parts builder's button,
+  /// `MzHeaderCellParts.menuButton`).
+  ///
+  /// A tap on it opens the menu under it. Hover only: it adds no semantics (the
+  /// header cell's own tap sorts; the keys open the menu).
   Widget? columnMenuButton(
     BuildContext context,
     MzColumn column,
@@ -148,7 +153,9 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
   }
 
   /// Opens column [id]'s menu ([MzSliverTable.columnMenu]) at the global
-  /// [position], in the table's one menu anchor. The rows build nothing.
+  /// [position], in the table's one menu anchor.
+  ///
+  /// The rows build nothing.
   void openColumnMenu(Object id, Offset position) {
     if (menuKeys?.commitOpenEdit() ?? true) {
       menuKeys?.openColumnMenu(id, position);
@@ -247,8 +254,8 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
     ];
   }
 
-  /// Reports column [id]'s chosen [item] through the feature that owns it,
-  /// as the features are when it is chosen.
+  // Reports column [id]'s chosen [item] through the feature that owns it,
+  // as the features are when it is chosen.
   void _choose(Object id, MzColumnMenuItem item) {
     final plan = mounted ? menuKeys?.widget.plan : null;
     if (plan == null) return;
@@ -338,12 +345,12 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
     }
   }
 
-  /// Shows the "Filter…" dialog of the column with [id] on a route, as
-  /// the 1.x table did: with a checklist and the app's counts (read once, as it
-  /// opens), the value checklist ([MzTableSlots.showFilterDialog]), else
-  /// the column's box ([MzTableSlots.showFilterBox]); none without the
-  /// slot. Each reports through `MzTableFiltering.onChanged` and shows
-  /// what it opened with, as `showDialog`'s content does.
+  // Shows the "Filter…" dialog of the column with [id] on a route, as
+  // the 1.x table did: with a checklist and the app's counts (read once, as it
+  // opens), the value checklist ([MzTableSlots.showFilterDialog]), else
+  // the column's box ([MzTableSlots.showFilterBox]); none without the
+  // slot. Each reports through `MzTableFiltering.onChanged` and shows
+  // what it opened with, as `showDialog`'s content does.
   void _showFilter(Object id) {
     final column = menuKeys?.widget.plan.columnById(id);
     final filtering = widget.filtering;
@@ -405,7 +412,8 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
 /// header.
 @internal
 class MzHeaderLook extends StatefulWidget {
-  /// The header [builder] over [listenable].
+  /// Creates an [MzHeaderLook] representing the header [builder] over
+  /// [listenable].
   const MzHeaderLook({
     required this.listenable,
     required this.look,

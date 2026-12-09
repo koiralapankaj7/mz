@@ -1,3 +1,10 @@
+/// @docImport 'package:mz_slivers/mz_slivers.dart';
+/// @docImport 'package:mz_table/src/rows/mz_row_style.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table_scope.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -22,12 +29,20 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart'
 // MzTableTree: the tree column of an MzSliverTable
 // ============================================================================
 
-/// A row's place in a tree ([MzTableDelegate.treeAt]): its depth, whether
-/// it has children and whether they show, plus optional sibling/ancestor
-/// continuation hints for painting tree connector guides.
+/// Hierarchical metadata describing a data row's position in a tree.
+///
+/// Returned by [MzTableDelegate.treeAt] to drive per-level indentation,
+/// disclosure markers, and optional connector guides in [MzTableTree].
+///
+/// See also:
+///
+///  * [MzTableTree], which configures the tree column and expansion callbacks.
+///  * [MzTreeGuides], which configures connector lines rendered from this
+///    metadata.
 @immutable
 class MzTreeNode {
-  /// The place of a row at [depth].
+  /// Creates an [MzTreeNode] at nesting [depth] with child and expansion
+  /// state.
   const MzTreeNode({
     required this.depth,
     required this.hasChildren,
@@ -38,32 +53,43 @@ class MzTreeNode {
     this.connectsToNext = false,
   });
 
-  /// Nesting level, 0 for roots.
+  /// The zero-based nesting depth of this row, where `0` is a root node.
   final int depth;
 
-  /// Whether the node has children (shows an expand marker).
+  /// Whether this node has child rows and therefore displays a disclosure
+  /// toggle marker.
   final bool hasChildren;
 
-  /// Whether its children are shown.
+  /// Whether this node's child rows are currently expanded.
   final bool expanded;
 
   /// Whether this node is the last visible sibling under its immediate parent.
+  ///
+  /// Defaults to `false`. Used by tree connector guides to terminate the
+  /// vertical branch line at this row.
   final bool isLastSibling;
 
   /// Optional vertical trunk continuation flags for ancestor depths
   /// `0 .. depth - 1`.
+  ///
+  /// Each entry indicates whether a vertical guide rail continues through this
+  /// row at the corresponding ancestor depth.
   final List<bool>? ancestorLines;
 
-  /// Whether a vertical thread connector enters from the previous row
-  /// (used by `MzTreeGuideStyle.thread`).
+  /// Whether a vertical thread connector enters from the previous row.
+  ///
+  /// Defaults to `false`. Used by [MzTreeGuideStyle.thread].
   final bool connectsToPrevious;
 
-  /// Whether a vertical thread connector continues to the next row
-  /// (used by `MzTreeGuideStyle.thread`).
+  /// Whether a vertical thread connector continues to the next row.
+  ///
+  /// Defaults to `false`. Used by [MzTreeGuideStyle.thread].
   final bool connectsToNext;
 
-  /// Converts this node metadata into a sliver [MzTreeItemInfo] for guide
-  /// layout and painting.
+  /// Converts this node into an [MzTreeItemInfo] for guide layout and
+  /// painting.
+  ///
+  /// Any negative [depth] is clamped to `0`.
   MzTreeItemInfo toTreeItemInfo() => MzTreeItemInfo(
     depth: depth < 0 ? 0 : depth,
     hasChildren: hasChildren,
@@ -74,7 +100,8 @@ class MzTreeNode {
     connectsToNext: connectsToNext,
   );
 
-  /// Returns a copy of this node with the given fields replaced.
+  /// Creates a copy of this node with the given fields replaced by the
+  /// non-null parameter values.
   MzTreeNode copyWith({
     int? depth,
     bool? hasChildren,
@@ -122,33 +149,44 @@ class MzTreeNode {
                 '${expanded ? 'expanded' : 'collapsed'}' : ''})';
 }
 
-/// The tree column of an [MzSliverTable] or `MzTable`: the rows' place in
-/// a tree ([MzTableDelegate.treeAt]: depth, children, expanded) shows in
-/// one column as an indent per level and, on a row with children, an
-/// expand or collapse marker before the text, as `TreeSliver` indents its
-/// nodes.
+/// Configuration for a hierarchical tree column in an [MzTable] or
+/// [MzSliverTable].
 ///
-/// A tap on the marker (or a screen reader's expand and collapse, or
-/// Left / Right) calls [onExpansionChanged] with the row's key
-/// ([MzTableDelegate.rowKey], else its index); the app opens or closes the
-/// branch in its rows. The table never hides rows itself.
+/// Reads each row's [MzTreeNode] from [MzTableDelegate.treeAt] and renders
+/// per-level indentation plus an expand or collapse disclosure marker for rows
+/// with children in [column] (or the first data column when `null`).
+///
+/// Tapping the disclosure marker, pressing Left or Right, or running a screen
+/// reader expand or collapse action calls [onExpansionChanged] with an
+/// [MzExpansionChange] carrying the row's key from [MzTableDelegate.rowKey]
+/// (or its delegate index when unkeyed). The application owns the flattened
+/// visible rows and updates them on expansion changes; the table never hides
+/// rows itself.
 ///
 /// ```dart
 /// MzTable.builder(
-///   rowCount: shown.length,
-///   rowKey: (i) => shown[i].id,
-///   treeAt: (i) => shown[i].treeNode,
+///   rowCount: visibleNodes.length,
+///   rowKey: (index) => visibleNodes[index].id,
+///   treeAt: (index) => visibleNodes[index].treeNode,
 ///   columns: columns,
 ///   tree: MzTableTree(
 ///     column: 'name',
 ///     onExpansionChanged: (change) =>
-///         setState(() => open = change.applyTo(open)),
+///         setState(() => openIds = change.applyTo(openIds)),
 ///   ),
-/// )
+/// );
 /// ```
+///
+/// See also:
+///
+///  * [MzTreeNode], the per-row tree metadata returned by
+///    [MzTableDelegate.treeAt].
+///  * [MzExpansionChange], the event payload reported to [onExpansionChanged].
+///  * [MzTreeGuides], which configures vertical and horizontal connector
+///    guides inside the tree column.
 @immutable
 class MzTableTree with Diagnosticable {
-  /// The tree in the column [column] (the first data column when null).
+  /// Creates an [MzTableTree] configuration for rendering hierarchical rows.
   const MzTableTree({
     this.column,
     this.indent = kMzTreeIndent,
@@ -156,23 +194,33 @@ class MzTableTree with Diagnosticable {
     this.guides,
   });
 
-  /// The id of the column that shows the tree; null for the first column
-  /// that holds data (not a checkbox or row-number column).
+  /// The identifier of the column that renders tree indentation and disclosure
+  /// markers.
+  ///
+  /// When `null`, the first data column (excluding checkbox, row-number, and
+  /// drag-handle columns) displays the tree.
   final Object? column;
 
-  /// The indent per tree level.
+  /// The horizontal indentation per nesting level in logical pixels.
+  ///
+  /// Defaults to `16.0`. Overridden by [MzTreeGuides.indent] when [guides] (or
+  /// [MzTableToggleThemeData.guides]) specifies a positive finite indent, or
+  /// by [MzTableToggleThemeData.indent] when [indent] is left at its default.
   final double indent;
 
-  /// Called when the user opens or closes a branch: a tap on its marker,
-  /// Left / Right, a screen reader's expand or collapse. Never for
-  /// branches the app gives. Null shows the markers without toggling.
-  /// Read when the user acts, not compared, as
-  /// `ExpansionTile.onExpansionChanged` is.
+  /// Callback called when the user expands or collapses a tree branch.
+  ///
+  /// Triggered by tapping the disclosure marker, pressing Left or Right, or
+  /// running a screen reader expand or collapse action. Never called for
+  /// programmatic tree updates. When `null`, markers render without toggling.
+  /// Not compared by [operator ==].
   final ValueChanged<MzExpansionChange>? onExpansionChanged;
 
-  /// Optional paint-only tree connector configuration rendered inside the
-  /// tree column's clipped cell rect; defaults to `null` (or
-  /// `MzTableToggleThemeData.guides` when set in the active theme).
+  /// Optional paint-only tree connector guide configuration rendered inside
+  /// the tree column's clipped cell bounds.
+  ///
+  /// Defaults to `null`, falling back to [MzTableToggleThemeData.guides] from
+  /// the active [MzTableThemeData] when set.
   final MzTreeGuides? guides;
 
   @override
@@ -222,23 +270,27 @@ double mzResolvedTreeIndent(MzTableTree tree, MzTableThemeData theme) {
   return tree.indent.isFinite && tree.indent > 0 ? tree.indent : kMzTreeIndent;
 }
 
-/// Screen-only hover target for tree guide rails (`MzTableScope`), storing
-/// primitive coordinates without holding app configuration objects.
+/// Screen-only hover target state for tree guide rails shared through
+/// [MzTableScope].
 @internal
 final class MzTreeGuideHoverState extends ChangeNotifier {
   int? _index;
   int? _level;
 
-  /// Precomputed inclusive `[startIndex, endIndex]` branch span for the
-  /// currently hovered target, updated once per hover change by
-  /// `MzSliverTable`.
+  /// The precomputed inclusive `(startIndex, endIndex)` branch span for the
+  /// currently hovered target, updated on hover changes by [MzSliverTable].
   (int, int)? span;
 
+  /// The delegate index of the currently hovered row, or `null`.
   int? get index => _index;
+
+  /// The depth level of the currently hovered guide rail, or `null`.
   int? get level => _level;
 
-  /// Updates the hovered `(rowIndex, guideLevel)` and notifies listeners only
-  /// when the target changed. Returns `true` if changed.
+  /// Updates the hovered `(nextIndex, nextLevel)` target and notifies
+  /// listeners only when the target changes.
+  ///
+  /// Returns `true` if the target changed and `false` otherwise.
   bool setHover(int? nextIndex, int? nextLevel) {
     if (_index == nextIndex && _level == nextLevel) return false;
     _index = nextIndex;
@@ -249,28 +301,22 @@ final class MzTreeGuideHoverState extends ChangeNotifier {
   }
 }
 
-/// The tree branches and the detail areas of a table's State
-/// ([MzSliverTable.tree], [MzSliverTable.rowDetails]): the table stores no
-/// branch or detail state; the delegate tells each row's place in the
-/// tree (`treeAt`), the settings the open details
-/// (`MzRowDetails.expanded`), and a toggle reports an [MzExpansionChange]
-/// the app applies to its rows. A State mixin, as `EditableTextState`'s
-/// role mixins are, over the group rows' ([MzGroupRowBuilder.toggleGroup]).
+/// State mixin implementing tree branch disclosure and row detail expansion
+/// for [MzSliverTable.tree] and [MzSliverTable.rowDetails].
 @internal
 mixin MzRowExpansion on State<MzSliverTable>, MzGroupRowBuilder {
-  /// Whether row [index] is enabled (`MzRowStyle.enabled`).
+  /// Returns whether the data row at [index] is enabled according to
+  /// [MzRowStyle.enabled].
   @protected
   bool rowEnabledAt(int index);
 
-  /// The table's focus node.
+  /// The active [FocusNode] for the table.
   @protected
   FocusNode get rowFocusNode;
 
-  /// The id of the first column of the plan that holds data: not the
-  /// checkbox or a row-number column. It goes by the pins the columns
-  /// declare (leading edge, body, trailing edge), not by a solved width:
-  /// a fit column's measure asks for it ([disclosureRoom]) while the
-  /// plan solves, and the marker keeps its column as the table resizes.
+  // First data column by declared pin order (leading, leadingScrollArea, body,
+  // trailingScrollArea, trailing), skipping checkbox, row-number, and handle
+  // columns.
   Object? get _firstDataColumn {
     final checkbox = widget.selection?.checkboxColumn?.id;
     // The edges in the order they show: leading, its scroll area, the
@@ -294,16 +340,17 @@ mixin MzRowExpansion on State<MzSliverTable>, MzGroupRowBuilder {
     return first?.id;
   }
 
-  /// Whether the data row keyed [key] (its index when null) shows its
-  /// detail area.
+  /// Returns whether the data row at [index] (identified by [key], or [index]
+  /// when [key] is `null`) currently shows its detail area.
   bool detailOpen(int index, Object? key) =>
       widget.rowDetails?.expanded.contains(key ?? index) ?? false;
 
   double _treeLead(MzTreeNode node, MzTableTree tree) =>
       math.max(0, node.depth) * mzResolvedTreeIndent(tree, theme);
 
-  /// The expand marker of the data row at [index]: its tree branch's in
-  /// the tree column, else its detail toggle (with a details callback).
+  /// Returns the [MzRowDisclosure] for the data row at [index], preferring
+  /// tree disclosure over row-details disclosure, or `null` when neither
+  /// applies.
   MzRowDisclosure? disclosureAt(BuildContext context, int index, Object? key) {
     MzTableIcons icons() => MzTableTokens.of(context).icons;
     if (widget.tree case final tree?) {
@@ -336,9 +383,9 @@ mixin MzRowExpansion on State<MzSliverTable>, MzGroupRowBuilder {
     );
   }
 
-  /// The room [disclosureAt]'s indent and marker take before the text of
-  /// the data row at [index] in [column] (none in another column), for a
-  /// fit column's measure.
+  /// Returns the leading logical pixel width reserved for disclosure indent
+  /// and marker in [column] for row [index], used during fit-column
+  /// measurement.
   double disclosureRoom(int index, Object column) {
     final marker = (theme.toggleTheme.iconSize ?? 16) + kMzToggleGap;
     if (widget.tree case final tree?) {
@@ -355,8 +402,8 @@ mixin MzRowExpansion on State<MzSliverTable>, MzGroupRowBuilder {
         : 0;
   }
 
-  /// What a toggle of the data row at [index] reports: its branch, else
-  /// its detail area; null when it toggles nothing.
+  /// Returns the toggle callback for the data row at [index], or `null` when
+  /// the row cannot expand or collapse.
   VoidCallback? toggleAt(int index, Object? key) {
     if (widget.tree case final tree?) {
       if (widget.delegate.treeAt(index) case final node?) {
@@ -375,10 +422,11 @@ mixin MzRowExpansion on State<MzSliverTable>, MzGroupRowBuilder {
     );
   }
 
-  /// Left / Right on the cell of [column] in the data row at [index]: opens
-  /// ([expand]) or closes its tree branch, else its detail area, when the
-  /// key changes it (in cell focus, only on the column of its marker),
-  /// reporting it when [run]. Whether it does.
+  /// Evaluates or executes a keyboard fold or unfold on row [index] in
+  /// [column], returning whether the key changed or would change expansion
+  /// state.
+  ///
+  /// Performs the toggle only when [run] is `true`.
   bool fold(
     int index,
     Object column, {
@@ -413,9 +461,11 @@ mixin MzRowExpansion on State<MzSliverTable>, MzGroupRowBuilder {
     return true;
   }
 
-  /// Moves the focus into the open detail area of the data row at
-  /// [index], to its first control (its [last] one), when [run]: whether
-  /// the area has one.
+  /// Moves focus into the open detail area of row [index] when [run] is `true`
+  /// and returns whether the detail area contains any focusable controls.
+  ///
+  /// Focuses the last control when [last] is `true`, or the first control
+  /// otherwise.
   bool enterDetail(int index, {required bool last, required bool run}) {
     if (!detailOpen(index, widget.delegate.rowKey(index))) return false;
     final nodes = mzDetailAreaNodes(rowFocusNode, index);

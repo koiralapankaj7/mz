@@ -1,66 +1,55 @@
-/// One lazy sliver for lists, grids and masonry with nested pinned headers
-/// and footers, drag reorder and scroll anchoring.
+/// One lazy sliver for lists, grids, and masonry with nested pinned headers
+/// and footers, drag reorder, and scroll anchoring.
 ///
-/// A virtualised sliver list with pinned headers and footers per group,
-/// grid and masonry layouts, pin-aware scroll-to-reveal, and an opt-in
-/// drag-and-drop reorder pipeline.
+/// Provides a virtualized sliver supporting multi-level pinned headers and
+/// footers per section, list, grid, masonry, and custom layouts, pin-aware
+/// scroll-to-reveal, painted section cards, paint-only tree guides, and an
+/// opt-in drag-and-drop reorder pipeline.
 ///
-/// Public surface:
+/// ## Public Surface
 ///
-///   * **Data**
-///       - `MzSliverChildDelegate` (+ `MzSliverChildBuilderDelegate`,
-///         `MzSliverChildListDelegate`) — the items, like
-///         `SliverChildDelegate`.
-///       - `MzSliverItemKind` — whether an item is a plain item, a header or a
-///         footer, and at which level.
-///       - `MzSliverHeader`, `MzSliverFooter`, `MzSliverGroup` — the
-///         children of `MzSliver.list`.
-///   * **Layout**
-///       - `MzSliverLayout` base — `computeLayout`, `applyExtentChanges`,
-///         layout-strategy flags.
-///       - `MzListLayout`, `MzGridLayout`, `MzMasonryLayout` — built-in
-///         strategies; `MzMasonryGridDelegate` (+
-///         `MzMasonryGridDelegateWithFixedCrossAxisCount`,
-///         `MzMasonryGridDelegateWithMaxCrossAxisExtent`) — masonry columns.
-///       - `MzItemExtentSource`, `MzItemLayoutSink`, `MzSliverPaintContext`.
-///       - `MzSliverDivider` — a painted divider of `MzListLayout`.
-///   * **Widget**
-///       - `MzSliver` — drop into any `CustomScrollView`.
-///       - `MzSliverState` — the list's state (`MzSliver.of`, or a
-///         `GlobalKey`): reveals items, moves them, tells the drag in
-///         flight.
-///       - `MzSliverPinning`, `MzPinRelease`, `MzSliverFocus`,
-///         `MzTabStopCallback` — pinning and keyboard focus settings.
-///       - `MzSectionDecoration`, `MzSectionSpacing`, `MzSectionInfo`,
-///         `MzSliverSkeleton` — painted section backgrounds, section spacing
-///         and unbuilt-item skeletons.
-///       - `MzSliverItemReuse` — opt-in reuse of the items that leave the list
-///         by the items that come into view.
-///       - `MzExtentEasing` — opt-in gentle corrections of the estimated
-///         extent of items not measured yet, and lists laid out from their
-///         end when scrolled to it.
-///       - `MzMountPacing` — opt-in mounting of items spread over frames.
-///   * **Reorder**
-///       - `MzReorderConfig`, `MzReorderMotion`, `MzReorderableItemInfo`,
-///         `MzReorderTarget`, `MzReorderDrop`, `MzReorderEnd`, `MzIndexRange`.
-///       - `MzDragHandle` (and `MzDragHandle.longPress`),
-///         `MzOverlayDragHandle`, `MzReorderSemanticActions`.
-///       - `MzProxyDecorators`, `MzDragSourceMode`, `MzDropIndicator`
-///         subclasses `MzLineDropIndicator`, `MzHighlightDropIndicator`,
-///         `MzSectionDropIndicator` (`MzSectionDropArea`).
-///   * **Diagnostics**
-///       - `MzSliverCounters` — opt-in counts of the paths the lists ran
-///         (items built, mounted, reused, parked; layout passes; index
-///         copies).
+/// * **Data:** [MzSliverChildDelegate] ([MzSliverChildBuilderDelegate],
+///   [MzSliverChildListDelegate]), [MzSliverItemKind], [MzSliverHeader],
+///   [MzSliverFooter], and [MzSliverGroup].
+/// * **Layout:** [MzSliverLayout] ([MzListLayout], [MzGridLayout],
+///   [MzMasonryLayout]), [MzMasonryGridDelegate]
+///   ([MzMasonryGridDelegateWithFixedCrossAxisCount],
+///   [MzMasonryGridDelegateWithMaxCrossAxisExtent]), [MzItemExtentSource],
+///   [MzItemLayoutSink], [MzSliverPaintContext], and [MzSliverDivider].
+/// * **Widget & Features:** [MzSliver], [MzSliverState], [MzSliverPinning],
+///   [MzPinRelease], [MzSliverFocus], [MzTabStopCallback],
+///   [MzSectionDecoration], [MzSectionSpacing], [MzSectionInfo],
+///   [MzSliverSkeleton], [MzSliverItemReuse], [MzExtentEasing],
+///   [MzMountPacing], and [MzTreeGuides].
+/// * **Reorder:** [MzReorderConfig], [MzReorderMotion],
+///   [MzReorderableItemInfo], [MzReorderTarget], [MzReorderDrop],
+///   [MzReorderEnd], [MzIndexRange], [MzDragHandle], [MzOverlayDragHandle],
+///   [MzReorderSemanticActions], [MzProxyDecorators], [MzDragSourceMode], and
+///   [MzDropIndicator] ([MzLineDropIndicator], [MzHighlightDropIndicator],
+///   [MzSectionDropIndicator], [MzSectionDropArea]).
+/// * **Diagnostics:** [MzSliverCounters], [debugMzSliverCounters],
+///   [debugMzSliverMountClock], and [debugAssertAllMzSliverVarsUnset].
 ///
-/// Header pinning and footer pinning are independently auto-detected
-/// from the item kinds. Lists with no pinned items — or with only one
-/// kind — pay zero per-frame cost for unused pin features (the renderer
-/// gates every related code path on whether it has headers or footers).
+/// Header pinning and footer pinning are independently auto-detected from item
+/// kinds so slivers without pinned headers or footers pay zero per-frame cost
+/// for unused pinning paths.
 ///
-/// The render object, its element and the reorder internals are not
-/// exported; their libraries live under `src/` and mark the members other
-/// libraries of this package use `@internal`.
+/// @docImport 'src/data/mz_sliver_child_delegate.dart';
+/// @docImport 'src/data/mz_sliver_item_kind.dart';
+/// @docImport 'src/debug.dart';
+/// @docImport 'src/layout/item_extents.dart';
+/// @docImport 'src/layout/mz_sliver_layout.dart';
+/// @docImport 'src/reorder/config.dart';
+/// @docImport 'src/reorder/handle.dart';
+/// @docImport 'src/reorder/reorderable_item.dart';
+/// @docImport 'src/reorder/types.dart';
+/// @docImport 'src/widgets/extent_easing.dart';
+/// @docImport 'src/widgets/item_focus.dart';
+/// @docImport 'src/widgets/mount_pacing.dart';
+/// @docImport 'src/widgets/row_keeper.dart';
+/// @docImport 'src/widgets/section_decoration.dart';
+/// @docImport 'src/widgets/sliver.dart';
+/// @docImport 'src/widgets/tree_guides.dart';
 library;
 
 export 'src/data/mz_sliver_child_delegate.dart'

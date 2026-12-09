@@ -1,3 +1,6 @@
+/// @docImport 'package:mz_table/src/columns/mz_column_reordering.dart';
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -29,12 +32,11 @@ import 'package:mz_table/src/theme/mz_table_border.dart';
 // columns (scrolled-past cells lay out in the body, even when they're currently
 // stuck — their stickiness only affects paint).
 
-/// One solve of an [MzColumnPlan] at [viewportWidth]: [solve] returns
-/// the [MzColumnSolution]. A pure function of the plan (the app's columns,
-/// the table's pin settings) and the width.
+/// Solver that computes an [MzColumnSolution] from an [MzColumnPlan] at a
+/// single [viewportWidth].
 @internal
 final class MzColumnWidthSolve {
-  /// Solves [plan]'s columns at [viewportWidth].
+  /// Creates an [MzColumnWidthSolve] for [plan] at [viewportWidth].
   MzColumnWidthSolve({
     required this.plan,
     required double viewportWidth,
@@ -44,13 +46,13 @@ final class MzColumnWidthSolve {
            : viewportWidth,
        _leaves = plan.leaves;
 
-  /// The plan whose columns this solves.
+  /// The column plan being solved.
   final MzColumnPlan plan;
 
-  /// The width the columns lay out in.
+  /// The non-negative viewport width used for layout resolution.
   final double viewportWidth;
 
-  /// The measured widths of the [MzColumnWidth.fit] columns.
+  /// Callback providing measured widths for [MzColumnWidth.fit] columns.
   final MzFitWidthOf? fit;
 
   final List<MzColumn> _leaves;
@@ -94,8 +96,8 @@ final class MzColumnWidthSolve {
 
   // ---- Width solve ----------------------------------------------------------
 
-  /// Classifies the columns by resolved pin. Scrolled-past variants go in the
-  /// body for layout (their stickiness is paint-only).
+  // Classifies columns by resolved pin placement; scrolled-past variants lay
+  // out in the body because their stickiness is paint-only.
   void _classify() {
     for (final c in _leaves) {
       final pin = plan.pinOf(c).placement;
@@ -109,8 +111,8 @@ final class MzColumnWidthSolve {
     }
   }
 
-  /// Resolves fixed, sizer and span widths for every column; flex and
-  /// body fraction widths wait for the room the others leave them.
+  // Resolves fixed, resizable, fit, span, and pinned fraction widths; flex and
+  // body fraction widths wait for the remaining space.
   void _resolveWidths() {
     for (final c in _leaves) {
       final pin = _pinById[c.id]!;
@@ -151,8 +153,8 @@ final class MzColumnWidthSolve {
     }
   }
 
-  /// Pinned flex columns share the space left after every fixed width
-  /// with the body's flex columns, by flex units, within their extents.
+  // Distributes remaining space after fixed widths across pinned and body flex
+  // columns by flex weight within their min/max extents.
   void _sharePinnedFlex() {
     if (_pinnedFlexLeaves.isEmpty) return;
     var units = _bodyFlexUnits;
@@ -189,8 +191,8 @@ final class MzColumnWidthSolve {
 
   // ---- Scroll areas -------------------------------------------------------
 
-  /// Finds the scroll areas (pinned areas capped in width whose columns
-  /// scroll on their own beyond the cap) and lays out their flex columns.
+  // Identifies leading/trailing scroll area columns and resolves their flex
+  // widths inside each capped region.
   void _fillScrollAreaRegions() {
     for (final c in _leaves) {
       final p = plan.pinOf(c);
@@ -227,8 +229,7 @@ final class MzColumnWidthSolve {
     return total;
   }
 
-  /// A scroll area with a cap is laid out like its own viewport: its
-  /// flex columns share the cap left after its other columns.
+  // Solves flex columns inside a capped scroll area as an independent viewport.
   void _fillRegion(
     Set<Object> region,
     MzPinExtent? cap, {
@@ -256,8 +257,7 @@ final class MzColumnWidthSolve {
     }
   }
 
-  /// Shows each scroll area at most at its cap (at the cap with
-  /// [MzScrollAreaFit.extent]); the pinned totals count what shows.
+  // Caps each scroll area's shown width according to its extent and fit mode.
   void _fitScrollAreaRegions() {
     (double, double) fit(
       Set<Object> ids,
@@ -294,15 +294,13 @@ final class MzColumnWidthSolve {
     if ((tc - tw).isFinite) _trailingPinnedTotal -= tc - tw;
   }
 
-  /// Scroll areas scroll, so they give up width (the leading one first)
-  /// rather than let the two pinned sides overlap.
+  // Shrinks scroll area viewports (leading first) if pinned sides overlap.
   void _giveUpOverlap() {
     final overlap = _leadingPinnedTotal + _trailingPinnedTotal - viewportWidth;
     if (overlap > 0) _giveUpScrollArea(overlap);
   }
 
-  /// Takes [short] from the scroll areas' shown widths, the leading one
-  /// first.
+  // Reduces scroll area shown widths by short, taking from leading first.
   void _giveUpScrollArea(double short) {
     final fromLeading = math.min(short, _leadingScrollAreaWidth);
     _leadingScrollAreaWidth -= fromLeading;
@@ -317,9 +315,8 @@ final class MzColumnWidthSolve {
 
   // ---- Pin budget -----------------------------------------------------------
 
-  /// Minimizes (with [MzPinBudget.minimizeFirst]), then releases pinned
-  /// columns until the regions fit [budget] (scroll area columns keep
-  /// their region).
+  // Minimizes (when minimizeFirst is enabled) and then releases pinned columns
+  // until pinned regions satisfy budget.
   void _applyPinBudget(MzPinBudget budget) {
     final fullWidth = <Object, double>{};
     final minimizedExtent = plan.minimizedExtent;
@@ -478,7 +475,7 @@ final class MzColumnWidthSolve {
 
   // ---- Body -----------------------------------------------------------------
 
-  /// Resolves the body's fraction then flex widths and returns the result.
+  // Resolves body fraction and flex widths and constructs the final solution.
   MzColumnSolution _resolveBody() {
     final rawBody = viewportWidth - _leadingPinnedTotal - _trailingPinnedTotal;
     final bodyViewportWidth = rawBody.isFinite
@@ -567,23 +564,32 @@ final class MzColumnWidthSolve {
   }
 }
 
-/// How far two solved column edges may lie apart and still count as one
-/// edge: half a logical pixel, what a solve's sums and the device's
-/// rounding move an edge by without any change of the columns. A column
-/// that moved less does not slide (`MzColumnMoveSession`), a span that
-/// falls short of its column's width by less still shows whole (the
-/// resize handles), a cell whose shown part is that close to its whole
-/// is not cut off at the table's edge (the keys' column scroll), and
-/// columns that overflow the view by less show no scrollbar strip.
+/// Maximum difference in logical pixels (`0.5`) at which two solved column
+/// edges are still treated as coincident.
+///
+/// Accounts for floating-point accumulation and device pixel rounding so
+/// sub-pixel drift does not trigger reorder slide animations
+/// ([MzColumnMoveSession]), spurious overflow scrollbars, or false truncation
+/// checks.
 @internal
 const double kMzEdgeTolerance = 0.5;
 
-/// The widths and places an [MzColumnPlan] solves at one viewport width
-/// ([MzColumnPlan.solve]): a value made for one layout, as a `Table` solves
-/// its column widths in `performLayout`, and never kept past it.
+/// Resolved column widths, pinned regions, and hit-testing geometry produced by
+/// [MzColumnPlan.solve] for a single [viewportWidth].
+///
+/// Solutions are immutable snapshots computed per layout pass and cached by
+/// [MzColumnPlan]. Collection properties returned by [MzColumnPlan.solve] are
+/// unmodifiable.
+///
+/// See also:
+///
+///  * [MzColumnPlan.solve], which produces an [MzColumnSolution].
+///  * [MzColumnWidth], the input width specifications solved here.
 @immutable
 class MzColumnSolution {
-  /// Creates a solution. Obtain one from [MzColumnPlan.solve].
+  /// Creates an [MzColumnSolution].
+  ///
+  /// Applications obtain instances from [MzColumnPlan.solve].
   @internal
   MzColumnSolution({
     required this.widthById,
@@ -607,90 +613,101 @@ class MzColumnSolution {
     this.regionEndIds = const {},
   });
 
-  /// Map of leaf column id → resolved pixel width.
+  /// Unmodifiable map of visible leaf column ids to their resolved widths in
+  /// logical pixels.
   final Map<Object, double> widthById;
 
-  /// Map of leaf column id → resolved pin classification for this
-  /// viewport width. Scrolled-past variants are layout-equivalent to
-  /// [MzColumnPin.none] but signal the render box to apply scrolled-past
-  /// paint clamping.
+  /// Unmodifiable map of visible leaf column ids to their resolved
+  /// [MzColumnPin] classification at [viewportWidth].
+  ///
+  /// Scrolled-past variants ([MzColumnPin.leadingWhenScrolledPast] and
+  /// [MzColumnPin.trailingWhenScrolledPast]) lay out in the body like
+  /// [MzColumnPin.none] while signaling paint-time edge clamping.
   final Map<Object, MzColumnPin> pinById;
 
-  /// Map of leaf column id → the column's cell style
-  /// ([MzColumn.cellStyle]); columns without one are left out. Read by the
-  /// row's render box at layout and paint for each cell's fill, border,
-  /// cursor, padding and alignment, without a widget per cell.
+  /// Unmodifiable map of visible leaf column ids to their explicit
+  /// [MzColumn.cellStyle].
+  ///
+  /// Columns without an explicit [MzColumn.cellStyle] are omitted.
   final Map<Object, MzCellStyle> cellStyleById;
 
-  /// Column ids that are statically leading-pinned
-  /// (`pinById == MzColumnPin.leading`), in the order they show: the plain
-  /// pins, then the leading scroll area.
+  /// Unmodifiable list of statically leading-pinned column ids in display
+  /// order (plain leading pins followed by leading scroll-area columns).
   final List<Object> leadingIds;
 
-  /// Column ids in slot order that scroll with the body (includes
-  /// scrolled-past variants — they consume body scroll real estate).
+  /// Unmodifiable list of body column ids in slot order, including
+  /// scrolled-past columns that scroll with the body.
   final List<Object> bodyIds;
 
-  /// Column ids that are statically trailing-pinned, in the order they
-  /// show: the trailing scroll area, then the plain pins.
+  /// Unmodifiable list of statically trailing-pinned column ids in display
+  /// order (trailing scroll-area columns followed by plain trailing pins).
   final List<Object> trailingIds;
 
-  /// Sum of widths of [leadingIds].
+  /// The total shown width of [leadingIds] in logical pixels.
   final double leadingPinnedWidth;
 
-  /// Sum of widths of [trailingIds].
+  /// The total shown width of [trailingIds] in logical pixels.
   final double trailingPinnedWidth;
 
-  /// Sum of widths of [bodyIds] — drives `maxScrollExtent`.
+  /// The total content width of [bodyIds] in logical pixels, driving the body
+  /// scroll extent.
   final double bodyContentWidth;
 
-  /// The viewport width this resolution was computed for. Subsequent
-  /// resolves with the same width hit the cache.
+  /// The viewport width in logical pixels for which this solution was computed.
   final double viewportWidth;
 
-  /// Columns of the leading scroll area
-  /// ([MzColumnPin.leadingScrollArea]); part of [leadingIds].
+  /// Unmodifiable set of column ids belonging to the leading scroll area
+  /// ([MzColumnPin.leadingScrollArea]), a subset of [leadingIds].
   final Set<Object> leadingScrollAreaIds;
 
-  /// Start of the leading scroll area: the width of the plain leading
-  /// pins before it.
+  /// The logical start offset of the leading scroll area, equal to the width
+  /// of the plain leading-pinned columns before it.
   final double leadingScrollAreaStart;
 
-  /// Shown width of the leading scroll area (part of
+  /// The shown width of the leading scroll area in logical pixels (included in
   /// [leadingPinnedWidth]).
   final double leadingScrollAreaWidth;
 
-  /// Width of all the leading scroll area's columns; more than
-  /// [leadingScrollAreaWidth] when the region scrolls.
+  /// The total content width of all columns in [leadingScrollAreaIds].
+  ///
+  /// Exceeds [leadingScrollAreaWidth] when the leading scroll area scrolls
+  /// horizontally.
   final double leadingScrollAreaContentWidth;
 
-  /// Columns of the trailing scroll area
-  /// ([MzColumnPin.trailingScrollArea]); part of [trailingIds].
+  /// Unmodifiable set of column ids belonging to the trailing scroll area
+  /// ([MzColumnPin.trailingScrollArea]), a subset of [trailingIds].
   final Set<Object> trailingScrollAreaIds;
 
-  /// Shown width of the trailing scroll area, which starts where the
-  /// trailing pinned area starts (part of [trailingPinnedWidth]).
+  /// The shown width of the trailing scroll area in logical pixels (included in
+  /// [trailingPinnedWidth]).
   final double trailingScrollAreaWidth;
 
-  /// Width of all the trailing scroll area's columns.
+  /// The total content width of all columns in [trailingScrollAreaIds].
+  ///
+  /// Exceeds [trailingScrollAreaWidth] when the trailing scroll area scrolls
+  /// horizontally.
   final double trailingScrollAreaContentWidth;
 
-  /// Columns the [MzPinBudget] shows minimized at this width (see
-  /// [MzPinBudget.minimizeFirst]); they are not [MzColumn.minimized] and
-  /// restore on their own once they fit.
+  /// Unmodifiable set of column ids minimized by [MzPinBudget.minimizeFirst] at
+  /// [viewportWidth].
+  ///
+  /// Unlike [MzColumn.minimized], these columns restore automatically once
+  /// sufficient horizontal space becomes available.
   final Set<Object> budgetMinimizedIds;
 
-  /// The last column of each region: of the leading pinned columns, of
-  /// the body and of the trailing scroll area. See
-  /// [MzTableBorder.columnAtRegionEnds].
+  /// Unmodifiable set containing the last column id of each region (leading
+  /// pinned, body, and trailing scroll area).
+  ///
+  /// Used with [MzTableBorder.columnAtRegionEnds] to suppress or draw dividers
+  /// at region boundaries.
   final Set<Object> regionEndIds;
 
-  /// Logical start of the trailing scroll area.
+  /// The logical start offset of the trailing scroll area, equal to
+  /// `viewportWidth - trailingPinnedWidth`.
   double get trailingScrollAreaStart => viewportWidth - trailingPinnedWidth;
 
-  /// The region column [id] shows in: its pin in effect ([pinById], after
-  /// the pin budget), a scroll area apart from the plain pins of its
-  /// side. A cell or a header group never spans two regions.
+  /// Returns the effective [MzColumnPin] region in which column [id] renders,
+  /// distinguishing scroll areas from plain edge pins.
   @internal
   MzColumnPin regionOf(Object id) => leadingScrollAreaIds.contains(id)
       ? .leadingScrollArea
@@ -752,24 +769,21 @@ class MzColumnSolution {
     return ends;
   }
 
-  /// Logical x of [id] at zero scroll, honouring the scroll areas:
-  /// plain pins first at the leading edge, then the leading region;
-  /// at the trailing edge the region first, then the plain pins.
-  /// Null when [id] is not pinned.
+  /// Returns the logical start offset of pinned column [id] at zero scroll,
+  /// honoring scroll-area placement, or `null` if [id] is not pinned.
   @internal
   double? pinnedStartOf(Object id) => _pinnedStarts[id];
 
-  /// Where body column [id] starts in the body's content (at zero scroll),
-  /// or null for a column outside the body: what the keyboard reveal
-  /// scrolls to, and a timeline scrolls its dates by.
+  /// Returns the logical start offset of body column [id] within the body
+  /// content at zero scroll, or `null` if [id] is not in [bodyIds].
   double? bodyStartOf(Object id) => _bodyStarts[id];
 
-  /// The leaf column at logical (start-relative) [x] in a row of
-  /// [viewportWidth], with body columns scrolled by [scroll] and the
-  /// scroll areas by [leadingScrollAreaScroll] / [trailingScrollAreaScroll]:
-  /// pinned chains at the edges, body in between. Scrolled-past columns resolve
-  /// at their unstuck position. Engine-independent hit-testing for any
-  /// renderer.
+  /// Returns the id of the leaf column at start-relative offset [x], or `null`
+  /// if [x] lies outside `[0, viewportWidth)` or hits no column.
+  ///
+  /// Resolves pinned columns against [leadingScrollAreaScroll] and
+  /// [trailingScrollAreaScroll], and body columns against [scroll].
+  /// Scrolled-past columns are resolved at their unstuck body positions.
   Object? columnAt(
     double x, {
     double scroll = 0,
@@ -793,9 +807,8 @@ class MzColumnSolution {
     return _find(x - leadingPinnedWidth + scroll);
   }
 
-  /// [columnAt], with scrolled-past columns where the rows show them: a
-  /// scrolled-past column the body scrolled past its edge sticks there, over
-  /// the body columns sliding under it, and takes the pointer from them.
+  /// Returns the visible leaf column id at start-relative offset [x],
+  /// accounting for scrolled-past columns stuck over the body region.
   @internal
   Object? shownColumnAt(
     double x, {
@@ -856,9 +869,8 @@ class MzColumnSolution {
   final _MzWindowMemo _altWindowMemo = _MzWindowMemo();
   final _MzWindowMemo _zeroWindowMemo = _MzWindowMemo();
 
-  /// The ids of the columns a row's window holds at these offsets, in
-  /// display order: those within [cacheExtent] of their region, plus the
-  /// pinned and the scrolled-past (stuck at the body's edge) always.
+  /// Returns the display-ordered column ids within [cacheExtent] of each
+  /// scrollable region, always including pinned and scrolled-past columns.
   @internal
   List<Object> windowAt({
     required double scroll,
@@ -950,7 +962,7 @@ class MzColumnSolution {
     return memo.ids = next;
   }
 
-  /// Indices of [_scrolledPastIds] in [bodyIds], in ascending order.
+  // Indices of _scrolledPastIds in bodyIds, in ascending order.
   late final List<int> _scrolledPastIndices = _scrolledPastIds.isEmpty
       ? const []
       : [
@@ -958,9 +970,8 @@ class MzColumnSolution {
             if (_scrolledPastEdges.containsKey(bodyIds[i])) i,
         ];
 
-  /// [spanOf], with a scrolled-past column where the rows show it: stuck at its
-  /// edge once the body scrolled it past, after the scrolled-past columns
-  /// before it on that side.
+  /// Returns the painted logical `(start, end)` span of column [id], clamping
+  /// scrolled-past columns to their sticky edge once scrolled past.
   @internal
   (double, double)? shownSpanOf(
     Object id, {
@@ -982,7 +993,7 @@ class MzColumnSolution {
     return (start, start + (span.$2 - span.$1));
   }
 
-  /// The scrolled-past columns in slot order.
+  // Scrolled-past column ids in body slot order.
   late final List<Object> _scrolledPastIds = [
     for (final id in bodyIds)
       if (pinById[id]
@@ -990,9 +1001,7 @@ class MzColumnSolution {
         id,
   ];
 
-  /// Where each scrolled-past column sticks: scrolled-past-leading columns
-  /// stack from the leading pins on, scrolled-past-trailing ones end at the
-  /// trailing pins, as the rows lay them out.
+  // Sticky logical edge offset for each scrolled-past column.
   late final Map<Object, double> _scrolledPastEdges = () {
     var trailW = 0.0;
     for (final id in _scrolledPastIds) {
@@ -1016,11 +1025,13 @@ class MzColumnSolution {
     return edges;
   }();
 
-  /// Logical start and end of column [id] in a row of [viewportWidth], with
-  /// body columns scrolled by [scroll] and the scroll areas by
-  /// [leadingScrollAreaScroll] / [trailingScrollAreaScroll]; a scroll area
-  /// column is clipped to its region. Null when [id] is not laid out or
-  /// scrolled out of its region.
+  /// Returns the logical `(start, end)` extent of column [id] in a row of
+  /// [viewportWidth], or `null` if [id] is not laid out or scrolled completely
+  /// outside its scroll area.
+  ///
+  /// Offsets body columns by [scroll] and scroll-area columns by
+  /// [leadingScrollAreaScroll] or [trailingScrollAreaScroll], clipping
+  /// scroll-area spans to their region bounds.
   (double, double)? spanOf(
     Object id, {
     double scroll = 0,
@@ -1047,9 +1058,8 @@ class MzColumnSolution {
     return (s, s + width);
   }
 
-  /// How far the scrolled-past columns stuck at each side's pins reach
-  /// past those pins, with the body scrolled by [scroll]: the pin shadow
-  /// sits past them.
+  /// Returns `(leading, trailing)` cumulative widths of scrolled-past columns
+  /// currently stuck at each pinned edge at body [scroll].
   @internal
   (double, double) stuckWidths(double scroll) {
     var lead = 0.0;

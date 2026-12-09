@@ -31,7 +31,7 @@ import 'package:mz_slivers/src/widgets/section_decoration.dart';
 /// none, and its paint, hit testing and layout run none of this.
 @internal
 final class MzSliverReorderPaint {
-  /// Makes the reorder paint of [sliver].
+  /// Creates an [MzSliverReorderPaint] controller for [sliver].
   MzSliverReorderPaint(this.sliver);
 
   /// The list this paints the drag of.
@@ -112,9 +112,11 @@ final class MzSliverReorderPaint {
   }
 
   /// Whether the last paint drew, while a drag was in flight, a section
-  /// decoration that follows it ([MzSectionDecoration.followsDrag]) or the
-  /// drop section. Only then does a displacement change repaint the
-  /// sliver; otherwise displaced items move by their layers alone.
+  /// decoration that follows it ([MzSectionDecoration.followsDrag]) or the drop
+  /// section.
+  ///
+  /// Only then does a displacement change repaint the sliver; otherwise
+  /// displaced items move by their layers alone.
   ///
   /// Paint records it (only paint resolves the decoration builder), and
   /// it is read only on the path that moves an existing displacement
@@ -122,9 +124,9 @@ final class MzSliverReorderPaint {
   /// paint's. Reset at every paint, the early returns included.
   bool decorationsFollowDrag = false;
 
-  /// Item [index]'s painted displacement along the main axis in screen
-  /// terms (positive moves down or right), or zero when it is unmounted
-  /// or moves with the drag (the source and its companions).
+  // Item [index]'s painted displacement along the main axis in screen
+  // terms (positive moves down or right), or zero when it is unmounted
+  // or moves with the drag (the source and its companions).
   double _screenMainDisplacementOf(int index) {
     if (index < 0 || index >= sliver.itemCount) return 0;
     if (index == dragSourceItem || isCompanion(index)) return 0;
@@ -181,7 +183,8 @@ final class MzSliverReorderPaint {
   List<int> companionItems = const [];
   double companionOpacity = 1;
 
-  /// Whether item [index] moves with the dragged one ([companionItems]).
+  /// Returns whether item [index] moves with the dragged one
+  /// ([companionItems]).
   bool isCompanion(int index) =>
       index != dragSourceItem &&
       companionItems.isNotEmpty &&
@@ -233,8 +236,9 @@ final class MzSliverReorderPaint {
   }
 
   /// Returns the same `BoxConstraints` the sliver imposes on item [index].
-  /// Used by reorder so the floating proxy sees the same constraints as
-  /// the original item regardless of inserted wrappers.
+  ///
+  /// Used by reorder so the floating proxy sees the same constraints as the
+  /// original item regardless of inserted wrappers.
   BoxConstraints? constraintsForItemAt(int index) {
     if (sliver.geometry == null) return null;
     // Until the layout after a data change, the geometry arrays may be
@@ -263,19 +267,20 @@ final class MzSliverReorderPaint {
   @visibleForTesting
   int debugPreviewVisits = 0;
 
-  /// Scratch geometry of the reorder previews, kept until
-  /// [endPreview].
+  // Scratch geometry of the reorder previews, kept until
+  // [endPreview].
   MzItemExtents? _preview;
 
   /// Drops the scratch geometry of the reorder previews, at the end of a
   /// drag.
   void endPreview() => _preview = null;
 
-  /// For layouts that preview a reorder (masonry, grids): how far each
-  /// item in [indices] (and the dragged one) moves on screen if the item
-  /// at [from] drops at gap [insert] (a pre-removal index, as in
-  /// `ReorderableListView`). Null for layouts whose items shift into each
-  /// other's cells along the list (lists).
+  /// For layouts that preview a reorder (masonry, grids): how far each item in
+  /// [indices] (and the dragged one) moves on screen if the item at [from]
+  /// drops at gap [insert] (a pre-removal index, as in `ReorderableListView`).
+  ///
+  /// Null for layouts whose items shift into each other's cells along the list
+  /// (lists).
   ///
   /// Items before the first place the move changes keep their places, and
   /// flow only depends on earlier items, so only the items from that place
@@ -356,9 +361,9 @@ final class MzSliverReorderPaint {
     };
   }
 
-  /// Whether a header, footer or section start lies in items
-  /// `[first, last]`: binary searches over the index's sorted tables, plus
-  /// a segment walk when loose footers may be present.
+  // Whether a header, footer or section start lies in items
+  // `[first, last]`: binary searches over the index's sorted tables, plus
+  // a segment walk when loose footers may be present.
   bool _spansWithin(int first, int last) {
     bool any(List<int> sorted) {
       final k = mzLowerBound(sorted, first);
@@ -376,8 +381,8 @@ final class MzSliverReorderPaint {
     return false;
   }
 
-  /// Reordered [MzSectionSpace] for a preview moving [from] to [dropAt],
-  /// covering sections that touch `[lo, last]`.
+  // Reordered [MzSectionSpace] for a preview moving [from] to [dropAt],
+  // covering sections that touch `[lo, last]`.
   MzSectionSpace _reorderedSpace(
     int from,
     int dropAt,
@@ -435,9 +440,10 @@ final class MzSliverReorderPaint {
     return MzSectionSpace.fromGaps(gaps);
   }
 
-  /// Returns item [index]'s **natural** global top-left: where layout
-  /// places it, without a drag's displacement or a layout transition's
-  /// slide. Used by the reorder controller's geometry cache.
+  /// Returns item [index]'s **natural** global top-left: where layout places
+  /// it, without a drag's displacement or a layout transition's slide.
+  ///
+  /// Used by the reorder controller's geometry cache.
   Offset? naturalGlobalTopLeftForItem(int index) {
     final child = sliver.itemChildren[index];
     if (child == null || child.parentData is! MzSliverParentData) return null;
@@ -465,15 +471,16 @@ final class MzSliverReorderPaint {
     return base - mzAxisOffset(sliver.constraints.axis, signed);
   }
 
-  /// Whether a drag in flight keeps [pd]'s child from painting: the hidden
-  /// source ([MzDragSourceMode.hidden]), or a ghost at zero opacity. Such a
-  /// child is not hit-tested either.
+  /// Returns whether a drag in flight keeps [pd]'s child from painting: the
+  /// hidden source ([MzDragSourceMode.hidden]), or a ghost at zero opacity.
+  ///
+  /// Such a child is not hit-tested either.
   bool hides(MzSliverParentData pd) =>
       (pd.itemIndex == dragSourceItem && dragSourceMode == .hidden) ||
       _opacityOf(pd.itemIndex) <= 0.0;
 
-  /// The opacity item [index] paints at: a companion's, a ghost source's,
-  /// else 1.
+  // The opacity item [index] paints at: a companion's, a ghost source's,
+  // else 1.
   double _opacityOf(int index) => isCompanion(index)
       ? companionOpacity
       : index == dragSourceItem && dragSourceMode == .ghost
@@ -481,8 +488,10 @@ final class MzSliverReorderPaint {
       : 1.0;
 
   /// Paints [child] at [offset] as the drag shows it: displaced by its own
-  /// layer, faded as a ghost, or both. False when the drag hides it
-  /// entirely ([hides]), so it is not painted at all.
+  /// layer, faded as a ghost, or both.
+  ///
+  /// False when the drag hides it entirely ([hides]), so it is not painted at
+  /// all.
   bool paintChild(
     PaintingContext context,
     RenderBox child,
@@ -519,8 +528,8 @@ final class MzSliverReorderPaint {
 
   final Paint _ghostBasePaint = Paint();
 
-  /// Paints a ghost (the source, or an item moving with it): [ghostBase]
-  /// under the child at [opacity].
+  // Paints a ghost (the source, or an item moving with it): [ghostBase]
+  // under the child at [opacity].
   void _paintGhost(
     PaintingContext context,
     Offset offset,
@@ -570,8 +579,8 @@ final class MzSliverReorderPaint {
   }
 }
 
-/// The items of [paint]'s list in a reordered sequence, for its reorder
-/// previews: [oldAt] gives the item shown at each place.
+// The items of [paint]'s list in a reordered sequence, for its reorder
+// previews: [oldAt] gives the item shown at each place.
 final class _ReorderedItems extends MzItemExtentSource {
   _ReorderedItems(this.paint, this.oldAt);
 

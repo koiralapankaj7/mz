@@ -27,7 +27,8 @@ const double kMzEdgeAutoScrollReach = 24;
 /// [onScrolled] and steps again while the drag is still past the edge.
 @internal
 class MzEdgeAutoScroller {
-  /// An auto scroller of [position] over [viewport].
+  /// Creates an [MzEdgeAutoScroller]: an auto scroller of [position] over
+  /// [viewport].
   MzEdgeAutoScroller({
     required this.position,
     required this.viewport,
@@ -42,7 +43,7 @@ class MzEdgeAutoScroller {
   /// null when it is not laid out.
   final Rect? Function() viewport;
 
-  /// Called after each step, as `EdgeDraggingAutoScroller`'s
+  /// Callback called after each step, as `EdgeDraggingAutoScroller`'s
   /// `onScrollViewScrolled`: the drag finds what is under it now.
   final VoidCallback? onScrolled;
 

@@ -1,3 +1,4 @@
+/// @docImport 'package:mz_table/src/footer/mz_table_footer.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
@@ -11,50 +12,63 @@ import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
-/// An aggregate of the selected cell range in an [MzTableStatusBar], as
-/// the app computed it ([MzRangeAggregates]).
+/// Summary statistic displayed for the selected cell range in an
+/// [MzTableStatusBar].
+///
+/// Computed by the application in [MzRangeAggregates] and formatted with
+/// [MzTableLocalizations.rangeAggregate].
 enum MzRangeAggregate {
-  /// Number of numeric cells.
+  /// Number of numeric cells in the range.
   count,
 
-  /// Their sum.
+  /// Sum of numeric values in the range.
   sum,
 
-  /// Their mean.
+  /// Arithmetic mean of numeric values in the range.
   average,
 
-  /// The smallest.
+  /// Minimum numeric value in the range.
   min,
 
-  /// The largest.
+  /// Maximum numeric value in the range.
   max,
 }
 
-/// The aggregates of [range] (clamped to the table's rows), by name: the
-/// app reads its own values for the cells; the table never reduces them.
+/// Signature for callbacks that compute summary statistics for an active cell
+/// [range] (clamped to [MzTableDelegate.rowCount]).
+///
+/// The table never aggregates domain data directly; the application reads its
+/// own values for [range] and returns the desired [MzRangeAggregate] map.
 typedef MzRangeAggregates = Map<MzRangeAggregate, num> Function(
   MzCellRange range,
 );
 
-/// One part of an [MzTableStatusBar].
+/// An item displayed inside an [MzTableStatusBar].
 sealed class MzStatusItem {
+  /// Creates an [MzStatusItem] for const subclasses.
   const MzStatusItem();
 
-  /// The number of rows.
+  /// Creates an [MzStatusItem] displaying the total row count.
   const factory MzStatusItem.rowCount() = _MzRowCountItem;
 
-  /// The number of selected rows; hidden while none is.
+  /// Creates an [MzStatusItem] displaying the selected row count.
+  ///
+  /// Hidden when [MzTableStatusBar.selectedRowCount] is `null` or `0`.
   const factory MzStatusItem.selectedCount() = _MzSelectedCountItem;
 
-  /// The [aggregates] the app computes for the active cell range, each
-  /// value shown by [format] (a count as a whole number); hidden without
-  /// a range or values.
+  /// Creates an [MzStatusItem] displaying statistics computed by [aggregates]
+  /// for the active cell range.
+  ///
+  /// Finite [MzRangeAggregate.count] values are formatted as whole numbers via
+  /// [MzTableLocalizations.formatCount]; all other values use [format] (falling
+  /// back to [MzColumn.defaultFormat]). Hidden when there is no active range or
+  /// [aggregates] returns an empty map.
   const factory MzStatusItem.range({
     required MzRangeAggregates aggregates,
     String Function(num value)? format,
   }) = _MzRangeItem;
 
-  /// Any widget, rebuilt with the bar.
+  /// Creates an [MzStatusItem] displaying a custom widget built by [builder].
   const factory MzStatusItem.custom(WidgetBuilder builder) = _MzCustomItem;
 }
 
@@ -77,17 +91,36 @@ final class _MzCustomItem extends MzStatusItem {
   final WidgetBuilder builder;
 }
 
-/// A status bar for a table: row counts, the selection and the app's
-/// aggregates of the selected cell range ([MzStatusItem.range]), updated
-/// as the range changes.
+/// Summary bar displaying row counts, selection counts, and live cell-range
+/// aggregates for an [MzTable] or [MzSliverTable].
 ///
-/// A plain widget placed under (or over) a table, as a `DataTable`'s
-/// footer is the app's: it listens to the [controller]'s range with a
-/// [ListenableBuilder], and reads the [delegate]'s item row count
-/// ([MzTableDelegate.itemRowCount], else its `rowCount`). Its words are
-/// [MzTableLocalizations]'.
+/// Placed outside the table (typically directly below or above it), this widget
+/// subscribes to [MzTableController.range] with a [ListenableBuilder] and
+/// resolves its row count from [totalRows], falling back to
+/// [MzTableDelegate.itemRowCount] and then [MzTableDelegate.rowCount]. All
+/// labels are localized through [MzTableLocalizations].
+///
+/// ```dart
+/// MzTableStatusBar(
+///   controller: controller,
+///   delegate: delegate,
+///   selectedRowCount: selectedKeys.length,
+///   items: [
+///     const MzStatusItem.rowCount(),
+///     const MzStatusItem.selectedCount(),
+///     MzStatusItem.range(
+///       aggregates: (range) => computeRangeStats(range),
+///     ),
+///   ],
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzStatusItem], which defines the items rendered in [items].
+///  * [MzTableFooter], which pins a column-aligned footer row inside the table.
 class MzTableStatusBar extends StatelessWidget {
-  /// A status bar over [delegate]'s rows and [controller]'s range.
+  /// Creates an [MzTableStatusBar] tracking [delegate] and [controller].
   const MzTableStatusBar({
     required this.controller,
     required this.delegate,
@@ -97,21 +130,29 @@ class MzTableStatusBar extends StatelessWidget {
     this.selectedRowCount,
   });
 
-  /// The table's controller (its cell range).
+  /// The table controller whose [MzTableController.range] drives
+  /// [MzStatusItem.range] updates.
   final MzTableController controller;
 
-  /// The table's rows, as the table shows them.
+  /// The table delegate providing [MzTableDelegate.rowCount] and
+  /// [MzTableDelegate.itemRowCount].
   final MzTableDelegate delegate;
 
-  /// Rows in the whole source when [delegate] holds only some of them (one
-  /// page of a paged source). The delegate's item rows when null.
+  /// The total number of rows in the underlying dataset when [delegate]
+  /// represents a single page or subset.
+  ///
+  /// When `null`, falls back to [MzTableDelegate.itemRowCount] and then
+  /// [MzTableDelegate.rowCount].
   final int? totalRows;
 
-  /// What the bar shows, in order.
+  /// The ordered list of [MzStatusItem] elements rendered in the bar.
+  ///
+  /// Defaults to `[MzStatusItem.rowCount(), MzStatusItem.selectedCount()]`.
   final List<MzStatusItem> items;
 
-  /// The number of rows the app selected; no selected count shows when
-  /// null or 0.
+  /// The number of currently selected rows in the application.
+  ///
+  /// When `null` or `0`, [MzStatusItem.selectedCount] is omitted.
   final int? selectedRowCount;
 
   @override

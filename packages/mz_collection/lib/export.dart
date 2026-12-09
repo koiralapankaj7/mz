@@ -1,9 +1,23 @@
-/// Export writers: a grid of cells ([ExportGrid]) as CSV, TSV, HTML or an
-/// Excel workbook (`.xlsx`).
+/// Formula-safe tabular export writers for CSV, TSV, HTML, and Excel
+/// (`.xlsx`) workbooks.
 ///
-/// Pure Dart with no dependency on the collection controller. The writers
-/// know nothing of tables: the view builds the grid (which columns, their
-/// titles and texts, group and total rows).
+/// Pure Dart with no dependency on the collection controller. Callers assemble
+/// an [ExportGrid] of [ExportCell] values and write it with
+/// [ExportGrid.toCsv], [ExportGrid.toTsv], [ExportGrid.toHtml], or
+/// [ExportGrid.toXlsx].
+///
+/// ```dart
+/// import 'package:mz_collection/export.dart';
+///
+/// const grid = ExportGrid(
+///   header: ['Order', 'Amount'],
+///   rows: [
+///     [ExportCell('SO-100'), ExportCell('250', 250)],
+///   ],
+/// );
+/// final csv = grid.toCsv();
+/// final xlsxBytes = grid.toXlsx();
+/// ```
 library;
 
 import 'dart:convert' show HtmlEscape, utf8;

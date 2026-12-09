@@ -1,6 +1,9 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
+/// @docImport '../../pagination.dart';
+library;
+
 import 'dart:collection';
 import 'dart:typed_data';
 
@@ -19,10 +22,10 @@ sealed class ProjectionChange {
   const ProjectionChange();
 }
 
-/// Every position may have changed; re-read the whole projection.
+/// Every position may have changed and readers should re-read the projection.
 @immutable
 final class ProjectionReset extends ProjectionChange {
-  /// Creates a reset.
+  /// Creates a [ProjectionReset].
   const ProjectionReset();
 
   @override
@@ -38,7 +41,7 @@ final class ProjectionReset extends ProjectionChange {
 /// [count] positions were inserted at [index]; later positions moved down.
 @immutable
 final class ProjectionInsert extends ProjectionChange {
-  /// Creates an insertion.
+  /// Creates a [ProjectionInsert] for [count] positions starting at [index].
   const ProjectionInsert(this.index, this.count);
 
   /// First inserted position.
@@ -61,7 +64,7 @@ final class ProjectionInsert extends ProjectionChange {
 /// [count] positions were removed at [index]; later positions moved up.
 @immutable
 final class ProjectionRemove extends ProjectionChange {
-  /// Creates a removal.
+  /// Creates a [ProjectionRemove] for [count] positions starting at [index].
   const ProjectionRemove(this.index, this.count);
 
   /// First removed position (in the positions before the removal).
@@ -85,7 +88,7 @@ final class ProjectionRemove extends ProjectionChange {
 /// keys); no position moved.
 @immutable
 final class ProjectionUpdate extends ProjectionChange {
-  /// Creates an update.
+  /// Creates a [ProjectionUpdate] for [count] positions starting at [index].
   const ProjectionUpdate(this.index, this.count);
 
   /// First updated position.
@@ -105,8 +108,8 @@ final class ProjectionUpdate extends ProjectionChange {
   String toString() => 'ProjectionUpdate($index, $count)';
 }
 
-/// One run of positions: a section header (count 1), a run of a node's
-/// items, or (in an item tree) one branch item whose children are [branch].
+// One run of positions: a section header (count 1), a run of a node's
+// items, or (in an item tree) one branch item whose children are [branch].
 final class _Range<T> {
   _Range({
     required this.node,
@@ -128,27 +131,27 @@ final class _Range<T> {
   int count;
   final bool header;
 
-  /// Index in [node] of the run's first item (unfiltered runs); shifts
-  /// when an item tree edit inserts or removes an earlier sibling.
+  // Index in [node] of the run's first item (unfiltered runs); shifts
+  // when an item tree edit inserts or removes an earlier sibling.
   int offset;
 
-  /// The child node of a tree branch row.
+  // The child node of a tree branch row.
   final Node<T>? branch;
 
-  /// A load-more row at the end of [node]'s section.
+  // A load-more row at the end of [node]'s section.
   final bool more;
 
-  /// In a grouped tree ([CollectionController.isGroupedTree]), the tree
-  /// depth of the run's rows in their section (0 for the section's
-  /// roots); -1 elsewhere.
+  // In a grouped tree ([CollectionController.isGroupedTree]), the tree
+  // depth of the run's rows in their section (0 for the section's
+  // roots); -1 elsewhere.
   final int tree;
 
-  /// In a grouped tree, whether the run's one row has children in its
-  /// section, and whether they show.
+  // In a grouped tree, whether the run's one row has children in its
+  // section, and whether they show.
   final bool treeBranch;
   final bool treeOpen;
 
-  /// The node whose expansion this run shows, if any.
+  // The node whose expansion this run shows, if any.
   Node<T>? get expandable => header ? node : branch;
 }
 
@@ -240,7 +243,7 @@ final class GroupInfo<T> {
   /// Whether the section is collapsed ([Node.isCollapsed]).
   bool get isCollapsed => node.isCollapsed;
 
-  /// The grouping option that made this section, or null for sections the
+  /// The grouping option that made this section, or `null` for sections the
   /// option does not describe.
   GroupOption<T, dynamic>? get option => switch (node.extra) {
     final GroupOption<T, dynamic> option => option,
@@ -262,22 +265,36 @@ final class GroupInfo<T> {
   }
 }
 
-/// Indexed visible group/tree presentation using direct T values and ranges.
+/// Indexed visible projection over a [CollectionController]'s flat, grouped,
+/// or hierarchical tree structure using direct domain objects `T`.
 ///
-/// No per-item wrapper is stored or required by the canonical API. Positions
-/// map to runs (a section header, or a section's items) by a binary search
-/// over the runs' starts (O(log runs); O(1) for reads near the previous
-/// one, as a renderer makes), so a single item change costs O(runs), not
-/// O(items). Filtered runs keep integer positions separately. Collapsing
-/// or expanding one section splices only that section's runs and reports
-/// the edit in [changes]. Stable-key lookup
-/// indexes direct objects lazily once per section on demand. Requested-key
-/// and section indices together remain bounded by twice the visible
-/// item-reference count per revision. A single item change patches the
-/// positions in place (one [ProjectionInsert], [ProjectionRemove] or
-/// [ProjectionUpdate]).
+/// Maps flat slot indices to compact section/item runs via binary search in
+/// O(log runs) (and O(1) for sequential reads typical of virtualized lists),
+/// splicing individual collapse/expand changes and in-place item mutations
+/// without copying domain objects. Calling [dispose] detaches listeners from
+/// [controller] and [aggregations].
+///
+/// ```dart
+/// final projection = CollectionProjection<Task>(controller: controller);
+/// for (var i = 0; i < projection.totalSlots; i++) {
+///   final item = projection.getItem(i);
+///   // Render header or item...
+/// }
+/// projection.dispose();
+/// ```
+///
+/// See also:
+///
+/// * [CollectionController], which owns the items and query managers.
+/// * [GroupInfo], which [headerAt] returns for section header slots.
+/// * [TreeRowInfo], which [treeAt] returns for item-tree slots.
 class CollectionProjection<T> with ChangeListenable {
-  /// Observes a caller-owned controller and optional aggregation definitions.
+  /// Creates a [CollectionProjection] observing [controller] and optional
+  /// [aggregations].
+  ///
+  /// [loadMore] defaults to `false`; when `true`, expanded sections with
+  /// pagination hints append a [ProjectionSlotKind.loadMore] slot. Calling
+  /// [dispose] stops observing [controller] and [aggregations].
   CollectionProjection({
     required this.controller,
     this.aggregations,
@@ -295,8 +312,10 @@ class CollectionProjection<T> with ChangeListenable {
   final CollectionController<T> controller;
 
   /// Whether expanded sections (group headers and tree branches) that may
-  /// load more children (`PaginationState.hasHint`, not exhausted) end with
-  /// a load-more row ([loadMoreAt]) for a per-section pagination trigger.
+  /// load more children ([PaginationState.hasHint], not exhausted) end with a
+  /// load-more row ([loadMoreAt]) for a per-section pagination trigger.
+  ///
+  /// Defaults to `false`.
   final bool loadMore;
 
   bool _wantsMore(Node<T> node) {
@@ -308,12 +327,12 @@ class CollectionProjection<T> with ChangeListenable {
   /// Caller-owned independent aggregation definitions.
   final AggregationManager<T>? aggregations;
 
-  /// The controller's change serial this projection handled last.
+  // The controller's change serial this projection handled last.
   int _handledSerial = -1;
 
-  /// Whether the controller is reporting changes this projection has not
-  /// handled yet, or holds them in a batch ([CollectionController.batch])
-  /// that will report them: a [rebuild] asked for meanwhile waits for them.
+  // Whether the controller is reporting changes this projection has not
+  // handled yet, or holds them in a batch ([CollectionController.batch])
+  // that will report them: a [rebuild] asked for meanwhile waits for them.
   bool get _midDispatch =>
       controller.hasPendingChanges ||
       controller.changes.isNotEmpty &&
@@ -321,17 +340,17 @@ class CollectionProjection<T> with ChangeListenable {
 
   final _ranges = <_Range<T>>[];
 
-  /// The run [_rangeIndex] found last (reads are mostly sequential).
+  // The run [_rangeIndex] found last (reads are mostly sequential).
   int _lastRun = 0;
   List<ProjectionChange> _changes = const [ProjectionReset()];
 
-  /// The sections and branches with a visible header, by identity: ids
-  /// can repeat (a section keyed `'root'`, a key with a `/`).
+  // The sections and branches with a visible header, by identity: ids
+  // can repeat (a section keyed `'root'`, a key with a `/`).
   final _nodes = Set<Node<T>>.identity();
   final _keyIndices = <String, int>{};
   final _sectionKeyIndices = <Node<T>, Map<String, int>>{};
 
-  /// Item index within its section by key (for [indexOfKey]).
+  // Item index within its section by key (for [indexOfKey]).
   final _sectionLocals = <Node<T>, Map<String, int>>{};
   bool _keyIndicesReady = false;
   bool _closed = false;
@@ -339,8 +358,8 @@ class CollectionProjection<T> with ChangeListenable {
   int _version = 0;
   int _layoutVersion = 0;
 
-  /// Visible positions; none once the controller is disposed (its sections
-  /// are gone, so the indexes are released on first read).
+  // Visible positions; none once the controller is disposed (its sections
+  // are gone, so the indexes are released on first read).
   int get _length {
     _follow();
     if (controller.isDisposed && !_closed && _ranges.isNotEmpty) {
@@ -388,11 +407,12 @@ class CollectionProjection<T> with ChangeListenable {
     return _layoutVersion;
   }
 
-  /// How the visible positions changed for the latest notification: a
-  /// [ProjectionReset] after a rebuild, or [ProjectionInsert] /
-  /// [ProjectionRemove] edits (in order) after collapsing or expanding one
-  /// section, and [ProjectionUpdate] when items changed in place. Renderers
-  /// apply these instead of re-indexing everything.
+  /// List of [ProjectionChange] entries describing how visible positions
+  /// changed in the latest notification.
+  ///
+  /// Contains a [ProjectionReset] after a full rebuild, or ordered
+  /// [ProjectionInsert], [ProjectionRemove], and [ProjectionUpdate] edits
+  /// after incremental patches so renderers can update without re-indexing.
   List<ProjectionChange> get changes {
     _length;
     return _changes;
@@ -466,13 +486,14 @@ class CollectionProjection<T> with ChangeListenable {
     return ProjectionSlotKind.item;
   }
 
-  /// Whether an indexed position is a structural header.
+  /// Returns whether visible position [index] is a structural group header.
   bool isHeader(int index) {
     final range = _rangeIndex(index);
     return range >= 0 && _ranges[range].header;
   }
 
-  /// Direct object at a visible position, or null for header/out of bounds.
+  /// Returns the direct domain object at visible position [index], or `null`
+  /// for headers, load-more rows, or out-of-bounds indices.
   T? getItem(int index) {
     final rangeIndex = _rangeIndex(index);
     if (rangeIndex < 0) return null;
@@ -481,8 +502,8 @@ class CollectionProjection<T> with ChangeListenable {
     return range.node.at(range.offset + index - range.start);
   }
 
-  /// The id of the section ([Node.id]) whose load-more row is at [index]
-  /// (see [loadMore]), or null.
+  /// Returns the section ID ([Node.id]) whose load-more trigger sits at
+  /// [index], or `null` if [index] is not a load-more slot.
   String? loadMoreAt(int index) {
     final rangeIndex = _rangeIndex(index);
     if (rangeIndex < 0) return null;
@@ -490,9 +511,11 @@ class CollectionProjection<T> with ChangeListenable {
     return range.more ? range.node.id : null;
   }
 
-  /// Id of the innermost visible section header enclosing [index] (for a
-  /// header, its parent section), or null at top level, in item trees and
-  /// out of bounds. Renderers pin headers along this chain.
+  /// Returns the ID of the innermost visible section header enclosing [index],
+  /// or `null` at top level, in item trees, or out of bounds.
+  ///
+  /// For a header slot, returns its parent section's ID so renderers can pin
+  /// nested header chains.
   String? sectionAt(int index) {
     final rangeIndex = _rangeIndex(index);
     return rangeIndex < 0 ? null : _sectionOf(_ranges[rangeIndex]);
@@ -541,8 +564,8 @@ class CollectionProjection<T> with ChangeListenable {
     return _headerEnds![section] ?? -1;
   }
 
-  /// The position and exclusive end of each visible header by section, for
-  /// the [layoutVersion] it was read at.
+  // The position and exclusive end of each visible header by section, for
+  // the [layoutVersion] it was read at.
   Map<Node<T>, int>? _headerStarts;
   Map<Node<T>, int>? _headerEnds;
   int _headerStartsVersion = -1;
@@ -572,10 +595,10 @@ class CollectionProjection<T> with ChangeListenable {
     _headerStartsVersion = _layoutVersion;
   }
 
-  /// Calls [visit] for each run of consecutive positions sharing a kind and
-  /// an enclosing section ([sectionAt]), in order: its `start` and `count`,
-  /// whether it is a structural header (one position), and the section id.
-  /// Lets renderers index positions per run instead of per position.
+  /// Calls [visit] for each run of consecutive positions sharing a kind and an
+  /// enclosing section ([sectionAt]) in slot order.
+  ///
+  /// Lets renderers index positions per run rather than iterating slot by slot.
   void forEachRun(
     void Function(
       int start,
@@ -638,9 +661,9 @@ class CollectionProjection<T> with ChangeListenable {
     return indexOfKey(id);
   }
 
-  /// Header and page-trigger positions by slot id, and the item run of
-  /// each section by section id ([_itemRuns]); null until read after a
-  /// change of the runs.
+  // Header and page-trigger positions by slot id, and the item run of
+  // each section by section id ([_itemRuns]); null until read after a
+  // change of the runs.
   Map<String, int>? _runSlotIds;
   final _itemRuns = <String, _Range<T>>{};
 
@@ -661,8 +684,8 @@ class CollectionProjection<T> with ChangeListenable {
     return _runSlotIds = ids;
   }
 
-  /// The position of the item whose prefixed slot id is [id] (its key
-  /// after [split]) in [range], or -1.
+  // The position of the item whose prefixed slot id is [id] (its key
+  // after [split]) in [range], or -1.
   int _indexInRun(_Range<T>? range, String id, int split) {
     if (range == null) return -1;
     final key = id.substring(split + 1);
@@ -673,9 +696,9 @@ class CollectionProjection<T> with ChangeListenable {
     return indices[key] ?? -1;
   }
 
-  /// The position of each item of [range]'s node, by key: the items of
-  /// [range], or in a grouped tree (a section shows its items in several
-  /// runs, in tree order) the items of all of the node's runs.
+  // The position of each item of [range]'s node, by key: the items of
+  // [range], or in a grouped tree (a section shows its items in several
+  // runs, in tree order) the items of all of the node's runs.
   Map<String, int> _keyPositionsOf(_Range<T> range, int revision) {
     final runs = controller.structureIsGroupedTree
         ? [
@@ -727,14 +750,13 @@ class CollectionProjection<T> with ChangeListenable {
     return key;
   }
 
-  /// Whether the structure shown is grouped: its positions hold section
-  /// headers, read from the structure this projection shows (its sections),
-  /// not from the group manager. While a sliced rebuild runs
-  /// ([CollectionController.isRebuilding]) the manager already holds the
-  /// grouping the structure takes when it ends, and the positions are still
-  /// the structure's: readers that tell headers from items ask this.
+  /// Whether the structure currently projected is grouped with structural
+  /// section headers.
   ///
-  /// False in item trees and for a grouping with no sections (no items).
+  /// Read from the active projected structure rather than the group manager so
+  /// readers stay consistent while a sliced rebuild
+  /// ([CollectionController.isRebuilding]) is in flight. `false` in item trees
+  /// and when grouping produces no sections.
   bool get isGrouped {
     _length;
     return _grouped;
@@ -744,23 +766,25 @@ class CollectionProjection<T> with ChangeListenable {
 
   bool get _multiValueSections => _multiValue;
 
-  /// Whether the structure shown groups by a multi-value option at some
-  /// level ([GroupOption.multi]): an item may show at several positions,
-  /// each with its own [slotIdAt] (its section's id and its key). Read
-  /// from the structure this projection shows, like [isGrouped].
+  /// Whether the projected structure groups by a multi-value option at any
+  /// level ([GroupOption.multi]).
+  ///
+  /// When `true`, one item can appear at multiple positions with distinct
+  /// [slotIdAt] values. Read from the active projected structure like
+  /// [isGrouped].
   bool get hasMultiValueSections {
     _length;
     return _multiValue;
   }
 
-  /// Whether a level of the structure shown groups by a multi-value option
-  /// (an item may show in several sections), as [_readShape] read it.
+  // Whether a level of the structure shown groups by a multi-value option
+  // (an item may show in several sections), as [_readShape] read it.
   bool _multiValue = false;
 
-  /// Reads [isGrouped] and [_multiValueSections] from the structure this
-  /// projection shows now ([CollectionController.hasMultiValueSections]).
-  /// O(1). Called whenever the
-  /// projection takes a change of the structure.
+  // Reads [isGrouped] and [_multiValueSections] from the structure this
+  // projection shows now ([CollectionController.hasMultiValueSections]).
+  // O(1). Called whenever the
+  // projection takes a change of the structure.
   void _readShape() {
     _grouped =
         !controller.structureIsTree &&
@@ -769,7 +793,7 @@ class CollectionProjection<T> with ChangeListenable {
     _multiValue = _grouped && controller.hasMultiValueSections;
   }
 
-  /// Tree information for the row at [index] of an item tree, or null for
+  /// Tree information for the row at [index] of an item tree, or `null` for
   /// out of bounds, structural headers and collections that are not trees.
   TreeRowInfo? treeAt(int index) {
     if (controller.structureIsGroupedTree) {
@@ -798,9 +822,9 @@ class CollectionProjection<T> with ChangeListenable {
   // ---------------------------------------------------------------------------
   // Item ordinals (rows without headers)
 
-  /// Per item run (a run of items or a tree row, not a header or load-more
-  /// row) in position order: its first position, the ordinal of its first
-  /// item and its run index. Read again after a change, on first use.
+  // Per item run (a run of items or a tree row, not a header or load-more
+  // row) in position order: its first position, the ordinal of its first
+  // item and its run index. Read again after a change, on first use.
   Int32List _ordinalSlots = Int32List(0);
   Int32List _ordinalStarts = Int32List(0);
   Int32List _runOrdinals = Int32List(0);
@@ -857,9 +881,10 @@ class CollectionProjection<T> with ChangeListenable {
     return _runOrdinals[run] + slot - range.start;
   }
 
-  /// The position of the item with ordinal [ordinal] (see [itemOrdinalAt]),
-  /// or -1 when out of bounds. O(log runs) after the first call since the
-  /// last change.
+  /// Returns the visible slot index of the item at [ordinal] (inverse of
+  /// [itemOrdinalAt]), or `-1` when out of bounds.
+  ///
+  /// Runs in O(log runs) after the first call since the last change.
   int slotOfItemOrdinal(int ordinal) {
     if (ordinal < 0 || _length == 0) return -1;
     _readOrdinals();
@@ -884,9 +909,11 @@ class CollectionProjection<T> with ChangeListenable {
     return range < 0 ? -1 : _ranges[range].depth;
   }
 
-  /// The id of the section ([Node.id]) whose header is at [index], or null
-  /// when [index] is not a header. Unlike [headerAt], counts nothing: O(1)
-  /// for sequential reads.
+  /// Returns the section ID ([Node.id]) whose header is at [index], or `null`
+  /// when [index] is not a header.
+  ///
+  /// Unlike [headerAt], avoids counting descendants and runs in O(1) for
+  /// sequential reads.
   String? headerIdAt(int index) {
     final rangeIndex = _rangeIndex(index);
     if (rangeIndex < 0) return null;
@@ -894,7 +921,7 @@ class CollectionProjection<T> with ChangeListenable {
     return range.header ? range.node.id : null;
   }
 
-  /// Structural section metadata at a header, otherwise null.
+  /// Structural section metadata at a header, otherwise `null`.
   GroupInfo<T>? headerAt(int index) {
     final rangeIndex = _rangeIndex(index);
     if (rangeIndex < 0) return null;
@@ -928,11 +955,11 @@ class CollectionProjection<T> with ChangeListenable {
     return _aggregatesOf(info.node);
   }
 
-  /// Aggregates over every item the structure holds (the filtered
-  /// [CollectionController.items]), each item once as in [aggregatesAt]:
-  /// the totals of a summary row. Null without [aggregations].
+  /// Aggregates over every filtered item held by [controller], or `null` when
+  /// [aggregations] is `null` or empty.
   ///
-  /// Kept as items change, like the aggregates of a section.
+  /// Each unique item is counted once as in [aggregatesAt] and updated
+  /// incrementally as items change.
   AggregateResult? get totalAggregates {
     _follow();
     if (_closed || controller.isDisposed) return null;
@@ -940,11 +967,11 @@ class CollectionProjection<T> with ChangeListenable {
     return _aggregatesOf(controller.root);
   }
 
-  /// The aggregates read since their section last needed a pass, kept as
-  /// its items change, by section.
+  // The aggregates read since their section last needed a pass, kept as
+  // its items change, by section.
   final _tallies = Map<Node<T>, AggregateTally<T>>.identity();
 
-  /// The [AggregationManager.version] the kept aggregates are of.
+  // The [AggregationManager.version] the kept aggregates are of.
   int? _aggregationsSeen;
 
   AggregateResult _aggregatesOf(Node<T> node) {
@@ -971,7 +998,7 @@ class CollectionProjection<T> with ChangeListenable {
     return tally.result(items);
   }
 
-  /// Brings the read aggregates in step with the controller's [changes].
+  // Brings the read aggregates in step with the controller's [changes].
   void _followTallies(List<CollectionChange> changes) {
     if (_tallies.isEmpty) return;
     if (_multiValueSections) {
@@ -1020,16 +1047,16 @@ class CollectionProjection<T> with ChangeListenable {
     }
   }
 
-  /// Drops cached tallies for [section] and its ancestors so they recompute
-  /// fresh on the next read (needed after an in-place mutation of a mutable
-  /// object where `previous` and `item` are the same instance).
+  // Drops cached tallies for [section] and its ancestors so they recompute
+  // fresh on the next read (needed after an in-place mutation of a mutable
+  // object where `previous` and `item` are the same instance).
   void _invalidateTallies(Node<T> section) {
     for (Node<T>? node = section; node != null; node = node.parent) {
       _tallies.remove(node);
     }
   }
 
-  /// Applies [change] to the tallies of [section] and the sections above.
+  // Applies [change] to the tallies of [section] and the sections above.
   void _eachTally(
     Node<T> section,
     void Function(AggregateTally<T> tally) change,
@@ -1088,9 +1115,9 @@ class CollectionProjection<T> with ChangeListenable {
     return _keyIndices[key] ?? -1;
   }
 
-  /// Position of [key] found through its section (O(section size)), -1
-  /// when it is not visible, or null when the controller cannot say which
-  /// section holds it.
+  // Position of [key] found through its section (O(section size)), -1
+  // when it is not visible, or null when the controller cannot say which
+  // section holds it.
   int? _indexInSection(String key) {
     if (_multiValueSections) return null;
     final item = controller[key];
@@ -1149,8 +1176,8 @@ class CollectionProjection<T> with ChangeListenable {
     return -1;
   }
 
-  /// Whether the first shown item is stored under the key `keyOf` gives
-  /// it now: one key read that observes an unannounced identity change.
+  // Whether the first shown item is stored under the key `keyOf` gives
+  // it now: one key read that observes an unannounced identity change.
   bool _identitiesHold() {
     for (final range in _ranges) {
       if (range.header || range.more || range.count == 0) continue;
@@ -1169,16 +1196,16 @@ class CollectionProjection<T> with ChangeListenable {
   }
 
   /// Next visible object, skipping structural headers and load-more rows;
-  /// null when there is none (or when it is a nullable [T]'s null item).
+  /// `null` when there is none (or when it is a nullable [T]'s `null` item).
   T? nextItemAfter(int index) => _itemAt(_itemSlotFrom(index + 1, 1));
 
   /// Previous visible object, skipping structural headers and load-more
-  /// rows; null when there is none (or when it is a nullable [T]'s null
+  /// rows; `null` when there is none (or when it is a nullable [T]'s `null`
   /// item).
   T? prevItemBefore(int index) => _itemAt(_itemSlotFrom(index - 1, -1));
 
-  /// Nearest visible neighbor, preferring the following object; null when
-  /// there is none (or when it is a nullable [T]'s null item).
+  /// Nearest visible neighbor, preferring the following object; `null` when
+  /// there is none (or when it is a nullable [T]'s `null` item).
   T? adjacentItem(String key) {
     final index = indexOfKey(key);
     if (index < 0) return null;
@@ -1186,8 +1213,8 @@ class CollectionProjection<T> with ChangeListenable {
     return _itemAt(next >= 0 ? next : _itemSlotFrom(index - 1, -1));
   }
 
-  /// The first item slot from [index] on in direction [step] (1 or -1),
-  /// or -1. Reads slots, not items: a nullable [T]'s null item is an item.
+  // The first item slot from [index] on in direction [step] (1 or -1),
+  // or -1. Reads slots, not items: a nullable [T]'s null item is an item.
   int _itemSlotFrom(int index, int step) {
     for (var i = index; i >= 0 && i < _length; i += step) {
       final range = _rangeIndex(i);
@@ -1227,8 +1254,8 @@ class CollectionProjection<T> with ChangeListenable {
     controller.setExpanded(groupId, expanded: !value);
   }
 
-  /// Announces expansion changes made to the controller's sections through
-  /// the controller, so every projection and listener re-reads them.
+  // Announces expansion changes made to the controller's sections through
+  // the controller, so every projection and listener re-reads them.
   void _expansionChanged() {
     if (controller.isDisposed) return;
     controller.restoreState(
@@ -1236,8 +1263,8 @@ class CollectionProjection<T> with ChangeListenable {
     );
   }
 
-  /// Splices [node]'s descendants out (collapsed) or in (expanded) to match
-  /// its current state; returns the position edits.
+  // Splices [node]'s descendants out (collapsed) or in (expanded) to match
+  // its current state; returns the position edits.
   List<ProjectionChange> _applyExpansion(Node<T> node) {
     final header = _headerRange(node);
     if (header < 0) {
@@ -1271,7 +1298,7 @@ class CollectionProjection<T> with ChangeListenable {
     return _splice(first, first, runs);
   }
 
-  /// Run index of [node]'s header, or -1 when it is not visible.
+  // Run index of [node]'s header, or -1 when it is not visible.
   int _headerRange(Node<T> node) {
     if (!_nodes.contains(node)) return -1;
     // O(runs), not items.
@@ -1281,8 +1308,8 @@ class CollectionProjection<T> with ChangeListenable {
     return -1;
   }
 
-  /// Replaces runs [first]..[end] with [runs] and shifts later positions;
-  /// returns the position edits.
+  // Replaces runs [first]..[end] with [runs] and shifts later positions;
+  // returns the position edits.
   List<ProjectionChange> _splice(int first, int end, List<_Range<T>> runs) {
     final at = first < _ranges.length ? _ranges[first].start : _length;
     var removed = 0;
@@ -1316,8 +1343,8 @@ class CollectionProjection<T> with ChangeListenable {
     ];
   }
 
-  /// Grows (+1) or shrinks (-1) item run [run] at position [at] and shifts
-  /// later positions. O(runs).
+  // Grows (+1) or shrinks (-1) item run [run] at position [at] and shifts
+  // later positions. O(runs).
   void _resizeRun(int run, int at, int delta) {
     assert(at >= _ranges[run].start, 'position $at before run $run');
     _ranges[run].count += delta;
@@ -1327,9 +1354,9 @@ class CollectionProjection<T> with ChangeListenable {
     _count = _length + delta;
   }
 
-  /// The run of [node]'s own items when they are visible; -2 when
-  /// [node]'s items are hidden; -1 when the run cannot be patched (also
-  /// when [node] shows no items of its own: its load-more row is not one).
+  // The run of [node]'s own items when they are visible; -2 when
+  // [node]'s items are hidden; -1 when the run cannot be patched (also
+  // when [node] shows no items of its own: its load-more row is not one).
   int _itemRun(Node<T> node) {
     if (node.hasParent && (!_nodes.contains(node) || node.isCollapsed)) {
       return -2;
@@ -1346,7 +1373,7 @@ class CollectionProjection<T> with ChangeListenable {
     return -1;
   }
 
-  /// Applies [changes] from the controller in place; null to rebuild.
+  // Applies [changes] from the controller in place; null to rebuild.
   List<ProjectionChange>? _applyControllerChanges(
     List<CollectionChange> changes,
   ) {
@@ -1494,9 +1521,9 @@ class CollectionProjection<T> with ChangeListenable {
   static bool _keepsKeys(CollectionChange change) =>
       change is CollectionItemUpdated;
 
-  /// Moves the rows of section [node] (its header and everything under it)
-  /// from child [from] to child [to] of its parent's rows, as the
-  /// controller moved it; null when the rows do not match (rebuild).
+  // Moves the rows of section [node] (its header and everything under it)
+  // from child [from] to child [to] of its parent's rows, as the
+  // controller moved it; null when the rows do not match (rebuild).
   List<ProjectionChange>? _moveSection(Node<T> node, int from, int to) {
     final parent = node.parent;
     if (parent == null) return null;
@@ -1548,15 +1575,15 @@ class CollectionProjection<T> with ChangeListenable {
     ];
   }
 
-  /// The runs of each node's own items (a section's item run; a tree
-  /// node's leaf runs and branch rows), as indexes into [_ranges] in item
-  /// order; built on the first tree update or keyed lookup after the runs
-  /// were replaced, so that it finds its row without a pass over every
-  /// run. Resizing a run keeps it.
+  // The runs of each node's own items (a section's item run; a tree
+  // node's leaf runs and branch rows), as indexes into [_ranges] in item
+  // order; built on the first tree update or keyed lookup after the runs
+  // were replaced, so that it finds its row without a pass over every
+  // run. Resizing a run keeps it.
   Map<Node<T>, List<int>>? _treeRuns;
 
-  /// The position of item [index] of node [node], or -1 when it is not
-  /// shown (in a collapsed section or branch). O(log runs of [node]).
+  // The position of item [index] of node [node], or -1 when it is not
+  // shown (in a collapsed section or branch). O(log runs of [node]).
   int _treePosition(Node<T> node, int index) {
     final runs = _treeRuns ??= _indexTreeRuns();
     final own = runs[node];
@@ -1597,10 +1624,10 @@ class CollectionProjection<T> with ChangeListenable {
     return runs;
   }
 
-  /// Splices one leaf item inserted ([delta] 1) at, or removed (-1) from,
-  /// index [index] of tree node [node] into the leaf run that holds its
-  /// neighbours; null when that needs a rebuild (no such run, a branch row,
-  /// or a run appearing or disappearing).
+  // Splices one leaf item inserted ([delta] 1) at, or removed (-1) from,
+  // index [index] of tree node [node] into the leaf run that holds its
+  // neighbours; null when that needs a rebuild (no such run, a branch row,
+  // or a run appearing or disappearing).
   List<ProjectionChange>? _treeItemEdit(Node<T>? node, int index, int delta) {
     if (node == null) return null;
     final runs = [
@@ -1639,16 +1666,16 @@ class CollectionProjection<T> with ChangeListenable {
     ];
   }
 
-  /// Rows a branch move reports one by one ([ProjectionRemove] and
-  /// [ProjectionInsert] of one row each, which a reader takes as moves
-  /// that keep each row); a larger subtree is reported as one removal and
-  /// one insertion.
+  // Rows a branch move reports one by one ([ProjectionRemove] and
+  // [ProjectionInsert] of one row each, which a reader takes as moves
+  // that keep each row); a larger subtree is reported as one removal and
+  // one insertion.
   static const _maxMovedRows = 128;
 
-  /// Moves the rows of [branch]'s item (its row and every row under it)
-  /// from item [from] to item [to] of tree node [node], as the controller
-  /// re-sorted it among its siblings; null when the runs do not match
-  /// (rebuild). O(runs), like a leaf's edit.
+  // Moves the rows of [branch]'s item (its row and every row under it)
+  // from item [from] to item [to] of tree node [node], as the controller
+  // re-sorted it among its siblings; null when the runs do not match
+  // (rebuild). O(runs), like a leaf's edit.
   List<ProjectionChange>? _moveTreeBranch(
     Node<T> node,
     Node<T> branch,
@@ -1779,8 +1806,8 @@ class CollectionProjection<T> with ChangeListenable {
   Node<T>? _section(String id) =>
       id == controller.root.id ? controller.root : controller.root.findNode(id);
 
-  /// The node a change happened in: the [section] the controller named, by
-  /// identity (ids can repeat), else the one with [id].
+  // The node a change happened in: the [section] the controller named, by
+  // identity (ids can repeat), else the one with [id].
   Node<T>? _nodeOf(Node<Object?>? section, String id) =>
       section is Node<T> ? section : _section(id);
 
@@ -1867,10 +1894,10 @@ class CollectionProjection<T> with ChangeListenable {
     notifyChanged();
   }
 
-  /// A [rebuild] asked for while the controller's change was pending.
+  // A [rebuild] asked for while the controller's change was pending.
   bool _rebuildPending = false;
 
-  /// Aggregate definitions changed: header values change, so re-read.
+  // Aggregate definitions changed: header values change, so re-read.
   void _aggregationsChanged() {
     if (_closed) return;
     if (_midDispatch) {
@@ -1881,16 +1908,12 @@ class CollectionProjection<T> with ChangeListenable {
     notifyChanged();
   }
 
-  /// Applies the controller's change in progress now, when it has not
-  /// reached this projection yet: one of the controller's listeners called
-  /// before this projection's (an app's, as a page lands) reads the rows,
-  /// whose positions then match the controller's items, not the sections
-  /// the change replaced. That change's later notification of this
-  /// projection does nothing. Does nothing when the projection has the
-  /// change, or while a batch ([CollectionController.batch]) holds it.
+  /// Applies any in-progress change from [controller] that has not yet been
+  /// delivered to this projection.
   ///
-  /// O(1) when there is nothing to catch up, so a reader can call it
-  /// before each read.
+  /// Ensures readers notified before this projection see positions matching
+  /// [controller]'s latest items. Does nothing when already caught up or while
+  /// a [CollectionController.batch] is open. Runs in O(1) when already current.
   void catchUp() {
     if (_closed ||
         controller.changeSerial == _handledSerial ||
@@ -1909,13 +1932,13 @@ class CollectionProjection<T> with ChangeListenable {
     _caughtUp = (serial, changes);
   }
 
-  /// Applies the controller's configured changes
-  /// ([CollectionController.configure]) this projection has not applied,
-  /// telling no one: they were made where nothing may be told (a widget's
-  /// settings handed over as it builds), and readers compare [version].
-  /// Every read calls it; O(1) when there is nothing to apply. A change the
-  /// controller is telling, or holds in a batch, reaches the projection
-  /// through its notification instead.
+  // Applies the controller's configured changes
+  // ([CollectionController.configure]) this projection has not applied,
+  // telling no one: they were made where nothing may be told (a widget's
+  // settings handed over as it builds), and readers compare [version].
+  // Every read calls it; O(1) when there is nothing to apply. A change the
+  // controller is telling, or holds in a batch, reaches the projection
+  // through its notification instead.
   void _follow() {
     if (_closed ||
         controller.changeSerial == _handledSerial ||
@@ -1926,13 +1949,13 @@ class CollectionProjection<T> with ChangeListenable {
     _step(controller.changesSince(_handledSerial));
   }
 
-  /// The [version] before the latest step (a change applied, a rebuild):
-  /// [changes] lead from it to [version].
+  // The [version] before the latest step (a change applied, a rebuild):
+  // [changes] lead from it to [version].
   int _stepFrom = 0;
 
   /// How the positions changed since [version] (a reader's last one): an
   /// empty list when they did not, [changes] when [version] is the one
-  /// before the latest step, null when the reader is further behind and
+  /// before the latest step, `null` when the reader is further behind and
   /// reads every position again (as after a [ProjectionReset]).
   ///
   /// A reader that is not told of configured changes reads it as it builds
@@ -1942,8 +1965,8 @@ class CollectionProjection<T> with ChangeListenable {
     return version == _stepFrom ? _changes : null;
   }
 
-  /// Applies the controller changes since [_handledSerial] ([changes]
-  /// null: read everything again).
+  // Applies the controller changes since [_handledSerial] ([changes]
+  // null: read everything again).
   void _step(List<CollectionChange>? changes) {
     _stepFrom = _version;
     _handledSerial = controller.changeSerial;
@@ -1968,8 +1991,8 @@ class CollectionProjection<T> with ChangeListenable {
     }
   }
 
-  /// The controller's change serial and changes [catchUp] applied before
-  /// their notification reached the projection.
+  // The controller's change serial and changes [catchUp] applied before
+  // their notification reached the projection.
   (int, List<CollectionChange>)? _caughtUp;
 
   void _changed() {
@@ -2015,10 +2038,10 @@ class CollectionProjection<T> with ChangeListenable {
     _layoutVersion++;
   }
 
-  /// Appends the visible rows of an item tree under [node] (its items in
-  /// order, each expanded branch followed by its own rows) starting at
-  /// position [start], with depth [depth]. The controller already filtered
-  /// the tree (keeping ancestors of matches), so items are not re-filtered.
+  // Appends the visible rows of an item tree under [node] (its items in
+  // order, each expanded branch followed by its own rows) starting at
+  // position [start], with depth [depth]. The controller already filtered
+  // the tree (keeping ancestors of matches), so items are not re-filtered.
   void _appendTree(List<_Range<T>> out, Node<T> node, int depth, int start) {
     var position = start;
     final frames = <({Node<T> node, int depth, int index})>[];
@@ -2094,14 +2117,14 @@ class CollectionProjection<T> with ChangeListenable {
     }
   }
 
-  /// Appends the rows of [section]'s items in a grouped tree
-  /// ([CollectionController.isGroupedTree]) at position [start], with
-  /// depth [depth]; returns the position after them.
-  ///
-  /// An item whose parent is in [section] shows under it, while the
-  /// parent is expanded; the others are the section's roots. Siblings keep
-  /// the section's order. Items whose parents in [section] form a cycle
-  /// show as roots. O(items of [section]).
+  // Appends the rows of [section]'s items in a grouped tree
+  // ([CollectionController.isGroupedTree]) at position [start], with
+  // depth [depth]; returns the position after them.
+  //
+  // An item whose parent is in [section] shows under it, while the
+  // parent is expanded; the others are the section's roots. Siblings keep
+  // the section's order. Items whose parents in [section] form a cycle
+  // show as roots. O(items of [section]).
   int _appendSectionTree(
     List<_Range<T>> out,
     Node<T> section,
@@ -2195,9 +2218,9 @@ class CollectionProjection<T> with ChangeListenable {
     return position;
   }
 
-  /// Appends the visible runs under [node] (its child sections, then its
-  /// items; not [node]'s own header) starting at position [start], with
-  /// depth [depth].
+  // Appends the visible runs under [node] (its child sections, then its
+  // items; not [node]'s own header) starting at position [start], with
+  // depth [depth].
   void _appendChildren(
     List<_Range<T>> out,
     Node<T> node,
@@ -2210,8 +2233,8 @@ class CollectionProjection<T> with ChangeListenable {
       (node: child, depth: depth, kind: 0),
   ], start);
 
-  /// Appends the runs of [stack]'s frames (popped from the end) starting
-  /// at position [start].
+  // Appends the runs of [stack]'s frames (popped from the end) starting
+  // at position [start].
   void _appendFrames(
     List<_Range<T>> out,
     List<({Node<T> node, int depth, int kind})> stack,
@@ -2289,7 +2312,12 @@ class CollectionProjection<T> with ChangeListenable {
     super.addChangeListener(listener);
   }
 
-  /// Detaches borrowed owners and releases all projection/index references.
+  /// Permanently closes this projection via [close], detaches from borrowed
+  /// [controller] and [aggregations], and releases all cached runs and indices.
+  ///
+  /// Borrowed [controller] and [aggregations] remain open for their owners.
+  /// Idempotent when called more than once; after disposal this projection
+  /// reports zero slots and rejects new listener registrations.
   @override
   void dispose() {
     if (_closed) return;

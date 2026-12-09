@@ -513,6 +513,7 @@ final class MzSliverTreeGuidesController {
   }
 
   /// Adds a rail hit-test entry when pointer hits a tappable guide column.
+  ///
   /// Returns `true` when an entry was added.
   bool addRailHitEntryIfNeeded(
     SliverHitTestResult result,

@@ -1,4 +1,7 @@
 /// @docImport 'package:mz_table/src/columns/mz_column_plan.dart';
+/// @docImport 'package:mz_table/src/grouping/mz_table_grouping.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_tokens.dart';
 library;
 
 import 'dart:math' as math;
@@ -19,51 +22,55 @@ import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 // Pinning: pinned rows and columns, and how much room pinned columns take
 // ============================================================================
 
-/// Where a column is pinned ([MzColumn.pin]): the one pin model of a
-/// table's columns.
+/// Pinning placement of a column within an [MzTable] or [MzSliverTable],
+/// configured on [MzColumn.pin].
 ///
-/// [leading] and [trailing] columns stay at the table's edges, as
-/// `TableView`'s pinned columns do; [none] columns scroll sideways with
-/// the body. The other kinds are pinned columns that also scroll: a
-/// [leadingWhenScrolledPast] column scrolls with the body until it reaches
-/// the leading edge, then stays pinned there (as a pinned `SliverAppBar`
-/// does); a [leadingScrollArea] column is pinned in a pinned scroll area
-/// after the [leading] columns, at most [MzTablePinning.leadingExtent]
-/// wide, whose columns scroll sideways on their own when they do not fit.
+/// Columns with [leading] or [trailing] remain fixed at the table's horizontal
+/// edges, while [none] columns scroll with the body. [leadingWhenScrolledPast]
+/// and [trailingWhenScrolledPast] columns scroll with the body until reaching
+/// their edge, where they stick in display order. [leadingScrollArea] and
+/// [trailingScrollArea] columns live in dedicated pinned regions capped by
+/// [MzTablePinning.leadingExtent] and [MzTablePinning.trailingExtent] that
+/// scroll horizontally on their own when their content overflows.
 ///
-/// A [MzPinBudget] releases pinned columns that do not fit a narrow
-/// table, so they scroll with the body; a pin that depends on anything
-/// else (the window's width, say) is the app's choice of [MzColumn.pin].
+/// An [MzPinBudget] can automatically release plain pinned columns into the
+/// scrolling body when viewport space is narrow.
 enum MzColumnPin {
-  /// Scrolls with the body. The default.
+  /// Scrolls horizontally with the table body.
+  ///
+  /// This is the default placement.
   none,
 
-  /// Pinned at the leading edge.
+  /// Remains pinned at the leading horizontal edge.
   leading,
 
-  /// Pinned at the trailing edge.
+  /// Remains pinned at the trailing horizontal edge.
   trailing,
 
-  /// Scrolls with the body until its place reaches the leading edge, then
-  /// stays pinned there; several stack at the edge in display order.
+  /// Scrolls with the body until reaching the leading edge, then sticks there
+  /// in display order alongside other scrolled-past leading columns.
   leadingWhenScrolledPast,
 
-  /// Mirror of [leadingWhenScrolledPast] at the trailing edge.
+  /// Scrolls with the body until reaching the trailing edge, then sticks there
+  /// in display order alongside other scrolled-past trailing columns.
   trailingWhenScrolledPast,
 
-  /// Pinned at the leading edge, after the [leading] columns, in the
-  /// leading pinned scroll area: at most
-  /// [MzTablePinning.leadingExtent] wide, its columns scroll
-  /// sideways on their own when they do not fit. Without that limit the
-  /// area shows all its columns, like [leading] columns.
+  /// Pinned in the leading scroll area immediately after [leading] columns.
+  ///
+  /// Capped by [MzTablePinning.leadingExtent], scrolling independently when its
+  /// columns exceed that cap. Without an extent cap, shows all of its columns
+  /// like [leading].
   leadingScrollArea,
 
-  /// Pinned at the trailing edge, before the [trailing] columns, in the
-  /// trailing pinned scroll area (see [leadingScrollArea]).
+  /// Pinned in the trailing scroll area immediately before [trailing] columns.
+  ///
+  /// Capped by [MzTablePinning.trailingExtent], scrolling independently when
+  /// its columns exceed that cap. Without an extent cap, shows all of its
+  /// columns like [trailing].
   trailingScrollArea;
 
-  /// Where the column lays out: a scroll area's columns at their edge
-  /// ([leading] or [trailing]), every other kind as itself.
+  /// The layout edge for this pin mode, mapping scroll-area pins to [leading]
+  /// or [trailing] and preserving all other values.
   @internal
   MzColumnPin get placement => switch (this) {
     leadingScrollArea => leading,
@@ -71,8 +78,9 @@ enum MzColumnPin {
     _ => this,
   };
 
-  /// Whether the column lays out in the body (it scrolls with it): [none]
-  /// and the kinds pinned once scrolled past.
+  /// Whether columns with this pin mode are laid out in the horizontally
+  /// scrolling body ([none], [leadingWhenScrolledPast], or
+  /// [trailingWhenScrolledPast]).
   @internal
   bool get isBodyLaid =>
       this == none ||
@@ -80,36 +88,54 @@ enum MzColumnPin {
       this == trailingWhenScrolledPast;
 }
 
-/// The looks of a table's pinned and minimized columns
-/// ([MzTableThemeData.pinTheme]): the shadow at a pinned region's edge
-/// and the fills under pinned and minimized cells. A null field keeps
-/// the table's default.
+/// Visual theme configuration for pinned and minimized columns in
+/// [MzTableThemeData.pinTheme].
+///
+/// Null fields preserve the table's default appearance.
+///
+/// ```dart
+/// const MzTableThemeData(
+///   pinTheme: MzTablePinThemeData(
+///     shadow: MzPinShadow(width: 8.0),
+///     fill: Color(0x0A000000),
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzPinShadow], which configures the boundary shadow at [shadow].
+///  * [MzTableThemeData.pinTheme], where this theme data is supplied.
 @immutable
 class MzTablePinThemeData with Diagnosticable {
-  /// Pin looks; every one is optional.
+  /// Creates an [MzTablePinThemeData] with optional visual overrides.
   const MzTablePinThemeData({this.shadow, this.fill, this.minimizedFill});
 
-  /// Shadow at the pinned sections' inner edges: when it shows
-  /// ([MzPinShadow.visibility]), on which
-  /// sides, its look, or a painter of its own; [MzPinShadow.none] turns
-  /// it off.
+  /// The shadow painted along the inner edges of pinned column regions.
+  ///
+  /// Setting this to [MzPinShadow.none] disables boundary shadows. When `null`,
+  /// falls back to the table theme's token-derived shadow.
   final MzPinShadow? shadow;
 
-  /// Fill behind the cells of pinned and scroll area columns in item rows (and
-  /// custom and loading rows; group rows keep their look), to set the
-  /// fixed columns apart (a tint, for example
-  /// `colors.surfaceVariant.withValues(alpha: 0.5)`). It goes over the row
-  /// decoration and under selection, hover and the cells; null (the
-  /// default) paints nothing extra.
+  /// The background tint painted behind pinned and scroll-area cells in item,
+  /// custom, and loading rows (group rows keep their own styling).
+  ///
+  /// Layers above row decorations and below selection, hover, and cell content
+  /// (for example, `MzTableColors.surfaceVariant` at partial alpha). When
+  /// `null` (the default), no extra pinned tint is painted.
   final Color? fill;
 
-  /// Fill of a minimized column ([MzColumn.actions]) from its header
-  /// down: one plain background over the row stripes and lines, with
-  /// the column's label on its side. Null (the default) leaves the rows
-  /// showing through.
+  /// The solid background fill painted over a minimized column
+  /// ([MzColumnAction.minimize]) from header to bottom, covering row stripes
+  /// and lines behind the rotated column label.
+  ///
+  /// When `null` (the default), underlying row backgrounds remain visible.
   final Color? minimizedFill;
 
-  /// This theme with the non-null fields of [other] on top.
+  /// Returns a copy of this theme with non-null fields from [other] layered on
+  /// top.
+  ///
+  /// Returns `this` when [other] is `null`.
   MzTablePinThemeData merge(MzTablePinThemeData? other) {
     if (other == null) return this;
     return MzTablePinThemeData(
@@ -119,7 +145,8 @@ class MzTablePinThemeData with Diagnosticable {
     );
   }
 
-  /// A copy with the given fields replaced.
+  /// Returns a copy of this [MzTablePinThemeData] with the given fields
+  /// replaced.
   MzTablePinThemeData copyWith({
     MzPinShadow? shadow,
     Color? fill,
@@ -130,7 +157,10 @@ class MzTablePinThemeData with Diagnosticable {
     minimizedFill: minimizedFill ?? this.minimizedFill,
   );
 
-  /// Interpolates between [a] and [b]; [a] at 0 and [b] at 1.
+  /// Linearly interpolates between [a] and [b] at fraction [t].
+  ///
+  /// Returns [a] when [a] and [b] are identical or [t] is `0.0`, and [b] when
+  /// [t] is `1.0`.
   // Flutter's lerp convention, like `DataTableThemeData.lerp`.
   // ignore: prefer_constructors_over_static_methods
   static MzTablePinThemeData lerp(
@@ -166,51 +196,68 @@ class MzTablePinThemeData with Diagnosticable {
   }
 }
 
-/// Where a row of an [MzSliverTable] or `MzTable` pins while the table
-/// scrolls ([MzTablePinning.rowPin]).
+/// Vertical pinning behavior for an individual row in an [MzTable] or
+/// [MzSliverTable], returned from [MzTablePinning.rowPin].
 ///
-/// Every value is canonical (`const`), so a [MzTablePinning.rowPin] callback
-/// can return them without allocating.
+/// All constructors are `const` so [MzTablePinning.rowPin] callbacks can return
+/// canonical values without allocation:
 ///
-/// - [none] scrolls with the body (can unpin an individual group row when
-///   `MzTableGrouping.pinned` is true).
-/// - [MzRowPin.leading] sticks to the leading (top) edge when scrolled past.
-///   Inside a group, it nests under its enclosing group row and pushes off
-///   with that group; outside any group (or without grouping), it pins under
-///   the table header. Rows at the same [level] replace one another; rows at
-///   increasing [level] (`0`, `1`, ...) stack together.
-/// - [MzRowPin.trailing] pins a section-closing row to the trailing (bottom)
-///   edge while its enclosing group (or the table, when outside any group) is
-///   in view.
+///  * [none] scrolls with the body (and can unpin an individual group header
+///    even when [MzTableGrouping.pinned] is `true`).
+///  * [MzRowPin.leading] sticks to the leading (top) edge when scrolled past.
+///    Inside a group, it nests below its enclosing group row and pushes off
+///    with that group; outside any group, it pins beneath the table header.
+///    Rows at the same [level] replace each other, while rows at higher
+///    [level] values stack below lower levels.
+///  * [MzRowPin.trailing] pins a section-closing row to the trailing (bottom)
+///    edge while its enclosing group (or the table, when ungrouped) is visible.
+///
+/// ```dart
+/// MzTablePinning(
+///   rowPin: (index) => index == 0 ? const MzRowPin.leading() : null,
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTablePinning.rowPin], which evaluates per-row pinning.
+///  * [MzTableGrouping.pinned], which pins group header rows by default.
 @immutable
 final class MzRowPin {
   const MzRowPin._(this._edge, this.level);
 
-  /// Pins to the leading (top) edge when scrolled past.
+  /// Creates an [MzRowPin] that pins a row to the leading (top) edge when
+  /// scrolled past.
   ///
-  /// Within the same enclosing group (or at top level when ungrouped), a row
-  /// at a higher [level] stacks below a row at a lower [level], while a later
-  /// row at the same [level] replaces the earlier one.
+  /// The [level] defaults to `0` and must be non-negative. Within the same
+  /// enclosing group (or at top level when ungrouped), a row at a higher
+  /// [level] stacks below a lower [level], while a later row at the same
+  /// [level] replaces the earlier one.
   const MzRowPin.leading({this.level = 0})
     : assert(level >= 0, 'level must be >= 0'),
       _edge = .leading;
 
-  /// Pins to the trailing (bottom) edge while its enclosing group (or the
-  /// table, when outside any group) is in view.
+  /// Creates an [MzRowPin] that pins a row to the trailing (bottom) edge while
+  /// its enclosing group (or the table when ungrouped) is in view.
+  ///
+  /// The [level] defaults to `0` and must be non-negative.
   const MzRowPin.trailing({this.level = 0})
     : assert(level >= 0, 'level must be >= 0'),
       _edge = .trailing;
 
-  /// Scrolls with the body; never pins.
+  /// An [MzRowPin] that scrolls with the body and never pins.
   static const MzRowPin none = MzRowPin._(.none, 0);
 
   final _MzRowPinEdge _edge;
 
-  /// Stacking depth within the row's enclosing group (or the table when
-  /// ungrouped). Zero for [none].
+  /// The non-negative stacking depth within the row's enclosing group (or the
+  /// table when ungrouped).
+  ///
+  /// Always `0` for [none].
   final int level;
 
-  /// Whether this row pins ([isLeading] or [isTrailing]).
+  /// Whether this row pins to either the leading or trailing edge
+  /// ([isLeading] or [isTrailing]).
   bool get isPinned => _edge != .none;
 
   /// Whether this row pins to the leading (top) edge.
@@ -236,46 +283,51 @@ final class MzRowPin {
 
 enum _MzRowPinEdge { none, leading, trailing }
 
-/// Decides how row [index] of an [MzSliverTable] or `MzTable` pins
-/// ([MzTablePinning.rowPin]); returning null keeps the table's default for
-/// that row (groups follow `MzTableGrouping.pinned`, group footers follow
-/// `MzTableGrouping.pinFooters`, other rows scroll).
+/// Signature for callbacks configured on [MzTablePinning.rowPin] that override
+/// vertical pinning for delegate row [index].
+///
+/// Returning `null` preserves the table's default behavior for that row (group
+/// headers follow [MzTableGrouping.pinned], group footers follow
+/// [MzTableGrouping.pinFooters], and other rows scroll normally).
 typedef MzRowPinBuilder = MzRowPin? Function(int index);
 
-/// A table's pinned rows and how much of its width its pinned columns may
-/// take (`MzSliverTable.pinning`).
+/// Configuration for pinned rows, pinned column budgets, pinned scroll areas,
+/// minimized column widths, and interactive column pinning in an [MzTable] or
+/// [MzSliverTable].
 ///
-/// A column is pinned by its own [MzColumn.pin] (the one pin model).
-/// [leadingRowCount] and [trailingRowCount] keep the delegate's first and
-/// last rows at its top and bottom, like `TableView`'s `pinnedRowCount`.
-/// The table's column plan ([MzColumnPlan]) reads the other settings as
-/// it solves the widths.
+/// Individual columns declare their pin mode on [MzColumn.pin].
+/// [leadingRowCount] and [trailingRowCount] pin fixed counts of rows at the top
+/// and bottom of the delegate, while [rowPin] provides per-row sticky pinning.
 ///
-/// [budget] releases pinned columns (they scroll with the others) that do
-/// not fit, so a narrow window never shows only pinned columns. Scroll
-/// areas
-/// ([MzColumnPin.leadingScrollArea] / [MzColumnPin.trailingScrollArea]
-/// columns) are pinned areas at most [leadingExtent] / [trailingExtent]
-/// wide whose columns scroll sideways on their own; [fit] sizes them.
-/// [MzColumn.actions] columns shrink to strips [minimizedExtent] wide
-/// (from the column menu, or [MzPinBudget.minimizeFirst]).
+/// [budget] releases plain pinned columns into the scrolling body (or minimizes
+/// them first) when the viewport narrows. [leadingExtent], [trailingExtent],
+/// [fit], [leadingFit], and [trailingFit] configure independent pinned scroll
+/// areas ([MzColumnPin.leadingScrollArea] and
+/// [MzColumnPin.trailingScrollArea]). [minimizedExtent] sets the strip width of
+/// minimized columns.
 ///
 /// ```dart
 /// MzTable.builder(
 ///   rowCount: orders.length,
 ///   columns: orderColumns,
-///   // Each column's `pin:` pins it, MzColumnPin.leading say.
 ///   pinning: const MzTablePinning(
+///     leadingRowCount: 1,
 ///     budget: MzPinBudget(minBody: MzPinExtent.fraction(0.4)),
 ///   ),
 /// )
 /// ```
 ///
-/// Like `DataTable`'s settings, it is a value: a table given a new one
-/// makes a new column plan.
+/// See also:
+///
+///  * [MzColumnPin], which sets each column's pin mode on [MzColumn.pin].
+///  * [MzPinBudget], which constrains how wide pinned regions may grow.
+///  * [MzTablePinThemeData], which styles pin shadows and background fills.
 @immutable
 class MzTablePinning with Diagnosticable {
-  /// Pinning settings; every one is optional.
+  /// Creates an [MzTablePinning] configuration.
+  ///
+  /// [leadingRowCount] and [trailingRowCount] must be non-negative, and
+  /// [minimizedExtent] must be positive and finite when non-null.
   const MzTablePinning({
     this.leadingRowCount = 0,
     this.trailingRowCount = 0,
@@ -296,58 +348,73 @@ class MzTablePinning with Diagnosticable {
          'minimizedExtent must be finite and > 0',
        );
 
-  /// How many of the delegate's first rows stay at the top, under the
-  /// header.
+  /// The number of leading delegate rows pinned at the top beneath the header.
+  ///
+  /// Defaults to `0` and must be non-negative.
   final int leadingRowCount;
 
-  /// How many of the delegate's last rows stay at the bottom.
+  /// The number of trailing delegate rows pinned at the bottom of the table.
+  ///
+  /// Defaults to `0` and must be non-negative.
   final int trailingRowCount;
 
-  /// Optional per-row pinning override ([MzRowPin]): pins any data, custom,
-  /// or group row to the leading or trailing edge (or unpins an individual
-  /// group row with [MzRowPin.none]). Returning null keeps the table's
-  /// default for that row.
+  /// Callback providing a per-row [MzRowPin] override for any delegate row
+  /// index.
   ///
-  /// Pass a stable tear-off when row pins do not change across builds to
-  /// avoid re-scanning row kinds; left out of [operator ==] so a fresh
-  /// closure never triggers a column-plan rebuild.
+  /// Returning `null` retains the table's default pinning for that row.
+  /// Excluded from [operator ==] so a new closure does not rebuild the column
+  /// plan; supplying a stable tear-off avoids re-scanning row kinds when row
+  /// pins are unchanged.
   final MzRowPinBuilder? rowPin;
 
-  /// How wide the pinned regions may grow before pinned columns are
-  /// released.
+  /// Responsive width budget limiting how wide pinned regions may grow before
+  /// columns are minimized or released into the scrolling body.
+  ///
+  /// When `null`, pinned columns are never automatically released.
   final MzPinBudget? budget;
 
-  /// How wide a scroll area narrower than its cap is
-  /// (the default [MzScrollAreaFit.content]).
+  /// Default sizing mode for pinned scroll areas narrower than their extent
+  /// cap.
+  ///
+  /// Defaults to [MzScrollAreaFit.content] when `null`. Overridden per side by
+  /// [leadingFit] and [trailingFit].
   final MzScrollAreaFit? fit;
 
-  /// The cap of the leading scroll area.
+  /// Maximum width of the leading pinned scroll area
+  /// ([MzColumnPin.leadingScrollArea]), or `null` for uncapped width.
   final MzPinExtent? leadingExtent;
 
-  /// The cap of the trailing scroll area.
+  /// Maximum width of the trailing pinned scroll area
+  /// ([MzColumnPin.trailingScrollArea]), or `null` for uncapped width.
   final MzPinExtent? trailingExtent;
 
-  /// [fit] for the leading scroll area only.
+  /// Sizing mode override for the leading pinned scroll area.
+  ///
+  /// Falls back to [fit] (then [MzScrollAreaFit.content]) when `null`.
   final MzScrollAreaFit? leadingFit;
 
-  /// [fit] for the trailing scroll area only.
+  /// Sizing mode override for the trailing pinned scroll area.
+  ///
+  /// Falls back to [fit] (then [MzScrollAreaFit.content]) when `null`.
   final MzScrollAreaFit? trailingFit;
 
-  /// The width of a minimized column; 44 when null
-  /// ([MzColumnPlan.minimizedExtent]).
+  /// Width in logical pixels of a minimized column strip
+  /// ([MzColumnAction.minimize]).
+  ///
+  /// Must be positive and finite when non-null. Defaults to `44.0`
+  /// ([MzColumnPlan.minimizedExtent]) when `null`.
   final double? minimizedExtent;
 
-  /// Called when the user pins or unpins columns: the column menu's pin
-  /// entries and the column panel's pin choice. A pin the app sets is not
-  /// reported. The pins are the app's ([MzColumn.pin]): it keeps a change
-  /// by passing columns with it ([MzColumnPinChange.applyTo]). Null shows
-  /// no pin entries.
+  /// Callback called when the user pins or unpins columns through the column
+  /// menu or column panel.
   ///
-  /// Read when the user pins, so it is left out of [operator ==] (a new
-  /// closure each build lays nothing out again).
+  /// Never called for programmatic changes to [MzColumn.pin]. Applications
+  /// update their column list via [MzColumnPinChange.applyTo]. When `null`,
+  /// interactive pin actions are hidden. Excluded from [operator ==] so fresh
+  /// closures do not trigger column-plan relayout.
   final ValueChanged<MzColumnPinChange>? onPinChanged;
 
-  /// A copy with the given fields replaced.
+  /// Returns a copy of this [MzTablePinning] with the given fields replaced.
   MzTablePinning copyWith({
     int? leadingRowCount,
     int? trailingRowCount,
@@ -415,28 +482,31 @@ class MzTablePinning with Diagnosticable {
   int get hashCode => _fields.hashCode;
 }
 
-/// The user pinned or unpinned columns ([MzTablePinning.onPinChanged]): the
-/// column menu's pin entries ("Pin up to here" pins several, unpins others
-/// and may move the newly pinned ones to the front, [order]) and the column
-/// panel's pin choice.
+/// User request to update column pinning (and optionally leaf column order),
+/// delivered to [MzTablePinning.onPinChanged].
+///
+/// Produced by column menu pin actions (such as "Pin up to here", which may
+/// update multiple columns and supply [order] to move newly pinned columns) as
+/// well as the column panel.
 @immutable
 class MzColumnPinChange {
-  /// Columns now pinned as [pins] says, by column id, in [order] when it
-  /// is given.
+  /// Creates an [MzColumnPinChange] with updated [pins] and optional leaf
+  /// [order].
   const MzColumnPinChange(this.pins, {this.order});
 
-  /// The new pin of every column that changed, by column id.
+  /// Map of changed column identifiers to their requested [MzColumnPin] values.
   final Map<Object, MzColumnPin> pins;
 
-  /// The ids of every leaf column in their new order, when the change
-  /// moves columns; null when it moves none.
+  /// Complete ordered list of leaf column identifiers when the change also
+  /// reorders columns, or `null` when column order is unchanged.
   final List<Object>? order;
 
-  /// The ids of the columns that changed.
+  /// An iterable of the column identifiers whose pin state changed.
   Iterable<Object> get columnIds => pins.keys;
 
-  /// [columns] with the new [pins] (and [order]): a pure function, as
-  /// `TextEditingDelta.apply` is. Groups are kept.
+  /// Returns a new column tree copied from [columns] with [pins] and optional
+  /// [order] applied to matching leaf columns while preserving [MzColumnGroup]
+  /// structure.
   List<MzColumnNode> applyTo(List<MzColumnNode> columns) {
     final pinned = mzMapLeaves(columns, (c) {
       final pin = pins[c.id];
@@ -451,10 +521,9 @@ class MzColumnPinChange {
       'MzColumnPinChange($pins${order == null ? '' : ', $order'})';
 }
 
-/// The largest declared [MzColumn.headerExtent] and column-group band depth
-/// across the visible leaves of [nodes], matching `MzColumnPlan.headerExtent`
-/// and `MzColumnPlan.bandDepth` without allocating a plan in the common flat
-/// case.
+/// Computes the maximum declared [MzColumn.headerExtent] and column-group band
+/// depth across visible leaves of [nodes], matching [MzColumnPlan.headerExtent]
+/// and [MzColumnPlan.bandDepth] without allocating a full [MzColumnPlan].
 @internal
 ({double headerExtent, int bandDepth}) mzHeaderMetricsOf(
   List<MzColumnNode> nodes,
@@ -506,15 +575,14 @@ class MzColumnPinChange {
   return (headerExtent: extent, bandDepth: depth);
 }
 
-/// The height of the rows at a table's top, from what they declare: the
-/// header row ([MzTableHeader.height], else [theme]'s header height or
-/// [headerExtent] at [scaler]), the [bandDepth] bands of column groups over
-/// it, the filter row of [filtering] and the first [leadingRows] rows'
-/// extents. [theme] is at the text scale ([mzTableThemeWithTextScale]). A
-/// header or band whose cells set its height ([MzTableHeader.autoHeight])
-/// counts at its declared least, as a `SliverFixedExtentList` counts its
-/// items: the box form's vertical bar starts under it (O14), and the
-/// foreground ([MzSliverTable.foregroundBuilder]) too.
+/// Computes the total declared height of pinned rows at the top of a table.
+///
+/// Sums the header row (using [MzTableHeader.height], or [theme]'s header
+/// height and scaled [headerExtent] at [scaler]), [bandDepth] column-group
+/// bands, the pinned filter row of [filtering], and the first [leadingRows]
+/// delegate rows. Auto-sized headers ([MzTableHeader.autoHeight]) contribute
+/// their declared minimum height so scrollbars and
+/// [MzSliverTable.foregroundBuilder] align consistently.
 @internal
 double mzPinnedTopExtent({
   required MzTableHeader? header,
@@ -546,7 +614,8 @@ double mzPinnedTopExtent({
   return top;
 }
 
-/// The height of the rows pinned at a table's bottom (footer + trailing rows).
+/// Computes the total declared height of pinned rows at the bottom of a table
+/// (optional [footer] plus [trailingRows] delegate rows).
 @internal
 double mzPinnedBottomExtent({
   required MzTableFooter? footer,

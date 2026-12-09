@@ -363,7 +363,7 @@ Pass an optional `MzTableController` to observe or drive table-owned UI state ou
 cd example && flutter run -d chrome
 ```
 
-See [`example/FEATURES.md`](example/FEATURES.md) for the complete mapping of every public API to its live gallery page.
+See [`example/FEATURES.md`](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_table/example/FEATURES.md) for the complete mapping of every public API to its live gallery page.
 
 ## Bundled AI Skills
 
@@ -392,4 +392,4 @@ dart pub global run skills get
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_table/LICENSE).

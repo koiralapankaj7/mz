@@ -1,3 +1,6 @@
+/// @docImport 'package:mz_lints/src/fixes/dispose_notifier_fix.dart';
+library;
+
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
@@ -9,26 +12,21 @@ import 'package:analyzer/error/error.dart';
 
 import 'package:mz_lints/src/utils/ignore_info.dart';
 
-/// A lint rule that ensures ChangeNotifier subclasses created in StatefulWidget
-/// State classes are properly disposed when they are actually used.
+/// A lint rule that verifies used `ChangeNotifier` fields created in
+/// `StatefulWidget` `State` classes are disposed in `dispose()`.
 ///
-/// This rule only warns when:
-/// 1. A ChangeNotifier is created as a field in a State class
-/// 2. The notifier is actually referenced/used in the class
-/// 3. The notifier is NOT disposed in the dispose() method
+/// Reports a warning when all three conditions hold:
 ///
-/// If a notifier is created but never used, no warning is shown since unused
-/// objects will be garbage collected anyway.
+/// 1. A `ChangeNotifier` subclass is instantiated as a field in a `State`
+///    class.
+/// 2. That field is referenced elsewhere in the class (excluding `dispose()`).
+/// 3. The field is not disposed in `dispose()`.
 ///
-/// This rule detects any class that extends `ChangeNotifier`, including:
-/// - `TextEditingController`
-/// - `ScrollController`
-/// - `AnimationController`
-/// - `TabController`
-/// - `PageController`
-/// - `FocusNode`
-/// - `ValueNotifier`
-/// - Any custom `ChangeNotifier` subclass
+/// Unused notifiers do not trigger a warning because they are eligible for
+/// garbage collection without leaking listener registrations. Detects any type
+/// extending, mixing in, or implementing Flutter's `ChangeNotifier` (including
+/// `TextEditingController`, `ScrollController`, `AnimationController`,
+/// `TabController`, `PageController`, `FocusNode`, and `ValueNotifier`).
 ///
 /// **BAD:**
 /// ```dart
@@ -59,14 +57,20 @@ import 'package:mz_lints/src/utils/ignore_info.dart';
 /// **OK (unused, no warning):**
 /// ```dart
 /// class _MyWidgetState extends State<MyWidget> {
-///   final _controller = TextEditingController(); // OK: unused, will be GC'd
+///   final _controller = TextEditingController(); // OK: unused
 ///
 ///   @override
 ///   Widget build(BuildContext context) => const Text('Hello');
 /// }
 /// ```
+///
+/// See also:
+///
+/// * [AddDisposeMethod], which generates a `dispose()` method for this rule.
+/// * [AddDisposeCall], which inserts a `.dispose()` call into an existing
+///   `dispose()` method.
 class DisposeNotifier extends AnalysisRule {
-  /// The diagnostic code for this rule.
+  /// The diagnostic code reported by this rule.
   static const LintCode code = LintCode(
     'dispose_notifier',
     "ChangeNotifier '{0}' is created but never disposed.",
@@ -74,7 +78,7 @@ class DisposeNotifier extends AnalysisRule {
     severity: DiagnosticSeverity.WARNING,
   );
 
-  /// Creates a new instance of [DisposeNotifier].
+  /// Creates a [DisposeNotifier] analysis rule.
   DisposeNotifier()
     : super(
         name: 'dispose_notifier',
@@ -154,7 +158,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
   }
 
-  /// Returns true if this class extends `State<T>`.
+  // Returns true if this class extends State<T>.
   bool _isStateClass(ClassDeclaration node) {
     final extendsClause = node.extendsClause;
     final superclass = extendsClause?.superclass;
@@ -163,7 +167,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     return element != null && _extendsState(element);
   }
 
-  /// Recursively checks if the element extends Flutter's State class.
+  // Recursively checks if the element extends Flutter's State class.
   bool _extendsState(Element element) {
     if (element is! InterfaceElement) return false;
 
@@ -191,7 +195,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     return false;
   }
 
-  /// Checks if the variable is initialized with a ChangeNotifier creation.
+  // Checks if the variable is initialized with a ChangeNotifier creation.
   bool _isNotifierCreation(VariableDeclaration variable) {
     final initializer = variable.initializer;
     if (initializer == null) return false;
@@ -207,16 +211,14 @@ class _Visitor extends SimpleAstVisitor<void> {
     return type != null && _isChangeNotifierType(type);
   }
 
-  /// Checks if the type extends ChangeNotifier.
-  ///
-  /// This covers all Flutter controllers and notifiers since they all
-  /// extend ChangeNotifier (TextEditingController, ValueNotifier, etc.).
+  // Checks if the type extends ChangeNotifier (covering Flutter controllers
+  // and notifiers such as TextEditingController and ValueNotifier).
   bool _isChangeNotifierType(DartType type) {
     if (type is! InterfaceType) return false;
     return _extendsChangeNotifier(type.element);
   }
 
-  /// Recursively checks if the element extends ChangeNotifier.
+  // Recursively checks if the element extends ChangeNotifier.
   bool _extendsChangeNotifier(InterfaceElement element) {
     final name = element.name;
 
@@ -248,7 +250,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     return false;
   }
 
-  /// Gets the names of notifiers that are disposed in the dispose method.
+  // Returns names of notifiers disposed in the dispose method.
   Set<String> _getDisposedNames(ClassDeclaration node) {
     final disposed = <String>{};
 
@@ -264,7 +266,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     return disposed;
   }
 
-  /// Gets names of fields that are referenced in methods (excluding dispose).
+  // Returns names of fields referenced in methods (excluding dispose).
   Set<String> _getReferencedNames(ClassDeclaration node) {
     final referenced = <String>{};
 
@@ -292,7 +294,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 }
 
-/// Visitor to find dispose() calls in a method body.
+// Visitor that finds dispose() calls in a method body.
 class _DisposeVisitor extends RecursiveAstVisitor<void> {
   final Set<String> disposedNames;
 
@@ -315,7 +317,7 @@ class _DisposeVisitor extends RecursiveAstVisitor<void> {
   }
 }
 
-/// Visitor to find identifier references in a method body.
+// Visitor that finds identifier references in a method body.
 class _ReferenceVisitor extends RecursiveAstVisitor<void> {
   final Set<String> referencedNames;
 

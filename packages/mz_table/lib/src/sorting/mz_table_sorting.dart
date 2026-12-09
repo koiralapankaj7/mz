@@ -1,16 +1,26 @@
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/rows/mz_row_reordering.dart';
 
-/// The sort a header tap asks for: the column, its new [order] and the
-/// whole new list of [keys].
+/// A sort change requested by tapping a column header.
 ///
-/// Like `DataColumn.onSort` (material/data_table.dart), which hands the
-/// app the column and the direction, the table asks and sorts nothing:
-/// the app sorts its rows and passes the [keys] back.
+/// Describes the tapped column ([columnId]), its resulting [order], and the
+/// complete updated list of active sort [keys]. The table does not reorder rows
+/// itself; the application applies [keys] to its own data and passes the
+/// updated sort keys back through [MzTableSorting.sortKeys].
+///
+/// See also:
+///
+///  * [MzTableSorting], which configures header sort indicators and
+///    [MzTableSorting.onSort] reporting.
+///  * [MzSortKey], which represents one column-order pair in [keys].
 @immutable
 class MzSortChange {
-  /// The sort a tap on [columnId] asks for.
+  /// Creates an [MzSortChange] for a tap on [columnId].
   const MzSortChange({
     required this.columnId,
     required this.order,
@@ -18,17 +28,19 @@ class MzSortChange {
     this.additive = false,
   });
 
-  /// The id of the column whose header was tapped.
+  /// The identifier of the column whose header was tapped.
   final Object columnId;
 
-  /// The column's new order; null when it is no longer sorted.
+  /// The resulting sort direction for [columnId], or `null` when the column is
+  /// no longer sorted.
   final MzSortOrder? order;
 
-  /// Every sort key after the tap, the first deciding first.
+  /// The complete list of sort keys after the tap, ordered from primary to
+  /// lowest priority.
   final List<MzSortKey> keys;
 
-  /// Whether the tap added the column to the sort (Shift held) rather
-  /// than sorting by it alone.
+  /// Whether the tap modified the multi-column sort list (for example while
+  /// holding Shift) instead of replacing all sort keys with [columnId].
   final bool additive;
 
   Object get _fields => (columnId, order, additive);
@@ -48,16 +60,31 @@ class MzSortChange {
       '${additive ? ', additive' : ''})';
 }
 
-/// Sorting by header taps for an `MzTable` or `MzSliverTable`
-/// (`sorting:`): the header shows [sortKeys], and a tap on a header asks
-/// for a new sort through [onSort].
+/// Sorting configuration for an [MzTable] or [MzSliverTable].
 ///
-/// Follows `DataTable.sortColumnIndex` + `sortAscending` and
-/// `DataColumn.onSort` (material/data_table.dart): the app owns the sort
-/// keys and sorts its rows; the table shows them and reports taps.
+/// The table renders sort indicators in column headers according to [sortKeys]
+/// and reports header taps through [onSort]. The application owns the row data,
+/// applies the requested sort order, and supplies the updated [sortKeys] on the
+/// next build.
+///
+/// ```dart
+/// MzTableSorting(
+///   sortKeys: const [MzSortKey('name')],
+///   onSort: (change) {
+///     // Update state with change.keys and re-sort rows.
+///   },
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzSortChange], the payload reported to [onSort].
+///  * [MzSortKey], which pairs a column identifier with an [MzSortOrder].
+///  * [MzTable.sorting], where this configuration is attached.
 @immutable
 class MzTableSorting with Diagnosticable {
-  /// Sorting shown from [sortKeys], reported through [onSort].
+  /// Creates an [MzTableSorting] displaying [sortKeys] and reporting taps via
+  /// [onSort].
   const MzTableSorting({
     required this.sortKeys,
     required this.onSort,
@@ -66,40 +93,58 @@ class MzTableSorting with Diagnosticable {
     this.canSort,
   });
 
-  /// The sort the header shows, the first key deciding first.
+  /// The active sort keys displayed in column headers, ordered from primary to
+  /// lowest priority.
   final List<MzSortKey> sortKeys;
 
-  /// Called when a header tap asks for a new sort. Read when the user
-  /// acts, not compared.
+  /// Callback that runs when a header tap requests a new sort configuration.
+  ///
+  /// Read when the interaction occurs and not compared for equality.
   final ValueChanged<MzSortChange> onSort;
 
-  /// Whether Shift+tap adds a column to the sort, and the header numbers
-  /// the keys.
+  /// Whether Shift+tap adds or cycles a column in a multi-column sort and
+  /// displays 1-based priority numbers in sorted headers.
+  ///
+  /// Defaults to `true`. When `false`, only the first entry in [sortKeys] is
+  /// shown and every tap replaces the active sort.
   final bool multiSort;
 
-  /// Whether a third tap clears a column's sort (ascending, descending,
-  /// none); else it flips between the two.
+  /// Whether a third tap on a sorted column clears its sort key.
+  ///
+  /// Defaults to `true`, cycling [MzSortOrder.ascending],
+  /// [MzSortOrder.descending], and unsorted. When `false`, taps alternate
+  /// between [MzSortOrder.ascending] and [MzSortOrder.descending].
   final bool triState;
 
-  /// Which columns sort; null: every column.
+  /// Optional predicate deciding whether a given [MzColumn] can be sorted by
+  /// tapping its header.
+  ///
+  /// When `null`, every column except row-number, row drag-handle, and
+  /// selection checkbox columns is sortable.
   final bool Function(MzColumn column)? canSort;
 
-  /// The keys the header shows: deduplicated, and one without [multiSort].
+  /// The normalized, unmodifiable list of sort keys displayed by the header.
+  ///
+  /// Duplicate column identifiers keep their first occurrence; when [multiSort]
+  /// is `false`, at most the first key is included.
   List<MzSortKey> get shownKeys => _normalized(sortKeys, multiple: multiSort);
 
-  /// Whether a header tap on [column] sorts (row-number and row drag handle
-  /// columns never do; selection checkbox columns are excluded by the table).
+  /// Returns whether a header tap on [column] triggers a sort change.
+  ///
+  /// Always returns `false` for row-number columns and row drag-handle columns;
+  /// selection checkbox columns are additionally excluded by the table.
   bool sorts(MzColumn column) =>
       column.id != MzRowReordering.handleColumnId &&
       column.rowNumberStart == null &&
       (canSort?.call(column) ?? true);
 
-  /// The order the header shows for column [id], or null.
+  /// Returns the [MzSortOrder] currently displayed for column [id], or `null`
+  /// if that column is not sorted.
   MzSortOrder? orderOf(Object id) =>
       shownKeys.where((k) => k.columnId == id).firstOrNull?.order;
 
-  /// The 1-based place of column [id] among several keys, or null (one key
-  /// or none, or not sorted).
+  /// Returns the 1-based sort priority of column [id] among multiple active
+  /// keys, or `null` if fewer than two columns are sorted or [id] is unsorted.
   int? indexOf(Object id) {
     final shown = shownKeys;
     if (shown.length < 2) return null;
@@ -107,7 +152,11 @@ class MzTableSorting with Diagnosticable {
     return at < 0 ? null : at + 1;
   }
 
-  /// The change a tap on column [id] asks for (Shift held: [additive]).
+  /// Computes the [MzSortChange] produced by tapping the header of column [id].
+  ///
+  /// When [additive] is `true` and [multiSort] is `true`, existing sort keys on
+  /// other columns are preserved. The returned [MzSortChange.keys] list is
+  /// unmodifiable.
   MzSortChange changeFor(Object id, {bool additive = false}) {
     final keys = mzToggleSortKeys(
       sortKeys,
@@ -140,28 +189,35 @@ class MzTableSorting with Diagnosticable {
 // The sort keys of a table
 // ============================================================================
 
-/// Direction of a sorted column.
+/// The sort direction of a sorted column.
 enum MzSortOrder {
-  /// Smallest first.
+  /// Orders smaller values before larger values.
   ascending,
 
-  /// Largest first.
+  /// Orders larger values before smaller values.
   descending,
 }
 
-/// One level of a multi-column sort: a column and its order.
+/// One column-and-direction entry in a table sort configuration.
+///
+/// See also:
+///
+///  * [MzTableSorting.sortKeys], which holds an ordered list of sort keys.
+///  * [MzSortOrder], the available sort directions.
 @immutable
 final class MzSortKey {
-  /// Sorts column [columnId] in [order].
+  /// Creates an [MzSortKey] sorting column [columnId] in [order].
+  ///
+  /// Defaults [order] to [MzSortOrder.ascending].
   const MzSortKey(this.columnId, [this.order = MzSortOrder.ascending]);
 
-  /// The sorted column.
+  /// The identifier of the sorted column.
   final Object columnId;
 
-  /// The column's order.
+  /// The sort direction for [columnId].
   final MzSortOrder order;
 
-  /// This key with [order].
+  /// Returns a copy of this sort key with [order].
   MzSortKey withOrder(MzSortOrder order) => MzSortKey(columnId, order);
 
   @override
@@ -175,16 +231,15 @@ final class MzSortKey {
   String toString() => 'MzSortKey($columnId, ${order.name})';
 }
 
-/// The sort keys a tap on column [id] makes of [keys] (primary first),
-/// as `MzTableSorting` reports it.
+/// Computes the next unmodifiable list of sort keys after tapping column [id].
 ///
-/// Without [additive], [id] becomes the only key: an unsorted column
-/// starts ascending, a sorted one cycles ascending, descending, then none
-/// (between the two orders without [triState]). With [additive] (and
-/// [multiple]) the other keys stay: an unsorted column is appended
-/// ascending, a sorted one cycles in place and leaves the keys at the end
-/// of its cycle. A repeated column keeps its first key; without
-/// [multiple] only the first key counts.
+/// When [additive] or [multiple] is `false`, [id] becomes the sole sort key: an
+/// unsorted column starts at [MzSortOrder.ascending], while a sorted column
+/// cycles through [MzSortOrder.ascending], [MzSortOrder.descending], and
+/// removed (or alternates between ascending and descending when [triState] is
+/// `false`). When both [additive] and [multiple] are `true`, other keys remain
+/// in place while [id] is appended or cycled in place. Duplicate column entries
+/// retain their first occurrence.
 @internal
 List<MzSortKey> mzToggleSortKeys(
   List<MzSortKey> keys,

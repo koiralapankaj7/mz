@@ -1,7 +1,8 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
-/// Highlight rules (conditional formatting): which rules a cell meets.
+/// Conditional formatting rules and incremental column statistics for
+/// [HighlightRules].
 library;
 
 import 'dart:collection';
@@ -13,45 +14,69 @@ import '../controller/collection_controller.dart';
 import '../core/core.dart';
 import 'value_filter.dart';
 
-/// When a [HighlightRule] applies, tested against the value of the rule's
-/// field.
+/// Predicate evaluated against a field value (and optionally field-wide
+/// statistics) to determine whether a [HighlightRule] applies.
 ///
-/// Most conditions are [ValueFilter]s ([HighlightCondition.value]); the
-/// others look at today's date or at the whole field: its values over the
-/// items shown ([HighlightRules] keeps those statistics as items change).
+/// Most conditions wrap a [ValueFilter] via [HighlightCondition.value]; the
+/// remaining variants evaluate dates relative to today
+/// ([HighlightCondition.withinDays]) or numeric rankings and averages over all
+/// visible items ([HighlightCondition.top], [HighlightCondition.bottom],
+/// [HighlightCondition.aboveAverage], and [HighlightCondition.belowAverage]).
+///
+/// See also:
+///
+/// * [HighlightRule], which pairs a [HighlightCondition] with a style payload.
+/// * [HighlightRules], which evaluates rules and maintains field statistics
+///   incrementally as items change.
 @immutable
 sealed class HighlightCondition {
+  /// Creates a [HighlightCondition] for const subclasses.
   const HighlightCondition();
 
-  /// The value passes [filter]. A text filter ([ValueFilter.contains],
-  /// [ValueFilter.startsWith], [ValueFilter.endsWith]) reads the cell's
-  /// text when the rules have a `textOf`.
+  /// Creates a condition satisfied when the cell value matches [filter].
+  ///
+  /// For text filters ([ValueFilter.contains], [ValueFilter.startsWith],
+  /// [ValueFilter.endsWith]), [HighlightRules.textOf] is queried when
+  /// supplied.
   const factory HighlightCondition.value(ValueFilter filter) = ValueCondition;
 
-  /// The value is a date within [days] days from today: today to [days]
-  /// days ahead or, when [days] is negative, that many days back to today
-  /// (both ends included, by calendar date).
+  /// Creates a condition satisfied when a [DateTime] value falls within [days]
+  /// calendar days of today.
+  ///
+  /// Positive [days] covers today through [days] ahead; negative [days] covers
+  /// [days] in the past through today (both endpoints inclusive by calendar
+  /// date).
   const factory HighlightCondition.withinDays(int days) = WithinDaysCondition;
 
-  /// The value is among the [count] highest of the field (ties included),
-  /// or the highest [count] percent with [percent].
+  /// Creates a condition satisfied when a numeric value ranks among the
+  /// [count] highest values in its field (ties included).
+  ///
+  /// When [percent] is `true`, [count] is interpreted as a percentage of the
+  /// field's numeric values (at least one value).
   const factory HighlightCondition.top(int count, {bool percent}) =
       RankCondition.top;
 
-  /// The value is among the [count] lowest of the field (ties included),
-  /// or the lowest [count] percent with [percent].
+  /// Creates a condition satisfied when a numeric value ranks among the
+  /// [count] lowest values in its field (ties included).
+  ///
+  /// When [percent] is `true`, [count] is interpreted as a percentage of the
+  /// field's numeric values (at least one value).
   const factory HighlightCondition.bottom(int count, {bool percent}) =
       RankCondition.bottom;
 
-  /// The value is above the field's average.
+  /// Creates a condition satisfied when a numeric value is strictly greater
+  /// than its field's arithmetic mean.
   const factory HighlightCondition.aboveAverage() = AverageCondition.above;
 
-  /// The value is below the field's average.
+  /// Creates a condition satisfied when a numeric value is strictly less than
+  /// its field's arithmetic mean.
   const factory HighlightCondition.belowAverage() = AverageCondition.below;
 
-  /// The condition [json] ([toJson] output, or legacy highlight
-  /// condition JSON) describes, or null when it does not read; [names]
-  /// as for [ValueFilter.fromJson].
+  /// Deserializes a [HighlightCondition] from [json] produced by [toJson], or
+  /// returns `null` when [json] is unrecognized.
+  ///
+  /// Also accepts legacy highlight-condition JSON formats. [names] resolves
+  /// named [ValueFilter.where] tests as in [ValueFilter.fromJson].
   static HighlightCondition? fromJson(
     Object? json, {
     Map<String, ValueTest> names = const {},
@@ -73,19 +98,20 @@ sealed class HighlightCondition {
     },
   };
 
-  /// This condition as JSON, or null when it has none.
+  /// Serializes this condition to a JSON map, or returns `null` when the
+  /// underlying condition cannot be represented as JSON.
   Map<String, Object?>? toJson();
 
-  /// Whether the condition reads the field's statistics.
+  // Whether the condition reads field-wide statistics.
   bool get _readsField => false;
 }
 
-/// The condition of [HighlightCondition.value].
+/// A [HighlightCondition] delegating to a [ValueFilter].
 final class ValueCondition extends HighlightCondition {
-  /// Met by values that pass [filter].
+  /// Creates a [ValueCondition] backed by [filter].
   const ValueCondition(this.filter);
 
-  /// The filter values must pass.
+  /// The [ValueFilter] that cell values must satisfy.
   final ValueFilter filter;
 
   @override
@@ -99,12 +125,13 @@ final class ValueCondition extends HighlightCondition {
   int get hashCode => Object.hash(ValueCondition, filter);
 }
 
-/// The condition of [HighlightCondition.withinDays].
+/// A [HighlightCondition] matching dates within [days] calendar days of today.
 final class WithinDaysCondition extends HighlightCondition {
-  /// Met by dates within [days] days from today.
+  /// Creates a [WithinDaysCondition] covering [days] calendar days from today.
   const WithinDaysCondition(this.days);
 
-  /// The days ahead (or back, when negative).
+  /// Signed number of calendar days from today (ahead when positive, back when
+  /// negative).
   final int days;
 
   @override
@@ -118,22 +145,27 @@ final class WithinDaysCondition extends HighlightCondition {
   int get hashCode => Object.hash(WithinDaysCondition, days);
 }
 
-/// The condition of [HighlightCondition.top] and
-/// [HighlightCondition.bottom].
+/// A [HighlightCondition] matching the highest or lowest ranked numeric values
+/// in a field.
 final class RankCondition extends HighlightCondition {
-  /// Met by the [count] highest values.
+  /// Creates a [RankCondition] matching the [count] highest values (or highest
+  /// [count] percent when [percent] is `true`).
   const RankCondition.top(this.count, {this.percent = false}) : top = true;
 
-  /// Met by the [count] lowest values.
+  /// Creates a [RankCondition] matching the [count] lowest values (or lowest
+  /// [count] percent when [percent] is `true`).
   const RankCondition.bottom(this.count, {this.percent = false}) : top = false;
 
-  /// Whether the highest values meet it (or the lowest).
+  /// Whether the highest values match (`true`) or the lowest values match
+  /// (`false`).
   final bool top;
 
-  /// How many values (or percent of them, with [percent]).
+  /// Number of ranked values, or percentage when [percent] is `true`.
   final int count;
 
-  /// Whether [count] is a percentage.
+  /// Whether [count] is interpreted as a percentage rather than an item count.
+  ///
+  /// Defaults to `false`.
   final bool percent;
 
   @override
@@ -156,16 +188,18 @@ final class RankCondition extends HighlightCondition {
   int get hashCode => Object.hash(RankCondition, top, count, percent);
 }
 
-/// The condition of [HighlightCondition.aboveAverage] and
-/// [HighlightCondition.belowAverage].
+/// A [HighlightCondition] comparing numeric values against their field's mean.
 final class AverageCondition extends HighlightCondition {
-  /// Met by values above the average.
+  /// Creates an [AverageCondition] satisfied by values strictly above the
+  /// field average.
   const AverageCondition.above() : above = true;
 
-  /// Met by values below the average.
+  /// Creates an [AverageCondition] satisfied by values strictly below the
+  /// field average.
   const AverageCondition.below() : above = false;
 
-  /// Whether values above the average meet it (or below).
+  /// Whether values above the average match (`true`) or values below the
+  /// average match (`false`).
   final bool above;
 
   @override
@@ -182,14 +216,16 @@ final class AverageCondition extends HighlightCondition {
   int get hashCode => Object.hash(AverageCondition, above);
 }
 
-/// A highlight rule: cells of [field] (or their whole rows, with
-/// [wholeRow]) that meet [condition] take [style].
+/// Conditional formatting rule pairing a [HighlightCondition] with a style
+/// payload of type [S].
 ///
-/// A rule without a [field] tests its condition with a null value and the
-/// item (a [ValueFilter.where] condition) and styles whole rows.
+/// Applies [style] to cells of [field] (or every cell in the row when
+/// [wholeRow] is `true`) whenever [condition] is satisfied. A rule whose
+/// [field] is `null` passes a `null` cell value alongside the domain item
+/// (typically paired with [ValueFilter.where]) and styles the entire row.
 @immutable
 final class HighlightRule<S> {
-  /// A rule styling [field]'s cells that meet [condition] with [style].
+  /// Creates a [HighlightRule] applying [style] when [condition] is satisfied.
   const HighlightRule({
     required this.condition,
     required this.style,
@@ -200,28 +236,39 @@ final class HighlightRule<S> {
     this.label,
   });
 
-  /// The field whose value [condition] tests; null for a row rule.
+  /// Identifier of the field whose value [condition] tests, or `null` for a
+  /// row-level rule.
   final Object? field;
 
-  /// When the rule applies.
+  /// Predicate determining whether this rule applies.
   final HighlightCondition condition;
 
-  /// How a cell that meets it looks (a cell style object, say).
+  /// Style payload returned for cells matching this rule.
   final S style;
 
-  /// Whether the rule styles every cell of the row.
+  /// Whether this rule styles every cell in a matching row.
+  ///
+  /// Defaults to `false`. Ignored when [field] is `null`, which always styles
+  /// the whole row.
   final bool wholeRow;
 
-  /// Whether a cell that meets this rule skips the rules after it.
+  /// Whether matching this rule stops evaluating lower-priority rules for the
+  /// same cell.
+  ///
+  /// Defaults to `false`.
   final bool stopIfTrue;
 
-  /// Whether the rule applies at all.
+  /// Whether this rule participates in evaluation.
+  ///
+  /// Defaults to `true`.
   final bool enabled;
 
-  /// A name for the rule in a rules editor.
+  /// Optional human-readable name shown in a rules editor.
+  ///
+  /// Defaults to `null`.
   final String? label;
 
-  /// Whether the rule styles the cells of [field] (a row rule styles all).
+  // Whether the rule styles the cells of field (a row rule styles all).
   bool _styles(Object field) => _row || this.field == field;
 
   bool get _row => wholeRow || field == null;
@@ -249,22 +296,46 @@ final class HighlightRule<S> {
   );
 }
 
-/// Highlight rules (conditional formatting) over items: [rulesAt] gives
-/// the rules a cell meets, the first with the highest priority; the view
-/// merges their styles.
+/// Evaluates conditional formatting [HighlightRule]s and data-bar fractions
+/// across items of type [T].
 ///
-/// Conditions over a whole field ([HighlightCondition.top], averages) and
-/// data bars ([barFraction]) read the field's statistics: its numeric
-/// values sorted, and their sum. They are worked out once, when first
-/// needed; over a collection ([HighlightRules.collection]) they then
-/// follow its changes item by item (an insert, removal or update moves one
-/// value), so an edit does not read every row again. A rebuild that
-/// changes which items are shown (a filter) works them out again when
-/// next needed. The listeners hear of new rules, and of a collection
-/// change that moved the statistics a rule reads (other cells may restyle).
+/// [rulesAt] returns the enabled rules satisfied by a cell in priority order
+/// (first rule highest priority). Field-wide conditions such as
+/// [HighlightCondition.top], [HighlightCondition.aboveAverage], and
+/// [barFraction] lazily build sorted numeric statistics per field; when
+/// attached via [HighlightRules.collection], those statistics update
+/// incrementally on single-item inserts, updates, and removals, and recompute
+/// lazily after filter rebuilds.
+///
+/// Instances created with [HighlightRules.collection] subscribe to the
+/// collection and must be released with [dispose] when no longer needed.
+///
+/// ```dart
+/// final highlights = HighlightRules<Order, String>.collection(
+///   controller,
+///   valueOf: (order, field) => order.total,
+///   rules: const [
+///     HighlightRule<String>(
+///       field: 'total',
+///       condition: HighlightCondition.aboveAverage(),
+///       style: 'high-value',
+///     ),
+///   ],
+/// );
+/// final matched = highlights.rulesAt(order, 'total');
+/// highlights.dispose();
+/// ```
+///
+/// See also:
+///
+/// * [HighlightRule], which pairs a condition with a style payload.
+/// * [HighlightCondition], which defines the sealed set of supported
+///   predicates.
 class HighlightRules<T, S> with ChangeListenable {
-  /// Rules over the items [rows] returns: call [refresh] after they
-  /// change.
+  /// Creates a [HighlightRules] evaluator over the items returned by [rows].
+  ///
+  /// When the items returned by [rows] change externally, calling [refresh]
+  /// invalidates cached field statistics.
   HighlightRules({
     required Iterable<T> Function() rows,
     required this.valueOf,
@@ -278,8 +349,11 @@ class HighlightRules<T, S> with ChangeListenable {
     _indexRules();
   }
 
-  /// Rules over [collection]'s shown items that follow its changes;
-  /// [dispose] stops following.
+  /// Creates a [HighlightRules] evaluator subscribed to [collection]'s visible
+  /// items.
+  ///
+  /// Calling [dispose] unsubscribes from [collection] and clears cached
+  /// statistics.
   HighlightRules.collection(
     CollectionController<T> collection, {
     required this.valueOf,
@@ -295,14 +369,18 @@ class HighlightRules<T, S> with ChangeListenable {
     collection.addChangeListener(_catchUp);
   }
 
-  /// The value of an item's `field`.
+  /// Callback that extracts the typed value of a field from an item.
   final Object? Function(T item, Object field) valueOf;
 
-  /// The text an item's `field` shows, for text conditions; they read
-  /// [valueOf]'s value's text when null.
+  /// Optional callback that extracts display text for text-based conditions.
+  ///
+  /// If `null`, text conditions stringify the value returned by [valueOf].
   final String? Function(T item, Object field)? textOf;
 
-  /// Today, for [HighlightCondition.withinDays]; the clock's when null.
+  /// Optional clock callback supplying the reference date for
+  /// [HighlightCondition.withinDays].
+  ///
+  /// If `null`, defaults to [DateTime.now].
   final DateTime Function()? today;
 
   final Iterable<T> Function() _rows;
@@ -311,25 +389,29 @@ class HighlightRules<T, S> with ChangeListenable {
   final List<HighlightRule<S>> _initial;
   List<HighlightRule<S>> _rules;
 
-  /// The statistics of each field a rule reads them for.
+  // Cached numeric statistics keyed by field.
   final _stats = HashMap<Object, _FieldStats>();
 
-  /// Enabled rules grouped by field (each list includes row rules in priority
-  /// order), plus enabled row rules alone for fields without field rules.
+  // Enabled rules grouped by field (each list includes row rules in priority
+  // order), plus enabled row rules alone for fields without field rules.
   final _rulesByField = HashMap<Object, List<HighlightRule<S>>>();
   List<HighlightRule<S>> _rowRules = const [];
   Set<Object?> _activeFields = const {};
 
-  /// The rules in priority order, the first with the highest priority.
+  /// Unmodifiable list of rules in priority order (index `0` has highest
+  /// priority).
+  ///
+  /// Setting this property replaces the rule list, clears cached statistics,
+  /// and notifies listeners when the list changes.
   List<HighlightRule<S>> get rules => _rules;
 
-  /// The fields referenced by enabled rules.
+  /// Unmodifiable set of non-`null` field identifiers referenced by enabled
+  /// rules.
   Set<Object?> get activeFields => _activeFields;
 
   /// Whether any enabled rule applies to whole rows.
   bool get hasRowRules => _rowRules.isNotEmpty;
 
-  /// Replaces the rules; notifies when they differ.
   set rules(List<HighlightRule<S>> value) {
     ensureActive();
     if (_listEquals(value, _rules)) return;
@@ -389,11 +471,13 @@ class HighlightRules<T, S> with ChangeListenable {
     rules = list..insert(to, list.removeAt(from));
   }
 
-  /// Goes back to the rules first given.
+  /// Restores the initial rules supplied to the constructor.
   void reset() => rules = _initial;
 
-  /// Works the statistics out again when next needed, after the rows
-  /// changed (not needed over a collection).
+  /// Invalidates cached field statistics and notifies listeners.
+  ///
+  /// Needed after external mutations to the iterable returned by `rows` when
+  /// not using [HighlightRules.collection].
   void refresh() {
     ensureActive();
     _stats.clear();
@@ -403,10 +487,8 @@ class HighlightRules<T, S> with ChangeListenable {
 
   static const Object _noItem = Object();
 
-  /// The item whose row rules (no [HighlightRule.field]) [_rowHits] holds:
-  /// a row's cells test them once, for its first cell, as long as the item
-  /// is the same object (an update makes a new one; [refresh] after a
-  /// change in place).
+  // Cached item whose row rules (no HighlightRule.field) are stored in
+  // _rowHits so subsequent cells in the same row avoid re-testing them.
   Object? _rowItem = _noItem;
   final _rowHits = HashMap<HighlightRule<S>, bool>.identity();
 
@@ -419,8 +501,12 @@ class HighlightRules<T, S> with ChangeListenable {
     return _rowHits[rule] ??= _meets(rule, item);
   }
 
-  /// The enabled rules that [item]'s cell of [field] meets, in priority
-  /// order, up to the first that meets it with [HighlightRule.stopIfTrue].
+  /// Returns the enabled rules satisfied by [item]'s cell for [field] in
+  /// priority order.
+  ///
+  /// Evaluation stops after the first matching rule with
+  /// [HighlightRule.stopIfTrue] set to `true`. Returns an empty list after
+  /// [dispose].
   List<HighlightRule<S>> rulesAt(T item, Object field) {
     if (_disposed) return const [];
     _catchUpIfBehind();
@@ -436,10 +522,11 @@ class HighlightRules<T, S> with ChangeListenable {
     return out ?? const [];
   }
 
-  /// How far [item]'s value of [field] lies from the field's lowest value
-  /// (or zero, whichever is lower) to its highest, from 0 to 1: the length
-  /// of a data bar. Null for a value that is not a number, a date or a
-  /// duration.
+  /// Returns the normalized data-bar fraction in `[0.0, 1.0]` for [item]'s
+  /// value of [field], or `null` if the value is not numeric.
+  ///
+  /// Scales the value between `min(0, fieldMin)` and `max(0, fieldMax)`.
+  /// Supports finite `num`, [DateTime], and [Duration] values.
   double? barFraction(T item, Object field) {
     if (_disposed) return null;
     _catchUpIfBehind();
@@ -463,15 +550,17 @@ class HighlightRules<T, S> with ChangeListenable {
     return ratio.clamp(0.0, 1.0);
   }
 
-  /// The rules as JSON, with each style through [styleToJson]. Fields
-  /// must be strings or integers, and conditions must have JSON: other
-  /// rules are left out.
+  /// Serializes [rules] to a JSON list using [styleToJson] for each style.
+  ///
+  /// Rules whose [HighlightRule.field] is neither `null`, `String`, nor `int`,
+  /// or whose condition produces `null` JSON, are omitted.
   List<Map<String, Object?>> toJson(Object? Function(S style) styleToJson) =>
       rulesToJson(_rules, styleToJson: styleToJson);
 
-  /// [rules] as JSON, with each style through [styleToJson]. Fields
-  /// must be strings or integers, and conditions must have JSON: other
-  /// rules are left out.
+  /// Serializes [rules] to a JSON list using [styleToJson] for each style.
+  ///
+  /// Rules whose [HighlightRule.field] is neither `null`, `String`, nor `int`,
+  /// or whose condition produces `null` JSON, are omitted.
   static List<Map<String, Object?>> rulesToJson<S>(
     List<HighlightRule<S>> rules, {
     required Object? Function(S style) styleToJson,
@@ -479,9 +568,11 @@ class HighlightRules<T, S> with ChangeListenable {
     for (final rule in rules) ?_ruleToJson(rule, styleToJson),
   ];
 
-  /// The rules of [json] ([toJson] output, or legacy highlight rules
-  /// JSON), with each style through [styleFromJson] and named tests from
-  /// [names]; a rule that does not read is left out.
+  /// Deserializes a list of [HighlightRule]s from [json] using
+  /// [styleFromJson] and optional named tests in [names].
+  ///
+  /// Accepts output from [toJson] as well as legacy highlight-rule JSON
+  /// formats. Unrecognized entries are omitted.
   static List<HighlightRule<S>> rulesFromJson<S>(
     Object? json, {
     required S Function(Object? json) styleFromJson,
@@ -493,6 +584,12 @@ class HighlightRules<T, S> with ChangeListenable {
 
   bool _disposed = false;
 
+  /// Permanently closes this evaluator via [close], detaches from the observed
+  /// [CollectionController], clears cached distribution statistics, and removes
+  /// all listeners.
+  ///
+  /// Idempotent when called more than once; the observed [CollectionController]
+  /// remains open for its owner.
   @override
   void dispose() {
     if (!isDisposed) {
@@ -546,8 +643,7 @@ class HighlightRules<T, S> with ChangeListenable {
     for (final item in _rows()) ?_number(valueOf(item, field)),
   ]);
 
-  /// [value] as a number to rank, average or bar: numbers, dates and
-  /// durations.
+  // Converts value to a finite double for ranking, averaging, or data bars.
   static double? _number(Object? value) => switch (value) {
     final num n => n.isFinite ? n.toDouble() : null,
     final DateTime d => d.microsecondsSinceEpoch.toDouble(),
@@ -571,8 +667,8 @@ class HighlightRules<T, S> with ChangeListenable {
     }
   }
 
-  /// Moves the kept statistics with [collection]'s changes since
-  /// [_serial]; whether any moved.
+  // Advances cached statistics using collection's changes since _serial;
+  // returns whether any statistics changed.
   bool _apply(CollectionController<T> collection) {
     final changes = collection.changesSince(_serial);
     _serial = collection.changeSerial;
@@ -689,8 +785,7 @@ class HighlightRules<T, S> with ChangeListenable {
   }
 }
 
-/// One field's numeric values, sorted, and their sum; kept up to date one
-/// value at a time.
+// One field's sorted numeric values and running sum, updated incrementally.
 final class _FieldStats {
   _FieldStats.of(List<double> values) : sorted = values..sort() {
     for (final value in values) {

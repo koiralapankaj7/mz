@@ -1,29 +1,39 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
-/// What a spreadsheet's fill handle continues: [fillSeries].
+/// Spreadsheet-style series extrapolation via [fillSeries].
 library;
 
 import 'dart:math' as math;
 
-/// The next [count] values after [source] (one column or row of cell
-/// texts, in fill order: reversed when the drag goes up or left), as a
-/// spreadsheet's fill handle continues them:
+/// Extrapolates the next [count] values continuing the sequence in [source].
 ///
-/// * numbers continue their step (`1, 2` -> `3, 4`; a single number
-///   repeats; decimals keep the source's precision; whole numbers of any
-///   length step exactly). Numbers with `,` thousands groups and a `.`
-///   decimal point (`1,000`, `-12,345.5`) are numbers too, and the filled
-///   ones are grouped the same way; with other commas the value is text;
-/// * ISO dates (`yyyy-MM-dd`) continue by calendar months when they step
-///   by whole months (`01-15, 02-15` -> `03-15`; `01-31, 02-28` ->
-///   `03-31`; twelve months make a yearly step), else by their day step
-///   (one day when single);
-/// * weekday and month names, full or three-letter, continue the cycle in
-///   the source's case;
-/// * text ending in a number continues the number (`Item 9` -> `Item 10`),
-///   however many digits it has;
-/// * anything else repeats the source in order.
+/// [source] contains one row or column of cell texts in fill order (reversed
+/// when dragging upward or leftward). Returns an empty list when [source] is
+/// empty or [count] is not positive.
+///
+/// Supported sequence patterns, checked in order:
+///
+/// * Numbers continue their arithmetic step (`['1', '2']` -> `['3', '4']`); a
+///   single number repeats, decimals preserve source precision, and whole
+///   numbers of arbitrary length step exactly. Comma-grouped numbers
+///   (`1,000`, `-12,345.5`) preserve grouping in the output.
+/// * ISO calendar dates (`yyyy-MM-dd`) step by whole calendar months when
+///   every source date advances by the same month count on the same day of the
+///   month (or each month's last day), or otherwise by their day step (`1` day
+///   for a single date).
+/// * Full or three-letter English weekday and month names cycle while
+///   preserving source casing.
+/// * Texts sharing a common prefix with a numeric suffix (`'Item 9'` ->
+///   `'Item 10'`) increment the suffix, preserving zero-padding and supporting
+///   arbitrary-length integers.
+/// * Any other input repeats [source] cyclically.
+///
+/// ```dart
+/// fillSeries(['10', '20'], 3); // ['30', '40', '50']
+/// fillSeries(['Mon', 'Tue'], 2); // ['Wed', 'Thu']
+/// fillSeries(['Item 09'], 2); // ['Item 10', 'Item 11']
+/// ```
 List<String> fillSeries(List<String> source, int count) {
   if (count <= 0 || source.isEmpty) return const [];
   return _numbers(source, count) ??
@@ -33,10 +43,10 @@ List<String> fillSeries(List<String> source, int count) {
       [for (var i = 0; i < count; i++) source[i % source.length]];
 }
 
-/// A number with `,` thousands groups and an optional `.` decimal part.
+// A number with `,` thousands groups and an optional `.` decimal part.
 final _groupedNumber = RegExp(r'^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$');
 
-/// A whole number, of any length.
+// A whole number, of any length.
 final _wholeNumber = RegExp(r'^[+-]?\d+$');
 
 List<String>? _numbers(List<String> source, int count) {
@@ -96,8 +106,8 @@ List<String>? _numbers(List<String> source, int count) {
   return out;
 }
 
-/// [number] (digits, an optional sign and decimal part) with `,` between
-/// the thousands of its whole part.
+// Formats number (digits, an optional sign, and decimal part) with `,`
+// thousands separators in its integer part.
 String _withGroups(String number) {
   final sign = number.startsWith('-') ? '-' : '';
   final digits = number.substring(sign.length);
@@ -142,9 +152,8 @@ List<String>? _dates(List<String> source, int count) {
 
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
-/// The step in calendar months of [dates] (two or more, each a whole
-/// number of months after the one before, on the same day of the month or
-/// each on its month's last day), or null when they do not step by months.
+// Returns the calendar-month step of dates (two or more dates on the same day
+// of the month or each on its month's last day), or null otherwise.
 int? _monthStep(List<DateTime> dates) {
   if (dates.length < 2) return null;
   int monthOf(DateTime date) => date.year * 12 + date.month - 1;
@@ -161,8 +170,8 @@ int? _monthStep(List<DateTime> dates) {
 bool _isLastDay(DateTime date) =>
     DateTime.utc(date.year, date.month, date.day + 1).day == 1;
 
-/// [date] moved by [months] calendar months, on its day of the month (the
-/// month's last day when that month is shorter, or with [endOfMonth]).
+// Moves date by months calendar months, clamping to the target month's last
+// day when shorter or when endOfMonth is true.
 DateTime _addMonths(DateTime date, int months, {required bool endOfMonth}) {
   final lastDay = DateTime.utc(date.year, date.month + months + 1, 0).day;
   final day = endOfMonth || date.day > lastDay ? lastDay : date.day;

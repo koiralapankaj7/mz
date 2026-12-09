@@ -4,44 +4,57 @@ import 'dart:collection';
 import '../core/core.dart';
 import 'collection_controller.dart';
 
-/// Undoable edits of a [CollectionController]'s items, with dirty tracking
-/// against the last accepted state.
+/// Undoable edits over a [CollectionController]'s items with dirty tracking
+/// against the last accepted baseline.
 ///
-/// Field edits go through [setField] with a `read` / `write` pair (immutable
-/// items return a copy from `write`; mutable items may change in place and
-/// return themselves). Row additions and removals go through [add] and
-/// [remove]. [transaction] groups edits into one undo step and [record] adds
-/// custom undoable steps. History is kept in a bounded undo/redo stack;
-/// [undo] and [redo] complete asynchronously.
+/// Field edits flow through [setField] with a `read`/`write` pair (immutable
+/// items return a copy from `write`; mutable items may mutate in place and
+/// return themselves). Row additions and removals flow through [add],
+/// [insert], and [remove]. [transaction] groups multiple edits into one undo
+/// step, and [record] appends custom undoable steps. History is bounded by
+/// `maxEntries`; [undo], [redo], and [revert] run asynchronously and serialize
+/// overlapping calls so steps always undo in exact mutation order.
 ///
-/// [undo], [redo] and [revert] run one at a time: one called while another
-/// is in flight runs after it (they never throw for overlapping). An edit
-/// made meanwhile changes the collection at once and is recorded when the
-/// operation in flight finishes, before any queued one runs, so steps are
-/// undone in the order they changed the collection: `undo(); undo();
-/// remove(k)` without awaiting undoes one step, removes `k`, then undoes
-/// that removal.
+/// Calling [dispose] is terminal and idempotent: it releases undo history and
+/// dirty tracking, and subsequent writes, [record], [transaction], [undo],
+/// [redo], or [revert] throw a [StateError] without mutating [controller].
 ///
-/// [dispose] is terminal: it drops the history and dirty state, and later
-/// edits, [record], [transaction], [undo], [redo] and [revert] throw a
-/// [StateError] without touching the controller.
+/// ```dart
+/// final edits = CollectionEdits<Task>(controller);
+/// edits.setField(
+///   't1',
+///   'title',
+///   'Updated',
+///   read: (t) => t.title,
+///   write: (t, v) => (id: t.id, title: v! as String),
+/// );
+/// await edits.undo();
+/// edits.dispose();
+/// ```
+///
+/// See also:
+///
+/// * [CollectionController], which owns the items mutated by this editor.
 class CollectionEdits<T> with ChangeListenable {
-  /// Edits of [controller], keeping up to [maxEntries] undo steps.
+  /// Creates a [CollectionEdits] tracker bound to [controller], retaining up
+  /// to [maxEntries] undo steps.
+  ///
+  /// [maxEntries] must be positive and defaults to `100`.
   CollectionEdits(this.controller, {int maxEntries = 100})
     : _history = _UndoHistory<_Edit<T>>(maxEntries: maxEntries);
 
-  /// The edited collection.
+  /// The [CollectionController] mutated by this edit tracker.
   final CollectionController<T> controller;
 
   final _UndoHistory<_Edit<T>> _history;
 
-  /// Original values by key and field, for edited fields.
+  // Original field values by item key and field for edited fields.
   final Map<String, Map<Object, Object?>> _originals = {};
 
-  /// Keys added since the last [accept] (dirty as whole rows).
+  // Keys added since the last accept (dirty as whole rows).
   final Set<String> _added = {};
 
-  /// Rows removed since the last [accept], with their original items.
+  // Rows removed since the last accept, paired with their original items.
   final Map<String, (T, Map<Object, Object?>?)> _removed = {};
   final Map<String, (T, Map<Object, Object?>?)> _replaced = {};
 
@@ -49,37 +62,35 @@ class CollectionEdits<T> with ChangeListenable {
   bool _disposed = false;
   bool _applying = false;
 
-  /// The last queued undo, redo or revert while one is in flight.
+  // Tail future of queued undo, redo, or revert operations.
   Future<void>? _operation;
 
-  /// Edits made while an operation is in flight, recorded when it ends.
+  // Edits made while an async operation is in flight, recorded once it ends.
   final List<(int, _Edit<T>)> _deferred = [];
 
-  /// Undo steps between the accepted state and now (negative after undoing
-  /// past it).
+  // Signed undo steps between the accepted baseline and the current state.
   int _sinceAccept = 0;
 
-  /// Incremented by [accept] so in-flight undo/redo operations do not adjust
-  /// [_sinceAccept] after the clean baseline has moved.
+  // Epoch incremented by accept so in-flight undo/redo cannot drift baseline.
   int _acceptEpoch = 0;
 
-  /// Whether a step can be undone.
+  /// Whether at least one step can be undone.
   bool get canUndo => _history.undoCount > 0;
 
-  /// Whether an undone step can be redone.
+  /// Whether at least one undone step can be redone.
   bool get canRedo => _history.redoCount > 0;
 
-  /// The steps [undo] can undo.
+  /// Number of steps currently available to [undo].
   int get undoCount => _history.undoCount;
 
-  /// The undone steps [redo] can redo.
+  /// Number of undone steps currently available to [redo].
   int get redoCount => _history.redoCount;
 
-  /// The fields ([setField]'s `field`) the step [undo] undoes next writes,
-  /// or with [redo], the step [redo] redoes next; none for a step that
-  /// only adds or removes rows ([add], [remove]) or a [record]ed one, and
-  /// when there is no step. A host that no longer edits some fields (a
-  /// table whose editing was turned off) can leave such a step alone.
+  /// Returns the fields touched by the next [undo] step, or by the next [redo]
+  /// step when [redo] is `true`.
+  ///
+  /// Yields nothing for row-only steps ([add], [insert], [remove]), custom
+  /// [record] steps, or when no step is available.
   Iterable<Object> nextStepFields({bool redo = false}) sync* {
     final edit = redo ? _history.lastRedo : _history.lastUndo;
     if (edit != null) yield* _fieldsOf(edit);
@@ -115,8 +126,8 @@ class CollectionEdits<T> with ChangeListenable {
   /// Keys of rows removed since the last [accept].
   Set<String> get removedKeys => _removed.keys.toSet();
 
-  /// Whether the row [key] (or its [field]) changed since the last
-  /// [accept].
+  /// Returns whether row [key] (or specifically its [field]) has uncommitted
+  /// changes since the last [accept].
   bool isDirtyAt(String key, [Object? field]) {
     if (_added.contains(key) || _replaced.containsKey(key)) return true;
     final fields = _originals[key];
@@ -124,17 +135,18 @@ class CollectionEdits<T> with ChangeListenable {
     return field == null || fields.containsKey(field);
   }
 
-  /// Fields of row [key] that changed since the last [accept], or an empty
-  /// set when the row has no dirty field edits.
+  /// Returns an unmodifiable set of fields on row [key] modified since the
+  /// last [accept], or an empty set when none exist.
   Set<Object> dirtyFieldsOf(String key) {
     final fields = _originals[key];
     if (fields == null || fields.isEmpty) return const <Object>{};
     return Set<Object>.unmodifiable(fields.keys);
   }
 
-  /// Sets [field] of the item with [key] to [value]: [read] gives the
-  /// field's current value, [write] returns the item with the new value.
-  /// Returns false when the item is absent or the value is unchanged.
+  /// Updates [field] of the item keyed [key] to [value] as an undoable step.
+  ///
+  /// [read] extracts the current field value and [write] returns the updated
+  /// item. Returns `false` when the item is absent or the value is unchanged.
   bool setField(
     String key,
     Object field,
@@ -200,7 +212,9 @@ class CollectionEdits<T> with ChangeListenable {
     }
   }
 
-  /// Adds [item] as an undoable step. Returns false for a duplicate key.
+  /// Adds [item] as an undoable step.
+  ///
+  /// Returns `false` if an item with the same key already exists.
   bool add(T item) {
     ensureActive();
     if (!controller.add(item)) return false;
@@ -211,8 +225,10 @@ class CollectionEdits<T> with ChangeListenable {
     return true;
   }
 
-  /// Inserts [item] at [index] of the source order as an undoable step (a
-  /// redo puts it back there). Returns false for a duplicate key.
+  /// Inserts [item] at source-order [index] as an undoable step.
+  ///
+  /// Redoing restores [item] at [index]. Returns `false` if an item with the
+  /// same key already exists.
   bool insert(int index, T item) {
     ensureActive();
     if (!controller.insert(index, item)) return false;
@@ -223,7 +239,8 @@ class CollectionEdits<T> with ChangeListenable {
     return true;
   }
 
-  /// Removes the row [key] as an undoable step; returns the removed item.
+  /// Removes the row keyed [key] as an undoable step and returns the removed
+  /// item, or `null` if absent.
   T? remove(String key) {
     ensureActive();
     final index = controller.sourceIndexOf(key);
@@ -284,9 +301,10 @@ class CollectionEdits<T> with ChangeListenable {
     _push(_CustomEdit<T>(undo: undo, redo: redo));
   }
 
-  /// Runs [body]; its edits become one undo step, and the [controller]
-  /// notifies once for them ([CollectionController.batch]). Undoing or
-  /// redoing the step notifies once too.
+  /// Executes [body] as a single grouped undo step inside
+  /// [CollectionController.batch].
+  ///
+  /// Undoing or redoing the grouped step also notifies [controller] once.
   void transaction(void Function() body) {
     ensureActive();
     if (_transaction != null) {
@@ -325,7 +343,7 @@ class CollectionEdits<T> with ChangeListenable {
     _sinceAccept++;
   }
 
-  /// Runs [operation] now, or after the operations already queued.
+  // Serializes operation behind any currently running undo, redo, or revert.
   Future<void> _enqueue(Future<void> Function() operation) {
     Future<void> run() async {
       if (_disposed) return;
@@ -412,7 +430,7 @@ class CollectionEdits<T> with ChangeListenable {
     if (!_disposed) notifyChanged();
   }
 
-  /// Runs [body] as one change of the [controller] while it is open.
+  // Runs body inside controller.batch while controller is active.
   void _batched(void Function() body) =>
       controller.isDisposed ? body() : controller.batch(body);
 
@@ -463,8 +481,8 @@ class CollectionEdits<T> with ChangeListenable {
     }
   }
 
-  /// Makes the current state the clean state: no row is dirty. Undo history
-  /// is kept.
+  /// Marks the current collection state as clean while preserving undo
+  /// history.
   void accept() {
     ensureActive();
     _originals.clear();
@@ -531,6 +549,12 @@ class CollectionEdits<T> with ChangeListenable {
     }
   }
 
+  /// Permanently closes this edit buffer via [close], disposes its undo/redo
+  /// history, clears pending transactions and dirty state, and removes all
+  /// listeners.
+  ///
+  /// Idempotent when called more than once; borrowed [CollectionController]
+  /// remains open for its owner.
   @override
   void dispose() {
     if (_disposed) return;
@@ -593,7 +617,7 @@ final class _RowEdit<T> extends _Edit<T> {
   final bool added;
   final int? index;
 
-  /// The row's edited fields' original values when it was removed.
+  // Original values of the row's edited fields captured at removal time.
   final Map<Object, Object?>? fields;
 }
 

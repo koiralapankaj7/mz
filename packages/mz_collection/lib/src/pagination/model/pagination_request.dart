@@ -1,24 +1,27 @@
 part of '../../../pagination.dart';
 
-/// Framework-independent request input read by a paginator.
+/// Framework-independent request input read by a [Paginator].
 abstract interface class PaginationRequest {
   /// The edge being loaded.
   PaginationEdge get edge;
 
-  /// Position supplied by the caller.
+  /// The pagination position supplied by the caller.
   PageToken get token;
 
-  /// Requested page size.
+  /// The requested page size.
   int get limit;
 
-  /// Opaque trigger or loader metadata.
+  /// Optional opaque trigger or loader metadata.
   Map<String, dynamic>? get extra;
 }
 
-/// Standalone request; collection-specific criteria remain in mz_collection.
+/// A standalone [PaginationRequest] without collection-specific query criteria.
 @immutable
 class BasicPaginationRequest implements PaginationRequest {
-  /// Creates a request without collection-specific criteria.
+  /// Creates a [BasicPaginationRequest].
+  ///
+  /// Defaults to [PaginationEdge.trailing], [PageToken.empty], and a [limit]
+  /// of `20`.
   const BasicPaginationRequest({
     this.edge = PaginationEdge.trailing,
     this.token = PageToken.empty,
@@ -39,17 +42,17 @@ class BasicPaginationRequest implements PaginationRequest {
 /// {@template mz_collection.page_response}
 /// One page of direct domain objects returned by a loader.
 ///
-/// This is the single page response type of the package: the standalone
-/// paginator (`package:mz_collection/pagination.dart`) and
+/// Both the standalone paginator (`package:mz_collection/pagination.dart`) and
 /// `CollectionController.load` (`package:mz_collection/mz_collection.dart`)
-/// both read it, so the two libraries can be imported or re-exported together.
+/// consume this type so the two libraries interoperate without conversion.
 ///
 /// [consumedCount] and [application] are read only by the collection
-/// controller; the standalone paginator ignores them.
+/// controller; the standalone [Paginator] ignores them.
 /// {@endtemplate}
 @immutable
 class PageResponse<T> {
-  /// Creates a page response.
+  /// Creates a [PageResponse] containing [items] and optional pagination
+  /// metadata.
   const PageResponse({
     required this.items,
     this.nextToken,
@@ -59,7 +62,7 @@ class PageResponse<T> {
     this.application,
   });
 
-  /// Creates an empty response (end of data).
+  /// Creates an empty [PageResponse] signaling the end of data.
   const PageResponse.empty()
     : items = const [],
       nextToken = const EndToken(),
@@ -68,35 +71,39 @@ class PageResponse<T> {
       consumedCount = 0,
       application = null;
 
-  /// The fetched items.
+  /// The fetched items for this page.
   final List<T> items;
 
-  /// Token for fetching the next page, or null/EndToken if done.
+  /// The token for fetching the next page, or `null` / [EndToken] when no
+  /// more pages remain.
   final PageToken? nextToken;
 
-  /// Total count of items (if known by the server).
+  /// The total number of matching items reported by the server, or `null` if
+  /// unknown.
   final int? totalCount;
 
-  /// Hints indicating which items have unloaded children.
+  /// Hints indicating which items have unloaded children, keyed by item ID.
   final Map<String, bool>? childHints;
 
-  /// Server results consumed, independent of collection length or
-  /// duplicates. Null means [items]`.length`.
+  /// The number of server results consumed, independent of deduplication or
+  /// collection length.
+  ///
+  /// When `null`, defaults to `items.length`.
   final int? consumedCount;
 
-  /// How a collection places [items] relative to what it already holds.
+  /// How a collection places [items] relative to existing items.
   ///
-  /// Null lets the loader's edge decide (trailing appends, leading
-  /// prepends, a refresh replaces).
+  /// When `null`, the loader's edge determines placement (trailing appends,
+  /// leading prepends, and refresh replaces).
   final PageApplication? application;
 
-  /// Whether there are more pages.
+  /// Whether another page is available after this response.
   bool get hasMore => nextToken != null && !nextToken!.isEnd;
 
-  /// Whether this response is empty.
+  /// Whether [items] is empty.
   bool get isEmpty => items.isEmpty;
 
-  /// Whether this response includes child hints.
+  /// Whether [childHints] is non-null and non-empty.
   bool get hasChildHints => childHints != null && childHints!.isNotEmpty;
 
   @override
@@ -107,14 +114,14 @@ class PageResponse<T> {
   }
 }
 
-/// How a collection applies a [PageResponse] to the items it holds.
+/// How a collection applies a [PageResponse] to the items it currently holds.
 enum PageApplication {
-  /// Append unique new identities after current source order.
+  /// Appends unique new identities after the current source order.
   append,
 
-  /// Place response identities before current source order.
+  /// Places response identities before the current source order.
   prepend,
 
-  /// Replace source order with response entities.
+  /// Replaces the current source order with the response items.
   replace,
 }

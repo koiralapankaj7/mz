@@ -1,3 +1,7 @@
+/// @docImport 'package:mz_table/src/theme/mz_table_slots.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
+library;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
@@ -9,37 +13,47 @@ import 'package:mz_table/src/filtering/mz_table_filtering.dart'
     show MzFilterInputKind;
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 
-/// The kind of value an [MzColumn] shows (`MzColumn.type`): the defaults of
-/// its width, alignment, text, value and parsing. The column's own settings
-/// win over the type's.
+/// Preset value semantics and default behavior for an [MzColumn].
 ///
-/// As `TextInputType` names a field's kind of input for its keyboard
-/// (services/text_input.dart): a value the column reads its defaults from.
-/// The ready-made types are [MzColumnType.number], [MzColumnType.date],
-/// [MzColumnType.boolean] and [choice]; each
-/// paints its text (no widget per cell), sorts by the typed value and
-/// aligns as the type expects. With `editable: true` each also edits
-/// (`MzTableEditing`) through the editor of its kind ([editor],
-/// [editorKind]): numbers and dates through a text editor, yes / no
-/// through a checkbox, choices through a list of the options, each in
-/// its `editorStyle` (over the theme's `MzTableThemeData.editorTheme`).
-/// The table reports what the user commits (`MzCellEditEnd`); the app
-/// writes it.
+/// Analogous to [TextInputType] for text fields, an [MzColumnType] provides
+/// default width, text alignment, display text, typed value extraction,
+/// formatting, parsing, semantics text, filtering, validation, and cell editing
+/// configuration. Any property explicitly configured on the [MzColumn] takes
+/// precedence over the corresponding value on its [MzColumn.type].
+///
+/// Built-in factories cover common data types:
+///
+///  * [MzColumnType.number], which formats end-aligned numeric values.
+///  * [MzColumnType.date], which formats calendar dates as ISO strings by
+///    default.
+///  * [MzColumnType.boolean], which paints centered check-mark indicators.
+///  * [MzColumnType.choice], which selects values from a finite option list.
+///
+/// Each built-in type paints text directly without mounting a widget per cell,
+/// sorts by its typed value, and supports inline editing when `editable: true`
+/// is supplied (reporting committed values through [MzCellEditEnd]). Custom
+/// types can be constructed directly with [MzColumnType.new] or by subclassing;
+/// any field left `null` defers to the column's own default.
 ///
 /// ```dart
 /// MzColumn(
 ///   id: 'age',
 ///   title: 'Age',
-///   type: MzColumnType.number(value: (row) => people[row].age),
+///   type: MzColumnType.number(
+///     value: (row) => people[row].age,
+///     editable: true,
+///   ),
 /// )
 /// ```
 ///
-/// An app's own kind of value is an [MzColumnType] made with the default
-/// constructor (or a subclass): every setting it leaves null keeps the
-/// column's default.
+/// See also:
+///
+///  * [MzColumn.type], where a column type is attached.
+///  * [MzTableEditing], which enables inline cell editing on a table.
+///  * [MzTableThemeData.editorTheme], which themes built-in cell editors.
 @immutable
 class MzColumnType {
-  /// A type of the given defaults.
+  /// Creates an [MzColumnType] with the given default column properties.
   const MzColumnType({
     this.width,
     this.textAlignment,
@@ -55,8 +69,26 @@ class MzColumnType {
     this.filterKind,
   });
 
-  /// Numbers: at the end of the cell, [decimals] places or [format]'s
-  /// text, read back by [parse] (else [parseNumber] with the separators).
+  /// Creates an [MzColumnType] configured for numeric values.
+  ///
+  /// Defaults to an [MzColumnWidth.fixed] width of `120`, end alignment
+  /// ([AlignmentDirectional.centerEnd]), [MzCellEditorKind.number], and
+  /// [MzFilterInputKind.number].
+  ///
+  /// Values returned by [value] are formatted with [format] when provided;
+  /// otherwise fixed to [decimals] fractional digits (using [decimalSeparator])
+  /// when [decimals] is non-null, or formatted with [MzColumn.defaultFormat]
+  /// and [decimalSeparator]. Parsed text uses [parse] when provided, or
+  /// [parseNumber] with [decimalSeparator] and [groupSeparator].
+  ///
+  /// When [editable] is `true`, builds an [MzCellTextEditor] configured with a
+  /// signed decimal keyboard and optional [editorStyle]; when [parse] is
+  /// `null`, attaches a [FilteringTextInputFormatter] permitting numeric
+  /// characters and separators.
+  ///
+  /// The [decimals] argument must be `null` or in `0..20`. The
+  /// [decimalSeparator] must be a single character, [groupSeparator] must be
+  /// at most one character, and the two separators must differ.
   factory MzColumnType.number({
     required num? Function(int row) value,
     int? decimals,
@@ -160,10 +192,22 @@ class MzColumnType {
     );
   }
 
-  /// Dates: [format]'s text (ISO dates by default), read back by [parse].
-  /// With [editable], edited through the date picker in scope
-  /// (`MzTableSlots.showDatePicker`, between [firstDate] and [lastDate]),
-  /// else typed.
+  /// Creates an [MzColumnType] configured for [DateTime] values.
+  ///
+  /// Defaults to an [MzColumnWidth.fixed] width of `130`,
+  /// [MzCellEditorKind.date], and [MzFilterInputKind.date].
+  ///
+  /// Values returned by [value] are formatted with [format] (defaulting to
+  /// [isoDate]) and parsed with [parse] (defaulting to [parseIsoDate]). When
+  /// [formatInEditor] is `false` (the default), editing starts from ISO
+  /// `yyyy-MM-dd` text so [parseIsoDate] round-trips cleanly; when `true`,
+  /// editing starts from the formatted display text.
+  ///
+  /// When [editable] is `true`, builds an [MzCellDateEditor] that opens
+  /// [MzTableSlots.showDatePicker] bounded by [firstDate] and [lastDate] when a
+  /// picker slot is in scope, or falls back to typed input. When both
+  /// [firstDate] and [lastDate] are non-null, [firstDate] must not be after
+  /// [lastDate].
   factory MzColumnType.date({
     required DateTime? Function(int row) value,
     String Function(DateTime value)? format,
@@ -219,9 +263,19 @@ class MzColumnType {
     );
   }
 
-  /// Yes or no: [checked] or [unchecked], centered; sorts and adds up as 1
-  /// and 0. Screen readers hear the table's localized checked / not-checked
-  /// label (`MzTableLocalizations.cellChecked` / `cellNotChecked`).
+  /// Creates an [MzColumnType] configured for boolean values.
+  ///
+  /// Defaults to an [MzColumnWidth.fixed] width of `80`, center alignment
+  /// ([AlignmentDirectional.center]), [MzCellEditorKind.checkbox], and
+  /// [MzFilterInputKind.boolean].
+  ///
+  /// Displays [checked] (defaulting to `'\u2713'`) for `true` and [unchecked]
+  /// (defaulting to `''`) for `false` or `null`. Exposes `1` and `0` through
+  /// [value] so sorting and aggregation work numerically, while [editValue]
+  /// restores a `bool` for editing. Screen readers announce
+  /// [MzTableLocalizations.cellChecked] or
+  /// [MzTableLocalizations.cellNotChecked]. When [editable] is `true`, builds
+  /// an [MzCellCheckboxEditor] styled with [editorStyle].
   factory MzColumnType.boolean({
     required bool? Function(int row) value,
     String checked = '\u2713',
@@ -259,52 +313,72 @@ class MzColumnType {
           ),
   );
 
-  /// The column's width when it sets none.
+  /// The default column width used when [MzColumn.width] is not explicitly set.
   final MzColumnWidth? width;
 
-  /// Where the column's text sits when it sets no alignment.
+  /// The default text alignment used when the column sets no explicit
+  /// alignment.
   final AlignmentGeometry? textAlignment;
 
-  /// The text of the cell of row `row`.
+  /// Callback that returns the display text for the cell at a given row index.
   final String Function(int row)? text;
 
-  /// The typed value of row `row`, which the column sorts and adds up by.
+  /// Callback that returns the typed value for sorting, filtering, grouping,
+  /// and aggregation at a given row index.
   final Object? Function(int row)? value;
 
-  /// The text of a value.
+  /// Callback that formats a typed cell or aggregate value into display text.
   final String Function(Object? value)? format;
 
-  /// The value a text reads back as; null when it is not one.
+  /// Callback that parses edited or pasted text into a typed value.
+  ///
+  /// Typically throws a [FormatException] when the text cannot be parsed.
   final Object? Function(String text)? parse;
 
-  /// What screen readers hear for a cell, in place of its text.
+  /// Callback that returns screen-reader text for a cell in place of its
+  /// visual text.
   final String? Function(BuildContext context, int row)? semanticsText;
 
-  /// The editor of the type's cells (`MzColumn.editor`), built in the cell
-  /// of the table's open edit. The factories set it with `editable: true`.
+  /// Builder that constructs the cell editor when a cell in this column enters
+  /// edit mode ([MzColumn.editor]).
+  ///
+  /// Built-in factories populate this field when `editable: true` is passed.
   final MzCellEditorBuilder? editor;
 
-  /// The kind of filter box the type's columns get
-  /// (`MzColumn.filterKind`).
+  /// The default filter input kind used for columns of this type
+  /// ([MzColumn.filterKind]).
   final MzFilterInputKind? filterKind;
 
-  /// What kind of value [editor] edits (`MzColumn.editorKind`): Space
-  /// toggles a [MzCellEditorKind.checkbox] cell without opening it.
+  /// The editing kind associated with [editor] ([MzColumn.editorKind]).
+  ///
+  /// Determines keyboard shortcuts that act without opening an editor, such as
+  /// toggling an [MzCellEditorKind.checkbox] cell with Space.
   final MzCellEditorKind? editorKind;
 
-  /// What an editor starts from for a cell's value (`MzColumn.editValue`),
-  /// when it is not the value itself: a text editor's text (every digit
-  /// of a number its format rounds, an ISO date), a yes / no cell's
-  /// `bool` (not the 1 or 0 it sorts by), a choice cell's option (not the
-  /// label it sorts by).
+  /// Callback that converts a cell's stored or staged value into the initial
+  /// value passed to [editor] ([MzColumn.editValue]).
+  ///
+  /// For example, numeric columns supply full unrounded digits, boolean
+  /// columns convert `1`/`0` back to `bool`, and choice columns resolve the
+  /// underlying option value rather than its display label.
   final Object? Function(Object? value)? editValue;
 
-  /// Checks a value an editor commits (`MzColumn.validate`): null accepts
-  /// it, a `String` or an error `MzValidation` refuses it.
+  /// Validator that checks a candidate value before an edit commits
+  /// ([MzColumn.validate]).
+  ///
+  /// Returning `null` accepts the value; returning a [String] or an error
+  /// [MzValidation] rejects it.
   final MzCellValidator? validate;
 
-  /// One of [options], shown by [labelOf] (else its text); sorts and
-  /// filters by the label.
+  /// Returns an [MzColumnType] configured for selecting from a finite list of
+  /// [options].
+  ///
+  /// Defaults to an [MzColumnWidth.fixed] width of `140`,
+  /// [MzCellEditorKind.choice], and [MzFilterInputKind.set]. Each option is
+  /// rendered, sorted, and filtered by [labelOf] (or `'$option'` when [labelOf]
+  /// is `null`; `''` for `null` values). Text input is parsed with
+  /// [parseChoice], and when [editable] is `true`, builds an
+  /// [MzCellChoiceEditor] styled with [editorStyle].
   static MzColumnType choice<V>({
     required V? Function(int row) value,
     required List<V> options,
@@ -350,15 +424,16 @@ class MzColumnType {
     );
   }
 
-  /// Parses a boolean cell's text: [checked] (what
-  /// [MzColumnType.boolean] shows for true) or one of [trueTexts] is true;
-  /// [unchecked], one of [falseTexts] or empty text is false
-  /// (case-insensitive, trimmed). Throws a
-  /// [FormatException] for other text.
+  /// Parses [text] into a boolean value.
   ///
-  /// [trueTexts] and [falseTexts] default to the English and numeric
-  /// spellings; pass lower-case words of other languages to accept them
-  /// too.
+  /// Trims whitespace and matches case-insensitively: returns `true` for
+  /// [checked] or any value in [trueTexts], and `false` for [unchecked], empty
+  /// text, or any value in [falseTexts]. Throws a [FormatException] for any
+  /// other input.
+  ///
+  /// The [trueTexts] and [falseTexts] sets default to English and numeric
+  /// literals (`{'true', 'yes', '1'}` and `{'false', 'no', '0'}`); custom
+  /// lowercase sets can be supplied for other locales.
   static bool parseBoolean(
     String text, {
     String checked = '\u2713',
@@ -374,9 +449,11 @@ class MzColumnType {
     throw FormatException('Not a boolean: $text');
   }
 
-  /// Parses a choice cell's text into the option whose [labelOf] (what
-  /// [choice] shows) matches it, trimmed and then ignoring case, or whose
-  /// own text is [text] (a String option as it is); empty text is null.
+  /// Parses [text] into the matching entry in [options], or `null` when [text]
+  /// is empty or whitespace.
+  ///
+  /// Matches in order: exact trimmed label from [labelOf], exact `'$option'`
+  /// string equality, and case-insensitive trimmed label from [labelOf].
   /// Throws a [FormatException] when no option matches.
   static V? parseChoice<V>(
     String text,
@@ -399,16 +476,19 @@ class MzColumnType {
     throw FormatException('Not an option: $text');
   }
 
-  /// Parses a number written with [decimalSeparator] and, optionally,
-  /// [groupSeparator] between groups of three digits (`1,234.5`); empty
-  /// text is null. The minus sign may be `-` or `−` (U+2212).
+  /// Parses [text] into a finite [num], or `null` when [text] is empty or
+  /// whitespace.
   ///
-  /// Throws a [FormatException] for other text, including group
-  /// separators out of place: with the defaults `1,5` is an error, not
-  /// 15, so a value typed with a comma as the decimal separator is never
-  /// read as another number. Pass `decimalSeparator: ','` and
-  /// `groupSeparator: '.'` to read `1.234,5`; an empty [groupSeparator]
-  /// accepts no grouping.
+  /// Accepts ASCII `-` and Unicode minus `−` (U+2212), [decimalSeparator], and
+  /// optional [groupSeparator] between groups of three integer digits (such as
+  /// `1,234.5`). An empty [groupSeparator] disallows digit grouping.
+  ///
+  /// Throws a [FormatException] for malformed input, non-finite values,
+  /// hexadecimal literals, or misplaced group separators (for example, `'1,5'`
+  /// throws under the default separators rather than parsing as `15`).
+  ///
+  /// The [decimalSeparator] must be a single character, [groupSeparator] must
+  /// be at most one character, and the two separators must differ.
   static num? parseNumber(
     String text, {
     String decimalSeparator = '.',
@@ -449,16 +529,19 @@ class MzColumnType {
 
   static final _decimal = RegExp(r'^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$');
 
-  /// `yyyy-MM-dd`.
+  /// Formats [date] as an ISO calendar date string (`yyyy-MM-dd`).
   static String isoDate(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
 
-  /// Parses `yyyy-MM-dd` (or any [DateTime.parse] text); empty text is
-  /// null. Throws a [FormatException] for other text, including dates and
-  /// times outside the calendar (`2026-02-30`, `25:00`), which
-  /// [DateTime.parse] would roll over into another day.
+  /// Parses an ISO date or timestamp string into a [DateTime], or `null` when
+  /// [text] is empty or whitespace.
+  ///
+  /// Accepts `yyyy-MM-dd` and any format supported by [DateTime.parse], while
+  /// rejecting out-of-range calendar dates and times (such as `'2026-02-30'` or
+  /// `'25:00'`) that [DateTime.parse] would otherwise roll over. Throws a
+  /// [FormatException] for invalid input.
   static DateTime? parseIsoDate(String text) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return null;
@@ -475,8 +558,9 @@ class MzColumnType {
   );
   static final _isoZone = RegExp(r'(Z|[+-]\d\d(:?\d\d)?)$');
 
-  /// Whether the fields written in [text] are the ones [date] holds (an
-  /// offset or `Z` moves the hour, so only the date is compared then).
+  // Checks that the calendar fields written in text match date without
+  // rollover (when a zone offset or Z shifts the hour, compares the calendar
+  // date in UTC).
   static bool _inCalendar(String text, DateTime date) {
     final match = _isoParts.firstMatch(text);
     if (match == null) return true;

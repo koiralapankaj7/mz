@@ -13,15 +13,16 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 // filter row's and the rows' keys). Only the Tab order changes: the
 // directional traversal still reaches every node.
 
-/// A table's Tab order ([MzTableTabStop]): an [OrderedTraversalPolicy]
-/// that keeps, of a group's members, the one that holds the focus, else
-/// the one that holds [stop], else the one that holds [home] ([oneStop]).
-/// The table's rows ([entry]), header and filter row order their nodes by
-/// it too ([of]).
+/// A table's Tab order ([MzTableTabStop]): an [OrderedTraversalPolicy] that
+/// keeps, of a group's members, the one that holds the focus, else the one that
+/// holds [stop], else the one that holds [home] ([oneStop]).
+///
+/// The table's rows ([entry]), header and filter row order their nodes by it
+/// too ([of]).
 @internal
 class MzTableTraversalPolicy extends OrderedTraversalPolicy {
-  /// The nodes Tab enters at, which move with the focus: the policy stays
-  /// the same object (its group keeps its directional history).
+  // The nodes Tab enters at, which move with the focus: the policy stays
+  // the same object (its group keeps its directional history).
   final _anchors = _MzTabAnchors();
 
   /// The node of the table that last had the focus.
@@ -37,11 +38,12 @@ class MzTableTraversalPolicy extends OrderedTraversalPolicy {
   static MzTableTraversalPolicy? of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_MzTabStopScope>()?.policy;
 
-  /// Of [members], the one that holds [current] (itself, or the group it
-  /// is in), else the one that holds [stop], else [home]; none when the
-  /// node that should be the stop is elsewhere in the table, and all of
-  /// them when neither [stop] nor [home] can take the focus (Tab enters at
-  /// the first). O(members + depth).
+  /// Of [members], the one that holds [current] (itself, or the group it is
+  /// in), else the one that holds [stop], else [home]; none when the node that
+  /// should be the stop is elsewhere in the table, and all of them when neither
+  /// [stop] nor [home] can take the focus (Tab enters at the first).
+  ///
+  /// O(members + depth).
   List<FocusNode> oneStop(Iterable<FocusNode> members, FocusNode? current) {
     final set = members.toSet();
     FocusNode? holder(FocusNode node) {
@@ -136,9 +138,9 @@ class _MzTableTabStopState extends State<MzTableTabStop> {
     }
   }
 
-  /// The focus moved inside the table: Tab comes back to it, and a widget
-  /// of a body cell that took it shows (as `EditableText` shows itself on
-  /// focus), as the focus change applies, before the frame that paints it.
+  // The focus moved inside the table: Tab comes back to it, and a widget
+  // of a body cell that took it shows (as `EditableText` shows itself on
+  // focus), as the focus change applies, before the frame that paints it.
   void _record() {
     if (!_focused) return;
     final focus = FocusManager.instance.primaryFocus;

@@ -26,8 +26,8 @@ import 'package:mz_table/src/selection/mz_cell_range.dart';
 @immutable
 @internal
 class MzCursorRangeMarks {
-  /// The marks of [cursor] and [range] in a table whose focus is
-  /// [focused].
+  /// Creates an [MzCursorRangeMarks] representing the marks of [cursor] and
+  /// [range] in a table whose focus is [focused].
   const MzCursorRangeMarks({
     required this.cursor,
     required this.range,
@@ -63,6 +63,7 @@ class MzCursorRangeMarks {
 
   /// Whether the focused cell shows its focus: the table has it, the cursor
   /// moved there by a key and the highlight mode is not touch ([highlights]).
+  ///
   /// The cell takes `WidgetState.focused` only then, as the 1.x table's focused
   /// cell did (an `InkWell`'s focus highlight follows the same mode).
   bool get focusShows =>
@@ -96,12 +97,13 @@ class MzCursorRangeMarks {
   List<MzCellRange> shownRangesFor([MzColumnSolution? solution]) =>
       mzShownRanges(range.ranges, rowCount, geometry, solution);
 
-  /// The row of the table's rows now that shows the focus of the cursor
-  /// at a position, by the keys' one rule: the table's, keyed on the rows
-  /// stamp, so a source without a key index searches once per data change
-  /// and cursor position (contract rule 6), not once per row or frame.
-  /// One function for the State's life (new rows make no other marks);
-  /// null for none.
+  /// The row of the table's rows now that shows the focus of the cursor at a
+  /// position, by the keys' one rule: the table's, keyed on the rows stamp, so
+  /// a source without a key index searches once per data change and cursor
+  /// position (contract rule 6), not once per row or frame.
+  ///
+  /// One function for the State's life (new rows make no other marks); null for
+  /// none.
   final int? Function(MzCellPosition position)? shownRowOf;
 
   /// Whether a cursor whose row is gone shows its focus on the row that
@@ -180,8 +182,8 @@ class MzCursorRangeMarks {
       ? null
       : (rects.last.$2, rects.last.$4);
 
-  /// Whether cell `[at..end]` in row [index] is selected, using pre-resolved
-  /// [rects].
+  /// Returns whether cell `[at..end]` in row [index] is selected, using
+  /// pre-resolved [rects].
   bool isSelectedIn(
     int index,
     int at,
@@ -258,7 +260,7 @@ class MzCursorRangeMarks {
     return null;
   }
 
-  /// Whether row [index] (keyed [key]) holds the cursor while the table
+  /// Returns whether row [index] (keyed [key]) holds the cursor while the table
   /// has the focus.
   bool holdsCursor(int index, Object? key) =>
       focused.value &&
@@ -283,12 +285,13 @@ class MzCursorRangeMarks {
       ? cursor.value?.column
       : null;
 
-  /// The edges of the selection outline the cell of row [index] over
-  /// places [at] to [end] (a merged cell's last; [at] for a plain cell) of
-  /// [leaves] lies on: (top, bottom, left, right), in display order. The
-  /// shown ranges, the selected columns (a run of them outlined as one,
-  /// from the first row to the last) and the cells selected one by one
-  /// are outlined: a selection's tint alone is under 3:1.
+  /// The edges of the selection outline the cell of row [index] over places
+  /// [at] to [end] (a merged cell's last; [at] for a plain cell) of [leaves]
+  /// lies on: (top, bottom, left, right), in display order.
+  ///
+  /// The shown ranges, the selected columns (a run of them outlined as one,
+  /// from the first row to the last) and the cells selected one by one are
+  /// outlined: a selection's tint alone is under 3:1.
   ({bool top, bool bottom, bool left, bool right}) rangeEdgesOf(
     int index,
     int at,
@@ -299,10 +302,12 @@ class MzCursorRangeMarks {
     for (final r in shown ?? shownRanges) ?r.rectIn(leaves, allLeaves),
   ], end: end);
 
-  /// Whether the cell of row [index] in [column] (the [at]th of [leaves],
-  /// over places [at] to [end] when merged) is selected: in a shown range,
-  /// a selected column or a selected cell. A merged cell a range reaches
-  /// in its row is selected whole (the row's own widening).
+  /// Returns whether the cell of row [index] in [column] (the [at]th of
+  /// [leaves], over places [at] to [end] when merged) is selected: in a shown
+  /// range, a selected column or a selected cell.
+  ///
+  /// A merged cell a range reaches in its row is selected whole (the row's own
+  /// widening).
   bool isSelected(
     int index,
     MzColumn column,
@@ -314,11 +319,13 @@ class MzCursorRangeMarks {
     for (final r in shown ?? shownRanges) ?r.rectIn(leaves, allLeaves),
   ], end: end);
 
-  /// What row [index] (keyed [key]) shows of the marks: when it changes,
-  /// the row repaints. A range the row is in counts by its part in the
-  /// row (its columns, whether the row is its top or bottom, and on its
-  /// bottom whether it is the last, which shows the fill handle), so a
-  /// range that grows repaints only the rows whose part changed.
+  /// What row [index] (keyed [key]) shows of the marks: when it changes, the
+  /// row repaints.
+  ///
+  /// A range the row is in counts by its part in the row (its columns, whether
+  /// the row is its top or bottom, and on its bottom whether it is the last,
+  /// which shows the fill handle), so a range that grows repaints only the rows
+  /// whose part changed.
   Object? signatureOf(int index, Object? key) {
     final cursorAt = holdsCursor(index, key);
     final preview = fillPreview?.value?.clampTo(rowCount);
@@ -380,11 +387,12 @@ class MzCursorRangeMarks {
     fillHandleColor,
   );
 
-  /// Whether `other` paints a row as these do for the same signature
+  /// Returns whether `other` paints a row as these do for the same signature
   /// ([signatureOf]): all but the rows they read ([rowCount], [geometry],
-  /// [shownRowOf]), which the signature itself follows. A row compares its
-  /// new marks so (contract A5): a new rows stamp repaints only the rows
-  /// whose marks moved.
+  /// [shownRowOf]), which the signature itself follows.
+  ///
+  /// A row compares its new marks so (contract A5): a new rows stamp repaints
+  /// only the rows whose marks moved.
   bool paintsLike(MzCursorRangeMarks other) =>
       identical(other.cursor, cursor) &&
       identical(other.range, range) &&

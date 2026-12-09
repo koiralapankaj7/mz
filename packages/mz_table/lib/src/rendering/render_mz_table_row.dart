@@ -70,12 +70,13 @@ enum MzTableRowRole {
   /// semantics row that says it is loading ([RenderMzTableRow.label]).
   placeholder,
 
-  /// An app's row among the table's rows (`MzTableRow.cells` in a special
-  /// or group row): the data rows' height and text, none of the border's
-  /// lines, with the app's painted text ([RenderMzTableRow.cellText]) and
-  /// widget cells in the table's columns, as the 1.x table's custom rows.
-  /// Its one state is the mouse over it (the theme's hovered layer);
-  /// selection, the cursor and edits are the data rows'.
+  /// An app's row among the table's rows (`MzTableRow.cells` in a special or
+  /// group row): the data rows' height and text, none of the border's lines,
+  /// with the app's painted text ([RenderMzTableRow.cellText]) and widget cells
+  /// in the table's columns, as the 1.x table's custom rows.
+  ///
+  /// Its one state is the mouse over it (the theme's hovered layer); selection,
+  /// the cursor and edits are the data rows'.
   custom,
 }
 
@@ -85,9 +86,9 @@ enum MzTableRowRole {
 /// disclosure of an `ExpansionTile`'s header, painted.
 @immutable
 final class MzRowDisclosure {
-  /// A marker in the cell of [column] (the label cell of a group row when
-  /// null), [lead] past its text padding; [expanded] null indents the
-  /// text by [lead] with no marker (a tree leaf).
+  /// Creates an [MzRowDisclosure]: a marker in the cell of [column] (the label
+  /// cell of a group row when null), [lead] past its text padding; [expanded]
+  /// null indents the text by [lead] with no marker (a tree leaf).
   const MzRowDisclosure({this.column, this.lead = 0, this.expanded, this.icon});
 
   /// The column whose cell shows the marker; null for a group row's
@@ -127,7 +128,8 @@ const double kMzTreeIndent = 16;
 /// lays no text out again.
 // A class, not function types: a function compares by identity.
 abstract class MzTableRowCellText {
-  /// Abstract const constructor, for const subclasses.
+  /// Creates an [MzTableRowCellText] for abstract const constructor, for const
+  /// subclasses.
   const MzTableRowCellText();
 
   /// The text of [column]'s cell in a row [width] wide showing [plan];
@@ -145,9 +147,10 @@ abstract class MzTableRowCellText {
   /// [spans] (an app row's `MzTableRow.cells` `columnSpan`).
   int spanOf(MzColumn column) => 1;
 
-  /// What a screen reader hears of [column]'s cell state; null for none
-  /// (an app row's `MzTableRow.cells` `cellSemantics`). Asked only while
-  /// semantics are on, as the row's node is made.
+  /// What a screen reader hears of [column]'s cell state; null for none (an app
+  /// row's `MzTableRow.cells` `cellSemantics`).
+  ///
+  /// Asked only while semantics are on, as the row's node is made.
   MzCellSemantics? semanticsOf(MzColumn column) => null;
 }
 
@@ -196,12 +199,13 @@ typedef MzTableRowDebugCell = ({
   Rect? textRect,
 });
 
-/// Makes and removes a row's widget cells for the columns its window
-/// shows, as `RenderSliverBoxChildManager` makes a sliver's children
-/// (rendering/sliver_multi_box_adaptor.dart). The row's element
-/// implements it.
+/// Makes and removes a row's widget cells for the columns its window shows, as
+/// `RenderSliverBoxChildManager` makes a sliver's children
+/// (rendering/sliver_multi_box_adaptor.dart).
+///
+/// The row's element implements it.
 abstract class MzTableRowChildManager {
-  /// Whether [column] may show a widget in this row rather than painted
+  /// Returns whether [column] may show a widget in this row rather than painted
   /// text.
   bool buildsCell(
     MzColumn column, {
@@ -212,46 +216,53 @@ abstract class MzTableRowChildManager {
   /// Whether the row currently holds any mounted or asked widget cells.
   bool get hasAnyCells;
 
-  /// Whether [updateCells] must run for [cells] (false skips the layout
+  /// Returns whether [updateCells] must run for [cells] (false skips the layout
   /// callback and build scope when widget cells are unchanged).
   bool needsCellUpdate(List<MzTableRowCell> cells);
 
-  /// Whether the cell of [columnId] has a widget since the last
+  /// Returns whether the cell of [columnId] has a widget since the last
   /// [updateCells] (a builder may answer null: the row paints the text).
   bool hasCell(Object columnId);
 
   /// The render box of [columnId]'s mounted widget cell, or null.
   RenderBox? childOf(Object columnId);
 
-  /// Makes the row's widget cells exactly those of [cells] (in display
-  /// order), keyed by their column id: new ones are built and inserted,
-  /// gone ones removed. Called by the row from its layout callback
+  /// Makes the row's widget cells exactly those of [cells] (in display order),
+  /// keyed by their column id: new ones are built and inserted, gone ones
+  /// removed.
+  ///
+  /// Called by the row from its layout callback
   /// (`RenderObjectWithLayoutCallbackMixin.layoutCallback`).
   void updateCells(List<MzTableRowCell> cells);
 
-  /// The text styles of the row's widget cells follow the cells' own
-  /// states (selected in a range, focused), which changed: [cells] are
-  /// the cells the last [updateCells] gave, each in its text style now.
-  /// Only the cells whose style changed take it, their builds kept; the
-  /// row neither builds nor lays out (as an `InheritedWidget` rebuilds its
+  /// The text styles of the row's widget cells follow the cells' own states
+  /// (selected in a range, focused), which changed: [cells] are the cells the
+  /// last [updateCells] gave, each in its text style now.
+  ///
+  /// Only the cells whose style changed take it, their builds kept; the row
+  /// neither builds nor lays out (as an `InheritedWidget` rebuilds its
   /// dependents alone).
   void restyleCells(List<MzTableRowCell> cells);
 
-  /// What a screen reader says of [column]'s painted cell of the row at
-  /// [row] (`MzColumn.semanticsText`, which takes the row's context).
-  /// Called by the row from its layout callback, only while semantics
-  /// are on.
+  /// What a screen reader says of [column]'s painted cell of the row at [row]
+  /// (`MzColumn.semanticsText`, which takes the row's context).
+  ///
+  /// Called by the row from its layout callback, only while semantics are on.
   String? semanticsTextOf(MzColumn column, int row);
 
-  /// The row's checkbox tap (a screen reader's, on the checkbox column's
-  /// box); null when the box cannot toggle. Read as the row's semantics
-  /// update and as the tap comes, as `RenderSliverMultiBoxAdaptor` asks
-  /// its child manager for what its widget holds.
+  /// The row's checkbox tap (a screen reader's, on the checkbox column's box);
+  /// null when the box cannot toggle.
+  ///
+  /// Read as the row's semantics update and as the tap comes, as
+  /// `RenderSliverMultiBoxAdaptor` asks its child manager for what its widget
+  /// holds.
   VoidCallback? get onCheckboxTap;
 
-  /// A screen reader's tap on a data cell of the row, by column, as a
-  /// finger's tap there (`GestureDetector.onTap`'s semantics tap); null:
-  /// the row takes no taps. Read as [onCheckboxTap] is.
+  /// A screen reader's tap on a data cell of the row, by column, as a finger's
+  /// tap there (`GestureDetector.onTap`'s semantics tap); null: the row takes
+  /// no taps.
+  ///
+  /// Read as [onCheckboxTap] is.
   ValueChanged<Object>? get onCellTap;
 
   /// Opens the editor of the row's cell in [column] (a screen reader's
@@ -265,7 +276,8 @@ abstract class MzTableRowChildManager {
 @internal
 @immutable
 final class MzCellSemanticsTag extends SemanticsTag {
-  /// The tag of [columnId]'s widget cell.
+  /// Creates an [MzCellSemanticsTag] representing the tag of [columnId]'s
+  /// widget cell.
   const MzCellSemanticsTag(this.columnId) : super('MzCellSemanticsTag');
 
   /// The column of the tagged cell.
@@ -279,9 +291,8 @@ final class MzCellSemanticsTag extends SemanticsTag {
   int get hashCode => Object.hash(MzCellSemanticsTag, columnId);
 }
 
-/// Whether [object] lies inside a body cell of a data row (a widget of a
-/// `MzColumn.cellBuilder` cell), not in the header, a footer or another
-/// row.
+/// Returns whether [object] lies inside a body cell of a data row (a widget of
+/// a `MzColumn.cellBuilder` cell), not in the header, a footer or another row.
 bool mzInBodyCell(RenderObject object) {
   for (var at = object.parent; at != null; at = at.parent) {
     if (at is RenderMzTableRow) return at.role == .data;
@@ -317,7 +328,8 @@ class RenderMzTableRow extends RenderBox
         // render object does (its element schedules the callback).
         RenderObjectWithLayoutCallbackMixin
     implements RenderAbstractViewport {
-  /// A row of [_w] in [_scope] and [_textDirection].
+  /// Creates a [RenderMzTableRow]: a row of [_w] in [_scope] and
+  /// [_textDirection].
   RenderMzTableRow(
     this._w,
     this._scope,
@@ -571,7 +583,7 @@ class RenderMzTableRow extends RenderBox
   /// The row's top and bottom lines where its group changes them.
   MzRowLines? get lines => _w.lines;
 
-  /// The row style the row last laid out with ([_rowStyle] then).
+  // The row style the row last laid out with ([_rowStyle] then).
   MzRowStyle? _laidOutRowStyle;
 
   /// Updates the row from [next] and [scope] in one pass.
@@ -958,7 +970,7 @@ class RenderMzTableRow extends RenderBox
   double get maxRise => _maxRise;
   double _maxRise = 0;
 
-  /// Whether the mouse was on this row as it last painted.
+  // Whether the mouse was on this row as it last painted.
   bool _hovered = false;
 
   bool _hoverHere(MzTableVicinity? at) =>
@@ -1078,9 +1090,9 @@ class RenderMzTableRow extends RenderBox
     );
   }
 
-  /// Whether [cell] is enabled on its own (`MzColumn.enabledOf`; a data
-  /// row's cells only): read where the row paints, hit tests and
-  /// describes the cell, O(1).
+  /// Returns whether [cell] is enabled on its own (`MzColumn.enabledOf`; a data
+  /// row's cells only): read where the row paints, hit tests and describes the
+  /// cell, O(1).
   bool cellEnabled(MzRowCell cell) =>
       _w.role != .data || (cell.column.enabledOf?.call(_w.index) ?? true);
 
@@ -1089,7 +1101,7 @@ class RenderMzTableRow extends RenderBox
       _moveActions;
   ValueListenable<Map<CustomSemanticsAction, VoidCallback>>? _moveActions;
 
-  /// Whether the merges the cells were laid out with hold now.
+  // Whether the merges the cells were laid out with hold now.
   bool _mergesHold() {
     final g = _w.role == .data ? _w.geometry : null;
     if (g == null) return true;
@@ -1123,7 +1135,7 @@ class RenderMzTableRow extends RenderBox
     ...?b?.keys,
   }.where((id) => a?.containsKey(id) != b?.containsKey(id) || a?[id] != b?[id]);
 
-  /// Whether the cell of column [id] shows an editor.
+  /// Returns whether the cell of column [id] shows an editor.
   bool showsEditor(Object id) =>
       id == _editingColumn ||
       (_edits?.showsEditor(
@@ -1134,8 +1146,8 @@ class RenderMzTableRow extends RenderBox
           ) ??
           false);
 
-  /// Whether [cell] is currently editable (data row, cell and row enabled,
-  /// column has an editor, and permitted by `canActivate`).
+  /// Returns whether [cell] is currently editable (data row, cell and row
+  /// enabled, column has an editor, and permitted by `canActivate`).
   bool isEditableCell(MzRowCell cell) =>
       _w.role == .data &&
       cell.enabled &&
@@ -1241,11 +1253,11 @@ class RenderMzTableRow extends RenderBox
   MzCursorRangeMarks? get cursorMarks => _cursorMarks;
   MzCursorRangeMarks? _cursorMarks;
 
-  /// What this row shows of the cursor and the range
-  /// ([MzCursorRangeMarks.signatureOf]), worked out where they or the row
-  /// change (the listener and the setters), never in paint: a
-  /// notification repaints the row only when it changed, as
-  /// `RenderEditable` repaints only for a new selection.
+  // What this row shows of the cursor and the range
+  // ([MzCursorRangeMarks.signatureOf]), worked out where they or the row
+  // change (the listener and the setters), never in paint: a
+  // notification repaints the row only when it changed, as
+  // `RenderEditable` repaints only for a new selection.
   Object? _signature;
   bool _rowFocused = false;
 
@@ -1257,7 +1269,7 @@ class RenderMzTableRow extends RenderBox
   /// group row that holds the cursor).
   bool get rowFocused => _rowFocused;
 
-  /// Works [_signature] and [_rowFocused] out again for the row's place.
+  // Works [_signature] and [_rowFocused] out again for the row's place.
   void _updateSignature() {
     _signature = switch (_w.role) {
       .data => _cursorMarks?.signatureOf(_w.index, _w.rowKey),
@@ -1267,8 +1279,8 @@ class RenderMzTableRow extends RenderBox
     _rowFocused = _holdsRowFocus;
   }
 
-  /// The column of the cell that shows the cursor: in a data row, or the
-  /// header row's (`MzCellPosition.header`).
+  // The column of the cell that shows the cursor: in a data row, or the
+  // header row's (`MzCellPosition.header`).
   Object? get _cursorColumn => _w.role == .header
       ? _cursorMarks?.headerColumn
       : _cursorMarks?.cursorColumnOf(_w.index, _w.rowKey);
@@ -1294,7 +1306,7 @@ class RenderMzTableRow extends RenderBox
     };
   }
 
-  /// Resolves active range rects once for [leaves], or null when inactive.
+  // Resolves active range rects once for [leaves], or null when inactive.
   List<(int, int, int, int)>? _resolveMarkRects(List<MzColumn>? leaves) {
     final marks = _cursorMarks;
     if (marks == null || leaves == null) return null;
@@ -1305,9 +1317,9 @@ class RenderMzTableRow extends RenderBox
     );
   }
 
-  /// Whether the row shows the focus as a row: a data row in row focus,
-  /// or a group row (which holds the focus as a row in either mode); not
-  /// while the row's open editor holds it.
+  // Whether the row shows the focus as a row: a data row in row focus,
+  // or a group row (which holds the focus as a row in either mode); not
+  // while the row's open editor holds it.
   bool get _holdsRowFocus =>
       (_w.role == .group ||
           (_w.role == .data &&
@@ -1315,8 +1327,8 @@ class RenderMzTableRow extends RenderBox
               !(_cursorMarks?.cursor.value?.active ?? false))) &&
       (_cursorMarks?.holdsCursor(_w.index, _w.rowKey) ?? false);
 
-  /// The cursor, the range or the focus changed: a paint when what this
-  /// row shows of them did (a layout when the row's focus restyles it).
+  // The cursor, the range or the focus changed: a paint when what this
+  // row shows of them did (a layout when the row's focus restyles it).
   void _cursorMarksChanged() {
     if (_w.role == .group) {
       if (_holdsRowFocus == _rowFocused) return;
@@ -1400,17 +1412,17 @@ class RenderMzTableRow extends RenderBox
     _listen(_moveActions, markNeedsSemanticsUpdate, add: add);
   }
 
-  /// A sideways scroll: a layout when a column comes into or leaves the
-  /// window (its text is read and laid out, and its semantics built
-  /// again, as after any layout), else only a paint, as `RenderEditable`
-  /// paints its scrolled text. The window is the solution's memo, worked
-  /// out once a tick for all the rows: one identity check here.
-  ///
-  /// The cells' nodes move with the offset (and the ones scrolled out
-  /// hide), so a paint-only scroll marks the row's semantics too, as a
-  /// scrolled list's slivers update theirs after every layout; with no
-  /// screen reader on, that call returns at once
-  /// (`RenderObject.markNeedsSemanticsUpdate`).
+  // A sideways scroll: a layout when a column comes into or leaves the
+  // window (its text is read and laid out, and its semantics built
+  // again, as after any layout), else only a paint, as `RenderEditable`
+  // paints its scrolled text. The window is the solution's memo, worked
+  // out once a tick for all the rows: one identity check here.
+  //
+  // The cells' nodes move with the offset (and the ones scrolled out
+  // hide), so a paint-only scroll marks the row's semantics too, as a
+  // scrolled list's slivers update theirs after every layout; with no
+  // screen reader on, that call returns at once
+  // (`RenderObject.markNeedsSemanticsUpdate`).
   double _paintedBody = 0;
   double _paintedLeading = 0;
   double _paintedTrailing = 0;
@@ -1426,7 +1438,7 @@ class RenderMzTableRow extends RenderBox
     _slideChanged();
   }
 
-  /// A move's slide (or offset change): relayout if window changed, else paint.
+  // A move's slide (or offset change): relayout if window changed, else paint.
   void _slideChanged() {
     final solution = _solution;
     if (solution == null) return markNeedsLayout();
@@ -1441,8 +1453,8 @@ class RenderMzTableRow extends RenderBox
     markNeedsSemanticsUpdate();
   }
 
-  /// A screen reader came or went: a row with spoken cell words lays out
-  /// to read them (or let them go), as the words are read in layout.
+  // A screen reader came or went: a row with spoken cell words lays out
+  // to read them (or let them go), as the words are read in layout.
   void _semanticsToggled() {
     if (_w.role != .data) return;
     if (_askedSpoken.isNotEmpty ||
@@ -1527,32 +1539,32 @@ class RenderMzTableRow extends RenderBox
   List<MzRowCell> get windowCells => _cells;
   List<MzRowCell> _cells = const [];
 
-  /// The cells outside the window that a row without a fixed height
-  /// measured (MzColumn.drivesHeight): their widgets are mounted where
-  /// the columns are, unpainted.
+  // The cells outside the window that a row without a fixed height
+  // measured (MzColumn.drivesHeight): their widgets are mounted where
+  // the columns are, unpainted.
   List<MzRowCell> _measured = const [];
 
-  /// The cells whose layout the next layout may keep: [_cells], until a
-  /// change of what the cells show lets go of them (as a new
-  /// `RenderParagraph.text` drops its painter's layout), so a sideways
-  /// scroll lays out only the cells that come into the window.
+  // The cells whose layout the next layout may keep: [_cells], until a
+  // change of what the cells show lets go of them (as a new
+  // `RenderParagraph.text` drops its painter's layout), so a sideways
+  // scroll lays out only the cells that come into the window.
   List<MzRowCell> _laidOut = const [];
 
-  /// The row's layouts so far, which mark its cells ([MzRowCell.shownIn]).
+  // The row's layouts so far, which mark its cells ([MzRowCell.shownIn]).
   int _layouts = 0;
 
-  /// The text of the row's painted cells: their styles and laid-out
-  /// lines ([MzRowText]).
+  // The text of the row's painted cells: their styles and laid-out
+  // lines ([MzRowText]).
   late final MzRowText _text = MzRowText(this);
 
   /// The text of the row's painted cells ([MzRowText]).
   MzRowText get texts => _text;
 
-  /// The painting of the row's decorations, lines and painted cells
-  /// ([MzRowCellPainter]).
+  // The painting of the row's decorations, lines and painted cells
+  // ([MzRowCellPainter]).
   late final MzRowCellPainter _painter = MzRowCellPainter(this);
 
-  /// Lays the row out again, its cells' text included.
+  // Lays the row out again, its cells' text included.
   void _markNeedsTextLayout() {
     _laidOut = const [];
     markNeedsLayout();
@@ -1564,7 +1576,7 @@ class RenderMzTableRow extends RenderBox
     super.systemFontsDidChange();
   }
 
-  /// The ids of [_cells], for telling whether a scroll moves the window.
+  // The ids of [_cells], for telling whether a scroll moves the window.
   List<Object> _windowIds = const [];
 
   /// The logical span of scroll area column [id] where its area's scroll
@@ -1650,8 +1662,8 @@ class RenderMzTableRow extends RenderBox
     return out;
   }
 
-  /// The ids the window shows at the current offsets, in display order
-  /// ([MzColumnSolution.windowAt]).
+  // The ids the window shows at the current offsets, in display order
+  // ([MzColumnSolution.windowAt]).
   List<Object> _windowOf(MzColumnSolution solution) => solution.windowAt(
     scroll: bodyPixels,
     leadingScrollAreaScroll: leadingPixels,
@@ -1665,7 +1677,7 @@ class RenderMzTableRow extends RenderBox
     }
   }
 
-  /// The row's states, for resolving its styles.
+  // The row's states, for resolving its styles.
   MzTableStates _states(MzRowStyle? rowStyle) {
     final disabled = rowStyle != null && !rowStyle.enabled;
     final selected = (_w.selected ?? false) && !disabled;
@@ -1879,7 +1891,7 @@ class RenderMzTableRow extends RenderBox
     return rects == null ? (null, null, null) : (_cursorMarks, leaves, rects);
   }
 
-  /// The row's height before its cells: the role's theme height.
+  // The row's height before its cells: the role's theme height.
   double get _baseHeight => switch (_w.role) {
     .data => _scope.theme.rowHeight,
     // At least the largest header a shown column declares (a timeline's
@@ -1914,11 +1926,11 @@ class RenderMzTableRow extends RenderBox
     return null;
   }
 
-  /// The cells the window shows at [solution], in display order: a band
-  /// row's merged cell once, keyed by the leaf it starts at; a hollow one
-  /// (left for a cell rising from a row below) not at all. A cell laid
-  /// out before ([_laidOut]) at the same columns, width and [room] is
-  /// kept, with its laid-out text.
+  // The cells the window shows at [solution], in display order: a band
+  // row's merged cell once, keyed by the leaf it starts at; a hollow one
+  // (left for a cell rising from a row below) not at all. A cell laid
+  // out before ([_laidOut]) at the same columns, width and [room] is
+  // kept, with its laid-out text.
   List<MzRowCell> _cellsOfWindow(
     MzColumnSolution solution,
     double? room,
@@ -2027,9 +2039,9 @@ class RenderMzTableRow extends RenderBox
     return window;
   }
 
-  /// Where the cells of a row that spans its own columns start
-  /// ([MzTableRowCellText.spans], as [MzCellGeometry.startsOf] places a
-  /// data row's); null when none spans.
+  // Where the cells of a row that spans its own columns start
+  // ([MzTableRowCellText.spans], as [MzCellGeometry.startsOf] places a
+  // data row's); null when none spans.
   List<int>? _ownStartsOf(
     MzTableRowCellText? text,
     MzColumnSolution? solution,
@@ -2044,8 +2056,8 @@ class RenderMzTableRow extends RenderBox
     _ => null,
   };
 
-  /// The ids of the merged cell whose first leaf is at [first] of
-  /// [leaves], as [starts] (`MzCellGeometry.startsOf`) places them.
+  // The ids of the merged cell whose first leaf is at [first] of
+  // [leaves], as [starts] (`MzCellGeometry.startsOf`) places them.
   static List<Object> _spanIds(
     List<int> starts,
     List<MzColumn> leaves,
@@ -2055,18 +2067,18 @@ class RenderMzTableRow extends RenderBox
       leaves[i].id,
   ];
 
-  /// The columns a group row's label spans, in display order, as the last
-  /// layout placed it ([_labelRunOf]).
+  // The columns a group row's label spans, in display order, as the last
+  // layout placed it ([_labelRunOf]).
   List<Object> _labelRun = const [];
 
-  /// The narrowest a group row's label run is before a wider one wins.
+  // The narrowest a group row's label run is before a wider one wins.
   static const double _kMinLabelWidth = 120;
 
-  /// The columns a group row's label spans at [solution]: a run of shown
-  /// columns in one region, up to a column with an aggregate (which shows
-  /// the group's). The first run, in display order, at least
-  /// [_kMinLabelWidth] wide wins, else the widest; with no run, every
-  /// column.
+  // The columns a group row's label spans at [solution]: a run of shown
+  // columns in one region, up to a column with an aggregate (which shows
+  // the group's). The first run, in display order, at least
+  // [_kMinLabelWidth] wide wins, else the widest; with no run, every
+  // column.
   static List<Object> _shownIds(MzColumnSolution s) => [
     ...s.leadingIds,
     ...s.bodyIds,
@@ -2106,7 +2118,7 @@ class RenderMzTableRow extends RenderBox
     return runs.reduce((a, b) => wOf(b) > wOf(a) ? b : a);
   }
 
-  /// Whether [cell] shows the row's [disclosure]: the disclosure's
+  /// Returns whether [cell] shows the row's [disclosure]: the disclosure's
   /// column, or a group row's label cell.
   bool disclosesIn(MzRowCell cell) => switch (disclosure) {
     null => false,
@@ -2114,11 +2126,11 @@ class RenderMzTableRow extends RenderBox
     _ => _w.role == .group && isLabel(cell.column.id),
   };
 
-  /// Whether [id] is the column of a group row's label cell (the first of
-  /// its label run).
+  /// Returns whether [id] is the column of a group row's label cell (the first
+  /// of its label run).
   bool isLabel(Object id) => _labelRun.isNotEmpty && id == _labelRun.first;
 
-  /// The width of [cell]: its column's, or the sum of a merged cell's.
+  // The width of [cell]: its column's, or the sum of a merged cell's.
   static double _widthOf(MzColumnSolution solution, MzRowCell cell) {
     if (cell.ids.isEmpty) return solution.widthById[cell.column.id] ?? 0;
     var width = 0.0;
@@ -2128,10 +2140,10 @@ class RenderMzTableRow extends RenderBox
     return width;
   }
 
-  /// Whether [cell] grows a row that measures its cells: a data column
-  /// that drives the height; every cell of an [autoHeight] footer or app
-  /// row; in a header or band, a cell ending in this row (not one rising
-  /// over the rows above, nor an empty band cell).
+  // Whether [cell] grows a row that measures its cells: a data column
+  // that drives the height; every cell of an [autoHeight] footer or app
+  // row; in a header or band, a cell ending in this row (not one rising
+  // over the rows above, nor an empty band cell).
   bool _drives(MzRowCell cell) => switch (_w.role) {
     .data => cell.column.drivesRowHeight && !cell.joinsUp,
     .footer || .custom => _w.autoHeight,
@@ -2141,8 +2153,8 @@ class RenderMzTableRow extends RenderBox
     .group || .placeholder => false,
   };
 
-  /// The painted label of a band cell: its group's label, else its kind
-  /// and size, never its internal id.
+  // The painted label of a band cell: its group's label, else its kind
+  // and size, never its internal id.
   static String _groupName(MzColumnGroup group) =>
       group.label ??
       'Column group, ${mzLeavesOf(group.children).length} columns';
@@ -2575,15 +2587,15 @@ class RenderMzTableRow extends RenderBox
   /// it: the cells' own states resolve their text styles over it.
   TextStyle get baseTextStyle => _rowText;
 
-  /// The row's states as the last layout resolved them.
+  // The row's states as the last layout resolved them.
   Set<WidgetState> _rowStates = const {};
 
   /// The row states used to lay out painted text in the last layout pass.
   Set<WidgetState> get laidOutStates => _rowStates;
 
-  /// Whether [node]'s subtree contains a render object that cannot report
-  /// intrinsic dimensions (such as `LayoutBuilder` or a viewport) and must
-  /// be measured via box layout instead.
+  // Whether [node]'s subtree contains a render object that cannot report
+  // intrinsic dimensions (such as `LayoutBuilder` or a viewport) and must
+  // be measured via box layout instead.
   static bool _needsBoxLayout(RenderObject node) {
     if (node is RenderAbstractLayoutBuilderMixin ||
         node is RenderAbstractViewport ||
@@ -2597,9 +2609,9 @@ class RenderMzTableRow extends RenderBox
     return found;
   }
 
-  /// The widget cells the last layout asked for, each in the text style
-  /// of its own states now, when a cell's style resolves its text by
-  /// state (`MzCellStyle.textStyle`); null when none does.
+  // The widget cells the last layout asked for, each in the text style
+  // of its own states now, when a cell's style resolves its text by
+  // state (`MzCellStyle.textStyle`); null when none does.
   List<MzTableRowCell>? get _restyledCells {
     if (_askedCells.isEmpty) return null;
     final byId = {for (final c in _cells.followedBy(_measured)) c.column.id: c};
@@ -2629,7 +2641,7 @@ class RenderMzTableRow extends RenderBox
     ];
   }
 
-  /// The widget cells the last layout asked its child manager for.
+  // The widget cells the last layout asked its child manager for.
   List<MzTableRowCell> _askedCells = const [];
 
   /// Whether the last layout asked for widget cells: only then does a new
@@ -2637,7 +2649,7 @@ class RenderMzTableRow extends RenderBox
   /// to build them again (`MzTableRowElement`).
   bool get asksForCells => _askedCells.isNotEmpty || _askedSpoken.isNotEmpty;
 
-  /// The painted cells whose spoken words the last layout asked for.
+  // The painted cells whose spoken words the last layout asked for.
   List<MzRowCell> _askedSpoken = const [];
 
   @override
@@ -2663,13 +2675,13 @@ class RenderMzTableRow extends RenderBox
     size = computeDryLayout(constraints);
   }
 
-  /// The height a row sized by its constraints takes ([sizedByParent]),
-  /// or null for a row that grows to its cells.
+  // The height a row sized by its constraints takes ([sizedByParent]),
+  // or null for a row that grows to its cells.
   double? get _ownHeight => _measures ? null : _w.extent ?? _baseHeight;
 
-  /// After a change of [sizedByParent] or of the height it gives (it was
-  /// [before]), the row is sized again, as
-  /// `RenderConstrainedOverflowBox.fit` does.
+  // After a change of [sizedByParent] or of the height it gives (it was
+  // [before]), the row is sized again, as
+  // `RenderConstrainedOverflowBox.fit` does.
   void _ownHeightChanged(double? before) {
     if (_ownHeight != before) markNeedsLayoutForSizedByParentChange();
   }
@@ -2687,12 +2699,12 @@ class RenderMzTableRow extends RenderBox
     return false;
   }
 
-  /// Lays [box] out in its [width] x [height] cell, tight, as a
-  /// `ListView.builder` item fills its slot, inside the cell style's
-  /// padding (`RenderPadding`); a cell style's alignment is the cell's
-  /// own `Align` (`MzTableRowCell.alignment`), so a change inside the cell
-  /// never lays the row out again. Its offset in the cell goes in its
-  /// parent data, as `RenderPadding` places its child.
+  // Lays [box] out in its [width] x [height] cell, tight, as a
+  // `ListView.builder` item fills its slot, inside the cell style's
+  // padding (`RenderPadding`); a cell style's alignment is the cell's
+  // own `Align` (`MzTableRowCell.alignment`), so a change inside the cell
+  // never lays the row out again. Its offset in the cell goes in its
+  // parent data, as `RenderPadding` places its child.
   void _layoutChild(
     MzRowCell cell,
     RenderBox box,
@@ -2730,9 +2742,9 @@ class RenderMzTableRow extends RenderBox
     );
   }
 
-  /// Whether the row grows to its cells (no fixed height): a data row
-  /// without an [extent] with a column that drives the height; a header,
-  /// footer or app row with [autoHeight]; a spanned band with [autoHeight].
+  // Whether the row grows to its cells (no fixed height): a data row
+  // without an [extent] with a column that drives the height; a header,
+  // footer or app row with [autoHeight]; a spanned band with [autoHeight].
   bool get _measures => switch (_w.role) {
     .data =>
       _w.extent == null && _scope.plan.leaves.any((c) => c.drivesRowHeight),
@@ -2794,9 +2806,9 @@ class RenderMzTableRow extends RenderBox
     };
   }
 
-  /// Slide offset for [cell]: multi-column cells (group bands or merged data
-  /// cells) only slide when every leaf they span moves together, so reordering
-  /// leaves inside a group/span keeps the unmoved span anchored in place.
+  // Slide offset for [cell]: multi-column cells (group bands or merged data
+  // cells) only slide when every leaf they span moves together, so reordering
+  // leaves inside a group/span keeps the unmoved span anchored in place.
   double _slideOf(MzRowCell cell) {
     final slide = _scope.plan.slideOf(cell.column.id);
     if (slide == 0 || cell.ids.length <= 1) return slide;
@@ -2846,15 +2858,15 @@ class RenderMzTableRow extends RenderBox
 
   // ---- Paint ----------------------------------------------------------------
 
-  /// The row's pinned edges' painter, which keeps their gradients.
+  // The row's pinned edges' painter, which keeps their gradients.
   MzPinEdgePainter? _pinEdges;
 
   /// Whether any cell in the last laid-out window is minimized.
   bool get hasMinimized => _hasMinimized;
   bool _hasMinimized = false;
 
-  /// Reusable cell buckets for pinned-row painting (bodyPlain, bodyStuck,
-  /// leadArea, trailArea, pins); cleared when unpinned or disposed.
+  // Reusable cell buckets for pinned-row painting (bodyPlain, bodyStuck,
+  // leadArea, trailArea, pins); cleared when unpinned or disposed.
   List<List<MzRowCell>>? _pinBuckets;
 
   @override
@@ -3010,8 +3022,8 @@ class RenderMzTableRow extends RenderBox
     return clip;
   }
 
-  /// The clip of plain body cells: the body region with stuck scrolled-past
-  /// strips cut out so body cells do not paint through scrolled-past pins.
+  // The clip of plain body cells: the body region with stuck scrolled-past
+  // strips cut out so body cells do not paint through scrolled-past pins.
   Rect _plainBodyClip(
     MzColumnSolution solution,
     double stuckLead,
@@ -3043,7 +3055,7 @@ class RenderMzTableRow extends RenderBox
     for (var i = 0; i < 5; i++) LayerHandle<ClipRectLayer>(),
   ])[index];
 
-  /// Whether scrolled-past column [id] is stuck at the edge of the pins
+  /// Returns whether scrolled-past column [id] is stuck at the edge of the pins
   /// (the body scrolled past its own place), not at its own place.
   bool isStuck(Object id) {
     final solution = _solution;
@@ -3154,8 +3166,8 @@ class RenderMzTableRow extends RenderBox
     }
   }
 
-  /// The marks ([MzRowCellPainter.paintMarks]) of each cell pass; a plain
-  /// body cell's leave out the rects of scrolled-past cells over it.
+  // The marks ([MzRowCellPainter.paintMarks]) of each cell pass; a plain
+  // body cell's leave out the rects of scrolled-past cells over it.
   void _paintCellMarks(
     MzCanvasOf canvasOf,
     Offset offset,
@@ -3213,8 +3225,10 @@ class RenderMzTableRow extends RenderBox
     pass(b[5], null);
   }
 
-  /// Where [cell] paints, or null for a cell out of sight. A rising cell
-  /// paints over the rows above, whose hollow cells leave it the room.
+  /// Where [cell] paints, or null for a cell out of sight.
+  ///
+  /// A rising cell paints over the rows above, whose hollow cells leave it the
+  /// room.
   Rect? cellRect(Offset offset, MzRowCell cell) => switch (cellPlaceOf(cell)) {
     (final l, final w) => .fromLTWH(
       offset.dx + l,
@@ -3285,13 +3299,15 @@ class RenderMzTableRow extends RenderBox
     return null;
   }
 
-  /// Whether column [id]'s laid-out text is cut off.
+  /// Returns whether column [id]'s laid-out text is cut off.
   bool isCutAt(Object id) => _cellById(id)?.cut ?? false;
 
-  /// Whether column [id]'s cell is currently shown as a minimized strip.
+  /// Returns whether column [id]'s cell is currently shown as a minimized
+  /// strip.
   bool isMinimizedAt(Object id) => _cellById(id)?.minimized ?? false;
 
-  /// Whether row-local [position] lands on this row's active fill handle.
+  /// Returns whether row-local [position] lands on this row's active fill
+  /// handle.
   bool onFillHandle(Offset position) => _hits.onFillHandle(position);
 
   // ---- Hit testing and transforms ----------------------------------------
@@ -3317,9 +3333,9 @@ class RenderMzTableRow extends RenderBox
     markNeedsPaint();
   }
 
-  /// The tap on the [disclosure]'s marker: the row adds a pointer that
-  /// goes down on it, as the Material slider's render object adds its
-  /// pointers to its own recognizers; made at the first such press.
+  // The tap on the [disclosure]'s marker: the row adds a pointer that
+  // goes down on it, as the Material slider's render object adds its
+  // pointers to its own recognizers; made at the first such press.
   TapGestureRecognizer? _toggleTap;
   TapGestureRecognizer? _guideTap;
   int? _guideTapLevel;
@@ -3341,18 +3357,18 @@ class RenderMzTableRow extends RenderBox
     _guideTapPointer = null;
   }
 
-  /// The pointers down on this data row: it paints its [WidgetState.pressed]
-  /// look while one is (the 1.x table's pressed pointers), screen state of the
-  /// row's own, as `InkWell` keeps its highlight, so a press builds nothing. A
-  /// set, not a count: an up of a pointer the row dropped ([detach]) takes
-  /// nothing away.
+  // The pointers down on this data row: it paints its [WidgetState.pressed]
+  // look while one is (the 1.x table's pressed pointers), screen state of the
+  // row's own, as `InkWell` keeps its highlight, so a press builds nothing. A
+  // set, not a count: an up of a pointer the row dropped ([detach]) takes
+  // nothing away.
   Set<int>? _presses;
 
-  /// Reusable scratch rect slots for [_paintCells] (avoids per-frame
-  /// allocation).
+  // Reusable scratch rect slots for [_paintCells] (avoids per-frame
+  // allocation).
   final List<Rect?> _paintRects = <Rect?>[];
 
-  /// Where a pointer lands on the row ([MzRowHits]).
+  // Where a pointer lands on the row ([MzRowHits]).
   late final MzRowHits _hits = MzRowHits(this);
 
   void _press(PointerEvent event) {
@@ -3408,9 +3424,9 @@ class RenderMzTableRow extends RenderBox
     }
   }
 
-  /// Whether this row has no vertical column boundary at [id]'s trailing
-  /// edge — e.g. a horizontally merged cell spans past [id], or the row is a
-  /// non-cell custom row with no column grid.
+  /// Returns whether this row has no vertical column boundary at [id]'s
+  /// trailing edge — e.g. a horizontally merged cell spans past [id], or the
+  /// row is a non-cell custom row with no column grid.
   bool mergesEdgeOf(Object id) {
     if (_w.role == .custom && _cells.isEmpty) return true;
     for (final cell in _cells) {
@@ -3421,10 +3437,10 @@ class RenderMzTableRow extends RenderBox
     return false;
   }
 
-  /// Whether the row keeps a press at the row-local [position] from a
-  /// column's resize zone over it: its fill handle, or the active cell's
-  /// widget (its open editor, or the widget cell that has the keys), as
-  /// the 1.x table's `yieldsAt` (a painted cell with the cursor keeps nothing).
+  /// Returns whether the row keeps a press at the row-local [position] from a
+  /// column's resize zone over it: its fill handle, or the active cell's widget
+  /// (its open editor, or the widget cell that has the keys), as the 1.x
+  /// table's `yieldsAt` (a painted cell with the cursor keeps nothing).
   bool keepsPointerAt(Offset position) {
     if (!hasSize) return false;
     bool hasWidget(Object? id) =>
@@ -3508,7 +3524,7 @@ class RenderMzTableRow extends RenderBox
 
   // ---- Sideways reveal ------------------------------------------------------
 
-  /// Where the row's regions scroll to show a cell ([MzRowReveal]).
+  // Where the row's regions scroll to show a cell ([MzRowReveal]).
   late final MzRowReveal _reveal = MzRowReveal(this);
 
   @override
@@ -3543,11 +3559,12 @@ class RenderMzTableRow extends RenderBox
     );
   }
 
-  /// Shows the whole cell of column [id] on screen: its region scrolls to
-  /// it (the body, or the pinned scroll area that holds it), then the
-  /// ancestors, as [showOnScreen] does for a widget cell's descendant; a
-  /// painted cell has none to pass. Nothing for a column the row does
-  /// not show.
+  /// Shows the whole cell of column [id] on screen: its region scrolls to it
+  /// (the body, or the pinned scroll area that holds it), then the ancestors,
+  /// as [showOnScreen] does for a widget cell's descendant; a painted cell has
+  /// none to pass.
+  ///
+  /// Nothing for a column the row does not show.
   void showCellOnScreen(
     Object id, {
     Duration duration = Duration.zero,
@@ -3569,9 +3586,9 @@ class RenderMzTableRow extends RenderBox
     }
   }
 
-  /// Scrolls [region] to show [local] (row-local), then passes the rect
-  /// where it then shows on to the ancestors; without a region scroll,
-  /// passes [descendant] and [rect] on as they are.
+  // Scrolls [region] to show [local] (row-local), then passes the rect
+  // where it then shows on to the ancestors; without a region scroll,
+  // passes [descendant] and [rect] on as they are.
   void _showInRegion(
     Rect? local,
     MzColumnPin region, {
@@ -3616,11 +3633,12 @@ class RenderMzTableRow extends RenderBox
   }
 }
 
-/// The first laid-out row of [role] (a data row by default) under [root]
-/// that [test] holds for, found among the rows the list lays out
-/// (O(rows in view)), as a viewport's children are visited. The table's
-/// one row lookup: every event-time or layout-time search for a row goes
-/// through it, never a hit test.
+/// The first laid-out row of [role] (a data row by default) under [root] that
+/// [test] holds for, found among the rows the list lays out (O(rows in view)),
+/// as a viewport's children are visited.
+///
+/// The table's one row lookup: every event-time or layout-time search for a row
+/// goes through it, never a hit test.
 @internal
 RenderMzTableRow? mzDataRowWhere(
   RenderObject? root,

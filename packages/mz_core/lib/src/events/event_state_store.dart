@@ -1,6 +1,7 @@
 import 'dart:collection';
 
-/// Receives the state captured for one notification, including reset to null.
+/// Receives the state captured for one notification, including reset to
+/// `null`.
 typedef EventStateObserver<S> = void Function(S? state);
 
 /// Shared typed state delivery for canonical and Flutter event controllers.
@@ -22,12 +23,12 @@ class EventStateStore<S> {
   HashMap<EventStateObserver<S>, int>? _pendingRemovals;
 
   /// Current state; nested notifications may update it during outer delivery.
+  ///
+  /// Setting this property commits a changed value before notifying listeners.
+  /// Equality-driven nested writes or resets invalidate the outer write, and
+  /// equality errors preserve their cause and any committed nested changes.
   S? get value => _value;
 
-  /// Commits a changed value before notifying listeners.
-  ///
-  /// Equality-driven nested writes or resets invalidate the outer write.
-  /// Equality errors preserve their cause and any committed nested changes.
   set value(S? state) {
     final revision = _revision;
     final equal = _value == state;
@@ -37,7 +38,7 @@ class EventStateStore<S> {
     _notify(state);
   }
 
-  /// Commits a changed value, invokes [leading] as the first observer, then
+  /// Commits a changed value, calls [leading] as the first observer, then
   /// notifies every listener captured before [leading] ran.
   ///
   /// Every observer is attempted before the first error is rethrown, matching

@@ -3,7 +3,7 @@ library;
 
 import 'dart:async';
 
-/// A void callback function type.
+/// A `void` callback function type.
 typedef DebouncerCallback = void Function();
 
 /// A debounce-able function that takes a parameter and returns a Future.
@@ -76,17 +76,28 @@ final class _DebounceTimer {
   }
 }
 
-/// Debounces function calls either via an owner-scoped instance or by global
-/// string tag.
+/// Delays function calls either through an owner-scoped instance or by global
+/// string tag until calls pause for a specified duration.
 ///
-/// [Debouncer] delays execution until calls stop for a specified duration. If
-/// another call arrives before the duration expires, the pending timer resets.
+/// If another call arrives before the duration elapses, the pending timer
+/// resets. Instantiating `Debouncer(duration)` is preferred when a single
+/// owner (such as a controller or widget state) controls the lifetime and
+/// calls [dispose] on teardown. The static tag methods ([Debouncer.debounce],
+/// [Debouncer.debounceAsync], [Debouncer.cancel]) coordinate across call sites
+/// by tag, canceling each tag when its owner disposes.
 ///
-/// Prefer instantiating `Debouncer(duration)` when a single owner (such as a
-/// controller or widget state) controls the lifetime and calls [dispose] on
-/// teardown. Use the static tag methods (`Debouncer.debounce`, etc.) when
-/// coordinating by tag across call sites, cancelling each tag when its owner
-/// is disposed.
+/// ### Ownership and lifecycle
+///
+/// Owner-scoped instances must be disposed with [dispose] when no longer
+/// needed so pending timers do not outlive their owner. Calling [dispose] more
+/// than once is safe and has no effect.
+///
+/// ```dart
+/// final debouncer = Debouncer(const Duration(milliseconds: 200));
+/// debouncer(() => runSearch('flutter'));
+/// debouncer.cancelPending(); // clears timer without disposing
+/// debouncer.dispose();
+/// ```
 ///
 /// See also:
 ///
@@ -168,7 +179,9 @@ final class Debouncer {
     _armZone = null;
   }
 
-  /// Cancels any pending callback and prevents future calls. Idempotent.
+  /// Cancels any pending callback and prevents future calls.
+  ///
+  /// Idempotent.
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -245,10 +258,11 @@ final class Debouncer {
   /// Returns a debounced async function with type-safe return values.
   ///
   /// The returned function delays execution until calls stop for [duration]
-  /// (defaulting to 500 ms). Each new call cancels any pending sync or async
-  /// operation for [tag] and resets the timer. Cancelled calls resolve to
-  /// `null`. Timer ownership ends before [function] runs; running futures are
-  /// caller-owned and cannot be cancelled by this utility.
+  /// (defaulting to `500` milliseconds). Each new call cancels any pending
+  /// synchronous or asynchronous operation for [tag] and resets the timer.
+  /// Canceled calls resolve to `null`. Timer ownership ends before [function]
+  /// runs; running futures are caller-owned and cannot be canceled by this
+  /// utility.
   ///
   /// Throws [ArgumentError] if [duration] is negative.
   static Debounceable<S, T> debounceAsync<S, T>(
@@ -280,7 +294,7 @@ final class Debouncer {
 
   /// Fires the sync callback for [tag] immediately without canceling its timer.
   ///
-  /// To both execute immediately and cancel the pending timer, use [flush].
+  /// Calling [flush] both executes immediately and cancels the pending timer.
   /// Does nothing if no sync operation exists for [tag].
   static void fire(String tag) {
     _operations[tag]?.callback();

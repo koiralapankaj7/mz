@@ -6,7 +6,6 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/widgets/item_focus.dart';
@@ -16,8 +15,9 @@ import 'package:mz_slivers/src/widgets/mz_sliver_element.dart';
 // Focus hand-off of a list's element
 // ============================================================================
 
-/// Where the focus goes when a data update removes the row that holds
-/// it ([MzSliverFocus.moveFocusOnRemove]): to a neighbour, kept in view.
+/// Focus hand-off when a data update removes the focused row
+/// ([MzSliverFocus.moveFocusOnRemove]), moving focus to a neighbor kept in
+/// view.
 ///
 /// Focus policy, not row lifecycle: the list's element makes it only the
 /// first time a data update takes away the focused row of a list that
@@ -33,13 +33,13 @@ final class MzFocusHandOff {
   /// The list's element.
   final MzSliverElement host;
 
-  /// The focus a data update handed on ([handOn]), until the layout after
-  /// it, which keeps it in view ([beginLayout], [endLayout]).
+  // The focus a data update handed on ([handOn]), until the layout after
+  // it, which keeps it in view ([beginLayout], [endLayout]).
   _HandedFocus? _handed;
 
-  /// The row the handed focus stays in out of view, kept alive while it
-  /// holds the focus ([_keepAliveWhileFocused]), and the handle that keeps
-  /// it.
+  // The row the handed focus stays in out of view, kept alive while it
+  // holds the focus ([_keepAliveWhileFocused]), and the handle that keeps
+  // it.
   FocusNode? _kept;
   KeepAliveHandle? _keepAlive;
 
@@ -68,11 +68,10 @@ final class MzFocusHandOff {
   /// after it that stays and can take it, else the last one before it, as
   /// in a native list, rather than to nothing.
   ///
-  /// The focus goes to the neighbour's outermost focus node under
-  /// [parent] that traversal can focus (the row's own node, for a row
-  /// that is one focusable, also under a [Shortcuts]). A neighbour that
-  /// waits for mount pacing (a jump just showed the item that left) mounts
-  /// now to take it ([_focusInPlaceOf]).
+  /// Moves focus to the neighbor's outermost focus node under [parent] that
+  /// traversal can focus (the row's own node, for a row that is one focusable,
+  /// also under a [Shortcuts]). A neighbor waiting for mount pacing mounts
+  /// immediately to take focus.
   /// Runs only when a data update takes away the focused item, never for
   /// an item that scrolls out.
   void handOn(
@@ -111,7 +110,7 @@ final class MzFocusHandOff {
     }
   }
 
-  /// The outermost focusable node of each mounted row under [parent].
+  // The outermost focusable node of each mounted row under [parent].
   Map<Element, FocusNode> _nodesByItem(FocusNode parent) {
     final byItem = HashMap<Element, FocusNode>.identity();
     for (final outer in parent.children) {
@@ -125,18 +124,18 @@ final class MzFocusHandOff {
     return byItem;
   }
 
-  /// The node to focus in place of the focused item that left, which now
-  /// would be at [place]: in the first item from there on that can take
-  /// it, else the last one before it, mounted or not. An item that waits
-  /// for mount pacing mounts now, so the focus is not lost while a jump
-  /// fills in, or that the update moved out of view. It mounts no more
-  /// items than the list's cache area holds, the rows one layout builds
-  /// (as [RenderSliverList] builds its cache area). Null when none can.
-  ///
-  /// Items come first: a header or footer takes it only when no item can.
-  /// One the update moved out of view gives it on to an item in view after
-  /// the layout ([endLayout]). Reads only the new index's kinds:
-  /// O(mounted) plus a short scan.
+  // The node to focus in place of the focused item that left, which now
+  // would be at [place]: in the first item from there on that can take
+  // it, else the last one before it, mounted or not. An item that waits
+  // for mount pacing mounts now, so the focus is not lost while a jump
+  // fills in, or that the update moved out of view. It mounts no more
+  // items than the list's cache area holds, the rows one layout builds
+  // (as [RenderSliverList] builds its cache area). Null when none can.
+  //
+  // Items come first: a header or footer takes it only when no item can.
+  // One the update moved out of view gives it on to an item in view after
+  // the layout ([endLayout]). Reads only the new index's kinds:
+  // O(mounted) plus a short scan.
   FocusNode? _focusInPlaceOf(
     int place,
     FocusNode parent,
@@ -194,7 +193,7 @@ final class MzFocusHandOff {
     return null;
   }
 
-  /// The outermost focusable node of [item] under [parent], or null.
+  // The outermost focusable node of [item] under [parent], or null.
   FocusNode? _focusableInItem(FocusNode parent, Element item) {
     for (final outer in parent.children) {
       final node = _focusableIn(outer);
@@ -203,9 +202,9 @@ final class MzFocusHandOff {
     return null;
   }
 
-  /// [node], or else the first node under it (depth first) that traversal
-  /// can focus: a row's own node may sit under one that takes no focus,
-  /// such as the one of a [Shortcuts] around the row.
+  // [node], or else the first node under it (depth first) that traversal
+  // can focus: a row's own node may sit under one that takes no focus,
+  // such as the one of a [Shortcuts] around the row.
   static FocusNode? _focusableIn(FocusNode node) {
     if (node.canRequestFocus && !node.skipTraversal) return node;
     if (!node.descendantsAreFocusable || !node.descendantsAreTraversable) {
@@ -294,15 +293,15 @@ final class MzFocusHandOff {
     );
   }
 
-  /// Keeps the row of [node], which took the focus a data update handed
-  /// on and that the layout after the update may not show, mounted while
-  /// the focus stays there: the layout would drop it with the focus when
-  /// it falls outside the cache area and no row in view takes the focus
-  /// ([endLayout]). The row asks for it as a focused [EditableText] asks
-  /// for its row ([AutomaticKeepAliveClientMixin]): a
-  /// [KeepAliveNotification], whose handle [release] lets go, as the focus
-  /// leaves the row, or goes on to a row in view. A list without
-  /// [MzSliver.addAutomaticKeepAlives] has no one to ask.
+  // Keeps the row of [node], which took the focus a data update handed
+  // on and that the layout after the update may not show, mounted while
+  // the focus stays there: the layout would drop it with the focus when
+  // it falls outside the cache area and no row in view takes the focus
+  // ([endLayout]). The row asks for it as a focused [EditableText] asks
+  // for its row ([AutomaticKeepAliveClientMixin]): a
+  // [KeepAliveNotification], whose handle [release] lets go, as the focus
+  // leaves the row, or goes on to a row in view. A list without
+  // [MzSliver.addAutomaticKeepAlives] has no one to ask.
   void _keepAliveWhileFocused(FocusNode node) {
     final context = node.context;
     if (context == null) return;
@@ -324,9 +323,9 @@ final class MzFocusHandOff {
     _keepAlive = null;
   }
 
-  /// Whether the focus a data update handed on is still on its way to
-  /// [_HandedFocus.node], or there: nothing (a key, a tap, the app) moved
-  /// it since.
+  // Whether the focus a data update handed on is still on its way to
+  // [_HandedFocus.node], or there: nothing (a key, a tap, the app) moved
+  // it since.
   static bool _stillHanded(_HandedFocus handed) {
     final node = handed.node;
     final primary = FocusManager.instance.primaryFocus;
@@ -337,11 +336,11 @@ final class MzFocusHandOff {
     return identical(MzRowFocus.focusedLeaf(), node);
   }
 
-  /// Moves the focus to the nearest mounted item in view to [index] that
-  /// can take it, an item before a header or footer. With none, a focus
-  /// whose item is gone ([letGo]) goes to its scope, as for an item that
-  /// scrolls out; else it stays. Walks the mounted items (a screenful)
-  /// once, only then.
+  // Moves the focus to the nearest mounted item in view to [index] that
+  // can take it, an item before a header or footer. With none, a focus
+  // whose item is gone ([letGo]) goes to its scope, as for an item that
+  // scrolls out; else it stays. Walks the mounted items (a screenful)
+  // once, only then.
   void _focusKeptNear(int index, FocusNode parent, {required bool letGo}) {
     final render = host.renderObject;
     final byItem = _nodesByItem(parent);
@@ -370,8 +369,8 @@ final class MzFocusHandOff {
   }
 }
 
-/// A focus a data update handed on to the item nearest the focused item
-/// that left ([MzFocusHandOff.handOn]).
+// A focus a data update handed on to the item nearest the focused item
+// that left ([MzFocusHandOff.handOn]).
 class _HandedFocus {
   _HandedFocus(this.node, this.item, this.parent, this.from, this.near);
 

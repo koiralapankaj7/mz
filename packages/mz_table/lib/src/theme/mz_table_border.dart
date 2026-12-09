@@ -1,4 +1,6 @@
 /// @docImport 'package:mz_table/src/pinning/mz_pin_budget.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
 
 import 'package:flutter/foundation.dart';
@@ -7,23 +9,37 @@ import 'package:mz_table/src/header/mz_header_cell.dart' show MzBandLayout;
 import 'package:mz_table/src/rows/mz_row_decoration.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
-/// Grid lines of an `MzTable`: [column] between cells, [row] under each
-/// data row, [header] under the header rows and [footer] above the footer.
-/// Lines at the table's outer edge are left out unless [outerColumns] asks
-/// for them.
+/// Grid line configuration for an [MzTable] or [MzSliverTable].
 ///
-/// Every line kind has a second, opposite side: [rowTop], [headerTop] and
-/// [footerBottom]. Group rows can take their own lines ([group],
-/// [groupTop]) instead of the row lines. Every extra side is null by
-/// default, which draws nothing. A row whose own decoration has a border
-/// ([MzRowDecoration.border]) keeps that border instead.
+/// Primary lines draw [column] dividers between cells, [row] dividers under
+/// each data row, [header] dividers under header rows, [footer] dividers above
+/// the footer row, and [pinned] dividers at the inner edges of pinned column
+/// sections. Outer vertical edges are omitted unless [outerColumns] is `true`.
+///
+/// Opposite-edge lines ([rowTop], [headerTop], and [footerBottom]) and
+/// dedicated group row lines ([group] and [groupTop]) default to `null`,
+/// drawing nothing unless set. A row whose own [MzRowDecoration.border] is
+/// non-null draws that border instead of the table's row lines.
+///
+/// ```dart
+/// const MzTableThemeData(
+///   border: MzTableBorder.horizontal(
+///     BorderSide(color: Color(0xFFD5D8DC)),
+///     skipFirst: true,
+///   ),
+/// )
+/// ```
 ///
 /// See also:
 ///
-///  * [MzTableThemeData.border], where a table takes its grid lines from.
+///  * [MzTableThemeData.border], which applies grid lines to a table.
+///  * [MzTableThemeData.shape], which draws the outer border around the table
+///    surface.
+///  * [MzRowDecoration.border], which overrides row lines for individual rows.
 @immutable
 class MzTableBorder with Diagnosticable {
-  /// Creates a border with the given sides.
+  /// Creates an [MzTableBorder] with the specified line sides and placement
+  /// options.
   const MzTableBorder({
     this.column,
     this.row,
@@ -41,7 +57,11 @@ class MzTableBorder with Diagnosticable {
     this.columnBeforeGap = false,
   });
 
-  /// Every line in [side].
+  /// Creates an [MzTableBorder] that draws [column], [row], [header], [footer],
+  /// and [pinned] lines using [side].
+  ///
+  /// Opposite-edge lines ([rowTop], [headerTop], [footerBottom]) and group
+  /// overrides ([group], [groupTop]) remain `null`.
   const MzTableBorder.all(BorderSide side, {this.skipFirst = false})
     : column = side,
       row = side,
@@ -57,7 +77,10 @@ class MzTableBorder with Diagnosticable {
       columnAtRegionEnds = true,
       columnBeforeGap = false;
 
-  /// Row, header and footer lines only.
+  /// Creates an [MzTableBorder] with only [row], [header], and [footer] lines
+  /// drawn using [side].
+  ///
+  /// Vertical lines ([column] and [pinned]) remain `null`.
   const MzTableBorder.horizontal(BorderSide side, {this.skipFirst = false})
     : column = null,
       row = side,
@@ -73,7 +96,10 @@ class MzTableBorder with Diagnosticable {
       columnAtRegionEnds = true,
       columnBeforeGap = false;
 
-  /// Column lines only.
+  /// Creates an [MzTableBorder] with only [column] and [pinned] vertical lines
+  /// drawn using [side].
+  ///
+  /// Horizontal lines ([row], [header], [footer]) remain `null`.
   const MzTableBorder.vertical(BorderSide side, {this.outerColumns = false})
     : column = side,
       row = null,
@@ -89,78 +115,109 @@ class MzTableBorder with Diagnosticable {
       columnAtRegionEnds = true,
       columnBeforeGap = false;
 
-  /// Vertical line between cells.
+  /// The vertical line drawn between adjacent cells.
+  ///
+  /// Defaults to `null`, which draws no column dividers.
   final BorderSide? column;
 
-  /// Line under each data row.
+  /// The horizontal line drawn under each data row, or above each data row
+  /// after the first when [skipFirst] is `true`.
+  ///
+  /// Defaults to `null`, which draws no data row dividers.
   final BorderSide? row;
 
-  /// Line under the header rows.
+  /// The horizontal line drawn under the header rows.
+  ///
+  /// Defaults to `null`, which draws no header divider.
   final BorderSide? header;
 
-  /// Line above the footer row.
+  /// The horizontal line drawn above the footer row.
+  ///
+  /// Defaults to `null`, which draws no footer divider.
   final BorderSide? footer;
 
-  /// Line at the inner edge of the pinned sections.
+  /// The vertical line drawn at the inner edges of pinned column sections.
+  ///
+  /// Defaults to `null`, which draws no pinned section divider.
   final BorderSide? pinned;
 
-  /// Whether [row] lines only separate rows: each row draws its line at
-  /// its top edge and the first row (index 0) draws none, so no row line
-  /// doubles the [header] line. False draws the
-  /// line under every row. With it, [rowTop] is ignored (the row line is
-  /// already at the top) and [group] is the line above the row after a
-  /// group row.
+  /// Whether [row] lines separate data rows at their top edges instead of
+  /// drawing under every row.
+  ///
+  /// When `true`, each data row draws [row] along its top edge except the first
+  /// row (index `0`), preventing a double line against [header]. In this mode,
+  /// [rowTop] is ignored and [group] draws above the row immediately following
+  /// a group row.
+  ///
+  /// Defaults to `false`, which draws [row] under every data row.
   final bool skipFirst;
 
-  /// Line along the top of each data row, with [row] along its bottom.
-  /// Null (default) draws none.
+  /// The horizontal line drawn along the top edge of each data row alongside
+  /// [row] at the bottom edge.
+  ///
+  /// Ignored when [skipFirst] is `true`. Defaults to `null`, which draws no
+  /// top line.
   final BorderSide? rowTop;
 
-  /// Line along the top of the header (its first band with column groups),
-  /// with [header] under it. Null (default) draws none.
+  /// The horizontal line drawn along the top edge of the header (the topmost
+  /// band when column groups are present) alongside [header] below it.
+  ///
+  /// Defaults to `null`, which draws no top header line.
   final BorderSide? headerTop;
 
-  /// Line along the bottom of the footer row, with [footer] above it. Null
-  /// (default) draws none.
+  /// The horizontal line drawn along the bottom edge of the footer row
+  /// alongside [footer] above it.
+  ///
+  /// Defaults to `null`, which draws no bottom footer line.
   final BorderSide? footerBottom;
 
-  /// Line under each group row instead of [row]; [BorderSide.none] removes
-  /// it. Null (default) gives group rows the [row] line.
+  /// The horizontal line drawn for group rows instead of [row].
+  ///
+  /// Setting this to [BorderSide.none] suppresses the line on group rows.
+  /// Defaults to `null`, which falls back to [row].
   final BorderSide? group;
 
-  /// Line along the top of each group row instead of [rowTop];
-  /// [BorderSide.none] removes it. Null (default) gives group rows the
-  /// [rowTop] line.
+  /// The horizontal line drawn along the top edge of each group row instead of
+  /// [rowTop].
+  ///
+  /// Setting this to [BorderSide.none] suppresses the top line on group rows.
+  /// Defaults to `null`, which falls back to [rowTop].
   final BorderSide? groupTop;
 
-  /// Whether [column] is also drawn at the table's start and end edges, so
-  /// every cell is boxed. False (default) leaves the outer edges to the
-  /// table's
-  /// [MzTableThemeData.shape].
+  /// Whether [column] is also drawn at the table's leading and trailing outer
+  /// edges so that every cell is enclosed on both sides.
+  ///
+  /// Defaults to `false`, leaving outer edges to [MzTableThemeData.shape].
   final bool outerColumns;
 
-  /// Whether the last column of a region draws its [column] line: the
-  /// last of the leading pinned columns, of the body and of the trailing
-  /// scroll area. True (default) draws it. False leaves it out, so
-  /// [column] lines only separate the columns of one region and [pinned]
-  /// separates the regions; space a region's columns leave blank (a body
-  /// narrower than the table, [MzScrollAreaFit.extent]) then has no line
-  /// at its start. A trailing scroll area with plain
-  /// trailing pins after it draws its [column] line at its own end edge,
-  /// against the pins, wherever its last column ends.
+  /// Whether the last column in a horizontal region draws its trailing [column]
+  /// line.
+  ///
+  /// This applies to the last column of the leading pinned section, the body,
+  /// and the trailing scroll area. When `false`, [column] only separates
+  /// columns within the same region and [pinned] separates regions, so blank
+  /// space left by columns narrower than the viewport
+  /// ([MzScrollAreaFit.extent]) has no line at its start. A trailing scroll
+  /// area followed by plain trailing pinned columns still draws its [column]
+  /// line at its own trailing edge against the pins.
+  ///
+  /// Defaults to `true`.
   final bool columnAtRegionEnds;
 
-  /// Whether, without [columnAtRegionEnds], the last column of a region
-  /// whose columns leave blank space after them ([MzScrollAreaFit.extent],
-  /// a body narrower than the table) still draws its [column] line, at its
-  /// own edge: every header cell ending there (leaf header and group
-  /// cells of [MzBandLayout.spanned]) and every cell below it is boxed,
-  /// and the blank space stays open. A region whose columns
-  /// fill it, or scroll in it, gets none: its edge line closes them.
-  /// False (default) draws none.
+  /// Whether the last column of a region whose columns leave trailing blank
+  /// space still draws its [column] line when [columnAtRegionEnds] is `false`.
+  ///
+  /// When `true` and a region's columns are narrower than its viewport
+  /// ([MzScrollAreaFit.extent]), every leaf header, spanned group header
+  /// ([MzBandLayout.spanned]), and body cell ending at that boundary draws its
+  /// trailing [column] line while the remaining blank space stays open. Regions
+  /// whose columns fill or scroll within the region draw no extra end line.
+  ///
+  /// Defaults to `false`.
   final bool columnBeforeGap;
 
-  /// A copy with the given sides replaced.
+  /// Creates a copy of this border with the given fields replaced by the
+  /// non-null argument values.
   MzTableBorder copyWith({
     BorderSide? column,
     BorderSide? row,
@@ -193,11 +250,13 @@ class MzTableBorder with Diagnosticable {
     columnBeforeGap: columnBeforeGap ?? this.columnBeforeGap,
   );
 
-  /// Linearly interpolates between two borders.
+  /// Linearly interpolates between two [MzTableBorder] values [a] and [b] at
+  /// fraction [t].
   ///
-  /// Each line interpolates with [BorderSide.lerp] when both borders set
-  /// it, and switches at the midpoint otherwise; the flags switch at the
-  /// midpoint.
+  /// Returns [a] when `t == 0` or `identical(a, b)`, [b] when `t == 1`, and
+  /// switches at `t < 0.5` when either [a] or [b] is `null`. Each [BorderSide]
+  /// interpolates via [BorderSide.lerp] when both borders define it and
+  /// switches at `t < 0.5` otherwise. Boolean flags switch at `t < 0.5`.
   static MzTableBorder? lerp(MzTableBorder? a, MzTableBorder? b, double t) {
     if (identical(a, b)) return a;
     if (t == 0) return a;

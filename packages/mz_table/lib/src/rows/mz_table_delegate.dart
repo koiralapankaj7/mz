@@ -1,4 +1,8 @@
+/// @docImport 'package:mz_table/src/columns/mz_column.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_width.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_placeholder.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
 
 import 'package:flutter/foundation.dart';
@@ -13,60 +17,68 @@ import 'package:mz_table/src/rows/mz_table_tree.dart';
 // Like SliverChildDelegate for a SliverList: the table asks how many rows
 // there are, what each one is (a data row, a group row, a custom row) and
 // its identity. Cells are read by row index through the columns
-// (`MzColumn.text`, `value`, ...), as the row render objects lay out and
+// (MzColumn.text, value, ...), as the row render objects lay out and
 // paint; the table keeps no copy of the rows and never reorders them.
 
-/// What a row of an [MzTableDelegate] is.
+/// The classification of a row supplied by an [MzTableDelegate].
 ///
-/// A data row ([row]) shows its cells in the table's columns. Group rows
-/// ([MzTableRowKind.group]) start a group at a level, like headings in a
-/// document: the rows after a group row of level 0 belong to it until the
-/// next group row of level 0. [MzTableRowKind.groupFooter] ends a group
-/// with a row of its own. [custom] and [placeholder] rows are
-/// built by [MzTableDelegate.buildSpecialRow] across the table's width.
+/// Data rows ([row]) display their cells in the table's columns. Group headers
+/// ([MzTableRowKind.group]) open a group at a nesting [level], and group
+/// footers ([MzTableRowKind.groupFooter]) close one. Both [custom] and
+/// [placeholder] rows span the table width and are built by
+/// [MzTableDelegate.buildSpecialRow] (or painted as skeletons when
+/// [MzTablePlaceholder] is active).
 ///
-/// Every value is canonical (const), so a builder can return them without
-/// allocating, as `SliverChildDelegate` builders return const widgets.
+/// Every value is `const`-constructible so [MzTableDelegate.rowKindAt] can
+/// return canonical instances without allocating.
 @immutable
 final class MzTableRowKind {
   const MzTableRowKind._(this._role) : level = 0;
 
-  /// A group row of [level] (0 for the outermost groups).
+  /// Creates an [MzTableRowKind] representing a group header row at nesting
+  /// [level].
+  ///
+  /// The [level] must be greater than or equal to `0`, where `0` is the
+  /// outermost grouping level.
   const MzTableRowKind.group({required this.level})
     : assert(level >= 0, 'level must be >= 0'),
       _role = _MzRowRole.group;
 
-  /// The row that ends the group of [level].
+  /// Creates an [MzTableRowKind] representing a group footer row closing a
+  /// group at nesting [level].
+  ///
+  /// The [level] must be greater than or equal to `0`.
   const MzTableRowKind.groupFooter({required this.level})
     : assert(level >= 0, 'level must be >= 0'),
       _role = _MzRowRole.groupFooter;
 
-  /// A data row: the table shows its cells in the columns.
+  /// A standard data row whose cells are rendered in the table's columns.
   static const MzTableRowKind row = MzTableRowKind._(_MzRowRole.row);
 
-  /// A row of the source's own (a banner, a sub-header, a load-more trigger,
-  /// a drop zone), built by [MzTableDelegate.buildSpecialRow].
+  /// A custom full-width row (such as a banner, sub-header, or load-more
+  /// control) built by [MzTableDelegate.buildSpecialRow].
   static const MzTableRowKind custom = MzTableRowKind._(_MzRowRole.custom);
 
-  /// A row whose data has not loaded yet, built by
-  /// [MzTableDelegate.buildSpecialRow].
+  /// A row whose data has not yet loaded, built by
+  /// [MzTableDelegate.buildSpecialRow] or painted as skeleton bars when
+  /// [MzSliverTable.placeholder] is configured.
   static const MzTableRowKind placeholder = MzTableRowKind._(
     _MzRowRole.placeholder,
   );
 
   final _MzRowRole _role;
 
-  /// The group level of a [MzTableRowKind.group] or
-  /// [MzTableRowKind.groupFooter] row; 0 for the other kinds.
+  /// The zero-based nesting level for [MzTableRowKind.group] and
+  /// [MzTableRowKind.groupFooter] rows, or `0` for all other kinds.
   final int level;
 
-  /// Whether this is a data row ([row]).
+  /// Whether this kind is [MzTableRowKind.row].
   bool get isRow => _role == _MzRowRole.row;
 
-  /// Whether this is a group row ([MzTableRowKind.group]).
+  /// Whether this kind is an [MzTableRowKind.group] header row.
   bool get isGroup => _role == _MzRowRole.group;
 
-  /// Whether this is a group footer row ([MzTableRowKind.groupFooter]).
+  /// Whether this kind is an [MzTableRowKind.groupFooter] row.
   bool get isGroupFooter => _role == _MzRowRole.groupFooter;
 
   @override
@@ -82,124 +94,179 @@ final class MzTableRowKind {
       '${isGroup || isGroupFooter ? '(level: $level)' : ''}';
 }
 
-/// What an [MzTableRowKind] is, besides its level.
+// Internal discriminant for MzTableRowKind independent of nesting level.
 enum _MzRowRole { row, group, groupFooter, custom, placeholder }
 
-/// Builds the row of a kind other than [MzTableRowKind.row], or null for
-/// the table's own look of that kind ([MzTableDelegate.buildSpecialRow]).
+/// Signature for a builder that creates a widget for rows whose kind is not
+/// [MzTableRowKind.row].
+///
+/// Returning `null` falls back to the table's built-in appearance for that
+/// [MzTableRowKind].
+///
+/// See also:
+///
+///  * [MzTableDelegate.buildSpecialRow], the delegate method with this
+///    signature.
 typedef MzTableSpecialRowBuilder = Widget? Function(
   BuildContext context,
   int index,
   MzTableRowKind kind,
 );
 
-/// The rows of an `MzSliverTable` or `MzTable`, read by index: Flutter's
-/// `SliverChildDelegate` for a `SliverList`, with no row type.
+/// A delegate that supplies row metadata by index to an [MzTable] or
+/// [MzSliverTable], analogous to [SliverChildDelegate].
 ///
-/// [rowCount] rows, each of a kind ([rowKindAt]). A data row shows its
-/// cells in the table's columns, which read the app's data by row index
-/// (`MzColumn.text`, `MzColumn.value`, ...) as the rows lay out and paint.
-/// A row keeps its state when it moves if [rowKey] gives it an identity
-/// and [indexOfRowKey] finds it again (`findChildIndexCallback`).
+/// A table asks its delegate for [rowCount], each row's [MzTableRowKind] via
+/// [rowKindAt], and optional row keys, grouping links, tree metadata, and
+/// special rows. Cell values themselves are read by index through each
+/// [MzColumn] ([MzColumn.text], [MzColumn.value], [MzColumn.cellBuilder]).
 ///
-/// [MzTableBuilderDelegate] answers from callbacks; a live source
-/// implements this class.
+/// On every build, the table re-reads visible rows—their keys, kinds, and
+/// cells—and updates whatever changed. A delegate that also mixes in
+/// [Listenable] (such as [ChangeNotifier]) notifies the table to rebuild
+/// automatically. Passing a new delegate also re-scans off-screen row metadata
+/// (key lookups, kinds, heights, and [MzColumnWidth.fit] samples) unless the
+/// new delegate reports the same [rowCount] and an equal non-null
+/// [dataVersion].
 ///
-/// **How the table follows the rows.** Every build of the table reads the
-/// rows it shows again, as `ListView.builder` builds its visible children
-/// on every build: their keys, kinds and cells, painted and widget cells
-/// alike, and shows what differs (contract A5). Nothing the delegate says
-/// can make the table skip that. A [Listenable] delegate that notifies (as
-/// a `DataTableSource` notifies its `PaginatedDataTable`) builds the table
-/// for the app, which then reads the rows it shows. A new delegate also
-/// starts the pass over the whole list that the rows off screen need
-/// (their places by key, kinds and heights), unless it has the same
-/// [rowCount] and [dataVersion] as the one before.
+/// ```dart
+/// class OrdersDelegate extends MzTableDelegate {
+///   const OrdersDelegate(this.orders);
+///
+///   final List<Order> orders;
+///
+///   @override
+///   int get rowCount => orders.length;
+///
+///   @override
+///   Object? rowKey(int index) => orders[index].id;
+/// }
+/// ```
+///
+/// See also:
+///
+///  * [MzTableBuilderDelegate], a callback-backed [MzTableDelegate] used by
+///    [MzTable.builder].
+///  * [MzTableRowKind], which classifies each row in the delegate.
 abstract class MzTableDelegate {
-  /// Abstract const constructor, so subclasses can be const.
+  /// Creates an [MzTableDelegate] for const subclasses.
   const MzTableDelegate();
 
-  /// The number of rows, of every kind.
+  /// The total number of rows of all kinds supplied by this delegate.
   int get rowCount;
 
-  /// The kind of row [index]. Read as rows show, so it must be cheap.
+  /// Returns the [MzTableRowKind] of the row at [index].
+  ///
+  /// Defaults to [MzTableRowKind.row]. Called frequently as rows scroll into
+  /// view and should execute in constant time.
   MzTableRowKind rowKindAt(int index) => MzTableRowKind.row;
 
-  /// The identity of row [index] (its data's key), or null when rows are
-  /// identified by index.
+  /// Returns a stable identity key for the row at [index], or `null` when rows
+  /// are identified by index.
+  ///
+  /// Providing stable keys along with [indexOfRowKey] lets rows preserve
+  /// widget state, selection, cursor position, and open edits when rows move.
   Object? rowKey(int index) => null;
 
-  /// The index of the row whose [rowKey] is [key], or null when no row has
-  /// it or the delegate cannot say: Flutter's
-  /// `SliverChildBuilderDelegate.findChildIndexCallback`.
+  /// Returns the current index of the row whose [rowKey] equals [key], or
+  /// `null` if no row matches or the delegate does not maintain a reverse
+  /// lookup.
+  ///
+  /// Analogous to [SliverChildBuilderDelegate.findChildIndexCallback].
   int? indexOfRowKey(Object key) => null;
 
-  /// The group row the row at [index] belongs to, or null when there are no
-  /// groups. Required when groups exist.
+  /// Returns the delegate index of the immediate enclosing group header row
+  /// for the row at [index], or `null` when the row is not inside a group.
+  ///
+  /// Required when the table displays grouped rows.
   int? groupRowOf(int index) => null;
 
-  /// The footer row that ends the group of the row at [index], or null. Only
-  /// read with pinned group footers (`MzTableGrouping.pinFooters`).
+  /// Returns the delegate index of the group footer row closing the group that
+  /// contains the row at [index], or `null` when none exists.
+  ///
+  /// Queried only when [MzTableGrouping.pinFooters] is `true`.
   int? groupEndOf(int index) => null;
 
-  /// The group of the group or group footer row at [index]
-  /// (its key, value, count, aggregates, whether it is collapsed); null
-  /// for other rows. Required for group rows.
+  /// Returns the [MzTableGroup] metadata for a group header or group footer
+  /// row at [index], or `null` for other row kinds.
+  ///
+  /// Required for [MzTableRowKind.group] rows.
   MzTableGroup? groupAt(int index) => null;
 
-  /// The place in a tree of the row at [index] (`MzTableTree`); null for a
-  /// row outside the tree.
+  /// Returns the [MzTreeNode] metadata for the row at [index] when displaying
+  /// a tree column ([MzTableTree]), or `null` for rows outside the tree.
   MzTreeNode? treeAt(int index) => null;
 
-  /// The number of data rows, for the status bar; null when the delegate
-  /// does not count them.
+  /// The number of data rows (excluding group headers, footers, and other
+  /// special rows), or `null` if the delegate does not track a separate count.
+  ///
+  /// Used by status bars and select-all calculations when non-null.
   int? get itemRowCount => null;
 
-  /// The place of the data row at [index] among the data rows (from 0),
-  /// for its `MzColumn.rowNumber`: group, footer and other rows the
-  /// delegate puts between data rows are not counted. Asked only for the
-  /// data rows the table shows (and copies or measures), so a grouped
-  /// delegate answers it from its own layout of the rows. The default,
-  /// [index], is right for a delegate whose rows are all data rows.
+  /// Returns the zero-based position of the data row at [index] among data
+  /// rows only, for [MzColumn.rowNumber].
+  ///
+  /// Defaults to returning [index], which is accurate when every row is a data
+  /// row. Grouped delegates override this to exclude non-data rows.
   int itemIndexOf(int index) => index;
 
-  /// The rows a `MzColumnWidth.fit` column [columnId] measures (null: its
-  /// first `MzColumnWidth.fit(sampleSize:)` data rows), and those a fit by
-  /// the user (a double tap on a resize handle, the column menu's
-  /// auto-fit) measures besides the rows on screen: the app's sample of
-  /// the rows off screen, as the table never measures every row.
+  /// Returns the row indices to sample when solving an [MzColumnWidth.fit]
+  /// column identified by [columnId], or `null` to sample the leading data
+  /// rows up to `sampleSize`.
+  ///
+  /// Also consulted in addition to visible rows when the user triggers
+  /// auto-fit from a resize handle double-tap or column menu.
   Iterable<int>? fitRows(Object columnId) => null;
 
-  /// Builds row [index] of a [kind] other than [MzTableRowKind.row]; null
-  /// for the table's own look of that kind.
+  /// Builds the widget for the row at [index] when [kind] is not
+  /// [MzTableRowKind.row], or returns `null` to use the table's default
+  /// rendering for [kind].
   Widget? buildSpecialRow(
     BuildContext context,
     int index,
     MzTableRowKind kind,
   ) => null;
 
-  /// An optional token that spares the pass over the whole list (the
-  /// places of the rows the table follows by key, their kinds and
-  /// heights): a new delegate with the same [rowCount] and an equal
-  /// version (`==`) skips it, so the version must move whenever the
-  /// order, kinds or heights of the rows change. Null (the default): every
-  /// new delegate starts the pass, as `SliverChildBuilderDelegate
-  /// .shouldRebuild` is true, so the table is correct without one. Never
-  /// needed for what the rows on screen show: every build reads them
-  /// again. The same pass samples the fit columns again
-  /// (`MzColumnWidth.fit`): an off-screen row counts toward a fit width
-  /// once it is sampled or scrolls on screen.
+  /// An optional change token compared with `==` alongside [rowCount] to skip
+  /// full-list metadata re-scans when a new delegate instance is supplied.
+  ///
+  /// When `null` (the default), every new delegate instance triggers a full
+  /// scan of key positions, row kinds, heights, and [MzColumnWidth.fit]
+  /// samples. When non-null, a new delegate with an equal [dataVersion] and
+  /// the same [rowCount] skips that scan; therefore, [dataVersion] must change
+  /// whenever row order, kinds, or heights change. Visible rows are always
+  /// re-read on every build regardless of [dataVersion].
   Object? get dataVersion => null;
 
   @override
   String toString() => '${describeIdentity(this)}(rowCount: $rowCount)';
 }
 
-/// An [MzTableDelegate] whose rows are answered by callbacks, as
-/// `SliverChildBuilderDelegate` builds its children: `MzTable.builder`
-/// makes one.
+/// An [MzTableDelegate] that delegates its methods to callbacks, analogous to
+/// [SliverChildBuilderDelegate].
+///
+/// Created automatically by [MzTable.builder] and [MzSliverTable.builder], or
+/// instantiated directly when custom row kinds, groups, or special row
+/// builders are needed without subclassing [MzTableDelegate].
+///
+/// ```dart
+/// final delegate = MzTableBuilderDelegate(
+///   rowCount: orders.length,
+///   rowKey: (index) => orders[index].id,
+///   rowKindAt: (index) => MzTableRowKind.row,
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzTableDelegate], the abstract base class implemented by this delegate.
+///  * [MzTable.builder], which constructs an [MzTableBuilderDelegate] from its
+///    parameters.
 class MzTableBuilderDelegate extends MzTableDelegate {
-  /// A delegate of [rowCount] rows.
+  /// Creates an [MzTableBuilderDelegate] of [rowCount] rows backed by the
+  /// provided callbacks.
+  ///
+  /// The [rowCount] must be greater than or equal to `0`.
   const MzTableBuilderDelegate({
     required this.rowCount,
     this._rowKey,

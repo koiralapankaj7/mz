@@ -1,5 +1,12 @@
+/// @docImport 'package:mz_table/material.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_hiding.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_resizing.dart';
+/// @docImport 'package:mz_table/src/context_menu/mz_table_context_menu.dart';
+/// @docImport 'package:mz_table/src/filtering/mz_table_filtering.dart';
+/// @docImport 'package:mz_table/src/grouping/mz_table_grouping.dart';
 /// @docImport 'package:mz_table/src/sorting/mz_table_sorting.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 /// @docImport 'package:mz_table/src/theme/mz_table_slots.dart';
 library;
 
@@ -16,41 +23,49 @@ import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
-/// The column menu of a table ([MzSliverTable.columnMenu]): a menu on each
-/// header cell (a right click on it) whose entries report through the
-/// features that own them.
+/// Configuration for the per-column header menu on an [MzTable] or
+/// [MzSliverTable].
 ///
-/// The sort entries show with `sorting:` (reported through
-/// [MzTableSorting.onSort]), the pin entries with a [MzTablePinning] that
-/// has [MzTablePinning.onPinChanged]; an entry shows only where its
-/// callback is set, and the table changes nothing itself. A column whose
-/// [MzColumn.actions] lacks [MzColumnAction.menu] has no menu.
+/// Opens from a header cell's menu button or secondary tap (right click) and
+/// reports user choices through the feature configurations that own them. An
+/// entry appears only when its backing feature callback is configured (for
+/// example [MzTableSorting.onSort] for sort entries or
+/// [MzTablePinning.onPinChanged] for pin entries), and a column whose
+/// [MzColumn.actions] excludes [MzColumnAction.menu] shows no menu.
 ///
-/// "Filter…" ([filterDialog]) opens a dialog on a route with the column's
-/// filter box (or, with [checklist], its value checklist) that reports
-/// through `MzTableFiltering.onChanged` (`MzTableSlots.showFilterBox`,
-/// `.showFilterDialog`); "Columns…" ([columnChooser]) opens a checklist of
-/// every column that reports through `MzColumnHiding.onChanged`, in the
-/// table's menu anchor, built as the table builds, so it shows the app's
-/// columns as the app gives them back (`MzTableSlots.columnChooserBuilder`).
-/// Neither shows without its slot.
+/// When [filterDialog] is `true`, a "Filter…" entry opens a dialog with the
+/// column's filter box (or an [MzValueChecklist] when [checklist] is non-null)
+/// via [MzTableSlots.showFilterBox] or [MzTableSlots.showFilterDialog],
+/// reporting through [MzTableFiltering.onChanged]. When [columnChooser] is
+/// `true`, a "Columns…" entry opens a column visibility checklist built by
+/// [MzTableSlots.columnChooserBuilder], reporting through
+/// [MzColumnHiding.onChanged]. Neither entry appears without its slot.
 ///
-/// The menu opens in the overlay of the table's one `RawMenuAnchor`, the
-/// one its context menu opens through (one menu at a time), and looks as
-/// the [MzTableSlots.columnMenuBuilder] in scope builds it: Material's
-/// under `MzMaterialTableTheme`, a plain list of entries without one.
+/// The menu renders inside the table's shared [RawMenuAnchor] overlay (at most
+/// one menu open at a time) using [MzTableSlots.columnMenuBuilder] when in
+/// scope (such as under [MzMaterialTableTheme]), or a plain widgets-layer menu
+/// panel otherwise.
 ///
 /// ```dart
 /// MzTable(
 ///   delegate: delegate,
 ///   columns: columns,
-///   sorting: MzTableSorting(sortKeys: keys, onSort: sort),
-///   columnMenu: const MzColumnMenu(),
+///   sorting: MzTableSorting(sortKeys: sortKeys, onSort: handleSort),
+///   columnMenu: const MzColumnMenu(
+///     filterDialog: true,
+///     columnChooser: true,
+///   ),
 /// )
 /// ```
+///
+/// See also:
+///
+///  * [MzSliverTable.columnMenu], where this configuration is supplied.
+///  * [MzColumnMenuBuilder], which customizes the generated menu sections.
+///  * [MzTableSlots.columnMenuBuilder], which customizes menu presentation.
 @immutable
 class MzColumnMenu with Diagnosticable {
-  /// A column menu.
+  /// Creates an [MzColumnMenu] configuration.
   const MzColumnMenu({
     this.builder,
     this.filterDialog = false,
@@ -58,25 +73,36 @@ class MzColumnMenu with Diagnosticable {
     this.columnChooser = false,
   });
 
-  /// Edits the menu's entries: given the request and the default sections,
-  /// returns the sections to show (add [MzColumnMenuItem.custom] entries,
-  /// remove or reorder them); an empty list opens no menu.
+  /// Callback that customizes the menu sections before the menu opens.
+  ///
+  /// Receives an [MzColumnMenuRequest] and the default menu sections, and
+  /// returns the sections to display (adding [MzColumnMenuItem.custom] entries,
+  /// removing, or reordering entries). Returning an empty list prevents the
+  /// menu from opening. Only whether this callback is non-null participates in
+  /// [operator ==].
   final MzColumnMenuBuilder? builder;
 
-  /// Whether "Filter…" opens a dialog with the column's filter box (with
-  /// a `filtering:` that reports, `MzTableFiltering.onChanged`, and a
-  /// column that has a box); "Clear filter" shows while the column is
-  /// filtered either way.
+  /// Whether a "Filter…" entry is offered to open a filter dialog.
+  ///
+  /// Requires [MzTableFiltering.onChanged], a filterable column, and the
+  /// corresponding filter dialog slot in [MzTableSlots]. A "Clear filter"
+  /// entry still appears while the column is filtered regardless of this flag.
+  /// Defaults to `false`.
   final bool filterDialog;
 
-  /// The Excel-style value checklist of the "Filter…" dialog: the column's
-  /// values with the number of rows of each (from
-  /// `MzTableFiltering.countsFor`, read as it opens), a search box,
-  /// "(Select all)" and "(Blanks)"; the column's own box when null.
+  /// Optional Excel-style value checklist configuration for the "Filter…"
+  /// dialog.
+  ///
+  /// Displays distinct column values with row counts from
+  /// [MzTableFiltering.countsFor], a search field, "(Select all)", and
+  /// "(Blanks)". When `null`, the dialog shows the column's standard filter
+  /// box instead.
   final MzValueChecklist? checklist;
 
-  /// Whether "Columns…" opens a checklist that shows and hides columns
-  /// (with a `columnHiding:` that reports, `MzColumnHiding.onChanged`).
+  /// Whether a "Columns…" entry is offered to open the column chooser.
+  ///
+  /// Requires [MzColumnHiding.onChanged] and
+  /// [MzTableSlots.columnChooserBuilder]. Defaults to `false`.
   final bool columnChooser;
 
   Object get _fields =>
@@ -112,129 +138,135 @@ class MzColumnMenu with Diagnosticable {
   }
 }
 
-/// What a column menu was opened on; see [MzColumnMenuBuilder].
+/// Context describing the column and position for which an [MzColumnMenu] is
+/// opening.
+///
+/// Passed to [MzColumnMenuBuilder].
 @immutable
 class MzColumnMenuRequest {
-  /// A request for [column]'s menu at the global [position].
+  /// Creates an [MzColumnMenuRequest] for [column] at global [position].
   const MzColumnMenuRequest({
     required this.column,
     required this.position,
     required this.controller,
   });
 
-  /// The column the menu is for.
+  /// The column for which the menu is opening.
   final MzColumn column;
 
-  /// Where the menu was asked for, in global coordinates.
+  /// The anchor point where the menu was requested, in global coordinates.
   final Offset position;
 
-  /// The table's screen state (its cursor, cell range and drafts), for
-  /// entries that read or change it.
+  /// The table's [MzTableController] for inspecting or updating cursor, range,
+  /// or edit draft state from custom menu actions.
   final MzTableController controller;
 }
 
-/// The entries of a column menu: given the [request] and the table's
-/// [defaults] (sections of sort, then pin entries), returns the sections to
-/// show. Return [defaults] to keep them; add, remove or reorder entries
-/// (built-in ones by [MzColumnMenuItem.action], an app's own with
-/// [MzColumnMenuItem.custom]); or return an empty list for no menu.
+/// Signature for a callback that customizes the sections of an [MzColumnMenu].
+///
+/// Receives [request] and the table's generated [defaults] (grouped into
+/// sections separated by dividers). Returning [defaults] keeps the built-in
+/// entries unchanged; entries can be added with [MzColumnMenuItem.custom],
+/// removed, or reordered by [MzColumnMenuItem.action]. Returning an empty list
+/// suppresses the menu.
 typedef MzColumnMenuBuilder = List<List<MzColumnMenuItem>> Function(
   MzColumnMenuRequest request,
   List<List<MzColumnMenuItem>> defaults,
 );
 
-/// Builds an open column menu's panel for [details]: its sections of
-/// entries, each chosen through [MzColumnMenuDetails.choose]. The table
-/// places the panel at [MzColumnMenuDetails.position].
+/// Signature for a slot builder ([MzTableSlots.columnMenuBuilder]) that builds
+/// the menu panel widget for an open column menu from [details].
+///
+/// The table positions the returned widget near [MzColumnMenuDetails.position]
+/// and expects entries to dispatch via [MzColumnMenuDetails.choose].
 typedef MzColumnMenuWidgetBuilder = Widget Function(
   BuildContext context,
   MzColumnMenuDetails details,
 );
 
-/// A choice in the column menu.
+/// Built-in and custom actions available in an [MzColumnMenu].
 enum MzColumnMenuAction {
-  /// Sort the column ascending.
+  /// Action that sorts the column in ascending order.
   sortAscending,
 
-  /// Sort the column descending.
+  /// Action that sorts the column in descending order.
   sortDescending,
 
-  /// Remove the column's sort.
+  /// Action that removes the column's active sort.
   clearSort,
 
-  /// Open the column's filter dialog ([MzColumnMenu.filterDialog]), which
-  /// reports through `MzTableFiltering.onChanged`.
+  /// Action that opens the column's filter dialog
+  /// ([MzColumnMenu.filterDialog]), reporting through
+  /// [MzTableFiltering.onChanged].
   filter,
 
-  /// Clear the column's filter, asked through `MzTableFiltering.onChanged`
-  /// (an empty `MzColumnFilterInput`).
+  /// Action that clears the column's active filter by reporting an empty
+  /// [MzColumnFilterInput] through [MzTableFiltering.onChanged].
   clearFilter,
 
-  /// Group the rows by the column (after the columns grouped already),
-  /// asked through `MzTableGrouping.onGroupingChanged`.
+  /// Action that appends the column to the table's row grouping through
+  /// [MzTableGrouping.onGroupingChanged].
   group,
 
-  /// Stop grouping by the column, asked through
-  /// `MzTableGrouping.onGroupingChanged`.
+  /// Action that removes the column from the table's row grouping through
+  /// [MzTableGrouping.onGroupingChanged].
   ungroup,
 
-  /// Pin the column to the leading side.
+  /// Action that pins the column to the leading edge.
   pinLeading,
 
-  /// Pin the column to the trailing side.
+  /// Action that pins the column to the trailing edge.
   pinTrailing,
 
-  /// Unpin the column.
+  /// Action that unpins the column.
   unpin,
 
-  /// Pin every column shown up to and including this one to the leading
-  /// side, asked through [MzTablePinning.onPinChanged].
+  /// Action that pins every shown column up to and including this column to
+  /// the leading edge through [MzTablePinning.onPinChanged].
   pinUpToHere,
 
-  /// Unpin every leading column, asked through
+  /// Action that unpins all leading-pinned data columns through
   /// [MzTablePinning.onPinChanged].
   unpinLeading,
 
-  /// Fit the column's width to its content, reported through
-  /// `MzColumnResizing.onResize` as one end (reason fit), as a double tap
-  /// on its resize handle does.
+  /// Action that auto-fits this column's width to its content, reported as a
+  /// single [MzColumnResizeEnd] with [MzColumnResizeReason.fit].
   autoFit,
 
-  /// Fit every shown resizable column's width to its content, reported
-  /// through `MzColumnResizing.onResize` as one end (reason fit).
+  /// Action that auto-fits all shown resizable columns to their content,
+  /// reported as a single [MzColumnResizeEnd] with [MzColumnResizeReason.fit].
   autoFitAll,
 
-  /// Share the table's width among the shown resizable columns, keeping
-  /// their proportions within their bounds, reported through
-  /// `MzColumnResizing.onResize` as one end (reason fit).
+  /// Action that distributes the table's available width proportionally among
+  /// shown resizable columns within their bounds, reported as a single
+  /// [MzColumnResizeEnd] with [MzColumnResizeReason.fit].
   sizeToFit,
 
-  /// Hide the column, asked through `MzColumnHiding.onChanged`
-  /// (`MzColumnVisibilityChange`).
+  /// Action that hides the column by reporting an [MzColumnVisibilityChange]
+  /// through [MzColumnHiding.onChanged].
   hide,
 
-  /// Minimize the column to a narrow strip, or restore it
-  /// (`MzColumn.minimized`, asked through `MzColumnHiding.onChanged`,
-  /// `MzColumnMinimizeChange`).
+  /// Action that minimizes the column to a strip or restores it by reporting
+  /// an [MzColumnMinimizeChange] through [MzColumnHiding.onChanged].
   minimize,
 
-  /// Open the column chooser ([MzColumnMenu.columnChooser]), which reports
-  /// through `MzColumnHiding.onChanged`.
+  /// Action that opens the column chooser ([MzColumnMenu.columnChooser]),
+  /// reporting through [MzColumnHiding.onChanged].
   chooser,
 
-  /// An app's own entry ([MzColumnMenuItem.custom]); choosing it runs
-  /// [MzColumnMenuItem.onSelected].
+  /// Application-defined action created with [MzColumnMenuItem.custom], which
+  /// calls [MzColumnMenuItem.onSelected] when chosen.
   custom,
 }
 
-/// An entry of the column menu: [action] with its localized [label], or
-/// an app's own entry ([MzColumnMenuItem.custom]).
+/// An entry in an [MzColumnMenu], representing either a built-in [action] or an
+/// application-defined [MzColumnMenuItem.custom] entry.
 @immutable
 class MzColumnMenuItem {
-  /// A built-in entry.
+  /// Creates a built-in [MzColumnMenuItem] for [action] displaying [label].
   ///
-  /// [action] must not be [MzColumnMenuAction.custom]; use
-  /// [MzColumnMenuItem.custom] for an entry of the app's own.
+  /// The [action] argument must not be [MzColumnMenuAction.custom]; custom
+  /// entries are created with [MzColumnMenuItem.custom].
   const MzColumnMenuItem(this.action, this.label, {this.enabled = true})
     : assert(
         action != .custom,
@@ -242,24 +274,31 @@ class MzColumnMenuItem {
       ),
       onSelected = null;
 
-  /// An app's own entry showing [label] that runs [onSelected] (which may
-  /// return a future).
+  /// Creates a custom [MzColumnMenuItem] displaying [label] that calls
+  /// [onSelected] when chosen.
   const MzColumnMenuItem.custom(
     this.label, {
     required FutureOr<void> Function() this.onSelected,
     this.enabled = true,
   }) : action = .custom;
 
-  /// What choosing it does.
+  /// The action performed when this entry is selected.
   final MzColumnMenuAction action;
 
-  /// Localized text ([MzTableLocalizations] for built-in entries).
+  /// The localized text displayed for this entry.
+  ///
+  /// Built-in entries obtain their labels from [MzTableLocalizations].
   final String label;
 
-  /// Runs a [MzColumnMenuAction.custom] entry; null for built-in ones.
+  /// Callback called when a [MzColumnMenuAction.custom] entry is selected.
+  ///
+  /// Always `null` for built-in entries.
   final FutureOr<void> Function()? onSelected;
 
-  /// Whether it can be chosen now (a disabled entry shows greyed out).
+  /// Whether this entry can be selected.
+  ///
+  /// Defaults to `true`. Disabled entries are rendered dimmed and ignored by
+  /// [MzColumnMenuDetails.choose].
   final bool enabled;
 
   Object get _fields => (action, label, onSelected, enabled);
@@ -275,14 +314,15 @@ class MzColumnMenuItem {
   String toString() => 'MzColumnMenuItem(${action.name}, $label)';
 }
 
-/// An open column menu, as its panel ([MzColumnMenuWidgetBuilder]) gets
-/// it: the column, where the menu opened and its sections of entries.
+/// Snapshot of an open column menu passed to [MzColumnMenuWidgetBuilder].
 ///
-/// Like `MzTableContextMenuDetails` for the row menu: plain values and the
-/// table's callbacks for them.
+/// Mirrors [MzTableContextMenuDetails] for row context menus by providing the
+/// target [column], anchor [position], non-empty item [sections], and callbacks
+/// to select an entry or dismiss the menu.
 @immutable
 class MzColumnMenuDetails {
-  /// The menu of [column] at [position] with [sections].
+  /// Creates an [MzColumnMenuDetails] for [column] at [position] with
+  /// [sections].
   const MzColumnMenuDetails({
     required this.column,
     required this.position,
@@ -291,23 +331,26 @@ class MzColumnMenuDetails {
     required this.hide,
   });
 
-  /// The column the menu is for.
+  /// The column for which the menu is open.
   final MzColumn column;
 
-  /// Where the menu opened, in global coordinates.
+  /// The position where the menu was opened, in global coordinates.
   final Offset position;
 
-  /// The entries, in sections (a divider between two), none empty.
+  /// The menu entries grouped into non-empty sections separated by dividers.
   final List<List<MzColumnMenuItem>> sections;
 
-  /// Runs a chosen entry: the table's callback for a built-in one,
-  /// [MzColumnMenuItem.onSelected] for a custom one.
+  /// Callback that executes a selected entry.
+  ///
+  /// Dispatches to the table's built-in handler for built-in actions or calls
+  /// [MzColumnMenuItem.onSelected] for custom entries.
   final ValueChanged<MzColumnMenuItem> onChosen;
 
-  /// Closes the menu.
+  /// Callback that dismisses the open menu.
   final VoidCallback hide;
 
-  /// Closes the menu and runs [item], when it is enabled.
+  /// Dismisses the menu and executes [item] if [MzColumnMenuItem.enabled] is
+  /// `true`.
   void choose(MzColumnMenuItem item) {
     if (!item.enabled) return;
     hide();
@@ -318,20 +361,8 @@ class MzColumnMenuDetails {
   String toString() => 'MzColumnMenuDetails(${column.id}, $position)';
 }
 
-/// The default sections of [column]'s menu: sort entries with [sorting]
-/// ([sorted]: whether it sorts now), pin entries with [pins] ([shown]: its
-/// pin where the table shows it, [hasLeadingPins]: whether any data
-/// column shows pinned to the leading side), a group or ungroup entry when
-/// [grouped] is not null (the grouping reports a change: whether the rows
-/// are grouped by the column now), a clear filter entry when [filtered]
-/// (the filtering reports a change), the fit entries when [fits] (the
-/// resizing reports a change and the column resizes) and the minimize
-/// and hide entries when [hides] (the hiding reports a change, and the
-/// column allows it; [minimized]: whether it is a strip now), "Filter…"
-/// when [filters] (the filtering reports a change, the column has a box
-/// and the menu opens a filter dialog) and "Columns…" when [chooser]
-/// (the hiding reports a change and the menu opens the chooser), in
-/// the 1.x table's sections and order.
+/// Builds the default menu sections for [column] using localized [strings] and
+/// the active feature flags.
 @internal
 List<List<MzColumnMenuItem>> mzColumnMenuDefaults(
   MzTableLocalizations strings,
@@ -393,9 +424,8 @@ List<List<MzColumnMenuItem>> mzColumnMenuDefaults(
   ];
 }
 
-/// The change that pins column [id] of [shown] (the leaf columns in the
-/// order they show, with the pins they show with) with [pin]; no pins
-/// when it already is.
+/// Returns an [MzColumnPinChange] that assigns [pin] to column [id] in [shown],
+/// or an empty change when the column already has that pin.
 @internal
 MzColumnPinChange mzPinChange(
   List<(MzColumn, MzColumnPin)> shown,
@@ -406,9 +436,8 @@ MzColumnPinChange mzPinChange(
     if (c.id == id && at != pin && c.pin != pin) id: pin,
 });
 
-/// The change that unpins every data column of [shown] pinned to the
-/// leading side ("Unpin leading columns"); columns without
-/// [MzColumnAction.pin] (the checkbox and row number columns) keep theirs.
+/// Returns an [MzColumnPinChange] that unpins all leading-pinned columns in
+/// [shown] whose [MzColumn.actions] permit [MzColumnAction.pin].
 @internal
 MzColumnPinChange mzUnpinLeadingChange(List<(MzColumn, MzColumnPin)> shown) =>
     MzColumnPinChange({
@@ -416,13 +445,12 @@ MzColumnPinChange mzUnpinLeadingChange(List<(MzColumn, MzColumnPin)> shown) =>
         if (at == .leading && c.can(.pin)) c.id: .none,
     });
 
-/// The change that pins [shown]'s columns up to and including [id] ("Pin
-/// up to here"): every column shown before it, and it, pinned to the
-/// leading side, and leading columns shown after it unpinned. When that
-/// would change the order the newly pinned columns show in, they move to
-/// the front of [order] (every leaf id, in the app's order) as they show.
-/// Trailing pins stay. Null when [id] is not shown or is pinned to the
-/// trailing side.
+/// Returns an [MzColumnPinChange] that pins all columns in [shown] up to and
+/// including [id] to the leading edge and unpins later leading columns.
+///
+/// Reorders [order] when needed to preserve the visible order of newly pinned
+/// columns. Trailing pins are left unchanged. Returns `null` when [id] is not
+/// in [shown] or is currently trailing-pinned.
 @internal
 MzColumnPinChange? mzPinUpToChange(
   List<(MzColumn, MzColumnPin)> shown,
@@ -461,22 +489,21 @@ MzColumnPinChange? mzPinUpToChange(
   );
 }
 
-/// The column chooser the column menu opened ([MzColumnMenuAction.chooser])
-/// from `column`'s menu: screen state while it shows in the table's menu
-/// anchor, which builds it from the table as it is (the app's columns now).
+/// Record identifying the column that opened an anchored column chooser
+/// ([MzColumnMenuAction.chooser]).
 @internal
 typedef MzColumnDialog = ({Object column});
 
-/// Builds the open column [dialog] from the table as it is now.
+/// Signature for a builder that constructs an open [MzColumnDialog] from the
+/// table's current state.
 @internal
 typedef MzColumnDialogBuilder = Widget Function(
   BuildContext context,
   MzColumnDialog dialog,
 );
 
-/// The open column menu in the overlay of the table's `RawMenuAnchor`:
-/// [panel] placed at [anchor] (overlay coordinates), moved in to fit, as a
-/// desktop text selection toolbar is.
+/// Positions [panel] at overlay-local [anchor], clamping it within the overlay
+/// bounds.
 @internal
 Widget mzPlaceMenu(Offset anchor, Widget panel) => Builder(
   builder: (context) => CustomSingleChildLayout(
@@ -517,14 +544,14 @@ final class _MzMenuLayoutDelegate extends SingleChildLayoutDelegate {
       oldDelegate.anchor != anchor || oldDelegate.rtl != rtl;
 }
 
-/// The plain column menu panel (no [MzTableSlots.columnMenuBuilder] in
-/// scope): [details]'s sections in a [MzPlainMenuPanel].
+/// Fallback widgets-layer column menu panel rendered when no
+/// [MzTableSlots.columnMenuBuilder] is in scope.
 @internal
 class MzPlainColumnMenu extends StatelessWidget {
-  /// The panel of [details].
+  /// Creates an [MzPlainColumnMenu] displaying [details].
   const MzPlainColumnMenu({required this.details, super.key});
 
-  /// The open menu.
+  /// The open column menu details.
   final MzColumnMenuDetails details;
 
   @override
@@ -542,22 +569,22 @@ class MzPlainColumnMenu extends StatelessWidget {
   );
 }
 
-/// An entry of a [MzPlainMenuPanel]: its `label`, chosen with its
-/// `onPressed` (disabled when null).
+/// Record representing a single entry in an [MzPlainMenuPanel].
 @internal
 typedef MzPlainMenuEntry = ({String label, VoidCallback? onPressed});
 
-/// The panel of the table's plain menus (the column menu, the widgets
-/// layer's `MzTableContextMenu`): [sections] in the table's colours, a
-/// line between two (an empty one is left out). The first enabled entry
-/// takes the focus as it opens; the arrows move it, Enter or Space
-/// chooses and Escape closes the menu (the anchor's).
+/// Fallback widgets-layer menu panel shared by the column menu and
+/// [MzTableContextMenu].
+///
+/// Renders non-empty [sections] separated by hairlines in the table's token
+/// colors, autofocuses the first enabled entry, and supports arrow navigation,
+/// Enter/Space activation, and scrolling when taller than the viewport.
 @internal
 class MzPlainMenuPanel extends StatelessWidget {
-  /// The panel of [sections].
+  /// Creates an [MzPlainMenuPanel] displaying [sections].
   const MzPlainMenuPanel({required this.sections, super.key});
 
-  /// The entries, in groups.
+  /// The grouped menu entries to display.
   final List<List<MzPlainMenuEntry>> sections;
 
   @override
@@ -619,13 +646,14 @@ const Map<ShortcutActivator, Intent> _menuKeys = {
   SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
 };
 
-/// A plain button of the table's own menus and dialogs: [child] in the
-/// table's colours, lit while hovered or focused, run by a tap, Enter or
-/// Space (the keys of its panel). [checked] makes it a checkbox to
-/// screen readers (a column chooser's entry).
+/// Fallback widgets-layer button used inside plain table menus and dialogs.
+///
+/// Highlights on hover or focus in the table's token colors, activates via
+/// tap, Enter, or Space, and exposes checkbox semantics when [checked] is
+/// non-null.
 @internal
 class MzPlainButton extends StatefulWidget {
-  /// A button showing [child] that runs [onPressed] (disabled when null).
+  /// Creates an [MzPlainButton] displaying [child] and calling [onPressed].
   const MzPlainButton({
     required this.child,
     required this.onPressed,
@@ -634,16 +662,20 @@ class MzPlainButton extends StatefulWidget {
     this.checked,
   });
 
-  /// What the button shows.
+  /// The widget displayed inside the button.
   final Widget child;
 
-  /// Runs when it is pressed; null disables it.
+  /// Callback called when the button is activated, or `null` to disable it.
   final VoidCallback? onPressed;
 
-  /// Whether it takes the focus as it mounts.
+  /// Whether this button requests focus automatically when mounted.
+  ///
+  /// Defaults to `false`.
   final bool autofocus;
 
-  /// Whether a checkbox it stands for is checked; null for a plain button.
+  /// Optional checked state reported to assistive technologies.
+  ///
+  /// When `null`, this widget reports standard button semantics.
   final bool? checked;
 
   @override

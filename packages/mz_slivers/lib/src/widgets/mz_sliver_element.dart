@@ -22,13 +22,15 @@ import 'package:mz_slivers/src/widgets/sliver.dart';
 // ============================================================================
 
 /// Element for the internal `RawMzSliver` widget, in the shape of
-/// [SliverMultiBoxAdaptorElement]: its mounted rows in a [SplayTreeMap] by
-/// item index ([_childElements], whose slot is the index), built by
-/// [createChild] and dropped by [removeChild] as the render object asks
-/// through [MzSliverChildManager] (chiefly [batchUpdate] and [ensureBuilt],
-/// between [beginLayout] and [endLayout]), with keep-alive through
-/// [AutomaticKeepAlive]. A data update re-points the mounted rows by key,
-/// as [SliverMultiBoxAdaptorElement.performRebuild] does.
+/// [SliverMultiBoxAdaptorElement]: its mounted rows in a [SplayTreeMap] by item
+/// index ([_childElements], whose slot is the index), built by [createChild]
+/// and dropped by [removeChild] as the render object asks through
+/// [MzSliverChildManager] (chiefly [batchUpdate] and [ensureBuilt], between
+/// [beginLayout] and [endLayout]), with keep-alive through
+/// [AutomaticKeepAlive].
+///
+/// A data update re-points the mounted rows by key, as
+/// [SliverMultiBoxAdaptorElement.performRebuild] does.
 ///
 /// Parking, row reuse and mount pacing are one opt-in strategy object,
 /// [MzRowKeeper], made only with [MzSliver.pacing] or
@@ -42,9 +44,10 @@ class MzSliverElement extends RenderObjectElement
     rowKeeper = MzRowKeeper.of(this, widget);
   }
 
-  /// The rows the list keeps out of view: parked, pooled for reuse or
-  /// waiting as placeholders ([MzRowKeeper]). Null, and never made,
-  /// without [MzSliver.pacing] and [MzSliver.itemReuse].
+  /// The rows the list keeps out of view: parked, pooled for reuse or waiting
+  /// as placeholders ([MzRowKeeper]).
+  ///
+  /// Null, and never made, without [MzSliver.pacing] and [MzSliver.itemReuse].
   MzRowKeeper? rowKeeper;
 
   @override
@@ -53,13 +56,13 @@ class MzSliverElement extends RenderObjectElement
   @override
   RenderMzSliver get renderObject => super.renderObject as RenderMzSliver;
 
-  /// Live element per built item index. `SplayTreeMap` keeps iteration in
-  /// item-index order without per-update sorts.
+  // Live element per built item index. `SplayTreeMap` keeps iteration in
+  // item-index order without per-update sorts.
   final SplayTreeMap<int, Element> _childElements =
       SplayTreeMap<int, Element>();
 
-  /// Slot and element for the optional reorder [OverlayPortal] host mounted
-  /// while [RawMzSliver.reorderEngine] is present.
+  // Slot and element for the optional reorder [OverlayPortal] host mounted
+  // while [RawMzSliver.reorderEngine] is present.
   static const Object _proxyPortalSlot = Object();
   Element? _proxyPortal;
 
@@ -81,25 +84,26 @@ class MzSliverElement extends RenderObjectElement
   /// [_childElements], for the row keeper.
   SplayTreeMap<int, Element> get childElements => _childElements;
 
-  /// What the list keeps for each row element, mounted or parked: its
-  /// identity (the key it built with), content, placeholder state and
-  /// wrapper inputs. Elements are the identity of mounted and parked rows,
-  /// as in Flutter's `SliverMultiBoxAdaptorElement`.
+  /// What the list keeps for each row element, mounted or parked: its identity
+  /// (the key it built with), content, placeholder state and wrapper inputs.
+  ///
+  /// Elements are the identity of mounted and parked rows, as in Flutter's
+  /// `SliverMultiBoxAdaptorElement`.
   final Map<Element, MzRowRecord> rows =
       HashMap<Element, MzRowRecord>.identity();
 
-  /// True while [performRebuild] re-applies a new data source to mounted
-  /// items — the only time unchanged revisions may reuse built content.
-  /// Rebuilds triggered by inherited dependencies always build fresh.
+  // True while [performRebuild] re-applies a new data source to mounted
+  // items — the only time unchanged revisions may reuse built content.
+  // Rebuilds triggered by inherited dependencies always build fresh.
   bool _reusingContent = false;
 
   /// What happens to the focus of a row that parks or scrolls out: it
   /// goes back to its scope.
   late final MzRowFocus rowFocus = MzRowFocus(this);
 
-  /// Where the focus goes when a data update removes the row that holds
-  /// it ([MzSliverFocus.moveFocusOnRemove]): made the first time it does,
-  /// never for a list that does not ask for it.
+  // Where the focus goes when a data update removes the row that holds
+  // it ([MzSliverFocus.moveFocusOnRemove]): made the first time it does,
+  // never for a list that does not ask for it.
   MzFocusHandOff? _handOff;
 
   @override
@@ -147,19 +151,19 @@ class MzSliverElement extends RenderObjectElement
 
   bool _remapChildren = false;
 
-  /// Whether the data update in progress kept every setting the item
-  /// wrappers read, so an item whose content is reused can keep its element.
+  // Whether the data update in progress kept every setting the item
+  // wrappers read, so an item whose content is reused can keep its element.
   bool _wrapUnchanged = false;
 
-  /// Whether the update in progress replaced or toggled
-  /// [RawMzSliver.reorderEngine], so rows built under the old engine must
-  /// unmount immediately rather than staying parked, pooled, or lazily stale.
+  // Whether the update in progress replaced or toggled
+  // [RawMzSliver.reorderEngine], so rows built under the old engine must
+  // unmount immediately rather than staying parked, pooled, or lazily stale.
   bool _engineChanged = false;
 
-  /// Whether the mounted item at [index] can stay as it is through a data
-  /// update: same item, same place, real content whose revision is
-  /// unchanged. Skips rebuilding its wrappers, which would otherwise run
-  /// for every mounted item on every update.
+  // Whether the mounted item at [index] can stay as it is through a data
+  // update: same item, same place, real content whose revision is
+  // unchanged. Skips rebuilding its wrappers, which would otherwise run
+  // for every mounted item on every update.
   bool _keepsMounted(int index) {
     if (!_wrapUnchanged) return false;
     final child = _childElements[index];
@@ -203,21 +207,21 @@ class MzSliverElement extends RenderObjectElement
     }
   }
 
-  /// Whether the reorder wrapper of the item at [index], which a data
-  /// update keeps, can stay as built.
-  ///
-  /// While a drag runs, the wrappers rebuild with the data as before. Else
-  /// the wrapper checks what it builds from the new data (its move actions
-  /// read the draggable bounds and the drop callbacks) and rebuilds only
-  /// when that changed.
+  // Whether the reorder wrapper of the item at [index], which a data
+  // update keeps, can stay as built.
+  //
+  // While a drag runs, the wrappers rebuild with the data as before. Else
+  // the wrapper checks what it builds from the new data (its move actions
+  // read the draggable bounds and the drop callbacks) and rebuilds only
+  // when that changed.
   bool _reorderKeeps(int index) {
     final engine = widget.reorderEngine;
     if (engine == null) return true;
     return !engine.isDragging && engine.didKeepItem(index, renderObject);
   }
 
-  /// Whether a setting that [createChild] and [wrapItem] build into each
-  /// mounted item differs between [a] and [b].
+  // Whether a setting that [createChild] and [wrapItem] build into each
+  // mounted item differs between [a] and [b].
   static bool _wrapSettingsChanged(RawMzSliver a, RawMzSliver b) =>
       a.list.addAutomaticKeepAlives != b.list.addAutomaticKeepAlives ||
       a.list.addRepaintBoundaries != b.list.addRepaintBoundaries ||
@@ -232,19 +236,19 @@ class MzSliverElement extends RenderObjectElement
       // they mount again.
       !identical(a.reorderEngine, b.reorderEngine);
 
-  /// Moves with each new data object the element is given: what a row
-  /// record read or built for one data ([MzRowRecord.check],
-  /// [MzRowRecord.readRevision]) holds this stamp, not the data, so a
-  /// record keeps no old delegate (and its rows) alive.
+  // Moves with each new data object the element is given: what a row
+  // record read or built for one data ([MzRowRecord.check],
+  // [MzRowRecord.readRevision]) holds this stamp, not the data, so a
+  // record keeps no old delegate (and its rows) alive.
   int _dataStamp = 0;
 
-  /// Moves with each new data version ([MzSliverChildDelegate.dataVersion],
-  /// or each new data object without one), read where the key lookup asks
-  /// ([_versionNow]): its answers ([MzRowRecord.found]) hold the stamp,
-  /// so a version that comes back (A, B, A) asks again.
+  // Moves with each new data version ([MzSliverChildDelegate.dataVersion],
+  // or each new data object without one), read where the key lookup asks
+  // ([_versionNow]): its answers ([MzRowRecord.found]) hold the stamp,
+  // so a version that comes back (A, B, A) asks again.
   int _versionStamp = 0;
 
-  /// The data version the stamp was last moved for.
+  // The data version the stamp was last moved for.
   Object? _version;
 
   void _syncVersion(MzSliverChildDelegate data) {
@@ -255,14 +259,14 @@ class MzSliverElement extends RenderObjectElement
     }
   }
 
-  /// [_versionStamp] for the data now.
+  // [_versionStamp] for the data now.
   int get _versionNow {
     _syncVersion(widget.data);
     return _versionStamp;
   }
 
-  /// Indices freshly mounted by [mountItemForFocus] during [performRebuild],
-  /// so the rebuild pass does not immediately build them a second time.
+  // Indices freshly mounted by [mountItemForFocus] during [performRebuild],
+  // so the rebuild pass does not immediately build them a second time.
   Set<int>? _focusMounted;
 
   @override
@@ -460,16 +464,16 @@ class MzSliverElement extends RenderObjectElement
       ..scheduleRelease();
   }
 
-  /// Where each row element at its old index goes after a structural
-  /// change, -1 when it leaves (spec B.3): through its key
-  /// ([MzRowRecord.key], the key its content last built with) and the
-  /// data's key lookup; else its index stays, as in
-  /// `SliverMultiBoxAdaptorElement.performRebuild`
-  /// (`findIndexByKey(key) ?? index`). A keyed mounted row the lookup
-  /// answers null for leaves after all when the data builds another key
-  /// there ([_keepsAt], `updateChild`'s [Widget.canUpdate]); a row without
-  /// a key or without a lookup is whatever the data builds at its index
-  /// (its content mounts again for another key).
+  // Where each row element at its old index goes after a structural
+  // change, -1 when it leaves (spec B.3): through its key
+  // ([MzRowRecord.key], the key its content last built with) and the
+  // data's key lookup; else its index stays, as in
+  // `SliverMultiBoxAdaptorElement.performRebuild`
+  // (`findIndexByKey(key) ?? index`). A keyed mounted row the lookup
+  // answers null for leaves after all when the data builds another key
+  // there ([_keepsAt], `updateChild`'s [Widget.canUpdate]); a row without
+  // a key or without a lookup is whatever the data builds at its index
+  // (its content mounts again for another key).
   int Function(Element row, int old) _newIndexOf() {
     final data = widget.data;
     final count = data.childCount;
@@ -501,17 +505,17 @@ class MzSliverElement extends RenderObjectElement
     };
   }
 
-  /// Whether the mounted item at [index] was built at another index (a
-  /// data update moved it). Headers and footers too: the layout rebuilds
-  /// the pinned items it keeps alive and drops the others unbuilt.
+  // Whether the mounted item at [index] was built at another index (a
+  // data update moved it). Headers and footers too: the layout rebuilds
+  // the pinned items it keeps alive and drops the others unbuilt.
   bool _moved(int index) {
     final child = _childElements[index];
     final inputs = child == null ? null : rows[child]?.inputs;
     return inputs != null && (inputs.index != index || child!.slot != index);
   }
 
-  /// Leaves the moved item at [index] as built until the layout keeps it
-  /// ([isStale]); only its render object moves to the new index now.
+  // Leaves the moved item at [index] as built until the layout keeps it
+  // ([isStale]); only its render object moves to the new index now.
   void _markStale(int index) {
     final child = _childElements[index]!;
     final row = rows[child]!;
@@ -529,8 +533,8 @@ class MzSliverElement extends RenderObjectElement
     if (child.slot != index) updateSlotForChild(child, index);
   }
 
-  /// Whether the mounted item at [index] still shows what it built at its
-  /// previous index: the layout rebuilds it if it keeps it.
+  /// Returns whether the mounted item at [index] still shows what it built at
+  /// its previous index: the layout rebuilds it if it keeps it.
   @override
   bool isStale(int index) {
     final child = _childElements[index];
@@ -574,13 +578,13 @@ class MzSliverElement extends RenderObjectElement
         : _lookUp(row!, key);
   }
 
-  /// Where the data's key lookup ([MzSliverChildDelegate
-  /// .findChildIndexCallback], as `SliverMultiBoxAdaptorElement
-  /// .performRebuild` asks it once per child) finds [key], the key of
-  /// [row]: asked once per row and data version, for the remap and the
-  /// layout's measurements alike ([indexOfMountedKey]). The answer is the
-  /// data version's ([MzSliverChildDelegate.dataVersion], or the delegate
-  /// itself without one): another version asks again.
+  // Where the data's key lookup ([MzSliverChildDelegate
+  // .findChildIndexCallback], as `SliverMultiBoxAdaptorElement
+  // .performRebuild` asks it once per child) finds [key], the key of
+  // [row]: asked once per row and data version, for the remap and the
+  // layout's measurements alike ([indexOfMountedKey]). The answer is the
+  // data version's ([MzSliverChildDelegate.dataVersion], or the delegate
+  // itself without one): another version asks again.
   int? _lookUp(MzRowRecord row, Key key) {
     final version = _versionNow;
     if (row.found case final found?
@@ -603,15 +607,15 @@ class MzSliverElement extends RenderObjectElement
         _keepsAt(row, index);
   }
 
-  /// Whether the keyed mounted [row] at [index], which the data's key
-  /// lookup did not place, stays there: the widget the data builds at
-  /// [index] has the row's key, so it updates the row's content, as
-  /// `updateChild` keeps a child whose new widget can update it
-  /// ([Widget.canUpdate]; a widget of another type with the same key
-  /// mounts again under the row). Builds that widget once per data, for
-  /// the layout's measurements and the drag ([keepsRowAt]) and the
-  /// element's remap alike; the row's next content build takes it
-  /// ([_buildContent]), so a row that stays costs no extra build.
+  // Whether the keyed mounted [row] at [index], which the data's key
+  // lookup did not place, stays there: the widget the data builds at
+  // [index] has the row's key, so it updates the row's content, as
+  // `updateChild` keeps a child whose new widget can update it
+  // ([Widget.canUpdate]; a widget of another type with the same key
+  // mounts again under the row). Builds that widget once per data, for
+  // the layout's measurements and the drag ([keepsRowAt]) and the
+  // element's remap alike; the row's next content build takes it
+  // ([_buildContent]), so a row that stays costs no extra build.
   bool _keepsAt(MzRowRecord row, int index) {
     final data = widget.data;
     if (row.check case final check?
@@ -691,7 +695,7 @@ class MzSliverElement extends RenderObjectElement
     });
   }
 
-  /// Whether the mounted item at [index] is a placeholder that default
+  /// Returns whether the mounted item at [index] is a placeholder that default
   /// pacing deferred while off-screen.
   @override
   bool isOffscreenDeferred(int index) {
@@ -700,7 +704,9 @@ class MzSliverElement extends RenderObjectElement
   }
 
   /// Builds the item at [index], if it is not built yet, inside a fresh
-  /// `buildScope`. Called by the layout (in a layout callback).
+  /// `buildScope`.
+  ///
+  /// Called by the layout (in a layout callback).
   ///
   /// Single-shot — prefer [batchUpdate] when mounting multiple items in
   /// the same layout pass.
@@ -719,8 +725,8 @@ class MzSliverElement extends RenderObjectElement
     });
   }
 
-  /// Mounts the item at [index], or the real content of its placeholder,
-  /// in the build scope in progress.
+  // Mounts the item at [index], or the real content of its placeholder,
+  // in the build scope in progress.
   void _mountNow(int index) {
     if (!_childElements.containsKey(index)) {
       createChild(index);
@@ -731,8 +737,7 @@ class MzSliverElement extends RenderObjectElement
 
   // -------------- internal build / drop --------------
 
-  /// Builds the item at [index] assuming we're already inside a
-  /// `buildScope`.
+  /// Builds the item at [index] inside an active `buildScope`.
   ///
   /// Wraps the item's built widget in the standard stack of conditional
   /// decorators, innermost first:
@@ -897,17 +902,17 @@ class MzSliverElement extends RenderObjectElement
     rows[newChild] = current;
   }
 
-  /// Whether each item has a [TickerMode]: with
-  /// [MzSliver.addTickerModes], and in a list that parks rows (with
-  /// pacing or reuse), which mutes a row while it is parked. Only lists
-  /// that ask for these pay the two elements per row.
+  // Whether each item has a [TickerMode]: with
+  // [MzSliver.addTickerModes], and in a list that parks rows (with
+  // pacing or reuse), which mutes a row while it is parked. Only lists
+  // that ask for these pay the two elements per row.
   bool get _wrapsTickerModes =>
       widget.list.addTickerModes ||
       widget.list.pacing != null ||
       widget.list.itemReuse != null;
 
-  /// Builds the row of item [index] ([MzItemRow], or [MzReorderableItem]
-  /// in a list with [MzSliver.reorder]), parked or not, around [builder].
+  // Builds the row of item [index] ([MzItemRow], or [MzReorderableItem]
+  // in a list with [MzSliver.reorder]), parked or not, around [builder].
   Widget _buildRow(
     WidgetBuilder builder,
     MzSliverItemKind itemKind,
@@ -944,10 +949,10 @@ class MzSliverElement extends RenderObjectElement
           );
   }
 
-  /// With [ready] (a row that mount pacing gave a placeholder), the row
-  /// sits in a [MzFillIn] that builds it around [placeholder] until
-  /// [ready] turns true, then around [content], in the timed build that
-  /// fills it in.
+  // With [ready] (a row that mount pacing gave a placeholder), the row
+  // sits in a [MzFillIn] that builds it around [placeholder] until
+  // [ready] turns true, then around [content], in the timed build that
+  // fills it in.
   Widget Function({required bool parked}) _rowOf(
     WidgetBuilder content,
     MzSliverItemKind itemKind,
@@ -1029,7 +1034,7 @@ class MzSliverElement extends RenderObjectElement
     return child;
   }
 
-  /// Mounts the real content of the placeholder at [index] now.
+  // Mounts the real content of the placeholder at [index] now.
   void _promote(int index) => rowKeeper?.promote(index);
 
   /// [Element.updateChild] for the row keeper.
@@ -1060,18 +1065,18 @@ class MzSliverElement extends RenderObjectElement
     return notifier != null && !notifier.value;
   }
 
-  /// Forgets what was kept for [row], which leaves the list.
+  // Forgets what was kept for [row], which leaves the list.
   void _releaseRow(MzRowRecord row) {
     rowKeeper?.forget(row);
     row.dispose();
   }
 
-  /// Builds item content, returning the previously built widget when the
-  /// item opted into reuse and its revision is unchanged. An identical
-  /// widget makes Flutter skip rebuilding the item's subtree.
-  ///
-  /// An item already marked dirty (an inherited dependency changed in the
-  /// same frame as the data update) always builds fresh.
+  // Builds item content, returning the previously built widget when the
+  // item opted into reuse and its revision is unchanged. An identical
+  // widget makes Flutter skip rebuilding the item's subtree.
+  //
+  // An item already marked dirty (an inherited dependency changed in the
+  // same frame as the data update) always builds fresh.
   Widget _buildContent(BuildContext context, int index, MzRowRecord row) {
     final data = widget.data;
     final read = row.readRevision;
@@ -1117,8 +1122,7 @@ class MzSliverElement extends RenderObjectElement
     return built;
   }
 
-  /// Drops the item at [index] assuming we're already inside a
-  /// `buildScope`.
+  /// Drops the item at [index] inside an active `buildScope`.
   void removeChild(int index, {bool left = false}) {
     final oldChild = _childElements.remove(index);
     if (oldChild == null) return;
@@ -1191,6 +1195,7 @@ class MzSliverElement extends RenderObjectElement
   }
 
   /// Parked children are offstage: not laid out, painted or hit-tested.
+  ///
   /// So are children kept alive outside the cache area, as in Flutter's
   /// slivers.
   @override
@@ -1262,14 +1267,17 @@ typedef MzRowWrapInputs = ({
 /// parked (one record instead of a map per field, keyed by the element).
 @internal
 final class MzRowRecord {
-  /// The key of the row's built content: its identity across structural
-  /// data changes. Null when it has none: its index is its identity.
+  /// The key of the row's built content: its identity across structural data
+  /// changes.
+  ///
+  /// Null when it has none: its index is its identity.
   Key? key;
 
-  /// Whether the row is known to be the one its current index builds: it
-  /// was built there, an edit moved it there, or its [key] was found
-  /// there. A row without a key that kept its index through a structural
-  /// change is not: its content builds again.
+  /// Whether the row is known to be the one its current index builds: it was
+  /// built there, an edit moved it there, or its [key] was found there.
+  ///
+  /// A row without a key that kept its index through a structural change is
+  /// not: its content builds again.
   bool matched = true;
 
   /// The last built content widget and its revision
@@ -1299,10 +1307,11 @@ final class MzRowRecord {
   /// reads it no more: one `revisionOf` per row and update.
   ({int data, Object? revision})? readRevision;
 
-  /// Promotion flag of a row mounted with a placeholder under mount
-  /// pacing, `true` once its real content is built. Kept for the row's
-  /// mounted lifetime so promotion never changes the wrapper type (which
-  /// would remount the real content).
+  /// Promotion flag of a row mounted with a placeholder under mount pacing,
+  /// `true` once its real content is built.
+  ///
+  /// Kept for the row's mounted lifetime so promotion never changes the wrapper
+  /// type (which would remount the real content).
   ValueNotifier<bool>? deferred;
 
   /// Whether default pacing deferred this row while off-screen; it mounts
@@ -1310,9 +1319,11 @@ final class MzRowRecord {
   bool offscreenDeferred = false;
 
   /// Whether a data update moved the row and left it as built
-  /// ([MzSliverElement.isStale]): [inputs] name no index, until a build
-  /// at its new index wraps it again. The row's slot is its new index, as
-  /// `updateSlotForChild` moves a child in Flutter.
+  /// ([MzSliverElement.isStale]): [inputs] name no index, until a build at its
+  /// new index wraps it again.
+  ///
+  /// The row's slot is its new index, as `updateSlotForChild` moves a child in
+  /// Flutter.
   bool get stale => (inputs?.index ?? 0) < 0;
 
   /// Whether the row is parked (or pooled), and the index it is parked at

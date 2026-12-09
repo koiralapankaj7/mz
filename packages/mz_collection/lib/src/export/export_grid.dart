@@ -2,23 +2,30 @@
 // ignore_for_file: missing_whitespace_between_adjacent_strings
 part of '../../export.dart';
 
-/// One exported cell: its [text] as the view shows it, and its [value]
-/// when a spreadsheet should hold the value rather than the text.
+/// One exported cell with display [text] and an optional typed [value].
+///
+/// Text formats such as CSV, TSV, and HTML write [text], whereas
+/// [ExportGrid.toXlsx] writes [value] as a native spreadsheet number, date,
+/// or boolean when supported.
 @immutable
 final class ExportCell {
-  /// A cell showing [text], holding [value] (a [num], [DateTime] or
-  /// [bool]) in a workbook.
+  /// Creates an [ExportCell] showing [text] and holding an optional [value].
+  ///
+  /// When [value] is a finite [num], [DateTime], or [bool],
+  /// [ExportGrid.toXlsx] writes it with its native spreadsheet type.
   const ExportCell(this.text, [this.value]);
 
-  /// An empty cell.
+  /// An empty cell with blank [text] and a `null` [value].
   static const empty = ExportCell('');
 
-  /// The text CSV, TSV and HTML write.
+  /// The display text written by CSV, TSV, and HTML exports.
   final String text;
 
-  /// The value a workbook writes: a finite [num] as a number, a
-  /// [DateTime] as a date, a [bool] as a boolean; anything else (and
-  /// null) writes [text].
+  /// The optional typed value written by [ExportGrid.toXlsx].
+  ///
+  /// A finite [num] is written as a number, a [DateTime] as a date, and a
+  /// [bool] as a boolean. Any other value (including `null` or a non-finite
+  /// number) falls back to [text].
   final Object? value;
 
   @override
@@ -32,37 +39,60 @@ final class ExportCell {
   String toString() => 'ExportCell($text, $value)';
 }
 
-/// The cells an export writes: an optional [header] row, then [rows] (data,
-/// group and total rows alike), and the [columnWidths] a workbook gives
-/// its columns.
+/// Tabular cell data that encodes to CSV, TSV, HTML, or Excel (`.xlsx`).
+///
+/// An [ExportGrid] consists of an optional [header] row, body [rows] (data,
+/// group, and total rows alike), and optional [columnWidths] for workbook
+/// exports.
+///
+/// ```dart
+/// final grid = ExportGrid(
+///   header: ['Name', 'Amount'],
+///   rows: [
+///     [ExportCell('Widget'), ExportCell('12.50', 12.5)],
+///   ],
+/// );
+/// final csv = grid.toCsv();
+/// final xlsx = grid.toXlsx(sheetName: 'Report');
+/// ```
+///
+/// See also:
+///
+/// * [ExportCell], which represents a single cell in [rows].
 @immutable
 final class ExportGrid {
-  /// A grid of [rows] under [header].
+  /// Creates an [ExportGrid] containing [rows] under an optional [header].
   const ExportGrid({required this.rows, this.header, this.columnWidths});
 
-  /// The column titles; no header row when null.
+  /// The column header titles, or `null` to omit the header row.
   final List<String>? header;
 
-  /// The rows, each a list of cells.
+  /// The exported rows, each represented as a list of [ExportCell]s.
   final List<List<ExportCell>> rows;
 
-  /// Each column's width in logical pixels (null for the spreadsheet's
-  /// default), for [toXlsx].
+  /// Each column's width in logical pixels for [toXlsx].
+  ///
+  /// A `null` entry (or `null` list) uses the spreadsheet's default column
+  /// width.
   final List<double?>? columnWidths;
 
-  /// The UTF-8 byte-order mark (U+FEFF) [toCsv] writes first with `bom`.
+  /// The UTF-8 byte-order mark (`U+FEFF`) prepended by [toCsv] when `bom` is
+  /// `true`.
   static const byteOrderMark = '﻿';
 
-  /// The most characters a workbook cell holds; [toXlsx] cuts longer text.
+  /// The maximum number of characters a workbook cell holds before [toXlsx]
+  /// truncates it.
   static const maxXlsxText = 32767;
 
-  /// RFC 4180 CSV (CRLF rows, quoted when needed); [bom] puts a UTF-8
-  /// byte-order mark first so Excel detects the encoding.
+  /// Encodes this grid as RFC 4180 CSV text with CRLF line endings.
   ///
-  /// With [escapeFormulas] (the default) a text cell starting with `=`,
-  /// `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a
-  /// spreadsheet opening the file shows it as text instead of running it
-  /// (CSV injection). A cell whose value is a number keeps its minus.
+  /// [bom] defaults to `false`; when `true`, [byteOrderMark] is prepended so
+  /// Excel detects UTF-8 encoding.
+  ///
+  /// When [escapeFormulas] is `true` (the default), any non-numeric text cell
+  /// starting with `=`, `+`, `-`, `@`, a tab, or a carriage return receives a
+  /// leading `'` to prevent spreadsheet formula injection. A cell whose
+  /// [ExportCell.value] is a [num] keeps its leading minus sign.
   String toCsv({bool bom = false, bool escapeFormulas = true}) {
     String quote(String cell) =>
         cell.contains(_csvSpecial) ? '"${cell.replaceAll('"', '""')}"' : cell;
@@ -72,8 +102,11 @@ final class ExportGrid {
     return bom ? '$byteOrderMark$text' : text;
   }
 
-  /// Tab-separated text, as pasted into spreadsheets; [escapeFormulas] as
-  /// for [toCsv].
+  /// Encodes this grid as tab-separated text suitable for pasting into
+  /// spreadsheets.
+  ///
+  /// When [escapeFormulas] is `true` (the default), cells starting with
+  /// formula characters are escaped as in [toCsv].
   String toTsv({bool escapeFormulas = true}) {
     final rows = _texts(escapeFormulas);
     final text = [
@@ -92,9 +125,11 @@ final class ExportGrid {
     return blankEnd ? '$text\n' : text;
   }
 
-  /// A standalone HTML table (escaped), for printing or e-mail.
-  /// [escapeFormulas] as for [toCsv]: a spreadsheet opening or pasting the
-  /// table would run formulas too.
+  /// Encodes this grid as a standalone HTML `<table>` element.
+  ///
+  /// Cell contents are HTML-escaped and line breaks are converted to `<br>`.
+  /// When [escapeFormulas] is `true` (the default), cells starting with
+  /// formula characters are escaped as in [toCsv].
   String toHtml({bool escapeFormulas = true}) {
     String escape(String text) => const HtmlEscape()
         .convert(text)
@@ -123,17 +158,20 @@ final class ExportGrid {
     return out.toString();
   }
 
-  /// An Excel workbook (`.xlsx` bytes) with one sheet named [sheetName]
-  /// (cleaned to a valid name): a bold, frozen header row, numbers as
-  /// numbers, dates as dates (with their time when they have one),
-  /// booleans as booleans, other cells as their text (cut to
-  /// [maxXlsxText] characters), and the [columnWidths]. Needs no package.
+  /// Encodes this grid as an Excel workbook (`.xlsx`) with one sheet named
+  /// [sheetName] (defaults to `'Sheet1'`).
   ///
-  /// Numbers are written in the General format, not as the view formats
-  /// them: a value shown as `12.50` opens as `12.5`, and still sums and
-  /// sorts as a number. Dates are written by their calendar date and
-  /// clock time, as shown. The archive is stored uncompressed (no deflate
-  /// in the Dart SDK on the web), which every spreadsheet reads.
+  /// The worksheet includes a bold, frozen header row when [header] is
+  /// present, applies [columnWidths], writes finite numbers, dates (with time
+  /// components when non-zero), and booleans using native types, and
+  /// truncates text cells to [maxXlsxText] characters. Invalid characters in
+  /// [sheetName] are sanitized to produce a valid Excel sheet name.
+  ///
+  /// Numbers are written in the General format rather than as display text: a
+  /// value shown as `12.50` opens as `12.5` and still sums and sorts
+  /// numerically. Dates are written by their calendar date and clock time.
+  /// The ZIP archive is stored uncompressed (so it works identically on the
+  /// web without `dart:io` compression), which standard spreadsheet apps read.
   Uint8List toXlsx({String sheetName = 'Sheet1'}) {
     final sheet = StringBuffer(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -233,7 +271,7 @@ final class ExportGrid {
     });
   }
 
-  /// The header and rows as text, formulas escaped with [escapeFormulas].
+  // The header and rows as text, formulas escaped with escapeFormulas.
   List<List<String>> _texts(bool escapeFormulas) {
     String text(ExportCell cell) =>
         escapeFormulas &&
@@ -251,12 +289,11 @@ final class ExportGrid {
   static final _csvSpecial = RegExp('[,"\n\r]');
   static final _tsvSpecial = RegExp('[\t"\n\r]');
 
-  /// The first characters that make a spreadsheet read a cell as a
-  /// formula.
+  // The first characters that make a spreadsheet read a cell as a formula.
   static final _formulaStart = RegExp('^[=+\\-@\t\r]');
 
-  /// [date]'s spreadsheet serial: days since 1899-12-30, with the time of
-  /// day as a fraction, by its calendar fields (the date it shows).
+  // date's spreadsheet serial: days since 1899-12-30, with the time of
+  // day as a fraction, by its calendar fields (the date it shows).
   static num _serial(DateTime date) {
     final shown = DateTime.utc(
       date.year,
@@ -298,8 +335,8 @@ final class ExportGrid {
       'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
       'Target="styles.xml"/></Relationships>';
 
-  /// Cell styles: 0 plain, 1 bold (header), 2 a date (built-in format 14),
-  /// 3 a date and time (built-in format 22).
+  // Cell styles: 0 plain, 1 bold (header), 2 a date (built-in format 14),
+  // 3 a date and time (built-in format 22).
   static const _styles =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
@@ -319,7 +356,7 @@ final class ExportGrid {
       '</cellXfs></styleSheet>';
 }
 
-/// Spreadsheet column letters for a zero-based [index]: A … Z, AA ….
+// Spreadsheet column letters for a zero-based index: A … Z, AA ….
 String _xlsxColumn(int index) {
   var n = index + 1;
   final letters = <int>[];
@@ -331,7 +368,7 @@ String _xlsxColumn(int index) {
   return String.fromCharCodes(letters);
 }
 
-/// XML text escaping, dropping characters XML 1.0 does not allow.
+// XML text escaping, dropping characters XML 1.0 does not allow.
 String _xmlEscape(String text) {
   final out = StringBuffer();
   for (final rune in text.runes) {
@@ -355,15 +392,14 @@ String _xmlEscape(String text) {
   return out.toString();
 }
 
-/// A valid worksheet name: at most 31 characters, none of `[]:*?/\`.
+// A valid worksheet name: at most 31 characters, none of []:*?/\ .
 String _sheetName(String name) {
   final clean = name.replaceAll(RegExp(r'[\[\]:*?/\\]'), ' ').trim();
   final short = clean.length > 31 ? clean.substring(0, 31) : clean;
   return short.isEmpty ? 'Sheet1' : short;
 }
 
-/// A ZIP archive of [files] (name to UTF-8 text), stored without
-/// compression.
+// A ZIP archive of files (name to UTF-8 text), stored without compression.
 Uint8List _storedZip(Map<String, String> files) {
   final out = BytesBuilder(copy: false);
   final central = BytesBuilder(copy: false);

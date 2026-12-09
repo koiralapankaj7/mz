@@ -1,5 +1,6 @@
 /// @docImport 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 /// @docImport 'package:mz_slivers/src/reorder/handle.dart';
+/// @docImport 'package:mz_slivers/src/reorder/reorderable_item.dart';
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
 
@@ -9,13 +10,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/reorder/types.dart';
 
-/// Default opaque light surface fallback (light surface / white).
+// Default opaque light surface fallback (light surface / white).
 const Color _kLightSurface = Color(0xFFFFFFFF);
 
-/// Default opaque dark surface fallback (dark surface).
+// Default opaque dark surface fallback (dark surface).
 const Color _kDarkSurface = Color(0xFF141218);
 
-/// Transparent color literal.
+// Transparent color literal.
 const Color _kTransparent = Color(0x00000000);
 
 /// Resolves an opaque background surface color for [context] using only
@@ -49,31 +50,28 @@ Color mzResolveSurfaceColor(BuildContext context) {
 // Reorder configuration
 // ============================================================================
 
-/// Reorder configuration — pass to `MzSliver(reorder: ...)` to enable
-/// drag-and-drop.
+/// Configuration for drag-and-drop reordering on an [MzSliver], supplied to
+/// [MzSliver.reorder].
 ///
-/// All visual feedback during a drag is renderer-level — gap displacement,
-/// source-item paint mode, and drop indicator. The item's `build()` is NOT
-/// re-run on pickup, drop, gap shift, or indicator target change.
+/// Visual feedback during a drag (gap displacement, source-item paint mode,
+/// and drop indicator) runs at the render-object layer so item `build` methods
+/// do not rerun on pickup, drop, gap shifts, or indicator target changes.
 ///
-/// A move reports its events with the names [SliverReorderableList]
-/// uses: [onReorderStart] with the picked item's index, [onReorderUpdate]
-/// each time the drop a drag would make changes, [onReorder] with the
-/// committed drop ([MzReorderDrop]), then [onReorderEnd] once with how the
-/// move ended ([MzReorderEnd]: dropped, cancelled, or back in place). A
-/// move that drops nothing (a cancel, or a drop where it started) is one
-/// where [onReorder] is not called. The app decides what a drop
-/// means: the list moves nothing itself, and reports one drop for every
-/// move, of one item, of several ([dragSetOf]) or of a section
+/// Lifecycle callbacks follow [SliverReorderableList] naming: [onReorderStart]
+/// reports the picked item index, [onReorderUpdate] fires whenever the pending
+/// drop changes, [onReorder] commits an [MzReorderDrop], and [onReorderEnd]
+/// reports how the move ended ([MzReorderEnd]). A canceled drag or a drop back
+/// at the source position omits [onReorder]. The sliver does not mutate caller
+/// data itself and reports one drop per move, whether moving a single item, a
+/// multi-item set ([dragSetOf]), or an entire section
 /// ([headerDragMovesSection]).
 ///
-/// Pressing Escape during a pointer drag cancels it, wherever the focus
-/// is: the dragged item slides back to where it came from, [onReorder] is
-/// not called and [onReorderEnd] fires, cancelled, and the rest of the
-/// gesture is ignored until the pointer lifts.
+/// Pressing Escape during a pointer drag cancels it regardless of focus: the
+/// proxy slides back to its origin, [onReorder] is skipped, [onReorderEnd]
+/// fires with `cancelled: true`, and subsequent pointer movement is ignored
+/// until pointer release.
 ///
-/// {@tool snippet}
-/// A list whose rows reorder and whose headers stay put:
+/// A list whose rows reorder while headers remain fixed:
 ///
 /// ```dart
 /// MzSliver(
@@ -86,34 +84,31 @@ Color mzResolveSurfaceColor(BuildContext context) {
 ///   ),
 /// )
 /// ```
-/// {@end-tool}
 ///
 /// ## Differences from [ReorderableList]
 ///
-///  * [onReorder] receives an [MzReorderDrop], whose
-///    [MzReorderDrop.toIndex] is counted *after* the moved items are
-///    removed (Flutter's [ReorderCallback] counts `newIndex` before).
-///  * [onReorderEnd] receives how the move ended ([MzReorderEnd]: the
-///    moved item's *source* index, the committed drop or a cancel; Flutter's
-///    receives the drop index), fires after [onReorder], and also when the
-///    move is cancelled (Flutter's does not).
+///  * [onReorder] receives an [MzReorderDrop] whose [MzReorderDrop.toIndex] is
+///    indexed *after* removing the moved items (whereas Flutter's legacy
+///    [ReorderCallback] passes `newIndex` before removal).
+///  * [onReorderEnd] receives an [MzReorderEnd] (carrying the source index,
+///    optional committed drop, and cancellation status), fires after
+///    [onReorder], and fires on cancellation as well.
 ///
 /// See also:
 ///
-///  * [MzSliverState], which drives the drag and moves items
-///    programmatically.
-///  * [MzDragHandle] (and [MzDragHandle.longPress]), which pick an item up from
-///    a part of it.
+///  * [MzSliverState], which drives drags and moves items programmatically.
+///  * [MzDragHandle] and [MzDragHandle.longPress], which initiate drags from a
+///    subtree inside an item.
 ///  * [ReorderableList] and [SliverReorderableList], Flutter's reorderable
 ///    lists.
 ///  * [ReorderableDragStartListener] and
 ///    [ReorderableDelayedDragStartListener], Flutter's drag handles.
 @immutable
 class MzReorderConfig with Diagnosticable {
-  /// Creates a reorder configuration.
+  /// Creates an [MzReorderConfig].
   ///
-  /// An enabled configuration needs [onReorder]. Every other parameter has
-  /// a sensible default.
+  /// When [enabled] is `true`, [onReorder] must be non-null.
+  /// [dragSourceOpacity] must be within `0.0..1.0`.
   const MzReorderConfig({
     this.enabled = true,
     this.onReorder,
@@ -147,14 +142,12 @@ class MzReorderConfig with Diagnosticable {
          'dragSourceOpacity must be between 0.0 and 1.0',
        );
 
-  /// English announcements for every [MzReorderSemanticEvent], for
-  /// [semanticAnnouncementBuilder]: "Picked up item at position 2",
-  /// "Moving to position 5" (once the target holds still), "Moved item to
-  /// position 5", and "Reorder cancelled, item returned to position 2".
+  /// Returns default English screen-reader announcements for each
+  /// [MzReorderSemanticEvent], suitable for [semanticAnnouncementBuilder].
   ///
-  /// Positions count from one and, like the indices they come from, count
-  /// every item, headers and footers included. Use a builder of your own
-  /// for other languages or numbering.
+  /// Positions are 1-based and count every row in the sliver, including
+  /// headers and footers. Custom [semanticAnnouncementBuilder] implementations
+  /// can provide localization or alternative numbering.
   static String? englishAnnouncements(
     MzReorderSemanticEvent event,
     int sourceIndex,
@@ -173,32 +166,26 @@ class MzReorderConfig with Diagnosticable {
       'Reorder cancelled, item returned to position ${sourceIndex + 1}',
   };
 
-  /// Whether the items can be dragged now.
+  /// Whether items can currently be dragged and reordered.
   ///
-  /// A list given a disabled configuration keeps its rows' reorder
-  /// wrappers, inert: no item picks up and no move actions reach a screen
-  /// reader. Turning it on or off keeps the mounted rows and their state,
-  /// where giving or removing the whole configuration remounts them. A
-  /// disabled configuration needs no [onReorder].
-  ///
-  /// Defaults to true.
+  /// When `false`, items keep their reorder wrappers in an inert state so
+  /// toggling reordering preserves mounted item state (unlike toggling
+  /// [MzSliver.reorder] between `null` and non-null, which remounts items). A
+  /// disabled configuration does not require [onReorder]. Defaults to `true`.
   final bool enabled;
 
-  /// Called with every committed drop: the moved items
-  /// ([MzReorderDrop.indices]), the gap, its neighbours and its section,
-  /// between items or into one ([allowDropInto]). A move of one item, of the
-  /// items of [dragSetOf] and of a whole section a header moves
-  /// ([headerDragMovesSection]) each report one drop, as
-  /// [SliverReorderableList.onReorderItem] reports one move. The list moves
-  /// nothing itself: the app moves its items.
+  /// Callback called when a drag or programmatic move commits a drop.
   ///
-  /// [MzReorderDrop.toIndex] is where the first moved item lands, counted
-  /// *after* the moved items are removed, matching
-  /// [ReorderableList.onReorderItem], so one item moves with
-  /// `list.insert(drop.toIndex, list.removeAt(drop.fromIndex))` as it is.
-  /// (Unlike the legacy `ReorderableList.onReorder`, do not apply an
-  /// `if (oldIndex < newIndex) newIndex -= 1` adjustment here.) Several items
-  /// move as a block:
+  /// Receives an [MzReorderDrop] describing the moved items
+  /// ([MzReorderDrop.indices]), gap neighbors, target section, and whether the
+  /// drop targets an item ([allowDropInto]). Single items, multi-item sets
+  /// ([dragSetOf]), and whole sections ([headerDragMovesSection]) each emit
+  /// one drop. The sliver does not mutate backing collections.
+  ///
+  /// [MzReorderDrop.toIndex] is counted *after* removing the moved items,
+  /// matching [ReorderableList.onReorderItem], so a single-item move applies
+  /// directly via `list.insert(drop.toIndex, list.removeAt(drop.fromIndex))`
+  /// without subtracting `1`. Multiple items move as a contiguous block:
   ///
   /// ```dart
   /// onReorder: (drop) => setState(() {
@@ -211,247 +198,184 @@ class MzReorderConfig with Diagnosticable {
   /// ```
   final MzReorderDropCallback? onReorder;
 
-  /// Called with the item's index when a drag picks the item up, or when
-  /// [MzSliverState.moveItem] or [MzSliverState.moveSection] (the keys and
-  /// a screen reader's move actions) starts a move. Like
+  /// Callback called with the picked item's index when a pointer drag,
+  /// keyboard move, screen-reader action, [MzSliverState.moveItem], or
+  /// [MzSliverState.moveSection] begins, matching
   /// [ReorderableList.onReorderStart].
   final ValueChanged<int>? onReorderStart;
 
-  /// Called with the drop a pointer drag would make now, each time the
-  /// pointer takes it to a new gap or onto a new item. A move by the keys,
-  /// a screen reader or [MzSliverState.moveItem] has no updates.
+  /// Callback called whenever a pointer drag's pending [MzReorderDrop] changes
+  /// to a new gap or drop-into target.
+  ///
+  /// Not called for keyboard, screen-reader, or programmatic moves.
   final MzReorderDropCallback? onReorderUpdate;
 
-  /// Called once when a move [onReorderStart] reported ends, after
-  /// [onReorder] reported its drop, with how it ended ([MzReorderEnd]):
-  /// the moved item's *source* index, the committed drop (null when
-  /// nothing moved) and whether it was cancelled (Escape, a cancelled
-  /// pointer, [MzSliverState.cancelReorder]). Like
-  /// [ReorderableList.onReorderEnd], which pairs with
-  /// [ReorderableList.onReorderStart].
+  /// Callback called once after a move reported by [onReorderStart] finishes,
+  /// following any [onReorder] call.
   ///
-  /// A drag the list's own configuration ends (reorder turned off, the
-  /// list removed or its data shrunk past the dragged item) is not
-  /// reported: the app made that change, as `SliverReorderableList`
-  /// reports none for a drag its new item count cancels. Read
-  /// [MzSliverState.isDragging] as you build.
+  /// Receives an [MzReorderEnd] carrying the moved item's *source* index, the
+  /// committed drop (`null` if unchanged), and cancellation status (Escape,
+  /// canceled pointer, or [MzSliverState.cancelReorder]). Configuration-driven
+  /// cancellations (disabling reorder, removing the sliver, or shrinking data
+  /// past the dragged item) do not fire this callback.
   ///
-  /// This differs from [ReorderableList.onReorderEnd], which receives the
-  /// *destination* index and is not called when the drag is cancelled.
+  /// Unlike [ReorderableList.onReorderEnd], this callback receives the source
+  /// index inside [MzReorderEnd] and fires on cancellation as well.
   final MzReorderEndCallback? onReorderEnd;
 
-  /// Whether the item may be picked up. Defaults to unpinned items and
-  /// headers being draggable (pinned footers stay put).
+  /// Predicate determining whether an item at an index may be picked up.
   ///
-  /// Called when a pointer goes down on the item, and, while a screen
-  /// reader is on, when the item builds its move actions. It should be
-  /// cheap and must not depend on state that changes without a new config.
-  ///
-  /// Common: `(index) => rows.isItem(index)`: items reorder, headers
-  /// stay. Like the `canDrag` of Flutter's `Draggable` rows, this is the
-  /// only question asked before a drag starts; where the item may land is
-  /// [canDropTo]'s.
+  /// Defaults to `null`, allowing unpinned items and headers to be dragged
+  /// while keeping pinned footers fixed. Called on pointer down and when
+  /// building semantics actions while assistive technology is active; it
+  /// should remain lightweight and consistent with the current configuration.
   final MzReorderDragPredicate? canDrag;
 
-  /// Whether a move may land where [MzReorderDrop] describes: between two
-  /// items ([MzReorderDrop.beforeIndex] and [MzReorderDrop.afterIndex], in
-  /// [MzReorderDrop.sectionIndex]), or into an item
-  /// ([MzReorderDrop.intoIndex], with [allowDropInto]). Null accepts every
-  /// drop the list's own rules allow.
+  /// Predicate determining whether a move may land at the target described by
+  /// [MzReorderDrop].
   ///
-  /// Asked for every place a pointer drag could land, as its gap moves to
-  /// a new place (a rejected place keeps the last accepted one, and the
-  /// gap at the picked item's own place, no move, is never asked about),
-  /// and for each item it could drop into; and for each keyboard and
-  /// screen-reader move, unless [canMoveTo] is given. A drag keeps each
-  /// answer for that drag only, as [SliverReorderableList] keeps its
-  /// drag's geometry; a new callback during a drag asks again. While
-  /// semantics is on it is also asked when an item builds its move
-  /// actions, so keep it O(1) or O(log n).
+  /// When `null` (the default), every drop permitted by the sliver's built-in
+  /// rules is accepted, and a header dragged alone lands only at section
+  /// boundaries. Built-in constraints (pin-group separation, [rangeOf] bounds,
+  /// and section-boundary placement when [headerDragMovesSection] is `true`)
+  /// always apply alongside this predicate.
   ///
-  /// The list's own rules hold whatever this answers: a dragged item that
-  /// does not pin lands only next to items that do not pin, and a pinned
-  /// one (a header that moves its section) next to pinned ones; a drag
-  /// stays inside its [rangeOf]; and a section a header moves
-  /// ([headerDragMovesSection]) lands only between sections, where the
-  /// screen-reader actions move it. Give section rules here, with what the
-  /// app knows of its rows: for example `(drop) => drop.sectionIndex ==
-  /// rows.sectionStartOf(drop.fromIndex)` keeps a row in its own section,
-  /// and `(drop) => !drop.isInto || rows[drop.intoIndex!].isFolder` takes
-  /// drops into folders only.
-  ///
-  /// When null, a header dragged alone (without its section) also lands
-  /// only at a section boundary: before a header at its depth or
-  /// shallower, before an enclosing section's footer, or at the end, never
-  /// between a header and its first row, which would take that section's
-  /// rows. With a [canDropTo], that place is the app's to judge.
+  /// Evaluated as the drag explores candidate gaps or drop-into targets, and
+  /// per item while semantics is enabled; keeping it `O(1)` or `O(log n)`
+  /// avoids frame drops.
   final MzReorderDropPredicate? canDropTo;
 
-  /// Whether a keyboard or screen-reader move may take the item at
-  /// `fromIndex` to `toIndex` ([MzSliverState.moveItem]'s `to`, or
-  /// [MzSliverState.moveSection]'s for a header that moves its section),
-  /// for lists whose key moves follow another rule than where a drag may
-  /// land. Asked for "Move up", "Move down", "Move to the start" and "Move
-  /// to the end" and their keys (Alt+Arrow, Alt+Home, Alt+End). Null asks
-  /// [canDropTo] about the drop each move makes.
+  /// Predicate determining whether a keyboard or screen-reader move may take
+  /// the item at `fromIndex` to `toIndex`.
   ///
-  /// Each way of moving asks one predicate: a pointer drag and a drop into
-  /// an item ask [canDropTo]; a key or screen-reader move asks this when
-  /// it is given. A tree uses it to move a row next to a sibling past the
-  /// sibling's expanded rows (its `onReorder` moves the row past them),
-  /// while its [canDropTo] keeps a drag from showing the row among them:
-  /// one predicate cannot accept that place for a key move and refuse it
-  /// for a drag. [rangeOf] still applies on top.
-  ///
-  /// Asked while semantics is enabled, per built item, so keep it O(1) or
-  /// O(log n).
+  /// When `null` (the default), keyboard and screen-reader moves consult
+  /// [canDropTo] instead. Providing [canMoveTo] lets trees or structured lists
+  /// allow discrete moves over expanded subtrees that pointer drags reject.
+  /// [rangeOf] still applies. Evaluated per built item when semantics is
+  /// active, so keeping it `O(1)` or `O(log n)` is recommended.
   final MzReorderMovePredicate? canMoveTo;
 
-  /// Whether an item can be dropped *into* another one (tree reparenting,
-  /// moving into a folder or group header) in one-axis lists.
+  /// Whether items can be dropped *into* another item (such as tree
+  /// reparenting or moving into a folder or header) in single-axis lists.
   ///
-  /// While the pointer is over the middle half of an item [canDropTo]
-  /// accepts a drop into ([MzReorderDrop.isInto]), the target is
-  /// highlighted ([MzDropEdge.onto]) instead of opening a gap, and
-  /// releasing reports a drop into it through [onReorder]. Reject the
-  /// dragged node's descendants in trees.
-  ///
-  /// Defaults to false: drags only land between items.
+  /// While the pointer hovers over the middle half of an item for which
+  /// [canDropTo] accepts [MzReorderDrop.isInto], the target highlights with
+  /// [MzDropEdge.onto] instead of opening a gap, and releasing emits a
+  /// drop-into payload to [onReorder]. Defaults to `false`.
   final bool allowDropInto;
 
-  /// Called once with the target's index when a pointer drag with
-  /// [allowDropInto] enabled stays hovered over an accepted drop-into target
-  /// for [MzReorderMotion.dropIntoHoverDuration] without moving off it.
+  /// Callback called once with the target index when a pointer drag with
+  /// [allowDropInto] hovers over an accepted drop-into target for
+  /// [MzReorderMotion.dropIntoHoverDuration].
   ///
-  /// Use this for spring-loaded expansion of collapsed sections or tree
-  /// folders mid-drag: the app expands the target in its backing state,
-  /// `MzSliver` follows the live drag across the newly mounted items by key,
-  /// and the user can immediately drop into a specific slot inside the
-  /// expanded section. Cancelled automatically if the pointer moves off the
-  /// target, drops early, or cancels the drag.
+  /// Enables spring-loaded expansion of collapsed sections or tree folders
+  /// mid-drag; [MzSliver] tracks the live drag across newly mounted items by
+  /// key. Automatically canceled if the pointer leaves the target, drops
+  /// early, or cancels the drag.
   final ValueChanged<int>? onDropIntoHover;
 
-  /// The items the item at an index may move among, as `(start, end)`
-  /// (end exclusive), for drags kept inside a range (a group's rows, a tree
-  /// row's siblings). An item whose range holds fewer than two items
-  /// cannot be picked up; a drag drops only inside its range; and a screen
-  /// reader's "Move to the start" and "Move to the end" move it to the
-  /// range's first and last draggable item. [canDrag] and [canDropTo]
-  /// still apply on top.
+  /// Callback returning the inclusive-start, exclusive-end `(start, end)`
+  /// index range within which an item may move, or `null` for the full list.
   ///
-  /// An item whose range is null (or every item, when this is null) moves
-  /// in the whole list: those moves go to the list's first and last
-  /// draggable item, or, when [canDropTo] rejects those (rows kept in their
-  /// section), to its own section's first and last draggable item.
-  ///
-  /// Asked once per drag, as the item is picked up (the drag keeps the
-  /// range until it ends, or until a new configuration or new data moves
-  /// the item), and, while semantics is enabled, per built item and per
-  /// move, so keep it O(1) or O(log n).
+  /// Items whose range holds fewer than two indices cannot be picked up.
+  /// Drags remain clamped inside the range, and "Move to start" / "Move to
+  /// end" semantic actions target the range's first and last draggable items.
+  /// [canDrag] and [canDropTo] still apply. Evaluated on pickup and per built
+  /// item when semantics is enabled.
   final MzReorderRangeResolver? rangeOf;
 
-  /// The items that move together when the item at an index is picked up,
-  /// for dragging several rows at once (for example every selected row).
-  /// Null, or a result with only the picked item, drags one item.
+  /// Callback returning all item indices that move together when an item is
+  /// picked up (for multi-selection drags).
   ///
-  /// The result is sorted, duplicates and indices outside the list are
-  /// dropped, and the picked item is added when missing. The picked item
-  /// is the one that follows the pointer; the others stay where they are,
-  /// painted at [dragSourceOpacity] (unchanged with
-  /// [MzDragSourceMode.original]), and the gap opens for the picked item
-  /// alone. On drop they all move, in order, into the gap: [onReorder]
-  /// receives them in [MzReorderDrop.indices].
-  ///
-  /// Not used for a header that moves its section
-  /// ([headerDragMovesSection]).
+  /// Returning `null` or only the picked index drags a single item. Returned
+  /// indices are sorted, deduplicated, filtered to valid bounds, and always
+  /// include the picked item. The picked item follows the pointer while the
+  /// remaining items stay in place at [dragSourceOpacity] (unless
+  /// [dragSourceMode] is [MzDragSourceMode.original]) and commit together in
+  /// [MzReorderDrop.indices]. Ignored when [headerDragMovesSection] moves a
+  /// section.
   final MzReorderDragSetResolver? dragSetOf;
 
-  /// When `true` (default), dragging a header moves its whole section: the
-  /// header, its rows, nested sections and its footer. While dragged, the
-  /// header behaves like a dragged row: its own rows stay in place and the
-  /// items it crosses slide aside by its extent with the usual
-  /// displacement animation. The gap opens only at section boundaries
-  /// outside the section. The drop reports the section's items through
-  /// [onReorder] ([MzReorderDrop.indices], from the header on).
+  /// Whether dragging a section header moves its entire section (header, body
+  /// rows, nested sections, and footer) as one unit.
   ///
-  /// Screen-reader move actions on a draggable header move its section
-  /// before the previous section or after the next one.
-  ///
-  /// When `false`, a dragged header moves alone and its old rows join the
-  /// section above.
+  /// When `true` (the default), gaps open only at section boundaries outside
+  /// the dragged section, [onReorder] receives all section indices in
+  /// [MzReorderDrop.indices], and screen-reader actions move the entire
+  /// section across adjacent sections. When `false`, a dragged header moves
+  /// alone.
   final bool headerDragMovesSection;
 
-  /// Whether long-press anywhere on a draggable item picks it up.
+  /// Whether long-pressing anywhere on a draggable item starts a drag.
   ///
-  /// Defaults to null, which follows [defaultTargetPlatform]: enabled on
-  /// touch platforms (iOS, Android, Fuchsia), disabled on desktop. `true`
-  /// or `false` override the platform default. (`ThemeData.platform` is not
-  /// consulted; set [debugDefaultTargetPlatformOverride] to test another
-  /// platform.)
+  /// Defaults to `null`, following [defaultTargetPlatform] (enabled on touch
+  /// platforms iOS, Android, and Fuchsia; disabled on desktop). Explicit
+  /// `true` or `false` overrides the platform default.
   final bool? longPressEnabled;
 
-  /// Wraps the floating proxy. Default: [MzProxyDecorators.elevated].
+  /// Decorator wrapping the floating drag proxy widget.
   ///
-  /// The signature is Flutter's [ReorderItemProxyDecorator], so a decorator
-  /// written for a [ReorderableList] can be passed as it is. Its
-  /// `animation` runs 0 to 1 over the pickup and reverses on drop; the
-  /// `index` is the dragged item's.
-  ///
-  /// The decorator builds in the overlay with the themes of the dragged
-  /// item, so `Theme.of` reads the theme the item sees.
+  /// Defaults to `null`, which uses [MzProxyDecorators.elevated]. Matches
+  /// Flutter's [ReorderItemProxyDecorator] signature, with `animation` running
+  /// from `0.0` to `1.0` on pickup and reversing on drop, and builds with the
+  /// dragged item's captured inherited themes.
   final ReorderItemProxyDecorator? proxyDecorator;
 
-  /// How the source item paints during a drag. All three modes are
-  /// renderer-level — no item rebuilds on pickup/drop.
+  /// Visual mode controlling how the source item paints during a drag.
+  ///
+  /// All modes run at the render-object layer without rebuilding item widgets.
+  /// Defaults to [MzDragSourceMode.hidden].
   final MzDragSourceMode dragSourceMode;
 
-  /// Opacity of the source when [dragSourceMode] is
-  /// [MzDragSourceMode.ghost], and of the items that stay behind in a drag
-  /// of several ([dragSetOf]) unless the mode is
-  /// [MzDragSourceMode.original]. Range 0..1.
+  /// Opacity applied to the source item when [dragSourceMode] is
+  /// [MzDragSourceMode.ghost], and to non-primary items in a multi-item drag
+  /// ([dragSetOf]) unless [dragSourceMode] is [MzDragSourceMode.original].
+  ///
+  /// Must be in `0.0..1.0`. Defaults to `0.4`.
   final double dragSourceOpacity;
 
-  /// Drop indicator. `null` → [MzLineDropIndicator] for 1-D layouts,
-  /// [MzHighlightDropIndicator] for grids; both turn off when
-  /// [MzReorderMotion.displaceDuringDrag] is true (the shift is its own
-  /// cue).
+  /// Drop indicator painted at the pending drop target.
+  ///
+  /// Defaults to `null`, using [MzLineDropIndicator] for single-axis layouts
+  /// and [MzHighlightDropIndicator] for grids (suppressed when
+  /// [MzReorderMotion.displaceDuringDrag] is `true`).
   final MzDropIndicator? dropIndicator;
 
-  /// The indicator painted over the section a drag would land in
-  /// ([MzReorderDrop.sectionIndex]) while it hovers, for example an
-  /// [MzSectionDropIndicator]. Called with the section start's index when
-  /// the target section changes; return null to paint nothing for that
-  /// section. Painted over the section's scrolling rows and under pinned
-  /// headers.
+  /// Callback returning an indicator painted over the target section
+  /// ([MzReorderDrop.sectionIndex]) while a drag hovers over it, or `null` for
+  /// none.
+  ///
+  /// Painted above scrolling rows and beneath pinned headers (for example,
+  /// using [MzSectionDropIndicator]).
   final MzSectionDropIndicatorResolver? sectionDropIndicator;
 
-  /// Optional drag boundary, like [ReorderableList.dragBoundaryProvider]:
-  /// called with the dragged item's context when a drag starts, and the
-  /// proxy is kept inside the returned delegate's rect. Use
-  /// `DragBoundary.forRectMaybeOf` for the nearest enclosing
-  /// [DragBoundary].
+  /// Optional drag-boundary provider matching
+  /// [ReorderableList.dragBoundaryProvider].
+  ///
+  /// Called with the dragged item's [BuildContext] at drag start to constrain
+  /// the floating proxy within the returned delegate's rectangle (for example,
+  /// `DragBoundary.forRectMaybeOf` for the nearest [DragBoundary]).
   final ReorderDragBoundaryProvider? dragBoundaryProvider;
 
-  /// Accessibility announcer. `null` = no announcements. Called only while
-  /// assistive technology is on; see [MzReorderSemanticEvent] for when
-  /// each event is announced, and [englishAnnouncements] for a ready-made
-  /// one.
+  /// Callback building screen-reader announcements for drag lifecycle events,
+  /// or `null` to disable announcements.
+  ///
+  /// Called only while assistive technology is active. See
+  /// [MzReorderSemanticEvent] and [englishAnnouncements].
   final MzReorderSemanticAnnouncer? semanticAnnouncementBuilder;
 
-  /// Whether each item hands its screen-reader move actions to its child
-  /// (`MzReorderSemanticActions`) instead of carrying them on a semantics
-  /// node of its own.
+  /// Whether each item delegates screen-reader move actions to its child via
+  /// [MzReorderSemanticActions] instead of attaching them to its own semantics
+  /// node.
   ///
-  /// For a child that makes its own semantics node, such as a table row
-  /// that holds its cells' nodes: the child puts the actions on that node,
-  /// so a screen reader on the row is offered them, with no blank node
-  /// above it. False (the default) wraps the child in a node that carries
-  /// them and merges the child's labels, as a list row needs.
+  /// Useful for widgets that establish their own semantics node (such as table
+  /// rows containing cell nodes). Defaults to `false`, wrapping the child in a
+  /// semantics node that carries the actions and merges child labels.
   final bool semanticActionsOnChild;
 
-  /// How a drag moves: whether the items shift aside, its pickup and gap
-  /// animations and its auto-scroll speed. The defaults are Flutter's
-  /// reorderable lists'.
+  /// Animation timing, displacement, and edge auto-scroll settings for drags.
+  ///
+  /// Defaults to `const MzReorderMotion()`.
   final MzReorderMotion motion;
 
   /// Returns a copy of this configuration with the given fields replaced.
@@ -571,19 +495,18 @@ class MzReorderConfig with Diagnosticable {
   }
 }
 
-/// How a reorder drag moves: [MzReorderConfig.motion].
+/// Motion and animation settings for reorder drags, used by
+/// [MzReorderConfig.motion].
 ///
-/// The knobs few lists change, apart from the configuration's: whether the
-/// rows shift aside to open the gap, the animations of the lifted row and
-/// of the gap, and how fast the list scrolls under a drag near its edge.
+/// Controls item displacement, pickup and displacement animation durations,
+/// drop-into hover delay, and edge auto-scrolling speed. Defaults match
+/// Flutter's reorderable lists.
 @immutable
 class MzReorderMotion with Diagnosticable {
-  /// Creates a reorder drag's motion; the defaults are Flutter's
-  /// reorderable lists'.
+  /// Creates an [MzReorderMotion] configuration.
   ///
-  /// The durations must not be negative; a list given a configuration
-  /// with one asserts (a [Duration] does not compare in a constant
-  /// expression, so this constant constructor cannot).
+  /// Durations must be non-negative (validated at runtime when attached), and
+  /// [autoScrollerVelocityScalar] must be finite and positive.
   const MzReorderMotion({
     this.displaceDuringDrag = true,
     this.pickupAnimationDuration = const Duration(milliseconds: 250),
@@ -596,26 +519,32 @@ class MzReorderMotion with Diagnosticable {
          'autoScrollerVelocityScalar must be finite and greater than zero',
        );
 
-  /// When `true`, items between source and target shift to make room.
-  /// Default `true`.
+  /// Whether items between the source and target shift aside during a drag to
+  /// open a gap.
+  ///
+  /// Defaults to `true`.
   final bool displaceDuringDrag;
 
-  /// Duration of the proxy's pickup-forward / drop-reverse animation.
-  /// Default 250 ms. Must not be negative.
+  /// Duration of the proxy's pickup-forward and drop-reverse animation.
+  ///
+  /// Must be non-negative. Defaults to `250 ms`.
   final Duration pickupAnimationDuration;
 
-  /// Duration of the gap-shift animation. Mid-drag changes are deferred —
-  /// `AnimationController.duration` mutation mid-tween is undefined.
-  /// Default 200 ms. Must not be negative.
+  /// Duration of the gap-displacement animation.
+  ///
+  /// Mid-drag changes are deferred until the next drag. Must be non-negative.
+  /// Defaults to `200 ms`.
   final Duration displaceAnimationDuration;
 
-  /// How long a pointer drag must hover over an accepted drop-into target
-  /// before [MzReorderConfig.onDropIntoHover] fires (spring-loaded expand).
-  /// Default 500 ms. Must not be negative.
+  /// Hover duration over an accepted drop-into target before
+  /// [MzReorderConfig.onDropIntoHover] fires.
+  ///
+  /// Must be non-negative. Defaults to `500 ms`.
   final Duration dropIntoHoverDuration;
 
-  /// `EdgeDraggingAutoScroller.velocityScalar`. Default 50 (matches
-  /// stock `ReorderableListView`). Must be greater than zero.
+  /// Velocity scalar passed to [EdgeDraggingAutoScroller].
+  ///
+  /// Must be finite and greater than zero. Defaults to `50.0`.
   final double autoScrollerVelocityScalar;
 
   /// Returns a copy of this motion with the given fields replaced.
@@ -693,64 +622,72 @@ class MzReorderMotion with Diagnosticable {
   );
 }
 
-/// How the source item paints while it's being dragged.
+/// Visual rendering mode for the source item while it is being dragged.
 enum MzDragSourceMode {
-  /// Paint skipped, size preserved (default). Proxy in the overlay carries
-  /// the visual.
+  /// Skips painting the source while preserving its layout extent (default).
+  ///
+  /// The floating proxy in the overlay carries the visual representation.
   hidden,
 
-  /// Painted at [MzReorderConfig.dragSourceOpacity] over an opaque fill of
-  /// the surrounding surface color. With
-  /// [MzReorderMotion.displaceDuringDrag] it moves to the gap, showing
-  /// where the drop lands.
+  /// Paints the source at [MzReorderConfig.dragSourceOpacity] over an opaque
+  /// fill of the surrounding surface color.
+  ///
+  /// When [MzReorderMotion.displaceDuringDrag] is `true`, the ghost moves with
+  /// the gap to preview the drop slot.
   ghost,
 
-  /// Painted unchanged — useful for copy semantics. With
-  /// [MzReorderMotion.displaceDuringDrag] it moves to the gap like [ghost].
+  /// Paints the source unchanged, suitable for copy-style drag semantics.
+  ///
+  /// When [MzReorderMotion.displaceDuringDrag] is `true`, moves with the gap
+  /// like [ghost].
   original,
 }
 
-/// Built-in proxy decorators.
+/// Built-in [ReorderItemProxyDecorator] implementations for
+/// [MzReorderConfig.proxyDecorator].
 abstract final class MzProxyDecorators {
   static final ReorderItemProxyDecorator _elevated = elevatedWith();
   static final ReorderItemProxyDecorator _original = elevatedWith(elevation: 0);
 
-  /// Default — [PhysicalModel] with elevation animated 0 → 6, filled with the
-  /// surrounding surface color so whatever the proxy passes over does
-  /// not show through a row without a background of its own.
+  /// Decorates [child] with a [PhysicalModel] animating elevation from `0` to
+  /// `6`, filled with the surrounding surface color.
+  ///
+  /// Used as the default proxy decorator when [MzReorderConfig.proxyDecorator]
+  /// is `null`.
   static Widget elevated(
     Widget child,
     int index,
     Animation<double> animation,
   ) => _elevated(child, index, animation);
 
-  /// Pass-through — proxy looks like the original item on the list's
-  /// background: an opaque surface fill with no elevation.
+  /// Decorates [child] with an opaque surface fill and zero elevation so the
+  /// proxy matches the resting item on the list background.
   static Widget original(
     Widget child,
     int index,
     Animation<double> animation,
   ) => _original(child, index, animation);
 
-  /// Transparent pass-through — drags [child] as it is, with no background
-  /// fill and no elevation shadow. Ideal for rounded tiles, cards or
-  /// custom-shaped items that already paint their own surface.
+  /// Returns [child] unmodified with no background fill and no elevation
+  /// shadow.
+  ///
+  /// Suits rounded tiles, cards, or custom-shaped items that paint their own
+  /// opaque surface.
   static Widget transparent(
     Widget child,
     int index,
     Animation<double> animation,
   ) => child;
 
-  /// Configurable elevated proxy decorator: animates [PhysicalModel.elevation]
-  /// (or [PhysicalShape.elevation] when [shape] is set) from `0` to
-  /// [elevation], shaped to [borderRadius] or [shape].
+  /// Returns a [ReorderItemProxyDecorator] that animates elevation from `0` to
+  /// [elevation] with optional [borderRadius] or [shape].
   ///
-  /// When [borderRadius] or [shape] is given and [color] is null, the
-  /// background fill is transparent (`Color(0x00000000)`) so rounded tiles or
-  /// cards keep their own background with a matching shaped shadow and no
-  /// rectangular surface peeking behind the corners. When neither
-  /// [borderRadius] nor [shape] is given and [color] is null, falls back to
-  /// the surrounding surface color (or enclosing section fill).
+  /// When [borderRadius] or [shape] is set and [color] is `null`, the fill
+  /// defaults to transparent so rounded cards keep their own background with a
+  /// matching shadow. When neither is set and [color] is `null`, the fill
+  /// resolves from the enclosing section surface or surrounding background.
+  /// [elevation] must be finite and non-negative, and [borderRadius] and
+  /// [shape] cannot both be specified.
   static ReorderItemProxyDecorator elevatedWith({
     double elevation = 6,
     BorderRadiusGeometry? borderRadius,

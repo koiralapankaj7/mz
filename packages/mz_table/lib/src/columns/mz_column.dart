@@ -1,5 +1,22 @@
 /// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:mz_table/src/cells/mz_cell_tooltips.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_hiding.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_menu.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_panel.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column_plan.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_reordering.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_resizing.dart';
+/// @docImport 'package:mz_table/src/footer/mz_table_footer.dart';
+/// @docImport 'package:mz_table/src/grouping/mz_table_grouping.dart';
+/// @docImport 'package:mz_table/src/header/mz_table_header.dart';
+/// @docImport 'package:mz_table/src/localizations/mz_table_localizations.dart';
+/// @docImport 'package:mz_table/src/navigation/mz_table_intents.dart';
+/// @docImport 'package:mz_table/src/pinning/mz_pin_budget.dart';
+/// @docImport 'package:mz_table/src/rows/mz_row_gestures.dart';
+/// @docImport 'package:mz_table/src/rows/mz_row_style.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table_controller.dart';
 library;
 
 import 'dart:math' as math;
@@ -41,55 +58,54 @@ import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 // Column tree
 // ----------------------------------------------------------------------------
 
-/// Marker for a node in the column tree — either a leaf [MzColumn] or
-/// a [MzColumnGroup]. Used so a column list can hold a heterogeneous
-/// list with exhaustive `switch` support.
+/// Base type for nodes in a table's column tree: either a leaf [MzColumn] or a
+/// grouped header band [MzColumnGroup].
+///
+/// Sealed so column tree walkers can switch over all node variants
+/// exhaustively.
 sealed class MzColumnNode {
-  /// Const constructor for subclasses.
+  /// Creates an [MzColumnNode] for const subclasses.
   const MzColumnNode();
 }
 
-/// Per-cell builder signature for [MzColumn.cellBuilder]: the widget of
-/// the cell at [MzTableVicinity] (its row index, column id and row key),
-/// as `TwoDimensionalChildBuilderDelegate` builds a child for a
-/// `ChildVicinity`.
+/// Signature for a builder ([MzColumn.cellBuilder]) that creates the widget for
+/// the cell at [cell] ([MzTableVicinity]).
 typedef MzColumnCellBuilder = Widget Function(
   BuildContext context,
   MzTableVicinity cell,
 );
 
-/// Builder signature for [MzColumn.editor] (and `MzTableEditing.editorFor`):
-/// the editor of the cell at [MzTableVicinity], given the table's [draft]
-/// (`MzTableController.draft`), as `FormField.builder` is given its
-/// `FormFieldState`. The editor edits the draft (its `MzEditDraft.text`
-/// controller or its `MzEditDraft.value`) while `MzEditDraft.holds` its
-/// cell, and asks the table through its intents (`MzCommitEditIntent`,
-/// `MzCancelEditIntent`, `MzEditChangedIntent`).
+/// Signature for a builder ([MzColumn.editor] and [MzTableEditing.editorFor])
+/// that creates an inline editor for the cell at [cell] backed by [draft].
 ///
-/// The table compares it by identity, as `SliverChildBuilderDelegate`
-/// compares its builder: keep it stable (a method tear-off or a top-level
-/// function), or each new closure rebuilds the rows that show editors.
+/// While [MzEditDraft.holds] matches [cell], the editor mutates
+/// [MzEditDraft.text] or [MzEditDraft.value] and communicates commit, cancel,
+/// or change requests through [MzCommitEditIntent], [MzCancelEditIntent], and
+/// [MzEditChangedIntent].
+///
+/// The table compares editor builders by identity; a stable top-level function
+/// or method tear-off avoids unnecessary rebuilds of rows displaying editors.
 typedef MzCellEditorBuilder = Widget Function(
   BuildContext context,
   MzTableVicinity cell,
   MzEditDraft draft,
 );
 
-/// When a column shows inside a collapsible [MzColumnGroup]
+/// Visibility rule for a leaf column inside a collapsible [MzColumnGroup]
 /// ([MzColumn.groupShow]).
 enum MzColumnGroupShow {
-  /// Whether the group is open or closed.
+  /// Shown regardless of whether the enclosing group is expanded or collapsed.
   always,
 
-  /// Only while the group is open (detail columns).
+  /// Shown only while the enclosing group is expanded (detail columns).
   open,
 
-  /// Only while the group is closed (a summary column).
+  /// Shown only while the enclosing group is collapsed (summary columns).
   closed,
 }
 
-/// Whether a column with [show] is visible when its collapsible group is
-/// [open] (null outside any collapsible group).
+/// Returns whether a column with [show] is visible when its collapsible group's
+/// expanded state is [open] (`null` outside any collapsible group).
 @internal
 bool mzGroupShows(MzColumnGroupShow show, {bool? open}) => switch (show) {
   .always => true,
@@ -97,22 +113,22 @@ bool mzGroupShows(MzColumnGroupShow show, {bool? open}) => switch (show) {
   .closed => !(open ?? false),
 };
 
-/// Paints one cell of a column into [rect] on [canvas] for `item`
-/// ([MzColumn.paint]).
+/// Signature for a callback ([MzColumn.paint]) that paints the cell of data
+/// row [row] into [rect] on [canvas].
 typedef MzCellPaintCallback = void Function(Canvas canvas, Rect rect, int row);
 
-/// The width `item`'s cell of a column needs, its padding included, which
-/// an auto-fit of the column takes ([MzColumn.measure]); [measure] measures
-/// text the way the table lays it out.
+/// Signature for a callback ([MzColumn.measure]) that returns the logical-pixel
+/// width (including padding) needed by the cell at data row [row].
+///
+/// Uses [measure] to compute single-line text widths with the table's resolved
+/// text style, direction, and text scaler.
 typedef MzCellMeasureCallback = double Function(MzCellMeasure measure, int row);
 
-/// What an [MzColumn.measure] hook measures a cell's content with: the text
-/// style, direction and text scale the table lays its rows out in.
+/// Text measurement helper passed to [MzColumn.measure] with the resolved
+/// [style], [direction], and [scaler] used by the table's rows.
 @immutable
 final class MzCellMeasure {
-  /// Measures in [style] (the rows' text style with the column's
-  /// [MzColumn.cellStyle]'s text style merged over it), [direction] and
-  /// [scaler].
+  /// Creates an [MzCellMeasure] backed by [textCache].
   @internal
   const MzCellMeasure({
     required this.textCache,
@@ -121,21 +137,26 @@ final class MzCellMeasure {
     this.scaler = .noScaling,
   });
 
-  /// The table's text cache, which lays the measured text out once.
+  /// The table's shared paragraph cache used to lay out measured strings once.
   @internal
   final MzTextCache textCache;
 
-  /// The text style of the column's cells.
+  /// The resolved text style for cells in this column (row text style with
+  /// [MzColumn.cellStyle] merged over it).
   final TextStyle style;
 
-  /// The direction the rows lay text out in.
+  /// The text direction used when laying out row text.
+  ///
+  /// Defaults to [TextDirection.ltr].
   final TextDirection direction;
 
-  /// The text scale the rows lay text out with.
+  /// The text scaler used when laying out row text.
+  ///
+  /// Defaults to [TextScaler.noScaling].
   final TextScaler scaler;
 
-  /// The width [text] takes on one line in [style] merged over this
-  /// measure's [MzCellMeasure.style], from the table's text cache.
+  /// Measures the single-line width of [text] in logical pixels using [style]
+  /// merged over [MzCellMeasure.style].
   double text(String text, {TextStyle? style}) => textCache
       .paragraph(
         text,
@@ -146,39 +167,42 @@ final class MzCellMeasure {
       .width;
 }
 
-/// Decides whether two vertically adjacent rows merge their cells of a
-/// column ([MzColumn.spanRowsWhen]).
+/// Signature for a predicate ([MzColumn.spanRowsWhen]) that returns whether
+/// vertically adjacent data rows [above] and [below] merge their cells in a
+/// column.
 typedef MzRowSpanPredicate = bool Function(int above, int below);
 
-/// What people may do to a column through the table's features
+/// Interactive capabilities that a column permits through table features
 /// ([MzColumn.actions]).
 enum MzColumnAction {
-  /// Resize it by its header's edge (`MzColumnResizing`) or by an auto fit.
+  /// Permits interactive resizing via [MzColumnResizing] and auto-fit actions.
   resize,
 
-  /// Move it by dragging its header (`MzColumnReordering`), or from the column
-  /// panel.
+  /// Permits interactive reordering via [MzColumnReordering] and
+  /// [MzColumnPanel].
   reorder,
 
-  /// Pin or unpin it from the column menu and column panel; without it a
-  /// move never takes the column to another section.
+  /// Permits pinning or unpinning via the column menu, column panel, or
+  /// cross-region reorder drags.
   pin,
 
-  /// Hide it from the column menu, column panel and column chooser.
+  /// Permits hiding via the column menu, column panel, and column chooser.
   hide,
 
-  /// Minimize it to a narrow strip from the column menu, and before other
-  /// pinned columns when the pin budget minimizes first
-  /// (`MzPinBudget.minimizeFirst`). Off by default.
+  /// Permits minimizing to a narrow strip from the column menu or under
+  /// [MzPinBudget.minimizeFirst].
+  ///
+  /// Excluded from [defaults] by default.
   minimize,
 
-  /// Select it by a header tap (`MzColumnIntent.select`).
+  /// Permits column selection on header tap ([MzColumnIntent.select]).
   select,
 
-  /// Open its column menu (its header button and right click).
+  /// Permits opening the column menu via header button, long press, or
+  /// secondary tap.
   menu;
 
-  /// Every action but [minimize]: a column's default.
+  /// Default set of enabled column actions: every action except [minimize].
   static const Set<MzColumnAction> defaults = {
     resize,
     reorder,
@@ -189,17 +213,48 @@ enum MzColumnAction {
   };
 }
 
-/// One leaf column in a table.
+/// Specification for a single leaf column in an [MzTable] or [MzSliverTable].
 ///
-/// Like `DataColumn` (material/data_table.dart), it describes one column;
-/// unlike it, the column also reads its cells: each callback takes a row
-/// index into the table's delegate (`MzTableDelegate`), read by the row's
-/// render object as it lays out ([text], [richText]) and paints
-/// ([cellFormat], [paint]).
+/// Analogous to [DataColumn], an [MzColumn] defines a column's identity, width,
+/// header, pin policy, and interactive capabilities, and also supplies per-row
+/// cell callbacks indexed into the table's [MzTableDelegate]. Text columns
+/// ([text], [richText], or formatted [value]) and painted columns ([paint])
+/// render directly inside the row's render object without mounting a widget
+/// per cell; [cellBuilder] mounts widgets on demand for visible columns.
+///
+/// ```dart
+/// final columns = <MzColumn>[
+///   MzColumn(
+///     id: 'name',
+///     title: 'Name',
+///     width: const MzColumnWidth.flex(minExtent: 120),
+///     text: (row) => people[row].name,
+///   ),
+///   MzColumn(
+///     id: 'age',
+///     title: 'Age',
+///     numeric: true,
+///     width: const MzColumnWidth.fixed(80),
+///     value: (row) => people[row].age,
+///   ),
+/// ];
+/// ```
+///
+/// See also:
+///
+///  * [MzColumnGroup], which groups leaf columns under stacked header bands.
+///  * [MzColumnWidth], which defines column sizing strategies.
+///  * [MzColumnType], which provides typed defaults for numbers, dates,
+///    booleans, and choices.
 @immutable
 class MzColumn extends MzColumnNode {
-  /// Creates a leaf column. Its [id] is [title] when not given (one of
-  /// them is required).
+  /// Creates an [MzColumn].
+  ///
+  /// At least one of [id] or [title] must be non-null; when [id] is omitted,
+  /// [title] is used as the identifier. The [maxLines] and [headerMaxLines]
+  /// arguments must be `null` or greater than `0`, [headerExtent] must be
+  /// `null` or finite and non-negative, and [rowNumberStart] must be `null` or
+  /// non-negative.
   const MzColumn({
     Object? id,
     this.numeric = false,
@@ -267,16 +322,18 @@ class MzColumn extends MzColumnNode {
          'MzColumn: rowNumberStart must be null or >= 0.',
        );
 
-  /// A row-number column, like a spreadsheet's: each item row shows its
-  /// 1-based position among the item rows shown (counting from [start]);
-  /// group, custom, detail and load-more rows are not counted and show
-  /// nothing. The numbers are painted, so the column costs no widgets.
+  /// Creates an [MzColumn] that paints sequential row numbers starting at
+  /// [start] (`1` by default) for data rows.
   ///
-  /// By default it is pinned to the leading edge, 48 wide, end-aligned,
-  /// titled "#", and cannot be sorted, resized, reordered, hidden or
-  /// pinned elsewhere, with no column menu. Every argument changes that.
-  /// Exports leave its cells empty; copies, cuts, pastes and select all
-  /// leave the column out, as a checkbox column.
+  /// Group, custom, detail, and load-more rows are skipped in numbering and
+  /// rendered blank. Numbers are painted directly without mounting cell
+  /// widgets.
+  ///
+  /// Defaults to `id: rowNumberId`, `width: const MzColumnWidth.fixed(48)`,
+  /// `pin: MzColumnPin.leading`, `title: '#'`, `numeric: true`, and
+  /// `actions: const {}` (disabling sort, resize, reorder, pin, hide, and
+  /// menu). Clipboard copy/cut/paste, select-all, and exports exclude this
+  /// column.
   factory MzColumn.rowNumber({
     Object id = rowNumberId,
     int start = 1,
@@ -298,14 +355,12 @@ class MzColumn extends MzColumnNode {
     rowNumberStart: start,
   );
 
-  /// This column with [width] instead of its own; every other setting is
-  /// kept.
+  /// Returns a copy of this column with [width] replaced and all other settings
+  /// preserved.
   ///
-  /// The column layout calls it to bind a [MzColumnWidth.resizable] width to
-  /// the sizer it keeps for the column. It returns `copyWith(width: width)`,
-  /// so a subclass overrides [copyWith] to keep its own type and fields;
-  /// overriding this method as well is not needed. In debug mode, a
-  /// subclass whose [copyWith] returns another type fails an assert here.
+  /// Delegates to [copyWith]. Subclasses override [copyWith] to preserve their
+  /// runtime type and custom fields; in debug mode, returning a different
+  /// `runtimeType` triggers an assertion error.
   MzColumn withWidth(MzColumnWidth width) {
     final result = copyWith(width: width);
     assert(
@@ -317,10 +372,10 @@ class MzColumn extends MzColumnNode {
     return result;
   }
 
-  /// A copy of this column with the given fields replaced.
+  /// Returns a copy of this [MzColumn] with the specified fields replaced.
   ///
-  /// The copy is a plain [MzColumn]; a subclass overrides this method to
-  /// keep its type and its own fields ([withWidth] calls it).
+  /// Subclasses override this method to preserve their runtime type and
+  /// additional fields when called by [withWidth] or column change helpers.
   MzColumn copyWith({
     Object? id,
     bool? numeric,
@@ -417,126 +472,132 @@ class MzColumn extends MzColumnNode {
     filterKind: filterKind ?? _filterKind,
   );
 
-  /// Default id of a [MzColumn.rowNumber] column.
+  /// The default [id] assigned by [MzColumn.rowNumber].
   static const Object rowNumberId = '\u0000mz-row-number';
 
-  /// Stable identifier — used as the lookup key in
-  /// [MzColumnSolution.widthById] and for reorder anchors.
-  /// Must be unique within a table's columns.
+  /// Unique identifier for this column within its table.
+  ///
+  /// Used as the lookup key in [MzColumnSolution.widthById], sort keys,
+  /// filters, pinning, and reorder events. Defaults to [title] when omitted.
   final Object id;
 
-  /// Whether the column shows numbers: its text and header align to the
-  /// end unless [textAlignment] or [headerAlignment] say otherwise.
+  /// Whether this column displays numeric data.
+  ///
+  /// End-aligns default cell text and header labels unless overridden by
+  /// [cellStyle], [headerStyle], or [type]. Defaults to `false`.
   final bool numeric;
 
-  /// Pin policy, which the column plan solves at each width
-  /// ([MzColumnPlan.solve]).
+  /// The column's pin policy resolved during [MzColumnPlan.solve].
+  ///
   /// Defaults to [MzColumnPin.none].
   final MzColumnPin pin;
 
-  /// How wide the column is; see [MzColumnWidth] for the options. By
-  /// default the column shares the space the other columns leave
-  /// ([MzColumnWidth.flex]), as a [Table] column does.
+  /// The effective width specification for this column.
+  ///
+  /// Resolves to the explicit width passed to the constructor, else
+  /// [MzColumnType.width], else `const MzColumnWidth.flex()`.
   MzColumnWidth get width =>
       _width ?? type?.width ?? const MzColumnWidth.flex();
   final MzColumnWidth? _width;
 
-  /// Builds the cell's widget, for cells that are not text or paint. A
-  /// row mounts it only while the column is in view.
+  /// Builder that creates a widget for each visible cell in this column.
   ///
-  /// The built widget gets the whole cell, as a [ListView.builder] item
-  /// gets its slot: unlike the text the table paints ([text], [value]),
-  /// which is padded (8 on each side by default) and placed at
-  /// [textAlignment], it gets no padding and no alignment. For the look of
-  /// the painted cells, give the column (or the theme,
-  /// [MzTableThemeData.cellStyle]) a [cellStyle] with a
-  /// `padding` and an `alignment`: the row pads and places built cells by
-  /// it, and painted text takes the same padding.
+  /// Mounted only while the column is within the active horizontal window.
+  /// Unlike painted text ([text] and [value]), which receives `8` px default
+  /// horizontal padding and [textAlignment], built widgets fill the entire cell
+  /// unless [cellStyle] (or [MzTableThemeData.cellStyle]) provides padding and
+  /// alignment.
   final MzColumnCellBuilder? cellBuilder;
 
-  /// Column-default header builder. Used by header rows that don't
-  /// supply their own per-cell content.
+  /// Builder that creates the default widget for this column's header cell
+  /// when [MzTableHeader.cellBuilder] does not supply one.
   final WidgetBuilder? headerBuilder;
 
-  /// Where the default header label sits in its cell: the alignment of
-  /// [headerStyle], else the end over a [numeric] column. Null uses
-  /// [MzTableHeaderCellThemeData.alignsWithCells] or start-aligned.
+  /// The resolved alignment of the default header label within its header cell.
+  ///
+  /// Uses [MzCellStyle.alignment] from [headerStyle] when set, else
+  /// [AlignmentDirectional.centerEnd] when [numeric] is `true`, else `null`
+  /// (deferring to [MzTableHeaderCellThemeData.alignsWithCells] or start
+  /// alignment).
   AlignmentGeometry? get headerAlignment =>
       headerStyle?.alignment ??
       (numeric ? AlignmentDirectional.centerEnd : null);
 
-  /// Lines the default header label may wrap to. Null uses one line.
-  /// A header without a fixed `MzTableHeader.height` grows to fit.
+  /// Maximum number of lines to which the default header label may wrap.
+  ///
+  /// When `null`, wraps to a single line. Must be greater than `0` when set.
+  /// Headers with [MzTableHeader.autoHeight] enabled grow vertically to fit.
   final int? headerMaxLines;
 
-  /// The height this column's header cell needs, before the text scale
-  /// (the table scales it with its text, `TextScaler.scale`): the
-  /// table's header row is at least the largest one its shown columns
-  /// declare, with no setting of the app's, as a timeline column's
-  /// header of calendar units sizes the header. Null declares none.
+  /// Minimum unscaled header height in logical pixels required by this column's
+  /// header cell.
+  ///
+  /// Scaled by [TextScaler.scale]; the table header row is at least as tall as
+  /// the largest [headerExtent] among visible columns. Must be finite and
+  /// non-negative when set; `null` declares no minimum height.
   final double? headerExtent;
 
-  /// The look of this column's header cell (fill, border, padding, its
-  /// looks by state). Null uses [cellStyle], or the theme's
-  /// [MzTableHeaderCellThemeData.style] when that is null too.
+  /// State-aware style (fill, border, padding, alignment, and text style) for
+  /// this column's header cell.
   ///
-  /// Its text style, by the header cell's states, goes over the theme's
-  /// [MzTableHeaderCellThemeData.labelStyle] on the default label; its
-  /// alignment places the label ([headerAlignment]); its padding is the
-  /// label's padding, in place of
+  /// When `null`, falls back to [cellStyle], then to
+  /// [MzTableHeaderCellThemeData.style]. Its text style merges over
+  /// [MzTableHeaderCellThemeData.labelStyle], its alignment drives
+  /// [headerAlignment], and its padding replaces
   /// [MzTableHeaderCellThemeData.labelPadding].
   final MzCellStyle? headerStyle;
 
-  /// The look of this column's cells: fill, border, text style and mouse
-  /// cursor by the cell's states, padding and alignment, painted and laid
-  /// out by the row itself (no widget per cell). Null uses the theme's
-  /// ([MzTableThemeData.cellStyle]). Its alignment places the painted
-  /// [text] too ([textAlignment]).
+  /// State-aware style (fill, border, text style, mouse cursor, padding, and
+  /// alignment) for data cells in this column.
+  ///
+  /// Painted and laid out directly by the row render object without mounting a
+  /// widget per cell. When `null`, falls back to [MzTableThemeData.cellStyle].
   final MzCellStyle? cellStyle;
 
-  /// The line this column's cells (header and footer cells included) draw
-  /// at their trailing edge in place of the table's column line
-  /// ([MzTableBorder.column]);
-  /// [BorderSide.none] draws none. Null (default) draws the table's line.
-  /// The table's rules for where lines go still apply: none at the row's
-  /// end edge (unless [MzTableBorder.outerColumns]) or after a region's
-  /// last column without [MzTableBorder.columnAtRegionEnds]. A merged
-  /// cell draws the divider of the last column it covers.
+  /// Custom vertical divider painted along the trailing edge of this column's
+  /// cells (including header and footer cells) in place of
+  /// [MzTableBorder.column].
+  ///
+  /// Supplying [BorderSide.none] suppresses the divider; `null` inherits the
+  /// table border. Standard boundary rules ([MzTableBorder.outerColumns] and
+  /// [MzTableBorder.columnAtRegionEnds]) still apply, and horizontally merged
+  /// cells draw the divider of their last covered column.
   final BorderSide? divider;
 
-  /// What people may do to this column through the table's features: the
-  /// one place a column opts out of (or, for [MzColumnAction.minimize],
-  /// into) them. By default [MzColumnAction.defaults]: everything but
-  /// minimizing. A feature's own predicate (`MzColumnResizing.canResize`,
-  /// `MzTableSorting.canSort`) decides over it; the column menu's
-  /// `MzColumnMenu.builder` can drop any item. The app can still change
-  /// any column: the columns it passes are the ones that show.
+  /// Set of interactive actions permitted on this column through table
+  /// features.
+  ///
+  /// Defaults to [MzColumnAction.defaults] (all actions except
+  /// [MzColumnAction.minimize]). Feature-level predicates such as
+  /// [MzColumnResizing.canResize] and [MzTableSorting.canSort] can further
+  /// customize availability, and [MzColumnMenu.builder] can filter menu items.
   final Set<MzColumnAction> actions;
 
-  /// Whether [actions] contains [action].
+  /// Returns whether [actions] contains [action].
   @internal
   bool can(MzColumnAction action) => actions.contains(action);
 
-  /// The cell's display text. Text columns are drawn by the row itself
-  /// (no widget per cell) in `MzTable`; the fast path for most cells.
+  /// Callback that extracts plain display text for a data row index.
+  ///
+  /// Falls back to [MzColumnType.text] when not set directly. Painted directly
+  /// by the row render object without mounting a widget per cell.
   String Function(int row)? get text => _text ?? type?.text;
   final String Function(int row)? _text;
 
-  /// The cell's text with its own styles per run ([TextSpan]): a grey
-  /// line among bold ones, a coloured word. Painted like [text] (no widget
-  /// per cell, [maxLines], [textOverflow], [textAlignment], row height)
-  /// with the [cellStyle]'s text style under the span's styles; null (or a
-  /// null return) paints [text] as usual. Rich text is laid out as a
-  /// paragraph per cell, without the plain text's shared cache.
+  /// Callback that returns a styled [TextSpan] for a data row index.
   ///
-  /// Copy, export, find, filter and the cut-off tooltip read [text] (else
-  /// [value]); give [text] the same plain text. A cell with a pending
-  /// edit shows the edited value as plain text.
+  /// Painted directly without mounting a widget per cell, inheriting
+  /// [maxLines], [textOverflow], [textAlignment], and [cellStyle]'s base text
+  /// style. Returning `null` (or leaving this `null`) falls back to [text].
+  /// Clipboard copy, export, filtering, and overflow tooltips still read [text]
+  /// (or formatted [value]), and cells with pending edits render as plain text.
   final TextSpan? Function(int row)? richText;
 
-  /// Position of [text] inside the cell's padding: the alignment of
-  /// [cellStyle], else the `type`'s, else the end for a [numeric] column
-  /// and the start for others.
+  /// The effective alignment of painted [text] inside the cell's padding.
+  ///
+  /// Resolves from [MzCellStyle.alignment] on [cellStyle], then
+  /// [MzColumnType.textAlignment], then [AlignmentDirectional.centerEnd] when
+  /// [numeric] is `true`, otherwise [AlignmentDirectional.centerStart].
   AlignmentGeometry get textAlignment =>
       cellStyle?.alignment ??
       type?.textAlignment ??
@@ -544,56 +605,56 @@ class MzColumn extends MzColumnNode {
           ? AlignmentDirectional.centerEnd
           : AlignmentDirectional.centerStart);
 
-  /// Lines [text] may wrap to (null for no limit). Rows with a fixed
-  /// height show as many of them as fit; rows without one (no `itemExtent`)
-  /// grow to them.
+  /// Maximum number of lines to which painted cell text may wrap, or `null` for
+  /// unlimited lines.
+  ///
+  /// Must be `null` or greater than `0`. Defaults to `1`. Fixed-height rows
+  /// display as many lines as fit; variable-height rows grow to accommodate
+  /// wrapped lines.
   final int? maxLines;
 
-  /// What happens to [text] that does not fit its lines: ellipsized by
-  /// default; [TextOverflow.clip] cuts it at the cell edge (cheapest).
+  /// Visual overflow strategy when painted cell text exceeds [maxLines].
+  ///
+  /// Defaults to [TextOverflow.ellipsis]. [TextOverflow.clip] avoids ellipsis
+  /// shaping for maximum paint performance.
   final TextOverflow textOverflow;
 
-  /// Whether this column's cells size rows without a fixed height
-  /// (a table without `itemExtent`).
+  /// Whether this column contributes to measuring variable-height rows (when
+  /// `itemExtent` is `null`).
   ///
-  /// Such rows still window their columns (`columnCacheExtent`): they
-  /// measure the driving columns in every row (painted cells from their
-  /// text metrics, widget cells mounted even outside the window) and lay
-  /// the other cells out at the resulting height. Null (the default)
-  /// drives unless the column shows single-line [text] or [value]
-  /// ([maxLines] 1) or only [paint]: those fit any row tall enough for one
-  /// line, such as the table's minimum row height. Set false for widget
-  /// columns that never need more than the row's minimum height, so they
-  /// window too.
+  /// Variable-height rows measure driving columns across every row—even
+  /// outside the horizontal column cache window
+  /// ([MzTablePerformance.columnCacheExtent])—and lay out non-driving columns
+  /// at the resulting row height. When `null` (the default), [drivesRowHeight]
+  /// resolves to `false` for single-line text columns (`maxLines == 1`) and
+  /// paint-only columns, and `true` otherwise. Setting this to `false` on
+  /// fixed-height widget columns allows them to window horizontally as well.
   final bool? drivesHeight;
 
-  /// Whether the column's header cell stays built while the column is
-  /// outside the header row's column window (`MzTablePerformance
-  /// .columnCacheExtent`), as `Visibility.maintainState` keeps a hidden
-  /// child's state: laid out where its column is, not painted. For a
-  /// header cell that does more than draw itself, such as the timeline's,
-  /// which attaches its controller to the table as it builds (mz_timeline's
-  /// timeline column sets it), so the controller reaches the table
-  /// when the table opens on the columns before it. False (the default):
-  /// the header cell is built as its column comes into the window, as the
-  /// other cells are. A row that grows to its cells measures its header
-  /// cells out of the window already ([drivesHeight]).
+  /// Whether this column's header cell remains built while scrolled outside the
+  /// header row's horizontal column window
+  /// ([MzTablePerformance.columnCacheExtent]).
+  ///
+  /// Analogous to [Visibility.maintainState]: the header cell stays mounted and
+  /// laid out (without painting) so stateful header cells—such as timeline
+  /// headers attaching a controller—remain active before scrolling into view.
+  /// Defaults to `false`.
   final bool maintainHeaderState;
 
-  /// Whether each widget cell of the column ([cellBuilder], [editor]), and
-  /// its header and band cells ([headerBuilder]), has
-  /// a repaint boundary of its own, as
-  /// [SliverChildBuilderDelegate.addRepaintBoundaries] gives each child
-  /// one: a cell that repaints (a spinner, a hover) then repaints alone,
-  /// and its row repaints without it, at the cost of a layer per cell.
-  /// Set false for cells that only draw what they show (a text, an icon,
-  /// a chip), which then paint into their row's layer.
+  /// Whether each widget cell ([cellBuilder], [editor]) and widget header cell
+  /// ([headerBuilder]) in this column is wrapped in a [RepaintBoundary].
   ///
-  /// Defaults to true.
+  /// Analogous to [SliverChildBuilderDelegate.addRepaintBoundaries]: isolates
+  /// animated or frequently repainting cells into their own layer at the cost
+  /// of one layer per cell. Setting this to `false` lets static widget cells
+  /// paint directly into their row's layer. Defaults to `true`.
   final bool addRepaintBoundaries;
 
-  /// [drivesHeight] resolved: explicit, else true unless the column shows
-  /// single-line [text] or [value], or only [paint].
+  /// Whether this column effectively drives variable-height row measurement.
+  ///
+  /// Returns [drivesHeight] when non-null; otherwise returns `false` when
+  /// [cellBuilder] is `null` and the column renders single-line text/value/rich
+  /// text (`maxLines == 1`) or custom [paint] only, and `true` otherwise.
   bool get drivesRowHeight =>
       drivesHeight ??
       !(cellBuilder == null &&
@@ -601,231 +662,244 @@ class MzColumn extends MzColumnNode {
                   maxLines == 1) ||
               (text == null && richText == null && paint != null)));
 
-  /// Custom drawing inside the cell (progress, badges, symbols), done by
-  /// the row with no widget; drawn under [text] when both are set. See
-  /// `MzCellPaints` for ready-made ones.
+  /// Callback that performs custom canvas painting inside each cell without
+  /// mounting a widget.
+  ///
+  /// Painted beneath [text] when both are present. See [MzCellPaints] for
+  /// built-in painters.
   final MzCellPaintCallback? paint;
 
-  /// Repaints the rows when it notifies, for a [paint] that draws state
-  /// kept outside the items (a hover, a drag preview, a zoom level). Rows
-  /// only repaint; they don't rebuild or lay out again.
+  /// Listenable that triggers row repaints whenever it notifies.
+  ///
+  /// Intended for [paint] callbacks that read external state (such as hover or
+  /// zoom level); rows repaint without rebuilding or re-laying out.
   final Listenable? repaint;
 
-  /// The width an item's cell needs, its padding included, for an auto-fit of
-  /// the column: its [MzColumnWidth.fit] width, the column menu's "fit" and a
-  /// double tap on its resize handle. Give it to a column whose cells are
-  /// widgets ([cellBuilder]) or a [paint]ing, which the table cannot
-  /// measure from their text:
+  /// Callback that returns the required cell width (including padding) for
+  /// auto-fitting this column.
+  ///
+  /// Used by [MzColumnWidth.fit], the column menu's auto-fit action, and
+  /// double-tapping a resize handle for widget ([cellBuilder]) or custom
+  /// [paint] columns whose width cannot be inferred from [text]:
   ///
   /// ```dart
-  /// measure: (measure, item) => 24 + 8 + measure.text(item.name) + 16,
+  /// measure: (measure, row) => 24 + 8 + measure.text(items[row].name) + 16,
   /// ```
   ///
-  /// The table measures the rows' data, never their widgets: a cell whose
-  /// content changes without new data is measured again when the rows change
-  /// (new rows or a new delegate). When null a fit measures the cell's [text]
-  /// (or [value], formatted) in the [cellStyle]'s text style with the cell
-  /// padding the table paints text with, and nothing for a column with
-  /// neither.
+  /// When `null`, auto-fit measures [text] (or formatted [value]) using
+  /// [cellStyle]'s text style and cell padding.
   final MzCellMeasureCallback? measure;
 
-  /// The cell's data value, which the table's data layer sorts,
-  /// filters, groups and aggregates by; falls back to [text].
+  /// Callback that extracts the typed data value for a row index, used for
+  /// sorting, filtering, grouping, and aggregation.
+  ///
+  /// Falls back to [MzColumnType.value] when not set directly.
   Object? Function(int row)? get value => _value ?? type?.value;
   final Object? Function(int row)? _value;
 
-  /// Aggregate shown in group rows and in the footer's totals
-  /// (`MzTableFooter.totals`).
+  /// Aggregate reduction displayed for this column in group rows
+  /// ([MzTableGroup.aggregates]) and footer totals ([MzTableFooter.totals]).
+  ///
+  /// Declares the requested reduction; values are supplied by the application's
+  /// data layer rather than computed by the table.
   final MzAggregate? aggregate;
 
-  /// Turns an editor's text into this column's value; the text itself when
-  /// null. Throw a [FormatException] for invalid text.
+  /// Callback that parses edited or pasted text into this column's value type.
+  ///
+  /// Falls back to [MzColumnType.parse]; when both are `null`, the raw text is
+  /// kept. Invalid input throws a [FormatException].
   Object? Function(String text)? get parse => _parse ?? type?.parse;
   final Object? Function(String text)? _parse;
 
-  /// The editor of this column's cells (`MzTableEditing`): built in the
-  /// cell of the table's open draft (`MzTableController.draft`), as
-  /// [cellBuilder] builds a cell. [MzCellTextEditor] edits text; the
-  /// [type] gives one for its kind of value. Null (and no `editorFor`)
-  /// leaves the cells read-only.
+  /// Builder that creates an inline cell editor for [MzTableEditing] backed by
+  /// [MzTableController.draft].
+  ///
+  /// Falls back to [MzColumnType.editor]. When both this and
+  /// [MzTableEditing.editorFor] are `null`, cells in this column are read-only.
   MzCellEditorBuilder? get editor => _editor ?? type?.editor;
   final MzCellEditorBuilder? _editor;
 
-  /// Checks a value an editor commits for the cell of a row: null accepts
-  /// it, a `String` or an error [MzValidation] refuses it (the editor
-  /// stays open with the message), a warning or info accepts it with a
-  /// note (`MzCellEditEnd.validation`). Defaults to the [type]'s.
+  /// Validator that checks a candidate value before an inline edit commits.
+  ///
+  /// Returning `null` accepts the value; returning a [String] or an error
+  /// [MzValidation] keeps the editor open with the message; returning a warning
+  /// or info [MzValidation] accepts the value with a note on
+  /// [MzCellEditEnd.validation]. Falls back to [MzColumnType.validate].
   MzCellValidator? get validate => _validate ?? type?.validate;
   final MzCellValidator? _validate;
 
-  /// The kind of the column's filter box (`MzTableFiltering`): its own,
-  /// else its [type]'s (number, date, yes / no, a set of choices); null
-  /// for the table's default (text for a column that shows data).
+  /// The filter input kind used for this column's filter control.
+  ///
+  /// Falls back to [MzColumnType.filterKind]; when both are `null`, defaults to
+  /// text filtering for columns showing data.
   MzFilterInputKind? get filterKind => _filterKind ?? type?.filterKind;
   final MzFilterInputKind? _filterKind;
 
-  /// What kind of value [editor] edits, for the keys that act on a cell
-  /// without opening it: Space toggles an [MzCellEditorKind.checkbox]
-  /// cell. The [type] sets it; null for a text or custom editor.
+  /// The editing kind from [MzColumnType.editorKind], or `null` for text or
+  /// custom editors.
+  ///
+  /// Controls shortcuts that act without opening an editor (such as toggling an
+  /// [MzCellEditorKind.checkbox] cell with Space).
   MzCellEditorKind? get editorKind => type?.editorKind;
 
-  /// What the column's [editor] starts from for a cell's [value] (or the
-  /// app's staged one, `MzTableEditing.pending`), when it is not the value
-  /// itself, as a `TextField` starts from its controller's text: a text
-  /// editor's text (a `String`; every digit of a number the format
-  /// rounds, an ISO date), a checkbox's `bool`, a choice's option. The
-  /// [type] sets it.
+  /// Callback from [MzColumnType.editValue] that converts a stored or staged
+  /// cell value ([MzTableEditing.pending]) into the initial editor value.
   Object? Function(Object? value)? get editValue => type?.editValue;
 
-  /// Conditional formatting of a painted cell from its item (for example
-  /// red text for negative amounts, a highlighted background over a
-  /// threshold), resolved with no states: its fill, border and text style
-  /// ([MzCellStyle.from] makes one of plain values); none when it returns
-  /// null.
+  /// Callback that returns per-row conditional formatting for painted cells,
+  /// or `null` for default styling.
+  ///
+  /// Resolved with an empty state set for fill, border, and text style (such as
+  /// via [MzCellStyle.from]).
   final MzCellStyle? Function(int row)? cellFormat;
 
-  /// A tooltip for the item's cell, or null for none. `MzTable` shows it
-  /// while the mouse (or a stylus) rests on the cell, painted or widget,
-  /// from the row's hit testing (no widget per cell), styled by the
-  /// ambient [TooltipTheme].
+  /// Callback that returns a hover tooltip message for a data row's cell, or
+  /// `null` for none.
   ///
-  /// Touch has no hover, and a cell's long press is the row's (selection,
-  /// `MzTableGestures.onRowLongPress`), so touch shows no cell tooltip:
-  /// text a touch user needs belongs in the cell, or in what the app shows
-  /// from `MzTableGestures.onCellTap`.
+  /// Shown on mouse or stylus hover over painted and widget cells without
+  /// mounting a tooltip widget per cell, styled by the ambient [TooltipTheme].
+  /// Touch devices do not show hover tooltips because long press is reserved
+  /// for row actions ([MzTableGestures.onRowLongPress]).
   final String? Function(int row)? tooltip;
 
-  /// A tooltip on the column's header cell (for example the full name of
-  /// an abbreviated title).
+  /// Optional tooltip message displayed when hovering over this column's header
+  /// cell (for example, the full name of an abbreviated [title]).
   final String? headerTooltip;
 
-  /// Where the header puts this column's sort indicator; the theme's
-  /// [MzTableHeaderCellThemeData.sortIconPosition] (else the cell's end) when
-  /// null.
+  /// Placement override for this column's sort indicator in the header cell.
+  ///
+  /// When `null`, falls back to [MzTableHeaderCellThemeData.sortIconPosition]
+  /// and then [MzSortIconPosition.end].
   final MzSortIconPosition? sortIconPosition;
 
-  /// Whether `MzTable` shows a painted cell's whole text as a tooltip when
-  /// it does not fit the cell (it is ellipsized); [tooltip] wins when it
-  /// returns text. The table's `MzCellTooltips.overflow` (off by default)
-  /// when null.
+  /// Whether truncated (ellipsized) painted cell text is shown in a hover
+  /// tooltip.
+  ///
+  /// A non-null result from [tooltip] takes precedence. When `null`, inherits
+  /// [MzCellTooltips.overflow] (disabled by default).
   final bool? overflowTooltip;
 
-  /// A note (comment) on the item's cell, or null (or empty) for none.
+  /// Callback that returns a note (comment) string for a data row's cell, or
+  /// `null`/empty for none.
   ///
-  /// `MzTable` paints a small triangle in the cell's top end corner
-  /// ([MzTableCellThemeData.noteMarkerColor]) on painted cells with a note and
-  /// shows the note as the cell's tooltip on a mouse or stylus hover,
-  /// after [tooltip] (or the [overflowTooltip] text) when there is one;
-  /// touch shows no tooltip (see [tooltip]), so an app whose touch users
-  /// read notes shows them itself, for example from
-  /// `MzTableGestures.onCellTap`. Screen readers hear it after the cell's
-  /// position (`MzTableLocalizations.cellNote`). Like
-  /// every cell callback it runs per visible row, so keep it cheap (a
-  /// field or map lookup).
+  /// Painted cells with a note display a corner triangle in
+  /// [MzTableCellThemeData.noteMarkerColor] and include the note in the hover
+  /// tooltip after [tooltip] or [overflowTooltip]. Screen readers announce the
+  /// note via [MzTableLocalizations.cellNote]. Runs per visible row and should
+  /// stay O(1).
   final String? Function(int row)? noteOf;
 
-  /// Whether the column's cell of data row `row` is enabled, or null for
-  /// every cell enabled (its row's `MzRowStyle.enabled` still applies). A
-  /// disabled cell resolves its look with `WidgetState.disabled`, is never
-  /// hovered, takes no cell tap (`MzTableGestures.onCellTap`, a screen
-  /// reader's too) and tells screen readers it is disabled, as a disabled
-  /// `DataCell` would. Read as the row paints, hit tests and describes
-  /// itself, once per cell, so keep it cheap (a field or map lookup).
+  /// Predicate that returns whether the cell at a data row index is enabled.
+  ///
+  /// When `null`, every cell is enabled (subject to [MzRowStyle.enabled]).
+  /// Disabled cells resolve styling with [WidgetState.disabled], ignore hover
+  /// and [MzTableGestures.onCellTap], and report disabled semantics like a
+  /// disabled [DataCell]. Runs during paint, hit testing, and semantics
+  /// generation and should stay O(1).
   final bool Function(int row)? enabledOf;
 
-  /// What screen readers hear for the item's cell in place of its [text]
-  /// (a painted cell) or of its widget's own words ([cellBuilder]), or
-  /// null to read those. For cells whose text is a glyph or empty, such
-  /// as `MzColumnType.boolean`'s check mark, or a widget cell of icons;
-  /// it gets the table's context (a widget cell's) for localized words.
+  /// Callback that returns custom screen-reader text for a cell in place of its
+  /// painted [text] or [cellBuilder] semantics, or `null` to read those.
+  ///
+  /// Falls back to [MzColumnType.semanticsText]. Useful for glyph or icon-only
+  /// cells such as [MzColumnType.boolean].
   String? Function(BuildContext context, int row)? get semanticsText =>
       _semanticsText ?? type?.semanticsText;
   final String? Function(BuildContext context, int row)? _semanticsText;
 
-  /// Human-readable name: the default header label, and the column's name
-  /// in menus, the column chooser and exports; defaults to the id.
+  /// Human-readable column name used for the default header label, menus,
+  /// column chooser, and exports.
+  ///
+  /// When `null`, [label] falls back to `'$id'`.
   final String? title;
 
-  /// Whether the column shows [text] or a [value] (read here, where the
-  /// callbacks have their declared types).
+  /// Whether this column provides [text] or [value] callbacks.
   @internal
   bool get showsData => text != null || value != null;
 
-  /// When the column shows inside its nearest collapsible
-  /// [MzColumnGroup]s: always, only while open, or only while closed.
-  /// Ignored outside collapsible groups.
+  /// Visibility rule within the nearest collapsible [MzColumnGroup].
+  ///
+  /// Defaults to [MzColumnGroupShow.always]. Ignored outside collapsible
+  /// groups.
   final MzColumnGroupShow groupShow;
 
-  /// Merges this column's cells of adjacent rows with equal values into
-  /// one cell, painted once over the merged rows (row spanning, like a
-  /// merged spreadsheet cell). Values compare by [value], else by [text].
-  /// See [spanRowsWhen] for a custom rule.
+  /// Whether adjacent rows with equal values merge vertically into a single
+  /// spanned cell.
   ///
-  /// Runs follow the rows as shown (after sorting, filtering and
-  /// grouping); group rows and open detail rows end a run. The merged
-  /// cell is painted by each row it covers (each paints its slice), so it
-  /// works with windowed rows and costs no widgets; its text sits at the
-  /// [textAlignment] of the whole run. It fills with
-  /// [MzTableCellThemeData.rowSpanColor] over the row decorations, shows the
-  /// selection of the rows it covers, and taps, cursor and semantics stay
-  /// per row. Needs a painted cell ([text], [value] or
-  /// `MzTableStyle.painter`); cells mounted as widgets do not merge.
+  /// Compares rows by [value] (falling back to [text]); see [spanRowsWhen] for
+  /// a custom predicate. Runs follow visible display order and break at group
+  /// or open detail rows. Applies only to painted cells ([text], [value], or
+  /// [MzTableStyle.painter]), fills with [MzTableCellThemeData.rowSpanColor],
+  /// and keeps taps, cursor, and semantics per row. Defaults to `false`.
   final bool spanRows;
 
-  /// Merges this column's cells of two adjacent rows when it returns true
-  /// (`above` is the upper row); implies [spanRows].
+  /// Predicate that merges vertically adjacent rows when it returns `true`.
+  ///
+  /// Supplying a non-null predicate enables row spanning even when [spanRows]
+  /// is `false` (see [spansRows]).
   final MzRowSpanPredicate? spanRowsWhen;
 
-  /// Whether the column is hidden: it takes no room and shows no cells,
-  /// but the column panel, the column chooser and the menus still list it,
-  /// so the user can show it again (through `MzColumnHiding.onChanged`,
-  /// which the app answers by passing the column back with `hidden:
-  /// false`), as a `Checkbox` shows its `value` and reports `onChanged`.
+  /// Whether this column is hidden from layout and painting.
+  ///
+  /// Hidden columns remain listed in the column panel, column chooser, and
+  /// menus so users can restore them via [MzColumnHiding.onChanged]. Defaults
+  /// to `false`.
   final bool hidden;
 
-  /// Whether the column is minimized: it keeps its place but shows as a
-  /// narrow strip (`MzTablePinning.minimizedExtent` wide) with its title
-  /// turned on its side; a tap on the strip asks to restore it
-  /// (`MzColumnHiding.onChanged`). Its [width] is the width it comes back
-  /// to.
+  /// Whether this column is minimized to a narrow strip.
+  ///
+  /// Minimized columns occupy [MzTablePinning.minimizedExtent] pixels with a
+  /// rotated title; tapping the strip requests restoration through
+  /// [MzColumnHiding.onChanged], returning to [width]. Defaults to `false`.
   final bool minimized;
 
-  /// Your own data on the column, such as a field name or a permission
-  /// key. The table never reads it.
+  /// Opaque application-specific metadata attached to this column (such as a
+  /// field name or permission key).
+  ///
+  /// Ignored by the table.
   final Object? data;
 
-  /// The number of the first item row when this is a row-number column
-  /// ([MzColumn.rowNumber]); null for other columns.
+  /// Starting number for row-number columns created with [MzColumn.rowNumber],
+  /// or `null` for regular columns.
+  ///
+  /// Must be `null` or non-negative.
   final int? rowNumberStart;
 
-  /// Whether this column merges equal cells of adjacent rows.
+  /// Whether this column merges adjacent cells vertically (`spanRows` or
+  /// non-null [spanRowsWhen]).
   bool get spansRows => spanRows || spanRowsWhen != null;
 
-  /// [title], or the id as text: what the header paints without a
-  /// [headerBuilder]. What people see and hear elsewhere is [labelOr].
+  /// The display label painted in default headers: [title], or `'$id'` when
+  /// [title] is `null`.
   String get label => title ?? '$id';
 
-  /// The name people see and hear for this column in the menus, chips,
-  /// strips, hints and announcements: what its header shows ([label]),
-  /// else, for a header the app builds ([headerBuilder]) without a
-  /// [title], [untitled] (`MzTableLocalizations.untitledColumn`): never an
-  /// id the header does not show.
+  /// Returns the user-facing column name for menus, chips, strips, and
+  /// announcements, falling back to [untitled] when a custom [headerBuilder]
+  /// has no [title].
   @internal
   String labelOr(String untitled) =>
       title ?? (headerBuilder == null ? '$id' : untitled);
 
-  /// Display text of a value of this column (aggregates, export, and
-  /// [value]-only columns); defaults to [defaultFormat].
+  /// Callback that formats a typed value into display text for aggregates,
+  /// exports, and [value]-only columns.
+  ///
+  /// Falls back to [MzColumnType.format]; when both are `null`, the table uses
+  /// [defaultFormat].
   String Function(Object? value)? get format => _format ?? type?.format;
 
-  /// The kind of value the column shows: the defaults of its width,
-  /// alignment, text, value, format and parsing; the column's own
-  /// settings win.
+  /// Optional preset value type providing default [width], [textAlignment],
+  /// [text], [value], [format], [parse], [semanticsText], [editor], [validate],
+  /// and [filterKind].
+  ///
+  /// Explicit properties on this [MzColumn] take precedence over [type].
   final MzColumnType? type;
   final String Function(Object? value)? _format;
 
-  /// Whole numbers without decimals, other doubles with two, null as empty.
-  /// A double that rounds to zero shows no minus sign.
+  /// Formats [value] into display text using the table's default rules.
+  ///
+  /// Formats `null` as `''`, exact integer-valued doubles without decimals,
+  /// other doubles to two decimal places (suppressing `-0.00` for values
+  /// rounding to zero), and all other values via `'$value'`.
   static String defaultFormat(Object? value) => switch (value) {
     null => '',
     // -0.0 == 0, and a tiny negative double would round to "-0.00".
@@ -844,19 +918,49 @@ class MzColumn extends MzColumnNode {
   String toString() => 'MzColumn(id: $id, pin: $pin, width: $width)';
 }
 
-/// A grouped header band over one or more leaf columns (or nested
-/// groups). The header row reads the groups at each depth to render
-/// group bands; data rows ignore groups.
+/// A header group node spanning one or more child [MzColumn] or nested
+/// [MzColumnGroup] nodes.
 ///
-/// A [collapsible] group opens and closes from a toggle in its band
-/// (reported through `MzTableHeader.onFoldChanged`; [expanded] is the
-/// app's): its columns show by their
-/// [MzColumn.groupShow], so a closed group can keep a summary column and
-/// hide its detail columns. A group whose columns would all hide keeps
-/// the first one the user did not hide, so its band and toggle stay.
+/// The table header stacks group bands above the leaf header row according to
+/// [MzTableHeaderCellThemeData.bandLayout]; data rows operate on leaf columns
+/// only.
+///
+/// When [collapsible] is `true` and [MzTableHeader.onFoldChanged] is
+/// configured, the group band displays a fold toggle that emits
+/// [MzColumnFoldChange]. Leaf visibility inside the group follows
+/// [MzColumn.groupShow] and [expanded]; if collapsing would hide every leaf,
+/// the first non-hidden leaf remains visible so the group band and toggle stay
+/// reachable.
+///
+/// ```dart
+/// const MzColumnGroup(
+///   id: 'q1',
+///   label: 'Q1',
+///   collapsible: true,
+///   children: [
+///     MzColumn(
+///       id: 'jan',
+///       title: 'Jan',
+///       groupShow: MzColumnGroupShow.open,
+///     ),
+///     MzColumn(
+///       id: 'q1_total',
+///       title: 'Total',
+///       groupShow: MzColumnGroupShow.always,
+///     ),
+///   ],
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzColumn], a leaf column node.
+///  * [MzColumnGroupShow], which controls child visibility when folded.
+///  * [MzTableHeader.onFoldChanged], which receives expand/collapse requests.
 @immutable
 class MzColumnGroup extends MzColumnNode {
-  /// Creates a column group.
+  /// Creates an [MzColumnGroup] with identifier [id] and child nodes
+  /// [children].
   const MzColumnGroup({
     required this.id,
     required this.children,
@@ -866,7 +970,7 @@ class MzColumnGroup extends MzColumnNode {
     this.expanded = true,
   });
 
-  /// This group with [children] instead of its own.
+  /// Returns a copy of this [MzColumnGroup] with [children] replaced.
   MzColumnGroup withChildren(List<MzColumnNode> children) => MzColumnGroup(
     id: id,
     children: children,
@@ -876,29 +980,31 @@ class MzColumnGroup extends MzColumnNode {
     expanded: expanded,
   );
 
-  /// Whether the group opens and closes (a toggle in its band).
+  /// Whether this group can expand and collapse via a header band toggle.
+  ///
+  /// Defaults to `false`. Requires [MzTableHeader.onFoldChanged] to display the
+  /// toggle.
   final bool collapsible;
 
-  /// Whether a [collapsible] group is open: app data, as
-  /// `ExpansionTile`'s state is when the app gives `controller`. The
-  /// group's toggle asks for the other value through
-  /// `MzTableHeader.onFoldChanged` (`MzColumnFoldChange`); the table shows
-  /// this value until the app passes another.
+  /// Whether this [collapsible] group is currently expanded.
+  ///
+  /// Owned by the application and updated in response to
+  /// [MzTableHeader.onFoldChanged] (for example with
+  /// [MzColumnFoldChange.applyTo]). Defaults to `true`.
   final bool expanded;
 
-  /// Stable identifier for the group.
+  /// Unique stable identifier for this column group.
   final Object id;
 
-  /// Optional display label — typically rendered by [headerBuilder].
+  /// Optional display label painted in the group band when neither
+  /// [MzTableHeader.groupCellBuilder] nor [headerBuilder] builds a widget.
   final String? label;
 
-  /// Child nodes — leaf [MzColumn]s or nested [MzColumnGroup]s, in slot
-  /// order.
+  /// Ordered child nodes (leaf [MzColumn] or nested [MzColumnGroup] nodes).
   final List<MzColumnNode> children;
 
-  /// Builder for the group's header cell. Receives a context that's
-  /// expected to be wrapped in a sized box matching the group's
-  /// computed width (sum of leaf widths under this group).
+  /// Builder that creates a custom widget for this group's header band cell
+  /// when [MzTableHeader.groupCellBuilder] returns `null`.
   final WidgetBuilder? headerBuilder;
 
   @override
@@ -906,7 +1012,7 @@ class MzColumnGroup extends MzColumnNode {
       'MzColumnGroup(id: $id, label: $label, children: ${children.length})';
 }
 
-/// The leaf columns of [nodes], depth first, in their order.
+/// Returns all leaf [MzColumn] nodes of [nodes] in depth-first order.
 @internal
 List<MzColumn> mzLeavesOf(List<MzColumnNode> nodes) => [
   for (final node in nodes)
@@ -916,18 +1022,12 @@ List<MzColumn> mzLeavesOf(List<MzColumnNode> nodes) => [
     },
 ];
 
-/// Where column [id] sits among the [shown] leaf columns (in display
-/// order), as (before, after): its place twice while it shows. While it
-/// does not (hidden, or in a closed group) it keeps its place between its
-/// shown neighbours in the order [all] would show, its pin placing it (the
-/// app's order within each pin): the gap before shown place `after` (that
-/// of the first shown column after it, else one past the last shown one
-/// before it), with `before == after - 1`. Null when [all] has no column
-/// [id].
+/// Returns the `(before, after)` display index pair of column [id] among
+/// [shown] columns, or `null` when [all] contains no column [id].
 ///
-/// The one clamp on read of a column address: the cursor's moves, the
-/// cell ranges, their copy and their paint read a column through it, as
-/// `TextSelection` is clamped to the text where it is used.
+/// When [id] is visible, returns `(place, place)`. When [id] is hidden or
+/// collapsed, returns the gap `(after - 1, after)` between its visible
+/// neighbors in pin-grouped order.
 @internal
 (int, int)? mzColumnPlaceOf(
   Object id,
@@ -955,6 +1055,8 @@ List<MzColumn> mzLeavesOf(List<MzColumnNode> nodes) => [
   return (-1, 0);
 }
 
+/// Maps leaf [MzColumn] nodes of [nodes] through [map], preserving object
+/// identity for groups whose children did not change.
 @internal
 List<MzColumnNode> mzMapLeaves(
   List<MzColumnNode> nodes,
@@ -975,12 +1077,9 @@ List<MzColumnNode> mzMapLeaves(
     },
 ];
 
-/// [nodes] with their leaves in [order] (ids; leaves it leaves out go
-/// last, in their order): the pure helper of the `applyTo` methods of the
-/// column events that move columns. The tree's leaf order is the order the
-/// columns show: a column keeps its groups, and a group whose columns no
-/// longer stand together shows over each run of them (one node per run,
-/// with the group's id and settings). Groups without leaves stay last.
+/// Reorders the leaf columns of [nodes] to match [order] (appending any
+/// unlisted leaves in their original order) while preserving [MzColumnGroup]
+/// wrappers.
 @internal
 List<MzColumnNode> mzOrderLeaves(List<MzColumnNode> nodes, List<Object> order) {
   final paths = <Object, (MzColumn, List<MzColumnGroup>)>{};
@@ -1035,16 +1134,9 @@ List<MzColumnNode> mzOrderLeaves(List<MzColumnNode> nodes, List<Object> order) {
   return [...build(items, 0), ...empty];
 }
 
-/// What [column] shows in data row [row]: its row number, its rich text
-/// (an [InlineSpan]), its text or its formatted value (a [String]), the
-/// first it has; null when it shows none. With [formatsValue] false a
-/// value-only column shows none (it paints its value itself, `MzColumn.paint`).
-///
-/// A row number counts the data rows ([itemIndexOf], the delegate's
-/// `MzTableDelegate.itemIndexOf`; [row] without one).
-///
-/// The one reader of a cell's text, as `RichText` reads its `text`: the
-/// row paints it, and copy, fit widths and tooltips read [mzCellText].
+/// Returns the rendered content for [column] at data [row]: row number string,
+/// [InlineSpan] from [MzColumn.richText], plain [MzColumn.text], or formatted
+/// [MzColumn.value] (when [formatsValue] is `true`), or `null` if none applies.
 @internal
 Object? mzCellContent(
   MzColumn column,
@@ -1063,9 +1155,8 @@ Object? mzCellContent(
   return null;
 }
 
-/// [mzCellContent] as plain text (`InlineSpan.toPlainText`): what a copy
-/// puts on the clipboard, a fit column measures and an overflow tooltip
-/// tells.
+/// Returns [mzCellContent] flattened to plain text (calling
+/// [InlineSpan.toPlainText] for rich spans), or `null` if none applies.
 @internal
 String? mzCellText(
   MzColumn column,
@@ -1077,19 +1168,12 @@ String? mzCellText(
   _ => null,
 };
 
-/// The padding of a cell's text when its style gives none (8 a side), as
-/// the rows paint it.
+// Default horizontal text padding (8 px each side) when no cellStyle padding
+// is specified.
 const EdgeInsets _kFitTextPadding = EdgeInsets.symmetric(horizontal: 8);
 
-/// The width of a fit column (null for another), measured in layout, as
-/// `IntrinsicColumnWidth` does (rendering/table.dart): [measure]'s widest
-/// of its label and the cells of its sample, with the column's padding:
-/// the table's column measurer, below. A column's sample is the data rows
-/// [rows] names for it (`MzTableDelegate.fitRows`), else its first
-/// `MzFitColumnWidth.sampleSize` data rows, found once for all columns.
-///
-/// Each column is measured once for the function: a drag's frames solve
-/// again with the preview and measure nothing (O9).
+/// Returns a memoized [MzFitWidthOf] callback measuring [MzColumnWidth.fit]
+/// columns against [rows] via [measure].
 @internal
 double? Function(MzColumn column) mzFitWidthOf(
   MzTableDelegate rows,
@@ -1119,12 +1203,8 @@ double? Function(MzColumn column) mzFitWidthOf(
   );
 }
 
-/// The rows a fit by the user measures (a double tap on a resize handle,
-/// the column menu's auto-fit): the data rows on screen ([view], first and
-/// last), then the data rows [rows] names for the column
-/// (`MzTableDelegate.fitRows`, the app's sample of the rest). O(visible)
-/// plus the app's sample: it never walks every row, as a spreadsheet
-/// fits to the rows it has laid out.
+/// Yields data row indices for user-initiated auto-fit: currently visible rows
+/// in [view] followed by any indices returned by [MzTableDelegate.fitRows].
 @internal
 Iterable<int> mzUserFitRows(
   MzTableDelegate rows,
@@ -1143,11 +1223,8 @@ Iterable<int> _dataRows(MzTableDelegate rows, Iterable<int> named) sync* {
   }
 }
 
-/// The widest of a column's label and the cells of the data rows given,
-/// measured through the text cache (with [leadOf]'s room before a
-/// row's text). The label is measured in its style for the column's sort
-/// order ([sorting]), with room for the sort indicator when the column
-/// sorts (as in the 1.x table).
+/// Returns a measurer function computing the maximum logical-pixel width of a
+/// column's header label and sampled data row cells through [cache].
 @internal
 double Function(MzColumn column, Iterable<int> rows) mzColumnMeasurer({
   required MzTableDelegate rows,
@@ -1218,34 +1295,35 @@ double Function(MzColumn column, Iterable<int> rows) mzColumnMeasurer({
   };
 }
 
-/// That a column shows a total in group rows and the footer, and which
-/// reduction its values take. A request: the table computes nothing, it
-/// shows the values the app's data layer gives it
-/// (`MzTableGroup.aggregates`, `MzTableFooter.totals`); a reduction of the
-/// app's own is the data layer's, not the column's.
+/// Descriptor requesting that a column display an aggregate total in group
+/// rows ([MzTableGroup.aggregates]) and footer totals ([MzTableFooter.totals]).
+///
+/// The table does not compute aggregates itself; values are supplied by the
+/// application's data layer.
 @immutable
 class MzAggregate {
   const MzAggregate._(this.kind);
 
-  /// Sum of numeric values.
+  /// Aggregate representing the sum of numeric values.
   static const sum = MzAggregate._(.sum);
 
-  /// Mean of numeric values; null when there are none.
+  /// Aggregate representing the arithmetic mean of numeric values, or `null`
+  /// when empty.
   static const avg = MzAggregate._(.avg);
 
-  /// Smallest comparable value.
+  /// Aggregate representing the smallest comparable value.
   static const min = MzAggregate._(.min);
 
-  /// Largest comparable value.
+  /// Aggregate representing the largest comparable value.
   static const max = MzAggregate._(.max);
 
-  /// Number of non-null values.
+  /// Aggregate representing the count of non-null values.
   static const count = MzAggregate._(.count);
 
-  /// Which reduction.
+  /// The reduction kind represented by this aggregate.
   final MzAggregateKind kind;
 
-  /// Short name, for labels.
+  /// The short identifier name of [kind], suitable for labels.
   String get name => kind.name;
 
   @override
@@ -1255,12 +1333,12 @@ class MzAggregate {
   int get hashCode => kind.hashCode;
 }
 
-/// The reductions of [MzAggregate].
+/// Built-in reduction kinds supported by [MzAggregate].
 enum MzAggregateKind {
   /// Sum of numeric values.
   sum,
 
-  /// Mean of numeric values; null when there are none.
+  /// Arithmetic mean of numeric values, or `null` when empty.
   avg,
 
   /// Smallest comparable value.
@@ -1269,22 +1347,22 @@ enum MzAggregateKind {
   /// Largest comparable value.
   max,
 
-  /// Number of non-null values.
+  /// Count of non-null values.
   count,
 }
 
-/// The look of the leaf column whose id is [columnId]
-/// ([MzTableStyle.column]), like `TableView`'s `columnBuilder` by the
-/// column rather than its place: a look stays with its column as columns
-/// move, hide and show. Null for a plain column.
+/// Signature for a builder ([MzTableStyle.column]) that returns the
+/// [MzColumnStyle] for the leaf column identified by [columnId], or `null` for
+/// default column styling.
 typedef MzColumnStyleBuilder = MzColumnStyle? Function(Object columnId);
 
-/// How one column looks over the rows' cells and reacts to the mouse
-/// ([MzTableStyle.column]). Hovering repaints the rows without rebuilding
-/// them.
+/// Visual overlay and pointer hover callbacks applied across all rows of a
+/// single column ([MzTableStyle.column]).
+///
+/// Hover state changes repaint rows directly without rebuilding them.
 @immutable
 class MzColumnStyle with Diagnosticable {
-  /// Creates a column style.
+  /// Creates an [MzColumnStyle].
   const MzColumnStyle({
     this.decoration,
     this.highlighted = false,
@@ -1292,22 +1370,25 @@ class MzColumnStyle with Diagnosticable {
     this.onExit,
   });
 
-  /// Painted over the column's cells in every row: resolved with no state,
-  /// and with [WidgetState.hovered] while the mouse is over one of the
-  /// column's cells (a crosshair, with the row's hover). Null states paint
-  /// nothing, unless [highlighted].
+  /// State-aware [MzRowDecoration] painted over this column's cells in every
+  /// row.
+  ///
+  /// Resolved with an empty state set at rest, and with [WidgetState.hovered]
+  /// while a pointer hovers over any cell in the column. When a state resolves
+  /// to `null`, paints nothing unless [highlighted] is `true`.
   final WidgetStateProperty<MzRowDecoration?>? decoration;
 
-  /// Whether the column shows as highlighted: [decoration], or the theme's
-  /// highlighted column look
-  /// (`MzTableCellThemeData.highlightedColumnDecoration`)
-  /// where it resolves to null.
+  /// Whether this column renders with highlighted styling.
+  ///
+  /// Uses [decoration] when it resolves to a non-null decoration, or falls back
+  /// to [MzTableCellThemeData.highlightedColumnDecoration]. Defaults to
+  /// `false`.
   final bool highlighted;
 
-  /// Called when a mouse enters the column's cells.
+  /// Callback called when a mouse pointer enters any cell in this column.
   final PointerEnterEventListener? onEnter;
 
-  /// Called when a mouse leaves the column's cells.
+  /// Callback called when a mouse pointer exits this column's cells.
   final PointerExitEventListener? onExit;
 
   @override

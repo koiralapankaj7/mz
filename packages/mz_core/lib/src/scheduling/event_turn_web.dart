@@ -41,10 +41,13 @@ _MessageChannel? _ensureChannel() {
   return _channel;
 }
 
-/// Uses posted messages to yield without nested browser timer clamping.
+/// Schedules [callback] on a future browser event-loop turn using
+/// `MessageChannel` to avoid nested timer clamping, returning an idempotent
+/// cancellation callback.
 ///
 /// Falls back to a zero-duration [Timer] when `MessageChannel` is unavailable.
-/// Cancellation removes callback ownership before its posted message arrives.
+/// Calling the returned canceller removes callback ownership before the posted
+/// message arrives.
 void Function() scheduleEventTurn(void Function() callback) {
   final channel = _ensureChannel();
   if (channel == null) {

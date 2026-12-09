@@ -68,7 +68,7 @@ enum MzTableScopeAspect {
 /// aspect.
 @internal
 class MzTableScope extends InheritedModel<MzTableScopeAspect> {
-  /// The scope of one table's rows.
+  /// Creates an [MzTableScope] representing the scope of one table's rows.
   const MzTableScope({
     required this.plan,
     required this.columns,
@@ -154,8 +154,8 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
   /// Whether reduced motion suppresses animated saving indicators.
   final bool savingReducedMotion;
 
-  /// Invoked when a visible row lays out a saving cell while the shared saving
-  /// ticker is idle.
+  /// Callback that runs when a visible row lays out a saving cell while the
+  /// shared saving ticker is idle.
   final VoidCallback? onSavingCellSeen;
 
   /// Guard preventing redundant `markNeedsPaint` on synchronous `repeat()`.
@@ -169,11 +169,11 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
   /// and tooltips with them.
   final MzCellTooltips? tooltips;
 
-  /// The table's settings, which the rows' pointer input reads when the
-  /// user acts (`MzRowGestureBuilder`), as
-  /// `TextSelectionGestureDetectorBuilder` reads `EditableText`'s widget
-  /// as the user acts; null outside a table. Not compared: no row builds
-  /// for new settings through the scope.
+  /// The table's settings, which the rows' pointer input reads when the user
+  /// acts (`MzRowGestureBuilder`), as `TextSelectionGestureDetectorBuilder`
+  /// reads `EditableText`'s widget as the user acts; null outside a table.
+  ///
+  /// Not compared: no row builds for new settings through the scope.
   final MzSliverTable? table;
 
   /// The table's cursor, range and draft ([table]'s controller or the
@@ -207,8 +207,8 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
   /// in O(1).
   final (int, int)? activeGuideSpan;
 
-  /// Invoked when a visible row matches `alwaysGlowWhen` while the shared
-  /// glow animation is paused.
+  /// Callback that runs when a visible row matches `alwaysGlowWhen` while the
+  /// shared glow animation is paused.
   final VoidCallback? onConditionalGuideGlow;
 
   /// Whether `_guideGlow` is currently starting from within a row paint pass
@@ -237,8 +237,10 @@ class MzTableScope extends InheritedModel<MzTableScopeAspect> {
 
   /// [child] under a copy of the scope around [context], for a row built
   /// outside the table (a dragged row's copy in the overlay), as
-  /// `InheritedTheme.capture` carries themes there; [child] alone outside
-  /// a table. Adds no dependency.
+  /// `InheritedTheme.capture` carries themes there; [child] alone outside a
+  /// table.
+  ///
+  /// Adds no dependency.
   static Widget capture(BuildContext context, Widget child) {
     final s = context.getInheritedWidgetOfExactType<MzTableScope>();
     if (s == null) return child;

@@ -19,13 +19,13 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 /// so an update reads no cell.
 @internal
 final class MzRowSemantics {
-  /// The semantics of [row].
+  /// Creates an [MzRowSemantics] representing the semantics of [row].
   MzRowSemantics(this.row);
 
   /// The row whose nodes these are.
   final RenderMzTableRow row;
 
-  /// The checkbox node's tap: the child manager's, read as it comes.
+  // The checkbox node's tap: the child manager's, read as it comes.
   void _checkboxTapped() => row.childManager?.onCheckboxTap?.call();
 
   /// Describes the row's own node in [config]
@@ -342,8 +342,8 @@ final class MzRowSemantics {
     node.updateWith(config: config, childrenInInversePaintOrder: nodes);
   }
 
-  /// The logical span of [cell] at the current offsets, unclipped by its
-  /// region: where it would paint.
+  // The logical span of [cell] at the current offsets, unclipped by its
+  // region: where it would paint.
   (double, double)? _naturalSpanOf(MzColumnSolution solution, MzRowCell cell) {
     final id = cell.column.id;
     final first =
@@ -360,9 +360,9 @@ final class MzRowSemantics {
     return (first.$1, first.$1 + cell.width);
   }
 
-  /// The part of [natural], [cell]'s span, that shows: inside its region,
-  /// and for a body cell not under the scrolled-past cells stuck at the
-  /// body's edges; null when none of it does.
+  // The part of [natural], [cell]'s span, that shows: inside its region,
+  // and for a body cell not under the scrolled-past cells stuck at the
+  // body's edges; null when none of it does.
   (double, double)? _shownPartOf(
     MzColumnSolution s,
     MzRowCell cell,
@@ -398,12 +398,12 @@ final class MzRowSemantics {
   /// tests, as `RenderParagraph` keeps its span nodes.
   int get cellNodeCount => _cellNodes.length;
 
-  /// The checkbox column's checkbox node, kept across updates as
-  /// [_cellNodes] are.
+  // The checkbox column's checkbox node, kept across updates as
+  // [_cellNodes] are.
   SemanticsNode? _checkboxNode;
 
-  /// The first text the row laid out, other than the checkbox column's
-  /// (what a row's checkbox is named after).
+  // The first text the row laid out, other than the checkbox column's
+  // (what a row's checkbox is named after).
   String? get _firstText {
     for (final cell in row.windowCells) {
       if (cell.column.id == row.checkboxColumn) continue;

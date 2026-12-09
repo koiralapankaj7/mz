@@ -1,3 +1,6 @@
+/// @docImport 'package:mz_lints/src/fixes/controller_listen_fix.dart';
+library;
+
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
@@ -8,11 +11,11 @@ import 'package:analyzer/error/error.dart';
 import 'package:mz_lints/src/utils/ignore_info.dart';
 
 /// A lint rule that warns when `Controller.ofType` or `Controller.maybeOfType`
-/// is called from a callback without setting `listen: false`.
+/// is called inside a callback without `listen: false`.
 ///
-/// When accessing a controller from callbacks (onPressed, onTap, onChanged,
-/// etc.), `listen` should be set to `false` to avoid unnecessary widget
-/// rebuilds.
+/// Accessing a controller from event callbacks (`onPressed`, `onTap`,
+/// `onChanged`, and similar non-widget-returning functions) without
+/// `listen: false` registers unnecessary inherited-widget rebuild dependencies.
 ///
 /// **BAD:**
 /// ```dart
@@ -35,8 +38,12 @@ import 'package:mz_lints/src/utils/ignore_info.dart';
 ///   child: const Text('Submit'),
 /// )
 /// ```
+///
+/// See also:
+///
+/// * [AddListenFalse], which adds `listen: false` to resolve this diagnostic.
 class ControllerListenInCallback extends AnalysisRule {
-  /// The diagnostic code for this rule.
+  /// The diagnostic code reported by this rule.
   static const LintCode code = LintCode(
     'controller_listen_in_callback',
     "Use 'listen: false' when accessing Controller from a callback.",
@@ -45,7 +52,7 @@ class ControllerListenInCallback extends AnalysisRule {
     severity: DiagnosticSeverity.WARNING,
   );
 
-  /// Creates a new instance of [ControllerListenInCallback].
+  /// Creates a [ControllerListenInCallback] analysis rule.
   ControllerListenInCallback()
     : super(
         name: 'controller_listen_in_callback',
@@ -101,7 +108,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     rule.reportAtNode(node.methodName);
   }
 
-  /// Returns true if the method invocation has `listen: false` argument.
+  // Returns true if the method call has a `listen: false` argument.
   bool _hasListenFalse(MethodInvocation node) {
     for (final arg in node.argumentList.arguments) {
       if (arg is NamedExpression &&
@@ -116,12 +123,11 @@ class _Visitor extends SimpleAstVisitor<void> {
     return false;
   }
 
-  /// Returns true if the node is inside a callback context.
-  ///
-  /// A function is considered a callback if it does NOT return `Widget` or
-  /// `List<Widget>`. This is a simple and robust heuristic - build methods
-  /// return widgets, callbacks (onPressed, onTap, etc.) return void or
-  /// other non-widget types.
+  // Returns true if node is inside a callback context.
+  //
+  // A function is considered a callback if it does not return Widget or
+  // List<Widget>: build methods return widgets, whereas callbacks (onPressed,
+  // onTap, etc.) return void or other non-widget types.
   bool _isInsideCallback(AstNode node) {
     AstNode? current = node.parent;
 
@@ -159,7 +165,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     return false;
   }
 
-  /// Gets the return type annotation from a FunctionExpression if available.
+  // Returns the return type annotation from a FunctionExpression if available.
   TypeAnnotation? _getFunctionExpressionReturnType(FunctionExpression expr) {
     // FunctionExpression doesn't directly have a return type,
     // but its parent might give us context
@@ -180,7 +186,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     return null;
   }
 
-  /// Returns true if the type annotation represents `Widget` or `List<Widget>`.
+  // Returns true if the type annotation represents Widget or List<Widget>.
   bool _isWidgetType(TypeAnnotation? type) {
     if (type == null) return false;
 

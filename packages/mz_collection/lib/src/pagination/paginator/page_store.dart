@@ -2,25 +2,26 @@ part of '../../../pagination.dart';
 
 /// A growable, listenable store of paginated items.
 ///
-/// Owned by a [Paginator]: each successful [Paginator.onComplete]
-/// appends (or prepends, for leading-edge fetches) the response's
-/// items into this store and notifies listeners. UI bound to the
-/// store via [addListener] rebuilds when the contents
-/// change.
-///
-/// {@tool snippet}
-/// Read items in order with the standard [Iterable] API:
+/// Owned by a [Paginator]: each successful [Paginator.onComplete] appends (or
+/// prepends, for leading-edge fetches) the response's items into this store
+/// and notifies listeners. Listeners registered via [addListener] are notified
+/// whenever the stored items change.
 ///
 /// ```dart
-/// final store = PageStore<User>()
+/// final store = PageStore<String>()
 ///   ..addResponse(
-///     PageResponse(items: [user1, user2], nextToken: const EndToken()),
+///     const PageResponse(items: ['a', 'b'], nextToken: EndToken()),
 ///   );
-/// for (final user in store.items) {
-///   print(user.name);
+/// for (final item in store.items) {
+///   print(item);
 /// }
 /// ```
-/// {@end-tool}
+///
+/// See also:
+///
+/// * [Paginator], which manages loading state and writes pages into a
+///   [PageStore].
+/// * [PageResponse], which supplies items to [addResponse].
 class PageStore<T> with ChangeListenable {
   final _items = <T>[];
   late final Iterable<T> _view = UnmodifiableListView(_items);
@@ -40,16 +41,15 @@ class PageStore<T> with ChangeListenable {
 
   /// Adds [response]'s items to the store.
   ///
-  /// By default the items are appended to the end. Pass `prepend:
-  /// true` (used internally for [PaginationEdge.leading] responses)
-  /// to insert at the start instead.
+  /// [prepend] defaults to `false` (appending to the end); when `true` (used
+  /// for [PaginationEdge.leading] responses), items are inserted at the start
+  /// instead.
   ///
-  /// Pass `isDirty: false` to suppress the change notification — the
-  /// items are still added, but listeners aren't called. Used during
-  /// bulk seeding when the caller will notify once at the end.
+  /// [isDirty] defaults to `true`. When `false`, items are still added without
+  /// notifying listeners, allowing bulk seeding followed by a single
+  /// [notifyListeners] call.
   ///
-  /// [key] is reserved for future per-key storage and has no effect
-  /// today.
+  /// [key] is reserved for future per-key storage and currently has no effect.
   void addResponse(
     PageResponse<T> response, {
     bool prepend = false,
@@ -67,9 +67,9 @@ class PageStore<T> with ChangeListenable {
 
   /// Removes all items from the store.
   ///
-  /// Pass `isDirty: false` to suppress the change notification (e.g.,
-  /// when the caller will follow up with [addResponse] in the same
-  /// turn and only wants listeners to fire after the full transition).
+  /// [isDirty] defaults to `true`. When `false`, listeners are not notified
+  /// immediately (for example, when followed by [addResponse] in the same
+  /// turn).
   @mustCallSuper
   void clear({bool isDirty = true}) {
     if (isDisposed) return;
@@ -77,10 +77,12 @@ class PageStore<T> with ChangeListenable {
     if (isDirty) notifyListeners();
   }
 
-  /// Releases direct entities without notifying retired listeners.
+  /// Permanently closes this store via [close] and releases stored items
+  /// without notifying listeners.
   ///
-  /// Closed stores remain readable as empty; late responses cannot repopulate
-  /// them. A paginator only closes a store it created itself.
+  /// Idempotent when called more than once; disposed stores remain readable as
+  /// empty and ignore subsequent [addResponse] or [clear] calls. A [Paginator]
+  /// disposes only a store it created itself.
   @override
   void dispose() {
     if (_disposed) return;
@@ -90,7 +92,7 @@ class PageStore<T> with ChangeListenable {
     close();
   }
 
-  /// Total number of items currently in the store.
+  /// The number of items currently stored.
   int get itemCount => _items.length;
 
   /// Whether the store contains no items.
@@ -99,8 +101,10 @@ class PageStore<T> with ChangeListenable {
   /// Whether the store contains at least one item.
   bool get isNotEmpty => !isEmpty;
 
-  /// Read-only [Iterable] view of the items in insertion order
-  /// (with [addResponse] prepends honoured). The view reflects later changes.
-  /// Copy with `toList()` when iteration must survive mutations across awaits.
+  /// A read-only [Iterable] view of the stored items in insertion order
+  /// (honoring [addResponse] prepends).
+  ///
+  /// The returned view reflects subsequent mutations. Callers iterating across
+  /// asynchronous gaps should copy it with `toList()`.
   Iterable<T> get items => _view;
 }

@@ -1,5 +1,8 @@
 /// @docImport 'package:mz_table/src/columns/mz_column.dart';
+/// @docImport 'package:mz_table/src/navigation/mz_cell_cursor.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_app_row.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 /// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
 library;
 
@@ -20,60 +23,69 @@ import 'package:mz_table/src/rows/mz_table_delegate.dart';
 // do.
 // ============================================================================
 
-/// Where a vertically merged cell (`MzColumn.spanRows`,
-/// `MzColumn.spanRowsWhen`, or `MzMergedCells.mergesDown`) places its content
-/// within the merged span.
+/// Vertical alignment of content inside a vertically merged cell span.
+///
+/// Used by [MzColumn.spanRows], [MzColumn.spanRowsWhen], and
+/// [MzMergedCells.mergesDown] to position content across merged rows.
 enum MzRowSpanAlignment {
-  /// Pins the content at the top of the visible portion of the merged span as
-  /// the table scrolls through a tall run, riding out smoothly with the last
-  /// row.
+  /// Pins content near the top of the visible portion of the merged span as
+  /// the table scrolls, moving out smoothly with the final row of the span.
   sticky,
 
-  /// Centers the content vertically across the visible merged span height,
-  /// spanning across inner row seams without clipping to a single row.
+  /// Centers content vertically across the visible merged span height,
+  /// spanning inner row seams without clipping to a single row.
   center,
 
-  /// Anchors the content in the first row of the merged span only.
+  /// Anchors content strictly within the first row of the merged span.
   top,
 }
 
-/// The merged cells of an [MzSliverTable] or `MzTable`.
+/// Configuration for horizontal and vertical cell merging in an [MzTable] or
+/// [MzSliverTable].
+///
+/// Horizontal spans ([columnSpan]) combine adjacent columns within the same
+/// pinning region; vertical merges ([mergesDown]) collapse consecutive rows
+/// into a shared visual cell. Columns that configure [MzColumn.spanRows] or
+/// [MzColumn.spanRowsWhen] merge vertically on their own even without an
+/// [MzMergedCells] instance.
 ///
 /// ```dart
-/// mergedCells: MzMergedCells(
-///   // A note row spans every column from 'notes' on.
-///   columnSpan: (index, column) =>
-///       column.id == 'notes' && rows[index].isNote ? 4 : 1,
-///   // The region shows once per run of equal regions.
-///   mergesDown: (index, column) =>
-///       column.id == 'region' && index > 0 &&
-///       rows[index].region == rows[index - 1].region,
+/// MzMergedCells(
+///   columnSpan: (index, column) => column.id == 'notes' && index == 0 ? 4 : 1,
+///   mergesDown: (index, column) => column.id == 'region' && index > 0,
 /// )
 /// ```
 ///
-/// A column that spans rows ([MzColumn.spanRows], [MzColumn.spanRowsWhen])
-/// merges by its own rule without these settings.
+/// See also:
+///
+///  * [MzRowSpanAlignment], which controls vertical content placement inside a
+///    merged span.
+///  * [MzColumn.spanRows] and [MzColumn.spanRowsWhen], per-column vertical
+///    merging rules.
+///  * [MzTable.mergedCells], where this configuration is attached.
 @immutable
 class MzMergedCells with Diagnosticable {
-  /// Merged cells; both callbacks are optional.
+  /// Creates an [MzMergedCells] configuration with optional [columnSpan] and
+  /// [mergesDown] callbacks.
   const MzMergedCells({this.columnSpan, this.mergesDown});
 
-  /// How many shown columns the cell of `column` in the data row at
-  /// `index` spans, counting itself; 1 for a plain cell. A span ends where
-  /// the columns' region (their [MzColumn.pin]) changes. The cells it
-  /// covers are not painted, the keys pass over them, a tap on them is
-  /// the spanning cell's and screen readers hear one cell.
+  /// Callback returning how many visible columns the cell at `(index, column)`
+  /// spans horizontally, including itself.
+  ///
+  /// Returning `1` (or less) produces a standard single-column cell. A span
+  /// stops automatically at pinning-region boundaries ([MzColumn.pin]).
+  /// Covered cells are not painted, keyboard navigation skips over them, taps
+  /// route to the spanning cell, and semantics expose a single cell.
   final int Function(int index, MzColumn column)? columnSpan;
 
-  /// Whether the cell of `column` in the data row at `index` continues
-  /// the cell above it: it paints no text, so the run shows its value once,
-  /// in its first row, and the row lines between the run's cells are
-  /// covered; the cells fill with [MzTableCellThemeData.rowSpanColor].
-  /// Taps, the cursor and screen readers stay per row.
+  /// Predicate determining whether the cell at `(index, column)` merges
+  /// vertically with the row immediately above it.
   ///
-  /// Null: a column that spans rows ([MzColumn.spanRows],
-  /// [MzColumn.spanRowsWhen]) continues the cell above when the two rows
-  /// join by its rule.
+  /// Merged continuation cells omit repeated text and interior horizontal row
+  /// dividers, filling with [MzTableCellThemeData.rowSpanColor], while taps,
+  /// keyboard focus, and semantics remain per row. When `null`, columns with
+  /// [MzColumn.spanRows] or [MzColumn.spanRowsWhen] still merge using their
+  /// column-level rules.
   final bool Function(int index, MzColumn column)? mergesDown;
 
   @override
@@ -94,18 +106,20 @@ class MzMergedCells with Diagnosticable {
   }
 }
 
-/// The merged-cell geometry of a table's rows: where each cell starts and
-/// ends across the shown [leaves] (display order within a region), and
-/// whether a cell continues the one above. A pure value of the table's
-/// settings and rows, as `MzCellGrid` is of its keys: the rows read it as
-/// they lay out and paint, the table as it hit-tests a tap, the keys as
-/// they move. Its answers read the app's rows as they are now, so a row
-/// compares them with the ones it laid out with (contract A6, as
+/// The merged-cell geometry of a table's rows: where each cell starts and ends
+/// across the shown [leaves] (display order within a region), and whether a
+/// cell continues the one above.
+///
+/// A pure value of the table's settings and rows, as `MzCellGrid` is of its
+/// keys: the rows read it as they lay out and paint, the table as it hit-tests
+/// a tap, the keys as they move. Its answers read the app's rows as they are
+/// now, so a row compares them with the ones it laid out with (contract A6, as
 /// `TableView` reads `rowMergeSpan` in every layout).
 @internal
 @immutable
 class MzCellGeometry {
-  /// The geometry of [merged] over [delegate]'s rows in [leaves].
+  /// Creates an [MzCellGeometry] representing the geometry of [merged] over
+  /// [delegate]'s rows in [leaves].
   const MzCellGeometry(
     this.merged,
     this.delegate,
@@ -224,10 +238,12 @@ class MzCellGeometry {
         delegate.rowCount - _leadRows,
       );
 
-  /// Whether the cell of [column] in the data row at [row] continues the
-  /// one above it ([MzMergedCells.mergesDown], else the column's rule:
+  /// Returns whether the cell of [column] in the data row at [row] continues
+  /// the one above it ([MzMergedCells.mergesDown], else the column's rule:
   /// [MzColumn.spanRowsWhen], else equal [MzColumn.value]s, else equal
-  /// [MzColumn.text]s). Group, special, and pinned row boundaries end a run.
+  /// [MzColumn.text]s).
+  ///
+  /// Group, special, and pinned row boundaries end a run.
   bool mergesUp(int row, MzColumn column) {
     if (row <= 0 || row >= delegate.rowCount) return false;
     // Never merge a scrolling body row with an adjacent pinned leading or
@@ -262,15 +278,11 @@ class MzCellGeometry {
     return false;
   }
 
-  /// Which of [merged]'s functions are set.
+  // Which of [merged]'s callbacks are set.
   (bool, bool)? get _settings => merged == null
       ? null
       : (merged!.columnSpan != null, merged!.mergesDown != null);
 
-  /// Equal for the same leaves and functions set: the shape a row's cells
-  /// take. What the functions answer is no part of it: a row compares
-  /// those answers with the ones it laid out with as it reads its cells
-  /// (`RenderMzTableRow.readCells`, contract A6).
   @override
   bool operator ==(Object other) =>
       other is MzCellGeometry &&
@@ -308,11 +320,12 @@ MzColumnPin _regionOfPin(MzColumnPin pin) => switch (pin) {
   _ => pin,
 };
 
-/// For each of [leaves], the place of the first leaf of the cell over it
-/// when each cell spans [span] shown columns (counting itself; a span ends
-/// where the columns' region changes); null when no cell spans. One rule
-/// for a data row's merged cells ([MzCellGeometry.startsOf]) and an app
-/// row's (`MzTableRow.cells` `columnSpan`).
+/// For each of [leaves], the place of the first leaf of the cell over it when
+/// each cell spans [span] shown columns (counting itself; a span ends where the
+/// columns' region changes); null when no cell spans.
+///
+/// One rule for a data row's merged cells ([MzCellGeometry.startsOf]) and an
+/// app row's (`MzTableRow.cells` `columnSpan`).
 @internal
 List<int>? mzSpanStarts(
   List<MzColumn> leaves,
@@ -340,31 +353,40 @@ List<int>? mzSpanStarts(
   return spans ? starts : null;
 }
 
-/// Where a cell is in an `MzTable`: its [row] index into the table's
-/// delegate, its [column] id and the row's key.
+/// The logical address of a cell in an [MzTable] or [MzSliverTable].
 ///
-/// Follows `ChildVicinity` (widgets/two_dimensional_viewport.dart), the
-/// value a two-dimensional delegate builds a child for, but names the
-/// column by its id ([MzColumn.id]), which stays put when columns move,
-/// pin or hide.
+/// Identifies a cell by its delegate [row] index, column identifier ([column]),
+/// and optional stable [rowKey]. Naming columns by [MzColumn.id] keeps cell
+/// addresses stable across column reordering, pinning, and hiding.
 ///
-/// A column's [MzColumn.cellBuilder] gets one for each cell it builds.
+/// Passed to [MzColumn.cellBuilder], cell editor builders, and context menu
+/// details.
+///
+/// See also:
+///
+///  * [MzColumn.cellBuilder], which receives an [MzTableVicinity] for each
+///    built widget cell.
+///  * [MzCellPosition], which tracks keyboard focus cursor coordinates.
 @immutable
 class MzTableVicinity {
-  /// The cell of [column] in row [row], whose key is [rowKey].
+  /// Creates an [MzTableVicinity] for [column] in [row] with optional [rowKey].
+  ///
+  /// [row] must be greater than or equal to `-1` (`-1` identifies the header
+  /// row).
   const MzTableVicinity({required this.row, required this.column, this.rowKey})
     : assert(row >= -1, 'row must be >= -1');
 
-  /// The row's index into the table's delegate; -1 for the header row's
-  /// cell, as `MzCellPosition.header` (the table's hover holds the header
-  /// cell under the mouse so; data cells' callbacks never get it).
+  /// The row index in the table's [MzTableDelegate], or `-1` for the header
+  /// row (matching [MzCellPosition.header]).
+  ///
+  /// Data-cell callbacks only receive non-negative row indices.
   final int row;
 
-  /// The column's id ([MzColumn.id]).
+  /// The identifier of the cell's column ([MzColumn.id]).
   final Object column;
 
-  /// The row's key (`MzTableDelegate.rowKey`), or null when the delegate
-  /// gives none.
+  /// The stable key of the row from [MzTableDelegate.rowKey], or `null` when
+  /// the delegate does not provide row keys.
   final Object? rowKey;
 
   @override

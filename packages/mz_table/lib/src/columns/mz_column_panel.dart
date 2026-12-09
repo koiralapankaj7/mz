@@ -1,3 +1,8 @@
+/// @docImport 'package:mz_table/material.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
@@ -19,43 +24,68 @@ import 'package:mz_table/src/theme/mz_table_slots.dart';
 // reported to the callbacks of the settings it is given, the table's; the
 // app's columns change it.
 
-/// Builds the contents of a columns tool panel from [details].
+/// Signature for a builder that constructs the UI of an [MzColumnPanel] from
+/// [details].
 typedef MzColumnPanelBuilder = Widget Function(
   BuildContext context,
   MzColumnPanelDetails details,
 );
 
-/// Shows a side sheet built by [MzSideSheetDetails.builder]
-/// (`MzTableSlots.showSideSheet`); completes when it closes.
+/// Signature for a slot function ([MzTableSlots.showSideSheet]) that presents
+/// a side sheet described by [details] and completes when the sheet closes.
 typedef MzShowSideSheet = Future<void> Function(
   BuildContext context,
   MzSideSheetDetails details,
 );
 
-/// What a side sheet shows ([MzShowSideSheet]): its title, for semantics
-/// and its barrier, and its contents, given the sheet's close callback.
+/// Configuration passed to an [MzShowSideSheet] slot describing the side
+/// sheet's localized [title] and content [builder].
 @immutable
 class MzSideSheetDetails {
-  /// A sheet titled [title] showing what [builder] builds.
+  /// Creates an [MzSideSheetDetails] with the given [title] and [builder].
   const MzSideSheetDetails({required this.title, required this.builder});
 
-  /// Localized title, for semantics and the sheet's barrier label.
+  /// The localized title used for semantics and the sheet's modal barrier
+  /// label.
   final String title;
 
-  /// Builds the sheet's contents; given a close callback.
+  /// Builder that creates the sheet's content widget, receiving a `close`
+  /// callback to dismiss the sheet.
   final Widget Function(BuildContext context, VoidCallback close) builder;
 }
 
-/// Opens a columns tool panel ([MzColumnPanel]) in a side sheet, as
-/// `showDialog` opens a dialog; completes when it closes. [builder] makes
-/// the panel, given the sheet's close callback (for
-/// [MzColumnPanel.onClose]): build it from the app's columns and settings,
-/// under a `ListenableBuilder` of the app's data, so the open sheet shows
-/// the changes it reports once the app applies them, as a dialog's
-/// content follows its model. The sheet is the `MzTableSlots.showSideSheet`
-/// in scope at [context] (none without one; `MzMaterialTableTheme` gives
-/// Material's), and the panel's look the `MzTableSlots.columnPanelBuilder`,
-/// which the sheet carries.
+/// Displays an [MzColumnPanel] inside a side sheet using the ambient
+/// [MzTableSlots.showSideSheet] slot.
+///
+/// Returns a [Future] that completes when the sheet is dismissed. If no
+/// [MzTableSlots.showSideSheet] slot is present in [context] (for example when
+/// no [MzMaterialTableTheme] or custom [MzTableSlots] is in scope), this
+/// returns an already-completed future without presenting a sheet.
+///
+/// The [builder] callback receives the sheet's `close` callback (suitable for
+/// [MzColumnPanel.onClose]). Building the panel inside a [ListenableBuilder]
+/// or stateful wrapper lets the open sheet reflect updated column state as
+/// changes are applied.
+///
+/// ```dart
+/// await showMzColumnPanel(
+///   context: context,
+///   builder: (context, close) => MzColumnPanel(
+///     columns: columns,
+///     hiding: columnHiding,
+///     pinning: pinning,
+///     reordering: columnReordering,
+///     onClose: close,
+///   ),
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzColumnPanel], the widget typically returned by [builder].
+///  * [MzTableSlots.showSideSheet], the slot called to present the sheet.
+///  * [MzTableSlots.columnPanelBuilder], the default builder for the panel's
+///    body.
 Future<void> showMzColumnPanel({
   required BuildContext context,
   required Widget Function(BuildContext context, VoidCallback close) builder,
@@ -71,12 +101,18 @@ Future<void> showMzColumnPanel({
   );
 }
 
-/// What a columns tool panel shows and changes ([MzColumnPanel.builder]).
-/// A snapshot: the panel is rebuilt with new details whenever the columns
-/// or the grouping change.
+/// Snapshot of column state and action callbacks provided to an
+/// [MzColumnPanelBuilder].
+///
+/// Rebuilt whenever the panel's columns or feature configurations change.
+///
+/// See also:
+///
+///  * [MzColumnPanel], which constructs these details from its configuration.
+///  * [MzColumnPanelBuilder], which consumes these details.
 @immutable
 class MzColumnPanelDetails {
-  /// Creates columns panel details.
+  /// Creates an [MzColumnPanelDetails] snapshot.
   const MzColumnPanelDetails({
     required this.title,
     required this.columns,
@@ -92,67 +128,112 @@ class MzColumnPanelDetails {
     this.onClose,
   });
 
-  /// Localized title ([MzTableLocalizations.columns]).
+  /// The localized panel title from [MzTableLocalizations.columns].
   final String title;
 
-  /// Every leaf column, hidden ones included, in display order.
+  /// The unmodifiable list of all leaf columns in declaration order, including
+  /// hidden columns.
   final List<MzColumn> columns;
 
-  /// Whether the column with an id is shown (not `MzColumn.hidden`).
+  /// Predicate that returns whether the column with the given id is visible
+  /// (not [MzColumn.hidden]).
   final bool Function(Object id) isVisible;
 
-  /// Shows or hides the column with an id; null when the table reports
-  /// no hiding (`MzColumnHiding.onChanged`), and the panel shows no
-  /// visibility toggles.
+  /// Callback that requests showing or hiding the column with the given id.
+  ///
+  /// When `null`, [MzColumnHiding.onChanged] is not configured and the panel
+  /// omits visibility toggles.
   final void Function(Object id, {required bool visible})? setVisible;
 
-  /// The pin of the column with an id.
+  /// Function that returns the resolved [MzColumnPin] of the column with the
+  /// given id.
   final MzColumnPin Function(Object id) pinOf;
 
-  /// Pins the column with an id: [MzColumnPin.leading],
-  /// [MzColumnPin.trailing] or [MzColumnPin.none]; null when the table
-  /// reports no pins (`MzTablePinning.onPinChanged`), and the panel shows
-  /// no pin choice.
+  /// Callback that requests changing the [MzColumnPin] of the column with the
+  /// given id.
+  ///
+  /// When `null`, [MzTablePinning.onPinChanged] is not configured and the panel
+  /// omits pin controls.
   final void Function(Object id, MzColumnPin pin)? setPin;
 
-  /// Whether the column with an id can move (`MzColumn.actions`).
+  /// Predicate that returns whether the column with the given id can be
+  /// reordered.
   final bool Function(Object id) canMove;
 
-  /// Moves the column with an id to an index of [columns]: reported to
-  /// `MzColumnReordering.onReorder` (nothing without it).
+  /// Callback that moves the column with the given id to `toIndex` in
+  /// [columns], reporting through [MzColumnReordering.onReorder].
+  ///
+  /// Does nothing when column reordering is not configured or the column does
+  /// not permit [MzColumnAction.reorder].
   final void Function(Object id, int toIndex) move;
 
-  /// Whether rows can be grouped by the column with an id.
+  /// Predicate that returns whether rows can be grouped by the column with the
+  /// given id.
   final bool Function(Object id) canGroup;
 
-  /// Whether rows are grouped by the column with an id.
+  /// Predicate that returns whether rows are currently grouped by the column
+  /// with the given id.
   final bool Function(Object id) isGrouped;
 
-  /// Groups (appended last) or ungroups rows by the column with an id:
-  /// reported to `MzTableGrouping.onGroupingChanged` (nothing without
-  /// it).
+  /// Callback that appends or removes the column with the given id from row
+  /// grouping, reporting through [MzTableGrouping.onGroupingChanged].
+  ///
+  /// Does nothing when grouping changes are not configured or the column
+  /// cannot be grouped.
   final void Function(Object id, {required bool grouped}) setGrouped;
 
-  /// Closes the sheet the panel is shown in; null when embedded.
+  /// Callback that closes the enclosing side sheet, or `null` when the panel is
+  /// embedded inline.
   final VoidCallback? onClose;
 }
 
-/// The columns tool panel of a table: every column in display order
-/// with a visibility toggle, a move, a pin choice (start, end, none) and a
-/// group-by toggle, as [builder] lays them out from the
-/// [MzColumnPanelDetails]. Embed it in a side bar next to the table.
+/// A controlled tool panel for managing a table's column visibility, order,
+/// pinning, and row grouping in one place.
 ///
-/// A controlled widget, as a `Checkbox` with `value` and `onChanged`, or a
-/// `ReorderableListView` with `onReorder`: it shows the app's [columns]
-/// (the list the table gets, `MzSliverTable.columns`) and reports each
-/// change the user asks for through the settings the table gets, with the
-/// events the table's own header reports: [hiding]'s `onChanged`,
-/// [pinning]'s `onPinChanged`, [reordering]'s `onReorder` and
-/// [grouping]'s `onGroupingChanged`. A control is offered only where its
-/// callback is set. The app applies the change and builds the panel and
-/// the table with the new columns; the panel keeps nothing.
+/// The panel renders all leaf columns from [columns] (the same list passed to
+/// [MzSliverTable.columns]) using [builder] or the ambient
+/// [MzTableSlots.columnPanelBuilder]. When neither is present, the panel
+/// renders [SizedBox.shrink].
+///
+/// Each interactive control is enabled only when its corresponding feature
+/// configuration provides a change callback: [hiding] (`onChanged`), [pinning]
+/// (`onPinChanged`), [reordering] (`onReorder`), and [grouping]
+/// (`onGroupingChanged`). The panel holds no internal column state; the
+/// application applies reported changes and rebuilds both the table and the
+/// panel.
+///
+/// ```dart
+/// Row(
+///   children: [
+///     Expanded(
+///       child: MzTable(
+///         delegate: delegate,
+///         columns: columns,
+///         columnHiding: hiding,
+///         pinning: pinning,
+///         columnReordering: reordering,
+///       ),
+///     ),
+///     SizedBox(
+///       width: 280,
+///       child: MzColumnPanel(
+///         columns: columns,
+///         hiding: hiding,
+///         pinning: pinning,
+///         reordering: reordering,
+///       ),
+///     ),
+///   ],
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [showMzColumnPanel], which presents an [MzColumnPanel] in a side sheet.
+///  * [MzColumnPanelDetails], the snapshot passed to [builder].
+///  * [MzTableSlots.columnPanelBuilder], which supplies the default panel UI.
 class MzColumnPanel extends StatelessWidget {
-  /// Creates a columns panel for [columns].
+  /// Creates an [MzColumnPanel] for [columns].
   const MzColumnPanel({
     required this.columns,
     super.key,
@@ -164,34 +245,45 @@ class MzColumnPanel extends StatelessWidget {
     this.onClose,
   });
 
-  /// The app's columns, the ones the table beside the panel gets
-  /// (`MzSliverTable.columns`): pass the same list to both, the way a
-  /// `TabBar` and a `TabBarView` both get their tabs from the parent.
+  /// The column tree shared with the table ([MzSliverTable.columns]).
   final List<MzColumnNode> columns;
 
-  /// Lays the panel out from its details, as `RawAutocomplete` takes its
-  /// `optionsViewBuilder`; the `MzTableSlots.columnPanelBuilder` in scope
-  /// when null (Material's under `MzMaterialTableTheme`), else nothing.
+  /// Builder that lays out the panel from its [MzColumnPanelDetails].
+  ///
+  /// When `null`, falls back to [MzTableSlots.columnPanelBuilder] from the
+  /// ambient [MzTableSlots] (provided by [MzMaterialTableTheme]), or renders
+  /// [SizedBox.shrink] if no slot builder is in scope.
   final MzColumnPanelBuilder? builder;
 
-  /// The table's column hiding (`MzSliverTable.columnHiding`): the
-  /// visibility toggles report through its `onChanged`; none without it.
+  /// The table's column hiding configuration ([MzSliverTable.columnHiding]).
+  ///
+  /// Visibility toggles report through [MzColumnHiding.onChanged]; omitted when
+  /// `null` or when [MzColumnHiding.onChanged] is `null`.
   final MzColumnHiding? hiding;
 
-  /// The table's pin settings (`MzSliverTable.pinning`): the pin choice
-  /// reports through its `onPinChanged`; no choice without it.
+  /// The table's pinning configuration ([MzSliverTable.pinning]).
+  ///
+  /// Pin controls report through [MzTablePinning.onPinChanged]; omitted when
+  /// `null` or when [MzTablePinning.onPinChanged] is `null`.
   final MzTablePinning? pinning;
 
-  /// The table's column reordering (`MzSliverTable.columnReordering`): a
-  /// move reports through its `onReorder`; columns stay without it.
+  /// The table's column reordering configuration
+  /// ([MzSliverTable.columnReordering]).
+  ///
+  /// Column moves report through [MzColumnReordering.onReorder]; disabled when
+  /// `null`.
   final MzColumnReordering? reordering;
 
-  /// The table's grouping (`MzSliverTable.grouping`): the group toggles
-  /// show its `groupedColumns` and report through its
-  /// `onGroupingChanged`; none without it.
+  /// The table's row grouping configuration ([MzSliverTable.grouping]).
+  ///
+  /// Group toggles reflect [MzTableGrouping.groupedColumns] and report through
+  /// [MzTableGrouping.onGroupingChanged]; omitted when `null` or when
+  /// [MzTableGrouping.onGroupingChanged] is `null`.
   final MzTableGrouping? grouping;
 
-  /// Closes the enclosing sheet; shows a close action when set.
+  /// Callback that dismisses the enclosing side sheet.
+  ///
+  /// When non-null, panel builders typically display a close button.
   final VoidCallback? onClose;
 
   @override
@@ -202,7 +294,7 @@ class MzColumnPanel extends StatelessWidget {
     return builder(context, _details(MzTableLocalizations.of(context).columns));
   }
 
-  /// The panel's details, titled [title]: what [builder] lays out.
+  // Builds the snapshot of column state and callbacks passed to the builder.
   MzColumnPanelDetails _details(String title) {
     // A plan of the app's columns gives their order and pins.
     final plan = MzColumnPlan(columns, pinning: pinning);

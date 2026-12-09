@@ -20,7 +20,8 @@ import 'package:mz_table/src/table/mz_table_scope.dart';
 /// keeps input apart from the actions that answer it.
 @internal
 class MzTableEditScope extends InheritedModel<Object> {
-  /// The edit of [open] for the rows below.
+  /// Creates an [MzTableEditScope] representing the edit of [open] for the rows
+  /// below.
   const MzTableEditScope({
     required this.draft,
     required this.editing,
@@ -77,10 +78,11 @@ class MzTableEditScope extends InheritedModel<Object> {
   /// The cell that shows the editor, or null.
   final MzTableVicinity? open;
 
-  /// The value [column] has in [row] as its editor commits it unchanged:
-  /// its [MzColumn.value], else its text parsed ([MzColumn.parse]), else
-  /// its text; null when that text does not parse (as the 1.x table
-  /// did). A cell left as it was then reports no change.
+  /// The value [column] has in [row] as its editor commits it unchanged: its
+  /// [MzColumn.value], else its text parsed ([MzColumn.parse]), else its text;
+  /// null when that text does not parse (as the 1.x table did).
+  ///
+  /// A cell left as it was then reports no change.
   static Object? valueOf(MzColumn column, int row) {
     if (column.value case final value?) return value(row);
     final text = mzCellText(column, row);
@@ -146,11 +148,12 @@ class MzTableEditScope extends InheritedModel<Object> {
   static MzTableEditScope? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<MzTableEditScope>();
 
-  /// The draft of the table above [context] (null outside a table), for
-  /// the editor of [cell]: [context] depends on the scope for [cell]'s
-  /// row alone (an editor builds again as its edit opens or closes, or as
-  /// the table takes another controller). The editor shows while
-  /// `MzEditDraft.holds` its cell.
+  /// The draft of the table above [context] (null outside a table), for the
+  /// editor of [cell]: [context] depends on the scope for [cell]'s row alone
+  /// (an editor builds again as its edit opens or closes, or as the table takes
+  /// another controller).
+  ///
+  /// The editor shows while `MzEditDraft.holds` its cell.
   static MzEditDraft? draftOf(BuildContext context, MzTableVicinity cell) =>
       InheritedModel.inheritFrom<MzTableEditScope>(
         context,
@@ -176,17 +179,17 @@ class MzTableEditScope extends InheritedModel<Object> {
     return open.column;
   }
 
-  /// What the row at [row] (keyed [rowKey]) shows of the table's edits,
-  /// for its paint and semantics: the columns of [leaves] that have an
-  /// editor, the keys' `canActivate` that the row asks with its index as
-  /// it lays out (where the index is the row's now, as a cell's text is
-  /// read; a row rebuilt for a dependency before its list gives it its
-  /// new index asks nothing), the app's staged values and validation
-  /// results (`MzTableEditing.pending`, `errors`), and whether a row edit
-  /// is open in it. Null for a table that does not edit. The row depends
-  /// on the scope for its identity alone, as for [editingColumnOf]; with
-  /// [table], under its settings. The maps are copied: the app may change
-  /// its own in place.
+  /// What the row at [row] (keyed [rowKey]) shows of the table's edits, for its
+  /// paint and semantics: the columns of [leaves] that have an editor, the
+  /// keys' `canActivate` that the row asks with its index as it lays out (where
+  /// the index is the row's now, as a cell's text is read; a row rebuilt for a
+  /// dependency before its list gives it its new index asks nothing), the app's
+  /// staged values and validation results (`MzTableEditing.pending`, `errors`),
+  /// and whether a row edit is open in it.
+  ///
+  /// Null for a table that does not edit. The row depends on the scope for its
+  /// identity alone, as for [editingColumnOf]; with [table], under its
+  /// settings. The maps are copied: the app may change its own in place.
   static MzRowEdits? rowEditsOf(
     BuildContext context, {
     required int row,
@@ -231,7 +234,7 @@ class MzTableEditScope extends InheritedModel<Object> {
     );
   }
 
-  /// Whether [cell] shows the open editor.
+  /// Returns whether [cell] shows the open editor.
   bool isOpen(MzTableVicinity cell) {
     final at = open;
     return at != null &&
@@ -279,7 +282,7 @@ class MzTableEditScope extends InheritedModel<Object> {
 @internal
 @immutable
 class MzRowEdits {
-  /// The edits of a row.
+  /// Creates an [MzRowEdits] representing the edits of a row.
   const MzRowEdits({
     required this.localizations,
     required this.editors,
@@ -300,13 +303,15 @@ class MzRowEdits {
   /// keys may act on ([canActivate]) in an enabled row edit ([edits]).
   final Set<Object> editors;
 
-  /// The keys' `MzTableNavigation.canActivate`: a cell it refuses does
-  /// not edit. Asked by [edits], with the row's index as it lays out.
+  /// The keys' `MzTableNavigation.canActivate`: a cell it refuses does not
+  /// edit.
+  ///
+  /// Asked by [edits], with the row's index as it lays out.
   final bool Function(MzTableVicinity cell)? canActivate;
 
-  /// Whether the cell of column [id] in the row at [row] (keyed
-  /// [rowKey], [enabled]) edits: it says so to screen readers and has an
-  /// "Edit" action.
+  /// Returns whether the cell of column [id] in the row at [row] (keyed
+  /// [rowKey], [enabled]) edits: it says so to screen readers and has an "Edit"
+  /// action.
   bool edits(
     Object id, {
     required int row,
@@ -345,8 +350,8 @@ class MzRowEdits {
   /// in the row with `MzRowEditors.all`, so the row reads as a form.
   final bool allEditors;
 
-  /// Whether the cell of column [id] shows an editor beside the open one
-  /// (the row's place as for [edits]).
+  /// Returns whether the cell of column [id] shows an editor beside the open
+  /// one (the row's place as for [edits]).
   bool showsEditor(
     Object id, {
     required int row,

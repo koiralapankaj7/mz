@@ -1,4 +1,9 @@
+/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:mz_table/src/cells/mz_cell_style.dart';
+/// @docImport 'package:mz_table/src/editing/mz_table_editing.dart';
 /// @docImport 'package:mz_table/src/rows/mz_row_style.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 /// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
 library;
 
@@ -12,19 +17,18 @@ import 'package:mz_table/src/rows/mz_row_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart'
     show MzTableCellThemeData;
 
-/// Paints the data cell of [MzCellPaintDetails.row] in
-/// [MzCellPaintDetails.column] into [rect] of [canvas], over the cell's
-/// background and column line, and returns whether it painted the cell's
-/// content: true paints nothing more, false paints the column's own text
-/// over what it drew.
+/// Signature for a callback that custom-paints a data cell onto [canvas]
+/// within [rect].
 ///
-/// The `CustomPainter.paint` shape: it runs at paint time, reads the row
-/// and column, and builds no widget (a widget cell is the column's
-/// [MzColumn.cellBuilder], which returns null for a painted cell, decided
-/// in layout as `SliverChildBuilderDelegate`'s builder returning null).
-/// The context values (text direction, text scale, the row's text style)
-/// come resolved in [MzCellPaintDetails]. A row repaints when the table's
-/// style changes; for data that changes on its own, repaint through
+/// Called at paint time over the cell's background and column divider without
+/// building a widget (for widget cells, see [MzColumn.cellBuilder]). Returns
+/// `true` if the painter rendered the cell's complete content and the column's
+/// default text should be skipped, or `false` to paint the column's text over
+/// what was drawn.
+///
+/// Resolved context values such as text direction, text scale, and text style
+/// are provided in [details]. Rows automatically repaint when the table style
+/// changes; independent data updates can signal repaints through
 /// [MzColumn.repaint].
 typedef MzCellPainter = bool Function(
   Canvas canvas,
@@ -32,13 +36,19 @@ typedef MzCellPainter = bool Function(
   MzCellPaintDetails details,
 );
 
-/// What an [MzCellPainter] paints a data cell with: its row and column,
-/// its states, and the context values the table resolved once per build,
-/// as `TextPainter` takes a text direction and scaler rather than a
-/// `BuildContext`.
+/// Resolved cell context passed to an [MzCellPainter] during painting.
+///
+/// Carries the cell's coordinates, active [MzTableStates], and context values
+/// resolved once per build so canvas painters can lay out text with
+/// [TextPainter] without requiring a [BuildContext].
+///
+/// See also:
+///
+///  * [MzCellPainter], which receives these details when painting a cell.
+///  * [MzTableStyle.painter], which attaches a cell painter to a table.
 @immutable
 final class MzCellPaintDetails {
-  /// The details of one cell.
+  /// Creates an [MzCellPaintDetails] describing a single cell at paint time.
   const MzCellPaintDetails({
     required this.row,
     required this.column,
@@ -48,60 +58,91 @@ final class MzCellPaintDetails {
     required this.textStyle,
   });
 
-  /// The cell's row index.
+  /// The zero-based index of the cell's data row.
   final int row;
 
-  /// The cell's column.
+  /// The column definition for the cell being painted.
   final MzColumn column;
 
-  /// The cell's states ([MzTableStates]).
+  /// The active [WidgetState] and [MzTableState] values for the cell.
+  ///
+  /// At runtime this set is an [MzTableStates] instance, allowing resolution of
+  /// both [WidgetState] and [MzTableState] constraints.
   final Set<WidgetState> states;
 
-  /// The table's text direction.
+  /// The text direction in effect for the table.
   final TextDirection textDirection;
 
-  /// The table's text scale.
+  /// The text scaler in effect for the table.
   final TextScaler textScaler;
 
-  /// The cell's text style: the row's, with the cell style's merged over
-  /// it.
+  /// The resolved text style for the cell, with any cell-level style merged
+  /// over the row's text style.
   final TextStyle textStyle;
 }
 
-/// The looks a table gives its data rows and cells by item and state
-/// (`MzTable.style`), over the theme's: each row's look ([row]), each
-/// column's ([column]), each cell's ([cell]) and the cells it paints in
-/// place of the columns' text ([painter]).
+/// Per-item and per-state visual overrides for an [MzTable] or
+/// [MzSliverTable].
+///
+/// Layers dynamic row styles ([row]), column styles ([column]), cell styles
+/// ([cell]), and custom cell painting ([painter]) on top of the ambient
+/// [MzTableThemeData].
+///
+/// ```dart
+/// MzTableStyle(
+///   row: (index) => MzRowStyle(
+///     highlighted: index == activeRow,
+///   ),
+///   cell: (column) => MzCellStyle(
+///     background: WidgetStateProperty.fromMap({
+///       MzTableState.rowHovered: const Color(0x0D000000),
+///     }),
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTable.style], which applies this configuration to a table.
+///  * [MzTableThemeData], which supplies the default table styling beneath
+///    these overrides.
+///  * [MzTableState], which defines table-specific interaction states.
 @immutable
 class MzTableStyle with Diagnosticable {
-  /// Row, column and cell looks; each is optional.
+  /// Creates an [MzTableStyle] with optional row, column, cell, and painter
+  /// callbacks.
   const MzTableStyle({this.row, this.column, this.cell, this.painter});
 
-  /// The look of the data row at each index ([MzRowStyle]): its
-  /// decoration and state layers ([WidgetStateProperty]s over the
-  /// theme's), text style, cursor, padding, hover callbacks and whether it
-  /// is enabled or highlighted. Null fields, a null result and a null
-  /// builder (the default) keep the theme's. A row builds again when its
-  /// index or its states change.
+  /// Builder that returns an [MzRowStyle] for the data row at a given index.
+  ///
+  /// Controls per-row decoration, state overlay layers, text style, mouse
+  /// cursor, padding, hover callbacks, enabled state, and highlight state.
+  /// Null fields, a `null` return value, or a `null` builder (the default) keep
+  /// the ambient [MzTableThemeData] defaults. Rows rebuild when their index or
+  /// states change.
   final MzRowStyleBuilder? row;
 
-  /// The look of each shown leaf column ([MzColumnStyle]: a highlight, a
-  /// hover look, enter and exit callbacks); none by default.
+  /// Builder that returns an [MzColumnStyle] for each visible leaf column.
+  ///
+  /// Controls column-level highlighting, hover appearance, and pointer enter
+  /// and exit callbacks. Defaults to `null`, which applies no per-column style.
   final MzColumnStyleBuilder? column;
 
-  /// The look of each column's data cells ([MzCellStyleBuilder]), over
-  /// the column's own ([MzColumn.cellStyle]): its properties are resolved
-  /// with each cell's states ([MzTableStates]: focused (the cursor's
-  /// cell), selected (a range's cell, or its row's), hovered (the cell
-  /// under the mouse), disabled (its row's), its column highlighted, its
-  /// row hovered, [MzTableState.rowHovered], so a row can have a hover
-  /// look), and a state change repaints the row without rebuilding it.
-  /// Null for none.
+  /// Builder that returns an [MzCellStyle] for each column's data cells,
+  /// layered over [MzColumn.cellStyle].
+  ///
+  /// State properties resolve against each cell's [MzTableStates] (including
+  /// [WidgetState.focused], [WidgetState.selected], [WidgetState.hovered],
+  /// [WidgetState.disabled], [MzTableState.columnHighlighted], and
+  /// [MzTableState.rowHovered]), repainting rows on state transitions without
+  /// rebuilding widgets. Defaults to `null`.
   final MzCellStyleBuilder? cell;
 
-  /// Paints the data cells ([MzCellPainter]): over each cell's background,
-  /// in place of the column's text when it returns true; null (the
-  /// default) paints [MzColumn.text].
+  /// Callback that custom-paints data cells over their backgrounds.
+  ///
+  /// Returning `true` suppresses the column's default [MzColumn.text] paint;
+  /// returning `false` paints the text on top. Defaults to `null`, which paints
+  /// [MzColumn.text] normally.
   final MzCellPainter? painter;
 
   @override
@@ -126,46 +167,60 @@ class MzTableStyle with Diagnosticable {
   }
 }
 
-/// A state of a table row or cell that Flutter's [WidgetState] has no
-/// value for.
+/// Interactive states specific to table rows and cells that extend Flutter's
+/// [WidgetState].
 ///
-/// Like a [WidgetState], it is a [WidgetStatesConstraint]: a key of
-/// [WidgetStateProperty.fromMap] (alone or combined with `&`, `|` and `~`)
-/// in the table's state looks ([MzTableThemeData.rowDecoration],
-/// [MzTableCellThemeData.color], [MzTableStyle.row], [MzTableStyle.cell]),
-/// satisfied by the [MzTableStates] the table resolves them with.
+/// Implements [WidgetStatesConstraint] so values can be used directly as keys
+/// in [WidgetStateProperty.fromMap] — alone or combined with `&`, `|`, and `~`
+/// — across [MzTableThemeData.rowDecoration], [MzTableCellThemeData.color],
+/// [MzTableStyle.row], and [MzTableStyle.cell]. Constraints evaluate against
+/// the [MzTableStates] set passed to property resolution.
+///
+/// ```dart
+/// final rowFill = WidgetStateProperty<MzRowDecoration?>.fromMap({
+///   MzTableState.editing & ~WidgetState.disabled: const MzRowDecoration(
+///     color: Color(0x140066CC),
+///   ),
+///   MzTableState.highlighted: const MzRowDecoration(
+///     color: Color(0x1F0066CC),
+///   ),
+/// });
+/// ```
+///
+/// See also:
+///
+///  * [MzTableStates], the state set that carries both [WidgetState] and
+///    [MzTableState] values.
+///  * [WidgetState], Flutter's built-in interactive widget states.
 enum MzTableState implements WidgetStatesConstraint {
-  /// A row its style marks highlighted ([MzRowStyle.highlighted]).
+  /// A data row marked as highlighted by [MzRowStyle.highlighted].
   highlighted,
 
-  /// The row a row edit is open in (`MzEditMode.row`).
+  /// A data row with an active row-mode edit session ([MzEditMode.row]).
   editing,
 
-  /// A cell holding a staged value not written yet, or one the app marks
-  /// dirty.
+  /// A cell holding an uncommitted staged edit or explicitly marked dirty.
   dirty,
 
-  /// A cell of a highlighted column.
+  /// A cell belonging to a column marked as highlighted.
   columnHighlighted,
 
-  /// A cell of the row under a mouse pointer; disabled cells too.
+  /// A cell belonging to the row currently under a mouse pointer, including
+  /// disabled cells.
   rowHovered;
 
   @override
   bool isSatisfiedBy(Set<WidgetState> states) =>
       states is MzTableStates && states.tableStates.contains(this);
 
-  /// Combines two [WidgetStatesConstraint] values using logical "and".
   @override
   WidgetStatesConstraint operator &(WidgetStatesConstraint other) =>
       _MzStateOp(this, other, .and);
 
-  /// Combines two [WidgetStatesConstraint] values using logical "or".
   @override
   WidgetStatesConstraint operator |(WidgetStatesConstraint other) =>
       _MzStateOp(this, other, .or);
 
-  /// Applies logical "not" to this [WidgetStatesConstraint].
   @override
   WidgetStatesConstraint operator ~() => _MzStateOp(this, null, .not);
 }
@@ -214,12 +269,33 @@ final class _MzStateOp implements WidgetStatesConstraint {
   };
 }
 
-/// The states of a table row or cell: a set of its [WidgetState]s that
-/// also holds its [MzTableState]s, so a [WidgetStateProperty] resolves
-/// either, as Flutter's own widgets resolve theirs with a
-/// `Set<WidgetState>`.
+/// An unmodifiable set of [WidgetState] values that also carries
+/// [MzTableState] values for resolving table [WidgetStateProperty] instances.
+///
+/// Extends [UnmodifiableSetView] of [WidgetState] so standard Flutter
+/// [WidgetStateProperty] instances can inspect it directly while table-aware
+/// constraints such as [MzTableState] check [tableStates].
+///
+/// ```dart
+/// final states = MzTableStates([
+///   WidgetState.selected,
+///   MzTableState.dirty,
+/// ]);
+/// final isSelectedAndDirty = states.has(
+///   WidgetState.selected & MzTableState.dirty,
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzTableState], the table-specific states stored in [tableStates].
+///  * [WidgetStatesConstraint], which evaluates predicates against this set.
 final class MzTableStates extends UnmodifiableSetView<WidgetState> {
-  /// The [WidgetState]s and [MzTableState]s of [states].
+  /// Creates an [MzTableStates] containing the [WidgetState] and [MzTableState]
+  /// values from [states].
+  ///
+  /// Asserts that every element in [states] is either a [WidgetState] or an
+  /// [MzTableState].
   factory MzTableStates(Iterable<WidgetStatesConstraint> states) {
     assert(
       states.every((state) => state is WidgetState || state is MzTableState),
@@ -232,17 +308,23 @@ final class MzTableStates extends UnmodifiableSetView<WidgetState> {
 
   MzTableStates._(super.source, this.tableStates);
 
-  /// No state.
+  /// An empty [MzTableStates] containing no [WidgetState] or [MzTableState]
+  /// values.
   static final none = MzTableStates._(const {}, const {});
 
-  /// The [MzTableState]s.
+  /// The unmodifiable set of active [MzTableState] values.
   final Set<MzTableState> tableStates;
 
-  /// Whether these states satisfy [state]: a [WidgetState], an
-  /// [MzTableState] or a combination of them.
+  /// Returns whether this state set satisfies [state].
+  ///
+  /// Accepts a single [WidgetState], a single [MzTableState], or a compound
+  /// [WidgetStatesConstraint] built with `&`, `|`, and `~`.
   bool has(WidgetStatesConstraint state) => state.isSatisfiedBy(this);
 
-  /// [state] alone, made once per state.
+  /// Returns a cached singleton [MzTableStates] containing only [state].
+  ///
+  /// Throws an [ArgumentError] if [state] is neither a single [WidgetState] nor
+  /// a single [MzTableState].
   static MzTableStates of(WidgetStatesConstraint state) => switch (state) {
     final WidgetState state => _widget[state.index],
     final MzTableState state => _table[state.index],
@@ -258,22 +340,24 @@ final class MzTableStates extends UnmodifiableSetView<WidgetState> {
   ]);
 }
 
-/// The layers of [property] over its value with no state: its value in a
-/// set of states, or null where that is the no-state value (a base
-/// painted again adds nothing) or the set is empty. A theme's row
-/// decoration is one property, as Flutter's `DataTable.dataRowColor`: its
-/// no-state value is the rows' base and its states paint over it.
+/// Resolves only the state-specific overlay values of [property], omitting its
+/// resting no-state value.
+///
+/// Mirrors [DataTable.dataRowColor]: the no-state value serves as the row's
+/// base layer, while non-empty state combinations resolve values that differ
+/// from [MzTableStates.none] so redundant base fills are not painted twice.
 @immutable
 @internal
 final class MzStateLayers<T> implements WidgetStateProperty<T?> {
-  /// The layers of [property].
+  /// Creates an [MzStateLayers] wrapping [property].
   const MzStateLayers(this.property);
 
-  /// The layers of [property]; null for null.
+  /// Wraps [property] in an [MzStateLayers], or returns `null` if [property] is
+  /// `null`.
   static WidgetStateProperty<T?>? of<T>(WidgetStateProperty<T?>? property) =>
       property == null ? null : MzStateLayers(property);
 
-  /// The property, with its base.
+  /// The underlying state property including its resting base value.
   final WidgetStateProperty<T?> property;
 
   @override
@@ -294,24 +378,25 @@ final class MzStateLayers<T> implements WidgetStateProperty<T?> {
   int get hashCode => property.hashCode;
 }
 
-/// Two state properties merged: [over]'s value in each state, else
-/// [base]'s (the themes' `merge`).
+/// Layers [over] onto [base] so [over]'s non-null resolved values take
+/// precedence in each state.
 @immutable
 @internal
 final class MzStateMerge<T> implements WidgetStateProperty<T?> {
-  /// [over] on [base].
+  /// Creates an [MzStateMerge] layering [over] on top of [base].
   const MzStateMerge(this.base, this.over);
 
-  /// [over] on [base]; either alone when the other is null.
+  /// Returns an [MzStateMerge] of [base] and [over], or whichever property is
+  /// non-null when the other is `null`.
   static WidgetStateProperty<T?>? of<T>(
     WidgetStateProperty<T?>? base,
     WidgetStateProperty<T?>? over,
   ) => base == null || over == null ? over ?? base : MzStateMerge(base, over);
 
-  /// The values under [over]'s.
+  /// The fallback property consulted when [over] resolves to `null`.
   final WidgetStateProperty<T?> base;
 
-  /// The values that win where they are not null.
+  /// The overriding property whose non-null resolved values take precedence.
   final WidgetStateProperty<T?> over;
 
   @override
@@ -326,15 +411,16 @@ final class MzStateMerge<T> implements WidgetStateProperty<T?> {
   int get hashCode => Object.hash(base, over);
 }
 
-/// Two text style properties merged: [over]'s text style merged over
-/// [base]'s in each state (the cell and row styles' `merge`).
+/// Merges [over]'s resolved [TextStyle] onto [base]'s resolved [TextStyle] in
+/// each state.
 @immutable
 @internal
 final class MzTextStyleMerge implements WidgetStateProperty<TextStyle?> {
-  /// [over] on [base].
+  /// Creates an [MzTextStyleMerge] merging [over] onto [base].
   const MzTextStyleMerge(this.base, this.over);
 
-  /// [over] on [base]; either alone when the other is null.
+  /// Returns an [MzTextStyleMerge] of [base] and [over], or whichever property
+  /// is non-null when the other is `null`.
   static WidgetStateProperty<TextStyle?>? of(
     WidgetStateProperty<TextStyle?>? base,
     WidgetStateProperty<TextStyle?>? over,
@@ -342,10 +428,10 @@ final class MzTextStyleMerge implements WidgetStateProperty<TextStyle?> {
       ? over ?? base
       : MzTextStyleMerge(base, over);
 
-  /// The text styles [over]'s merge over.
+  /// The base text style property that [over] merges onto.
   final WidgetStateProperty<TextStyle?> base;
 
-  /// The text styles merged over [base]'s.
+  /// The overriding text style property merged over [base].
   final WidgetStateProperty<TextStyle?> over;
 
   @override
@@ -362,8 +448,8 @@ final class MzTextStyleMerge implements WidgetStateProperty<TextStyle?> {
   int get hashCode => Object.hash(base, over);
 }
 
-/// [value] in every state, or null for none: a plain look given where a
-/// look by state is taken.
+/// Wraps [value] in a [WidgetStatePropertyAll] for every state, or returns
+/// `null` when [value] is `null`.
 @internal
 WidgetStateProperty<T?>? mzAllStates<T>(T? value) =>
     value == null ? null : WidgetStatePropertyAll<T?>(value);

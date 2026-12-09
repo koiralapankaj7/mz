@@ -23,25 +23,34 @@ import 'package:mz_table/src/table/mz_sliver_table.dart'
 import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 
-/// Builds a table's context menu for [details]: the app's menu widget,
-/// shown in the overlay of the table's one [RawMenuAnchor].
+/// Signature for [MzTable.contextMenuBuilder] and
+/// [MzSliverTable.contextMenuBuilder] returning a context menu widget for
+/// [details].
+///
+/// The returned widget is displayed in the overlay of the table's shared
+/// [RawMenuAnchor].
 typedef MzTableContextMenuBuilder = Widget Function(
   BuildContext context,
   MzTableContextMenuDetails details,
 );
 
-/// What a table's context menu is for: the row and cell it was opened on
-/// and where, with the table's own actions for it.
+/// Contextual details passed to [MzTableContextMenuBuilder] when a row or cell
+/// context menu is opened.
 ///
-/// Follows `EditableText`'s `contextMenuBuilder` details
-/// (`EditableTextState`): the anchor to place the menu at and the actions
-/// the field offers (copy), as plain values. The menu is the app's widget
-/// in the overlay of the table's one [RawMenuAnchor] (R9): opened by a
-/// secondary tap or a long press on a row, or by the menu key (and
-/// Shift+F10) at the focused cell.
+/// Menus open on secondary tap, long press, or the context menu keyboard
+/// shortcut (Shift+F10 / Menu key) at the focused cell. Built-in actions
+/// ([copy] and [rowActions]) are provided alongside the global [anchor] point
+/// and a [hide] callback.
+///
+/// See also:
+///
+///  * [MzTableContextMenu], the default widgets-layer context menu widget.
+///  * [MzTableMaterialContextMenu], the Material popup context menu in
+///    `package:mz_table/material.dart`.
 @immutable
 class MzTableContextMenuDetails {
-  /// The menu of row [index] (cell [cell]), anchored at [anchor].
+  /// Creates an [MzTableContextMenuDetails] for row [index] anchored at
+  /// [anchor].
   const MzTableContextMenuDetails({
     required this.anchor,
     required this.index,
@@ -53,38 +62,42 @@ class MzTableContextMenuDetails {
     this.animation = kAlwaysCompleteAnimation,
   });
 
-  /// Where to show the menu, in global coordinates: the pointer, or the
-  /// focused cell's center for the menu key.
+  /// The global screen position where the menu should be anchored.
+  ///
+  /// Matches the pointer position for mouse/touch triggers or the center of
+  /// the focused cell for keyboard triggers.
   final Offset anchor;
 
-  /// The row's index into the table's delegate as the menu builds: rows
-  /// that move under the open menu move it, and a gone row closes the menu.
-  /// An entry that acts later finds its record by [rowKey], as the table's
-  /// own entries do.
+  /// The current delegate row index of the targeted row.
+  ///
+  /// Updated if rows move while the menu remains open; removing the row closes
+  /// the menu. Actions executed after the menu opens can look up records by
+  /// [rowKey] for stability across row reorders.
   final int index;
 
-  /// The row's key, when the delegate names rows.
+  /// The stable key of the targeted row, or `null` when the delegate does not
+  /// provide row keys.
   final Object? rowKey;
 
-  /// The cell the menu was opened on, or null for the row.
+  /// The specific cell on which the menu was opened, or `null` when opened on
+  /// the row as a whole.
   final MzTableVicinity? cell;
 
-  /// Closes the menu.
+  /// Callback that closes the open context menu.
   final VoidCallback hide;
 
-  /// Copies the selected cells (or the row), when the table has a
-  /// clipboard (`MzTableClipboard`).
+  /// Callback that copies the selected cells (or the targeted row) to the
+  /// clipboard, or `null` when [MzTableClipboard] is not configured.
   final VoidCallback? copy;
 
-  /// The row's swipe actions (`MzSliverTable.rowSwiping`), which the
-  /// mouse and the keyboard reach through the menu; each runs with
-  /// [index].
+  /// Swipe actions configured on the targeted row via
+  /// [MzSliverTable.rowSwiping], exposed here for pointer and keyboard access.
   final List<MzSwipeAction> rowActions;
 
-  /// The menu's open and close animation: from 0 to 1 as it opens
-  /// (`MzSliverTable.contextMenuAnimationStyle`), back to 0 as it closes.
-  /// The table fades the menu with it; a panel may run its own reveal
-  /// (`MzTableMaterialContextMenu.popup` grows as a popup menu does).
+  /// The open/close animation driving the menu transition from `0.0` to `1.0`
+  /// as configured by [MzSliverTable.contextMenuAnimationStyle].
+  ///
+  /// Defaults to [kAlwaysCompleteAnimation].
   final Animation<double> animation;
 
   @override
@@ -92,27 +105,36 @@ class MzTableContextMenuDetails {
       'MzTableContextMenuDetails($index, ${cell?.column}, $anchor)';
 }
 
-/// The table's own context menu of a row, in the widgets layer: Copy
-/// (with [MzTableClipboard]; labeled [MzTableLocalizations.copy]), the
-/// row's swipe actions ([MzTableContextMenuDetails.rowActions]), then the
-/// app's [sections], a line between each group, in a panel of the table's
-/// colours at the menu's anchor (moved in to fit, as
-/// [DesktopTextSelectionToolbarLayoutDelegate] places a desktop toolbar).
+/// Default widgets-layer context menu for a table row or cell.
+///
+/// Renders Copy (when [MzTableContextMenuDetails.copy] is non-null, labeled
+/// with [MzTableLocalizations.copy]), the row's swipe actions
+/// ([MzTableContextMenuDetails.rowActions]), and any custom [sections]
+/// separated by dividers inside a panel positioned at
+/// [MzTableContextMenuDetails.anchor].
+///
+/// Supports keyboard navigation with arrow keys, Enter/Space activation,
+/// and Escape or outside-tap dismissal over an opaque barrier. Entries whose
+/// [ContextMenuButtonItem.label] is `null` display their
+/// [ContextMenuButtonItem.type] name.
 ///
 /// ```dart
 /// MzTable.builder(
-///   rowCount: orders.length,
-///   rowKey: (i) => orders[i].id,
-///   columns: columns,
+///   rowCount: 10,
+///   rowKey: (row) => row,
+///   columns: [
+///     MzColumn(id: 'name', title: 'Name', text: (row) => 'Row $row'),
+///   ],
 ///   clipboard: const MzTableClipboard(),
 ///   contextMenuBuilder: (context, details) => MzTableContextMenu(
 ///     details: details,
 ///     sections: [
 ///       [
 ///         ContextMenuButtonItem(
-///           label: 'Open',
-///           // By the row's key: rows may move under the open menu.
-///           onPressed: () => open(orderById[details.rowKey]!),
+///           label: 'Inspect',
+///           onPressed: () {
+///             // Handle row details.rowKey.
+///           },
 ///         ),
 ///       ],
 ///     ],
@@ -120,34 +142,27 @@ class MzTableContextMenuDetails {
 /// )
 /// ```
 ///
-/// The first enabled entry takes the focus and the arrows move it; Enter
-/// or Space chooses, and a chosen entry closes the menu, then runs. Escape
-/// and a tap outside close it (over a barrier, as the 1.x table's: the tap
-/// reaches nothing under it), and the focus goes back to the table (the
-/// table's menu anchor). An entry without a label shows its type's name
-/// ([ContextMenuButtonItem.type]), as the 1.x table menu did.
+/// See also:
 ///
-/// The widgets-only table's own menu, as the 1.x table's
-/// `MzTableContextMenu` was, so an app without Material has one.
-/// Takes its entries as [ContextMenuButtonItem]s, as Flutter's
-/// `contextMenuBuilder` menus do (`EditableText`, `SelectableRegion`),
-/// grouped as [MzTableMaterialContextMenu.popup]'s are; that is the
-/// Material popup form, in `package:mz_table/material.dart`.
+///  * [MzTableContextMenuDetails], the metadata passed to [details].
+///  * [MzTableMaterialContextMenu], the Material popup alternative exported by
+///    `package:mz_table/material.dart`.
 class MzTableContextMenu extends StatelessWidget {
-  /// The menu of [details], with [sections] after Copy and the row's
-  /// actions.
+  /// Creates an [MzTableContextMenu] for [details] with optional extra
+  /// [sections].
   const MzTableContextMenu({
     required this.details,
     this.sections = const [],
     super.key,
   });
 
-  /// Where and for what row the menu opened
-  /// ([MzSliverTable.contextMenuBuilder]).
+  /// The context menu details provided by [MzTable.contextMenuBuilder] or
+  /// [MzSliverTable.contextMenuBuilder].
   final MzTableContextMenuDetails details;
 
-  /// The app's entries, in groups after Copy and the row's actions; an
-  /// empty group is left out.
+  /// Custom menu item groups appended after Copy and row swipe actions.
+  ///
+  /// Empty groups are omitted. Defaults to an empty list.
   final List<List<ContextMenuButtonItem>> sections;
 
   @override
@@ -216,8 +231,8 @@ class MzTableContextMenu extends StatelessWidget {
 mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
   final MenuController _menu = MenuController();
 
-  /// The context menu's open and close animation, allocated lazily on the
-  /// first context-menu open so tables without open menus allocate no ticker.
+  // Lazily allocated on the first context-menu open so tables without open
+  // menus allocate no ticker.
   AnimationController? _menuMotion;
   CurvedAnimation? _menuAnimation;
   late final Animation<double> _menuFade = _menuAnimation!.drive(
@@ -235,16 +250,11 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
     );
   }
 
-  /// Hides the menu's overlay once its close animation has run; set while
-  /// it closes.
+  // Hides the menu overlay once its close animation finishes.
   VoidCallback? _hideMenu;
 
-  /// What the open menu points at (A7), its details made again on every
-  /// build of the overlay ([_menuNow]): a row's context menu at its row
-  /// (and cell), a column's menu or the chooser it opened at the column's
-  /// header cell; `where` the pointer opened it (global): null when a key
-  /// opened a row's menu, which shows at the focused cell, or for the
-  /// chooser.
+  // Pointer to the active menu target (row context menu, column menu, or
+  // column dialog) and optional global trigger position.
   ({MzScreenPointer at, Offset? where})? _menuAt;
 
   Object? get _menuNow => switch (_menuAt) {
@@ -345,7 +355,7 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
     _openMenu(MzScreenPointer.header(id), position, local);
   }
 
-  /// Opens [dialog] in the table's one menu anchor, centred over a barrier.
+  /// Opens [dialog] centered over a modal barrier in the table's menu anchor.
   void openColumnDialog(MzColumnDialog dialog) {
     if (widget.columnDialog == null) return;
     _openMenu(MzScreenPointer.header(dialog.column));

@@ -1,11 +1,18 @@
-/// What a package that extends the table builds on, below the app's API
-/// in `package:mz_table/mz_table.dart`, as Flutter's `rendering.dart` sits
-/// under `widgets.dart`: the table's text cache, which a widget painting
-/// text in a table lays it out through (`MzTextCache.maybeOf`), and its
-/// foreground, which a drawing across rows places itself by
-/// (`MzTableForeground.maybeOf`), and the row its cursor is on now, by key
-/// (`mzTableCursorRowOf`). The
-/// package mz_timeline is built on it; an app needs none of it.
+/// @docImport 'package:mz_table/extension.dart';
+/// @docImport 'package:mz_table/mz_table.dart';
+///
+/// Low-level extension primitives for packages built on top of
+/// `package:mz_table/mz_table.dart`.
+///
+/// This library exposes table internals intended for companion packages (such
+/// as timeline or chart overlays) rather than typical application code:
+///
+///  * [MzTextCache] and [MzCachedParagraph], obtained via
+///    [MzTextCache.maybeOf], for sharing the table's laid-out text cache.
+///  * [MzTableForeground], obtained via [MzTableForeground.maybeOf], for
+///    positioning custom drawings across rows in the table foreground layer.
+///  * [mzTableCursorRowOf], which observes the key of the row currently
+///    holding the table cursor.
 library;
 
 export 'src/rendering/mz_table_node.dart' show MzTableForeground;

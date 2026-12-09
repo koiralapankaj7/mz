@@ -1,5 +1,8 @@
+/// @docImport 'package:mz_table/src/rows/mz_row_style.dart';
 /// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_tree.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
 
 import 'package:flutter/foundation.dart';
@@ -11,24 +14,54 @@ import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 // MzRowDetails: an expandable area under data rows
 // ============================================================================
 
-/// Builds the detail area of the data row at [index], across the table's
-/// width.
+/// Signature for a builder that creates the detail area below the data row at
+/// [index].
+///
+/// The returned widget spans the full width of the table below the row's cells.
 typedef MzRowDetailsBuilder = Widget Function(BuildContext context, int index);
 
-/// An expandable detail area under the data rows of an [MzSliverTable] or
-/// `MzTable` (master-detail).
+/// Configuration for expandable master-detail areas beneath data rows of an
+/// [MzTable] or [MzSliverTable].
 ///
-/// The rows whose keys ([MzTableDelegate.rowKey]: the expanded rows follow
-/// their records, so every row needs one, as for editing; checked in
-/// debug) are in [expanded] show [builder]'s widget under their cells, as
-/// a row of its own for a screen reader (one cell); the toggle column's
-/// cells show an expand or collapse marker, and a tap on it (or a screen
-/// reader's expand and collapse, or Left / Right) calls
-/// [onExpansionChanged] with the row's key. The app keeps the expanded
-/// keys.
+/// Data rows whose keys from [MzTableDelegate.rowKey] (or their row index when
+/// no key is provided) appear in [expanded] display the widget built by
+/// [builder] directly beneath their cells. Each expanded detail area is
+/// exposed as its own single-cell semantics row for screen readers.
+///
+/// When [onExpansionChanged] is non-null, enabled rows display a disclosure
+/// marker in [toggleColumn] (or the first data column when `null`). Tapping
+/// the marker, pressing Left or Right, or triggering a screen reader expand or
+/// collapse action calls [onExpansionChanged] with an [MzExpansionChange]. The
+/// application owns [expanded] and updates it with [MzExpansionChange.applyTo].
+///
+/// ```dart
+/// MzTable.builder(
+///   rowCount: orders.length,
+///   rowKey: (index) => orders[index].id,
+///   columns: columns,
+///   rowDetails: MzRowDetails(
+///     expanded: expandedIds,
+///     onExpansionChanged: (change) =>
+///         setState(() => expandedIds = change.applyTo(expandedIds)),
+///     builder: (context, index) => Padding(
+///       padding: const EdgeInsets.all(12.0),
+///       child: Text(orders[index].summary),
+///     ),
+///   ),
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzExpansionChange], which describes an expand or collapse request.
+///  * [MzTableTree], which provides hierarchical indentation and branch
+///    toggles in a tree column.
+///  * [MzRowStyle.enabled], which disables row interaction and hides the
+///    detail toggle marker when `false`.
 @immutable
 class MzRowDetails with Diagnosticable {
-  /// Detail areas built by [builder] under the rows in [expanded].
+  /// Creates an [MzRowDetails] configuration whose expanded areas are built by
+  /// [builder].
   const MzRowDetails({
     required this.builder,
     this.expanded = const {},
@@ -36,20 +69,32 @@ class MzRowDetails with Diagnosticable {
     this.toggleColumn,
   });
 
-  /// The area under an expanded row.
+  /// Builder that creates the widget shown below an expanded data row.
+  ///
+  /// Not compared by [operator ==]; the table reads the current builder during
+  /// build.
   final MzRowDetailsBuilder builder;
 
-  /// The keys of the rows whose area shows.
+  /// The keys of the data rows whose detail areas are currently expanded.
+  ///
+  /// Keys match [MzTableDelegate.rowKey] (or the row index when
+  /// [MzTableDelegate.rowKey] returns `null`). Defaults to an empty set.
   final Set<Object> expanded;
 
-  /// Called when the user opens or closes a row's area: a tap on its
-  /// marker, Left / Right, a screen reader's expand or collapse. Never for
-  /// [expanded] keys the app gives; null shows no marker. Read when the
-  /// user acts, not compared, as `ExpansionTile.onExpansionChanged` is.
+  /// Callback called when the user expands or collapses a row's detail area.
+  ///
+  /// Triggered by tapping the disclosure marker, pressing Left or Right while
+  /// focused on the row or toggle column, or running a screen reader expand or
+  /// collapse action. Never called for programmatic changes to [expanded].
+  ///
+  /// When `null`, no disclosure toggle marker is shown. Not compared by
+  /// [operator ==].
   final ValueChanged<MzExpansionChange>? onExpansionChanged;
 
-  /// The column whose cells show the marker; null for the first column
-  /// that holds data.
+  /// The column identifier whose cells display the disclosure toggle marker.
+  ///
+  /// When `null`, the marker appears in the first data column (excluding
+  /// checkbox, row-number, and drag-handle columns).
   final Object? toggleColumn;
 
   @override
@@ -84,17 +129,16 @@ class MzRowDetails with Diagnosticable {
   }
 }
 
-/// The open detail area of the data row at [index] of the table whose
-/// focus node is [table]: a [FocusTraversalGroup] whose controls the keys
-/// reach as the cells (Down from the row goes in, [mzDetailAreaNodes]),
-/// and leave at its edges ([onLeave]): Up and Down always, Tab from the
-/// last control, Shift+Tab from the first.
+/// An [InheritedWidget] wrapping an open row detail area to coordinate focus
+/// traversal with the owning table.
 ///
-/// An [InheritedWidget], so a control's context names its area, as
-/// `FocusTraversalGroup.maybeOf` names a node's group.
+/// Descendant controls are grouped in a [FocusTraversalGroup]. Up, Down,
+/// Escape, Tab past the last control, and Shift+Tab before the first control
+/// exit the detail area via [onLeave].
 @internal
 class MzDetailArea extends InheritedWidget {
-  /// The area of row [index] around [child].
+  /// Creates an [MzDetailArea] for row [index] within the table owned by
+  /// [table].
   MzDetailArea({
     required this.table,
     required this.index,
@@ -125,18 +169,20 @@ class MzDetailArea extends InheritedWidget {
          ),
        );
 
-  /// The table's focus node.
+  /// The focus node of the enclosing table.
   final FocusNode table;
 
-  /// The row whose area this is.
+  /// The delegate index of the row owning this detail area.
   final int index;
 
-  /// The keys leave the area: on to the next row (`forward`) or back to
-  /// the row, by Tab (`tab`) or an arrow.
+  /// Callback called when keyboard traversal exits the detail area.
+  ///
+  /// The `forward` flag indicates moving toward the next row rather than back
+  /// to the owning row, and `tab` indicates whether Tab traversal triggered
+  /// the exit.
   final void Function({required bool forward, required bool tab}) onLeave;
 
-  /// Tab and Shift+Tab: on through the controls, and out past the last
-  /// (first), as Flutter's `NextFocusAction` and `PreviousFocusAction`.
+  // Moves focus with Tab or Shift+Tab, leaving the area at its boundaries.
   static void _tab(BuildContext context, {required bool forward}) {
     final area = context.getInheritedWidgetOfExactType<MzDetailArea>()!;
     final nodes = mzDetailAreaNodes(area.table, area.index);
@@ -147,8 +193,7 @@ class MzDetailArea extends InheritedWidget {
     forward ? focused?.nextFocus() : focused?.previousFocus();
   }
 
-  /// Up and Down leave the area; Left and Right move through it, as
-  /// Flutter's `DirectionalFocusAction`.
+  // Up and Down exit the area; Left and Right traverse within it.
   static void _arrow(BuildContext context, TraversalDirection direction) {
     final area = context.getInheritedWidgetOfExactType<MzDetailArea>()!;
     switch (direction) {
@@ -164,10 +209,8 @@ class MzDetailArea extends InheritedWidget {
       oldWidget.table != table || oldWidget.index != index;
 }
 
-/// The controls of the open detail area of row [index] of the table whose
-/// focus node is [table], in traversal order: the nodes of its focus scope
-/// whose context is in that area, as `DirectionalFocusTraversalPolicyMixin`
-/// picks its candidates from `FocusScopeNode.traversalDescendants`.
+/// Returns the focusable descendant nodes belonging to the open detail area of
+/// row [index] in the table identified by [table], in traversal order.
 @internal
 List<FocusNode> mzDetailAreaNodes(FocusNode table, int index) => [
   for (final node
@@ -178,13 +221,11 @@ List<FocusNode> mzDetailAreaNodes(FocusNode table, int index) => [
       node,
 ];
 
-/// The detail area [details] builds under row [index] while it is [open]
-/// (null while closed): a row of its own for a screen reader, with one
-/// cell (§2.17), an [MzDetailArea] of the table's focus node [table] that
-/// the keys leave by [onLeave], padded by [inset] (the row's group
-/// inset). The row's shape lays it out under the row (`MzTableRowShape
-/// .detail`), as the 1.x table's row frame did, so a closed row has no box of
-/// its own for it and opening one keeps the row's element.
+/// Builds the semantics-wrapped [MzDetailArea] for row [index] when [details]
+/// is non-null and [open] is `true`, or returns `null` when closed.
+///
+/// When [inset] is non-null, the widget built by [MzRowDetails.builder] is
+/// padded by [inset] so it aligns with any enclosing group decoration.
 @internal
 Widget? mzDetailArea(
   BuildContext context, {

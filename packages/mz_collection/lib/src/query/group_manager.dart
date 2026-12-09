@@ -63,7 +63,7 @@
 ///
 /// ## Hierarchical Grouping Concept
 ///
-/// The `order` property defines **nesting depth**, not just priority:
+/// The `order` property defines **nesting depth**, not merely priority:
 ///
 /// ```text
 ///                    Root (order: -1)
@@ -94,7 +94,6 @@
 ///
 /// ## Quick Start
 ///
-/// {@tool snippet}
 /// Basic grouping setup:
 ///
 /// ```dart
@@ -124,9 +123,7 @@
 /// }
 /// // Output: category: order 0, status: order 1
 /// ```
-/// {@end-tool}
 ///
-/// {@tool snippet}
 /// Dynamic hierarchy reordering:
 ///
 /// ```dart
@@ -137,9 +134,7 @@
 /// // GroupManager automatically re-sorts on order changes
 /// // Listeners are notified of the change
 /// ```
-/// {@end-tool}
 ///
-/// {@tool snippet}
 /// Custom key generation:
 ///
 /// ```dart
@@ -155,7 +150,6 @@
 ///
 /// // Tickets created in January 2024 all get key '2024-01'
 /// ```
-/// {@end-tool}
 ///
 /// ## Component Reference
 ///
@@ -186,8 +180,9 @@
 ///
 /// See also:
 ///
-/// * [GroupOption] - Individual grouping configuration.
-/// * [GroupIdentifier] - Type alias for value extraction functions.
+/// * [GroupOption], which defines an individual grouping level.
+/// * [GroupIdentifier], which defines the callback signature for extracting
+///   group values.
 /// {@endtemplate}
 library;
 
@@ -203,14 +198,12 @@ import 'sort_manager.dart' show SortOption, SortOrder;
 /// Convenience type for the common case of grouping by string properties
 /// like names, categories, or identifiers.
 ///
-/// {@tool snippet}
 /// ```dart
 /// final categoryGroup = GroupByString<Ticket>(
 ///   id: 'category',
 ///   valueBuilder: (ticket) => ticket.category,
 /// );
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 typedef GroupByString<T> = GroupOption<T, String>;
 
@@ -226,14 +219,12 @@ typedef GroupByNum<T> = GroupOption<T, num>;
 ///
 /// Used for grouping by numeric identifiers, counts, or priorities.
 ///
-/// {@tool snippet}
 /// ```dart
 /// final priorityGroup = GroupByInt<Task>(
 ///   id: 'priority',
 ///   valueBuilder: (task) => task.priorityLevel,
 /// );
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 typedef GroupByInt<T> = GroupOption<T, int>;
 
@@ -242,7 +233,6 @@ typedef GroupByInt<T> = GroupOption<T, int>;
 ///
 /// Used for grouping by floating-point values like prices or ratings.
 ///
-/// {@tool snippet}
 /// ```dart
 /// final priceGroup = GroupByDouble<Product>(
 ///   id: 'price',
@@ -250,7 +240,6 @@ typedef GroupByInt<T> = GroupOption<T, int>;
 ///   keyBuilder: (price) => '${(price / 100).floor() * 100}-${(price / 100).floor() * 100 + 99}',
 /// );
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 typedef GroupByDouble<T> = GroupOption<T, double>;
 
@@ -259,14 +248,12 @@ typedef GroupByDouble<T> = GroupOption<T, double>;
 ///
 /// Used for binary grouping like active/inactive or completed/pending.
 ///
-/// {@tool snippet}
 /// ```dart
 /// final completedGroup = GroupByBool<Task>(
 ///   id: 'completed',
 ///   valueBuilder: (task) => task.isCompleted,
 /// );
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 typedef GroupByBool<T> = GroupOption<T, bool>;
 
@@ -276,7 +263,6 @@ typedef GroupByBool<T> = GroupOption<T, bool>;
 /// Used for grouping by dates or timestamps. Typically combined with
 /// a `keyBuilder` to group by day, week, month, etc.
 ///
-/// {@tool snippet}
 /// ```dart
 /// final dateGroup = GroupByDate<Event>(
 ///   id: 'date',
@@ -284,7 +270,6 @@ typedef GroupByBool<T> = GroupOption<T, bool>;
 ///   keyBuilder: (date) => '${date.year}-${date.month}',  // Group by month
 /// );
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 typedef GroupByDate<T> = GroupOption<T, DateTime>;
 
@@ -310,7 +295,8 @@ typedef GroupByDate<T> = GroupOption<T, DateTime>;
 ///
 /// See also:
 ///
-/// * [GroupOption.valueBuilder] - Uses this type for value extraction.
+/// * [GroupOption.valueBuilder], which uses this callback type for value
+///   extraction.
 /// {@endtemplate}
 typedef GroupIdentifier<T, GroupBy> = GroupBy? Function(T item);
 
@@ -337,9 +323,9 @@ typedef GroupIdentifier<T, GroupBy> = GroupBy? Function(T item);
 ///
 /// See also:
 ///
-/// * [GroupOption.multi] - Constructor that uses this type for multi-value
+/// * [GroupOption.multi], which uses this callback type for multi-value
 ///   grouping.
-/// * [GroupIdentifier] - Single-value grouping alternative.
+/// * [GroupIdentifier], which provides the single-value grouping alternative.
 /// {@endtemplate}
 typedef MultiGroupIdentifier<T, GroupBy> = Iterable<GroupBy>? Function(T item);
 
@@ -416,8 +402,8 @@ typedef MultiGroupIdentifier<T, GroupBy> = Iterable<GroupBy>? Function(T item);
 /// The [groupKeyFor] method determines which group an item belongs to:
 ///
 /// 1. Extract value using `valueBuilder`
-/// 2. Convert to key using `keyBuilder` (or `toString()` if null)
-/// 3. Return key (or null if item shouldn't be grouped at this level)
+/// 2. Convert to key using `keyBuilder` (or `toString()` if `null`)
+/// 3. Return key (or `null` if item shouldn't be grouped at this level)
 ///
 /// A section's id (`Node.id`) is its key, prefixed by its parent section's
 /// id and `/` below the top level (`Work/todo`). Ids address sections in
@@ -427,7 +413,6 @@ typedef MultiGroupIdentifier<T, GroupBy> = Iterable<GroupBy>? Function(T item);
 /// id of a nested section (`a/b` at the top level and `b` under `a`).
 /// Labels are not affected.
 ///
-/// {@tool snippet}
 /// Custom key generation for date grouping by month:
 ///
 /// ```dart
@@ -443,7 +428,6 @@ typedef MultiGroupIdentifier<T, GroupBy> = Iterable<GroupBy>? Function(T item);
 /// // Events from January 2024 get key '2024-01'
 /// // Events from February 2024 get key '2024-02'
 /// ```
-/// {@end-tool}
 ///
 /// ## Collapsible and Selectable Groups
 ///
@@ -481,9 +465,10 @@ typedef MultiGroupIdentifier<T, GroupBy> = Iterable<GroupBy>? Function(T item);
 ///
 /// See also:
 ///
-/// * [GroupManager] - Manages multiple [GroupOption]s.
-/// * [GroupIdentifier] - Function type for value extraction.
-/// * [SortOption] - Can be associated for group ordering.
+/// * [GroupManager], which manages multiple [GroupOption]s.
+/// * [GroupIdentifier], which defines the callback signature for value
+///   extraction.
+/// * [SortOption], which orders groups when attached to a [GroupOption].
 /// {@endtemplate}
 class GroupOption<T, GroupBy> with ChangeListenable {
   /// Creates a grouping option for single-value grouping.
@@ -495,29 +480,29 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   /// The [valueBuilder] extracts the grouping value from items.
   ///
   /// Optional parameters:
-  /// - [label] - Human-readable name for UI display
-  /// - [keyBuilder] - Custom key generation (defaults to `toString()`)
-  /// - [order] - Hierarchy level (lower = outer, default 0)
-  /// - [enabled] - Whether this grouping is active (default true)
-  /// - [collapsible] - Whether headers offer a collapse toggle (default
-  ///   true); when false, [collapsed] does not apply
-  /// - [selectable] - Whether headers offer selection (default true)
-  /// - [collapsed] - Whether new groups start collapsed (default false)
-  /// - [selected] - Whether headers show new groups selected (default
-  ///   false)
-  /// - [sortOption] - Optional sort for ordering groups
-  /// - [extra] - Additional metadata for custom use
+  ///
+  /// * [label]: Human-readable name for UI display (defaults to `''`).
+  /// * [keyBuilder]: Custom key generation (defaults to `toString()`).
+  /// * [order]: Hierarchy level where lower values are outer (defaults to `0`).
+  /// * [enabled]: Whether this grouping is active (defaults to `true`).
+  /// * [collapsible]: Whether headers offer a collapse toggle (defaults to
+  ///   `true`); when `false`, [collapsed] does not apply.
+  /// * [selectable]: Whether headers offer selection (defaults to `true`).
+  /// * [collapsed]: Whether new groups start collapsed (defaults to `false`).
+  /// * [selected]: Whether headers show new groups selected (defaults to
+  ///   `false`).
+  /// * [sortOption]: Optional sort for ordering groups.
+  /// * [extra]: Additional metadata for custom use.
   ///
   /// A section's id is its key, after its parent section's id and a `/`
   /// below the top level. A key that contains `/` can spell the id of a
-  /// nested section (the key 'a/b' beside 'a' with a subsection 'b'): the
+  /// nested section (the key `'a/b'` beside `'a'` with a subsection `'b'`): the
   /// two still show their own rows, but a lookup by that id (such as
-  /// `CollectionController.setExpanded`) finds only one of them. Keep `/`
-  /// out of the keys of a grouping with several levels when lookups by id
-  /// matter.
+  /// `CollectionController.setExpanded`) finds only one of them. Keys in
+  /// multi-level groupings should avoid `/` when lookups by id matter.
   ///
-  /// For items that should appear in multiple groups, use [GroupOption.multi]
-  /// instead.
+  /// For items that appear in multiple groups, [GroupOption.multi] provides
+  /// multi-value grouping.
   GroupOption({
     required this.id,
     required GroupIdentifier<T, GroupBy> valueBuilder,
@@ -613,10 +598,10 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   // Grouping Configuration
   // ──────────────────────────────────────────────────────────────────────────
 
-  /// The single-value builder (used when not multi-value).
+  // The single-value builder (used when not multi-value).
   final GroupIdentifier<T, GroupBy>? _valueBuilder;
 
-  /// The multi-value builder (used for multi-value grouping).
+  // The multi-value builder (used for multi-value grouping).
   final MultiGroupIdentifier<T, GroupBy>? _valuesBuilder;
 
   /// Extracts the grouping value from an item.
@@ -651,23 +636,17 @@ class GroupOption<T, GroupBy> with ChangeListenable {
 
   /// Whether this option uses multi-value grouping.
   ///
-  /// When `true`, items can appear in multiple groups at this level.
-  /// Use [groupKeysFor] to get all group keys for an item.
-  ///
-  /// When `false`, items appear in at most one group at this level.
-  /// Use [groupKeyFor] to get the single group key.
+  /// When `true`, items can appear in multiple groups at this level and
+  /// [groupKeysFor] returns all group keys for an item. When `false`, items
+  /// appear in at most one group at this level and [groupKeyFor] returns the
+  /// single group key.
   bool get isMultiValue => _valuesBuilder != null;
 
-  /// Optional custom key generator for group identification.
-  ///
-  /// If provided, converts the extracted [GroupBy] value into a string
-  /// key used to identify groups. If null, `toString()` is used.
-  ///
-  /// Returning null from this function indicates the item should not
-  /// be grouped at this level.
+  // Optional custom key generator converting GroupBy values to string keys
+  // (null omits the item from grouping at this level).
   final String? Function(GroupBy value)? _keyBuilder;
 
-  /// Optional sort configuration for ordering groups.
+  // Optional sort configuration for ordering groups.
   final SortOption<GroupBy, dynamic>? _sortOption;
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -684,7 +663,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
 
   /// Whether groups at this level can be collapsed.
   ///
-  /// When false, [collapsed] does not apply and new groups start expanded.
+  /// When `false`, [collapsed] does not apply and new groups start expanded.
   /// Otherwise a hint for the code that builds group headers (whether to
   /// show a collapse toggle), which reads it from `GroupInfo.option`:
   /// `CollectionController.setExpanded` does not enforce it.
@@ -694,7 +673,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   ///
   /// A hint for the code that builds group headers, which reads it from
   /// `GroupInfo.option`: it selects no items. Only meant to apply when
-  /// [selectable] is true.
+  /// [selectable] is `true`.
   final bool selected;
 
   /// Whether new groups at this level start collapsed.
@@ -702,7 +681,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   /// A `CollectionController` creates each group of this option collapsed
   /// when the group first appears (the first build, an item with a new
   /// group value, a new grouping); a group that exists keeps the
-  /// expansion it has. Only applies when [collapsible] is true.
+  /// expansion it has. Only applies when [collapsible] is `true`.
   final bool collapsed;
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -722,7 +701,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   /// shows them (by its sort, then source order); a `CollectionController`
   /// moves a group among those it ties with when its first item changes.
   /// Groups of an option without one keep their first appearance in source
-  /// order. Returns null if no sort is configured.
+  /// order. Returns `null` if no sort is configured.
   SortOption<GroupBy, dynamic>? get sortOption => _sortOption;
 
   /// Generates the group key for an item (single-value grouping).
@@ -735,10 +714,11 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   /// exist at any level in the hierarchy, similar to files in folders.
   ///
   /// The key is generated by:
-  /// 1. Extracting the value using `valueBuilder` (null = stay at parent)
+  /// 1. Extracting the value using `valueBuilder` (`null` = stay at parent)
   /// 2. Converting to string using `keyBuilder` or `toString()`
   ///
-  /// For multi-value grouping, use [groupKeysFor] instead to get all keys.
+  /// For multi-value grouping, [groupKeysFor] returns all group keys for an
+  /// item.
   ///
   /// Example:
   /// ```dart
@@ -755,7 +735,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   }
 
   /// The group key for a group [value] (as [valueBuilder] or a multi-value
-  /// builder would give it): `keyBuilder` or `toString()`; null for null.
+  /// builder would give it): `keyBuilder` or `toString()`; `null` for `null`.
   ///
   /// ```dart
   /// statusOption.groupKeyForValue(Status.open); // 'Status.open'
@@ -776,7 +756,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   /// (folder-like behavior).
   ///
   /// For single-value grouping, this returns a single-element list
-  /// containing the result of [groupKeyFor], or empty if null.
+  /// containing the result of [groupKeyFor], or empty if `null`.
   ///
   /// Example:
   /// ```dart
@@ -829,7 +809,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
 
   /// Whether this grouping option is active.
   ///
-  /// When false, items bypass this grouping level.
+  /// When `false`, items bypass this grouping level.
   /// Changing this value notifies listeners.
   bool get enabled => _enabled;
   set enabled(bool value) {
@@ -883,6 +863,12 @@ class GroupOption<T, GroupBy> with ChangeListenable {
     return 'GroupOption(${parts.join(', ')})';
   }
 
+  /// Detaches this option's change listener from its [sortOption] (if any) and
+  /// removes all listeners from this option without permanently closing it or
+  /// disposing [sortOption].
+  ///
+  /// For terminal disposal that rejects subsequent writes and listener
+  /// registrations, call [close].
   @override
   void dispose() {
     _sortOption?.removeChangeListener(notifyChanged);
@@ -902,7 +888,8 @@ class GroupOption<T, GroupBy> with ChangeListenable {
 /// - **Registry**: Stores and manages [GroupOption] instances by ID
 /// - **Ordering**: Maintains options sorted by [GroupOption.order]
 /// - **Change notification**: Notifies listeners when options change
-/// - **Lifecycle**: Properly disposes options and cleans up listeners
+/// - **Lifecycle**: Detaches option listeners and clears the registry on
+///   disposal
 ///
 /// ## Architecture
 ///
@@ -950,7 +937,6 @@ class GroupOption<T, GroupBy> with ChangeListenable {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating and using a GroupManager:
 ///
 /// ```dart
@@ -976,11 +962,9 @@ class GroupOption<T, GroupBy> with ChangeListenable {
 /// print(manager.options.map((o) => o.id));
 /// // Output: (category, status)
 /// ```
-/// {@end-tool}
 ///
 /// ## Dynamic Modification
 ///
-/// {@tool snippet}
 /// Adding and removing options:
 ///
 /// ```dart
@@ -1003,11 +987,9 @@ class GroupOption<T, GroupBy> with ChangeListenable {
 /// );
 /// manager.add(updatedCategory, replace: true);
 /// ```
-/// {@end-tool}
 ///
 /// ## Listening for Changes
 ///
-/// {@tool snippet}
 /// Reacting to grouping changes:
 ///
 /// ```dart
@@ -1022,12 +1004,11 @@ class GroupOption<T, GroupBy> with ChangeListenable {
 /// existingOption.order = 5;         // Order changed
 /// existingOption.enabled = false;   // Enabled state changed
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [GroupOption] - Individual grouping configuration.
-/// * [ChangeListenable] - Change notification mixin.
+/// * [GroupOption], which defines an individual grouping level.
+/// * [ChangeListenable], which provides pure-Dart change notifications.
 /// {@endtemplate}
 class GroupManager<T> with ChangeListenable {
   /// Creates a group manager with optional initial options.
@@ -1050,7 +1031,7 @@ class GroupManager<T> with ChangeListenable {
 
   final _options = <String, GroupOption<T, dynamic>>{};
 
-  /// Re-sorts options by order after an order change.
+  // Re-sorts options by order after an order change.
   void _sort() {
     final sorted = _options.values.toList()
       ..sort((a, b) => a.order.compareTo(b.order));
@@ -1066,14 +1047,14 @@ class GroupManager<T> with ChangeListenable {
   /// Adds or replaces a grouping option.
   ///
   /// Returns `true` if the option was added (or replaced).
-  /// Returns `false` if the option already exists and [replace] is false.
+  /// Returns `false` if the option already exists and [replace] is `false`.
   ///
-  /// When [replace] is true:
+  /// When [replace] is `true`:
   /// - Removes the existing option with the same ID
   /// - Adds the new option
   /// - Re-sorts and notifies listeners
   ///
-  /// When [replace] is false:
+  /// When [replace] is `false`:
   /// - Only adds if no option with the same ID exists
   ///
   /// Example:
@@ -1103,7 +1084,7 @@ class GroupManager<T> with ChangeListenable {
 
   /// Removes a grouping option by ID.
   ///
-  /// Returns the removed option, or null if not found.
+  /// Returns the removed option, or `null` if not found.
   ///
   /// The removed option's listener is detached and listeners
   /// are notified of the change.
@@ -1177,14 +1158,13 @@ class GroupManager<T> with ChangeListenable {
   /// Options are ordered by their [GroupOption.order] property.
   Iterable<GroupOption<T, dynamic>> get allOptions => _options.values;
 
-  /// Only enabled options, ordered by [GroupOption.order].
+  /// Enabled grouping options ordered by [GroupOption.order].
   ///
-  /// Use this for actual grouping operations as it filters out
-  /// disabled options.
+  /// Excludes disabled options for active grouping evaluation.
   Iterable<GroupOption<T, dynamic>> get options =>
       allOptions.where((e) => e.enabled);
 
-  /// Returns the option with the given [id], or null if not found.
+  /// Returns the option with the given [id], or `null` if not found.
   ///
   /// Example:
   /// ```dart
@@ -1197,7 +1177,7 @@ class GroupManager<T> with ChangeListenable {
 
   /// Whether any grouping options are currently enabled.
   ///
-  /// Returns true if at least one option has [GroupOption.enabled] true.
+  /// Returns `true` if at least one option has [GroupOption.enabled] `true`.
   bool get hasActiveGroups => options.isNotEmpty;
 
   /// The number of registered options (including disabled).
@@ -1244,12 +1224,18 @@ class GroupManager<T> with ChangeListenable {
     }
   }
 
-  /// Handles changes from individual options.
+  // Handles changes from individual options.
   void _optionListener() {
     _sort();
     notifyChanged();
   }
 
+  /// Detaches listeners from all registered [GroupOption]s, clears the option
+  /// registry, and removes all listeners from this manager without disposing
+  /// individual options or permanently closing this manager.
+  ///
+  /// For terminal disposal that rejects subsequent writes and listener
+  /// registrations, call [close].
   @override
   void dispose() {
     for (final option in _options.values) {
@@ -1272,7 +1258,6 @@ class GroupManager<T> with ChangeListenable {
   /// [GroupSnapshot.sortOrders]. A query string keeps the options' relative
   /// order and those directions.
   ///
-  /// {@tool snippet}
   /// Capturing and restoring group state:
   ///
   /// ```dart
@@ -1291,7 +1276,6 @@ class GroupManager<T> with ChangeListenable {
   /// final restored = GroupSnapshot.fromJson(savedJson);
   /// manager.restoreState(restored);
   /// ```
-  /// {@end-tool}
   GroupSnapshot captureState() {
     final activeIds = <String>[];
     final orders = <String, int>{};
@@ -1316,7 +1300,6 @@ class GroupManager<T> with ChangeListenable {
   /// [GroupOption.sortOption]; options without one in the snapshot keep
   /// their current direction.
   ///
-  /// {@tool snippet}
   /// Restoring group state from a URL:
   ///
   /// ```dart
@@ -1330,7 +1313,6 @@ class GroupManager<T> with ChangeListenable {
   /// final fromJson = GroupSnapshot.fromJson(savedJson);
   /// manager.restoreState(fromJson);
   /// ```
-  /// {@end-tool}
   void restoreState(GroupSnapshot snapshot) {
     ensureActive();
     // Disable all options first
@@ -1362,14 +1344,13 @@ class GroupManager<T> with ChangeListenable {
 // =============================================================================
 
 /// {@template mz_collection.group_snapshot}
-/// A serializable snapshot of group state.
+/// Serializable snapshot of active group configuration.
 ///
-/// Use this to persist group configuration, create shareable URLs, or restore
-/// grouping setups.
+/// Supports JSON and URL query-string serialization for persistence, deep
+/// linking, and restoring grouping setups.
 ///
 /// ## JSON Serialization
 ///
-/// {@tool snippet}
 /// Serialize group state to JSON:
 ///
 /// ```dart
@@ -1382,11 +1363,9 @@ class GroupManager<T> with ChangeListenable {
 /// // From JSON
 /// final restored = GroupSnapshot.fromJson(json);
 /// ```
-/// {@end-tool}
 ///
 /// ## URL Query String
 ///
-/// {@tool snippet}
 /// Serialize group state to URL query string:
 ///
 /// ```dart
@@ -1402,12 +1381,11 @@ class GroupManager<T> with ChangeListenable {
 /// // From query string
 /// final restored = GroupSnapshot.fromQueryString(query);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [GroupManager.captureState] - Creates a snapshot from current state.
-/// * [GroupManager.restoreState] - Restores state from a snapshot.
+/// * [GroupManager.captureState], which creates a snapshot from live state.
+/// * [GroupManager.restoreState], which restores state from a snapshot.
 /// {@endtemplate}
 class GroupSnapshot {
   const GroupSnapshot._(
@@ -1519,21 +1497,22 @@ class GroupSnapshot {
   final Map<String, int> _orders;
   final Map<String, SortOrder> _sortOrders;
 
-  /// Returns the list of active group IDs in order.
+  /// Active group option IDs in hierarchy order.
   List<String> get activeIds => _activeIds;
 
-  /// Returns the order map for group options.
+  /// Map of group option IDs to their nesting orders.
   Map<String, int> get orders => _orders;
 
-  /// The direction each option's groups are sorted in, for options with a
-  /// [GroupOption.sortOption]. Empty for snapshots saved before directions
-  /// were captured.
+  /// Sort directions applied to options that configure a
+  /// [GroupOption.sortOption].
+  ///
+  /// Empty for snapshots captured before group sort directions were recorded.
   Map<String, SortOrder> get sortOrders => _sortOrders;
 
-  /// Whether this snapshot has any active groups.
+  /// Whether this snapshot has no active groups.
   bool get isEmpty => _activeIds.isEmpty;
 
-  /// Whether this snapshot has active groups.
+  /// Whether this snapshot has at least one active group.
   bool get isNotEmpty => _activeIds.isNotEmpty;
 
   /// The number of active groups in this snapshot.
@@ -1559,9 +1538,8 @@ class GroupSnapshot {
   ///
   /// Format: `group={id1},{id2},{id3}`
   ///
-  /// The order of IDs reflects the grouping hierarchy.
-  /// Note: Individual order values are not included in the query string
-  /// as the order is implicit from the position in the list.
+  /// The order of IDs reflects the grouping hierarchy; individual order values
+  /// are omitted because order is implicit from list position.
   String toQueryString() {
     if (_activeIds.isEmpty) return '';
 
@@ -1601,7 +1579,7 @@ class GroupSnapshot {
   String toString() => 'GroupSnapshot($_activeIds)';
 }
 
-/// Parses a [SortOrder.code], or null for anything else.
+// Parses a SortOrder.code, or returns null for unrecognized codes.
 SortOrder? _sortOrderFromCode(Object? code) {
   for (final order in SortOrder.values) {
     if (order.code == code) return order;
@@ -1621,7 +1599,6 @@ SortOrder? _sortOrderFromCode(Object? code) {
 ///
 /// ## Query Parameter Format
 ///
-/// {@tool snippet}
 /// Converting to query parameters:
 ///
 /// ```dart
@@ -1629,12 +1606,12 @@ SortOrder? _sortOrderFromCode(Object? code) {
 /// final params = criteria.toQueryParams();
 /// // Result: {'group': 'category'}
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 @immutable
 class GroupCriteria {
-  /// Creates a group criterion at the given nesting [order]. Defaults
-  /// to outermost (`0`) when only a single grouping level is active.
+  /// Creates a [GroupCriteria] at the given nesting [order].
+  ///
+  /// Defaults to outermost (`0`) when only a single grouping level is active.
   const GroupCriteria({required this.id, this.order = 0});
 
   /// Creates a criterion from a JSON map.
@@ -1692,8 +1669,10 @@ class GroupCriteria {
   /// The group field identifier.
   final String id;
 
-  /// The nesting depth of this grouping level. Lower = outer (closer to
-  /// root), higher = inner.
+  /// Nesting depth of this grouping level.
+  ///
+  /// Lower values are outer levels (closer to root); higher values are inner
+  /// levels.
   final int order;
 
   /// Converts this criterion to query parameter format.

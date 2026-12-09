@@ -1,6 +1,10 @@
-// Relative imports used intentionally for package-internal references.
+// Relative imports used intentionally for package-internal references;
+// RetryBackoff is a nominal strategy class and EventState subclasses expose
+// release-mode singletons via static getters without detaching doc comments.
 // ignore_for_file: always_use_package_imports
 // ignore_for_file: lines_longer_than_80_chars
+// ignore_for_file: one_member_abstracts
+// ignore_for_file: prefer_constructors_over_static_methods
 
 /// {@template mz_core.event_manager_library}
 /// An event queue engine for Dart and Flutter applications.
@@ -72,7 +76,7 @@
 /// │  │   │  Pause/Cancel   │      │    Timeout      │      │   Progress      │      │ Success/Error   │         │  │
 /// │  │   └────────┬────────┘      └─────────────────┘      └─────────────────┘      └────────┬────────┘         │  │
 /// │  │            │                                                                          │                  │  │
-/// │  │            │ Token Cancelled?                                              ┌──────────┴──────────┐       │  │
+/// │  │            │ Token Canceled?                                               ┌──────────┴──────────┐       │  │
 /// │  │            ▼                                                               │                     │       │  │
 /// │  │   ┌─────────────────┐                                              Has RetryPolicy?         No Retry     │  │
 /// │  │   │  EventCancel    │                                                      │                     │       │  │
@@ -147,7 +151,7 @@
 ///              ┌─────────────────┐         ┌─────────────────┐         ┌─────────────────┐
 ///              │   EventPause    │         │  EventCancel    │         │   EventStart    │
 ///              │                 │         │                 │         │                 │
-///              │  Token paused   │         │ Token cancelled │         │    Executing    │
+///              │  Token paused   │         │ Token canceled  │         │    Executing    │
 ///              │  (skip event)   │         │    (reason)     │         │   buildAction   │
 ///              └─────────────────┘         └─────────────────┘         └─────────┬───────┘
 ///                                                                                │
@@ -220,7 +224,7 @@
 ///      │                                                                                           │
 ///      │      token.pause()   ──►  All events with this token are skipped                          │
 ///      │      token.resume()  ──►  Processing resumes for paused events                            │
-///      │      token.cancel()  ──►  All events with this token are cancelled                        │
+///      │      token.cancel()  ──►  All events with this token are canceled                         │
 ///      │                                                                                           │
 ///      │   ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐                     │
 ///      │   │    Event A      │     │    Event B      │     │    Event C      │                     │
@@ -486,20 +490,21 @@
 ///                       ● = Supported    ○ = Not Supported
 /// ```
 ///
-/// ## See Also
+/// See also:
 ///
-/// - [BaseEvent] - Base class for creating events
-/// - [UndoableEvent] - Events that support undo/redo
-/// - [BatchEvent] - Process multiple events as a unit
-/// - [EventManager] - The main queue processor
-/// - [UndoRedoManager] - Manages undo/redo history
-/// - [EventToken] - Group cancellation tokens
-/// - [EventLogger] - Event lifecycle logging
-/// - [RetryPolicy] - Configure automatic retries
-/// - [RetryBackoff] - Backoff strategies for retries
-/// - [OverflowPolicy] - Backpressure handling options
-/// - [EventState] - Event lifecycle states
-/// - [ExecutionMode] - Execution strategies (Sequential, Concurrent, RateLimited)
+/// * [BaseEvent], which defines the base class for queued events.
+/// * [UndoableEvent], which supports undo and redo history.
+/// * [BatchEvent], which processes multiple events as a unit.
+/// * [EventManager], which schedules and executes queued events.
+/// * [UndoRedoManager], which manages undo and redo stacks.
+/// * [EventToken], which controls cancellation and pause for event groups.
+/// * [EventLogger], which records event lifecycle transitions.
+/// * [RetryPolicy], which configures automatic retry attempts.
+/// * [RetryBackoff], which computes delays between retries.
+/// * [OverflowPolicy], which controls queue backpressure behavior.
+/// * [EventState], which models event lifecycle states.
+/// * [ExecutionMode], which selects sequential, concurrent, keyed, or
+///   rate-limited scheduling.
 /// {@endtemplate}
 library;
 
@@ -565,8 +570,7 @@ typedef _EventQueue<T> = Queue<_QueuedEvent<T, BaseEvent<T>>>;
 ///
 /// ## Choosing a Policy
 ///
-/// {@tool snippet}
-/// Configure overflow policy for your use case:
+/// Configuring an overflow policy for different workloads:
 ///
 /// ```dart
 /// // For analytics/logging - drop new events silently
@@ -587,25 +591,24 @@ typedef _EventQueue<T> = Queue<_QueuedEvent<T, BaseEvent<T>>>;
 ///   overflowPolicy: OverflowPolicy.error,
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [EventManager.maxQueueSize] - Maximum queue size.
-/// * [QueueOverflowError] - Error thrown with [OverflowPolicy.error].
+/// * [EventManager.maxQueueSize], which bounds the queue capacity.
+/// * [QueueOverflowError], which is thrown under [OverflowPolicy.error].
 /// {@endtemplate}
 enum OverflowPolicy {
-  /// Silently drop new events when queue is full.
+  /// Silently drops new events when the queue is full.
   ///
   /// Best for: Fire-and-forget events like analytics, logging.
   dropNewest,
 
-  /// Remove oldest events to make room for new ones.
+  /// Removes the oldest queued events to make room for new ones.
   ///
   /// Best for: Real-time updates where latest data is most important.
   dropOldest,
 
-  /// Throw [QueueOverflowError] when queue is full.
+  /// Throws [QueueOverflowError] when the queue is full.
   ///
   /// Best for: Critical events that must not be silently dropped.
   error,
@@ -617,7 +620,6 @@ enum OverflowPolicy {
 ///
 /// ## Handling Overflow
 ///
-/// {@tool snippet}
 /// Catch and handle overflow errors:
 ///
 /// ```dart
@@ -628,12 +630,11 @@ enum OverflowPolicy {
 ///   // Handle backpressure - maybe pause upstream
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [OverflowPolicy] - Policy options for handling overflow.
-/// * [EventManager.maxQueueSize] - Configure maximum queue size.
+/// * [OverflowPolicy], which defines queue overflow strategies.
+/// * [EventManager.maxQueueSize], which configures the maximum queue size.
 /// {@endtemplate}
 class QueueOverflowError extends Error {
   /// Creates a queue overflow error.
@@ -663,12 +664,11 @@ class QueueOverflowError extends Error {
 /// Token used to group and collectively control related events.
 ///
 /// Events can be associated with a token by passing it to their constructor.
-/// The token allows pausing, resuming, or cancelling all associated events
+/// The token allows pausing, resuming, or canceling all associated events
 /// as a group.
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Associate multiple events with a token for group control:
 ///
 /// ```dart
@@ -688,12 +688,10 @@ class QueueOverflowError extends Error {
 /// // Cancel all events at once
 /// token.cancel(reason: 'User navigated away');
 /// ```
-/// {@end-tool}
 ///
 /// ## Cancellation Options
 ///
-/// {@tool snippet}
-/// Control whether cancelled events can be retried:
+/// Controlling whether canceled events can be retried:
 ///
 /// ```dart
 /// // Cancel but mark the events as retriable (default behavior)
@@ -702,34 +700,31 @@ class QueueOverflowError extends Error {
 /// // Cancel permanently - event cannot be re-added
 /// token.cancel(reason: 'Invalid session', retriable: false);
 /// ```
-/// {@end-tool}
 ///
-/// A cancelled token stays cancelled. Events that still hold it are cancelled
+/// A canceled token stays canceled. Events that still hold it are canceled
 /// again as soon as they are re-added, whatever `retriable` was. To retry the
 /// work, create the events again with a new [EventToken].
 ///
 /// ## Awaiting Cancellation
 ///
-/// {@tool snippet}
-/// Use [whenCancel] to await token cancellation:
+/// Awaiting token cancellation with [whenCancel]:
 ///
 /// ```dart
 /// final token = EventToken();
 ///
 /// // In async code
 /// token.whenCancel.then((data) {
-///   print('Token cancelled: ${data.reason}');
+///   print('Token canceled: ${data.reason}');
 ///   if (data.retriable) {
 ///     // Safe to retry operations
 ///   }
 /// });
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [BaseEvent] - Events that can be associated with tokens.
-/// * [EventManager] - Processes events and respects token states.
+/// * [BaseEvent], which can be associated with an [EventToken].
+/// * [EventManager], which processes events and honors token states.
 /// {@endtemplate}
 class EventToken {
   bool _isPaused = false;
@@ -744,10 +739,11 @@ class EventToken {
 
   /// Observes pause, resume and cancellation transitions.
   ///
-  /// Registering the same callback twice keeps one registration. Call
-  /// [removeStateListener] when its owner is disposed. Notification visits a
-  /// snapshot, skips callbacks removed during delivery and attempts every
-  /// remaining callback before rethrowing the first observer error.
+  /// Registering the same callback twice keeps one registration. Callers
+  /// unregister with [removeStateListener] when the owner is disposed.
+  /// Notification visits a snapshot, skips callbacks removed during delivery
+  /// and attempts every remaining callback before rethrowing the first
+  /// observer error.
   void addStateListener(EventCallback callback) =>
       _managerListeners.add(callback);
 
@@ -767,22 +763,22 @@ class EventToken {
   /// Pauses all events associated with this token.
   ///
   /// Paused events remain in the queue but are skipped during processing.
-  /// Call [resume] to continue processing paused events.
+  /// Calling [resume] continues processing paused events.
   ///
   /// ## When to use `pause()` vs `cancel()`
   ///
-  /// Use `pause()` when you want to **temporarily stop** processing and
-  /// **resume later from where you left off**:
+  /// Calling `pause()` **temporarily stops** processing so work can
+  /// **resume later from where it left off**:
   /// - User switches tabs/screens temporarily
   /// - Waiting for a condition (network, user input)
   /// - Throttling during high load
   ///
-  /// Use `cancel()` when you want to **stop permanently** or **start fresh**:
+  /// Calling `cancel()` **stops permanently** or **starts fresh**:
   /// - User explicitly cancels an operation
   /// - Operation is no longer relevant
   /// - Error requires starting over (with `retriable: true`)
   ///
-  /// Has no effect if the token is already paused or cancelled.
+  /// Has no effect if the token is already paused or canceled.
   void pause() {
     if (_isPaused || isCancelled) return;
     _isPaused = true;
@@ -795,7 +791,7 @@ class EventToken {
   /// The [EventManager] automatically restarts queue processing when
   /// a token is resumed.
   ///
-  /// Has no effect if the token is not paused or has been cancelled.
+  /// Has no effect if the token is not paused or has been canceled.
   void resume() {
     if (!_isPaused || isCancelled) return;
     _isPaused = false;
@@ -804,28 +800,28 @@ class EventToken {
 
   /// Cancels all events associated with this token.
   ///
-  /// Cancelled events are removed from the queue and will not be processed.
+  /// Canceled events are removed from the queue and will not be processed.
   ///
   /// ## Parameters
   ///
   /// - [reason]: Optional explanation for the cancellation.
-  /// - [retriable]: Whether cancelled events can be re-added to the queue
+  /// - [retriable]: Whether canceled events can be re-added to the queue
   ///   (default: `true`).
   ///
   /// ## When to use `retriable`
   ///
   /// - `retriable: true` (default): Affected events report a retriable
-  ///   [EventCancel] and [BaseEvent.canRetry] returns `true`. Use when
-  ///   cancellation is temporary or error-driven (e.g., network timeout,
-  ///   user can retry).
+  ///   [EventCancel] and [BaseEvent.canRetry] returns `true`. Suitable when
+  ///   cancellation is temporary or error-driven (for example, a network
+  ///   timeout that can be retried).
   ///
-  /// - `retriable: false`: The events are permanently cancelled. Use when the
-  ///   operation should never be attempted again (e.g., invalid data,
-  ///   unauthorized action).
+  /// - `retriable: false`: The events are permanently canceled. Suitable when
+  ///   the operation should never be attempted again (for example, invalid data
+  ///   or an unauthorized action).
   ///
-  /// The token itself stays cancelled either way: an event that still holds
-  /// it is cancelled again immediately when re-added. To retry, create the
-  /// event again with a new [EventToken] (or without a token).
+  /// The token itself stays canceled either way: an event that still holds
+  /// it is canceled again immediately when re-added. Retrying requires
+  /// creating the event again with a new [EventToken] (or without a token).
   ///
   /// ## Difference from `pause()`
   ///
@@ -833,7 +829,7 @@ class EventToken {
   ///   queue
   /// - `cancel(retriable: true)`: Stops the events; retry with a new token
   ///
-  /// Has no effect if the token is already cancelled.
+  /// Has no effect if the token is already canceled.
   void cancel({Object? reason, bool retriable = true}) {
     if (isCancelled) return;
     _isPaused = false;
@@ -852,13 +848,13 @@ class EventToken {
   /// Whether this token is paused.
   bool get isPaused => _isPaused && !isCancelled;
 
-  /// Whether this token has been cancelled.
+  /// Whether this token has been canceled.
   bool get isCancelled => _cancelData != null;
 
-  /// The cancellation data, or null if not cancelled.
+  /// The cancellation data, or `null` if not canceled.
   TokenCancellation? get cancelData => _cancelData;
 
-  /// Future that completes when this token is cancelled.
+  /// Future that completes when this token is canceled.
   ///
   /// The completer is created lazily on first access.
   Future<TokenCancellation> get whenCancel {
@@ -879,7 +875,6 @@ class EventToken {
 ///
 /// ## Backoff Strategies
 ///
-/// {@tool snippet}
 /// Three backoff strategies are available:
 ///
 /// ```dart
@@ -898,14 +893,12 @@ class EventToken {
 ///   increment: Duration(seconds: 1),
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [RetryPolicy] - Combines backoff with retry limits.
-/// * [BaseEvent.retryPolicy] - Configure retry for events.
+/// * [RetryPolicy], which combines backoff with retry attempt limits.
+/// * [BaseEvent.retryPolicy], which attaches a retry policy to an event.
 /// {@endtemplate}
-// ignore: one_member_abstracts
 abstract class RetryBackoff {
   /// Creates a constant backoff with fixed delay between retries.
   const factory RetryBackoff.constant(Duration delay) = _ConstantBackoff;
@@ -1023,8 +1016,7 @@ class _LinearBackoff implements RetryBackoff {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
-/// Configure retry with exponential backoff:
+/// Configuring retry with exponential backoff:
 ///
 /// ```dart
 /// RetryPolicy(
@@ -1035,11 +1027,9 @@ class _LinearBackoff implements RetryBackoff {
 ///   ),
 /// )
 /// ```
-/// {@end-tool}
 ///
 /// ## Conditional Retry
 ///
-/// {@tool snippet}
 /// Retry only specific errors:
 ///
 /// ```dart
@@ -1052,19 +1042,18 @@ class _LinearBackoff implements RetryBackoff {
 ///   },
 /// )
 /// ```
-/// {@end-tool}
 ///
 /// The policy only sees errors thrown by the event's action. When the
-/// event's own [BaseEvent.timeout] elapses, the attempt is cancelled
+/// event's own [BaseEvent.timeout] elapses, the attempt is canceled
 /// (an [EventCancel] with reason `'Event timed out'`) and the policy is not
 /// consulted; a [TimeoutException] in `retryIf` matches only timeouts the
 /// action raises itself, such as an HTTP client timeout.
 ///
 /// See also:
 ///
-/// * [RetryBackoff] - Strategies for calculating retry delays.
-/// * [BaseEvent.retryPolicy] - Configure retry for events.
-/// * [EventRetry] - State indicating retry is pending.
+/// * [RetryBackoff], which calculates delays between retry attempts.
+/// * [BaseEvent.retryPolicy], which configures automatic retries for events.
+/// * [EventRetry], which represents a pending retry state.
 /// {@endtemplate}
 class RetryPolicy {
   /// Creates a retry policy.
@@ -1090,18 +1079,18 @@ class RetryPolicy {
 
   /// Optional predicate to determine if an error should be retried.
   ///
-  /// If null, all errors are retried. If provided, only errors where
-  /// this returns true will trigger a retry.
+  /// If `null`, all errors are retried. If provided, only errors where
+  /// this returns `true` trigger a retry.
   final bool Function(Object error)? retryIf;
 
-  /// Whether the given error should be retried on the given attempt.
+  /// Returns whether [error] should be retried on the given [attempt].
   bool shouldRetry(int attempt, Object error) {
     if (maxAttempts < 1 || attempt < 0 || attempt >= maxAttempts) return false;
     if (retryIf != null && !retryIf!(error)) return false;
     return true;
   }
 
-  /// Gets the delay before the given retry attempt.
+  /// Returns the delay before the given retry [attempt].
   Duration getDelay(int attempt) => backoff.delay(attempt);
 }
 
@@ -1114,8 +1103,8 @@ class RetryPolicy {
 ///
 /// ## Overview
 ///
-/// Extend [BaseEvent] to create custom events. Override [buildAction] to
-/// define the event's behavior.
+/// Subclasses extend [BaseEvent] and override [buildAction] to define the
+/// event's behavior.
 ///
 /// ## Lifecycle States
 ///
@@ -1127,8 +1116,7 @@ class RetryPolicy {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
-/// Create a simple async event:
+/// Defining a simple async event:
 ///
 /// ```dart
 /// class FetchUserEvent extends BaseEvent<AppState> {
@@ -1149,11 +1137,9 @@ class RetryPolicy {
 ///   onError: (error) => print('Failed: $error'),
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// ## Using Cancellation Tokens
 ///
-/// {@tool snippet}
 /// Associate events with a token for group cancellation:
 ///
 /// ```dart
@@ -1171,14 +1157,12 @@ class RetryPolicy {
 /// manager.addEventToQueue(UploadEvent(token: token));
 ///
 /// // Cancel all events with this token
-/// token.cancel(reason: 'User cancelled');
+/// token.cancel(reason: 'User canceled');
 /// ```
-/// {@end-tool}
 ///
 /// ## Timeout Support
 ///
-/// {@tool snippet}
-/// Override [timeout] to set a maximum execution time:
+/// Overriding [timeout] to set a maximum execution time:
 ///
 /// ```dart
 /// class ApiCallEvent extends BaseEvent<AppState> {
@@ -1191,12 +1175,10 @@ class RetryPolicy {
 ///   }
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// ## Priority Queue
 ///
-/// {@tool snippet}
-/// Override [priority] to process urgent events first:
+/// Overriding [priority] to process urgent events first:
 ///
 /// ```dart
 /// class UrgentEvent extends BaseEvent<AppState> {
@@ -1209,12 +1191,10 @@ class RetryPolicy {
 ///   }
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// ## Automatic Retry
 ///
-/// {@tool snippet}
-/// Override [retryPolicy] for automatic retries on failure:
+/// Overriding [retryPolicy] for automatic retries on failure:
 ///
 /// ```dart
 /// class NetworkEvent extends BaseEvent<AppState> {
@@ -1233,11 +1213,9 @@ class RetryPolicy {
 ///   }
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// ## Progress Reporting
 ///
-/// {@tool snippet}
 /// Report progress during long-running operations:
 ///
 /// ```dart
@@ -1258,21 +1236,20 @@ class RetryPolicy {
 ///   onDone: (data) => print('Downloaded: $data'),
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// ## Retry Behavior
 ///
 /// By default, all events are retriable - even completed or errored events
-/// can be re-executed by re-adding to the queue. Only events cancelled with
+/// can be re-executed by re-adding to the queue. Only events canceled with
 /// `retriable: false` cannot be retried.
 ///
 /// See also:
 ///
-/// * [UndoableEvent] - Events that support undo/redo operations.
-/// * [BatchEvent] - Process multiple events as a batch.
-/// * [EventManager] - Processes events in a FIFO queue.
-/// * [EventToken] - Group and control related events.
-/// * [EventState] - Event lifecycle states.
+/// * [UndoableEvent], which adds undo and redo support to events.
+/// * [BatchEvent], which processes multiple events as a batch.
+/// * [EventManager], which executes queued events.
+/// * [EventToken], which groups and controls related events.
+/// * [EventState], which represents event lifecycle states.
 /// {@endtemplate}
 abstract class BaseEvent<T> with PropertyStore {
   /// Creates a new event with optional debugging key and cancellation token.
@@ -1285,10 +1262,10 @@ abstract class BaseEvent<T> with PropertyStore {
   /// A key used for debugging purposes to identify this event.
   final String? debugKey;
 
-  /// The token associated with this event, if any.
+  // The token associated with this event, if any.
   final EventToken? _token;
 
-  /// Lazily materialized state controller for tracking event lifecycle.
+  // Lazily materialized state controller for tracking event lifecycle.
   EventController? _stateControllerField;
   EventState? _inlineState;
   Object? _fastOwner;
@@ -1322,7 +1299,7 @@ abstract class BaseEvent<T> with PropertyStore {
 
   /// Builds an error object when the event fails.
   ///
-  /// Override this method to customize error handling for your event.
+  /// Subclasses can override this method to customize error handling.
   BaseError buildError(
     Object error,
     StackTrace? stackTrace,
@@ -1335,9 +1312,9 @@ abstract class BaseEvent<T> with PropertyStore {
     );
   }
 
-  /// Determines if the event can be processed.
+  /// Returns whether the event can be processed.
   ///
-  /// Override this method to add custom enabling/disabling logic.
+  /// Subclasses can override this method to add custom enabling logic.
   bool isEnabled(EventManager<T> manager) => manager.isInitialized;
 
   /// Adds listeners for various event states and returns an unsubscribe
@@ -1349,7 +1326,7 @@ abstract class BaseEvent<T> with PropertyStore {
   /// - [onProgress]: Called when event reports progress
   /// - [onDone]: Called when event completes successfully
   /// - [onError]: Called when event fails
-  /// - [onCancel]: Called when event is cancelled
+  /// - [onCancel]: Called when event is canceled
   /// - [onRetry]: Called when event schedules an automatic retry
   ///
   /// The registration ends automatically at the first terminal state, which is
@@ -1399,13 +1376,13 @@ abstract class BaseEvent<T> with PropertyStore {
     };
   }
 
-  /// The main action to be performed by this event.
+  /// Executes the main action for this event.
   ///
-  /// This method must be implemented by concrete event classes.
+  /// Concrete event subclasses implement this method.
   @protected
   FutureOr<Object?> buildAction(EventManager<T> manager);
 
-  /// Captures physical settlement for the action just returned by buildAction.
+  /// Captures physical settlement for the action returned by [buildAction].
   ///
   /// Usually identical to the result future. Composite events may report an
   /// earlier logical result while their children remain active. The returned
@@ -1415,11 +1392,12 @@ abstract class BaseEvent<T> with PropertyStore {
 
   /// Optional timeout for this event's execution.
   ///
-  /// If an attempt takes longer than this duration, the event is cancelled:
+  /// If an attempt takes longer than this duration, the event is canceled:
   /// its state becomes an [EventCancel] with reason `'Event timed out'` and
   /// `retriable: true`. A timeout is a cancellation, not an error, so it is
   /// not passed to [retryPolicy] and does not trigger an automatic retry.
-  /// Override this to set a timeout:
+  ///
+  /// Subclasses can override this getter to set a timeout:
   ///
   /// ```dart
   /// class MyApiEvent extends BaseEvent<String> {
@@ -1446,8 +1424,8 @@ abstract class BaseEvent<T> with PropertyStore {
 
   /// Optional retry policy for automatic retries on failure.
   ///
-  /// If set, the event will automatically retry on error according
-  /// to the policy. Override this to enable automatic retries:
+  /// If set, the event automatically retries on error according to the policy.
+  /// Subclasses can override this getter to enable automatic retries:
   ///
   /// ```dart
   /// class MyApiEvent extends BaseEvent<String> {
@@ -1482,18 +1460,17 @@ abstract class BaseEvent<T> with PropertyStore {
   /// Returns the event instance to enqueue when retried via
   /// [BaseError.onRetry] or [OperationTracker.retryKey].
   ///
-  /// Defaults to returning `this`. Override when retries require a fresh
-  /// instance (for example with a new [EventToken]); [OptimisticEvent]
-  /// subclasses can call [OptimisticEvent.copyOptimisticStateTo] on the clone
-  /// to avoid re-running [OptimisticEvent.applyOptimistic].
-  // Identity default allows subclasses to opt into cloning without overhead.
-  // ignore: avoid_returning_this
-  BaseEvent<T> cloneForRetry() => this;
+  /// Defaults to returning `this`. Subclasses can override this method when
+  /// retries require a fresh instance (for example with a new [EventToken]);
+  /// [OptimisticEvent] subclasses can call
+  /// [OptimisticEvent.copyOptimisticStateTo] on the clone to avoid re-running
+  /// [OptimisticEvent.applyOptimistic].
+  BaseEvent<T> cloneForRetry() => this; // ignore: avoid_returning_this
 
   /// Reports progress during event execution.
   ///
-  /// Call this from within [buildAction] to notify listeners of progress.
-  /// Progress [value] should be between 0.0 and 1.0.
+  /// Called from within [buildAction] to notify listeners of progress.
+  /// Progress [value] must be between 0.0 and 1.0.
   ///
   /// ```dart
   /// @override
@@ -1515,7 +1492,7 @@ abstract class BaseEvent<T> with PropertyStore {
   ///
   /// Progress is only published while the event is running. Reports made
   /// before the event starts, while it waits for a retry, or after it has
-  /// completed, failed or been cancelled are ignored, so a late report cannot
+  /// completed, failed or been canceled are ignored, so a late report cannot
   /// reopen a finished event.
   void reportProgress(double value, {String? message}) {
     if (!(state?.isRunning ?? false)) return;
@@ -1530,11 +1507,12 @@ abstract class BaseEvent<T> with PropertyStore {
   /// Pauses this event.
   ///
   /// Paused events remain in the queue but are skipped during processing.
-  /// Call [resume] to continue processing.
+  /// Calling [resume] continues processing.
   ///
   /// ## When to use `pause()` vs `cancel()`
   ///
-  /// Use `pause()` when you want to **temporarily stop** and **resume later**:
+  /// Calling `pause()` **temporarily stops** execution so it can **resume
+  /// later**:
   /// ```dart
   /// // Pause during background state
   /// event.pause();
@@ -1543,8 +1521,7 @@ abstract class BaseEvent<T> with PropertyStore {
   /// event.resume();
   /// ```
   ///
-  /// Use `cancel()` when the event should **stop permanently** or **start
-  /// fresh**:
+  /// Calling `cancel()` **stops permanently** or **starts fresh**:
   /// ```dart
   /// // Cancel and potentially retry later
   /// event.cancel(reason: 'Network error', retriable: true);
@@ -1577,7 +1554,7 @@ abstract class BaseEvent<T> with PropertyStore {
 
   /// Cancels this event.
   ///
-  /// Cancelled events are removed from the queue and will not be processed.
+  /// Canceled events are removed from the queue and will not be processed.
   ///
   /// ## Parameters
   ///
@@ -1588,9 +1565,9 @@ abstract class BaseEvent<T> with PropertyStore {
   /// ## When to use `retriable`
   ///
   /// - `retriable: true` (default): Event can be re-added to queue, starting
-  ///   fresh. Use for temporary/recoverable cancellations.
+  ///   fresh. Suitable for temporary or recoverable cancellations.
   ///
-  /// - `retriable: false`: Event is permanently cancelled. Use when the
+  /// - `retriable: false`: Event is permanently canceled. Suitable when the
   ///   operation should never be retried.
   ///
   /// ## Example
@@ -1644,7 +1621,7 @@ abstract class BaseEvent<T> with PropertyStore {
           : (_inlineState?.isPaused ?? false)) ||
       (token?.isPaused ?? false);
 
-  /// Whether this event has been cancelled.
+  /// Whether this event has been canceled.
   bool get isCancelled =>
       (_stateControllerField != null
           ? _stateControllerField!.isCancelled
@@ -1652,7 +1629,7 @@ abstract class BaseEvent<T> with PropertyStore {
       (token?.isCancelled ?? false);
 
   /// Whether this event has reached a terminal state (completed, errored,
-  /// or cancelled).
+  /// or canceled).
   bool get isUsed => _stateControllerField != null
       ? _stateControllerField!.isTerminal
       : (_inlineState?.isTerminal ?? false);
@@ -1663,17 +1640,17 @@ abstract class BaseEvent<T> with PropertyStore {
   /// - Fresh events (not yet processed)
   /// - Completed events
   /// - Errored events
-  /// - Cancelled events with `retriable: true`
+  /// - Canceled events with `retriable: true`
   ///
   /// Returns `false` for:
   /// - Events currently in queue, running (including while reporting
   ///   progress), waiting for an automatic retry, or paused while admitted
-  /// - Cancelled events with `retriable: false`
+  /// - Canceled events with `retriable: false`
   ///
-  /// When the event's [token] is cancelled, this reports the token's
-  /// `retriable` flag. The token itself stays cancelled, so re-adding an
-  /// event that still holds it is cancelled again immediately; create the
-  /// event again with a new [EventToken] to start fresh.
+  /// When the event's [token] is canceled, this reports the token's
+  /// `retriable` flag. The token itself stays canceled, so re-adding an
+  /// event that still holds it is canceled again immediately; retrying
+  /// requires creating the event again with a new [EventToken].
   bool get canRetry {
     // Check token cancellation first (lazy check)
     if (token?.cancelData case final TokenCancellation cancelData) {
@@ -1732,10 +1709,10 @@ abstract class BaseEvent<T> with PropertyStore {
     return str;
   }
 
-  /// Internal non-generic flag avoiding parameterized `is UndoableEvent<T>` checks.
+  // Internal non-generic flag avoiding parameterized `is UndoableEvent<T>` checks.
   bool get _isUndoable => false;
 
-  /// Internal non-generic flag avoiding parameterized `is OptimisticEvent<T>` checks.
+  // Internal non-generic flag avoiding parameterized `is OptimisticEvent<T>` checks.
   bool get _isOptimistic => false;
 
   /// The state controller for testing purposes.
@@ -1748,14 +1725,14 @@ abstract class BaseEvent<T> with PropertyStore {
 /// Policy governing how [Keyed] execution handles a new event whose
 /// [BaseEvent.concurrencyKey] already has an active or queued event.
 enum KeyConflictPolicy {
-  /// Queue the new event behind existing work for the same key (FIFO per key).
+  /// Queues the new event behind existing work for the same key (FIFO per key).
   queue,
 
-  /// Cancel active and queued events for the same key and run the latest event
-  /// immediately.
+  /// Cancels active and queued events for the same key and runs the latest
+  /// event immediately.
   supersede,
 
-  /// Ignore the new event when the same key is already active or queued.
+  /// Ignores the new event when the same key is already active or queued.
   drop,
 }
 
@@ -1793,7 +1770,7 @@ enum KeyConflictPolicy {
 ///
 /// See also:
 ///
-/// * [EventManager.mode] - The mode property on EventManager.
+/// * [EventManager.mode], which configures queue execution on [EventManager].
 /// {@endtemplate}
 @immutable
 sealed class ExecutionMode {
@@ -1871,11 +1848,11 @@ final class Sequential extends ExecutionMode {
 final class Concurrent extends ExecutionMode {
   /// Creates a concurrent execution mode.
   ///
-  /// If [maxConcurrency] is null (default), unlimited events can run
+  /// If [maxConcurrency] is `null` (default), unlimited events can run
   /// simultaneously. Otherwise, at most [maxConcurrency] events run at once.
   const Concurrent({this.maxConcurrency});
 
-  /// Maximum number of concurrent executions, or null for unlimited.
+  /// Maximum number of concurrent executions, or `null` for unlimited.
   final int? maxConcurrency;
 
   @override
@@ -1898,11 +1875,30 @@ final class Concurrent extends ExecutionMode {
 /// When [allowKeylessSyncBypass] is `true` (the default), synchronous events
 /// with a `null` [BaseEvent.concurrencyKey] execute inline on the zero-Future
 /// fast path even while keyed asynchronous operations are in flight.
+///
+/// ## Example
+///
+/// ```dart
+/// final manager = EventManager<String>(
+///   mode: const Keyed(
+///     maxConcurrency: 4,
+///     defaultConflict: KeyConflictPolicy.supersede,
+///   ),
+/// );
+/// ```
+///
+/// See also:
+///
+/// * [KeyConflictPolicy], which defines same-key conflict resolution.
+/// * [OperationTracker], which tracks reactive per-key operation status.
+/// * [ExecutionMode], which is the sealed base class for execution strategies.
 /// {@endtemplate}
 final class Keyed extends ExecutionMode {
   /// Creates a keyed execution mode.
   ///
   /// [maxConcurrency] must be `null` (unlimited) or greater than `0`.
+  /// [defaultConflict] defaults to [KeyConflictPolicy.queue], and
+  /// [allowKeylessSyncBypass] defaults to `true`.
   const Keyed({
     this.maxConcurrency,
     this.defaultConflict = KeyConflictPolicy.queue,
@@ -1918,10 +1914,14 @@ final class Keyed extends ExecutionMode {
 
   /// Default conflict policy for events sharing the same non-null
   /// [BaseEvent.concurrencyKey] when [BaseEvent.conflictPolicy] is `null`.
+  ///
+  /// Defaults to [KeyConflictPolicy.queue].
   final KeyConflictPolicy defaultConflict;
 
   /// Whether keyless synchronous events (`concurrencyKey == null`) may bypass
   /// in-flight keyed work on the zero-Future synchronous fast path.
+  ///
+  /// Defaults to `true`.
   final bool allowKeylessSyncBypass;
 
   @override
@@ -1953,13 +1953,13 @@ final class Keyed extends ExecutionMode {
 /// Events beyond the limit are queued and processed when the window resets.
 /// No events are dropped—they're delayed until allowed.
 ///
-/// Use cases:
+/// Common scenarios include:
 ///
-/// * API rate limits (e.g., 100 requests/minute)
+/// * API rate limits (for example, 100 requests/minute)
 /// * Payment gateway restrictions
 /// * Email/SMS sending limits
 /// * Database write batching
-/// * Throttling (use `limit: 1` for one event per interval)
+/// * Throttling (`limit: 1` for one event per interval)
 ///
 /// ## Example
 ///
@@ -1985,7 +1985,7 @@ final class RateLimited extends ExecutionMode {
   /// Creates a rate-limited execution mode.
   ///
   /// At most [limit] events are processed per [window] duration.
-  /// Use `limit: 1` for throttle-like behavior.
+  /// A [limit] of `1` produces throttle-like behavior.
   const RateLimited({required this.limit, required this.window});
 
   /// Maximum number of events allowed per window.
@@ -2009,12 +2009,11 @@ final class RateLimited extends ExecutionMode {
 /// {@template mz_core.BatchEvent}
 /// An event that processes multiple sub-events as a batch.
 ///
-/// [BatchEvent] allows you to group related events and process them together.
+/// [BatchEvent] groups related events and processes them together.
 /// It can be configured to fail fast on the first error or collect all errors.
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Process multiple events as a batch:
 ///
 /// <!-- not checked: SaveItemEvent is the app's own event -->
@@ -2031,12 +2030,10 @@ final class RateLimited extends ExecutionMode {
 ///   onError: (error) => print('Batch failed: $error'),
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// ## Eager vs Lazy Error Handling
 ///
-/// {@tool snippet}
-/// Control error handling behavior:
+/// Controlling error handling behavior:
 ///
 /// ```dart
 /// // Fail fast - stop on first error (default)
@@ -2045,11 +2042,9 @@ final class RateLimited extends ExecutionMode {
 /// // Collect all errors - process all events, then report failures
 /// final collectAll = BatchEvent(events, eagerError: false);
 /// ```
-/// {@end-tool}
 ///
 /// ## Handling Batch Errors
 ///
-/// {@tool snippet}
 /// Access failed events from [BatchError]:
 ///
 /// ```dart
@@ -2066,12 +2061,11 @@ final class RateLimited extends ExecutionMode {
 ///   },
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [BaseEvent] - Base class for individual events.
-/// * [BatchError] - Error containing failed batch events.
+/// * [BaseEvent], which defines individual queued events.
+/// * [BatchError], which collects failed batch events.
 /// {@endtemplate}
 class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
   /// Creates a new batch event.
@@ -2079,8 +2073,8 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
   /// [events] is the collection of events to process.
   /// [eagerError] determines if the batch should fail on first error or
   /// collect all errors.
-  /// [concurrent] if true, all events start simultaneously; if false (default),
-  /// events run one at a time.
+  /// [concurrent] determines whether all events start simultaneously (`true`)
+  /// or run one at a time (`false`, the default).
   BatchEvent(
     this.events, {
     this.eagerError = true,
@@ -2094,14 +2088,14 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
 
   /// Whether to fail immediately on the first error.
   ///
-  /// If true, remaining events won't be processed after an error.
-  /// If false, all events will be processed and errors collected.
+  /// If `true`, remaining events are not processed after an error.
+  /// If `false`, all events are processed and errors are collected.
   final bool eagerError;
 
   /// Whether to execute events concurrently.
   ///
-  /// If true, all events start simultaneously using [Future.wait].
-  /// If false (default), events run one at a time in order.
+  /// If `true`, all events start simultaneously using [Future.wait].
+  /// If `false` (default), events run one at a time in order.
   final bool concurrent;
 
   @override
@@ -2144,21 +2138,22 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
 /// {@template mz_core.UndoableEvent}
 /// Abstract base class for events that support undo/redo operations.
 ///
-/// Extend this class when you need to create reversible actions. The
-/// [UndoRedoManager] will automatically track these events and allow
-/// users to undo/redo them.
+/// Subclasses extend this class to create reversible actions. The
+/// [UndoRedoManager] automatically tracks these events so users can undo or
+/// redo them.
 ///
 /// ## Implementation Guide
 ///
-/// 1. Override [captureState] to save current state before the action
-/// 2. Implement [buildAction] to perform the action
-/// 3. Override [undo] to reverse the action using captured state
-/// 4. Optionally override [redo] if re-applying needs special handling
+/// Subclasses typically implement undo support in four steps:
+///
+/// 1. [captureState] saves the current state before the action runs.
+/// 2. [buildAction] performs the forward action.
+/// 3. [undo] reverses the action using the captured state.
+/// 4. [redo] can optionally be overridden when re-applying needs custom logic.
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
-/// Create an undoable event:
+/// Defining an undoable event:
 ///
 /// ```dart
 /// class UpdateTitleEvent extends UndoableEvent<EditorState> {
@@ -2187,11 +2182,9 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
 ///   String get undoDescription => 'Change title to "$newTitle"';
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// ## Event Merging
 ///
-/// {@tool snippet}
 /// Merge consecutive similar events (e.g., typing characters):
 ///
 /// ```dart
@@ -2233,12 +2226,10 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
 ///   String get undoDescription => 'Type "$_allCharacters"';
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// ## Undo/Redo Operations
 ///
-/// {@tool snippet}
-/// Use the undo manager to undo/redo:
+/// Undoing and redoing events with [UndoRedoManager]:
 ///
 /// ```dart
 /// final undoManager = UndoRedoManager<EditorState>(maxHistorySize: 50);
@@ -2256,13 +2247,12 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
 /// // Undo multiple actions
 /// await undoManager.undo(manager, count: 3);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [UndoRedoManager] - Manages the undo/redo history.
-/// * [BaseEvent] - The non-undoable base event class.
-/// * [HistoryEntry] - Entry in the undo/redo history stack.
+/// * [UndoRedoManager], which manages the undo and redo history.
+/// * [BaseEvent], which is the non-undoable base event class.
+/// * [HistoryEntry], which represents an entry in the undo/redo stack.
 /// {@endtemplate}
 abstract class UndoableEvent<T> extends BaseEvent<T> {
   /// Creates an undoable event.
@@ -2282,15 +2272,15 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
 
   /// Reverses the action performed by [buildAction].
   ///
-  /// Called when the user triggers undo. Use the state captured in
-  /// [captureState] to restore the previous state.
+  /// Called when an undo operation runs, restoring the previous state from
+  /// data captured in [captureState].
   @protected
   FutureOr<void> undo(EventManager<T> manager);
 
   /// Re-applies the action after it was undone.
   ///
-  /// By default, this calls [buildAction] again. Override if your
-  /// action needs different behavior when redoing vs. doing initially.
+  /// By default, this calls [buildAction] again. Subclasses can override this
+  /// method when redoing requires different behavior than initial execution.
   @protected
   FutureOr<void> redo(EventManager<T> manager) => buildAction(manager);
 
@@ -2299,16 +2289,18 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
   /// Used in undo/redo menus. Example: "Delete 3 items", "Change color to red"
   String get undoDescription => name;
 
-  /// Whether this event can be merged with another event of the same type.
+  /// Returns whether this event can be merged with [other].
   ///
-  /// Override to return true for events that should coalesce (e.g., typing
-  /// characters, slider movements). Merging reduces undo history size.
+  /// Subclasses can override this method to return `true` for events that
+  /// should coalesce (for example, typing characters or slider movements).
+  /// Merging reduces undo history size.
   bool canMergeWith(UndoableEvent<T> other) => false;
 
   /// Merges this event with another event.
   ///
-  /// Only called if [canMergeWith] returns true. Return a new event
-  /// that represents the combined action, or null to keep them separate.
+  /// Only called if [canMergeWith] returns `true`. Subclasses return a new
+  /// event that represents the combined action, or `null` to keep them
+  /// separate.
   UndoableEvent<T>? mergeWith(UndoableEvent<T> other) => null;
 }
 
@@ -2321,16 +2313,60 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
 ///    and returns an optional rollback snapshot.
 /// 2. [commit] runs immediately afterward. Returning a synchronous value
 ///    completes the event without allocating a [Future].
-/// 3. On non-cancelled, non-superseded completion, [onConfirmed] is invoked
+/// 3. On non-canceled, non-superseded completion, [onConfirmed] is called
 ///    with the commit result.
 /// 4. On terminal failure (after any [retryPolicy] attempts are exhausted),
-///    [rollback] is invoked with the snapshot returned by [applyOptimistic]
+///    [rollback] is called with the snapshot returned by [applyOptimistic]
 ///    and the terminal [BaseError].
 ///
 /// When retried via [retryPolicy] or [OperationTracker.retryKey],
 /// [isOptimisticApplied] prevents [applyOptimistic] from running a second
 /// time. Subclasses that override [cloneForRetry] to construct a new instance
 /// can call [copyOptimisticStateTo] to preserve the applied flag and snapshot.
+///
+/// ## Example
+///
+/// ```dart
+/// class RenameItemEvent extends OptimisticEvent<Map<String, String>> {
+///   RenameItemEvent(this.items, this.id, this.nextName);
+///
+///   final Map<String, String> items;
+///   final String id;
+///   final String nextName;
+///
+///   @override
+///   Object get concurrencyKey => id;
+///
+///   @override
+///   Object? applyOptimistic(EventManager<Map<String, String>> manager) {
+///     final previous = items[id];
+///     items[id] = nextName;
+///     return previous;
+///   }
+///
+///   @override
+///   Future<void> commit(EventManager<Map<String, String>> manager) async {
+///     // Persist the updated name remotely.
+///   }
+///
+///   @override
+///   void rollback(
+///     EventManager<Map<String, String>> manager,
+///     Object? snapshot,
+///     BaseError error,
+///   ) {
+///     if (snapshot is String) {
+///       items[id] = snapshot;
+///     }
+///   }
+/// }
+/// ```
+///
+/// See also:
+///
+/// * [Keyed], which serializes or supersedes overlapping mutations per key.
+/// * [OperationTracker], which tracks pending and failed optimistic states.
+/// * [BaseEvent], which is the base class for all queued events.
 /// {@endtemplate}
 abstract class OptimisticEvent<T> extends BaseEvent<T> {
   /// Creates an optimistic event with optional debugging key and cancellation
@@ -2373,7 +2409,7 @@ abstract class OptimisticEvent<T> extends BaseEvent<T> {
   @protected
   FutureOr<Object?> commit(EventManager<T> manager);
 
-  /// Called when [commit] succeeds and the event was neither cancelled nor
+  /// Called when [commit] succeeds and the event was neither canceled nor
   /// superseded.
   @protected
   void onConfirmed(EventManager<T> manager, Object? result) {}
@@ -2406,7 +2442,6 @@ abstract class OptimisticEvent<T> extends BaseEvent<T> {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Listen to event state changes:
 ///
 /// ```dart
@@ -2415,7 +2450,7 @@ abstract class OptimisticEvent<T> extends BaseEvent<T> {
 /// controller.addListener((state) {
 ///   switch (state) {
 ///     case EventCancel(:final reason):
-///       print('Cancelled: $reason');
+///       print('Canceled: $reason');
 ///     case EventComplete(:final data):
 ///       print('Done: $data');
 ///     default:
@@ -2423,12 +2458,10 @@ abstract class OptimisticEvent<T> extends BaseEvent<T> {
 ///   }
 /// });
 /// ```
-/// {@end-tool}
 ///
 /// ## State Queries
 ///
-/// {@tool snippet}
-/// Check current state:
+/// Inspecting current state:
 ///
 /// ```dart
 /// if (controller.isPaused) {
@@ -2438,13 +2471,12 @@ abstract class OptimisticEvent<T> extends BaseEvent<T> {
 ///   print('Event has finished');
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [BaseEvent] - Uses EventController for lifecycle tracking.
-/// * [EventState] - The state values tracked by this controller.
-/// * [Controller] - General-purpose listener notification.
+/// * [BaseEvent], which uses [EventController] for lifecycle tracking.
+/// * [EventState], which defines the state values tracked by this controller.
+/// * [Controller], which provides general-purpose listener notification.
 /// {@endtemplate}
 class EventController {
   /// Creates a state controller with optional debug key.
@@ -2460,10 +2492,12 @@ class EventController {
   Object? _admissionOwner;
   EventState? get _value => _state.value;
 
-  /// Gets the current event state.
+  /// The current event state.
+  ///
+  /// Setting this property commits a changed state before notifying every
+  /// captured listener.
   EventState? get value => _state.value;
 
-  /// Commits a changed state before notifying every captured listener.
   set value(EventState? newValue) {
     if (newValue is EventCancel) {
       final owner = _admissionOwner;
@@ -2493,15 +2527,14 @@ class EventController {
   void _addListenerFirst(StateListener listener) =>
       _state.addListenerFirst(listener);
 
-  /// Pauses the event and notifies listeners.
+  // Pauses the event and notifies listeners.
   void _onPause() {
     if (isTerminal || isPaused) return;
     value = EventState.pause();
   }
 
-  /// Resumes the event from paused state and notifies listeners.
-  ///
-  /// An event paused before admission returns to its fresh state.
+  // Resumes the event from paused state and notifies listeners.
+  // An event paused before admission returns to its fresh state.
   void _onResume() {
     if (!isPaused) return;
     final owner = _admissionOwner;
@@ -2532,7 +2565,7 @@ class EventController {
     }
   }
 
-  /// Cancels the event with the given reason and retriable flag.
+  // Cancels the event with the given reason and retriable flag.
   void _onCancel({required Object? reason, required bool retriable}) {
     if (isTerminal) return;
     value = EventState.cancel(reason: reason, retriable: retriable);
@@ -2540,8 +2573,8 @@ class EventController {
 
   /// Adds a listener for state changes.
   ///
-  /// The listener receives all state changes. Use pattern matching
-  /// to filter which states to handle:
+  /// The listener receives all state changes and can filter handled states
+  /// with pattern matching:
   ///
   /// ```dart
   /// controller.addListener((state) {
@@ -2566,14 +2599,14 @@ class EventController {
   /// Whether the event is currently running.
   bool get isRunning => _value?.isRunning ?? false;
 
-  /// Whether the event has been cancelled.
+  /// Whether the event has been canceled.
   bool get isCancelled => _value?.isCancelled ?? false;
 
   /// Whether the event has completed successfully.
   bool get isCompleted => _value?.isCompleted ?? false;
 
   /// Whether the event has reached a terminal state
-  /// (completed, errored, or cancelled).
+  /// (completed, errored, or canceled).
   bool get isTerminal => _value?.isTerminal ?? false;
 
   /// Whether this controller has any listeners registered.
@@ -2586,12 +2619,11 @@ class EventController {
 /// Entry in the undo/redo history stack.
 ///
 /// Each entry contains the [UndoableEvent] that was executed and when
-/// it was executed. Use [UndoableEvent.undoDescription] to get a human-readable
+/// it was executed. [UndoableEvent.undoDescription] provides a human-readable
 /// description of the action.
 ///
 /// ## Accessing History
 ///
-/// {@tool snippet}
 /// Iterate over history entries:
 ///
 /// ```dart
@@ -2599,12 +2631,11 @@ class EventController {
 ///   print('${entry.event.undoDescription} at ${entry.timestamp}');
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [UndoRedoManager] - Manages the history stack.
-/// * [UndoableEvent] - Events tracked in history.
+/// * [UndoRedoManager], which manages the history stack.
+/// * [UndoableEvent], which defines events tracked in history.
 /// {@endtemplate}
 @immutable
 class HistoryEntry<T> {
@@ -2636,8 +2667,7 @@ class HistoryEntry<T> {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
-/// Set up undo/redo with EventManager:
+/// Setting up undo/redo with [EventManager]:
 ///
 /// ```dart
 /// final undoManager = UndoRedoManager<AppState>(maxHistorySize: 50);
@@ -2656,11 +2686,9 @@ class HistoryEntry<T> {
 /// // Redo
 /// await undoManager.redo(manager);
 /// ```
-/// {@end-tool}
 ///
 /// ## Checking Undo/Redo State
 ///
-/// {@tool snippet}
 /// Build UI that reacts to undo/redo availability:
 ///
 /// ```dart
@@ -2688,11 +2716,9 @@ class HistoryEntry<T> {
 ///   },
 /// )
 /// ```
-/// {@end-tool}
 ///
 /// ## Accessing History
 ///
-/// {@tool snippet}
 /// Access the undo/redo history stacks:
 ///
 /// ```dart
@@ -2706,13 +2732,12 @@ class HistoryEntry<T> {
 /// print('Can undo ${undoManager.undoCount} actions');
 /// print('Can redo ${undoManager.redoCount} actions');
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [UndoableEvent] - Events that support undo/redo.
-/// * [HistoryEntry] - Entry in the undo/redo history stack.
-/// * [EventManager] - Processes events and integrates with undo/redo.
+/// * [UndoableEvent], which defines events that support undo and redo.
+/// * [HistoryEntry], which represents an entry in the undo/redo stack.
+/// * [EventManager], which processes events and records undoable completions.
 /// {@endtemplate}
 class UndoRedoManager<T> with Controller {
   /// Creates a history with a positive bound (defaults to 100).
@@ -2778,7 +2803,7 @@ class UndoRedoManager<T> with Controller {
   /// Undoes up to [count] actions, retaining an entry if its callback fails.
   ///
   /// Overlapping operations (including recording) fail with [StateError].
-  /// Clear or disposal during an awaited action prevents stale history from
+  /// Clearing or disposing during an awaited action prevents stale history from
   /// being restored.
   Future<int> undo(EventManager<T> manager, {int count = 1}) {
     if (manager.isDisposed ||
@@ -2819,7 +2844,9 @@ class UndoRedoManager<T> with Controller {
   /// Clears redo entries, including transfers pending from an awaited undo.
   void clearRedo() => _history.clearRedo();
 
-  /// Releases entries and listeners without cancelling caller-owned callbacks.
+  /// Releases entries and listeners without canceling caller-owned callbacks.
+  ///
+  /// Calling [dispose] more than once is safe and has no effect.
   @override
   void dispose() {
     if (_history.isDisposed) return;
@@ -2843,7 +2870,6 @@ class UndoRedoManager<T> with Controller {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Define a custom event and process it:
 ///
 /// ```dart
@@ -2868,12 +2894,10 @@ class UndoRedoManager<T> with Controller {
 ///   onError: (error) => print('Failed: $error'),
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// ## Pause and Resume
 ///
-/// {@tool snippet}
-/// Control event processing:
+/// Controlling event processing:
 ///
 /// ```dart
 /// final manager = EventManager<String>();
@@ -2886,11 +2910,9 @@ class UndoRedoManager<T> with Controller {
 /// // Resume processing
 /// manager.resumeEvents();
 /// ```
-/// {@end-tool}
 ///
 /// ## Token-Based Cancellation
 ///
-/// {@tool snippet}
 /// Cancel events using tokens:
 ///
 /// ```dart
@@ -2904,12 +2926,10 @@ class UndoRedoManager<T> with Controller {
 /// // Cancel all events with this token
 /// token.cancel();
 /// ```
-/// {@end-tool}
 ///
 /// ## Backpressure Configuration
 ///
-/// {@tool snippet}
-/// Configure queue limits and overflow handling:
+/// Configuring queue limits and overflow handling:
 ///
 /// ```dart
 /// final manager = EventManager<AppState>(
@@ -2918,11 +2938,9 @@ class UndoRedoManager<T> with Controller {
 ///   frameBudget: Duration(milliseconds: 8),
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// ## Undo/Redo Support
 ///
-/// {@tool snippet}
 /// Enable undo/redo for undoable events:
 ///
 /// ```dart
@@ -2933,11 +2951,10 @@ class UndoRedoManager<T> with Controller {
 /// await manager.undoManager?.undo(manager);
 /// await manager.undoManager?.redo(manager);
 /// ```
-/// {@end-tool}
 ///
 /// ## Use Cases
 ///
-/// The [EventManager] is particularly useful when you need to:
+/// The [EventManager] is particularly useful for workloads that need to:
 /// * Ensure events are processed in order
 /// * Handle a mix of sync and async operations
 /// * Implement cancellable operations
@@ -2945,28 +2962,32 @@ class UndoRedoManager<T> with Controller {
 ///
 /// See also:
 ///
-/// * [BaseEvent] - The abstract base class for creating custom events.
-/// * [EventToken] - Used for grouping and cancelling related events.
-/// * [UndoRedoManager] - Manages undo/redo history.
-/// * [EventLogger] - Tracks event lifecycle with logging.
+/// * [BaseEvent], which is the abstract base class for custom events.
+/// * [EventToken], which groups and cancels related events.
+/// * [UndoRedoManager], which manages undo and redo history.
+/// * [EventLogger], which tracks event lifecycle transitions with logging.
 /// {@endtemplate}
 class EventManager<T> extends Controller {
   /// Creates a new event manager.
   ///
-  /// Logging is opt-in: pass [logger] to record event lifecycle entries, or
-  /// leave it null for zero logging overhead.
+  /// Logging is opt-in: supplying [logger] records event lifecycle entries,
+  /// while leaving it `null` avoids logging overhead.
   ///
   /// **Parameters:**
   ///
-  /// - [logger] Optional event logger to track event processing (default null).
-  /// - [debugLabel] Optional label used for debugging purposes.
-  /// - [maxBatchSize] Max sync events before yielding to UI thread (default 50)
-  /// - [maxQueueSize] Max queue size for backpressure (default unlimited)
-  /// - [overflowPolicy] How to handle queue overflow (default dropNewest)
-  /// - [frameBudget] Time budget per batch before yielding (default 8ms)
-  /// - [undoManager] Optional manager for undo/redo functionality
-  /// - [mode] Execution mode - [Sequential] (default), [Concurrent], or
-  ///   [RateLimited]
+  /// - [logger]: Optional event logger to track event processing (defaults to
+  ///   `null`).
+  /// - [debugLabel]: Optional label used for debugging purposes.
+  /// - [maxBatchSize]: Maximum sync events before yielding to the event loop
+  ///   (defaults to `50`).
+  /// - [maxQueueSize]: Maximum queue size for backpressure (defaults to `null`
+  ///   for unbounded).
+  /// - [overflowPolicy]: Policy for queue overflow (defaults to
+  ///   [OverflowPolicy.dropNewest]).
+  /// - [frameBudget]: Time budget per batch before yielding (defaults to 8ms).
+  /// - [undoManager]: Optional manager for undo/redo functionality.
+  /// - [mode]: Execution mode — [Sequential] (default), [Concurrent], [Keyed],
+  ///   or [RateLimited].
   EventManager({
     this.logger,
     this.debugLabel,
@@ -3039,8 +3060,8 @@ class EventManager<T> extends Controller {
 
   /// Maximum number of events allowed in the queue.
   ///
-  /// When null (default), the queue can grow unbounded. Set this to prevent
-  /// memory issues in high-throughput scenarios.
+  /// When `null` (default), the queue can grow unbounded; setting a positive
+  /// limit prevents unbounded memory growth in high-throughput scenarios.
   ///
   /// When the limit is reached, behavior is determined by [overflowPolicy].
   ///
@@ -3055,7 +3076,8 @@ class EventManager<T> extends Controller {
 
   /// Policy for handling new events when queue is full.
   ///
-  /// Only applies when [maxQueueSize] is set. See [OverflowPolicy] for options.
+  /// Defaults to [OverflowPolicy.dropNewest]. Only applies when [maxQueueSize]
+  /// is set.
   final OverflowPolicy overflowPolicy;
 
   /// Time budget for processing sync events before yielding to UI thread.
@@ -3087,11 +3109,14 @@ class EventManager<T> extends Controller {
   ///
   /// Controls how events are processed from the queue:
   ///
-  /// - [Sequential] (default): Process one event at a time
-  /// - [Concurrent]: Process multiple events simultaneously
-  ///
-  /// For [Concurrent] mode, use [Concurrent.maxConcurrency] to limit
-  /// simultaneous executions.
+  /// * [Sequential] (default): Processes one event at a time in order.
+  /// * [Concurrent]: Processes multiple events simultaneously, optionally
+  ///   bounded by [Concurrent.maxConcurrency].
+  /// * [Keyed]: Processes events with distinct [BaseEvent.concurrencyKey]
+  ///   values concurrently while applying [Keyed.defaultConflict] (or
+  ///   [BaseEvent.conflictPolicy]) on matching keys.
+  /// * [RateLimited]: Caps event dispatch to [RateLimited.limit] events per
+  ///   [RateLimited.window].
   ///
   /// Priority still determines **start order**, not completion order.
   /// Higher priority events start first, but multiple events may run
@@ -3124,7 +3149,7 @@ class EventManager<T> extends Controller {
   OperationTracker<T> get operations =>
       _operations ??= OperationTracker<T>._(this);
 
-  /// The optional event logger used to track event processing, or null when
+  /// The optional event logger used to track event processing, or `null` when
   /// logging is disabled (the default).
   ///
   /// Setting it logs events added from then on to the new logger; events
@@ -3132,7 +3157,7 @@ class EventManager<T> extends Controller {
   /// any [EventLogger] they attach and are responsible for disposing it.
   EventLogger<T>? logger;
 
-  /// Optional deferred event-turn scheduler; null preserves platform yielding.
+  /// Optional deferred event-turn scheduler; `null` preserves platform yielding.
   ///
   /// Custom schedulers return an idempotent canceler. Timer injection supports
   /// deterministic fake-clock tests while browser defaults use posted messages.
@@ -3140,15 +3165,15 @@ class EventManager<T> extends Controller {
 
   /// Borrowed stopwatch reset/started/stopped by each dispatch batch.
   ///
-  /// Null uses the original real stopwatch. A fake clock can supply its own
-  /// stopwatch without changing the configured frame budget.
+  /// When `null`, uses the original real stopwatch. A fake clock can supply
+  /// its own stopwatch without changing the configured frame budget.
   final Stopwatch? batchStopwatch;
 
   /// Nondecreasing elapsed clock for [RateLimited] windows.
   ///
-  /// Null uses the original real monotonic stopwatch. A fake clock (for
-  /// example `() => fakeAsync.elapsed`) makes rate windows deterministic in
-  /// tests without changing [mode].
+  /// When `null`, uses the original real monotonic stopwatch. A fake clock
+  /// (for example `() => fakeAsync.elapsed`) makes rate windows deterministic
+  /// in tests without changing [mode].
   final Duration Function()? elapsedTime;
 
   late final _pump = EventQueuePump<_QueuedEvent<T, BaseEvent<T>>>(
@@ -3274,7 +3299,7 @@ class EventManager<T> extends Controller {
     };
   }
 
-  /// Physical actions executing, including logically cancelled pending Futures.
+  /// Physical actions executing, including logically canceled pending Futures.
   int get activeEventCount => _pump.activeEventCount;
 
   /// Pending physical asynchronous actions, including direct execution.
@@ -3290,7 +3315,7 @@ class EventManager<T> extends Controller {
   /// Stream subscriptions retained until completion or cancellation.
   int get ownedStreamCount => _streams.subscriptionCount;
 
-  /// Called when an individual event or token is resumed.
+  // Called when an individual event or token is resumed.
   void _onEventResumed() {
     final errors = EventCallbackErrors();
     if (_deferredRetries.isNotEmpty) {
@@ -3308,7 +3333,7 @@ class EventManager<T> extends Controller {
   /// Enqueues an event through the engine's admission and lifecycle rules.
   ///
   /// Synchronous actions may return synchronously. Queued or asynchronous
-  /// actions return a Future; rejected and cancelled actions resolve to null.
+  /// actions return a Future; rejected and canceled actions resolve to `null`.
   FutureOr<Object?> enqueue<E extends BaseEvent<T>>(
     E event, {
     OnDone<T, E>? onDone,
@@ -3319,11 +3344,12 @@ class EventManager<T> extends Controller {
 
   /// Adds an [event] to the queue and starts processing when ready.
   ///
-  /// Prefer [enqueue] in new code; both methods share identical semantics.
+  /// Shares identical semantics with [enqueue], which is the preferred entry
+  /// point in new code.
   ///
-  /// Returns a [FutureOr] that completes with the event result, or null if:
+  /// Returns a [FutureOr] that completes with the event result, or `null` if:
   /// - Event is disabled via [BaseEvent.isEnabled]
-  /// - Event was cancelled
+  /// - Event was canceled
   /// - Queue is full and [overflowPolicy] is [OverflowPolicy.dropNewest]
   ///
   /// Throws [QueueOverflowError] if queue is full and [overflowPolicy] is
@@ -3336,8 +3362,8 @@ class EventManager<T> extends Controller {
       ? _enqueueNoDone(event, onError)
       : _addEventWithDone<E>(event, onDone: onDone, onError: onError);
 
-  /// Non-generic entry point when `onDone` is null, avoiding per-call `<E>`
-  /// type-argument vector instantiation and `OnDone<T, E>` runtime checks.
+  // Non-generic entry point when `onDone` is null, avoiding per-call `<E>`
+  // type-argument vector instantiation and `OnDone<T, E>` runtime checks.
   FutureOr<Object?> _enqueueNoDone(BaseEvent<T> event, OnError<T>? onError) {
     if (_closed || event._currentAdmissionOwner != null) return null;
     final log = logger;
@@ -5327,11 +5353,10 @@ class EventManager<T> extends Controller {
   /// Subscribes to a stream of events, adding each to the queue as it arrives.
   ///
   /// Returns the [StreamSubscription] for manual cancellation.
-  /// Subscription is automatically cancelled when the manager is disposed.
+  /// The subscription is automatically canceled when the manager is disposed.
   ///
   /// ## Basic Usage
   ///
-  /// {@tool snippet}
   /// Subscribe to WebSocket events:
   ///
   /// ```dart
@@ -5344,7 +5369,6 @@ class EventManager<T> extends Controller {
   /// // Later: manual cancellation
   /// subscription.cancel();
   /// ```
-  /// {@end-tool}
   ///
   /// ## Parameters
   ///
@@ -5353,11 +5377,11 @@ class EventManager<T> extends Controller {
   /// * [onError] - Optional callback for when an event fails.
   /// * [onStreamError] - Called when the stream itself produces an error.
   /// * [onStreamDone] - Called when the stream closes.
-  /// * [cancelOnError] - If true, cancels subscription on first stream error.
+  /// * [cancelOnError] - If `true`, cancels subscription on first stream error.
   ///
   /// See also:
   ///
-  /// * [addEventToQueue] - Add a single event to the queue.
+  /// * [addEventToQueue], which adds a single event to the queue.
   StreamSubscription<E> addEventStream<E extends BaseEvent<T>>(
     Stream<E> stream, {
     OnDone<T, E>? onDone,
@@ -5474,10 +5498,11 @@ class EventManager<T> extends Controller {
   /// Events are returned in the order they will be processed.
   Iterable<BaseEvent<T>> get pendingEvents => _queue.map((e) => e._event);
 
-  /// Disposes of the event manager and its resources.
+  /// Disposes of the event manager and its owned resources.
   ///
-  /// Clears all pending events and optionally disposes the logger if it was
-  /// created internally.
+  /// Cancels pending events, closes managed stream subscriptions, and releases
+  /// listeners. Caller-owned [logger] and [undoManager] instances are not
+  /// disposed. Calling [dispose] more than once is safe and has no effect.
   @override
   // Calls super.dispose inside _disposeResources via _shutdown.start.
   // ignore: must_call_super
@@ -5489,7 +5514,7 @@ class EventManager<T> extends Controller {
   /// Stops admissions immediately and waits for stream cleanup and actions.
   ///
   /// Caller-owned actions must settle; a timeout cannot cancel their futures.
-  /// Do not await this from an action that is itself being disposed.
+  /// Awaiting this from an action that is itself being disposed deadlocks.
   Future<void> disposeAsync() => _shutdown.wait(dispose);
 
   void _disposeResources() {
@@ -5565,10 +5590,9 @@ class EventManager<T> extends Controller {
   }
 }
 
-/// Wraps an event for queue processing with lifecycle management.
-///
-/// Handles the full event lifecycle: queue → run → complete/error/cancel.
-/// Optimized to keep synchronous events synchronous (no Future overhead).
+// Wraps an event for queue processing with lifecycle management.
+// Handles the full event lifecycle: queue -> run -> complete/error/cancel.
+// Optimized to keep synchronous events synchronous (no Future overhead).
 class _QueuedEvent<T, E extends BaseEvent<T>>
     extends EventAdmission<EventManager<T>, EventState, BaseError>
     implements EventQueueKeyedWork {
@@ -5897,7 +5921,6 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 ///
 /// ## Handling Errors
 ///
-/// {@tool snippet}
 /// Handle errors with optional retry:
 ///
 /// ```dart
@@ -5914,12 +5937,11 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 ///   },
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [BatchError] - Error containing multiple failed batch events.
-/// * [BaseEvent.buildError] - Customize error creation in events.
+/// * [BatchError], which collects multiple failed batch events.
+/// * [BaseEvent.buildError], which customizes error creation in events.
 /// {@endtemplate}
 class BaseError extends Error {
   /// Creates a new error with the underlying async error and optional
@@ -5950,13 +5972,12 @@ class BaseError extends Error {
 /// during processing.
 ///
 /// This exception contains information about which events failed and why. When
-/// [BatchEvent.eagerError] is true, this exception will contain the first
-/// failed event and any remaining unprocessed events. When false, it will
-/// contain all failed events after attempting to process the entire batch.
+/// [BatchEvent.eagerError] is `true`, this exception contains the first
+/// failed event and any remaining unprocessed events. When `false`, it
+/// contains all failed events after attempting to process the entire batch.
 ///
 /// ## Accessing Failed Events
 ///
-/// {@tool snippet}
 /// Handle batch errors and access failed events:
 ///
 /// ```dart
@@ -5980,12 +6001,11 @@ class BaseError extends Error {
 ///   },
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [BatchEvent] - Event that processes multiple sub-events.
-/// * [BaseError] - Base class for event errors.
+/// * [BatchEvent], which processes multiple sub-events as a unit.
+/// * [BaseError], which is the base class for event errors.
 /// {@endtemplate}
 class BatchError<T, E extends BaseEvent<T>> extends BaseError {
   /// Creates a new batch event exception.
@@ -5996,11 +6016,11 @@ class BatchError<T, E extends BaseEvent<T>> extends BaseError {
 
   /// The collection of events that either failed or weren't processed.
   ///
-  /// When [BatchEvent.eagerError] is true, this includes:
+  /// When [BatchEvent.eagerError] is `true`, this includes:
   /// * The event that caused the failure
   /// * Any remaining events that weren't processed
   ///
-  /// When [BatchEvent.eagerError] is false, this includes:
+  /// When [BatchEvent.eagerError] is `false`, this includes:
   /// * All events that failed during processing
   final Iterable<PendingEvent<T, E>> pendingEvents;
 
@@ -6025,7 +6045,7 @@ class BatchError<T, E extends BaseEvent<T>> extends BaseError {
 /// 3. Terminal states:
 ///    - [EventComplete] - Event finished successfully
 ///    - [EventError] - Event failed with an error
-///    - [EventCancel] - Event was cancelled
+///    - [EventCancel] - Event was canceled
 ///
 /// Non-terminal states can also include:
 /// - [EventPause] - Event is paused and will be skipped
@@ -6034,8 +6054,7 @@ class BatchError<T, E extends BaseEvent<T>> extends BaseError {
 ///
 /// ## Pattern Matching
 ///
-/// {@tool snippet}
-/// Use pattern matching to handle states:
+/// Handling states with pattern matching:
 ///
 /// ```dart
 /// switch (event.state) {
@@ -6044,19 +6063,17 @@ class BatchError<T, E extends BaseEvent<T>> extends BaseError {
 ///   case EventError(:final error):
 ///     print('Failed: $error');
 ///   case EventCancel(:final reason):
-///     print('Cancelled: $reason');
+///     print('Canceled: $reason');
 ///   case EventProgress(:final value, :final message):
 ///     print('Progress: ${value * 100}% - $message');
 ///   default:
 ///     print('State: ${event.state?.name}');
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// ## Using the map Method
 ///
-/// {@tool snippet}
-/// Use map for functional state handling:
+/// Functional state handling with [EventState.map]:
 ///
 /// ```dart
 /// event.state?.map(
@@ -6064,42 +6081,44 @@ class BatchError<T, E extends BaseEvent<T>> extends BaseError {
 ///   onStart: () => print('Started'),
 ///   onDone: (data) => print('Done: $data'),
 ///   onError: (error) => print('Error: $error'),
-///   onCancel: (reason) => print('Cancelled: $reason'),
+///   onCancel: (reason) => print('Canceled: $reason'),
 ///   onProgress: (value, msg) => print('Progress: $value'),
 ///   onRetry: (attempt, delay) => print('Retry #$attempt in $delay'),
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [BaseEvent] - Events that have state.
-/// * [EventController] - Manages event state transitions.
+/// * [BaseEvent], which exposes event lifecycle state.
+/// * [EventController], which manages event state transitions.
 /// {@endtemplate}
 sealed class EventState {
   /// Creates a new event state with the current timestamp (in debug mode).
   EventState()
     : timeStamp = EventManager._isDebug ? DateTime.timestamp() : null;
 
-  /// Const constructor for singleton instances (release mode).
+  // Const constructor for singleton instances (release mode).
   const EventState._() : timeStamp = null;
 
   /// Creates a state indicating the event is queued.
-  /// Uses singleton in release mode for better performance.
+  ///
+  /// Uses a singleton in release mode for reduced allocation overhead.
   factory EventState.queue() => EventQueue.instance;
 
   /// Creates a state indicating the event is paused.
-  /// Uses singleton in release mode for better performance.
+  ///
+  /// Uses a singleton in release mode for reduced allocation overhead.
   factory EventState.pause() => EventPause.instance;
 
-  /// Creates a state indicating the event is cancelled.
+  /// Creates a state indicating the event is canceled.
   ///
-  /// [reason] describes why the event was cancelled.
-  /// [retriable] indicates whether the event can be retried (default: true).
+  /// [reason] describes why the event was canceled.
+  /// [retriable] indicates whether the event can be retried (default: `true`).
   factory EventState.cancel({Object? reason, bool retriable}) = EventCancel;
 
   /// Creates a state indicating the event has started.
-  /// Uses singleton in release mode for better performance.
+  ///
+  /// Uses a singleton in release mode for reduced allocation overhead.
   factory EventState.start() => EventStart.instance;
 
   /// Creates a state indicating the event has completed.
@@ -6151,7 +6170,7 @@ sealed class EventState {
   /// Whether the event is paused.
   bool get isPaused => this is EventPause;
 
-  /// Whether the event has been cancelled.
+  /// Whether the event has been canceled.
   bool get isCancelled => this is EventCancel;
 
   /// Whether the event is currently running, including while it reports
@@ -6170,7 +6189,7 @@ sealed class EventState {
   /// Whether the event is reporting progress.
   bool get hasProgress => this is EventProgress;
 
-  /// Whether this state is terminal (completed, cancelled, or errored).
+  /// Whether this state is terminal (completed, canceled, or errored).
   bool get isTerminal => isCompleted || isCancelled || hasError;
 
   /// The key identifier for this state.
@@ -6187,7 +6206,7 @@ sealed class EventState {
 
   /// The timestamp when this state was created.
   ///
-  /// Only set in debug mode for performance. In release mode, this is null.
+  /// Only set in debug mode for performance. In release mode, this is `null`.
   final DateTime? timeStamp;
 }
 
@@ -6196,14 +6215,13 @@ class EventQueue extends EventState {
   /// Creates a new queue state.
   EventQueue() : super();
 
-  /// Private const constructor for singleton instance.
+  // Private const constructor for singleton instance.
   const EventQueue._() : super._();
 
-  /// Singleton instance for release mode (no timestamp needed).
+  // Singleton instance for release mode (no timestamp needed).
   static const EventQueue _instance = EventQueue._();
 
-  /// Returns singleton in release mode, new instance in debug mode.
-  // ignore: prefer_constructors_over_static_methods
+  /// The singleton instance in release mode, or a new instance in debug mode.
   static EventQueue get instance =>
       EventManager._isDebug ? EventQueue() : _instance;
 
@@ -6220,14 +6238,13 @@ class EventPause extends EventState {
   /// Creates a new pause state.
   EventPause() : super();
 
-  /// Private const constructor for singleton instance.
+  // Private const constructor for singleton instance.
   const EventPause._() : super._();
 
-  /// Singleton instance for release mode (no timestamp needed).
+  // Singleton instance for release mode (no timestamp needed).
   static const EventPause _instance = EventPause._();
 
-  /// Returns singleton in release mode, new instance in debug mode.
-  // ignore: prefer_constructors_over_static_methods
+  /// The singleton instance in release mode, or a new instance in debug mode.
   static EventPause get instance =>
       EventManager._isDebug ? EventPause() : _instance;
 
@@ -6235,16 +6252,16 @@ class EventPause extends EventState {
   static const String key = 'CVEPause';
 }
 
-/// Event is cancelled.
+/// Event is canceled.
 ///
-/// By default, cancelled events are retriable ([retriable] = true).
-/// Set [retriable] to `false` to permanently prevent the event from
+/// By default, canceled events are retriable ([retriable] = `true`).
+/// Setting [retriable] to `false` permanently prevents the event from
 /// being re-added to the queue.
 class EventCancel extends EventState {
-  /// Creates a cancelled event state.
+  /// Creates a canceled event state.
   ///
-  /// [reason] describes why the event was cancelled.
-  /// [retriable] indicates whether the event can be retried (default: true).
+  /// [reason] describes why the event was canceled.
+  /// [retriable] indicates whether the event can be retried (default: `true`).
   EventCancel({this.reason, this.retriable = true});
 
   /// Key used for state tracking.
@@ -6263,19 +6280,18 @@ class EventCancel extends EventState {
   String toString() => '$reason';
 }
 
-/// Event is executing
+/// Event is executing.
 class EventStart extends EventState {
   /// Creates a new start state.
   EventStart() : super();
 
-  /// Private const constructor for singleton instance.
+  // Private const constructor for singleton instance.
   const EventStart._() : super._();
 
-  /// Singleton instance for release mode (no timestamp needed).
+  // Singleton instance for release mode (no timestamp needed).
   static const EventStart _instance = EventStart._();
 
-  /// Returns singleton in release mode, new instance in debug mode.
-  // ignore: prefer_constructors_over_static_methods
+  /// The singleton instance in release mode, or a new instance in debug mode.
   static EventStart get instance =>
       EventManager._isDebug ? EventStart() : _instance;
 
@@ -6340,14 +6356,14 @@ class EventRetry extends EventState {
 
 /// Event is reporting progress during execution.
 ///
-/// Use [BaseEvent.reportProgress] to emit this state during long-running
+/// Calling [BaseEvent.reportProgress] emits this state during long-running
 /// operations. Listeners can track progress via [BaseEvent.listen] or
 /// [EventState.map].
 ///
 /// ```dart
 /// class UploadEvent extends BaseEvent<String> {
 ///   @override
-///   Future<String> buildAction(EventManager<AppState> manager) async {
+///   Future<String> buildAction(EventManager<String> manager) async {
 ///     for (var i = 0; i <= 100; i += 10) {
 ///       await uploadChunk(i);
 ///       reportProgress(i / 100, message: 'Uploading: $i%');
@@ -6392,7 +6408,6 @@ class EventProgress extends EventState {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Attach metadata to events:
 ///
 /// ```dart
@@ -6412,18 +6427,17 @@ class EventProgress extends EventState {
 /// // Access properties later
 /// final startTime = event.getProperty('startTime') as DateTime;
 /// ```
-/// {@end-tool}
-///
-/// See also:
-///
-/// * [BaseEvent] - Uses PropertyStore for metadata attachment.
-/// * [EventLogger] - Can access event properties during logging.
 ///
 /// In debug builds the event manager also records each [EventState] an event
 /// reaches, by its state key (such as [EventStart.key]). Those records are
-/// kept apart from your properties: they never replace a property with the
-/// same key and are not returned by [getProperties]. [getProperty] falls back
-/// to them only for a key you have not set.
+/// kept apart from user-defined properties: they never replace a property with
+/// the same key and are not returned by [getProperties]. [getProperty] falls
+/// back to them only for a key that has not been set.
+///
+/// See also:
+///
+/// * [BaseEvent], which mixes in [PropertyStore] for metadata attachment.
+/// * [EventLogger], which can read event properties during logging.
 /// {@endtemplate}
 mixin PropertyStore {
   Map<String, dynamic>? _properties;
@@ -6450,9 +6464,9 @@ mixin PropertyStore {
     if (properties != null) keys.forEach(properties.remove);
   }
 
-  /// Gets a property value by key, or null if not found.
+  /// Returns a property value by key, or `null` if not found.
   ///
-  /// A key you have not set falls back to the debug-only state record with
+  /// A key that has not been set falls back to the debug-only state record with
   /// that key, if any.
   dynamic getProperty(String key) {
     final properties = _properties;
@@ -6462,7 +6476,7 @@ mixin PropertyStore {
     return _stateRecords?[key];
   }
 
-  /// Gets all property values (without the debug-only state records).
+  /// Returns all property values (without the debug-only state records).
   Iterable<dynamic> getProperties() => _properties?.values ?? const <dynamic>[];
 
   /// Clears all stored properties (the debug-only state records stay).
@@ -6479,8 +6493,7 @@ mixin PropertyStore {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
-/// Create an event logger with the EventManager:
+/// Creating an event logger with [EventManager]:
 ///
 /// ```dart
 /// final logger = EventLogger<AppState>(
@@ -6489,11 +6502,9 @@ mixin PropertyStore {
 /// );
 /// final manager = EventManager<AppState>(logger: logger);
 /// ```
-/// {@end-tool}
 ///
 /// ## Custom Output
 ///
-/// {@tool snippet}
 /// Send logs to a third-party service with a [LogOutput]:
 ///
 /// ```dart
@@ -6510,11 +6521,9 @@ mixin PropertyStore {
 ///
 /// final logger = EventLogger<AppState>(output: BreadcrumbOutput());
 /// ```
-/// {@end-tool}
 ///
 /// ## Toggling Logging
 ///
-/// {@tool snippet}
 /// Enable/disable logging at runtime:
 ///
 /// ```dart
@@ -6524,11 +6533,9 @@ mixin PropertyStore {
 /// // Toggle based on user preference
 /// logger.isEnabled = userSettings.verboseLogging;
 /// ```
-/// {@end-tool}
 ///
 /// ## Accessing Event History
 ///
-/// {@tool snippet}
 /// Access logged events:
 ///
 /// ```dart
@@ -6539,21 +6546,20 @@ mixin PropertyStore {
 /// // Clear history
 /// logger.clear();
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [MZLogger] - Base logger class with filtering support.
-/// * [EventManager] - Uses EventLogger to track event lifecycle.
-/// * [Controller] - Provides listener notification support.
+/// * [MZLogger], which provides the base logger with filtering support.
+/// * [EventManager], which uses [EventLogger] to track event lifecycle.
+/// * [Controller], which provides listener notification support.
 /// {@endtemplate}
 class EventLogger<T> extends MZLogger
     with EventLogTracking<BaseEvent<T>, EventState>, Controller {
   /// Creates an event logger with optional history size limit.
   ///
   /// [maxHistorySize] limits the number of events kept in memory.
-  /// Defaults to 256 events; explicit null opts into unbounded history.
-  /// Set to a reasonable value (e.g., 100-500) for long-running apps.
+  /// Defaults to 256 events; explicit `null` opts into unbounded history.
+  /// A bounded value (such as 100-500) is recommended for long-running apps.
   EventLogger({
     super.debugLabel,
     super.output,
@@ -7178,8 +7184,10 @@ class EventLogger<T> extends MZLogger
     }
   }
 
-  /// Releases event subscriptions, groups/timers and controller listeners.
-  /// Caller-owned output is neither flushed nor disposed.
+  /// Releases event subscriptions, groups, timers, and controller listeners.
+  ///
+  /// Caller-owned output is neither flushed nor disposed. Calling [dispose]
+  /// more than once is safe and has no effect.
   @override
   void dispose() {
     if (isDisposed) return;

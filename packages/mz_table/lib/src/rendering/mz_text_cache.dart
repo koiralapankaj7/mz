@@ -1,14 +1,22 @@
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+library;
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
-/// Text laid out once, as kept by an [MzTextCache]: one line at unbounded
-/// width, or text fitted to a width (lines, ellipsis).
+/// A reference-counted, pre-laid-out [ui.Paragraph] managed by [MzTextCache].
 ///
-/// Follows [TextPainter]: the text is laid out once and painted many
-/// times; the holders ([retain] / [release]) decide when it is disposed, as
-/// [TextPainter.dispose] disposes its own.
+/// Paragraphs are laid out once—either as a single unbounded line or wrapped
+/// to a target width—and painted across multiple frames. Lifetime is managed
+/// through [retain] and [release]; the underlying [paragraph] is disposed once
+/// its reference count reaches zero.
+///
+/// See also:
+///
+///  * [MzTextCache], which creates and caches instances of this class.
+///  * [TextPainter], Flutter's general-purpose text layout utility.
 final class MzCachedParagraph {
   MzCachedParagraph._(this.paragraph, _Key key)
     : layoutWidth = key.width,
@@ -18,68 +26,76 @@ final class MzCachedParagraph {
       boxed = key.slot.boxed,
       _rtl = key.slot.direction == TextDirection.rtl;
 
-  /// The laid-out paragraph; paint it, never lay it out again.
+  /// The underlying laid-out [ui.Paragraph] ready for painting.
+  ///
+  /// Must not be laid out again after creation.
   final ui.Paragraph paragraph;
 
-  /// The width the paragraph was laid out at (infinite: one line at its
-  /// own width).
+  /// The width constraint at which [paragraph] was laid out, or
+  /// [double.infinity] for an unbounded single line.
   final double layoutWidth;
 
-  /// Width of the text, rounded up to whole pixels.
+  /// The laid-out width of the longest line, rounded up to whole pixels.
   final double width;
 
-  /// Height of the text.
+  /// The total laid-out height of [paragraph] in logical pixels.
   final double height;
 
-  /// Whether the text needed more lines than it was given (it was cut, or
-  /// ends in an ellipsis).
+  /// Whether the text exceeded its maximum line limit and was truncated or
+  /// ellipsized.
   final bool exceeded;
 
-  /// Distance from the top of the line to the alphabetic baseline.
+  /// The distance from the top of the paragraph to its alphabetic baseline.
   double get baseline => _baseline ??= paragraph.alphabeticBaseline;
   double? _baseline;
 
-  /// Where the line's own box ([width] wide, the text at its start edge,
-  /// as laid out at its own width) starts in [paragraph]: one start-aligned
-  /// line laid out right to left at a wider [layoutWidth] ends at that
-  /// width. [paint] places that box.
+  /// The horizontal offset of the text's start box inside [paragraph].
+  ///
+  /// For a right-to-left single start-aligned line laid out at a finite
+  /// [layoutWidth] wider than [width], this equals `layoutWidth - width`;
+  /// otherwise it is `0`. [paint] translates by this offset automatically.
   double get start =>
       boxed && _rtl && layoutWidth.isFinite ? layoutWidth - width : 0;
 
-  /// Whether the paragraph is one start-aligned line, placed by its box.
+  /// Whether [paragraph] is a single start-aligned line positioned by its tight
+  /// bounding box.
   final bool boxed;
   final bool _rtl;
 
   int _holders = 0;
 
-  /// Holds this text until [release]: its paragraph is disposed when the
-  /// last holder releases it.
+  /// Increments the reference count, keeping [paragraph] alive until a matching
+  /// [release] call.
   void retain() => _holders++;
 
-  /// Lets go of a hold taken with [retain].
+  /// Decrements the reference count and disposes [paragraph] when the last
+  /// holder releases it.
+  ///
+  /// Asserts in debug mode that [release] is not called more times than
+  /// [retain].
   void release() {
     assert(_holders > 0, 'released more often than retained');
     if (--_holders == 0) paragraph.dispose();
   }
 
-  /// Lets go of a text that was looked up and then not used: a text no one
-  /// holds (one the cache did not keep, with a capacity of 0) is disposed
-  /// now; one the cache holds stays with it.
+  /// Disposes [paragraph] immediately if no holder has retained it.
+  ///
+  /// Intended for one-shot lookups (such as when [MzTextCache.capacity] is `0`)
+  /// that paint immediately without retaining the entry; cached entries retain
+  /// a hold and are unaffected.
   void discard() {
     if (_holders == 0) paragraph.dispose();
   }
 
-  /// Paints the text with the top start corner of its box (see [start]) at
-  /// [offset].
+  /// Paints [paragraph] onto [canvas] with the top-start corner of its text box
+  /// at [offset].
   void paint(Canvas canvas, Offset offset) {
     final s = start;
     canvas.drawParagraph(paragraph, s == 0 ? offset : offset.translate(-s, 0));
   }
 
-  /// Whether this layout shows the same text at [width] as a new one
-  /// would: laid out at [width], or one line that fits [width] and fitted
-  /// its own (as [TextPainter] keeps a layout whose new width still holds
-  /// its lines).
+  // Whether this layout matches a fresh layout at [width]: either laid out at
+  // [width] directly, or a single boxed line that fits within both widths.
   bool _serves(double width) =>
       width == layoutWidth ||
       (boxed && !exceeded && this.width <= width && this.width <= layoutWidth);
@@ -167,34 +183,58 @@ final class _StyleSlot {
       (identical(other.style, style) || other.style == style);
 }
 
-/// A least-recently-used cache of laid-out single-line paragraphs, owned by
-/// one table, which sizes it (`MzTablePerformance`) and clears it on
-/// memory pressure, as `ImageCache` is. A line a row scrolled away from
-/// and back to is not laid out again. The cache and each painting render
-/// object retain an entry ([MzCachedParagraph.retain]); it is disposed
-/// when the last lets go.
+/// A least-recently-used cache of laid-out [MzCachedParagraph] entries owned by
+/// a table.
 ///
-/// A widget in a table that paints text of its own (a timeline's labels)
-/// lays it out through the table's cache ([maybeOf]): a text painted at
-/// once and not held is let go with [MzCachedParagraph.discard].
+/// The owning table configures [capacity] via [MzTablePerformance] and clears
+/// cached entries under memory pressure. Both the cache and painting render
+/// objects call [MzCachedParagraph.retain]; entries are disposed once every
+/// holder calls [MzCachedParagraph.release].
 ///
-/// For packages that extend the table (`package:mz_table/extension.dart`).
+/// Extension packages (imported via `package:mz_table/extension.dart`) can
+/// share the enclosing table's cache through [MzTextCache.maybeOf] and release
+/// unretained one-shot lookups via [MzCachedParagraph.discard].
+///
+/// ```dart
+/// final cache = MzTextCache.maybeOf(context);
+/// if (cache != null) {
+///   final entry = cache.paragraph(
+///     'Label',
+///     const TextStyle(fontSize: 13),
+///     TextDirection.ltr,
+///     TextScaler.noScaling,
+///   );
+///   entry.paint(canvas, Offset.zero);
+///   entry.discard();
+/// }
+/// ```
+///
+/// See also:
+///
+///  * [MzCachedParagraph], the reference-counted paragraph wrapper returned by
+///    [paragraph] and [span].
+///  * [MzTablePerformance], which configures the table's cache capacity.
 final class MzTextCache {
-  /// A cache of at most [capacity] paragraphs.
+  /// Creates an [MzTextCache] holding at most [capacity] paragraphs.
+  ///
+  /// [capacity] defaults to `4096` and must be non-negative. Setting [capacity]
+  /// to `0` disables caching.
   MzTextCache({int capacity = 4096})
     : assert(capacity >= 0, 'capacity must be >= 0, got $capacity'),
       _capacity = capacity;
 
-  /// The cache the painted cells of the table around [context] lay their
-  /// text out through, for a widget that paints text the same way; null
-  /// outside a table. [context] builds again for another cache only.
+  /// Returns the [MzTextCache] of the enclosing table for [context], or `null`
+  /// when [context] is not inside a table.
+  ///
+  /// Registers a dependency on the table's cache instance so [context] rebuilds
+  /// only when the cache instance itself changes.
   static MzTextCache? maybeOf(BuildContext context) =>
       MzTableScope.textCacheOf(context);
 
-  /// Maximum number of cached paragraphs.
+  /// The maximum number of paragraphs retained in this cache.
   ///
-  /// Lowering it evicts the least recently used entries at once. Zero
-  /// disables caching.
+  /// Must be non-negative; `0` disables caching. Reducing [capacity] evicts
+  /// least-recently-used entries immediately.
   int get capacity => _capacity;
   int _capacity;
   set capacity(int value) {
@@ -210,22 +250,28 @@ final class MzTextCache {
   final _slots = <_StyleSlot>[];
   static const int _maxStyleSlots = 16;
 
-  /// Number of cached paragraphs.
+  /// The number of paragraphs currently stored in this cache.
   int get length => _entries.length;
 
-  /// Lookups ([paragraph]) answered from the cache.
+  /// The cumulative number of [paragraph] and [span] lookups satisfied from the
+  /// cache.
   ///
-  /// With [misses], for frame monitors and benchmarks: read both before
-  /// and after the work to count, and subtract. [clear] keeps them.
+  /// Together with [misses], supports frame profiling and benchmarks. Calling
+  /// [clear] does not reset this counter.
   int get hits => _hits;
   int _hits = 0;
 
-  /// Lookups ([paragraph]) that laid the text out.
+  /// The cumulative number of [paragraph] and [span] lookups that required a
+  /// fresh paragraph layout.
+  ///
+  /// Calling [clear] does not reset this counter.
   int get misses => _misses;
   int _misses = 0;
 
-  /// Drops every cached paragraph. A text a render object still holds
-  /// stays until it is released.
+  /// Releases all cached paragraphs and clears cached style slots.
+  ///
+  /// Paragraphs still retained by an external holder remain alive until that
+  /// holder calls [MzCachedParagraph.release].
   void clear() {
     for (final entry in _entries.values) {
       entry.release();
@@ -234,18 +280,21 @@ final class MzTextCache {
     _slots.clear();
   }
 
-  /// Drops every paragraph and stops using the cache.
+  /// Releases all cached paragraphs and clears this cache.
+  ///
+  /// Equivalent to calling [clear]; calling [dispose] multiple times is
+  /// idempotent.
   void dispose() => clear();
 
   void _evictOldest() => _entries.remove(_entries.keys.first)!.release();
 
-  /// [text] in [style] laid out once: one line at its own width by
-  /// default, or fitted to [width] in at most [maxLines] lines (null: as
-  /// many as it needs), the last ending in an ellipsis when [ellipsis],
-  /// aligned by [textAlign]. Cached by all of these; one line is kept
-  /// once whatever its width, and the layout serves another width it fits
-  /// in (its box is placed by [MzCachedParagraph.start]), as [TextPainter]
-  /// keeps its layout for a new width that holds its lines.
+  /// Returns a cached [MzCachedParagraph] for plain [text] formatted with
+  /// [style], [direction], and [scaler].
+  ///
+  /// By default, lays out a single unbounded line ([width] = [double.infinity],
+  /// [maxLines] = `1`, [ellipsis] = `false`, [textAlign] = [TextAlign.start]).
+  /// Single start-aligned lines that fit within a new [width] reuse their
+  /// cached layout without re-laying out.
   MzCachedParagraph paragraph(
     String text,
     TextStyle style,
@@ -261,7 +310,10 @@ final class MzTextCache {
     width,
   );
 
-  /// [paragraph] for rich text: [span] over [style].
+  /// Returns a cached [MzCachedParagraph] for rich [span] formatted with base
+  /// [style], [direction], and [scaler].
+  ///
+  /// Accepts the same layout constraints as [paragraph].
   MzCachedParagraph span(
     InlineSpan span,
     TextStyle style,

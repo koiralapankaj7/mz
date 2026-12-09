@@ -14,40 +14,40 @@ import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 // ============================================================================
 //
 // Painted by the row's render object at the inner edge of each pinned
-// region (leading and trailing) when body content is scrolled
-// "under" it. Affordance for the user that there's hidden content
-// behind the pinned region.
+// region (leading and trailing) when body content is scrolled "under" it.
 
-/// When an [MzPinShadow] shows at a pinned region's edge.
+/// Visibility rule determining when an [MzPinShadow] is painted along a pinned
+/// region boundary.
 enum MzPinShadowVisibility {
-  /// Only while body content is scrolled under that pinned region: the
-  /// leading shadow appears once the body scrolls off its start, the
-  /// trailing one disappears at the end (Excel style). Fades in over
-  /// [MzPinShadow.appearDistance].
+  /// Paints the shadow only while body content is scrolled beneath that pinned
+  /// region, fading in smoothly over [MzPinShadow.appearDistance].
   scrolledUnder,
 
-  /// Whenever the body is wider than its viewport (it can scroll at
-  /// all), at full strength, wherever it is scrolled to.
+  /// Paints the shadow at full intensity whenever the body exceeds its viewport
+  /// width and can scroll, regardless of the current scroll offset.
   scrollable,
 
-  /// Always, even when every column fits and nothing scrolls.
+  /// Paints the shadow at full intensity even when all columns fit without
+  /// horizontal scrolling.
   always,
 }
 
-/// Which side of the body a pin shadow is drawn on.
+/// Boundary edge of the scrolling body where an [MzPinShadow] is painted.
 enum MzPinShadowSide {
-  /// At the inner edge of the leading pinned region.
+  /// Inner edge of the leading pinned region.
   leading,
 
-  /// At the inner edge of the trailing pinned region.
+  /// Inner edge of the trailing pinned region.
   trailing,
 }
 
-/// Paints a pin shadow in [rect] (the shadow's strip beside the pinned
-/// region) on [side], at [intensity] (0 to 1; below 1 only while it fades
-/// in under [MzPinShadowVisibility.scrolledUnder]). [fadeRight] tells the
-/// direction away from the pinned region: true when the strip lies to
-/// the region's right (leading side in left-to-right).
+/// Signature for custom canvas painters assigned to [MzPinShadow.painter].
+///
+/// Paints a boundary shadow inside [rect] on [side] with [intensity] in
+/// `[0.0, 1.0]` (fractional only while fading in under
+/// [MzPinShadowVisibility.scrolledUnder]). The [fadeRight] flag is `true` when
+/// the shadow strip extends to the right of the pinned edge (such as the
+/// leading side in left-to-right layout).
 typedef MzPinShadowPainter = void Function(
   Canvas canvas,
   Rect rect,
@@ -56,20 +56,33 @@ typedef MzPinShadowPainter = void Function(
   required bool fadeRight,
 });
 
-/// Description of the shadow painted at the boundary between a
-/// pinned region and the body region of a row.
+/// Visual configuration for the shadow painted along the inner boundary between
+/// pinned column regions and the scrolling table body.
 ///
-/// Pass via `MzTablePinThemeData.shadow` to enable. [visibility] says
-/// when it shows, [leading] and [trailing] which sides get one, [color]
-/// and [width] how it looks, and [painter] replaces the default gradient
-/// with any drawing.
+/// Configured via [MzTablePinThemeData.shadow]. Controls when shadows appear
+/// ([visibility]), which sides receive them ([leading], [trailing],
+/// [scrollArea]), their appearance ([color], [width], [appearDistance]), and an
+/// optional custom [painter] replacing the default linear gradient.
+///
+/// ```dart
+/// const MzTablePinThemeData(
+///   shadow: MzPinShadow(
+///     color: Color(0x26000000),
+///     width: 8.0,
+///     visibility: MzPinShadowVisibility.scrolledUnder,
+///   ),
+/// )
+/// ```
 ///
 /// See also:
 ///
-///  * `MzTablePinThemeData.shadow`, the shadow of a table's rows.
+///  * [MzTablePinThemeData.shadow], which applies this shadow to a table theme.
+///  * [MzPinShadow.none], which disables the boundary shadow.
 @immutable
 class MzPinShadow with Diagnosticable {
-  /// Creates a pin-shadow configuration.
+  /// Creates an [MzPinShadow] configuration.
+  ///
+  /// The [width] must be non-negative and [appearDistance] must be positive.
   const MzPinShadow({
     this.color = const Color(0x33000000),
     this.width = 6,
@@ -82,54 +95,72 @@ class MzPinShadow with Diagnosticable {
   }) : assert(width >= 0, 'MzPinShadow: width must be >= 0'),
        assert(appearDistance > 0, 'MzPinShadow: appearDistance must be > 0');
 
-  /// No shadow: set it as `MzTablePinThemeData.shadow` to turn the
-  /// pin-boundary shadow off.
+  /// Disabled shadow configuration for turning off
+  /// [MzTablePinThemeData.shadow].
   static const none = MzPinShadow(color: Color(0x00000000), width: 0);
 
-  /// Whether the shadow paints anything: a side on, a positive [width],
-  /// and a visible [color] or a [painter].
+  /// Whether this configuration paints a visible shadow (at least one of
+  /// [leading] or [trailing] is `true`, [width] is positive, and either
+  /// [painter] is non-null or [color] has positive alpha).
   bool get isVisible =>
       (leading || trailing) && width > 0 && (painter != null || color.a > 0);
 
-  /// Maximum shadow color (used at full intensity). Use a
-  /// semi-transparent color (50% alpha or less) so the underlying body
-  /// content remains visible.
+  /// The peak shadow color at full intensity (`1.0`).
+  ///
+  /// Defaults to `Color(0x33000000)`. Semi-transparent colors preserve
+  /// readability of body content scrolling beneath the fade.
   final Color color;
 
-  /// Shadow width in logical pixels: the default gradient fades from
-  /// [color] at the pinned region's edge to transparent over this
-  /// distance, and it is the width of the strip a [painter] gets. Zero
-  /// paints no shadow.
+  /// The width of the shadow strip in logical pixels.
+  ///
+  /// Defaults to `6.0` and must be non-negative. The default gradient fades
+  /// from [color] at the pinned edge to transparent across this distance, and
+  /// custom [painter] callbacks receive a rectangle of this width. A width of
+  /// `0.0` paints nothing.
   final double width;
 
-  /// Scroll distance over which a [MzPinShadowVisibility.scrolledUnder]
-  /// shadow ramps up from 0 to full intensity. Smaller values make the
-  /// shadow appear "snappier"; larger values feel softer.
+  /// The scroll distance in logical pixels over which a
+  /// [MzPinShadowVisibility.scrolledUnder] shadow ramps from `0.0` to full
+  /// intensity.
+  ///
+  /// Defaults to `12.0` and must be positive.
   final double appearDistance;
 
-  /// When the shadow shows.
+  /// The rule determining when the boundary shadow is shown.
+  ///
+  /// Defaults to [MzPinShadowVisibility.scrolledUnder].
   final MzPinShadowVisibility visibility;
 
-  /// Whether the leading pinned region gets a shadow.
+  /// Whether a shadow is painted along the inner edge of the leading pinned
+  /// region.
+  ///
+  /// Defaults to `true`.
   final bool leading;
 
-  /// Whether the trailing pinned region gets a shadow.
+  /// Whether a shadow is painted along the inner edge of the trailing pinned
+  /// region.
+  ///
+  /// Defaults to `true`.
   final bool trailing;
 
-  /// Whether scroll areas ([MzColumnPin.leadingScrollArea] and
-  /// [MzColumnPin.trailingScrollArea]) also get a shadow where their own
-  /// columns scroll under the plain pinned columns: at a leading area's
-  /// start edge and a trailing area's end edge. It follows [visibility]
-  /// against the area's own scroll,
-  /// and [leading] / [trailing] pick the areas. Off by default.
+  /// Whether pinned scroll areas ([MzColumnPin.leadingScrollArea] and
+  /// [MzColumnPin.trailingScrollArea]) also paint a shadow where their columns
+  /// scroll under adjacent plain pinned columns.
+  ///
+  /// Defaults to `false`. Evaluated against each scroll area's own scroll
+  /// offset according to [visibility], [leading], and [trailing].
   final bool scrollArea;
 
-  /// Draws the shadow in place of the default gradient (for example a
-  /// solid divider line, a double gradient, a blur).
+  /// Custom canvas painter replacing the default linear gradient shadow.
+  ///
+  /// When `null`, a linear gradient fading from [color] to transparent is
+  /// painted.
   final MzPinShadowPainter? painter;
 
-  /// A copy with the given fields replaced. A [painter] cannot be cleared
-  /// this way; create a new [MzPinShadow] for the default gradient.
+  /// Returns a copy of this [MzPinShadow] with the given fields replaced.
+  ///
+  /// A non-null [painter] cannot be cleared through [copyWith]; constructing a
+  /// fresh [MzPinShadow.new] restores the default gradient.
   MzPinShadow copyWith({
     Color? color,
     double? width,
@@ -150,9 +181,13 @@ class MzPinShadow with Diagnosticable {
     painter: painter ?? this.painter,
   );
 
-  /// Interpolates between [a] and [b] at [t]: colors and distances blend,
-  /// the rest switches at the halfway point. A null end is [none] with the
-  /// other end's settings.
+  /// Linearly interpolates between [a] and [b] at fraction [t].
+  ///
+  /// Returns [a] when [a] and [b] are identical or [t] is `0.0`, and [b] when
+  /// [t] is `1.0`. A `null` endpoint interpolates to or from a transparent copy
+  /// of the non-null endpoint. Blends [color], [width], and [appearDistance],
+  /// and switches [visibility], [leading], [trailing], [scrollArea], and
+  /// [painter] at `t < 0.5`.
   static MzPinShadow? lerp(MzPinShadow? a, MzPinShadow? b, double t) {
     if (identical(a, b)) return a;
     // The ends are the shadows themselves: a shadow faded out to nothing
@@ -218,25 +253,19 @@ class MzPinShadow with Diagnosticable {
   int get hashCode => _fields.hashCode;
 }
 
-/// Paints the edges of a table's pinned regions ([paint]).
-///
-/// Keeps the gradient of each edge it painted, for the color and the
-/// place it was made at, as a `BoxDecoration`'s painter keeps its
-/// gradient's paint for the rect it was made for: a row that repaints
-/// its edges where they were (a sideways scroll) makes no new shader. Each
-/// painting object owns one, as it owns its `BoxPainter`.
+/// Stateful painter that draws pinned-region boundary shadows and divider lines
+/// while caching gradient shaders across horizontal scrolls.
 @internal
 final class MzPinEdgePainter {
-  /// The paint of each edge (leading, trailing, leading area, trailing
-  /// area) with the color, the left and right edges and the direction its
-  /// gradient was made for.
+  // Cached (color, left, right, fadeRight, paint) per edge slot: leading body,
+  // trailing body, leading scroll area, trailing scroll area.
   final List<(Color, double, double, bool, Paint)?> _gradients = .filled(
     4,
     null,
   );
   final Paint _stroke = Paint()..style = .stroke;
 
-  /// Releases all cached gradient shaders (called when unpinned or disposed).
+  /// Releases all cached gradient shaders.
   void clear() => _gradients.fillRange(0, _gradients.length, null);
 
   static double _intensity(
@@ -252,10 +281,8 @@ final class MzPinEdgePainter {
           : (hidden / shadow.appearDistance).clamp(0.0, 1.0),
   };
 
-  /// Where the shadows at the body's sides show in a row [width] wide
-  /// with the body scrolled by [body], each as its logical edge and its
-  /// strength (0: none): what [paint] draws of them, so a row whose body
-  /// scrolls knows whether its shadows change.
+  /// Computes the logical edge position and intensity (`0.0` when hidden) for
+  /// both body-side shadows in a row of [width] at horizontal scroll [body].
   static ({(double, double) leading, (double, double) trailing}) bodyShadows(
     MzColumnSolution solution,
     MzPinShadow shadow,
@@ -281,14 +308,9 @@ final class MzPinEdgePainter {
     );
   }
 
-  /// Paints the edges of a table's pinned regions in [rect] (a row, or
-  /// the scrollbar strip under the rows): [shadow] at the inner edge of
-  /// each pinned side (past its stuck scrolled-past columns) and, with
-  /// [MzPinShadow.scrollArea], where a scroll area's columns slide under
-  /// the plain pins; then [line] at each pinned side's inner edge.
-  ///
-  /// [solution] is the plan's solution of [rect]'s width; [body],
-  /// [leading] and [trailing] are the regions' scroll offsets.
+  /// Paints pinned boundary shadows ([shadow]) and divider strokes ([line])
+  /// within [rect] for [solution] at the region scroll offsets [body],
+  /// [leading], and [trailing].
   void paint(
     Canvas Function() canvasOf,
     Rect rect,

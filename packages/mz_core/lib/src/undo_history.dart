@@ -1,18 +1,38 @@
+/// @docImport 'events/event_engine.dart';
+library;
+
 import 'dart:async';
 import 'dart:collection';
 
 import 'package:mz_core/src/scheduling/event_turn.dart';
 
-/// A bounded history whose entries move only after an action succeeds.
+/// A bounded undo/redo history store whose entries move between stacks only
+/// after their undo or redo action succeeds.
 ///
-/// Callers supply the actual undo/redo actions. Failed actions keep their entry
-/// in its original stack. Overlapping history operations fail with
-/// [StateError].
-/// Clearing during an awaited action invalidates its pending
-/// transfer, so its completion cannot restore stale history. The action itself
-/// cannot be cancelled; its owner must coordinate changes to external state.
+/// Callers supply the undo and redo actions. Failed actions leave their entry
+/// on its original stack. Overlapping history operations throw a [StateError].
+/// Clearing during an awaited action invalidates its pending transfer so late
+/// completion cannot restore stale history. The running action itself cannot
+/// be canceled; its owner coordinates external state changes.
+///
+/// ```dart
+/// final history = UndoHistoryStore<String>(maxEntries: 50);
+/// history.record('edit-1');
+/// await history.undo((entry) => revertChange(entry));
+/// await history.redo((entry) => applyChange(entry));
+/// ```
+///
+/// See also:
+///
+/// * [UndoRedoManager], which integrates undo/redo directly with
+///   [EventManager] and [UndoableEvent].
 class UndoHistoryStore<E> {
-  /// Creates a history with a positive [maxEntries] bound.
+  /// Creates a history store with positive [maxEntries], [maxBatchSize], and
+  /// [turnBudget] bounds.
+  ///
+  /// [maxEntries] defaults to `100`, [maxBatchSize] defaults to `50`, and
+  /// [turnBudget] defaults to 2 milliseconds. Throws [ArgumentError] if any
+  /// bound is not positive.
   UndoHistoryStore({
     this.maxEntries = 100,
     this.maxBatchSize = 50,
@@ -32,14 +52,19 @@ class UndoHistoryStore<E> {
   }
 
   /// Maximum number of retained entries across both stacks.
+  ///
+  /// Defaults to `100`.
   final int maxEntries;
 
   /// Maximum successful callbacks before yielding to the platform event loop.
+  ///
+  /// Defaults to `50`.
   final int maxBatchSize;
 
   /// Elapsed budget checked between callbacks; a callback cannot be preempted.
   ///
-  /// This provides fairness, not a delivered frame-rate guarantee.
+  /// Defaults to 2 milliseconds. This provides fairness, not a delivered
+  /// frame-rate guarantee.
   final Duration turnBudget;
 
   /// Optional deferred event-turn scheduler for deterministic testing.
@@ -82,10 +107,10 @@ class UndoHistoryStore<E> {
   /// Number of redo entries.
   int get redoCount => _redo.length;
 
-  /// Most recent undo entry, or null for empty history.
+  /// Most recent undo entry, or `null` for empty history.
   E? get lastUndo => _undo.isEmpty ? null : _undo.last;
 
-  /// Most recent redo entry, or null for empty history.
+  /// Most recent redo entry, or `null` for empty history.
   E? get lastRedo => _redo.isEmpty ? null : _redo.last;
 
   /// Snapshot of undo entries, oldest first.
@@ -100,7 +125,7 @@ class UndoHistoryStore<E> {
 
   /// Records an entry and clears redo history.
   ///
-  /// [merge] may replace the most recent entry. Returning null keeps separate
+  /// [merge] may replace the most recent entry. Returning `null` keeps separate
   /// entries. A throwing merge leaves history unchanged. Recording during an
   /// awaited action and reentrant recording are rejected.
   void record(E entry, {E? Function(E previous, E next)? merge}) {
@@ -552,7 +577,7 @@ class UndoHistoryStore<E> {
     if (changed) _onChanged?.call();
   }
 
-  /// Releases entries and the observer without cancelling caller-owned actions.
+  /// Releases entries and the observer without canceling caller-owned actions.
   ///
   /// Idempotent. Pending callbacks cannot restore entries or notify observers.
   void dispose() {

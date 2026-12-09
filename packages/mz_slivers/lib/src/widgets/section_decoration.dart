@@ -1,5 +1,6 @@
 /// @docImport 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 /// @docImport 'package:mz_slivers/src/layout/mz_sliver_layout.dart';
+/// @docImport 'package:mz_slivers/src/widgets/mount_pacing.dart';
 /// @docImport 'package:mz_slivers/src/widgets/sliver.dart';
 library;
 
@@ -9,10 +10,16 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-/// Information about a section passed to [MzSectionDecoration.builder].
+/// Metadata describing a section passed to [MzSectionDecoration.builder] and
+/// [MzSectionSpacing.builder].
+///
+/// See also:
+///
+///  * [MzSectionDecoration.builder], which resolves a decoration per section.
+///  * [MzSectionSpacing.builder], which resolves spacing per section.
 @immutable
 class MzSectionInfo {
-  /// Creates section metadata for decoration resolution.
+  /// Creates an [MzSectionInfo] describing a section's position and bounds.
   const MzSectionInfo({
     required this.headerIndex,
     required this.depth,
@@ -27,8 +34,8 @@ class MzSectionInfo {
   /// direct child sections, and so on.
   final int depth;
 
-  /// Total number of rows spanned by the section (header through last row,
-  /// including nested sections and any footer).
+  /// Total number of rows spanned by the section, from its header through its
+  /// last row (including nested sections and any footer).
   final int itemCount;
 
   /// Whether this section contains no nested child sections.
@@ -52,30 +59,35 @@ class MzSectionInfo {
       'itemCount: $itemCount, isInnermost: $isInnermost)';
 }
 
-/// Signature for [MzSectionDecoration.builder]: the decoration painted
-/// behind the section described by [section], or null for none.
+/// Signature for [MzSectionDecoration.builder], returning the decoration
+/// painted behind the section described by [section], or `null` for none.
 typedef MzSectionDecorationResolver =
     MzSectionDecoration? Function(MzSectionInfo section);
 
-/// Signature for [MzSectionSpacing.builder]: the space laid out around the
-/// section described by [section], or null for none.
+/// Signature for [MzSectionSpacing.builder], returning the main-axis space
+/// laid out around the section described by [section], or `null` for none.
 typedef MzSectionSpacingResolver =
     MzSectionSpacing? Function(MzSectionInfo section);
 
-/// A [Decoration] painted behind one section of an [MzSliver].
+/// A [Decoration] painted behind a section of an [MzSliver], used by
+/// [MzSliver.sectionDecoration].
 ///
-/// Given to [MzSliver.sectionDecoration], as Flutter's
-/// `WidgetStateProperty.all` and `WidgetStateProperty.resolveWith`: a
-/// decoration made with the constructor paints behind every section, one
-/// made with [MzSectionDecoration.builder] resolves per section from
-/// [MzSectionInfo] ([resolve]). The sliver paints it with one cached
-/// [BoxPainter] per section, under the section's rows: no widget per section
-/// or row, and rows keep their layout. The decorated rectangle spans the
-/// section along the main axis (from its header through its last item) and
-/// the sliver's full cross axis, shrunk by [margin].
+/// An instance created with [MzSectionDecoration.new] applies uniformly to
+/// every section; an instance created with [MzSectionDecoration.builder]
+/// resolves per section from [MzSectionInfo] via [resolve]. The sliver paints
+/// the decoration using one cached [BoxPainter] per section beneath the
+/// section's rows without adding per-section widgets or altering row layout.
+/// The decorated rectangle spans the section along the main axis (from its
+/// header through its last item) and the full cross axis, inset by [margin].
+///
+/// See also:
+///
+///  * [MzSliver.sectionDecoration], which applies section decorations.
+///  * [MzSectionSpacing], which inserts main-axis layout space around
+///    sections.
 @immutable
 class MzSectionDecoration with Diagnosticable {
-  /// Creates a section decoration.
+  /// Creates an [MzSectionDecoration] painted behind every section.
   const MzSectionDecoration({
     required this.decoration,
     this.margin = EdgeInsets.zero,
@@ -87,86 +99,89 @@ class MzSectionDecoration with Diagnosticable {
     this.clipBehavior,
   });
 
-  /// A decoration resolved per section by [resolver], from [MzSectionInfo]
-  /// (header index, nesting depth, item count, and whether the section is
-  /// innermost); null paints none there. Only the sections painted are
-  /// resolved, each frame they paint: keep [resolver] cheap. Its own fields
-  /// are unused.
+  /// Creates an [MzSectionDecoration] resolved per section by [resolver].
   ///
-  /// Equal ([operator ==]) to another builder of the same [resolver] only,
-  /// so one written in `build()` repaints the list on each rebuild, and
-  /// nothing more.
+  /// Returning `null` omits the decoration for that section. Only painted
+  /// sections are resolved on each paint frame, so [resolver] runs on the
+  /// paint path and should remain lightweight.
+  ///
+  /// Equality (`==`) compares [resolver] directly, so an inline closure
+  /// created in `build` triggers a repaint on each rebuild without relayout.
   const factory MzSectionDecoration.builder(
     MzSectionDecorationResolver resolver,
   ) = _MzSectionDecorationBuilder;
 
-  /// The decoration of the section described by [section]: this decoration
-  /// itself, or a [MzSectionDecoration.builder]'s answer.
+  /// Returns the decoration for the section described by [section], or `null`
+  /// when none applies.
   // ignore: avoid_returning_this, a value resolves to itself.
   MzSectionDecoration? resolve(MzSectionInfo section) => this;
 
-  /// What to paint, typically a [BoxDecoration] (color, border radius,
-  /// border, gradient, shadows, image) or a [ShapeDecoration].
+  /// Visual decoration to paint, typically a [BoxDecoration] or
+  /// [ShapeDecoration].
   final Decoration decoration;
 
-  /// Insets of the decorated rectangle from the section's extent, in
-  /// screen terms (top is the top of the screen whatever the axis).
-  /// Directional insets follow the ambient [Directionality]. Zero on any
-  /// side leaves that edge flush with the section's full extent; negative
-  /// values extend the decoration past the section, for example into the
-  /// layout's spacing. Rows are not moved: to keep content off the
-  /// decoration's edges, pad the rows themselves. To move rows away from
-  /// the decoration, use `MzSliver.sectionSpacing`.
+  /// Insets of the decorated rectangle from the section's extent in screen
+  /// coordinates.
+  ///
+  /// Directional insets follow the ambient [Directionality]. Zero leaves an
+  /// edge flush with the section; negative values extend past the section
+  /// (for example into layout spacing). [margin] does not move rows; row
+  /// spacing around decorations is controlled by [MzSliver.sectionSpacing] or
+  /// per-row padding.
+  ///
+  /// Defaults to [EdgeInsets.zero].
   final EdgeInsetsGeometry margin;
 
-  /// Whether the decoration starts at the header (default) or below it.
-  /// Excluding the header suits a header pinned above a card of rows.
+  /// Whether the decorated region starts at the section header (`true`) or
+  /// below it (`false`).
+  ///
+  /// Setting this to `false` suits a header pinned above a decorated card of
+  /// body rows. Defaults to `true`.
   final bool includeHeader;
 
-  /// Whether the decoration covers the section's own footer (default), or
-  /// ends above it. Has no effect on sections without a footer.
+  /// Whether the decorated region includes the section's own footer (`true`)
+  /// or ends above it (`false`).
+  ///
+  /// Has no effect on sections without a footer. Defaults to `true`.
   final bool includeFooter;
 
-  /// Whether the decoration follows the section's rows while a reorder
-  /// drag displaces them (default), so a card or rail never cuts through
-  /// rows that moved to open the gap. Its edges then track the displaced
-  /// first item of the section and the displaced start of the next one.
+  /// Whether the decoration tracks displaced rows during a reorder drag.
   ///
-  /// Following costs one repaint of the sliver per animation frame, and
-  /// only while a drag is in flight on a list with a following decoration
-  /// on screen; outside drags the decoration paints exactly as before.
-  /// False keeps the decoration at the rows' resting positions during a
-  /// drag, where displaced rows move by their layers alone (the cheapest
-  /// drag).
+  /// When `true` (the default), the decoration's edges track the displaced
+  /// first item of the section and the displaced start of the next section so
+  /// a card or rail does not cut across moved rows, repainting the sliver each
+  /// animation frame while a drag is in flight. When `false`, the decoration
+  /// stays at resting positions while displaced rows move via composited
+  /// layers alone.
   final bool followsDrag;
 
-  /// Whether the decoration's leading and trailing edges follow the
-  /// section's pinned header and footer while pinned, keeping its borders
-  /// and rounded corners visible while items scroll and clip inside it.
+  /// Whether the decoration's leading and trailing edges track pinned headers
+  /// and footers while pinned, keeping borders and rounded corners visible as
+  /// items scroll and clip inside.
   ///
-  /// Defaults to `false` (the decoration scrolls with the section's natural
-  /// extent).
+  /// Defaults to `false`, scrolling with the section's natural extent.
   final bool followsPin;
 
-  /// Whether a [BoxDecoration]'s [BoxDecoration.border] paints over the
-  /// section's rows (default), so row fills such as a selection or hover
-  /// never cover it; the fill, gradient, image and shadows stay behind
-  /// the rows. Pinned headers still paint over it. False paints the whole
-  /// decoration behind the rows. Other decorations always paint behind.
+  /// Whether a [BoxDecoration.border] paints above the section's rows (`true`)
+  /// so row backgrounds such as hover or selection fills do not obscure it.
+  ///
+  /// The fill, gradient, image, and shadows remain behind the rows, and pinned
+  /// headers always paint above the border. When `false`, the entire
+  /// decoration paints behind the rows. Non-[BoxDecoration] decorations always
+  /// paint behind rows. Defaults to `true`.
   final bool borderOnTop;
 
-  /// How rows inside this section are clipped to the decoration's bounds and
-  /// rounded corners.
+  /// Clip behavior applied to rows inside the decorated section.
   ///
-  /// When null (the default), rows are automatically clipped with
-  /// [Clip.antiAlias] whenever [decoration] has a non-zero border radius (so
-  /// row fills and borders never overflow rounded corners) and left unclipped
-  /// for square decorations. Pass [Clip.none] to disable clipping even with a
-  /// border radius, or [Clip.hardEdge] / [Clip.antiAlias] to clip even square
-  /// inset decorations.
+  /// When `null` (the default), rows clip with [Clip.antiAlias] whenever
+  /// [decoration] has a non-zero border radius and remain unclipped for square
+  /// decorations. Explicit [Clip.none] disables clipping even with rounded
+  /// corners; [Clip.hardEdge] or [Clip.antiAlias] enables clipping for square
+  /// inset decorations as well.
   final Clip? clipBehavior;
 
-  /// Creates a copy of this decoration with the given fields replaced.
+  /// Returns a copy of this [MzSectionDecoration] with the given fields
+  /// replaced.
   MzSectionDecoration copyWith({
     Decoration? decoration,
     EdgeInsetsGeometry? margin,
@@ -196,12 +211,13 @@ class MzSectionDecoration with Diagnosticable {
     return apply(this);
   }
 
-  /// Linearly interpolates between two section decorations.
+  /// Linearly interpolates between two [MzSectionDecoration] instances.
   ///
-  /// The [decoration]s interpolate with [Decoration.lerp] and the [margin]s
-  /// with [EdgeInsetsGeometry.lerp]; the flags switch at `t == 0.5`. When
-  /// either end is null there is nothing to interpolate the other with, so
-  /// the result switches from [a] to [b] at `t == 0.5`.
+  /// [decoration] interpolates with [Decoration.lerp] and [margin] with
+  /// [EdgeInsetsGeometry.lerp]; boolean and enum flags switch when [t]
+  /// reaches `0.5`. When either [a] or [b] is `null` or created via
+  /// [MzSectionDecoration.builder], the result switches from [a] to [b] when
+  /// [t] reaches `0.5`.
   ///
   /// {@macro dart.ui.shadow.lerp}
   static MzSectionDecoration? lerp(
@@ -310,7 +326,7 @@ class MzSectionDecoration with Diagnosticable {
   }
 }
 
-/// The [MzSectionDecoration.builder]: a decoration per section.
+// The [MzSectionDecoration.builder] implementation.
 final class _MzSectionDecorationBuilder extends MzSectionDecoration {
   const _MzSectionDecorationBuilder(this._resolver)
     : super(decoration: const BoxDecoration());
@@ -331,20 +347,18 @@ final class _MzSectionDecorationBuilder extends MzSectionDecoration {
   String toStringShort() => 'MzSectionDecoration.builder';
 }
 
-/// Empty main-axis space laid out around the parts of one section of an
-/// [MzSliver], given to [MzSliver.sectionSpacing].
+/// Empty main-axis space laid out around the parts of a section in an
+/// [MzSliver], used by [MzSliver.sectionSpacing].
 ///
-/// As Flutter's `WidgetStateProperty.all` and
-/// `WidgetStateProperty.resolveWith`: spacing made with the constructor
-/// applies to every section, spacing made with [MzSectionSpacing.builder]
-/// resolves per section ([resolve]).
+/// An instance created with [MzSectionSpacing.new] or
+/// [MzSectionSpacing.around] applies uniformly to every section; an instance
+/// created with [MzSectionSpacing.builder] resolves per section via [resolve].
 ///
-/// Unlike [MzSectionDecoration.margin] the space moves the rows and adds to
-/// the scroll extent. Space a [MzSectionDecoration] excludes (before or
-/// after its decorated area) is left unpainted, so a card can sit apart
-/// from its header or the next section:
+/// Unlike [MzSectionDecoration.margin], section spacing shifts rows and adds
+/// to total scroll extent. Space excluded by [MzSectionDecoration] remains
+/// unpainted so a card can sit visually separated from its header or adjacent
+/// sections:
 ///
-/// {@tool snippet}
 /// ```dart
 /// MzSliver(
 ///   delegate: delegate,
@@ -352,19 +366,24 @@ final class _MzSectionDecorationBuilder extends MzSectionDecoration {
 ///     decoration: BoxDecoration(color: Color(0xFFF5F5F5)),
 ///     includeHeader: false,
 ///   ),
-///   // A card 8 px under its header and 16 px above the next group.
 ///   sectionSpacing: const MzSectionSpacing(afterHeader: 8, after: 16),
 /// )
 /// ```
-/// {@end-tool}
 ///
-/// All values are logical pixels along the scroll axis and must be
-/// non-negative. Built-in layouts honor them; in a grid or masonry layout
-/// space before an item closes the current run and starts a fresh one.
-/// Custom layouts read the space through [MzItemExtentSource.spaceBefore].
+/// All values are finite, non-negative logical pixels along the scroll axis.
+/// Built-in layouts honor them directly; in grid and masonry layouts, spacing
+/// before an item closes the current run and starts a fresh one. Custom
+/// layouts read spacing through [MzItemExtentSource.spaceBefore].
+///
+/// See also:
+///
+///  * [MzSliver.sectionSpacing], which applies section spacing.
+///  * [MzSectionDecoration], which paints visual chrome behind sections.
 @immutable
 class MzSectionSpacing with Diagnosticable {
-  /// Creates section spacing; every side defaults to none.
+  /// Creates an [MzSectionSpacing] with finite, non-negative spacing values.
+  ///
+  /// All sides default to `0.0`.
   const MzSectionSpacing({
     this.before = 0,
     this.afterHeader = 0,
@@ -382,46 +401,49 @@ class MzSectionSpacing with Diagnosticable {
          'section spacing sides must be finite and >= 0',
        );
 
-  /// The same [value] before and after the section.
+  /// Creates an [MzSectionSpacing] with equal [value] before and after each
+  /// section.
   const MzSectionSpacing.around(double value)
     : this(before: value, after: value);
 
-  /// Spacing resolved per section by [resolver], from [MzSectionInfo]
-  /// (header index, nesting depth, item count, and whether the section is
-  /// innermost); null lays out none there. Its own sides are unused.
+  /// Creates an [MzSectionSpacing] resolved per section by [resolver].
   ///
-  /// The list keeps what it resolved per section, and resolves a section
-  /// as it reads the section's start. A new builder (one written in
-  /// `build()` is new on each rebuild) is asked again for each section as
-  /// the section lays out, as rows are read again as they show: the
-  /// sections on screen at once, the others as they scroll in, the rows
-  /// on screen held in place as a measured extent holds them. When one
-  /// changes, every section is asked again.
+  /// Returning `null` lays out no extra space for that section. Each section
+  /// is resolved lazily as its start is read and cached; replacing the builder
+  /// causes sections to re-resolve as they lay out.
   const factory MzSectionSpacing.builder(MzSectionSpacingResolver resolver) =
       _MzSectionSpacingBuilder;
 
-  /// The spacing of the section described by [section]: this spacing itself,
-  /// or a [MzSectionSpacing.builder]'s answer.
+  /// Returns the spacing for the section described by [section], or `null`
+  /// when none applies.
   // ignore: avoid_returning_this, a value resolves to itself.
   MzSectionSpacing? resolve(MzSectionInfo section) => this;
 
-  /// Space before the section's start (its header or loose header).
+  /// Space before the section's start (header or loose header).
+  ///
+  /// Defaults to `0.0`.
   final double before;
 
-  /// Space between the section's start and its first row.
+  /// Space between the section's start and its first item row.
+  ///
+  /// Defaults to `0.0`.
   final double afterHeader;
 
-  /// Space between the section's last row and its own footer. Has no
-  /// effect on sections without a footer.
+  /// Space between the section's last item row and its own footer.
+  ///
+  /// Has no effect on sections without a footer. Defaults to `0.0`.
   final double beforeFooter;
 
-  /// Space after the section's last item, before what follows.
+  /// Space after the section's last row, before whatever follows.
+  ///
+  /// Defaults to `0.0`.
   final double after;
 
-  /// Whether every side is zero (false for a [MzSectionSpacing.builder]).
+  /// Whether every side is `0.0` (always `false` for
+  /// [MzSectionSpacing.builder]).
   bool get isEmpty => this == const MzSectionSpacing();
 
-  /// Creates a copy of this spacing with the given sides replaced.
+  /// Returns a copy of this [MzSectionSpacing] with the given sides replaced.
   MzSectionSpacing copyWith({
     double? before,
     double? afterHeader,
@@ -443,8 +465,11 @@ class MzSectionSpacing with Diagnosticable {
     return apply(this);
   }
 
-  /// Linearly interpolates between two section spacings; a null end counts
-  /// as no spacing.
+  /// Linearly interpolates between two [MzSectionSpacing] instances.
+  ///
+  /// A `null` [a] or [b] is treated as zero spacing on all sides. When either
+  /// end was created via [MzSectionSpacing.builder], the result switches from
+  /// [a] to [b] when [t] reaches `0.5`.
   ///
   /// {@macro dart.ui.shadow.lerp}
   static MzSectionSpacing? lerp(
@@ -496,7 +521,7 @@ class MzSectionSpacing with Diagnosticable {
   }
 }
 
-/// The [MzSectionSpacing.builder]: spacing per section.
+// The [MzSectionSpacing.builder] implementation.
 final class _MzSectionSpacingBuilder extends MzSectionSpacing {
   const _MzSectionSpacingBuilder(this._resolver);
 
@@ -516,47 +541,55 @@ final class _MzSectionSpacingBuilder extends MzSectionSpacing {
   String toStringShort() => 'MzSectionSpacing.builder';
 }
 
-/// Whether [spacing] was created with [MzSectionSpacing.builder].
+/// Returns whether [spacing] was created with [MzSectionSpacing.builder].
 @internal
 bool isSectionSpacingBuilder(MzSectionSpacing spacing) =>
     spacing is _MzSectionSpacingBuilder;
 
-/// When the pinned headers of an [MzSliver] let go as the list scrolls
-/// out past them: [MzSliverPinning.release].
+/// Release behavior for pinned headers in an [MzSliver] as the sliver scrolls
+/// out of view, configured via [MzSliverPinning.release].
 enum MzPinRelease {
-  /// The headers stay pinned until the very last piece of the list's
-  /// content has scrolled out, as a pinned [SliverPersistentHeader] in a
-  /// [SliverMainAxisGroup] is pushed off when its group ends.
+  /// Headers remain pinned until the final pixels of the sliver's content
+  /// scroll out, matching a pinned [SliverPersistentHeader] inside a
+  /// [SliverMainAxisGroup].
   atEnd,
 
-  /// The headers slide out with the list's content, into the sliver after
-  /// the list, in proportion to the list's visible space.
+  /// Headers slide out proportionally alongside the sliver's remaining visible
+  /// content into the following sliver.
   slide,
 }
 
-/// How the pinned headers and footers of an [MzSliver] hold and let
-/// go: the [MzSliver.pinning] of a list.
+/// Pinning behavior configuration for headers and footers in an [MzSliver],
+/// used by [MzSliver.pinning].
+///
+/// See also:
+///
+///  * [MzSliver.pinning], which applies this configuration to a sliver.
+///  * [MzPinRelease], which controls when leading pinned headers release.
 @immutable
 class MzSliverPinning with Diagnosticable {
-  /// Creates the pinning settings of an [MzSliver].
+  /// Creates an [MzSliverPinning] configuration.
   const MzSliverPinning({
     this.release = MzPinRelease.atEnd,
     this.clipRows = true,
   });
 
-  /// When the leading pin chain lets go as the user scrolls past the list.
+  /// Release behavior for the leading pin chain when scrolling past the end of
+  /// the sliver.
+  ///
+  /// Defaults to [MzPinRelease.atEnd].
   final MzPinRelease release;
 
-  /// Whether scrolling items (and non-header section decorations) clip at
-  /// the inner edges of held pinned headers and footers so scrolled rows
-  /// never show behind transparent, rounded, or margined pinned items.
+  /// Whether scrolling items and non-header section decorations clip at the
+  /// inner edges of held pinned headers and footers.
   ///
-  /// Defaults to `true`. Set to `false` when using translucent or
-  /// frosted-glass pinned headers/footers that should reveal scrolling
-  /// items behind them.
+  /// Clipping prevents scrolling rows from showing behind transparent,
+  /// rounded, or margined pinned items. Setting this to `false` allows
+  /// translucent or frosted-glass pinned headers and footers to reveal
+  /// scrolling items behind them. Defaults to `true`.
   final bool clipRows;
 
-  /// Creates a copy of these pinning settings with the given fields replaced.
+  /// Returns a copy of this [MzSliverPinning] with the given fields replaced.
   MzSliverPinning copyWith({MzPinRelease? release, bool? clipRows}) =>
       MzSliverPinning(
         release: release ?? this.release,
@@ -596,11 +629,20 @@ class MzSliverPinning with Diagnosticable {
   }
 }
 
-/// Bars the sliver paints in visible items whose content is not built
-/// yet, for [MzSliver.skeleton].
+/// Configuration for placeholder bars painted inside visible unbuilt items of
+/// an [MzSliver], used by [MzSliver.skeleton].
+///
+/// See also:
+///
+///  * [MzSliver.skeleton], which enables skeleton bar painting.
+///  * [MzMountPacing], which defers building rows during fast scrolling or
+///    progressive mounting.
 @immutable
 class MzSliverSkeleton with Diagnosticable {
-  /// Creates a skeleton style.
+  /// Creates an [MzSliverSkeleton] style.
+  ///
+  /// [lines] must be at least `1`, and [lineExtent] must be finite and
+  /// positive.
   const MzSliverSkeleton({
     this.color = const Color(0x14000000),
     this.padding = const EdgeInsetsDirectional.symmetric(
@@ -616,22 +658,34 @@ class MzSliverSkeleton with Diagnosticable {
          'lineExtent must be finite and positive',
        );
 
-  /// Color of the bars.
+  /// Fill color of the placeholder bars.
+  ///
+  /// Defaults to `Color(0x14000000)`.
   final Color color;
 
-  /// Insets of the bars from the item's rectangle.
+  /// Insets of the placeholder bars from the item's rectangle.
+  ///
+  /// Defaults to
+  /// `EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 10)`.
   final EdgeInsetsGeometry padding;
 
-  /// Corner radius of each bar.
+  /// Corner radius of each placeholder bar.
+  ///
+  /// Defaults to `Radius.circular(4)`.
   final Radius radius;
 
-  /// Bars per item, stacked along the item's height. At least one.
+  /// Number of placeholder bars stacked vertically per item.
+  ///
+  /// Must be at least `1`. Defaults to `2`.
   final int lines;
 
-  /// Thickness of each bar; bars shrink to fit short items.
+  /// Main-axis thickness of each placeholder bar in logical pixels.
+  ///
+  /// Bars automatically shrink to fit short items. Must be finite and
+  /// positive. Defaults to `10.0`.
   final double lineExtent;
 
-  /// Creates a copy of this skeleton with the given fields replaced.
+  /// Returns a copy of this [MzSliverSkeleton] with the given fields replaced.
   MzSliverSkeleton copyWith({
     Color? color,
     EdgeInsetsGeometry? padding,

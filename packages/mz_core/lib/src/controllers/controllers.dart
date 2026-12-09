@@ -6,24 +6,27 @@ import 'package:meta/meta.dart';
 import 'package:mz_core/src/controllers/value_state.dart';
 import 'package:mz_core/src/disposal_scope.dart';
 
-/// A notification callback without payload.
+/// Signature for notification callbacks that receive no payload.
 typedef NotificationCallback = void Function();
 
-/// Receives a notification key and payload.
+/// Signature for payload-aware notification callbacks receiving `(key, value)`.
 typedef KeyValueCallback = void Function(Object? key, Object? value);
 
-/// Determines whether a registration accepts a notification key and payload.
+/// Signature for predicates determining whether a registration accepts a
+/// notification's `(key, value)` pair.
 typedef NotificationPredicate = bool Function(Object? key, Object? value);
 
-/// Receives failures thrown during notification delivery or predicate checks.
+/// Signature for error handlers receiving exceptions thrown during listener
+/// delivery or predicate evaluation.
 typedef NotificationErrorHandler =
     void Function(Object error, StackTrace stack);
 
-/// Constructible or mixin-based pure-Dart controller with keyed notifications.
+/// A constructible or mixin-based pure-Dart controller with keyed and
+/// payload-aware notifications.
 ///
 /// Plain global and keyed [NotificationCallback] registrations store a single
-/// callback directly (zero list allocation) and upgrade to a list at 2+
-/// listeners, delivering with zero allocations on steady-state
+/// callback directly without list allocation and upgrade to a list at two or
+/// more listeners, delivering with zero allocations on steady-state
 /// [notifyListeners] calls. Payload ([addPayloadListener]) and
 /// predicate-filtered listeners live in lazy side tables that stay `null`
 /// unless used.
@@ -33,14 +36,44 @@ typedef NotificationErrorHandler =
 /// multiple notified keys or both global and a key runs at most once.
 ///
 /// Removals during active dispatch take effect immediately; additions apply to
-/// subsequent notifications; [dispose] immediately halts further delivery.
-/// Listener and predicate errors are isolated via [notificationErrorHandler]
-/// (defaulting to [Zone.current]'s uncaught error handler).
+/// subsequent notifications. Calling [dispose] immediately halts further
+/// delivery and releases all retained callbacks. Listener and predicate errors
+/// are isolated through [notificationErrorHandler] (defaulting to
+/// [Zone.current]'s uncaught error handler).
+///
+/// ### Ownership and lifecycle
+///
+/// The creator owns this controller and is responsible for calling [dispose]
+/// when it is no longer needed. Calling [dispose] more than once is safe and
+/// has no effect.
+///
+/// ```dart
+/// final controller = Controller();
+/// final sub = controller.listenPayload(
+///   (key, value) => print('$key -> $value'),
+///   key: ['row:1', 'row:2'],
+/// );
+///
+/// controller.notifyListeners(key: 'row:1', value: 'updated');
+/// sub.dispose();
+/// controller.dispose();
+/// ```
+///
+/// See also:
+///
+/// * [ValueController], which manages a single reactive value with equality
+///   checks and previous-value history.
+/// * [ListenerSubscription], which provides the detachable handle returned by
+///   [listen] and [listenPayload].
+/// * [DisposalScope], which coordinates deterministic teardown of controllers
+///   and subscriptions.
 mixin class Controller implements Listenable {
-  /// Creates a controller whose notification errors enter the current zone.
+  /// Creates a [Controller] whose uncaught notification errors are routed to
+  /// [Zone.current].
   Controller();
 
-  /// Creates a controller with an explicit notification error boundary.
+  /// Creates a [Controller] with an explicit notification error boundary
+  /// [onError].
   factory Controller.withErrorHandler(NotificationErrorHandler onError) =>
       Controller().._errorHandler = onError;
 
@@ -60,16 +93,17 @@ mixin class Controller implements Listenable {
   int _configuring = 0;
   bool _disposed = false;
 
-  /// Optional error boundary for listener and predicate exceptions.
+  /// The optional error boundary receiving listener and predicate exceptions.
+  ///
+  /// When `null`, uncaught errors are reported to [Zone.current].
   @protected
   NotificationErrorHandler? get notificationErrorHandler => _errorHandler;
 
-  /// Sets the error boundary for listener and predicate exceptions.
   @protected
   set notificationErrorHandler(NotificationErrorHandler? handler) =>
       _errorHandler = handler;
 
-  /// Whether this controller has been disposed.
+  /// Whether [dispose] has been called on this controller.
   bool get isDisposed => _disposed;
 
   /// Whether any global or keyed listeners are currently registered.
@@ -91,17 +125,18 @@ mixin class Controller implements Listenable {
     return false;
   }
 
-  /// Number of currently registered global listeners.
+  /// The number of currently registered global listeners.
   int get globalListenersCount =>
       _disposed ? 0 : _plainCount(_global) + _complexCount(_globalComplex);
 
-  /// Number of listeners currently registered for [key].
+  /// Returns the number of listeners currently registered for [key].
   int keyedListenersCount(Object key) => _disposed
       ? 0
       : _plainCount(_keyed?[key]) + _complexCount(_keyedComplex?[key]);
 
-  /// Increments by one on every [notifyListeners] call while not disposed,
-  /// including calls made inside [applyConfigured].
+  /// The monotonic version counter incremented by `1` on every
+  /// [notifyListeners] call while not disposed, including calls made inside
+  /// [applyConfigured].
   int get changeVersion => _changeVersion;
 
   /// Whether an [applyConfigured] block is currently executing.
@@ -270,7 +305,9 @@ mixin class Controller implements Listenable {
     }
   }
 
-  /// Releases all listeners and stops any active delivery. Idempotent.
+  /// Releases all listeners and stops any active delivery.
+  ///
+  /// Idempotent.
   @mustCallSuper
   void dispose() {
     if (_disposed) return;
@@ -397,8 +434,8 @@ mixin class Controller implements Listenable {
     }
   }
 
-  /// Zero-allocation fast path for notifying up to 4 plain single-listener keys
-  /// when no global or complex keyed listeners are registered.
+  // Zero-allocation fast path for notifying up to 4 plain single-listener keys
+  // when no global or complex keyed listeners are registered.
   bool _tryNotifyPlainListKeys(List<Object?> keys, Map<Object, Object> keyed) {
     final len = keys.length;
     if (len == 0) return true;
@@ -879,12 +916,33 @@ mixin class Controller implements Listenable {
   }
 }
 
-/// Dart value controller with equality-based updates and nullable history.
+/// A pure-Dart [Controller] holding a single value [T] with equality-based
+/// change detection and previous-value history.
 ///
-/// [hasPreviousValue] distinguishes no update from a previous null value.
-/// Silent updates retain history. Disposal freezes the last value and history.
+/// Updates are ignored when the next value equals [value] (using `==`) or after
+/// [dispose] has been called. [hasPreviousValue] distinguishes an unset history
+/// from a prior `null` value. Silent updates (`notify: false`) still record
+/// [previousValue]. Disposal freezes the last value and history.
+///
+/// ```dart
+/// final counter = ValueController<int>(0);
+/// final unsubscribe = counter.addValueListener((v) => print('Value: $v'));
+///
+/// counter.value = 1; // notifies
+/// counter.value = 1; // equal, no notification
+/// assert(counter.previousValue == 0);
+///
+/// unsubscribe();
+/// counter.dispose();
+/// ```
+///
+/// See also:
+///
+/// * [Controller], which provides the base notification mechanism.
+/// * [ValueState], which holds the underlying notification-free state.
 class ValueController<T> extends Controller implements ValueListenable<T> {
-  /// Creates a controller with [value] as its initial state.
+  /// Creates a [ValueController] initialized with [value] and an optional
+  /// notification error boundary [onError].
   ValueController(T value, {NotificationErrorHandler? onError})
     : _state = ValueState(value) {
     _errorHandler = onError;
@@ -892,23 +950,31 @@ class ValueController<T> extends Controller implements ValueListenable<T> {
 
   final ValueState<T> _state;
 
+  /// The current stored value.
+  ///
+  /// Assigning a new value delegates to [update] and notifies listeners when
+  /// equality changes.
   @override
   T get value => _state.value;
 
-  /// Updates the value and notifies when equality changes.
   set value(T value) => update(value);
 
-  /// The value before the most recent successful update, possibly null.
+  /// The value preceding the most recent successful update, or `null` if no
+  /// update has occurred or the previous value was `null`.
   T? get previousValue => _state.previousValue;
 
   /// Whether any successful update has captured a previous value.
   bool get hasPreviousValue => _state.hasPreviousValue;
 
-  /// Drops any retained [previousValue] reference so it can be collected.
+  /// Drops any retained [previousValue] reference so it can be garbage
+  /// collected.
   void clearPreviousValue() => _state.clearPreviousValue();
 
-  /// Registers a strongly typed listener for value updates and returns an
+  /// Registers a strongly typed [listener] for value updates and returns an
   /// idempotent cancellation callback.
+  ///
+  /// Optional [key] and [predicate] filter which notifications trigger
+  /// [listener]. Returns a no-op callback if [isDisposed] is `true`.
   void Function() addValueListener(
     void Function(T value) listener, {
     Object? key,
@@ -922,12 +988,14 @@ class ValueController<T> extends Controller implements ValueListenable<T> {
     ).dispose;
   }
 
-  /// Applies a changed value, optionally suppressing notification.
+  /// Applies [value] when unequal to the current value, optionally suppressing
+  /// notification when [notify] is `false`.
   ///
-  /// Returns false for equality or disposal. Successful updates notify keyed
-  /// and global listeners with the new value by default. If equality disposes
-  /// this owner or performs a nested successful update, the outer update
-  /// returns false without overwriting that newer state. Equality failures
+  /// Returns `false` when [value] equals the current value or when this
+  /// controller is disposed. Successful updates notify keyed (via [key]) and
+  /// global listeners with the new value by default. If equality disposes this
+  /// controller or performs a nested successful update, the outer update
+  /// returns `false` without overwriting that newer state. Equality errors
   /// propagate without applying the outer update.
   bool update(T value, {bool notify = true, Object? key}) {
     if (isDisposed || !_state.update(value)) return false;
@@ -935,7 +1003,10 @@ class ValueController<T> extends Controller implements ValueListenable<T> {
     return true;
   }
 
-  /// Invalidates active equality checks and freezes value/history admission.
+  /// Invalidates active equality checks, freezes value and history updates,
+  /// and releases all registered listeners.
+  ///
+  /// Calling [dispose] more than once is safe and has no effect.
   @override
   void dispose() {
     if (isDisposed) return;
@@ -946,8 +1017,8 @@ class ValueController<T> extends Controller implements ValueListenable<T> {
   /// Notifies listeners using [value], or [ValueController.value] when [value]
   /// is omitted or `null`.
   ///
-  /// To broadcast an explicit `null` value change on a nullable
-  /// `ValueController<T?>`, assign `value = null` or call [update].
+  /// On a nullable `ValueController<T?>`, assigning `value = null` or calling
+  /// [update] broadcasts an explicit `null` value change.
   @override
   void notifyListeners({String? debugKey, Object? key, Object? value}) {
     super.notifyListeners(

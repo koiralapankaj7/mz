@@ -1,19 +1,21 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
-/// Filters over one value (a table column's cell value): text, a set of
-/// values, a range, a comparison, a truth test, a named test and their
-/// combinations, with typed text parsing and JSON.
+/// Typed value filters, expression parser, and distinct-value extraction for
+/// single-field predicates.
+///
+/// @docImport 'filter_manager.dart';
 library;
 
 import 'package:meta/meta.dart';
 
 import 'sort_manager.dart' show compareSortValues;
 
-/// A test of a [ValueFilter.where] filter, given the value and its item.
+/// Predicate signature for [ValueFilter.where], receiving the field [value]
+/// and its owning [item].
 typedef ValueTest = bool Function(Object? value, Object? item);
 
-/// How [ValueFilter.compare] compares a value with its operand.
+/// Comparison operator used by [ValueFilter.compare].
 enum ValueOperator {
   /// Equal to the operand (`=x`).
   equals('='),
@@ -35,10 +37,10 @@ enum ValueOperator {
 
   const ValueOperator(this.symbol);
 
-  /// The operator as typed in a filter box.
+  /// Operator symbol as typed in a filter expression.
   final String symbol;
 
-  /// Whether a comparison result (of the value with the operand) passes.
+  /// Returns whether a three-way [comparison] result satisfies this operator.
   bool accepts(int comparison) => switch (this) {
     equals => comparison == 0,
     notEquals => comparison != 0,
@@ -49,95 +51,127 @@ enum ValueOperator {
   };
 }
 
-/// Where [ValueTextFilter] looks for its text.
+/// Substring match position used by [ValueTextFilter].
 enum TextMatch {
-  /// Anywhere in the value's text.
+  /// Matches anywhere within the value's text.
   contains,
 
-  /// At the start of the value's text.
+  /// Matches at the beginning of the value's text.
   startsWith,
 
-  /// At the end of the value's text.
+  /// Matches at the end of the value's text.
   endsWith,
 }
 
-/// A test of one value: the value of one field of an item (a table
-/// column's cell), with the item at hand for [ValueFilter.where].
+/// Sealed predicate evaluated against a single field value (and optionally its
+/// owning domain item for [ValueFilter.where]).
 ///
-/// Comparisons ([ValueFilter.compare], [ValueFilter.range]) take numbers
-/// with numbers, text with text (ignoring case), dates with dates and other
-/// [Comparable] values of one type; a value that does not compare with the
-/// operand (text in a number field, a null) does not match, except for
+/// Comparisons ([ValueFilter.compare] and [ValueFilter.range]) compare numbers
+/// with numbers, strings case-insensitively, dates with dates, and matching
+/// [Comparable] types. Values that cannot be compared against the operand (for
+/// example `null` or mismatched types) fail to match except for
 /// [ValueOperator.notEquals].
 ///
-/// Dates follow one rule: an operand without a time of day (midnight, in
-/// local time or UTC) is a calendar date, and a value matches it by its
-/// calendar date: a date-only value by its own year, month and day (so a
-/// UTC date matches its own day west of Greenwich too), a value with a
-/// time by its local date. An operand with a time compares as an instant.
+/// Date operands without a time of day (midnight in local time or UTC) match
+/// by calendar date: date-only values match their own year/month/day, while
+/// timestamp values match their local calendar date. Operands with a non-zero
+/// time of day compare as exact instants.
 ///
-/// Use it in a `FilterManager` through `FieldFilter`; save it with
-/// [toJson] and read it back with [ValueFilter.fromJson].
+/// Integrates with [FilterManager] through [FieldFilter], serializes via
+/// [toJson], and deserializes via [ValueFilter.fromJson].
+///
+/// ```dart
+/// final filter = ValueFilter.all([
+///   const ValueFilter.compare(ValueOperator.greaterOrEqual, 100),
+///   const ValueFilter.range(max: 500),
+/// ]);
+/// filter.matches(250); // true
+/// ```
+///
+/// See also:
+///
+/// * [ValueFilterParser], which parses typed filter-box strings into
+///   [ValueFilter] instances and formats them back.
+/// * [FieldFilter], which applies a [ValueFilter] to a field inside a
+///   [FilterManager].
 @immutable
 sealed class ValueFilter {
+  /// Creates a [ValueFilter] for const subclasses.
   const ValueFilter();
 
-  /// The value's text contains [text], ignoring case; empty text matches
-  /// every value.
+  /// Creates a case-insensitive substring filter matching values containing
+  /// [text].
+  ///
+  /// Empty [text] matches every value.
   factory ValueFilter.contains(String text) = ValueTextFilter;
 
-  /// The value's text starts with [text], ignoring case.
+  /// Creates a case-insensitive prefix filter matching values starting with
+  /// [text].
   factory ValueFilter.startsWith(String text) = ValueTextFilter.startsWith;
 
-  /// The value's text ends with [text], ignoring case.
+  /// Creates a case-insensitive suffix filter matching values ending with
+  /// [text].
   factory ValueFilter.endsWith(String text) = ValueTextFilter.endsWith;
 
-  /// The value is blank: null, blank text or an empty collection.
+  /// Creates a filter matching blank values (`null`, whitespace-only strings,
+  /// or empty iterables).
   const factory ValueFilter.blank() = ValueBlankFilter.blank;
 
-  /// The value is not blank.
+  /// Creates a filter matching non-blank values.
   const factory ValueFilter.notBlank() = ValueBlankFilter.notBlank;
 
-  /// The value is one of [values].
+  /// Creates a membership filter matching any value contained in [values].
   factory ValueFilter.values(Set<Object?> values) = ValueSetFilter;
 
-  /// The value lies within [min]..[max], both included; a null bound is
-  /// open.
+  /// Creates an inclusive range filter matching values between [min] and
+  /// [max].
+  ///
+  /// A `null` bound leaves that side open.
   const factory ValueFilter.range({Object? min, Object? max}) =
       ValueRangeFilter;
 
-  /// The value compares to [operand] by [operator].
+  /// Creates a comparison filter testing values against [operand] using
+  /// [operator].
   const factory ValueFilter.compare(ValueOperator operator, Object operand) =
       ValueCompareFilter;
 
-  /// The value is truthy ([value] true) or not: `true` and non-zero
-  /// numbers are true; `false`, zero and null are false.
+  /// Creates a truthiness filter matching truthy values when [value] is `true`
+  /// or falsy values when [value] is `false`.
+  ///
+  /// `true` and non-zero numbers are truthy; `false`, `0`, `null`, and other
+  /// values are falsy.
   const factory ValueFilter.boolean({required bool value}) = ValueBoolFilter;
 
-  /// Any [test] of the value and its item.
+  /// Creates a custom predicate filter delegating to [test].
   ///
-  /// Code has no JSON: [toJson] writes the filter only when it has a
-  /// [name], and [ValueFilter.fromJson] rebuilds it from the test its
-  /// `names` give under that name. Two named filters are equal when their
-  /// names and tests are; unnamed ones only when identical.
+  /// [toJson] serializes this filter only when [name] is non-`null`, and
+  /// [ValueFilter.fromJson] reconstructs it from its `names` lookup table.
+  /// Named filters compare equal by [name] and [test]; unnamed filters compare
+  /// by identity.
   const factory ValueFilter.where(ValueTest test, {String? name}) =
       ValueWhereFilter;
 
-  /// Every one of [filters] passes (always for an empty list).
+  /// Creates a conjunction filter requiring every filter in [filters] to pass.
+  ///
+  /// An empty [filters] list matches every value.
   factory ValueFilter.all(List<ValueFilter> filters) = ValueAllFilter;
 
-  /// At least one of [filters] passes (never for an empty list).
+  /// Creates a disjunction filter requiring at least one filter in [filters]
+  /// to pass.
+  ///
+  /// An empty [filters] list matches no values.
   factory ValueFilter.any(List<ValueFilter> filters) = ValueAnyFilter;
 
-  /// [filter] does not pass.
+  /// Creates a negation filter matching values for which [filter] returns
+  /// `false`.
   const factory ValueFilter.not(ValueFilter filter) = ValueNotFilter;
 
-  /// The filter that [json] ([toJson] output) describes, or null when it
-  /// does not read. [names] gives the tests of named [ValueFilter.where]
-  /// filters; a name it does not have does not read.
+  /// Deserializes a [ValueFilter] from [json] produced by [toJson], or returns
+  /// `null` when [json] is unrecognized.
   ///
-  /// Also reads legacy column-filter and highlight-condition JSON formats,
-  /// so saved views keep their filters.
+  /// [names] maps serialized names back to [ValueTest] functions for named
+  /// [ValueFilter.where] filters; unknown names return `null`. Also accepts
+  /// legacy column-filter and highlight-condition JSON formats.
   static ValueFilter? fromJson(
     Object? json, {
     Map<String, ValueTest> names = const {},
@@ -192,49 +226,50 @@ sealed class ValueFilter {
     };
   }
 
-  /// Whether [value] (of [item]) passes.
+  /// Returns whether [value] (optionally alongside its owning [item]) matches
+  /// this filter.
   bool matches(Object? value, [Object? item]);
 
-  /// This filter as JSON, or null when it has none: an unnamed
-  /// [ValueFilter.where] filter, or values that are not JSON (other than
-  /// dates).
+  /// Serializes this filter to a JSON map, or returns `null` when it cannot be
+  /// represented as JSON (such as an unnamed [ValueFilter.where] filter or
+  /// non-JSON operands other than [DateTime]).
   Map<String, Object?>? toJson();
 
   static final Map<String, ValueOperator> _operators = ValueOperator.values
       .asNameMap();
 }
 
-/// The filter of [ValueFilter.contains], [ValueFilter.startsWith] and
-/// [ValueFilter.endsWith].
+/// A [ValueFilter] performing case-insensitive substring matching.
 final class ValueTextFilter extends ValueFilter {
-  /// Matches values whose text contains [text].
+  /// Creates a [ValueTextFilter] matching values whose text contains [text].
   ValueTextFilter(this.text)
     : match = TextMatch.contains,
       _needle = text.toLowerCase(),
       _needleIsAscii = _isAscii(text);
 
-  /// Matches values whose text starts with [text].
+  /// Creates a [ValueTextFilter] matching values whose text starts with
+  /// [text].
   ValueTextFilter.startsWith(this.text)
     : match = TextMatch.startsWith,
       _needle = text.toLowerCase(),
       _needleIsAscii = _isAscii(text);
 
-  /// Matches values whose text ends with [text].
+  /// Creates a [ValueTextFilter] matching values whose text ends with [text].
   ValueTextFilter.endsWith(this.text)
     : match = TextMatch.endsWith,
       _needle = text.toLowerCase(),
       _needleIsAscii = _isAscii(text);
 
-  /// The text looked for.
+  /// Substring matched against each value's text.
   final String text;
 
-  /// Where it is looked for.
+  /// Position mode controlling where [text] must appear.
   final TextMatch match;
 
-  /// [text] lowercased once, not per value.
+  // Lowercased text computed once at construction.
   final String _needle;
 
-  /// Whether [_needle] is pure ASCII.
+  // Whether _needle contains only ASCII code units.
   final bool _needleIsAscii;
 
   @override
@@ -271,15 +306,15 @@ final class ValueTextFilter extends ValueFilter {
   String toString() => 'ValueFilter.${match.name}("$text")';
 }
 
-/// The filter of [ValueFilter.blank] and [ValueFilter.notBlank].
+/// A [ValueFilter] matching blank or non-blank values.
 final class ValueBlankFilter extends ValueFilter {
-  /// Matches blank values.
+  /// Creates a [ValueBlankFilter] matching blank values.
   const ValueBlankFilter.blank() : blank = true;
 
-  /// Matches values that are not blank.
+  /// Creates a [ValueBlankFilter] matching non-blank values.
   const ValueBlankFilter.notBlank() : blank = false;
 
-  /// Whether blank values pass (or the others).
+  /// Whether blank values match (`true`) or non-blank values match (`false`).
   final bool blank;
 
   @override
@@ -306,12 +341,12 @@ final class ValueBlankFilter extends ValueFilter {
   String toString() => blank ? 'ValueFilter.blank()' : 'ValueFilter.notBlank()';
 }
 
-/// The filter of [ValueFilter.values].
+/// A [ValueFilter] matching membership in a fixed set of [values].
 final class ValueSetFilter extends ValueFilter {
-  /// Matches any of [values].
+  /// Creates a [ValueSetFilter] matching any value contained in [values].
   ValueSetFilter(Set<Object?> values) : values = Set.unmodifiable(values);
 
-  /// The values that pass.
+  /// Unmodifiable set of accepted values.
   final Set<Object?> values;
 
   @override
@@ -337,19 +372,17 @@ final class ValueSetFilter extends ValueFilter {
   String toString() => 'ValueFilter.values($values)';
 }
 
-/// The filter of [ValueFilter.range].
+/// A [ValueFilter] matching values within an inclusive `[min, max]` range.
 final class ValueRangeFilter extends ValueFilter {
-  /// Matches values from [min] to [max].
+  /// Creates a [ValueRangeFilter] bounded inclusively by [min] and [max].
   const ValueRangeFilter({this.min, this.max});
 
-  /// The lowest value that passes; null leaves the range open below.
+  /// Inclusive lower bound, or `null` when unbounded below.
   final Object? min;
 
-  /// The highest value that passes; null leaves the range open above.
+  /// Inclusive upper bound, or `null` when unbounded above.
   final Object? max;
 
-  /// Whether [value] lies within the range; a value that does not compare
-  /// with a bound does not.
   @override
   bool matches(Object? value, [Object? item]) {
     if (value == null) return false;
@@ -388,15 +421,16 @@ final class ValueRangeFilter extends ValueFilter {
   String toString() => 'ValueFilter.range($min..$max)';
 }
 
-/// The filter of [ValueFilter.compare].
+/// A [ValueFilter] comparing values against [operand] via [operator].
 final class ValueCompareFilter extends ValueFilter {
-  /// Matches values that compare to [operand] by [operator].
+  /// Creates a [ValueCompareFilter] comparing values to [operand] using
+  /// [operator].
   const ValueCompareFilter(this.operator, this.operand);
 
-  /// How the value must compare to [operand].
+  /// Comparison operator applied between the tested value and [operand].
   final ValueOperator operator;
 
-  /// The operand the values are compared to.
+  /// Target operand compared against each tested value.
   final Object operand;
 
   @override
@@ -432,12 +466,13 @@ final class ValueCompareFilter extends ValueFilter {
   String toString() => 'ValueFilter.compare(${operator.symbol} $operand)';
 }
 
-/// The filter of [ValueFilter.boolean].
+/// A [ValueFilter] matching values by boolean truthiness.
 final class ValueBoolFilter extends ValueFilter {
-  /// Matches values whose truth is [value].
+  /// Creates a [ValueBoolFilter] matching values whose truthiness equals
+  /// [value].
   const ValueBoolFilter({required this.value});
 
-  /// Whether truthy values pass (true) or falsy ones (false).
+  /// Whether truthy values pass (`true`) or falsy values pass (`false`).
   final bool value;
 
   @override
@@ -463,15 +498,17 @@ final class ValueBoolFilter extends ValueFilter {
   String toString() => 'ValueFilter.boolean($value)';
 }
 
-/// The filter of [ValueFilter.where].
+/// A [ValueFilter] delegating evaluation to a custom [ValueTest] callback.
 final class ValueWhereFilter extends ValueFilter {
-  /// Matches values that pass [test]; saved under [name] when given.
+  /// Creates a [ValueWhereFilter] running [test], optionally registered for
+  /// JSON serialization under [name].
   const ValueWhereFilter(this.test, {this.name});
 
-  /// The test.
+  /// Predicate callback called for each value and item.
   final ValueTest test;
 
-  /// The name [toJson] writes and [ValueFilter.fromJson] reads back.
+  /// Optional registry name written by [toJson] and resolved by
+  /// [ValueFilter.fromJson].
   final String? name;
 
   @override
@@ -500,13 +537,14 @@ final class ValueWhereFilter extends ValueFilter {
   String toString() => 'ValueFilter.where(${name ?? test})';
 }
 
-/// The filter of [ValueFilter.all].
+/// A [ValueFilter] requiring every filter in [filters] to match.
 final class ValueAllFilter extends ValueFilter {
-  /// Matches values that pass every one of [filters].
+  /// Creates a [ValueAllFilter] matching values that pass every filter in
+  /// [filters].
   ValueAllFilter(List<ValueFilter> filters)
     : filters = List.unmodifiable(filters);
 
-  /// The filters that must all pass.
+  /// Unmodifiable list of filters that must all pass.
   final List<ValueFilter> filters;
 
   @override
@@ -534,13 +572,14 @@ final class ValueAllFilter extends ValueFilter {
   String toString() => 'ValueFilter.all($filters)';
 }
 
-/// The filter of [ValueFilter.any].
+/// A [ValueFilter] requiring at least one filter in [filters] to match.
 final class ValueAnyFilter extends ValueFilter {
-  /// Matches values that pass one of [filters].
+  /// Creates a [ValueAnyFilter] matching values that pass at least one filter
+  /// in [filters].
   ValueAnyFilter(List<ValueFilter> filters)
     : filters = List.unmodifiable(filters);
 
-  /// The filters of which one must pass.
+  /// Unmodifiable list of filters of which at least one must pass.
   final List<ValueFilter> filters;
 
   @override
@@ -568,12 +607,12 @@ final class ValueAnyFilter extends ValueFilter {
   String toString() => 'ValueFilter.any($filters)';
 }
 
-/// The filter of [ValueFilter.not].
+/// A [ValueFilter] negating another [ValueFilter].
 final class ValueNotFilter extends ValueFilter {
-  /// Matches values that do not pass [filter].
+  /// Creates a [ValueNotFilter] matching values rejected by [filter].
   const ValueNotFilter(this.filter);
 
-  /// The filter that must fail.
+  /// Inner filter whose result is negated.
   final ValueFilter filter;
 
   @override
@@ -596,23 +635,35 @@ final class ValueNotFilter extends ValueFilter {
   String toString() => 'ValueFilter.not($filter)';
 }
 
-/// Turns the text typed in a filter box into a [ValueFilter] and back.
+/// Parses typed filter-box expressions into [ValueFilter]s and formats them
+/// back to human-readable text.
 ///
-/// Number and date input accepts `>x`, `>=x`, `<x`, `<=x`, `=x`, `!=x` (or
-/// `<>x`), ranges `a..b` (open ends `..b`, `a..`) and a plain value (a
-/// number equals it, a date matches its whole day). Dates are calendar
-/// dates ([ValueFilter]'s date rule): the typed date's time of day is
-/// dropped.
+/// Numeric and date expressions accept comparison prefixes (`>x`, `>=x`, `<x`,
+/// `<=x`, `=x`, `!=x`, `<>x`), inclusive ranges (`a..b`, `..b`, `a..`), and
+/// bare values (exact equality for numbers, calendar-day equality for dates).
+///
+/// ```dart
+/// final filter = ValueFilterParser.number('10..50');
+/// final text = ValueFilterParser.describe(filter); // '10..50'
+/// ```
+///
+/// See also:
+///
+/// * [ValueFilter], which defines the predicate hierarchy produced by this
+///   parser.
 abstract final class ValueFilterParser {
-  /// A case-insensitive contains filter of [input]; null when blank.
+  /// Parses [input] into a case-insensitive [ValueFilter.contains] filter, or
+  /// returns `null` when [input] is blank.
   static ValueFilter? text(String input) {
     final trimmed = input.trim();
     return trimmed.isEmpty ? null : ValueTextFilter(trimmed);
   }
 
-  /// The number filter [input] describes, or null when blank. [parse]
-  /// reads a number (`num.tryParse` when null; pass a locale-aware one).
-  /// Throws a [FormatException] when a number does not read.
+  /// Parses numeric filter expression [input] into a [ValueFilter], or returns
+  /// `null` when [input] is blank.
+  ///
+  /// Uses [parse] to decode individual numbers (defaulting to [num.tryParse]
+  /// when `null`). Throws a [FormatException] when an operand cannot be parsed.
   static ValueFilter? number(
     String input, {
     num? Function(String text)? parse,
@@ -623,9 +674,12 @@ abstract final class ValueFilterParser {
         (throw FormatException('Not a number: $text')),
   );
 
-  /// The date filter [input] describes, or null when blank. [parse] reads
-  /// a date (`DateTime.tryParse`, ISO `yyyy-MM-dd`, when null). Throws a
-  /// [FormatException] when a date does not read.
+  /// Parses date filter expression [input] into a [ValueFilter], or returns
+  /// `null` when [input] is blank.
+  ///
+  /// Uses [parse] to decode individual dates (defaulting to [DateTime.tryParse]
+  /// when `null`) and normalizes parsed dates to calendar days. Throws a
+  /// [FormatException] when an operand cannot be parsed.
   static ValueFilter? date(
     String input, {
     DateTime? Function(String text)? parse,
@@ -636,10 +690,12 @@ abstract final class ValueFilterParser {
     return DateTime(date.year, date.month, date.day);
   });
 
-  /// The text a filter box shows for [filter], the inverse of [text],
-  /// [number] and [date]: values joined by commas, booleans and operands
-  /// through [format] ([formatValue] when null); empty for null or a
-  /// filter these do not describe.
+  /// Formats [filter] back into filter-box text (the inverse of [text],
+  /// [number], and [date]).
+  ///
+  /// Formats operands using [format] (defaulting to [formatValue] when `null`).
+  /// Returns an empty string for `null` or composite filter types that have no
+  /// single-box text representation.
   static String describe(
     ValueFilter? filter, {
     String Function(Object? value)? format,
@@ -661,9 +717,11 @@ abstract final class ValueFilterParser {
     };
   }
 
-  /// [value] as [describe] shows it by default: a date-only date as
-  /// `yyyy-MM-dd`, another date in ISO 8601, a whole double without its
-  /// `.0`, anything else by `toString()` (null as empty text).
+  /// Formats [value] using the default representation for [describe].
+  ///
+  /// Formats date-only [DateTime] values as `yyyy-MM-dd`, other [DateTime]
+  /// values as ISO 8601 strings, whole finite `double`s without `.0`, `null`
+  /// as an empty string, and all other values via [Object.toString].
   static String formatValue(Object? value) => switch (value) {
     null => '',
     final DateTime date when isDateOnly(date) =>
@@ -720,15 +778,16 @@ abstract final class ValueFilterParser {
     return ValueCompareFilter(ValueOperator.equals, operand(text));
   }
 
-  /// Longest symbols first, so `<=` is not read as `<`.
+  // Longest symbols first so `<=` is matched before `<`.
   static final List<ValueOperator> _bySymbolLength = [...ValueOperator.values]
     ..sort((a, b) => b.symbol.length - a.symbol.length);
 }
 
-/// The distinct values [valueOf] reads from [items], in sort order
-/// ([compareSortValues], case-sensitive), or null when there are more than
-/// [limit]: the values of a value checklist. Count them with
-/// `FilterManager.countValues`.
+/// Returns the sorted distinct values extracted by [valueOf] from [items], or
+/// `null` when more than [limit] distinct values exist.
+///
+/// Sorts values case-sensitively via [compareSortValues]. [limit] defaults to
+/// `200`. For per-value counts, see [FilterManager.countValues].
 List<Object?>? distinctValues<T>(
   Iterable<T> items,
   Object? Function(T item) valueOf, {
@@ -743,9 +802,8 @@ List<Object?>? distinctValues<T>(
     ..sort((a, b) => compareSortValues(a, b, caseSensitive: true));
 }
 
-/// [value] compared to [operand]: numbers by value, text ignoring case,
-/// dates by [ValueFilter]'s date rule, other [Comparable]s of one type by
-/// `compareTo`; null when they do not compare.
+/// Compares [value] to [operand] using [ValueFilter] comparison rules, or
+/// returns `null` when the two values are not comparable.
 @internal
 int? compareToOperand(Object value, Object operand) {
   if (value is num && operand is num) {
@@ -766,7 +824,7 @@ int? compareToOperand(Object value, Object operand) {
   return null;
 }
 
-/// Whether [date] has no time of day: a calendar date.
+/// Returns whether [date] has a zero time-of-day component (calendar date).
 @internal
 bool isDateOnly(DateTime date) =>
     date.hour == 0 &&
@@ -775,8 +833,8 @@ bool isDateOnly(DateTime date) =>
     date.millisecond == 0 &&
     date.microsecond == 0;
 
-/// Days since 1970-01-01 for the proleptic Gregorian calendar date
-/// ([year], [month], [day]), computed with pure integer arithmetic.
+/// Returns the proleptic Gregorian day number since `1970-01-01` for
+/// ([year], [month], [day]).
 @internal
 int civilDayNumber(int year, int month, int day) {
   final y = month <= 2 ? year - 1 : year;
@@ -787,9 +845,10 @@ int civilDayNumber(int year, int month, int day) {
   return era * 146097 + doe - 719468;
 }
 
-/// The calendar date of [date] as a day number (days since 1970-01-01): a
-/// date-only date's own date, another's local date. The one date rule of
-/// filters, highlight rules and fill series.
+/// Returns the calendar day number since `1970-01-01` for [date].
+///
+/// Preserves date-only values' own year/month/day and converts timestamp
+/// values to local time, matching [ValueFilter]'s calendar-date rule.
 @internal
 int calendarDay(DateTime date) {
   final day = isDateOnly(date) ? date : date.toLocal();
@@ -875,9 +934,8 @@ bool _endsWithAsciiIgnoreCase(String haystack, String needleLower) {
   return true;
 }
 
-/// A date range read from JSON. mz_table wrote a day's end as its last
-/// microsecond: such a bound is read as its calendar date, and a range of
-/// one day as an equals filter, as the parser writes them now.
+// Normalizes a date range read from legacy JSON where a day's end was written
+// as 23:59:59.999999 into a calendar-date bound or equals filter.
 ValueFilter _dateRange(DateTime? min, DateTime? max) {
   if (max == null ||
       max.hour != 23 ||
@@ -896,14 +954,14 @@ ValueFilter _dateRange(DateTime? min, DateTime? max) {
 DateTime? _date(Object? json) =>
     json is String ? DateTime.tryParse(json) : null;
 
-/// An operand in highlight-condition JSON: a JSON value or `{'date': iso}`.
+// Decodes an operand in highlight-condition JSON (primitive or {'date': iso}).
 Object? _operand(Object? json) => switch (json) {
   {'date': final String date} => DateTime.tryParse(date),
   final String _ || final num _ || final bool _ => json,
   _ => null,
 };
 
-/// Whether [value] is a JSON value: JSON has no infinities or NaN.
+// Whether value is a finite JSON primitive.
 bool _isJsonValue(Object? value) =>
     value == null ||
     value is String ||

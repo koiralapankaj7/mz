@@ -3,10 +3,10 @@
 
 import 'package:meta/meta.dart';
 
-/// Elements the sorted-structure patches have shifted (moved within or
-/// copied between lists) since the count was last reset. Counted only
-/// while assertions are enabled, so tests can check that a patch costs
-/// what it should; release builds count nothing.
+/// Number of elements shifted by sorted-structure patches since the last reset.
+///
+/// Counted only while assertions are enabled so tests can assert patch shift
+/// budgets; release builds incur zero overhead.
 @internal
 int debugShiftedElements = 0;
 
@@ -19,10 +19,10 @@ void debugCountShifts(int count) {
   }(), 'counting never fails');
 }
 
-/// Elements that lookups have visited one by one (linear scans of a
-/// section's items or of a projection's runs) since the count was last
-/// reset. Counted only while assertions are enabled, so tests can check
-/// that a lookup costs what it should; release builds count nothing.
+/// Number of elements visited linearly by lookups since the last reset.
+///
+/// Counted only while assertions are enabled so tests can assert lookup scan
+/// budgets; release builds incur zero overhead.
 @internal
 int debugScannedElements = 0;
 
@@ -35,8 +35,9 @@ void debugCountScans(int count) {
   }(), 'counting never fails');
 }
 
-/// Moves the element at [from] to [to] (its index once moved), shifting
-/// only the elements between, and stores [item] there in its place.
+/// Moves the element at [from] to [to] in [list] and stores [item] there.
+///
+/// Shifts only the elements strictly between [from] and [to].
 void moveWithin<E>(List<E> list, int from, int to, E item) {
   if (from < to) {
     list.setRange(from, to, list, from + 1);
@@ -47,8 +48,8 @@ void moveWithin<E>(List<E> list, int from, int to, E item) {
   debugCountShifts((to - from).abs());
 }
 
-/// Removes the elements of [list] at [indices] (ascending, distinct) by
-/// shifting the survivors down once.
+/// Removes the elements of [list] at ascending distinct [indices] by shifting
+/// surviving elements down in a single pass.
 void compactRemove<E>(List<E> list, List<int> indices) {
   if (indices.isEmpty) return;
   debugCountShifts(list.length - indices.first);

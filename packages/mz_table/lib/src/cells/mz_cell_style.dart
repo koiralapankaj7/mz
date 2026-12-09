@@ -1,3 +1,4 @@
+/// @docImport 'package:mz_table/src/cells/mz_cell_marks.dart';
 /// @docImport 'package:mz_table/src/rows/mz_table_app_row.dart';
 /// @docImport 'package:mz_table/src/theme/mz_table_style.dart';
 /// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
@@ -9,32 +10,42 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 
-/// How a cell looks and lays its content out, as Flutter's `ButtonStyle`
-/// is for a button: the looks are [WidgetStateProperty]s, resolved with
-/// the cell's states ([MzTableStates]: [WidgetState.hovered],
-/// [WidgetState.focused], [WidgetState.selected], [WidgetState.disabled],
-/// and, where a table resolves it, [MzTableState.columnHighlighted] and
-/// [MzTableState.rowHovered]); a null field, or a property that resolves
-/// to null in a state, keeps what the cell would paint without it.
+/// Visual appearance and content layout configuration for a table cell.
 ///
-/// The one cell look of the table, wherever it comes from:
+/// State-dependent properties are [WidgetStateProperty] values resolved against
+/// the cell's [MzTableStates] ([WidgetState.hovered], [WidgetState.focused],
+/// [WidgetState.selected], [WidgetState.disabled], and when applicable
+/// [MzTableState.columnHighlighted] and [MzTableState.rowHovered]). Leaving a
+/// field `null`—or resolving to `null` for a specific state—falls through to
+/// lower-precedence table defaults such as [MzTableCellThemeData.color] and
+/// [MzTableCellThemeData.focusedBorder].
 ///
-///  * [MzColumn.cellStyle] and [MzColumn.headerStyle], a column's cells
-///    and header cell;
-///  * [MzTableThemeData.cellStyle] (and the row and header themes'),
-///    the cells whose column sets none;
-///  * [MzTableStyle.cell], a table's look of each column's cells over
-///    theirs;
-///  * [MzColumn.cellFormat] and `MzCellMarks.formatAt`, a look from the
-///    cell's data (conditional formatting), resolved with no states.
+/// [MzCellStyle] is used consistently across every styling layer:
 ///
-/// A state a property answers for hides the table's own look in that
-/// state ([MzTableCellThemeData.color] for a selected or focused cell,
-/// [MzTableCellThemeData.focusedBorder] for the focus ring): resolve null
-/// there to keep it, as `DataRow.color` does over `DataTable`'s.
+///  * [MzColumn.cellStyle] and [MzColumn.headerStyle] for a column's data and
+///    header cells.
+///  * [MzTableThemeData.cellStyle] for theme-wide defaults.
+///  * [MzTableStyle.cell] for table-level per-column overrides.
+///  * [MzColumn.cellFormat] and [MzCellMarks.formatAt] for data-driven
+///    conditional formatting (resolved with empty state sets).
+///
+/// ```dart
+/// MzCellStyle.from(
+///   background: const Color(0xFFF5F7FA),
+///   hoveredBackground: const Color(0xFFE8EEF5),
+///   textStyle: const TextStyle(fontWeight: FontWeight.w600),
+///   padding: const EdgeInsets.symmetric(horizontal: 12),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzCellStyle.from], which builds a style from concrete per-state values.
+///  * [MzCellStyle.inputField], which styles editable cells as inset fields.
+///  * [MzTableStyle], which applies row, column, and cell styles to a table.
 @immutable
 class MzCellStyle with Diagnosticable {
-  /// Creates a cell style.
+  /// Creates an [MzCellStyle] from state-aware properties and layout metrics.
   const MzCellStyle({
     this.background,
     this.gradient,
@@ -46,15 +57,14 @@ class MzCellStyle with Diagnosticable {
     this.alignment,
   });
 
-  /// A style from plain values, as `TextButton.styleFrom` is for a button:
-  /// [background] and [border] at rest, the [hoveredBackground],
-  /// [focusedBackground], [selectedBackground] and [disabledBackground] of
-  /// those states (in that order of precedence: disabled, selected,
-  /// focused, hovered), and the [focusedBorder] drawn as the focus ring.
+  /// Creates an [MzCellStyle] from concrete per-state color and border values.
   ///
-  /// A selected or focused cell given no look of that state keeps the
-  /// table's (the theme's selection and focus fills and focus ring), over
-  /// [background] and in place of [border].
+  /// Background colors resolve in precedence order: [disabledBackground],
+  /// [selectedBackground], [focusedBackground], [hoveredBackground], then
+  /// [background]. Borders resolve [focusedBorder] when focused and [border]
+  /// otherwise. Leaving [selectedBackground], [focusedBackground], or
+  /// [focusedBorder] `null` preserves the table theme's selection fill, focus
+  /// fill, and focus ring for those states.
   factory MzCellStyle.from({
     Color? background,
     Color? hoveredBackground,
@@ -101,12 +111,12 @@ class MzCellStyle with Diagnosticable {
     alignment: alignment,
   );
 
-  /// An input-field resting, hover, and disabled style for editable cells
-  /// ([MzTableCellThemeData.editableCellStyle]): paints an inset outlined or
-  /// [underlined] box with optional [fillColor] / [hoverFillColor] /
-  /// [disabledFillColor], [borderColor] / [hoverBorderColor] /
-  /// [disabledBorderColor] (at [borderWidth]), [borderRadius], [padding],
-  /// [textStyle], and mouse [cursor] (defaults to [SystemMouseCursors.text]).
+  /// Creates an inset outlined or [underlined] input-field [MzCellStyle] for
+  /// resting, hovered, and disabled editable cells.
+  ///
+  /// Commonly assigned to [MzTableCellThemeData.editableCellStyle].
+  /// [borderWidth] defaults to `1`, [underlined] defaults to `false`, and
+  /// [cursor] defaults to [SystemMouseCursors.text].
   factory MzCellStyle.inputField({
     Color? fillColor,
     Color? hoverFillColor,
@@ -157,37 +167,45 @@ class MzCellStyle with Diagnosticable {
     );
   }
 
-  /// Fill of the whole cell, under its content. Ignored where [gradient]
-  /// is set.
+  /// The solid fill color painted behind the cell's content.
+  ///
+  /// Ignored when [gradient] is non-null.
   final WidgetStateProperty<Color?>? background;
 
-  /// Gradient fill of the cell, in place of [background].
+  /// The gradient fill painted behind the cell's content in place of
+  /// [background].
   final Gradient? gradient;
 
-  /// Border drawn around the cell. While the cell is focused it is drawn
-  /// over the cell's content, as a focus ring.
+  /// The border painted around the cell.
+  ///
+  /// While the cell is focused, this border is painted above the cell's
+  /// content as a focus ring.
   final WidgetStateProperty<BoxBorder?>? border;
 
-  /// Rounds [border] and [background] for a [Border] with one color.
+  /// The corner radius applied to [background] and uniform-color [Border]
+  /// borders.
   final BorderRadius? borderRadius;
 
-  /// Text style of the cell, merged over the row's, under the cell's own
-  /// (a painted cell's span styles, or a mounted widget's own style). A
-  /// change of
-  /// state repaints painted text and rebuilds only the text style around a
-  /// mounted cell; the row height does not follow it.
+  /// The text style merged over the row's default style and beneath cell-level
+  /// span or widget styles.
+  ///
+  /// State changes repaint painted text and update text styles around mounted
+  /// widgets without altering row height.
   final WidgetStateProperty<TextStyle?>? textStyle;
 
-  /// Mouse cursor while the cell is hovered; null (or [MouseCursor.defer])
-  /// keeps the row's.
+  /// The mouse cursor displayed while hovering the cell.
+  ///
+  /// When `null` or [MouseCursor.defer], inherits the row's cursor.
   final WidgetStateProperty<MouseCursor?>? cursor;
 
-  /// Inset of the cell's content: it is laid out in the cell less this.
-  /// Directional insets follow the row's text direction.
+  /// The interior padding inset around the cell's content.
+  ///
+  /// Directional insets resolve against the row's [TextDirection].
   final EdgeInsetsGeometry? padding;
 
-  /// Where the content sits in the padded cell; null lays it out tight to
-  /// the padded cell.
+  /// The alignment of the cell's content inside its padded bounds.
+  ///
+  /// When `null`, content is constrained tightly to the padded bounds.
   final AlignmentGeometry? alignment;
 
   /// Whether any of the paint looks is set.
@@ -211,7 +229,7 @@ class MzCellStyle with Diagnosticable {
           p.resolve(const {WidgetState.selected, WidgetState.hovered}) !=
               p.resolve(MzTableStates.of(WidgetState.selected)));
 
-  /// A copy with the given fields replaced.
+  /// Returns a copy of this style with the provided fields replaced.
   MzCellStyle copyWith({
     WidgetStateProperty<Color?>? background,
     Gradient? gradient,
@@ -232,9 +250,11 @@ class MzCellStyle with Diagnosticable {
     alignment: alignment ?? this.alignment,
   );
 
-  /// This style with [other] over it, as `ButtonStyle.merge`: each of
-  /// [other]'s properties answers first in every state, this style's where
-  /// it answers null; text styles merge.
+  /// Returns a new [MzCellStyle] with [other] layered on top of this style.
+  ///
+  /// For every [WidgetStateProperty], [other] is resolved first and falls back
+  /// to this style where [other] resolves to `null`; [textStyle] entries are
+  /// merged. Returns `this` when [other] is `null`.
   MzCellStyle merge(MzCellStyle? other) {
     if (other == null) return this;
     return MzCellStyle(
@@ -249,7 +269,9 @@ class MzCellStyle with Diagnosticable {
     );
   }
 
-  /// Interpolates between [a] and [b] at [t], as `ButtonStyle.lerp`.
+  /// Linearly interpolates between [a] and [b] at fraction [t].
+  ///
+  /// Returns [a] at `t == 0` and [b] at `t == 1`.
   static MzCellStyle? lerp(MzCellStyle? a, MzCellStyle? b, double t) {
     if (identical(a, b)) return a;
     // The ends are the styles themselves (see MzTableThemeData.lerp).
@@ -267,7 +289,7 @@ class MzCellStyle with Diagnosticable {
     );
   }
 
-  /// [WidgetStateProperty.lerp], keeping a property the ends share.
+  // Wrapper around WidgetStateProperty.lerp that preserves shared references.
   static WidgetStateProperty<V?>? _lerp<V>(
     WidgetStateProperty<V?>? a,
     WidgetStateProperty<V?>? b,
@@ -310,21 +332,27 @@ class MzCellStyle with Diagnosticable {
   int get hashCode => _fields.hashCode;
 }
 
-/// The look of [column]'s cells in a table ([MzTableStyle.cell]), over the
-/// column's own ([MzColumn.cellStyle]); null keeps the column's. It gets no
-/// row: its answers are shared by every row (resolved once per column and
-/// set of states), so a row scrolled into view finds its cells' looks
-/// without calling it. A look that depends on the row's item belongs in
-/// [MzColumn.cellFormat], `MzTableStyle.row` or the cell's painter.
+/// Signature for [MzTableStyle.cell] returning a table-level [MzCellStyle]
+/// override for [column].
+///
+/// Returning `null` retains [MzColumn.cellStyle]. Because styles returned here
+/// are resolved once per column and state set across all rows, row-dependent
+/// styling belongs in [MzColumn.cellFormat], [MzTableStyle.row], or
+/// [MzTableStyle.painter].
 typedef MzCellStyleBuilder = MzCellStyle? Function(MzColumn column);
 
-/// What a screen reader hears of one cell's state in an app's row
-/// ([MzTableRow.cells] `cellSemantics`), as `Semantics(enabled:,
-/// selected:, focused:)` says it of a widget. A null field keeps the
-/// row's: enabled, not selected, not focused.
+/// Semantic state overrides for an individual cell inside an [MzTableRow.cells]
+/// row.
+///
+/// Any `null` field inherits the enclosing row's semantic defaults (enabled,
+/// unselected, unfocused).
+///
+/// See also:
+///
+///  * [MzTableRow.cells], which accepts per-cell [MzCellSemantics] metadata.
 @immutable
 class MzCellSemantics {
-  /// A cell's semantics state.
+  /// Creates an [MzCellSemantics] with optional state and action overrides.
   const MzCellSemantics({
     this.enabled,
     this.selected,
@@ -332,16 +360,17 @@ class MzCellSemantics {
     this.actions,
   });
 
-  /// Whether the cell takes input.
+  /// Whether the cell accepts user interaction.
   final bool? enabled;
 
-  /// Whether the cell is selected.
+  /// Whether the cell is currently selected.
   final bool? selected;
 
-  /// Whether the cell has the keyboard focus.
+  /// Whether the cell currently holds keyboard focus.
   final bool? focused;
 
-  /// The cell's own actions a screen reader offers (an "Edit").
+  /// Custom accessibility actions exposed on this cell to assistive
+  /// technologies.
   final Map<CustomSemanticsAction, VoidCallback>? actions;
 
   @override
@@ -361,19 +390,23 @@ class MzCellSemantics {
   );
 }
 
-/// Ready-made [MzColumn.paint] drawings, painted by the row with no widget,
-/// as a `CustomPainter` paints.
+/// Built-in canvas cell painters for [MzColumn.paint].
+///
+/// Each factory returns an [MzCellPaintCallback] that paints directly onto the
+/// row canvas without mounting per-cell widgets.
 abstract final class MzCellPaints {
-  /// A horizontal progress bar of `value(row)` (clamped to 0..1), centered
-  /// vertically inside [padding]. The bar fills from the start side of
-  /// [textDirection]: from the right in [TextDirection.rtl].
+  /// Returns an [MzCellPaintCallback] that paints a horizontal progress bar
+  /// for each row's normalized [value] (clamped to `[0.0, 1.0]`).
   ///
-  /// The bar is [color] on a [track] of the same color at 24% opacity (as
-  /// Material's `LinearProgressIndicator`), which shows on light and dark
-  /// rows alike. The callback paints without a context: to follow the
-  /// app's theme, pass its colors (for example
-  /// `color: Theme.of(context).colorScheme.primary` where the columns are
-  /// built).
+  /// The bar is vertically centered inside [padding] (defaulting to
+  /// `EdgeInsets.symmetric(horizontal: 8)`), drawn at [thickness] logical
+  /// pixels (defaulting to `6`), and fills from the start edge of
+  /// [textDirection] (defaulting to [TextDirection.ltr]). When [track] is
+  /// `null`, the track defaults to [color] at 24% of its alpha. Non-positive
+  /// or non-finite [thickness] values return a no-op painter.
+  ///
+  /// Because painters do not receive a [BuildContext], theme colors can be
+  /// supplied directly via [color] and [track] when constructing the column.
   static MzCellPaintCallback progress(
     double Function(int row) value, {
     Color color = const Color(0xff2196f3),

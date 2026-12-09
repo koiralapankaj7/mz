@@ -1,3 +1,7 @@
+/// @docImport 'package:mz_table/src/material/mz_table_material_context_menu.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -59,36 +63,51 @@ import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
-/// The declared height of the data row at [index], or null for the
-/// table's row height (grown to the cells that drive the height).
+/// Signature for [MzSliverTable.itemExtentBuilder] and
+/// [MzTable.itemExtentBuilder] returning the height of the data row at [index].
 ///
-/// Flutter's `ItemExtentBuilder` (rendering/sliver.dart) without its
-/// `SliverLayoutDimensions`: the list under the table reads the extents
-/// once per change of the rows, not in each layout.
+/// Returning `null` falls back to the table's default row height (expanding as
+/// needed to fit measured cell content).
 typedef MzTableItemExtentBuilder = double? Function(int index);
 
-/// A table as a sliver: a header row, the [delegate]'s rows in [columns]
-/// and an optional footer, for a [CustomScrollView] of the app's own.
+/// A virtualized data table sliver for embedding inside a [CustomScrollView].
 ///
-/// The sliver form of `MzTable`, as `SliverList` is of `ListView`
-/// (widgets/sliver.dart); `MzTable` is this sliver in a
-/// [CustomScrollView], so both forms run one code path. The rows read
-/// their cells by index as they lay out and paint (`MzColumn.text`,
-/// `MzColumn.value`, ...), so a build of the table builds no cell.
+/// Renders an optional pinned [header], lazy rows read from [delegate] in
+/// [columns], and an optional pinned [footer]. [MzTable] is built directly on
+/// top of [MzSliverTable] inside a [CustomScrollView], so box and sliver forms
+/// share one virtualization and interaction engine.
 ///
-/// The header (slot 0, with the delegate's first
-/// `MzTablePinning.leadingRowCount` rows) and the footer (the last slot,
-/// with the last `MzTablePinning.trailingRowCount` rows and the
-/// horizontal scrollbar strip) are the list's level-0 pinned header and
-/// footer, so the rows scroll between them.
+/// Rows read cell values lazily during layout and paint (via [MzColumn.text],
+/// [MzColumn.value], and siblings) rather than eagerly building widget subtrees
+/// for every cell. Horizontal scrolling is managed independently for the
+/// scrollable body ([horizontalDetails]) and optional leading or trailing
+/// pinned scroll areas ([leadingAreaDetails], [trailingAreaDetails]).
 ///
-/// The columns scroll sideways under the table's own positions: one for
-/// the columns between the pins, and one for each pinned scroll area
-/// (`MzTablePinning.leadingExtent` / `trailingExtent`). The app drives
-/// the body's through [horizontalDetails]' controller, and each area's
-/// through [leadingAreaDetails] / [trailingAreaDetails].
+/// ```dart
+/// CustomScrollView(
+///   slivers: [
+///     MzSliverTable.builder(
+///       rowCount: 100,
+///       rowKey: (row) => row,
+///       columns: [
+///         MzColumn(id: 'name', title: 'Name', text: (row) => 'Row $row'),
+///       ],
+///     ),
+///   ],
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTable], the self-scrolling box counterpart.
+///  * [MzSliverTable.builder], a convenience constructor for index-addressed
+///    data rows.
+///  * [MzTableController], which exposes cursor, range, draft, and cell reveal
+///    control.
 class MzSliverTable extends StatefulWidget {
-  /// A table of [delegate]'s rows in [columns].
+  /// Creates an [MzSliverTable] backed by [delegate] and displaying [columns].
+  ///
+  /// Asserts that [itemExtent] and [itemExtentBuilder] are not both non-null.
   const MzSliverTable({
     required this.delegate,
     required this.columns,
@@ -139,15 +158,16 @@ class MzSliverTable extends StatefulWidget {
          'Give itemExtent or itemExtentBuilder, not both.',
        );
 
-  /// A table of [rowCount] data rows, read by index, as
-  /// `SliverList.builder`: [rowKey] gives a row an identity that keeps
-  /// its state when it moves, and [indexOfRowKey] finds it again.
+  /// Creates an [MzSliverTable] of [rowCount] index-addressed data rows backed
+  /// by an [MzTableBuilderDelegate].
   ///
-  /// The rows changed when [rowCount] or `dataVersion` did (compared with
-  /// `==`, `MzTableDelegate.dataVersion`): a parent rebuild that keeps both
-  /// reads no row again. Rows whose data changes with the same count (an
-  /// edit, a sort) pass a new `dataVersion`, such as the list they come
-  /// from when a new list replaces it, or a counter the data bumps.
+  /// Providing [rowKey] (and optionally [indexOfRowKey] for `O(1)` lookup)
+  /// preserves focus, selection, pending edits, and hover state across row
+  /// reorders. Updating [dataVersion] notifies the table that row contents or
+  /// ordering changed even when [rowCount] is unchanged; keeping both equal
+  /// avoids re-reading rows on parent rebuilds.
+  ///
+  /// Asserts that [itemExtent] and [itemExtentBuilder] are not both non-null.
   MzSliverTable.builder({
     required int rowCount,
     required this.columns,
@@ -211,254 +231,361 @@ class MzSliverTable extends StatefulWidget {
          dataVersion: dataVersion,
        );
 
-  /// The rows, read by index.
+  /// {@template mz_table.MzSliverTable.delegate}
+  /// The delegate providing row count, keys, row kinds, and special rows.
+  /// {@endtemplate}
   final MzTableDelegate delegate;
 
-  /// The columns, and the groups over them.
+  /// {@template mz_table.MzSliverTable.columns}
+  /// The column definitions and optional [MzColumnGroup] headers.
+  /// {@endtemplate}
   final List<MzColumnNode> columns;
 
-  /// The sideways scrolling: the body's controller and physics; null
-  /// makes the table's own controller. The direction always comes from
-  /// [Directionality] (O7), as today's table takes it: the rows mirror
-  /// with the text, so its `direction` is not read.
+  /// The horizontal scroll configuration (controller and physics) for the
+  /// unpinned scrolling body columns.
+  ///
+  /// When `null`, the table creates and owns an internal horizontal
+  /// [ScrollController]. Scroll direction always follows the ambient
+  /// [Directionality] rather than [ScrollableDetails.direction].
   final ScrollableDetails? horizontalDetails;
 
-  /// The sideways scrolling of the leading pinned scroll area
-  /// (`MzTablePinning.leadingExtent`): its controller; null makes the
-  /// table's own. One `ScrollableDetails` per scrolled part, as
-  /// `TwoDimensionalScrollView` takes `verticalDetails` and
-  /// `horizontalDetails`; the physics and direction are
-  /// [horizontalDetails]', so the parts scroll alike.
+  /// {@template mz_table.MzSliverTable.leadingAreaDetails}
+  /// The horizontal scroll configuration for the leading pinned scroll area
+  /// ([MzTablePinning.leadingExtent]).
+  ///
+  /// When `null`, the table creates its own controller. Physics and direction
+  /// inherit from [horizontalDetails].
+  /// {@endtemplate}
   final ScrollableDetails? leadingAreaDetails;
 
-  /// The trailing pinned scroll area's (`MzTablePinning.trailingExtent`),
-  /// as [leadingAreaDetails].
+  /// {@template mz_table.MzSliverTable.trailingAreaDetails}
+  /// The horizontal scroll configuration for the trailing pinned scroll area
+  /// ([MzTablePinning.trailingExtent]).
+  ///
+  /// When `null`, the table creates its own controller. Physics and direction
+  /// inherit from [horizontalDetails].
+  /// {@endtemplate}
   final ScrollableDetails? trailingAreaDetails;
 
-  /// The heading row; null for none.
+  /// {@template mz_table.MzSliverTable.header}
+  /// The header row configuration, or `null` to omit the header row.
+  ///
+  /// Defaults to `const MzTableHeader()`.
+  /// {@endtemplate}
   final MzTableHeader? header;
 
-  /// The row under the rows (totals, or the app's cells); null for none.
+  /// {@template mz_table.MzSliverTable.footer}
+  /// The pinned footer row configuration (such as totals or custom cells), or
+  /// `null` to omit the footer.
+  /// {@endtemplate}
   final MzTableFooter? footer;
 
-  /// The height of every data row; null for the theme's.
+  /// {@template mz_table.MzSliverTable.itemExtent}
+  /// The uniform logical pixel height applied to every data row, or `null` to
+  /// use the theme default or measured height.
+  ///
+  /// Mutually exclusive with [itemExtentBuilder].
+  /// {@endtemplate}
   final double? itemExtent;
 
-  /// The height of each data row; null for [itemExtent].
+  /// {@template mz_table.MzSliverTable.itemExtentBuilder}
+  /// Optional per-row height callback for variable-height data rows.
+  ///
+  /// Mutually exclusive with [itemExtent].
+  /// {@endtemplate}
   final MzTableItemExtentBuilder? itemExtentBuilder;
 
-  /// The height assumed for rows that measure (no [itemExtent], or an
-  /// [itemExtentBuilder] that answers null, or an open detail area) before
-  /// they do; null to measure one row first
-  /// ([MzSliverLayout.estimatedItemExtent]).
+  /// {@template mz_table.MzSliverTable.estimatedItemExtent}
+  /// The estimated height used for unmeasured variable-height data rows before
+  /// layout.
+  ///
+  /// When `null`, the first laid-out row's height is used as the estimate.
+  /// {@endtemplate}
   final double? estimatedItemExtent;
 
-  /// The height assumed for pinned group rows that measure (an
-  /// [itemExtentBuilder] that answers null for them) before they do; null
-  /// to measure one first ([MzSliverLayout.estimatedHeaderExtent]).
+  /// {@template mz_table.MzSliverTable.estimatedGroupRowExtent}
+  /// The estimated height used for unmeasured pinned group header rows before
+  /// layout.
+  ///
+  /// When `null`, the first laid-out group row's height is used.
+  /// {@endtemplate}
   final double? estimatedGroupRowExtent;
 
-  /// The app's row, column and cell looks.
+  /// {@template mz_table.MzSliverTable.style}
+  /// Optional table-level row, column, cell, and custom painter styling
+  /// overrides.
+  /// {@endtemplate}
   final MzTableStyle? style;
 
-  /// The pinned columns' and rows' settings; null pins nothing beyond the
-  /// columns' own `MzColumn.pin`.
+  /// {@template mz_table.MzSliverTable.pinning}
+  /// Optional column-pinning budget, scroll-area extents, and leading/trailing
+  /// pinned row counts.
+  ///
+  /// When `null`, only per-column [MzColumn.pin] declarations apply.
+  /// {@endtemplate}
   final MzTablePinning? pinning;
 
-  /// The row and cell callbacks (taps, presses, hover); null for none.
+  /// {@template mz_table.MzSliverTable.gestures}
+  /// Optional pointer gesture callbacks for row and cell taps, secondary taps,
+  /// long presses, double taps, and hover events.
+  /// {@endtemplate}
   final MzTableGestures? gestures;
 
-  /// What the user may select: rows (the app's, and how input selects
-  /// them), cell ranges or whole columns; null selects nothing.
+  /// {@template mz_table.MzSliverTable.selection}
+  /// Optional row, cell-range, or whole-column selection configuration.
+  ///
+  /// When `null`, selection is disabled.
+  /// {@endtemplate}
   final MzTableSelection? selection;
 
-  /// The sort the header shows, and header taps that ask for another;
-  /// null: headers do not sort.
+  /// {@template mz_table.MzSliverTable.sorting}
+  /// Optional column header sorting configuration and [MzTableSorting.onSort]
+  /// callback.
+  ///
+  /// When `null`, header taps do not sort.
+  /// {@endtemplate}
   final MzTableSorting? sorting;
 
-  /// The filter row under the header (its boxes report what is typed per
-  /// column) and the header's filtered columns; null: no filtering.
+  /// {@template mz_table.MzSliverTable.filtering}
+  /// Optional column filter row and active-filter indicator configuration.
+  ///
+  /// When `null`, filtering UI is disabled.
+  /// {@endtemplate}
   final MzTableFiltering? filtering;
 
-  /// The cells' marks from data (formats, find marks, flashes, dirty
-  /// marks), which the rows listen to; null for none.
+  /// {@template mz_table.MzSliverTable.cellMarks}
+  /// Optional [MzCellMarks] listenable driving conditional formatting, find
+  /// highlights, change flashes, dirty markers, saving indicators, icons, and
+  /// data bars without rebuilding row widgets.
+  /// {@endtemplate}
   final MzCellMarks? cellMarks;
 
-  /// Swipe actions of the data rows (touch); null: rows do not swipe.
+  /// {@template mz_table.MzSliverTable.rowSwiping}
+  /// Optional horizontal swipe-action configuration for data rows.
+  ///
+  /// When `null`, row swiping is disabled.
+  /// {@endtemplate}
   final MzRowSwiping? rowSwiping;
 
-  /// Cell tooltips and notes (hover, long press); null: no cell shows a
-  /// tooltip (a column's `MzColumn.headerTooltip` still shows).
+  /// {@template mz_table.MzSliverTable.tooltips}
+  /// Optional data-cell tooltip, overflow-tooltip, and note configuration.
+  ///
+  /// When `null`, data-cell tooltips are disabled (column
+  /// [MzColumn.headerTooltip] tooltips still display).
+  /// {@endtemplate}
   final MzCellTooltips? tooltips;
 
-  /// Cells that span columns or continue the cell above
-  /// ([MzMergedCells]); a column's [MzColumn.spanRows] merges without it.
+  /// {@template mz_table.MzSliverTable.mergedCells}
+  /// Optional horizontal and vertical cell-merging rules.
+  ///
+  /// Columns using [MzColumn.spanRows] or [MzColumn.spanRowsWhen] still merge
+  /// vertically even when this property is `null`.
+  /// {@endtemplate}
   final MzMergedCells? mergedCells;
 
-  /// Shown after the header while [delegate] has no rows, above the
-  /// footer, as the table's one row (a row node with one cell for screen
-  /// readers); null shows the bare header.
+  /// {@template mz_table.MzSliverTable.emptyBuilder}
+  /// Optional builder for the empty-state widget displayed below the header
+  /// when [delegate] has zero rows.
+  ///
+  /// When `null`, only the header (and optional footer) is shown.
+  /// {@endtemplate}
   final WidgetBuilder? emptyBuilder;
 
-  /// Whether the [emptyBuilder] view scrolls itself, as
-  /// [SliverFillRemaining.hasScrollBody].
+  /// {@template mz_table.MzSliverTable.emptyHasScrollBody}
+  /// Whether the widget returned by [emptyBuilder] contains its own scrollable
+  /// body, matching [SliverFillRemaining.hasScrollBody].
+  ///
+  /// Defaults to `false`.
+  /// {@endtemplate}
   final bool emptyHasScrollBody;
 
-  /// Builds a widget drawn over the rows' visible part, under the rows
-  /// pinned at the top (the header, its bands, the leading pinned rows),
-  /// as `CustomPaint.foregroundPainter` paints over its child: a drawing
-  /// across rows, such as a timeline's dependency lines. It is as big as
-  /// the part of the rows that shows and takes the pointer only where its
-  /// own widgets do. It places itself from the table it is in
-  /// ([MzSliverTable.planOf], `MzTableForeground.maybeOf`). Null for none.
+  /// {@template mz_table.MzSliverTable.foregroundBuilder}
+  /// Optional builder for a foreground overlay widget painted above visible
+  /// rows and below pinned top chrome (header, filter row, and leading pinned
+  /// rows).
+  ///
+  /// Receives the visible body bounds and can query row coordinates via
+  /// [MzSliverTable.planOf] and [MzTableForeground.maybeOf] (for example, to
+  /// paint cross-row dependency lines).
+  /// {@endtemplate}
   final WidgetBuilder? foregroundBuilder;
 
-  /// What the table keeps laid out beyond the screen, and how its list
-  /// mounts rows.
+  /// {@template mz_table.MzSliverTable.performance}
+  /// Performance tuning parameters controlling column cache extent and row
+  /// mount pacing.
+  ///
+  /// Defaults to `const MzTablePerformance()`.
+  /// {@endtemplate}
   final MzTablePerformance performance;
 
-  /// Whether the rows on screen mount over the table's first
-  /// [mountFrames] frames rather than all in its first frame.
+  /// {@template mz_table.MzSliverTable.mountOverFrames}
+  /// Whether initially visible rows mount progressively across the first
+  /// [MzSliverTable.mountFrames] frames instead of all in the first frame.
   ///
-  /// False (the default) mounts them all in the first frame, as a
-  /// `ListView` does. A screen of rows with heavy widget cells can take
-  /// longer than a frame to mount; an app that must keep every frame
-  /// within its budget sets this to true, and each of those frames mounts
-  /// a share of the rows on screen, top first (the rows that wait show
-  /// the table's background). Rows of a declared height ([itemExtent],
-  /// [itemExtentBuilder]) wait so; measured rows mount at once, as their
-  /// height comes from their layout. The rows beyond the screen fill in as
-  /// [MzTablePerformance.pacing] paces them. It is that pacing with
-  /// `MzMountPacing.firstLayoutFrames` set (without one,
-  /// `MzMountPacing(mountBudgetIncludesLayout: true)`); off, nothing waits
-  /// and nothing more is made.
+  /// Defaults to `false`, mounting all visible rows on the first frame.
+  /// Enabling this spreads heavy widget-cell rows with declared extents
+  /// ([itemExtent] or [itemExtentBuilder]) over [MzSliverTable.mountFrames]
+  /// frames to protect frame budgets; unmeasured rows still mount immediately
+  /// to determine their height.
+  /// {@endtemplate}
   final bool mountOverFrames;
 
-  /// How many frames [mountOverFrames] spreads the first rows on screen
-  /// over (2 to 3 frames, owner ruling 2026-11-30).
+  /// The number of initial frames over which [mountOverFrames] distributes
+  /// first-viewport row mounting.
   static const int mountFrames = 3;
 
-  /// The table's screen state shared with the widgets beside it (cursor,
-  /// cell ranges, editor draft); null makes the table's own, as
-  /// `TextField` makes its own `TextEditingController`.
+  /// {@template mz_table.MzSliverTable.controller}
+  /// Optional [MzTableController] exposing cursor, cell range, editor draft,
+  /// and filter drafts to surrounding widgets.
+  ///
+  /// When `null`, the table adopts a matching enclosing
+  /// [MzDefaultTableController] or creates and disposes its own controller.
+  /// {@endtemplate}
   final MzTableController? controller;
 
-  /// The table's keyboard focus node; null makes the table's own, as
-  /// `EditableText.focusNode`.
+  /// {@template mz_table.MzSliverTable.focusNode}
+  /// Optional [FocusNode] for table keyboard focus.
+  ///
+  /// When `null`, the table creates and disposes its own focus node.
+  /// {@endtemplate}
   final FocusNode? focusNode;
 
-  /// Whether the table takes the focus as it mounts ([Focus.autofocus]).
+  /// {@template mz_table.MzSliverTable.autofocus}
+  /// Whether the table automatically requests keyboard focus when mounted,
+  /// matching [Focus.autofocus].
+  ///
+  /// Defaults to `false`.
+  /// {@endtemplate}
   final bool autofocus;
 
   final MzTableNavigation? _navigation;
 
-  /// The table's keys: a cell or row cursor moved by the arrows and the
-  /// other keys ([MzTableNavigation.cells], [MzTableNavigation.rows]).
+  /// {@template mz_table.MzSliverTable.navigation}
+  /// The effective keyboard navigation configuration for this table.
   ///
-  /// When null, a table that selects or edits ([selection], [editing]) takes
-  /// the keys of [MzTableNavigation.cells] (WCAG 2.1.1: what the mouse does,
-  /// the keyboard does, as in AG Grid and MUI X), and any other table none.
-  /// `MzTableNavigation.cells(focusMode: MzCellFocusMode.none)` turns them
-  /// off: the table then selects and edits with the pointer only.
+  /// When not explicitly supplied to the constructor, tables with [selection]
+  /// or [editing] enabled default to [MzTableNavigation.cells] so pointer
+  /// interactions remain keyboard accessible; read-only tables without
+  /// selection default to `null`. Passing
+  /// `MzTableNavigation.cells(focusMode: MzCellFocusMode.none)` disables
+  /// keyboard cursor navigation explicitly.
+  /// {@endtemplate}
   MzTableNavigation? get navigation =>
       _navigation ?? selection?.defaultNavigation ?? editing?.defaultNavigation;
 
-  /// The clipboard keys (copy, cut, paste, clear); null for none.
+  /// {@template mz_table.MzSliverTable.clipboard}
+  /// Optional clipboard configuration enabling copy, paste, cut, and clear
+  /// shortcuts.
+  /// {@endtemplate}
   final MzTableClipboard? clipboard;
 
-  /// Cell and row editors (`MzColumn.editor`, `MzTableEditing.editorFor`)
-  /// and what they report: the table mounts an editor in the cell of its
-  /// open edit (Enter, F2, typing on the focused cell, a tap on it),
-  /// parses and validates what the user commits and reports it
-  /// ([MzTableEditing.onEdit]); the app writes it. Null: the cells are
-  /// read-only.
+  /// {@template mz_table.MzSliverTable.editing}
+  /// Optional inline cell and row editing configuration.
+  ///
+  /// When `null`, cells are read-only.
+  /// {@endtemplate}
   final MzTableEditing? editing;
 
-  /// The group rows' looks, how they stick and what a tap on one
-  /// reports ([MzTableGrouping]). Null leaves every row an item of the
-  /// list (no row kinds are read for the list, no group row sticks): group
-  /// rows are the delegate's [MzTableDelegate.buildSpecialRow], inert.
+  /// {@template mz_table.MzSliverTable.grouping}
+  /// Optional group header/footer styling, pinning, and expansion callbacks.
+  ///
+  /// When `null`, group rows do not pin and are rendered only through
+  /// [MzTableDelegate.buildSpecialRow].
+  /// {@endtemplate}
   final MzTableGrouping? grouping;
 
-  /// The tree column ([MzTableTree]): the indent and marker of the rows'
-  /// [MzTableDelegate.treeAt]; null for none.
+  /// {@template mz_table.MzSliverTable.tree}
+  /// Optional hierarchical tree column indentation, expand/collapse toggle,
+  /// and guide-line configuration driven by [MzTableDelegate.treeAt].
+  /// {@endtemplate}
   final MzTableTree? tree;
 
-  /// The detail areas under data rows ([MzRowDetails]); null for none.
+  /// {@template mz_table.MzSliverTable.rowDetails}
+  /// Optional expandable per-row detail panel configuration.
+  /// {@endtemplate}
   final MzRowDetails? rowDetails;
 
-  /// How rows not loaded yet ([MzTableRowKind.placeholder]) look:
-  /// skeleton bars where the delegate builds no row; null leaves them to
-  /// the delegate ([MzTableDelegate.buildSpecialRow]).
+  /// {@template mz_table.MzSliverTable.placeholder}
+  /// Optional placeholder styling for unloaded [MzTableRowKind.placeholder]
+  /// rows when [MzTableDelegate.buildSpecialRow] returns `null`.
+  /// {@endtemplate}
   final MzTablePlaceholder? placeholder;
 
-  /// The table's context menu, opened by the menu key and Shift+F10 at the
-  /// focused cell; null for none.
+  /// {@template mz_table.MzSliverTable.contextMenuBuilder}
+  /// Optional builder for row and cell context menus opened via secondary tap,
+  /// long press, or the context menu keyboard shortcut (Shift+F10 / Menu).
+  /// {@endtemplate}
   final MzTableContextMenuBuilder? contextMenuBuilder;
 
-  /// How the context menu opens and closes: a popup menu's timing (its
-  /// fade, and the reveal of `MzTableMaterialContextMenu.popup`) when
-  /// null, at once with [AnimationStyle.noAnimation]; as
-  /// `PopupMenuButton.popUpAnimationStyle`.
+  /// {@template mz_table.MzSliverTable.contextMenuAnimationStyle}
+  /// Optional [AnimationStyle] controlling context menu open and close
+  /// transitions.
+  ///
+  /// When `null`, uses the default popup menu transition timing. Passing
+  /// [AnimationStyle.noAnimation] disables the transition.
+  /// {@endtemplate}
   final AnimationStyle? contextMenuAnimationStyle;
 
-  /// The column menu of the header cells (a right click on one), whose
-  /// entries report through the table's features; null for none.
+  /// {@template mz_table.MzSliverTable.columnMenu}
+  /// Optional column header menu configuration.
+  /// {@endtemplate}
   final MzColumnMenu? columnMenu;
 
-  /// Column resizing: a handle at the trailing edge of each resizable
-  /// column's header cell, Alt+Left and Alt+Right on the focused cell, a
-  /// screen reader's increase and decrease; reported, the app keeps the
-  /// widths ([MzColumnResizeEnd.applyTo]). Null: no handles.
+  /// {@template mz_table.MzSliverTable.columnResizing}
+  /// Optional interactive column resizing configuration (drag handles,
+  /// keyboard resize shortcuts, and accessibility resize actions).
+  /// {@endtemplate}
   final MzColumnResizing? columnResizing;
 
-  /// Column moves: a header cell dragged sideways (a mouse at once, a
-  /// finger after a hold), the header's Ctrl+Shift+Left and Right,
-  /// a screen reader's move actions; reported, the app keeps the order
-  /// ([MzColumnReorderEnd.applyTo]). Null: the columns do not move.
+  /// {@template mz_table.MzSliverTable.columnReordering}
+  /// Optional drag-and-drop and keyboard column reordering configuration.
+  /// {@endtemplate}
   final MzColumnReordering? columnReordering;
 
-  /// Column hiding: a tap on a minimized column's strip opens it (one the
-  /// pin budget minimized, as screen state); reported, the app keeps the
-  /// columns ([MzColumnHidingChange.applyTo]). Null: only the budget's
-  /// strips open.
+  /// {@template mz_table.MzSliverTable.columnHiding}
+  /// Optional column hiding and minimized-strip restore configuration.
+  /// {@endtemplate}
   final MzColumnHiding? columnHiding;
 
-  /// Row moves: a row dragged up or down (a mouse at once, a finger after
-  /// a hold, or from an `MzRowDragHandle`), Alt+Up, Alt+Down, Alt+Home and
-  /// Alt+End on the focused row, a screen reader's move actions; reported,
-  /// the app keeps the order ([MzRowReorderEnd.applyTo]). Null: the rows
-  /// do not move.
+  /// {@template mz_table.MzSliverTable.rowReordering}
+  /// Optional drag-and-drop and keyboard row reordering configuration.
+  /// {@endtemplate}
   final MzRowReordering? rowReordering;
 
-  /// The column plan of the table around [context]: for a header slot,
-  /// a special row or another descendant of the table. The descendant
-  /// builds again for a new plan only, as `MediaQuery.sizeOf` depends on
-  /// the size alone.
+  /// Returns the current [MzColumnPlan] from the nearest enclosing table for
+  /// [context].
+  ///
+  /// Registers a dependency so [context] rebuilds only when the column plan
+  /// changes. Throws if [context] has no enclosing [MzSliverTable].
   static MzColumnPlan planOf(BuildContext context) =>
       MzTableScope.planOf(context);
 
-  /// [planOf], or null outside a table.
+  /// Returns the current [MzColumnPlan] from the nearest enclosing table for
+  /// [context], or `null` when outside a table.
   static MzColumnPlan? maybePlanOf(BuildContext context) =>
       MzTableScope.maybePlanOf(context);
 
-  /// The sideways scroll position of the body of the table around
-  /// [context], as `Scrollable.maybeOf` gives a scroll view's; null outside
-  /// a table or while the body does not scroll.
+  /// Returns the horizontal body [ScrollPosition] of the nearest enclosing
+  /// table for [context], or `null` when outside a table or while not
+  /// horizontally scrollable.
   static ScrollPosition? horizontalPositionOf(BuildContext context) =>
       switch (MzTableScope.horizontalOf(context)) {
         final ScrollPosition position => position,
         _ => null,
       };
 
-  /// Where the cursor of the table around [context] shows
-  /// ([MzTableNavigation.focusMode]; none outside a table or without
-  /// [navigation] or [selection]). [context] builds again when it changes.
+  /// Returns the active [MzCellFocusMode] of the nearest enclosing table for
+  /// [context], or [MzCellFocusMode.none] when outside a table or when
+  /// navigation is disabled.
+  ///
+  /// Registers a dependency so [context] rebuilds when the focus mode changes.
   static MzCellFocusMode focusModeOf(BuildContext context) =>
       MzTableScope.focusModeOf(context);
 
-  /// The controller the table around [context] shows (for a cell that
-  /// checks it is its own), or null outside a table; no dependency.
+  /// Returns the active [MzTableController] of the nearest enclosing table for
+  /// [context], or `null` when outside a table.
+  ///
+  /// Does not register an inherited dependency.
   static MzTableController? maybeControllerOf(BuildContext context) =>
       context.findAncestorStateOfType<_MzSliverTableState>()?.controller;
 
@@ -559,10 +686,10 @@ class _MzSliverTableState extends State<MzSliverTable>
     capacity: widget.performance.textCacheSize,
   );
 
-  /// The cell under the mouse: rows listen to it and only repaint (§2.6).
+  // The cell under the mouse: rows listen to it and only repaint (§2.6).
   final ValueNotifier<MzTableVicinity?> _hover = ValueNotifier(null);
 
-  /// Lazy screen-only hover & glow state for tree guides when enabled.
+  // Lazy screen-only hover & glow state for tree guides when enabled.
   MzTreeGuideHoverState? _guideHover;
   AnimationController? _guideGlow;
   int? _lastGuideHoverIndex;
@@ -852,8 +979,8 @@ class _MzSliverTableState extends State<MzSliverTable>
       ? null
       : (_rowSelection ??= MzRowSelectionInput());
 
-  /// The key of the row whose swipe actions are open: opening one closes
-  /// the others (`MzRowSwiping`).
+  // The key of the row whose swipe actions are open: opening one closes
+  // the others (`MzRowSwiping`).
   final ValueNotifier<MzScreenPointer?> _swipeOpen = ValueNotifier(null);
   ScrollPosition? _swipeScroll;
 
@@ -871,19 +998,19 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (_swipeOpen.value != null) _swipeOpen.value = null;
   }
 
-  /// Number of mounted tables currently disabling the browser context menu
-  /// (web): Flutter's [BrowserContextMenu] is a page-global boolean toggle.
+  // Number of mounted tables currently disabling the browser context menu
+  // (web): Flutter's [BrowserContextMenu] is a page-global boolean toggle.
   static int _browserMenuOffCount = 0;
 
-  /// Whether this table currently holds a refcount disabling the browser
-  /// context menu (web).
+  // Whether this table currently holds a refcount disabling the browser
+  // context menu (web).
   bool _browserMenuOff = false;
 
   // ---- The controller and the focus node (TextField) ----------------------
 
-  /// The table's own controller and focus node, made when the app gives
-  /// none, as `TextField` makes its `TextEditingController` and
-  /// `FocusNode` (an [MzDefaultTableController] above gives one instead).
+  // The table's own controller and focus node, made when the app gives
+  // none, as `TextField` makes its `TextEditingController` and
+  // `FocusNode` (an [MzDefaultTableController] above gives one instead).
   MzTableController? _ownController;
   FocusNode? _ownFocusNode;
 
@@ -903,7 +1030,7 @@ class _MzSliverTableState extends State<MzSliverTable>
     want ? kb.addHandler(_onHardwareKey) : kb.removeHandler(_onHardwareKey);
   }
 
-  /// The controller the table shows ([_takeController]).
+  // The controller the table shows ([_takeController]).
   MzTableController? _controller;
 
   @override
@@ -911,14 +1038,14 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   FocusNode get focusNode => widget.focusNode ?? _ownFocusNode!;
 
-  /// Whether the table's focus node has the focus: the cursor shows only
-  /// then. Follows the node, as `TextField._handleFocusChanged` does.
+  // Whether the table's focus node has the focus: the cursor shows only
+  // then. Follows the node, as `TextField._handleFocusChanged` does.
   final ValueNotifier<bool> _focused = ValueNotifier<bool>(false);
 
-  /// Whether a focus shows outside touch mode: follows the focus manager's
-  /// highlight mode, as `InkWell` does (`addHighlightModeListener`). A
-  /// cell the cursor moved to by a key takes `WidgetState.focused` only
-  /// while it is true ([MzCursorRangeMarks.focusShows]).
+  // Whether a focus shows outside touch mode: follows the focus manager's
+  // highlight mode, as `InkWell` does (`addHighlightModeListener`). A
+  // cell the cursor moved to by a key takes `WidgetState.focused` only
+  // while it is true ([MzCursorRangeMarks.focusShows]).
   final ValueNotifier<bool> _highlights = ValueNotifier<bool>(
     FocusManager.instance.highlightMode != FocusHighlightMode.touch,
   );
@@ -926,10 +1053,10 @@ class _MzSliverTableState extends State<MzSliverTable>
   void _highlightModeChanged(FocusHighlightMode mode) =>
       _highlights.value = mode != FocusHighlightMode.touch;
 
-  /// The cursor, the range and the focus as one stable listenable for the
-  /// rows and table node: never holds a disposed controller directly, so
-  /// reparenting a table whose own controller just gave way to an external one
-  /// re-attaches without touching the disposed cursor.
+  // The cursor, the range and the focus as one stable listenable for the
+  // rows and table node: never holds a disposed controller directly, so
+  // reparenting a table whose own controller just gave way to an external one
+  // re-attaches without touching the disposed cursor.
   final ValueNotifier<int> _marks = ValueNotifier<int>(0);
 
   @override
@@ -937,14 +1064,15 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   void _markChanged() => _marks.value++;
 
-  /// The row of [at] now ([MzScreenPointer.rowIn]), or with [standIn] the
-  /// row that shows its focus while it is gone ([mzStandInRow]): every
-  /// piece of screen state's one row search (A7), made again on new
-  /// parameters (a new widget, a listenable delegate's notice) outward
-  /// from where the key was last found (A9-2), as
-  /// `SliverMultiBoxAdaptorElement.performRebuild` finds keyed children on
-  /// every build. A key found gone ends the pointer
-  /// ([_screenStateFollows]), so it is searched for once.
+  /// The row of [at] now ([MzScreenPointer.rowIn]), or with [standIn] the row
+  /// that shows its focus while it is gone ([mzStandInRow]): every piece of
+  /// screen state's one row search (A7), made again on new parameters (a new
+  /// widget, a listenable delegate's notice) outward from where the key was
+  /// last found (A9-2), as `SliverMultiBoxAdaptorElement.performRebuild` finds
+  /// keyed children on every build.
+  ///
+  /// A key found gone ends the pointer ([_screenStateFollows]), so it is
+  /// searched for once.
   @override
   int? rowOf(MzScreenPointer at, {bool standIn = false}) {
     if (at.isHeader) return null;
@@ -965,23 +1093,23 @@ class _MzSliverTableState extends State<MzSliverTable>
     return last.$2 == null ? last.$3 : mzStandInRow(at.row, rows);
   }
 
-  /// The last row search: the pointer's place and key with the widget,
-  /// the row found then whatever its kind, and the row that shows its
-  /// focus while it is gone.
+  // The last row search: the pointer's place and key with the widget,
+  // the row found then whatever its kind, and the row that shows its
+  // focus while it is gone.
   ((int, Object?, MzSliverTable), int?, int?)? _rowOf;
 
-  /// The row count [_screenStateFollows] last saw: an unkeyed draft goes
-  /// as it changes.
+  // The row count [_screenStateFollows] last saw: an unkeyed draft goes
+  // as it changes.
   int _rowCount = 0;
 
   int? _shownRowOf(MzCellPosition position) =>
       rowOf(MzScreenPointer.cursor(position), standIn: true);
 
-  /// The cursor moved, or the table took or lost the focus: the cell a
-  /// key put the cursor on readies its tooltip ([mzCursorTipOf]). It is
-  /// the pointer's tip value ([tip]), so a hover after it wins; a tap,
-  /// another move or the focus leaving drops it, and Escape dismisses it
-  /// (`WidgetsApp`'s `RawTooltip.dismissAllToolTips`).
+  // The cursor moved, or the table took or lost the focus: the cell a
+  // key put the cursor on readies its tooltip ([mzCursorTipOf]). It is
+  // the pointer's tip value ([tip]), so a hover after it wins; a tap,
+  // another move or the focus leaving drops it, and Escape dismisses it
+  // (`WidgetsApp`'s `RawTooltip.dismissAllToolTips`).
   void _cursorTip() {
     final ctrl = _controller;
     if (ctrl == null ||
@@ -1004,10 +1132,11 @@ class _MzSliverTableState extends State<MzSliverTable>
     );
   }
 
-  /// The header cell the keyboard focuses: the cursor's column on the
-  /// header row while the table has the focus, or null, read from the
-  /// cursor and the focus as the header's look is ([MzHeaderLook]). The
-  /// header builds again as it changes while the theme styles a focused
+  /// The header cell the keyboard focuses: the cursor's column on the header
+  /// row while the table has the focus, or null, read from the cursor and the
+  /// focus as the header's look is ([MzHeaderLook]).
+  ///
+  /// The header builds again as it changes while the theme styles a focused
   /// label (`MzHeaderLabelStyle.focused`), as a focused `InkWell` restyles.
   @override
   Object? get headerFocus => switch (_controller?.cursor.value) {
@@ -1020,12 +1149,12 @@ class _MzSliverTableState extends State<MzSliverTable>
     _ => null,
   };
 
-  /// The table's keys (`MzTableKeys`), which the pointer input calls into,
-  /// as `TextField` calls its `EditableTextState` through a `GlobalKey`.
+  // The table's keys (`MzTableKeys`), which the pointer input calls into,
+  // as `TextField` calls its `EditableTextState` through a `GlobalKey`.
   final GlobalKey<MzTableKeysState> _keys = GlobalKey<MzTableKeysState>();
 
-  /// The table's Tab order (one Tab stop), which the rows' sliver follows
-  /// too: Tab from a widget in a cell leaves the table.
+  // The table's Tab order (one Tab stop), which the rows' sliver follows
+  // too: Tab from a widget in a cell leaves the table.
   late final MzTableTraversalPolicy _tabStops = MzTableTraversalPolicy();
   late final MzSliverFocus _oneTabStop = MzSliverFocus(
     tabStop: _tabStops.entry,
@@ -1035,8 +1164,8 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   // ---- The rows (MzTableViewClient) -----------------------------------------
 
-  /// The rows' list: it reveals rows and reports the rows in view
-  /// ([MzSliverState]).
+  // The rows' list: it reveals rows and reports the rows in view
+  // ([MzSliverState]).
   final GlobalKey<MzSliverState> _sliverKey = GlobalKey(
     debugLabel: 'mz-table rows',
   );
@@ -1063,10 +1192,10 @@ class _MzSliverTableState extends State<MzSliverTable>
     return row < lead || row >= lead + body ? null : row - lead + top;
   }
 
-  /// [rowSlotOf], and for a row past the rows built so far (added in the
-  /// same callback as its reveal) the slot it will have, which the rows'
-  /// list keeps for its next layout (`RenderMzSliver.revealItem`): a body
-  /// row only, without trailing pins.
+  // [rowSlotOf], and for a row past the rows built so far (added in the
+  // same callback as its reveal) the slot it will have, which the rows'
+  // list keeps for its next layout (`RenderMzSliver.revealItem`): a body
+  // row only, without trailing pins.
   int? _revealSlotOf(int row) {
     final (:lead, trail: _, :top, body: _) = slotShape;
     if (row >= widget.delegate.rowCount &&
@@ -1198,10 +1327,10 @@ class _MzSliverTableState extends State<MzSliverTable>
     return false;
   }
 
-  /// Shows the cell of [column] in the laid-out row [row] through the
-  /// row's `showCellOnScreen` (its region scrolls, the body or a pinned
-  /// scroll area), as a focused cell's widget shows itself; false when
-  /// the row is not laid out.
+  // Shows the cell of [column] in the laid-out row [row] through the
+  // row's `showCellOnScreen` (its region scrolls, the body or a pinned
+  // scroll area), as a focused cell's widget shows itself; false when
+  // the row is not laid out.
   bool _showCell(int row, Object column, Duration duration, Curve curve) {
     final render = renderRowOf(row);
     if (render == null || !render.attached || !render.hasSize) return false;
@@ -1308,10 +1437,10 @@ class _MzSliverTableState extends State<MzSliverTable>
     _syncGuideGlow(guides, rescan: true);
   }
 
-  /// The table that [table] makes, when one of its features follows its
-  /// rows' data (editing, row selection, row details, tree expansion, row
-  /// drag), for the one debug check of their keys ([mzDebugCheckRowKeys],
-  /// as the rows stamp moves or the feature comes); null for none.
+  // The table that [table] makes, when one of its features follows its
+  // rows' data (editing, row selection, row details, tree expansion, row
+  // drag), for the one debug check of their keys ([mzDebugCheckRowKeys],
+  // as the rows stamp moves or the feature comes); null for none.
   static String? _followsData(MzSliverTable table) => switch (table) {
     MzSliverTable(editing: _?) => 'An editable table',
     MzSliverTable(selection: MzTableSelection(selectsRows: true)) =>
@@ -1323,30 +1452,30 @@ class _MzSliverTableState extends State<MzSliverTable>
     _ => null,
   };
 
-  /// Between two builds ([rows]: the stamp moved; [columns]: a new plan)
-  /// the screen state that points into rows and columns follows them, once,
-  /// as `SliverReorderableList.didUpdateWidget` ends a drag; a keyed cell
-  /// is found again on every build (A9-2). The cursor and ranges are
-  /// addresses, clamped where read (`mzColumnPlaceOf`).
-  ///
-  /// Every draft (editor, filter boxes) whose cell leaves the table is
-  /// dropped unless the app holds its controller; without row keys the
-  /// open edit's draft goes as the row count changes, so it is never
-  /// written to another row (the cursor and other pointers stay at their
-  /// index, as `ListView` keeps state by index). A cell leaves when
-  /// its row is gone or its column is no longer shown (a filter box's
-  /// draft: only when its column is removed).
-  ///
-  /// - The open edit ends (a row edit too): the cursor is no longer
-  ///   active, and its draft goes with it ([_draftFollows]).
-  /// - The filter boxes' drafts of removed columns go, with the table's
-  ///   own controller only: the app's controller keeps them for the
-  ///   column's return and is never disposed by the table.
-  /// - Screen state a controller's subclass keeps on rows follows them
-  ///   ([MzTableController.didChangeRows]), whoever holds the controller.
-  ///
-  /// Nothing is reported: the app made the change (rule 5), as
-  /// `SliverReorderableList` reports no end for the drag it cancels.
+  // Between two builds ([rows]: the stamp moved; [columns]: a new plan)
+  // the screen state that points into rows and columns follows them, once,
+  // as `SliverReorderableList.didUpdateWidget` ends a drag; a keyed cell
+  // is found again on every build (A9-2). The cursor and ranges are
+  // addresses, clamped where read (`mzColumnPlaceOf`).
+  //
+  // Every draft (editor, filter boxes) whose cell leaves the table is
+  // dropped unless the app holds its controller; without row keys the
+  // open edit's draft goes as the row count changes, so it is never
+  // written to another row (the cursor and other pointers stay at their
+  // index, as `ListView` keeps state by index). A cell leaves when
+  // its row is gone or its column is no longer shown (a filter box's
+  // draft: only when its column is removed).
+  //
+  // - The open edit ends (a row edit too): the cursor is no longer
+  //   active, and its draft goes with it ([_draftFollows]).
+  // - The filter boxes' drafts of removed columns go, with the table's
+  //   own controller only: the app's controller keeps them for the
+  //   column's return and is never disposed by the table.
+  // - Screen state a controller's subclass keeps on rows follows them
+  //   ([MzTableController.didChangeRows]), whoever holds the controller.
+  //
+  // Nothing is reported: the app made the change (rule 5), as
+  // `SliverReorderableList` reports no end for the drag it cancels.
   void _screenStateFollows({required bool rows, required bool columns}) {
     assert(
       !rows || mzDebugCheckRowKeys(widget.delegate, _followsData(widget)),
@@ -1429,12 +1558,12 @@ class _MzSliverTableState extends State<MzSliverTable>
     }
   }
 
-  /// The draft's one owner: the edit's draft goes whenever the cursor is
-  /// not active, whoever made it so (the user's Enter or Escape,
-  /// `MzTableController.endEdit`, the app's code, [_screenStateFollows]),
-  /// as an `EditableText` drops its composing text when it loses the
-  /// focus. Runs as the cursor changes and as the table takes a
-  /// controller.
+  // The draft's one owner: the edit's draft goes whenever the cursor is
+  // not active, whoever made it so (the user's Enter or Escape,
+  // `MzTableController.endEdit`, the app's code, [_screenStateFollows]),
+  // as an `EditableText` drops its composing text when it loses the
+  // focus. Runs as the cursor changes and as the table takes a
+  // controller.
   void _draftFollows() {
     if (!(controller.cursor.value?.active ?? false)) {
       controller.existingDraft?.clear();
@@ -1473,9 +1602,9 @@ class _MzSliverTableState extends State<MzSliverTable>
       ..removeListener(_cursorTip);
   }
 
-  /// Takes the app's controller, else an [MzDefaultTableController]'s
-  /// (own too, rule A2), else its own: attaches to a new one and makes or
-  /// drops its own.
+  // Takes the app's controller, else an [MzDefaultTableController]'s
+  // (own too, rule A2), else its own: attaches to a new one and makes or
+  // drops its own.
   void _takeController() {
     final scoped = MzDefaultTableController.maybeOf(context, widget.columns);
     assert(
@@ -1502,8 +1631,8 @@ class _MzSliverTableState extends State<MzSliverTable>
     _syncControllerListeners();
   }
 
-  /// The app handed another focus node (or none): the table follows the
-  /// new one, and makes its own when the app gives none, as `TextField`.
+  // The app handed another focus node (or none): the table follows the
+  // new one, and makes its own when the app gives none, as `TextField`.
   void _updateFocusNode(MzSliverTable oldWidget) {
     final old = oldWidget.focusNode ?? _ownFocusNode!;
     if (widget.focusNode == null) {
@@ -1554,8 +1683,8 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   void didHaveMemoryPressure() => textCache.clear();
 
-  /// The system's fonts changed: the laid-out texts are stale (the rows
-  /// lay out again on their own, `RelayoutWhenSystemFontsChangeMixin`).
+  // The system's fonts changed: the laid-out texts are stale (the rows
+  // lay out again on their own, `RelayoutWhenSystemFontsChangeMixin`).
   void _clearText() => textCache.clear();
 
   void _setDelegateListening(MzTableDelegate delegate, {required bool add}) {
@@ -1564,9 +1693,9 @@ class _MzSliverTableState extends State<MzSliverTable>
     }
   }
 
-  /// A `Listenable` delegate notified: its rows changed, as a
-  /// `ListenableBuilder` rebuilds (the rows stamp's one other input,
-  /// `mzTableRowsChanged`).
+  // A `Listenable` delegate notified: its rows changed, as a
+  // `ListenableBuilder` rebuilds (the rows stamp's one other input,
+  // `mzTableRowsChanged`).
   void _rowsChanged() => setState(() {
     generation++;
     _rowOf = null;
@@ -1657,8 +1786,8 @@ class _MzSliverTableState extends State<MzSliverTable>
   int _columnActionsMask = 0;
   Map<Type, Action<Intent>> _columnActionsMap = const {};
 
-  /// The column/row keys' actions, populated only for active features so
-  /// unused resize/reorder sessions tree-shake out of bare bundles.
+  // The column/row keys' actions, populated only for active features so
+  // unused resize/reorder sessions tree-shake out of bare bundles.
   Map<Type, Action<Intent>> get _columnActions {
     final r = widget.columnResizing != null;
     final m = widget.columnReordering != null;
@@ -1673,9 +1802,9 @@ class _MzSliverTableState extends State<MzSliverTable>
     };
   }
 
-  /// On the web, the browser's own menu stays off while the pointer is inside
-  /// a mounted table that answers a secondary tap or has a context or column
-  /// menu, leaving right-click enabled everywhere else on the page.
+  // On the web, the browser's own menu stays off while the pointer is inside
+  // a mounted table that answers a secondary tap or has a context or column
+  // menu, leaving right-click enabled everywhere else on the page.
   bool _pointerInside = false;
   bool _contextMenuOpen = false;
 
@@ -1709,8 +1838,8 @@ class _MzSliverTableState extends State<MzSliverTable>
     }
   }
 
-  /// Whether the table holds the keyboard with no cell or row focused yet
-  /// (Tab came in): its own node is the focused one, and its outline shows
+  /// Returns whether the table holds the keyboard with no cell or row focused
+  /// yet (Tab came in): its own node is the focused one, and its outline shows
   /// ([_focusOutline]).
   @override
   bool tableFocused() =>
@@ -1718,9 +1847,9 @@ class _MzSliverTableState extends State<MzSliverTable>
       focusNode.hasPrimaryFocus &&
       _controller?.cursor.value == null;
 
-  /// While the table holds the keyboard with no cell focused yet (Tab came
-  /// in), its outline over the rows in view shows where the keyboard is,
-  /// until the first key places the cursor (WCAG 2.4.7), as the 1.x table's.
+  // While the table holds the keyboard with no cell focused yet (Tab came
+  // in), its outline over the rows in view shows where the keyboard is,
+  // until the first key places the cursor (WCAG 2.4.7), as the 1.x table's.
   Widget? _focusOutline(BorderSide? ring) {
     if (widget.navigation == null || ring == null) return null;
     final outline = BoxDecoration(border: Border.fromBorderSide(ring));
@@ -1735,15 +1864,15 @@ class _MzSliverTableState extends State<MzSliverTable>
     );
   }
 
-  /// Enter or Space on a strip's header: whether column [id] is a strip,
-  /// opening it when [run] (as a tap on it does).
+  // Enter or Space on a strip's header: whether column [id] is a strip,
+  // opening it when [run] (as a tap on it does).
   bool _stripKey(Object id, {required bool run}) =>
       isStrip(id) && (!run || openStrip(id));
 
-  /// The [MzSliverTable.emptyBuilder] view after the header, as the
-  /// table's one row (a row node of one cell, §2.17), with the footer slot's
-  /// rows under it, filling the rest of the viewport as a
-  /// [SliverFillRemaining] ([MzSliverTable.emptyHasScrollBody]).
+  // The [MzSliverTable.emptyBuilder] view after the header, as the
+  // table's one row (a row node of one cell, §2.17), with the footer slot's
+  // rows under it, filling the rest of the viewport as a
+  // [SliverFillRemaining] ([MzSliverTable.emptyHasScrollBody]).
   Widget _emptyView(WidgetBuilder empty) {
     final Widget view = Semantics(
       role: .row,
@@ -1803,11 +1932,12 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   /// The height of the rows above the body from what they declare
   /// ([mzPinnedTopExtent]): the header and its bands (a column's
-  /// [MzColumn.headerExtent] too), the filter row with [filterRow], and
-  /// the first [leadingRows] rows. Without the filter row it is where the
-  /// strips' labels, the collapsed body and the resize handles find the
-  /// header's bottom; without the leading rows, where the first row
-  /// starts under the header.
+  /// [MzColumn.headerExtent] too), the filter row with [filterRow], and the
+  /// first [leadingRows] rows.
+  ///
+  /// Without the filter row it is where the strips' labels, the collapsed body
+  /// and the resize handles find the header's bottom; without the leading rows,
+  /// where the first row starts under the header.
   @override
   double topExtent({bool filterRow = true, int leadingRows = 0}) =>
       mzPinnedTopExtent(
@@ -2075,14 +2205,14 @@ class _MzSliverTableState extends State<MzSliverTable>
   }
 }
 
-/// The row the cursor of the table around [context] is on now, found by its
-/// key as the table's keys find it (while that row is gone, the row that
-/// took its place, with [MzTableNavigation.handsFocusOn]); null outside a
-/// table, with no cursor or with its row gone; no dependency. A widget
-/// beside the table that acts on the cursor's row (keys of its own, as a
-/// timeline's) reads it here rather than the cursor's stored
-/// [MzCellPosition.row], which is where the row was when it was set
-/// (`package:mz_table/extension.dart`).
+/// Returns the current delegate row index holding the cursor in the enclosing
+/// table for [context], or `null` outside a table, without a cursor, or if the
+/// targeted row is no longer present.
+///
+/// Resolves keyed rows against the latest delegate state (honoring
+/// [MzTableNavigation.handsFocusOn] when the original row was removed) instead
+/// of returning the stale stored [MzCellPosition.row]. Does not register an
+/// inherited dependency. Exported by `package:mz_table/extension.dart`.
 int? mzTableCursorRowOf(BuildContext context) {
   final table = context.findAncestorStateOfType<_MzSliverTableState>();
   return switch (table?._controller?.cursor.value) {
@@ -2105,24 +2235,40 @@ void mzTableMenuPresence(MzTableViewClient view, {required bool open}) {
   }
 }
 
-/// How a table trades memory for frame time: what it keeps laid out
-/// beyond the screen, and how the list under it mounts rows.
+/// Memory and frame-budget tuning parameters for an [MzTable] or
+/// [MzSliverTable].
 ///
-/// A value, as `ScrollView.cacheExtent` is a plain parameter: the table
-/// passes [pacing] to its `MzSliver` and gives its rows
-/// [columnCacheExtent].
+/// Controls how far beyond the visible horizontal viewport rows keep cells laid
+/// out and widget cells mounted ([columnCacheExtent]), and optionally paces
+/// row mounting across frames during large jumps ([pacing]).
+///
+/// ```dart
+/// const MzTablePerformance(
+///   columnCacheExtent: 300,
+///   pacing: MzMountPacing(mountBudgetIncludesLayout: true),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzSliverTable.performance] and [MzTable.performance], where this
+///    configuration is attached.
+///  * [MzSliverTable.mountOverFrames], which spreads initial first-viewport
+///    row mounting across frames.
 @immutable
 class MzTablePerformance with Diagnosticable {
-  /// The default costs.
+  /// Creates an [MzTablePerformance] configuration.
+  ///
+  /// [columnCacheExtent] defaults to [defaultColumnCacheExtent] (`200`) and
+  /// must be non-negative.
   const MzTablePerformance({
     this.columnCacheExtent = defaultColumnCacheExtent,
     this.pacing,
   }) : textCacheSize = defaultTextCacheSize,
        assert(columnCacheExtent >= 0, 'columnCacheExtent must be >= 0');
 
-  /// The engine's settings as well, measured constants everywhere else:
-  /// for the package's own tests and benches, which pin the text cache's
-  /// size ([textCacheSize]) on any platform.
+  /// Creates an [MzTablePerformance] with an explicit [textCacheSize] for
+  /// internal tests and benchmarks.
   @internal
   const MzTablePerformance.engine({
     this.columnCacheExtent = defaultColumnCacheExtent,
@@ -2131,31 +2277,30 @@ class MzTablePerformance with Diagnosticable {
   }) : assert(columnCacheExtent >= 0, 'columnCacheExtent must be >= 0'),
        assert(textCacheSize >= 0, 'textCacheSize must be >= 0');
 
-  /// The default [columnCacheExtent].
+  /// The default [columnCacheExtent] (`200.0` logical pixels).
   static const double defaultColumnCacheExtent = 200;
 
-  /// How far past the scrolling columns' edges, in pixels, the rows keep
-  /// cells laid out and their widget cells mounted, so a short sideways
-  /// scroll only paints.
+  /// The horizontal pixel distance beyond the visible scrolling column edges
+  /// within which cells remain laid out and widget cells remain mounted.
   ///
-  /// A widget cell is mounted as its column comes within this
-  /// extent and unmounted as it leaves it, as a list's children are.
+  /// Defaults to [defaultColumnCacheExtent] (`200.0`) and must be non-negative.
+  /// Widget cells mount as their column enters this extent and unmount after
+  /// leaving it.
   final double columnCacheExtent;
 
-  /// How the list spreads the mounting of new rows over frames; null (the
-  /// default) mounts every row a frame shows in that frame.
+  /// Optional [MzMountPacing] controlling how newly scrolled rows mount across
+  /// frames during large jumps such as scrollbar drags or distant reveals.
   ///
-  /// An opt-in for jumps (a scrollbar thumb drag, a reveal far away), set
-  /// as `MzMountPacing(mountBudgetIncludesLayout: true)` for tables: a
-  /// table row's build is cheap because its text is laid out in its layout.
+  /// Defaults to `null`, mounting every newly visible row within the same
+  /// frame. For table rows, `MzMountPacing(mountBudgetIncludesLayout: true)`
+  /// accounts for layout-time text shaping.
   final MzMountPacing? pacing;
 
-  /// The default [textCacheSize].
+  /// The default [textCacheSize] (`4096`).
   @internal
   static const int defaultTextCacheSize = 4096;
 
-  /// How many laid-out cell texts the table's text cache keeps
-  /// (`MzTextCache.capacity`).
+  /// The capacity passed to the table's internal [MzTextCache].
   @internal
   final int textCacheSize;
 
@@ -2183,10 +2328,10 @@ class MzTablePerformance with Diagnosticable {
   }
 }
 
-/// Lays out its child at its natural height and caps its own size to
-/// [maxHeight], so a pinned footer/scrollbar slot inside a short
-/// `SliverFillRemaining(hasScrollBody: true)` clips instead of overflowing
-/// while keeping the footer's semantics directly under the table.
+// Lays out its child at its natural height and caps its own size to
+// [maxHeight], so a pinned footer/scrollbar slot inside a short
+// `SliverFillRemaining(hasScrollBody: true)` clips instead of overflowing
+// while keeping the footer's semantics directly under the table.
 class _MzBoundedSlot extends SingleChildRenderObjectWidget {
   const _MzBoundedSlot({required this.maxHeight, required super.child});
 

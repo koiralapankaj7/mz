@@ -53,7 +53,7 @@ final class MzReorderEngine {
 
   MzReorderConfig? _config;
 
-  /// Whether [dispose] has run.
+  // Whether [dispose] has run.
   bool _disposed = false;
 
   /// See [MzSliverState.reorderConfig].
@@ -78,9 +78,11 @@ final class MzReorderEngine {
       ? renderer.reorderPaint ?? MzSliverReorderPaint(renderer)
       : null;
 
-  /// Turns the list's reorder off ([MzReorderConfig.enabled] false, or the
-  /// list going away): ends any drag as configured state, drops the
-  /// pending pickup and the configuration. [attach] turns it on again.
+  /// Turns the list's reorder off ([MzReorderConfig.enabled] false, or the list
+  /// going away): ends any drag as configured state, drops the pending pickup
+  /// and the configuration.
+  ///
+  /// [attach] turns it on again.
   void detach({bool sameData = true}) {
     final hadConfig = _config != null;
     endDragForConfiguration();
@@ -222,8 +224,8 @@ final class MzReorderEngine {
     if (old?.proxyDecorator != value.proxyDecorator) s.proxyDirty = true;
   }
 
-  /// Asks every item of the list to rebuild if the configuration (or
-  /// whether semantics is enabled) changed what it builds.
+  // Asks every item of the list to rebuild if the configuration (or
+  // whether semantics is enabled) changed what it builds.
   void _updateItemWiring() {
     if (!host.mounted) return;
     final renderer = hostRenderer;
@@ -232,9 +234,10 @@ final class MzReorderEngine {
     }
   }
 
-  /// Asks the host list's mounted item at [index], which a data update
-  /// keeps without rebuilding it, to check what it builds from the new
-  /// data (its move actions) and rebuild in this frame if that changed.
+  /// Asks the host list's mounted item at [index], which a data update keeps
+  /// without rebuilding it, to check what it builds from the new data (its move
+  /// actions) and rebuild in this frame if that changed.
+  ///
   /// False when the item is not the host's, to be rebuilt instead.
   ///
   /// Called while the host list updates, above the item.
@@ -245,16 +248,16 @@ final class MzReorderEngine {
     return true;
   }
 
-  /// Whether what the items build differs between [a] and [b].
-  ///
-  /// Apps (and mz_table) build their configuration, with new callbacks,
-  /// every build. The items build the long press wiring from
-  /// [MzReorderConfig.longPressEnabled] alone ([MzReorderConfig.canDrag]
-  /// is asked when a pointer goes down), and the drag source's placeholder
-  /// from [MzReorderConfig.dragSourceMode]; only the move actions depend
-  /// on the callbacks, and only while semantics is enabled. Then the items
-  /// compare what they would build (see
-  /// `MzReorderableItemState.didChangeConfig`) and most rebuild nothing.
+  // Whether what the items build differs between [a] and [b].
+  //
+  // Apps (and mz_table) build their configuration, with new callbacks,
+  // every build. The items build the long press wiring from
+  // [MzReorderConfig.longPressEnabled] alone ([MzReorderConfig.canDrag]
+  // is asked when a pointer goes down), and the drag source's placeholder
+  // from [MzReorderConfig.dragSourceMode]; only the move actions depend
+  // on the callbacks, and only while semantics is enabled. Then the items
+  // compare what they would build (see
+  // `MzReorderableItemState.didChangeConfig`) and most rebuild nothing.
   bool _itemWiringChanged(MzReorderConfig a, MzReorderConfig b) =>
       _resolveLongPressEnabled(a.longPressEnabled) !=
           _resolveLongPressEnabled(b.longPressEnabled) ||
@@ -267,12 +270,12 @@ final class MzReorderEngine {
               a.rangeOf != b.rangeOf ||
               a.headerDragMovesSection != b.headerDragMovesSection));
 
-  /// Resolves [MzReorderConfig.longPressEnabled]: null picks the
-  /// platform's default, on for touch platforms and off for desktop ones.
-  ///
-  /// The platform is [defaultTargetPlatform], as the widgets layer reads
-  /// it: `Theme.of(context).platform` would make every item depend on the
-  /// material theme and rebuild with it.
+  // Resolves [MzReorderConfig.longPressEnabled]: null picks the
+  // platform's default, on for touch platforms and off for desktop ones.
+  //
+  // The platform is [defaultTargetPlatform], as the widgets layer reads
+  // it: `Theme.of(context).platform` would make every item depend on the
+  // material theme and rebuild with it.
   static bool _resolveLongPressEnabled(bool? configValue) =>
       configValue ??
       switch (defaultTargetPlatform) {
@@ -286,12 +289,12 @@ final class MzReorderEngine {
   bool get longPressEnabled =>
       _config != null && _resolveLongPressEnabled(_config!.longPressEnabled);
 
-  /// Refreshes the move actions of the host list's items when semantics is
-  /// turned on: they are not computed while it is off.
-  ///
-  /// Semantics turns on from the platform or from a widget that ensures it
-  /// as it mounts (in a build), so the host list's next layout refreshes
-  /// the items, in a layout callback, in a frame or out of one.
+  // Refreshes the move actions of the host list's items when semantics is
+  // turned on: they are not computed while it is off.
+  //
+  // Semantics turns on from the platform or from a widget that ensures it
+  // as it mounts (in a build), so the host list's next layout refreshes
+  // the items, in a layout callback, in a frame or out of one.
   void _handleSemanticsEnabledChanged() {
     if (_disposed) return;
     if (!SemanticsBinding.instance.semanticsEnabled) {
@@ -302,13 +305,13 @@ final class MzReorderEngine {
     hostRenderer?.refreshItemWiringInLayout();
   }
 
-  /// Whether the host list's next layout refreshes every item
-  /// ([refreshItemWiring]); else only [_itemsToRefresh].
+  // Whether the host list's next layout refreshes every item
+  // ([refreshItemWiring]); else only [_itemsToRefresh].
   bool _refreshAllItems = false;
 
-  /// Items whose drag the list's configuration ended
-  /// ([endDragForConfiguration]): the host list's next layout rebuilds
-  /// them without their placeholder.
+  // Items whose drag the list's configuration ended
+  // ([endDragForConfiguration]): the host list's next layout rebuilds
+  // them without their placeholder.
   final Set<MzReorderableItemState> _itemsToRefresh = {};
 
   /// The list's render object: the first render object below the list's
@@ -334,8 +337,8 @@ final class MzReorderEngine {
     }
   }
 
-  /// Disposes the shared displacement animation, if made. The next drag
-  /// makes it again ([_ensureDisplaceAnim]).
+  // Disposes the shared displacement animation, if made. The next drag
+  // makes it again ([_ensureDisplaceAnim]).
   void _disposeDisplaceAnim() {
     displaceAnim
       ?..removeListener(_onDisplaceTick)
@@ -404,13 +407,13 @@ final class MzReorderEngine {
 
   void _restartDisplacementAnimation() => displaceAnim?.forward(from: 0);
 
-  /// Mounted item states, keyed by item index in sort order.
+  // Mounted item states, keyed by item index in sort order.
   final SplayTreeMap<int, MzReorderableItemState> _items =
       SplayTreeMap<int, MzReorderableItemState>();
 
-  /// Render-level listeners of mounted [MzDragHandle] boxes, notified when
-  /// drag state or pickup predicates change so mouse cursors refresh without
-  /// rebuilding items.
+  // Render-level listeners of mounted [MzDragHandle] boxes, notified when
+  // drag state or pickup predicates change so mouse cursors refresh without
+  // rebuilding items.
   final Set<VoidCallback> _handleListeners = {};
 
   void addHandleListener(VoidCallback listener) =>
@@ -494,10 +497,10 @@ final class MzReorderEngine {
     _reflowCandidatesData = _reflowCandidatesLayout = null;
   }
 
-  /// Shifts the cached positions by how far the list scrolled since they
-  /// were read: the auto-scroller reports its own scrolling, but a scroll
-  /// the drag did not start (a mouse wheel) moves the items too, and
-  /// mounts none when it is short. One comparison when nothing scrolled.
+  // Shifts the cached positions by how far the list scrolled since they
+  // were read: the auto-scroller reports its own scrolling, but a scroll
+  // the drag did not start (a mouse wheel) moves the items too, and
+  // mounts none when it is short. One comparison when nothing scrolled.
   void _followScroll() {
     final (s, sc) = (session, _scrollable);
     if (s == null || sc == null) return;
@@ -527,12 +530,12 @@ final class MzReorderEngine {
   // ---- Pending pickup (between addPointer and onStart) ----
   MultiDragGestureRecognizer? _recognizer;
 
-  /// The untransformed down event [_recognizer] tracks: a handle and the
-  /// item body hear the same one for one press.
+  // The untransformed down event [_recognizer] tracks: a handle and the
+  // item body hear the same one for one press.
   PointerDownEvent? _recognizerDown;
   int? _pendingDragIndex;
 
-  /// The row at [_pendingDragIndex] when the pointer went down.
+  // The row at [_pendingDragIndex] when the pointer went down.
   MzReorderableItemState? _pendingDragItem;
 
   /// See [MzSliverState.isDragging].
@@ -604,8 +607,10 @@ final class MzReorderEngine {
     }
   }
 
-  /// The first draggable item of [renderer]'s data in `[start, end)`, or
-  /// the [last] one; null when none. Stops at the first it finds.
+  /// The first draggable item of [renderer]'s data in `[start, end)`, or the
+  /// [last] one; null when none.
+  ///
+  /// Stops at the first it finds.
   int? draggableIn(
     RenderMzSliver renderer,
     int start,
@@ -677,8 +682,8 @@ final class MzReorderEngine {
     if (inRange && to != header) _moveDirect(cfg, renderer, header, to, count);
   }
 
-  /// Reports the move of the [count] items from [from] to [to] (counted
-  /// with them removed) for [moveItem] and [moveSection], as a drop would.
+  // Reports the move of the [count] items from [from] to [to] (counted
+  // with them removed) for [moveItem] and [moveSection], as a drop would.
   void _moveDirect(
     MzReorderConfig cfg,
     RenderMzSliver? renderer,
@@ -697,8 +702,8 @@ final class MzReorderEngine {
     if (!_disposed) _announcer.announce(MzReorderSemanticEvent.drop, from, to);
   }
 
-  /// The drop of a move without a pointer: the [count] items from [from]
-  /// into the gap [gap] of [renderer]'s list.
+  // The drop of a move without a pointer: the [count] items from [from]
+  // into the gap [gap] of [renderer]'s list.
   static MzReorderDrop _moveDrop(
     RenderMzSliver? renderer,
     int from,
@@ -718,13 +723,14 @@ final class MzReorderEngine {
     );
   }
 
-  /// Whether the configuration lets a keyboard or screen-reader move
-  /// ([moveItem], or with [count] items [moveSection]) take the item at
-  /// [from] to [to]: the item next to the place it lands is inside
-  /// [MzReorderConfig.rangeOf], and [MzReorderConfig.canMoveTo] accepts
-  /// the move, or, without one, [MzReorderConfig.canDropTo] accepts the
-  /// drop it reports. The screen-reader and keyboard moves offer only
-  /// these.
+  /// Returns whether the configuration lets a keyboard or screen-reader move
+  /// ([moveItem], or with [count] items [moveSection]) take the item at [from]
+  /// to [to]: the item next to the place it lands is inside
+  /// [MzReorderConfig.rangeOf], and [MzReorderConfig.canMoveTo] accepts the
+  /// move, or, without one, [MzReorderConfig.canDropTo] accepts the drop it
+  /// reports.
+  ///
+  /// The screen-reader and keyboard moves offer only these.
   bool acceptsMove(
     RenderMzSliver? renderer,
     int from,
@@ -741,10 +747,10 @@ final class MzReorderEngine {
     return acceptsDrop(config, () => _moveDrop(renderer, from, count, gap));
   }
 
-  /// The host renderer: the drag's, or the one the items found.
+  // The host renderer: the drag's, or the one the items found.
   RenderMzSliver? _hostRenderer() => renderer ?? hostRenderer;
 
-  /// The drop of the drag in flight at the gap [insert], or into [into].
+  // The drop of the drag in flight at the gap [insert], or into [into].
   MzReorderDrop _dropOf(MzDragSession session, int insert, {int? into}) =>
       _buildDrop(
         renderer,
@@ -754,8 +760,8 @@ final class MzReorderEngine {
         into: into,
       );
 
-  /// The drop of the items [indices] (picked at [from]) into the gap
-  /// [gap] of [renderer]'s list, or into [into].
+  // The drop of the items [indices] (picked at [from]) into the gap
+  // [gap] of [renderer]'s list, or into [into].
   static MzReorderDrop _buildDrop(
     RenderMzSliver? renderer,
     int from,
@@ -771,15 +777,17 @@ final class MzReorderEngine {
     into: into,
   );
 
-  /// Whether dragging a row of [kind] moves its whole section: a header
+  /// Returns whether dragging a row of [kind] moves its whole section: a header
   /// (pinned or unpinned) with [MzReorderConfig.headerDragMovesSection].
   bool movesSection(MzSliverItemKind kind) =>
       kind.isHeader && (_config?.headerDragMovesSection ?? false);
 
-  /// Where the screen-reader actions move the section headed by [header],
-  /// as [moveSection]'s `to`: before the previous section boundary, after
-  /// the next section, to the first or the last boundary the
-  /// configuration accepts ([acceptsMove]). Null entries have no target.
+  /// Where the screen-reader actions move the section headed by [header], as
+  /// [moveSection]'s `to`: before the previous section boundary, after the next
+  /// section, to the first or the last boundary the configuration accepts
+  /// ([acceptsMove]).
+  ///
+  /// Null entries have no target.
   ({int? up, int? start, int? down, int? end})? sectionMoveTargets(
     RenderMzSliver renderer,
     int header,
@@ -816,10 +824,11 @@ final class MzReorderEngine {
     }
   }
 
-  /// Ends any in-flight drag because the host list's configuration
-  /// changed (see [cancelReorder]): in its update, removal or disposal, or
-  /// as an item past its new data unmounts, or as this controller is
-  /// disposed. Reports and tells nothing.
+  /// Ends any in-flight drag because the host list's configuration changed (see
+  /// [cancelReorder]): in its update, removal or disposal, or as an item past
+  /// its new data unmounts, or as this controller is disposed.
+  ///
+  /// Reports and tells nothing.
   void endDragForConfiguration() {
     if (session == null) return;
     _cleanupDrag(configured: true);
@@ -830,17 +839,20 @@ final class MzReorderEngine {
     return _cachedNaturalTopLeft[index];
   }
 
-  /// For layouts that reflow on reorder (masonry): where each mounted item
-  /// and the dragged one move for the current gap, relative to their
-  /// natural positions. Null for lists and grids.
+  /// For layouts that reflow on reorder (masonry): where each mounted item and
+  /// the dragged one move for the current gap, relative to their natural
+  /// positions.
+  ///
+  /// Null for lists and grids.
   Map<int, Offset>? reflowShifts;
 
   void _updateReflowShifts(MzDragSession session, int insert) {
     reflowShifts = paint?.reflowShifts(session.index, insert, _items.keys);
   }
 
-  /// Vector from [from]'s natural cell to [to]'s natural cell. Used by
-  /// 2-D shift math. `null` when either is unmounted.
+  /// Vector from [from]'s natural cell to [to]'s natural cell.
+  ///
+  /// Used by 2-D shift math. `null` when either is unmounted.
   Offset? twoAxisShiftDelta(int from, int to) =>
       switch ((_naturalTopLeftOf(from), _naturalTopLeftOf(to))) {
         (final a?, final b?) => b - a,
@@ -851,7 +863,7 @@ final class MzReorderEngine {
   Offset mainAxisShift(MzDragSession session, double main) =>
       mzAxisOffset(session.scrollDirection, session.reverse ? -main : main);
 
-  /// Main-axis delta from item `[from, end)` to landing gap [gap].
+  // Main-axis delta from item `[from, end)` to landing gap [gap].
   static double _gapMainDelta(
     MzSliverReorderPaint paint,
     int from,
@@ -875,9 +887,10 @@ final class MzReorderEngine {
     return session.itemMainExtent + spacing;
   }
 
-  /// Where a ghost or original source shows for the gap [gap]: in the
-  /// gap, so it never covers an item displaced into its own place. Zero
-  /// in hidden mode and without displacement.
+  /// Where a ghost or original source shows for the gap [gap]: in the gap, so
+  /// it never covers an item displaced into its own place.
+  ///
+  /// Zero in hidden mode and without displacement.
   Offset sourceShift(MzDragSession session, int gap) {
     final cfg = _config;
     final from = session.index;
@@ -987,7 +1000,7 @@ final class MzReorderEngine {
     _recognizerDown = down;
   }
 
-  /// Disposes the recognizer of the last pickup and forgets the pickup.
+  // Disposes the recognizer of the last pickup and forgets the pickup.
   void _dropPickup() {
     if (_startingDrag) {
       _disposeRecognizerDeferred = _recognizer != null;
@@ -1002,7 +1015,7 @@ final class MzReorderEngine {
   bool _disposeRecognizerDeferred = false;
   MzSliverLayout? _sessionLayout;
 
-  /// Whether the global [position] lies on [item]'s row.
+  // Whether the global [position] lies on [item]'s row.
   static bool _isUnder(MzReorderableItemState item, Offset position) =>
       switch (item.context.findRenderObject()) {
         final RenderBox b when b.attached && b.hasSize =>
@@ -1010,16 +1023,16 @@ final class MzReorderEngine {
         _ => false,
       };
 
-  /// The recognizer's `onStart`: picks up the pending item, as
-  /// `SliverReorderableListState._dragStart` does, in four steps: the
-  /// pressed item still under the pointer ([_pressedItemAt]), the session
-  /// and its scrollable ([_startSession]), the items it moves
-  /// ([_takeDragSet]), and the source, indicator and proxy it paints
-  /// ([_showDrag]).
-  ///
-  /// The recognizer stays with the engine for the whole drag and is
-  /// disposed when the drag ends ([_cleanupDrag]), like
-  /// `SliverReorderableListState`'s.
+  // The recognizer's `onStart`: picks up the pending item, as
+  // `SliverReorderableListState._dragStart` does, in four steps: the
+  // pressed item still under the pointer ([_pressedItemAt]), the session
+  // and its scrollable ([_startSession]), the items it moves
+  // ([_takeDragSet]), and the source, indicator and proxy it paints
+  // ([_showDrag]).
+  //
+  // The recognizer stays with the engine for the whole drag and is
+  // disposed when the drag ends ([_cleanupDrag]), like
+  // `SliverReorderableListState`'s.
   Drag? _onDragStart(Offset position) {
     final item = _pressedItemAt(position);
     // A host that detached while the gesture was pending left no config.
@@ -1053,13 +1066,13 @@ final class MzReorderEngine {
     return session;
   }
 
-  /// The pending pickup's item, when it is still the pressed row and lies
-  /// under [position]; null otherwise. Clears the pending pickup.
-  ///
-  /// The row may have moved since the pointer went down on it (the list
-  /// scrolled, or rows came in above it): only the same row, still under
-  /// the pointer, is picked up. Another row would be moved, or a proxy
-  /// shown far from the pointer.
+  // The pending pickup's item, when it is still the pressed row and lies
+  // under [position]; null otherwise. Clears the pending pickup.
+  //
+  // The row may have moved since the pointer went down on it (the list
+  // scrolled, or rows came in above it): only the same row, still under
+  // the pointer, is picked up. Another row would be moved, or a proxy
+  // shown far from the pointer.
   MzReorderableItemState? _pressedItemAt(Offset position) {
     final (index, pressed) = (_pendingDragIndex, _pendingDragItem);
     _pendingDragIndex = _pendingDragItem = null;
@@ -1069,9 +1082,9 @@ final class MzReorderEngine {
         : null;
   }
 
-  /// Starts the drag of [item] from [position]: the session, the
-  /// scrollable it auto-scrolls and the renderer it drags in, the Escape
-  /// key and the gap at the item's own place.
+  // Starts the drag of [item] from [position]: the session, the
+  // scrollable it auto-scrolls and the renderer it drags in, the Escape
+  // key and the gap at the item's own place.
   MzDragSession _startSession(
     MzReorderConfig config,
     MzReorderableItemState item,
@@ -1114,10 +1127,10 @@ final class MzReorderEngine {
     return s;
   }
 
-  /// Takes the items [session] moves, for this drag only: a header's
-  /// section, [MzReorderConfig.dragSetOf]'s set or the item, the
-  /// [MzReorderConfig.rangeOf] it stays in, and the identities it follows
-  /// them by through a data change ([_onIndexReplaced]).
+  // Takes the items [session] moves, for this drag only: a header's
+  // section, [MzReorderConfig.dragSetOf]'s set or the item, the
+  // [MzReorderConfig.rangeOf] it stays in, and the identities it follows
+  // them by through a data change ([_onIndexReplaced]).
   void _takeDragSet(
     MzReorderConfig config,
     MzDragSession session,
@@ -1153,7 +1166,7 @@ final class MzReorderEngine {
     }
   }
 
-  /// Applies source and companion paint state for [session] from [config].
+  // Applies source and companion paint state for [session] from [config].
   void _applySourcePaint(
     MzReorderConfig config,
     MzDragSession session,
@@ -1177,16 +1190,16 @@ final class MzReorderEngine {
     }
   }
 
-  /// Marks the floating drag proxy overlay to rebuild (must be called outside
-  /// build/layout).
+  // Marks the floating drag proxy overlay to rebuild (must be called outside
+  // build/layout).
   void _rebuildProxyOverlay() {
     _proxyGeneration++;
     proxyPortalHost?.sync(show: session != null && _config != null);
   }
 
-  /// Shows the drag of [item]: how the source and the items it carries
-  /// paint, the drop indicator, every other item at its place, and the
-  /// proxy in the overlay.
+  // Shows the drag of [item]: how the source and the items it carries
+  // paint, the drop indicator, every other item at its place, and the
+  // proxy in the overlay.
   void _showDrag(
     MzReorderConfig config,
     MzDragSession session,
@@ -1206,7 +1219,7 @@ final class MzReorderEngine {
     _notifyHandles();
   }
 
-  /// Escape during a pointer drag returns the dragged item home.
+  // Escape during a pointer drag returns the dragged item home.
   bool _onKeyDuringDrag(KeyEvent event) {
     if (session case final s?
         when !s.returning &&
@@ -1218,8 +1231,8 @@ final class MzReorderEngine {
     return false;
   }
 
-  /// Ends pointer tracking for [session]: no more drag updates, and the
-  /// auto-scroll stops where it is.
+  // Ends pointer tracking for [session]: no more drag updates, and the
+  // auto-scroll stops where it is.
   void _stopFollowingPointer(MzDragSession session) {
     session.returning = true;
     _cancelDropIntoHoverTimer();
@@ -1232,8 +1245,8 @@ final class MzReorderEngine {
     }
   }
 
-  /// Stops the drag's auto-scroll, and returns whether it was running: a
-  /// step of it may still be in flight.
+  // Stops the drag's auto-scroll, and returns whether it was running: a
+  // step of it may still be in flight.
   bool _stopAutoScroll() {
     if (_autoScroller case final scroller?) {
       final stepping = scroller.scrolling;
@@ -1243,10 +1256,10 @@ final class MzReorderEngine {
     return false;
   }
 
-  /// Slides the proxy back to the source while the gap closes, then ends
-  /// the drag as cancelled: [MzReorderConfig.onReorderEnd], and no
-  /// [MzReorderConfig.onReorder]. The rest of
-  /// the pointer gesture is ignored.
+  // Slides the proxy back to the source while the gap closes, then ends
+  // the drag as cancelled: [MzReorderConfig.onReorderEnd], and no
+  // [MzReorderConfig.onReorder]. The rest of
+  // the pointer gesture is ignored.
   void _returnHome(MzDragSession session) {
     _stopFollowingPointer(session);
     _setDropInto(null);
@@ -1258,9 +1271,9 @@ final class MzReorderEngine {
     _slideProxy(session, cancelled: true);
   }
 
-  /// Slides the proxy of [session] to its [MzDragSession.finalDropPosition]
-  /// and then ends the drag with its [MzDragSession.pendingDrop] (none
-  /// when [cancelled]), unless the drag ended meanwhile.
+  // Slides the proxy of [session] to its [MzDragSession.finalDropPosition]
+  // and then ends the drag with its [MzDragSession.pendingDrop] (none
+  // when [cancelled]), unless the drag ended meanwhile.
   void _slideProxy(MzDragSession session, {bool cancelled = false}) {
     session.notifyPosition();
     void onStatus(AnimationStatus status) {
@@ -1280,8 +1293,8 @@ final class MzReorderEngine {
       ..reverse();
   }
 
-  /// Has the announcer tell a screen reader the drop target of the drag
-  /// in flight once it holds still.
+  // Has the announcer tell a screen reader the drop target of the drag
+  // in flight once it holds still.
   void _targetChanged(MzDragSession session) {
     if (_insertIndex case final insert? when _config != null) {
       _config!.onReorderUpdate?.call(
@@ -1298,9 +1311,9 @@ final class MzReorderEngine {
     });
   }
 
-  /// Where a drop now would put the dragged item (the picked one, when the
-  /// drag moves several): the source's own index when it would not move.
-  /// Null while hovering an item to drop into.
+  // Where a drop now would put the dragged item (the picked one, when the
+  // drag moves several): the source's own index when it would not move.
+  // Null while hovering an item to drop into.
   int? _pendingDestination(MzDragSession session) =>
       _insertIndex == null || _intoIndex != null
       ? null
@@ -1426,10 +1439,10 @@ final class MzReorderEngine {
     return end;
   }
 
-  /// Hooked into `EdgeDraggingAutoScroller.onScrollViewScrolled`. The
-  /// proxy's global position is unchanged (pointer held still), but items
-  /// shifted under it. Recompute the gap; reading the geometry cache
-  /// shifts it in place ([_followScroll]).
+  // Hooked into `EdgeDraggingAutoScroller.onScrollViewScrolled`. The
+  // proxy's global position is unchanged (pointer held still), but items
+  // shifted under it. Recompute the gap; reading the geometry cache
+  // shifts it in place ([_followScroll]).
   void _onAutoScrolled() {
     final session = this.session;
     if (session == null || session.returning) return;
@@ -1442,20 +1455,20 @@ final class MzReorderEngine {
     _autoScroller?.startAutoScrollIfNecessary(_dragTargetRect);
   }
 
-  /// How far past the pointer, along the scroll axis, the auto-scroll
-  /// target reaches at least: half a 48 logical-pixel touch target.
+  // How far past the pointer, along the scroll axis, the auto-scroll
+  // target reaches at least: half a 48 logical-pixel touch target.
   static const double _autoScrollPointerReach = 24;
 
-  /// The auto-scroller's drag-target rect. Base = proxy's bounding rect;
-  /// extended on the active side by the active leading/trailing pin
-  /// extents so the trigger fires when the proxy crosses the *unobstructed*
-  /// viewport border, not the bare edge. The extensions shrink so the rect
-  /// never outgrows the viewport, which would make the auto-scroller
-  /// bounce between the edges.
-  ///
-  /// The base also reaches [_autoScrollPointerReach] past the pointer on
-  /// both sides of the scroll axis, so a thin item (a header, an empty
-  /// section) starts scrolling as near the edge as a row does.
+  // The auto-scroller's drag-target rect. Base = proxy's bounding rect;
+  // extended on the active side by the active leading/trailing pin
+  // extents so the trigger fires when the proxy crosses the *unobstructed*
+  // viewport border, not the bare edge. The extensions shrink so the rect
+  // never outgrows the viewport, which would make the auto-scroller
+  // bounce between the edges.
+  //
+  // The base also reaches [_autoScrollPointerReach] past the pointer on
+  // both sides of the scroll axis, so a thin item (a header, an empty
+  // section) starts scrolling as near the edge as a row does.
   Rect get _dragTargetRect {
     final s = session!;
     const reach = _autoScrollPointerReach;
@@ -1489,11 +1502,11 @@ final class MzReorderEngine {
     );
   }
 
-  /// Recomputes [_insertIndex] (and the item to drop into) for the drag's
-  /// pointer, with one hit test for every layout
-  /// ([MzDropGeometry.insertIndex]) over the mounted items where they are
-  /// going ([_dropItems]). Comparing against the *target* geometry — not
-  /// the animating position — is what prevents oscillation mid-shift.
+  // Recomputes [_insertIndex] (and the item to drop into) for the drag's
+  // pointer, with one hit test for every layout
+  // ([MzDropGeometry.insertIndex]) over the mounted items where they are
+  // going ([_dropItems]). Comparing against the *target* geometry — not
+  // the animating position — is what prevents oscillation mid-shift.
   void _updateInsertIndex() {
     final s = session;
     if (s == null) return;
@@ -1562,19 +1575,19 @@ final class MzReorderEngine {
     return items;
   }
 
-  /// The buffer [_dropItems] fills on every pointer move.
+  // The buffer [_dropItems] fills on every pointer move.
   final MzDropItems _dropItemBuffer = MzDropItems();
 
-  /// Per-drag cache of [MzReorderConfig.canDropTo]'s answers for drops
-  /// into the item at an index.
+  // Per-drag cache of [MzReorderConfig.canDropTo]'s answers for drops
+  // into the item at an index.
   final Map<int, bool> _intoAccepted = <int, bool>{};
 
-  /// Per-drag cache of [MzReorderConfig.canDropTo]'s answers for the gap
-  /// at an index, asked as the gap moves there.
+  // Per-drag cache of [MzReorderConfig.canDropTo]'s answers for the gap
+  // at an index, asked as the gap moves there.
   final Map<int, bool> _gapAccepted = <int, bool>{};
 
-  /// Forgets the answers the drag in flight cached: the configuration or
-  /// the rows it asked about changed.
+  // Forgets the answers the drag in flight cached: the configuration or
+  // the rows it asked about changed.
   void _forgetAnswers() {
     _intoAccepted.clear();
     _gapAccepted.clear();
@@ -1591,9 +1604,9 @@ final class MzReorderEngine {
     return ok;
   }
 
-  /// Whether the drag may land in the gap [gap] ([MzReorderConfig.canDropTo],
-  /// asked once per gap per drag). The source's own place (no move, the
-  /// dragged section's own gaps included) is always fine.
+  // Whether the drag may land in the gap [gap] ([MzReorderConfig.canDropTo],
+  // asked once per gap per drag). The source's own place (no move, the
+  // dragged section's own gaps included) is always fine.
   bool _acceptsGap(MzDragSession s, int gap) {
     if (s.staysAt(gap)) return true;
     if (_gapAccepted[gap] case final cached?) return cached;
@@ -1602,10 +1615,10 @@ final class MzReorderEngine {
     return ok;
   }
 
-  /// Item the drag would drop into; null when dropping between items.
+  // Item the drag would drop into; null when dropping between items.
   int? _intoIndex;
 
-  /// Dwell timer for spring-loaded [MzReorderConfig.onDropIntoHover].
+  // Dwell timer for spring-loaded [MzReorderConfig.onDropIntoHover].
   Timer? _dropIntoHoverTimer;
   int? _dropIntoHoverFiredFor;
 
@@ -1648,23 +1661,23 @@ final class MzReorderEngine {
     if (session case final s? when !s.returning) _targetChanged(s);
   }
 
-  /// Where the dragged item previews for each gap tried so far, relative
-  /// to its natural place, so a pointer moving about one tile lays out no
-  /// preview again. Kept while the layout is: cleared with the geometry
-  /// cache (items mounting or unmounting, and measuring) and for new data
-  /// or a new layout.
+  // Where the dragged item previews for each gap tried so far, relative
+  // to its natural place, so a pointer moving about one tile lays out no
+  // preview again. Kept while the layout is: cleared with the geometry
+  // cache (items mounting or unmounting, and measuring) and for new data
+  // or a new layout.
   final Map<int, Offset> _reflowCandidates = <int, Offset>{};
   MzSliverChildDelegate? _reflowCandidatesData;
   MzSliverLayout? _reflowCandidatesLayout;
 
-  /// In a reflowing layout (masonry) the gap before a hovered tile can
-  /// place the dragged tile in another column, because the flow fills the
-  /// shortest column. Of the gaps of the mounted items, the drop targets
-  /// a [SliverReorderableList] looks among, picks the one nearest
-  /// [fallback] whose preview puts the dragged tile under [pointer]
-  /// (tried outward from [fallback], the nearer gap before the later one);
-  /// failing that, the one that puts it nearest the pointer in the
-  /// pointer's column; failing that, [fallback].
+  // In a reflowing layout (masonry) the gap before a hovered tile can
+  // place the dragged tile in another column, because the flow fills the
+  // shortest column. Of the gaps of the mounted items, the drop targets
+  // a [SliverReorderableList] looks among, picks the one nearest
+  // [fallback] whose preview puts the dragged tile under [pointer]
+  // (tried outward from [fallback], the nearer gap before the later one);
+  // failing that, the one that puts it nearest the pointer in the
+  // pointer's column; failing that, [fallback].
   int _reflowInsertUnderPointer(MzDragSession s, Offset pointer, int fallback) {
     final r = renderer;
     final from = s.index;
@@ -1732,14 +1745,14 @@ final class MzReorderEngine {
     return best ?? fallback;
   }
 
-  /// Shared tail of `_updateInsertIndex*`: snapshot every item's current
-  /// visual offset as its new `startOffset`, push the new targets, restart
-  /// the shared animation.
-  ///
-  /// The snapshot pre-pass is load-bearing: `_setTargetOffset` early-
-  /// returns when target is unchanged. In grid mode most displaced cells
-  /// keep the same target across consecutive shifts — without the snapshot
-  /// they'd snap back to zero on every restart.
+  // Shared tail of `_updateInsertIndex*`: snapshot every item's current
+  // visual offset as its new `startOffset`, push the new targets, restart
+  // the shared animation.
+  //
+  // The snapshot pre-pass is load-bearing: `_setTargetOffset` early-
+  // returns when target is unchanged. In grid mode most displaced cells
+  // keep the same target across consecutive shifts — without the snapshot
+  // they'd snap back to zero on every restart.
   void _commitInsertIndex(MzDragSession session, int candidate) {
     final newInsertIndex = _sectionBoundaryGap(session, candidate);
     if (newInsertIndex == null || newInsertIndex == _insertIndex) return;
@@ -1755,8 +1768,8 @@ final class MzReorderEngine {
     }
   }
 
-  /// Animates every mounted item, the source included, to its place for
-  /// the gap [insert].
+  // Animates every mounted item, the source included, to its place for
+  // the gap [insert].
   void _shiftForGap(MzDragSession session, int insert) {
     for (final item in _items.values) {
       item
@@ -1766,11 +1779,11 @@ final class MzReorderEngine {
     _restartDisplacementAnimation();
   }
 
-  /// Whether [session]'s item may land next to the item at [index] of
-  /// [kind] by the list's own rules (the app's are
-  /// [MzReorderConfig.canDropTo]'s, asked per gap): not the source or a
-  /// dragged section's own item, the source's pinned state, and inside the
-  /// drag's [MzReorderConfig.rangeOf]. O(1), so asked per pointer event.
+  // Whether [session]'s item may land next to the item at [index] of
+  // [kind] by the list's own rules (the app's are
+  // [MzReorderConfig.canDropTo]'s, asked per gap): not the source or a
+  // dragged section's own item, the source's pinned state, and inside the
+  // drag's [MzReorderConfig.rangeOf]. O(1), so asked per pointer event.
   bool _landsNext(MzDragSession session, int index, MzSliverItemKind kind) {
     if (index == session.index) return false;
     // A dragged section's own items are not places to drop it.
@@ -1782,15 +1795,15 @@ final class MzReorderEngine {
         withinRange(session.range, index);
   }
 
-  /// Where a dragged header may open its gap. A section a header moves
-  /// lands only at a section boundary: before a header at its depth or
-  /// shallower, before the footer of an enclosing section, or at the end,
-  /// where its screen-reader moves go ([sectionMoveTargets]). A gap
-  /// between a header and its first row would take that section's rows,
-  /// so it moves forward to the next boundary. Null when there is none.
-  ///
-  /// A header dragged alone keeps the same rule unless the app judges the
-  /// place itself ([MzReorderConfig.canDropTo]).
+  // Where a dragged header may open its gap. A section a header moves
+  // lands only at a section boundary: before a header at its depth or
+  // shallower, before the footer of an enclosing section, or at the end,
+  // where its screen-reader moves go ([sectionMoveTargets]). A gap
+  // between a header and its first row would take that section's rows,
+  // so it moves forward to the next boundary. Null when there is none.
+  //
+  // A header dragged alone keeps the same rule unless the app judges the
+  // place itself ([MzReorderConfig.canDropTo]).
   int? _sectionBoundaryGap(MzDragSession session, int insert) {
     final (config, r) = (_config, renderer);
     if (r != null) _ensureRead(r, session.index);
@@ -1808,17 +1821,17 @@ final class MzReorderEngine {
 
   int? _lastSectionIndex;
 
-  /// Points the drop indicator at [currentTarget] (the paint repaints only
-  /// when it moves).
+  // Points the drop indicator at [currentTarget] (the paint repaints only
+  // when it moves).
   void _refreshIndicatorTarget() {
     _refreshDropSection();
     final target = currentTarget;
     paint?.setDropTarget(target?.targetIndex, target?.edge ?? MzDropEdge.after);
   }
 
-  /// Points the renderer's section highlight
-  /// ([MzReorderConfig.sectionDropIndicator]) at the section the drag
-  /// would land in.
+  // Points the renderer's section highlight
+  // ([MzReorderConfig.sectionDropIndicator]) at the section the drag
+  // would land in.
   void _refreshDropSection() {
     final paint = this.paint;
     if (paint == null) return;
@@ -1839,9 +1852,9 @@ final class MzReorderEngine {
     if (identical(this.paint, paint)) paint.setDropSection(target, ind);
   }
 
-  /// Resolves the drop indicator. Consumer-supplied wins; default falls
-  /// back to layout-appropriate, but only when the displacement effect
-  /// is OFF (cells shifting is already the cue when on).
+  // Resolves the drop indicator. Consumer-supplied wins; default falls
+  // back to layout-appropriate, but only when the displacement effect
+  // is OFF (cells shifting is already the cue when on).
   MzDropIndicator? _resolveDropIndicator(MzReorderConfig cfg, bool twoAxis) =>
       cfg.dropIndicator ??
       (cfg.motion.displaceDuringDrag
@@ -1870,15 +1883,15 @@ final class MzReorderEngine {
     _slideProxy(s);
   }
 
-  /// Where item [index] is going: its natural place plus its displacement
-  /// target, so a drop slides to where it ends, not where it is mid-shift.
+  // Where item [index] is going: its natural place plus its displacement
+  // target, so a drop slides to where it ends, not where it is mid-shift.
   Offset? _landingOf(int index) => switch (_naturalTopLeftOf(index)) {
     final natural? => natural + (_items[index]?.targetOffset ?? .zero),
     null => null,
   };
 
-  /// Drop-slide destination. The item that displaced *out of* the spot
-  /// the source will occupy is the natural cell the proxy lands at.
+  // Drop-slide destination. The item that displaced *out of* the spot
+  // the source will occupy is the natural cell the proxy lands at.
   Offset _computeFinalDropPosition(MzDragSession s, int? insert) {
     final from = s.index;
     Offset? unpinned(int i) =>
@@ -1915,27 +1928,27 @@ final class MzReorderEngine {
     return unpinned(dropAt) ?? s.proxyOrigin;
   }
 
-  /// Whether the rows of [session] are gone: the host shows an index its
-  /// rows could not be followed into ([_onIndexReplaced]), so its indices
-  /// would move other rows. Same-count mutations don't reach
-  /// `didUpdateWidget`'s check.
+  // Whether the rows of [session] are gone: the host shows an index its
+  // rows could not be followed into ([_onIndexReplaced]), so its indices
+  // would move other rows. Same-count mutations don't reach
+  // `didUpdateWidget`'s check.
   bool _itemsChangedSince(MzDragSession session) =>
       renderer != null && !identical(renderer!.index, session.shownIndex);
 
-  /// Follows the drag in flight into the index that replaced [previous]
-  /// on its host (B1): the picked row, the rows it moves, the gap and a
-  /// drop sliding home, each found by its identity
-  /// ([RenderMzSliver.indexOfRowFrom]: the edit chain, else the key
-  /// the row built with, which [previousKeyAt] reads by [previous]'s
-  /// indices). Called as the renderer takes the new index, so the drag
-  /// lays out with its rows.
-  ///
-  /// When the picked row, a row it moves or every row next to a sliding
-  /// drop's gap cannot be found, the drag ends: at once as configured
-  /// (no [MzReorderConfig.onReorderEnd]) when the row count changed, its
-  /// indices then naming no row of the new index; else it keeps the old
-  /// index, and the next pointer event or the drop cancels it
-  /// ([_itemsChangedSince]).
+  // Follows the drag in flight into the index that replaced [previous]
+  // on its host (B1): the picked row, the rows it moves, the gap and a
+  // drop sliding home, each found by its identity
+  // ([RenderMzSliver.indexOfRowFrom]: the edit chain, else the key
+  // the row built with, which [previousKeyAt] reads by [previous]'s
+  // indices). Called as the renderer takes the new index, so the drag
+  // lays out with its rows.
+  //
+  // When the picked row, a row it moves or every row next to a sliding
+  // drop's gap cannot be found, the drag ends: at once as configured
+  // (no [MzReorderConfig.onReorderEnd]) when the row count changed, its
+  // indices then naming no row of the new index; else it keeps the old
+  // index, and the next pointer event or the drop cancels it
+  // ([_itemsChangedSince]).
   void _onIndexReplaced(
     MzSliverIndex? previous,
     Key? Function(int) previousKeyAt,
@@ -1953,10 +1966,10 @@ final class MzReorderEngine {
     if (previous?.itemCount != index.itemCount) endDragForConfiguration();
   }
 
-  /// Moves [session] from [previous] to [index], with [row] the row of
-  /// [previous] at an index found in [index]: the picked row, its drag set
-  /// ([_followDragSet]), the gap and a sliding drop ([_followGap]). False,
-  /// changing nothing, when one of them is gone.
+  // Moves [session] from [previous] to [index], with [row] the row of
+  // [previous] at an index found in [index]: the picked row, its drag set
+  // ([_followDragSet]), the gap and a sliding drop ([_followGap]). False,
+  // changing nothing, when one of them is gone.
   bool _followRows(
     MzDragSession s,
     RenderMzSliver r,
@@ -2088,8 +2101,8 @@ final class MzReorderEngine {
     return gap <= picked ? byAfter() ?? byBefore() : byBefore() ?? byAfter();
   }
 
-  /// Ends the drag and reports [drop] (null: nothing moved); [cancelled]
-  /// a drag that Escape sent home.
+  // Ends the drag and reports [drop] (null: nothing moved); [cancelled]
+  // a drag that Escape sent home.
   void _completeDrop(int from, MzReorderDrop? drop, {bool cancelled = false}) {
     // The data may have changed during the drop slide.
     final stale = session != null && _itemsChangedSince(session!);
@@ -2111,22 +2124,22 @@ final class MzReorderEngine {
     );
   }
 
-  /// Brings [scrollable] back in range once a drag lets go of it: an
-  /// auto-scroll step that rows went away under (collapsed or removed
-  /// during the drag) stops overscrolled once it moves on, as a
-  /// [ScrollPosition.animateTo] does, and an idle position would stay
-  /// there, the list showing nothing until the user scrolls. [stepping]
-  /// tells whether the drag's auto-scroll was running. Without it, a
-  /// position that is scrolling is left alone: another finger's scroll or
-  /// a ballistic return, which ends in range by itself.
-  ///
-  /// A drag the list's configuration ends ([configured]) ends in a build or
-  /// as the tree finalizes, where no scroll may start. An idle position
-  /// goes back in range by itself there, with the layout that gives the
-  /// list its new extent ([ScrollActivity.applyNewDimensions] goes
-  /// ballistic), but the step in flight ([DrivenScrollActivity]) ignores
-  /// new dimensions: the position goes back as that step ends, in the
-  /// animation tick that ends it, whenever it ends.
+  // Brings [scrollable] back in range once a drag lets go of it: an
+  // auto-scroll step that rows went away under (collapsed or removed
+  // during the drag) stops overscrolled once it moves on, as a
+  // [ScrollPosition.animateTo] does, and an idle position would stay
+  // there, the list showing nothing until the user scrolls. [stepping]
+  // tells whether the drag's auto-scroll was running. Without it, a
+  // position that is scrolling is left alone: another finger's scroll or
+  // a ballistic return, which ends in range by itself.
+  //
+  // A drag the list's configuration ends ([configured]) ends in a build or
+  // as the tree finalizes, where no scroll may start. An idle position
+  // goes back in range by itself there, with the layout that gives the
+  // list its new extent ([ScrollActivity.applyNewDimensions] goes
+  // ballistic), but the step in flight ([DrivenScrollActivity]) ignores
+  // new dimensions: the position goes back as that step ends, in the
+  // animation tick that ends it, whenever it ends.
   static void _settleScroll(
     ScrollableState scrollable, {
     required bool stepping,
@@ -2156,15 +2169,15 @@ final class MzReorderEngine {
     scrolling.addListener(stepEnded);
   }
 
-  /// The gesture of [session] was cancelled.
+  /// Handles cancellation of [session]'s drag gesture.
   void onSessionCancel(MzDragSession session) {
     if (!session.disposed && identical(this.session, session)) {
       cancelReorder();
     }
   }
 
-  /// Ends the drag in flight. [configured]: the host list's configuration
-  /// ended it ([endDragForConfiguration]); nothing is told.
+  // Ends the drag in flight. [configured]: the host list's configuration
+  // ended it ([endDragForConfiguration]); nothing is told.
   void _cleanupDrag({bool configured = false}) {
     _announcer.dragEnded();
     final (s, r, p) = (session!, renderer, paint);
@@ -2218,6 +2231,7 @@ final class MzReorderEngine {
 
   /// Ends the engine with its list: the list was disposed, or lost its
   /// [MzSliver.reorder] (its rows mount again without reorder wrappers).
+  ///
   /// Ends any drag as configured state and tells nothing.
   void dispose() {
     _disposed = true;
@@ -2227,11 +2241,11 @@ final class MzReorderEngine {
   }
 }
 
-/// The row of the previous index at [i] (with [key] when the caller holds
-/// it) in the index that replaced it; null when it is gone.
+// The row of the previous index at [i] (with [key] when the caller holds
+// it) in the index that replaced it; null when it is gone.
 typedef _MzRowIn = int? Function(int i, [Key? key]);
 
-/// Whether [config] lets the item at [index] be picked up: inside a
+/// Returns whether [config] lets the item at [index] be picked up: inside a
 /// [MzReorderConfig.rangeOf] of two items or more, and accepted by
 /// [MzReorderConfig.canDrag] (by default, unpinned items and headers can be
 /// picked up while pinned footers cannot).
@@ -2245,14 +2259,14 @@ bool canPickUp(MzReorderConfig config, int index, {MzSliverItemKind? kind}) =>
       },
     };
 
-/// Whether the item at [index] lies inside [range], a
+/// Returns whether the item at [index] lies inside [range], a
 /// [MzReorderConfig.rangeOf] answer (null: the whole list).
 @internal
 bool withinRange((int, int)? range, int index) =>
     range == null || (index >= range.$1 && index < range.$2);
 
-/// Whether [config]'s [MzReorderConfig.canDropTo] accepts the drop [drop]
-/// makes (built only when asked).
+/// Returns whether [config]'s [MzReorderConfig.canDropTo] accepts the drop
+/// [drop] makes (built only when asked).
 @internal
 bool acceptsDrop(MzReorderConfig? config, MzReorderDrop Function() drop) =>
     config?.canDropTo?.call(drop()) ?? true;
@@ -2274,9 +2288,9 @@ void reportReorderEnd(
   );
 }
 
-/// Announces reorder pickup, debounced move targets, drops and cancels via
-/// [MzReorderConfig.semanticAnnouncementBuilder]. Silent without assistive
-/// technology or without a builder.
+// Announces reorder pickup, debounced move targets, drops and cancels via
+// [MzReorderConfig.semanticAnnouncementBuilder]. Silent without assistive
+// technology or without a builder.
 final class _ReorderAnnouncer {
   _ReorderAnnouncer(this._engine);
 

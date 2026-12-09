@@ -12,7 +12,8 @@ import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
-/// Whether two [MzTableHorizontalOffsets] hold the exact same offset objects.
+/// Returns whether two [MzTableHorizontalOffsets] hold the exact same offset
+/// objects.
 @internal
 bool mzSameOffsets(MzTableHorizontalOffsets a, MzTableHorizontalOffsets b) =>
     identical(a.body, b.body) &&
@@ -78,11 +79,13 @@ TextStyle mzStripLabelStyle(BuildContext context) {
   );
 }
 
-/// The labels of the minimized columns' strips (R17.1), turned on their
-/// side at the top of each strip, as the 1.x table's strips showed them: the
-/// strip's fill over the header (and its bands), where the label starts
-/// over the header strip's restore marker. One box in the table's overlay
-/// layer (`MzTableNode.overlay`) that only paints.
+/// The labels of the minimized columns' strips (R17.1), turned on their side at
+/// the top of each strip, as the 1.x table's strips showed them: the strip's
+/// fill over the header (and its bands), where the label starts over the header
+/// strip's restore marker.
+///
+/// One box in the table's overlay layer (`MzTableNode.overlay`) that only
+/// paints.
 ///
 /// Follows `RenderEditable` painting its offset: it listens to the
 /// table's horizontal offsets and the drag preview
@@ -92,7 +95,8 @@ TextStyle mzStripLabelStyle(BuildContext context) {
 /// semantics (the header's strip is the screen reader's button).
 @internal
 class MzStripLabels extends LeafRenderObjectWidget {
-  /// The strips' labels of [plan], over a header [top] high.
+  /// Creates an [MzStripLabels] representing the strips' labels of [plan], over
+  /// a header [top] high.
   const MzStripLabels({
     required this.plan,
     required this.horizontal,
@@ -156,7 +160,7 @@ class MzStripLabels extends LeafRenderObjectWidget {
 @internal
 class RenderMzStripLabels extends RenderBox
     with RelayoutWhenSystemFontsChangeMixin {
-  /// Paints [_w]'s strip labels.
+  /// Creates a [RenderMzStripLabels] that paints [_w]'s strip labels.
   RenderMzStripLabels(this._w, this._textDirection, this._textScaler);
 
   MzStripLabels _w;
@@ -238,9 +242,9 @@ class RenderMzStripLabels extends RenderBox
       (label, start, end),
   ];
 
-  /// The strips that show, as (label, span start, span end, shown start,
-  /// shown end) in logical x: the whole strip, and the part of it that
-  /// shows.
+  // The strips that show, as (label, span start, span end, shown start,
+  // shown end) in logical x: the whole strip, and the part of it that
+  // shows.
   List<(String, double, double, double, double)> _strips(double width) {
     final plan = _w.plan;
     final h = _w.horizontal;
@@ -450,7 +454,7 @@ Widget? mzCollapsedBody(
 /// (its floor set, no wider than a strip).
 @internal
 class MzCollapsedBody extends SingleChildRenderObjectWidget {
-  /// The collapsed body of [plan].
+  /// Creates an [MzCollapsedBody] representing the collapsed body of [plan].
   const MzCollapsedBody({required this.plan, super.child, super.key});
 
   /// The table's columns.
@@ -477,7 +481,8 @@ class MzCollapsedBody extends SingleChildRenderObjectWidget {
 /// The render object of [MzCollapsedBody].
 @internal
 class RenderMzCollapsedBody extends RenderShiftedBox {
-  /// Lays its child over the body of [plan] while it is collapsed.
+  /// Creates a [RenderMzCollapsedBody] that lays out its child over the body
+  /// of [plan] while it is collapsed.
   RenderMzCollapsedBody({required this._plan, required this._textDirection})
     : super(null);
 

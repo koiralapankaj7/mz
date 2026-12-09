@@ -1,85 +1,124 @@
+/// @docImport 'package:flutter/widgets.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column_resizing.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
 
-/// Width contract for a single cell.
+/// Width specification for a single table column.
 ///
-/// The forms:
+/// The available width strategies are:
 ///
-///   * [MzColumnWidth.fixed]     — explicit pixel width. O(1) layout.
-///   * [MzColumnWidth.flex]      — proportional share of the body space left
-///                               after the other widths, clamped to its
-///                               bounds.
-///   * [MzColumnWidth.fraction]  — explicit fraction of the body region's
-///                               width. Resolved alongside flex.
-///   * [MzColumnWidth.resizable] — a width the user can drag, `initial`
-///                               pixels within its bounds.
-///   * [MzColumnWidth.fit]       — as wide as the widest of the sampled
-///                               rows' content, measured by the table.
-///   * [MzColumnWidth.span]      — the sum of several fixed widths
-///                               (header groupings).
+///  * [MzColumnWidth.fixed], which assigns an explicit logical-pixel width in
+///    O(1) layout time.
+///  * [MzColumnWidth.flex], which distributes remaining body space
+///    proportionally within optional bounds.
+///  * [MzColumnWidth.fraction], which allocates an explicit fraction of the
+///    body region (or of the full viewport for pinned columns).
+///  * [MzColumnWidth.resizable], which starts at an explicit pixel width and
+///    allows interactive resizing within optional bounds.
+///  * [MzColumnWidth.fit], which derives its width from the column header and
+///    sampled row content.
+///  * [MzColumnWidth.span], which sums multiple fixed or resizable widths for
+///    multi-column header spans.
 ///
-/// The width is the app's: a column keeps the spec it is given, and the
-/// table solves pixels from it at each layout ([MzColumnPlan]), as a
-/// `Table` solves its `TableColumnWidth`s. A resize the user makes is
-/// reported (`MzColumnResizing.onResize`); the app passes the new width
-/// back, often with `MzColumnResizeEnd.applyTo`.
+/// Column widths are owned by the application. Each [MzColumn] holds its
+/// specification, and [MzColumnPlan] resolves concrete pixel widths on each
+/// layout pass, similar to how [Table] resolves [TableColumnWidth]. When a user
+/// resizes a column, the table reports the new widths through
+/// [MzColumnResizing.onResize]; the application keeps them by passing updated
+/// columns (for example with [MzColumnResizeEnd.applyTo]).
 ///
-/// **Pinned cells.** An [MzColumnPlan] resolves every form for pinned
-/// columns too: a pinned flex column shares the space left after every
-/// fixed width, and a pinned fraction is a fraction of the whole viewport.
+/// An [MzColumnPlan] resolves every width form for pinned columns as well: a
+/// pinned flex column shares the space remaining after all fixed widths, and a
+/// pinned fraction column takes a fraction of the full viewport width.
 ///
-/// The set of forms is closed ([MzColumnWidth] is `sealed`): the resolvers
-/// switch over it exhaustively.
+/// Because [MzColumnWidth] is `sealed`, layout resolvers switch over all
+/// subtypes exhaustively.
+///
+/// ```dart
+/// const columns = <MzColumn>[
+///   MzColumn(id: 'id', title: 'ID', width: MzColumnWidth.fixed(64)),
+///   MzColumn(
+///     id: 'name',
+///     title: 'Name',
+///     width: MzColumnWidth.flex(flex: 2, minExtent: 120),
+///   ),
+///   MzColumn(
+///     id: 'amount',
+///     title: 'Amount',
+///     width: MzColumnWidth.resizable(140, minExtent: 80, maxExtent: 320),
+///   ),
+/// ];
+/// ```
+///
+/// See also:
+///
+///  * [MzColumn.width], which associates a width specification with a column.
+///  * [MzColumnPlan], which resolves width specifications into pixel widths.
+///  * [MzColumnResizing], which handles interactive column resizing.
 @immutable
 sealed class MzColumnWidth {
+  /// Creates an [MzColumnWidth] for const subclasses.
   const MzColumnWidth();
 
-  /// A cell of explicit pixel width [pixels].
+  /// Creates an [MzFixedColumnWidth] with an explicit width of [pixels].
+  ///
+  /// The [pixels] argument must be finite and non-negative.
   const factory MzColumnWidth.fixed(double pixels) = MzFixedColumnWidth;
 
-  /// A cell that takes [flex] units of remaining body space, clamped
-  /// to `[minExtent, maxExtent]`.
+  /// Creates an [MzFlexColumnWidth] that takes [flex] proportional units of
+  /// remaining body space, clamped to `[minExtent, maxExtent]`.
+  ///
+  /// Defaults to `flex: 1`, `minExtent: 0`, and `maxExtent: double.infinity`.
   const factory MzColumnWidth.flex({
     num flex,
     double minExtent,
     double maxExtent,
   }) = MzFlexColumnWidth;
 
-  /// A cell that takes [fraction] (0.0..1.0) of the body region's
-  /// width, like Flutter's `FractionColumnWidth`.
+  /// Creates an [MzFractionColumnWidth] that occupies [fraction] of the body
+  /// region width, similar to [FractionColumnWidth].
   ///
-  /// Resolved at layout time relative to the *body region* (viewport width
-  /// minus pinned widths), the same space flex shares. Use for explicit
-  /// percentage allocations (for example 0.2 / 0.3 / 0.5 across three
-  /// columns).
+  /// Resolved at layout time relative to the body region (viewport width minus
+  /// leading and trailing pinned widths) for unpinned columns, or relative to
+  /// the full viewport width for pinned columns. The [fraction] argument must
+  /// lie within `[0.0, 1.0]`.
   const factory MzColumnWidth.fraction(double fraction) = MzFractionColumnWidth;
 
-  /// A user-resizable column [initial] pixels wide, kept between
-  /// [minExtent] and [maxExtent].
+  /// Creates an [MzResizableColumnWidth] starting at [initial] logical pixels
+  /// and clamped between [minExtent] and [maxExtent].
   ///
-  /// The width is the app's: a resize drag shows a preview and reports the
-  /// new width (`MzColumnResizing.onResize`); the column keeps [initial]
-  /// until the app passes a new one (`MzColumnResizeEnd.applyTo` makes it).
+  /// Defaults to `minExtent: 0` and `maxExtent: double.infinity`. While a user
+  /// drags the column's resize handle, the table previews the new width and
+  /// reports it through [MzColumnResizing.onResize]; the column keeps [initial]
+  /// until the application supplies updated columns (such as via
+  /// [MzColumnResizeEnd.applyTo]).
   const factory MzColumnWidth.resizable(
     double initial, {
     double minExtent,
     double maxExtent,
   }) = MzResizableColumnWidth;
 
-  /// A cell as wide as its content: the widest of its title, the cells
-  /// of the sampled data rows (the rows the delegate names in
-  /// `MzTableDelegate.fitRows`, else the first [sampleSize]; an estimate,
-  /// measured again with the pass over the whole list) and the cells of
-  /// the data rows on screen, measured again on every build, plus
-  /// [padding], kept between [minExtent] and [maxExtent]. [initial] is the
-  /// width outside a table, which has no rows to measure.
+  /// Creates an [MzFitColumnWidth] sized to the widest measured content in the
+  /// column, clamped to `[minExtent, maxExtent]`.
   ///
-  /// The table measures it from the rows' data, never from their widgets
-  /// (a column of widget cells measures by its `MzColumn.measure` hook,
-  /// else by its text), and solves it like a [MzColumnWidth.flex] width:
-  /// it is derived, not state, and follows the rows as they change. The
-  /// user can still resize it; the resize reports a
-  /// [MzColumnWidth.resizable] width (`MzColumnResizeEnd.applyTo`).
+  /// The table measures the header title, the sampled data rows (those returned
+  /// by [MzTableDelegate.fitRows], or the first [sampleSize] data rows when
+  /// none are specified), and the currently visible data rows on each build,
+  /// then adds [padding]. When resolved outside a table (without rows to
+  /// measure), [initial] is used as the fallback width.
+  ///
+  /// Measurement reads row data rather than mounting cell widgets; columns
+  /// rendered with [MzColumn.cellBuilder] or [MzColumn.paint] can supply
+  /// [MzColumn.measure] for custom width measurement. A fit column can still be
+  /// resized interactively, after which [MzColumnResizeEnd.applyTo] converts it
+  /// to an [MzColumnWidth.resizable] with the same bounds.
+  ///
+  /// Defaults to `initial: 80`, `sampleSize: 100`, `padding: 0`,
+  /// `minExtent: 0`, and `maxExtent: double.infinity`.
   const factory MzColumnWidth.fit({
     double initial,
     int sampleSize,
@@ -88,25 +127,29 @@ sealed class MzColumnWidth {
     double maxExtent,
   }) = MzFitColumnWidth;
 
-  /// A cell that spans multiple columns. Total width = sum of the
-  /// [parts] (which must each be [MzColumnWidth.fixed] — no nesting, no
-  /// flex). Use for grouped
-  /// header cells where one header label sits above multiple data
-  /// columns.
+  /// Creates an [MzSpanColumnWidth] whose resolved width is the sum of [parts].
+  ///
+  /// Each element of [parts] must be an [MzFixedColumnWidth] or an
+  /// [MzResizableColumnWidth]. Intended for grouped header cells that span
+  /// multiple fixed or resizable leaf columns.
   const factory MzColumnWidth.span(List<MzColumnWidth> parts) =
       MzSpanColumnWidth;
 }
 
-/// Explicit pixel-width cell ([MzColumnWidth.fixed]).
+/// A column width specification with an explicit pixel extent.
+///
+/// Created via [MzColumnWidth.fixed] or [MzFixedColumnWidth.new].
 final class MzFixedColumnWidth extends MzColumnWidth {
-  /// Creates a fixed-width cell of [pixels].
+  /// Creates an [MzFixedColumnWidth] with the given [pixels] extent.
+  ///
+  /// The [pixels] argument must be finite and greater than or equal to `0`.
   const MzFixedColumnWidth(this.pixels)
     : assert(
         pixels >= 0 && pixels < double.infinity,
         'MzFixedColumnWidth: pixels must be finite and >= 0',
       );
 
-  /// The cell's main-axis width in logical pixels.
+  /// The column's width in logical pixels.
   final double pixels;
 
   @override
@@ -121,10 +164,17 @@ final class MzFixedColumnWidth extends MzColumnWidth {
   String toString() => 'MzColumnWidth.fixed($pixels)';
 }
 
-/// [MzColumnWidth.resizable]: [initial] pixels wide, clamped to its bounds,
-/// until the app passes another width.
+/// A column width specification that supports interactive resizing within
+/// bounds.
+///
+/// Created via [MzColumnWidth.resizable] or [MzResizableColumnWidth.new].
+/// Resolves to [clampedInitial] until the application provides updated widths
+/// in response to [MzColumnResizing.onResize].
 final class MzResizableColumnWidth extends MzColumnWidth {
-  /// Creates a resizable width starting at [initial].
+  /// Creates an [MzResizableColumnWidth] starting at [initial] logical pixels.
+  ///
+  /// The [initial] and [minExtent] arguments must be finite and non-negative,
+  /// and [maxExtent] must be greater than or equal to [minExtent].
   const MzResizableColumnWidth(
     this.initial, {
     this.minExtent = 0,
@@ -142,16 +192,21 @@ final class MzResizableColumnWidth extends MzColumnWidth {
          'MzColumnWidth.resizable: maxExtent must be >= minExtent.',
        );
 
-  /// The starting width in logical pixels.
+  /// The target width in logical pixels before clamping to
+  /// `[minExtent, maxExtent]`.
   final double initial;
 
-  /// The smallest width.
+  /// The minimum width in logical pixels.
+  ///
+  /// Defaults to `0`.
   final double minExtent;
 
-  /// The largest width.
+  /// The maximum width in logical pixels.
+  ///
+  /// Defaults to `double.infinity`.
   final double maxExtent;
 
-  /// [initial] clamped to `[minExtent, maxExtent]`.
+  /// The [initial] width clamped to `[minExtent, maxExtent]`.
   double get clampedInitial => initial.clamp(minExtent, maxExtent);
 
   Object get _fields => (MzResizableColumnWidth, initial, minExtent, maxExtent);
@@ -169,11 +224,18 @@ final class MzResizableColumnWidth extends MzColumnWidth {
       'maxExtent: $maxExtent)';
 }
 
-/// Flex-distributed cell ([MzColumnWidth.flex]). Resolved per layout from
-/// the body width.
+/// A column width specification that distributes remaining space
+/// proportionally.
+///
+/// Created via [MzColumnWidth.flex] or [MzFlexColumnWidth.new]. Resolved on
+/// each layout pass from the available space in the column's region.
 final class MzFlexColumnWidth extends MzColumnWidth {
-  /// Creates a flex cell that occupies [flex] proportional units of
-  /// the body region, clamped to `[minExtent, maxExtent]`.
+  /// Creates an [MzFlexColumnWidth] with proportional weight [flex], clamped to
+  /// `[minExtent, maxExtent]`.
+  ///
+  /// The [flex] argument must be positive and finite, [minExtent] must be
+  /// finite and non-negative, and [maxExtent] must be greater than or equal to
+  /// [minExtent].
   const MzFlexColumnWidth({
     this.flex = 1,
     this.minExtent = 0,
@@ -191,13 +253,19 @@ final class MzFlexColumnWidth extends MzColumnWidth {
          'MzFlexColumnWidth: maxExtent must be >= minExtent',
        );
 
-  /// Proportional weight relative to other flex cells.
+  /// The proportional weight relative to other flex columns in the same pool.
+  ///
+  /// Defaults to `1`.
   final num flex;
 
-  /// Minimum pixel width after flex resolution.
+  /// The minimum width in logical pixels after flex resolution.
+  ///
+  /// Defaults to `0`.
   final double minExtent;
 
-  /// Maximum pixel width after flex resolution. May be `double.infinity`.
+  /// The maximum width in logical pixels after flex resolution.
+  ///
+  /// Defaults to `double.infinity`.
   final double maxExtent;
 
   Object get _fields => (MzFlexColumnWidth, flex, minExtent, maxExtent);
@@ -215,9 +283,16 @@ final class MzFlexColumnWidth extends MzColumnWidth {
       'maxExtent: $maxExtent)';
 }
 
-/// A width that fits the content ([MzColumnWidth.fit]).
+/// A column width specification derived from measured header and cell content.
+///
+/// Created via [MzColumnWidth.fit] or [MzFitColumnWidth.new].
 final class MzFitColumnWidth extends MzColumnWidth {
-  /// Creates a fit width.
+  /// Creates an [MzFitColumnWidth] with optional fallback, sampling, padding,
+  /// and clamping bounds.
+  ///
+  /// The [initial], [padding], and [minExtent] arguments must be finite and
+  /// non-negative, [sampleSize] must be greater than `0`, and [maxExtent] must
+  /// be greater than or equal to [minExtent].
   const MzFitColumnWidth({
     this.initial = 80,
     this.sampleSize = 100,
@@ -242,24 +317,36 @@ final class MzFitColumnWidth extends MzColumnWidth {
          'MzColumnWidth.fit: maxExtent must be >= minExtent.',
        );
 
-  /// The width before (and outside) a table measures the column.
+  /// The fallback width in logical pixels used when no table measurer is
+  /// provided.
+  ///
+  /// Defaults to `80`.
   final double initial;
 
-  /// How many data rows a table measures when its delegate names none
-  /// (`MzTableDelegate.fitRows`).
+  /// The maximum number of initial data rows sampled when
+  /// [MzTableDelegate.fitRows] returns `null`.
+  ///
+  /// Defaults to `100`.
   final int sampleSize;
 
-  /// Pixels added to the widest measured width.
+  /// Extra horizontal logical pixels added to the widest measured content
+  /// width.
+  ///
+  /// Defaults to `0`.
   final double padding;
 
-  /// The smallest width.
+  /// The minimum width in logical pixels after measurement.
+  ///
+  /// Defaults to `0`.
   final double minExtent;
 
-  /// The largest width.
+  /// The maximum width in logical pixels after measurement.
+  ///
+  /// Defaults to `double.infinity`.
   final double maxExtent;
 
-  /// [width] (a measured content width, or [initial]) with [padding],
-  /// clamped to `[minExtent, maxExtent]`.
+  /// Adds [padding] to [width] and clamps the result to
+  /// `[minExtent, maxExtent]`.
   double clamp(double width) => (width + padding).clamp(minExtent, maxExtent);
 
   Object get _fields =>
@@ -279,22 +366,26 @@ final class MzFitColumnWidth extends MzColumnWidth {
       'padding: $padding)';
 }
 
-/// Cell that spans multiple columns ([MzColumnWidth.span]). Width = sum of
-/// [parts].
+/// A column width specification equal to the sum of multiple constituent
+/// widths.
 ///
-/// Use for grouped header cells: a "Q1" header above three month
-/// columns spans their three fixed widths.
+/// Created via [MzColumnWidth.span] or [MzSpanColumnWidth.new]. Intended for
+/// grouped header cells that span multiple fixed or resizable columns.
 final class MzSpanColumnWidth extends MzColumnWidth {
-  /// Creates a span over [parts].
+  /// Creates an [MzSpanColumnWidth] spanning [parts].
   const MzSpanColumnWidth(this.parts);
 
-  /// The constituent widths. Each must be [MzFixedColumnWidth] or
-  /// [MzResizableColumnWidth] (its [MzResizableColumnWidth.initial]).
+  /// The constituent column widths whose resolved extents are summed.
+  ///
+  /// Each entry must be an [MzFixedColumnWidth] or an [MzResizableColumnWidth]
+  /// (whose [MzResizableColumnWidth.clampedInitial] is used).
   final List<MzColumnWidth> parts;
 
-  /// Sum of resolved widths. Nested spans, flex, and intrinsic widths
-  /// are not supported inside a span — asserted in debug; treated as
-  /// zero contribution in release.
+  /// Returns the sum of the resolved pixel widths of [parts].
+  ///
+  /// Nested spans, flex, fraction, and fit widths are not supported inside a
+  /// span; encountering one triggers an assertion error in debug mode and
+  /// contributes `0.0` in release mode.
   double resolve() {
     var sum = 0.0;
     for (final p in parts) {
@@ -325,21 +416,23 @@ final class MzSpanColumnWidth extends MzColumnWidth {
   String toString() => 'MzColumnWidth.span(${parts.length} parts)';
 }
 
-/// Cell width as a fraction of the body region (viewport width minus
-/// leading + trailing pinned widths) ([MzColumnWidth.fraction]).
+/// A column width specification defined as a fraction of its region width.
 ///
-/// Resolved alongside flex during layout — both consume body region
-/// space.
+/// Created via [MzColumnWidth.fraction] or [MzFractionColumnWidth.new]. For
+/// body columns, resolved as `fraction * bodyRegionWidth` (viewport width minus
+/// leading and trailing pinned widths) alongside flex columns. For pinned
+/// columns, resolved as `fraction * viewportWidth`.
 final class MzFractionColumnWidth extends MzColumnWidth {
-  /// Creates a fraction-width cell. [fraction] is a value in
-  /// `[0.0, 1.0]`; the resolved width is `fraction * bodyRegionWidth`.
+  /// Creates an [MzFractionColumnWidth] with the given [fraction].
+  ///
+  /// The [fraction] argument must lie within `[0.0, 1.0]`.
   const MzFractionColumnWidth(this.fraction)
     : assert(
         fraction >= 0 && fraction <= 1,
         'MzColumnWidth.fraction: fraction must be within [0, 1]',
       );
 
-  /// The fraction of the body region this cell occupies (0.0..1.0).
+  /// The fraction of the region width this column occupies, in `[0.0, 1.0]`.
   final double fraction;
 
   @override

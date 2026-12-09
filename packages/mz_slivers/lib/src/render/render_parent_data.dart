@@ -28,7 +28,7 @@ MzSliverParentData pdOf(RenderObject child) =>
 /// paint.
 ///
 /// Mixed with [KeepAliveParentDataMixin] so [AutomaticKeepAlive]-driven
-/// keep-alive requests are honoured — see Phase 1's drop diff in
+/// keep-alive requests are honored — see Phase 1's drop diff in
 /// [RenderMzSliver.performLayout].
 @internal
 class MzSliverParentData extends ParentData with KeepAliveParentDataMixin {
@@ -56,19 +56,22 @@ class MzSliverParentData extends ParentData with KeepAliveParentDataMixin {
   /// later frame under mount pacing (`staleRelayoutBudget`).
   bool layoutDeferred = false;
 
-  /// `true` when the child is currently in an active pin chain.
+  /// Whether the child is currently in an active pin chain.
   ///
   /// Read by [RenderMzSliver.paint] (pinned-pass culling) and by
   /// [RenderMzSliver.showOnScreen] (already-visible early-return).
   bool isPinned = false;
 
-  /// `true` when this pinned child sits away from its natural position,
-  /// held at the viewport edge. Meaningful only while [isPinned].
+  /// Whether this pinned child sits away from its natural position, held at
+  /// the viewport edge.
+  ///
+  /// Meaningful only while [isPinned] is `true`.
   bool pinnedAwayFromNatural = false;
 
-  /// A pinned child held away from its natural position. One that pins at
-  /// its natural position (the first header at the list start) still
-  /// scrolls with the content and moves like any other item.
+  /// Whether this pinned child is held away from its natural position.
+  ///
+  /// A child pinned at its natural position (such as the first header at the
+  /// start of the list) still scrolls with the content.
   bool get isHeldByPin => isPinned && pinnedAwayFromNatural;
 
   /// Reorder displacement applied at paint time.
@@ -88,13 +91,13 @@ class MzSliverParentData extends ParentData with KeepAliveParentDataMixin {
   /// [displacementDy] as painted; see [paintedDisplacementDx].
   double get paintedDisplacementDy => isHeldByPin ? 0 : displacementDy;
 
-  /// Lazy per-item `OffsetLayer` for reorder displacement.
-  ///
-  /// Allocated on first install (paint sees a non-zero displacement) so
-  /// reorder-off / never-displaced items cost zero memory. The layer's
-  /// own `offset` field is mutated directly on subsequent updates — that
-  /// triggers `markNeedsAddToScene` without re-running the sliver's
-  /// `paint`. Same trick `Transform.translate` uses.
+  // Lazy per-item `OffsetLayer` for reorder displacement.
+  //
+  // Allocated on first install (paint sees a non-zero displacement) so
+  // reorder-off / never-displaced items cost zero memory. The layer's
+  // own `offset` field is mutated directly on subsequent updates — that
+  // triggers `markNeedsAddToScene` without re-running the sliver's
+  // `paint`. Same trick `Transform.translate` uses.
   LayerHandle<OffsetLayer>? _displaceLayerHandle;
 
   /// Returns the lazy layer handle, allocating it on first access.
@@ -133,9 +136,10 @@ class MzSliverParentData extends ParentData with KeepAliveParentDataMixin {
   LayerHandle<OpacityLayer> get ghostLayer =>
       _ghostLayerHandle ??= LayerHandle<OpacityLayer>();
 
-  /// Whether the child is in the list's keep-alive bucket: kept alive
-  /// outside the cache area, it is not laid out, painted, hit-tested or
-  /// exposed to semantics, as in `RenderSliverMultiBoxAdaptor`'s bucket.
+  /// Whether the child is in the list's keep-alive bucket: kept alive outside
+  /// the cache area, it is not laid out, painted, hit-tested or exposed to
+  /// semantics, as in `RenderSliverMultiBoxAdaptor`'s bucket.
+  ///
   /// Set by [RenderMzSliver] only.
   @override
   bool keptAlive = false;

@@ -1,48 +1,55 @@
 part of '../../scheduling.dart';
 
-/// Which ends of two tasks a dependency ties together.
+/// Which endpoints of two tasks a [ScheduleLink] constrains.
 enum DependencyType {
-  /// The second starts after the first finishes.
+  /// The dependent task starts after the predecessor finishes.
   finishToStart,
 
-  /// The second starts after the first starts.
+  /// The dependent task starts after the predecessor starts.
   startToStart,
 
-  /// The second finishes after the first finishes.
+  /// The dependent task finishes after the predecessor finishes.
   finishToFinish,
 
-  /// The second finishes after the first starts.
+  /// The dependent task finishes after the predecessor starts.
   startToFinish,
 }
 
-/// A task with dates (both days included), optionally under a [parent].
+/// A task in a [Schedule] with optional inclusive dates and an optional
+/// [parent].
 @immutable
 class ScheduleTask<K> {
-  /// Creates a task. Tasks without dates take part only as parents.
+  /// Creates a [ScheduleTask].
+  ///
+  /// Both [start] and [end] must be provided together or both omitted. Tasks
+  /// without dates participate only as parents for [Schedule.rollUp].
   const ScheduleTask({required this.key, this.start, this.end, this.parent})
     : assert((start == null) == (end == null), 'give both dates or neither');
 
-  /// The task's key.
+  /// The unique key identifying this task.
   final K key;
 
-  /// The first day.
+  /// The inclusive first day of the task, or `null` if undated.
   final DateTime? start;
 
-  /// The last day (included).
+  /// The inclusive last day of the task, or `null` if undated.
   final DateTime? end;
 
-  /// The key of the task this one belongs to.
+  /// The key of the parent task, or `null` for a root task.
   final K? parent;
 
-  /// Whether the task has dates.
+  /// Whether this task has both [start] and [end] dates.
   bool get isDated => start != null;
 }
 
-/// A dependency of [to] on [from].
+/// A dependency constraint from [from] to [to] in a [Schedule].
 @immutable
 class ScheduleLink<K> {
-  /// Creates a dependency; [lag] days must pass between the tied ends
-  /// (negative overlaps them).
+  /// Creates a [ScheduleLink] constraining [to] relative to [from].
+  ///
+  /// [type] defaults to [DependencyType.finishToStart]. [lag] specifies the
+  /// number of days required between the tied endpoints (a negative value
+  /// allows overlap) and defaults to `0`.
   const ScheduleLink({
     required this.from,
     required this.to,
@@ -50,16 +57,16 @@ class ScheduleLink<K> {
     this.lag = 0,
   });
 
-  /// The key of the task that comes first.
+  /// The key of the predecessor task.
   final K from;
 
-  /// The key of the task that waits.
+  /// The key of the dependent task.
   final K to;
 
-  /// Which ends are tied.
+  /// Which endpoints of [from] and [to] are constrained.
   final DependencyType type;
 
-  /// Days between the tied ends.
+  /// The number of lag days between the tied endpoints (negative for lead).
   final int lag;
 
   @override
@@ -78,15 +85,41 @@ class ScheduleLink<K> {
   String toString() => 'ScheduleLink($from -> $to, ${type.name}, lag $lag)';
 }
 
-/// New dates of a task.
+/// A start-and-end date pair computed for a [ScheduleTask].
 typedef ScheduleDates = ({DateTime start, DateTime end});
 
-/// The dependencies between the tasks and what they mean for the dates.
+/// A dependency graph of [ScheduleTask]s for conflict detection, auto-leveling,
+/// critical-path analysis, and parent date roll-up.
 ///
-/// Links to unknown or undated tasks are ignored, and so are links in a
-/// cycle (see [cycles]) when ordering tasks.
+/// Links referencing unknown or undated tasks are ignored. Links forming a
+/// cycle (see [cycles]) are excluded when ordering tasks.
+///
+/// ```dart
+/// final schedule = Schedule<String>(
+///   tasks: [
+///     ScheduleTask(
+///       key: 'design',
+///       start: DateTime.utc(2026, 1, 1),
+///       end: DateTime.utc(2026, 1, 5),
+///     ),
+///     ScheduleTask(
+///       key: 'build',
+///       start: DateTime.utc(2026, 1, 3),
+///       end: DateTime.utc(2026, 1, 8),
+///     ),
+///   ],
+///   links: const [ScheduleLink(from: 'design', to: 'build')],
+/// );
+/// final moved = schedule.resolve();
+/// ```
+///
+/// See also:
+///
+/// * [ScheduleTask], which describes an individual task's dates and parent.
+/// * [ScheduleLink], which defines a dependency between two tasks.
+/// * [DependencyType], which specifies how two task endpoints are linked.
 class Schedule<K> {
-  /// Creates a schedule.
+  /// Creates a [Schedule] from [tasks] and optional [links].
   Schedule({
     required Iterable<ScheduleTask<K>> tasks,
     Iterable<ScheduleLink<K>> links = const [],
@@ -95,10 +128,10 @@ class Schedule<K> {
 
   final Map<K, ScheduleTask<K>> _tasks;
 
-  /// The dependencies.
+  /// The unmodifiable list of task dependencies.
   final List<ScheduleLink<K>> links;
 
-  /// The task with [key].
+  /// Returns the task with [key], or `null` if no such task exists.
   ScheduleTask<K>? operator [](K key) => _tasks[key];
 
   static int _day(DateTime date) =>
@@ -107,7 +140,7 @@ class Schedule<K> {
 
   static DateTime _date(int day) => DateTime.utc(1970, 1, 1 + day);
 
-  /// The links between two dated tasks.
+  // The links between two dated tasks.
   late final List<ScheduleLink<K>> _dated = [
     for (final link in links)
       if (link.from != link.to &&
@@ -116,8 +149,8 @@ class Schedule<K> {
         link,
   ];
 
-  /// Whether [link] holds for the tasks' dates ([starts] and [ends] by
-  /// key override them).
+  // Whether link holds for the tasks' dates (starts and ends by key override
+  // them).
   bool _holds(ScheduleLink<K> link, Map<K, int> starts, Map<K, int> ends) {
     final a = (starts[link.from]!, ends[link.from]!);
     final b = (starts[link.to]!, ends[link.to]!);
@@ -141,7 +174,7 @@ class Schedule<K> {
     return (starts: starts, ends: ends);
   }
 
-  /// The links the current dates break.
+  /// Returns the set of dated links broken by the current task dates.
   Set<ScheduleLink<K>> conflicts() {
     final (:starts, :ends) = _days();
     return {
@@ -150,8 +183,8 @@ class Schedule<K> {
     };
   }
 
-  /// Dated tasks in dependency order (each after the tasks it waits for);
-  /// tasks in a cycle come last, in no particular order.
+  // Dated tasks in dependency order (each after the tasks it waits for);
+  // tasks in a cycle come last, in no particular order.
   List<K> _order() {
     final waiting = <K, int>{};
     final next = <K, List<ScheduleLink<K>>>{};
@@ -178,8 +211,10 @@ class Schedule<K> {
     return order;
   }
 
-  /// Groups of tasks whose dependencies go round in a circle (each group
-  /// a cycle's tasks), which no dates can satisfy.
+  /// Returns groups of task keys whose dependencies form a cycle.
+  ///
+  /// Each set in the returned list is a strongly connected component of dated
+  /// tasks that no finite dates can satisfy.
   List<Set<K>> cycles() {
     final ordered = _order().toSet();
     final left = [
@@ -243,9 +278,11 @@ class Schedule<K> {
     return groups;
   }
 
-  /// New dates that make every dependency hold: tasks move later (never
-  /// earlier) and keep their length; only moved tasks are returned.
-  /// Tasks in [pinned] never move (their broken links stay broken).
+  /// Computes updated dates that satisfy every non-cyclic dependency.
+  ///
+  /// Tasks shift later (never earlier) while preserving their duration; only
+  /// moved tasks are included in the returned map. Tasks in [pinned] are not
+  /// moved, leaving any links broken by their fixed dates unresolved.
   Map<K, ScheduleDates> resolve({Set<K> pinned = const {}}) {
     final (:starts, :ends) = _days();
     final into = <K, List<ScheduleLink<K>>>{};
@@ -279,9 +316,11 @@ class Schedule<K> {
     };
   }
 
-  /// The tasks and links that set the end date of the whole plan: any
-  /// later and the plan ends later. Each dated task's slack is how many
-  /// days it could slip before that happens ([slack]).
+  /// Returns the tasks and links that determine the end date of the plan.
+  ///
+  /// Any delay to a critical task or link pushes back the overall end date.
+  /// See [slack] for the number of days each dated task can slip before
+  /// delaying the plan.
   ({Set<K> tasks, Set<ScheduleLink<K>> links}) criticalPath() {
     final latest = _latestEnds();
     final (:starts, :ends) = _days();
@@ -300,7 +339,8 @@ class Schedule<K> {
     return (tasks: tasks, links: critical);
   }
 
-  /// Days each dated task could slip before the plan ends later.
+  /// Returns the number of days each dated task can slip without delaying the
+  /// plan's end date.
   Map<K, int> slack() {
     final latest = _latestEnds();
     final ends = _days().ends;
@@ -324,7 +364,7 @@ class Schedule<K> {
     };
   }
 
-  /// The latest each dated task may end without moving the plan's end.
+  // The latest each dated task may end without moving the plan's end.
   Map<K, int> _latestEnds() {
     final (:starts, :ends) = _days();
     if (ends.isEmpty) return {};
@@ -347,9 +387,11 @@ class Schedule<K> {
     return latest;
   }
 
-  /// Dates of the tasks that have children: from the first child start
-  /// to the last child end, counting the children's children. A parent
-  /// with its own dates is included only when [overrideDated].
+  /// Computes rolled-up date spans for parent tasks from their descendants.
+  ///
+  /// Each parent spans from the earliest descendant start to the latest
+  /// descendant end recursively. A parent that already has its own dates is
+  /// included only when [overrideDated] is `true`.
   Map<K, ScheduleDates> rollUp({bool overrideDated = false}) {
     final children = <K, List<K>>{};
     for (final task in _tasks.values) {

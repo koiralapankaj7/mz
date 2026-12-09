@@ -19,41 +19,39 @@ import 'package:mz_slivers/src/reorder/reorderable_item.dart';
 // Drag-pickup handles — public widgets used inside an item's subtree.
 // ============================================================================
 
-/// Drag-pickup handle (immediate, or long-press via [MzDragHandle.longPress]).
+/// Drag-pickup handle for items inside a reorderable [MzSliver].
 ///
-/// The default constructor picks up on the first slop-crossing pointer
-/// movement — use for explicit handles (a leading drag-grip icon, a corner
-/// badge, etc.). [MzDragHandle.longPress] waits for the platform long-press
-/// timeout (like Flutter's `ReorderableDelayedDragStartListener`), letting the
-/// rest of the item stay scrollable or tappable. Place it in the content of an
-/// item of a reorderable [MzSliver]; it finds the item it picks up from there.
+/// The default constructor starts a drag on the first pointer movement past
+/// touch slop, suitable for explicit grip icons or badges.
+/// [MzDragHandle.longPress] waits for the platform long-press timeout
+/// (matching [ReorderableDelayedDragStartListener]), keeping the item
+/// scrollable and tappable. When placed anywhere inside an item's subtree, the
+/// handle automatically locates its enclosing item and host sliver.
 ///
-/// Inert when reorder is currently disabled on the host list: pointers
-/// just pass through.
+/// Inert when reordering is disabled on the enclosing [MzSliver], passing all
+/// pointer events through untouched.
 ///
-/// {@tool snippet}
 /// ```dart
 /// MzSliver.builder(
 ///   itemCount: people.length,
 ///   itemBuilder: (context, index) => Row(
 ///     key: ValueKey(people[index].id),
 ///     children: [
-///       const MzDragHandle(child: Icon(Icons.drag_handle)),
+///       const MzDragHandle(child: SizedBox(width: 24, height: 24)),
 ///       Expanded(child: Text(people[index].name)),
 ///     ],
 ///   ),
 ///   reorder: MzReorderConfig(onReorder: onReorder),
 /// )
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-///  * [MzOverlayDragHandle], which lays a handle over a row's start edge.
-///  * [ReorderableDragStartListener], Flutter's equivalent.
-///  * [ReorderableDelayedDragStartListener], Flutter's long-press equivalent.
+///  * [MzOverlayDragHandle], which overlays a handle on a row's leading edge.
+///  * [ReorderableDragStartListener], Flutter's immediate drag handle.
+///  * [ReorderableDelayedDragStartListener], Flutter's long-press drag handle.
 class MzDragHandle extends StatefulWidget {
-  /// Creates an immediate drag handle around [child].
+  /// Creates an immediate [MzDragHandle] wrapping [child].
   const MzDragHandle({
     super.key,
     required this.child,
@@ -62,11 +60,12 @@ class MzDragHandle extends StatefulWidget {
     this.supportedDevices,
   }) : longPress = false;
 
-  /// Creates a long-press drag handle around [child]: picks up after the
-  /// platform long-press timeout (`DelayedMultiDragGestureRecognizer`), like
-  /// Flutter's [ReorderableDelayedDragStartListener].
+  /// Creates a long-press [MzDragHandle] wrapping [child].
   ///
-  /// When [cursor] is null, leaves the cursor unchanged.
+  /// Initiates a drag after the platform long-press timeout via
+  /// [DelayedMultiDragGestureRecognizer], matching
+  /// [ReorderableDelayedDragStartListener]. When [cursor] is `null`, the mouse
+  /// cursor remains unchanged.
   const MzDragHandle.longPress({
     super.key,
     required this.child,
@@ -75,32 +74,35 @@ class MzDragHandle extends StatefulWidget {
     this.supportedDevices,
   }) : longPress = true;
 
-  /// The widget rendered as the handle.
+  /// Widget rendered as the drag handle.
   final Widget child;
 
-  /// The mouse cursor over the handle; null defaults to
-  /// [SystemMouseCursors.grab] for immediate handles (and
-  /// [SystemMouseCursors.grabbing] while actively dragging), or leaves the
-  /// cursor unchanged for non-draggable items and idle
-  /// [MzDragHandle.longPress] handles.
+  /// Mouse cursor displayed while hovering over the handle.
+  ///
+  /// When `null` (the default), immediate handles use
+  /// [SystemMouseCursors.grab] (and [SystemMouseCursors.grabbing] while
+  /// actively dragging), while non-draggable items and idle
+  /// [MzDragHandle.longPress] handles leave the cursor unchanged.
   final MouseCursor? cursor;
 
-  /// Whether the handle picks the item up, as in
-  /// [ReorderableDragStartListener.enabled]. The handle keeps its widgets
-  /// either way (inert while false), so turning it on or off keeps
-  /// [child]'s state.
+  /// Whether this handle initiates drags, matching
+  /// [ReorderableDragStartListener.enabled].
+  ///
+  /// Toggling this flag preserves [child]'s state because the widget tree
+  /// structure stays unchanged. Defaults to `true`.
   final bool enabled;
 
-  /// Whether pickup waits for the platform long-press timeout
-  /// ([MzDragHandle.longPress]).
+  /// Whether pickup waits for the platform long-press timeout (true for
+  /// [MzDragHandle.longPress]).
   final bool longPress;
 
-  /// The kinds of pointer the handle picks up with, as in
-  /// [GestureRecognizer.supportedDevices]; every kind when null.
+  /// Pointer device kinds accepted by this handle, matching
+  /// [GestureRecognizer.supportedDevices].
   ///
-  /// A handle that covers a whole row can leave touch out, so that a swipe
-  /// scrolls (and a long press picks up, with
-  /// [MzReorderConfig.longPressEnabled]) while a mouse drags at once.
+  /// Defaults to `null`, accepting every pointer device kind. Excluding
+  /// [PointerDeviceKind.touch] allows touch swipes to scroll (while long press
+  /// picks up via [MzReorderConfig.longPressEnabled]) and mouse drags to start
+  /// immediately.
   final Set<PointerDeviceKind>? supportedDevices;
 
   @override
@@ -125,14 +127,21 @@ class MzDragHandle extends StatefulWidget {
   }
 }
 
-/// [child] with an immediate drag handle laid over its start edge:
-/// [handle] spans [child]'s height, [start] logical pixels from its
-/// leading edge (a [Stack] with a [PositionedDirectional] [MzDragHandle]).
-/// Use it to add a grip to rows built without one.
+/// A widget that overlays an immediate [MzDragHandle] along the leading edge
+/// of [child].
+///
+/// Composes a [Stack] with a [PositionedDirectional] [MzDragHandle] spanning
+/// [child]'s height at [start] logical pixels from its leading edge, suitable
+/// for adding a drag grip to rows built without one.
+///
+/// See also:
+///
+///  * [MzDragHandle], the underlying drag handle widget.
 class MzOverlayDragHandle extends StatelessWidget {
-  /// Lays [handle] over [child]'s start edge.
+  /// Creates an [MzOverlayDragHandle] placing [handle] over [child]'s leading
+  /// edge.
   ///
-  /// The [start] distance must not be negative.
+  /// [start] must be finite and non-negative.
   const MzOverlayDragHandle({
     super.key,
     required this.child,
@@ -145,20 +154,23 @@ class MzOverlayDragHandle extends StatelessWidget {
          'start must be finite and not negative',
        );
 
-  /// The row the handle is laid over.
+  /// Row widget beneath the overlaid drag handle.
   final Widget child;
 
-  /// The widget rendered as the handle.
+  /// Widget rendered as the overlaid drag handle.
   final Widget handle;
 
-  /// Distance of the handle from [child]'s leading edge.
+  /// Distance in logical pixels from [child]'s leading edge to the handle.
+  ///
+  /// Defaults to `0.0`.
   final double start;
 
-  /// See [MzDragHandle.cursor].
+  /// Mouse cursor displayed over the handle; see [MzDragHandle.cursor].
   final MouseCursor? cursor;
 
-  /// Whether the handle picks the item up. When false, the handle is still
-  /// laid over [child] but does nothing; see [MzDragHandle.enabled].
+  /// Whether the overlaid handle initiates drags; see [MzDragHandle.enabled].
+  ///
+  /// Defaults to `true`.
   final bool enabled;
 
   @override
@@ -186,23 +198,17 @@ class MzOverlayDragHandle extends StatelessWidget {
   }
 }
 
-/// The pickup area of a drag handle: one render object that starts a drag
-/// of the item around it on a pointer down and shows the handle's cursor,
-/// while the item's list has a reorder that is on. The same
-/// widgets whether or not it picks up (disabled, outside a reorderable
-/// item, reorder off), so the handle's child keeps its state when reorder
-/// turns on or off; inert, it is a pass-through box with no mouse
-/// annotation.
+// Pickup area of a drag handle: one render object that starts a drag of the
+// enclosing item on pointer down and shows the handle's cursor while reorder
+// is enabled.
 class _MzHandleState extends State<MzDragHandle> {
-  /// The item the handle picks up; null when it picks up nothing.
+  // The item the handle picks up; null when it picks up nothing.
   MzReorderableItemState? _item;
 
-  /// The list's engine while its reorder is on, which the handle depends
-  /// on through the list's [MzReorderScope]: turning reorder on or off
-  /// rebuilds the handle, not the item's content.
+  // The list's engine while its reorder is on.
   MzReorderEngine? _engine;
 
-  /// Whether this handle is mounted inside a floating drag proxy.
+  // Whether this handle is mounted inside a floating drag proxy.
   bool _inProxy = false;
 
   void _follow() {
@@ -306,8 +312,8 @@ class _MzHandleBox extends SingleChildRenderObjectWidget {
   ) => renderObject._update(this);
 }
 
-/// A [Listener] and a [MouseRegion] in one box: a mouse annotation only
-/// while it has an active cursor, and opaque to hits only while it listens.
+// A [Listener] and a [MouseRegion] in one box: a mouse annotation only
+// while it has an active cursor, and opaque to hits only while it listens.
 class _RenderMzHandleBox extends RenderProxyBoxWithHitTestBehavior
     implements MouseTrackerAnnotation {
   _RenderMzHandleBox() : super(behavior: HitTestBehavior.deferToChild);

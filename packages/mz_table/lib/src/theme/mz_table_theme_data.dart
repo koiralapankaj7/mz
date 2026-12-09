@@ -1,3 +1,22 @@
+/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:mz_table/src/cells/mz_cell_geometry.dart';
+/// @docImport 'package:mz_table/src/cells/mz_cell_marks.dart';
+/// @docImport 'package:mz_table/src/editing/mz_cell_editors.dart';
+/// @docImport 'package:mz_table/src/editing/mz_table_editing.dart';
+/// @docImport 'package:mz_table/src/filtering/mz_table_filtering.dart';
+/// @docImport 'package:mz_table/src/grouping/mz_table_group_panel.dart';
+/// @docImport 'package:mz_table/src/grouping/mz_table_grouping.dart';
+/// @docImport 'package:mz_table/src/material/mz_material_table_slots.dart';
+/// @docImport 'package:mz_table/src/navigation/mz_table_navigation.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_tree.dart';
+/// @docImport 'package:mz_table/src/selection/mz_table_selection.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/theme/mz_animated_table_theme.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_tokens.dart';
+library;
+
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -39,30 +58,47 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart'
 // precedence, then the theme, then defaults derived from the design tokens
 // ([MzTableTokens]).
 
-/// Styling defaults for `MzTable` and `MzSliverTable`: rows, cells,
-/// header, pins, toggles, the fill handle, and the column drag and resize
-/// looks.
+/// Visual configuration and styling defaults for [MzTable] and
+/// [MzSliverTable].
 ///
-/// Resolution, most specific first: the widget's own parameter (for
-/// example `MzTable.style`), the nearest [MzTableTheme], then
-/// [MzTableThemeData.fromTokens] of the tokens in scope (the nearest
-/// [MzTableTheme]'s [tokens], else the ambient [MzTableTokens], see
-/// [MzTableTokens.of]), whose neutral fallback has no brand colours. See
-/// [MzTableTheme.of].
+/// Controls surface appearance, row and band heights, row and cell
+/// decorations, grid [border] lines, header cells, expand/collapse toggles,
+/// selection checkboxes, swipe actions, cell editors, pinned regions, and
+/// scrollbars.
 ///
-/// A Material app can keep it in `ThemeData.extensions` instead, as an
-/// `MzTableThemeExtension` (`package:mz_table/material.dart`), which
-/// `MzMaterialTableTheme` provides to the tables below it and which
-/// animates between light and dark themes ([lerp]).
+/// Resolution follows most-specific-first precedence:
+///
+///  1. Per-table widget parameters (such as [MzTable.style]).
+///  2. The nearest enclosing [MzTableTheme].
+///  3. Defaults derived by [MzTableThemeData.fromTokens] from the active
+///     [MzTableTokens] (either the nearest [MzTableTheme]'s [tokens], or the
+///     ambient fallback from [MzTableTokens.of]).
+///
+/// Material applications can alternatively store this data in
+/// [ThemeData.extensions] via [MzTableThemeExtension], which
+/// [MzMaterialTableTheme] bridges into [MzTableTheme] and animates across
+/// light and dark themes via [lerp].
+///
+/// ```dart
+/// const tableTheme = MzTableThemeData(
+///   dataRowHeight: 40,
+///   border: MzTableBorder.horizontal(BorderSide(color: Color(0xFFD5D8DC))),
+///   stripeDecoration: MzRowDecoration(color: Color(0xFFF8F9FA)),
+/// );
+/// ```
 ///
 /// See also:
 ///
-///  * [MzTableTheme], which provides this data to a subtree, and
-///    [MzTableTheme.merge], which adds to the data already in scope.
+///  * [MzTableTheme], which applies this data to a widget subtree.
+///  * [MzAnimatedTableTheme], which smoothly animates transitions between
+///    [MzTableThemeData] instances.
 ///  * [MzTableTokens], the design tokens carried in [tokens].
 @immutable
 class MzTableThemeData with Diagnosticable {
-  /// Creates table theme data.
+  /// Creates an [MzTableThemeData] with optional visual overrides.
+  ///
+  /// Null fields fall back to token-derived defaults when resolved through
+  /// [MzTableTheme.of].
   const MzTableThemeData({
     this.tokens,
     this.color,
@@ -91,13 +127,17 @@ class MzTableThemeData with Diagnosticable {
     this.scrollbars,
   });
 
-  /// Defaults derived from design [tokens]: selected, focused and hovered
-  /// rows, selection, dirty and error marks, fill handle, drop indicator,
-  /// resize and reorder feedback, shadows and toggle colours from
-  /// [MzTableTokens.colors]; row heights from
-  /// [MzTableTokens.density] ([withDensity]; standard keeps the table's
-  /// default heights). Icons stay null so the tokens'
-  /// [MzTableIcons] (and its builder) apply.
+  /// Creates an [MzTableThemeData] whose defaults are derived from [tokens].
+  ///
+  /// Populates row and cell state fills, contrast-adjusted 3:1 focus and
+  /// selection rings, dirty/error/warning/info colors, fill-handle and flash
+  /// styling, group panel styling, toggle and tree guide colors, selection
+  /// checkbox styling, and pin shadows from [MzTableTokens.colors] and
+  /// [MzTableTokens.motion], while leaving icon overrides unset so
+  /// [MzTableIcons] from [tokens] applies. Non-standard
+  /// [MzTableTokens.density] values also apply density-specific heights via
+  /// [withDensity]; [MzTableDensity.standard] leaves explicit row heights
+  /// unset so [defaultRowHeight] applies.
   factory MzTableThemeData.fromTokens(MzTableTokens tokens) {
     final colors = tokens.colors;
     final focusRing = _mzFocusRing(colors);
@@ -178,160 +218,196 @@ class MzTableThemeData with Diagnosticable {
     };
   }
 
-  /// Data row height when neither the table nor the theme sets one.
+  /// The default data row height (`48.0` logical pixels) used when neither the
+  /// table nor the theme specifies [dataRowHeight].
   static const double defaultRowHeight = 48;
 
-  /// Design tokens carried by this theme (colours, typography, spacing,
-  /// density, radii, motion and icons).
+  /// The design tokens carried by this theme (colors, typography, spacing,
+  /// density, radii, motion, and icons).
   ///
-  /// [MzTableTheme.of] derives default table styling from [tokens] when set,
-  /// otherwise from the ambient Material, Cupertino or neutral fallback
-  /// [MzTableTokens]; [MzTableTokens.of] reads it directly from the nearest
-  /// [MzTableTheme].
+  /// [MzTableTheme.of] derives base styling from [tokens] when non-null, or
+  /// falls back to the ambient [MzTableTokens] otherwise. [MzTableTokens.of]
+  /// reads this field from the nearest enclosing [MzTableTheme].
   final MzTableTokens? tokens;
 
-  /// Table surface color.
+  /// The background fill color of the table surface, or `null` for a
+  /// transparent surface.
   final Color? color;
 
-  /// Table surface shape (for example rounded corners with a border).
+  /// The outer shape border of the table surface (for example, a
+  /// [RoundedRectangleBorder] with a border side), or `null` for no outer
+  /// shape.
   final ShapeBorder? shape;
 
-  /// Shadow depth of the table surface.
+  /// The shadow elevation depth of the table surface in logical pixels.
+  ///
+  /// Positive finite values cast a drop shadow tinted with [shadowColor].
+  /// Defaults to `null` (no elevation shadow).
   final double? elevation;
 
-  /// Shadow color of the table surface.
+  /// The color of the elevation shadow cast when [elevation] is positive.
+  ///
+  /// Derived from [MzTableColors.shadow] at 20% opacity by
+  /// [MzTableThemeData.fromTokens].
   final Color? shadowColor;
 
-  /// The height of data rows (their least height when they size to their
-  /// content), as Flutter's `DataTable.dataRowHeight`; null uses
-  /// [defaultRowHeight]. [rowHeight] reads it. The data rows' looks are
-  /// [rowDecoration], [rowTextStyle] and [cellStyle].
+  /// The height of data rows in logical pixels (or their minimum height when
+  /// rows size to their content), analogous to [DataTable.dataRowMinHeight].
+  ///
+  /// Defaults to `null`, in which case [rowHeight] returns [defaultRowHeight]
+  /// (`48.0`).
   final double? dataRowHeight;
 
-  /// Leaf header row.
+  /// The height, decoration, text style, and default cell style for the leaf
+  /// header row.
   final MzTableRowThemeData? headerTheme;
 
-  /// Footer row.
+  /// The height, decoration, text style, and default cell style for the footer
+  /// row.
   final MzTableRowThemeData? footerTheme;
 
-  /// Column-group bands; height and decoration default to [headerTheme].
+  /// The height, decoration, text style, and default cell style for
+  /// column-group header bands.
+  ///
+  /// Unset height and decoration fall back to [headerTheme].
   final MzTableRowThemeData? bandTheme;
 
-  /// Group header rows (`MzTableGroup`); height defaults to the
-  /// row height.
+  /// The height, decoration, text style, and default cell style for group
+  /// header rows ([MzTableGroup]).
+  ///
+  /// Unset height falls back to [rowHeight].
   final MzTableRowThemeData? groupTheme;
 
-  /// The filter row under the header (`MzTableFiltering.filterRow`); height and
-  /// decoration default to [headerTheme].
+  /// The height, decoration, text style, and default cell style for the filter
+  /// row beneath the header ([MzTableFiltering.filterRow]).
+  ///
+  /// Unset height and decoration fall back to [headerTheme].
   final MzTableRowThemeData? filterRowTheme;
 
-  /// The group panel (`MzTableGroupPanel`): its height (the row height
-  /// when null), fill and hint text style (tokens: muted surface fill,
-  /// on-surface hint at 70 %, 4.5:1 text contrast).
+  /// The height, decoration, text style, and default cell style for the group
+  /// panel ([MzTableGroupPanel]).
+  ///
+  /// Unset height falls back to [rowHeight]. Derived by
+  /// [MzTableThemeData.fromTokens] with a [MzTableColors.surfaceVariant] fill
+  /// and 70% opacity [MzTableColors.onSurface] hint text.
   final MzTableRowThemeData? groupPanelTheme;
 
-  /// Decoration of the rows in each state, as Flutter's
-  /// `DataTable.dataRowColor`: [WidgetState.selected] (tokens: selection
-  /// fill and a 3 px leading bar in primary), [WidgetState.focused] (the
-  /// keyboard-focused row while the table has focus; tokens: focus fill
-  /// with a primary outline), [WidgetState.hovered] (the row under the
-  /// mouse pointer, painted by the row itself as the pointer enters and
-  /// leaves, no rebuild; tokens: hover fill), [WidgetState.disabled]
-  /// (tokens: muted surface), [WidgetState.dragged] (behind the floating
-  /// copy of a dragged row, `MzTable.rowReordering`; none by default),
-  /// [MzTableState.highlighted] (rows a row style marks highlighted,
-  /// [MzRowStyle.highlighted]; tokens: focus fill) and
-  /// [MzTableState.editing] (the row an `MzEditMode.row` edit is open in;
-  /// tokens: primary at 6 %). Each state is resolved on its own
-  /// ([rowDecorationFor]); a state this resolves to null keeps the theme's
-  /// under it ([merge]). A row's [MzRowStyle.overlay] goes over it.
+  /// The state-dependent decoration of data rows, analogous to
+  /// [DataTable.dataRowColor].
   ///
-  /// Resolved with no state ([MzTableStates.none], for example the
-  /// `WidgetState.any` entry of a `WidgetStateProperty.fromMap`) it is the
-  /// base decoration of the data rows, under the states' layers; a stripe
-  /// ([stripeDecoration]) and a row style's decoration win over it.
+  /// Resolved independently per state via [rowDecorationFor]:
+  ///
+  ///  * [WidgetState.selected]: derived from [MzTableColors.selection] with a
+  ///    3 px contrast-adjusted leading bar.
+  ///  * [WidgetState.focused]: keyboard-focused row while the table has focus;
+  ///    derived from [MzTableColors.focus] with a 2 px focus ring.
+  ///  * [WidgetState.hovered]: painted by the row without rebuilding; derived
+  ///    from [MzTableColors.hover].
+  ///  * [WidgetState.disabled]: derived from [MzTableColors.surfaceVariant].
+  ///  * [WidgetState.dragged]: slot behind a dragged row during
+  ///    [MzTable.rowReordering] (`null` by default).
+  ///  * [MzTableState.highlighted]: rows marked by [MzRowStyle.highlighted];
+  ///    derived from [MzTableColors.focus].
+  ///  * [MzTableState.editing]: row with an active [MzEditMode.row] edit;
+  ///    derived from [MzTableColors.primary] at 6% opacity.
+  ///
+  /// When resolved with [MzTableStates.none] (for example, via
+  /// [WidgetState.any]), supplies the resting base decoration beneath state
+  /// layers; [stripeDecoration] and [MzRowStyle.decoration] take precedence
+  /// over the base, and [MzRowStyle.overlay] paints above state layers.
   final WidgetStateProperty<MzRowDecoration?>? rowDecoration;
 
-  /// The decoration of [rowDecoration] in [state] alone (a [WidgetState]
-  /// or an [MzTableState]).
-  /// Null where it is the base (the no-state decoration).
+  /// Returns the [rowDecoration] overlay for [state] alone (a [WidgetState] or
+  /// [MzTableState]), or `null` when it matches the resting base decoration.
   MzRowDecoration? rowDecorationFor(WidgetStatesConstraint state) =>
       rowLayers?.resolve(MzTableStates.of(state));
 
-  /// [rowDecoration] resolved with no state: the data rows' base.
+  /// The resting base decoration resolved from [rowDecoration] with
+  /// [MzTableStates.none].
   @internal
   MzRowDecoration? get rowBase => rowDecoration?.resolve(MzTableStates.none);
 
-  /// [rowDecoration]'s states over the base ([MzStateLayers]): the layers
-  /// a data row paints.
+  /// The state-only overlay layers of [rowDecoration] wrapped in
+  /// [MzStateLayers].
   @internal
   WidgetStateProperty<MzRowDecoration?>? get rowLayers =>
       MzStateLayers.of(rowDecoration);
 
-  /// Base decoration of every other item row (odd indexes), for striped
-  /// tables; a row style's decoration ([MzRowStyle.decoration]) wins.
-  /// None when null (default).
+  /// The alternating base decoration applied to odd-indexed data rows for
+  /// striped tables.
+  ///
+  /// Overridden per row by [MzRowStyle.decoration]. Defaults to `null` (no
+  /// striping).
   final MzRowDecoration? stripeDecoration;
 
-  /// Text style of item rows in their states (the [MzRowStyle] states:
-  /// for example bold selected rows, grey disabled ones), merged
-  /// over the row's text style; a row's [MzRowStyle.textStyle] goes over
-  /// it. Resolved with all of a row's states at once, as Flutter's
-  /// `DataTable.dataTextStyle`'s state properties are. Resolved with no
-  /// state, it is the text style the table measures data cells in
-  /// (auto-fit, cut-off tooltips, the rows' growth with the text scale).
-  /// None when null (default).
+  /// The state-dependent text style merged over data rows, analogous to
+  /// [DataTable.dataTextStyle].
+  ///
+  /// Resolved with all active row states simultaneously; per-row
+  /// [MzRowStyle.textStyle] merges on top. Resolved with [MzTableStates.none],
+  /// this style is also used for cell measurement (auto-fit, truncation
+  /// tooltips, and text-scale height growth). Defaults to `null`.
   final WidgetStateProperty<TextStyle?>? rowTextStyle;
 
-  /// The style of data and footer cells whose column sets no
-  /// [MzColumn.cellStyle] (padding, alignment, fill, border, looks by
-  /// state), and the looks by state of cells whose own style resolves
-  /// null there. Painted by the row.
+  /// The default cell style (padding, alignment, fill, border, and state
+  /// looks) for data and footer cells whose column does not specify
+  /// [MzColumn.cellStyle].
+  ///
+  /// Also provides fallback state looks where a column's own style resolves to
+  /// `null`. Defaults to `null`.
   final MzCellStyle? cellStyle;
 
-  /// Grid lines.
+  /// The grid line configuration for the table, or `null` for no grid lines.
   final MzTableBorder? border;
 
-  /// The looks of data cells in their states (selected, focused, in a
-  /// range, dirty, noted, with a validation result, flashing, a
-  /// placeholder, merged) and of a highlighted column.
+  /// The visual styling for data cell states (selection, focus, cell ranges,
+  /// dirty marks, notes, validation frames, fill handle, placeholders,
+  /// flashes, saving indicators, row spans, highlighted columns, and editable
+  /// cell affordances).
   final MzTableCellThemeData cellTheme;
 
-  /// The looks of header cells: label, focus, alignment, band layout and
-  /// the sort, filter and menu icons.
+  /// The visual styling for header cells, including label styles, padding,
+  /// focus fill, alignment, band layout, and sort/filter/menu icons.
   final MzTableHeaderCellThemeData headerCellTheme;
 
-  /// The expand and collapse toggles of group and tree rows: icons, their
-  /// colour and size, the indent per level and the label padding.
+  /// The visual styling for group and tree row expand/collapse toggles,
+  /// indentation, and tree connector guides.
   final MzTableToggleThemeData toggleTheme;
 
-  /// The look of the checkboxes of a checkbox column (`MzCheckboxColumn`),
-  /// as `DataTableThemeData.checkboxHorizontalMargin` and the checkbox
-  /// theme style `DataTable`'s.
+  /// The styling for checkboxes in an [MzCheckboxColumn], or `null` for
+  /// token-derived defaults.
   final MzCheckboxStyle? selectionCheckbox;
 
-  /// The look of the swipe action buttons (`MzRowSwiping`); null takes
-  /// the tokens' colours.
+  /// The styling for row swipe action buttons ([MzRowSwiping]), or `null` to
+  /// derive colors from [MzTableTokens].
   final MzSwipeActionThemeData? swipeActionTheme;
 
-  /// The looks of the built-in cell editors (`MzCellTextEditor`,
-  /// `MzCellCheckboxEditor`, `MzCellChoiceEditor`), for all and per kind;
-  /// null keeps them dense and borderless.
+  /// The styling for built-in cell editors ([MzCellTextEditor],
+  /// [MzCellCheckboxEditor], and [MzCellChoiceEditor]), or `null` for dense
+  /// borderless editors.
   final MzCellEditorThemeData? editorTheme;
 
-  /// The looks of pinned and minimized columns: the shadow at a pinned
-  /// region's edge and the fills under pinned and minimized cells.
+  /// The visual styling for pinned and minimized columns, including pin edge
+  /// shadows and pinned cell background fills.
   final MzTablePinThemeData pinTheme;
 
-  /// The table's own scrollbars. When null, the table shows the ones the
-  /// app's [ScrollBehavior] builds (on desktop and web: a vertical one over
-  /// the rows below the header, and a horizontal one with it over the
-  /// bottom of the rows; none on touch platforms or with
-  /// [ScrollBehavior.copyWith] `scrollbars: false`).
+  /// The scrollbar configuration for the table.
+  ///
+  /// When `null`, the table uses scrollbars built by the ambient
+  /// [ScrollBehavior] (on desktop and web, vertical and horizontal overlay
+  /// bars; none on touch platforms or when [ScrollBehavior.copyWith] sets
+  /// `scrollbars: false`).
   final MzTableScrollbars? scrollbars;
 
-  /// This theme with [other]'s non-null fields on top (sub-themes merge field
-  /// by field).
+  /// Returns a new [MzTableThemeData] with the non-null fields of [other]
+  /// layered over this theme.
+  ///
+  /// Sub-themes (`headerTheme`, `footerTheme`, `bandTheme`, `groupTheme`,
+  /// `filterRowTheme`, `groupPanelTheme`, `cellTheme`, `headerCellTheme`,
+  /// `toggleTheme`, `selectionCheckbox`, `swipeActionTheme`, `editorTheme`,
+  /// `pinTheme`, `cellStyle`) and state properties (`rowDecoration`,
+  /// `rowTextStyle`) merge field by field. Returns `this` when [other] is
+  /// `null`.
   MzTableThemeData merge(MzTableThemeData? other) {
     if (other == null) return this;
     MzTableRowThemeData? row(MzTableRowThemeData? a, MzTableRowThemeData? b) =>
@@ -369,11 +445,17 @@ class MzTableThemeData with Diagnosticable {
     );
   }
 
-  /// This theme with the row, header and group heights of [density]
-  /// (explicit heights in this theme are replaced): compact 28 px rows and
-  /// a 32 px header, standard 48 and 48 (the heights a table has when
-  /// neither it nor its theme sets one, [defaultRowHeight]), comfortable 52
-  /// and 56.
+  /// Returns a copy of this theme with [dataRowHeight], [headerTheme] height,
+  /// and [groupTheme] height set for [density].
+  ///
+  /// Replaces any explicit heights already set on those fields:
+  ///
+  ///  * [MzTableDensity.compact]: `28.0` px rows and group rows, `32.0` px
+  ///    header.
+  ///  * [MzTableDensity.standard]: `48.0` px ([defaultRowHeight]) for all
+  ///    three.
+  ///  * [MzTableDensity.comfortable]: `52.0` px rows and group rows, `56.0` px
+  ///    header.
   MzTableThemeData withDensity(MzTableDensity density) {
     final (row, header) = switch (density) {
       MzTableDensity.compact => (28.0, 32.0),
@@ -391,26 +473,30 @@ class MzTableThemeData with Diagnosticable {
     );
   }
 
-  /// Data row height.
+  /// The effective data row height: [dataRowHeight] or [defaultRowHeight].
   double get rowHeight => dataRowHeight ?? defaultRowHeight;
 
-  /// Leaf header row height.
+  /// The effective leaf header row height: `headerTheme?.height` or
+  /// [rowHeight].
   double get headerHeight => headerTheme?.height ?? rowHeight;
 
-  /// Column-group band height.
+  /// The effective column-group band height: `bandTheme?.height` or
+  /// [headerHeight].
   double get bandHeight => bandTheme?.height ?? headerHeight;
 
-  /// Footer row height.
+  /// The effective footer row height: `footerTheme?.height` or [rowHeight].
   double get footerHeight => footerTheme?.height ?? rowHeight;
 
-  /// Filter row height.
+  /// The effective filter row height: `filterRowTheme?.height` or
+  /// [headerHeight].
   double get filterRowHeight => filterRowTheme?.height ?? headerHeight;
 
-  /// Group panel height.
+  /// The effective group panel height: `groupPanelTheme?.height` or
+  /// [rowHeight].
   double get groupPanelHeight => groupPanelTheme?.height ?? rowHeight;
 
-  /// The icon widget of [role]: [data] when given, else the [MzTableIcons]
-  /// of [MzTableTokens.of] (through its builder).
+  /// Builds the icon widget for [role] using [data] when provided or the
+  /// ambient [MzTableTokens.icons] otherwise.
   @internal
   static Widget icon(
     BuildContext context,
@@ -422,7 +508,8 @@ class MzTableThemeData with Diagnosticable {
       MzTableTokens.of(context).icons
           .widget(context, role, data: data, size: size, color: color);
 
-  /// A copy with the given fields replaced.
+  /// Creates a copy of this theme with the given fields replaced by the
+  /// non-null argument values.
   MzTableThemeData copyWith({
     MzTableTokens? tokens,
     Color? color,
@@ -477,13 +564,14 @@ class MzTableThemeData with Diagnosticable {
     pinTheme: pinTheme ?? this.pinTheme,
   );
 
-  /// Interpolates colours, sizes, shapes, paddings, text styles, lines,
-  /// scrollbars, the checkbox and pin shadow looks and row heights;
-  /// decorations, icons and the editor theme switch at the midpoint.
+  /// Linearly interpolates between this theme and [other] at fraction [t].
   ///
-  /// A size that only one side sets (a row height, an indent, an icon
-  /// size) switches at the midpoint instead of animating from zero, since
-  /// an unset size means the table's default, not zero.
+  /// Returns `this` when [other] is `null`, `identical(this, other)`, or
+  /// `t == 0`, and returns [other] when `t == 1`. Colors, shapes, non-negative
+  /// [elevation], row and cell decorations, cell styles, text styles, borders,
+  /// scrollbars, toggle/checkbox/swipe/pin sub-themes, and paired [tokens]
+  /// interpolate continuously; [editorTheme] and one-sided optional extents or
+  /// tokens switch at `t < 0.5` so unset sizes do not animate through zero.
   MzTableThemeData lerp(MzTableThemeData? other, double t) {
     if (other == null || identical(this, other)) return this;
     // A theme animation ends on lerp(a, b, 1): it must be b. Interpolating
@@ -570,12 +658,13 @@ class MzTableThemeData with Diagnosticable {
     );
   }
 
-  /// The fill under stuck scrolled-past cells: the table [color], else
-  /// the tokens' surface.
+  /// Returns the opaque background fill painted beneath pinned scrolled-past
+  /// cells: [color] when set, otherwise [tokens]'s [MzTableColors.surface].
   @internal
   Color opaqueFill(MzTableTokens tokens) => color ?? tokens.colors.surface;
 
-  /// The table surface decoration, or null when nothing is set.
+  /// The [ShapeDecoration] representing the table surface, or `null` when
+  /// neither [color], [shape], nor a positive finite [elevation] is set.
   @internal
   ShapeDecoration? get surface {
     final depth = elevation ?? 0;
@@ -642,9 +731,10 @@ class MzTableThemeData with Diagnosticable {
           other.border == border &&
           equalsButBorder(other);
 
-  /// Whether [other] equals this theme in every field but [border], the
-  /// one a row paints and never lays out with: a change of only the
-  /// border repaints the rows.
+  /// Returns whether [other] equals this theme in every field except [border].
+  ///
+  /// Because rows paint [border] without depending on it during layout,
+  /// border-only changes can repaint rows without relayout.
   @internal
   bool equalsButBorder(MzTableThemeData other) =>
       identical(this, other) ||
@@ -673,13 +763,13 @@ class MzTableThemeData with Diagnosticable {
           other.cellStyle == cellStyle &&
           other.scrollbars == scrollbars;
 
-  /// Whether layout-affecting fields (heights, paddings, alignments, icon
-  /// sizes, indent, density, spacing, and text metrics) match [other].
+  /// Returns whether all layout-affecting fields (heights, paddings,
+  /// alignments, icon sizes, indent, density, spacing, and text metrics) match
+  /// [other].
   ///
-  /// Paint-only fields (colors, borders, shadows, row/stripe decorations,
-  /// token colors, toggle icon/guide colors) are excluded so
-  /// `MzAnimatedTableTheme` transitions repaint rows at 120 FPS without
-  /// triggering full row relayouts.
+  /// Paint-only fields (colors, borders, shadows, decorations, token colors,
+  /// and toggle guide colors) are excluded so [MzAnimatedTableTheme]
+  /// transitions can repaint rows without triggering full row relayouts.
   @internal
   bool equalsLayoutForRows(MzTableThemeData other) =>
       identical(this, other) ||
@@ -696,8 +786,10 @@ class MzTableThemeData with Diagnosticable {
           _sameStateTextMetrics(rowTextStyle, other.rowTextStyle) &&
           _sameCellStyleLayout(cellStyle, other.cellStyle);
 
-  /// Whether text and glyph colors baked into cached `Paragraph`s match
-  /// [other] (assumed called when [equalsLayoutForRows] is true).
+  /// Returns whether text and glyph colors baked into cached [ui.Paragraph]
+  /// instances match [other].
+  ///
+  /// Assumes [equalsLayoutForRows] has already returned `true`.
   @internal
   bool equalsPaintTextForRows(MzTableThemeData other) =>
       identical(this, other) ||
@@ -749,9 +841,12 @@ class MzTableThemeData with Diagnosticable {
   ]);
 }
 
-/// Interpolates two extents of a theme that may be unset: like
-/// [ui.lerpDouble] when both are set, else the one of the nearer side, so
-/// an unset extent (the table's default) never animates through zero.
+/// Linearly interpolates two optional non-negative theme extents [a] and [b]
+/// at fraction [t].
+///
+/// Uses [ui.lerpDouble] clamped to be non-negative when both extents are
+/// non-null, and switches at `t < 0.5` when either is `null` so an unset
+/// default height never animates through zero.
 @internal
 double? mzLerpExtent(double? a, double? b, double t) => a == null || b == null
     ? _pick(a, b, t)
@@ -853,12 +948,9 @@ bool _sameTokenLayout(MzTableTokens? a, MzTableTokens? b) {
 BorderSide? _lerpSide(BorderSide? a, BorderSide? b, double t) =>
     a == null || b == null ? _pick(a, b, t) : BorderSide.lerp(a, b, t);
 
-/// The one colour of every mark that must show at 3:1 on a row (the
-/// focus rings, the selected row's bar, a checked box, a range's outline):
-/// the accent, darkened toward the text colour until it shows at 3:1
-/// against the fills it is drawn on (the surface, a selected row, a
-/// selected and focused row, that row hovered), as some accents (iOS's
-/// system blue) do not.
+// Computes a contrast-adjusted accent color achieving at least a 3:1 contrast
+// ratio (WCAG 1.4.11) against surface, selected, focused+selected, and
+// hovered+focused+selected row fills by stepping from primary toward onSurface.
 Color _mzFocusRing(MzTableColors colors) {
   final selected = Color.alphaBlend(colors.selection, colors.surface);
   final focusedSelected = Color.alphaBlend(colors.focus, selected);
@@ -880,10 +972,12 @@ Color _mzFocusRing(MzTableColors colors) {
   return colors.onSurface;
 }
 
-/// [theme] with its row and header heights grown by what [scaler] adds to
-/// one line of the rows' text, so rows without an extent of their own keep
-/// a large system text size in them (WCAG 1.4.4), as `MediaQuery`'s text
-/// scaler grows a `ListTile`.
+/// Returns [theme] with its row and header heights expanded by the extra
+/// vertical height [scaler] adds to one line of row text.
+///
+/// Ensures rows without an explicit per-row extent accommodate enlarged system
+/// text scales (WCAG 1.4.4), similar to how [ListTile] scales with
+/// [MediaQuery]'s [TextScaler].
 @internal
 MzTableThemeData mzTableThemeWithTextScale(
   MzTableThemeData theme,
@@ -911,15 +1005,25 @@ MzTableThemeData mzTableThemeWithTextScale(
   );
 }
 
-/// Style of one kind of table row (data, header, footer or group band).
+/// Visual styling for a single category of table row (header, footer, column
+/// group band, group header, filter row, or group panel).
+///
+/// ```dart
+/// const headerStyle = MzTableRowThemeData(
+///   height: 44,
+///   decoration: MzRowDecoration(color: Color(0xFFF1F2F4)),
+///   textStyle: TextStyle(fontWeight: FontWeight.w600),
+/// );
+/// ```
 ///
 /// See also:
 ///
-///  * [MzTableThemeData], whose row, header, footer, band, group, filter
-///    row and group panel themes are of this type.
+///  * [MzTableThemeData], which holds [MzTableRowThemeData] slots for each
+///    structural row category.
 @immutable
 class MzTableRowThemeData with Diagnosticable {
-  /// Creates a row theme.
+  /// Creates an [MzTableRowThemeData] with optional height, decoration, text
+  /// style, and cell style overrides.
   const MzTableRowThemeData({
     this.height,
     this.decoration,
@@ -927,22 +1031,29 @@ class MzTableRowThemeData with Diagnosticable {
     this.cellStyle,
   });
 
-  /// Row height.
+  /// The height of this row category in logical pixels, or `null` to inherit
+  /// the fallback height from [MzTableThemeData].
   final double? height;
 
-  /// Row decoration.
+  /// The background and border decoration painted across this row category, or
+  /// `null` to inherit the default.
   final MzRowDecoration? decoration;
 
-  /// Text style merged into the rows' default text style.
+  /// The text style merged onto the ambient text style for this row category,
+  /// or `null` for no text style override.
   final TextStyle? textStyle;
 
-  /// The style (padding, alignment, fill, border, looks by state) of the
-  /// cells of this kind of row whose column sets no [MzColumn.cellStyle].
-  /// For data rows it replaces [MzTableThemeData.cellStyle], for the
-  /// header [MzTableHeaderCellThemeData.style]. Null keeps those.
+  /// The default cell style (padding, alignment, fill, border, and state
+  /// looks) for cells in this row category whose column sets no
+  /// [MzColumn.cellStyle].
+  ///
+  /// For data rows this overrides [MzTableThemeData.cellStyle]; for header
+  /// rows this overrides [MzTableHeaderCellThemeData.style]. Defaults to
+  /// `null`.
   final MzCellStyle? cellStyle;
 
-  /// A copy with the given fields replaced.
+  /// Creates a copy of this row theme with the given fields replaced by the
+  /// non-null argument values.
   MzTableRowThemeData copyWith({
     double? height,
     MzRowDecoration? decoration,
@@ -955,7 +1066,11 @@ class MzTableRowThemeData with Diagnosticable {
     cellStyle: cellStyle ?? this.cellStyle,
   );
 
-  /// This theme with [other]'s non-null fields on top.
+  /// Returns a new [MzTableRowThemeData] with the non-null fields of [other]
+  /// layered over this theme.
+  ///
+  /// [textStyle] and [cellStyle] merge recursively. Returns `this` when
+  /// [other] is `null`.
   MzTableRowThemeData merge(MzTableRowThemeData? other) => other == null
       ? this
       : MzTableRowThemeData(
@@ -965,12 +1080,14 @@ class MzTableRowThemeData with Diagnosticable {
           cellStyle: cellStyle?.merge(other.cellStyle) ?? other.cellStyle,
         );
 
-  /// Linearly interpolates between two row themes.
+  /// Linearly interpolates between two [MzTableRowThemeData] values [a] and
+  /// [b] at fraction [t].
   ///
-  /// The [height] interpolates only when both sides set one; otherwise it
-  /// switches at the midpoint, so an unset height (the table's default)
-  /// never animates through zero. The [textStyle] interpolates; the
-  /// decorations switch at the midpoint.
+  /// Returns [a] when `identical(a, b)` or `t == 0`, and [b] when `t == 1`.
+  /// [height] interpolates only when both sides set a value (switching at
+  /// `t < 0.5` otherwise so unset heights do not animate through zero).
+  /// [decoration], [textStyle], and [cellStyle] interpolate via their
+  /// respective `lerp` methods.
   static MzTableRowThemeData? lerp(
     MzTableRowThemeData? a,
     MzTableRowThemeData? b,
@@ -1011,14 +1128,28 @@ class MzTableRowThemeData with Diagnosticable {
   int get hashCode => Object.hash(height, decoration, textStyle, cellStyle);
 }
 
-/// The looks of the expand and collapse toggles of a table's group and
-/// tree rows ([MzTableThemeData.toggleTheme]): the icons, their colour
-/// and size, the indent per nesting level, the padding of the label
-/// after them, and optional paint-only tree connector guides. A null field
-/// keeps the table's default.
+/// Visual styling for expand/collapse toggles and tree connector guides on
+/// group and tree rows.
+///
+/// Any field left `null` falls back to the table's default derived from
+/// [MzTableTokens].
+///
+/// ```dart
+/// const toggleTheme = MzTableToggleThemeData(
+///   indent: 20,
+///   iconSize: 18,
+///   guideStrokeWidth: 1.5,
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzTableThemeData.toggleTheme], which applies this sub-theme to a table.
+///  * [MzTableTree.guides], which overrides [guides] for a specific tree table.
 @immutable
 class MzTableToggleThemeData with Diagnosticable {
-  /// Toggle looks; every one is optional.
+  /// Creates an [MzTableToggleThemeData] with optional toggle and tree guide
+  /// overrides.
   const MzTableToggleThemeData({
     this.indent,
     this.labelPadding,
@@ -1032,48 +1163,69 @@ class MzTableToggleThemeData with Diagnosticable {
     this.guideHighlight,
   });
 
-  /// Indent per nesting level of group row labels; 16 when null.
+  /// The horizontal indent per nesting level for group and tree row labels, in
+  /// logical pixels.
+  ///
+  /// Defaults to `16.0` when `null`.
   final double? indent;
 
-  /// Padding of group row labels before the nesting indent; 8 on each
-  /// side when null.
+  /// The padding applied to group row labels before the nesting indent.
+  ///
+  /// Defaults to `8.0` on each horizontal side when `null`.
   final EdgeInsetsGeometry? labelPadding;
 
-  /// Color of the expand / collapse markers (tokens: on-surface).
+  /// The color of the expand and collapse toggle icons.
+  ///
+  /// Derived from [MzTableColors.onSurface] by [MzTableThemeData.fromTokens].
   final Color? iconColor;
 
-  /// Size of the expand / collapse markers; 16 when null.
+  /// The size of the expand and collapse toggle icons in logical pixels.
+  ///
+  /// Defaults to `16.0` when `null`.
   final double? iconSize;
 
-  /// Default paint-only tree connector configuration applied when a table's
-  /// `MzTableTree.guides` is null.
+  /// The default paint-only tree connector configuration applied when a
+  /// table's [MzTableTree.guides] is `null`.
   final MzTreeGuides? guides;
 
-  /// Default resting color for tree connector lines (tokens: outline).
+  /// The default resting color for tree connector guide lines.
+  ///
+  /// Derived from [MzTableColors.outline] by [MzTableThemeData.fromTokens].
   final Color? guideColor;
 
-  /// Default color for hovered tree guide rails/branches (tokens: primary).
+  /// The default color for hovered tree guide rails and branches.
+  ///
+  /// Derived from [MzTableColors.primary] by [MzTableThemeData.fromTokens].
   final Color? guideHoverColor;
 
-  /// Default color for active tree guide rails/branches (tokens: primary).
+  /// The default color for active tree guide rails and branches.
+  ///
+  /// Derived from [MzTableColors.primary] by [MzTableThemeData.fromTokens].
   final Color? guideActiveColor;
 
-  /// Default stroke thickness for tree connector lines; 1 when from tokens.
+  /// The default stroke thickness of tree connector guide lines in logical
+  /// pixels.
+  ///
+  /// Derived as `1.0` by [MzTableThemeData.fromTokens].
   final double? guideStrokeWidth;
 
-  /// Default paint-only branch highlight and traveling glow effect applied to
-  /// tree guides when `MzTreeGuides.highlight` is null.
+  /// The default branch highlight and traveling glow effect applied to tree
+  /// guides when [MzTreeGuides.highlight] is `null`.
   final MzTreeGuideHighlight? guideHighlight;
 
-  /// Whether toggle geometry fields excluding paint-only icon/guide visuals
-  /// match [other].
+  /// Returns whether layout-affecting toggle geometry ([indent],
+  /// [labelPadding], and [iconSize]) matches [other], ignoring paint-only icon
+  /// and guide visuals.
   @internal
   bool equalsExceptGuides(MzTableToggleThemeData other) =>
       other.indent == indent &&
       other.labelPadding == labelPadding &&
       other.iconSize == iconSize;
 
-  /// This theme with the non-null fields of [other] on top.
+  /// Returns a new [MzTableToggleThemeData] with the non-null fields of
+  /// [other] layered over this theme.
+  ///
+  /// Returns `this` when [other] is `null`.
   MzTableToggleThemeData merge(MzTableToggleThemeData? other) {
     if (other == null) return this;
     return MzTableToggleThemeData(
@@ -1090,7 +1242,8 @@ class MzTableToggleThemeData with Diagnosticable {
     );
   }
 
-  /// A copy with the given fields replaced.
+  /// Creates a copy of this toggle theme with the given fields replaced by the
+  /// non-null argument values.
   MzTableToggleThemeData copyWith({
     double? indent,
     EdgeInsetsGeometry? labelPadding,
@@ -1115,7 +1268,13 @@ class MzTableToggleThemeData with Diagnosticable {
     guideHighlight: guideHighlight ?? this.guideHighlight,
   );
 
-  /// Interpolates between [a] and [b]; [a] at 0 and [b] at 1.
+  /// Linearly interpolates between two [MzTableToggleThemeData] values [a] and
+  /// [b] at fraction [t].
+  ///
+  /// Returns [a] when `identical(a, b)` or `t == 0`, and [b] when `t == 1`.
+  /// Colors, padding, guides, and guide highlights interpolate continuously;
+  /// optional extents ([indent], [iconSize], [guideStrokeWidth]) interpolate
+  /// when both sides define them and switch at `t < 0.5` otherwise.
   // Flutter's lerp convention, like `DataTableThemeData.lerp`.
   // ignore: prefer_constructors_over_static_methods
   static MzTableToggleThemeData lerp(
@@ -1208,15 +1367,30 @@ class MzTableToggleThemeData with Diagnosticable {
   }
 }
 
-/// The looks of a table's header cells: their decoration, label style
-/// and padding, focus colour, alignment with the cells, band layout, the
-/// sort, filter and menu icons and the shadow of a header cell a column
-/// move lifts ([MzTableThemeData.headerCellTheme]),
-/// like a sub-theme of `ThemeData`. A null field keeps the table's
-/// default.
+/// Visual styling for column header cells and column-group bands.
+///
+/// Configures default header cell style, state-dependent label styles, label
+/// padding, keyboard focus fill, cell-alignment matching, band layout, sort,
+/// filter, and menu icon sizing, and column-reorder drag shadows. Any field
+/// left `null` keeps the table's default.
+///
+/// ```dart
+/// const headerCells = MzTableHeaderCellThemeData(
+///   bandLayout: MzBandLayout.spanned,
+///   sortIconPosition: MzSortIconPosition.afterLabel,
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzTableThemeData.headerCellTheme], which applies this sub-theme to a
+///    table.
+///  * [MzTableThemeData.headerTheme], which configures the header row height
+///    and row-level decoration.
 @immutable
 class MzTableHeaderCellThemeData with Diagnosticable {
-  /// Header cell looks; every one is optional.
+  /// Creates an [MzTableHeaderCellThemeData] with optional header cell
+  /// overrides.
   const MzTableHeaderCellThemeData({
     this.style,
     this.labelStyle,
@@ -1232,57 +1406,77 @@ class MzTableHeaderCellThemeData with Diagnosticable {
     this.reorderShadowColor,
   });
 
-  /// Header cells of columns without their own style.
+  /// The default [MzCellStyle] applied to header cells whose column sets no
+  /// [MzColumn.headerStyle].
   final MzCellStyle? style;
 
-  /// Header label text styles by column state (sorted, filtered, hovered,
-  /// focused), merged over [MzTableThemeData.headerTheme]'s text style.
+  /// The state-dependent header label text styles (sorted, filtered, hovered,
+  /// and focused) merged over [MzTableThemeData.headerTheme]'s text style.
   final MzHeaderLabelStyle? labelStyle;
 
-  /// Padding around each default header label; 8 on each side when null.
-  /// A column's [MzColumn.headerStyle] with a padding pads the cell in its
-  /// place.
+  /// The padding around each default painted header label.
+  ///
+  /// Defaults to `8.0` on each horizontal side when `null`. A column's
+  /// [MzColumn.headerStyle] padding overrides this value for that column.
   final EdgeInsetsGeometry? labelPadding;
 
-  /// Overlay of a header cell with keyboard focus (tokens: focus).
+  /// The overlay fill painted over a header cell that holds keyboard focus.
+  ///
+  /// Derived from [MzTableColors.focus] by [MzTableThemeData.fromTokens].
   final Color? focusColor;
 
-  /// Whether default header labels take their column's
-  /// [MzColumn.textAlignment], so a right-aligned number column gets a
-  /// right-aligned header. A column's [MzColumn.headerAlignment] (its
-  /// header style's alignment, or the end of a numeric column) wins.
-  /// On (matches cell alignment) when null.
+  /// Whether default header labels inherit their column's
+  /// [MzColumn.textAlignment] so right-aligned numeric columns display
+  /// right-aligned headers.
+  ///
+  /// A column's own [MzColumn.headerAlignment] takes precedence. Defaults to
+  /// `true` when `null`.
   final bool? alignsWithCells;
 
-  /// How the header lays out the bands of column groups: one band per
-  /// level ([MzBandLayout.levels], the default) or groups sitting on their
-  /// children with shallower cells grown upward ([MzBandLayout.spanned]).
+  /// The layout strategy for column-group header bands: one horizontal band
+  /// per nesting level ([MzBandLayout.levels], the default when `null`) or
+  /// groups stacked directly above their children with shallower cells
+  /// spanning upward ([MzBandLayout.spanned]).
   final MzBandLayout? bandLayout;
 
-  /// Color of the sort indicator.
+  /// The color of the sort direction indicator icon, or `null` to inherit the
+  /// header text color.
   final Color? sortIconColor;
 
-  /// Size of the sort indicator.
+  /// The size of the sort direction indicator icon in logical pixels, or
+  /// `null` for the default size.
   final double? sortIconSize;
 
-  /// Where header cells put the sort indicator: at the cell's end (the
-  /// default), right after the label, or at the start. A column's own
-  /// [MzColumn.sortIconPosition] wins.
+  /// The placement of the sort indicator within header cells (at the cell's
+  /// trailing end by default when `null`, immediately after the label, or at
+  /// the start).
+  ///
+  /// Overridden per column by [MzColumn.sortIconPosition].
   final MzSortIconPosition? sortIconPosition;
 
-  /// Size of the filter marker of a filtered column header; 14 when
-  /// null.
+  /// The size of the active filter indicator icon on filtered column headers,
+  /// in logical pixels.
+  ///
+  /// Defaults to `14.0` when `null`.
   final double? filterIconSize;
 
-  /// Size of the column menu button of a header cell; 16 when null.
+  /// The size of the column menu trigger icon on header cells, in logical
+  /// pixels.
+  ///
+  /// Defaults to `16.0` when `null`.
   final double? menuIconSize;
 
-  /// The shadow of the lifted copy of a header cell a column move drags
-  /// (`MzSliverTable.columnReordering`); the design tokens' shadow
-  /// (`MzTableColors.shadow`) when null.
+  /// The shadow color cast beneath the lifted header cell while dragging a
+  /// column during [MzSliverTable.columnReordering].
+  ///
+  /// Defaults to [MzTableColors.shadow] from the active tokens when `null`.
   final Color? reorderShadowColor;
 
-  /// This theme with the non-null fields of [other] on top.
+  /// Returns a new [MzTableHeaderCellThemeData] with the non-null fields of
+  /// [other] layered over this theme.
+  ///
+  /// [style] and [labelStyle] merge recursively. Returns `this` when [other]
+  /// is `null`.
   MzTableHeaderCellThemeData merge(MzTableHeaderCellThemeData? other) {
     if (other == null) return this;
     return MzTableHeaderCellThemeData(
@@ -1301,7 +1495,8 @@ class MzTableHeaderCellThemeData with Diagnosticable {
     );
   }
 
-  /// A copy with the given fields replaced.
+  /// Creates a copy of this header cell theme with the given fields replaced
+  /// by the non-null argument values.
   MzTableHeaderCellThemeData copyWith({
     MzCellStyle? style,
     MzHeaderLabelStyle? labelStyle,
@@ -1330,7 +1525,14 @@ class MzTableHeaderCellThemeData with Diagnosticable {
     reorderShadowColor: reorderShadowColor ?? this.reorderShadowColor,
   );
 
-  /// Interpolates between [a] and [b]; [a] at 0 and [b] at 1.
+  /// Linearly interpolates between two [MzTableHeaderCellThemeData] values [a]
+  /// and [b] at fraction [t].
+  ///
+  /// Returns [a] when `identical(a, b)` or `t == 0`, and [b] when `t == 1`.
+  /// Colors, padding, [style], and [labelStyle] interpolate continuously;
+  /// icon sizes interpolate when set on both sides and switch at `t < 0.5`
+  /// otherwise; [alignsWithCells], [bandLayout], and [sortIconPosition] switch
+  /// at `t < 0.5`.
   // Flutter's lerp convention, like `DataTableThemeData.lerp`.
   // ignore: prefer_constructors_over_static_methods
   static MzTableHeaderCellThemeData lerp(
@@ -1429,14 +1631,34 @@ class MzTableHeaderCellThemeData with Diagnosticable {
   }
 }
 
-/// The looks a table gives its data cells by state: selected, focused, in
-/// the active range, dirty, with a note, with a validation result, the
-/// fill handle, placeholders, flashes, merged cells and highlighted
-/// columns ([MzTableThemeData.cellTheme]), like a sub-theme of
-/// `ThemeData`. A null field keeps the table's default.
+/// Visual styling for data cell states, marks, validation frames, saving
+/// indicators, merged row spans, highlighted columns, and editable cell
+/// affordances.
+///
+/// Any field left `null` keeps the table's default derived from
+/// [MzTableTokens].
+///
+/// ```dart
+/// MzTableCellThemeData(
+///   focusedBorder: const BorderSide(color: Color(0xFF005AC1), width: 2),
+///   savingStyle: MzCellSavingStyle.spinner,
+///   editableCellStyle: MzCellStyle.inputField(
+///     borderColor: const Color(0xFFD5D8DC),
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableThemeData.cellTheme], which applies this sub-theme to a table.
+///  * [MzCellStyle], which configures resting and interactive cell appearance.
 @immutable
 class MzTableCellThemeData with Diagnosticable {
-  /// Cell looks; every one is optional.
+  /// Creates an [MzTableCellThemeData] with optional data cell styling
+  /// overrides.
+  ///
+  /// Both [savingThickness] and [savingSize], when non-null, must be finite
+  /// and strictly positive.
   const MzTableCellThemeData({
     this.color,
     this.focusedBorder,
@@ -1472,125 +1694,178 @@ class MzTableCellThemeData with Diagnosticable {
          'savingSize must be finite and positive.',
        );
 
-  /// Fill of data cells in each state, as Flutter's
-  /// `DataTable.dataRowColor` is for rows: [WidgetState.selected]
-  /// (selected cells and cell ranges when the cell decoration sets no
-  /// `selectionColor`; tokens: [MzTableColors.selection]),
-  /// [WidgetState.focused] (the keyboard-focused cell with
-  /// `MzTableNavigation.cells`, in columns without their own
-  /// [MzColumn.cellStyle], whose decoration sets its own
-  /// `focusColor`; tokens: focus) and [MzTableState.dirty] (cells edited
-  /// since the last accepted state, `MzTableEditing`, or marked dirty,
-  /// `MzCellMarks`; tokens: [MzTableColors.success] at 16 %). Each state is
-  /// resolved on its own ([colorFor]).
+  /// The state-dependent background fill of data cells, analogous to
+  /// [DataTable.dataRowColor].
+  ///
+  /// Each state is resolved independently via [colorFor]:
+  ///
+  ///  * [WidgetState.selected]: selected cells and cell ranges when the cell's
+  ///    own style does not specify a selected fill (derived from
+  ///    [MzTableColors.selection]).
+  ///  * [WidgetState.focused]: keyboard-focused cell under
+  ///    [MzTableNavigation.cells] in columns without an overriding focus fill
+  ///    in [MzColumn.cellStyle].
+  ///  * [MzTableState.dirty]: cells edited since the last accepted state
+  ///    ([MzTableEditing]) or marked dirty ([MzCellMarks]); derived from
+  ///    [MzTableColors.success] at 16% opacity.
   final WidgetStateProperty<Color?>? color;
 
-  /// The fill of [color] in [state] alone (a [WidgetState] or an
-  /// [MzTableState]).
+  /// Returns the fill resolved from [color] for [state] alone (a [WidgetState]
+  /// or [MzTableState]), or `null` when unset.
   Color? colorFor(WidgetStatesConstraint state) =>
       color?.resolve(MzTableStates.of(state));
 
-  /// A ring around the keyboard-focused cell with
-  /// `MzTableNavigation.cells`,
-  /// in columns without their own [MzColumn.cellStyle] (a column's
-  /// decoration sets its own `focusBorder`), and around a focused header
-  /// cell. By default 2 px in the tokens' primary colour; none when null.
+  /// The outline drawn around the keyboard-focused cell under
+  /// [MzTableNavigation.cells] (when [MzColumn.cellStyle] does not provide its
+  /// own focused border) and around focused header cells.
+  ///
+  /// Derived as a 2 px contrast-adjusted primary side by
+  /// [MzTableThemeData.fromTokens]; `null` draws no focus ring.
   final BorderSide? focusedBorder;
 
-  /// An outline drawn around each selected cell range
-  /// (`MzTableSelection.cells(range: true)`), Excel style. None when null.
+  /// The outline drawn around each selected cell range
+  /// ([MzTableSelection.cells] with `range: true`).
+  ///
+  /// Derived as a 2 px contrast-adjusted primary side by
+  /// [MzTableThemeData.fromTokens]; `null` draws no range border.
   final BorderSide? rangeBorder;
 
-  /// Corner mark of cells with a note ([MzColumn.noteOf]; tokens:
-  /// [MzTableColors.warning]).
+  /// The corner indicator color for cells carrying a note ([MzColumn.noteOf]).
+  ///
+  /// Derived from [MzTableColors.warning] by [MzTableThemeData.fromTokens].
   final Color? noteMarkerColor;
 
-  /// Frame of cells with a validation error (tokens:
-  /// [MzTableColors.error]).
+  /// The border frame color for cells with a validation error.
+  ///
+  /// Derived from [MzTableColors.error] by [MzTableThemeData.fromTokens].
   final Color? errorColor;
 
-  /// Validation message of `MzCellTextEditor` (tokens: error colour).
+  /// The text style for validation error messages shown by
+  /// [MzCellTextEditor].
+  ///
+  /// Derived with [MzTableColors.error] by [MzTableThemeData.fromTokens].
   final TextStyle? errorTextStyle;
 
-  /// Frame of cells whose validation returned a warning
-  /// (`MzValidation.warning`; tokens: [MzTableColors.warning]).
+  /// The border frame color for cells whose validation produced
+  /// [MzValidation.warning].
+  ///
+  /// Derived from [MzTableColors.warning] by [MzTableThemeData.fromTokens].
   final Color? warningColor;
 
-  /// Frame of cells whose validation returned an info note
-  /// (`MzValidation.info`; tokens: [MzTableColors.primary]).
+  /// The border frame color for cells whose validation produced
+  /// [MzValidation.info].
+  ///
+  /// Derived from [MzTableColors.primary] by [MzTableThemeData.fromTokens].
   final Color? infoColor;
 
-  /// Fill handle of the active cell range (tokens: primary).
+  /// The fill color of the drag-to-fill handle on the active cell range.
+  ///
+  /// Derived as the contrast-adjusted primary focus ring color by
+  /// [MzTableThemeData.fromTokens].
   final Color? fillHandleColor;
 
-  /// Skeleton bars of rows that have not loaded yet
-  /// (`MzTableRowKind.placeholder`; tokens: on-surface at 8 %).
+  /// The fill color for skeleton placeholder bars in unloaded rows
+  /// ([MzTableRowKind.placeholder]).
+  ///
+  /// Derived from [MzTableColors.onSurface] at 8% opacity by
+  /// [MzTableThemeData.fromTokens].
   final Color? placeholderColor;
 
-  /// Brief highlight of a flashing cell (`MzCellMarks`) whose value
-  /// changed (tokens: primary at 24 %); it fades out over [flashDuration].
+  /// The transient highlight color flashed on cells whose value changed
+  /// ([MzCellMarks]), fading out over [flashDuration].
+  ///
+  /// Derived from [MzTableColors.primary] at 24% opacity by
+  /// [MzTableThemeData.fromTokens].
   final Color? flashColor;
 
-  /// How long a changed cell flashes (tokens: twice the long motion, so
-  /// reduced motion, `MzTableMotion.none`, turns flashing off).
+  /// The duration over which a cell change flash fades out.
+  ///
+  /// Derived as twice [MzTableMotion.long] by [MzTableThemeData.fromTokens],
+  /// so [MzTableMotion.none] disables cell flashing automatically.
   final Duration? flashDuration;
 
-  /// Colour of the saving indicator painted on cells currently saving
-  /// (`MzTableEditing.saving` or `MzCellMarks.isSavingAt`; tokens: primary).
+  /// The color of the saving indicator painted on cells currently saving
+  /// ([MzTableEditing.saving] or [MzCellMarks.isSavingAt]).
+  ///
+  /// Derived from [MzTableColors.primary] by [MzTableThemeData.fromTokens].
   final Color? savingColor;
 
-  /// Built-in indicator style for saving cells; defaults to
-  /// [MzCellSavingStyle.line] when null.
+  /// The built-in indicator style painted on saving cells.
+  ///
+  /// Defaults to [MzCellSavingStyle.line] when `null`. Ignored when
+  /// [savingPainter] is non-null.
   final MzCellSavingStyle? savingStyle;
 
-  /// Placement of the saving indicator within the cell (resolved with the
-  /// table's [TextDirection]): defaults to bottom edge for
-  /// [MzCellSavingStyle.line] and [AlignmentDirectional.topEnd] for
-  /// [MzCellSavingStyle.spinner] and [MzCellSavingStyle.dot].
+  /// The placement of the saving indicator within a cell, resolved with the
+  /// table's [TextDirection].
+  ///
+  /// Defaults to the bottom edge for [MzCellSavingStyle.line] and
+  /// [AlignmentDirectional.topEnd] for [MzCellSavingStyle.spinner] and
+  /// [MzCellSavingStyle.dot].
   final AlignmentGeometry? savingAlignment;
 
-  /// Stroke thickness of the [MzCellSavingStyle.line] and
-  /// [MzCellSavingStyle.spinner] saving indicators; defaults to `2.0`.
+  /// The stroke thickness of the [MzCellSavingStyle.line] and
+  /// [MzCellSavingStyle.spinner] saving indicators in logical pixels.
+  ///
+  /// Must be finite and positive when non-null. Defaults to `2.0` when `null`.
   final double? savingThickness;
 
-  /// Diameter of the [MzCellSavingStyle.spinner] (default `12.0`) and
-  /// [MzCellSavingStyle.dot] (default `6.0`) saving indicators.
+  /// The diameter of the [MzCellSavingStyle.spinner] (`12.0` by default) and
+  /// [MzCellSavingStyle.dot] (`6.0` by default) saving indicators in logical
+  /// pixels.
+  ///
+  /// Must be finite and positive when non-null.
   final double? savingSize;
 
-  /// Cycle duration of animated saving indicators; defaults to `1200ms`.
+  /// The animation cycle duration for animated saving indicators.
+  ///
+  /// Defaults to `1200` milliseconds when `null`.
   final Duration? savingPeriod;
 
-  /// Optional custom canvas painter overriding [savingStyle] for saving cells.
+  /// Callback that custom-paints the saving indicator directly onto the
+  /// canvas, overriding [savingStyle] when non-null.
   final MzCellSavingPainter? savingPainter;
 
-  /// Fill of a cell merged over several rows ([MzColumn.spanRows]),
-  /// painted over the row decorations it covers (tokens: surface).
+  /// The opaque background fill painted behind cells merged vertically across
+  /// multiple rows ([MzColumn.spanRows]), covering the underlying row
+  /// decorations.
+  ///
+  /// Derived from [MzTableColors.surface] by [MzTableThemeData.fromTokens].
   final Color? rowSpanColor;
 
-  /// Vertical placement of a merged cell's content within its row span
-  /// ([MzColumn.spanRows], [MzColumn.spanRowsWhen],
-  /// `MzMergedCells.mergesDown`); defaults to [MzRowSpanAlignment.sticky]
-  /// when null.
+  /// The vertical placement of a merged cell's content within its row span
+  /// ([MzColumn.spanRows], [MzColumn.spanRowsWhen], and
+  /// [MzMergedCells.mergesDown]).
+  ///
+  /// Defaults to [MzRowSpanAlignment.sticky] when `null`.
   final MzRowSpanAlignment? rowSpanAlignment;
 
-  /// Fill of the cells of highlighted columns (`MzTableStyle.column`
-  /// styles that are highlighted without a decoration) across every row
-  /// (its scope is ignored); tokens: on-surface at 8 % (a faint tint of
-  /// the ambient text color when null).
+  /// The background decoration painted across every row for columns marked as
+  /// highlighted by [MzTableStyle.column] without their own decoration.
+  ///
+  /// Its [MzRowDecoration.scope] is ignored. Derived from
+  /// [MzTableColors.onSurface] at 8% opacity by [MzTableThemeData.fromTokens];
+  /// falls back to a faint tint of the ambient text color when `null`.
   final MzRowDecoration? highlightedColumnDecoration;
 
-  /// Optional canvas-painted resting and hover affordance drawn on enabled
-  /// editable cells when no editor is open (for example
-  /// [MzCellStyle.inputField]). Null (the default) paints nothing at zero
-  /// cost.
+  /// The canvas-painted resting and hover affordance drawn on enabled editable
+  /// cells while no editor is active (for example, [MzCellStyle.inputField]).
+  ///
+  /// Defaults to `null`, which paints nothing at zero cost.
   final MzCellStyle? editableCellStyle;
 
-  /// Inset inside each editable cell's bounds used to paint
-  /// [editableCellStyle]; defaults to `EdgeInsets.symmetric(horizontal: 4,
-  /// vertical: 4)` when null.
+  /// The inset inside each editable cell's bounds used to paint
+  /// [editableCellStyle].
+  ///
+  /// Defaults to `EdgeInsets.symmetric(horizontal: 4, vertical: 4)` when
+  /// `null`.
   final EdgeInsetsGeometry? editableCellInset;
 
-  /// This theme with the non-null fields of [other] on top.
+  /// Returns a new [MzTableCellThemeData] with the non-null fields of [other]
+  /// layered over this theme.
+  ///
+  /// [color], [errorTextStyle], and [editableCellStyle] merge recursively.
+  /// Returns `this` when [other] is `null`.
   MzTableCellThemeData merge(MzTableCellThemeData? other) {
     if (other == null) return this;
     return MzTableCellThemeData(
@@ -1625,7 +1900,8 @@ class MzTableCellThemeData with Diagnosticable {
     );
   }
 
-  /// A copy with the given fields replaced.
+  /// Creates a copy of this cell theme with the given fields replaced by the
+  /// non-null argument values.
   MzTableCellThemeData copyWith({
     WidgetStateProperty<Color?>? color,
     BorderSide? focusedBorder,
@@ -1679,7 +1955,16 @@ class MzTableCellThemeData with Diagnosticable {
     editableCellInset: editableCellInset ?? this.editableCellInset,
   );
 
-  /// Interpolates between [a] and [b]; [a] at 0 and [b] at 1.
+  /// Linearly interpolates between two [MzTableCellThemeData] values [a] and
+  /// [b] at fraction [t].
+  ///
+  /// Returns [a] when `identical(a, b)` or `t == 0`, and [b] when `t == 1`.
+  /// Colors, text styles, alignments, insets, [editableCellStyle], and numeric
+  /// indicator sizes interpolate continuously; [focusedBorder] and
+  /// [rangeBorder] interpolate when both sides are non-null and switch at
+  /// `t < 0.5` otherwise; [flashDuration], [savingStyle], [savingPeriod],
+  /// [savingPainter], [rowSpanAlignment], and [highlightedColumnDecoration]
+  /// switch at `t < 0.5`.
   // Flutter's lerp convention, like `DataTableThemeData.lerp`.
   // ignore: prefer_constructors_over_static_methods
   static MzTableCellThemeData lerp(

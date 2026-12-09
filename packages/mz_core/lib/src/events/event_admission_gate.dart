@@ -25,7 +25,7 @@ class EventAdmissionGate<E extends EventQueueWork> {
   /// Dispatch queue owned by this gate's manager.
   final EventQueuePump<E> pump;
 
-  /// Maximum queued plus reserved admissions, or unbounded when null.
+  /// Maximum queued plus reserved admissions, or unbounded when `null`.
   final int? maxQueueSize;
 
   /// Behavior when pending capacity is exhausted.
@@ -43,7 +43,7 @@ class EventAdmissionGate<E extends EventQueueWork> {
   /// Pending queue membership plus in-progress admission reservations.
   int get pendingCount => pump.queue.length + _reservations;
 
-  /// Reserves capacity, cancelling one oldest queued admission if configured.
+  /// Reserves capacity, canceling one oldest queued admission if configured.
   ///
   /// A rejected candidate is never constructed or observed. If all capacity is
   /// reserved, drop-oldest rejects the candidate. Reservations are not evicted.

@@ -11,17 +11,18 @@ import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 
-/// The clipboard of a table's keys (`MzTableClipboard`), mixed into the
-/// keys' State as `EditableTextState` mixes in its role parts: Ctrl/Cmd+C
-/// copies the acted range as tab separated text, Ctrl/Cmd+X cuts it,
-/// Ctrl/Cmd+V pastes a block from its top-left cell, Delete clears it.
-/// Each reports through the table's `MzTableClipboard` callbacks, from
-/// the input handler that asked.
+/// The clipboard of a table's keys (`MzTableClipboard`), mixed into the keys'
+/// State as `EditableTextState` mixes in its role parts: Ctrl/Cmd+C copies the
+/// acted range as tab separated text, Ctrl/Cmd+X cuts it, Ctrl/Cmd+V pastes a
+/// block from its top-left cell, Delete clears it.
+///
+/// Each reports through the table's `MzTableClipboard` callbacks, from the
+/// input handler that asked.
 @internal
 mixin MzTableClipboardActions on State<MzTableKeys> {
   // ---- What the keys give the clipboard role ------------------------------
 
-  /// Whether row [index] takes the focus (an enabled data row).
+  /// Returns whether row [index] takes the focus (an enabled data row).
   @protected
   bool rowEnabled(int index);
 
@@ -37,8 +38,8 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   @protected
   bool get rangesSelectable;
 
-  /// Whether [column] is a feature column (row numbers, the checkbox, the
-  /// row drag handle): it holds no data.
+  /// Returns whether [column] is a feature column (row numbers, the checkbox,
+  /// the row drag handle): it holds no data.
   @protected
   bool isFeatureColumn(MzColumn column);
 
@@ -70,9 +71,9 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     return MzCellRange.cell(at.$1, leaves[at.$2].id);
   }
 
-  /// Shown ranges from the cell range controller: the active rectangular
-  /// range, else selected whole columns (one range per contiguous run),
-  /// else individually selected cells (sorted in reading order).
+  // Shown ranges from the cell range controller: the active rectangular
+  // range, else selected whole columns (one range per contiguous run),
+  // else individually selected cells (sorted in reading order).
   List<MzCellRange> _activeCellRanges() {
     final range = widget.controller.range;
     final leaves = widget.leaves;
@@ -120,10 +121,10 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     return const [];
   }
 
-  /// The cells of [ranges] (one rect of shown columns each, the rows of
-  /// one after another's — or side-by-side when every range spans the same
-  /// rows, as disjoint selected columns do), as text, without the feature
-  /// columns.
+  // The cells of [ranges] (one rect of shown columns each, the rows of
+  // one after another's — or side-by-side when every range spans the same
+  // rows, as disjoint selected columns do), as text, without the feature
+  // columns.
   List<List<String>>? _gridOf(
     List<MzCellRange> ranges, {
     required bool headers,
@@ -174,9 +175,9 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
           ];
   }
 
-  /// Drops columns covered by a `columnSpan > 1` on every copied row (so
-  /// copying a single merged cell yields only its value, while mixed rows
-  /// keep column alignment with empty cells for covered positions).
+  // Drops columns covered by a `columnSpan > 1` on every copied row (so
+  // copying a single merged cell yields only its value, while mixed rows
+  // keep column alignment with empty cells for covered positions).
   List<MzColumn> _visibleCopyColumns(
     List<MzColumn> columns,
     List<int> dataRows,
@@ -228,14 +229,14 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     };
   }
 
-  /// The selected rows as ranges of the shown columns, a range per run,
-  /// in row order ([_rangesOfKeys]). A disabled row is never selected, so
-  /// a run stops at one. All rows selected read no row but the disabled
-  /// ones' styles: the rows between those left out (O(left out), plus one
-  /// walk of the row styles when the app gives them; one range
-  /// `0..rowCount - 1` for none), as a cell range's select all is: a copy
-  /// reads the data rows' text ([_gridOf]), and the app skips the group
-  /// rows a clear or cut does not clear ([_rangesOf]).
+  // The selected rows as ranges of the shown columns, a range per run,
+  // in row order ([_rangesOfKeys]). A disabled row is never selected, so
+  // a run stops at one. All rows selected read no row but the disabled
+  // ones' styles: the rows between those left out (O(left out), plus one
+  // walk of the row styles when the app gives them; one range
+  // `0..rowCount - 1` for none), as a cell range's select all is: a copy
+  // reads the data rows' text ([_gridOf]), and the app skips the group
+  // rows a clear or cut does not clear ([_rangesOf]).
   List<MzCellRange> _selectedRowRanges() {
     final selected = widget.selection?.selected;
     final leaves = widget.leaves;
@@ -259,11 +260,11 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     ];
   }
 
-  /// The data rows of [keys] (an unkeyed row's key is its index; the
-  /// enabled ones unless [all]) as they are now, as ranges from column
-  /// [first] to [last], one per run, in row order: each key found by the
-  /// delegate's key index (O(keys)); keys it cannot place in one walk of
-  /// the rows.
+  // The data rows of [keys] (an unkeyed row's key is its index; the
+  // enabled ones unless [all]) as they are now, as ranges from column
+  // [first] to [last], one per run, in row order: each key found by the
+  // delegate's key index (O(keys)); keys it cannot place in one walk of
+  // the rows.
   List<MzCellRange> _rangesOfKeys(
     Iterable<Object> keys,
     Object first,
@@ -307,7 +308,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     return [for (final (a, b) in _runs(found)) MzCellRange(a, first, b, last)];
   }
 
-  /// The runs of [rows] (first, last), in order (sorted here).
+  // The runs of [rows] (first, last), in order (sorted here).
   List<(int, int)> _runs(List<int> rows) {
     final (runs, sorted) = (<(int, int)>[], rows..sort());
     for (var i = 0, start = 0; i < sorted.length; i++) {
@@ -318,12 +319,12 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     return runs;
   }
 
-  /// What a cut or clear reports of [range]: the range itself, widened
-  /// to its rect of shown columns and clamped to the rows (R21), read in
-  /// O(1), without the feature columns (they hold no data: a clear on one
-  /// clears nothing). The app skips the rows it does not
-  /// clear (disabled, group or special rows), as it applies the change:
-  /// select all and Delete read no row.
+  // What a cut or clear reports of [range]: the range itself, widened
+  // to its rect of shown columns and clamped to the rows (R21), read in
+  // O(1), without the feature columns (they hold no data: a clear on one
+  // clears nothing). The app skips the rows it does not
+  // clear (disabled, group or special rows), as it applies the change:
+  // select all and Delete read no row.
   List<MzCellRange> _rangesOf(MzCellRange range) {
     final leaves = widget.leaves;
     final rect = range.rectIn(leaves, widget.plan.allLeaves);
@@ -392,11 +393,12 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   }
 
   /// Copies what the keys act on, then reports it cut (else cleared).
-  /// The cut names the records it copied: their rows' pointers are taken
-  /// with the text, and the rows are found again as the clipboard answers
-  /// (the table's one search, `MzTableKeys.rowOf`; A7), as the paste finds
-  /// its cell (A9-2), so rows that move meanwhile do not move the cut onto
-  /// other records.
+  ///
+  /// The cut names the records it copied: their rows' pointers are taken with
+  /// the text, and the rows are found again as the clipboard answers (the
+  /// table's one search, `MzTableKeys.rowOf`; A7), as the paste finds its cell
+  /// (A9-2), so rows that move meanwhile do not move the cut onto other
+  /// records.
   @protected
   Future<void> cutCells() async {
     final clipboard = widget.clipboard;
@@ -456,11 +458,12 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     widget.clipboard?.onClear?.call(MzCellClear(ranges));
   }
 
-  /// Pastes the clipboard's block from the acted range's top-left cell:
-  /// the range grows to it, then the paste is reported. The cell is
-  /// found again by its row's key as the clipboard answers, as every
-  /// pointer is (A9-2): rows that moved meanwhile move it, a gone row ends
-  /// the paste, as `EditableText` pastes into its selection as it is then.
+  /// Pastes the clipboard's block from the acted range's top-left cell: the
+  /// range grows to it, then the paste is reported.
+  ///
+  /// The cell is found again by its row's key as the clipboard answers, as
+  /// every pointer is (A9-2): rows that moved meanwhile move it, a gone row
+  /// ends the paste, as `EditableText` pastes into its selection as it is then.
   @protected
   Future<void> pasteCells() async {
     final asked = actedRange()?.rectIn(widget.leaves, widget.plan.allLeaves);

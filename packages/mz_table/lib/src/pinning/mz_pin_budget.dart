@@ -1,3 +1,7 @@
+/// @docImport 'package:mz_table/src/columns/mz_column_resizing.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -6,27 +10,49 @@ import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 
-/// An extent of the viewport: a fixed number of pixels, or a fraction of
-/// the viewport width.
+/// A horizontal width limit or target evaluated against a table's viewport
+/// width.
+///
+/// Used by [MzPinBudget] (`maxLeading`, `maxTrailing`, `minBody`) and
+/// [MzTablePinning] (`leadingExtent`, `trailingExtent`).
+///
+/// ```dart
+/// const fixed = MzPinExtent.pixels(240.0);
+/// const proportional = MzPinExtent.fraction(0.4);
+/// ```
+///
+/// See also:
+///
+///  * [MzPinBudget], which constrains pinned region widths.
+///  * [MzTablePinning], which caps pinned scroll area widths.
 @immutable
 sealed class MzPinExtent {
+  /// Creates an [MzPinExtent] for const subclasses.
   const MzPinExtent();
 
-  /// [value] logical pixels; [value] must not be negative.
+  /// Creates an [MzPinExtent] of [value] logical pixels.
+  ///
+  /// The [value] must be greater than or equal to `0.0`.
   const factory MzPinExtent.pixels(double value) = _MzPinPixels;
 
-  /// [value] (0–1) of the viewport width.
+  /// Creates an [MzPinExtent] representing a [value] fraction of the viewport
+  /// width.
+  ///
+  /// The [value] must be within `[0.0, 1.0]`. Resolves to `0.0` when [value] is
+  /// `0.0` or the viewport width is `double.nan`.
   const factory MzPinExtent.fraction(double value) = _MzPinFraction;
 
-  /// The extent [resolve] computes from the viewport width, for rules the
-  /// other forms cannot express (for example a share that depends on the
-  /// widths of other regions). Two such extents are equal only when they
-  /// use the same function.
+  /// Creates an [MzPinExtent] computed dynamically by [resolve] from the
+  /// viewport width.
+  ///
+  /// Two extents created with [MzPinExtent.resolveWith] compare equal only when
+  /// they hold the same [resolve] function reference.
   const factory MzPinExtent.resolveWith(
     double Function(double viewportWidth) resolve,
   ) = _MzPinComputed;
 
-  /// This extent in a viewport [viewportWidth] wide.
+  /// Returns the resolved extent in logical pixels for a viewport of width
+  /// [viewportWidth].
   double resolve(double viewportWidth);
 }
 
@@ -78,53 +104,65 @@ final class _MzPinFraction extends MzPinExtent {
   int get hashCode => Object.hash(_MzPinFraction, value);
 }
 
-/// How wide a scroll area is when its columns are narrower than its
-/// cap (`MzTablePinning.leadingExtent` /
-/// `MzTablePinning.trailingExtent`).
+/// Sizing behavior for a pinned scroll area when its columns are narrower than
+/// its configured extent cap ([MzTablePinning.leadingExtent] or
+/// [MzTablePinning.trailingExtent]).
 enum MzScrollAreaFit {
-  /// As wide as its columns, at most its cap. The default.
+  /// Shrinks the scroll area to fit its columns, up to its extent cap.
+  ///
+  /// This is the default behavior.
   content,
 
-  /// As wide as its cap when the cap is finite, leaving blank space after
-  /// its last column; a region whose cap resolves to infinity stays as
-  /// wide as its columns. Columns wider than the cap scroll in the region
-  /// either way.
+  /// Expands the scroll area to its finite extent cap, leaving trailing blank
+  /// space if its columns are narrower.
+  ///
+  /// When the cap resolves to infinity, the region stays as wide as its
+  /// columns. Columns exceeding the cap scroll horizontally within the area in
+  /// either mode.
   extent,
 }
 
-/// How wide the pinned regions may grow.
+/// Responsive width budget governing how wide pinned column regions may grow
+/// before pinned columns are minimized or released into the scrolling body.
 ///
-/// When the leading pinned columns are wider than [maxLeading], some of
-/// them are released: they stop being pinned and scroll with the body like
-/// any other column, the innermost ones (closest to the body) first unless
-/// [order] says otherwise. The same applies to the
-/// trailing region with [maxTrailing]. [minBody] keeps at least that much
-/// of the viewport for the scrolling body, releasing columns from both
-/// regions in [order] (trailing side first by default) until it fits.
-/// With [keepOutermost], the outermost pinned column of each region always
-/// stays pinned, even when it alone exceeds its budget. With
-/// [minimizeFirst], [MzColumn.actions] columns shrink to strips before
-/// any column is released.
+/// When leading pinned columns exceed [maxLeading] or trailing pinned columns
+/// exceed [maxTrailing], plain pinned columns are released back into the
+/// scrolling body—innermost first unless [order] specifies otherwise. When the
+/// remaining body width drops below [minBody], columns are released from both
+/// pinned regions according to [order] (trailing side first by default) until
+/// the budget is satisfied.
 ///
-/// A table unpinning columns one by one as the window narrows
-/// so none becomes hard to reach:
+/// With [keepOutermost] enabled (the default), the outermost pinned column on
+/// each side always stays pinned even if it exceeds the budget on its own. With
+/// [minimizeFirst] enabled, pinned columns permitting [MzColumnAction.minimize]
+/// collapse into narrow strips before any column is released.
+///
+/// Scroll-area columns ([MzColumnPin.leadingScrollArea] and
+/// [MzColumnPin.trailingScrollArea]) are never released: once plain pinned
+/// columns have been released, an over-budget scroll area shrinks and scrolls
+/// horizontally instead (shrinking the leading region first for [minBody]).
 ///
 /// ```dart
-/// MzTable(
+/// MzTable.builder(
+///   rowCount: rows.length,
+///   columns: columns,
 ///   pinning: const MzTablePinning(
 ///     budget: MzPinBudget(minBody: MzPinExtent.fraction(0.4)),
 ///   ),
-///   // ...
 /// )
 /// ```
 ///
-/// Scroll area columns ([MzColumnPin.leadingScrollArea],
-/// [MzColumnPin.trailingScrollArea]) are never released: once the plain
-/// pinned columns are, a region still over the budget shrinks and scrolls
-/// instead (for [minBody] the leading region first).
+/// See also:
+///
+///  * [MzTablePinning.budget], where this budget is attached to a table.
+///  * [MzPinReleaseOrder], which controls the order in which columns are
+///    released.
 @immutable
 class MzPinBudget with Diagnosticable {
-  /// Creates a pin budget; null limits do not apply.
+  /// Creates an [MzPinBudget].
+  ///
+  /// Null limits do not constrain their respective regions. When non-null,
+  /// [bodyFloor] must be non-negative and finite.
   const MzPinBudget({
     this.maxLeading,
     this.maxTrailing,
@@ -139,47 +177,53 @@ class MzPinBudget with Diagnosticable {
          'bodyFloor must be finite and >= 0',
        );
 
-  /// Largest width of the leading pinned region.
+  /// The maximum width allowed for the leading pinned region, or `null` for no
+  /// leading cap.
   final MzPinExtent? maxLeading;
 
-  /// Largest width of the trailing pinned region.
+  /// The maximum width allowed for the trailing pinned region, or `null` for no
+  /// trailing cap.
   final MzPinExtent? maxTrailing;
 
-  /// Smallest width left to the scrolling body.
+  /// The minimum viewport width reserved for the horizontally scrolling body,
+  /// or `null` for no minimum.
   final MzPinExtent? minBody;
 
-  /// Which pinned column is released next. Leading and trailing follow the
-  /// reading direction, so the default ([MzPinReleaseOrder.trailingFirst])
-  /// releases the right side first in a left-to-right table and the left
-  /// side first in a right-to-left one.
+  /// The order in which pinned columns are minimized or released when a budget
+  /// limit is exceeded.
+  ///
+  /// Defaults to [MzPinReleaseOrder.trailingFirst]. Leading and trailing follow
+  /// the table's reading direction.
   final MzPinReleaseOrder order;
 
-  /// Whether the outermost pinned column of each region stays pinned
-  /// whatever the budget. When false, every plain pinned column can be
+  /// Whether the outermost plain pinned column on each side always remains
+  /// pinned regardless of budget limits.
+  ///
+  /// Defaults to `true`. When `false`, every plain pinned column can be
   /// released.
   final bool keepOutermost;
 
-  /// Whether pinned [MzColumn.actions] columns are minimized (shown as
-  /// strips, in the same [order]) before any
-  /// column is released, so a region over its budget keeps every column
-  /// in place as a strip. They restore on their own once their full width
-  /// fits again. A resize that would push such a region over its budget
-  /// stops where nothing past the resized column can be minimized any
-  /// more.
+  /// Whether pinned columns supporting [MzColumnAction.minimize] collapse into
+  /// narrow strips (following [order]) before any column is released.
+  ///
+  /// Defaults to `false`. Minimized columns expand automatically once their
+  /// full width fits again, and interactive resizes stop once no further
+  /// columns past the resized column can be minimized.
   final bool minimizeFirst;
 
-  /// Whether a `MzResizeBehavior.chain` resize may keep growing a pinned
-  /// region past [minBody], squeezing the scrolling body down to one
-  /// strip's width, where it shows as one strip (a tap
-  /// on it opens it back to [minBody]).
-  /// In between, the body stays as wide as the drag leaves it.
+  /// Whether a chained column resize ([MzResizeBehavior.chain]) may grow a
+  /// pinned region past [minBody], compressing the scrolling body down to a
+  /// single collapsed strip that reopens to [minBody] when tapped.
+  ///
+  /// Defaults to `false`.
   final bool collapsibleBody;
 
-  /// The width a chained resize left the scrolling body below [minBody]
-  /// under [collapsibleBody]: the body keeps it (down to one strip) until
-  /// a resize or a tap on the strip opens it. The app keeps the
-  /// `MzColumnResizeEnd.bodyFloor` each resize reports here, as it keeps
-  /// the widths; null for none.
+  /// The reduced body width preserved below [minBody] after a chained resize
+  /// under [collapsibleBody], or `null` when the body is not compressed.
+  ///
+  /// Must be non-negative and finite when non-null. Applications persist the
+  /// [MzColumnResizeEnd.bodyFloor] reported by resize events and pass it back
+  /// here.
   final double? bodyFloor;
 
   Object get _fields => (
@@ -234,46 +278,67 @@ class MzPinBudget with Diagnosticable {
   }
 }
 
-/// Picks the next column for a [MzPinBudget] to release.
+/// Signature for callbacks passed to [MzPinReleaseOrder.custom] that pick the
+/// next pinned column identifier for an [MzPinBudget] to release.
 ///
-/// Called with the columns that can still be released, `leading` in
-/// display order (outermost first) and `trailing` in display order
-/// (innermost first); returns the id of one of them. When the budget only
-/// limits one region, the other list is empty.
+/// Receives the currently releasable column identifiers: [leading] in display
+/// order (outermost first) and [trailing] in display order (innermost first),
+/// with at least one list non-empty. Must return an identifier present in
+/// either [leading] or [trailing]. When the budget constrains only one side,
+/// the other list is empty.
 typedef MzPinReleasePicker = Object Function(
   List<Object> leading,
   List<Object> trailing,
 );
 
-/// The order in which a [MzPinBudget] releases pinned columns.
+/// Strategy determining which pinned column an [MzPinBudget] minimizes or
+/// releases next when pinned regions exceed their width budget.
 ///
-/// Every built-in order releases a region's innermost column (the one
-/// closest to the body) first, so the pinned columns that stay keep their
-/// places; [MzPinReleaseOrder.priority] and [MzPinReleaseOrder.custom] can
-/// release any column.
+/// Built-in directional strategies ([MzPinReleaseOrder.trailingFirst] and
+/// [MzPinReleaseOrder.leadingFirst]) release each region's innermost column
+/// (closest to the body) first so remaining pinned columns stay contiguous;
+/// [MzPinReleaseOrder.priority] and [MzPinReleaseOrder.custom] can select any
+/// releasable column.
+///
+/// ```dart
+/// const order = MzPinReleaseOrder.priority(
+///   ['notes', 'status'],
+///   then: MzPinReleaseOrder.trailingFirst(),
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzPinBudget.order], which applies this release order.
 @immutable
 sealed class MzPinReleaseOrder {
+  /// Creates an [MzPinReleaseOrder] for const subclasses.
   const MzPinReleaseOrder();
 
-  /// The trailing region's columns first, then the leading region's.
+  /// Creates an [MzPinReleaseOrder] that releases trailing pinned columns
+  /// (innermost first) before leading pinned columns (innermost first).
   const factory MzPinReleaseOrder.trailingFirst() = _MzReleaseTrailingFirst;
 
-  /// The leading region's columns first, then the trailing region's.
+  /// Creates an [MzPinReleaseOrder] that releases leading pinned columns
+  /// (innermost first) before trailing pinned columns (innermost first).
   const factory MzPinReleaseOrder.leadingFirst() = _MzReleaseLeadingFirst;
 
-  /// The columns in [ids] first, in that order; the rest after them in
-  /// [then]'s order.
+  /// Creates an [MzPinReleaseOrder] that releases columns listed in [ids] in
+  /// order before delegating remaining columns to [then] (defaulting to
+  /// [MzPinReleaseOrder.trailingFirst]).
   const factory MzPinReleaseOrder.priority(
     List<Object> ids, {
     MzPinReleaseOrder then,
   }) = _MzReleasePriority;
 
-  /// The column [pick] returns each time.
+  /// Creates an [MzPinReleaseOrder] backed by the custom [pick] callback.
   const factory MzPinReleaseOrder.custom(MzPinReleasePicker pick) =
       _MzReleaseCustom;
 
-  /// The id of the next column to release among [leading] (outermost
-  /// first) and [trailing] (innermost first); at least one is non-empty.
+  /// Returns the identifier of the next column to release from [leading]
+  /// (outermost first) and [trailing] (innermost first).
+  ///
+  /// At least one of [leading] or [trailing] must be non-empty.
   Object next(List<Object> leading, List<Object> trailing);
 }
 
@@ -346,13 +411,13 @@ final class _MzReleaseCustom extends MzPinReleaseOrder {
   String toString() => 'MzPinReleaseOrder.custom($pick)';
 }
 
-/// How much pinned column [id] may still grow under its table's
-/// [MzPinBudget.minimizeFirst] budget at [solution]: the region's room
-/// before the budget applies, and what the minimizable pinned columns
-/// past it on its side (not strips yet) give by becoming strips. A resize
-/// that would push the region further stops there, as the 1.x table's
-/// `pinnedGrowthRoom` stopped it; infinite for a body column or another
-/// budget.
+/// Computes how many additional logical pixels pinned column [id] may grow
+/// under [plan]'s [MzPinBudget.minimizeFirst] budget at [solution].
+///
+/// Accounts for remaining slack before the budget engages plus width reclaimed
+/// by minimizing any non-minimized minimizable pinned columns further inward on
+/// the same side. Returns `double.infinity` for body columns, non-finite
+/// viewports, or budgets without [MzPinBudget.minimizeFirst].
 @internal
 double mzPinnedGrowthRoom(
   MzColumnPlan plan,

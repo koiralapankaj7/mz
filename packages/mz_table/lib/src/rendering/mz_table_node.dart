@@ -65,9 +65,9 @@ typedef MzTableHorizontalPositions = ({
   ScrollPosition? trailing,
 });
 
-/// How many times one layout applies a position's dimensions again while
-/// it corrects its pixels, as `RenderViewport._maxLayoutCyclesPerChild`
-/// (rendering/viewport.dart).
+// How many times one layout applies a position's dimensions again while
+// it corrects its pixels, as `RenderViewport._maxLayoutCyclesPerChild`
+// (rendering/viewport.dart).
 const int _maxLayoutCyclesPerChild = 10;
 
 /// Applies a sideways [position]'s [viewport] and [content] widths in a
@@ -121,12 +121,13 @@ void mzApplyDimensions(
   }(), 'The table position kept correcting its offset for new widths.');
 }
 
-/// The table's semantics node around its sliver: a [SemanticsRole.table]
-/// named [label] whose children are its rows ([SemanticsRole.row]). As
-/// `RenderTable` does, a child that is not a row (a feature's layer) is
-/// wrapped in a row and a cell of its own. With [onFocus] it is focusable
-/// (the table's keyboard node), and [focused] while it holds the focus
-/// with no cell or row focused in it.
+/// The table's semantics node around its sliver: a [SemanticsRole.table] named
+/// [label] whose children are its rows ([SemanticsRole.row]).
+///
+/// As `RenderTable` does, a child that is not a row (a feature's layer) is
+/// wrapped in a row and a cell of its own. With [onFocus] it is focusable (the
+/// table's keyboard node), and [focused] while it holds the focus with no cell
+/// or row focused in it.
 ///
 /// As it lays out, before its rows, it solves [plan] at its cross-axis
 /// extent and applies the regions' widths to [positions], as a
@@ -170,8 +171,8 @@ void mzApplyDimensions(
 @internal
 class MzTableNode
     extends SlottedMultiChildRenderObjectWidget<MzTableNodeSlot, RenderObject> {
-  /// [sliver] with [overlay] over its visible part and [tooltip] over its
-  /// cell.
+  /// Creates an [MzTableNode] for [sliver] with [overlay] over its visible part
+  /// and [tooltip] over its cell.
   const MzTableNode({
     required this.sliver,
     super.key,
@@ -209,7 +210,7 @@ class MzTableNode
     this.onVisibilityChanged,
   });
 
-  /// Called when the table sliver transitions between visible
+  /// Callback called when the table sliver transitions between visible
   /// (`paintExtent > 0`) and offscreen (`paintExtent == 0` or detached).
   final ValueChanged<bool>? onVisibilityChanged;
 
@@ -348,25 +349,36 @@ class MzTableNode
   ) => renderObject.update(this, Directionality.of(context));
 }
 
-/// Where a table places its rows, for the render object of the widget its
-/// `MzSliverTable.foregroundBuilder` builds (a drawing across rows, such
-/// as a timeline's dependency lines): found with [maybeOf], as
-/// `RenderAbstractViewport.maybeOf` finds the viewport around a render
-/// object. Read as the foreground lays out or paints.
+/// Row-positioning interface exposed to render objects built by
+/// [MzSliverTable.foregroundBuilder].
+///
+/// Allows cross-row foreground overlays (such as timeline dependency lines) to
+/// query where rows were placed during the table's most recent layout pass.
+/// Obtained from a descendant render object via [MzTableForeground.maybeOf]
+/// during layout or paint. Exported by `package:mz_table/extension.dart`.
+///
+/// See also:
+///
+///  * [MzSliverTable.foregroundBuilder], which mounts a foreground overlay
+///    above visible rows.
+///  * [RenderAbstractViewport.maybeOf], the analogous render-tree lookup.
 abstract interface class MzTableForeground {
-  /// The table whose foreground holds [object], or null when [object] is
-  /// not in a table's foreground.
+  /// Returns the [MzTableForeground] of the enclosing table holding [object],
+  /// or `null` when [object] is not inside a table's foreground layer.
   static MzTableForeground? maybeOf(RenderObject object) =>
       RenderMzTableNode.foregroundOf(object);
 
-  /// How many rows at the top of the rows stay under the header as the
-  /// others scroll (the leading pinned rows), at the last layout.
+  /// The number of leading pinned rows fixed beneath the header during the
+  /// most recent layout pass.
   int get leadingRows;
 
-  /// Where row [index] starts in the foreground's box at the last layout,
-  /// [top] below the first row's top in the rows (`index * extent` for
-  /// rows of one extent): the rows scroll with the table, the [leadingRows]
-  /// stay under what pins over it.
+  /// Returns the vertical offset of row [index] in the foreground box's local
+  /// coordinates as of the most recent layout pass.
+  ///
+  /// [top] is the row's un-scrolled distance below the first row's top edge
+  /// (for example `index * extent` for uniform row heights). Scrolling rows
+  /// shift with the viewport while the first [leadingRows] remain pinned below
+  /// the header.
   double rowY(int index, double top);
 }
 
@@ -377,7 +389,8 @@ class RenderMzTableNode extends RenderSliver
         SlottedContainerRenderObjectMixin<MzTableNodeSlot, RenderObject>,
         RenderSliverHelpers
     implements MzTableForeground, MouseTrackerAnnotation {
-  /// The render object of [_w] in [_textDirection].
+  /// Creates a [RenderMzTableNode] representing the render object of [_w] in
+  /// [_textDirection].
   RenderMzTableNode(this._w, this._textDirection)
     : _scrollActions = _w.scrollActions;
 
@@ -557,8 +570,8 @@ class RenderMzTableNode extends RenderSliver
   @override
   int get leadingRows => _w.foregroundLeadingRows;
 
-  /// Where the foreground's top is in the sliver's painted part, and the
-  /// sliver's scroll offset and overlap, at its last layout.
+  // Where the foreground's top is in the sliver's painted part, and the
+  // sliver's scroll offset and overlap, at its last layout.
   double _foregroundStart = 0;
   double _scrolled = 0;
   double _overlap = 0;
@@ -753,8 +766,8 @@ class RenderMzTableNode extends RenderSliver
     assert(_debugCheckRowKeys(), 'rows share a key');
   }
 
-  /// Paints the full-height column reorder drop indicator or destination slot
-  /// accent during an active column drag in O(1) time.
+  // Paints the full-height column reorder drop indicator or destination slot
+  // accent during an active column drag in O(1) time.
   void _paintColumnDropIndicator(
     Canvas canvas,
     Offset offset,
@@ -832,10 +845,10 @@ class RenderMzTableNode extends RenderSliver
     }
   }
 
-  /// Paints unified text labels for vertically merged cells (`spanRows` /
-  /// `mergesDown`) across contiguous visible rows in O(visible) time, so
-  /// labels stay sticky on scroll or center across the full merged height
-  /// without walking off-screen rows.
+  // Paints unified text labels for vertically merged cells (`spanRows` /
+  // `mergesDown`) across contiguous visible rows in O(visible) time, so
+  // labels stay sticky on scroll or center across the full merged height
+  // without walking off-screen rows.
   void _paintRowSpans(
     Canvas canvas,
     Offset offset,
@@ -1132,10 +1145,10 @@ class RenderMzTableNode extends RenderSliver
     }
   }
 
-  /// Throws when two data rows this sliver shows (those its semantics
-  /// visit: laid out, in the cache area) share a row key: each row needs a
-  /// key of its own, as widget keys do. A pure check of the rows at hand,
-  /// after they painted (a row's size is its parent's to read in layout).
+  // Throws when two data rows this sliver shows (those its semantics
+  // visit: laid out, in the cache area) share a row key: each row needs a
+  // key of its own, as widget keys do. A pure check of the rows at hand,
+  // after they painted (a row's size is its parent's to read in layout).
   bool _debugCheckRowKeys() {
     final at = <Object, int>{};
     FlutterError? error;
@@ -1166,8 +1179,8 @@ class RenderMzTableNode extends RenderSliver
     return true;
   }
 
-  /// Applies [solution]'s widths to [positions], as a viewport applies its
-  /// offset's dimensions in its layout.
+  // Applies [solution]'s widths to [positions], as a viewport applies its
+  // offset's dimensions in its layout.
   static void _applyDimensions(
     MzTableHorizontalPositions positions,
     MzColumnSolution solution,
@@ -1226,8 +1239,8 @@ class RenderMzTableNode extends RenderSliver
 
   void _focus() => _w.onFocus?.call();
 
-  /// Whether global [position] lands on an unoccluded laid-out data row of
-  /// this table (whose own tap handler commits or moves an open cell edit).
+  /// Returns whether global [position] lands on an unoccluded laid-out data row
+  /// of this table (whose own tap handler commits or moves an open cell edit).
   bool hitsDataRow(Offset position) {
     final sliver = _sliver;
     if (sliver == null) return false;
@@ -1369,14 +1382,15 @@ class RenderMzTableNode extends RenderSliver
   /// See [MzTableNode.words].
   MzTableLocalizations? get words => _w.words;
 
-  /// What the data or group row at [index] says of its place: "Row 1 of
-  /// 20"; null
-  /// for nothing. Read by the rows as their semantics update.
+  /// What the data or group row at [index] says of its place: "Row 1 of 20";
+  /// null for nothing.
+  ///
+  /// Read by the rows as their semantics update.
   String? rowPositionOf(int index) =>
       _w.rowWords?.rowPosition?.call(index + 1, _w.rowCount);
 
-  /// The rows' position words changed: the rows the table laid out say
-  /// theirs again (O(laid-out rows), their nodes only).
+  // The rows' position words changed: the rows the table laid out say
+  // theirs again (O(laid-out rows), their nodes only).
   void _rowsRelabel() {
     // Data and group rows say their places (group rows: "Row n of m").
     for (final role in const [MzTableRowRole.data, MzTableRowRole.group]) {
@@ -1387,8 +1401,8 @@ class RenderMzTableNode extends RenderSliver
     }
   }
 
-  /// The row and cell nodes wrapping a child node that is not a row, by
-  /// that node's id.
+  // The row and cell nodes wrapping a child node that is not a row, by
+  // that node's id.
   final Map<int, (SemanticsNode, SemanticsNode)> _wrappers = {};
 
   @override
@@ -1476,7 +1490,8 @@ mixin MzTableNodeBuilder
   /// label and focus follow it.
   Listenable get marksListenable;
 
-  /// Whether the table holds the keyboard with no cell or row focused yet.
+  /// Returns whether the table holds the keyboard with no cell or row focused
+  /// yet.
   bool tableFocused();
 
   /// The table's focus node.
@@ -1505,14 +1520,15 @@ mixin MzTableNodeBuilder
   /// interactive tooltip popover.
   void onTipPopoverHover({required bool entered});
 
-  /// The table's one sliver around its rows: the table node, the
-  /// sideways positions' dimensions and pointer input, and the overlay
-  /// layer: the keys' box over the visible part (the focus node,
-  /// shortcuts and menu anchor) and the tooltip anchor. A tip that shows
-  /// (after its cell's wait, which builds nothing) builds it alone (the
-  /// same sliver and keys widgets build nothing), with its `RawTooltip`
-  /// keyed by the tip (§2.16), made again on every build ([mzShownTip],
-  /// A7).
+  /// The table's one sliver around its rows: the table node, the sideways
+  /// positions' dimensions and pointer input, and the overlay layer: the keys'
+  /// box over the visible part (the focus node, shortcuts and menu anchor) and
+  /// the tooltip anchor.
+  ///
+  /// A tip that shows (after its cell's wait, which builds nothing) builds it
+  /// alone (the same sliver and keys widgets build nothing), with its
+  /// `RawTooltip` keyed by the tip (§2.16), made again on every build
+  /// ([mzShownTip], A7).
   Widget tableNode(
     BuildContext context,
     Widget? keys,
@@ -1663,7 +1679,7 @@ typedef MzTipInfo = ({bool cut, bool visible, bool strip});
 /// cut it says and the rect it covers are this frame's.
 @internal
 class MzTipSlot extends AbstractLayoutBuilder<MzTipInfo> {
-  /// The slot of [cell]'s tooltip.
+  /// Creates an [MzTipSlot] representing the slot of [cell]'s tooltip.
   const MzTipSlot({required this.cell, required this.builder, super.key});
 
   /// The cell: its row (-1 for the header) and column id.
@@ -1687,7 +1703,7 @@ class RenderMzTipSlot extends RenderShiftedBox
     with
         RenderObjectWithLayoutCallbackMixin,
         RenderAbstractLayoutBuilderMixin<MzTipInfo, RenderBox> {
-  /// A slot with no child yet.
+  /// Creates a [RenderMzTipSlot]: a slot with no child yet.
   RenderMzTipSlot() : super(null);
 
   /// The cell: its row (-1 for the header) and column id.
@@ -1704,7 +1720,7 @@ class RenderMzTipSlot extends RenderShiftedBox
   @override
   MzTipInfo get layoutInfo => _info;
 
-  /// The cell's row now, if laid out.
+  // The cell's row now, if laid out.
   RenderMzTableRow? get _row {
     final (at, _) = cell!;
     final sliver = (parent! as RenderMzTableNode)._sliver;

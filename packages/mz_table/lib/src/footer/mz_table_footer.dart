@@ -1,3 +1,9 @@
+/// @docImport 'package:mz_table/src/footer/mz_table_status_bar.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
@@ -5,23 +11,46 @@ import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_decoration.dart';
 
-/// Builds the widget of [column]'s footer cell; null for an empty cell.
+/// Signature for callbacks that build a footer cell widget for [column].
+///
+/// Returning `null` leaves that column's footer cell empty.
 typedef MzFooterCellBuilder = Widget? Function(
   BuildContext context,
   MzColumn column,
 );
 
-/// A row pinned under the table's rows: the app's cells, or the columns'
-/// totals, as `DataTable` has no footer and `PaginatedDataTable` builds
-/// its footer row from plain widgets (material/paginated_data_table.dart).
+/// Configuration for a pinned footer row at the bottom of an [MzTable] or
+/// [MzSliverTable].
 ///
-/// [MzTableFooter.totals] paints its cells (no widget per column): each
-/// column with an `MzColumn.aggregate` shows its total from [totals],
-/// formatted by `MzColumn.format`, and the first column (or
-/// [labelColumn]) shows [label].
+/// Supports either custom per-column widgets via [MzTableFooter.new] or painted
+/// column totals via [MzTableFooter.totals] without allocating a widget per
+/// column. In [MzTableFooter.totals], each column declaring an
+/// [MzColumn.aggregate] formats its value from [totals] using [MzColumn.format]
+/// (or [MzColumn.defaultFormat]), while the first visible leaf column (or
+/// [labelColumn] when specified) displays [label] (defaulting to
+/// [defaultLabel]).
+///
+/// ```dart
+/// MzTable.builder(
+///   rowCount: orders.length,
+///   columns: columns,
+///   footer: MzTableFooter.totals(
+///     totals: {'amount': totalAmount},
+///     label: 'Grand total',
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableStatusBar], a standalone summary bar placed outside the table.
+///  * [MzTableThemeData.footerTheme], which configures default footer height
+///    and decoration.
 @immutable
 class MzTableFooter with Diagnosticable {
-  /// A footer of the app's cells.
+  /// Creates an [MzTableFooter] whose cells are built by [cellBuilder].
+  ///
+  /// When non-null, [height] must be non-negative and finite.
   const MzTableFooter({
     required MzFooterCellBuilder this.cellBuilder,
     this.height,
@@ -34,7 +63,9 @@ class MzTableFooter with Diagnosticable {
        label = null,
        labelColumn = null;
 
-  /// A footer of the columns' totals.
+  /// Creates an [MzTableFooter] that paints formatted column [totals] directly.
+  ///
+  /// When non-null, [height] must be non-negative and finite.
   const MzTableFooter.totals({
     required Map<Object, Object?> this.totals,
     this.label,
@@ -47,38 +78,53 @@ class MzTableFooter with Diagnosticable {
        ),
        cellBuilder = null;
 
-  /// The widget of a column's cell; null with [totals].
+  /// Builder for each column's footer cell widget, or `null` when created with
+  /// [MzTableFooter.totals].
   final MzFooterCellBuilder? cellBuilder;
 
-  /// The totals by column id, for the columns with an aggregate.
+  /// Precomputed aggregate values keyed by column identifier for columns with a
+  /// non-null [MzColumn.aggregate], or `null` when created with
+  /// [MzTableFooter.new].
   final Map<Object, Object?>? totals;
 
-  /// The label of the totals ("Total" when null).
+  /// The label painted in [labelColumn] (or the first visible leaf column) for
+  /// [MzTableFooter.totals].
+  ///
+  /// Defaults to [defaultLabel] (`'Total'`) when `null`.
   final String? label;
 
-  /// The id of the column that shows [label]; null for the first column.
+  /// The identifier of the column that displays [label] in
+  /// [MzTableFooter.totals].
+  ///
+  /// When `null`, [label] is painted in the first visible leaf column (unless
+  /// that column declares an [MzColumn.aggregate]). If [labelColumn] also
+  /// declares an [MzColumn.aggregate] and is present as a key in [totals], the
+  /// formatted total takes precedence over [label].
   final Object? labelColumn;
 
-  /// The footer's height; null for the theme's
-  /// (`MzTableThemeData.footerHeight`).
+  /// The height of the footer row in logical pixels.
+  ///
+  /// Must be non-negative and finite when non-null. Defaults to
+  /// [MzTableThemeData.footerHeight] when `null`.
   final double? height;
 
-  /// The footer's decoration, over the theme's footer decoration.
+  /// Decoration painted behind the footer row, layered over the theme's footer
+  /// decoration.
   final MzRowDecoration? decoration;
 
-  /// The default [label].
+  /// The default [label] used by [MzTableFooter.totals] when [label] is `null`.
   static const String defaultLabel = 'Total';
 
-  /// The painted text of the totals; null without [totals]. The row reads
-  /// it again on every build and compares what it gives (contract A5).
+  /// The cell-text provider for [MzTableFooter.totals], or `null` when [totals]
+  /// is `null`.
   @internal
   MzTableRowCellText? get totalsText => switch (totals) {
     null => null,
     final totals => _MzFooterTotals(totals, label, labelColumn),
   };
 
-  /// The painted text of [column]'s total cell in a row [width] wide of
-  /// [plan]; null for an empty cell.
+  /// Returns the painted text for [column] in a footer row of [width] under
+  /// [plan], or `null` when the cell is empty.
   @internal
   String? textOf(MzColumnPlan plan, MzColumn column, double width) =>
       totalsText?.textOf(plan, column, width);
@@ -87,7 +133,7 @@ class MzTableFooter with Diagnosticable {
   bool operator ==(Object other) =>
       other is MzTableFooter &&
       // The builder and the totals (the app's map, maybe changed in place)
-      // are read as the table builds, not compared (contract A5).
+      // are read as the table builds, not compared.
       (other.cellBuilder == null) == (cellBuilder == null) &&
       (other.totals == null) == (totals == null) &&
       other.label == label &&

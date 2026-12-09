@@ -13,7 +13,8 @@ import 'package:mz_table/src/rows/mz_table_tree.dart';
 /// caret moves. Each read is made only for the rows a move passes.
 @immutable
 class MzCellGrid {
-  /// A grid of [rowCount] rows and [columnCount] shown columns.
+  /// Creates an [MzCellGrid]: a grid of [rowCount] rows and [columnCount] shown
+  /// columns.
   const MzCellGrid({
     required this.rowCount,
     required this.columnCount,
@@ -47,8 +48,10 @@ class MzCellGrid {
   final bool Function(int index)? isGroup;
 
   /// The column a merged cell over `column` of data row `row` starts at
-  /// (`MzCellGeometry.startOf`): Up and Down into a covered column land on
-  /// the spanning cell. Null: every cell is its own.
+  /// (`MzCellGeometry.startOf`): Up and Down into a covered column land on the
+  /// spanning cell.
+  ///
+  /// Null: every cell is its own.
   final int Function(int row, int column)? cellStart;
 
   /// The column of the cell over [column] in [row] ([cellStart]).
@@ -76,7 +79,7 @@ class MzCellGrid {
     return -1;
   }
 
-  /// Whether row [index] is a group row the plain moves stop at.
+  /// Returns whether row [index] is a group row the plain moves stop at.
   bool groupAt(int index) =>
       index >= 0 && index < rowCount && (isGroup?.call(index) ?? false);
 
@@ -133,10 +136,11 @@ class MzCellGrid {
 /// row (`MzCursorPastEnd`).
 typedef MzCellMove = ({int row, int column, bool pastEnd});
 
-/// The cell the move [key] takes the focus to from [row], [focused] (a
-/// data or group row and a shown column's place) in [grid], or null when
-/// the move has nowhere to go and the key should go on (Tab past the last
-/// cell). A pure function, as `EditableText`'s caret moves are.
+/// The cell the move [key] takes the focus to from [row], [focused] (a data or
+/// group row and a shown column's place) in [grid], or null when the move has
+/// nowhere to go and the key should go on (Tab past the last cell).
+///
+/// A pure function, as `EditableText`'s caret moves are.
 ///
 /// - Left / Right go to the next cell in the row that may take the focus
 ///   (swapped in right-to-left).
@@ -153,7 +157,7 @@ typedef MzCellMove = ({int row, int column, bool pastEnd});
 /// Nowhere to go (the edge): the focus stays.
 ///
 /// With [between], the focused column does not show (the app hid it) and
-/// keeps its place between its shown neighbours (`mzColumnPlaceOf`): the
+/// keeps its place between its shown neighbors (`mzColumnPlaceOf`): the
 /// cursor sits in the gap before shown place [focused]. The moves along
 /// the row step from the gap (Right and Tab land on the column after it,
 /// Left and Shift+Tab on the one before); the others go on in the column
@@ -267,8 +271,8 @@ MzCellMove? mzMoveCell(
   );
 }
 
-/// The moves toward the table's end, the ones a move past the last row
-/// (`MzCursorPastEnd`) is made by.
+// The moves toward the table's end, the ones a move past the last row
+// (`MzCursorPastEnd`) is made by.
 const _towardEnd = {
   MzTableMove.down,
   MzTableMove.pageDown,
@@ -276,12 +280,12 @@ const _towardEnd = {
   MzTableMove.tableEnd,
 };
 
-/// The keys on the focused group row at [index] (the keys go on in the
-/// shown column [column]): Up / Down, Page Up / Down and the table's
-/// start and end move as from a cell, to data and group rows; Tab and
-/// Shift+Tab to the next or previous data row's cells (past the last, the
-/// focus leaves); Home, End and Left / Right keep the row (the arrows
-/// fold it, `MzTableKeys.onFold`).
+// The keys on the focused group row at [index] (the keys go on in the
+// shown column [column]): Up / Down, Page Up / Down and the table's
+// start and end move as from a cell, to data and group rows; Tab and
+// Shift+Tab to the next or previous data row's cells (past the last, the
+// focus leaves); Home, End and Left / Right keep the row (the arrows
+// fold it, `MzTableKeys.onFold`).
 MzCellMove? _groupMove(
   MzCellGrid grid,
   int index,
@@ -367,9 +371,9 @@ MzCellMove? _groupMove(
       : (row: cell.$1, column: cell.$2, pastEnd: false);
 }
 
-/// Left / Right in row focus on the tree row at [row]: Right to an open
-/// branch's first child, Left to the row's parent ([forward] is the arrow
-/// along the reading direction); null when the arrow goes nowhere.
+// Left / Right in row focus on the tree row at [row]: Right to an open
+// branch's first child, Left to the row's parent ([forward] is the arrow
+// along the reading direction); null when the arrow goes nowhere.
 int? _treeWalk(MzCellGrid grid, int row, {required bool forward}) {
   final treeAt = grid.treeAt;
   final node = treeAt?.call(row);
@@ -392,8 +396,8 @@ int? _treeWalk(MzCellGrid grid, int row, {required bool forward}) {
   return null;
 }
 
-/// The first ([last] false) or last row whose cell in [column] takes the
-/// focus, a group row included, or null.
+// The first ([last] false) or last row whose cell in [column] takes the
+// focus, a group row included, or null.
 (int, int)? _edgeRow(MzCellGrid grid, int column, {required bool last}) =>
     switch (grid.rowWith(last ? grid.rowCount - 1 : 0, last ? -1 : 1, column)) {
       -1 => null,

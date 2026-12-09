@@ -126,7 +126,6 @@
 ///
 /// ## Quick Start
 ///
-/// {@tool snippet}
 /// Basic filtering with multiple values:
 ///
 /// ```dart
@@ -144,9 +143,7 @@
 /// // Filter tickets - passes if status is open OR inProgress
 /// final filtered = tickets.where(statusFilter.apply).toList();
 /// ```
-/// {@end-tool}
 ///
-/// {@tool snippet}
 /// Managing multiple filters together:
 ///
 /// ```dart
@@ -162,9 +159,7 @@
 /// // Apply all filters at once
 /// final results = tickets.where(manager.apply).toList();
 /// ```
-/// {@end-tool}
 ///
-/// {@tool snippet}
 /// Complex filter expressions using the `.ref` extension:
 ///
 /// ```dart
@@ -177,15 +172,16 @@
 /// // Now apply uses the custom expression
 /// final results = tickets.where(manager.apply).toList();
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [Filter] - Individual filter with multi-value support and change
-///   notification.
-/// * [FilterExpression] - Base class for composing complex filter logic.
-/// * [FilterManager] - Coordinates multiple filters with unified evaluation.
-/// * [ChangeListenable] - Pure Dart change notification mixin.
+/// * [Filter], which represents an individual multi-value filter with change
+///   notifications.
+/// * [FilterExpression], which provides the base class for composing filter
+///   trees.
+/// * [FilterManager], which coordinates multiple filters with unified
+///   evaluation.
+/// * [ChangeListenable], which provides pure-Dart change notifications.
 /// {@endtemplate}
 library;
 
@@ -206,7 +202,6 @@ export '../core/core.dart'
 /// The predicate receives the [item] being tested and the filter [value]
 /// to test against. Returns `true` if the item matches, `false` otherwise.
 ///
-/// {@tool snippet}
 /// Common predicate patterns:
 ///
 /// ```dart
@@ -227,7 +222,6 @@ export '../core/core.dart'
 ///     (product, range) =>
 ///         product.price >= range.min && product.price <= range.max;
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 typedef FilterPredicate<T, V> = bool Function(T item, V value);
 
@@ -261,11 +255,9 @@ enum FilterMode {
   /// {@template mz_collection.filter_mode_any}
   /// Item passes if it matches ANY selected value (OR logic).
   ///
-  /// This is the default mode. Use this when filtering by single-value
-  /// properties where an item should appear if it matches at least one
-  /// selected value.
+  /// This is the default mode, suited for filtering single-value properties
+  /// where an item passes if it matches at least one selected value.
   ///
-  /// {@tool snippet}
   /// Filtering tickets by multiple statuses:
   ///
   /// ```dart
@@ -281,17 +273,15 @@ enum FilterMode {
   /// // Ticket passes if status is open OR inProgress
   /// final passes = statusFilter.apply(ticket);
   /// ```
-  /// {@end-tool}
   /// {@endtemplate}
   any,
 
   /// {@template mz_collection.filter_mode_all}
   /// Item passes if it matches ALL selected values (AND logic).
   ///
-  /// Use this when filtering by multi-value properties where an item
-  /// must satisfy every selected filter value to pass.
+  /// Suited for multi-value properties where an item must satisfy every
+  /// selected filter value to pass.
   ///
-  /// {@tool snippet}
   /// Filtering tickets by required tags:
   ///
   /// ```dart
@@ -307,7 +297,6 @@ enum FilterMode {
   /// // Ticket passes only if it has BOTH urgent AND bug tags
   /// final passes = tagFilter.apply(ticket);
   /// ```
-  /// {@end-tool}
   /// {@endtemplate}
   all,
 }
@@ -404,7 +393,6 @@ enum CompositionMode {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating and using a status filter:
 ///
 /// ```dart
@@ -424,11 +412,9 @@ enum CompositionMode {
 /// // Filter a list
 /// final openOrInProgress = tickets.where(statusFilter.apply).toList();
 /// ```
-/// {@end-tool}
 ///
 /// ## Listening to Changes
 ///
-/// {@tool snippet}
 /// React to filter value changes:
 ///
 /// ```dart
@@ -446,11 +432,9 @@ enum CompositionMode {
 ///
 /// filter.add(Status.open); // Both callbacks fire
 /// ```
-/// {@end-tool}
 ///
 /// ## Toggle Behavior
 ///
-/// {@tool snippet}
 /// Toggle values for chip-based UIs:
 ///
 /// ```dart
@@ -460,13 +444,12 @@ enum CompositionMode {
 ///   // UI will update via listener
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [FilterMode] - Controls AND/OR logic within the filter.
-/// * [FilterManager] - Coordinates multiple filters together.
-/// * [FilterRef] - Wraps a Filter for use in expressions.
+/// * [FilterMode], which controls AND/OR logic within a filter.
+/// * [FilterManager], which coordinates multiple filters together.
+/// * [FilterRef], which wraps a [Filter] for use in expressions.
 /// {@endtemplate}
 @immutable
 class Filter<T, V> with ChangeListenable {
@@ -484,12 +467,12 @@ class Filter<T, V> with ChangeListenable {
   /// - [FilterMode.any] (default): item passes if it matches ANY value
   /// - [FilterMode.all]: item passes if it matches ALL values
   ///
-  /// If [singleSelect] is true, adding a new value clears existing values
+  /// If [singleSelect] is `true`, adding a new value clears existing values
   /// first, enforcing radio-button behavior.
   ///
   /// Initial [values] can be provided to pre-select values.
   ///
-  /// The [onChanged] callback is invoked whenever values change.
+  /// The [onChanged] callback is called whenever values change.
   ///
   /// The [source] determines where filtering is processed:
   /// - [TransformSource.local] (default): filter locally via [apply]
@@ -524,12 +507,12 @@ class Filter<T, V> with ChangeListenable {
 
   /// Optional display label for UI presentation.
   ///
-  /// If null, the [id] can be used as a fallback display name.
+  /// If `null`, the [id] can be used as a fallback display name.
   final String? label;
 
   /// The predicate function to test items against values.
   ///
-  /// Called once per selected value when [apply] is invoked.
+  /// Called once per selected value when [apply] is called.
   final FilterPredicate<T, V> test;
 
   /// How to combine multiple selected values.
@@ -539,42 +522,39 @@ class Filter<T, V> with ChangeListenable {
 
   /// Whether only one value can be selected at a time.
   ///
-  /// When true, [add] clears existing values before adding the new one.
+  /// When `true`, [add] clears existing values before adding the new one.
   final bool singleSelect;
 
-  /// Determines where this filter's processing occurs.
+  /// Execution location controlling where this filter's processing occurs.
   ///
-  /// The controller uses this to decide whether to:
-  /// - Apply the filter locally via [apply]
-  /// - Send filter parameters to the remote data source
-  /// - Do both
-  ///
-  /// See [TransformSource] for details on each mode.
+  /// Determines whether the controller applies the filter locally via [apply],
+  /// sends filter parameters to a remote data source, or both. Defaults to
+  /// [TransformSource.local].
   final TransformSource source;
 
   /// Whether this filter requires server processing.
   ///
-  /// True for [TransformSource.remote] and [TransformSource.combined].
+  /// `true` for [TransformSource.remote] and [TransformSource.combined].
   bool get isRemote =>
       source == TransformSource.remote || source == TransformSource.combined;
 
   /// Whether this filter processes locally.
   ///
-  /// True for [TransformSource.local] and [TransformSource.combined].
+  /// `true` for [TransformSource.local] and [TransformSource.combined].
   bool get isLocal =>
       source == TransformSource.local || source == TransformSource.combined;
 
-  /// Optional callback invoked when values change.
+  /// Optional callback called whenever selected values change.
   ///
-  /// Called with this filter as the argument after any modification.
+  /// Receives this filter as its argument after any modification.
   final ValueListener<Filter<T, V>>? onChanged;
 
   final Set<V> _values;
 
-  /// Returns an unmodifiable view of the selected values.
+  /// Unmodifiable snapshot of the currently selected values.
   ///
-  /// The returned set cannot be modified directly; use [add], [remove],
-  /// [toggle], or [clear] to modify values.
+  /// Cannot be mutated directly; selected values are updated through [add],
+  /// [remove], [toggle], or [clear].
   Set<V> get values => Set.unmodifiable(_values);
 
   /// A live, read-only view of the selected values in the order they were
@@ -584,27 +564,28 @@ class Filter<T, V> with ChangeListenable {
   /// costs nothing to read.
   Set<V> get valuesView => UnmodifiableSetView<V>(_values);
 
-  /// Returns the number of selected values.
+  /// Number of currently selected values.
   int get count => _values.length;
 
-  /// Returns true if no values are selected.
+  /// Whether no values are currently selected.
   ///
   /// An empty filter passes all items in [apply].
   bool get isEmpty => _values.isEmpty;
 
-  /// Returns true if any values are selected.
+  /// Whether at least one value is currently selected.
   bool get isNotEmpty => _values.isNotEmpty;
 
-  /// Returns true if [value] is currently selected.
+  /// Returns whether [value] is currently selected.
   bool contains(V value) => _values.contains(value);
 
   /// {@template mz_collection.filter_apply}
-  /// Returns true if [item] passes this filter.
+  /// Returns whether [item] passes this filter.
   ///
-  /// If [source] is [TransformSource.remote], always returns true
-  /// (remote-only filters don't filter locally).
+  /// When [source] is [TransformSource.remote], always returns `true`
+  /// (remote-only filters do not filter locally).
   ///
-  /// If no values are selected, returns true (empty filter passes all).
+  /// When no values are selected, returns `true` (an empty filter passes all
+  /// items).
   ///
   /// Otherwise, uses [mode] to combine the selected values:
   /// - [FilterMode.any]: passes if item matches ANY value (OR)
@@ -623,16 +604,16 @@ class Filter<T, V> with ChangeListenable {
     return !any;
   }
 
-  /// [_values] as a list for [apply]; reset whenever the values change.
+  // Cached fixed-length list copy of _values for fast apply iteration.
   final _valueList = _ValueList<V>();
 
   /// {@template mz_collection.filter_add}
   /// Adds [value] to the selected values.
   ///
-  /// If [singleSelect] is true, clears existing values first.
+  /// If [singleSelect] is `true`, clears existing values first.
   ///
-  /// Returns true if the value was added (was not already present).
-  /// Returns false if the value was already selected (no change made).
+  /// Returns `true` if the value was added (was not already present).
+  /// Returns `false` if the value was already selected (no change made).
   ///
   /// Notifies listeners only when the value set actually changes.
   /// {@endtemplate}
@@ -652,8 +633,8 @@ class Filter<T, V> with ChangeListenable {
   /// {@template mz_collection.filter_remove}
   /// Removes [value] from the selected values.
   ///
-  /// Returns true if the value was removed (was present).
-  /// Returns false if the value wasn't selected (no change made).
+  /// Returns `true` if the value was removed (was present).
+  /// Returns `false` if the value wasn't selected (no change made).
   ///
   /// Notifies listeners only when the value set actually changes.
   /// {@endtemplate}
@@ -671,7 +652,7 @@ class Filter<T, V> with ChangeListenable {
   ///
   /// If present, removes it. If absent, adds it.
   ///
-  /// Returns true if value is now selected, false if now unselected.
+  /// Returns `true` if value is now selected, `false` if now unselected.
   ///
   /// Always notifies listeners since the state always changes.
   /// {@endtemplate}
@@ -691,7 +672,7 @@ class Filter<T, V> with ChangeListenable {
   /// {@template mz_collection.filter_clear}
   /// Clears all selected values.
   ///
-  /// After clearing, [apply] will return true for all items.
+  /// After clearing, [apply] will return `true` for all items.
   ///
   /// Notifies listeners only if there were values to clear.
   /// {@endtemplate}
@@ -708,9 +689,8 @@ class Filter<T, V> with ChangeListenable {
   /// This is equivalent to calling [clear] followed by adding each value,
   /// but only notifies listeners once.
   ///
-  /// If [singleSelect] is true, only the last value in [values] is kept.
+  /// If [singleSelect] is `true`, only the last value in [values] is kept.
   ///
-  /// {@tool snippet}
   /// Bulk setting filter values:
   ///
   /// ```dart
@@ -721,7 +701,6 @@ class Filter<T, V> with ChangeListenable {
   /// final savedValues = [Status.open, Status.closed];
   /// statusFilter.setAll(savedValues);
   /// ```
-  /// {@end-tool}
   /// {@endtemplate}
   void setAll(Iterable<V> values) {
     ensureActive();
@@ -742,7 +721,7 @@ class Filter<T, V> with ChangeListenable {
 
   /// Adds each of [values] that is not selected yet, as one change.
   ///
-  /// If [singleSelect] is true, only the last of [values] is kept, as with
+  /// If [singleSelect] is `true`, only the last of [values] is kept, as with
   /// [setAll].
   ///
   /// Notifies listeners once, and only when the selected values changed.
@@ -789,7 +768,7 @@ class Filter<T, V> with ChangeListenable {
   /// their order; does nothing when they are already the selected values
   /// (in any order).
   ///
-  /// If [singleSelect] is true, only the last of [values] is kept, as with
+  /// If [singleSelect] is `true`, only the last of [values] is kept, as with
   /// [setAll]. Unlike [setAll], listeners are notified only when the values
   /// changed. Returns whether they changed.
   bool replaceAll(Iterable<V> values) {
@@ -816,11 +795,7 @@ class Filter<T, V> with ChangeListenable {
     return true;
   }
 
-  /// Sets values restored from a [FilterSnapshot], whose JSON and query
-  /// string forms are untyped: numbers and booleans parsed from a query
-  /// string become text again for a `String` filter, integers become
-  /// doubles for a `double` filter, and other values that are not [V] are
-  /// skipped.
+  // Restores untyped snapshot values, coercing query-string primitives to V.
   void _restore(List<dynamic> values) {
     final typed = <V>[];
     for (var value in values) {
@@ -885,9 +860,8 @@ class Filter<T, V> with ChangeListenable {
 /// {@template mz_collection.filter_expression}
 /// Base class for filter expressions that enable complex composition.
 ///
-/// Filter expressions allow you to combine filters with AND, OR, and NOT
-/// operators to create complex filtering logic beyond the simple composition
-/// modes of [FilterManager].
+/// Filter expressions combine filters with AND, OR, and NOT operators to build
+/// boolean logic beyond the default composition modes of [FilterManager].
 ///
 /// ## Expression Tree
 ///
@@ -925,7 +899,6 @@ class Filter<T, V> with ChangeListenable {
 ///
 /// ## Building Complex Expressions
 ///
-/// {@tool snippet}
 /// Compose filters with boolean logic using the `.ref` extension:
 ///
 /// ```dart
@@ -944,14 +917,13 @@ class Filter<T, V> with ChangeListenable {
 /// // Apply to FilterManager
 /// manager.setExpression(expr4);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [FilterRef] - Wraps a [Filter] for use in expressions.
-/// * [FilterAnd] - All sub-expressions must pass.
-/// * [FilterOr] - Any sub-expression must pass.
-/// * [FilterNot] - Inverts the result of an expression.
+/// * [FilterRef], which wraps a [Filter] for use in expressions.
+/// * [FilterAnd], which passes only when all sub-expressions pass.
+/// * [FilterOr], which passes when any sub-expression passes.
+/// * [FilterNot], which inverts the result of an expression.
 /// {@endtemplate}
 abstract class FilterExpression<T> {
   /// Creates a filter expression.
@@ -959,7 +931,7 @@ abstract class FilterExpression<T> {
 
   /// Evaluates this expression against [item].
   ///
-  /// Returns true if the item passes this expression, false otherwise.
+  /// Returns `true` if the item passes this expression, `false` otherwise.
   bool apply(T item);
 
   /// Creates an AND expression combining this with [other].
@@ -988,7 +960,6 @@ abstract class FilterExpression<T> {
 /// This allows filters to be used in complex expressions while maintaining
 /// their individual state and listener notifications.
 ///
-/// {@tool snippet}
 /// Wrapping filters for expression composition:
 ///
 /// ```dart
@@ -1008,7 +979,6 @@ abstract class FilterExpression<T> {
 /// // Now use operators
 /// final expression = status & assignee;
 /// ```
-/// {@end-tool}
 ///
 /// **Tip:** Use the [FilterToExpression.ref] extension for a more concise
 /// syntax: `statusFilter.ref & assigneeFilter.ref`.
@@ -1031,10 +1001,9 @@ class FilterRef<T, V> extends FilterExpression<T> {
 /// A filter expression where ALL sub-expressions must pass.
 ///
 /// Evaluates sub-expressions in order and short-circuits on the first
-/// failure (returns false immediately without evaluating remaining
+/// failure (returns `false` immediately without evaluating remaining
 /// expressions).
 ///
-/// {@tool snippet}
 /// Creating AND expressions:
 ///
 /// ```dart
@@ -1049,7 +1018,6 @@ class FilterRef<T, V> extends FilterExpression<T> {
 /// final expr2 = status & assignee & priority;
 /// // Equivalent to: FilterAnd([FilterAnd([status, assignee]), priority])
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 class FilterAnd<T> extends FilterExpression<T> {
   /// Creates an AND expression from [expressions].
@@ -1076,10 +1044,9 @@ class FilterAnd<T> extends FilterExpression<T> {
 /// A filter expression where ANY sub-expression must pass.
 ///
 /// Evaluates sub-expressions in order and short-circuits on the first
-/// success (returns true immediately without evaluating remaining
+/// success (returns `true` immediately without evaluating remaining
 /// expressions).
 ///
-/// {@tool snippet}
 /// Creating OR expressions:
 ///
 /// ```dart
@@ -1092,7 +1059,6 @@ class FilterAnd<T> extends FilterExpression<T> {
 /// // Using operator
 /// final expr2 = status | priority;
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 class FilterOr<T> extends FilterExpression<T> {
   /// Creates an OR expression from [expressions].
@@ -1118,9 +1084,8 @@ class FilterOr<T> extends FilterExpression<T> {
 /// {@template mz_collection.filter_not}
 /// A filter expression that inverts another expression.
 ///
-/// Returns true when the wrapped expression returns false, and vice versa.
+/// Returns `true` when the wrapped expression returns `false`, and vice versa.
 ///
-/// {@tool snippet}
 /// Creating NOT expressions:
 ///
 /// ```dart
@@ -1133,7 +1098,6 @@ class FilterOr<T> extends FilterExpression<T> {
 /// // Complex: items that pass status but NOT priority
 /// final expr = status & ~priority;
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 class FilterNot<T> extends FilterExpression<T> {
   /// Creates a NOT expression for [expression].
@@ -1188,7 +1152,6 @@ class FilterNever<T> extends FilterExpression<T> {
 /// This extension provides a convenient way to create filter expressions
 /// without manually wrapping filters in [FilterRef].
 ///
-/// {@tool snippet}
 /// Using the ref extension for composition:
 ///
 /// ```dart
@@ -1214,12 +1177,11 @@ class FilterNever<T> extends FilterExpression<T> {
 /// // Complex expressions become readable:
 /// final expr3 = (statusFilter.ref & assigneeFilter.ref) | ~priorityFilter.ref;
 /// ```
-/// {@end-tool}
 extension FilterToExpression<T, V> on Filter<T, V> {
-  /// Returns a [FilterRef] wrapping this filter for use in expressions.
+  /// A [FilterRef] wrapping this filter for composition in [FilterExpression]s.
   ///
-  /// This enables using filter composition operators (`&`, `|`, `~`)
-  /// directly from filter instances.
+  /// Enables boolean composition operators (`&`, `|`, `~`) directly on filter
+  /// instances.
   FilterRef<T, V> get ref => FilterRef<T, V>(this);
 }
 
@@ -1247,7 +1209,8 @@ extension FilterToExpression<T, V> on Filter<T, V> {
 /// amount.replaceAll([?ValueFilterParser.number('>100')]);
 /// ```
 class FieldFilter<T> extends Filter<T, ValueFilter> {
-  /// A filter of the field [valueOf] reads.
+  /// Creates a [FieldFilter] evaluating [ValueFilter] predicates against the
+  /// field extracted by [valueOf].
   FieldFilter({
     required super.id,
     required Object? Function(T item) valueOf,
@@ -1283,7 +1246,6 @@ class FieldFilter<T> extends Filter<T, ValueFilter> {
 /// The retriever receives the [item] being searched and returns an iterable
 /// of string values to search within.
 ///
-/// {@tool snippet}
 /// Common retriever patterns:
 ///
 /// ```dart
@@ -1305,7 +1267,6 @@ class FieldFilter<T> extends Filter<T, ValueFilter> {
 ///   ...ticket.tags,
 /// ];
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 typedef ValuesRetriever<T> = Iterable<String?> Function(T item);
 
@@ -1355,7 +1316,6 @@ typedef ValuesRetriever<T> = Iterable<String?> Function(T item);
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating a search filter:
 ///
 /// ```dart
@@ -1379,12 +1339,11 @@ typedef ValuesRetriever<T> = Iterable<String?> Function(T item);
 ///   filters: [statusFilter, searchFilter],
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [Filter] - Base filter class for discrete value filtering.
-/// * [FilterManager] - Coordinates multiple filters including search.
+/// * [Filter], which provides the base class for discrete value filtering.
+/// * [FilterManager], which coordinates multiple filters including search.
 /// {@endtemplate}
 class SearchFilter<T> extends Filter<T, String> {
   /// Creates a search filter.
@@ -1422,8 +1381,8 @@ class SearchFilter<T> extends Filter<T, String> {
 
   /// Creates a remote-only search filter.
   ///
-  /// This filter always returns true for [apply] since filtering
-  /// happens server-side. Use [query] to get the search string for API calls.
+  /// This filter always returns `true` from [apply] because filtering runs
+  /// server-side; [query] exposes the search string for API requests.
   factory SearchFilter.remote({
     String id = 'search',
     String? query,
@@ -1467,9 +1426,10 @@ class SearchFilter<T> extends Filter<T, String> {
     };
   }
 
-  /// Whether any of [values] contains [query], ignoring case; an empty
-  /// query matches everything, and with [matchEmptyValues] so do items
-  /// without text values.
+  /// Returns whether any value in [values] contains [query], ignoring case.
+  ///
+  /// An empty [query] matches everything; when [matchEmptyValues] is `true`,
+  /// items without non-null text values also match.
   static bool matches(
     Iterable<String?> values,
     String query, {
@@ -1565,11 +1525,11 @@ class SearchFilter<T> extends Filter<T, String> {
     return false;
   }
 
-  /// Whether [item]'s text values contain [query], as [matches] decides; a
-  /// null or empty query matches without reading the values.
+  /// Returns whether [item]'s text values contain [query], using [matches].
   ///
-  /// This is the rule an item-level search applies when it holds a
-  /// retriever and a query rather than a [SearchFilter].
+  /// A `null` or empty [query] matches without reading values. This is the
+  /// rule an item-level search applies when it holds a retriever and a query
+  /// rather than a [SearchFilter].
   static bool matchesItem<T>(
     T item,
     ValuesRetriever<T> valuesRetriever,
@@ -1658,7 +1618,6 @@ class SearchFilter<T> extends Filter<T, String> {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating and using a filter manager:
 ///
 /// ```dart
@@ -1683,12 +1642,10 @@ class SearchFilter<T> extends Filter<T, String> {
 /// // Filter a list
 /// final filtered = tickets.where(manager.apply).toList();
 /// ```
-/// {@end-tool}
 ///
 /// ## Custom Expressions
 ///
-/// {@tool snippet}
-/// Override the default composition with custom logic:
+/// Custom expressions can override the default composition:
 ///
 /// ```dart
 /// // Default: status AND assignee AND priority (all must pass)
@@ -1702,11 +1659,9 @@ class SearchFilter<T> extends Filter<T, String> {
 /// // Revert to default composition
 /// manager.setExpression(null);
 /// ```
-/// {@end-tool}
 ///
 /// ## Listening to Changes
 ///
-/// {@tool snippet}
 /// React to any filter change:
 ///
 /// ```dart
@@ -1725,14 +1680,13 @@ class SearchFilter<T> extends Filter<T, String> {
 ///   });
 /// });
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [Filter] - Individual filter that can be added to the manager.
-/// * [CompositionMode] - Default AND/OR logic between filters.
-/// * [FilterExpression] - For custom composition logic.
-/// * [setExpression] - Override default composition with custom logic.
+/// * [Filter], which defines an individual filter registered in this manager.
+/// * [CompositionMode], which controls default AND/OR logic between filters.
+/// * [FilterExpression], which composes custom boolean filter trees.
+/// * [setExpression], which overrides default composition with custom logic.
 /// {@endtemplate}
 class FilterManager<T> with ChangeListenable {
   /// {@template mz_collection.filter_manager_constructor}
@@ -1745,7 +1699,7 @@ class FilterManager<T> with ChangeListenable {
   /// - [CompositionMode.and] (default): all filters must pass
   /// - [CompositionMode.or]: any filter must pass
   ///
-  /// The [onChanged] callback is invoked when any managed filter changes.
+  /// The [onChanged] callback is called when any managed filter changes.
   /// {@endtemplate}
   FilterManager({
     Iterable<Filter<T, dynamic>>? filters,
@@ -1760,9 +1714,9 @@ class FilterManager<T> with ChangeListenable {
   /// See [CompositionMode] for available modes.
   final CompositionMode mode;
 
-  /// Optional callback invoked when any filter changes.
+  /// Optional callback called whenever any managed filter changes.
   ///
-  /// The changed filter is passed as the argument.
+  /// Receives the modified filter as its argument.
   final ValueListener<Filter<T, dynamic>>? onChanged;
 
   final Map<String, Filter<T, dynamic>> _filters = {};
@@ -1770,59 +1724,50 @@ class FilterManager<T> with ChangeListenable {
 
   FilterExpression<T>? _customExpression;
 
-  /// Cached default expression for performance.
-  ///
-  /// Invalidated when filters are added, removed, or their values change.
-  /// This avoids recomputing the expression on every [apply] call.
+  // Cached default expression invalidated on filter additions, removals, or
+  // value changes to avoid rebuilding on every apply call.
   FilterExpression<T>? _cachedDefaultExpression;
 
-  /// Returns all filters managed by this manager.
-  ///
-  /// The returned iterable is a view of the internal collection and
-  /// should not be modified.
+  /// Read-only iterable of all filters managed by this manager.
   Iterable<Filter<T, dynamic>> get filters => _filters.values;
 
-  /// Returns filters that should be processed remotely.
-  ///
-  /// Includes filters with [TransformSource.remote] or
-  /// [TransformSource.combined]. Use this when building API requests.
+  /// Filters configured for remote processing ([TransformSource.remote] or
+  /// [TransformSource.combined]).
   Iterable<Filter<T, dynamic>> get remoteFilters =>
       _filters.values.where((f) => f.isRemote);
 
-  /// Returns filters that should be processed locally.
-  ///
-  /// Includes filters with [TransformSource.local] or
-  /// [TransformSource.combined].
+  /// Filters configured for local processing ([TransformSource.local] or
+  /// [TransformSource.combined]).
   Iterable<Filter<T, dynamic>> get localFilters =>
       _filters.values.where((f) => f.isLocal);
 
-  /// Returns the number of filters in this manager.
+  /// Total number of filters registered in this manager.
   int get filterCount => _filters.length;
 
-  /// Returns the total number of selected values across all filters.
+  /// Total number of selected values across all registered filters.
   int get selectedCount => _filters.values.fold(0, (sum, f) => sum + f.count);
 
-  /// Returns true if all filters are empty (no values selected).
+  /// Whether every managed filter has no selected values.
   ///
-  /// When empty, [apply] returns true for all items.
+  /// When `true`, [apply] passes all items.
   bool get isEmpty => _filters.values.every((f) => f.isEmpty);
 
-  /// Returns true if any filter has selected values.
+  /// Whether at least one managed filter has selected values.
   bool get isNotEmpty => _filters.values.any((f) => f.isNotEmpty);
 
-  /// Returns the filter with the given [id], or null if not found.
+  /// Returns the filter with the given [id], or `null` if not found.
   ///
-  /// Use [getFilter] for type-safe access with a specific value type.
+  /// For type-safe access with a specific value type, see [getFilter].
   Filter<T, dynamic>? operator [](String id) => _filters[id];
 
   /// Returns the filter with the given [id] cast to [Filter<T, V>].
   ///
-  /// Returns null if not found.
+  /// Returns `null` if not found.
   ///
   /// Throws [TypeError] if the filter exists but has a different value type.
   Filter<T, V>? getFilter<V>(String id) => _filters[id] as Filter<T, V>?;
 
-  /// Returns true if a filter with the given [id] exists in this manager.
+  /// Returns whether a filter with [id] exists in this manager.
   bool contains(String id) => _filters.containsKey(id);
 
   bool _batching = false;
@@ -1884,7 +1829,7 @@ class FilterManager<T> with ChangeListenable {
   /// {@template mz_collection.filter_manager_remove}
   /// Removes the filter with the given [id].
   ///
-  /// Returns the removed filter, or null if no filter with that id exists.
+  /// Returns the removed filter, or `null` if no filter with that id exists.
   ///
   /// The filter's listener is removed before returning.
   /// {@endtemplate}
@@ -1906,7 +1851,7 @@ class FilterManager<T> with ChangeListenable {
   /// The filters themselves remain in the manager; only their values
   /// are cleared.
   ///
-  /// After clearing, [apply] returns true for all items.
+  /// After clearing, [apply] returns `true` for all items.
   /// {@endtemplate}
   void clear() {
     ensureActive();
@@ -1959,9 +1904,8 @@ class FilterManager<T> with ChangeListenable {
   /// the server (a controller's `PageRequest` lists every filter with
   /// values).
   ///
-  /// Pass null to revert to using [mode].
+  /// Passing `null` reverts to default composition via [mode].
   ///
-  /// {@tool snippet}
   /// Example custom expressions using the `.ref` extension:
   ///
   /// ```dart
@@ -1978,7 +1922,6 @@ class FilterManager<T> with ChangeListenable {
   /// // Revert to default
   /// manager.setExpression(null);
   /// ```
-  /// {@end-tool}
   /// {@endtemplate}
   void setExpression(FilterExpression<T>? expression) {
     ensureActive();
@@ -2002,7 +1945,7 @@ class FilterManager<T> with ChangeListenable {
   }
 
   /// {@template mz_collection.filter_manager_apply}
-  /// Returns true if [item] passes all active filters.
+  /// Returns whether [item] passes all active filters.
   ///
   /// If a custom expression was set via [setExpression], uses that.
   /// Otherwise, combines active filters using [mode].
@@ -2026,7 +1969,6 @@ class FilterManager<T> with ChangeListenable {
   /// - No filters are active (all empty)
   /// - All active filters are remote-only ([TransformSource.remote])
   ///
-  /// {@tool snippet}
   /// Filtering a collection:
   ///
   /// ```dart
@@ -2039,7 +1981,6 @@ class FilterManager<T> with ChangeListenable {
   /// // Convert to list if needed
   /// final filteredList = manager.filter(tickets).toList();
   /// ```
-  /// {@end-tool}
   /// {@endtemplate}
   Iterable<T> filter(Iterable<T> items) {
     if (!hasActiveLocalFilters) return items;
@@ -2067,7 +2008,6 @@ class FilterManager<T> with ChangeListenable {
   /// per kept item; values are compared with `==`. It runs when asked
   /// (as a value list opens, say), never as part of filtering.
   ///
-  /// {@tool snippet}
   /// ```dart
   /// // Status values among the rows the other filters keep.
   /// final counts = manager.countValues(
@@ -2076,7 +2016,6 @@ class FilterManager<T> with ChangeListenable {
   ///   except: 'status',
   /// );
   /// ```
-  /// {@end-tool}
   /// {@endtemplate}
   Map<V, int> countValues<V>(
     Iterable<T> items,
@@ -2093,8 +2032,8 @@ class FilterManager<T> with ChangeListenable {
     return counts;
   }
 
-  /// The test of every filter but the one with id [except] (every filter
-  /// when null), or null when it passes every item.
+  // The test of every filter but the one with id [except] (every filter
+  // when null), or null when it passes every item.
   bool Function(T item)? _testExcept(String? except) {
     final custom = _customExpression;
     if (custom != null) {
@@ -2123,8 +2062,7 @@ class FilterManager<T> with ChangeListenable {
     };
   }
 
-  /// [expression] with references to the filter [id] passing every item.
-  /// Expressions of other kinds are kept as they are.
+  // Rewrites expression replacing references to filter id with FilterAlways.
   static FilterExpression<T> _without<T>(
     FilterExpression<T> expression,
     String id,
@@ -2141,6 +2079,12 @@ class FilterManager<T> with ChangeListenable {
     _ => expression,
   };
 
+  /// Detaches listeners from and disposes every registered [Filter], clears the
+  /// filter registry and cached expressions, and removes all listeners from
+  /// this manager without permanently closing it.
+  ///
+  /// For terminal disposal that rejects subsequent writes and listener
+  /// registrations, call [close].
   @override
   void dispose() {
     for (final entry in _filters.entries) {
@@ -2172,7 +2116,6 @@ class FilterManager<T> with ChangeListenable {
   /// serialized to JSON or a query string for persistence, deep linking,
   /// or sharing.
   ///
-  /// {@tool snippet}
   /// Capturing and restoring filter state:
   ///
   /// ```dart
@@ -2191,7 +2134,6 @@ class FilterManager<T> with ChangeListenable {
   /// final restored = FilterSnapshot.fromJson(savedJson);
   /// manager.restoreState(restored);
   /// ```
-  /// {@end-tool}
   FilterSnapshot captureState() {
     final values = <String, List<dynamic>>{};
     for (final filter in _filters.values) {
@@ -2208,7 +2150,6 @@ class FilterManager<T> with ChangeListenable {
   /// Filters not present in the snapshot are cleared.
   /// Filter IDs in the snapshot that don't exist in this manager are ignored.
   ///
-  /// {@tool snippet}
   /// Restoring filter state from a URL:
   ///
   /// ```dart
@@ -2222,7 +2163,6 @@ class FilterManager<T> with ChangeListenable {
   /// final fromJson = FilterSnapshot.fromJson(savedJson);
   /// manager.restoreState(fromJson);
   /// ```
-  /// {@end-tool}
   void restoreState(FilterSnapshot snapshot) {
     ensureActive();
     for (final filter in _filters.values) {
@@ -2241,14 +2181,13 @@ class FilterManager<T> with ChangeListenable {
 // =============================================================================
 
 /// {@template mz_collection.filter_snapshot}
-/// A serializable snapshot of filter state.
+/// Serializable snapshot of active filter state.
 ///
-/// Use this to persist filter state, create shareable URLs, or restore
-/// filter configurations.
+/// Supports JSON and URL query-string serialization for persistence, deep
+/// linking, and restoring filter configurations.
 ///
 /// ## JSON Serialization
 ///
-/// {@tool snippet}
 /// Serialize filter state to JSON:
 ///
 /// ```dart
@@ -2261,11 +2200,9 @@ class FilterManager<T> with ChangeListenable {
 /// // From JSON
 /// final restored = FilterSnapshot.fromJson(json);
 /// ```
-/// {@end-tool}
 ///
 /// ## URL Query String
 ///
-/// {@tool snippet}
 /// Serialize filter state to URL query string:
 ///
 /// ```dart
@@ -2281,12 +2218,11 @@ class FilterManager<T> with ChangeListenable {
 /// // From query string
 /// final restored = FilterSnapshot.fromQueryString(query);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [FilterManager.captureState] - Creates a snapshot from current state.
-/// * [FilterManager.restoreState] - Restores state from a snapshot.
+/// * [FilterManager.captureState], which creates a snapshot from live state.
+/// * [FilterManager.restoreState], which restores state from a snapshot.
 /// {@endtemplate}
 @immutable
 class FilterSnapshot {
@@ -2343,16 +2279,16 @@ class FilterSnapshot {
 
   /// Returns the selected values for a filter by [id].
   ///
-  /// Returns null if the filter has no selected values in this snapshot.
+  /// Returns `null` if the filter has no selected values in this snapshot.
   List<dynamic>? operator [](String id) => _values[id];
 
-  /// Returns all filter IDs that have values in this snapshot.
+  /// All filter IDs that have selected values in this snapshot.
   Iterable<String> get filterIds => _values.keys;
 
-  /// Whether this snapshot has any filter values.
+  /// Whether this snapshot contains no filter values.
   bool get isEmpty => _values.isEmpty;
 
-  /// Whether this snapshot has filter values.
+  /// Whether this snapshot contains at least one filter value.
   bool get isNotEmpty => _values.isNotEmpty;
 
   /// Converts this snapshot to a JSON-serializable map.
@@ -2360,8 +2296,8 @@ class FilterSnapshot {
   /// The resulting map can be encoded with `jsonEncode` and stored or
   /// transmitted.
   ///
-  /// Note: Filter values must be JSON-serializable (strings, numbers,
-  /// booleans, or objects with `toJson` methods).
+  /// Filter values must be JSON-serializable (strings, numbers, booleans, or
+  /// objects with `toJson` methods).
   Map<String, dynamic> toJson() {
     return {
       for (final entry in _values.entries)
@@ -2388,7 +2324,7 @@ class FilterSnapshot {
     return parts.join('&');
   }
 
-  /// Converts a value to its JSON representation.
+  // Converts a value to its JSON representation.
   static dynamic _valueToJson(dynamic value) {
     if (value == null ||
         value is String ||
@@ -2412,7 +2348,7 @@ class FilterSnapshot {
     }
   }
 
-  /// Converts a value to a string for URL encoding.
+  // Converts a value to a string for URL encoding.
   static String _valueToString(dynamic value) {
     if (value == null) return '';
     if (value is String) return value;
@@ -2431,12 +2367,12 @@ class FilterSnapshot {
     }
   }
 
-  /// Parses a string value from URL query string.
-  ///
-  /// An int, a double or a bool when [value] is how [toQueryString] writes
-  /// one, else [value] itself: text such as '007', '1.50' or 'True' comes
-  /// back as written (a text filter restores it; a filter of numbers or
-  /// booleans still reads it, see `Filter`'s restore).
+  // Parses a string value from URL query string.
+  //
+  // An int, a double or a bool when [value] is how [toQueryString] writes
+  // one, else [value] itself: text such as '007', '1.50' or 'True' comes
+  // back as written (a text filter restores it; a filter of numbers or
+  // booleans still reads it, see `Filter`'s restore).
   static dynamic _parseValue(String value) {
     final parsed = _parseLenient(value);
     if (parsed is String || parsed.toString() == value) return parsed;
@@ -2450,8 +2386,8 @@ class FilterSnapshot {
     return value;
   }
 
-  /// [value] as an int, a double or a bool when it reads as one, else
-  /// [value] itself.
+  // [value] as an int, a double or a bool when it reads as one, else
+  // [value] itself.
   static dynamic _parseLenient(String value) {
     if (value.isEmpty) return value;
 
@@ -2511,7 +2447,6 @@ class FilterSnapshot {
 ///
 /// ## Query Parameter Format
 ///
-/// {@tool snippet}
 /// Converting to query parameters:
 ///
 /// ```dart
@@ -2520,7 +2455,6 @@ class FilterSnapshot {
 /// final params = criteria.toQueryParams();
 /// // Result: {'filter[status]': 'active,pending'}
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 @immutable
 class FilterCriteria {
@@ -2598,7 +2532,7 @@ class FilterCriteria {
   int get hashCode => Object.hash(id, Object.hashAllUnordered(values));
 }
 
-/// A mutable slot for [Filter]'s value list cache.
+// Mutable slot holding Filter's cached value list.
 final class _ValueList<V> {
   List<V>? list;
 }

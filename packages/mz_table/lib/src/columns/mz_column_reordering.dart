@@ -1,3 +1,8 @@
+/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:mz_table/src/rows/mz_row_reordering.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -27,25 +32,27 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 // a screen reader's move actions.
 // ============================================================================
 
-/// Which columns a move may swap ([MzColumnReordering.behavior]).
+/// Rules controlling which columns can exchange positions during a reorder
+/// ([MzColumnReordering.behavior]).
 enum MzColumnReorderBehavior {
-  /// Only columns with the same resolved pin swap places.
+  /// Restricts reordering to columns within the same resolved pin section.
   sameSection,
 
-  /// Only columns under the same parent `MzColumnGroup` (or both top
-  /// level) and with the same resolved pin swap places.
+  /// Restricts reordering to columns sharing both the same immediate parent
+  /// [MzColumnGroup] (or both top-level) and the same resolved pin section.
   sameGroup,
 
-  /// Any two reorderable columns; a move into another pinned region takes
-  /// that region's pin (a column without `MzColumnAction.pin` keeps its
-  /// region).
+  /// Permits reordering across any two reorderable columns, adopting the target
+  /// section's [MzColumnPin] when crossing regions (unless the moved column
+  /// lacks [MzColumnAction.pin]).
   all,
 }
 
-/// What a column drag carries, for [MzColumnReordering.feedbackBuilder].
+/// Snapshot of a column drag passed to [MzColumnReordering.feedbackBuilder].
 @immutable
 final class MzColumnDragDetails {
-  /// The drag of [column] picked up from index [from] at header [size].
+  /// Creates an [MzColumnDragDetails] for a drag of [column] started at index
+  /// [from] with laid-out header [size] and default label [child].
   const MzColumnDragDetails({
     required this.column,
     required this.from,
@@ -53,35 +60,62 @@ final class MzColumnDragDetails {
     required this.child,
   });
 
-  /// The column being dragged.
+  /// The leaf column being dragged.
   final MzColumn column;
 
-  /// The column's index in declaration order when the drag started.
+  /// The column's zero-based index in declaration leaf order when the drag
+  /// began.
   final int from;
 
-  /// The header cell's laid-out size at pickup.
+  /// The laid-out size of the header cell at pickup.
   final Size size;
 
-  /// The column's default header label widget (pre-resolved for the overlay).
+  /// The column's pre-resolved default header label widget for overlay display.
   final Widget child;
 }
 
-/// Column moves of a table (`MzSliverTable.columnReordering`): the user
-/// drags a header cell sideways (a mouse at once, a finger after a hold)
-/// and the other columns make room (or stay put under a vertical drop
-/// indicator when [displaceColumns] is false); the header's
-/// Ctrl+Shift+Left and Right move the focused column one place; a screen
-/// reader's move actions on a header cell do the same.
+/// Configuration for interactive column reordering on an [MzTable] or
+/// [MzSliverTable].
 ///
-/// Follows `ReorderableListView` and `MzRowReordering`: the order is the
-/// app's; the table shows a drag's moves until it ends and reports them to
-/// [onReorder], and the app keeps a move by passing its columns in the new
-/// order ([MzColumnReorderEnd.applyTo]). A move the app does not apply goes
-/// back when it ends. Columns move when their actions hold
-/// [MzColumnAction.reorder].
+/// Supports horizontal header cell dragging (immediately with a mouse, after a
+/// long press with touch), keyboard stepping via Ctrl+Shift+Left and
+/// Ctrl+Shift+Right on the focused column, and custom accessibility move
+/// actions on header cells.
+///
+/// Following [ReorderableListView] and [MzRowReordering], the application owns
+/// the column order. While a drag is active, the table previews the new layout
+/// (either displacing neighboring columns when [displaceColumns] is `true` or
+/// painting [dropIndicator]) and reports each phase through [onReorder]. The
+/// application commits the move by rebuilding with the reordered columns (for
+/// example with [MzColumnReorderEnd.applyTo]); unapplied moves revert when the
+/// drag ends. Only columns whose [MzColumn.actions] include
+/// [MzColumnAction.reorder] participate.
+///
+/// ```dart
+/// MzTable(
+///   delegate: delegate,
+///   columns: columns,
+///   columnReordering: MzColumnReordering(
+///     onReorder: (event) {
+///       if (event case MzColumnReorderEnd(cancelled: false)) {
+///         setState(() {
+///           columns = event.applyTo(columns);
+///         });
+///       }
+///     },
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzSliverTable.columnReordering], where this configuration is supplied.
+///  * [MzColumnReorderEvent], the event hierarchy delivered to [onReorder].
+///  * [MzColumnAction.reorder], which controls per-column reorder eligibility.
 @immutable
 class MzColumnReordering with Diagnosticable {
-  /// Column moves, reported to [onReorder].
+  /// Creates an [MzColumnReordering] configuration reporting events to
+  /// [onReorder].
   const MzColumnReordering({
     required this.onReorder,
     this.behavior = MzColumnReorderBehavior.sameSection,
@@ -92,41 +126,52 @@ class MzColumnReordering with Diagnosticable {
     this.animationStyle,
   });
 
-  /// Called with each phase of a move the user makes: a header drag
-  /// ([MzColumnReorderStart], an [MzColumnReorderUpdate] each time the
-  /// column takes a new place, [MzColumnReorderEnd]), and a key's or a
-  /// screen reader's move (one [MzColumnReorderEnd], as
-  /// `ReorderableListView` reports a keyboard move only by `onReorder`).
-  /// An order the app sets is not reported. Read when the user moves a
-  /// column.
+  /// Callback called for each phase of a user-initiated column move.
+  ///
+  /// Pointer drags emit [MzColumnReorderStart], zero or more
+  /// [MzColumnReorderUpdate] events as the drop position changes, and a final
+  /// [MzColumnReorderEnd]. Keyboard and screen-reader moves emit a single
+  /// [MzColumnReorderEnd]. Programmatic column order updates are not reported.
+  /// Not compared by [operator ==].
   final ValueChanged<MzColumnReorderEvent> onReorder;
 
-  /// Which columns can swap places.
+  /// The boundary rule restricting which columns can swap places.
+  ///
+  /// Defaults to [MzColumnReorderBehavior.sameSection].
   final MzColumnReorderBehavior behavior;
 
-  /// How the dragged column's cells look in place while dragging:
-  /// [MzDragSourceMode.ghost] (default, translucent column over a subtle slot
-  /// tint), [MzDragSourceMode.hidden] (blank slot), or
-  /// [MzDragSourceMode.original] (unchanged).
+  /// Visual treatment of the dragged column's in-place slot during a drag.
+  ///
+  /// Defaults to [MzDragSourceMode.ghost] (translucent column over a subtle
+  /// tint). Other options are [MzDragSourceMode.hidden] (blank slot) and
+  /// [MzDragSourceMode.original] (unchanged appearance).
   final MzDragSourceMode sourceMode;
 
   /// Whether neighboring columns slide aside to open a gap while dragging.
-  /// When false, columns stay in place and [dropIndicator] (or a primary
-  /// vertical accent line) marks the insertion seam.
+  ///
+  /// When `false`, columns remain stationary and [dropIndicator] (or a default
+  /// primary-colored vertical accent line) marks the insertion seam. Defaults
+  /// to `true`.
   final bool displaceColumns;
 
-  /// Paints the drop target across the table height during a drag. When null
-  /// and [displaceColumns] is false, a primary-colored vertical line marks the
-  /// insertion seam.
+  /// Custom painter for the drop target across the table height during a drag.
+  ///
+  /// When `null` and [displaceColumns] is `false`, a primary-colored vertical
+  /// line marks the insertion seam.
   final MzDropIndicator? dropIndicator;
 
-  /// Customizes the lifted drag preview widget; when null, shows an elevated
-  /// rounded copy of the dragged header cell.
+  /// Builder that constructs a custom lifted drag preview widget from
+  /// [MzColumnDragDetails].
+  ///
+  /// When `null`, displays an elevated rounded copy of the dragged header cell.
+  /// Not compared by [operator ==].
   final Widget Function(BuildContext context, MzColumnDragDetails details)?
   feedbackBuilder;
 
-  /// Overrides the duration and curve of the neighbor column slide animation.
-  /// Pass [AnimationStyle.noAnimation] to disable sliding.
+  /// Duration and curve override for the neighbor column slide animation.
+  ///
+  /// Supplying [AnimationStyle.noAnimation] disables slide animation. When
+  /// `null`, uses the table's motion tokens.
   final AnimationStyle? animationStyle;
 
   Object get _fields =>
@@ -182,16 +227,19 @@ class MzColumnReordering with Diagnosticable {
   }
 }
 
-/// A phase of a column move the user makes ([MzColumnReordering.onReorder]):
-/// [MzColumnReorderStart], [MzColumnReorderUpdate] or
-/// [MzColumnReorderEnd], as `ReorderableListView` reports
-/// `onReorderStart`, `onReorder` and `onReorderEnd`. Open (not sealed).
+/// Base class for lifecycle events reported to [MzColumnReordering.onReorder].
 ///
-/// Places are indexes in the order of every leaf column, hidden ones
-/// included; [to] is the place the column has after the move.
+/// Built-in subclasses are [MzColumnReorderStart], [MzColumnReorderUpdate],
+/// and [MzColumnReorderEnd]. Intentionally open (not `sealed`) so applications
+/// can define custom subclasses.
+///
+/// Indices ([from] and [to]) are zero-based positions in the full list of leaf
+/// columns (including hidden columns); [to] is the column's resulting index
+/// after the move.
 @immutable
 abstract class MzColumnReorderEvent {
-  /// A phase of the move of [columnId] from [from] to [to].
+  /// Creates an [MzColumnReorderEvent] for [columnId] moving from [from] to
+  /// [to] in region [pin].
   const MzColumnReorderEvent({
     required this.columnId,
     required this.from,
@@ -199,22 +247,23 @@ abstract class MzColumnReorderEvent {
     required this.pin,
   });
 
-  /// The id of the moved column.
+  /// The identifier of the column being moved.
   final Object columnId;
 
-  /// The column's place when the move started.
+  /// The zero-based leaf index of the column when the move began.
   final int from;
 
-  /// The column's place now (its drop place).
+  /// The zero-based leaf index of the column at the current or final drop
+  /// position.
   final int to;
 
-  /// The pin of the region the column is in now.
+  /// The [MzColumnPin] of the region the column occupies at [to].
   final MzColumnPin pin;
 }
 
-/// The user picked up a column to move it.
+/// Event emitted when the user begins dragging a column header to reorder it.
 class MzColumnReorderStart extends MzColumnReorderEvent {
-  /// The start of a move.
+  /// Creates an [MzColumnReorderStart] event with [to] initialized to [from].
   const MzColumnReorderStart({
     required super.columnId,
     required super.from,
@@ -225,9 +274,9 @@ class MzColumnReorderStart extends MzColumnReorderEvent {
   String toString() => 'MzColumnReorderStart($columnId, $from)';
 }
 
-/// The dragged column took a new place.
+/// Event emitted each time a dragged column enters a new drop position.
 class MzColumnReorderUpdate extends MzColumnReorderEvent {
-  /// A step of a move.
+  /// Creates an [MzColumnReorderUpdate] event.
   const MzColumnReorderUpdate({
     required super.columnId,
     required super.from,
@@ -239,10 +288,10 @@ class MzColumnReorderUpdate extends MzColumnReorderEvent {
   String toString() => 'MzColumnReorderUpdate($columnId, $from -> $to)';
 }
 
-/// The end of a move: a drag's drop, or the whole of a key's or a screen
-/// reader's move.
+/// Event emitted when a column move finishes, either at drag drop/cancellation
+/// or as the sole event for a keyboard or screen-reader move.
 class MzColumnReorderEnd extends MzColumnReorderEvent {
-  /// The end of a move.
+  /// Creates an [MzColumnReorderEnd] event with the resulting leaf [order].
   const MzColumnReorderEnd({
     required super.columnId,
     required super.from,
@@ -252,16 +301,23 @@ class MzColumnReorderEnd extends MzColumnReorderEvent {
     this.cancelled = false,
   });
 
-  /// Every leaf column id (hidden ones included) in the new order.
+  /// Unmodifiable list of all leaf column ids (including hidden columns) in the
+  /// resulting order.
   final List<Object> order;
 
-  /// Whether the drag was cancelled (its pointer was cancelled, or it was
-  /// dropped off the header).
+  /// Whether the reorder drag was canceled (for example, pointer cancellation,
+  /// Escape key press, dropping outside the table, or releasing without moving)
+  /// rather than committed.
+  ///
+  /// Defaults to `false`.
   final bool cancelled;
 
-  /// [columns] in [order], with the moved column at [pin]: a pure
-  /// function, so an app that owns the columns applies the move in one
-  /// line.
+  /// Returns a new column tree with leaves arranged in [order] and the moved
+  /// column assigned [pin].
+  ///
+  /// This is a pure transformation that preserves [MzColumnGroup] metadata;
+  /// if a group's leaves are split into non-contiguous runs, each run is
+  /// wrapped in a copy of the group.
   List<MzColumnNode> applyTo(List<MzColumnNode> columns) => mzOrderLeaves(
     mzMapLeaves(
       columns,
@@ -278,8 +334,8 @@ class MzColumnReorderEnd extends MzColumnReorderEvent {
 
 // ---- The move, pure functions of the plan ---------------------------------
 
-/// Whether [anchor] may move to the place of [target] under [behavior]
-/// at [solution]: both shown and reorderable.
+/// Returns whether [anchor] may move to [target]'s position under [behavior]
+/// for [solution].
 @internal
 bool mzCanReorder(
   MzColumnPlan plan,
@@ -305,13 +361,15 @@ bool mzCanReorder(
   };
 }
 
-/// Every leaf id of [plan] (hidden ones included) in the app's order.
+/// Returns all leaf column ids of [plan] (including hidden columns) in
+/// declaration order.
 @internal
 List<Object> mzLeafOrder(MzColumnPlan plan) => [
   for (final c in plan.allLeaves) c.id,
 ];
 
-/// [order] with [id] moved just before [before] (or just after [after]).
+/// Returns a copy of [order] with [id] moved immediately before [before] or
+/// immediately after [after].
 @internal
 List<Object> mzMovedOrder(
   List<Object> order,
@@ -324,8 +382,8 @@ List<Object> mzMovedOrder(
   return out..insert(at, id);
 }
 
-/// The leaves of the outermost column group containing [target] that does not
-/// contain [dragged], or null when [target] sits in no such foreign group.
+// Leaves of the outermost column group containing target that does not contain
+// dragged, or null if target is not inside such a foreign group.
 List<MzColumn>? _foreignGroupLeaves(
   MzColumnPlan plan,
   MzColumn dragged,
@@ -347,10 +405,8 @@ List<MzColumn>? _foreignGroupLeaves(
   return findForeign(plan.columns);
 }
 
-/// The edge leaf id to insert before/after when moving [dragged] past
-/// [target]: if [target] sits inside a column group that does not contain
-/// [dragged], jumps past all hidden/collapsed leaves of that outermost
-/// foreign group so the group is never split.
+// Edge leaf id to insert before or after when moving dragged past target so
+// foreign groups are never split across hidden or collapsed leaves.
 Object _groupEdgeId(
   MzColumnPlan plan,
   MzColumn dragged,
@@ -362,9 +418,8 @@ Object _groupEdgeId(
   return after ? leaves.last.id : leaves.first.id;
 }
 
-/// The visible edge leaf id of [target]'s outermost foreign group (falling
-/// back to [target].id), used as the visual anchor for the drop indicator when
-/// the group's first/last leaf is hidden or collapsed.
+// Visible edge leaf id of target's outermost foreign group (falling back to
+// target.id), used as the visual anchor for the drop indicator.
 Object _visibleGroupAnchorId(
   MzColumnPlan plan,
   MzColumn dragged,
@@ -382,17 +437,9 @@ Object _visibleGroupAnchorId(
   return after ? visible.last : visible.first;
 }
 
-/// Where a drag of [dragged] over a header row drops it, the column moved
-/// [travel] logical pixels along the row (towards its end) from where it
-/// was picked up, at [solution] in the app's order: the order and the pin
-/// it gives, or null when it stays where the app has it.
-///
-/// The drop place is where the dragged column's edge towards each other
-/// column (its start edge for one before it on screen, its end edge for
-/// one after it, in any region) falls among their midpoints, as
-/// `SliverReorderableList` moves an item past another once its edge
-/// passes the other's middle, and as the 1.x table's drag did: a step back
-/// undoes a step forward, whatever the widths.
+/// Computes the `(order, pin)` drop destination for [dragged] after moving
+/// [travel] logical pixels along the header row, or `null` if it stays in
+/// place.
 @internal
 (List<Object>, MzColumnPin)? mzDropAt(
   MzColumnPlan plan,
@@ -495,10 +542,9 @@ Object _visibleGroupAnchorId(
   return (order, pin, anchorId, after);
 }
 
-/// The order a key's move of [column] one place towards the start
-/// ([towardsStart]) or the end gives
-/// (the next column it may swap with on that side, in display order), and
-/// its pin; null when it cannot move that way.
+/// Computes the `(order, pin)` produced by stepping [column] one reorderable
+/// position toward the start (when [towardsStart] is `true`) or end, or `null`
+/// if no valid swap target exists.
 @internal
 (List<Object>, MzColumnPin)? mzStepped(
   MzColumnPlan plan,
@@ -532,50 +578,38 @@ Object _visibleGroupAnchorId(
 
 // ---- The session: the State side of a move ---------------------------------
 
-/// The move side of a table's State (`MzSliverTable.columnReordering`,
-/// §2.11), as `EditableTextState` takes its roles from mixins: a header
-/// cell's drag, a key's and a screen reader's move, each reported to
-/// `MzColumnReordering.onReorder`.
-///
-/// As `ReorderableListView`: the app owns the order, the table owns the
-/// drag. The header cells are `Draggable`s ([MzHeaderDraggable]) whose
-/// drags the table follows itself, as `SliverReorderableList` follows its
-/// items' drags (no `DragTarget`: the table adds nothing to lay out or
-/// paint for them); the preview ([columnPreview]) shows the drag's order
-/// (the rows lay out again, building nothing) until it ends. It reads the
-/// settings from the widget ([MzColumnStripSession]); the State gives the
-/// members marked `@protected` and abstract.
+/// State mixin on [MzSliverTable] that manages column reorder drags, keyboard
+/// stepping, screen-reader move actions, and neighbor slide animations.
 @internal
 mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
-  /// The table's move settings (`MzSliverTable.columnReordering`), or
-  /// null without moves.
+  /// The table's column reordering configuration
+  /// ([MzSliverTable.columnReordering]), or `null` when disabled.
   MzColumnReordering? get columnReordering => widget.columnReordering;
 
-  /// The table's sideways offsets.
+  /// The table's horizontal scroll offset sources.
   @protected
   MzTableHorizontalOffsets get horizontalOffsets;
 
-  /// The column of the cell that has the cursor, or null.
+  /// The column id currently holding the keyboard cursor, or `null`.
   @protected
   Object? get cursorColumn;
 
-  /// The table's own sideways position (the body's).
+  /// The horizontal [ScrollPosition] of the table body.
   @protected
   ScrollPosition get horizontalPosition;
 
-  /// The global rect of the table's scrolling columns (between the pinned
-  /// ones) on screen; null before its first layout.
+  /// The visible global rectangle of the scrolling body region, or `null`
+  /// before initial layout.
   @protected
   Rect? get bodyViewport;
 
-  /// The global rect of the table on screen (its visible part); null
-  /// before its first layout.
+  /// The visible global rectangle of the table, or `null` before initial
+  /// layout.
   @protected
   Rect? get tableViewport;
 
-  /// The column a header drag moves (A7: its id; every step reads the
-  /// app's column as it is then, [_moved]), where the pointer picked it
-  /// up, the body's scroll then and the pointer now.
+  // Active drag pointer, hold pointer, drag handle, origin, starting scroll,
+  // and latest global pointer position.
   MzScreenPointer? _moving;
   MzScreenPointer? _heldMove;
   Drag? _moveDrag;
@@ -583,8 +617,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
   double _moveScroll = 0;
   Offset? _movePointer;
 
-  /// A drag held at an edge of the scrolling columns scrolls them, and the
-  /// dragged column finds its place among the columns that came into view.
+  // Edge auto-scroller that scrolls body columns while dragging near an edge.
   late final MzEdgeAutoScroller _moveScroller = MzEdgeAutoScroller(
     position: () => horizontalPosition,
     viewport: () => bodyViewport,
@@ -593,18 +626,13 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     },
   );
 
-  /// The slide of the columns a move's new order puts elsewhere, from
-  /// where they showed to their places, the State's for its life (the
-  /// plan reads it, [MzColumnPlan.slide]), as `SliverReorderableList`
-  /// eases its items to their new places.
-  /// Made as soon as the table moves columns (its first build, or the
-  /// widget that turns moves on), so a table that does not makes no
-  /// ticker, as `RawScrollbar` makes its fade controller.
+  // Slide animation controller and curve created lazily when reordering is
+  // enabled, disposed in dispose().
   AnimationController? _slide;
   CurvedAnimation? _slideCurve;
 
-  /// [_slide] on the theme's motion curve; null until the table moves
-  /// columns.
+  /// Curved progress animation driving displaced neighbor column slides, or
+  /// `null` until column reordering is enabled.
   @protected
   CurvedAnimation? get columnSlide => _slideCurve;
 
@@ -675,19 +703,15 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     super.dispose();
   }
 
-  /// Shows [next] (null: the app's columns), the cells it puts elsewhere
-  /// sliding there from where they show now, in a table [width] wide,
-  /// all but the dragged column [id]: the slide in progress goes on from
-  /// where each cell is.
+  // Updates the drag preview to next and animates displaced columns from their
+  // current positions, excluding the dragged column id.
   void _showMove(MzColumnPreview? next, Object id, double width) {
     final from = _shownStarts(width);
     columnPreview.value = next;
     _slideFrom(from, columnPlan.solve(width), next, except: id);
   }
 
-  /// The app's column the drag moves, as it is now, and its place in the
-  /// app's order (where the move is from); null without a drag, or once
-  /// the app removed the column.
+  // Current committed column and its leaf index for the active drag, or null.
   (MzColumn, int)? get _moved {
     final (plan, id) = (columnPlan.withoutPreview, _moving?.column);
     return switch (id == null ? null : plan.columnById(id)) {
@@ -696,8 +720,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     };
   }
 
-  /// Where each shown column's cells show now in a table [width] wide:
-  /// where it starts, and the slide it is in.
+  // Captures each shown column's current logical start and active slide offset.
   Map<Object, (double?, double)> _shownStarts(double width) {
     final plan = columnPlan;
     final solution = plan.solve(width);
@@ -707,10 +730,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     };
   }
 
-  /// Slides the cells that showed at [from] to where [after] puts them,
-  /// showing [next] (null: the app's columns) meanwhile; all but the
-  /// column [except] (the dragged one, under the pointer). A slide in
-  /// progress goes on from where each cell is.
+  // Starts a slide animation from previous starts to after's layout positions.
   void _slideFrom(
     Map<Object, (double?, double)> from,
     MzColumnSolution after,
@@ -738,8 +758,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
       ..forward(from: 0);
   }
 
-  /// Where column [id] starts in a row at [solution] (logical), at the
-  /// current offsets.
+  // Logical start offset of column id in solution at current scroll offsets.
   double? _startOf(MzColumnSolution solution, Object id) {
     final offsets = horizontalOffsets;
     return solution
@@ -752,13 +771,13 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
         ?.$1;
   }
 
-  /// Whether [column]'s header cell moves.
+  /// Returns whether [column]'s header cell participates in column reordering.
   @protected
   bool movesColumn(MzColumn column) =>
       columnReordering != null && column.can(.reorder);
 
-  /// The screen reader's move actions of [column] ("Move left", "Move
-  /// right"), or null when it does not move.
+  /// Builds custom accessibility move actions ("Move left" / "Move right") for
+  /// [column], or returns `null` when [column] cannot reorder.
   @protected
   Map<CustomSemanticsAction, VoidCallback>? columnMoveActions(
     BuildContext context,
@@ -778,8 +797,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     };
   }
 
-  /// Whether [column] can move one place [left]; true before the table's
-  /// first layout.
+  // Returns whether column can step one slot left (true before first layout).
   bool _canStep(MzColumn column, {required bool left}) {
     final width = columnsWidth;
     return width == null || _stepOf(column, left: left, width: width) != null;
@@ -801,10 +819,8 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     );
   }
 
-  /// [column]'s header [cell] inside its two drag sources: a
-  /// mouse's at once and a finger's after a hold, with a lifted copy of
-  /// the cell as the feedback. A cell that only drags out to a group
-  /// panel ([moves] false) lifts as a group chip held at the grab point.
+  /// Wraps [column]'s header [cell] with immediate (mouse) and delayed (touch)
+  /// drag sources for column reordering or group-panel dragging.
   @protected
   Widget columnMoveSources(
     MzColumn column,
@@ -880,9 +896,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     },
   );
 
-  /// The move key's action ([MzMoveColumnIntent], the header's
-  /// Ctrl+Shift+Left and Right) on the column that has the cursor; one for
-  /// the State's life.
+  /// Keyboard action handling [MzMoveColumnIntent] on the cursor column.
   @protected
   late final Action<MzMoveColumnIntent> moveColumnAction =
       MzColumnKeyAction<MzMoveColumnIntent>(
@@ -891,9 +905,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
         () => cursorColumn,
       );
 
-  /// A header drag's pointer at global [position]: over the table's
-  /// visible part the column finds its place, off it the column goes back
-  /// (to a group panel, or nowhere).
+  // Updates the drop target while the drag pointer moves at global position.
   void _moveDragged(Offset position) {
     _movePointer = position;
     if (tableViewport?.contains(position) ?? false) {
@@ -903,8 +915,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     }
   }
 
-  /// Opens column [id]'s menu at the global [position]
-  /// (`MzColumnMenuHost.openColumnMenu`).
+  /// Opens the column menu for column [id] at global [position].
   @protected
   void openColumnMenu(Object id, Offset position);
 
@@ -916,12 +927,11 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     _moveLeft();
   }
 
-  /// Whether a column reorder drag is active.
   @override
   bool get isMovingColumn => _moving != null;
 
-  /// Cancels an active column reorder drag (e.g. on Escape); returns whether
-  /// one was active.
+  /// Cancels an active column reorder drag (for example on Escape) and returns
+  /// whether a drag was active.
   bool cancelMoveByKey() {
     if (_moving == null) return false;
     final drag = _moveDrag;
@@ -960,8 +970,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     );
   }
 
-  /// The dragged column over the table, the pointer at global [position]:
-  /// its drop place among the header's columns.
+  // Computes and previews the drop slot while the pointer is over the table.
   void _moveOver(Offset position) {
     if (_moving == null) return;
     final (moved, reordering, width) = (_moved, columnReordering, columnsWidth);
@@ -1070,7 +1079,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     );
   }
 
-  /// The dragged column left the table: it goes back to its place.
+  // Resets the preview to its pickup slot when the pointer leaves the table.
   void _moveLeft() {
     _moveScroller.stopAutoScroll();
     final (id, width) = (_moving?.column, columnsWidth);
@@ -1086,9 +1095,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     }
   }
 
-  /// The drag of column [id] let go after its source left the header (no
-  /// onDragEnd came): it ends as [_moveEnd] does, unless it ended already
-  /// or the table is gone (a Draggable unmounted tells nothing either).
+  // Finishes a drag whose source widget unmounted before onDragEnd fired.
   void _moveGone(Object id, Offset offset) {
     if (!mounted || _moving?.column != id) return;
     _moveEnd(DraggableDetails(velocity: .zero, offset: offset), hold: false);
@@ -1174,8 +1181,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     }
   }
 
-  /// Moves [id] one place [left] (a key, a screen reader), reported as one
-  /// [MzColumnReorderEnd].
+  // Steps column id one slot left or right and emits a single end event.
   bool _moveByStep(Object id, {required bool left}) {
     if (isResizingColumn || isMovingColumn) return false;
     final reordering = columnReordering;
@@ -1207,10 +1213,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     return true;
   }
 
-  /// Scrolls the body so the column [end] moves shows where the move puts
-  /// it ([moved]), as focus traversal reveals the focused widget
-  /// (`Scrollable.ensureVisible`): a key's move keeps its cell, and the
-  /// cursor, on screen.
+  // Scrolls the body horizontally so the keyboard-moved column stays visible.
   void _revealMoved(
     MzColumnSolution moved,
     MzColumnReorderEnd end,
@@ -1237,8 +1240,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
   }
 }
 
-/// A lifted header cell: [template] (or [feedbackBuilder]) at the size [size]
-/// tells as the copy builds (in the overlay, after the drag started).
+// Lifted overlay widget rendered while dragging a column header cell.
 class _MzLiftedCell extends StatelessWidget {
   const _MzLiftedCell({
     required this.template,

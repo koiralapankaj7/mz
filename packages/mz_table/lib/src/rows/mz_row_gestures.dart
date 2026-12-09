@@ -1,17 +1,30 @@
+/// @docImport 'package:flutter/widgets.dart';
+/// @docImport 'package:mz_table/src/navigation/mz_cell_cursor.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 
-/// Where and how a row of a table was tapped, pressed or right-clicked.
+/// Details describing a tap, secondary tap, or long press on a table row.
 ///
-/// Follows `TapUpDetails` (gestures/tap.dart) and `SerialTapUpDetails`
-/// (gestures/multitap.dart): the pointer's [globalPosition],
-/// [localPosition] (in the row) and [kind], with the tap [count] of the
-/// series, plus the row ([index], [rowKey]) and the [column] under the
-/// pointer.
+/// Mirrors [TapUpDetails] and [SerialTapUpDetails] by providing the pointer's
+/// [globalPosition], row-relative [localPosition], device [kind], and tap
+/// series [count], along with the row ([index] and [rowKey]) and [column] hit
+/// by the gesture.
+///
+/// See also:
+///
+///  * [MzTableGestures], which delivers this object to row and cell gesture
+///    callbacks.
+///  * [MzTableVicinity], which identifies a single cell when [column] is
+///    non-null.
 @immutable
 class MzRowTapDetails {
-  /// The details of a tap on the row at [index].
+  /// Creates an [MzRowTapDetails] for an interaction on the row at [index].
   const MzRowTapDetails({
     required this.index,
     this.rowKey,
@@ -22,31 +35,42 @@ class MzRowTapDetails {
     this.count = 1,
   });
 
-  /// The row's index in the delegate.
+  /// The zero-based index of the row in the table's [MzTableDelegate].
   final int index;
 
-  /// The row's key (`MzTableDelegate.rowKey`), or null.
+  /// The row's key from [MzTableDelegate.rowKey], or `null` if the delegate
+  /// does not assign row keys.
   final Object? rowKey;
 
-  /// The id of the column under the pointer; null between or past cells.
+  /// The identifier of the column under the pointer, or `null` if the gesture
+  /// occurred between or past cells.
   final Object? column;
 
-  /// Where the pointer was, in global coordinates. For the menu key: the
-  /// focused cell's start (the row's with row focus), 8 in and vertically
-  /// centred; the table's top-start corner for a row the key scrolls in.
+  /// The global coordinate where the gesture occurred.
+  ///
+  /// Defaults to [Offset.zero]. When triggered from the keyboard context-menu
+  /// key, this is anchored 8 logical pixels inward and vertically centered on
+  /// the focused cell (or row in [MzCellFocusMode.row]), or at the table's
+  /// top-start corner if the row had to be scrolled into view.
   final Offset globalPosition;
 
-  /// Where the pointer was, in the row.
+  /// The coordinate of the gesture relative to the row's local origin.
+  ///
+  /// Defaults to [Offset.zero].
   final Offset localPosition;
 
-  /// The pointer's kind; null when the keyboard asked (the menu key).
+  /// The kind of pointer device that produced the gesture, or `null` when
+  /// triggered from the keyboard (such as the context-menu key).
   final PointerDeviceKind? kind;
 
-  /// The number of the tap in a series of quick taps: 1 for a single tap,
-  /// 2 for the second tap of a double tap (`SerialTapUpDetails.count`).
+  /// The position of this tap within a consecutive tap series.
+  ///
+  /// Defaults to `1` for a single tap and is `2` on the second tap of a double
+  /// tap, matching [SerialTapUpDetails.count].
   final int count;
 
-  /// The cell under the pointer, or null between or past cells.
+  /// The [MzTableVicinity] of the cell under the pointer, or `null` when
+  /// [column] is `null`.
   MzTableVicinity? get cell => switch (column) {
     final Object column => MzTableVicinity(
       row: index,
@@ -73,22 +97,41 @@ class MzRowTapDetails {
       'count: $count, kind: $kind)';
 }
 
-/// What the rows of a table call back on taps, presses and hover, as
-/// `GestureDetector`'s callbacks (widgets/gesture_detector.dart) for every
-/// row of a table: give it as `MzSliverTable.gestures`.
+/// Pointer and hover callbacks for data rows and cells of an [MzTable] or
+/// [MzSliverTable].
 ///
-/// Taps are counted by one `SerialTapGestureRecognizer` per row
-/// (gestures/multitap.dart), so a single tap acts at once and the second
-/// tap of a double tap is the same series ([MzRowTapDetails.count] 2):
-/// [onRowTap] hears every tap, [onRowDoubleTap] the second.
+/// Taps are tracked by a single [SerialTapGestureRecognizer] per row so a
+/// single tap fires immediately without waiting for a double-tap timeout, and
+/// the second tap of a double tap increments [MzRowTapDetails.count] to `2`.
+/// When a cell is tapped, [onCellTap] fires before [onRowTap], and on a double
+/// tap [onRowDoubleTap] fires after [onRowTap].
 ///
-/// The callbacks are read when the user acts, not compared: a new
-/// `MzTableGestures` with new closures for the same callbacks builds no
-/// row. Every callback is optional; with none, rows carry no recognizer
-/// beyond the sideways scroll.
+/// Callbacks are read when the user interacts and are not compared for widget
+/// diffing, so constructing a new [MzTableGestures] with fresh closures does
+/// not rebuild rows. Every callback is optional; when all callbacks are `null`,
+/// rows attach no gesture recognizers beyond horizontal scrolling.
+///
+/// ```dart
+/// MzTable.builder(
+///   rowCount: orders.length,
+///   columns: columns,
+///   gestures: MzTableGestures(
+///     onRowTap: (details) => openOrder(orders[details.index]),
+///     onCellHover: (cell) => setState(() => hoveredCell = cell),
+///   ),
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzRowTapDetails], the event payload delivered to tap and press
+///    callbacks.
+///  * [MzSliverTable.gestures], the table property that accepts this
+///    configuration.
 @immutable
 class MzTableGestures with Diagnosticable {
-  /// Row and cell callbacks.
+  /// Creates an [MzTableGestures] configuration with the given row and cell
+  /// callbacks.
   const MzTableGestures({
     this.onRowTap,
     this.onRowDoubleTap,
@@ -98,29 +141,39 @@ class MzTableGestures with Diagnosticable {
     this.onCellHover,
   });
 
-  /// Called at once on every tap of a data row.
+  /// Callback called immediately on every primary tap on a data row.
+  ///
+  /// Called after [onCellTap] when the tap lands inside a cell, and before
+  /// [onRowDoubleTap] on the second tap of a double tap.
   final ValueChanged<MzRowTapDetails>? onRowTap;
 
-  /// Called on the second tap of a double tap ([MzRowTapDetails.count] 2),
-  /// after [onRowTap].
+  /// Callback called on the second tap of a double tap on a data row.
+  ///
+  /// Fires after [onRowTap] with [MzRowTapDetails.count] equal to `2`.
   final ValueChanged<MzRowTapDetails>? onRowDoubleTap;
 
-  /// Called when a data row is tapped with the secondary button (a right
-  /// click), at the pointer.
+  /// Callback called when a data row is tapped with the secondary button, such
+  /// as a right click.
   final ValueChanged<MzRowTapDetails>? onRowSecondaryTap;
 
-  /// Called when a data row is long pressed.
+  /// Callback called when a data row is long-pressed.
   final ValueChanged<MzRowTapDetails>? onRowLongPress;
 
-  /// Called on every tap of a data cell (the tap's column is not null),
-  /// before [onRowTap]: the cell hears it first, then its row.
+  /// Callback called on every primary tap inside a data cell, before
+  /// [onRowTap].
+  ///
+  /// Only fires when [MzRowTapDetails.column] is non-null.
   final ValueChanged<MzRowTapDetails>? onCellTap;
 
-  /// Called when the mouse moves onto a data cell; null when it leaves the
-  /// rows.
+  /// Callback called when a mouse pointer enters a data cell or leaves the
+  /// table rows.
+  ///
+  /// Receives the hovered cell's [MzTableVicinity], or `null` when the pointer
+  /// leaves the rows.
   final ValueChanged<MzTableVicinity?>? onCellHover;
 
-  /// Whether a tap callback is given.
+  /// Whether at least one tap callback ([onRowTap], [onRowDoubleTap], or
+  /// [onCellTap]) is configured.
   bool get taps =>
       onRowTap != null || onRowDoubleTap != null || onCellTap != null;
 

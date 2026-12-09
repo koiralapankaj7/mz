@@ -68,11 +68,13 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
     return bounded;
   }
 
-  /// Whether the scroll position is past the end of the scroll range this
-  /// layout's extent gives, as [correctionWithinRange] bounds it: the rows
-  /// got fewer (or shorter) while the view showed the end, and the physics
-  /// have not clamped the position yet. False for an overscroll the user
-  /// made, and with extent easing (it pins the end itself).
+  /// Returns whether the scroll position is past the end of the scroll range
+  /// this layout's extent gives, as [correctionWithinRange] bounds it: the rows
+  /// got fewer (or shorter) while the view showed the end, and the physics have
+  /// not clamped the position yet.
+  ///
+  /// False for an overscroll the user made, and with extent easing (it pins the
+  /// end itself).
   bool pastRangeEnd() {
     final end = _rangeEnd();
     return end != null && scrollPosition!.pixels > end + kEps;
@@ -85,9 +87,9 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
     null => 0,
   };
 
-  /// The end of the scroll range this layout's extent gives, the content
-  /// after the list taken as unchanged; null when unknown, past an
-  /// overscroll the user made, or with extent easing.
+  // The end of the scroll range this layout's extent gives, the content
+  // after the list taken as unchanged; null when unknown, past an
+  // overscroll the user made, or with extent easing.
   double? _rangeEnd() {
     final last = lastReportedExtent;
     if (last == null ||
@@ -126,8 +128,8 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
     return correction;
   }
 
-  /// The scroll position's pixels and the viewport extent at the last
-  /// layout, for [userJumpPending].
+  // The scroll position's pixels and the viewport extent at the last
+  // layout, for [userJumpPending].
   double? _lastLayoutPixels;
   double _lastViewportExtent = 0;
 
@@ -135,6 +137,7 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
   /// layout, while the user is scrolling (`user`: a scrollbar thumb drag, a
   /// fast fling) or not (`programmatic`: `jumpTo`,
   /// [MzSliverState.revealIndex]); programmatic jumps build real items.
+  ///
   /// Records [scrollOffset] as the last layout's.
   ///
   /// A user jump leaves the cache area unbuilt, and a scroll that stops
@@ -158,8 +161,8 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
     return (user: true, programmatic: false);
   }
 
-  /// The `isScrollingNotifier` of the scroll a jump the user made is in,
-  /// until it turns false (a [ValueNotifier] tells only changes).
+  // The `isScrollingNotifier` of the scroll a jump the user made is in,
+  // until it turns false (a [ValueNotifier] tells only changes).
   ValueNotifier<bool>? _scrollEnds;
 
   void _scrollEnded() {
@@ -173,9 +176,11 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
     _scrollEnds = null;
   }
 
-  /// Whether the user scrolled more than a viewport since the last layout
-  /// (a scrollbar thumb drag), so the next layout is a jump that replaces
-  /// the mounted window. Read before that layout, at the start of a frame.
+  /// Whether the user scrolled more than a viewport since the last layout (a
+  /// scrollbar thumb drag), so the next layout is a jump that replaces the
+  /// mounted window.
+  ///
+  /// Read before that layout, at the start of a frame.
   bool get userJumpPending {
     final last = _lastLayoutPixels;
     if (last == null || !attached) return false;
@@ -210,29 +215,29 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
 /// holds still.
 @internal
 final class MzScrollAnchor {
-  /// Makes the scroll anchor of [sliver].
+  /// Creates an [MzScrollAnchor] bound to [sliver].
   MzScrollAnchor(this.sliver);
 
   /// The list whose rows this holds still.
   final MzScrollAnchoring sliver;
 
-  /// The anchor and the items visible after it, as their boxes and
-  /// natural offsets, recorded before a data change and resolved by the
-  /// next layout. Later candidates stand in when earlier ones are removed.
+  // The anchor and the items visible after it, as their boxes and
+  // natural offsets, recorded before a data change and resolved by the
+  // next layout. Later candidates stand in when earlier ones are removed.
   final List<(RenderBox?, double)> _anchors = [];
 
-  /// The mounted items around the candidates, nearest first: the ones
-  /// before the first candidate and the ones after the last. When every
-  /// candidate is removed, the item that now follows the nearest survivor
-  /// before them (or the nearest survivor after them) takes the first
-  /// candidate's place: the next survivor holds still.
+  // The mounted items around the candidates, nearest first: the ones
+  // before the first candidate and the ones after the last. When every
+  // candidate is removed, the item that now follows the nearest survivor
+  // before them (or the nearest survivor after them) takes the first
+  // candidate's place: the next survivor holds still.
   final List<RenderBox> _anchorsBefore = [];
   final List<RenderBox> _anchorsAfter = [];
 
   /// Records the visible non-pinned items of the last layout before a new
   /// delegate replaces the list's: the first one that stays holds still.
-  /// Only the visible ones: a row the user cannot see holds nothing in
-  /// place.
+  ///
+  /// Only the visible ones: a row the user cannot see holds nothing in place.
   void record() {
     // Keep already-recorded anchors if another data update arrives before
     // performLayout() runs.
@@ -326,9 +331,9 @@ final class MzScrollAnchor {
     _anchorsAfter.clear();
   }
 
-  /// The index the row element moved [box] to, or -1 when it left.
-  /// Anchors are visible rows, so mounted: the element remapped them (by
-  /// their keys) before this layout.
+  // The index the row element moved [box] to, or -1 when it left.
+  // Anchors are visible rows, so mounted: the element remapped them (by
+  // their keys) before this layout.
   int _indexOfBox(RenderBox? box) {
     if (box == null || !box.attached) return -1;
     final index = pdOf(box).itemIndex;

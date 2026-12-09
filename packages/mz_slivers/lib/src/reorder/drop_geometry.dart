@@ -31,7 +31,7 @@ final class MzDropItems {
   Int32List _index = Int32List(16);
   Uint8List _accepts = Uint8List(16);
 
-  /// Left, top, right and bottom of each item, four per item.
+  // Left, top, right and bottom of each item, four per item.
   Float64List _edges = Float64List(64);
 
   /// Forgets every item; the arrays stay for the next fill.
@@ -66,10 +66,11 @@ final class MzDropItems {
   /// The item index of entry [i].
   int indexAt(int i) => _index[i];
 
-  /// Whether the drag may land next to entry [i].
+  /// Returns whether the drag may land next to entry [i].
   bool acceptsAt(int i) => (_accepts[i] & 1) != 0;
 
-  /// Whether entry [i] is a pinned header or footer (paints above scrolling).
+  /// Returns whether entry [i] is a pinned header or footer (paints above
+  /// scrolling).
   bool pinnedAt(int i) => (_accepts[i] & 2) != 0;
 
   /// Entry [i]'s start along [vertical]'s axis, and its end.
@@ -78,8 +79,8 @@ final class MzDropItems {
   double endAt(int i, {required bool vertical}) =>
       _edges[i * 4 + (vertical ? 3 : 2)];
 
-  /// Whether entry [i] holds [point], half-open, so a pointer on the line
-  /// between two cells hits one of them.
+  /// Returns whether entry [i] holds [point], half-open, so a pointer on the
+  /// line between two cells hits one of them.
   bool containsAt(int i, Offset point) {
     final e = i * 4;
     return point.dx >= _edges[e] &&
@@ -110,10 +111,11 @@ typedef MzDropProbe = ({
   bool twoAxis,
 });
 
-/// The pure geometry of a reorder drop: where the gap goes for a pointer,
-/// what a drop at a gap reports, and where sections end. No state, no
-/// render objects: the drag engine reads the items and the index and asks
-/// these.
+/// The pure geometry of a reorder drop: where the gap goes for a pointer, what
+/// a drop at a gap reports, and where sections end.
+///
+/// No state, no render objects: the drag engine reads the items and the index
+/// and asks these.
 @internal
 abstract final class MzDropGeometry {
   /// The gap for [probe] over [items] (the mounted items, in index order),
@@ -179,7 +181,9 @@ abstract final class MzDropGeometry {
 
   /// The item (other than [source]) whose middle half along [axis] holds
   /// [pointer], an item the drag would drop into; null when the pointer is
-  /// between items' halves. Pinned items win over occluded scrolling rows.
+  /// between items' halves.
+  ///
+  /// Pinned items win over occluded scrolling rows.
   static int? itemUnderMiddle(
     MzDropItems items,
     Offset pointer,
@@ -206,7 +210,7 @@ abstract final class MzDropGeometry {
   static int countBelow(List<int> sorted, int value) =>
       mzLowerBound(sorted, value);
 
-  /// Whether the ascending [sorted] holds [value].
+  /// Returns whether the ascending [sorted] holds [value].
   static bool sortedContains(List<int> sorted, int value) {
     final at = countBelow(sorted, value);
     return at < sorted.length && sorted[at] == value;
@@ -232,9 +236,11 @@ abstract final class MzDropGeometry {
     return sorted[lo] + step;
   }
 
-  /// [MzReorderConfig.dragSetOf]'s answer [raw] for [index]: sorted,
-  /// unique, within [count] items and holding [index]. An [MzIndexRange]
-  /// that holds [index] inside the list is taken as it is (O(1)).
+  /// [MzReorderConfig.dragSetOf]'s answer [raw] for [index]: sorted, unique,
+  /// within [count] items and holding [index].
+  ///
+  /// An [MzIndexRange] that holds [index] inside the list is taken as it is
+  /// (O(1)).
   static List<int> dragSetFrom(List<int> raw, int index, int? count) {
     if (raw is MzIndexRange &&
         raw.contains(index) &&
@@ -282,15 +288,17 @@ abstract final class MzDropGeometry {
   static int pickedDestination(MzReorderDrop drop) =>
       drop.toIndex + countBelow(drop.indices, drop.fromIndex);
 
-  /// Whether the item at [i] of [index] is a header (pinned or unpinned).
+  /// Returns whether the item at [i] of [index] is a header (pinned or
+  /// unpinned).
   static bool isHeader(MzSliverIndex index, int i) =>
       index.isPinnedHeaderAt(i) || index.isLooseHeader(i);
 
-  /// The section start whose section an item dropped after [before] lands
-  /// in: [before] itself when it starts a section, the section a footer
-  /// closes' parent, else [before]'s section. A dragged section start
-  /// lands beside the sections of its own depth, so it gets the nearest
-  /// shallower one. Null at top level.
+  /// The section start whose section an item dropped after [before] lands in:
+  /// [before] itself when it starts a section, the section a footer closes'
+  /// parent, else [before]'s section.
+  ///
+  /// A dragged section start lands beside the sections of its own depth, so it
+  /// gets the nearest shallower one. Null at top level.
   static int? sectionOfGap(MzSliverIndex? index, int from, int before) {
     if (index == null || before < 0 || before >= index.itemCount) return null;
     final (parents, depths) = (index.sectionParentAt, index.sectionDepthAt);
@@ -463,12 +471,12 @@ abstract final class MzDropGeometry {
   }
 
   /// Where the moves of the section headed by [header] go, as
-  /// [MzSliverState.moveSection]'s `to`: before the previous section
-  /// boundary, after the next section, to the first or the last boundary.
-  /// Boundaries are where a section a header drags lands; [accepts]
-  /// filters the moves, given as [MzSliverState.moveSection]'s `to` and
-  /// the section's item count. Null entries have no target; null when
-  /// [header] is no header.
+  /// [MzSliverState.moveSection]'s `to`: before the previous section boundary,
+  /// after the next section, to the first or the last boundary.
+  ///
+  /// Boundaries are where a section a header drags lands; [accepts] filters the
+  /// moves, given as [MzSliverState.moveSection]'s `to` and the section's item
+  /// count. Null entries have no target; null when [header] is no header.
   static ({int? up, int? start, int? down, int? end})? sectionMoveTargets(
     MzSliverIndex index,
     int header, {

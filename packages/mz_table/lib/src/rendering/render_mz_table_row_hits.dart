@@ -20,19 +20,19 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 /// `RenderParagraph` hit tests its spans.
 @internal
 final class MzRowHits {
-  /// The hit testing of [row].
+  /// Creates an [MzRowHits] representing the hit testing of [row].
   MzRowHits(this.row);
 
   /// The row it hit tests.
   final RenderMzTableRow row;
 
-  /// The app row's pointer annotation, made for an app row only.
+  // The app row's pointer annotation, made for an app row only.
   late final _MzRowHover _rowHover = _MzRowHover(row);
 
-  /// Whether [local] is on the row's disclosure marker: from its cell's start
-  /// (or from the marker itself when [excludeRails] is true so clickable guide
-  /// rails to its left remain distinct) through the marker and its gap, at
-  /// least [_kMinTouchTarget] wide for a finger.
+  /// Returns whether [local] is on the row's disclosure marker: from its cell's
+  /// start (or from the marker itself when [excludeRails] is true so clickable
+  /// guide rails to its left remain distinct) through the marker and its gap,
+  /// at least [_kMinTouchTarget] wide for a finger.
   bool onDisclosure(
     Offset local, {
     required bool touch,
@@ -159,8 +159,8 @@ final class MzRowHits {
     return false;
   }
 
-  /// Whether [position] is over a scrolled-past cell stuck at the edge of
-  /// the pins: it covers the body cells under it.
+  // Whether [position] is over a scrolled-past cell stuck at the edge of
+  // the pins: it covers the body cells under it.
   bool _underStuck(Offset position) {
     for (final cell in row.windowCells) {
       if (!mzIsScrolledPast(cell.region) || !row.isStuck(cell.column.id)) {
@@ -174,7 +174,7 @@ final class MzRowHits {
     return false;
   }
 
-  /// Whether the row-local [position] is on the fill handle this row
+  /// Returns whether the row-local [position] is on the fill handle this row
   /// paints (within `MzCursorRangeMarks.fillHandleReach` of its corner).
   bool onFillHandle(Offset position) {
     if (row.role != .data || !row.hasSize) return false;
@@ -212,9 +212,9 @@ final class MzRowHits {
   }
 }
 
-/// An app row's pointer annotation (`RenderMzTableRow.hitTestChildren`):
-/// the mouse entering and leaving the row, for its hovered layer, as a
-/// `RenderMouseRegion` is told; its cursor is the row's ancestors'.
+// An app row's pointer annotation (`RenderMzTableRow.hitTestChildren`):
+// the mouse entering and leaving the row, for its hovered layer, as a
+// `RenderMouseRegion` is told; its cursor is the row's ancestors'.
 class _MzRowHover
     with Diagnosticable
     implements MouseTrackerAnnotation, HitTestTarget {
@@ -240,9 +240,9 @@ class _MzRowHover
   void handleEvent(PointerEvent event, HitTestEntry entry) {}
 }
 
-/// The fill handle's pointer annotation (`RenderMzTableRow.hitTestChildren`):
-/// the precise cursor, as a `TextSpan` with a `mouseCursor` is one, and
-/// nothing else (the handle's drag is the row's press recognizer's).
+// The fill handle's pointer annotation (`RenderMzTableRow.hitTestChildren`):
+// the precise cursor, as a `TextSpan` with a `mouseCursor` is one, and
+// nothing else (the handle's drag is the row's press recognizer's).
 const _MzFillHandleCursor _mzFillHandleCursor = _MzFillHandleCursor();
 
 class _MzFillHandleCursor
@@ -266,6 +266,6 @@ class _MzFillHandleCursor
   void handleEvent(PointerEvent event, HitTestEntry entry) {}
 }
 
-/// The smallest box a finger hits reliably (Material's
-/// `kMinInteractiveDimension`).
+// The smallest box a finger hits reliably (Material's
+// `kMinInteractiveDimension`).
 const double _kMinTouchTarget = 48;

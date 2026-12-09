@@ -82,16 +82,16 @@ mixin MzHeaderKeys on State<MzTableKeys> {
       (widget.navigation?.header ?? false) &&
       widget.navigation!.focusMode != .none;
 
-  /// The group the cursor's header cell at [level] is, or null on the
-  /// header row (level 0) or a group gone.
+  // The group the cursor's header cell at [level] is, or null on the
+  // header row (level 0) or a group gone.
   MzColumnGroup? _groupAt(Object column, int level) {
     if (level == 0 || widget.header?.onFoldChanged == null) return null;
     final groups = mzFoldGroupsOf(widget.columns, column);
     return level <= groups.length ? groups[level - 1] : null;
   }
 
-  /// Whether shown column [c] is a keyboard stop on the header row (level 0),
-  /// independent of data row 0's merged spans, activation rules, or row count.
+  // Whether shown column [c] is a keyboard stop on the header row (level 0),
+  // independent of data row 0's merged spans, activation rules, or row count.
   bool _canFocusHeader(MzCellGrid grid, int c) {
     final column = widget.leaves[c];
     if (_isStrip(column.id)) return true;
@@ -100,16 +100,16 @@ mixin MzHeaderKeys on State<MzTableKeys> {
         identical(column, MzTableKeysState.rowFocusColumn(widget.leaves));
   }
 
-  /// What a header stop at [level] is for shown column [c]: its id on
-  /// the header row, its group's above it; null where no stop is.
+  // What a header stop at [level] is for shown column [c]: its id on
+  // the header row, its group's above it; null where no stop is.
   Object? _stopOf(MzCellGrid grid, int c, int level) => level == 0
       ? (_canFocusHeader(grid, c) ? widget.leaves[c].id : null)
       : _groupAt(widget.leaves[c].id, level)?.id;
 
-  /// Whether column [id] shows as a strip that opens from its header.
+  // Whether column [id] shows as a strip that opens from its header.
   bool _isStrip(Object id) => widget.onStrip?.call(id, run: false) ?? false;
 
-  /// The place of the next stop from [from] in [step] other than [own].
+  // The place of the next stop from [from] in [step] other than [own].
   int _next(MzCellGrid grid, int from, int step, Object? own, int level) {
     for (var c = from; c >= 0 && c < widget.leaves.length; c += step) {
       final stop = _stopOf(grid, c, level);

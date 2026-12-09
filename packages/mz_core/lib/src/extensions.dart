@@ -44,6 +44,7 @@ extension IterableMZX<T> on Iterable<T> {
 
   /// Returns the index of the first occurrence of [value], starting at [start].
   ///
+  /// [start] defaults to `0`; negative values are clamped to `0`.
   /// Uses `element == value` matching Dart's [List.indexOf] convention.
   /// Returns `-1` if [value] is not found.
   int indexOf(Object? value, [int start = 0]) {
@@ -121,9 +122,9 @@ extension ListMZX<T> on List<T> {
 
   /// Removes occurrences of [items] from this list in a single compaction pass.
   ///
-  /// By default ([firstOccurrences] = true), removes one occurrence per
-  /// occurrence in [items]. Set [firstOccurrences] to false to remove every
-  /// occurrence of each item in [items].
+  /// By default (`firstOccurrences: true`), removes one occurrence per
+  /// occurrence in [items]. When [firstOccurrences] is `false`, every
+  /// occurrence of each item in [items] is removed.
   ///
   /// Snapshots [items] once before removal so aliased and lazy inputs are safe.
   /// Preserves survivor order and does not write unmodifiable storage when no
@@ -230,8 +231,8 @@ extension StringMZX on String {
         word.substring(firstLen).toLowerCase();
   }
 
-  /// A capital after a lowercase letter or digit, or the last capital of an
-  /// acronym followed by a lowercase letter.
+  // A capital after a lowercase letter or digit, or the last capital of an
+  // acronym followed by a lowercase letter.
   static final _wordBoundary = RegExp(
     r'(?<=[\p{Ll}\p{Nd}])\p{Lu}|(?<=\p{Lu})\p{Lu}(?=\p{Ll})',
     unicode: true,

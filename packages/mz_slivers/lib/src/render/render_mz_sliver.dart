@@ -29,9 +29,10 @@ import 'package:mz_slivers/src/widgets/extent_easing.dart';
 import 'package:mz_slivers/src/widgets/section_decoration.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart';
 
-/// The interface a [RenderMzSliver] uses to build and drop its item
-/// children, like [RenderSliverBoxChildManager] for
-/// [RenderSliverMultiBoxAdaptor]. Implemented by [MzSliverElement].
+/// The interface a [RenderMzSliver] uses to build and drop its item children,
+/// like [RenderSliverBoxChildManager] for [RenderSliverMultiBoxAdaptor].
+///
+/// Implemented by [MzSliverElement].
 @internal
 abstract interface class MzSliverChildManager {
   void ensureBuilt(int index);
@@ -61,16 +62,16 @@ abstract interface class MzSliverChildManager {
   void refreshItemWiring();
 }
 
-/// Relative change of the measured items' average that lays the list out
-/// again with it as the estimate of the items not measured yet.
+// Relative change of the measured items' average that lays the list out
+// again with it as the estimate of the items not measured yet.
 const double _kEstimateDrift = 0.1;
 
-/// Maximum consecutive zero-extent items built or filled in a single layout
-/// pass, preventing an O(N) mount storm on 0-extent layouts or measured runs.
+// Maximum consecutive zero-extent items built or filled in a single layout
+// pass, preventing an O(N) mount storm on 0-extent layouts or measured runs.
 const int _kMaxZeroExtentItems = 256;
 
-/// Fallback estimate for unmeasured items when bootstrap sampling finds only
-/// zero-extent items and no declared or layout estimate exists.
+// Fallback estimate for unmeasured items when bootstrap sampling finds only
+// zero-extent items and no declared or layout estimate exists.
 const double _kZeroExtentFallback = 48;
 
 /// The rect from [start] to [end] on the main axis and [crossStart] to
@@ -130,9 +131,9 @@ DiagnosticsProperty<T> debugSetting<T>(String name, T? value) =>
     DiagnosticsProperty<T>(name, value, defaultValue: null);
 
 /// The state [RenderMzSliver] shares with the mixins it is made of
-/// ([MzScrollAnchoring], [MzPinChains], [MzSliverReveal],
-/// [MzSliverPainting]). Its only subclass is
-/// [RenderMzSliver], so its members stay monomorphic.
+/// ([MzScrollAnchoring], [MzPinChains], [MzSliverReveal], [MzSliverPainting]).
+///
+/// Its only subclass is [RenderMzSliver], so its members stay monomorphic.
 @internal
 abstract class RenderMzSliverBase extends RenderSliver
     with RenderSliverHelpers, RenderSliverWithKeepAliveMixin {
@@ -156,12 +157,12 @@ abstract class RenderMzSliverBase extends RenderSliver
   TickerProvider get vsync => _vsync;
   TickerProvider _vsync;
 
-  /// Optional FLIP layout-transition controller; allocated lazily only when
-  /// a transition duration is set.
+  // Optional FLIP layout-transition controller; allocated lazily only when
+  // a transition duration is set.
   MzLayoutTransition? _transition;
 
-  /// Optional paint-only tree-guides controller; allocated lazily only when
-  /// [MzSliver.treeGuides] is non-null.
+  // Optional paint-only tree-guides controller; allocated lazily only when
+  // [MzSliver.treeGuides] is non-null.
   MzSliverTreeGuidesController? _treeGuides;
 
   @internal
@@ -197,10 +198,11 @@ abstract class RenderMzSliverBase extends RenderSliver
 
   // ---- Reorder ---------------------------------------------------------
 
-  /// What a reorder drag paints, while the list's reorder is on: made by
-  /// the list's reorder engine (`MzReorderEngine.paintOf`), null for a
-  /// list that does not reorder. Dropping it puts every item back where
-  /// layout places it.
+  /// What a reorder drag paints, while the list's reorder is on: made by the
+  /// list's reorder engine (`MzReorderEngine.paintOf`), null for a list that
+  /// does not reorder.
+  ///
+  /// Dropping it puts every item back where layout places it.
   MzSliverReorderPaint? get reorderPaint => _reorderPaint;
   MzSliverReorderPaint? _reorderPaint;
   set reorderPaint(MzSliverReorderPaint? value) {
@@ -278,7 +280,11 @@ abstract class RenderMzSliverBase extends RenderSliver
 
   MzSliverChildDelegate _data;
 
-  /// The items this list lays out.
+  /// Delegate providing the items laid out by this sliver.
+  ///
+  /// Setting a new delegate re-indexes and marks the renderer for layout only
+  /// when [MzSliverChildDelegate.structureChanged] returns `true` or a shown
+  /// row declares a different extent.
   MzSliverChildDelegate get data => _data;
 
   /// See `MzSliver.sectionDecoration`.
@@ -296,20 +302,20 @@ abstract class RenderMzSliverBase extends RenderSliver
   final Map<int, ({MzSectionSpacing by, MzSectionSpacing? spacing})>
   _spacingOf = {};
 
-  /// Space laid out before items by [sectionSpacing], one entry per item
-  /// with space; null when no section asks for any. Kept by [items], where
-  /// the layouts read it ([MzItemExtents.spaceForLayout]).
+  // Space laid out before items by [sectionSpacing], one entry per item
+  // with space; null when no section asks for any. Kept by [items], where
+  // the layouts read it ([MzItemExtents.spaceForLayout]).
   MzSectionSpace? get _space => items.spaceForLayout;
   set _space(MzSectionSpace? value) => items.spaceForLayout = value;
 
-  /// The index [_space] was resolved against.
+  // The index [_space] was resolved against.
   MzSliverIndex? _spaceIndex;
 
   /// Space laid out before item [index] (0 when none).
   double spaceBefore(int index) => _space?[index] ?? 0;
 
-  /// Whether item [index] lays out at a main extent known before
-  /// layout (the layout's cells or item extent, or its declared extent).
+  /// Returns whether item [index] lays out at a main extent known before layout
+  /// (the layout's cells or item extent, or its declared extent).
   bool isItemRigid(int index) =>
       (_layout.itemsHaveRigidMainExtent &&
           !isSectionStart(index) &&
@@ -329,8 +335,10 @@ abstract class RenderMzSliverBase extends RenderSliver
   /// The state of `extentEasing`; null without it.
   MzExtentEasingState? extentEasingState;
 
-  /// Whether item [item] is a non-pinning section start. Rigid layouts lay
-  /// those across the cross axis at their own extent, not a cell's.
+  /// Returns whether item [item] is a non-pinning section start.
+  ///
+  /// Rigid layouts lay those across the cross axis at their own extent, not a
+  /// cell's.
   bool isSectionStart(int item) => compiledIndex.isLooseHeader(item);
 
   /// The item the last reveal showed while the items around it wait for
@@ -338,8 +346,9 @@ abstract class RenderMzSliverBase extends RenderSliver
   /// the rows around a focus moved there (Home, End) fill in first.
   int fillAnchor = -1;
 
-  /// New items `[spliceStart, _spliceEnd)` need layout after index edits;
-  /// items outside hold the last layout's values, the tail unshifted.
+  /// New items `[spliceStart, _spliceEnd)` need layout after index edits; items
+  /// outside hold the last layout's values, the tail unshifted.
+  ///
   /// `spliceStart < 0` when nothing is pending.
   int spliceStart = -1;
   int _spliceEnd = -1;
@@ -363,8 +372,10 @@ abstract class RenderMzSliverBase extends RenderSliver
 
   // ---- Children --------------------------------------------------------
 
-  /// Mounted children keyed by item index. HashMap = O(1) lookup; paint
-  /// and hit-test walk `mountedChildren` instead for allocation-free iteration.
+  /// Mounted children keyed by item index.
+  ///
+  /// HashMap = O(1) lookup; paint and hit-test walk `mountedChildren` instead
+  /// for allocation-free iteration.
   final HashMap<int, RenderBox> itemChildren = HashMap<int, RenderBox>();
 
   /// Mounted children in item order (parallel to `itemChildren.values` but
@@ -377,15 +388,15 @@ abstract class RenderMzSliverBase extends RenderSliver
   /// laid out, painted, hit-tested or in semantics until it reaches them.
   List<RenderBox> get keptAliveChildren;
 
-  /// Lays out the item [child] at [constraints].
+  // Lays out the item [child] at [constraints].
   void _layoutItem(RenderBox child, BoxConstraints constraints) {
     pdOf(child).layoutDeferred = false;
     child.layout(constraints, parentUsesSize: true);
   }
 
-  /// Whether [child] is laid out for its item as the last layout placed
-  /// it, so it may be painted, hit-tested and exposed to semantics: it has
-  /// a size ([RenderBox.hasSize]) and was not deferred under mount pacing.
+  /// Returns whether [child] is laid out for its item as the last layout placed
+  /// it, so it may be painted, hit-tested and exposed to semantics: it has a
+  /// size ([RenderBox.hasSize]) and was not deferred under mount pacing.
   bool isLaidOut(RenderBox child) =>
       child.hasSize && !pdOf(child).layoutDeferred;
 
@@ -399,8 +410,8 @@ abstract class RenderMzSliverBase extends RenderSliver
   double mainAxisExtentOf(RenderBox child) =>
       constraints.axis == .vertical ? child.size.height : child.size.width;
 
-  /// Whether item [index] is mounted with real content and laid out, so its
-  /// extent and offset come from a measurement rather than an estimate.
+  /// Returns whether item [index] is mounted with real content and laid out, so
+  /// its extent and offset come from a measurement rather than an estimate.
   bool itemMeasured(int index) {
     final child = itemChildren[index];
     return child != null &&
@@ -409,18 +420,20 @@ abstract class RenderMzSliverBase extends RenderSliver
         !childManager.isPlaceholder(index);
   }
 
-  /// The item each section ends at, by its place in
-  /// [MzSliverIndex.sectionIndices], cached per compiled index (0 until
-  /// found).
+  // The item each section ends at, by its place in
+  // [MzSliverIndex.sectionIndices], cached per compiled index (0 until
+  // found).
   Int32List _sectionEnds = Int32List(0);
   MzSliverIndex? _sectionEndsOf;
 
-  /// One past the last item of the section started at [start]: at most its
-  /// next boundary (the next section start at its depth or shallower, else
-  /// the end of the list). Trailing items before the boundary that
-  /// belong to an outer section (a parent that encloses [start]) or to
-  /// none (top-level rows after a footer or an `itemAt(0)` row closed the
-  /// group) are left out, so a section ends at its last item.
+  /// One past the last item of the section started at [start]: at most its next
+  /// boundary (the next section start at its depth or shallower, else the end
+  /// of the list).
+  ///
+  /// Trailing items before the boundary that belong to an outer section (a
+  /// parent that encloses [start]) or to none (top-level rows after a footer or
+  /// an `itemAt(0)` row closed the group) are left out, so a section ends at
+  /// its last item.
   int sectionEnd(MzSliverIndex index, int start) {
     if (!identical(_sectionEndsOf, index)) {
       _sectionEndsOf = index;
@@ -451,8 +464,8 @@ abstract class RenderMzSliverBase extends RenderSliver
     );
   }
 
-  /// Whether item [footer] is the footer, pinned or loose, of the section
-  /// started at [header].
+  /// Returns whether item [footer] is the footer, pinned or loose, of the
+  /// section started at [header].
   bool isOwnFooter(int header, int footer) {
     final index = compiledIndex;
     return footer > header &&
@@ -473,10 +486,11 @@ abstract class RenderMzSliverBase extends RenderSliver
 
   // ---- The geometry of [items], read through the renderer ------------
 
-  /// Smallest index whose item ends past [target] (an item ending exactly
-  /// at it is left out, as in [SliverFixedExtentList]), or the last item
-  /// when none does. A [target] at or before the start gives item 0.
-  /// Binary search.
+  /// Smallest index whose item ends past [target] (an item ending exactly at it
+  /// is left out, as in [SliverFixedExtentList]), or the last item when none
+  /// does.
+  ///
+  /// A [target] at or before the start gives item 0. Binary search.
   int firstItemIntersecting(double target) => items.firstIntersecting(
     target,
     itemCount,
@@ -487,9 +501,11 @@ abstract class RenderMzSliverBase extends RenderSliver
   int lastItemIntersecting(double target) =>
       items.lastIntersecting(target, itemCount);
 
-  /// First position in [sorted] (items in ascending bottom order) whose
-  /// bottom (`offset + extent`) is past [line] (`>= line` when [strict], else
-  /// `> line`). Allocation-free binary search.
+  /// First position in [sorted] (items in ascending bottom order) whose bottom
+  /// (`offset + extent`) is past [line] (`>= line` when [strict], else
+  /// `> line`).
+  ///
+  /// Allocation-free binary search.
   int firstBottomPast(List<int> sorted, double line, {bool strict = false}) {
     var lo = 0;
     var hi = sorted.length;
@@ -502,9 +518,11 @@ abstract class RenderMzSliverBase extends RenderSliver
     return lo;
   }
 
-  /// Reads the items from [first] to [last] that the index has not read
-  /// yet ([MzSliverIndex.unread]) and takes the index that holds them; returns
-  /// whether it read any. Outside layout, the caller asks for one.
+  /// Reads the items from [first] to [last] that the index has not read yet
+  /// ([MzSliverIndex.unread]) and takes the index that holds them; returns
+  /// whether it read any.
+  ///
+  /// Outside layout, the caller asks for one.
   bool readItems(int first, int last);
 }
 
@@ -625,13 +643,6 @@ class RenderMzSliver extends RenderMzSliverBase
     _updateLayout(list.layout);
   }
 
-  /// Replaces the delegate.
-  ///
-  /// Re-indexes and marks the renderer for layout only when the new
-  /// delegate reports [MzSliverChildDelegate.structureChanged] against the
-  /// old, or declares another extent for a row the list shows (a new
-  /// `itemExtentBuilder`, as `SliverVariedExtentList` lays out a new one).
-  /// Otherwise it costs one [MzSliverChildDelegate.extentOf] per shown row.
   set data(MzSliverChildDelegate value) {
     if (identical(_data, value)) return;
     final old = _data;
@@ -688,7 +699,7 @@ class RenderMzSliver extends RenderMzSliverBase
     return false;
   }
 
-  /// The spacing of section start [h] from [spacing], null for none.
+  // The spacing of section start [h] from [spacing], null for none.
   MzSectionSpacing? _resolveSpacing(
     MzSectionSpacing spacing,
     int h, {
@@ -709,17 +720,17 @@ class RenderMzSliver extends RenderMzSliverBase
     )).spacing;
   }
 
-  /// Whether a rebuilt `MzSectionSpacing.builder` may have stale entries in
-  /// `_spacingOf` awaiting lazy re-resolution on visible rows.
+  // Whether a rebuilt `MzSectionSpacing.builder` may have stale entries in
+  // `_spacingOf` awaiting lazy re-resolution on visible rows.
   bool _spacingDirty = false;
   int _staleSpacingCount = 0;
 
-  /// Resolves again the sections of the rows this pass lays out (and of
-  /// the row above them, which takes the space after the section above)
-  /// that another [sectionSpacing] resolved, as rows read again as they
-  /// show. When one of them changed, the spacing answers anew: every
-  /// section another spacing resolved is resolved again ([_refreshSpace]).
-  /// Returns whether the space changed.
+  // Resolves again the sections of the rows this pass lays out (and of
+  // the row above them, which takes the space after the section above)
+  // that another [sectionSpacing] resolved, as rows read again as they
+  // show. When one of them changed, the spacing answers anew: every
+  // section another spacing resolved is resolved again ([_refreshSpace]).
+  // Returns whether the space changed.
   bool _respaceShown() {
     final spacing = _sectionSpacing;
     if (!_spacingDirty || spacing == null) return false;
@@ -750,10 +761,10 @@ class RenderMzSliver extends RenderMzSliverBase
     return _refreshSpace(inLayout: true);
   }
 
-  /// Makes [_space] from the spacing of every section start read,
-  /// resolving those not resolved yet; when it changed, the list lays out
-  /// again (asking for layout unless [inLayout]) and this returns true.
-  /// O(sections read).
+  // Makes [_space] from the spacing of every section start read,
+  // resolving those not resolved yet; when it changed, the list lays out
+  // again (asking for layout unless [inLayout]) and this returns true.
+  // O(sections read).
   bool _refreshSpace({bool inLayout = false}) {
     final spacing = _sectionSpacing;
     final index = compiledIndex;
@@ -803,29 +814,30 @@ class RenderMzSliver extends RenderMzSliverBase
   @visibleForTesting
   MzExtentEasingState? get debugExtentEasing => extentEasingState;
 
-  /// Offsets were recomputed by a pass that returned a scroll correction
-  /// before repositioning mounted children.
+  // Offsets were recomputed by a pass that returned a scroll correction
+  // before repositioning mounted children.
   bool _offsetsMovedPending = false;
 
   /// Whether the last layout was a jump the user made while scrolling (the
-  /// scroll offset moved more than a viewport since the layout before it;
-  /// see [userJumpPending]). Such a layout builds only the visible items,
-  /// and the element holds back promoting deferred items until the scroll
-  /// settles.
+  /// scroll offset moved more than a viewport since the layout before it; see
+  /// [userJumpPending]).
+  ///
+  /// Such a layout builds only the visible items, and the element holds back
+  /// promoting deferred items until the scroll settles.
   bool get jumpedLastLayout => _jumpedLastLayout;
   bool _jumpedLastLayout = false;
 
   double _visibleStart = 0;
   double _visibleEnd = 0;
 
-  /// Whether item [index] lays out at a known extent (declared, the
+  /// Returns whether item [index] lays out at a known extent (declared, the
   /// layout's item extent, or rigid layout items) rather than a measured one.
   bool itemHasFixedExtent(int index) => compiledIndex.flagsAt(index) == 0
       ? isItemRigid(index)
       : !compiledIndex.declaredAt(index).isNaN;
 
-  /// Whether item [index] shows its real content (it is built, and not a
-  /// placeholder waiting for mount pacing).
+  /// Returns whether item [index] shows its real content (it is built, and not
+  /// a placeholder waiting for mount pacing).
   bool isItemMounted(int index) =>
       childManager.isBuilt(index) && !childManager.isPlaceholder(index);
 
@@ -858,9 +870,9 @@ class RenderMzSliver extends RenderMzSliverBase
 
   ({int item, int? Function(int index) onMounted})? _pendingFocus;
 
-  /// Mounts the item [focusItemInLayout] asked for, and the items its
-  /// callback asks for after it, in one layout callback, before the pass
-  /// lays its children out.
+  // Mounts the item [focusItemInLayout] asked for, and the items its
+  // callback asks for after it, in one layout callback, before the pass
+  // lays its children out.
   void _mountPendingFocus() {
     final pending = _pendingFocus;
     if (pending == null) return;
@@ -882,11 +894,13 @@ class RenderMzSliver extends RenderMzSliverBase
     markNeedsLayout();
   }
 
-  /// The item of this layout's visible range nearest [index], or -1
-  /// when it shows none. Read between [MzSliverChildManager.beginLayout]
-  /// and the builds: the layout then mounts it first, at once whatever the
-  /// mount pacing, and the items around it fill in first (a focus that
-  /// goes there lands in this frame). O(visible items).
+  /// The item of this layout's visible range nearest [index], or -1 when it
+  /// shows none.
+  ///
+  /// Read between [MzSliverChildManager.beginLayout] and the builds: the layout
+  /// then mounts it first, at once whatever the mount pacing, and the items
+  /// around it fill in first (a focus that goes there lands in this frame).
+  /// O(visible items).
   int fillFromVisibleItemNear(int index) {
     if (itemCount == 0) return -1;
     final first = firstItemIntersecting(_visibleStart);
@@ -905,8 +919,8 @@ class RenderMzSliver extends RenderMzSliverBase
     return -1;
   }
 
-  /// Whether item [index] lies in the cache area of this layout, where the
-  /// layout keeps it mounted: the items that a layout builds for a key's
+  /// Returns whether item [index] lies in the cache area of this layout, where
+  /// the layout keeps it mounted: the items that a layout builds for a key's
   /// focus ([focusItemInLayout]) outside it are left out by the next one.
   bool itemInCacheArea(int index) {
     if (index >= items.length) return false;
@@ -916,8 +930,9 @@ class RenderMzSliver extends RenderMzSliverBase
     return top < end && top + items.extentAt(index) > start;
   }
 
-  /// Whether item [index] intersects the visible range of this layout. An
-  /// item without geometry yet (the bootstrap measurement before the first
+  /// Returns whether item [index] intersects the visible range of this layout.
+  ///
+  /// An item without geometry yet (the bootstrap measurement before the first
   /// layout) counts as visible.
   bool itemVisible(int index) {
     if (index >= items.length) return true;
@@ -925,10 +940,11 @@ class RenderMzSliver extends RenderMzSliverBase
     return top < _visibleEnd && top + items.extentAt(index) > _visibleStart;
   }
 
-  /// Whether header or footer [index] can mount on a later frame:
-  /// it has a declared extent and scrolls like an item here. A header
-  /// below the leading edge cannot be held there; a footer must also end
-  /// before the trailing edge, where it pins. One without geometry yet
+  /// Returns whether header or footer [index] can mount on a later frame: it
+  /// has a declared extent and scrolls like an item here.
+  ///
+  /// A header below the leading edge cannot be held there; a footer must also
+  /// end before the trailing edge, where it pins. One without geometry yet
   /// always mounts at once.
   bool pinnedItemCanWait(int index) {
     if (index >= items.length || compiledIndex.declaredAt(index).isNaN) {
@@ -940,8 +956,8 @@ class RenderMzSliver extends RenderMzSliverBase
         top + items.extentAt(index) < _visibleEnd;
   }
 
-  /// Notes items `[start, start + count)` for the next layout to lay out
-  /// again, with the range still pending.
+  // Notes items `[start, start + count)` for the next layout to lay out
+  // again, with the range still pending.
   void _relayoutRange(int start, int count) {
     final end = start + count;
     if (spliceStart < 0) {
@@ -953,16 +969,16 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  /// Replaces the layout strategy.
-  ///
-  /// Named `sliverLayout` (not `layout`) because [RenderObject.layout] is
-  /// the framework's `layout(BoxConstraints)` method — defining a field
-  /// of the same name would collide.
-  ///
-  /// Marks the renderer for layout only when the new layout reports
-  /// [MzSliverLayout.shouldRelayout] against the old. Identical layout
-  /// instances cost nothing. Pure layout swaps **do not** re-index items
-  /// or rebuild item widgets — only positions / sizes recompute.
+  // Replaces the layout strategy.
+  //
+  // Named `sliverLayout` (not `layout`) because [RenderObject.layout] is
+  // the framework's `layout(BoxConstraints)` method — defining a field
+  // of the same name would collide.
+  //
+  // Marks the renderer for layout only when the new layout reports
+  // [MzSliverLayout.shouldRelayout] against the old. Identical layout
+  // instances cost nothing. Pure layout swaps **do not** re-index items
+  // or rebuild item widgets — only positions / sizes recompute.
   void _updateLayout(MzSliverLayout value) {
     if (identical(_layout, value)) return;
     final old = _layout;
@@ -979,11 +995,11 @@ class RenderMzSliver extends RenderMzSliverBase
     if (value.shouldRepaint(old)) markNeedsPaint();
   }
 
-  /// The extent of a header (else a footer) neither measured nor
-  /// declared: the average of the measured ones of its kind, else of the
-  /// other kind, else the layout's header estimate, else the average of
-  /// the measured items, else the layout's item extent or estimate, else 0. Rounded to 1/64 px, as
-  /// [_itemEstimateNow] is.
+  // The extent of a header (else a footer) neither measured nor
+  // declared: the average of the measured ones of its kind, else of the
+  // other kind, else the layout's header estimate, else the average of
+  // the measured items, else the layout's item extent or estimate, else 0. Rounded to 1/64 px, as
+  // [_itemEstimateNow] is.
   double _pinnedEstimate({required bool header}) => _px64(
     (header
             ? items.averageMeasuredHeader ?? items.averageMeasuredFooter
@@ -995,30 +1011,30 @@ class RenderMzSliver extends RenderMzSliverBase
         0,
   );
 
-  /// [extent] rounded to 1/64 px, so that sums of estimates are exact.
+  // [extent] rounded to 1/64 px, so that sums of estimates are exact.
   static double _px64(double extent) => (extent * 64).roundToDouble() / 64;
 
   double _lastLayoutCrossAxisExtent = double.nan;
 
-  /// The cross-axis and main-axis directions of the last layout: the layouts
-  /// place cross offsets for cross-axis direction and leading/trailing padding
-  /// for main-axis direction.
+  // The cross-axis and main-axis directions of the last layout: the layouts
+  // place cross offsets for cross-axis direction and leading/trailing padding
+  // for main-axis direction.
   AxisDirection? _lastLayoutCrossAxisDirection;
   AxisDirection? _lastLayoutAxisDirection;
 
   final Set<int> _previousPinned = <int>{};
 
-  /// Whether [mountedChildren] is in item order. A data update that moves
-  /// mounted children to other items clears it; the next layout sorts the
-  /// list again.
+  // Whether [mountedChildren] is in item order. A data update that moves
+  // mounted children to other items clears it; the next layout sorts the
+  // list again.
   bool _mountedSorted = true;
 
   static int _itemOf(RenderBox child) => pdOf(child).itemIndex;
 
   static int _compareItems(RenderBox a, RenderBox b) => _itemOf(a) - _itemOf(b);
 
-  /// The first place in [children], in item order, whose item is not
-  /// below [index].
+  // The first place in [children], in item order, whose item is not
+  // below [index].
   static int _lowerBoundByItem(List<RenderBox> children, int index) {
     var lo = 0;
     var hi = children.length;
@@ -1029,10 +1045,10 @@ class RenderMzSliver extends RenderMzSliverBase
     return lo;
   }
 
-  /// Adds [child], mounted at item [index], to [mountedChildren] in item
-  /// order: appended when it follows every mounted item (scrolling
-  /// forward), else inserted after a binary search over the few mounted
-  /// children.
+  // Adds [child], mounted at item [index], to [mountedChildren] in item
+  // order: appended when it follows every mounted item (scrolling
+  // forward), else inserted after a binary search over the few mounted
+  // children.
   void _insertMounted(RenderBox child, int index) {
     final list = mountedChildren;
     if (!_mountedSorted || list.isEmpty || _itemOf(list.last) < index) {
@@ -1042,22 +1058,22 @@ class RenderMzSliver extends RenderMzSliverBase
     list.insert(_lowerBoundByItem(list, index), child);
   }
 
-  /// Children parked at negative slots, awaiting a deferred unmount by the
-  /// element. They stay attached but are never laid out, painted, hit-tested
-  /// or exposed to semantics.
+  // Children parked at negative slots, awaiting a deferred unmount by the
+  // element. They stay attached but are never laid out, painted, hit-tested
+  // or exposed to semantics.
   final List<RenderBox> _parked = <RenderBox>[];
 
-  /// Children kept alive ([KeepAlive]) outside the cache area, in item
-  /// order: Flutter's keep-alive bucket. Like [_parked] they stay attached
-  /// and are never laid out, painted, hit-tested or exposed to semantics,
-  /// but they keep their item (and stay in [itemChildren]), and return to
-  /// [mountedChildren] when the cache area reaches them again
-  /// ([_restoreKeptAlive]). So a frame walks the cache area, not every row
-  /// a form ever kept alive.
+  // Children kept alive ([KeepAlive]) outside the cache area, in item
+  // order: Flutter's keep-alive bucket. Like [_parked] they stay attached
+  // and are never laid out, painted, hit-tested or exposed to semantics,
+  // but they keep their item (and stay in [itemChildren]), and return to
+  // [mountedChildren] when the cache area reaches them again
+  // ([_restoreKeptAlive]). So a frame walks the cache area, not every row
+  // a form ever kept alive.
   final List<RenderBox> _keptAlive = <RenderBox>[];
 
-  /// Whether a child of [_keptAlive] may have let go of its keep-alive: the
-  /// list was marked for layout, as [KeepAlive] does when it does.
+  // Whether a child of [_keptAlive] may have let go of its keep-alive: the
+  // list was marked for layout, as [KeepAlive] does when it does.
   bool _keptAliveReleased = false;
 
   @override
@@ -1066,12 +1082,12 @@ class RenderMzSliver extends RenderMzSliverBase
     super.markNeedsLayout();
   }
 
-  /// Moves the children of [_keptAlive] whose item is in `[first, last]`
-  /// back to [mountedChildren], and, after a [_keptAliveReleased], those no
-  /// longer kept alive (the drops drop them). A binary search.
-  ///
-  /// The bucket holds plain items only: a new index, which can make one a
-  /// header, empties it first ([_adoptCompiledIndex]).
+  // Moves the children of [_keptAlive] whose item is in `[first, last]`
+  // back to [mountedChildren], and, after a [_keptAliveReleased], those no
+  // longer kept alive (the drops drop them). A binary search.
+  //
+  // The bucket holds plain items only: a new index, which can make one a
+  // header, empties it first ([_adoptCompiledIndex]).
   void _restoreKeptAlive(int first, int last, [Set<int>? alive]) {
     final bucket = _keptAlive;
     if (_keptAliveReleased) {
@@ -1094,7 +1110,7 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  /// Moves `_keptAlive[k]` back to [mountedChildren], at its item's place.
+  // Moves `_keptAlive[k]` back to [mountedChildren], at its item's place.
   void _unbucket(int k) {
     final child = _keptAlive.removeAt(k);
     final pd = pdOf(child);
@@ -1104,8 +1120,8 @@ class RenderMzSliver extends RenderMzSliverBase
     _placeAt(pd, index);
   }
 
-  /// Puts [pd]'s child at item [index]'s offsets, once the item has
-  /// geometry (an item a data change brings gets it in the next layout).
+  // Puts [pd]'s child at item [index]'s offsets, once the item has
+  // geometry (an item a data change brings gets it in the next layout).
   void _placeAt(MzSliverParentData pd, int index) {
     if (index >= items.length) return;
     pd
@@ -1113,8 +1129,8 @@ class RenderMzSliver extends RenderMzSliverBase
       ..crossAxisOffset = items.crossOffsetOf(index);
   }
 
-  /// Moves the mounted [child], kept alive outside the cache area, into
-  /// [_keptAlive] in item order, a parked child ([_detachParkedLayout]).
+  // Moves the mounted [child], kept alive outside the cache area, into
+  // [_keptAlive] in item order, a parked child ([_detachParkedLayout]).
   void _bucket(RenderBox child) {
     final pd = pdOf(child);
     final index = pd.itemIndex;
@@ -1128,7 +1144,7 @@ class RenderMzSliver extends RenderMzSliverBase
     _parkedSinceLayout.add(child);
   }
 
-  /// Takes [child] out of [_keptAlive] for a move or a drop, if there.
+  // Takes [child] out of [_keptAlive] for a move or a drop, if there.
   void _leaveBucket(RenderBox child) {
     final pd = pdOf(child);
     if (!pd.keptAlive) return;
@@ -1136,30 +1152,30 @@ class RenderMzSliver extends RenderMzSliverBase
     if (k >= 0) _unbucket(k);
   }
 
-  /// Children parked since the last layout, which that layout makes their
-  /// own relayout boundaries ([_detachParkedLayout]), as it does with the
-  /// children its own update parks.
+  // Children parked since the last layout, which that layout makes their
+  // own relayout boundaries ([_detachParkedLayout]), as it does with the
+  // children its own update parks.
   final List<RenderBox> _parkedSinceLayout = <RenderBox>[];
 
-  /// Makes each child parked since the last layout its own relayout
-  /// boundary: lays it out again, without using its size, with the
-  /// constraints it last had, which returns at once unless it needs layout.
-  ///
-  /// In the first layout of a new [sliverLayout], a row parked then was
-  /// rebuilt for the new item extent (fixed to measured, or a new fixed
-  /// extent), and laid out at the old one its content would overflow; it
-  /// gets the main axis the new layout gives its items instead
-  /// ([_parkedConstraints]). A parked child is not painted, so its size
-  /// does not matter.
-  ///
-  /// The list does not lay out parked children. One that sized itself to
-  /// its content (not a relayout boundary) and is then marked for layout
-  /// (an inherited text scale change below a pooled row) marks the list
-  /// too, and stays marked after the list's layout; the next mark inside
-  /// it failed Flutter's check that the marks reach a relayout boundary.
-  /// As a boundary, it is laid out on its own when marked, as a kept-alive
-  /// child of Flutter's lists is, and the list is not marked at all.
-  /// Costs a call per parked row, once.
+  // Makes each child parked since the last layout its own relayout
+  // boundary: lays it out again, without using its size, with the
+  // constraints it last had, which returns at once unless it needs layout.
+  //
+  // In the first layout of a new [sliverLayout], a row parked then was
+  // rebuilt for the new item extent (fixed to measured, or a new fixed
+  // extent), and laid out at the old one its content would overflow; it
+  // gets the main axis the new layout gives its items instead
+  // ([_parkedConstraints]). A parked child is not painted, so its size
+  // does not matter.
+  //
+  // The list does not lay out parked children. One that sized itself to
+  // its content (not a relayout boundary) and is then marked for layout
+  // (an inherited text scale change below a pooled row) marks the list
+  // too, and stays marked after the list's layout; the next mark inside
+  // it failed Flutter's check that the marks reach a relayout boundary.
+  // As a boundary, it is laid out on its own when marked, as a kept-alive
+  // child of Flutter's lists is, and the list is not marked at all.
+  // Costs a call per parked row, once.
   void _detachParkedLayout() {
     final newLayout = _passLaysOutNewLayout;
     for (final child in _parkedSinceLayout) {
@@ -1176,22 +1192,22 @@ class RenderMzSliver extends RenderMzSliverBase
     _parkedSinceLayout.clear();
   }
 
-  /// The [sliverLayout] and the index the last layout pass ran with: a
-  /// pass that runs with a layout that lays out differently, or with items
-  /// read again (their declared extents may be new), gives the rows it
-  /// parks its own main axis ([_passLaysOutNewLayout]).
+  // The [sliverLayout] and the index the last layout pass ran with: a
+  // pass that runs with a layout that lays out differently, or with items
+  // read again (their declared extents may be new), gives the rows it
+  // parks its own main axis ([_passLaysOutNewLayout]).
   MzSliverLayout? _lastPassLayout;
   MzSliverIndex? _lastPassIndex;
 
-  /// Whether this layout pass is the first with a [sliverLayout] that lays
-  /// out differently from the last pass's ([MzSliverLayout.shouldRelayout])
-  /// or with another index; set as the pass begins.
+  // Whether this layout pass is the first with a [sliverLayout] that lays
+  // out differently from the last pass's ([MzSliverLayout.shouldRelayout])
+  // or with another index; set as the pass begins.
   bool _passLaysOutNewLayout = false;
 
-  /// [last] (a parked row's constraints) with the main axis the current
-  /// layout and items give an item: bounded by the viewport for grid cells
-  /// and for rows that all declare their extents (sized for them, so they
-  /// may fill their extent), else free, as measured rows lay out.
+  // [last] (a parked row's constraints) with the main axis the current
+  // layout and items give an item: bounded by the viewport for grid cells
+  // and for rows that all declare their extents (sized for them, so they
+  // may fill their extent), else free, as measured rows lay out.
   BoxConstraints _parkedConstraints(BoxConstraints last) {
     final vertical = constraints.axis == .vertical;
     final bounded =
@@ -1207,18 +1223,19 @@ class RenderMzSliver extends RenderMzSliverBase
         : last.copyWith(minWidth: min, maxWidth: max);
   }
 
-  /// Whether [child] is kept alive ([KeepAlive]) outside the cache area,
-  /// in the keep-alive bucket ([MzSliverParentData.keptAlive]): it is
+  /// Returns whether [child] is kept alive ([KeepAlive]) outside the cache
+  /// area, in the keep-alive bucket ([MzSliverParentData.keptAlive]): it is
   /// offstage.
   bool isKeptAliveOffstage(RenderBox child) => pdOf(child).keptAlive;
 
-  /// The first and the last item that show between the pinned items, as
-  /// last laid out (two binary searches); null before the first layout or
-  /// with no items. With [whole], the first item is the first whose start
-  /// shows (the items the leading edge cuts left out, while a later one
-  /// shows; O(items cut)). With [underPinned], the first item is the one
-  /// at the view's leading edge, under the pinned items there. See
-  /// [MzSliverState.visibleRange].
+  /// The first and the last item that show between the pinned items, as last
+  /// laid out (two binary searches); null before the first layout or with no
+  /// items.
+  ///
+  /// With [whole], the first item is the first whose start shows (the items the
+  /// leading edge cuts left out, while a later one shows; O(items cut)). With
+  /// [underPinned], the first item is the one at the view's leading edge, under
+  /// the pinned items there. See [MzSliverState.visibleRange].
   ({int first, int last})? visibleRange({
     bool whole = false,
     bool underPinned = false,
@@ -1283,17 +1300,17 @@ class RenderMzSliver extends RenderMzSliverBase
     return items.estimates[items.estimateKindAt(index)];
   }
 
-  /// The extent of an item not measured yet: the running average of the
-  /// measured items (when above 0), else of the declared extents of the
-  /// items read so far (the list's own index reads its items as they
-  /// show), else the
-  /// layout's [MzSliverLayout.estimatedItemExtent], else the average of
-  /// the measured headers and footers, else of the declared extents of
-  /// the headers and footers read so far, else 0.
-  ///
-  /// Rounded to 1/64 px, so measured rows correct the estimate by exact
-  /// amounts: once every row is measured, the scroll extent is exactly the
-  /// sum of their extents, without rounding noise.
+  // The extent of an item not measured yet: the running average of the
+  // measured items (when above 0), else of the declared extents of the
+  // items read so far (the list's own index reads its items as they
+  // show), else the
+  // layout's [MzSliverLayout.estimatedItemExtent], else the average of
+  // the measured headers and footers, else of the declared extents of
+  // the headers and footers read so far, else 0.
+  //
+  // Rounded to 1/64 px, so measured rows correct the estimate by exact
+  // amounts: once every row is measured, the scroll extent is exactly the
+  // sum of their extents, without rounding noise.
   double get _itemEstimateNow {
     // Measured items with no extent (a row that builds nothing) are no
     // estimate for the rest: at 0 every item not measured would fit in the
@@ -1318,13 +1335,13 @@ class RenderMzSliver extends RenderMzSliverBase
     return _px64(estimate);
   }
 
-  /// Whether [MzItemExtents.estimates] hold an average of measured items.
+  // Whether [MzItemExtents.estimates] hold an average of measured items.
   bool _itemEstimateMeasured = false;
 
-  /// Sets the estimates of the items, headers and footers neither measured
-  /// nor declared ([MzItemExtents.estimates]) from the rows measured, the
-  /// item estimate unless [keepItem] and it is an average of measured
-  /// items. The places read them as they place ([MzItemPlaces]).
+  // Sets the estimates of the items, headers and footers neither measured
+  // nor declared ([MzItemExtents.estimates]) from the rows measured, the
+  // item estimate unless [keepItem] and it is an average of measured
+  // items. The places read them as they place ([MzItemPlaces]).
   void _setEstimates({bool keepItem = false}) {
     final estimates = items.estimates;
     if (!(keepItem && _itemEstimateMeasured)) {
@@ -1338,13 +1355,13 @@ class RenderMzSliver extends RenderMzSliverBase
     estimates[3] = _layout.estimatedHeaderExtent ?? estimates[0];
   }
 
-  /// Whether the averages of the measured rows moved more than
-  /// [_kEstimateDrift] away from the estimates, so the rows not measured
-  /// yet should be estimated again: the first sample (or the layout's
-  /// estimate) was no good guess for the rows.
-  ///
-  /// Asked only when a layout measured new rows: a measured row that
-  /// grows or shrinks moves its siblings, not the estimate of the rest.
+  // Whether the averages of the measured rows moved more than
+  // [_kEstimateDrift] away from the estimates, so the rows not measured
+  // yet should be estimated again: the first sample (or the layout's
+  // estimate) was no good guess for the rows.
+  //
+  // Asked only when a layout measured new rows: a measured row that
+  // grows or shrinks moves its siblings, not the estimate of the rest.
   bool get _estimatesDrifted {
     final estimates = items.estimates;
     bool drifted(double? average, int kind) =>
@@ -1355,12 +1372,12 @@ class RenderMzSliver extends RenderMzSliverBase
         drifted(items.averageMeasuredFooter, 2);
   }
 
-  /// Applies the measured [deltas] and returns how far they moved the row
-  /// the list holds in place: the first row the previous layout laid out
-  /// that this one keeps ([MzItemExtents.keptRows]), as [RenderSliverList]
-  /// keeps its first child and places new leading children above it, else
-  /// the row at [scrollOffset]. The viewport takes the move as a scroll
-  /// correction, so no row the user saw moves.
+  // Applies the measured [deltas] and returns how far they moved the row
+  // the list holds in place: the first row the previous layout laid out
+  // that this one keeps ([MzItemExtents.keptRows]), as [RenderSliverList]
+  // keeps its first child and places new leading children above it, else
+  // the row at [scrollOffset]. The viewport takes the move as a scroll
+  // correction, so no row the user saw moves.
   double _applyHeightDeltas(Map<int, double> deltas, double scrollOffset) {
     if (maxHeaderExtentBound >= 0) {
       for (final MapEntry(key: i, value: extent) in deltas.entries) {
@@ -1384,9 +1401,9 @@ class RenderMzSliver extends RenderMzSliverBase
     });
   }
 
-  /// How far [place] moves the first row this layout keeps, else the row
-  /// at [scrollOffset]. At the start of the list nothing lies above it to
-  /// correct into, and a negative move never pulls [scrollOffset] below zero.
+  // How far [place] moves the first row this layout keeps, else the row
+  // at [scrollOffset]. At the start of the list nothing lies above it to
+  // correct into, and a negative move never pulls [scrollOffset] below zero.
   double _anchorMove(double scrollOffset, void Function() place) {
     if (scrollOffset <= 0) {
       place();
@@ -1414,9 +1431,9 @@ class RenderMzSliver extends RenderMzSliverBase
     return delta < -scrollOffset ? -scrollOffset : delta;
   }
 
-  /// Notes the mounted rows that the previous layout laid out and whose
-  /// places reach into `[start, end)`: the rows this layout keeps
-  /// ([MzItemExtents.keptRows]).
+  // Notes the mounted rows that the previous layout laid out and whose
+  // places reach into `[start, end)`: the rows this layout keeps
+  // ([MzItemExtents.keptRows]).
   void _keepRows(double start, double end) {
     final kept = items.keptRows..clear();
     for (final child in mountedChildren) {
@@ -1427,17 +1444,17 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  /// Before a full layout, builds and measures one item and one header or
-  /// footer without a declared extent, for each kind none of whose items
-  /// is measured yet, so [extentOf] estimates the items not laid out yet
-  /// from an item of their own kind: a short group header is no estimate
-  /// for its rows. A layout with an [MzSliverLayout.estimatedItemExtent]
-  /// (an [MzSliverLayout.estimatedHeaderExtent]) gives the items' (the
-  /// headers' and footers') estimate itself.
-  ///
-  /// The measurements stay cached, so this builds an item on the first
-  /// layout only (and again only after every measurement of a kind is
-  /// dropped).
+  // Before a full layout, builds and measures one item and one header or
+  // footer without a declared extent, for each kind none of whose items
+  // is measured yet, so [extentOf] estimates the items not laid out yet
+  // from an item of their own kind: a short group header is no estimate
+  // for its rows. A layout with an [MzSliverLayout.estimatedItemExtent]
+  // (an [MzSliverLayout.estimatedHeaderExtent]) gives the items' (the
+  // headers' and footers') estimate itself.
+  //
+  // The measurements stay cached, so this builds an item on the first
+  // layout only (and again only after every measurement of a kind is
+  // dropped).
   void _inBuild(VoidCallback fn) =>
       invokeLayoutCallback<SliverConstraints>((_) => fn());
 
@@ -1465,8 +1482,8 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  /// Builds item [index] (none when negative), lays it out along an
-  /// unbounded main axis and records its extent.
+  // Builds item [index] (none when negative), lays it out along an
+  // unbounded main axis and records its extent.
   void _measureSample(int index) {
     if (index < 0) return;
     _inBuild(() => childManager.ensureBuilt(index));
@@ -1484,14 +1501,14 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  /// The first item without a declared extent that lays out at its
-  /// measured extent, or -1.
-  ///
-  /// Items of a fixed extent (declared, or the layout's) are
-  /// skipped: they lay out tight at that extent, and
-  /// measuring one here, along an unbounded main axis, would crash any row
-  /// that fills its extent (a `Column` with an `Expanded`). Rigid cells
-  /// leave only section starts to search.
+  // The first item without a declared extent that lays out at its
+  // measured extent, or -1.
+  //
+  // Items of a fixed extent (declared, or the layout's) are
+  // skipped: they lay out tight at that extent, and
+  // measuring one here, along an unbounded main axis, would crash any row
+  // that fills its extent (a `Column` with an `Expanded`). Rigid cells
+  // leave only section starts to search.
   int _itemProbe([int from = 0]) {
     if (_layout.itemExtent != null) return -1;
     if (_layout.itemsHaveRigidMainExtent) {
@@ -1525,20 +1542,20 @@ class RenderMzSliver extends RenderMzSliverBase
     return probe >= 0 && index.isRead(probe) ? probe : -1;
   }
 
-  /// Runs [MzSliverLayout.computeLayout] over every item, with the
-  /// estimates set first ([_setEstimates]).
-  ///
-  /// With [keepEstimate] (a new data, layout or cross extent), items not
-  /// measured yet keep the estimate of measured items they had: a new
-  /// average moves the rows the user sees with no scroll correction, so
-  /// only [_reestimate], which corrects the scroll, adopts one.
-  ///
-  /// With [keepPlaces] (only the constraints changed, over the items of the
-  /// last full layout), the estimates stay as they are, and places the
-  /// layout computes ([MzItemPlaces]) keep their pieces and take the new
-  /// cells: a resize costs the pieces, not the items, for a list and any
-  /// grid. Returns whether the layout laid every item (or piece) out, kept
-  /// pieces aside.
+  // Runs [MzSliverLayout.computeLayout] over every item, with the
+  // estimates set first ([_setEstimates]).
+  //
+  // With [keepEstimate] (a new data, layout or cross extent), items not
+  // measured yet keep the estimate of measured items they had: a new
+  // average moves the rows the user sees with no scroll correction, so
+  // only [_reestimate], which corrects the scroll, adopts one.
+  //
+  // With [keepPlaces] (only the constraints changed, over the items of the
+  // last full layout), the estimates stay as they are, and places the
+  // layout computes ([MzItemPlaces]) keep their pieces and take the new
+  // cells: a resize costs the pieces, not the items, for a list and any
+  // grid. Returns whether the layout laid every item (or piece) out, kept
+  // pieces aside.
   bool _computeLayout({bool keepEstimate = false, bool keepPlaces = false}) {
     items.invalidateRangeBounds();
     if (!keepPlaces) _setEstimates(keepItem: keepEstimate);
@@ -1567,13 +1584,13 @@ class RenderMzSliver extends RenderMzSliverBase
     return kept == null;
   }
 
-  /// Estimates the rows not measured yet again from the rows measured
-  /// ([_estimatesDrifted]), and returns how far that moved the row the list
-  /// holds in place ([_anchorMove]), for a scroll correction: the rows
-  /// above it take the new estimates off screen. Computed places
-  /// ([MzItemPlaces]) read the estimates as they place, so they lay
-  /// nothing out; a layout that stores its places lays out again, the rows
-  /// this layout keeps ([MzItemExtents.keptRows]) in hand.
+  // Estimates the rows not measured yet again from the rows measured
+  // ([_estimatesDrifted]), and returns how far that moved the row the list
+  // holds in place ([_anchorMove]), for a scroll correction: the rows
+  // above it take the new estimates off screen. Computed places
+  // ([MzItemPlaces]) read the estimates as they place, so they lay
+  // nothing out; a layout that stores its places lays out again, the rows
+  // this layout keeps ([MzItemExtents.keptRows]) in hand.
   double _reestimate(double line) {
     maxHeaderExtentBound = -1;
     return _anchorMove(line, () {
@@ -1585,8 +1602,8 @@ class RenderMzSliver extends RenderMzSliverBase
 
   // ---- Item indexing ---------------------------------------------------
 
-  /// Adopts the index of [data], replacing [old] (null for the first).
-  /// Per-frame work reads only its typed arrays, never the delegate.
+  // Adopts the index of [data], replacing [old] (null for the first).
+  // Per-frame work reads only its typed arrays, never the delegate.
   void _indexItems([MzSliverIndex? old]) {
     // Made from the delegate's public answers ([MzSliverIndex.of]):
     // uniform items or items read as they show ([readItems]) cost O(1)
@@ -1596,22 +1613,22 @@ class RenderMzSliver extends RenderMzSliverBase
     _unseenIndex = true;
   }
 
-  /// Whether no layout reported its geometry since the [compiledIndex] was
-  /// adopted: its offsets before the items it reads are estimates nobody
-  /// saw, so reading moves no row the user sees (the anchor of a data
-  /// change, else the scroll offset, holds the view).
+  // Whether no layout reported its geometry since the [compiledIndex] was
+  // adopted: its offsets before the items it reads are estimates nobody
+  // saw, so reading moves no row the user sees (the anchor of a data
+  // change, else the scroll offset, holds the view).
   bool _unseenIndex = false;
 
-  /// The plain items, and the headers and footers, the list's own index
-  /// read with a declared extent, and their sums: the estimate of the
-  /// items not read yet ([_itemEstimateNow]). Kept through new data, as an
-  /// estimate is (the next data's items are most likely alike).
+  // The plain items, and the headers and footers, the list's own index
+  // read with a declared extent, and their sums: the estimate of the
+  // items not read yet ([_itemEstimateNow]). Kept through new data, as an
+  // estimate is (the next data's items are most likely alike).
   int _readItemsDeclared = 0;
   double _readItemsDeclaredSum = 0;
   int _readPinnedDeclared = 0;
   double _readPinnedDeclaredSum = 0;
 
-  /// Adopts the tables of a compiled [MzSliverIndex], read-only.
+  // Adopts the tables of a compiled [MzSliverIndex], read-only.
   void _adoptCompiledIndex(MzSliverIndex pre, MzSliverIndex? old) {
     final n = pre.itemCount;
     assert(
@@ -1634,7 +1651,7 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  /// Makes [index] the list's index, its pin chains as deep as its pins.
+  // Makes [index] the list's index, its pin chains as deep as its pins.
   void _takeIndex(MzSliverIndex index) {
     items.index = compiledIndex = index;
     final depths = index.maxPinDepth + 1;
@@ -1668,8 +1685,8 @@ class RenderMzSliver extends RenderMzSliverBase
     return true;
   }
 
-  /// Takes [read], made from [index] by reading the items from [start]
-  /// ([count] of them): every item keeps its index, child and measurement.
+  // Takes [read], made from [index] by reading the items from [start]
+  // ([count] of them): every item keeps its index, child and measurement.
   void _takeRead(
     MzSliverIndex index,
     MzSliverIndex read,
@@ -1763,18 +1780,18 @@ class RenderMzSliver extends RenderMzSliverBase
     if (start < read.itemCount) dropUp(read, read.sectionParentAt(start));
   }
 
-  /// A header or footer [readItems] read while none was measured, to be
-  /// measured before the next layout ([_resolveFreshness]); -1 for none.
+  // A header or footer [readItems] read while none was measured, to be
+  // measured before the next layout ([_resolveFreshness]); -1 for none.
   int _pinnedSample = -1;
 
-  /// The index [readItems] read the [compiledIndex] from, while it tells
-  /// [onIndexReplaced]: every row kept its index ([indexOfRowFrom]).
+  // The index [readItems] read the [compiledIndex] from, while it tells
+  // [onIndexReplaced]: every row kept its index ([indexOfRowFrom]).
   MzSliverIndex? _readFrom;
 
-  /// Reads the unread items ([MzSliverIndex.unread]) this pass shows: the
-  /// cache area at the scroll offset and the item a pending reveal places,
-  /// again as long as reading moves the items. Returns how far reading
-  /// moved the first item shown (null when nothing was read).
+  // Reads the unread items ([MzSliverIndex.unread]) this pass shows: the
+  // cache area at the scroll offset and the item a pending reveal places,
+  // again as long as reading moves the items. Returns how far reading
+  // moved the first item shown (null when nothing was read).
   double? _readShown() {
     if (!compiledIndex.hasUnread || itemCount == 0) return null;
     final scrollOffset = constraints.scrollOffset;
@@ -1799,9 +1816,9 @@ class RenderMzSliver extends RenderMzSliverBase
     return delta < -scrollOffset ? -scrollOffset : delta;
   }
 
-  /// Reads the mounted items not read yet ([MzSliverIndex.unread]), a run of
-  /// consecutive ones at a time (the pinned items far from the rows read
-  /// apart); returns whether it read any.
+  // Reads the mounted items not read yet ([MzSliverIndex.unread]), a run of
+  // consecutive ones at a time (the pinned items far from the rows read
+  // apart); returns whether it read any.
   bool _readMounted() {
     var read = false;
     var k = 0;
@@ -1817,13 +1834,14 @@ class RenderMzSliver extends RenderMzSliverBase
     return read;
   }
 
-  /// Hook the reorder controller sets for the drag in flight: called when
-  /// a new index replaces the previous one, once the measurements moved to
-  /// it, with the keys of the mounted rows by the previous indices
-  /// ([MzSliverChildManager.mountedKeyOf]: the mounted rows have not
-  /// followed the new index yet), so that the drag follows its rows into
-  /// the new index before it lays out. The list keeps no key of a row that
-  /// is not mounted.
+  /// Hook the reorder controller sets for the drag in flight: called when a new
+  /// index replaces the previous one, once the measurements moved to it, with
+  /// the keys of the mounted rows by the previous indices
+  /// ([MzSliverChildManager.mountedKeyOf]: the mounted rows have not followed
+  /// the new index yet), so that the drag follows its rows into the new index
+  /// before it lays out.
+  ///
+  /// The list keeps no key of a row that is not mounted.
   void Function(MzSliverIndex? previous, Key? Function(int) previousKeyAt)?
   onIndexReplaced;
 
@@ -1834,13 +1852,14 @@ class RenderMzSliver extends RenderMzSliverBase
   @internal
   Key? mountedRowKeyAt(int index) => childManager.mountedKeyOf(index);
 
-  /// Where the row at [index] of [previous] is in this list's index: at
-  /// its index when the list only read items since [previous], else by
-  /// [key] through the delegate's key lookup. A mounted row the lookup does not
-  /// place stays at its index while the data builds its key there
-  /// ([MzSliverChildManager.keepsRowAt]), as the element keeps it. Null
-  /// when the row is gone, or cannot be told apart from another (no key or
-  /// no lookup).
+  /// Where the row at [index] of [previous] is in this list's index: at its
+  /// index when the list only read items since [previous], else by [key]
+  /// through the delegate's key lookup.
+  ///
+  /// A mounted row the lookup does not place stays at its index while the data
+  /// builds its key there ([MzSliverChildManager.keepsRowAt]), as the element
+  /// keeps it. Null when the row is gone, or cannot be told apart from another
+  /// (no key or no lookup).
   @internal
   int? indexOfRowFrom(MzSliverIndex? previous, int index, Key? key) {
     final now = compiledIndex;
@@ -1856,24 +1875,24 @@ class RenderMzSliver extends RenderMzSliverBase
         : null;
   }
 
-  /// Moves the measured extents of the old index's items to the new ones
-  /// ([compiledIndex]): the mounted rows keep theirs, each keyed one where
-  /// its key is now ([MzSliverChildDelegate.findChildIndexCallback]), the
-  /// others at their index, as the element moves them. The rows that are
-  /// not mounted keep theirs at their index as estimates when the change
-  /// was not announced (a new item count with the same
-  /// [MzSliverChildDelegate.dataVersion], such as a page appended), and
-  /// take estimates again until they lay out after a new data version
-  /// ([_rowsAnnounced]), as a [RenderSliverList] keeps only the sizes of
-  /// its children; the estimates then come from the mounted rows and the
-  /// rows measured from now on.
-  ///
-  /// The keys come from the mounted rows ([MzSliverChildManager.mountedKeyOf],
-  /// still at the old index's items), so a change costs at most one
-  /// [MzSliverChildDelegate.findIndexByKey] call per mounted row.
-  ///
-  /// A pinned item whose declared extent changed loses its measurement: the
-  /// new declaration replaces it as the estimate until it is laid out.
+  // Moves the measured extents of the old index's items to the new ones
+  // ([compiledIndex]): the mounted rows keep theirs, each keyed one where
+  // its key is now ([MzSliverChildDelegate.findChildIndexCallback]), the
+  // others at their index, as the element moves them. The rows that are
+  // not mounted keep theirs at their index as estimates when the change
+  // was not announced (a new item count with the same
+  // [MzSliverChildDelegate.dataVersion], such as a page appended), and
+  // take estimates again until they lay out after a new data version
+  // ([_rowsAnnounced]), as a [RenderSliverList] keeps only the sizes of
+  // its children; the estimates then come from the mounted rows and the
+  // rows measured from now on.
+  //
+  // The keys come from the mounted rows ([MzSliverChildManager.mountedKeyOf],
+  // still at the old index's items), so a change costs at most one
+  // [MzSliverChildDelegate.findIndexByKey] call per mounted row.
+  //
+  // A pinned item whose declared extent changed loses its measurement: the
+  // new declaration replaces it as the estimate until it is laid out.
   void _remapMeasurements(MzSliverIndex? old) {
     final n = compiledIndex.itemCount;
     if (old == null || items.rowLength == 0) {
@@ -1926,11 +1945,11 @@ class RenderMzSliver extends RenderMzSliverBase
     mounted.clear();
   }
 
-  /// Scratch list of [_remapMeasurements]: the measured mounted rows.
+  // Scratch list of [_remapMeasurements]: the measured mounted rows.
   final List<(int, double)> _scratchRemeasured = <(int, double)>[];
 
-  /// Whether the delegate being adopted announced its change: a new
-  /// [MzSliverChildDelegate.dataVersion] ([_remapMeasurements]).
+  // Whether the delegate being adopted announced its change: a new
+  // [MzSliverChildDelegate.dataVersion] ([_remapMeasurements]).
   bool _rowsAnnounced = false;
 
   // ---- Child attach / detach ------------------------------------------
@@ -1943,9 +1962,9 @@ class RenderMzSliver extends RenderMzSliverBase
     super.setupParentData(child);
   }
 
-  /// Whether [start] is in an item of a list that parked it, or in a list
-  /// in such an item: as if unmounted (see [MzSliver.pacing]), and under
-  /// a disabled [TickerMode].
+  /// Returns whether [start] is in an item of a list that parked it, or in a
+  /// list in such an item: as if unmounted (see [MzSliver.pacing]), and under a
+  /// disabled [TickerMode].
   static bool inParkedItem(RenderObject start) {
     RenderObject? walker = start;
     while (walker != null) {
@@ -1960,9 +1979,10 @@ class RenderMzSliver extends RenderMzSliverBase
     return false;
   }
 
-  /// Walks up from [start] to find the enclosing item's
-  /// [MzSliverParentData] and the owning sliver. Shared by focus
-  /// traversal and reveal.
+  /// Walks up from [start] to find the enclosing item's [MzSliverParentData]
+  /// and the owning sliver.
+  ///
+  /// Shared by focus traversal and reveal.
   static ({int itemIndex, RenderMzSliver sliver, RenderBox child})?
   itemAncestor(RenderObject start) {
     RenderObject? walker = start;
@@ -1985,12 +2005,12 @@ class RenderMzSliver extends RenderMzSliverBase
     return null;
   }
 
-  /// Takes parked [child] out of semantics. The list no longer visits it,
-  /// yet Flutter rebuilds a semantics boundary inside it when something
-  /// marks it (until the list's own update, which leaves it out), and
-  /// such a row describes data it no longer shows. Clearing its semantics
-  /// makes Flutter skip it until the list visits it again. Free while no
-  /// semantics owner listens.
+  // Takes parked [child] out of semantics. The list no longer visits it,
+  // yet Flutter rebuilds a semantics boundary inside it when something
+  // marks it (until the list's own update, which leaves it out), and
+  // such a row describes data it no longer shows. Clearing its semantics
+  // makes Flutter skip it until the list visits it again. Free while no
+  // semantics owner listens.
   void _leaveSemantics(RenderBox child) {
     if (owner?.semanticsOwner == null) return;
     child.clearSemantics();
@@ -2072,17 +2092,17 @@ class RenderMzSliver extends RenderMzSliverBase
   @override
   List<RenderBox> get keptAliveChildren => _keptAlive;
 
-  /// Removes [child] from the mounted list, keeping the others in order: a
-  /// linear scan and shift over typically ≤ 40 entries.
+  // Removes [child] from the mounted list, keeping the others in order: a
+  // linear scan and shift over typically ≤ 40 entries.
   void _removeMounted(RenderBox child) {
     final pos = mountedChildren.indexOf(child);
     if (pos >= 0) mountedChildren.removeAt(pos);
   }
 
-  /// Offstage zero-size [OverlayPortal] anchor adopted while reorder is
-  /// configured so the floating drag proxy inherits this sliver's ancestor
-  /// scope (e.g. `Scaffold`/`Material`, `Theme`, `Directionality`) even if
-  /// all item rows scroll out of view.
+  // Offstage zero-size [OverlayPortal] anchor adopted while reorder is
+  // configured so the floating drag proxy inherits this sliver's ancestor
+  // scope (e.g. `Scaffold`/`Material`, `Theme`, `Directionality`) even if
+  // all item rows scroll out of view.
   RenderBox? _proxyPortal;
 
   void adoptProxyPortal(RenderBox child) {
@@ -2098,9 +2118,9 @@ class RenderMzSliver extends RenderMzSliverBase
 
   // ---- Framework traversal --------------------------------------------
 
-  /// Every child: the mounted ones, then the parked and the kept-alive
-  /// ones, which stay attached as `RenderSliverMultiBoxAdaptor`'s
-  /// keep-alive bucket does.
+  // Every child: the mounted ones, then the parked and the kept-alive
+  // ones, which stay attached as `RenderSliverMultiBoxAdaptor`'s
+  // keep-alive bucket does.
   Iterable<RenderBox> get _children => mountedChildren
       .followedBy(_parked)
       .followedBy(_keptAlive)
@@ -2141,8 +2161,10 @@ class RenderMzSliver extends RenderMzSliverBase
     onRendererDetached?.call();
   }
 
-  /// Hook called by the reorder controller during drag pickup to subscribe
-  /// to detach notifications. Cleared on cleanup.
+  /// Hook called by the reorder controller during drag pickup to subscribe to
+  /// detach notifications.
+  ///
+  /// Cleared on cleanup.
   void Function()? onRendererDetached;
 
   /// Hook called after [performLayout] finishes following a [sliverLayout]
@@ -2154,15 +2176,16 @@ class RenderMzSliver extends RenderMzSliverBase
   void requestLayoutSync() => _notifyLayoutChanged = true;
   bool _notifyLayoutChanged = false;
 
-  /// Whether the next layout refreshes the items' reorder wrappers; see
-  /// [refreshItemWiringInLayout].
+  // Whether the next layout refreshes the items' reorder wrappers; see
+  // [refreshItemWiringInLayout].
   bool _itemWiringStale = false;
 
-  /// Has the next layout ask the mounted items' reorder wrappers to check
-  /// what they build, and rebuild the ones that changed, inside that
-  /// layout. For a change found while the tree builds (semantics turned on
-  /// by a widget as it mounts), when the items may not be marked to rebuild
-  /// but this frame's layout still runs.
+  /// Has the next layout ask the mounted items' reorder wrappers to check what
+  /// they build, and rebuild the ones that changed, inside that layout.
+  ///
+  /// For a change found while the tree builds (semantics turned on by a widget
+  /// as it mounts), when the items may not be marked to rebuild but this
+  /// frame's layout still runs.
   void refreshItemWiringInLayout() {
     _itemWiringStale = true;
     markNeedsLayout();
@@ -2198,11 +2221,11 @@ class RenderMzSliver extends RenderMzSliverBase
   @override
   void visitChildren(RenderObjectVisitor visitor) => _children.forEach(visitor);
 
-  /// Stable partition of [builds]: items intersecting the visible range
-  /// first, then the rest of the cache zone, each in original order.
-  ///
-  /// With an [anchor] item (>= 0), the visible ones nearest it come first.
-  /// Returns how many of [builds] are visible.
+  // Stable partition of [builds]: items intersecting the visible range
+  // first, then the rest of the cache zone, each in original order.
+  //
+  // With an [anchor] item (>= 0), the visible ones nearest it come first.
+  // Returns how many of [builds] are visible.
   int _sortVisibleFirst(
     List<int> builds,
     double visibleStart,
@@ -2235,8 +2258,8 @@ class RenderMzSliver extends RenderMzSliverBase
   bool _cachedMeasureVertical = true;
   BoxConstraints? _cachedMeasureConstraints;
 
-  /// Constraints that measure item [index]: its cross extent, any main
-  /// extent.
+  // Constraints that measure item [index]: its cross extent, any main
+  // extent.
   BoxConstraints _measureConstraints(int index, bool isVertical) {
     final cross = items.crossExtentOf(index);
     final cached = _cachedMeasureConstraints;
@@ -2252,8 +2275,8 @@ class RenderMzSliver extends RenderMzSliverBase
         : .tightFor(height: cross);
   }
 
-  /// Constraints for item [index]: tight when [isItemRigid], else
-  /// measuring.
+  // Constraints for item [index]: tight when [isItemRigid], else
+  // measuring.
   BoxConstraints _itemConstraints(int index, bool isVertical) {
     if (!isItemRigid(index)) return _measureConstraints(index, isVertical);
     final crossExt = items.crossExtentOf(index);
@@ -2276,15 +2299,15 @@ class RenderMzSliver extends RenderMzSliverBase
         : BoxConstraints.tightFor(height: crossExt, width: mainExt);
   }
 
-  /// The last tight item constraints [_itemConstraints] built, and what
-  /// for.
+  // The last tight item constraints [_itemConstraints] built, and what
+  // for.
   BoxConstraints? _cachedTightConstraints;
   double _cachedTightCross = double.nan;
   double _cachedTightMain = double.nan;
   bool _cachedTightVertical = true;
 
-  /// Records the measured extent of item [index], laid out as
-  /// [child], and queues the change in [_scratchPendingDeltas].
+  // Records the measured extent of item [index], laid out as
+  // [child], and queues the change in [_scratchPendingDeltas].
   void _measureItem(int index, RenderBox child) {
     // A placeholder's size is not the item's size; keep the estimate until
     // the real content is promoted and measured.
@@ -2292,9 +2315,9 @@ class RenderMzSliver extends RenderMzSliverBase
     _recordMeasured(index, child);
   }
 
-  /// Records [child]'s extent as item [index]'s measurement, including one
-  /// that matches the estimate (the running average counts every measured
-  /// item), and queues a changed extent in [_scratchPendingDeltas].
+  // Records [child]'s extent as item [index]'s measurement, including one
+  // that matches the estimate (the running average counts every measured
+  // item), and queues a changed extent in [_scratchPendingDeltas].
   void _recordMeasured(int index, RenderBox child) {
     final measured = mainAxisExtentOf(child);
     final was = items.measuredAt(index);
@@ -2305,9 +2328,9 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  /// Lays out the header or footer [index], built as [child], tight at
-  /// its declared extent, else at its measuring constraints, queueing a
-  /// changed extent in [_scratchPendingDeltas].
+  // Lays out the header or footer [index], built as [child], tight at
+  // its declared extent, else at its measuring constraints, queueing a
+  // changed extent in [_scratchPendingDeltas].
   void _layoutPinned(int index, RenderBox child, bool isVertical) {
     if (!compiledIndex.declaredAt(index).isNaN) {
       return _layoutItem(child, _itemConstraints(index, isVertical));
@@ -2316,8 +2339,8 @@ class RenderMzSliver extends RenderMzSliverBase
     _recordMeasured(index, child);
   }
 
-  /// Builds [builds] in one build scope and lays out [builds] and any already
-  /// built [extra] restored from the keep-alive bucket.
+  // Builds [builds] in one build scope and lays out [builds] and any already
+  // built [extra] restored from the keep-alive bucket.
   double? _buildAndMeasure(List<int> builds, {List<int>? extra}) {
     if (builds.isNotEmpty) {
       _inBuild(() => childManager.batchUpdate(builds: builds));
@@ -2339,8 +2362,8 @@ class RenderMzSliver extends RenderMzSliverBase
         : _applyHeightDeltas(_scratchPendingDeltas, constraints.scrollOffset);
   }
 
-  /// Moves every mounted child to its item's offsets and clears its
-  /// pinning mark; with [keepPinned], children pinned this pass stay.
+  // Moves every mounted child to its item's offsets and clears its
+  // pinning mark; with [keepPinned], children pinned this pass stay.
   void _placeMounted({bool keepPinned = false}) {
     for (final child in mountedChildren) {
       final pd = pdOf(child);
@@ -2386,26 +2409,26 @@ class RenderMzSliver extends RenderMzSliverBase
         sorted(_keptAlive);
   }
 
-  /// One layout pass, in phases. Returns false when the pass must run
-  /// again (rows to read), true when it is done: it reported its geometry
-  /// or asked the viewport for a scroll correction.
-  ///
-  /// A correction is decided in one place per phase, the first source that
-  /// applies winning, and asked once: the viewport then lays the list out
-  /// again at the corrected offset, as [RenderSliverList] asks when a
-  /// child before the viewport measures differently.
-  ///
-  /// Where a correction comes from, by phase (first that applies wins):
-  ///
-  ///  * before building ([_correctionBeforeBuild]): the anchor a data
-  ///    change recorded; rows read above the first row shown; a reveal's
-  ///    first move; extent easing's far jump;
-  ///  * after measuring ([_measureAndPlace]): the anchor held across a
-  ///    data change; the list's end, for a pass laid out from it; else
-  ///    every move the rows measured in this pass made (above the view,
-  ///    filled in, re-estimated, pinned rows recovered);
-  ///  * before reporting: a reveal's last move; the end of the scroll
-  ///    range moving up.
+  // One layout pass, in phases. Returns false when the pass must run
+  // again (rows to read), true when it is done: it reported its geometry
+  // or asked the viewport for a scroll correction.
+  //
+  // A correction is decided in one place per phase, the first source that
+  // applies winning, and asked once: the viewport then lays the list out
+  // again at the corrected offset, as [RenderSliverList] asks when a
+  // child before the viewport measures differently.
+  //
+  // Where a correction comes from, by phase (first that applies wins):
+  //
+  //  * before building ([_correctionBeforeBuild]): the anchor a data
+  //    change recorded; rows read above the first row shown; a reveal's
+  //    first move; extent easing's far jump;
+  //  * after measuring ([_measureAndPlace]): the anchor held across a
+  //    data change; the list's end, for a pass laid out from it; else
+  //    every move the rows measured in this pass made (above the view,
+  //    filled in, re-estimated, pinned rows recovered);
+  //  * before reporting: a reveal's last move; the end of the scroll
+  //    range moving up.
   bool _layOutOnce() {
     final scrollOffset = constraints.scrollOffset;
 
@@ -2471,24 +2494,24 @@ class RenderMzSliver extends RenderMzSliverBase
     return true;
   }
 
-  /// Phase 1: the correction a pass asks for before any row builds at the
-  /// old offset, and whether it lays the list out from its end (`pinEnd`).
-  ///
-  /// The first that applies wins: the anchor a data change recorded; rows
-  /// [readMove] read above the first row shown (they keep it in place, as
-  /// rows measured there do); the first move of a reveal asked while this
-  /// layout was pending (new data, the list's first layout), so the item
-  /// shows in this frame; extent easing's far jump. Rounding noise is no
-  /// correction: the viewport would apply it and lay out again, and near
-  /// the end the scroll range it re-clamps can keep that going past its
-  /// layout cycle limit.
-  ///
-  /// With extent easing, a pass whose viewport ends at the list's end lays
-  /// the list out from its end: rows measured there move the scroll
-  /// offset, not the end ([MzExtentEasing]). So does a pass that starts
-  /// past the end of the range this layout's extent gives (fewer rows
-  /// while scrolled to the end): it lands at the new end once the rows
-  /// there are measured.
+  // Phase 1: the correction a pass asks for before any row builds at the
+  // old offset, and whether it lays the list out from its end (`pinEnd`).
+  //
+  // The first that applies wins: the anchor a data change recorded; rows
+  // [readMove] read above the first row shown (they keep it in place, as
+  // rows measured there do); the first move of a reveal asked while this
+  // layout was pending (new data, the list's first layout), so the item
+  // shows in this frame; extent easing's far jump. Rounding noise is no
+  // correction: the viewport would apply it and lay out again, and near
+  // the end the scroll range it re-clamps can keep that going past its
+  // layout cycle limit.
+  //
+  // With extent easing, a pass whose viewport ends at the list's end lays
+  // the list out from its end: rows measured there move the scroll
+  // offset, not the end ([MzExtentEasing]). So does a pass that starts
+  // past the end of the range this layout's extent gives (fewer rows
+  // while scrolled to the end): it lands at the new end once the rows
+  // there are measured.
   ({double correction, bool pinEnd}) _correctionBeforeBuild(
     double? readMove,
     MzExtentEasingState? easing,
@@ -2533,18 +2556,18 @@ class RenderMzSliver extends RenderMzSliverBase
     return (correction: correction, pinEnd: pinEnd);
   }
 
-  /// Phases 2 to 4: builds and drops the rows of the cache area, measures
-  /// and places them and the active pinned rows. Returns the correction
-  /// their measurements ask for (0 for none), and whether a pending reveal
-  /// is placing its item, which the corrections that keep the rows on
-  /// screen in place give way to (see [revealCorrection]).
-  ///
-  /// The first that applies wins: the anchor held across a data change
-  /// (every row measured before it moves it, not only the rows wholly
-  /// above the scroll offset); for a pass laid out from the end ([pinEnd]),
-  /// the correction that keeps the list's end at the viewport's end; else
-  /// the sum of the moves of the rows measured above the view, the rows
-  /// filled in, a re-estimate and the pinned rows recovered.
+  // Phases 2 to 4: builds and drops the rows of the cache area, measures
+  // and places them and the active pinned rows. Returns the correction
+  // their measurements ask for (0 for none), and whether a pending reveal
+  // is placing its item, which the corrections that keep the rows on
+  // screen in place give way to (see [revealCorrection]).
+  //
+  // The first that applies wins: the anchor held across a data change
+  // (every row measured before it moves it, not only the rows wholly
+  // above the scroll offset); for a pass laid out from the end ([pinEnd]),
+  // the correction that keeps the list's end at the viewport's end; else
+  // the sum of the moves of the rows measured above the view, the rows
+  // filled in, a re-estimate and the pinned rows recovered.
   ({double pending, bool revealing}) _measureAndPlace(
     double scrollOffset, {
     required bool pinEnd,
@@ -2654,16 +2677,16 @@ class RenderMzSliver extends RenderMzSliverBase
     return false;
   }
 
-  /// Scroll corrections asked for since the last pass that reported its
-  /// geometry, in debug builds.
+  // Scroll corrections asked for since the last pass that reported its
+  // geometry, in debug builds.
   int _debugCorrections = 0;
 
-  /// Asks the viewport to apply [correction] and lay out again, unless it
-  /// is zero, as every sliver returns a
-  /// [SliverGeometry.scrollOffsetCorrection]: the viewport bounds the
-  /// layout cycles ([RenderViewportBase]). Each
-  /// correction comes from rows measured in the pass, so the chain ends once
-  /// the rows in range are measured. Returns whether it asked.
+  // Asks the viewport to apply [correction] and lay out again, unless it
+  // is zero, as every sliver returns a
+  // [SliverGeometry.scrollOffsetCorrection]: the viewport bounds the
+  // layout cycles ([RenderViewportBase]). Each
+  // correction comes from rows measured in the pass, so the chain ends once
+  // the rows in range are measured. Returns whether it asked.
   bool _correct(double correction) {
     if (correction == 0 || !acceptsScrollOffsetCorrection) return false;
     assert(() {
@@ -2681,7 +2704,7 @@ class RenderMzSliver extends RenderMzSliverBase
   @visibleForTesting
   int debugMostCorrections = 0;
 
-  /// Resets the per-pass state before [performLayout] builds anything.
+  // Resets the per-pass state before [performLayout] builds anything.
   void _beginPass() {
     if (!_mountedSorted) {
       mountedChildren.sort(_compareItems);
@@ -2710,10 +2733,10 @@ class RenderMzSliver extends RenderMzSliverBase
     pinnedFooters.clear();
   }
 
-  /// Phase 0: brings the item geometry up to date with the data, layout and
-  /// cross extent: a full layout, a cross-axis move only, or a patch of
-  /// the edited range. Returns whether the offsets the mounted children
-  /// sit at moved.
+  // Phase 0: brings the item geometry up to date with the data, layout and
+  // cross extent: a full layout, a cross-axis move only, or a patch of
+  // the edited range. Returns whether the offsets the mounted children
+  // sit at moved.
   bool _resolveFreshness() {
     if (_pinnedSample >= 0) {
       final sample = _pinnedSample;
@@ -2777,14 +2800,14 @@ class RenderMzSliver extends RenderMzSliverBase
     return recomputed || spliced || crossMoved;
   }
 
-  /// Tells the child manager how this pass builds, and returns whether it
-  /// is a jump the user makes while scrolling.
-  ///
-  /// Such a jump (a scrollbar thumb drag, a fast fling) replaces the whole
-  /// window every frame: only the visible items build, as placeholders,
-  /// and the cache area fills in the next frame, once scrolling settles.
-  /// A jump to the end with [pinEnd] mounts its rows at once, as a
-  /// programmatic jump does: the end is placed from their measurements.
+  // Tells the child manager how this pass builds, and returns whether it
+  // is a jump the user makes while scrolling.
+  //
+  // Such a jump (a scrollbar thumb drag, a fast fling) replaces the whole
+  // window every frame: only the visible items build, as placeholders,
+  // and the cache area fills in the next frame, once scrolling settles.
+  // A jump to the end with [pinEnd] mounts its rows at once, as a
+  // programmatic jump does: the end is placed from their measurements.
   bool _beginWindow(
     double scrollOffset,
     double viewportExtent, {
@@ -2827,9 +2850,9 @@ class RenderMzSliver extends RenderMzSliverBase
     return last;
   }
 
-  /// Phase 1: builds the items of the cache area `[cacheStart, cacheEnd)`
-  /// and the active pinned items, drops the rest, and mounts the real
-  /// content of placeholders that should show it now, in one build scope.
+  // Phase 1: builds the items of the cache area `[cacheStart, cacheEnd)`
+  // and the active pinned items, drops the rest, and mounts the real
+  // content of placeholders that should show it now, in one build scope.
   void _buildAndDrop(
     double cacheStart,
     double cacheEnd,
@@ -2940,7 +2963,7 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  /// Whether [a] and [b] bound an item's main axis alike.
+  // Whether [a] and [b] bound an item's main axis alike.
   static bool _sameMainExtent(
     BoxConstraints a,
     BoxConstraints b,
@@ -2949,18 +2972,18 @@ class RenderMzSliver extends RenderMzSliverBase
       ? a.minHeight == b.minHeight && a.maxHeight == b.maxHeight
       : a.minWidth == b.minWidth && a.maxWidth == b.maxWidth;
 
-  /// Phases 2 and 3: lays out the active pinned items and the mounted
-  /// items, queueing their measured extents in [_scratchPendingDeltas].
-  ///
-  /// Fixed-extent items outside the painted range whose cross-axis
-  /// constraints changed (a cross-axis resize, new padding or columns) lay
-  /// out a few per frame: their extent cannot change, so the offsets stay
-  /// right, and until laid out they are neither painted, hit-tested nor in
-  /// semantics. An item whose main extent changed lays out at it in this
-  /// frame, as [_detachParkedLayout] lays out the rows a new item extent
-  /// parks: its content is built for its extent (a density, the text
-  /// scale), and the rows rebuilt for the new one would lay out at the old
-  /// one first, under their own relayout boundaries, and overflow it.
+  // Phases 2 and 3: lays out the active pinned items and the mounted
+  // items, queueing their measured extents in [_scratchPendingDeltas].
+  //
+  // Fixed-extent items outside the painted range whose cross-axis
+  // constraints changed (a cross-axis resize, new padding or columns) lay
+  // out a few per frame: their extent cannot change, so the offsets stay
+  // right, and until laid out they are neither painted, hit-tested nor in
+  // semantics. An item whose main extent changed lays out at it in this
+  // frame, as [_detachParkedLayout] lays out the rows a new item extent
+  // parks: its content is built for its extent (a density, the text
+  // scale), and the rows rebuilt for the new one would lay out at the old
+  // one first, under their own relayout boundaries, and overflow it.
   void _layoutChildren(double scrollOffset) {
     final isVertical = constraints.axis == .vertical;
     final anyPins = hasPinnedItems;
@@ -2997,13 +3020,13 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  /// Phase 3b: the cache range was chosen from estimates; when measurements
-  /// shrank the items, later ones now reach into it. Builds and measures
-  /// them until the range is covered, while no correction is [pending] (or
-  /// [keepFilling]), and returns [pending] with their corrections. Headers
-  /// and footers pulled into the range join too, as phase 1 would have
-  /// picked them at these offsets. A pass laid out from the end moves the
-  /// range by [endCorrection], the correction that pass makes.
+  // Phase 3b: the cache range was chosen from estimates; when measurements
+  // shrank the items, later ones now reach into it. Builds and measures
+  // them until the range is covered, while no correction is [pending] (or
+  // [keepFilling]), and returns [pending] with their corrections. Headers
+  // and footers pulled into the range join too, as phase 1 would have
+  // picked them at these offsets. A pass laid out from the end moves the
+  // range by [endCorrection], the correction that pass makes.
   double _fillUncovered(
     double pending,
     double cacheStart,
@@ -3048,9 +3071,9 @@ class RenderMzSliver extends RenderMzSliverBase
     return correction;
   }
 
-  /// Moves the mounted children to their items' offsets when they [moved]
-  /// (measurements, a new layout or cross extent, an edit); otherwise
-  /// clears the last pass's pinning marks only.
+  // Moves the mounted children to their items' offsets when they [moved]
+  // (measurements, a new layout or cross extent, an edit); otherwise
+  // clears the last pass's pinning marks only.
   void _placeChildren({required bool moved}) {
     if (moved || _offsetsMovedPending) {
       _offsetsMovedPending = false;
@@ -3067,12 +3090,12 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  /// The correction [_recoverActivePins] measured.
+  // The correction [_recoverActivePins] measured.
   double _recoveredCorrection = 0;
 
-  /// Phase 4: builds and lays out the active pinned items measurements made
-  /// active after phase 1. Returns whether their measurements moved the
-  /// items, by [_recoveredCorrection].
+  // Phase 4: builds and lays out the active pinned items measurements made
+  // active after phase 1. Returns whether their measurements moved the
+  // items, by [_recoveredCorrection].
   bool _recoverActivePins() {
     _scratchRest.clear();
     void check(int i) {
@@ -3101,7 +3124,7 @@ class RenderMzSliver extends RenderMzSliverBase
     return true;
   }
 
-  /// Phase 6: reports this pass's geometry.
+  // Phase 6: reports this pass's geometry.
   void _reportGeometry(double paintExtent) {
     final total = items.totalExtent;
     lastReportedExtent = total;
@@ -3145,10 +3168,12 @@ class RenderMzSliver extends RenderMzSliverBase
   double childMainAxisPosition(covariant RenderBox child) =>
       pdOf(child).mainAxisOffset - constraints.scrollOffset;
 
-  /// The child's natural scroll offset (where it scrolls, even while it
-  /// is pinned, as for Flutter's pinned headers) less the extent of its
-  /// enclosing pinned headers, as `RenderSliverMainAxisGroup` does, so a
-  /// reveal lands it below them. The chain is walked on demand, O(depth).
+  /// The child's natural scroll offset (where it scrolls, even while it is
+  /// pinned, as for Flutter's pinned headers) less the extent of its enclosing
+  /// pinned headers, as `RenderSliverMainAxisGroup` does, so a reveal lands it
+  /// below them.
+  ///
+  /// The chain is walked on demand, O(depth).
   @override
   double? childScrollOffset(covariant RenderObject child) {
     final pd = pdOf(child);
@@ -3166,8 +3191,9 @@ class RenderMzSliver extends RenderMzSliverBase
       child.parentData is MzSliverParentData ? pdOf(child).crossAxisOffset : 0;
 
   /// Applies where [child] paints: its laid-out position, shifted by
-  /// [paintedDelta] (a drag's displacement and a layout transition's
-  /// slide). Hit testing ([hitTestChildren]) uses the same position.
+  /// [paintedDelta] (a drag's displacement and a layout transition's slide).
+  ///
+  /// Hit testing ([hitTestChildren]) uses the same position.
   @override
   void applyPaintTransform(covariant RenderBox child, Matrix4 transform) {
     applyPaintTransformForBoxChild(child, transform);
@@ -3253,11 +3279,13 @@ class RenderMzSliver extends RenderMzSliverBase
         mainPosition <= constraints.remainingPaintExtent;
   }
 
-  /// Visits every laid-out child in the cache area, plus the pinned ones,
-  /// like [RenderSliverMultiBoxAdaptor.visitChildrenForSemantics]: the
-  /// viewport marks the ones outside the visible area hidden, and assistive
-  /// technology moves to them by scrolling. Children kept alive outside the
-  /// cache area are left out, as Flutter leaves out its keep-alive bucket.
+  /// Visits every laid-out child in the cache area, plus the pinned ones, like
+  /// [RenderSliverMultiBoxAdaptor.visitChildrenForSemantics]: the viewport
+  /// marks the ones outside the visible area hidden, and assistive technology
+  /// moves to them by scrolling.
+  ///
+  /// Children kept alive outside the cache area are left out, as Flutter leaves
+  /// out its keep-alive bucket.
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
     if (geometry == null) return;
@@ -3385,10 +3413,10 @@ class RenderMzSliver extends RenderMzSliverBase
     return false;
   }
 
-  /// Hit tests [child] where it paints: its laid-out position plus
-  /// [paintedDelta], as [applyPaintTransform] reports it, against the
-  /// pointer at ([x], [y]) in this sliver's paint coordinates. A child the
-  /// pointer misses costs no allocation.
+  // Hit tests [child] where it paints: its laid-out position plus
+  // [paintedDelta], as [applyPaintTransform] reports it, against the
+  // pointer at ([x], [y]) in this sliver's paint coordinates. A child the
+  // pointer misses costs no allocation.
   bool _hitTestChild(
     SliverHitTestResult result,
     double x,

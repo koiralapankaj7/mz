@@ -57,7 +57,6 @@
 ///
 /// ## Basic Usage (Flat Storage)
 ///
-/// {@tool snippet}
 /// Selections persist across dynamic regrouping:
 ///
 /// ```dart
@@ -83,12 +82,10 @@
 /// selection.stateOf(highPriority);    // all (2 of 2)
 /// selection.stateOf(lowPriority);     // partial (1 of 4)
 /// ```
-/// {@end-tool}
 ///
 /// ## Scoped Selections (Independent Sets)
 ///
-/// {@tool snippet}
-/// Use scopes for truly independent selection sets:
+/// Scopes provide independent selection sets:
 ///
 /// ```dart
 /// final selection = SelectionManager();
@@ -110,11 +107,9 @@
 /// selection.clear(scope: 'tabA');
 /// selection.isSelected('item1', scope: 'tabB');  // still true
 /// ```
-/// {@end-tool}
 ///
 /// ## Tree Aggregation
 ///
-/// {@tool snippet}
 /// For tree structures, flatten to get all keys:
 ///
 /// ```dart
@@ -133,12 +128,11 @@
 /// final allFilesInProject = getAllFilesRecursively('project');
 /// selection.stateOf(allFilesInProject);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [SelectionState] - Tri-state enum for checkbox UI.
-/// * [Tristate] - Three-state value for operations.
+/// * [SelectionState], which represents the tri-state checkbox selection enum.
+/// * [Tristate], which specifies set, clear, or toggle selection operations.
 /// {@endtemplate}
 library;
 
@@ -230,15 +224,15 @@ class SelectionManager with ChangeListenable {
   /// Creates a selection manager with flat storage.
   SelectionManager();
 
-  /// Storage: scope → `Set<String>`
-  ///
-  /// The null key represents the default scope.
-  ///
-  /// In an inverted scope ([selectAllExcept]) the set holds the keys left
-  /// out instead.
+  // Storage: scope → `Set<String>`
+  //
+  // The null key represents the default scope.
+  //
+  // In an inverted scope ([selectAllExcept]) the set holds the keys left
+  // out instead.
   final Map<Object?, Set<String>> _byScope = {};
 
-  /// The scopes that select every key except the ones they hold.
+  // The scopes that select every key except the ones they hold.
   final Set<Object?> _inverted = {};
 
   int _version = 0;
@@ -252,7 +246,7 @@ class SelectionManager with ChangeListenable {
   int get version => _version;
 
   /// The keys the change that made the current [version] selected and
-  /// deselected, or null when that change is not described key by key
+  /// deselected, or `null` when that change is not described key by key
   /// ([clearAll] over several scopes, [removeKeys], [restoreState]).
   ///
   /// A reader that mirrors the selection elsewhere (a table's row
@@ -261,8 +255,7 @@ class SelectionManager with ChangeListenable {
   SelectionChange? get lastChange => _lastChange;
   SelectionChange? _lastChange;
 
-  /// Records a change described by [change] (null when it is not):
-  /// bumps [version], then notifies when [notify].
+  // Records change, increments version, and optionally notifies listeners.
   void _changed(SelectionChange? change, {bool notify = true}) {
     _version++;
     _lastChange = change;
@@ -277,7 +270,7 @@ class SelectionManager with ChangeListenable {
   /// Modifies the selection state of [key].
   ///
   /// The [scope] parameter specifies which selection set to use.
-  /// If null, uses the default scope.
+  /// If `null`, uses the default scope.
   ///
   /// The [state] parameter controls the operation:
   /// - [Tristate.yes] - Select the key
@@ -388,7 +381,7 @@ class SelectionManager with ChangeListenable {
   /// Returns whether [key] is selected.
   ///
   /// If [scope] is provided, checks within that scope.
-  /// If [scope] is null, checks the default scope.
+  /// If [scope] is `null`, checks the default scope.
   /// {@endtemplate}
   bool isSelected(String key, {Object? scope}) {
     return (_byScope[scope]?.contains(key) ?? false) !=
@@ -420,7 +413,7 @@ class SelectionManager with ChangeListenable {
     _changed(null);
   }
 
-  /// Whether [scope] selects every key but its [excludedKeys]
+  /// Returns whether [scope] selects every key except its [excludedKeys]
   /// ([selectAllExcept]).
   bool isInverted({Object? scope}) => _inverted.contains(scope);
 
@@ -439,7 +432,7 @@ class SelectionManager with ChangeListenable {
   static bool _sameKeys(Set<String>? a, Set<String> b) =>
       (a?.length ?? 0) == b.length && (b.isEmpty || a!.containsAll(b));
 
-  /// The selected keys of [scope], which an inverted scope cannot list.
+  // Returns the backing key set for scope, throwing when scope is inverted.
   Set<String>? _listable(Object? scope) {
     if (_inverted.contains(scope)) {
       throw StateError(
@@ -451,11 +444,10 @@ class SelectionManager with ChangeListenable {
   }
 
   /// {@template mz_collection.selection_manager_clear}
-  /// Clears selections.
+  /// Clears selections in [scope] (or the default scope when [scope] is
+  /// `null`).
   ///
-  /// If [scope] is provided, clears only that scope.
-  /// If [scope] is null, clears the default scope.
-  /// Use [clearAll] to clear all scopes.
+  /// To clear every scope at once, see [clearAll].
   /// {@endtemplate}
   void clear({Object? scope}) {
     ensureActive();
@@ -491,7 +483,7 @@ class SelectionManager with ChangeListenable {
   /// {@template mz_collection.selection_manager_count_in}
   /// Returns how many of the given [keys] are selected.
   ///
-  /// Use this for dynamic grouping where group membership changes.
+  /// Suited for dynamic grouping where group membership changes.
   ///
   /// ```dart
   /// final activeItems = ['task1', 'task2', 'task3'];
@@ -577,7 +569,7 @@ class SelectionManager with ChangeListenable {
 
   /// Returns all selected keys in the given [scope].
   ///
-  /// If [scope] is null, returns selections from the default scope.
+  /// If [scope] is `null`, returns selections from the default scope.
   Set<String> allSelectedIn({Object? scope}) {
     final set = _listable(scope);
     return set != null ? Set.unmodifiable(set) : const {};
@@ -596,21 +588,21 @@ class SelectionManager with ChangeListenable {
   // Global Queries (All Scopes)
   // ===========================================================================
 
-  /// Returns true if no items are selected in any scope.
+  /// Whether no items are selected in any scope.
   bool get isEmpty => _byScope.isEmpty && _inverted.isEmpty;
 
-  /// Returns true if any items are selected in any scope.
+  /// Whether at least one item is selected in any scope.
   bool get isNotEmpty => !isEmpty;
 
-  /// Returns total selection count across all scopes.
+  /// Total selection count across all scopes.
   int get count {
     if (_inverted.isNotEmpty) _listable(_inverted.first);
     return _byScope.values.fold(0, (sum, set) => sum + set.length);
   }
 
-  /// Returns all selected keys across all scopes.
+  /// All selected keys across all scopes.
   ///
-  /// Note: A key selected in multiple scopes appears once.
+  /// A key selected in multiple scopes appears once in the returned set.
   Set<String> get allSelected {
     if (_inverted.isNotEmpty) _listable(_inverted.first);
     final result = <String>{};
@@ -618,7 +610,7 @@ class SelectionManager with ChangeListenable {
     return result;
   }
 
-  /// Returns all scopes that have selections.
+  /// All scopes that currently have selections.
   Iterable<Object?> get scopes => {..._byScope.keys, ..._inverted};
 
   // ===========================================================================
@@ -717,6 +709,12 @@ class SelectionManager with ChangeListenable {
   // Lifecycle
   // ===========================================================================
 
+  /// Clears all selection scopes, inverted-selection markers, and last-change
+  /// state, and removes all listeners from this manager without permanently
+  /// closing it.
+  ///
+  /// For terminal disposal that rejects subsequent writes and listener
+  /// registrations, call [close].
   @override
   void dispose() {
     _byScope.clear();
@@ -793,10 +791,9 @@ class SelectionManager with ChangeListenable {
   /// that can be serialized to JSON or a query string for persistence, deep
   /// linking, or sharing.
   ///
-  /// Only the default scope (null) is serialized. Scoped selections are
+  /// Only the default scope (`null`) is serialized. Scoped selections are
   /// considered transient UI state and are not included.
   ///
-  /// {@tool snippet}
   /// Capturing and restoring selection state:
   ///
   /// ```dart
@@ -815,7 +812,6 @@ class SelectionManager with ChangeListenable {
   /// final restored = SelectionSnapshot.fromJson(savedJson);
   /// selection.restoreState(restored);
   /// ```
-  /// {@end-tool}
   SelectionSnapshot captureState() {
     final defaultSelection = _byScope[null] ?? const <String>{};
     if (_inverted.contains(null)) {
@@ -830,7 +826,6 @@ class SelectionManager with ChangeListenable {
   /// Only restores to the default scope. Existing selections in the default
   /// scope are replaced. Scoped selections are not affected.
   ///
-  /// {@tool snippet}
   /// Restoring selection state from a URL:
   ///
   /// ```dart
@@ -844,7 +839,6 @@ class SelectionManager with ChangeListenable {
   /// final fromJson = SelectionSnapshot.fromJson(savedJson);
   /// selection.restoreState(fromJson);
   /// ```
-  /// {@end-tool}
   void restoreState(SelectionSnapshot snapshot) {
     ensureActive();
     if (snapshot.isEmpty) {
@@ -877,7 +871,7 @@ final class SelectionChange {
     this.deselected = const [],
   });
 
-  /// The scope the change was made in (null for the default scope).
+  /// The scope the change was made in (`null` for the default scope).
   final Object? scope;
 
   /// The keys the change selected, each once.
@@ -897,17 +891,14 @@ final class SelectionChange {
 // =============================================================================
 
 /// {@template mz_collection.selection_snapshot}
-/// A serializable snapshot of selection state (default scope only).
+/// Serializable snapshot of selection state for the default scope.
 ///
-/// Use this to persist selection state, create shareable URLs, or restore
-/// selection configurations.
-///
-/// Note: Only selections from the default scope are captured. Scoped selections
-/// are considered transient UI state (e.g., tabs) and are not serialized.
+/// Supports JSON and URL query-string serialization for persistence, deep
+/// linking, and restoring selection configurations. Non-default scopes are
+/// treated as transient UI state (such as tabs) and are not serialized.
 ///
 /// ## JSON Serialization
 ///
-/// {@tool snippet}
 /// Serialize selection state to JSON:
 ///
 /// ```dart
@@ -920,11 +911,9 @@ final class SelectionChange {
 /// // From JSON
 /// final restored = SelectionSnapshot.fromJson(json);
 /// ```
-/// {@end-tool}
 ///
 /// ## URL Query String
 ///
-/// {@tool snippet}
 /// Serialize selection state to URL query string:
 ///
 /// ```dart
@@ -940,12 +929,11 @@ final class SelectionChange {
 /// // From query string
 /// final restored = SelectionSnapshot.fromQueryString(query);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [SelectionManager.captureState] - Creates a snapshot from current state.
-/// * [SelectionManager.restoreState] - Restores state from a snapshot.
+/// * [SelectionManager.captureState], which creates a snapshot from live state.
+/// * [SelectionManager.restoreState], which restores state from a snapshot.
 /// {@endtemplate}
 @immutable
 class SelectionSnapshot {
@@ -954,8 +942,8 @@ class SelectionSnapshot {
   /// Creates an empty selection snapshot.
   const SelectionSnapshot.empty() : _keys = const {}, inverted = false;
 
-  /// A snapshot of every key selected except [excluded]
-  /// ([SelectionManager.selectAllExcept]).
+  /// Creates an inverted [SelectionSnapshot] representing every key selected
+  /// except [excluded] (matching [SelectionManager.selectAllExcept]).
   SelectionSnapshot.allExcept(Iterable<String> excluded)
     : _keys = Set.unmodifiable(excluded),
       inverted = true;
@@ -1017,20 +1005,20 @@ class SelectionSnapshot {
   /// ([SelectionSnapshot.allExcept]).
   final bool inverted;
 
-  /// Returns all selected keys in this snapshot; the excluded keys when
-  /// [inverted].
+  /// Selected keys in this snapshot, or the excluded keys when [inverted] is
+  /// `true`.
   Set<String> get keys => _keys;
 
-  /// Whether this snapshot has any selections.
+  /// Whether this snapshot contains no selections.
   bool get isEmpty => _keys.isEmpty && !inverted;
 
-  /// Whether this snapshot has selections.
+  /// Whether this snapshot contains at least one selection (or is inverted).
   bool get isNotEmpty => !isEmpty;
 
-  /// The number of [keys] in this snapshot.
+  /// Number of [keys] stored in this snapshot.
   int get length => _keys.length;
 
-  /// Whether a key is selected in this snapshot.
+  /// Returns whether [key] is selected in this snapshot.
   bool contains(String key) => _keys.contains(key) != inverted;
 
   /// Converts this snapshot to a JSON-serializable map.

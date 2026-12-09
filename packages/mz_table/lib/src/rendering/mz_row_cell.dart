@@ -14,8 +14,8 @@ import 'package:mz_table/src/rendering/mz_text_cache.dart';
 /// The painted text of one cell, as laid out for one layout of a row.
 @internal
 final class MzRowCellText {
-  /// [paragraph] placed [x] from the cell's left, inside [padding], at
-  /// [alignY] (-1 top, 1 bottom) of the room left.
+  /// Creates an [MzRowCellText] for [paragraph] placed [x] from the cell's
+  /// left, inside [padding], at [alignY] (-1 top, 1 bottom) of the room left.
   MzRowCellText(this.paragraph, this.x, this.padding, this.alignY);
 
   /// The laid-out text, held ([MzCachedParagraph.retain]) while the row
@@ -42,8 +42,8 @@ final class MzRowCellText {
 /// laid-out text or widget, its resolved style.
 @internal
 final class MzRowCell {
-  /// The cell of [column] in [region], [width] wide and, in a fixed row,
-  /// [room] high.
+  /// Creates an [MzRowCell] representing the cell of [column] in [region],
+  /// [width] wide and, in a fixed row, [room] high.
   MzRowCell(
     this.column,
     this.region,
@@ -238,12 +238,12 @@ const EdgeInsets kMzCellBarInset = EdgeInsets.symmetric(
 double mzPixelsOf(ViewportOffset? offset) =>
     offset == null || !offset.hasPixels ? 0 : offset.pixels;
 
-/// Whether a cell in [region] shows in a row's body: a plain body cell or
-/// a scrolled-past one (stuck at the pins' edge, or at its own place).
+/// Returns whether a cell in [region] shows in a row's body: a plain body cell
+/// or a scrolled-past one (stuck at the pins' edge, or at its own place).
 bool mzIsBody(MzColumnPin region) =>
     region == MzColumnPin.none || mzIsScrolledPast(region);
 
-/// Whether [region] is a scrolled-past pin's
+/// Returns whether [region] is a scrolled-past pin's
 /// (`MzColumnPin.leadingWhenScrolledPast`, `trailingWhenScrolledPast`).
 bool mzIsScrolledPast(MzColumnPin region) =>
     region == MzColumnPin.leadingWhenScrolledPast ||

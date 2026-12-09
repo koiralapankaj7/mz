@@ -118,7 +118,8 @@ typedef MzResizeDragStart = void Function(
 /// arena at once, so the row under it never sees a tap.
 @internal
 class MzResizeHandles extends LeafRenderObjectWidget {
-  /// Handles for [resizing]'s columns.
+  /// Creates an [MzResizeHandles] widget hosting resize handles for
+  /// [resizing]'s columns.
   const MzResizeHandles({
     required this.resizing,
     required this.header,
@@ -154,7 +155,7 @@ class MzResizeHandles extends LeafRenderObjectWidget {
   /// The drag moved: its whole travel towards the end, and the pointer.
   final void Function(double travel, Offset globalPosition) onUpdate;
 
-  /// The drag ended (or was cancelled: true).
+  /// Callback that runs when the drag ends (`true` when canceled).
   final ValueChanged<bool> onEnd;
 
   /// A double tap on the zone of a column.
@@ -196,9 +197,9 @@ class MzResizeHandles extends LeafRenderObjectWidget {
   );
 }
 
-/// A `TapAndHorizontalDragGestureRecognizer` that wins a mouse press at
-/// once, as `EagerGestureRecognizer` does: its drag still starts only
-/// past the slop, and its taps are still counted.
+// A `TapAndHorizontalDragGestureRecognizer` that wins a mouse press at
+// once, as `EagerGestureRecognizer` does: its drag still starts only
+// past the slop, and its taps are still counted.
 class _MzZoneGestures extends TapAndHorizontalDragGestureRecognizer {
   _MzZoneGestures({super.debugOwner});
 
@@ -213,7 +214,8 @@ class _MzZoneGestures extends TapAndHorizontalDragGestureRecognizer {
 @internal
 class RenderMzResizeHandles extends RenderBox
     implements MouseTrackerAnnotation {
-  /// Handles over the table at [_scope]'s offsets.
+  /// Creates a [RenderMzResizeHandles] that paints and hit-tests resize
+  /// handles over the table at [_scope]'s offsets.
   RenderMzResizeHandles(
     this._w,
     this._scope,
@@ -274,17 +276,17 @@ class RenderMzResizeHandles extends RenderBox
     }
   }
 
-  /// The column whose zone the mouse is over.
+  // The column whose zone the mouse is over.
   Object? _hovered;
 
-  /// The column the pointer down was on, and the header row's width then.
+  // The column the pointer down was on, and the header row's width then.
   Object? _pressed;
   Object? _lastTapId;
   double _pressWidth = 0;
 
-  /// The mouse pressed on a zone and held: the box stays hit wherever it
-  /// goes, as the drag's edge follows a frame behind the pointer (as in
-  /// the 1.x table), so the cursor never flickers to what is under it.
+  // The mouse pressed on a zone and held: the box stays hit wherever it
+  // goes, as the drag's edge follows a frame behind the pointer (as in
+  // the 1.x table), so the cursor never flickers to what is under it.
   int? _heldMouse;
 
   _MzZoneGestures? _gestures;
@@ -387,9 +389,9 @@ class RenderMzResizeHandles extends RenderBox
     return rows;
   }
 
-  /// Where column [id]'s line starts in the header: under the groups that
-  /// go on past its edge (as in the 1.x table), at the laid-out band top
-  /// (falling back to the declared band height before layout).
+  // Where column [id]'s line starts in the header: under the groups that
+  // go on past its edge (as in the 1.x table), at the laid-out band top
+  // (falling back to the declared band height before layout).
   double _edgeTop(Object id) {
     final plan = _scope.plan;
     if (_w.header == null || plan.bandDepth == 0) return 0;
@@ -404,8 +406,8 @@ class RenderMzResizeHandles extends RenderBox
     return band * _w.bandExtent;
   }
 
-  /// The column whose zone [zone] wide holds the row-local [x] in a row
-  /// [width] wide, read at the current offsets.
+  // The column whose zone [zone] wide holds the row-local [x] in a row
+  // [width] wide, read at the current offsets.
   Object? _zoneAt(double x, double width, double zone) {
     final plan = _scope.plan;
     final h = _scope.horizontal;
@@ -430,8 +432,8 @@ class RenderMzResizeHandles extends RenderBox
     );
   }
 
-  /// The zone under [local]: its column, whether it is in the header, and
-  /// whether only a finger takes it there (past the mouse's zone).
+  // The zone under [local]: its column, whether it is in the header, and
+  // whether only a finger takes it there (past the mouse's zone).
   ({Object id, bool header, bool touchOnly, double width})? _hit(Offset local) {
     final span = _headerSpan;
     final inHeader =

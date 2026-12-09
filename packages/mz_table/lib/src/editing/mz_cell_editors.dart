@@ -1,3 +1,8 @@
+/// @docImport 'package:mz_table/src/columns/mz_column_type.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table_controller.dart';
+library;
+
 import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
@@ -21,36 +26,34 @@ import 'package:mz_table/src/theme/mz_table_slots.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
-/// What kind of value a column's editor edits (`MzColumn.editorKind`), as
-/// `TextInputType` names a field's kind of input: the keys that act on a
-/// cell without opening its editor read it (Space toggles a [checkbox]
-/// cell).
+/// The category of value edited by a column's cell editor.
+///
+/// Exposed on [MzColumn.editorKind] and used for keyboard gestures that act on
+/// a focused cell without opening its editor (such as pressing Space to toggle
+/// a [checkbox] cell) as well as resolving per-kind styles in
+/// [MzCellEditorThemeData].
 enum MzCellEditorKind {
-  /// Free text.
+  /// Free-form text input.
   text,
 
-  /// A number, typed.
+  /// Numeric text input.
   number,
 
-  /// A date, typed.
+  /// Date input, typed or chosen through a date picker.
   date,
 
-  /// One of a list of options, picked.
+  /// Selection from a fixed list of options.
   choice,
 
-  /// Yes or no, toggled.
+  /// Boolean yes/no toggle.
   checkbox,
 }
 
-/// The keys of a text editor that the table answers: Tab and Shift+Tab
-/// commit and move to the next or previous editor, Up and Down commit and
-/// move a row, Control+Tab leaves the table, Escape cancels and F2 flips
-/// Enter mode. In Enter mode (an edit begun by typing, as in a
-/// spreadsheet) Left and Right commit and move too, and Shift with an
-/// arrow commits and extends the range.
-///
-/// As `DefaultTextEditingShortcuts` binds a field's keys to intents whose
-/// actions are above it: these are the table's (`MzTableKeys`).
+// Editor keyboard shortcuts handled by the enclosing table: Tab and Shift+Tab
+// commit and move between editors, Up and Down commit and move vertically,
+// Control+Tab leaves the table, Escape cancels, and F2 toggles Enter mode. In
+// Enter mode (or sideways-enabled non-caret editors), Left and Right also
+// commit and move, and Shift+Arrow commits and extends the selection range.
 Map<ShortcutActivator, Intent> _editorShortcuts({
   required bool entering,
   bool sideways = false,
@@ -83,23 +86,23 @@ Map<ShortcutActivator, Intent> _editorShortcuts({
 final _editingKeys = _editorShortcuts(entering: false);
 final _enteringKeys = _editorShortcuts(entering: true);
 
-/// The keys of an editor without a caret (the checkbox): Left and Right
-/// move too, as in Enter mode.
+// Shortcuts for editors without a text caret (such as checkboxes): Left and
+// Right move to adjacent cells just like Enter mode.
 final _sidewaysKeys = _editorShortcuts(entering: false, sideways: true);
 
-/// A text editor for the table's open cell: an [EditableText] on the
-/// draft's `TextEditingController` (`MzEditDraft.text`), as
-/// `TextField(controller:)` edits its controller's text. There is one
-/// truth: the text the user types is the draft's.
+/// Inline text editor widget for an active cell in an [MzTable].
 ///
-/// It takes the focus as it mounts (`FocusNode.requestFocus` in
-/// `initState`), commits on submit (Enter, `MzCellEditEndReason.enter`)
-/// and when the focus goes to another widget
-/// (`MzCellEditEndReason.focusLeft`; a window switch keeps the edit), and
-/// shows the message of a refused value below the cell. Its keys are the
-/// table's (Tab, the arrows, Escape, F2).
+/// Wraps an [EditableText] bound directly to [MzEditDraft.text] while [draft]
+/// holds [cell], keeping a single source of truth for the edited text. When
+/// mounted as an inactive sibling in [MzRowEditors.all], displays a read-only
+/// preview of the cell's starting or pending text.
 ///
-/// A column edits text with it as its editor:
+/// Requests focus automatically when [draft] holds [cell], commits on Enter
+/// ([MzCellEditEndReason.enter]) or when focus moves to another widget
+/// ([MzCellEditEndReason.focusLeft], preserving the edit across window
+/// switches), and displays a floating validation error popover when a value is
+/// rejected. Binds table navigation shortcuts (Tab, arrow keys, Escape, F2,
+/// and Control+Tab).
 ///
 /// ```dart
 /// MzColumn(
@@ -109,8 +112,14 @@ final _sidewaysKeys = _editorShortcuts(entering: false, sideways: true);
 ///       MzCellTextEditor(cell: cell, draft: draft),
 /// )
 /// ```
+///
+/// See also:
+///
+///  * [MzCellEditorHost], which adapts custom input widgets into table cell
+///    editors.
+///  * [MzCellEditorStyle], which customizes the editor box and typography.
 class MzCellTextEditor extends StatefulWidget {
-  /// A text editor of [cell], on the table's [draft].
+  /// Creates an [MzCellTextEditor] for [cell] backed by [draft].
   const MzCellTextEditor({
     required this.cell,
     required this.draft,
@@ -122,29 +131,41 @@ class MzCellTextEditor extends StatefulWidget {
     this.editorStyle,
   });
 
-  /// The cell edited.
+  /// The vicinity of the cell being edited.
   final MzTableVicinity cell;
 
-  /// The table's draft, as the editor builder is given it
-  /// (`MzCellEditorBuilder`): the editor edits its text controller while
-  /// it holds [cell].
+  /// The table's shared edit draft provided by [MzCellEditorBuilder].
+  ///
+  /// While [draft] holds [cell], the editor modifies [MzEditDraft.text].
   final MzEditDraft draft;
 
-  /// What kind of value the text is.
+  /// The kind of value edited by this field.
+  ///
+  /// Defaults to [MzCellEditorKind.text] and determines which per-kind entry in
+  /// [MzCellEditorThemeData] is resolved.
   final MzCellEditorKind kind;
 
-  /// The keyboard an input method shows ([EditableText.keyboardType]).
+  /// The keyboard layout requested from the platform input method.
+  ///
+  /// Forwarded to [EditableText.keyboardType].
   final TextInputType? keyboardType;
 
-  /// Formatters of the typed text ([EditableText.inputFormatters]).
+  /// Input formatters applied to typed text.
+  ///
+  /// Forwarded to [EditableText.inputFormatters].
   final List<TextInputFormatter>? inputFormatters;
 
-  /// The text style; defaults to the cell's.
+  /// The base text style for the editable text.
+  ///
+  /// Defaults to the ambient [DefaultTextStyle] when `null`, then merges any
+  /// resolved [MzCellEditorStyle.textStyle] on top.
   final TextStyle? style;
 
-  /// This editor's look (box, padding, text style), over the theme's
-  /// (`MzTableThemeData.editorTheme`, for [kind]); dense and borderless
-  /// when both are null.
+  /// The visual style override for this editor, merged over the theme style for
+  /// [kind] in [MzTableThemeData.editorTheme].
+  ///
+  /// When both this property and the theme entry are `null`, the editor renders
+  /// densely without a border.
   final MzCellEditorStyle? editorStyle;
 
   @override
@@ -187,9 +208,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
 
   bool _wasEmpty = true;
 
-  /// The text a row's other editor shows (`MzRowEditors.all`): its cell's
-  /// start, a staged value too, while the draft is another cell's; as a
-  /// `TextField` makes its own controller when given none.
+  // Preview text controller for an inactive sibling editor in MzRowEditors.all.
   TextEditingController? _shown;
 
   @override
@@ -213,10 +232,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
     _focus.addListener(_focusChanged);
   }
 
-  /// Follows the edit: the open editor takes the focus (FL-26: on mount, a
-  /// node not yet in the tree takes it as it attaches; or a row's other
-  /// editor becoming the open one, as `Focus` applies its autofocus); a
-  /// row's other editor shows its cell's start.
+  // Keeps focus synced with the active draft and updates inactive sibling text.
   @override
   void _follow() {
     if (_ownsDraft) {
@@ -235,14 +251,11 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
     super.dispose();
   }
 
-  /// The text the field edits: the draft's, or [_shown].
+  // The active TextEditingController: draft.text when active, else _shown.
   TextEditingController? get _field => _ownsDraft ? _draft.text : _shown;
 
-  /// Up and Down (Page Up and Page Down) of the field's single line, which
-  /// override the field's own ([_MzLineEndAction]), as `EditableText`'s
-  /// overridable actions allow. The field looks its override up by
-  /// [DirectionalCaretMovementIntent], the type its action takes; the two
-  /// intents' own types stand in case that changes.
+  // Overrides EditableText's vertical caret movement actions on single-line
+  // fields to avoid a debug assertion on right-aligned/centered text.
   late final Map<Type, Action<Intent>> _lineEnds = {
     DirectionalCaretMovementIntent:
         _MzLineEndAction<DirectionalCaretMovementIntent>(() => _field),
@@ -270,7 +283,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
     super.deactivate();
   }
 
-  /// Asks the table for [intent] (its `Actions`), as `EditableText` does.
+  // Dispatches an intent to enclosing table Actions while mounted and active.
   Object? _ask(Intent intent) =>
       mounted && _active ? Actions.maybeInvoke(context, intent) : null;
 
@@ -288,9 +301,8 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
     );
   }
 
-  /// A press outside the field: commits after pointer-up routing finishes so
-  /// external buttons (such as Discard / Cancel) run their `onPressed` first
-  /// and can cancel cleanly before a commit occurs.
+  // Commits on outside pointer-up so external buttons (e.g. Cancel/Discard)
+  // process their tap handlers before a commit runs.
   @override
   void _onOutsideTapUp(Offset position) {
     if (_hitsDataRow(context, position)) return;
@@ -417,15 +429,10 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
   }
 }
 
-/// Up / Page Up (Down / Page Down) in an [MzCellTextEditor]: to the start
-/// (the end) of its single line, extending the selection with Shift, as a
-/// single-line text field does.
-///
-/// It stands in for the field's own action, which fails an assertion in
-/// debug builds when the text is right-aligned or centered (a number
-/// column): `TextPainter.computeLineMetrics` returns a new list for a
-/// nonzero paint offset, so the caret run that action starts is never
-/// valid.
+// Single-line Up/Down/PageUp/PageDown caret action for MzCellTextEditor.
+// Replaces EditableText's default action, which asserts in debug mode on
+// right-aligned or centered text because computeLineMetrics returns a fresh
+// list for nonzero paint offsets.
 class _MzLineEndAction<I extends DirectionalCaretMovementIntent>
     extends ContextAction<I> {
   _MzLineEndAction(this._text);
@@ -450,8 +457,8 @@ class _MzLineEndAction<I extends DirectionalCaretMovementIntent>
   }
 }
 
-/// Places a refused value's message below its cell, from the cell's start
-/// edge, kept on the overlay (and inside [bounds] when given).
+// Positions a validation error popover below (or above when constrained) its
+// anchor cell, clamped to the overlay and optional viewport bounds.
 class _MzEditorErrorLayout extends SingleChildLayoutDelegate {
   const _MzEditorErrorLayout({
     required this.cell,
@@ -498,15 +505,32 @@ class _MzEditorErrorLayout extends SingleChildLayoutDelegate {
       bounds != oldDelegate.bounds;
 }
 
-/// A yes / no editor of the table's open cell: a checkbox that commits
-/// the other value when tapped, Space or Enter pressed (`ActivateIntent`),
-/// as `Checkbox` toggles. Space on a focused checkbox cell toggles it
-/// without opening the editor. It takes the focus as the edit comes to its
-/// cell (as it mounts, or a row's other editor becoming the open one, as
-/// the text editor does); inside a row edit a toggle reports the cell and
-/// the row's edit goes on.
+/// Inline boolean checkbox editor for an active cell in an [MzTable].
+///
+/// Treats [MzEditDraft.value] equal to `true` or `1` as checked, and commits
+/// the inverted boolean when tapped or activated with Space (or Enter in
+/// [MzEditMode.cell] and [MzEditMode.batch]; in [MzEditMode.row], Enter commits
+/// the row edit). Pressing Space on a focused checkbox column cell toggles it
+/// directly without mounting the editor.
+///
+/// Renders via [MzTableSlots.checkboxBuilder] when provided in scope, falling
+/// back to the table's painted checkbox otherwise.
+///
+/// ```dart
+/// MzColumn(
+///   id: 'active',
+///   value: (row) => people[row].active,
+///   editor: (context, cell, draft) =>
+///       MzCellCheckboxEditor(cell: cell, draft: draft),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzCellEditorThemeData.checkbox], which styles checkbox editors.
+///  * [MzColumnType.boolean], which configures a checkbox column and editor.
 class MzCellCheckboxEditor extends StatefulWidget {
-  /// A checkbox editor of [cell], on the table's [draft].
+  /// Creates an [MzCellCheckboxEditor] for [cell] backed by [draft].
   const MzCellCheckboxEditor({
     required this.cell,
     required this.draft,
@@ -514,16 +538,20 @@ class MzCellCheckboxEditor extends StatefulWidget {
     this.editorStyle,
   });
 
-  /// The cell edited.
+  /// The vicinity of the cell being edited.
   final MzTableVicinity cell;
 
-  /// The table's draft (`MzCellEditorBuilder`): the editor commits the
-  /// other value of its `MzEditDraft.value` while it holds [cell].
+  /// The table's shared edit draft provided by [MzCellEditorBuilder].
+  ///
+  /// While [draft] holds [cell], toggling commits the negated boolean of
+  /// [MzEditDraft.value].
   final MzEditDraft draft;
 
-  /// This editor's look (padding, alignment, box), over the theme's
-  /// `MzCellEditorThemeData.checkbox` (`all` does not apply to a
-  /// checkbox); the checkbox fills its cell when both are null.
+  /// The visual style override for this checkbox editor, merged over
+  /// [MzCellEditorThemeData.checkbox].
+  ///
+  /// [MzCellEditorThemeData.all] does not apply to checkbox editors. When both
+  /// this property and the theme entry are `null`, the checkbox fills the cell.
   final MzCellEditorStyle? editorStyle;
 
   @override
@@ -558,8 +586,8 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
   @override
   String get _focusLabel => 'MzCellCheckboxEditor';
 
-  /// The checkbox [box] in the editor's style: placed (centred by
-  /// default) and boxed when the style has a border or fill.
+  // Wraps the checkbox in the resolved editor style (centered by default, and
+  // boxed only when a border or fillColor is configured).
   Widget _styled(Widget box, MzCellEditorStyle? look, {bool error = false}) =>
       _mzBoxedEditor(
         context,
@@ -578,8 +606,8 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
         child: box,
       );
 
-  /// The checkbox showing [value]: the slot's (Material's `Checkbox`),
-  /// else the table's painted one.
+  // Builds the checkbox visual from MzTableSlots.checkboxBuilder or the default
+  // MzCheckboxPainter.
   Widget _check({
     required bool value,
     required MzTableThemeData theme,
@@ -690,15 +718,41 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
   }
 }
 
-/// A choice editor of the table's open cell: the current option, and the
-/// list of [options] it opens as it mounts (a `RawMenuAnchor`), as
-/// `DropdownMenu` lists its entries; opened by a key typed on the cell,
-/// the options whose label starts with it. An edit that moved on to it
-/// by Tab or an arrow key waits for Enter, Space or a tap. Picking one
-/// commits it;
-/// closing the list without a pick cancels the edit.
+/// Inline single-choice picker editor for an active cell in an [MzTable].
+///
+/// Displays the current option label and opens a [RawMenuAnchor] overlay
+/// listing [options] when focused directly (rendering through
+/// [MzTableSlots.choicePickerBuilder] if provided in scope, or a built-in
+/// scrollable option list otherwise). When opened by typing a character on the
+/// cell, filters [options] case-insensitively by prefix match against
+/// [labelOf], falling back to all [options] when none match.
+///
+/// When editing arrived via Tab or arrow navigation ([MzEditDraft.moved] is
+/// `true`), the menu stays closed until activated by tap, Enter, Space, F4, or
+/// Alt+ArrowDown. Selecting an option commits it; closing the menu without a
+/// selection cancels the cell edit (or returns focus to the cell in
+/// [MzEditMode.row]). Scrolling the table dismisses an open menu.
+///
+/// ```dart
+/// MzColumn(
+///   id: 'status',
+///   value: (row) => orders[row].status,
+///   editor: (context, cell, draft) => MzCellChoiceEditor<String>(
+///     cell: cell,
+///     draft: draft,
+///     options: const ['Open', 'Closed'],
+///     labelOf: (value) => value?.toString() ?? '',
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableSlots.choicePickerBuilder], which customizes the popup option
+///    list.
+///  * [MzCellEditorThemeData.choice], which styles choice editors.
 class MzCellChoiceEditor<V> extends StatefulWidget {
-  /// A choice editor of [cell] over [options].
+  /// Creates an [MzCellChoiceEditor] for [cell] selecting among [options].
   const MzCellChoiceEditor({
     required this.cell,
     required this.draft,
@@ -708,22 +762,26 @@ class MzCellChoiceEditor<V> extends StatefulWidget {
     this.editorStyle,
   });
 
-  /// The cell edited.
+  /// The vicinity of the cell being edited.
   final MzTableVicinity cell;
 
-  /// The table's draft (`MzCellEditorBuilder`): the editor's current
-  /// option is its `MzEditDraft.value` while it holds [cell].
+  /// The table's shared edit draft provided by [MzCellEditorBuilder].
+  ///
+  /// While [draft] holds [cell], [MzEditDraft.value] represents the currently
+  /// selected option.
   final MzEditDraft draft;
 
-  /// The options, in order.
+  /// The selectable options displayed in order.
   final List<V> options;
 
-  /// The label of an option (or of none, null).
+  /// Function returning the display label for an option (or for `null`).
   final String Function(Object? value) labelOf;
 
-  /// This editor's look (box, padding, text style), over the theme's
-  /// (`MzTableThemeData.editorTheme`, choice); the plain label when both
-  /// are null.
+  /// The visual style override for this editor, merged over the theme style for
+  /// [MzCellEditorKind.choice] in [MzTableThemeData.editorTheme].
+  ///
+  /// When both this property and the theme entry are `null`, the editor renders
+  /// a plain text label.
   final MzCellEditorStyle? editorStyle;
 
   @override
@@ -993,14 +1051,13 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
   }
 }
 
-/// Commits the open row edit on Enter from a non-text editor (checkbox,
-/// choice, date) in [MzEditMode.row].
+// Commits an open row edit on Enter from a non-text editor in MzEditMode.row.
 class _MzSubmitRowIntent extends Intent {
   const _MzSubmitRowIntent();
 }
 
-/// The keys of a checkbox editor in [MzEditMode.row]: Enter commits the row
-/// edit while Space toggles the checkbox.
+// Keyboard shortcuts for a checkbox editor in MzEditMode.row: Enter commits the
+// row edit while Space toggles the checkbox.
 final Map<ShortcutActivator, Intent> _rowCheckboxKeys = {
   ..._sidewaysKeys,
   const SingleActivator(.enter): const _MzSubmitRowIntent(),
@@ -1008,9 +1065,11 @@ final Map<ShortcutActivator, Intent> _rowCheckboxKeys = {
   const SingleActivator(.space): const ActivateIntent(),
 };
 
-/// The keys of a picker editor's field (the choice list's, the date
-/// picker's): the checkbox's, and Enter, Space, F4 or Alt+ArrowDown open the
-/// picker ([ActivateIntent]), as a menu button's.
+/// Keyboard shortcuts for picker-backed cell editor fields (such as
+/// [MzCellChoiceEditor] and [MzCellDateEditor]).
+///
+/// Binds sideways navigation keys alongside Enter, Space, F4, and Alt+ArrowDown
+/// to [ActivateIntent] to open the picker.
 @internal
 final Map<ShortcutActivator, Intent> mzPickerFieldKeys = {
   ..._sidewaysKeys,
@@ -1021,9 +1080,9 @@ final Map<ShortcutActivator, Intent> mzPickerFieldKeys = {
   const SingleActivator(.arrowDown, alt: true): const ActivateIntent(),
 };
 
-/// The keys of a picker editor's field in [MzEditMode.row] when the picker is
-/// closed: Enter commits the row edit while Space, F4 or Alt+ArrowDown open
-/// the picker.
+// Keyboard shortcuts for a picker editor field in MzEditMode.row when closed:
+// Enter commits the row edit while Space, F4, and Alt+ArrowDown open the
+// picker.
 final Map<ShortcutActivator, Intent> _rowPickerFieldKeys = {
   ..._sidewaysKeys,
   const SingleActivator(.enter): const _MzSubmitRowIntent(),
@@ -1052,7 +1111,7 @@ class _MzChoiceOption extends StatelessWidget {
   final String label;
   final bool selected;
 
-  /// Whether the option takes the focus as the list opens.
+  // Whether this option takes autofocus when the choice menu opens.
   final bool focused;
   final VoidCallback onPick;
 
@@ -1079,12 +1138,11 @@ class _MzChoiceOption extends StatelessWidget {
   );
 }
 
-/// The name a cell's editor is read by: its column's name
-/// (`MzColumn.labelOr`), else its id.
+// Accessible label for a cell editor: the column label or its id.
 String _editorName(BuildContext context, MzColumn? column, Object id) =>
     column?.labelOr(MzTableLocalizations.of(context).untitledColumn) ?? '$id';
 
-/// Shared boxed-editor chrome for text, checkbox, choice and date editors.
+// Shared box-decoration chrome for built-in and hosted cell editors.
 Widget _mzBoxedEditor(
   BuildContext context, {
   required MzCellEditorKind kind,
@@ -1120,20 +1178,40 @@ Widget _mzBoxedEditor(
   return look.place(box, fallback: fallback);
 }
 
-/// A date editor of the table's open cell: with a date picker in scope
-/// ([MzTableSlots.showDatePicker], Material's under `MzMaterialTableTheme`)
-/// the cell's date and its picker. The picker opens as the user opens the
-/// edit (a tap, Enter, F2, code activating the cell) and on a tap, Enter
-/// or Space on the editor; an edit that only moved on to the cell (Tab, an
-/// arrow: `MzEditDraft.moved`) leaves it shut, so Tab passes the
-/// pickers. A pick commits it, closing the picker without one cancels the
-/// edit. An edit begun by typing (`MzEditDraft.entering`) types the date,
-/// as does the plain look without a picker (a [MzCellTextEditor] of the
-/// column's text).
+/// Inline date editor for an active cell in an [MzTable].
 ///
-/// `MzColumnType.date(editable: true)` makes one for each date cell.
+/// When [MzTableSlots.showDatePicker] is available in scope and the edit did
+/// not start by typing ([MzEditDraft.entering] is `false`), displays the cell's
+/// formatted date and opens the date picker automatically upon direct
+/// activation (tap, Enter, F2, or programmatic activation) as well as on tap,
+/// Enter, Space, F4, or Alt+ArrowDown. When editing arrived via Tab or arrow
+/// navigation ([MzEditDraft.moved] is `true`), the picker stays closed until
+/// activated. Picking a date commits it; dismissing the picker without a
+/// selection cancels the cell edit.
+///
+/// When no [MzTableSlots.showDatePicker] is in scope or when the edit began by
+/// typing ([MzEditDraft.entering] is `true`), delegates to [MzCellTextEditor]
+/// with [TextInputType.datetime].
+///
+/// ```dart
+/// MzColumn(
+///   id: 'dueDate',
+///   text: (row) => orders[row].dueDate.toIso8601String().substring(0, 10),
+///   editor: (context, cell, draft) => MzCellDateEditor(
+///     cell: cell,
+///     draft: draft,
+///     firstDate: DateTime(2020),
+///     lastDate: DateTime(2035),
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzColumnType.date], which builds a date column using this editor.
+///  * [MzTableSlots.showDatePicker], which supplies the modal date picker.
 class MzCellDateEditor extends StatefulWidget {
-  /// A date editor of [cell], picking between [firstDate] and [lastDate].
+  /// Creates an [MzCellDateEditor] for [cell] backed by [draft].
   const MzCellDateEditor({
     required this.cell,
     required this.draft,
@@ -1143,22 +1221,28 @@ class MzCellDateEditor extends StatefulWidget {
     this.editorStyle,
   });
 
-  /// The cell edited.
+  /// The vicinity of the cell being edited.
   final MzTableVicinity cell;
 
-  /// The table's draft (`MzCellEditorBuilder`): its text is the cell's
-  /// date as the editor shows it while it holds [cell].
+  /// The table's shared edit draft provided by [MzCellEditorBuilder].
+  ///
+  /// While [draft] holds [cell], [MzEditDraft.text] supplies the displayed date
+  /// string and initial picker value.
   final MzEditDraft draft;
 
-  /// The earliest date the picker offers; 100 years before today when
-  /// null.
+  /// The earliest selectable date offered by the date picker.
+  ///
+  /// Defaults to 100 years before the current year when `null`. If later than
+  /// [lastDate], bounds are clamped so the picker receives a valid range.
   final DateTime? firstDate;
 
-  /// The latest date the picker offers; 100 years after today when null.
+  /// The latest selectable date offered by the date picker.
+  ///
+  /// Defaults to 100 years after the current year when `null`.
   final DateTime? lastDate;
 
-  /// This editor's look, over the theme's (`MzTableThemeData.editorTheme`,
-  /// date).
+  /// The visual style override for this editor, merged over the theme style for
+  /// [MzCellEditorKind.date] in [MzTableThemeData.editorTheme].
   final MzCellEditorStyle? editorStyle;
 
   @override
@@ -1604,8 +1688,8 @@ bool _isStillTargetFocus(FocusNode focus) {
   return current == focus;
 }
 
-/// Shows a validation error frame and popover for cell editors whenever
-/// [draft] holds [cell] with an error.
+// Displays a validation error border and overlay popover whenever draft holds
+// cell with a non-null error.
 class _MzErrorFrame extends StatefulWidget {
   const _MzErrorFrame({
     required this.draft,
@@ -1836,79 +1920,149 @@ class _MzErrorFrameState extends State<_MzErrorFrame> {
 
 const Object _mzUseDraftInput = Object();
 
-/// Builder signature for [MzCellEditorHost], receiving the table-managed
-/// [MzCellEditorController] so any custom input widget can plug into the
-/// table's editing lifecycle without re-implementing shortcuts, focus
-/// management, outside-tap commits, or validation error popovers.
+/// Signature for builders passed to [MzCellEditorHost.builder].
+///
+/// Receives the host-managed [MzCellEditorController] so custom input widgets
+/// integrate with the table's editing lifecycle without re-implementing focus,
+/// shortcuts, outside-tap commits, or validation error popovers.
 typedef MzCellEditorHostBuilder = Widget Function(
   BuildContext context,
   MzCellEditorController editor,
 );
 
-/// Controller provided by [MzCellEditorHost] to wrap any custom input widget
-/// (`TextField`, `CupertinoTextField`, custom numeric/date/lookup field) with
-/// full table editing integration.
+/// Controller supplied by [MzCellEditorHost] to connect a custom input widget
+/// to the table's editing lifecycle.
+///
+/// Created and owned by [MzCellEditorHost]; callers do not construct or dispose
+/// this controller directly. Both [textController] and [focusNode] are managed
+/// by the host and disposed automatically when the host unmounts.
+///
+/// ```dart
+/// MzCellEditorHost(
+///   cell: cell,
+///   draft: draft,
+///   builder: (context, editor) => EditableText(
+///     controller: editor.textController!,
+///     focusNode: editor.focusNode,
+///     style: DefaultTextStyle.of(context).style,
+///     cursorColor: const Color(0xFF000000),
+///     backgroundCursorColor: const Color(0xFFFFFFFF),
+///     onSubmitted: (_) => editor.commit(),
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzCellEditorHost], the widget that creates and manages this controller.
+///  * [MzEditDraft], the underlying table draft state.
 class MzCellEditorController {
   MzCellEditorController._(this._state);
 
   final _MzCellEditorHostState _state;
 
-  /// The cell being edited.
+  /// The vicinity of the cell being edited.
   MzTableVicinity get cell => _state.widget.cell;
 
   /// The table's shared edit draft.
   MzEditDraft get draft => _state.widget.draft;
 
-  /// The `TextEditingController` backed by `draft.text` while this cell owns
-  /// the draft, or a preview controller when mounted as an inactive editor in
-  /// `MzRowEditors.all`.
+  /// The [TextEditingController] for text-based columns.
+  ///
+  /// Returns [MzEditDraft.text] while [ownsDraft] is `true`, or a host-managed
+  /// preview controller initialized to the cell's starting text when mounted as
+  /// an inactive sibling in [MzRowEditors.all]. Returns `null` for non-text
+  /// columns without text drafts.
   TextEditingController? get textController => _state._activeTextController;
 
-  /// The focus node managed by [MzCellEditorHost] and focused on mount.
+  /// The [FocusNode] owned by [MzCellEditorHost] and focused automatically when
+  /// [ownsDraft] becomes `true`.
   FocusNode get focusNode => _state._focus;
 
-  /// Current draft value while this cell owns the draft, else the cell's
-  /// starting value (`MzTableEditScope.startOfCell`).
+  /// The current candidate value while [ownsDraft] is `true`, otherwise the
+  /// cell's starting or pending value.
   Object? get value => _state._currentValue;
 
-  /// Whether this cell currently owns the table's active [draft].
+  /// Whether this host's [cell] currently owns [draft].
   bool get ownsDraft => _state._ownsDraft;
 
-  /// Whether this edit began by typing directly onto the cell (Enter mode).
+  /// Whether this edit began by typing directly onto the focused cell (Enter
+  /// mode).
+  ///
+  /// Returns `false` when [ownsDraft] is `false`.
   bool get entering => ownsDraft && draft.entering;
 
-  /// Active validation error message for this cell, if any.
+  /// The active blocking validation error message for [cell], or `null` when
+  /// none is active or [ownsDraft] is `false`.
   String? get errorText => ownsDraft ? draft.error : null;
 
-  /// Active validation result for this cell from `MzTableEditing.errors`, or
-  /// an error constructed from [errorText], if any.
+  /// The active [MzValidation] for [cell], or `null` when valid.
+  ///
+  /// Returns an [MzValidation.error] constructed from [errorText] if a blocking
+  /// draft error is active; otherwise reads [MzTableEditing.errors] for [cell].
   MzValidation? get validation => _state._currentValidation;
 
-  /// Updates the draft text and notifies the table (`MzCellEditUpdate`).
+  /// Updates [MzEditDraft.text] to [text] and clears any custom value override.
+  ///
+  /// Does nothing when [ownsDraft] is `false` or the draft has no text
+  /// controller. Listeners on [textController] notify the table with
+  /// [MzEditChangedIntent].
   void setText(String text) => _state._setText(text);
 
-  /// Updates the draft value directly and notifies the table.
+  /// Updates [MzEditDraft.value] directly to [value] and marks it as taking
+  /// precedence over [textController] on commit.
+  ///
+  /// Does nothing when [ownsDraft] is `false`.
   void setValue(Object? value) => _state._setValue(value);
 
-  /// Commits [value] (defaulting to the current draft text or value) through
-  /// the table's parse, validate, and `onEdit` pipeline.
+  /// Commits [value] through the table's parse, validate, and
+  /// [MzTableEditing.onEdit] pipeline using [MzCellEditEndReason.enter].
+  ///
+  /// When [value] is omitted, commits the current draft text or custom value.
+  /// Does nothing when [ownsDraft] is `false`.
   void commit([Object? value = _mzUseDraftInput]) => _state._commit(value);
 
-  /// Cancels the active edit (equivalent to pressing Escape).
+  /// Cancels the active edit, matching Escape ([MzCancelEditIntent]).
+  ///
+  /// Does nothing when [ownsDraft] is `false`.
   void cancel() => _state._cancel();
 }
 
-/// Headless host widget that adapts any custom input widget into a full
-/// first-class `MzTable` cell editor.
+/// Headless host widget that adapts any custom input widget into a first-class
+/// [MzTable] cell editor.
 ///
-/// Handles auto-focus on mount, table navigation shortcuts (Tab, Shift+Tab,
-/// Up/Down arrows, Enter-mode Left/Right arrows, Escape, F2, and Ctrl+Tab),
-/// focus-loss commits (window-switch safe),
+/// Manages automatic focus on mount, table navigation shortcuts (Tab,
+/// Shift+Tab, Up/Down arrows, Enter-mode or non-caret Left/Right arrows,
+/// Escape, F2, and Control+Tab), window-switch-safe focus-loss commits,
 /// outside-tap pointer routing, optional [MzCellEditorStyle] boxing, and
-/// validation error popovers — leaving the caller responsible only for
-/// rendering their input widget and forwarding its value.
+/// validation error popovers.
+///
+/// ```dart
+/// MzColumn(
+///   id: 'rating',
+///   value: (row) => items[row].rating,
+///   editor: (context, cell, draft) => MzCellEditorHost(
+///     cell: cell,
+///     draft: draft,
+///     kind: MzCellEditorKind.number,
+///     builder: (context, editor) => EditableText(
+///       controller: editor.textController!,
+///       focusNode: editor.focusNode,
+///       style: DefaultTextStyle.of(context).style,
+///       cursorColor: const Color(0xFF000000),
+///       backgroundCursorColor: const Color(0xFFFFFFFF),
+///       onSubmitted: (_) => editor.commit(),
+///     ),
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzCellEditorController], the controller passed to [builder].
+///  * [MzCellTextEditor], the built-in text cell editor.
 class MzCellEditorHost extends StatefulWidget {
-  /// Creates a headless editor host for [cell] on [draft].
+  /// Creates an [MzCellEditorHost] for [cell] on [draft].
   const MzCellEditorHost({
     required this.cell,
     required this.draft,
@@ -1921,35 +2075,49 @@ class MzCellEditorHost extends StatefulWidget {
     this.handleNavigationKeys = true,
   });
 
-  /// The cell being edited.
+  /// The vicinity of the cell being edited.
   final MzTableVicinity cell;
 
-  /// The table's edit draft from `MzCellEditorBuilder`.
+  /// The table's shared edit draft provided by [MzCellEditorBuilder].
   final MzEditDraft draft;
 
-  /// Builds the caller's custom input widget using the managed
+  /// Builder for the custom input widget using the host-managed
   /// [MzCellEditorController].
   final MzCellEditorHostBuilder builder;
 
-  /// What kind of value this editor edits (affects sideways-arrow shortcut
-  /// handling and theme editor style lookup).
+  /// The category of value edited by this host.
+  ///
+  /// Defaults to [MzCellEditorKind.text]. Affects sideways arrow shortcut
+  /// handling ([MzCellEditorKind.checkbox] and [MzCellEditorKind.choice] bind
+  /// Left and Right arrows to cell movement) and theme style lookup when
+  /// [editorStyle] is non-null.
   final MzCellEditorKind kind;
 
-  /// Optional editor box style; when non-null, wraps the built child with
-  /// [MzCellEditorStyle] box decoration and padding.
+  /// Optional editor box style for the hosted child.
+  ///
+  /// When non-null, merges over the theme style for [kind] in
+  /// [MzTableThemeData.editorTheme] and wraps the built child in its decorated
+  /// box and padding. When `null`, no box wrapper is added.
   final MzCellEditorStyle? editorStyle;
 
-  /// Whether to render the table's floating validation error popover when
-  /// validation fails. Set to `false` when the custom input renders its own
-  /// inline error decoration.
+  /// Whether to paint the table's error border and floating validation error
+  /// popover when validation fails.
+  ///
+  /// Defaults to `true`. Setting this to `false` allows the hosted input widget
+  /// to render its own inline error presentation.
   final bool showErrorPopover;
 
-  /// Whether moving focus away from this editor (or tapping outside the table)
-  /// automatically commits the current value.
+  /// Whether moving focus to another widget or tapping outside the table
+  /// commits the current draft value automatically.
+  ///
+  /// Defaults to `true`.
   final bool commitOnFocusLoss;
 
-  /// Whether to bind the table's editor navigation shortcuts (`Tab`,
-  /// Shift+Tab, Up/Down arrows, Escape, F2, Ctrl+Tab).
+  /// Whether to bind the table's editor navigation shortcuts (Tab, Shift+Tab,
+  /// Up and Down arrows, Escape, F2, Control+Tab, plus Left and Right arrows in
+  /// Enter mode or for checkbox and choice kinds).
+  ///
+  /// Defaults to `true`.
   final bool handleNavigationKeys;
 
   @override

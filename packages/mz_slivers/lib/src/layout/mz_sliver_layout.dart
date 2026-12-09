@@ -21,90 +21,93 @@ const double _inf = double.infinity;
 // MzSliverLayout — layout strategy
 // ============================================================================
 
-/// What an [MzSliverLayout] knows about the items it lays out.
+/// Read-only source of item extents, kinds, and section spacing queried by an
+/// [MzSliverLayout].
 ///
-/// The render object supplies one of these to [MzSliverLayout.computeLayout]
-/// and [MzSliverLayout.applyExtentChanges]. Layouts query it for each item's
-/// main-axis extent and kind without knowing about the renderer's
-/// measurement caches or its compiled item index. Every query is O(1) and
-/// allocation-free.
+/// Supplied by the render object to [MzSliverLayout.computeLayout] and
+/// [MzSliverLayout.applyExtentChanges] so layouts query per-item geometry in
+/// `O(1)` without coupling to measurement caches or the compiled item index.
 ///
-/// The renderer is the canonical implementation; implement this type only
-/// to drive a layout directly, for example in a test.
+/// The renderer provides the canonical implementation; custom implementations
+/// are primarily useful for driving a layout directly in unit tests.
+///
+/// See also:
+///
+/// * [MzSliverLayout.computeLayout], which reads item extents from this
+///   source.
+/// * [MzItemLayoutSink], where layouts write computed item geometry.
 abstract class MzItemExtentSource {
-  /// Abstract const constructor, so subclasses can be const.
+  /// Creates an [MzItemExtentSource] for const subclasses.
   const MzItemExtentSource();
 
-  /// Best-known main-axis extent for item [index], in the precedence
-  /// [MzSliverLayout.itemExtent] states.
+  /// Returns the best-known main-axis extent for item [index] following the
+  /// precedence documented on [MzSliverLayout.itemExtent].
   ///
-  /// The renderer answers, for an item or a header that does not pin: the
-  /// layout's [MzSliverLayout.itemExtent], else its declared extent
-  /// ([MzSliverChildDelegate.extentOf]), else its measured extent, else the
-  /// running
-  /// average of measured items, else the layout's
-  /// [MzSliverLayout.estimatedItemExtent], else the running average of measured
-  /// pinned items, else `0`. When the average of measured items moves by more
-  /// than a tenth, the items not measured yet follow it: a list's and a
-  /// grid's places read the estimate as they place, a masonry lays out
-  /// again past the rows the renderer keeps.
+  /// For non-pinning items and scrolling headers, prefers
+  /// [MzSliverLayout.itemExtent], then [MzSliverChildDelegate.extentOf], then
+  /// measured extent, then the running measured average, then
+  /// [MzSliverLayout.estimatedItemExtent] (or
+  /// [MzSliverLayout.estimatedHeaderExtent] for scrolling headers), falling
+  /// back to `0.0`.
   ///
-  /// For a header that scrolls, as for an item, except that
-  /// [MzSliverLayout.estimatedHeaderExtent], when given, comes before the
-  /// estimates. For a header or a footer that pins: its declared extent
-  /// ([MzSliverChildDelegate.extentOf]), else its measured extent, else the
-  /// running average of measured pinned items of its kind (then of the
-  /// other kind), else [MzSliverLayout.estimatedHeaderExtent], else the
-  /// average of measured items, else [MzSliverLayout.estimatedItemExtent],
-  /// else `0`.
+  /// For pinned headers and footers, prefers [MzSliverChildDelegate.extentOf],
+  /// then measured extent, then the running average of measured pinned items,
+  /// then [MzSliverLayout.estimatedHeaderExtent], then measured item average,
+  /// then [MzSliverLayout.estimatedItemExtent], falling back to `0.0`.
   double extentOf(int index);
 
-  /// The kind of item [index].
+  /// Returns the [MzSliverItemKind] of item [index].
   ///
-  /// [MzSliverItemKind.pinned] headers and footers pin; [MzGridLayout] and
-  /// [MzMasonryLayout] lay every header and footer across the cross axis.
+  /// Pinned headers and footers pin to viewport edges; [MzGridLayout] and
+  /// [MzMasonryLayout] span all headers and footers across the full cross
+  /// axis.
   MzSliverItemKind kindOf(int index);
 
-  /// Empty main-axis space to lay out just before item [index], or after
-  /// the last item when [index] equals the item count
-  /// ([MzSliver.sectionSpacing]).
+  /// Returns empty main-axis space to insert immediately before item [index],
+  /// or after the final item when [index] equals the item count.
   ///
-  /// Zero for lists without such space.
+  /// Defaults to `0.0` when [MzSliver.sectionSpacing] is unset.
   double spaceBefore(int index) => 0;
 }
 
-/// What an [MzSliverLayout] paints its own decorations with
-/// ([MzSliverLayout.paint]): the sliver's canvas and the rows it painted,
-/// as [PaintingContext] is a render object's.
+/// Painting context passed to [MzSliverLayout.paint] for layout-owned
+/// decorations such as dividers.
 ///
-/// The renderer is the only implementation. Every query but
-/// [paintedItems] (O(rows laid out)) is O(1), and none allocates.
+/// Exposes the sliver's [Canvas], [SliverConstraints], and laid-out item
+/// positions without allocating. Every member except [paintedItems]
+/// (`O(painted)`) runs in `O(1)`.
+///
+/// See also:
+///
+/// * [MzSliverLayout.paint], which receives this context.
+/// * [MzListLayout.divider], a built-in layout decoration painted through this
+///   interface.
 abstract interface class MzSliverPaintContext {
-  /// The canvas the rows painted on.
+  /// The [Canvas] on which the sliver paints.
   Canvas get canvas;
 
-  /// The sliver's constraints in this paint.
+  /// The [SliverConstraints] active during this paint pass.
   SliverConstraints get constraints;
 
-  /// How many items the list has.
+  /// The total number of items in the sliver.
   int get itemCount;
 
-  /// The items whose rows are laid out for this paint (pinned ones too),
-  /// in no particular order.
+  /// The item indices currently laid out for this paint pass, including pinned
+  /// headers and footers, in unspecified order.
   List<int> get paintedItems;
 
-  /// Whether item [index] pins: a header or a footer that pins.
+  /// Returns whether item [index] is a pinned header or pinned footer.
   bool pinsAt(int index);
 
-  /// Where item [index] (one of [paintedItems]) ends on the main axis as
-  /// painted, in scroll offsets from the sliver's start: its laid-out end
-  /// plus a reorder drag's displacement.
+  /// Returns the painted main-axis trailing edge of item [index] (from
+  /// [paintedItems]) in scroll offsets from the sliver's start, including any
+  /// active reorder drag displacement.
   double paintedEndOf(int index);
 
-  /// Fills the main-axis span from [start] to [end] (scroll offsets from
-  /// the sliver's start) and the cross-axis span from [crossStart] to
-  /// [crossEnd] (from the cross axis's start, mirrored in right-to-left
-  /// cross axes) with [color], cut to what the sliver paints.
+  /// Fills the span from [start] to [end] on the main axis (in scroll offsets
+  /// from the sliver's start) and from [crossStart] to [crossEnd] on the cross
+  /// axis (mirrored in right-to-left cross axes) with [color], clipped to the
+  /// sliver's painted bounds.
   void fillSpan(
     double start,
     double end,
@@ -114,21 +117,21 @@ abstract interface class MzSliverPaintContext {
   );
 }
 
-/// Package-internal extensions to [MzSliverPaintContext] used by built-in
-/// layouts to honor non-pinning headers/footers, section spacing, layout
-/// padding, and section decoration clipping without widening the public API.
+/// Package-internal extension to [MzSliverPaintContext] used by built-in
+/// layouts to honor non-pinning section boundaries, section spacing, layout
+/// padding, and section decoration clipping.
 @internal
 abstract interface class MzInternalPaintContext
     implements MzSliverPaintContext {
-  /// Ambient text direction of the sliver.
+  /// The ambient [TextDirection] of the sliver.
   TextDirection get textDirection;
 
-  /// Whether a divider after [index] sits next to a header/footer (pinned or
-  /// loose) or crosses a section spacing gap.
+  /// Returns whether a divider after [index] borders a header or footer
+  /// (pinned or scrolling) or crosses a section spacing gap.
   bool isDividerBoundary(int index);
 
-  /// Like [fillSpan], clipped to the enclosing section decoration's rounded
-  /// card when [item] sits inside one.
+  /// Fills a span like [fillSpan], clipped to the enclosing rounded section
+  /// decoration card when [item] sits inside one.
   void fillItemSpan(
     int item,
     double start,
@@ -139,9 +142,8 @@ abstract interface class MzInternalPaintContext
   );
 }
 
-/// Whether an item of [items], laid out into [sink], spans the cross axis
-/// of a grid or masonry layout and closes the run of cells before it:
-/// headers, footers (also those that do not pin) and section starts.
+// Returns a predicate identifying items that span the full cross axis of a
+// grid or masonry layout and terminate the preceding run of cells.
 bool Function(int index) _spanTest(
   MzItemExtentSource items,
   MzItemExtents sink,
@@ -151,21 +153,16 @@ bool Function(int index) _spanTest(
   final idx => idx.isBoundary,
 };
 
-/// The renderer's storage behind [sink]: the one kind of sink there is
-/// ([MzItemLayoutSink] is final and makes an [MzItemExtents]), whose
-/// package-internal reads the built-in layouts use.
+// Returns the concrete MzItemExtents backing sink.
 MzItemExtents _store(MzItemLayoutSink sink) => sink as MzItemExtents;
 
-/// Sizes [sink], scratch a reorder preview writes every item of, for at
-/// least [count] items, doubling so that a drag reaching further
-/// reallocates rarely.
+// Ensures scratch preview storage holds at least count items with geometric
+// growth to minimize reallocations during drags.
 void _reservePreview(MzItemLayoutSink sink, int count) {
   if (sink.extents.length < count) sink.ensureSized(2 * count);
 }
 
-/// Resolves [padding] like `RenderSliverPadding`: [textDirection] picks the
-/// physical sides, and the axis directions of [constraints] map them onto
-/// the main and cross axes.
+// Resolves padding like RenderSliverPadding onto main and cross axes.
 MzAxisPadding _resolvePadding(
   EdgeInsetsGeometry padding,
   SliverConstraints constraints,
@@ -190,148 +187,109 @@ MzAxisPadding _resolvePadding(
   );
 }
 
-/// Layout strategy for an [MzSliver].
+/// Base strategy that computes item geometry for an [MzSliver].
 ///
-/// Encodes how items are turned into row offsets and sizes:
+/// Built-in subclasses cover common layouts:
 ///
-///   * [MzListLayout] — one item per row, full-width (the "classic"
-///     sliver layout).
-///   * [MzGridLayout] — items pack into a grid; headers, footers and
-///     section starts stay full-width.
-///   * [MzMasonryLayout] — items go into the shortest of several columns.
+/// * [MzListLayout]: one full-width item per row with optional spacing and
+///   painted [MzSliverDivider]s.
+/// * [MzGridLayout]: items packed into a [SliverGridDelegate] grid with
+///   full-width headers and footers.
+/// * [MzMasonryLayout]: staggered columns placing each item into the shortest
+///   column.
 ///
-/// Custom layouts (staggered, table) extend [MzSliverLayout] and override
-/// [computeLayout] and optionally [applyExtentChanges]. See
-/// `doc/custom_layout.md` for a worked example.
+/// Custom layouts extend [MzSliverLayout] and override [computeLayout] (and
+/// optionally [applyExtentChanges], [shouldRelayout], [shouldRepaint], and
+/// [paint]). Like [SliverGridDelegate], layouts are immutable value objects;
+/// swapping layouts while keeping a stable [MzSliverChildDelegate] re-runs
+/// layout without re-indexing or remounting items.
 ///
-/// Like [SliverGridDelegate], a layout is an immutable configuration: the
-/// renderer compares a new layout with the old one through [shouldRelayout]
-/// and [shouldRepaint], so a list may build a new instance on every build.
+/// See also:
 ///
-/// **Why it's split from data.** A layout swap (list ↔ grid, column-count
-/// change, padding tweak) leaves the data identical. Only the renderer
-/// re-runs layout; items are neither re-indexed nor remapped. Pair with a
-/// stable [MzSliverChildDelegate] instance to get the win.
+/// * [MzSliver.layout], which installs a layout strategy on an [MzSliver].
+/// * [MzListLayout], [MzGridLayout], and [MzMasonryLayout], the built-in
+///   implementations.
 @immutable
 abstract class MzSliverLayout {
-  /// Creates a layout with the given outer [padding].
+  /// Creates an [MzSliverLayout] with outer [padding].
+  ///
+  /// [padding] defaults to [EdgeInsets.zero].
   const MzSliverLayout({this.padding = EdgeInsets.zero});
 
-  /// Padding around each maximal run of items.
+  /// The padding applied around each maximal run of non-pinning items.
   ///
-  /// Resolved like [SliverPadding.padding]: the ambient text direction
-  /// resolves an [EdgeInsetsDirectional], and the scroll direction maps the
-  /// physical sides onto the main axis. In a list scrolling down, `top` and
-  /// `bottom` are main-axis gaps between a pinned (or, in grids, full-width)
-  /// item and the run of items that follows or precedes it, and `left` and
-  /// `right` inset every item of the run, while those items stay flush at
-  /// the full cross extent.
+  /// Resolved like [SliverPadding.padding] using the ambient [TextDirection]
+  /// and scroll axis direction. Pinned headers and footers remain flush at the
+  /// full cross-axis extent. Defaults to [EdgeInsets.zero].
   final EdgeInsetsGeometry padding;
 
-  /// Main-axis extent assumed for an item or a header that is measured and
-  /// has not been laid out yet, while no measured item of its kind gives a
-  /// running average, or null: the app's estimate (an estimated height).
+  /// The assumed main-axis extent for unmeasured items before any measured
+  /// item establishes a running average, or `null` to measure one sample item
+  /// before the first layout.
   ///
-  /// When null, the renderer measures one item before its first layout to
-  /// start the average. [MzListLayout], [MzGridLayout] and
-  /// [MzMasonryLayout] take it as a constructor argument.
+  /// Defaults to `null`.
   double? get estimatedItemExtent => null;
 
-  /// Main-axis extent every row that does not pin (items, and headers that
-  /// scroll) takes in this layout, over what the delegate declares, or
-  /// null: a size the layout forces, so that one delegate can size its rows
-  /// differently in another layout (a list of fixed rows that a masonry
-  /// shows at their own heights) and a layout swap still reuses its index.
+  /// The layout-forced main-axis extent applied to every non-pinning row
+  /// (plain items and scrolling headers), or `null` to defer to the delegate.
   ///
-  /// Where a row's main extent comes from, first to last (stated here
-  /// once):
+  /// Precedence for resolving a row's main-axis extent:
   ///
-  ///  1. this layout's [itemExtent] (rows that do not pin);
-  ///  2. the delegate's declared extent ([MzSliverChildDelegate.extentOf]:
-  ///     its `itemExtent`, plain items, or `itemExtentBuilder`, any row);
-  ///  3. the row's measured extent, estimated before it is measured from
-  ///     the rows measured so far, else [estimatedItemExtent] (headers,
-  ///     pinned or not, and footers that pin: [estimatedHeaderExtent]).
+  /// 1. This layout's [itemExtent] (for non-pinning rows).
+  /// 2. The delegate's declared extent ([MzSliverChildDelegate.extentOf]).
+  /// 3. The row's measured extent, estimated before measurement from the
+  ///    running measured average, or [estimatedItemExtent] /
+  ///    [estimatedHeaderExtent].
   ///
-  /// The list knows a row is a header once it reads the row's kind: with
-  /// `itemSectionBuilder` it reads kinds as rows show, so a header not
-  /// read yet is estimated as an item.
-  ///
-  /// Headers and footers that pin never take it: it is item-shaped. A
-  /// grid's cells take the grid delegate's extent instead. [MzListLayout]
-  /// takes it as a constructor argument.
+  /// Pinned headers and footers ignore this property. Defaults to `null`.
   double? get itemExtent => null;
 
-  /// Main-axis extent assumed for a header (pinned or not) or a footer
-  /// that pins and is measured, before it is laid out, while no measured
-  /// header or footer gives a running average (a header that scrolls: in
-  /// any case), or null: the app's estimate for its section rows (finite
-  /// and > 0), as [estimatedItemExtent] is for its items.
+  /// The assumed main-axis extent for unmeasured headers and pinned footers
+  /// before any measured header or footer establishes a running average, or
+  /// `null` to measure one sample before the first layout.
   ///
-  /// When null, the renderer measures one header or footer before its
-  /// first layout to start the average. [MzListLayout], [MzGridLayout] and
-  /// [MzMasonryLayout] take it as a constructor argument.
+  /// Defaults to `null`.
   double? get estimatedHeaderExtent => null;
 
-  /// Whether items have a layout-imposed main-axis extent (grid mode).
+  /// Whether items receive tight layout-imposed main-axis constraints (as in
+  /// [MzGridLayout]) rather than self-sizing on the main axis.
   ///
-  /// The renderer uses this to decide between tight layout constraints
-  /// (forcing the item to that size) and measure-style constraints
-  /// (letting the item self-size).
+  /// Defaults to `false`.
   bool get itemsHaveRigidMainExtent => false;
 
-  /// Whether all items share at most **two** distinct cross-axis
-  /// configurations — one for items and one for pinned items.
+  /// Whether all items share at most two cross-axis configurations (one for
+  /// regular items and one for full-width pinned items).
   ///
-  /// When `true`, the renderer extracts those two configurations as
-  /// scalars after [computeLayout] and frees the per-item
-  /// `crossOffsets` / `crossExtents` arrays — a memory win of
-  /// `2 × 8 × itemCount` bytes (160 KB at 10k items) for list-shaped
-  /// layouts.
-  ///
-  /// Defaults to `false` (safe — renderer keeps the per-item arrays).
-  /// Custom layouts with uniform cross-axis can opt in by overriding.
+  /// When `true`, the renderer stores those two configurations as scalars and
+  /// frees the per-item `crossOffsets` and `crossExtents` arrays after
+  /// [computeLayout]. Defaults to `false`.
   bool get itemsHaveUniformCrossAxis => false;
 
-  /// Whether this layout positions items in **two axes** (grid, wrap,
-  /// masonry, etc.).
+  /// Whether this layout arranges items across two axes (such as grids and
+  /// masonry).
   ///
-  /// When `true`, the reorder system:
-  ///
-  ///   * Lets the dragged proxy follow the pointer in both axes (no clamp
-  ///     to the scroll direction).
-  ///   * Picks the gap target by **rect containment** of the pointer
-  ///     against each cell.
-  ///   * **Skips per-item displacement** — items don't shift to make room
-  ///     (there's no single direction to shift along in a 2-D layout). The
-  ///     drop indicator carries the visual feedback instead.
+  /// When `true`, drag reorder lets the proxy follow the pointer in both axes,
+  /// resolves drop targets by rectangle containment, and skips 1-D neighbor
+  /// displacement. Defaults to `false`.
   bool get supportsTwoAxisReorder => false;
 
-  /// Whether item ends (`naturalOffsets[i] + extents[i]` of
-  /// [MzItemLayoutSink]) never decrease with the item index, as well as the
-  /// item offsets, letting the renderer binary-search the visible range
-  /// directly.
+  /// Whether item trailing edges (`naturalOffsets[i] + extents[i]`) are
+  /// monotonically non-decreasing with index, enabling direct binary search of
+  /// the visible range.
   ///
-  /// Layouts whose later items can end before earlier ones (masonry, where
-  /// a short tile in one column ends above a tall tile before it in
-  /// another) return `false`; the renderer then bounds the search with the
-  /// running maximum of item ends. Offsets must never decrease either
-  /// way.
+  /// Layouts where a later item can end before an earlier one (such as
+  /// [MzMasonryLayout]) return `false` so the renderer bounds searches with a
+  /// running maximum of item ends. Defaults to `true`.
   bool get offsetsMonotonic => true;
 
-  /// Computes per-item offsets, sizes, and cross-axis positions.
+  /// Computes per-item offsets and sizes for [itemCount] items into [sink] and
+  /// returns the total scroll extent.
   ///
-  /// Writes into [sink]'s pre-allocated typed arrays — no allocation per
-  /// call. Called by the render object when the item list, cross-axis
-  /// extent, text direction or layout strategy changes. Extent changes
-  /// from measurement during steady-state scroll go through
-  /// [applyExtentChanges] instead.
-  ///
-  /// [textDirection] resolves a directional [padding].
-  ///
-  /// Returns the total scroll extent: the end of the last item plus any
-  /// trailing padding and spacing, as a [SliverGridLayout] reports its
-  /// `computeMaxScrollOffset`. The renderer stores it as the sink's
+  /// Called when the item list, cross-axis extent, [textDirection], or layout
+  /// strategy changes. Steady-state measurement updates go through
+  /// [applyExtentChanges] instead. The returned total extent includes trailing
+  /// padding and spacing (analogous to
+  /// [SliverGridLayout.computeMaxScrollOffset]) and is stored in
   /// [MzItemLayoutSink.totalExtent].
   double computeLayout({
     required SliverConstraints constraints,
@@ -341,22 +299,14 @@ abstract class MzSliverLayout {
     required MzItemLayoutSink sink,
   });
 
-  /// Applies a batch of measured main-axis extents to the layout the last
-  /// [computeLayout] wrote into [sink].
+  /// Applies a batch of measured main-axis [extents] (keyed by item index) to
+  /// the layout stored in [sink].
   ///
-  /// [extents] maps item indices to their **new** extents. The layout only
-  /// places: the renderer keeps the rows the user saw in place, as
-  /// [RenderSliverList] keeps the children it laid out, by correcting the
-  /// scroll offset by how far the first row it laid out in the previous
-  /// layout moved.
-  ///
-  /// The default implementation sets the new extents and moves every item
-  /// after a change by the changes before it (the items after the last
-  /// change together, lazily). It works for any layout where the
-  /// [MzItemLayoutSink.naturalOffsets] array is monotonically
-  /// non-decreasing and each item's end equals
-  /// `naturalOffsets[i] + extents[i]`. [MzListLayout] and [MzGridLayout]
-  /// both fit; [MzMasonryLayout] overrides it.
+  /// The default implementation updates the changed extents and lazily shifts
+  /// subsequent offsets, which is valid for any layout whose
+  /// [MzItemLayoutSink.naturalOffsets] are monotonically non-decreasing with
+  /// contiguous item ends (such as [MzListLayout] and [MzGridLayout]).
+  /// [MzMasonryLayout] overrides this method to reflow affected columns.
   void applyExtentChanges({
     required Map<int, double> extents,
     required SliverConstraints constraints,
@@ -372,34 +322,27 @@ abstract class MzSliverLayout {
 
   // ---- Reorder preview ---------------------------------------------------
   //
-  // How a drag previews a move ([MzSliver.reorder]). The defaults suit a
-  // layout whose items shift into their neighbour's place, as a list's do:
-  // a custom layout overrides them only when that is not so.
+  // How a drag previews a move (MzSliver.reorder). Defaults suit 1-D layouts
+  // where items shift into adjacent slots.
 
-  /// Whether every item after a reordered one moves to a new place (a
-  /// masonry, where each tile goes to the column that ends first), rather
-  /// than items shifting into each other's places (lists, grids). The drag
-  /// then follows the items at their preview places. False by default.
+  /// Whether moving an item reflows subsequent items across columns (as in
+  /// [MzMasonryLayout]) rather than shifting items into adjacent slots.
+  ///
+  /// Defaults to `false`.
   bool get reflowsOnReorder => false;
 
-  /// Whether a reorder previews by laying out the reordered sequence with
-  /// [layoutReorderPreview] (masonry; grids, whose section starts restart
-  /// the cells) rather than by shifting items into their neighbour's place
-  /// (lists). Defaults to [reflowsOnReorder].
+  /// Whether reorder previews recompute geometry via [layoutReorderPreview]
+  /// (as in masonry and sectioned grids) rather than shifting adjacent slots.
+  ///
+  /// Defaults to [reflowsOnReorder].
   bool get previewsReorder => reflowsOnReorder;
 
-  /// For layouts that [previewsReorder]: lays out the first [count] items
-  /// of a reordered sequence, whose extents and kinds [items] gives, into
-  /// [sink], as [computeLayout] lays out the list's own items. [sink] is
-  /// scratch that one drag keeps between its previews.
+  /// Lays out the first [count] items of a reordered preview sequence into
+  /// scratch storage [sink] when [previewsReorder] is `true`.
   ///
-  /// When [start] is above zero, the sequence begins with the list's own
-  /// first [start] items, which [laidOut] holds this layout's result for:
-  /// the layout resumes after those items instead of laying them out
-  /// again, and [items] is read from [start] on.
-  ///
-  /// The default does nothing, as a layout that does not [previewsReorder]
-  /// is not asked.
+  /// When [start] is positive, the first [start] items match the current
+  /// layout stored in [laidOut], allowing the layout to resume from [start]
+  /// without recomputing earlier items. The default implementation is a no-op.
   void layoutReorderPreview({
     required SliverConstraints constraints,
     required TextDirection textDirection,
@@ -410,34 +353,34 @@ abstract class MzSliverLayout {
     MzItemLayoutSink? laidOut,
   }) {}
 
-  /// Whether this layout lays the items out differently than [oldLayout],
-  /// so the renderer must run [computeLayout] again.
+  /// Returns whether this layout produces different item geometry than
+  /// [oldLayout], requiring [computeLayout] to run again.
   ///
-  /// The renderer calls this only when [oldLayout] has the same runtime
-  /// type as this layout; a layout of another type always lays out again.
-  /// Compare every field that affects item geometry.
+  /// Called only when [oldLayout] has the same [runtimeType]; a layout of a
+  /// different type always triggers relayout. Subclasses should compare every
+  /// field affecting item geometry.
   ///
   /// See also:
   ///
-  ///   * [SliverGridDelegate.shouldRelayout], the same contract for grids.
+  /// * [SliverGridDelegate.shouldRelayout], the equivalent contract for grids.
   bool shouldRelayout(covariant MzSliverLayout oldLayout);
 
-  /// Whether this layout paints differently than [oldLayout] while laying
-  /// out the same, so the renderer must repaint.
+  /// Returns whether this layout paints differently than [oldLayout] while
+  /// keeping identical geometry, requiring a repaint without relayout.
   ///
-  /// Called only when [shouldRelayout] returned false. The default returns
-  /// false; [MzListLayout] repaints when its [MzListLayout.divider]
-  /// changes.
+  /// Called only when [shouldRelayout] returned `false`. Defaults to `false`;
+  /// [MzListLayout] overrides this when [MzListLayout.divider] changes.
   ///
   /// See also:
   ///
-  ///   * [CustomPainter.shouldRepaint], the same contract for painters.
+  /// * [CustomPainter.shouldRepaint], the equivalent contract for painters.
   bool shouldRepaint(covariant MzSliverLayout oldLayout) => false;
 
-  /// Paints this layout's own decorations over the scrolling rows, as
-  /// [CustomPainter.paint] paints: after the rows, below the pinned ones.
-  /// [MzListLayout] paints its [MzListLayout.divider]s. The default paints
-  /// nothing.
+  /// Paints layout-owned decorations over scrolling rows and below pinned
+  /// headers and footers using [context].
+  ///
+  /// [MzListLayout] overrides this to paint [MzListLayout.divider]. The
+  /// default implementation paints nothing.
   void paint(MzSliverPaintContext context) {}
 
   @override
@@ -449,26 +392,32 @@ abstract class MzSliverLayout {
 // List layout — one item per row, full-width
 // ============================================================================
 
-/// Classic sliver layout: each item occupies a full-width row.
+/// A full-width linear layout placing one item per row in an [MzSliver].
 ///
-/// Pinned headers / footers stay flush at full cross extent; other items
-/// (items and section starts) inset by [padding] on the cross axis and
-/// have [spacing] inserted between them.
+/// Pinned headers and footers remain flush across the full cross-axis extent,
+/// while regular items and scrolling headers are inset by [padding], separated
+/// by [spacing], and optionally divided by a painted [divider].
+///
+/// ```dart
+/// const layout = MzListLayout(
+///   spacing: 8,
+///   padding: EdgeInsets.symmetric(horizontal: 16),
+///   divider: MzSliverDivider(color: Color(0xFFE2E8F0)),
+/// );
+/// ```
+///
+/// See also:
+///
+/// * [MzGridLayout], for uniform multi-column grids.
+/// * [MzMasonryLayout], for variable-height staggered columns.
 final class MzListLayout extends MzSliverLayout {
-  /// Creates a list layout.
+  /// Creates an [MzListLayout] with optional [spacing], [padding], [divider],
+  /// [itemExtent], and initial extent estimates.
   ///
-  /// [spacing] is the main-axis gap inserted between consecutive
-  /// non-pinning items; must be non-negative. Item extents are declared
-  /// by the items ([MzSliverChildDelegate.extentOf], as
-  /// `SliverFixedExtentList.itemExtent` is the list's): the layout places
-  /// them. [itemExtent], when given (finite and >= 0), overrides them in
-  /// this layout for the rows that do not pin
-  /// ([MzSliverLayout.itemExtent]).
-  ///
-  /// [estimatedItemExtent], when given, is the extent assumed for rows that
-  /// measure, before they do (see [MzSliverLayout.estimatedItemExtent]),
-  /// and [estimatedHeaderExtent] the one for the headers and footers that
-  /// pin.
+  /// [spacing] defaults to `0.0` and must be finite and non-negative. When
+  /// non-`null`, [itemExtent] must be finite and non-negative, and
+  /// [estimatedItemExtent] and [estimatedHeaderExtent] must be finite and
+  /// strictly positive.
   const MzListLayout({
     this.spacing = 0,
     super.padding,
@@ -504,16 +453,17 @@ final class MzListLayout extends MzSliverLayout {
   @override
   final double? estimatedHeaderExtent;
 
-  /// Line painted between consecutive items (not next to headers or
-  /// footers), centred in the [spacing] gap. Painted by the sliver: no
-  /// widget per row. Changing only the divider repaints without relayout.
+  /// The painted line drawn between consecutive items, centered within the
+  /// [spacing] gap, or `null` for no divider.
+  ///
+  /// Omitted next to headers, footers, and section spacing gaps. Changing only
+  /// [divider] repaints without relayout.
   final MzSliverDivider? divider;
 
-  /// Main-axis gap inserted *between* two consecutive non-pinning items
-  /// (items and headers that do not pin).
+  /// The main-axis gap in logical pixels inserted between two consecutive
+  /// non-pinning items.
   ///
-  /// Headers and footers stay flush against adjacent items: only a
-  /// transition between two non-pinning items adds the gap.
+  /// Defaults to `0.0`. Headers and footers stay flush against adjacent items.
   final double spacing;
 
   @override
@@ -616,36 +566,38 @@ final class MzListLayout extends MzSliverLayout {
 ///
 /// See also:
 ///
-///   * [MzMasonryGridDelegateWithFixedCrossAxisCount], a fixed number of
-///     columns.
-///   * [MzMasonryGridDelegateWithMaxCrossAxisExtent], as many columns as
-///     fit a maximum column width.
+/// * [MzMasonryGridDelegateWithFixedCrossAxisCount], for a fixed column count.
+/// * [MzMasonryGridDelegateWithMaxCrossAxisExtent], for responsive columns up
+///   to a maximum width.
 @immutable
 abstract class MzMasonryGridDelegate {
-  /// Abstract const constructor, so subclasses can be const.
+  /// Creates an [MzMasonryGridDelegate] for const subclasses.
   const MzMasonryGridDelegate();
 
-  /// The number of columns for [constraints], with [crossAxisSpacing]
-  /// between them; at least 1.
+  /// Returns the number of columns (at least `1`) for [constraints] with
+  /// [crossAxisSpacing] between columns.
   int getCrossAxisCount(SliverConstraints constraints, double crossAxisSpacing);
 
-  /// Whether this delegate can give a different count than [oldDelegate]
-  /// for the same constraints.
+  /// Returns whether this delegate may produce a different column count than
+  /// [oldDelegate] for identical constraints.
   ///
-  /// Called only when [oldDelegate] has the same runtime type.
+  /// Called only when [oldDelegate] has the same [runtimeType].
   bool shouldRelayout(covariant MzMasonryGridDelegate oldDelegate);
 }
 
-/// [MzMasonryGridDelegate] with a fixed number of columns, like
+/// An [MzMasonryGridDelegate] with a fixed number of columns, analogous to
 /// [SliverGridDelegateWithFixedCrossAxisCount].
 class MzMasonryGridDelegateWithFixedCrossAxisCount
     extends MzMasonryGridDelegate {
-  /// Creates a delegate of [crossAxisCount] columns.
+  /// Creates an [MzMasonryGridDelegateWithFixedCrossAxisCount] with
+  /// [crossAxisCount] columns.
+  ///
+  /// [crossAxisCount] must be strictly positive.
   const MzMasonryGridDelegateWithFixedCrossAxisCount({
     required this.crossAxisCount,
   }) : assert(crossAxisCount > 0, 'crossAxisCount must be > 0');
 
-  /// The number of columns.
+  /// The fixed number of columns in the masonry layout.
   final int crossAxisCount;
 
   @override
@@ -665,14 +617,18 @@ class MzMasonryGridDelegateWithFixedCrossAxisCount
       '(crossAxisCount: $crossAxisCount)';
 }
 
-/// [MzMasonryGridDelegate] with as many columns as keep each one at most
-/// [maxCrossAxisExtent] wide, like
-/// [SliverGridDelegateWithMaxCrossAxisExtent]: the count is the cross
-/// extent divided by `maxCrossAxisExtent + crossAxisSpacing`, rounded up,
-/// and at least 1.
+/// An [MzMasonryGridDelegate] creating as many columns as fit within
+/// [maxCrossAxisExtent], analogous to
+/// [SliverGridDelegateWithMaxCrossAxisExtent].
+///
+/// Computes `max(1, ceil(crossAxisExtent / (maxCrossAxisExtent +
+/// crossAxisSpacing)))`.
 class MzMasonryGridDelegateWithMaxCrossAxisExtent
     extends MzMasonryGridDelegate {
-  /// Creates a delegate of columns at most [maxCrossAxisExtent] wide.
+  /// Creates an [MzMasonryGridDelegateWithMaxCrossAxisExtent] with columns at
+  /// most [maxCrossAxisExtent] logical pixels wide.
+  ///
+  /// [maxCrossAxisExtent] must be finite and strictly positive.
   const MzMasonryGridDelegateWithMaxCrossAxisExtent({
     required this.maxCrossAxisExtent,
   }) : assert(
@@ -680,7 +636,7 @@ class MzMasonryGridDelegateWithMaxCrossAxisExtent
          'maxCrossAxisExtent must be finite and > 0',
        );
 
-  /// The largest width of a column.
+  /// The maximum cross-axis width in logical pixels of each column.
   final double maxCrossAxisExtent;
 
   @override
@@ -704,33 +660,37 @@ class MzMasonryGridDelegateWithMaxCrossAxisExtent
       '(maxCrossAxisExtent: $maxCrossAxisExtent)';
 }
 
-/// Staggered grid: items keep their measured main-axis extent and each one
-/// goes into the column that currently ends first. Headers, footers and
-/// section starts span the full cross axis and start a fresh run of
-/// columns.
+/// A staggered multi-column layout where each item keeps its measured
+/// main-axis extent and joins the column that currently ends first.
 ///
-/// The [gridDelegate] gives the number of columns from the constraints
-/// (a fixed count, or as many as fit a column width), as Flutter's grids
-/// take a [SliverGridDelegate]. A new cross extent lays the items out
-/// again, in the new number of columns when it changes.
+/// Headers, footers, and section starts span the full cross axis and start a
+/// fresh run of columns. [gridDelegate] determines the column count from
+/// [SliverConstraints].
 ///
-/// Unmeasured items count as the running average of measured items, or
-/// [estimatedItemExtent] before any is measured. When measurements arrive
-/// the layout reflows from the first changed item to the end of its run,
-/// moves the rest rigidly, and keeps the first visible item still.
+/// Unmeasured items use the running measured average or [estimatedItemExtent]
+/// until measured. Once placed, items keep their assigned column across local
+/// measurement updates so visible content stays stable. During drag reorder,
+/// following tiles reflow smoothly to preview the hovered drop position.
 ///
-/// Stability is the bar, not the greedy order: once an item is placed it
-/// keeps its column, and a measurement above the view settles in the
-/// items above it (nothing on screen moves). So after a far jump the
-/// columns can differ from those a fresh layout of the same extents would
-/// choose; each column stays contiguous, and a new layout (other columns,
-/// a new cross extent, other data) places every item greedily again.
+/// ```dart
+/// final layout = MzMasonryLayout.count(
+///   crossAxisCount: 3,
+///   mainAxisSpacing: 8,
+///   crossAxisSpacing: 8,
+/// );
+/// ```
 ///
-/// Drag reorder reflows: while an item is dragged, every following item
-/// animates to the place it would take with the item dropped at the hovered
-/// position.
+/// See also:
+///
+/// * [MzGridLayout], for uniform grid rows driven by [SliverGridDelegate].
+/// * [MzMasonryGridDelegate], which computes column counts for this layout.
 final class MzMasonryLayout extends MzSliverLayout {
-  /// Creates a masonry layout whose [gridDelegate] gives the columns.
+  /// Creates an [MzMasonryLayout] whose columns are sized by [gridDelegate].
+  ///
+  /// [mainAxisSpacing] and [crossAxisSpacing] default to `0.0` and must be
+  /// finite and non-negative. [estimatedItemExtent] defaults to `100.0` and
+  /// must be finite and strictly positive. When non-`null`,
+  /// [estimatedHeaderExtent] must be finite and strictly positive.
   const MzMasonryLayout({
     required this.gridDelegate,
     this.mainAxisSpacing = 0,
@@ -756,12 +716,11 @@ final class MzMasonryLayout extends MzSliverLayout {
          'estimatedHeaderExtent must be null, or finite and > 0',
        );
 
-  /// A masonry layout with [crossAxisCount] columns (a
-  /// [MzMasonryGridDelegateWithFixedCrossAxisCount]).
+  /// Creates an [MzMasonryLayout] with a fixed [crossAxisCount] via
+  /// [MzMasonryGridDelegateWithFixedCrossAxisCount].
   ///
-  /// Non-`const` for the same Dart limitation as [GridView.count] (building a
-  /// nested delegate from parameters in a `const` initializer is disallowed);
-  /// use `const MzMasonryLayout(gridDelegate: ...)` for compile-time constants.
+  /// Non-`const` for the same reason as [GridView.count]; [MzMasonryLayout.new]
+  /// with a `const` [gridDelegate] supports compile-time constants.
   MzMasonryLayout.count({
     required int crossAxisCount,
     double mainAxisSpacing = 0,
@@ -780,11 +739,11 @@ final class MzMasonryLayout extends MzSliverLayout {
          padding: padding,
        );
 
-  /// A masonry layout with as many columns as fit [maxCrossAxisExtent] (a
-  /// [MzMasonryGridDelegateWithMaxCrossAxisExtent]).
+  /// Creates an [MzMasonryLayout] with columns at most [maxCrossAxisExtent]
+  /// wide via [MzMasonryGridDelegateWithMaxCrossAxisExtent].
   ///
-  /// Non-`const` like [GridView.extent]; use `const MzMasonryLayout(...)` with
-  /// a `const` [gridDelegate] for compile-time constants.
+  /// Non-`const` like [GridView.extent]; [MzMasonryLayout.new] with a `const`
+  /// [gridDelegate] supports compile-time constants.
   MzMasonryLayout.extent({
     required double maxCrossAxisExtent,
     double mainAxisSpacing = 0,
@@ -803,18 +762,19 @@ final class MzMasonryLayout extends MzSliverLayout {
          padding: padding,
        );
 
-  /// The number of columns: [MzMasonryGridDelegateWithFixedCrossAxisCount],
-  /// [MzMasonryGridDelegateWithMaxCrossAxisExtent], or any subclass of
-  /// [MzMasonryGridDelegate].
+  /// The delegate computing the number of masonry columns from constraints.
   final MzMasonryGridDelegate gridDelegate;
 
-  /// Gap between items stacked in a column.
+  /// The main-axis gap in logical pixels between stacked items in a column.
+  ///
+  /// Defaults to `0.0`.
   final double mainAxisSpacing;
 
-  /// Gap between columns.
+  /// The cross-axis gap in logical pixels between adjacent columns.
+  ///
+  /// Defaults to `0.0`.
   final double crossAxisSpacing;
 
-  /// Extent assumed for items before any is measured.
   @override
   final double estimatedItemExtent;
 
@@ -830,7 +790,7 @@ final class MzMasonryLayout extends MzSliverLayout {
   @override
   bool get reflowsOnReorder => true;
 
-  /// A flow over [sink] for one layout pass.
+  // A flow over [sink] for one layout pass.
   _MasonryFlow _flowFor(
     SliverConstraints constraints,
     TextDirection textDirection,
@@ -956,13 +916,13 @@ final class MzMasonryLayout extends MzSliverLayout {
     return flow.end + (space?[itemCount] ?? 0);
   }
 
-  /// Places measured tiles the way [RenderSliverList] places children: a
-  /// tile measured above the tiles the previous layout laid out in its
-  /// column ([MzItemExtents.keptRows]) keeps its end, and the tiles not
-  /// measured yet above it take the change ([_MasonryFlow.absorb]); any
-  /// other change moves the tiles after it ([_reflow]). A measured tile
-  /// keeps its column either way, so the tiles the user saw stay where
-  /// they are.
+  /// Applies measured tile extents while preserving visible column positions.
+  ///
+  /// Matches [RenderSliverList] stability: a tile measured above previously
+  /// laid-out rows in its column keeps its trailing edge while unmeasured
+  /// tiles above absorb the delta; other changes reflow subsequent tiles in
+  /// place. Each measured tile remains in its assigned column so visible
+  /// content does not jump.
   @override
   void applyExtentChanges({
     required Map<int, double> extents,
@@ -1053,8 +1013,8 @@ final class MzMasonryLayout extends MzSliverLayout {
 
 typedef _Frontier = (int, double, bool, Float64List, double);
 
-/// The items of an [MzMasonryLayout] past those placed after a
-/// measurement ([MzMasonryLayout._reflow]).
+// The items of an [MzMasonryLayout] past those placed after a
+// measurement ([MzMasonryLayout._reflow]).
 final class _MasonryPlacement extends MzDeferredPlacement {
   _MasonryPlacement(this.next, this.stale, this.sink, this.itemCount)
     : staleTotal = sink.totalExtent;
@@ -1065,9 +1025,9 @@ final class _MasonryPlacement extends MzDeferredPlacement {
   final int itemCount;
   double staleTotal;
 
-  /// Saved [stale] states at earlier placement frontiers (strictly decreasing
-  /// `at`, all `> placed`), capped at [_kMaxFrontiers] by merging adjacent
-  /// frontiers so memory stays O(1) while keeping [staleTotal] exact.
+  // Saved [stale] states at earlier placement frontiers (strictly decreasing
+  // `at`, all `> placed`), capped at [_kMaxFrontiers] by merging adjacent
+  // frontiers so memory stays O(1) while keeping [staleTotal] exact.
   final List<_Frontier> _frontiers = [];
   static const int _kMaxFrontiers = 64;
 
@@ -1126,7 +1086,7 @@ bool _sectionBreak(MzSliverIndex? idx, int i) =>
     i < idx.itemCount &&
     idx.sectionParentAt(i) != idx.sectionParentAt(i - 1);
 
-/// Geometry spec shared by a [_MasonryFlow] and its copies.
+// Geometry spec shared by a [_MasonryFlow] and its copies.
 typedef _MasonrySpec = ({
   int columns,
   double spacing,
@@ -1137,8 +1097,8 @@ typedef _MasonrySpec = ({
   double span,
 });
 
-/// The column flow of [MzMasonryLayout] over a sink: places items one by
-/// one from the extents in the sink, keeping each column's end.
+// The column flow of [MzMasonryLayout] over a sink: places items one by
+// one from the extents in the sink, keeping each column's end.
 final class _MasonryFlow {
   _MasonryFlow(
     this.spec,
@@ -1365,12 +1325,21 @@ final class _MasonryFlow {
   }
 }
 
-/// A line [MzListLayout] paints between consecutive items.
+/// A painted hairline divider drawn between consecutive items by
+/// [MzListLayout].
+///
+/// Painted directly by the sliver without allocating a wrapper widget per row.
+///
+/// See also:
+///
+/// * [MzListLayout.divider], which applies this divider to a list layout.
 @immutable
 class MzSliverDivider {
-  /// Creates a divider of [thickness] in [color], inset by [indent] at the
-  /// cross-axis start and [endIndent] at the end (logical, so mirrored in
-  /// right-to-left lists).
+  /// Creates an [MzSliverDivider] of [thickness] painted in [color], inset by
+  /// [indent] at the logical start and [endIndent] at the logical end.
+  ///
+  /// [thickness] defaults to `1.0`, and [indent] and [endIndent] default to
+  /// `0.0`. All three must be finite and non-negative.
   const MzSliverDivider({
     required this.color,
     this.thickness = 1,
@@ -1386,19 +1355,28 @@ class MzSliverDivider {
          'endIndent must be finite and >= 0',
        );
 
-  /// Line colour.
+  /// The fill color of the divider line.
   final Color color;
 
-  /// Main-axis thickness of the line.
+  /// The main-axis thickness of the divider line in logical pixels.
+  ///
+  /// Defaults to `1.0`.
   final double thickness;
 
-  /// Gap before the line on the cross axis.
+  /// The leading cross-axis inset in logical pixels (mirrored in right-to-left
+  /// layouts).
+  ///
+  /// Defaults to `0.0`.
   final double indent;
 
-  /// Gap after the line on the cross axis.
+  /// The trailing cross-axis inset in logical pixels (mirrored in
+  /// right-to-left layouts).
+  ///
+  /// Defaults to `0.0`.
   final double endIndent;
 
-  /// Creates a copy of this divider with the given fields replaced.
+  /// Creates a copy of this [MzSliverDivider] with the given fields replaced
+  /// by the non-null parameter values.
   MzSliverDivider copyWith({
     Color? color,
     double? thickness,
@@ -1411,7 +1389,10 @@ class MzSliverDivider {
     endIndent: endIndent ?? this.endIndent,
   );
 
-  /// Linearly interpolates between two dividers.
+  /// Linearly interpolates between [a] and [b] at factor [t].
+  ///
+  /// Returns [a] when [a] and [b] are identical (including when both are
+  /// `null`).
   static MzSliverDivider? lerp(
     MzSliverDivider? a,
     MzSliverDivider? b,
@@ -1452,24 +1433,33 @@ class MzSliverDivider {
 // Grid layout — items via SliverGridDelegate; full-width boundaries
 // ============================================================================
 
-/// Lays headers, footers and section starts full-width and packs the items
-/// between them into a grid defined by a Flutter [SliverGridDelegate].
+/// A grid layout driven by a Flutter [SliverGridDelegate] with full-width
+/// section headers, footers, and section starts.
 ///
-/// Items in the same row share a main-axis offset; their cross-axis
-/// position and extent come from the [gridDelegate]'s `SliverGridLayout`.
-/// Items are forced to the cell's main-axis extent — they cannot
-/// self-size on the main axis. For variable-height grid rows, use a
-/// custom [SliverGridDelegate] whose layout returns per-cell
-/// `mainAxisExtent`s. Each full-width item restarts the grid on the row
-/// after it.
+/// Items between full-width boundaries pack into cells sized by
+/// [gridDelegate]'s [SliverGridLayout]; each full-width item restarts the grid
+/// on a fresh row. Regular cells receive tight main-axis constraints from the
+/// grid delegate and cannot self-size (variable-height tiles suit
+/// [MzMasonryLayout] or a custom [SliverGridDelegate]).
 ///
-/// Flutter's precedent: [SliverGrid] takes any [SliverGridDelegate] the same
-/// way; this layout wraps one rather than defining its own grid contract.
+/// ```dart
+/// final layout = MzGridLayout.count(
+///   crossAxisCount: 3,
+///   mainAxisSpacing: 8,
+///   crossAxisSpacing: 8,
+/// );
+/// ```
+///
+/// See also:
+///
+/// * [MzListLayout], for single-column linear lists.
+/// * [MzMasonryLayout], for variable-height multi-column layouts.
 final class MzGridLayout extends MzSliverLayout {
-  /// Creates a grid layout whose [gridDelegate] places the items.
-  /// [estimatedItemExtent] is the extent assumed for the full-width items
-  /// that measure (headers, footers, section starts) before they do, and
-  /// [estimatedHeaderExtent] the one for the headers and footers that pin.
+  /// Creates an [MzGridLayout] delegating cell placement to [gridDelegate].
+  ///
+  /// When non-`null`, [estimatedItemExtent] and [estimatedHeaderExtent] must
+  /// be finite and strictly positive and apply to full-width headers and
+  /// footers before measurement.
   const MzGridLayout({
     required this.gridDelegate,
     super.padding,
@@ -1486,11 +1476,12 @@ final class MzGridLayout extends MzSliverLayout {
          'estimatedHeaderExtent must be null, or finite and > 0',
        );
 
-  /// A grid with [crossAxisCount] items per row, like [GridView.count]
-  /// (a [SliverGridDelegateWithFixedCrossAxisCount]).
+  /// Creates an [MzGridLayout] with [crossAxisCount] cells per row via
+  /// [SliverGridDelegateWithFixedCrossAxisCount], analogous to
+  /// [GridView.count].
   ///
-  /// Non-`const` for the same Dart limitation as [GridView.count]; use
-  /// `const MzGridLayout(gridDelegate: ...)` for compile-time constants.
+  /// Non-`const` for the same reason as [GridView.count]; [MzGridLayout.new]
+  /// with a `const` [gridDelegate] supports compile-time constants.
   MzGridLayout.count({
     required int crossAxisCount,
     double mainAxisSpacing = 0,
@@ -1513,11 +1504,12 @@ final class MzGridLayout extends MzSliverLayout {
          estimatedHeaderExtent: estimatedHeaderExtent,
        );
 
-  /// A grid with as many items per row as fit [maxCrossAxisExtent], like
-  /// [GridView.extent] (a [SliverGridDelegateWithMaxCrossAxisExtent]).
+  /// Creates an [MzGridLayout] with cells at most [maxCrossAxisExtent] wide
+  /// via [SliverGridDelegateWithMaxCrossAxisExtent], analogous to
+  /// [GridView.extent].
   ///
-  /// Non-`const` like [GridView.extent]; use `const MzGridLayout(...)` with a
-  /// `const` [gridDelegate] for compile-time constants.
+  /// Non-`const` like [GridView.extent]; [MzGridLayout.new] with a `const`
+  /// [gridDelegate] supports compile-time constants.
   MzGridLayout.extent({
     required double maxCrossAxisExtent,
     double mainAxisSpacing = 0,
@@ -1540,11 +1532,8 @@ final class MzGridLayout extends MzSliverLayout {
          estimatedHeaderExtent: estimatedHeaderExtent,
        );
 
-  /// Flutter's grid spec.
-  ///
-  /// `SliverGridDelegateWithFixedCrossAxisCount`,
-  /// `SliverGridDelegateWithMaxCrossAxisExtent`, or any custom subclass.
-  /// Used to compute per-cell positions / sizes within each section.
+  /// The Flutter [SliverGridDelegate] computing per-cell positions and sizes
+  /// within each run of items.
   final SliverGridDelegate gridDelegate;
 
   @override
@@ -1603,9 +1592,10 @@ final class MzGridLayout extends MzSliverLayout {
         .totalExtent;
   }
 
-  /// Sections restart the grid, so a cell moved across a section header
-  /// does not simply take its neighbour's cell: the preview lays out the
-  /// reordered sequence.
+  /// Whether reorder previews lay out the reordered grid sequence.
+  ///
+  /// Sections restart grid runs, so a cell moved across a section header does
+  /// not take its neighbor's cell directly.
   @override
   bool get previewsReorder => true;
 
@@ -1667,9 +1657,9 @@ final class MzGridLayout extends MzSliverLayout {
       'estimatedHeaderExtent: $estimatedHeaderExtent)';
 }
 
-/// Placeholder [SliverGridLayout] used when `crossAxisExtent <= padding.cross`
-/// so `MzItemPlaces` keeps `isList == false` without dividing by zero or
-/// collapsing grid cells into a 0-extent list.
+// Placeholder [SliverGridLayout] used when `crossAxisExtent <= padding.cross`
+// so `MzItemPlaces` keeps `isList == false` without dividing by zero or
+// collapsing grid cells into a 0-extent list.
 final class _EmptyCrossGridLayout extends SliverGridLayout {
   const _EmptyCrossGridLayout();
   static const _zero = SliverGridGeometry(

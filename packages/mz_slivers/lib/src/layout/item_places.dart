@@ -55,8 +55,8 @@ final class MzItemPlaces {
 
   final MzItemExtents _store;
 
-  /// The extent of an item not measured yet, of a header and of a footer,
-  /// read as the places are.
+  // The extent of an item not measured yet, of a header and of a footer,
+  // read as the places are.
   final Float64List _estimates;
 
   MzSliverIndex? _index;
@@ -80,10 +80,10 @@ final class MzItemPlaces {
   double _cellCross = 0;
   double _fullCross = 0;
 
-  /// The first item, the lanes of the top ([_lanes] a piece), the extent
-  /// of its items (unless estimated) and their estimate kind (-1 for none)
-  /// of each of [_pieces] pieces, whether it is a run of items (else one
-  /// header or footer), and the extent of the grid runs before it.
+  // The first item, the lanes of the top ([_lanes] a piece), the extent
+  // of its items (unless estimated) and their estimate kind (-1 for none)
+  // of each of [_pieces] pieces, whether it is a run of items (else one
+  // header or footer), and the extent of the grid runs before it.
   Int32List _starts = Int32List(16);
   Float64List _tops = Float64List(16 * _lanes);
   Float64List _extents = Float64List(16);
@@ -92,23 +92,23 @@ final class MzItemPlaces {
   Float64List _tiles = Float64List(16);
   int _pieces = 0;
 
-  /// The lanes of a top: [_kFixedLane] (fixed part), then one lane per
-  /// estimate kind (`1..4`).
+  // The lanes of a top: [_kFixedLane] (fixed part), then one lane per
+  // estimate kind (`1..4`).
   static const int _kFixedLane = 0;
   static const int _lanes = 5;
 
-  /// The lanes of the end of the last piece, and the extent of the grid
-  /// runs.
+  // The lanes of the end of the last piece, and the extent of the grid
+  // runs.
   final Float64List _end = Float64List(_lanes);
   double _tilesEnd = 0;
 
-  /// The lanes of the pieces from [_movedFrom] on lie [_moved] further
-  /// than [_tops] says, lane by lane; [_none] for none.
+  // The lanes of the pieces from [_movedFrom] on lie [_moved] further
+  // than [_tops] says, lane by lane; [_none] for none.
   final Int32List _movedFrom = Int32List(_lanes)..fillRange(0, _lanes, _none);
   final Float64List _moved = Float64List(_lanes);
   static const int _none = MzItemExtents.noShift;
 
-  /// The lanes of the place a layout stands at, and a scratch buffer.
+  // The lanes of the place a layout stands at, and a scratch buffer.
   final Float64List _at = Float64List(_lanes);
   final Float64List _scratch = Float64List(_lanes);
 
@@ -132,8 +132,8 @@ final class MzItemPlaces {
   (double, double, double)? get listCrossAxis =>
       isList ? (_pad.start, _cellCross, _fullCross) : null;
 
-  /// [tiles] plus the lanes of piece [p] (of the end from [_pieces] on)
-  /// weighed by the estimates. Read for every offset: a plain loop.
+  // [tiles] plus the lanes of piece [p] (of the end from [_pieces] on)
+  // weighed by the estimates. Read for every offset: a plain loop.
   double _sum(double tiles, int p) {
     final end = p >= _pieces;
     var sum = tiles + (end ? _end[_kFixedLane] : _lane(p, _kFixedLane));
@@ -147,13 +147,14 @@ final class MzItemPlaces {
   /// The total extent.
   double get totalExtent => _sum(_tilesEnd, _pieces);
 
-  /// Lays out items from `_store.index` (null: item by item) as
-  /// [MzListLayout] does, or given a [grid] as [MzGridLayout] does:
-  /// [extentOf] gives their extents, [spansAt] tells the full-width ones
-  /// (headers and footers, in a grid section starts too), [pad] supplies
-  /// leading/trailing main-axis padding around each run of items and cross
-  /// start offset, and section [space] goes before the items it is for. A
-  /// grid's items fill the cells of [grid] inside [crossExtent]; a list's are
+  /// Lays out items from `_store.index` (null: item by item) as [MzListLayout]
+  /// does, or given a [grid] as [MzGridLayout] does: [extentOf] gives their
+  /// extents, [spansAt] tells the full-width ones (headers and footers, in a
+  /// grid section starts too), [pad] supplies leading/trailing main-axis
+  /// padding around each run of items and cross start offset, and section
+  /// [space] goes before the items it is for.
+  ///
+  /// A grid's items fill the cells of [grid] inside [crossExtent]; a list's are
   /// [cellCross] wide at `pad.start`. A list puts [spacing] between items;
   /// [rigid] says its items take the layout's extent (a list's `itemExtent`),
   /// and measured items are read from `_store.measuredItems()`. With a [start]
@@ -227,8 +228,8 @@ final class MzItemPlaces {
     _grid = null;
   }
 
-  /// Sums the extents of the grid runs before each piece again, for new
-  /// cells: O(pieces), reading no item.
+  // Sums the extents of the grid runs before each piece again, for new
+  // cells: O(pieces), reading no item.
   void _retile() {
     var total = 0.0;
     for (var p = 0; p < _pieces; p++) {
@@ -263,9 +264,10 @@ final class MzItemPlaces {
     .._movedFrom.setAll(0, _movedFrom)
     .._moved.setAll(0, _moved);
 
-  /// Lays a list's items `[start, end)` out again from [index], which read
-  /// them ([MzSliverIndex.readItems]); the items after them move with
-  /// them rigidly. Not for section space, which any edit can move.
+  /// Lays a list's items `[start, end)` out again from [index], which read them
+  /// ([MzSliverIndex.readItems]); the items after them move with them rigidly.
+  ///
+  /// Not for section space, which any edit can move.
   void splice(MzSliverIndex index, int start, int end, List<int> measured) {
     _index = index;
     bool spansAt(int i) => index.flagsAt(i) != 0;
@@ -315,11 +317,11 @@ final class MzItemPlaces {
     _moveFrom(moved, _scratch);
   }
 
-  /// Adds the pieces of items `[start, end)` after the place [_at] holds
-  /// ([afterItem]: an item ends there), moving [_at] to where the last one
-  /// ends (in a grid, to the top of the open run of cells), and returns
-  /// whether that is an item. Sums as [MzListLayout] and [MzGridLayout]
-  /// sum, to the same values.
+  // Adds the pieces of items `[start, end)` after the place [_at] holds
+  // ([afterItem]: an item ends there), moving [_at] to where the last one
+  // ends (in a grid, to the top of the open run of cells), and returns
+  // whether that is an item. Sums as [MzListLayout] and [MzGridLayout]
+  // sum, to the same values.
   bool _flow(int start, int end, bool afterItem, List<int> measured) {
     final index = _index;
     final space = _space;
@@ -390,12 +392,12 @@ final class MzItemPlaces {
     return run;
   }
 
-  /// Moves [_at] past [count] items of [extent], or of estimate [kind].
+  // Moves [_at] past [count] items of [extent], or of estimate [kind].
   void _step(int count, double extent, int kind) =>
       kind < 0 ? _at[0] += count * extent : _at[kind + 1] += count;
 
-  /// Whether the last piece, a run of items of [extent] (estimate
-  /// [kind]), places item [i] at [_at].
+  // Whether the last piece, a run of items of [extent] (estimate
+  // [kind]), places item [i] at [_at].
   bool _continues(int i, double extent, int kind) {
     final p = _pieces - 1;
     if (p < 0 || _runs[p] == 0 || _kinds[p] != kind) return false;
@@ -407,7 +409,7 @@ final class MzItemPlaces {
     return true;
   }
 
-  /// Adds a piece at [_at] after the last one.
+  // Adds a piece at [_at] after the last one.
   void _add(int start, double extent, int kind, {required bool run}) =>
       _append(start, _at, extent, kind, run ? 1 : 0);
 
@@ -446,7 +448,7 @@ final class MzItemPlaces {
     _runs[p] = run;
   }
 
-  /// Appends a piece at the end, at the lanes [top].
+  // Appends a piece at the end, at the lanes [top].
   void _append(int start, Float64List top, double extent, int kind, int run) {
     final p = _pieces;
     _ensureCapacity(p + 1);
@@ -465,8 +467,8 @@ final class MzItemPlaces {
     _cutPiece.add(p);
   }
 
-  /// Moves the pieces from [p] on, and the end, by [delta], lane by lane,
-  /// with the pending moves.
+  // Moves the pieces from [p] on, and the end, by [delta], lane by lane,
+  // with the pending moves.
   void _moveFrom(int p, Float64List delta) {
     for (var l = 0; l < _lanes; l++) {
       final (mf, mv) = mergeMove(
@@ -487,15 +489,15 @@ final class MzItemPlaces {
     }
   }
 
-  /// Lane [l] of the top of piece [p].
+  // Lane [l] of the top of piece [p].
   double _lane(int p, int l) =>
       _tops[p * _lanes + l] + (p < _movedFrom[l] ? 0 : _moved[l]);
 
   double _top(int p) => _sum(_tiles[p], p);
 
-  /// Writes the lanes of the top of list item [index] (of [piece], else
-  /// its own), or of its end ([after]), into [out]; [stored]: as [_tops]
-  /// holds them.
+  // Writes the lanes of the top of list item [index] (of [piece], else
+  // its own), or of its end ([after]), into [out]; [stored]: as [_tops]
+  // holds them.
   void _laneAt(
     int index,
     Float64List out, {
@@ -514,10 +516,10 @@ final class MzItemPlaces {
     if (kind >= 0) out[kind + 1] += n;
   }
 
-  /// The piece holding item [index].
+  // The piece holding item [index].
   int _pieceOf(int index) => mzLowerBound(_starts, index + 1, 0, _pieces) - 1;
 
-  /// The cell of item [index] of the grid run [p], or null outside one.
+  // The cell of item [index] of the grid run [p], or null outside one.
   SliverGridGeometry? _cell(int p, int index) => _runs[p] != 0 && _grid != null
       ? _grid!.getGeometryForChildIndex(index - _starts[p])
       : null;
@@ -529,7 +531,7 @@ final class MzItemPlaces {
     return _top(p) + (index - _starts[p]) * (_extentIn(p) + _mainGap);
   }
 
-  /// The main-axis extent of the items of piece [p] outside a grid run.
+  // The main-axis extent of the items of piece [p] outside a grid run.
   double _extentIn(int p) =>
       _kinds[p] >= 0 ? _estimates[_kinds[p]] : _extents[p];
 
@@ -553,8 +555,8 @@ final class MzItemPlaces {
         : (_cell(p, i)?.crossAxisExtent ?? _cellCross);
   }
 
-  /// Inserts all sorted cut points in [_cutIdx]/[_cutPiece] in a single
-  /// right-to-left pass so untouched spans shift once instead of once per cut.
+  // Inserts all sorted cut points in [_cutIdx]/[_cutPiece] in a single
+  // right-to-left pass so untouched spans shift once instead of once per cut.
   void _applyCuts() {
     assert(isList, 'a grid run is cut');
     final k = _cutIdx.length;
@@ -645,9 +647,10 @@ final class MzItemPlaces {
 
 /// Merges a move of the entries from [p] of [n] by [delta] into a pending
 /// [move] of those from its first by its distance (a first of [n] or more:
-/// none), and returns the pending move left. [add] moves now the entries
-/// between the two moves or, when fewer, those after the later one: the
-/// work follows the distance between the two, not [n].
+/// none), and returns the pending move left.
+///
+/// [add] moves now the entries between the two moves or, when fewer, those
+/// after the later one: the work follows the distance between the two, not [n].
 @internal
 (int, double) mergeMove(
   int n,
