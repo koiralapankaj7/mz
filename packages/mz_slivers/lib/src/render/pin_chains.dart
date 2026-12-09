@@ -19,21 +19,26 @@ mixin MzPinChains on RenderMzSliverBase {
   Int32List activeHeaderByDepth = Int32List(0);
   Int32List activeFooterByDepth = Int32List(0);
 
-  /// Active leading chain in item order (shallowest-first, so ascending
-  /// item indices). Populated in Phase 5a.
+  /// Active leading chain in item order (shallowest-first, so ascending item
+  /// indices).
+  ///
+  /// Populated in Phase 5a.
   final List<int> pinnedHeaders = <int>[];
 
-  /// Active trailing chain, shallowest-first: an outer group's footer
-  /// closes after its inner ones, so descending item indices. Populated in
-  /// Phase 5b.
+  /// Active trailing chain, shallowest-first: an outer group's footer closes
+  /// after its inner ones, so descending item indices.
+  ///
+  /// Populated in Phase 5b.
   final List<int> pinnedFooters = <int>[];
 
   /// How many items this layout holds pinned.
   int get pinnedCount => pinnedHeaders.length + pinnedFooters.length;
 
-  /// The [k]th held item in paint order: headers deepest first, then
-  /// footers deepest first, so the shallowest of a chain paints on top and
-  /// footers over headers where they meet. Hit testing walks it backwards.
+  /// The [k]th held item in paint order: headers deepest first, then footers
+  /// deepest first, so the shallowest of a chain paints on top and footers over
+  /// headers where they meet.
+  ///
+  /// Hit testing walks it backward.
   int pinnedInPaintOrder(int k) {
     final headers = pinnedHeaders.length;
     return k < headers
@@ -47,8 +52,10 @@ mixin MzPinChains on RenderMzSliverBase {
   double get activeLeadingExtent => _activeLeadingExtent;
   double get activeTrailingExtent => _activeTrailingExtent;
 
-  /// Fills `activeHeaderByDepth` / `activeFooterByDepth` for the given
-  /// scroll position. Pure typed-array ops.
+  /// Fills `activeHeaderByDepth` / `activeFooterByDepth` for the given scroll
+  /// position.
+  ///
+  /// Pure typed-array ops.
   ///
   /// Runs again when measurements move the items, so it leaves the
   /// membership sets to the pinning phases: an item it found active before
@@ -198,17 +205,17 @@ mixin MzPinChains on RenderMzSliverBase {
     }
   }
 
-  /// Sets [header] and its ancestors as the active leading chain. O(depth).
+  // Sets [header] and its ancestors as the active leading chain. O(depth).
   void _seedLeadingChain(int header) {
     for (var a = header; a >= 0; a = compiledIndex.pinParentAt(a)) {
       activeHeaderByDepth[compiledIndex.depthAt(a)] = a;
     }
   }
 
-  /// Room an active footer [height] tall takes at the bottom of the pin
-  /// stack, whose top is [stackBottom]: all of it when pinned there, less
-  /// (or none) while its own section header ([anchorBottom]) holds it
-  /// lower. Deeper footers stack above that.
+  // Room an active footer [height] tall takes at the bottom of the pin
+  // stack, whose top is [stackBottom]: all of it when pinned there, less
+  // (or none) while its own section header ([anchorBottom]) holds it
+  // lower. Deeper footers stack above that.
   static double _trailingPinRoom(
     double stackBottom,
     double height,
@@ -218,8 +225,8 @@ mixin MzPinChains on RenderMzSliverBase {
     return (stackBottom - top).clamp(0.0, height);
   }
 
-  /// Position in [MzSliverIndex.headerIndices] of the last header whose
-  /// top is at or above [line], or -1.
+  // Position in [MzSliverIndex.headerIndices] of the last header whose
+  // top is at or above [line], or -1.
   int _lastHeaderPositionAtOrAbove(double line) {
     final headers = compiledIndex.headerIndices;
     var lo = 0;
@@ -236,6 +243,7 @@ mixin MzPinChains on RenderMzSliverBase {
       mzLowerBound(compiledIndex.headerIndices, item);
 
   /// Upper bound on header extents, for the active-chain walk window.
+  ///
   /// Negative when stale.
   double maxHeaderExtentBound = -1;
 
@@ -250,10 +258,11 @@ mixin MzPinChains on RenderMzSliverBase {
     return maxHeaderExtentBound;
   }
 
-  /// The extent of the headers that pin over an item whose innermost
-  /// enclosing header is [header] (-1 for none): [header] and its
-  /// ancestors, from the outermost, up to the first that gives way
-  /// ([_pinFits]). O(depth).
+  /// The extent of the headers that pin over an item whose innermost enclosing
+  /// header is [header] (-1 for none): [header] and its ancestors, from the
+  /// outermost, up to the first that gives way ([_pinFits]).
+  ///
+  /// O(depth).
   double chainExtentOver(int header) {
     if (header < 0) return 0;
     final ancestors = <int>[];
@@ -269,11 +278,11 @@ mixin MzPinChains on RenderMzSliverBase {
     return extent;
   }
 
-  /// Whether [header] pins below the chain stacked to [stackedTop]: the
-  /// viewport still fits the item after it (a row of its section, say)
-  /// below it. A chain taller than that gives way, as a pinned header
-  /// that hides every row is no use: on a short viewport (a phone on its
-  /// side at large text) the deeper headers scroll with their rows.
+  // Whether [header] pins below the chain stacked to [stackedTop]: the
+  // viewport still fits the item after it (a row of its section, say)
+  // below it. A chain taller than that gives way, as a pinned header
+  // that hides every row is no use: on a short viewport (a phone on its
+  // side at large text) the deeper headers scroll with their rows.
   bool _pinFits(int header, double stackedTop) {
     final next = header + 1;
     final room = next < itemCount ? items.extentAt(next) : 0.0;
@@ -285,11 +294,11 @@ mixin MzPinChains on RenderMzSliverBase {
   @visibleForTesting
   int debugChainHeadersVisited = 0;
 
-  /// Natural main-axis offset where pinned [header] starts pushing off so its
-  /// trailing edge docks flush against it:
-  ///  * when the section has its own footer (pinned or loose), the footer's
-  ///    leading edge so header and footer dock cleanly without colliding;
-  ///  * otherwise the section's trailing edge (less trailing section spacing).
+  // Natural main-axis offset where pinned [header] starts pushing off so its
+  // trailing edge docks flush against it:
+  //  * when the section has its own footer (pinned or loose), the footer's
+  //    leading edge so header and footer dock cleanly without colliding;
+  //  * otherwise the section's trailing edge (less trailing section spacing).
   double _headerPushBoundaryY(int header, int secEnd, int nextBoundary) {
     if (isOwnFooter(header, secEnd - 1)) return items.offsetAt(secEnd - 1);
     final boundary = nextBoundary >= 0 && nextBoundary < secEnd
@@ -303,8 +312,8 @@ mixin MzPinChains on RenderMzSliverBase {
         : items.totalExtent - spaceBefore(itemCount);
   }
 
-  /// Holds the mounted child of [item], if any, at main-axis offset [at],
-  /// and adds [item] to its [chain].
+  // Holds the mounted child of [item], if any, at main-axis offset [at],
+  // and adds [item] to its [chain].
   void _pin(int item, double at, List<int> chain) {
     final pd = itemChildren[item]?.parentData as MzSliverParentData?;
     if (pd == null) return;

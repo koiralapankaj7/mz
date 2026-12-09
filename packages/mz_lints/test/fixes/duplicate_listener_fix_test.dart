@@ -13,7 +13,7 @@ void main() {
 @reflectiveTest
 class RemoveDuplicateListenerTest extends AnalysisRuleTest {
   @override
-  String get analysisRule => DuplicateListener.code.name;
+  String get analysisRule => DuplicateListener.code.lowerCaseName;
 
   @override
   void setUp() {
@@ -43,7 +43,7 @@ class MyClass {
 @reflectiveTest
 class AddRemoveBeforeAddTest extends AnalysisRuleTest {
   @override
-  String get analysisRule => DuplicateListener.code.name;
+  String get analysisRule => DuplicateListener.code.lowerCaseName;
 
   @override
   void setUp() {

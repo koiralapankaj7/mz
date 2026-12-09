@@ -1,4 +1,6 @@
-/// Shared Dart-only log models, formatting and output contracts.
+/// Shared Dart-only log models, formatting, and output contracts.
+///
+/// @docImport 'logger.dart';
 library;
 
 import 'dart:collection';
@@ -39,11 +41,10 @@ typedef LogErrorHandler = void Function(Object error, StackTrace? stackTrace);
 ///
 /// ## Usage
 ///
-/// {@tool snippet}
-/// Filter logs by minimum level:
+/// Filtering logs by minimum level:
 ///
 /// ```dart
-/// final logger = SimpleLogger(
+/// final logger = MZLogger(
 ///   minimumLevel: LogLevel.warning,
 /// );
 ///
@@ -52,9 +53,7 @@ typedef LogErrorHandler = void Function(Object error, StackTrace? stackTrace);
 /// logger.warning('Logged');       // At or above minimum
 /// logger.error('Logged');         // At or above minimum
 /// ```
-/// {@end-tool}
 ///
-/// {@tool snippet}
 /// Compare log levels:
 ///
 /// ```dart
@@ -67,45 +66,45 @@ typedef LogErrorHandler = void Function(Object error, StackTrace? stackTrace);
 ///   logToFile(entry);
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * `MZLogger.minimumLevel`, which filters based on severity
-/// * [LogEntry.level], which specifies the entry's severity
+/// * [MZLogger.minimumLevel], which filters entries based on severity.
+/// * [LogEntry.level], which specifies an entry's severity.
 /// {@endtemplate}
 enum LogLevel implements Comparable<LogLevel> {
-  /// Trace level logging (lowest severity).
+  /// Trace-level logging (lowest severity).
   ///
-  /// Use for fine-grained debug information like method entry/exit,
-  /// variable values, or detailed flow tracing.
+  /// Intended for fine-grained diagnostic details such as method entry/exit,
+  /// variable values, and detailed control-flow tracing.
   trace(0, color: '\x1B[90m'),
 
-  /// Debug level logging.
+  /// Debug-level logging.
   ///
-  /// Use for debug messages helpful during development and troubleshooting.
+  /// Intended for diagnostic messages helpful during development and
+  /// troubleshooting.
   debug(1, color: '\x1B[36m'),
 
-  /// Info level logging.
+  /// Info-level logging.
   ///
-  /// Use for informational messages about normal application operation.
+  /// Intended for informational messages describing normal application
+  /// operation.
   info(2, color: '\x1B[34m'),
 
-  /// Warning level logging.
+  /// Warning-level logging.
   ///
-  /// Use for warning messages about potential problems that don't prevent
-  /// operation.
+  /// Intended for potential issues that do not prevent continued operation.
   warning(3, color: '\x1B[33m'),
 
-  /// Error level logging.
+  /// Error-level logging.
   ///
-  /// Use for error messages about failures that were handled or recovered from.
+  /// Intended for failures that were handled or recovered from.
   error(4, color: '\x1B[31m'),
 
-  /// Fatal level logging (highest severity).
+  /// Fatal-level logging (highest severity).
   ///
-  /// Use for critical errors that require immediate attention or may cause
-  /// application termination.
+  /// Intended for critical errors requiring immediate attention or terminating
+  /// execution.
   fatal(5, color: '\x1B[35m');
 
   const LogLevel(this.severity, {required this.color});
@@ -121,24 +120,17 @@ enum LogLevel implements Comparable<LogLevel> {
   /// Used by `ConsoleOutput` to colorize log messages based on their severity.
   final String color;
 
-  /// Checks if this level is greater than or equal to [other].
-  ///
-  /// Returns `true` if this level's severity is at least as high as [other].
+  /// Returns whether this level's severity is greater than or equal to
+  /// [other].
   bool operator >=(LogLevel other) => severity >= other.severity;
 
-  /// Checks if this level is greater than [other].
-  ///
-  /// Returns `true` if this level's severity is strictly higher than [other].
+  /// Returns whether this level's severity is strictly greater than [other].
   bool operator >(LogLevel other) => severity > other.severity;
 
-  /// Checks if this level is less than or equal to [other].
-  ///
-  /// Returns `true` if this level's severity is at most as high as [other].
+  /// Returns whether this level's severity is less than or equal to [other].
   bool operator <=(LogLevel other) => severity <= other.severity;
 
-  /// Checks if this level is less than [other].
-  ///
-  /// Returns `true` if this level's severity is strictly lower than [other].
+  /// Returns whether this level's severity is strictly less than [other].
   bool operator <(LogLevel other) => severity < other.severity;
 
   @override
@@ -158,8 +150,7 @@ enum LogLevel implements Comparable<LogLevel> {
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
-/// Create log entries with different severity levels:
+/// Creating log entries with different severity levels:
 ///
 /// ```dart
 /// final entry = LogEntry(
@@ -175,11 +166,9 @@ enum LogLevel implements Comparable<LogLevel> {
 ///
 /// logger.logEntry(entry);
 /// ```
-/// {@end-tool}
 ///
 /// ## Timing Logs
 ///
-/// {@tool snippet}
 /// Log operation duration:
 ///
 /// ```dart
@@ -195,11 +184,9 @@ enum LogLevel implements Comparable<LogLevel> {
 ///   duration: stopwatch.elapsed,
 /// ));
 /// ```
-/// {@end-tool}
 ///
 /// ## Structured Metadata
 ///
-/// {@tool snippet}
 /// Include structured data with logs:
 ///
 /// ```dart
@@ -216,36 +203,23 @@ enum LogLevel implements Comparable<LogLevel> {
 ///   },
 /// ));
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [LogLevel], which defines severity levels
-/// * [LogGroup], which organizes related entries
-/// * `SimpleLogger.logEntry`, which outputs log entries
+/// * [LogLevel], which defines severity levels.
+/// * [LogGroup], which organizes related entries.
+/// * [MZLogger.logEntry], which outputs log entries.
 /// {@endtemplate}
 @immutable
 class LogEntry {
-  /// Creates a new log entry with the specified properties.
+  /// Creates a [LogEntry] with the given [name], [level], [timestamp], and
+  /// optional diagnostic fields.
   ///
-  /// {@macro mz_core.LogEntry}
-  ///
-  /// The [name] parameter categorizes the log (e.g., 'Database', 'Auth').
-  ///
-  /// The [level] parameter specifies the severity.
-  ///
-  /// The [timestamp] parameter records when the event occurred. Typically set
-  /// to `DateTime.now()`.
-  ///
-  /// The [message] parameter provides a human-readable description.
-  ///
-  /// The [metadata] parameter contains structured data as key-value pairs.
-  ///
-  /// The [duration] parameter tracks how long an operation took.
-  ///
-  /// The [id] parameter uniquely identifies this log event.
-  ///
-  /// The [color] parameter overrides the default color for this entry.
+  /// The [name] parameter categorizes the log (for example, `'Database'` or
+  /// `'Auth'`). [level] specifies the severity, and [timestamp] records when
+  /// the event occurred. Optional fields provide [id] correlation, a
+  /// human-readable [message], a console [color] override, an elapsed
+  /// [duration], and structured [metadata].
   const LogEntry({
     required this.name,
     required this.level,
@@ -265,7 +239,7 @@ class LogEntry {
 
   /// Severity level of the log entry.
   ///
-  /// Determines if the entry is output based on `SimpleLogger.minimumLevel`.
+  /// Determines whether the entry is output based on [MZLogger.minimumLevel].
   final LogLevel level;
 
   /// When the log entry was created.
@@ -280,13 +254,11 @@ class LogEntry {
 
   /// Optional human-readable log message.
   ///
-  /// Provides context about what happened. Can be null if metadata is
+  /// Provides context about what happened. Can be `null` if metadata is
   /// sufficient.
   final String? message;
 
-  /// Optional duration for timing logs.
-  ///
-  /// Use to track how long an operation took. Typically populated using a
+  /// An optional elapsed duration for timing logs, typically measured with a
   /// [Stopwatch].
   final Duration? duration;
 
@@ -366,20 +338,19 @@ bool _deepEquals(Object? a, Object? b) {
 ///
 /// [LogGroup] organizes related [LogEntry] objects together for batch output.
 /// All entries added to a group are buffered and output together when the
-/// group is completed via `SimpleLogger.completeGroup`.
+/// group is completed via [MZLogger.completeGroup].
 ///
 /// ## When to Use Groups
 ///
-/// Use log groups when you want to:
-/// * Organize related operations together
-/// * Batch output for better readability
-/// * Track multi-step processes as a unit
-/// * Associate metadata with a collection of logs
+/// Log groups are suited for:
+/// * Organizing related operations together.
+/// * Batching output for readability.
+/// * Tracking multi-step processes as a unit.
+/// * Associating metadata with a collection of logs.
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
-/// Create and use a log group:
+/// Creating and completing a log group:
 ///
 /// ```dart
 /// logger.startGroup(const LogGroup(
@@ -395,12 +366,10 @@ bool _deepEquals(Object? a, Object? b) {
 /// logger.completeGroup('user-signup');
 /// // All three entries output together
 /// ```
-/// {@end-tool}
 ///
 /// ## Automatic Completion with group()
 ///
-/// {@tool snippet}
-/// Use the convenience method for automatic lifecycle:
+/// Using [MZLogger.group] for automatic group lifecycle management:
 ///
 /// ```dart
 /// final result = await logger.group(
@@ -417,27 +386,20 @@ bool _deepEquals(Object? a, Object? b) {
 /// );
 /// // Group automatically completed even if exception thrown
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * `SimpleLogger.startGroup`, which creates a new group
-/// * `SimpleLogger.completeGroup`, which finalizes a group
-/// * `SimpleLogger.group`, which provides automatic lifecycle management
+/// * [MZLogger.startGroup], which creates a new group.
+/// * [MZLogger.completeGroup], which finalizes a group.
+/// * [MZLogger.group], which provides automatic lifecycle management.
 /// {@endtemplate}
 @immutable
 class LogGroup {
-  /// Creates a new log group with the specified properties.
+  /// Creates a [LogGroup] with the given unique [id], [title], and
+  /// [description].
   ///
-  /// {@macro mz_core.LogGroup}
-  ///
-  /// The [id] parameter uniquely identifies this group. Must be unique within
-  /// the logger instance.
-  ///
-  /// The [title] parameter provides a human-readable name for the group.
-  ///
-  /// The [description] parameter adds optional context about the group's
-  /// purpose.
+  /// The [id] parameter must be unique within an [MZLogger] instance while the
+  /// group is active.
   const LogGroup({
     required this.id,
     required this.title,
@@ -447,9 +409,9 @@ class LogGroup {
   /// Unique identifier for the log group.
   ///
   /// Used to associate log entries with this group via
-  /// `SimpleLogger.logEntry`'s `groupId` parameter.
+  /// [MZLogger.logEntry]'s `groupId` parameter.
   ///
-  /// Must be unique within a `SimpleLogger` instance at any given time.
+  /// Must be unique within an [MZLogger] instance at any given time.
   final String id;
 
   /// Human-readable title for the log group.
@@ -497,7 +459,7 @@ enum LogSanitizationIssue {
   /// A map key is not a string.
   nonStringKey,
 
-  /// A numeric value is NaN or infinite.
+  /// A numeric value is `NaN` or infinite.
   nonFiniteNumber,
 }
 
@@ -581,35 +543,45 @@ class LogSanitizer {
     'private',
   ];
 
-  /// Maximum value depth; the root map has depth zero. Must be nonnegative.
+  /// Maximum value depth; the root map has depth zero.
+  ///
+  /// Defaults to `64`. Must be nonnegative.
   final int maxDepth;
 
   /// Maximum visited values, including containers and fully masked values.
   ///
-  /// Must be positive. Fully masked subtrees count as one value and are not
-  /// traversed. Shared subtrees are copied and counted for each occurrence.
+  /// Defaults to `10000`. Must be positive. Fully masked subtrees count as one
+  /// value and are not traversed. Shared subtrees are copied and counted for
+  /// each occurrence.
   final int maxNodes;
 
-  /// Maximum input string length in UTF-16 code units. Must be nonnegative.
+  /// Maximum input string length in UTF-16 code units.
+  ///
+  /// Defaults to `65536`. Must be nonnegative.
   final int maxStringCodeUnits;
 
   /// Maximum sum of input string code units per public sanitization call.
   ///
-  /// Structured calls count map keys and visited string values, including
-  /// masked strings and repeated occurrences. Entry/group helpers count their
-  /// text fields and entry metadata together. Masked subtrees are not visited.
-  /// This bounds input text work, not UTF-8 bytes or final formatted output.
+  /// Defaults to `1048576`. Structured calls count map keys and visited string
+  /// values, including masked strings and repeated occurrences. Entry and
+  /// group helpers count their text fields and entry metadata together. Masked
+  /// subtrees are not visited. This bounds input text work, not UTF-8 bytes or
+  /// final formatted output.
   final int maxTotalCodeUnits;
 
   _SanitizationTextBudget _textBudget() =>
       _SanitizationTextBudget(maxStringCodeUnits, maxTotalCodeUnits);
 
   /// Case-insensitive substrings of field names considered sensitive.
+  ///
+  /// Defaults to common secret keys (`'password'`, `'token'`, `'apiKey'`,
+  /// `'secret'`, `'authorization'`, `'cookie'`, `'session'`, `'credential'`,
+  /// `'key'`, and `'private'`).
   final Set<String> sensitiveFields;
 
   /// Produces a sanitized log entry without modifying the caller's data.
   ///
-  /// Optional null fields remain absent. Structured metadata is copied
+  /// Optional `null` fields remain absent. Structured metadata is copied
   /// recursively. Level, timestamp, duration and formatting color remain
   /// unchanged.
   LogEntry sanitizeEntry(LogEntry entry) {
@@ -851,8 +823,8 @@ abstract class LogOutput {
 
 /// Symbols used for drawing formatted log frames.
 ///
-/// The logger creates beautiful box-style output using Unicode or ASCII
-/// characters. You can use preset styles or customize individual symbols.
+/// Produces box-style output using Unicode or ASCII characters, with preset
+/// styles ([ascii], [minimal]) and per-symbol customization via [copyWith].
 ///
 /// Example:
 /// ```dart
@@ -897,8 +869,8 @@ class LogFormatterSymbols {
 
   /// ASCII-only symbols for maximum compatibility.
   ///
-  /// Use this preset when Unicode box-drawing characters are not supported
-  /// or when you need simple ASCII output.
+  /// Suitable when Unicode box-drawing characters are unsupported or when
+  /// plain ASCII output is preferred.
   static const ascii = LogFormatterSymbols(
     vertical: '|',
     horizontal: '-',
@@ -981,7 +953,7 @@ class LogFormatterSymbols {
   /// State transition end character.
   final String stateEnd;
 
-  /// Create a copy with some symbols replaced.
+  /// Returns a copy of this symbol set with the specified symbols replaced.
   ///
   /// Useful for customizing preset styles.
   ///
@@ -1069,12 +1041,14 @@ class LogFormatterSymbols {
   );
 }
 
-/// Formats log entries and groups with visual frames and colors.
+/// Formats log entries and groups with visual frames and optional ANSI colors.
 ///
-/// The formatter automatically adapts to your terminal:
-/// - Detects terminal width (can be overridden)
-/// - Detects color support (respects NO_COLOR env var)
-/// - Wraps text at word boundaries for readability
+/// Automatically adapts to the output terminal:
+///
+/// * Detects terminal width (overridable via `frameLength`).
+/// * Detects ANSI color support (respecting the `NO_COLOR` environment
+///   variable).
+/// * Wraps text at word boundaries for readability.
 ///
 /// Example:
 /// ```dart
@@ -1097,13 +1071,13 @@ class LogFormatterSymbols {
 class LogFormatter {
   /// Creates a log formatter with optional customization.
   ///
-  /// - [frameLength]: Width of the log frame. If null, auto-detects
+  /// - [frameLength]: Width of the log frame. If `null`, auto-detects
   ///   terminal width.
   /// - [symbols]: Symbol set to use. Defaults to Unicode box-drawing
   ///   characters.
   /// - [autoDetectWidth]: Whether to auto-detect terminal width.
-  ///   Defaults to true.
-  /// - [enableColors]: Whether to use colors. If null, auto-detects
+  ///   Defaults to `true`.
+  /// - [enableColors]: Whether to use colors. If `null`, auto-detects
   ///   support.
   LogFormatter({
     int? frameLength,

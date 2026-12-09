@@ -20,7 +20,7 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableIconRole;
 // material/mz_material_panels.dart and mz_material_table_slots.dart (the
 // column chooser).
 
-/// Width of the Material side sheet.
+// Width of the Material side sheet.
 const _kSideSheetWidth = 320.0;
 
 /// Shows the Material side sheet of [details]
@@ -87,9 +87,10 @@ Future<void> mzShowMaterialSideSheet(
 }
 
 /// The Material column chooser of [details]
-/// (`MzMaterialTableSlots.columnChooser`): a dialog with a checkbox per
-/// column and Done. A column without [MzColumnAction.hide] can be shown,
-/// never hidden.
+/// (`MzMaterialTableSlots.columnChooser`): a dialog with a checkbox per column
+/// and Done.
+///
+/// A column without [MzColumnAction.hide] can be shown, never hidden.
 @internal
 Widget mzMaterialColumnChooser(
   BuildContext context,
@@ -139,15 +140,15 @@ Widget mzMaterialColumnChooser(
 /// toggle and a drag handle per column, each where its callback is set.
 @internal
 class MzMaterialColumnPanel extends StatelessWidget {
-  /// The panel of [details].
+  /// Creates an [MzMaterialColumnPanel] representing the panel of [details].
   const MzMaterialColumnPanel({required this.details, super.key});
 
   /// The columns and callbacks the panel shows.
   final MzColumnPanelDetails details;
 
-  /// A pin menu entry's label; the checked entry takes the focus as the
-  /// menu opens (its ink well's actions are above it), so the keys work
-  /// at once.
+  // A pin menu entry's label; the checked entry takes the focus as the
+  // menu opens (its ink well's actions are above it), so the keys work
+  // at once.
   static Widget _checkedLabel(String label, {required bool checked}) =>
       Focus(autofocus: checked, skipTraversal: true, child: Text(label));
 
@@ -302,9 +303,9 @@ class MzMaterialColumnPanel extends StatelessWidget {
   }
 }
 
-/// A popup menu entry whose Up and Down arrows move the focus between
-/// entries: the web's default shortcuts map the arrows to scrolling,
-/// which leaves a popup menu without arrow keys there.
+// A popup menu entry whose Up and Down arrows move the focus between
+// entries: the web's default shortcuts map the arrows to scrolling,
+// which leaves a popup menu without arrow keys there.
 class _MzMenuArrows<T> extends PopupMenuEntry<T> {
   const _MzMenuArrows(this.entry);
 

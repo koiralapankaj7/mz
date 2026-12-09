@@ -1,3 +1,7 @@
+/// @docImport 'package:flutter/semantics.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -6,19 +10,46 @@ import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableIconRole, MzTableTokens;
 
-/// Page navigation for a paged table: the page size choice, the rows shown
-/// and first / previous / next / last buttons.
+/// Material pagination bar displaying a page-size selector, current row range,
+/// and first/previous/next/last navigation controls.
 ///
-/// It only reports choices ([onPageChanged], [onPageSizeChanged]); the
-/// page's rows come from the caller's data source. Place it under the
-/// table.
+/// This widget is stateless with respect to row data: it reports user choices
+/// via [onPageChanged] and [onPageSizeChanged], while the caller supplies the
+/// slice of rows shown in the accompanying [MzTable]. Requires a [Material]
+/// ancestor.
 ///
-/// A button the keyboard pressed to the first or last page, which turns
-/// it off, hands the focus to the button that pages back; the range it
-/// shows is a live region, read out as it changes.
+/// For accessibility, the displayed row range is marked as a live region
+/// ([SemanticsProperties.liveRegion]) so screen readers announce page changes.
+/// When a keyboard-focused navigation button reaches the first or last page
+/// and becomes disabled, focus moves automatically to the adjacent button that
+/// navigates in the opposite direction.
+///
+/// ```dart
+/// MzTablePager(
+///   page: currentPage,
+///   pageSize: pageSize,
+///   totalRows: allOrders.length,
+///   pageSizes: const [25, 50, 100],
+///   onPageChanged: (nextPage) => setState(() => currentPage = nextPage),
+///   onPageSizeChanged: (nextSize) => setState(() {
+///     pageSize = nextSize;
+///     currentPage = 0;
+///   }),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableLocalizations], which supplies the pager labels, button
+///    tooltips, and range formatting.
+///  * [MzTableTokens], which supplies the pager's typography, colors, spacing,
+///    and navigation icons.
 class MzTablePager extends StatefulWidget {
-  /// Creates a pager on page [page] (0-based) of [totalRows] rows,
-  /// [pageSize] per page.
+  /// Creates an [MzTablePager] for zero-based [page] of [totalRows] rows with
+  /// [pageSize] rows per page.
+  ///
+  /// Asserts that [pageSize] is positive, [page] and [totalRows] are
+  /// non-negative, and either `page == 0` or `page * pageSize < totalRows`.
   const MzTablePager({
     required this.page,
     required this.pageSize,
@@ -36,26 +67,38 @@ class MzTablePager extends StatefulWidget {
          'by $pageSize',
        );
 
-  /// The current page, from 0, below [pageCount]: an app whose rows
-  /// shrink (a filter) moves its page back itself, as it shows the rows.
+  /// The zero-based index of the currently displayed page.
+  ///
+  /// Must be non-negative and strictly less than [pageCount] (or `0` when
+  /// [totalRows] is `0`). Callers are responsible for clamping [page] when
+  /// [totalRows] shrinks (for example, after applying a filter).
   final int page;
 
-  /// Rows per page.
+  /// The number of rows displayed per page; must be strictly positive.
   final int pageSize;
 
-  /// Rows in all pages.
+  /// The total number of rows across all pages; must be non-negative.
   final int totalRows;
 
-  /// Called with the page to show.
+  /// Callback that is called with the zero-based target page index when a
+  /// navigation button is activated.
   final ValueChanged<int> onPageChanged;
 
-  /// Page sizes to choose from; no choice when empty.
+  /// The selectable page-size options displayed in the rows-per-page dropdown.
+  ///
+  /// Duplicate and non-positive values are ignored. The dropdown is shown only
+  /// when [onPageSizeChanged] is non-null and at least one positive size is
+  /// provided. Defaults to an empty list.
   final List<int> pageSizes;
 
-  /// Called with the chosen page size.
+  /// Callback that is called with the newly selected page size from
+  /// [pageSizes].
+  ///
+  /// Defaults to `null`, which hides the page-size dropdown.
   final ValueChanged<int>? onPageSizeChanged;
 
-  /// Number of pages (at least 1).
+  /// The total number of pages required to display [totalRows] at [pageSize]
+  /// rows per page (always at least `1`).
   int get pageCount =>
       pageSize <= 0 ? 1 : math.max(1, (totalRows + pageSize - 1) ~/ pageSize);
 
@@ -76,7 +119,7 @@ class MzTablePager extends StatefulWidget {
 }
 
 class _MzTablePagerState extends State<MzTablePager> {
-  /// The first, previous, next and last page buttons' nodes.
+  // Focus nodes for the first, previous, next, and last page buttons.
   final List<FocusNode> _nodes = [for (var i = 0; i < 4; i++) FocusNode()];
   ({int from, int to, int target})? _pendingFocus;
 

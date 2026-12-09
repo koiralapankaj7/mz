@@ -1,13 +1,30 @@
-/// Material looks for `package:mz_table/mz_table.dart`.
+/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:mz_table/material.dart';
+/// @docImport 'package:mz_table/mz_table.dart';
 ///
-/// The table's core never imports Material or Cupertino, only Flutter's
-/// widgets layer: its column menu, tooltips, swipe strip, filter boxes and
-/// date editor have plain defaults that work in any app.
-/// `MzMaterialTableTheme` gives them Material's looks (the `MzTableSlots`
-/// of `MzMaterialTableSlots`) and reads a table theme kept in
-/// `ThemeData.extensions` as an `MzTableThemeExtension`. Material widgets
-/// of its own: the platform context menu of a row
-/// (`MzTableMaterialContextMenu`) and a pager (`MzTablePager`).
+/// Material Design theming, UI slots, and companion widgets for
+/// `package:mz_table/mz_table.dart`, built on `package:material_ui/material_ui.dart`.
+///
+/// The core library (`package:mz_table/mz_table.dart`) depends only on
+/// Flutter's widgets layer, providing plain default widgets for column menus,
+/// tooltips, swipe strips, filter inputs, and date editors. This library
+/// targets `package:material_ui/material_ui.dart`: it supplies Material UI
+/// implementations via [MzMaterialTableSlots], integrates [MzTableThemeData]
+/// into `material_ui`'s [ThemeData.extensions] via [MzTableThemeExtension] and
+/// [MzMaterialTableTheme] (distinct from `package:flutter/material.dart`'s
+/// `ThemeData`), and exports Material companion widgets including
+/// [MzTableMaterialContextMenu] and [MzTablePager].
+///
+/// ```dart
+/// MzMaterialTableTheme(
+///   child: MzTable.builder(
+///     rowCount: 10,
+///     columns: [
+///       MzColumn(id: 'name', title: 'Name', text: (row) => 'Row $row'),
+///     ],
+///   ),
+/// )
+/// ```
 library;
 
 export 'src/material/mz_material_table_slots.dart'

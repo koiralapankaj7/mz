@@ -24,24 +24,26 @@ const Duration kMzFilterTypingDelay = Duration(milliseconds: 250);
 /// The text typed in one column's filter box: the box's
 /// [TextEditingController], held by the table's controller
 /// ([MzTableController.filterDraft]) so it outlives the box, as an app's
-/// controller outlives the `TextField` given it. The app's filter values
-/// stay the app's (`MzTableFiltering.inputs`): the draft keeps which of
-/// them it last showed, and whether the user [typed] keys no box has
-/// reported yet.
+/// controller outlives the `TextField` given it.
+///
+/// The app's filter values stay the app's (`MzTableFiltering.inputs`): the
+/// draft keeps which of them it last showed, and whether the user [typed] keys
+/// no box has reported yet.
 @internal
 class MzFilterDraft extends TextEditingController {
-  /// An empty draft.
+  /// Creates an [MzFilterDraft]: an empty draft.
   MzFilterDraft();
 
-  /// Whether the user typed keys a box has not reported yet: set by a
-  /// box's input (`EditableText.onChanged`, which text set from code does
-  /// not call), cleared as a box reports them. Screen state, as the text
-  /// typed in an editor is.
+  /// Whether the user typed keys a box has not reported yet: set by a box's
+  /// input (`EditableText.onChanged`, which text set from code does not call),
+  /// cleared as a box reports them.
+  ///
+  /// Screen state, as the text typed in an editor is.
   bool typed = false;
 
-  /// The wait after the last key, as `Tooltip` waits on its timer: the
-  /// typing's, so a box built again while it runs (a new table over the
-  /// controller) reports the keys as it ends.
+  // The wait after the last key, as `Tooltip` waits on its timer: the
+  // typing's, so a box built again while it runs (a new table over the
+  // controller) reports the keys as it ends.
   Timer? _wait;
 
   /// Reports the typed keys: the box that shows the draft now, null while
@@ -119,7 +121,8 @@ Widget? mzPlainFilterField(MzColumnFilterField field, MzTableController c) =>
 /// draft of its own (the "Filter…" dialog's box).
 @internal
 class MzTypedFilterBox extends StatefulWidget {
-  /// The box of [field] over [controller]'s draft.
+  /// Creates an [MzTypedFilterBox] representing the box of [field] over
+  /// [controller]'s draft.
   const MzTypedFilterBox({
     required this.field,
     super.key,
@@ -143,7 +146,7 @@ class MzTypedFilterBox extends StatefulWidget {
   /// Whether the box takes the focus as it mounts.
   final bool autofocus;
 
-  /// Called on Enter, after the box reported its text.
+  /// Callback called on Enter, after the box reported its text.
   final VoidCallback? onSubmitted;
 
   @override
@@ -151,7 +154,7 @@ class MzTypedFilterBox extends StatefulWidget {
 }
 
 class _MzTypedFilterBoxState extends State<MzTypedFilterBox> {
-  /// The box's text field's focus node, as `TextField` makes its own.
+  // The box's text field's focus node, as `TextField` makes its own.
   late _MzFilterBoxNode _node;
   final _editableKey = GlobalKey<EditableTextState>();
 
@@ -358,8 +361,8 @@ class _MzTypedFilterBoxState extends State<MzTypedFilterBox> {
   }
 }
 
-/// A filter box's focus node, which knows the draft its box edits: a box
-/// that mounts over the same draft takes the focus from it.
+// A filter box's focus node, which knows the draft its box edits: a box
+// that mounts over the same draft takes the focus from it.
 class _MzFilterBoxNode extends FocusNode {
   _MzFilterBoxNode(this.draft) : super(debugLabel: 'MzTable filter box');
 

@@ -1,4 +1,6 @@
-/// @docImport 'package:mz_table/src/theme/mz_table_style.dart';
+/// @docImport 'package:mz_table/src/navigation/mz_table_navigation.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
 
 import 'package:flutter/foundation.dart';
@@ -8,26 +10,51 @@ import 'package:mz_table/src/rows/mz_row_decoration.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
-/// The look of the data row at [index] ([MzTableStyle.row]),
-/// like `TableView`'s `rowBuilder`; null keeps the theme's.
+/// Signature for a builder that returns the [MzRowStyle] for the data row at
+/// [index].
+///
+/// Returning `null` leaves the row with the table theme's defaults.
+///
+/// See also:
+///
+///  * [MzTableStyle.row], which accepts this builder.
 typedef MzRowStyleBuilder = MzRowStyle? Function(int index);
 
-/// How one data row looks and reacts ([MzTableStyle.row]), over the
-/// theme's row looks ([MzTableThemeData.rowDecoration],
-/// [MzTableThemeData.rowTextStyle]), as Flutter's `DataRow.color` is over
-/// `DataTable.dataRowColor`.
+/// Per-row visual overrides and interaction state for a single data row in an
+/// [MzTable] or [MzSliverTable].
 ///
-/// The state looks are [WidgetStateProperty]s, resolved with the row's
-/// states: [WidgetState.selected], [WidgetState.focused] (the keyboard row
-/// focus, `MzTableNavigation.rows`), [WidgetState.disabled] ([enabled]
-/// false), [MzTableState.highlighted] ([highlighted]),
-/// [MzTableState.editing] (a row edit is open in it), and, painted by the
-/// row's render object without a rebuild, [WidgetState.hovered] and
-/// [WidgetState.pressed]. Every null field keeps what the table would
-/// paint without it.
+/// Applied on top of the theme's row defaults ([MzTableThemeData.rowDecoration]
+/// and [MzTableThemeData.rowTextStyle]) through [MzTableStyle.row].
+///
+/// State-dependent properties use [WidgetStateProperty], resolved against the
+/// row's active states: [WidgetState.selected], [WidgetState.focused] (in
+/// [MzTableNavigation.rows] mode), [WidgetState.disabled] (when [enabled] is
+/// `false`), [MzTableState.highlighted] (when [highlighted] is `true`),
+/// [MzTableState.editing] (when a row edit is open), and—painted directly by
+/// the row render object without rebuilding—[WidgetState.hovered] and
+/// [WidgetState.pressed]. Any `null` property falls back to the table's theme.
+///
+/// ```dart
+/// MzTableStyle(
+///   row: (index) => MzRowStyle(
+///     enabled: !orders[index].isLocked,
+///     highlighted: orders[index].isUrgent,
+///     decoration: WidgetStateProperty.all(
+///       const MzRowDecoration(color: Color(0x0D000000)),
+///     ),
+///   ),
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzRowDecoration], which defines the fill, gradient, border, and scope
+///    painted behind a row.
+///  * [MzTableStyle.row], which attaches an [MzRowStyleBuilder] to a table.
 @immutable
 class MzRowStyle with Diagnosticable {
-  /// Creates a row style.
+  /// Creates an [MzRowStyle] with optional visual overrides, pointer
+  /// callbacks, and row state flags.
   const MzRowStyle({
     this.decoration,
     this.overlay,
@@ -40,47 +67,59 @@ class MzRowStyle with Diagnosticable {
     this.highlighted = false,
   });
 
-  /// The row's base decoration, resolved with all of its states, in place
-  /// of the stripe ([MzTableThemeData.stripeDecoration]) and the row
-  /// theme's; while the mouse is over the row it is resolved again with
-  /// [WidgetState.hovered] (a row whose own background changes with hover).
-  /// The table's row lines are added unless it has its own border.
+  /// The base decoration resolved with all of the row's current states.
+  ///
+  /// Replaces [MzTableThemeData.stripeDecoration] and the row theme's base
+  /// decoration. While the mouse hovers the row, this property is resolved
+  /// again with [WidgetState.hovered] included. The table's horizontal row
+  /// lines are still drawn unless the resolved decoration supplies its own
+  /// [MzRowDecoration.border].
   final WidgetStateProperty<MzRowDecoration?>? decoration;
 
-  /// The layers painted over [decoration], each of the row's states
-  /// resolved on its own, in place of the theme's
-  /// [MzTableThemeData.rowDecoration] (as Flutter's
-  /// `ButtonStyle.overlayColor`): [WidgetState.hovered] while the mouse is
-  /// over the row, [WidgetState.pressed] while it is pressed. A state this
-  /// resolves to null keeps the theme's; `MzRowDecoration()` paints none.
+  /// State overlay layers painted on top of [decoration].
+  ///
+  /// Each active state (such as [WidgetState.hovered] or
+  /// [WidgetState.pressed]) is resolved independently, overriding
+  /// [MzTableThemeData.rowDecoration] for that state. Resolving to `null`
+  /// falls back to the theme's layer; returning an empty
+  /// `const MzRowDecoration()` suppresses the layer.
   final WidgetStateProperty<MzRowDecoration?>? overlay;
 
-  /// Merged over the row's text style (painted and mounted cells), after
-  /// [MzTableThemeData.rowTextStyle]; resolved with all of the row's states.
+  /// The text style merged over the row's painted and widget cells after
+  /// [MzTableThemeData.rowTextStyle].
+  ///
+  /// Resolved with all of the row's current states.
   final WidgetStateProperty<TextStyle?>? textStyle;
 
-  /// The mouse cursor over the row.
+  /// The mouse cursor displayed when the pointer hovers over the row.
+  ///
+  /// When `null`, the table's default cursor applies.
   final MouseCursor? cursor;
 
-  /// Space around the row inside its extent, outside its decoration.
+  /// Additional space inset around the row inside its vertical extent and
+  /// outside its [decoration].
   final EdgeInsetsGeometry? padding;
 
-  /// Called when a mouse enters the row.
+  /// Callback called when a mouse pointer enters the row.
   final PointerEnterEventListener? onEnter;
 
-  /// Called when a mouse leaves the row.
+  /// Callback called when a mouse pointer exits the row.
   final PointerExitEventListener? onExit;
 
-  /// Whether the row takes part in the table's features: a disabled row
-  /// shows its [WidgetState.disabled] look and is never selected, edited or
+  /// Whether the row participates in table interactions.
+  ///
+  /// Defaults to `true`. When `false`, the row receives the
+  /// [WidgetState.disabled] state and cannot be selected, edited, dragged, or
   /// activated.
   final bool enabled;
 
-  /// Whether the row shows as highlighted (the app's or its view's
-  /// highlighted row): its [MzTableState.highlighted] look.
+  /// Whether the row displays the [MzTableState.highlighted] visual state.
+  ///
+  /// Defaults to `false`.
   final bool highlighted;
 
-  /// A copy with the given fields replaced.
+  /// Creates a copy of this style with the given fields replaced by the
+  /// non-null parameter values.
   MzRowStyle copyWith({
     WidgetStateProperty<MzRowDecoration?>? decoration,
     WidgetStateProperty<MzRowDecoration?>? overlay,

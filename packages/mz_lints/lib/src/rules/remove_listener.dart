@@ -1,3 +1,7 @@
+/// @docImport 'package:mz_lints/src/fixes/remove_listener_fix.dart';
+/// @docImport 'package:mz_lints/src/rules/duplicate_listener.dart';
+library;
+
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
@@ -8,17 +12,19 @@ import 'package:analyzer/error/error.dart';
 
 import 'package:mz_lints/src/utils/ignore_info.dart';
 
-/// Extracts the target name from an expression for listener matching.
+/// Extracts a normalized dotted target name from [target] for listener
+/// matching.
 ///
-/// Returns the string representation of the target expression, handling:
-/// - [SimpleIdentifier]: `_controller` → `"_controller"`
-/// - [PrefixedIdentifier]: `widget.controller` → `"widget.controller"`
-/// - [PropertyAccess]: `a.b.c` → `"a.b.c"`
+/// Converts supported receiver expressions to strings:
 ///
-/// Returns `null` if the target cannot be converted to a string.
+/// * [SimpleIdentifier]: `_controller` -> `'_controller'`.
+/// * [PrefixedIdentifier]: `widget.controller` -> `'widget.controller'`.
+/// * [PropertyAccess]: `a.b.c` -> `'a.b.c'`, or `target.propertyName.name`
+///   when the receiver expression cannot be represented as a dotted path.
 ///
-/// This is used internally by [RemoveListener] to match `addListener` calls
-/// with their corresponding `removeListener` calls.
+/// Returns `null` if [target] is `null` or is not one of the supported
+/// expression types above. Used by [RemoveListener] and [DuplicateListener]
+/// to match `addListener` calls with corresponding `removeListener` calls.
 String? getTargetName(Expression? target) {
   if (target == null) return null;
   if (target is SimpleIdentifier) return target.name;
@@ -35,12 +41,13 @@ String? getTargetName(Expression? target) {
   return null;
 }
 
-/// A lint rule that ensures listeners added to Listenables are properly removed.
+/// A lint rule that verifies listeners added to `Listenable` objects in
+/// `State` classes are removed in `dispose()`.
 ///
-/// This rule detects `addListener` and `addStatusListener` calls on any
-/// `Listenable` implementation (ChangeNotifier, Animation, ValueNotifier, etc.)
-/// and verifies they have matching `removeListener`/`removeStatusListener`
-/// calls in the dispose method.
+/// Detects `addListener` and `addStatusListener` calls made during
+/// `initState`, `didChangeDependencies`, or `didUpdateWidget` (including
+/// transitively through helper methods) and verifies a matching
+/// `removeListener` or `removeStatusListener` call exists in `dispose()`.
 ///
 /// **BAD:**
 /// ```dart
@@ -73,8 +80,14 @@ String? getTargetName(Expression? target) {
 ///   void _onChanged() {}
 /// }
 /// ```
+///
+/// See also:
+///
+/// * [AddRemoveListenerCall], which adds a matching removal in `dispose()`.
+/// * [UseAutoDisposeListener], which replaces manual registration with
+///   `addAutoDisposeListener`.
 class RemoveListener extends AnalysisRule {
-  /// The diagnostic code for this rule.
+  /// The diagnostic code reported by this rule.
   static const LintCode code = LintCode(
     'remove_listener',
     "Listener '{0}' is added but never removed.",
@@ -84,7 +97,7 @@ class RemoveListener extends AnalysisRule {
     severity: DiagnosticSeverity.WARNING,
   );
 
-  /// Creates a new instance of [RemoveListener].
+  /// Creates a [RemoveListener] analysis rule.
   RemoveListener()
     : super(
         name: 'remove_listener',
@@ -130,7 +143,10 @@ class _Visitor extends SimpleAstVisitor<void> {
       methodCallsByMethod,
     );
 
-    for (final member in node.members) {
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return;
+
+    for (final member in classBody.members) {
       if (member is MethodDeclaration) {
         final methodName = member.name.lexeme;
         methodBodies[methodName] = member;
@@ -197,7 +213,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     // Get ignore info only if we need to report (lazy evaluation)
     final unit = node.root as CompilationUnit;
     final ignoreInfo = IgnoreInfo.fromUnit(unit);
-    final ruleName = RemoveListener.code.name;
+    final ruleName = RemoveListener.code.lowerCaseName;
 
     // Check if this rule is ignored for the entire file
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;
@@ -210,7 +226,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
   }
 
-  /// Collects listeners from a method transitively through method calls.
+  // Collects listeners from a method transitively through method calls.
   void _collectListenersTransitively(
     String methodName,
     Map<String, List<_ListenerInfo>> listenersByMethod,
@@ -242,7 +258,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
   }
 
-  /// Checks if two target names match (accounting for widget.x vs x patterns).
+  // Checks if two target names match (accounting for widget.x vs x patterns).
   bool _targetMatches(String? added, String? removed) {
     // Both null means both are calling on self - matches
     if (added == null && removed == null) {
@@ -264,7 +280,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     return addedParts.last == removedParts.last;
   }
 
-  /// Returns true if this class extends `State<T>`.
+  // Returns true if this class extends State<T>.
   bool _isStateClass(ClassDeclaration node) {
     final extendsClause = node.extendsClause;
     if (extendsClause == null) return false;
@@ -274,7 +290,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     return element != null && _extendsState(element);
   }
 
-  /// Recursively checks if the element extends Flutter's State class.
+  // Recursively checks if the element extends Flutter's State class.
   bool _extendsState(Element element) {
     if (element is! InterfaceElement) return false;
 
@@ -300,7 +316,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 }
 
-/// Information about a listener call.
+// Information about a listener call.
 class _ListenerInfo {
   final String? targetName;
   final String callbackName;
@@ -313,7 +329,8 @@ class _ListenerInfo {
   });
 }
 
-/// Combined visitor to collect add/remove listeners and method calls in one pass.
+// Combined visitor to collect add/remove listeners and method calls in one
+// pass.
 class _CombinedListenerCollector extends RecursiveAstVisitor<void> {
   final Map<String, List<_ListenerInfo>> addListenersByMethod;
   final Map<String, List<_ListenerInfo>> removeListenersByMethod;

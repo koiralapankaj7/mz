@@ -19,7 +19,7 @@ import 'package:mz_slivers/src/widgets/sliver.dart';
 // ============================================================================
 
 /// Handles unmodified arrow keys for [MzSliverFocus.arrowKeyTraversal] from
-/// the sliver's existing `Focus.onKeyEvent`: invokes the enabled
+/// the sliver's existing `Focus.onKeyEvent`: triggers the enabled
 /// [DirectionalFocusIntent] action found from the focused node, skipping
 /// [EditableText] except Up/Down on single-line fields (`maxLines == 1`) and
 /// leaving unhandled keys to ancestors.
@@ -70,7 +70,7 @@ KeyEventResult mzArrowFocusKey(KeyEvent event) {
 // version that accounts for BOTH the leading and trailing active chains.
 // Nodes outside any MzSliver fall through to standard reveal.
 
-/// Tolerance for comparing item edges laid out at fractional offsets.
+// Tolerance for comparing item edges laid out at fractional offsets.
 const double _itemEpsilon = 0.5;
 
 /// Focus traversal for the items of one [MzSliver]: Tab follows item
@@ -95,7 +95,7 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
   /// Reads [MzSliverFocus.tabStop] of the list this policy sorts.
   final MzTabStopCallback? Function() tabStopOf;
 
-  /// What this policy's own focus requests did.
+  // What this policy's own focus requests did.
   final _PolicyMoves _moves;
 
   @override
@@ -115,14 +115,14 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
   @visibleForTesting
   int get debugItemLookups => _moves.debugItemLookups;
 
-  /// The item that holds [node], and its list: a walk up the render tree
-  /// from [node]'s render object ([RenderMzSliver.itemAncestor]), as
-  /// Flutter's directional policy reads each node's [FocusNode.rect].
-  ///
-  /// Null when [node] has no render object, or when its element left the
-  /// tree in this frame's build: an item an arrow key mounts at once
-  /// ([_focusItem]) can drop what its row showed, whose nodes stay in the
-  /// focus tree until the frame ends.
+  // The item that holds [node], and its list: a walk up the render tree
+  // from [node]'s render object ([RenderMzSliver.itemAncestor]), as
+  // Flutter's directional policy reads each node's [FocusNode.rect].
+  //
+  // Null when [node] has no render object, or when its element left the
+  // tree in this frame's build: an item an arrow key mounts at once
+  // ([_focusItem]) can drop what its row showed, whose nodes stay in the
+  // focus tree until the frame ends.
   (int, RenderMzSliver)? _itemOf(FocusNode node) {
     assert(++_moves.debugItemLookups > 0, 'a debug count');
     final context = node.context;
@@ -134,7 +134,7 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     return match == null ? null : (match.itemIndex, match.sliver);
   }
 
-  /// Traversal nodes in [scope] belonging to [item] of [sliver].
+  // Traversal nodes in [scope] belonging to [item] of [sliver].
   Iterable<FocusNode> _nodesOfItem(
     FocusScopeNode scope,
     FocusNode? from,
@@ -154,12 +154,12 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     }
   }
 
-  /// The traversal descendants of [scope] in the [FocusTraversalGroup] of
-  /// this policy's list that holds [from]: the nodes of the list's items
-  /// (and of anything else in the group), in the scope's order. An arrow
-  /// key looks among them for the items it moves to, not among every node
-  /// of the scope: a form around the list costs a key nothing. The whole
-  /// scope's when [from] is in no group of this policy.
+  // The traversal descendants of [scope] in the [FocusTraversalGroup] of
+  // this policy's list that holds [from]: the nodes of the list's items
+  // (and of anything else in the group), in the scope's order. An arrow
+  // key looks among them for the items it moves to, not among every node
+  // of the scope: a form around the list costs a key nothing. The whole
+  // scope's when [from] is in no group of this policy.
   Iterable<FocusNode> _listNodes(FocusScopeNode scope, FocusNode from) {
     // The group's node is the outermost node whose group policy is this
     // one ([FocusTraversalGroup.maybeOfNode] of a group's node is its own
@@ -176,15 +176,16 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     return group?.traversalDescendants ?? scope.traversalDescendants;
   }
 
-  /// Item-aware traversal: an arrow key moves the focus to the item its
-  /// list's geometry puts that way ([_itemInDirection]: for Up and Down
-  /// the nearest item laid out entirely below / above the current one,
-  /// preferring items that share its column), past items with no node that
-  /// takes the focus. Up and Down focus the item's node whose horizontal
-  /// center is closest to the focused node's ("stay in the same column");
-  /// Left and Right to a mounted item, and keys in a list not laid out
-  /// down the screen, fall through to the standard geometric in-direction
-  /// search, past the nodes of parked items.
+  /// Item-aware traversal: an arrow key moves the focus to the item its list's
+  /// geometry puts that way ([_itemInDirection]: for Up and Down the nearest
+  /// item laid out entirely below / above the current one, preferring items
+  /// that share its column), past items with no node that takes the focus.
+  ///
+  /// Up and Down focus the item's node whose horizontal center is closest to
+  /// the focused node's ("stay in the same column"); Left and Right to a
+  /// mounted item, and keys in a list not laid out down the screen, fall
+  /// through to the standard geometric in-direction search, past the nodes of
+  /// parked items.
   ///
   /// Arrow keys only reach here on platforms where `WidgetsApp` maps them
   /// to `DirectionalFocusIntent` (native). On web, opt in via
@@ -296,10 +297,10 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     );
   }
 
-  /// Focuses [node] for a key in [direction], scrolled into view on the
-  /// side the key moves to (for Left and Right only when [alongRows]), and
-  /// forgets the directional history: a key the other way must not go back
-  /// through a move it did not record.
+  // Focuses [node] for a key in [direction], scrolled into view on the
+  // side the key moves to (for Left and Right only when [alongRows]), and
+  // forgets the directional history: a key the other way must not go back
+  // through a move it did not record.
   void _moveFocus(
     FocusScopeNode scope,
     FocusNode node,
@@ -320,17 +321,17 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     );
   }
 
-  /// Runs the geometric directional search ([search]) of [scope], and
-  /// moves past the nodes of parked items.
-  ///
-  /// The search reads the scope's traversal descendants, parked items
-  /// included: their rows keep their nodes, where they were laid out, under
-  /// the rows laid out since. A parked node it finds is not focused
-  /// ([_PolicyMoves.requestFocus]) and the key would do nothing: the focus
-  /// moves instead to the nearest node that way that is not parked
-  /// ([_nearestUnparked]). Only for a key that met a parked node: no
-  /// per-row cost, and no node is changed (a key can run while the focus
-  /// manager notifies its nodes: a row running the keys held for it).
+  // Runs the geometric directional search ([search]) of [scope], and
+  // moves past the nodes of parked items.
+  //
+  // The search reads the scope's traversal descendants, parked items
+  // included: their rows keep their nodes, where they were laid out, under
+  // the rows laid out since. A parked node it finds is not focused
+  // ([_PolicyMoves.requestFocus]) and the key would do nothing: the focus
+  // moves instead to the nearest node that way that is not parked
+  // ([_nearestUnparked]). Only for a key that met a parked node: no
+  // per-row cost, and no node is changed (a key can run while the focus
+  // manager notifies its nodes: a row running the keys held for it).
   bool _pastParked(
     FocusScopeNode scope,
     FocusNode? focusedChild,
@@ -351,12 +352,12 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     return true;
   }
 
-  /// The node of [scope] an arrow key in [direction] moves to from [from]
-  /// when the directional search found a parked one, as that search picks
-  /// (simplified): among the nodes not parked whose center is past [from]
-  /// that way, one in [from]'s band (its row for Left and Right, its
-  /// column for Up and Down) first, then the nearest along the key, then
-  /// across it.
+  // The node of [scope] an arrow key in [direction] moves to from [from]
+  // when the directional search found a parked one, as that search picks
+  // (simplified): among the nodes not parked whose center is past [from]
+  // that way, one in [from]'s band (its row for Left and Right, its
+  // column for Up and Down) first, then the nearest along the key, then
+  // across it.
   static FocusNode? _nearestUnparked(
     FocusScopeNode scope,
     FocusNode from,
@@ -399,18 +400,18 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     return best;
   }
 
-  /// Whether [node]'s widget is laid out (a row mounted since the last
-  /// frame is not).
+  // Whether [node]'s widget is laid out (a row mounted since the last
+  // frame is not).
   static bool _laidOut(FocusNode node) {
     final box = node.context?.findRenderObject();
     return box is! RenderBox || box.hasSize;
   }
 
-  /// The item an arrow key moves to from item [from] of [sliver] in
-  /// [direction], by the items' geometry, mounted or not: along the main axis
-  /// the nearest item past it (preferring one sharing its cross-axis band),
-  /// across the main axis the nearest item of the same line. Handles vertical
-  /// and horizontal, forward and reversed [RenderMzSliver.paintAxisDirection].
+  // The item an arrow key moves to from item [from] of [sliver] in
+  // [direction], by the items' geometry, mounted or not: along the main axis
+  // the nearest item past it (preferring one sharing its cross-axis band),
+  // across the main axis the nearest item of the same line. Handles vertical
+  // and horizontal, forward and reversed [RenderMzSliver.paintAxisDirection].
   static int? _itemInDirection(
     RenderMzSliver sliver,
     int from,
@@ -489,9 +490,9 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     return best;
   }
 
-  /// Whether [node], in item [item] of [sliver], is not inside another
-  /// focusable node of that item: a row's own node, not a button in the
-  /// row.
+  // Whether [node], in item [item] of [sliver], is not inside another
+  // focusable node of that item: a row's own node, not a button in the
+  // row.
   bool _outermostInItem(FocusNode node, int item, RenderMzSliver sliver) {
     for (final ancestor in node.ancestors) {
       if (ancestor is FocusScopeNode) return true;
@@ -503,15 +504,15 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     return true;
   }
 
-  /// Moves the focus to a focusable node of item [item] of [sliver]: with
-  /// [outermost] (the key was pressed on a row's own node) the item's
-  /// outermost node, the row's own, otherwise its first node in traversal
-  /// order. Returns false when the item is mounted and has no focusable
-  /// node.
-  ///
-  /// An item that is not built, or waits for mount pacing, is revealed and
-  /// focused by the layout that follows ([_focusInLayout]): items build
-  /// only in layout. Returns true then: the key moves the focus.
+  // Moves the focus to a focusable node of item [item] of [sliver]: with
+  // [outermost] (the key was pressed on a row's own node) the item's
+  // outermost node, the row's own, otherwise its first node in traversal
+  // order. Returns false when the item is mounted and has no focusable
+  // node.
+  //
+  // An item that is not built, or waits for mount pacing, is revealed and
+  // focused by the layout that follows ([_focusInLayout]): items build
+  // only in layout. Returns true then: the key moves the focus.
   bool _focusItem(
     FocusScopeNode scope,
     RenderMzSliver sliver,
@@ -529,8 +530,8 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     return true;
   }
 
-  /// The node of the mounted item [item] of [sliver] that [_focusItem]
-  /// focuses, or null when it has none.
+  // The node of the mounted item [item] of [sliver] that [_focusItem]
+  // focuses, or null when it has none.
   FocusNode? _nodeIn(
     FocusScopeNode scope,
     RenderMzSliver sliver,
@@ -543,20 +544,20 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     return null;
   }
 
-  /// Reveals item [item] of [sliver], which is not mounted (or shows a
-  /// placeholder), and has the layout that places it mount it and focus
-  /// it ([RenderMzSliver.focusItemInLayout]), as a key would have focused
-  /// a mounted one ([_focusItem]). An item with no focusable node
-  /// passes the focus on in [direction], as [inDirection] does, over
-  /// the rows one layout can reach from the item it reveals: one more
-  /// viewport and its cache area, the rows a page down brings into the
-  /// area [RenderSliverList] builds. Past them the key stops, as a key in
-  /// a [ListView] stops past the rows it built; the next key goes on from
-  /// the rows this one showed.
-  ///
-  /// The focus lands in that layout, if it is still where it was
-  /// ([FocusScopeNode.focusedChild]); a key pressed before it moves on
-  /// from [item] ([_PolicyMoves.pendingFor]).
+  // Reveals item [item] of [sliver], which is not mounted (or shows a
+  // placeholder), and has the layout that places it mount it and focus
+  // it ([RenderMzSliver.focusItemInLayout]), as a key would have focused
+  // a mounted one ([_focusItem]). An item with no focusable node
+  // passes the focus on in [direction], as [inDirection] does, over
+  // the rows one layout can reach from the item it reveals: one more
+  // viewport and its cache area, the rows a page down brings into the
+  // area [RenderSliverList] builds. Past them the key stops, as a key in
+  // a [ListView] stops past the rows it built; the next key goes on from
+  // the rows this one showed.
+  //
+  // The focus lands in that layout, if it is still where it was
+  // ([FocusScopeNode.focusedChild]); a key pressed before it moves on
+  // from [item] ([_PolicyMoves.pendingFor]).
   void _focusInLayout(
     FocusScopeNode scope,
     RenderMzSliver sliver,
@@ -646,9 +647,9 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     sliver.focusItemInLayout(item, onMounted);
   }
 
-  /// Whether [node] is [current] or one of its ancestors (the group of a
-  /// list in a parked item that holds it): Flutter's Tab order needs the
-  /// node it moves on from, even in a parked item.
+  // Whether [node] is [current] or one of its ancestors (the group of a
+  // list in a parked item that holds it): Flutter's Tab order needs the
+  // node it moves on from, even in a parked item.
   static bool _holds(FocusNode node, FocusNode current) {
     for (FocusNode? n = current; n != null; n = n.parent) {
       if (identical(n, node)) return true;
@@ -656,10 +657,12 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     return false;
   }
 
-  /// Forces traversal order to follow item index across items, preserving
-  /// the secondary (reading-order) sort within each item. Without this,
-  /// the default geometric sort breaks when the leading pin chain visually
-  /// covers earlier items (their focus rects end up at viewport-top y).
+  /// Forces traversal order to follow item index across items, preserving the
+  /// secondary (reading-order) sort within each item.
+  ///
+  /// Without this, the default geometric sort breaks when the leading pin chain
+  /// visually covers earlier items (their focus rects end up at viewport-top
+  /// y).
   ///
   /// Nodes in parked items are left out: a parked item is as if unmounted
   /// (see [MzSliver.pacing]), and the rows pooled for reuse stay
@@ -707,9 +710,9 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     ], currentNode);
   }
 
-  /// [sorted] as one Tab stop ([MzSliverFocus.tabStop]): the node that
-  /// holds [currentNode] when it is in the list, so Tab moves on past the
-  /// list, else the entry. O(nodes).
+  // [sorted] as one Tab stop ([MzSliverFocus.tabStop]): the node that
+  // holds [currentNode] when it is in the list, so Tab moves on past the
+  // list, else the entry. O(nodes).
   List<FocusNode> _oneStop(List<FocusNode> sorted, FocusNode currentNode) {
     final entry = tabStopOf();
     if (entry == null || sorted.isEmpty) return sorted;
@@ -729,8 +732,8 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
   }
 }
 
-/// The focus requests of one [MzPinAwareTraversalPolicy]: its
-/// `requestFocusCallback`, and what the policy reads back from it.
+// The focus requests of one [MzPinAwareTraversalPolicy]: its
+// `requestFocusCallback`, and what the policy reads back from it.
 class _PolicyMoves {
   /// The node the last directional move in each scope focused, until the
   /// policy invalidates the scope's data
@@ -740,21 +743,22 @@ class _PolicyMoves {
   final Map<FocusScopeNode, FocusNode> movedTo = <FocusScopeNode, FocusNode>{};
 
   /// Whether [requestFocus] refused a parked node since
-  /// [MzPinAwareTraversalPolicy._pastParked] last cleared it. A flag, not
-  /// the node: a traversal outside `_pastParked` (Tab) sets it too, and
-  /// nothing would let go of the node and its row.
+  /// [MzPinAwareTraversalPolicy._pastParked] last cleared it.
+  ///
+  /// A flag, not the node: a traversal outside `_pastParked` (Tab) sets it too,
+  /// and nothing would let go of the node and its row.
   bool refusedParked = false;
 
   /// See [MzPinAwareTraversalPolicy.debugItemLookups].
   int debugItemLookups = 0;
 
-  /// The focus a key asked the next layout of a list to give an item it
-  /// mounts ([MzPinAwareTraversalPolicy._focusInLayout]), until that
-  /// layout gives it or the focus moves another way.
+  // The focus a key asked the next layout of a list to give an item it
+  // mounts ([MzPinAwareTraversalPolicy._focusInLayout]), until that
+  // layout gives it or the focus moves another way.
   _PendingFocus? pending;
 
-  /// [pending], when it is still to land in [scope], whose focused child
-  /// is [focused]: a key now moves on from its item.
+  // [pending], when it is still to land in [scope], whose focused child
+  // is [focused]: a key now moves on from its item.
   _PendingFocus? pendingFor(FocusScopeNode scope, FocusNode? focused) {
     final request = pending;
     if (request == null ||
@@ -819,8 +823,8 @@ class _PolicyMoves {
   }
 }
 
-/// A focus a key asked a list's next layout to give an item it mounts
-/// ([MzPinAwareTraversalPolicy._focusInLayout]).
+// A focus a key asked a list's next layout to give an item it mounts
+// ([MzPinAwareTraversalPolicy._focusInLayout]).
 class _PendingFocus {
   _PendingFocus(
     this.scope,
@@ -842,16 +846,17 @@ class _PendingFocus {
   final bool outermost;
 }
 
-/// Whether [context] is in an item its list parked (or in a list in one).
+// Whether [context] is in an item its list parked (or in a list in one).
 bool _isParked(BuildContext context) {
   final renderObject = context.findRenderObject();
   return renderObject != null && RenderMzSliver.inParkedItem(renderObject);
 }
 
 /// Reveals the item that holds [context] (an item of [sliver], when given);
-/// with [descendant], only the part of it [context]'s box covers (a
-/// focused control in a tall item). The reveal's future, or null when
-/// [context] is in no such item.
+/// with [descendant], only the part of it [context]'s box covers (a focused
+/// control in a tall item).
+///
+/// The reveal's future, or null when [context] is in no such item.
 @internal
 Future<void>? revealInEnclosingMzSliver(
   BuildContext context, {
@@ -901,11 +906,12 @@ Future<void>? revealInEnclosingMzSliver(
 // The focus of a list's rows as they leave
 // ============================================================================
 
-/// What happens to the focus of a row of one list that parks or scrolls
-/// out: it goes back to its scope, as the focus of an unmounted row does
-/// in Flutter. A parked row the same frame brings back takes it back
-/// ([takeBack]). Where the focus goes when a data update removes the
-/// focused row is the focus owner's policy ([MzFocusHandOff]).
+/// What happens to the focus of a row of one list that parks or scrolls out: it
+/// goes back to its scope, as the focus of an unmounted row does in Flutter.
+///
+/// A parked row the same frame brings back takes it back ([takeBack]). Where
+/// the focus goes when a data update removes the focused row is the focus
+/// owner's policy ([MzFocusHandOff]).
 ///
 /// Runs only when a row with the focus leaves, never per row.
 @internal
@@ -916,9 +922,9 @@ final class MzRowFocus {
   /// The list's element, which owns the rows.
   final Element list;
 
-  /// The item [unfocusWithin] took the focus from as it parked, and the
-  /// node that had it: the item back in the same frame ([takeBack]) never
-  /// left the list.
+  // The item [unfocusWithin] took the focus from as it parked, and the
+  // node that had it: the item back in the same frame ([takeBack]) never
+  // left the list.
   ({Element row, FocusNode node})? _parkUnfocused;
 
   /// Forgets everything (the list unmounts).
@@ -940,10 +946,11 @@ final class MzRowFocus {
     return node;
   }
 
-  /// Whether [element] is active: false once a build removed it, until it
-  /// is unmounted or moved back (a global key). Only debug builds track
-  /// it; in a release build the walk up from a removed element stops at
-  /// the removed subtree's root, outside every row.
+  /// Returns whether [element] is active: false once a build removed it, until
+  /// it is unmounted or moved back (a global key).
+  ///
+  /// Only debug builds track it; in a release build the walk up from a removed
+  /// element stops at the removed subtree's root, outside every row.
   static bool isActive(Element element) {
     var active = true;
     assert(() {
@@ -998,11 +1005,13 @@ final class MzRowFocus {
     _parkUnfocused = (row: child, node: focused);
   }
 
-  /// The parked [row] is in the list again. When it is the one that lost
-  /// the focus as it parked in this frame (a layout at a scroll offset that
-  /// then clamps: a filter hiding many rows above it near the end), and
-  /// nothing asked for the focus since, its node takes it back before the
-  /// focus change applies, so nothing hears it move. O(1).
+  /// The parked [row] is in the list again.
+  ///
+  /// When it is the one that lost the focus as it parked in this frame (a
+  /// layout at a scroll offset that then clamps: a filter hiding many rows
+  /// above it near the end), and nothing asked for the focus since, its node
+  /// takes it back before the focus change applies, so nothing hears it move.
+  /// O(1).
   void takeBack(Element row) {
     final taken = _parkUnfocused;
     if (taken == null || !identical(taken.row, row)) return;
@@ -1017,10 +1026,10 @@ final class MzRowFocus {
     node.requestFocus();
   }
 
-  /// Whether the focus leaves [focused], in item [item], anyway: a node
-  /// outside the item asked for it since it got it (in this frame, before
-  /// the layout that drops the item: a view moving the focus to the row a
-  /// key went to). Unfocusing [focused] then would take it from that node.
+  // Whether the focus leaves [focused], in item [item], anyway: a node
+  // outside the item asked for it since it got it (in this frame, before
+  // the layout that drops the item: a view moving the focus to the row a
+  // key went to). Unfocusing [focused] then would take it from that node.
   bool _focusMovesOn(FocusNode focused, Element item) {
     final next = focusedLeaf();
     if (next == null || identical(next, focused)) return false;
@@ -1028,15 +1037,27 @@ final class MzRowFocus {
   }
 }
 
-/// Picks the node Tab and Shift+Tab land on when the focus enters an
-/// [MzSliver] that is one Tab stop; see [MzSliverFocus.tabStop].
+/// Signature for selecting the [FocusNode] that Tab and Shift+Tab land on when
+/// focus enters a single-tab-stop [MzSliver].
+///
+/// Receives the sliver's candidate focusable [nodes] in traversal order and
+/// returns the node to focus, or `null` to fall back to the default entry node.
+///
+/// See also:
+///
+///  * [MzSliverFocus.tabStop], which uses this callback.
 typedef MzTabStopCallback = FocusNode? Function(List<FocusNode> nodes);
 
-/// How an [MzSliver] takes part in focus traversal: the
-/// [MzSliver.focus] of a list.
+/// Configuration for how an [MzSliver] participates in keyboard focus
+/// traversal, used by [MzSliver.focus].
+///
+/// See also:
+///
+///  * [MzSliver.focus], which applies this configuration to a sliver.
+///  * [MzTabStopCallback], which chooses the entry node for roving focus.
 @immutable
 class MzSliverFocus with Diagnosticable {
-  /// Creates the focus settings of an [MzSliver].
+  /// Creates an [MzSliverFocus] configuration.
   const MzSliverFocus({
     this.addTraversalOrders = false,
     this.moveFocusOnRemove = true,
@@ -1044,21 +1065,34 @@ class MzSliverFocus with Diagnosticable {
     this.arrowKeyTraversal = false,
   });
 
-  /// Whether each item is wrapped in a [FocusTraversalOrder] with its item
-  /// index ([NumericFocusOrder]).
+  /// Whether each item is wrapped in a [FocusTraversalOrder] keyed by its item
+  /// index via [NumericFocusOrder].
+  ///
+  /// Defaults to `false`.
   final bool addTraversalOrders;
 
-  /// Whether a data update that takes away the item with the primary focus
-  /// moves the focus on to a neighbour.
+  /// Whether removing the item that holds primary focus during a data update
+  /// hands focus to a neighboring item.
+  ///
+  /// Defaults to `true`.
   final bool moveFocusOnRemove;
 
-  /// Makes the list one Tab stop, as a list box is (a roving focus).
+  /// Callback that collapses the sliver into a single Tab stop (roving focus).
+  ///
+  /// When non-null, Tab and Shift+Tab enter the sliver at the node returned by
+  /// this callback rather than traversing every focusable item individually.
+  /// Defaults to `null`.
   final MzTabStopCallback? tabStop;
 
-  /// Binds the arrow keys to [DirectionalFocusIntent] inside the sliver.
+  /// Whether arrow keys are bound to [DirectionalFocusIntent] inside the
+  /// sliver.
+  ///
+  /// Enables arrow-key item traversal on platforms such as the web where
+  /// [WidgetsApp] does not map arrow keys to directional focus by default.
+  /// Defaults to `false`.
   final bool arrowKeyTraversal;
 
-  /// Creates a copy of these focus settings with the given fields replaced.
+  /// Returns a copy of this [MzSliverFocus] with the given fields replaced.
   MzSliverFocus copyWith({
     bool? addTraversalOrders,
     bool? moveFocusOnRemove,

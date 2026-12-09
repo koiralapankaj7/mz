@@ -284,7 +284,7 @@ MzSliver.builder(
 | **Drag Reorder** | `MzReorderConfig`, `MzReorderDrop`, `MzDragHandle`, `MzProxyDecorators`, `MzDropIndicator`, `MzIndexRange`, `MzDragSourceMode` |
 | **Navigation, Focus & Perf** | `MzSliverFocus`, `MzMountPacing`, `MzSliverItemReuse`, `MzExtentEasing`, `revealIndex`, `ensureVisible`, `scrollAnchoring` |
 
-> **Deep dives:** Read [`doc/guide.md`](doc/guide.md) for grouped lists, trees, tables, and feeds, or [`doc/custom_layout.md`](doc/custom_layout.md) for authoring custom `MzSliverLayout` subclasses.
+> **Deep dives:** Read [`doc/guide.md`](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_slivers/doc/guide.md) for grouped lists, trees, tables, and feeds, or [`doc/custom_layout.md`](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_slivers/doc/custom_layout.md) for authoring custom `MzSliverLayout` subclasses.
 
 ## Example Gallery
 
@@ -304,7 +304,7 @@ cd example && flutter run -d chrome
 | **Navigation & Focus** | Reveal & scroll to item, Focus traversal, Feed & scroll anchoring |
 | **Performance & Platform** | Heavy rows & mount pacing, 100k rows, Keep-alive, RTL, Accessibility, Theming |
 
-See [`example/FEATURES.md`](example/FEATURES.md) for the full feature-to-page map.
+See [`example/FEATURES.md`](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_slivers/example/FEATURES.md) for the full feature-to-page map.
 
 ## Bundled AI Skills
 
@@ -333,4 +333,4 @@ dart pub global run skills get
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_slivers/LICENSE).

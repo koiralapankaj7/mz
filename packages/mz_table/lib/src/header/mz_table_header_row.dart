@@ -26,12 +26,13 @@ import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
-/// The header row of a table's State ([MzSliverTable.header]): its cells
-/// (the app's, a sorted column's label with its indicator, the column
-/// menu button, the move and resize sources), the bands of column groups
-/// above it, and what each cell says to a screen reader. A State mixin
-/// over the column sessions whose sources and actions the cells carry,
-/// listed in `on` as `RenderProxyBoxMixin` lists the mixins it builds on
+/// The header row of a table's State ([MzSliverTable.header]): its cells (the
+/// app's, a sorted column's label with its indicator, the column menu button,
+/// the move and resize sources), the bands of column groups above it, and what
+/// each cell says to a screen reader.
+///
+/// A State mixin over the column sessions whose sources and actions the cells
+/// carry, listed in `on` as `RenderProxyBoxMixin` lists the mixins it builds on
 /// (rendering/proxy_box.dart).
 @internal
 mixin MzHeaderRowBuilder
@@ -57,13 +58,13 @@ mixin MzHeaderRowBuilder
   @protected
   MzRowGestureBuilder get gestures;
 
-  /// The header row's shape: its taps, right click and hover; it builds
-  /// again (the header alone) as the mouse moves to another column's
-  /// menu button or hovered label (the header cell of the table's one
-  /// hover, [MzColumnMenuHost.hoveredColumnOf]), and as the keyboard
-  /// reaches another header cell while the theme styles a focused label
-  /// ([headerFocus]). A method, so that its builder keeps nothing of the
-  /// slot builder's scope.
+  /// The header row's shape: its taps, right click and hover; it builds again
+  /// (the header alone) as the mouse moves to another column's menu button or
+  /// hovered label (the header cell of the table's one hover,
+  /// [MzColumnMenuHost.hoveredColumnOf]), and as the keyboard reaches another
+  /// header cell while the theme styles a focused label ([headerFocus]).
+  ///
+  /// A method, so that its builder keeps nothing of the slot builder's scope.
   Widget headerShape(MzTableHeader header, int bands) {
     final labels = theme.headerCellTheme.labelStyle;
     final focusStyled = labels?.focused != null;
@@ -88,8 +89,8 @@ mixin MzHeaderRowBuilder
       column.id != widget.selection?.checkboxColumn?.id &&
       MzTableGroupPanel.groups(widget.grouping, column);
 
-  /// The header's cell of a sorted column: its label with the sort
-  /// indicator, as `DataTable`'s heading shows an arrow.
+  // The header's cell of a sorted column: its label with the sort
+  // indicator, as `DataTable`'s heading shows an arrow.
   Widget? _headerCell(BuildContext context, MzColumn column) {
     final cell = _headerContent(
       context,
@@ -108,10 +109,10 @@ mixin MzHeaderRowBuilder
     return drags ? columnMoveSources(column, result, moves: moves) : result;
   }
 
-  /// The content of [column]'s header cell: the app's widget, else a
-  /// sorted column's label with its sort indicator (a hovered or focused
-  /// one's in the theme's hovered or focused label style), else null (the
-  /// row paints the label).
+  // The content of [column]'s header cell: the app's widget, else a
+  // sorted column's label with its sort indicator (a hovered or focused
+  // one's in the theme's hovered or focused label style), else null (the
+  // row paints the label).
   Widget? _headerContent(
     BuildContext context,
     MzColumn column, {
@@ -177,10 +178,10 @@ mixin MzHeaderRowBuilder
     );
   }
 
-  /// Whether [column]'s header cell node says its label itself
-  /// (`MzHeaderCellWords.label`): the table's own sorted cell, not wrapped
-  /// in a drag source or resize semantics, is one node with its name and
-  /// its sort state, as the 1.x table's header cell was.
+  // Whether [column]'s header cell node says its label itself
+  // (`MzHeaderCellWords.label`): the table's own sorted cell, not wrapped
+  // in a drag source or resize semantics, is one node with its name and
+  // its sort state, as the 1.x table's header cell was.
   bool _labelsHeaderCell(MzColumn column) =>
       widget.header?.cellBuilder == null &&
       widget.header?.partsBuilder == null &&
@@ -273,11 +274,12 @@ mixin MzHeaderRowBuilder
 }
 
 /// The header row's pointer input (§2.6), a part of the rows' gestures
-/// ([MzRowGestureBuilder]): a tap sorts or selects its column, a double
-/// tap, a right click and a hold report it or open its menu, and the
-/// mouse shows its tooltip, its menu button and its hovered label. As
-/// `TextSelectionGestureDetectorBuilder` keeps each input's handler
-/// beside the others, these read the table's settings as the user acts.
+/// ([MzRowGestureBuilder]): a tap sorts or selects its column, a double tap, a
+/// right click and a hold report it or open its menu, and the mouse shows its
+/// tooltip, its menu button and its hovered label.
+///
+/// As `TextSelectionGestureDetectorBuilder` keeps each input's handler beside
+/// the others, these read the table's settings as the user acts.
 @internal
 mixin MzHeaderGestures {
   /// The table's own actions the gestures call.

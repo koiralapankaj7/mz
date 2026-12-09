@@ -22,13 +22,14 @@ import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
-/// The table's own actions the row gestures call ([MzRowGestureBuilder]),
-/// which the State of [MzSliverTable] implements, as `TextField`'s State
-/// implements `TextSelectionGestureDetectorBuilderDelegate`
-/// (widgets/text_selection.dart) with its `editableTextKey` and two flags.
-/// Everything else (the settings, the plan, the theme, the offsets, the
-/// hover, the marks, the controller) the builder reads from the row's
-/// [MzTableScope] as the user acts.
+/// The table's own actions the row gestures call ([MzRowGestureBuilder]), which
+/// the State of [MzSliverTable] implements, as `TextField`'s State implements
+/// `TextSelectionGestureDetectorBuilderDelegate` (widgets/text_selection.dart)
+/// with its `editableTextKey` and two flags.
+///
+/// Everything else (the settings, the plan, the theme, the offsets, the hover,
+/// the marks, the controller) the builder reads from the row's [MzTableScope]
+/// as the user acts.
 @internal
 abstract interface class MzRowGestureBuilderDelegate {
   /// The table's keys, which the pointer input calls into, as the builder
@@ -38,8 +39,8 @@ abstract interface class MzRowGestureBuilderDelegate {
   /// Asks the app to open or close the group whose row is at [index].
   void toggleGroup(int index);
 
-  /// Whether the header cell of [column] shows the mouse on it: its menu
-  /// button, its hovered label style (`MzColumnMenuHost.headerHovers`).
+  /// Returns whether the header cell of [column] shows the mouse on it: its
+  /// menu button, its hovered label style (`MzColumnMenuHost.headerHovers`).
   bool headerHovers(MzColumn column);
 
   /// Opens column [id]'s menu at the global [position]
@@ -59,7 +60,7 @@ abstract interface class MzRowGestureBuilderDelegate {
   /// took the tap (`MzColumnStripSession.openStrip`).
   bool openStrip(Object id);
 
-  /// Whether column [id] shows as a strip now.
+  /// Returns whether column [id] shows as a strip now.
   bool isStrip(Object? id);
 
   /// The pointer-down listener that picks the row at [index] up while rows
@@ -70,11 +71,12 @@ abstract interface class MzRowGestureBuilderDelegate {
   void clearHover(int index);
 }
 
-/// The pointer input of a table's rows (§2.6): builds each row's fixed
-/// shape (`MzTableRowShape`) with the recognizers its settings take, and
-/// handles what they hear (taps, presses, long presses, secondary taps,
-/// hover and tooltips; the header row's in [MzHeaderGestures]), reading
-/// the settings the table has when the user acts and reporting events.
+/// The pointer input of a table's rows (§2.6): builds each row's fixed shape
+/// (`MzTableRowShape`) with the recognizers its settings take, and handles what
+/// they hear (taps, presses, long presses, secondary taps, hover and tooltips;
+/// the header row's in [MzHeaderGestures]), reading the settings the table has
+/// when the user acts and reporting events.
+///
 /// The table changes no data.
 ///
 /// As `TextSelectionGestureDetectorBuilder` (widgets/text_selection.dart)
@@ -85,21 +87,23 @@ abstract interface class MzRowGestureBuilderDelegate {
 @internal
 class MzRowGestureBuilder
     with MzHeaderGestures, MzCellTipWait, MzCellRangePress {
-  /// The row gestures of the table [delegate] stands for.
+  /// Creates an [MzRowGestureBuilder] representing the row gestures of the
+  /// table [delegate] stands for.
   MzRowGestureBuilder({required this.delegate});
 
   @override
   final MzRowGestureBuilderDelegate delegate;
 
-  /// The table's scope around [context] (a row's, or the rows' list's)
-  /// now: its settings, plan, theme, offsets and screen state.
+  // The table's scope around [context] (a row's, or the rows' list's)
+  // now: its settings, plan, theme, offsets and screen state.
   static MzTableScope _scope(BuildContext context) =>
       MzTableScope.eventOf(context);
 
-  /// The shape of the data or special row [row] at [index] (of [kind],
-  /// with [rowKey]), keyed by [key] and spaced by [padding], built in
-  /// [context] (under the table's scope): the pointer input its settings
-  /// take. A disabled row takes no taps or presses; it still hovers.
+  /// The shape of the data or special row [row] at [index] (of [kind], with
+  /// [rowKey]), keyed by [key] and spaced by [padding], built in [context]
+  /// (under the table's scope): the pointer input its settings take.
+  ///
+  /// A disabled row takes no taps or presses; it still hovers.
   Widget buildDataRow(
     BuildContext context,
     Widget row, {
@@ -180,8 +184,8 @@ class MzRowGestureBuilder
     );
   }
 
-  /// The mouse cursor at shape-local [local] of data row [row]: its
-  /// cell's style's, else its row style's (`RenderMzTableRow.cursorOver`).
+  // The mouse cursor at shape-local [local] of data row [row]: its
+  // cell's style's, else its row style's (`RenderMzTableRow.cursorOver`).
   MouseCursor _cursorAt(BuildContext row, Offset local) {
     final shape = shapeOf(row);
     final box = shape?.row;
@@ -243,12 +247,12 @@ class MzRowGestureBuilder
     );
   }
 
-  /// Whether the data row at [index] of [table] takes input.
+  /// Returns whether the data row at [index] of [table] takes input.
   static bool enabledAt(MzSliverTable table, int index) =>
       MzRowSelectionInput.enabledAt(table.style, index);
 
-  /// A tap on the group row at [index] (in [row], at [d]): on its checkbox
-  /// it selects the group's rows, elsewhere it folds the group.
+  // A tap on the group row at [index] (in [row], at [d]): on its checkbox
+  // it selects the group's rows, elsewhere it folds the group.
   void _groupTap(int index, BuildContext row, TapDragUpDetails d) {
     final table = _scope(row).table!;
     final checkbox = table.selection?.checkboxColumn?.id;
@@ -260,7 +264,7 @@ class MzRowGestureBuilder
     delegate.toggleGroup(index);
   }
 
-  /// Whether a data row of [table] takes primary taps.
+  /// Returns whether a data row of [table] takes primary taps.
   bool rowTapsOf(MzSliverTable table) {
     final selection = table.selection;
     return (table.gestures?.taps ?? false) ||
@@ -272,8 +276,8 @@ class MzRowGestureBuilder
                 selection.checkboxColumn != null));
   }
 
-  /// Whether rows of the table around [context] swipe now: only while the
-  /// columns fit the width, so a sideways drag has nothing to scroll.
+  // Whether rows of the table around [context] swipe now: only while the
+  // columns fit the width, so a sideways drag has nothing to scroll.
   static bool _swipes(BuildContext context) =>
       switch (_scope(context).horizontal.body) {
         final ScrollPosition position =>
@@ -304,10 +308,10 @@ class MzRowGestureBuilder
     };
   }
 
-  /// Runs swipe action [action] on [side] for the data row at [index], as
-  /// the table around [context] has it now (`MzTableGestures`' rule:
-  /// callbacks are read when the user acts, so a new `MzRowSwiping` with
-  /// new callbacks for the same actions builds no row).
+  // Runs swipe action [action] on [side] for the data row at [index], as
+  // the table around [context] has it now (`MzTableGestures`' rule:
+  // callbacks are read when the user acts, so a new `MzRowSwiping` with
+  // new callbacks for the same actions builds no row).
   static void _runSwipe(
     BuildContext context,
     int index,
@@ -352,7 +356,7 @@ class MzRowGestureBuilder
     tapped(row, details);
   }
 
-  /// Whether a screen reader's tap on a data cell of [table] does
+  /// Returns whether a screen reader's tap on a data cell of [table] does
   /// anything: the press a finger's tap starts, or its tap.
   bool cellTapsOf(MzSliverTable table) =>
       pressesCells(table) || rowTapsOf(table);
@@ -410,8 +414,8 @@ class MzRowGestureBuilder
     if (count == 2) s().table!.gestures?.onRowDoubleTap?.call(details);
   }
 
-  /// Whether the cell of column [id] in data row [index] is enabled on
-  /// its own (`MzColumn.enabledOf`), O(1) per tap.
+  // Whether the cell of column [id] in data row [index] is enabled on
+  // its own (`MzColumn.enabledOf`), O(1) per tap.
   static bool _cellEnabled(MzTableScope scope, Object id, int index) =>
       scope.plan.columnById(id)?.enabledOf?.call(index) ?? true;
 
@@ -531,19 +535,19 @@ class MzRowGestureBuilder
     }
   }
 
-  /// Whether a long press of a pointer of [kind] is the app's or opens the
-  /// context menu; else it shows the pressed cell's tooltip.
+  // Whether a long press of a pointer of [kind] is the app's or opens the
+  // context menu; else it shows the pressed cell's tooltip.
   static bool _longPressTaken(MzSliverTable table, PointerDeviceKind kind) =>
       table.gestures?.onRowLongPress != null ||
       (table.contextMenuBuilder != null && _menuHolds(kind));
 
-  /// Whether a long press of a pointer of [kind] opens the context menu.
+  // Whether a long press of a pointer of [kind] opens the context menu.
   static bool _menuHolds(PointerDeviceKind kind) =>
       kind == PointerDeviceKind.touch;
 
-  /// A pointer that may become a long press: when the long press is not
-  /// taken ([_longPressTaken]), the pressed cell's tooltip is made ready
-  /// (it shows at the deadline, `RawTooltip`'s manual trigger).
+  // A pointer that may become a long press: when the long press is not
+  // taken ([_longPressTaken]), the pressed cell's tooltip is made ready
+  // (it shows at the deadline, `RawTooltip`'s manual trigger).
   void _rowLongPressDown(
     int index,
     Object? key,
@@ -622,7 +626,7 @@ class MzRowGestureBuilder
     showTip(row, index, hovers(e.kind) ? column : null);
   }
 
-  /// Whether a pointer of [kind] hovers (a mouse or a stylus), as for
+  /// Returns whether a pointer of [kind] hovers (a mouse or a stylus), as for
   /// `MouseRegion` and `Tooltip`.
   static bool hovers(PointerDeviceKind kind) =>
       kind == PointerDeviceKind.mouse || kind == PointerDeviceKind.stylus;

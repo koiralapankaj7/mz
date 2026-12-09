@@ -14,14 +14,15 @@ import 'package:mz_slivers/src/render/render_parent_data.dart';
 // `layoutTransition` duration is configured, so non-transitioning slivers
 // pay a single null reference.
 
-/// Slides mounted, unpinned items from where they were painted before a
-/// layout change to their new places (FLIP: lay out once at the final
-/// geometry, then paint each item offset from its old position by a shrinking
-/// amount). Every animation frame only repaints the sliver: no layout and no
-/// rebuild, so heavy rows animate as cheaply as light ones. Items change size
-/// at once. Items that were not mounted before the change slide in from
-/// where the old layout placed them, and items that leave the viewport stay
-/// mounted until they have slid out, so the whole visible set moves together.
+/// Slides mounted, unpinned items from where they were painted before a layout
+/// change to their new places (FLIP: lay out once at the final geometry, then
+/// paint each item offset from its old position by a shrinking amount).
+///
+/// Every animation frame only repaints the sliver: no layout and no rebuild, so
+/// heavy rows animate as cheaply as light ones. Items change size at once.
+/// Items that were not mounted before the change slide in from where the old
+/// layout placed them, and items that leave the viewport stay mounted until
+/// they have slid out, so the whole visible set moves together.
 ///
 /// The animation is driven by a [Ticker] from [_sliver]'s `vsync`, so it
 /// pauses with [TickerMode] (an offstage route, an inactive tab) and stops
@@ -42,7 +43,7 @@ final class MzLayoutTransition {
   Ticker? _ticker;
   Map<RenderBox, Offset>? _from;
 
-  /// Per-item offsets the transition adds to where each item paints.
+  // Per-item offsets the transition adds to where each item paints.
   Map<RenderBox, Offset>? _shift;
   double _progress = 1;
 
@@ -84,7 +85,8 @@ final class MzLayoutTransition {
   /// Whether a layout transition is sliding items right now.
   bool get active => _shift != null;
 
-  /// Whether [child] must stay mounted and laid out because it is sliding.
+  /// Returns whether [child] must stay mounted and laid out because it is
+  /// sliding.
   bool holds(RenderBox child) =>
       (_from?.containsKey(child) ?? false) ||
       (_shift?.containsKey(child) ?? false);
@@ -205,7 +207,7 @@ final class MzLayoutTransition {
     if (_progress >= 1) _end();
   }
 
-  /// Ends the animation; items held only for it are dropped by a layout.
+  // Ends the animation; items held only for it are dropped by a layout.
   void _end() {
     _ticker?.stop();
     _progress = 1;

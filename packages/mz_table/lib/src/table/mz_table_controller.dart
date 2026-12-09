@@ -1,3 +1,4 @@
+/// @docImport 'package:mz_slivers/mz_slivers.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
@@ -13,15 +14,11 @@ import 'package:mz_table/src/filtering/mz_typed_filter_box.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 
-/// What a table that shows an [MzTableController] answers for it: scrolls
-/// a cell into view, and says which rows show and where a cell is. The
-/// table's State implements it and attaches itself, as a `ScrollPosition`
-/// attaches to its `ScrollController` (`ScrollController.attach`) and
-/// answers its metrics (`ScrollController.position`, read by Flutter's
-/// `ScrollAction` for a page's size).
+/// Internal bridge implemented by a mounted table state to serve an attached
+/// [MzTableController].
 @internal
 abstract interface class MzTableViewClient {
-  /// Scrolls the cell at row [row] in column [columnId] into view.
+  /// Scrolls the cell at [row] and [columnId] into view.
   Future<void> revealCell(
     int row,
     Object columnId, {
@@ -30,112 +27,127 @@ abstract interface class MzTableViewClient {
     double? alignment,
   });
 
-  /// Scrolls the header cell of [columnId] into view horizontally without
-  /// moving the vertical scroll position.
+  /// Scrolls the header cell of [columnId] horizontally into view without
+  /// changing vertical scroll position.
   void revealHeaderCell(Object columnId);
 
   /// Whether a fill-handle, column-resize, or column-reorder drag is active.
   bool get hasActiveDrag;
 
-  /// Cancels any active fill-handle, column-resize, or column-reorder drag
-  /// (e.g. on Escape); returns whether a drag was active.
+  /// Cancels any active fill-handle, column-resize, or column-reorder drag and
+  /// returns whether a drag was active.
   bool cancelActiveDrag();
 
-  /// The data rows that show, first and last, or null when none shows:
-  /// the first is the first whose top shows (a row the view's top edge or
-  /// the rows stuck there cut is left out, so focusing it scrolls
-  /// nothing); the last may be partly shown, as in the 1.x table.
+  /// The first and last visible data row indices, or `null` when no data row is
+  /// visible.
   ({int first, int last})? get rowsInView;
 
-  /// The row at the top of the view, under the group rows stuck there
-  /// (their section's row), or null when none shows.
+  /// The index of the data row at the top of the viewport below pinned headers
+  /// and sticky group rows, or `null` when none is visible.
   int? get rowAtTop;
 
-  /// The body's horizontal position (the `ScrollPosition` a list's
-  /// `ScrollAction` steps), which row focus's Left and Right scroll.
+  /// The horizontal [ScrollPosition] of the scrollable body area.
   ScrollPosition get horizontalPosition;
 
-  /// The global rect of the cell of row [row] in column [column], while
-  /// the row shows: the part in view, or with [clipped] false the whole
-  /// cell.
+  /// Returns the global [Rect] of the cell at [row] and [column] while visible,
+  /// or `null` if not currently laid out.
+  ///
+  /// When [clipped] is `true`, the rectangle is clipped to the visible viewport
+  /// area; when `false`, the full cell bounds are returned.
   Rect? cellRect(int row, Object column, {bool clipped = true});
 
-  /// Commits what the open editor holds (its draft), as Enter does;
-  /// returns the message that refuses it, or null.
+  /// Commits the active open editor draft and returns any validation error
+  /// message that blocked the commit, or `null` on success.
   String? commitOpenEdit();
 
-  /// The details of column [id]'s menu at the global [position] as the
-  /// features are now, or null when it has none: made again on every
-  /// build of the open menu (A7).
+  /// Returns the current [MzColumnMenuDetails] for column [id] anchored at
+  /// global [position], or `null` if the column has no menu.
   MzColumnMenuDetails? columnMenuOf(Object id, Offset position);
 }
 
-/// The screen state of a table that the widgets beside it share: its
-/// keyboard [cursor], its cell [range], the editor's [draft] and the text
-/// typed in its filter boxes ([filterDraft]).
+/// Controller for table-owned view state shared with surrounding widgets.
 ///
-/// Follows `TextEditingController`: optional, the table makes its own when
-/// it is given none (as `TextField` does), and setting a value from code
-/// reports nothing. Its holders are made when it is (eagerly) and never
-/// point back at a table: the table clamps what they hold where it reads
-/// them (R21). [revealCell] follows `ScrollController.animateTo`: it acts
-/// on each table that shows this controller ([hasClients]), which attaches
-/// itself as a `ScrollPosition` attaches to its `ScrollController`.
-/// Several tables can show it (an `AnimatedSwitcher` fading two views), as
-/// several positions attach to one `ScrollController`, sharing its holders
-/// as two `TextField`s share one `TextEditingController`.
+/// Exposes the keyboard [cursor], cell selection [range], active editor
+/// [draft], and per-column [filterDraft] text controllers, along with
+/// imperative actions such as [revealCell] and [endEdit].
+///
+/// Passing an [MzTableController] to [MzTable.controller] or
+/// [MzSliverTable.controller] is optional; when omitted, the table creates and
+/// disposes its own controller internally (or adopts one from an enclosing
+/// [MzDefaultTableController]). Mutating [cursor], [range], or filter drafts
+/// programmatically updates the table without firing user-interaction
+/// callbacks.
+///
+/// An [MzTableController] created by application code must be disposed with
+/// [dispose] when no longer needed.
+///
+/// ```dart
+/// final controller = MzTableController();
+///
+/// // Scroll row 42, column 'status' into view:
+/// await controller.revealCell(42, 'status');
+/// ```
+///
+/// See also:
+///
+///  * [MzDefaultTableController], which shares a controller with descendant
+///    tables via an [InheritedWidget].
+///  * [MzTable.controller] and [MzSliverTable.controller], where this
+///    controller is attached.
 class MzTableController {
-  /// A controller with an empty cursor, range and draft.
+  /// Creates an [MzTableController] with an empty [cursor], [range], and
+  /// [draft].
   MzTableController();
 
-  /// The keyboard cursor: where the focused cell is.
+  /// The keyboard focus cursor tracking the focused cell or row.
   final MzCellCursor cursor = MzCellCursor();
 
   MzCellRangeController? _range;
 
-  /// The selected cell ranges, whole columns and cells (their raw address).
+  /// The controller holding selected cell ranges and whole-column selections.
+  ///
+  /// Created lazily on first access.
   MzCellRangeController get range => _range ??= MzCellRangeController();
 
-  /// [range] if already created, without allocating it on bare tables.
+  /// The [range] controller if already allocated, or `null` otherwise.
   @internal
   MzCellRangeController? get existingRange => _range;
 
   MzEditDraft? _draft;
 
-  /// The open editor's draft (editing, stage 4).
+  /// The draft state of the currently open inline cell editor.
+  ///
+  /// Created lazily on first access.
   MzEditDraft get draft => _draft ??= MzEditDraft();
 
-  /// [draft] if already created, without allocating it on read-only tables.
+  /// The [draft] holder if already allocated, or `null` otherwise.
   @internal
   MzEditDraft? get existingDraft => _draft;
 
   Map<Object, MzFilterDraft>? _filterDrafts;
 
-  /// The text typed in column [columnId]'s filter box: one controller per
-  /// filter column, made when first asked (as its box mounts), so a box
-  /// built again shows it. It lives as long as this controller: a column
-  /// that leaves the table keeps its draft, which its box shows again when
-  /// the column comes back, and the table never disposes it ([dispose]
-  /// does), as an app's `TextEditingController` outlives the `TextField`s
-  /// given it. (A table without a controller of the app's drops its own
-  /// drafts with their columns.) Setting its text from code reports
-  /// nothing, as setting `TextEditingController.text` does not call
-  /// `TextField.onChanged`; a box shows it, and the app's new filter
-  /// input wins over keys not reported yet.
+  /// Returns the [TextEditingController] holding the filter input text for
+  /// column [columnId].
+  ///
+  /// A controller is created on first request per [columnId] and retained for
+  /// the lifetime of this [MzTableController] until [dispose] is called, so
+  /// temporarily hidden or rebuilt filter boxes preserve their text. Updating
+  /// the returned controller programmatically does not fire filter change
+  /// callbacks.
   TextEditingController filterDraft(Object columnId) => filterDraftOf(columnId);
 
-  /// [filterDraft] with what its box last reported.
+  /// Returns the internal [MzFilterDraft] for column [columnId], creating it if
+  /// needed.
   @internal
   MzFilterDraft filterDraftOf(Object columnId) =>
       (_filterDrafts ??= {}).putIfAbsent(columnId, MzFilterDraft.new);
 
-  /// Column [columnId]'s draft, if one was made.
+  /// Returns the existing [MzFilterDraft] for column [columnId], or `null` if
+  /// none has been created.
   @internal
   MzFilterDraft? madeFilterDraft(Object columnId) => _filterDrafts?[columnId];
 
-  /// Drops (and disposes) the drafts of the columns the table no longer
-  /// has ([keeps] says which it has): only a table's own controller, whose
-  /// drafts no app holds.
+  /// Disposes and removes filter drafts for columns rejected by [keeps].
   @internal
   void dropFilterDrafts(bool Function(Object columnId) keeps) {
     _filterDrafts?.removeWhere((id, draft) {
@@ -145,49 +157,52 @@ class MzTableController {
     });
   }
 
-  /// Called by the table that shows this controller on each build its
-  /// app (or a listenable delegate) makes, with [rowGone], which tells
-  /// whether a cell's row left the rows: a keyed row is looked for again
-  /// each time; an unkeyed row is its index (as `ListView` keeps state by
-  /// index), gone only past the row count.
-  /// Screen state a subclass keeps on rows (a timeline's link
-  /// started from the keys) follows them here, as the table's own drafts
-  /// do, whoever holds the controller. Reports nothing (rule 5). As
-  /// `ScrollController.attach`, called by the table, not by apps.
+  /// Called by an attached table whenever its row set is rebuilt so subclasses
+  /// can reconcile row-keyed transient view state.
+  ///
+  /// [rowGone] returns `true` when the row identified by a [MzTableVicinity] is
+  /// no longer present in the delegate (resolved by key when keyed, or by index
+  /// bounds otherwise). Intended to be called by attached tables rather than
+  /// directly by applications.
   @mustCallSuper
   void didChangeRows(bool Function(MzTableVicinity cell) rowGone) {}
 
   final List<MzTableViewClient> _clients = [];
 
-  /// Whether a table shows this controller.
+  /// Whether at least one table is currently attached to this controller.
   bool get hasClients => _clients.isNotEmpty;
 
-  /// The one table that shows this controller (throws for several), as
-  /// `ScrollController.position` is the one attached position; null for none.
+  /// The single attached [MzTableViewClient], or `null` when detached.
+  ///
+  /// Throws a [StateError] if more than one table is attached.
   @internal
   MzTableViewClient? get client => _clients.isEmpty ? null : _clients.single;
 
-  /// Hands this controller to the table that shows it.
+  /// Attaches [client] to this controller.
   @internal
   void attach(MzTableViewClient client) {
     assert(!_clients.contains(client), 'Attached twice.');
     _clients.add(client);
   }
 
-  /// Takes the table's hands off this controller.
+  /// Detaches [client] from this controller.
   @internal
   void detach(MzTableViewClient client) {
     assert(_clients.contains(client), 'Not attached.');
     _clients.remove(client);
   }
 
-  /// Scrolls the cell at row [row] (an index into the table's delegate) in
-  /// column [columnId] into view: the rows to it, then the columns.
-  /// With [alignment] the row lands at that place in the rows' view (0 at
-  /// the top, under pinned rows and the header; 1 at the bottom), as
-  /// `MzSliver.revealIndex` places an item; null scrolls the least
-  /// distance that shows it. Each table that shows this controller
-  /// scrolls, as `ScrollController.animateTo` moves each position.
+  /// Scrolls the cell at [row] and [columnId] into view on every attached
+  /// table.
+  ///
+  /// Vertical scrolling runs before horizontal scrolling. When [alignment] is
+  /// non-null (`0.0` for the top edge below pinned rows and header, `1.0` for
+  /// the bottom edge), the row aligns to that viewport fraction as in
+  /// [MzSliver]; when `null`, the table scrolls the minimum distance needed to
+  /// reveal the cell.
+  ///
+  /// [duration] defaults to [Duration.zero] (immediate jump) and [curve]
+  /// defaults to [Curves.ease].
   Future<void> revealCell(
     int row,
     Object columnId, {
@@ -206,22 +221,16 @@ class MzTableController {
         ),
   ]);
 
-  /// Ends the open edit from code, as the 1.x cursor's `endEdit` did: the
-  /// open editor commits what it holds ([draft], the text typed
-  /// in it), as the user's Enter does, and the edit closes; a value the
-  /// editor refuses keeps it open with its message and returns false
-  /// (an app's save tells the user what is still invalid). With [cancel]
-  /// the edit closes and the draft goes, reporting nothing, as clearing
-  /// [cursor]'s `active` flag does. True when no edit is open.
+  /// Commits or cancels the currently open cell edit and returns whether the
+  /// edit closed.
   ///
-  /// The commit is reported as the user's Enter is (`MzCellEditEnd` with
-  /// `MzCellEditEndReason.enter`): the one report code causes, since the
-  /// value is the user's typing, which the app has not seen yet, checked
-  /// by the editor's own rules. [cancel] reports nothing.
+  /// When [cancel] is `false` (the default), each attached table commits the
+  /// open editor's [draft] as if the user pressed Enter, reporting an
+  /// [MzCellEditEnd] with [MzCellEditEndReason.enter]. If validation rejects
+  /// the value, the editor remains open and this method returns `false`.
   ///
-  /// Follows `ScrollController.animateTo`: the tables that show this
-  /// controller commit; without one it only closes the edit (the draft
-  /// goes when a table shows this controller).
+  /// When [cancel] is `true`, the edit closes without reporting a commit
+  /// callback and returns `true`. Also returns `true` when no edit is open.
   bool endEdit({bool cancel = false}) {
     if (!cancel) {
       final wasActive = cursor.value?.active ?? false;
@@ -237,7 +246,11 @@ class MzTableController {
     return true;
   }
 
-  /// Discards the holders. The controller cannot be used after.
+  /// Disposes [cursor], any lazily created [range] and [draft] controllers, and
+  /// all created filter draft controllers.
+  ///
+  /// Must be called once when the controller is no longer needed. The
+  /// controller must not be used after calling [dispose].
   @mustCallSuper
   void dispose() {
     cursor.dispose();
@@ -254,18 +267,31 @@ class MzTableController {
       '${hasClients ? 'attached' : 'detached'}, ${cursor.value})';
 }
 
-/// The controller a widget owns (as mz_timeline's timeline does) for
-/// the table below that is given none and shows the column [columnId],
-/// as `DefaultTabController` gives its controller to the tab bar below it.
+/// Provides a default [MzTableController] to descendant tables that display
+/// [columnId] and do not specify their own [MzTable.controller].
 ///
-/// Such a table shows [controller] as its own: its drafts go as their
-/// rows and columns leave (rule A2; an app controller keeps them), and it
-/// never disposes it. Passing it to the table as well is caught in debug
-/// mode. A null [controller] gives none. Another table below (a list
-/// beside a Gantt chart) keeps a controller of its own.
+/// The owner of [MzDefaultTableController] remains responsible for calling
+/// [MzTableController.dispose]; descendant tables adopt [controller] without
+/// disposing it. Supplying the same [controller] explicitly to a descendant
+/// table is rejected by an assertion in debug mode. Setting [controller] to
+/// `null` prevents descendants from inheriting an ancestor controller.
+///
+/// ```dart
+/// MzDefaultTableController(
+///   controller: controller,
+///   columnId: 'timeline',
+///   child: tableChild,
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableController], the controller shared by this inherited widget.
+///  * [MzTable.controller] and [MzSliverTable.controller], where a controller
+///    can be supplied directly.
 class MzDefaultTableController extends InheritedWidget {
-  /// Gives [controller] (none when null) to the tables in [child] that are
-  /// given none and show the column [columnId].
+  /// Creates an [MzDefaultTableController] that supplies [controller] to
+  /// descendant tables containing [columnId].
   const MzDefaultTableController({
     required this.controller,
     required this.columnId,
@@ -273,15 +299,21 @@ class MzDefaultTableController extends InheritedWidget {
     super.key,
   });
 
-  /// The controller the table below takes; null for its own.
+  /// The [MzTableController] provided to matching descendant tables, or `null`
+  /// to let descendants create their own controllers.
   final MzTableController? controller;
 
-  /// The column (`MzColumn.id`) a table shows to take [controller].
+  /// The [MzColumn.id] that a descendant table must contain in order to inherit
+  /// [controller].
   final Object columnId;
 
-  /// The controller of the nearest [MzDefaultTableController] around
-  /// [context] for a table of [columns], or null. [context] builds again
-  /// when it changes.
+  /// Returns the [MzTableController] from the nearest enclosing
+  /// [MzDefaultTableController] whose [columnId] appears in [columns], or
+  /// `null` if none matches.
+  ///
+  /// Registers [context] as a dependent of the enclosing
+  /// [MzDefaultTableController] so it rebuilds when [controller] or [columnId]
+  /// changes.
   static MzTableController? maybeOf(
     BuildContext context,
     List<MzColumnNode> columns,

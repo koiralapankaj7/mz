@@ -348,4 +348,4 @@ dart pub global run skills get
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/koiralapankaj7/mz/blob/main/packages/mz_collection/LICENSE).

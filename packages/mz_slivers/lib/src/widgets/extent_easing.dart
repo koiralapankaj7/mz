@@ -8,44 +8,48 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-/// Lets an [MzSliver] whose rows measure their own extent move its
-/// scrollbar gently, for [MzSliver.extentEasing].
+/// Configuration for gentle scroll-extent easing on an [MzSliver] whose rows
+/// measure their own extent, used by [MzSliver.extentEasing].
 ///
-/// A list whose rows are measured as they are laid out knows only an
-/// estimate of the extent of the rows it has not laid out yet (the average
-/// of the rows measured so far). Each new row corrects the estimate, and
-/// when the average moves, every row not measured yet moves with it: the
-/// scroll extent changes by up to thousands of pixels in one frame, and
-/// the scrollbar thumb jumps while the user scrolls.
+/// A list whose rows measure as they lay out knows only an estimate of the
+/// extent of rows not yet laid out (the average of rows measured so far). Each
+/// newly measured row corrects that estimate, shifting every unmeasured row
+/// with it; the scroll extent can change by thousands of pixels in a single
+/// frame, causing the scrollbar thumb to jump during scrolling.
 ///
-/// With this, the list keeps its rows exactly where layout puts them, so
-/// the content under the user's finger or pointer never moves, but reports
-/// to the scroll view an extent whose thumb continues from where the user
-/// saw it: the difference to the true extent shrinks as the user scrolls
-/// towards the end and is gone when the end is reached, so the thumb
-/// arrives at the end of its track with the last row. Without new
-/// measurements the reported extent is the true one.
+/// With [MzExtentEasing], rows remain exactly where layout places them so
+/// content under the pointer or finger never shifts, while the scroll extent
+/// reported to the viewport moves the scrollbar thumb smoothly from its
+/// previous position. The gap between the reported and true extents shrinks as
+/// scrolling approaches the end and reaches zero at the end, so the thumb
+/// arrives at the end of its track with the last row. Without new measurements,
+/// the reported extent equals the true extent.
 ///
-/// A far jump (more than a viewport: a scrollbar thumb drag, `jumpTo`)
-/// lands where the thumb puts it: at the same fraction of the true extent
-/// as of the extent the scrollbar showed, so the scroll offset can differ
-/// from the one asked for while the list still estimates rows. The jump
-/// shows new rows, so this moves nothing on screen, and it drops the
-/// difference between the reported and the true extent.
+/// A long jump exceeding one viewport (such as a scrollbar thumb drag or
+/// `jumpTo`) lands at the same fraction of the true extent as the reported
+/// extent shown on the scrollbar, so the resulting scroll offset may differ
+/// from the requested offset while rows are still estimated. The jump displays
+/// new rows without moving content on screen and clears any accumulated
+/// difference between reported and true extents.
 ///
-/// It also lays the list out from its end when the scroll offset is at the
-/// end (the End key, `jumpTo(position.maxScrollExtent)`, a scrollbar thumb
-/// dragged to the bottom): rows measured there move the scroll offset, not
-/// the end, so the last row sits at the bottom edge in that first frame,
-/// with no gap and no bounce back, even when the rows above it were never
-/// measured.
+/// When the scroll offset is at the end (via the End key,
+/// `jumpTo(position.maxScrollExtent)`, or dragging the scrollbar thumb to the
+/// bottom), the list lays out from its end so newly measured rows adjust the
+/// scroll offset rather than the end edge. The last row aligns with the
+/// trailing edge on the first frame without a gap or bounce back, even when
+/// earlier rows have not been measured.
 ///
-/// Lists whose rows all declare their extent
-/// ([MzSliverChildDelegate.extentOf]) have no estimate to correct; for them it
-/// changes nothing.
+/// Lists whose rows all declare their extent via
+/// [MzSliverChildDelegate.extentOf] have no estimate to correct, so this
+/// configuration has no effect on them.
+///
+/// See also:
+///
+///  * [MzSliver.extentEasing], which applies this configuration to a sliver.
+///  * [MzSliverChildDelegate.extentOf], which supplies known extents directly.
 @immutable
 class MzExtentEasing with Diagnosticable {
-  /// Creates the settings of a list's gentle extent corrections.
+  /// Creates an [MzExtentEasing] configuration.
   const MzExtentEasing();
 
   @override
@@ -80,28 +84,32 @@ final class MzExtentEasingState {
   static const double minRatio = -0.9;
   static const double maxRatio = 9;
 
-  /// Most the ratio fades in one layout: the thumb moves by at most about
-  /// a quarter of a thousandth of its track on its own. Tuning.
+  /// Most the ratio fades in one layout: the thumb moves by at most about a
+  /// quarter of a thousandth of its track on its own.
+  ///
+  /// Tuning.
   static const double maxFade = 0.001;
 
-  /// How much of the ratio fades per viewport the user scrolls. Tuning.
+  /// How much of the ratio fades per viewport the user scrolls.
+  ///
+  /// Tuning.
   static const double fadePerViewport = 0.1;
 
   double _ratio = 0;
 
-  /// The extent the last finished layout reported, the true one, and the
-  /// viewport's remaining extent then.
+  // The extent the last finished layout reported, the true one, and the
+  // viewport's remaining extent then.
   double? _reported;
   double? _lastTotal;
   double? _lastRemaining;
 
-  /// The scroll offset of the last finished layout.
+  // The scroll offset of the last finished layout.
   double _lastOffset = double.nan;
 
-  /// Within a frame's layout passes: the true extent when its first pass
-  /// began (after data changes), the corrections its passes asked for to
-  /// keep the content in place as rows measured, and whether it lays out
-  /// from the end.
+  // Within a frame's layout passes: the true extent when its first pass
+  // began (after data changes), the corrections its passes asked for to
+  // keep the content in place as rows measured, and whether it lays out
+  // from the end.
   bool _inFrame = false;
   double _frameTotal = 0;
   double _frameCorrection = 0;
@@ -173,13 +181,14 @@ final class MzExtentEasingState {
   bool get pinnedToReported => _pinnedToReported;
 
   /// The scroll correction that places a far jump (a scrollbar thumb drag,
-  /// `jumpTo`) to [scrollOffset] where the thumb puts it: at the same
-  /// fraction of the true extent as of the extent the list last reported.
-  /// A far jump shows new rows, so moving its offset moves nothing the
-  /// user sees, and it settles the difference between the reported and
-  /// the true extent. 0 when there is nothing to place: the data changed,
-  /// the jump reaches the reported end (the list lays out from its end),
-  /// or the frame already asked.
+  /// `jumpTo`) to [scrollOffset] where the thumb puts it: at the same fraction
+  /// of the true extent as of the extent the list last reported.
+  ///
+  /// A far jump shows new rows, so moving its offset moves nothing the user
+  /// sees, and it settles the difference between the reported and the true
+  /// extent. 0 when there is nothing to place: the data changed, the jump
+  /// reaches the reported end (the list lays out from its end), or the frame
+  /// already asked.
   double jumpCorrection({
     required double scrollOffset,
     required double? lastOffset,
@@ -279,8 +288,8 @@ final class MzExtentEasingState {
     return _reported = total + _ratio * math.max(0, trueMax - scrollOffset);
   }
 
-  /// The thumb's fraction of its track at [offset] for a list whose true
-  /// scroll range is [max], with [ratio].
+  // The thumb's fraction of its track at [offset] for a list whose true
+  // scroll range is [max], with [ratio].
   static double _fraction(double offset, double max, double ratio) {
     if (max <= 0) return 0;
     final o = offset.clamp(0, max).toDouble();

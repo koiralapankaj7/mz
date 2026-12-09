@@ -1,5 +1,6 @@
 /// @docImport 'package:mz_table/src/rows/mz_table_app_row.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
 
 import 'dart:math' as math;
@@ -17,44 +18,63 @@ import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
-/// One sideways scroll for every table and table row under it: linked
-/// tables, a ruler over them, the app's own rows ([MzTableRow]) and one
-/// shared scrollbar.
+/// Synchronizes horizontal scrolling across all descendant [MzTable],
+/// [MzSliverTable], and [MzTableRow] widgets with a single shared scroll
+/// position and optional scrollbar.
 ///
-/// This is the horizontal half of `TwoDimensionalScrollable`
-/// (widgets/scrollable.dart): a [Scrollable] along the horizontal axis
-/// whose viewport does not move its child. The vertical scroll views of
-/// the tables nest inside it, and their rows paint at its offset. A table
-/// or [MzTableRow] under it makes no sideways position of its own and
-/// shows no horizontal scrollbar of its own; its pinned scroll areas
-/// keep theirs.
+/// Wraps [child] in a horizontal [Scrollable] whose viewport leaves [child]
+/// stationary while descendant rows paint at the shared horizontal offset.
+/// Descendant tables and [MzTableRow] widgets do not create their own
+/// horizontal body scroll positions or body scrollbars, though pinned scroll
+/// areas keep independent scroll positions. Requires bounded horizontal
+/// constraints during layout.
 ///
-/// The scroll range is the widest of [plans] solved at this widget's
-/// width (each plan's columns and pins, the same plans the tables and rows
-/// below show), as a table's own position takes its plan's. So a column
-/// the app resizes changes the range once the app gives the new plan.
+/// The horizontal scroll range equals the widest solution among [plans] solved
+/// at this widget's layout width. Updating [plans] (for example, after a
+/// column resize) updates the scroll range accordingly. An optional
+/// [controller] allows reading or driving the offset programmatically (via
+/// [ScrollController.jumpTo] or [ScrollController.animateTo]), and
+/// [restorationId] enables state restoration.
 ///
-/// Drags, the mouse wheel (with Shift on a mouse), trackpads, flings,
-/// restoration ([restorationId]) and the scroll semantics are the
-/// [Scrollable]'s own. Give a [controller] to read or move the offset
-/// (`jumpTo`, `animateTo`), as with any scroll view.
+/// The [scrollbar] flag selects the horizontal bar along the bottom edge:
 ///
-/// [scrollbar] chooses the bar along the bottom edge: null for the one
-/// the app's [ScrollConfiguration] builds for a [Scrollable] (on desktop,
-/// a `RawScrollbar`; Material's behavior builds no horizontal bar), true
-/// for the table's own look (`MzTableThemeData.scrollbars`, on every
-/// platform), false for none. The table's own bar has a strip of its own
-/// below [child], as a table's has: shown while the widest plan
-/// overflows, with the track off that plan's pinned columns (unless
-/// `MzTableScrollbars.horizontalSpan` asks for the whole width), the
-/// pinned edges continued down it (`MzTableScrollbars.gutterLines`) and
-/// the theme's `MzTableScrollbars.gutterColor`.
+///  * `null` (default): delegates to the ambient [ScrollConfiguration]'s
+///    [ScrollBehavior.buildScrollbar].
+///  * `true`: displays the table-styled scrollbar from
+///    [MzTableThemeData.scrollbars] on every platform inside a dedicated strip
+///    beneath [child] whenever the widest plan overflows, respecting
+///    [MzTableScrollbars.horizontalSpan], [MzTableScrollbars.gutterLines],
+///    [MzTableScrollbars.gutterColor], and
+///    [MzTableScrollbars.gutterDecoration].
+///  * `false`: displays no horizontal scrollbar.
 ///
-/// [MzTableHorizontalScroll.none] hides an ancestor from the tables under
-/// it, as [PrimaryScrollController.none] does, so they scroll on their
-/// own again.
+/// [MzTableHorizontalScroll.none] shields a subtree from any enclosing
+/// [MzTableHorizontalScroll] (mirroring [PrimaryScrollController.none]) so
+/// tables inside it manage their own horizontal scrolling again.
+///
+/// ```dart
+/// final plan = MzColumnPlan(columns);
+/// MzTableHorizontalScroll(
+///   plans: [plan],
+///   scrollbar: true,
+///   child: Column(
+///     children: [
+///       Expanded(child: summaryTable),
+///       Expanded(child: detailTable),
+///     ],
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzColumnPlan], which computes the horizontal content width for each
+///    linked table or row.
+///  * [MzTableScrollbars], which configures the appearance of the shared
+///    bottom scrollbar strip when [scrollbar] is `true`.
 class MzTableHorizontalScroll extends StatelessWidget {
-  /// One sideways scroll of [plans] for the tables and rows in [child].
+  /// Creates an [MzTableHorizontalScroll] that coordinates horizontal
+  /// scrolling across [child] using the widest scroll extent of [plans].
   const MzTableHorizontalScroll({
     required List<MzColumnPlan> this.plans,
     required this.child,
@@ -66,8 +86,9 @@ class MzTableHorizontalScroll extends StatelessWidget {
     this.dragStartBehavior = DragStartBehavior.start,
   });
 
-  /// Hides any [MzTableHorizontalScroll] above from the tables and rows in
-  /// [child]: each table scrolls sideways on its own.
+  /// Creates an [MzTableHorizontalScroll] that hides any ancestor
+  /// [MzTableHorizontalScroll] from [child], allowing descendant tables and
+  /// rows to scroll horizontally on their own.
   const MzTableHorizontalScroll.none({required this.child, super.key})
     : plans = null,
       controller = null,
@@ -76,40 +97,55 @@ class MzTableHorizontalScroll extends StatelessWidget {
       restorationId = null,
       dragStartBehavior = DragStartBehavior.start;
 
-  /// The column plans of the tables and rows under this scroll: the
-  /// widest sets the scroll range. Null for [MzTableHorizontalScroll.none].
+  /// The column plans of the linked tables and rows beneath this widget, or
+  /// `null` when created via [MzTableHorizontalScroll.none].
+  ///
+  /// The widest solved plan at this widget's layout width determines the
+  /// horizontal scroll extent.
   final List<MzColumnPlan>? plans;
 
-  /// The controller of the sideways position (`Scrollable.controller`);
-  /// null for one of the [Scrollable]'s own.
+  /// The [ScrollController] attached to the shared horizontal [Scrollable], or
+  /// `null` to let [Scrollable] create an internal controller.
   final ScrollController? controller;
 
-  /// How the sideways position responds to input (`Scrollable.physics`).
+  /// The [ScrollPhysics] controlling how the shared horizontal scroll position
+  /// responds to user input.
   final ScrollPhysics? physics;
 
-  /// The bar along the bottom edge: null for the app's scroll behavior's,
-  /// true for the table's own look, false for none.
+  /// Whether and how a horizontal scrollbar is shown along the bottom edge.
+  ///
+  /// When `null` (the default), uses the ambient [ScrollConfiguration]'s
+  /// scrollbar behavior. When `true`, renders the table-styled scrollbar from
+  /// [MzTableThemeData.scrollbars] in a bottom strip while overflowing. When
+  /// `false`, suppresses the horizontal scrollbar entirely.
   final bool? scrollbar;
 
-  /// Restores the sideways offset (`Scrollable.restorationId`).
+  /// The restoration ID used to save and restore the horizontal scroll offset
+  /// via [Scrollable.restorationId].
   final String? restorationId;
 
-  /// When a drag starts (`Scrollable.dragStartBehavior`).
+  /// The strategy determining when drag gestures begin, forwarded to
+  /// [Scrollable.dragStartBehavior].
+  ///
+  /// Defaults to [DragStartBehavior.start].
   final DragStartBehavior dragStartBehavior;
 
-  /// The tables and rows that scroll together.
+  /// The widget subtree containing the tables and rows that share horizontal
+  /// scrolling.
   final Widget child;
 
-  /// The sideways position of the [MzTableHorizontalScroll] around
-  /// [context], or null when there is none (or an
-  /// [MzTableHorizontalScroll.none] hides it). [context] depends on it.
+  /// Returns the shared horizontal [ScrollPosition] of the nearest enclosing
+  /// [MzTableHorizontalScroll], or `null` if none exists or an
+  /// [MzTableHorizontalScroll.none] hides it.
+  ///
+  /// Registers [context] as a dependent of the enclosing scroll scope.
   @internal
   static ScrollPosition? maybePositionOf(BuildContext context) => context
       .dependOnInheritedWidgetOfExactType<_MzHorizontalScrollScope>()
       ?.position;
 
-  /// Whether global [position] lands on an overlay scrollbar painted by an
-  /// enclosing [MzTableHorizontalScroll].
+  /// Returns whether [position] (in global coordinates) falls over an overlay
+  /// scrollbar painted by an enclosing [MzTableHorizontalScroll].
   @internal
   static bool hitsScrollbarAt(BuildContext context, Offset position) {
     final el = context
@@ -183,8 +219,8 @@ class MzTableHorizontalScroll extends StatelessWidget {
     );
   }
 
-  /// The [Scrollable], with [behavior] (null for the app's) and the strip
-  /// of the table's own bar in [strip]'s look (null for none).
+  // Builds the horizontal Scrollable with the given behavior and optional
+  // bottom strip theme.
   Widget _scrollable(
     BuildContext context,
     List<MzColumnPlan> plans,
@@ -241,9 +277,8 @@ class MzTableHorizontalScroll extends StatelessWidget {
   }
 }
 
-/// The solution of the widest of [plans] at [width] (the one that sets the
-/// scroll range) and the content width it sets (at least [width]); null
-/// for no plans.
+// Returns the widest solution among plans at width along with the resulting
+// content width (at least width), or null if plans is empty.
 (MzColumnSolution, double)? _widest(List<MzColumnPlan> plans, double width) {
   MzColumnSolution? widest;
   var content = width;
@@ -259,9 +294,8 @@ class MzTableHorizontalScroll extends StatelessWidget {
   return widest == null ? null : (widest, content);
 }
 
-/// The sideways position the tables and rows under an
-/// [MzTableHorizontalScroll] paint at; null under
-/// [MzTableHorizontalScroll.none].
+// Inherited scope exposing the shared horizontal ScrollPosition (or null under
+// MzTableHorizontalScroll.none) to descendant tables and rows.
 class _MzHorizontalScrollScope extends InheritedWidget {
   const _MzHorizontalScrollScope({
     required this.position,
@@ -278,15 +312,9 @@ class _MzHorizontalScrollScope extends InheritedWidget {
       overlayScrollbar != oldWidget.overlayScrollbar;
 }
 
-/// The viewport of the [MzTableHorizontalScroll]'s [Scrollable]: lays its
-/// child out at its own constraints, unmoved (the rows paint at
-/// [offset]), and applies its width and the widest of [plans] to
-/// [offset], as a `RenderTwoDimensionalViewport` applies its
-/// `Scrollable`s' dimensions. With a [strip], it keeps the strip's room
-/// below the child while the widest plan overflows, paints the strip, and
-/// leaves the bar's track insets to the widget's LayoutBuilder. [strip]
-/// is the table theme above the scroll (its scrollbars, pin shadow and
-/// pinned line), null for no strip.
+// Viewport for MzTableHorizontalScroll's Scrollable: lays out child without
+// translating it, applies the widest plan's horizontal dimensions to offset,
+// and optionally reserves and paints the bottom scrollbar gutter strip.
 class _MzHorizontalViewport extends SingleChildRenderObjectWidget {
   const _MzHorizontalViewport(
     this.offset,
@@ -316,10 +344,9 @@ class _MzHorizontalViewport extends SingleChildRenderObjectWidget {
   ) => renderObject.update(offset, plans, strip, textDirection);
 }
 
-/// The viewport's element is a viewport for scroll notifications, as a
-/// `Viewport`'s is (widgets/viewport.dart): the vertical notifications of
-/// the tables under it reach the horizontal bar at a depth of one or more,
-/// and the bar (which hears depth 0) ignores them.
+// Element acting as a notification viewport so vertical scroll notifications
+// from descendant tables reach the horizontal scrollbar at depth >= 1 and are
+// ignored by it.
 class _MzHorizontalViewportElement extends SingleChildRenderObjectElement
     with NotifiableElementMixin, ViewportElementMixin {
   _MzHorizontalViewportElement(_MzHorizontalViewport super.widget);
@@ -382,18 +409,16 @@ class _RenderMzHorizontalViewport extends RenderProxyBox {
     if (relayout) markNeedsLayout();
   }
 
-  /// The widest plan's solution at the last layout: the strip's pinned
-  /// edges and the bar's insets.
+  // Widest plan solution from the last layout (provides pinned edge geometry).
   MzColumnSolution? _solution;
 
-  /// The strip's height at the last layout: 0 while no plan overflows.
+  // Height of the bottom strip from the last layout (0 while not overflowing).
   double _stripExtent = 0;
 
-  /// The strip's pinned edges' painter, which keeps their gradients.
+  // Painter for pinned column dividers and shadows in the strip.
   MzPinEdgePainter? _pinEdges;
 
-  /// The strip's cached gutter decoration painter, disposed when detached,
-  /// changed, or no longer painted.
+  // Cached gutter decoration painter, disposed on detach, change, or hide.
   Decoration? _gutterDecoration;
   BoxPainter? _gutterPainter;
 

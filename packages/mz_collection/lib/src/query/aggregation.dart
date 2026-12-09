@@ -2,119 +2,22 @@
 // Use of this source code is governed by a BSD-style license.
 
 /// {@template mz_collection.aggregation_library}
-/// Group-level aggregation support for computing summary values.
+/// Group-level summary aggregations and incremental accumulators.
 ///
-/// ## Why Aggregation?
-///
-/// Modern data applications often need to show summary statistics alongside
-/// grouped data:
-///
-/// - **Dashboards** - Display KPIs like total revenue, average response time,
-///   or count of active items per category
-/// - **Reports** - Generate totals, subtotals, and statistical summaries for
-///   hierarchical data structures
-/// - **Data grids** - Show group headers with aggregate values (e.g., "Sales:
-///   $15,000" or "Tasks: 42 items")
-/// - **Analytics** - Compute running statistics, percentages, and comparisons
-///   across data segments
-///
-/// Aggregation provides a unified API for defining, computing, and accessing
-/// summary values without coupling to specific UI frameworks.
-///
-/// ## Key Features
-///
-/// ```text
-/// ┌───────────────────────────┬──────────────────────────────────────┐
-/// │          Feature          │            Description               │
-/// ├───────────────────────────┼──────────────────────────────────────┤
-/// │ Built-in aggregations     │ count, sum, average, min, max, etc.  │
-/// │ Custom aggregations       │ Define any computation function      │
-/// │ Type-safe results         │ AggregateResult with typed access    │
-/// │ Null handling             │ Gracefully handles null/empty data   │
-/// │ Pure Dart ChangeListenable      │ No Flutter dependency required       │
-/// │ Group support             │ Aggregate multiple groups at once    │
-/// │ Initial values            │ Configurable defaults for empty sets │
-/// └───────────────────────────┴──────────────────────────────────────┘
-/// ```
-///
-/// ## Architecture
-///
-/// ```text
-/// ┌─────────────────────────────────────────────────────────────────┐
-/// │                    AggregationManager<T>                        │
-/// │                                                                 │
-/// │  ┌─────────────────────────────────────────────────────────┐   │
-/// │  │              Aggregation Definitions                     │   │
-/// │  │                                                         │   │
-/// │  │  [0] Aggregation(id: 'total', sum: (t) => t.amount)    │   │
-/// │  │  [1] Aggregation(id: 'count', count)                    │   │
-/// │  │  [2] Aggregation(id: 'avg', average: (t) => t.score)   │   │
-/// │  └─────────────────────────────────────────────────────────┘   │
-/// │                              │                                  │
-/// │                    aggregate(items)                             │
-/// │                              │                                  │
-/// │                              ▼                                  │
-/// │  ┌─────────────────────────────────────────────────────────┐   │
-/// │  │              AggregateResult                             │   │
-/// │  │                                                         │   │
-/// │  │  { 'total': 15000.0, 'count': 42, 'avg': 85.5 }        │   │
-/// │  └─────────────────────────────────────────────────────────┘   │
-/// └─────────────────────────────────────────────────────────────────┘
-/// ```
-///
-/// ## Quick Start
-///
-/// {@tool snippet}
-/// Define aggregations and compute summary values:
-///
-/// ```dart
-/// // Define aggregations
-/// final aggregations = AggregationManager<Task>(
-///   aggregations: [
-///     Aggregation.count(id: 'count', label: 'Tasks'),
-///     Aggregation.sum(
-///       id: 'hours',
-///       label: 'Total Hours',
-///       valueGetter: (task) => task.estimatedHours,
-///     ),
-///     Aggregation.average(
-///       id: 'completion',
-///       label: 'Avg Completion',
-///       valueGetter: (task) => task.completionPercent,
-///     ),
-///   ],
-/// );
-///
-/// // Compute aggregates for a group
-/// final result = aggregations.aggregate(tasksInGroup);
-/// print(result['count']); // 42
-/// print(result['hours']); // 156.5
-/// print(result['completion']); // 75.3
-/// ```
-/// {@end-tool}
-///
-/// {@tool snippet}
-/// Use with GroupManager in a CollectionController:
-///
-/// ```dart
-/// final projection = CollectionProjection<Task>(
-///   controller: controller,
-///   aggregations: aggregationManager,
-/// );
-///
-/// // Aggregates of the section whose header is at slot 0.
-/// final aggregates = projection.aggregatesAt(0);
-/// print('Total: ${aggregates?['total']}');
-/// ```
-/// {@end-tool}
+/// Provides [Aggregation], [AggregateAccumulator], [AggregateResult], and
+/// [AggregationManager] for computing counts, sums, averages, extrema,
+/// percentages, and custom summaries over item lists or grouped
+/// [CollectionProjection] sections.
 ///
 /// See also:
 ///
-/// * [Aggregation] - Defines how to compute an aggregate value for a group.
-/// * [AggregateResult] - Holds computed aggregate values for lookup.
-/// * [AggregationManager] - Manages aggregation definitions and computation.
-/// * [ChangeListenable] - Pure Dart change notification mixin.
+/// * [Aggregation], which defines a single summary computation.
+/// * [AggregateAccumulator], which updates an aggregation incrementally.
+/// * [AggregateResult], which stores computed aggregate values by ID.
+/// * [AggregationManager], which manages a collection of [Aggregation]s.
 /// {@endtemplate}
+///
+/// @docImport '../controller/collection_projection.dart';
 library;
 
 import 'package:meta/meta.dart';
@@ -144,32 +47,13 @@ typedef NumericValueGetter<T> = num? Function(T item);
 typedef ComparableValueGetter<T, V extends Comparable<V>> = V? Function(T item);
 
 /// {@template mz_collection.aggregation}
-/// Defines how to compute an aggregate value for a group of items.
+/// Definition of a summary computation over a group of items of type [T]
+/// producing a value of type [R].
 ///
-/// An aggregation has:
-/// - [id] - Unique identifier for lookup
-/// - [label] - Display name for UI
-/// - [aggregate] - Function that computes the value
-///
-/// ## Built-in Aggregations
-///
-/// ```text
-/// ┌──────────────────┬────────────────────────────────────────────┐
-/// │   Constructor    │              Description                   │
-/// ├──────────────────┼────────────────────────────────────────────┤
-/// │ Aggregation()    │ Custom aggregation function                │
-/// │ .count()         │ Count of items                             │
-/// │ .sum()           │ Sum of numeric values                      │
-/// │ .average()       │ Average of numeric values                  │
-/// │ .min()           │ Minimum value                              │
-/// │ .max()           │ Maximum value                              │
-/// │ .first()         │ First item's value                         │
-/// │ .last()          │ Last item's value                          │
-/// │ .distinct()      │ Count of distinct values                   │
-/// └──────────────────┴────────────────────────────────────────────┘
-/// ```
-///
-/// ## Custom Aggregation
+/// Built-in static helpers cover [count], [sum], [average], [min], [max],
+/// [first], [last], [distinct], and [percentage]. Supplying an optional
+/// [accumulator] factory allows [CollectionProjection] to update section
+/// aggregates incrementally on item inserts, updates, and removals.
 ///
 /// ```dart
 /// final customAgg = Aggregation<Task, String>(
@@ -182,17 +66,20 @@ typedef ComparableValueGetter<T, V extends Comparable<V>> = V? Function(T item);
 ///   },
 /// );
 /// ```
+///
+/// See also:
+///
+/// * [AggregateAccumulator], which maintains aggregates incrementally in O(1).
+/// * [AggregationManager], which registers and evaluates [Aggregation]s.
 /// {@endtemplate}
 @immutable
 class Aggregation<T, R> {
-  /// Creates a custom aggregation.
+  /// Creates a custom [Aggregation] identified by [id] and computed by
+  /// [aggregate].
   ///
-  /// The [aggregate] function receives all items in a group and returns
-  /// the computed value.
-  ///
-  /// With an [accumulator], a `CollectionProjection` keeps the value of
-  /// each section as its items change instead of computing it again over
-  /// the section (see [AggregateAccumulator]).
+  /// When [accumulator] is provided, [CollectionProjection] updates per-section
+  /// aggregates incrementally instead of recomputing over the full section on
+  /// every item change.
   const Aggregation({
     required this.id,
     required this.aggregate,
@@ -257,7 +144,7 @@ class Aggregation<T, R> {
   ///
   /// Computes the average of numeric values extracted by [valueGetter].
   /// Null values are excluded from the calculation.
-  /// Returns null if no valid values exist.
+  /// Returns `null` if no valid values exist.
   ///
   /// ```dart
   /// Aggregation.average<Task>(
@@ -295,7 +182,7 @@ class Aggregation<T, R> {
   ///
   /// Finds the minimum value extracted by [valueGetter].
   /// Null values are excluded.
-  /// Returns null if no valid values exist.
+  /// Returns `null` if no valid values exist.
   ///
   /// ```dart
   /// Aggregation.min<Task, DateTime>(
@@ -332,7 +219,7 @@ class Aggregation<T, R> {
   ///
   /// Finds the maximum value extracted by [valueGetter].
   /// Null values are excluded.
-  /// Returns null if no valid values exist.
+  /// Returns `null` if no valid values exist.
   ///
   /// ```dart
   /// Aggregation.max<Task, num>(
@@ -368,7 +255,7 @@ class Aggregation<T, R> {
   /// Creates a first-value aggregation.
   ///
   /// Returns the value from the first item in the group.
-  /// Returns null if the group is empty.
+  /// Returns `null` if the group is empty.
   ///
   /// ```dart
   /// Aggregation.first<Task, String>(
@@ -391,7 +278,7 @@ class Aggregation<T, R> {
   /// Creates a last-value aggregation.
   ///
   /// Returns the value from the last item in the group.
-  /// Returns null if the group is empty.
+  /// Returns `null` if the group is empty.
   ///
   /// ```dart
   /// Aggregation.last<Task, DateTime>(
@@ -486,16 +373,16 @@ class Aggregation<T, R> {
   /// Initial value for empty groups.
   final R? initialValue;
 
-  /// Makes an [AggregateAccumulator] that keeps this aggregation's value
-  /// as items come and go, or null when the value is computed over all the
-  /// items each time ([aggregate]).
+  /// Optional factory producing an [AggregateAccumulator] that maintains this
+  /// aggregation incrementally as items are added or removed.
   ///
-  /// The built-in [count], [sum], [average], [min], [max] and [percentage]
-  /// have one; [first], [last], [distinct] and custom aggregations have
-  /// none unless given.
+  /// If `null`, the value is recomputed from scratch via [aggregate]. The
+  /// built-in [count], [sum], [average], [min], [max], and [percentage]
+  /// aggregations supply accumulators automatically.
   final AggregateAccumulator<T, R> Function()? accumulator;
 
-  /// Computes the aggregate value for the given items.
+  /// Computes the aggregate value for [items], returning [initialValue] when
+  /// [items] is empty and [initialValue] is non-`null`.
   R compute(List<T> items) {
     if (items.isEmpty && initialValue != null) return initialValue!;
     return aggregate(items);
@@ -512,18 +399,14 @@ class Aggregation<T, R> {
   String toString() => 'Aggregation(id: $id)';
 }
 
-/// Keeps the value of one [Aggregation] while items are added and removed,
-/// so a change costs one item, not a pass over every item.
+/// Stateful accumulator that maintains an [Aggregation] value incrementally as
+/// items are added and removed.
 ///
-/// A `CollectionProjection` makes one per section it has read the
-/// aggregates of ([Aggregation.accumulator]), [add]s the section's items,
-/// and on an in-place update [remove]s the old version of the item and
-/// [add]s the new one. [value] must then equal what [Aggregation.aggregate]
-/// returns over the same items (floating point sums may differ in the
-/// last digits, as sums in another order do).
-///
-/// {@tool snippet}
-/// A count of the items that match a test:
+/// [CollectionProjection] creates one accumulator per section via
+/// [Aggregation.accumulator], calls [add] for existing and inserted items, and
+/// handles in-place updates by calling [remove] on the previous item followed
+/// by [add] on the replacement. [value] must match [Aggregation.aggregate]
+/// over the same multiset of items (up to floating-point summation order).
 ///
 /// ```dart
 /// class OpenCount extends AggregateAccumulator<Task, int> {
@@ -548,20 +431,21 @@ class Aggregation<T, R> {
 ///   accumulator: OpenCount.new,
 /// );
 /// ```
-/// {@end-tool}
 abstract class AggregateAccumulator<T, R> {
-  /// Creates an accumulator.
+  /// Creates an [AggregateAccumulator].
   AggregateAccumulator();
 
-  /// The value over the items added and not removed.
+  /// Current aggregate value across all added and unremoved items.
   R get value;
 
-  /// Takes [item] into the value.
+  /// Incorporates [item] into the accumulated value.
   void add(T item);
 
-  /// Takes [item], added before, out of the value. Returns false when the
-  /// value cannot follow without a new pass over the items (such as a
-  /// minimum whose item goes): the caller then starts a new accumulator.
+  /// Removes a previously added [item] from the accumulated value.
+  ///
+  /// Returns `false` when the aggregate cannot be updated incrementally
+  /// without a full rescan (for example removing the current minimum or
+  /// maximum), signaling the caller to rebuild a fresh accumulator.
   bool remove(T item);
 }
 
@@ -634,7 +518,7 @@ final class _ExtremeAccumulator<T, V extends Comparable<V>>
 
   final ComparableValueGetter<T, V> _valueOf;
 
-  /// -1 for the minimum, 1 for the maximum.
+  // -1 for minimum, 1 for maximum.
   final int _sign;
 
   @override
@@ -684,12 +568,10 @@ final class _PercentageAccumulator<T> extends AggregateAccumulator<T, double> {
   }
 }
 
-/// The aggregates of one group of items, kept as items come, go and are
-/// replaced: each [Aggregation] with an accumulator follows the change,
-/// the others are computed again over the items when next read.
+/// Internal tally maintaining per-section [Aggregation] values incrementally.
 @internal
 final class AggregateTally<T> {
-  /// Starts a tally of [aggregations] over [items].
+  /// Creates an [AggregateTally] initialized with [aggregations] over [items].
   AggregateTally(List<Aggregation<T, dynamic>> aggregations, List<T> items)
     : _aggregations = aggregations,
       _accumulators = List.filled(aggregations.length, null),
@@ -795,34 +677,28 @@ final class AggregateTally<T> {
 }
 
 /// {@template mz_collection.aggregate_result}
-/// Holds computed aggregate values for a group.
-///
-/// Access values by aggregation id:
+/// Immutable container of computed aggregate values keyed by [Aggregation.id].
 ///
 /// ```dart
 /// final result = manager.aggregate(items);
-/// print(result['count']); // 42
-/// print(result['total']); // 1500.0
-/// print(result.get<double>('average')); // 35.7 (typed access)
+/// final count = result.get<int>('count');
+/// final total = result['total'];
 /// ```
 /// {@endtemplate}
 class AggregateResult {
-  /// Creates an aggregate result from a map of values.
+  /// Creates an [AggregateResult] backed by a map of values.
   const AggregateResult(this._values);
 
-  /// Creates an empty aggregate result.
+  /// Creates an empty [AggregateResult] with no entries.
   const AggregateResult.empty() : _values = const {};
 
   final Map<String, dynamic> _values;
 
-  /// Gets the value for an aggregation by [id].
-  ///
-  /// Returns null if the aggregation doesn't exist.
+  /// Returns the aggregate value stored under [id], or `null` if absent.
   dynamic operator [](String id) => _values[id];
 
-  /// Gets a typed value for an aggregation.
-  ///
-  /// Returns null if the aggregation doesn't exist or has wrong type.
+  /// Returns the aggregate value stored under [id] cast to [V], or `null` if
+  /// absent or of a different type.
   ///
   /// ```dart
   /// final count = result.get<int>('count');
@@ -833,28 +709,28 @@ class AggregateResult {
     return value is V ? value : null;
   }
 
-  /// Whether this result contains a value for [id].
+  /// Returns whether this result contains an entry for [id].
   bool containsKey(String id) => _values.containsKey(id);
 
-  /// All aggregation ids in this result.
+  /// All aggregation IDs in this result.
   Iterable<String> get keys => _values.keys;
 
   /// All values in this result.
   Iterable<dynamic> get values => _values.values;
 
-  /// All entries in this result.
+  /// All key/value entries in this result.
   Iterable<MapEntry<String, dynamic>> get entries => _values.entries;
 
-  /// Whether this result is empty.
+  /// Whether this result contains no entries.
   bool get isEmpty => _values.isEmpty;
 
-  /// Whether this result is not empty.
+  /// Whether this result contains at least one entry.
   bool get isNotEmpty => _values.isNotEmpty;
 
   /// Number of aggregations in this result.
   int get length => _values.length;
 
-  /// Converts to a regular map.
+  /// Returns an unmodifiable [Map] view of all aggregate values.
   Map<String, dynamic> toMap() => Map.unmodifiable(_values);
 
   @override
@@ -862,14 +738,12 @@ class AggregateResult {
 }
 
 /// {@template mz_collection.aggregation_manager}
-/// Manages aggregation definitions and computes group summaries.
+/// Registry of [Aggregation] definitions that computes group summaries and
+/// notifies listeners when definitions change.
 ///
-/// ## Overview
-///
-/// An [AggregationManager] holds a collection of [Aggregation] definitions
-/// and provides methods to compute aggregate values for groups of items.
-///
-/// ## Usage
+/// Can be evaluated directly via [aggregate], [aggregateGroups], or
+/// [computeOne], or attached to a [CollectionProjection] to keep per-section
+/// aggregates updated automatically as items change.
 ///
 /// ```dart
 /// final manager = AggregationManager<Task>(
@@ -880,34 +754,22 @@ class AggregateResult {
 ///   ],
 /// );
 ///
-/// // Compute for a single group
 /// final result = manager.aggregate(taskList);
-/// print('Count: ${result['count']}');
-/// print('Total Hours: ${result['hours']}');
-/// print('Avg Score: ${result['score']}');
-///
-/// // Compute for multiple groups
-/// final results = manager.aggregateGroups({
-///   'group1': tasks1,
-///   'group2': tasks2,
-/// });
-/// ```
-///
-/// ## With Grouped Collections
-///
-/// Pass the manager to a `CollectionProjection` to compute and keep
-/// per-section aggregates automatically as items change:
-///
-/// ```dart
 /// final projection = CollectionProjection<Task>(
 ///   controller: controller,
 ///   aggregations: manager,
 /// );
 /// final sectionAggregates = projection.aggregatesAt(0);
 /// ```
+///
+/// See also:
+///
+/// * [Aggregation], which defines individual summary calculations.
+/// * [AggregateResult], which [aggregate] and [aggregateGroups] return.
 /// {@endtemplate}
 class AggregationManager<T> with ChangeListenable {
-  /// Creates an aggregation manager.
+  /// Creates an [AggregationManager] optionally pre-populated with
+  /// [aggregations].
   AggregationManager({
     Iterable<Aggregation<T, dynamic>>? aggregations,
   }) {
@@ -920,9 +782,11 @@ class AggregationManager<T> with ChangeListenable {
 
   final Map<String, Aggregation<T, dynamic>> _aggregations = {};
 
-  /// Moves with every change of the registered aggregations, the told
-  /// ones and the [configure]d ones. A reader that keeps aggregates (such
-  /// as `CollectionProjection`) works them out again when it moved.
+  /// Monotonic counter incremented whenever registered aggregations change,
+  /// including silent updates made through [configure].
+  ///
+  /// Readers that cache section aggregates (such as [CollectionProjection])
+  /// compare this value to detect definition updates.
   int get version => _version;
   int _version = 0;
 
@@ -932,22 +796,24 @@ class AggregationManager<T> with ChangeListenable {
   /// Number of registered aggregations.
   int get length => _aggregations.length;
 
-  /// Whether any aggregations are registered.
+  /// Whether no aggregations are registered.
   bool get isEmpty => _aggregations.isEmpty;
 
-  /// Whether any aggregations are registered.
+  /// Whether at least one aggregation is registered.
   bool get isNotEmpty => _aggregations.isNotEmpty;
 
-  /// Gets an aggregation by [id].
+  /// Returns the aggregation registered under [id], or `null` if absent.
   Aggregation<T, dynamic>? operator [](String id) => _aggregations[id];
 
-  /// Gets a typed aggregation by [id].
+  /// Returns the aggregation registered under [id] typed as
+  /// `Aggregation<T, R>`, or `null` if absent or of a different result type.
   Aggregation<T, R>? getAggregation<R>(String id) {
     final agg = _aggregations[id];
     return agg is Aggregation<T, R> ? agg : null;
   }
 
-  /// Adds an aggregation to the manager.
+  /// Registers [aggregation], replacing any existing aggregation with the same
+  /// [Aggregation.id].
   void add(Aggregation<T, dynamic> aggregation) {
     ensureActive();
     _aggregations[aggregation.id] = aggregation;
@@ -955,7 +821,7 @@ class AggregationManager<T> with ChangeListenable {
     notifyChanged();
   }
 
-  /// Adds multiple aggregations to the manager.
+  /// Registers all [aggregations] in a single notification batch.
   void addAll(Iterable<Aggregation<T, dynamic>> aggregations) {
     ensureActive();
     var added = false;
@@ -968,12 +834,11 @@ class AggregationManager<T> with ChangeListenable {
     notifyChanged();
   }
 
-  /// Adds [add] and removes the aggregations of the ids in [remove] as
-  /// configured state, telling nobody: for a view that hands over the
-  /// aggregations its settings name as it builds, when nothing may be
-  /// told. Moves [version] when something changed, so the readers of
-  /// aggregates work them out again as they read them next. Returns
-  /// whether something changed.
+  /// Adds [add] and removes IDs in [remove] silently as configured state
+  /// without notifying listeners.
+  ///
+  /// Advances [version] when any registration changes so readers recompute on
+  /// next access. Returns `true` if at least one registration changed.
   bool configure({
     Iterable<Aggregation<T, dynamic>> add = const [],
     Iterable<String> remove = const [],
@@ -1073,6 +938,11 @@ class AggregationManager<T> with ChangeListenable {
     return value is R ? value : null;
   }
 
+  /// Clears all registered [Aggregation] definitions and removes all listeners
+  /// from this manager without permanently closing it.
+  ///
+  /// For terminal disposal that rejects subsequent writes and listener
+  /// registrations, call [close].
   @override
   void dispose() {
     _aggregations.clear();

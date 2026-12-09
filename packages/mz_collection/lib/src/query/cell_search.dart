@@ -1,7 +1,7 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
-/// Find in grid: the cells (item and field) whose text matches a query.
+/// Incremental cell-text search across items and fields via [CellSearch].
 library;
 
 import 'dart:collection';
@@ -12,23 +12,23 @@ import 'package:meta/meta.dart';
 import '../controller/collection_controller.dart';
 import '../core/core.dart';
 
-/// A cell whose text matched a [CellSearch] query.
+/// A cell whose formatted text matched a [CellSearch] query.
 @immutable
 final class CellMatch {
-  /// The match in [field] of the item keyed [key], the [index]th row.
+  /// Creates a [CellMatch] for [field] of item [key] at row [index].
   const CellMatch({
     required this.index,
     required this.key,
     required this.field,
   });
 
-  /// The item's place among the rows searched, in their order.
+  /// Zero-based position of the item among the searched rows.
   final int index;
 
-  /// The item's key.
+  /// Stable key of the matching item.
   final String key;
 
-  /// The matching field (a column id).
+  /// Identifier of the matching field (such as a column ID).
   final Object field;
 
   @override
@@ -45,33 +45,45 @@ final class CellMatch {
   String toString() => 'CellMatch($index, $key, $field)';
 }
 
-/// Where a query matches inside a cell's text: `start` to `end`.
+/// Half-open character range (`[start, end)`) of a query match inside cell
+/// text.
 typedef MatchRange = ({int start, int end});
 
-/// Find in grid: [search] collects the cells (an item and a field) whose
-/// text matches a query, in row then field order, and [next] / [previous]
-/// step through them.
+/// Incremental find-in-grid search engine over formatted cell texts.
 ///
-/// A query matches as plain text (ignoring case unless `caseSensitive`),
-/// as whole words only (`wholeWord`), or as a regular expression
-/// (`regex`), in the given `fields`.
+/// [search] collects every matching `(item, field)` cell in row-then-field
+/// order, while [next] and [previous] cycle through [matches] with wraparound.
+/// Supports plain-text substring matching (case-insensitive by default),
+/// whole-word boundaries, and regular expressions.
 ///
-/// Each cell's text is read once ([textOf]) and kept while its item is the
-/// same object, so another query, or the same query after a change, reads
-/// only new and replaced items; a text with letters beyond ASCII is
-/// lowercased once too (an ASCII one is compared ignoring case as it is).
-/// A plain query that contains the last one (typing on) tests only the
-/// cells that matched it, while the rows are the ones last searched (the
-/// same objects in the same order). Over a collection
-/// ([CellSearch.collection]) the matches follow its changes: an insert,
-/// removal or update re-tests that item alone, a sort only reorders the
-/// matches, and only a rebuild that changes which items are shown (a
-/// filter, a new grouping) tests every item again, from the text cache.
-/// The ordered [matches] are worked out when read after a change.
+/// Extracted cell texts are cached per item identity so incremental typing and
+/// subsequent queries avoid re-reading unchanged items. Instances created via
+/// [CellSearch.collection] subscribe to the collection and track inserts,
+/// updates, removals, and sorts automatically; calling [dispose] detaches the
+/// listener and clears cached text.
+///
+/// ```dart
+/// final find = CellSearch<Order>.collection(
+///   controller,
+///   textOf: (order, field) => field == 'customer' ? order.customer : null,
+/// )..search('acme', fields: const ['customer']);
+/// final first = find.next();
+/// find.dispose();
+/// ```
+///
+/// See also:
+///
+/// * [CellMatch], which identifies each matching cell by row index, item key,
+///   and field.
+/// * [MatchRange], which [rangesIn] returns for highlighting matched
+///   substrings.
 class CellSearch<T> with ChangeListenable {
-  /// A search over the items [rows] returns, in their order. Call
-  /// [refresh] after they change (items replaced by new objects are read
-  /// again; call [invalidate] for items changed in place).
+  /// Creates a [CellSearch] over the items returned by [rows] in iteration
+  /// order.
+  ///
+  /// When items change externally, calling [refresh] re-scans replaced item
+  /// objects; calling [invalidate] clears cached text for items mutated in
+  /// place.
   CellSearch({
     required Iterable<T> Function() rows,
     required this.keyOf,
@@ -79,9 +91,11 @@ class CellSearch<T> with ChangeListenable {
   }) : _rows = rows,
        _collection = null;
 
-  /// A search over [collection]'s shown items (its filters applied), in
-  /// their order, that follows the collection's changes. [dispose] stops
-  /// following.
+  /// Creates a [CellSearch] subscribed to [collection]'s visible items in
+  /// their current order.
+  ///
+  /// Tracks collection mutations incrementally. Calling [dispose] detaches
+  /// from [collection] and releases cached text.
   CellSearch.collection(
     CollectionController<T> collection, {
     required this.textOf,
@@ -92,16 +106,17 @@ class CellSearch<T> with ChangeListenable {
     collection.addChangeListener(_catchUp);
   }
 
-  /// The key of an item.
+  /// Callback that extracts the unique string key for an item.
   final String Function(T item) keyOf;
 
-  /// The text the cell of `field` shows for an item; null for none.
+  /// Callback that returns the searchable display text for a given field of an
+  /// item, or `null` when the cell has no text.
   final String? Function(T item, Object field) textOf;
 
   final Iterable<T> Function() _rows;
   final CollectionController<T>? _collection;
 
-  /// The collection's change serial the matches follow.
+  // Collection change serial tracked by current matches.
   int _serial = 0;
 
   String _query = '';
@@ -110,7 +125,7 @@ class CellSearch<T> with ChangeListenable {
   bool _regex = false;
   List<Object> _fields = const [];
 
-  /// The place of each of [_fields], by field.
+  // Map from field identifier to its index in _fields.
   final _fieldIndex = HashMap<Object, int>();
   int _limit = 10000;
   FormatException? _patternError;
@@ -118,109 +133,103 @@ class CellSearch<T> with ChangeListenable {
   bool _truncated = false;
   int _count = 0;
 
-  // The text cache: a row per item read, by a row number the item keeps
-  // while it is cached (freed numbers are reused). The lists have room
-  // for [_capacity] rows; [_rowCount] were ever taken.
+  // Text cache: one row slot per cached item (freed slots are recycled).
   int _capacity = 0;
   int _rowCount = 0;
 
-  /// The item, and its key (null for a free row), by row.
+  // Cached item and key (null when slot is free), indexed by row slot.
   List<T?> _items = [];
   List<String?> _keys = [];
 
-  /// The row of each cached item, by key.
+  // Map from item key to cached row slot.
   final _rowOf = <String, int>{};
   final _freeRows = <int>[];
 
-  /// The slot of each field's texts, by field, and the slots of [_fields].
+  // Field cache slot mapping and active field slot indices.
   final _slots = HashMap<Object, int>();
   List<int> _fieldSlots = const [];
 
-  /// The texts by slot then row, [_unread] until read: as read, and
-  /// folded for a search that ignores case ([_ascii] for an ASCII text,
-  /// compared as read with its capitals folded on the fly; else the text
-  /// lowercased).
+  // Raw and case-folded texts per slot and row (_unread until fetched; _ascii
+  // marks pure-ASCII strings folded on the fly).
   final _texts = <List<String?>>[];
   final _folded = <List<String?>>[];
 
-  /// [_texts] and [_folded] of [_fields], by field place.
+  // Active raw and folded columns ordered to match _fields.
   List<List<String?>> _rawColumns = const [];
   List<List<String?>> _foldedColumns = const [];
 
-  /// Marks a text not read yet.
+  // Sentinel for an unread cell text entry.
   static const String _unread = '\u0000CellSearch.unread';
 
-  /// Marks a folded text that is the text as read (ASCII only).
+  // Sentinel for a pure-ASCII string whose raw text is folded on the fly.
   static const String _ascii = '\u0000CellSearch.ascii';
 
-  /// The rows in the order last searched, by place.
+  // Cached row slots in the order last searched.
   List<int> _shown = const [];
 
-  /// The matched cells: bit `row * [_fields].length + field place`, for
-  /// [_capacity] rows.
+  // Bitset of matched cells: bit (row * _fields.length + fieldIndex).
   Uint32List _hits = Uint32List(1);
 
-  /// [matches]; stale after a change, until read.
+  // Materialized match list; rebuilt lazily when _stale is true.
   _MatchList _matches = _MatchList.empty;
   bool _stale = false;
 
-  /// Whether texts were forgotten ([invalidate]) since the last full scan:
-  /// a cell that did not match may match now.
+  // Whether cached texts were invalidated since the last full scan.
   bool _forgotten = false;
 
-  /// The current cell, by key and field, and its cached index in [_matches].
+  // Active current match key/field and cached index into _matches.
   String? _currentKey;
   Object? _currentField;
   static const int _unknownIndex = -2;
   int _currentIndex = -1;
 
-  /// The last query.
+  /// Most recent search query string.
   String get query => _query;
 
-  /// Whether the last search told case apart.
+  /// Whether the most recent search matched case-sensitively.
   bool get caseSensitive => _caseSensitive;
 
-  /// Whether the last search matched whole words only.
+  /// Whether the most recent search restricted matches to whole words.
   bool get wholeWord => _wholeWord;
 
-  /// Whether the last query was a regular expression.
+  /// Whether the most recent query was compiled as a regular expression.
   bool get regex => _regex;
 
-  /// The fields the last search read.
+  /// Unmodifiable list of fields searched by the most recent [search] call.
   List<Object> get fields => _fields;
 
-  /// Why the last query is not a valid regular expression; null when it
-  /// is (or is not one).
+  /// Parse error from an invalid regular-expression query, or `null` when
+  /// valid or when [regex] is `false`.
   FormatException? get patternError => _patternError;
 
-  /// Whether the search stopped at its limit: [matches] holds the first
-  /// `limit` matches only.
+  /// Whether the most recent search stopped upon reaching its match `limit`.
   bool get truncated {
     _catchUpIfBehind();
     return _truncated;
   }
 
-  /// How many cells match.
+  /// Total number of currently matched cells.
   int get count {
     _catchUpIfBehind();
     return _count;
   }
 
-  /// The matches, in row then field order.
+  /// Unmodifiable list of matching cells in row-then-field order.
   List<CellMatch> get matches {
     _catchUpIfBehind();
     if (_stale) _reorder();
     return _matches;
   }
 
-  /// The current match: null before [next] / [previous], or once its cell
-  /// no longer matches.
+  /// Currently focused match, or `null` before [next] or [previous] is called
+  /// or once that cell no longer matches.
   CellMatch? get current {
     final index = currentIndex;
     return index < 0 ? null : matches[index];
   }
 
-  /// The place of [current] in [matches], or -1.
+  /// Zero-based index of [current] within [matches], or `-1` when no current
+  /// match is active.
   int get currentIndex {
     final key = _currentKey;
     final field = _currentField;
@@ -239,12 +248,15 @@ class CellSearch<T> with ChangeListenable {
     return _currentIndex = -1;
   }
 
-  /// Searches [fields] of the rows for [query], keeping at most [limit]
-  /// matches; an empty query clears the matches. With [caseSensitive]
-  /// case counts; with [wholeWord] a match must not be part of a longer
-  /// word (letters, digits and `_`); with [regex] the query is a regular
-  /// expression (an invalid one matches nothing and sets [patternError]).
-  /// Starts over without a [current] match.
+  /// Searches [fields] across all visible rows for [query], keeping at most
+  /// [limit] matches.
+  ///
+  /// An empty [query] clears existing matches. When [caseSensitive] is `true`,
+  /// letter casing must match; when [wholeWord] is `true`, matches cannot be
+  /// adjacent to word characters; when [regex] is `true`, [query] is compiled
+  /// as a [RegExp] (recording any [FormatException] in [patternError] and
+  /// matching nothing). Always resets [current] to `null`. [limit] defaults to
+  /// `10000`.
   void search(
     String query, {
     required Iterable<Object> fields,
@@ -318,16 +330,20 @@ class CellSearch<T> with ChangeListenable {
     notifyChanged();
   }
 
-  /// Searches the rows again with the last query and options, after they
-  /// changed; the [current] match stays while its cell still matches.
+  /// Re-scans all rows using the current query and options.
+  ///
+  /// Preserves [current] if that cell still matches after the re-scan.
   void refresh() {
     ensureActive();
     _scan();
     notifyChanged();
   }
 
-  /// Forgets the texts read for [keys] (every item when null): for items
-  /// changed in place, whose texts [refresh] would otherwise keep.
+  /// Evicts cached cell texts for [keys] (or for every cached item when [keys]
+  /// is `null`).
+  ///
+  /// Needed when items are mutated in place so a subsequent [refresh] re-reads
+  /// their display text from [textOf].
   void invalidate([Iterable<String>? keys]) {
     if (keys == null) {
       for (var slot = 0; slot < _texts.length; slot++) {
@@ -342,7 +358,7 @@ class CellSearch<T> with ChangeListenable {
     _forgotten = true;
   }
 
-  /// Clears the query and the matches.
+  /// Clears the active query, pattern error, current match, and match list.
   void clear() {
     ensureActive();
     if (_query.isEmpty && _count == 0) return;
@@ -356,12 +372,12 @@ class CellSearch<T> with ChangeListenable {
     notifyChanged();
   }
 
-  /// Moves to the next match (wrapping) and returns it; null without
-  /// matches.
+  /// Advances [current] to the next match (wrapping around) and returns it, or
+  /// returns `null` when [matches] is empty.
   CellMatch? next() => _move(1);
 
-  /// Moves to the previous match (wrapping) and returns it; null without
-  /// matches.
+  /// Moves [current] to the previous match (wrapping around) and returns it,
+  /// or returns `null` when [matches] is empty.
   CellMatch? previous() => _move(-1);
 
   CellMatch? _move(int delta) {
@@ -379,7 +395,8 @@ class CellSearch<T> with ChangeListenable {
     return match;
   }
 
-  /// Whether the cell of item [key] in [field] matched.
+  /// Returns whether the cell for item [key] and [field] matched the active
+  /// query.
   bool isMatch(String key, Object field) {
     _catchUpIfBehind();
     final row = _rowOf[key];
@@ -387,16 +404,23 @@ class CellSearch<T> with ChangeListenable {
     return row != null && place != null && _hit(row * _fields.length + place);
   }
 
-  /// Whether that cell is the [current] match.
+  /// Returns whether the cell for item [key] and [field] is the [current]
+  /// match.
   bool isCurrent(String key, Object field) =>
       _currentKey == key && _currentField == field && isMatch(key, field);
 
-  /// Where the last query matches in [text], in order; empty without a
-  /// query.
+  /// Returns the ordered [MatchRange] spans matched by the active query inside
+  /// [text], or an empty list when no query is active.
   List<MatchRange> rangesIn(String text) => _matcher?.ranges(text) ?? const [];
 
   bool _disposed = false;
 
+  /// Permanently closes this search index via [close], detaches from the
+  /// observed [CollectionController], clears all indexed cell caches and active
+  /// match state, and removes all listeners.
+  ///
+  /// Idempotent when called more than once; the observed [CollectionController]
+  /// remains open for its owner.
   @override
   void dispose() {
     if (!isDisposed) {
@@ -447,7 +471,7 @@ class CellSearch<T> with ChangeListenable {
     _foldedColumns = [for (final slot in _fieldSlots) _folded[slot]];
   }
 
-  /// Makes room for [rows] rows.
+  // Grows the backing row buffers to hold at least rows entries.
   void _reserve(int rows) {
     if (rows <= _capacity) return;
     final capacity = rows < 2 * _capacity ? 2 * _capacity : rows;
@@ -481,7 +505,7 @@ class CellSearch<T> with ChangeListenable {
 
   void _clearHit(int bit) => _hits[bit >> 5] &= ~(1 << (bit & 31));
 
-  /// The text of field place [f] for [row], read when first needed.
+  // Reads and caches raw text for field slot f and row.
   String? _text(int f, int row) {
     final texts = _rawColumns[f];
     final text = texts[row];
@@ -489,7 +513,7 @@ class CellSearch<T> with ChangeListenable {
     return texts[row] = textOf(_items[row] as T, _fields[f]);
   }
 
-  /// [_text] folded ([_folded]), once.
+  // Returns case-folded text (or _ascii sentinel) for field slot f and row.
   String? _fold(int f, int row) {
     final folded = _foldedColumns[f];
     final fold = folded[row];
@@ -509,7 +533,7 @@ class CellSearch<T> with ChangeListenable {
     return true;
   }
 
-  /// Whether [matcher] matches the text of field place [f] of [row].
+  // Tests whether matcher matches field slot f of row.
   bool _test(_Matcher matcher, int f, int row) {
     if (matcher.folds) {
       var folded = _foldedColumns[f][row];
@@ -524,8 +548,7 @@ class CellSearch<T> with ChangeListenable {
     return text != null && matcher.hasMatch(text, fold: false);
   }
 
-  /// The cached row of [item]: its key's row (with [item] in it, its texts
-  /// forgotten when it held another object), or a new one.
+  // Returns or allocates the cached row slot for item.
   int _rowFor(T item) {
     final key = keyOf(item);
     final row = _rowOf[key];
@@ -555,7 +578,7 @@ class CellSearch<T> with ChangeListenable {
     }
   }
 
-  /// Drops [row] from the cache, with its matches.
+  // Releases row back to the free list and clears its matches.
   void _freeRow(int row) {
     final width = _fields.length;
     for (var f = 0; f < width; f++) {
@@ -571,8 +594,7 @@ class CellSearch<T> with ChangeListenable {
     _freeRows.add(row);
   }
 
-  /// Whether the rows are the ones [_shown] holds, the same objects in the
-  /// same order (over a collection: whether its changes are all applied).
+  // Returns whether visible rows match _shown in object identity and order.
   bool _sameRows() {
     if (_collection != null) {
       if (_stale) _reorder();
@@ -591,7 +613,7 @@ class CellSearch<T> with ChangeListenable {
     return index == shown.length;
   }
 
-  /// Tests every row (from the text cache where it can), in order.
+  // Scans every visible row in order using the text cache.
   void _scan() {
     _clearMatches();
     _forgotten = false;
@@ -650,8 +672,7 @@ class CellSearch<T> with ChangeListenable {
     }
   }
 
-  /// Tests the last matches alone, for a query that contains the last one
-  /// (their texts are cached and their rows are where they were).
+  // Narrows previous matches for an extended plain-text query.
   void _narrow() {
     final matcher = _matcher!;
     final width = _fields.length;
@@ -678,7 +699,7 @@ class CellSearch<T> with ChangeListenable {
     _currentIndex = _unknownIndex;
   }
 
-  /// Lists the matches again in row order, after the rows moved.
+  // Rebuilds _matches in current row order after rows moved.
   void _reorder() {
     _stale = false;
     _currentIndex = _unknownIndex;
@@ -716,8 +737,7 @@ class CellSearch<T> with ChangeListenable {
     _matches = _MatchList(_fields, shown, cells, keys);
   }
 
-  /// Re-tests [item] alone, its texts read again when [reread]; whether
-  /// its matches changed.
+  // Re-tests item alone, optionally clearing cached texts when reread is true.
   bool _retest(T item, {required bool reread}) {
     final row = _rowFor(item);
     if (reread) _forgetTexts(row);
@@ -756,16 +776,14 @@ class CellSearch<T> with ChangeListenable {
     }
   }
 
-  /// The collection's listener: applies its changes, then tells this
-  /// search's listeners when the matches changed.
+  // Collection change listener applying deltas and notifying on match changes.
   void _catchUp() {
     final collection = _collection!;
     if (collection.changeSerial == _serial) return;
     if (_apply(collection)) notifyChanged();
   }
 
-  /// Applies [collection]'s changes since [_serial]; whether the matches
-  /// (or their order) changed.
+  // Applies collection deltas since _serial; returns whether matches changed.
   bool _apply(CollectionController<T> collection) {
     final changes = collection.changesSince(_serial);
     _serial = collection.changeSerial;
@@ -838,9 +856,7 @@ class CellSearch<T> with ChangeListenable {
   }
 }
 
-/// The matches of one search, made into [CellMatch]es as read: of each,
-/// the cell (`place * fields.length + field place`, its row's place in
-/// [shown]) and the key.
+// Lazy unmodifiable ListBase<CellMatch> backed by packed cell indices and keys.
 final class _MatchList extends ListBase<CellMatch> {
   _MatchList(this.fields, this.shown, this.cells, this.keys);
 
@@ -848,12 +864,12 @@ final class _MatchList extends ListBase<CellMatch> {
 
   final List<Object> fields;
 
-  /// The rows searched, by place.
+  // Searched row slots in row order.
   final List<int> shown;
   final List<int> cells;
   final List<String> keys;
 
-  /// The field place of match [i].
+  // Field index of match i.
   int fieldAt(int i) => cells[i] % fields.length;
 
   @override
@@ -874,8 +890,8 @@ final class _MatchList extends ListBase<CellMatch> {
       throw UnsupportedError('Unmodifiable list');
 }
 
-/// A query compiled once per search: plain text (lowercased once when it
-/// ignores case) or a regular expression, whole words or not.
+// Compiled search matcher for plain text or RegExp, with optional whole-word
+// boundary checks.
 final class _Matcher {
   _Matcher(
     String query, {
@@ -889,24 +905,22 @@ final class _Matcher {
   final bool wholeWord;
   final String _needle;
 
-  /// Whether texts are lowercased to compare: the query ignores case and
-  /// has letters (a query of digits compares as it is).
+  // Whether texts require case folding (plain case-insensitive query with
+  // cased characters).
   final bool _lowers;
   final RegExp? _pattern;
 
-  /// The case-insensitive plain query as a pattern, for text whose
-  /// lowercase form has another length (a few Unicode letters).
+  // Fallback RegExp for Unicode texts whose lowercased length differs.
   RegExp? _folded;
 
   static bool _hasCase(String query) =>
       query.toLowerCase() != query || query.toUpperCase() != query;
 
-  /// Whether [hasMatch] takes texts folded: the query is plain, ignores
-  /// case and has letters.
+  // Whether hasMatch expects folded text.
   bool get folds => _lowers;
 
-  /// Whether [text] matches: with [fold] an ASCII text whose letters are
-  /// compared lowercased, else (when [folds]) a lowercased text.
+  // Returns whether text matches this query (folding ASCII on the fly when
+  // fold is true).
   bool hasMatch(String text, {required bool fold}) {
     if (text.isEmpty) return false;
     if (_pattern case final pattern?) {
@@ -932,10 +946,8 @@ final class _Matcher {
     }
   }
 
-  /// Where the plain query first is in [text] from [from] on, or -1; with
-  /// [fold] the text's ASCII capitals compare as small letters. A loop
-  /// over code units: faster than [String.indexOf] in the VM, and no
-  /// lowercased copy.
+  // Finds the first index of _needle in text starting at from, folding ASCII
+  // uppercase code units in place when fold is true.
   int _indexIn(String text, int from, {required bool fold}) {
     final needle = _needle;
     final length = needle.length;
@@ -993,14 +1005,12 @@ final class _Matcher {
     return ranges;
   }
 
-  /// Whether [start]..[end] of [text] is not part of a longer word.
+  // Returns whether text[start..end) lies on word boundaries.
   static bool _wholeAt(String text, int start, int end) =>
       (start == 0 || !_isWordUnit(text.codeUnitAt(start - 1))) &&
       (end == text.length || !_isWordUnit(text.codeUnitAt(end)));
 
-  /// Letters, digits and `_`: ASCII ones, and other letters roughly (code
-  /// units past Latin-1 punctuation, other than the multiplication and
-  /// division signs and the general and CJK punctuation blocks).
+  // Returns whether UTF-16 code unit is treated as a word character.
   static bool _isWordUnit(int unit) {
     if (unit < 0x80) {
       return (unit >= 0x30 && unit <= 0x39) ||

@@ -1,42 +1,61 @@
 part of '../../../pagination.dart';
 
-/// A function type for fetching a page of paginated data.
+/// Signature for a callback that fetches one page of paginated items.
 ///
-/// Receives a [PaginationRequest] and returns a [Future] that completes with a
-/// [PageResponse] of items. The token on the [PaginationRequest] can carry
-/// arbitrary consumer-defined data (e.g., a node token, a cursor) — the
-/// paginator itself doesn't inspect it.
-///
-/// [T] is the type of the items in the page response.
+/// Receives a [PaginationRequest] and returns a [Future] completing with a
+/// [PageResponse] of items of type [T]. The token on [request] can carry
+/// arbitrary consumer-defined state such as a cursor or node identifier.
 typedef PageLoader<T> =
     Future<PageResponse<T>> Function(PaginationRequest request);
 
 /// Base class for pagination state machines.
 ///
-/// A [Paginator] owns:
-///   * A [PageStore] of accumulated items.
-///   * Per-edge loading / error state for **flat** pagination (leading
-///     and trailing scroll edges).
-///   * A [PaginationState] of per-**trigger** state for trigger-scoped
-///     pagination — see [triggers]. Triggers are opaque ids; the
-///     paginator does not interpret them.
+/// A [Paginator] coordinates:
 ///
-/// Subclasses ([InfinitePaginator], [ManualPaginator]) parametrize the
-/// flat-edge driver. Trigger-scoped pagination is always available via
-/// [triggers] regardless of subclass.
+/// * A [PageStore] of accumulated items.
+/// * Per-edge loading, generation, and error state for flat pagination
+///   (leading and trailing scroll edges).
+/// * A [PaginationState] of per-trigger state for trigger-scoped pagination
+///   (see [triggers]).
+///
+/// Subclasses ([InfinitePaginator] and [ManualPaginator]) select the flat-edge
+/// driving policy. Trigger-scoped pagination is always available through
+/// [triggers].
+///
+/// ```dart
+/// final paginator = Paginator<String>.manual();
+/// const request = BasicPaginationRequest(limit: 20);
+/// final generation = paginator.onStart(request);
+/// if (generation != null) {
+///   paginator.onComplete(
+///     request,
+///     const PageResponse(items: ['a', 'b'], nextToken: EndToken()),
+///     generation: generation,
+///   );
+/// }
+/// ```
 ///
 /// {@template mz_collection.Paginator.singleFlight}
-/// With `singleFlight: true` the paginator loads one page at a time,
-/// whatever its key: [onStart] while any request is in flight is ignored
-/// (it returns `null` and changes nothing), and [onComplete], [onError] or
-/// [invalidate] for any key ends the request in flight. Use it when every
-/// edge shares one loader, so a second request must wait for the first.
+/// When [singleFlight] is `true`, only one request is in flight at a time
+/// across every key: [onStart] returns `null` without changing state while any
+/// request is active, and [onComplete], [onError], or [invalidate] for any key
+/// ends the active request. Single-flight mode suits loaders shared across
+/// edges where concurrent requests must be serialized.
 /// {@endtemplate}
+///
+/// See also:
+///
+/// * [InfinitePaginator], which drives automatic scroll-edge loading.
+/// * [ManualPaginator], which loads only on explicit request.
+/// * [PageStore], which stores accumulated page items.
+/// * [PaginationState], which tracks per-trigger pagination state.
 abstract class Paginator<T> with ChangeListenable {
-  /// Creates a paginator backed by [store] (or a fresh empty
-  /// [PageStore] when omitted). Subclasses ([InfinitePaginator],
-  /// [ManualPaginator]) are typically instantiated via the factory
-  /// constructors rather than this base constructor.
+  /// Creates a [Paginator] backed by [store] and [triggers].
+  ///
+  /// When [store] or [triggers] is omitted, this paginator creates and owns an
+  /// internal instance that is disposed in [dispose]. [singleFlight] defaults
+  /// to `false`. Subclasses are typically created through [Paginator.manual]
+  /// or [Paginator.infinite].
   ///
   /// {@macro mz_collection.Paginator.singleFlight}
   Paginator({
@@ -49,16 +68,16 @@ abstract class Paginator<T> with ChangeListenable {
        _triggers = triggers ?? PaginationState(),
        _ownsTriggers = triggers == null;
 
-  /// Convenience factory for a [ManualPaginator] — flat-edge
-  /// pagination only fires when the consumer explicitly requests it.
+  /// Creates a [ManualPaginator] whose flat-edge loads run only on explicit
+  /// request.
   factory Paginator.manual({
     PageStore<T>? store,
     PaginationState? triggers,
     bool singleFlight,
   }) = ManualPaginator<T>;
 
-  /// Convenience factory for an [InfinitePaginator] — flat-edge
-  /// pagination fires automatically at the scrollable's edges.
+  /// Creates an [InfinitePaginator] intended for automatic scroll-edge
+  /// pagination.
   factory Paginator.infinite({
     PageStore<T>? store,
     PaginationState? triggers,
@@ -66,6 +85,8 @@ abstract class Paginator<T> with ChangeListenable {
   }) = InfinitePaginator<T>;
 
   /// Whether one request at a time is in flight across every key.
+  ///
+  /// Defaults to `false`.
   ///
   /// {@macro mz_collection.Paginator.singleFlight}
   final bool singleFlight;
@@ -88,55 +109,50 @@ abstract class Paginator<T> with ChangeListenable {
   /// notification when bulk updates finish. Ignored after [dispose].
   void notifyListeners() => notifyChanged();
 
-  /// If `true`, pagination errors are not handled inside [Paginator];
-  /// the caller is responsible for catching them and invoking
-  /// [onError] once the error has been processed.
+  /// Whether pagination errors bypass this [Paginator]'s internal error state.
   ///
-  /// Defaults to `false` — errors flow through the paginator's own
-  /// error-state machine and reach [error] / [hasError].
+  /// When `true`, the caller is responsible for catching failures and calling
+  /// [onError] after processing them. Defaults to `false`, routing errors
+  /// through [error] and [hasError].
   bool ignoreError = false;
 
-  /// Keys with a request in flight; [isLoading] is true while any remains.
+  // Keys with a request in flight; isLoading is true while any remains.
   final _loadingKeys = <Object?>{};
 
-  /// Recorded errors, most recently recorded last.
+  // Recorded errors, most recently recorded last.
   final _errors = <Object?, PageError>{};
 
-  /// Per-key generation identities. Each [onStart] (or explicit
-  /// [bumpGeneration]) assigns a monotonic identity that reset cannot reuse.
-  /// Later
-  /// [onComplete]/[onError] calls that pass an out-of-date generation
-  /// are dropped as stale.
+  // Per-key generation identities. Each onStart (or explicit bumpGeneration)
+  // assigns a monotonic identity that reset cannot reuse. Later
+  // onComplete/onError calls that pass an out-of-date generation are dropped
+  // as stale.
   final _generations = <Object?, int>{};
 
-  /// Per-trigger pagination state machine — tracks `canLoad`,
-  /// `isLoading`, `getToken`, `hasError`, `isExhausted`, hints, etc.
-  /// for each registered trigger id.
+  // Per-trigger pagination state machine tracking canLoad, isLoading,
+  // getToken, hasError, isExhausted, and hints for each registered trigger ID.
   final PaginationState _triggers;
   final bool _ownsTriggers;
 
-  /// Per-trigger pagination state.
+  /// The per-trigger pagination state managed alongside flat-edge loads.
   ///
-  /// Each pagination trigger ID in the widget tree has a corresponding
-  /// [EdgeState] inside this [PaginationState]. Consumers register
-  /// triggers (often implicitly on first paginate) and watch their
-  /// state to render loading/error UI.
+  /// Each trigger identifier maps to an [EdgeState] inside this
+  /// [PaginationState].
   PaginationState get triggers => _triggers;
 
   int? _offset;
   int? _maxOffset;
 
-  /// Whether the last completed response of each edge had a next page.
+  // Whether the last completed response of each edge had a next page.
   final _hasMoreByEdge = <PaginationEdge, bool>{};
 
-  /// Generation key derived from the request — used as the per-key
-  /// bucket in [_generations] and [_errors]. Default uses
-  /// [PaginationRequest.edge]; subclasses can override for more specific
-  /// keying.
+  /// Returns the generation and error bucket key for [request].
+  ///
+  /// Defaults to [PaginationRequest.edge]; subclasses may override this for
+  /// finer-grained keying.
   @protected
   Object? keyFor(PaginationRequest request) => request.edge;
 
-  /// Bumps the in-flight generation for [key] and returns the new value.
+  /// Increments and returns the in-flight generation for [key].
   @protected
   int bumpGeneration(Object? key) {
     final next = ++_generation;
@@ -144,14 +160,15 @@ abstract class Paginator<T> with ChangeListenable {
     return next;
   }
 
-  /// Whether [generation] is no longer the latest for [key].
+  /// Returns whether [generation] is no longer the latest for [key].
   @protected
   bool isStale(Object? key, int generation) => _generations[key] != generation;
 
-  /// Marks any in-flight request for [key] (or all keys if [key] is
-  /// null) as stale.
+  /// Marks any in-flight request for [key] (or all keys when [key] is `null`)
+  /// as stale.
   ///
-  /// [isLoading] stays true while a request for another key is in flight.
+  /// [isLoading] remains `true` while a request for another key is still in
+  /// flight.
   void cancel({Object? key}) {
     if (isDisposed) return;
     if (key == null) {
@@ -165,12 +182,13 @@ abstract class Paginator<T> with ChangeListenable {
     notifyListeners();
   }
 
-  /// Marks a new pagination request as starting.
+  /// Marks a new pagination request as starting and returns its generation
+  /// token.
   ///
-  /// Returns a generation token; pass it to a matching [onComplete] /
-  /// [onError] so the result is dropped when a newer request for the
-  /// same key has been started. Returns `null` after disposal, and with
-  /// [singleFlight] while another request is in flight.
+  /// Supplying the returned token to [onComplete] or [onError] ensures the
+  /// result is dropped if a newer request for the same key supersedes it.
+  /// Returns `null` after disposal, or when [singleFlight] is `true` and
+  /// another request is already in flight.
   int? onStart(PaginationRequest request) {
     if (isDisposed || (singleFlight && isLoading)) return null;
     final key = keyFor(request);
@@ -181,13 +199,12 @@ abstract class Paginator<T> with ChangeListenable {
     return gen;
   }
 
-  /// Records a successful flat-pagination completion. If [generation]
-  /// is supplied and doesn't match the latest generation for this
-  /// request's key, the completion is treated as stale and dropped
-  /// (a newer [onStart] superseded it).
+  /// Records a successful flat-pagination completion.
   ///
-  /// When [response] is non-null its items are appended to the store
-  /// (or prepended when the request's edge is [PaginationEdge.leading]).
+  /// When [generation] is supplied and does not match the latest generation
+  /// for [request]'s key, the completion is dropped as stale. When [response]
+  /// is non-null, its items are applied via [applyResponse] (appended by
+  /// default, or prepended for [PaginationEdge.leading]).
   void onComplete(
     PaginationRequest request,
     PageResponse<T>? response, {
@@ -215,8 +232,8 @@ abstract class Paginator<T> with ChangeListenable {
     if (isDirty) notifyListeners();
   }
 
-  /// Ends the request in flight for [key] (with [singleFlight], the one in
-  /// flight for any key). Returns whether one was in flight.
+  // Ends the request in flight for key (with singleFlight, the one in
+  // flight for any key). Returns whether one was in flight.
   bool _endLoading(Object? key) {
     if (!singleFlight) return _loadingKeys.remove(key);
     final wasLoading = _loadingKeys.isNotEmpty;
@@ -224,10 +241,9 @@ abstract class Paginator<T> with ChangeListenable {
     return wasLoading;
   }
 
-  /// End offset of the loaded range after [response] for [request].
-  ///
-  /// A trailing request with an [OffsetToken] loads from that offset; any
-  /// other request extends the range by the number of items received.
+  // End offset of the loaded range after response for request.
+  // A trailing request with an OffsetToken loads from that offset; any
+  // other request extends the range by the number of items received.
   int _loadedOffset(PaginationRequest request, PageResponse<T> response) {
     final token = request.token;
     final count = response.items.length;
@@ -237,11 +253,12 @@ abstract class Paginator<T> with ChangeListenable {
     return (_offset ?? 0) + count;
   }
 
-  /// Applies a non-stale response to the original direct-object store.
+  /// Applies a non-stale [response] to the backing store.
   ///
-  /// Override to apply the exact response to caller-owned collection storage
-  /// (and [clearStore] to empty it on [reset]).
-  /// Completion invokes this only after its disposed/generation checks.
+  /// Subclasses may override this method together with [clearStore] to write
+  /// responses directly into caller-owned storage. [onComplete] calls this
+  /// only after disposal and generation checks pass. [isDirty] defaults to
+  /// `true` and forwards to [PageStore.addResponse].
   @protected
   void applyResponse(
     PaginationRequest request,
@@ -255,12 +272,12 @@ abstract class Paginator<T> with ChangeListenable {
     );
   }
 
-  /// Records a flat-pagination failure for [error]'s request. If
-  /// [generation] is supplied and is no longer the latest for the
-  /// request's key, the error is treated as stale and dropped.
+  /// Records a flat-pagination failure for [error]'s request.
   ///
-  /// Subsequent calls to [hasError] / [error] reflect the recorded
-  /// failure; clearing happens via [invalidate] or [reset].
+  /// When [generation] is supplied and is no longer the latest for the
+  /// request's key, the error is dropped as stale. Recorded failures are
+  /// exposed via [hasError] and [error] until cleared by [invalidate] or
+  /// [reset].
   void onError(PageError error, {int? generation}) {
     final key = keyFor(error.request);
     if (error == _errors[key] || isDisposed) return;
@@ -272,13 +289,11 @@ abstract class Paginator<T> with ChangeListenable {
     notifyListeners();
   }
 
-  /// Clears the loading and error state for [request]'s key without
-  /// touching the store. Used as a soft reset when the caller plans
-  /// to retry but doesn't want to wipe the accumulated items.
+  /// Clears the loading and error state for [request]'s key without modifying
+  /// the store.
   ///
-  /// Notifies listeners when something was cleared, unless [isDirty] is
-  /// `false` (e.g. when the caller starts the retry right away and lets that
-  /// notify). Ignored after disposal.
+  /// Notifies listeners when state changed unless [isDirty] (which defaults to
+  /// `true`) is `false`. Ignored after [dispose].
   void invalidate(PaginationRequest request, {bool isDirty = true}) {
     if (isDisposed) return;
     final key = keyFor(request);
@@ -287,92 +302,95 @@ abstract class Paginator<T> with ChangeListenable {
     if (isDirty && (wasLoading || hadError)) notifyListeners();
   }
 
-  /// Like [invalidate], but only while [generation] (returned by [onStart]
-  /// for [request]) is still the latest for [request]'s key.
+  /// Clears the loading and error state for [request]'s key only if
+  /// [generation] is still current.
   ///
-  /// [invalidate] clears the key's state whichever request set it, so a
-  /// caller that handles its own failure (see [ignoreError]) would also
-  /// clear the loading flag of a newer request for the same key. Returns
-  /// whether the generation was current, i.e. whether this call cleared its
-  /// state; it is `false` once a newer [onStart], [cancel], [reset] or
-  /// [dispose] retired the generation.
+  /// Unlike [invalidate], this method leaves a newer request for the same key
+  /// untouched when a caller handles its own failure (see [ignoreError]).
+  /// Returns `true` if [generation] was current and state was cleared, or
+  /// `false` once a newer [onStart], [cancel], [reset], or [dispose] retired
+  /// it.
   bool invalidateGeneration(PaginationRequest request, int generation) {
     if (isDisposed || isStale(keyFor(request), generation)) return false;
     invalidate(request);
     return true;
   }
 
-  /// Whether the paginator is currently in a state where [request]'s
-  /// edge can fire — i.e., [request]'s edge has more data to load
-  /// ([hasMoreFor]), nothing is in flight, and no error is recorded for
-  /// this request's key.
+  /// Returns whether [request]'s edge is currently eligible to start a load.
+  ///
+  /// Returns `true` only when this paginator is not disposed, [hasMoreFor] is
+  /// `true` for [request]'s edge, [isLoading] is `false`, and no error is
+  /// recorded for [request]'s key.
   bool isEnabled(PaginationRequest request) {
     if (isDisposed) return false;
     final he = _errors.containsKey(keyFor(request));
     return hasMoreFor(request.edge) && !isLoading && !he;
   }
 
-  /// Current offset/page
+  /// The number of items currently held by the backing [PageStore].
   int get currentOffset => _store.itemCount;
 
-  /// Max offset/page
+  /// The total item count reported by the first response with a non-null
+  /// [PageResponse.totalCount], or `null` if unknown.
   int? get maxOffset => _maxOffset;
 
-  /// Whether nothing has been loaded yet: the end of the loaded range is
-  /// still offset 0.
+  /// Whether no items have been loaded yet (the loaded range ends at `0`).
   ///
   /// The loaded range ends at the trailing request's [OffsetToken] plus the
-  /// items received, or grows by the items received for other requests. It
-  /// follows completions even when [applyResponse] bypasses the store.
+  /// items received, or grows by the items received for other requests, even
+  /// when [applyResponse] bypasses the store.
   bool get isFirstOffset => _offset == null || _offset == 0;
 
-  /// Whether the loaded range has reached [maxOffset] (the first reported
-  /// [PageResponse.totalCount]). See [isFirstOffset] for the loaded range.
+  /// Whether the loaded range has reached [maxOffset].
+  ///
+  /// See [isFirstOffset] for how the loaded range is tracked.
   bool get isLastOffset {
     final offset = _offset;
     final max = _maxOffset;
     return offset != null && max != null && offset >= max;
   }
 
-  /// Whether any edge's most recent [onComplete] indicated more pages are
-  /// available — for single-edge pagination, that edge. `false` until the
-  /// first successful response and again after [reset]. Use [hasMoreFor]
-  /// to query one edge.
+  /// Whether any edge's most recent [onComplete] reported more pages
+  /// available.
+  ///
+  /// Returns `false` until the first successful response and again after
+  /// [reset]. For a single edge, see [hasMoreFor].
   bool get hasMore => _hasMoreByEdge.values.any((more) => more);
 
-  /// Whether the most recent [onComplete] for [edge] indicated more pages
-  /// are available. `false` until that edge completes a response and again
-  /// after [reset].
+  /// Returns whether the most recent [onComplete] for [edge] reported more
+  /// pages available.
+  ///
+  /// Returns `false` until [edge] completes a response and again after [reset]
+  /// (unless [edge] was passed in `reopen`).
   bool hasMoreFor(PaginationEdge edge) => _hasMoreByEdge[edge] ?? false;
 
-  /// Recorded error for [key], or `null` if none. [key] defaults to
-  /// `null`, which matches the single-edge bucket: the most recently
-  /// recorded error of any key (or the error recorded for a `null` key
-  /// when [keyFor] returns one). Pass [PaginationEdge.leading] /
-  /// [PaginationEdge.trailing] to query a specific edge.
+  /// Returns the recorded [PageError] for [key], or `null` if none.
+  ///
+  /// When [key] is `null` (the default), returns the error recorded for a
+  /// `null` key if present, or otherwise the most recently recorded error of
+  /// any key. Supplying [PaginationEdge.leading] or [PaginationEdge.trailing]
+  /// queries that specific edge.
   PageError? error({Object? key}) {
     if (key != null || _errors.containsKey(null)) return _errors[key];
     return _errors.isEmpty ? null : _errors.values.last;
   }
 
-  /// Whether [error] reports an error for [key]; with the default `null`
-  /// key, whether any error is recorded.
+  /// Returns whether an error is recorded for [key] (or for any key when [key]
+  /// is `null`).
   bool hasError({Object? key}) => error(key: key) != null;
 
-  /// Whether a request for any key is in flight (between [onStart] and its
-  /// [onComplete], [onError], [cancel] or [invalidate]).
+  /// Whether a request for any key is currently in flight.
   bool get isLoading => _loadingKeys.isNotEmpty;
 
-  /// Resets flat state and storage.
+  /// Resets flat pagination state and storage.
   ///
-  /// Default-owned trigger state resets all IDs. Injected state is left intact
-  /// unless [triggerIds] explicitly scopes the reset to caller-selected IDs.
+  /// Internally owned trigger state resets all IDs; injected trigger state is
+  /// left intact unless [triggerIds] explicitly lists IDs to reset.
   ///
-  /// Every edge reports no more pages afterwards ([hasMoreFor] is `false`
-  /// until it completes again), except the edges in [reopen]: they report
-  /// more pages, so [isEnabled] admits the first page of the new run from
-  /// them. A list that loads its first page through the same gate as the
-  /// following ones passes its edge here.
+  /// Every edge reports no more pages afterwards ([hasMoreFor] returns
+  /// `false`) except edges listed in [reopen] (defaults to `const []`), which
+  /// immediately report more pages so [isEnabled] admits the first page of a
+  /// new run. [isDirty] defaults to `true`.
   @mustCallSuper
   void reset({
     bool isDirty = true,
@@ -402,14 +420,20 @@ abstract class Paginator<T> with ChangeListenable {
     }
   }
 
-  /// Empties the stored items on [reset], without notifying.
+  /// Empties the stored items during [reset] without notifying listeners.
   ///
-  /// The default clears this paginator's [PageStore]. Override together with
-  /// [applyResponse] when responses go to caller-owned storage, so a reset
-  /// empties that storage before [reset] notifies listeners.
+  /// The default implementation clears the backing [PageStore]. Subclasses
+  /// overriding [applyResponse] to write into caller-owned storage should
+  /// override this method so [reset] empties that storage before notifying.
   @protected
   void clearStore() => _store.clear(isDirty: false);
 
+  /// Permanently closes this paginator via [close] and disposes any internally
+  /// owned [PageStore] or [PaginationState].
+  ///
+  /// Caller-supplied `store` and `triggers` instances remain open for their
+  /// owners. Idempotent when called more than once; after disposal mutating
+  /// operations are ignored and new listener registrations are not added.
   @override
   @mustCallSuper
   void dispose() {
@@ -428,22 +452,20 @@ abstract class Paginator<T> with ChangeListenable {
   }
 }
 
-/// Flat-edge paginator that auto-fires at the leading and/or
-/// trailing edges of the enclosing scrollable.
+/// A flat-edge [Paginator] designed for automatic loading at scroll edges.
 ///
-/// Used together with a Flutter pagination scope (which observes scroll
-/// notifications and calls [onStart] / [onComplete] / [onError] on
-/// the paginator) to drive infinite-scroll lists.
+/// Works with a scroll-observing pagination scope that calls [onStart],
+/// [onComplete], and [onError] as the viewport approaches the leading or
+/// trailing edge.
 class InfinitePaginator<T> extends Paginator<T> {
-  /// Creates an infinite paginator backed by [store] (or a fresh
-  /// empty [PageStore] when omitted).
+  /// Creates an [InfinitePaginator] backed by [store] and [triggers].
   ///
   /// {@macro mz_collection.Paginator.singleFlight}
   InfinitePaginator({super.store, super.triggers, super.singleFlight});
 
   PaginationEdge _direction = PaginationEdge.trailing;
 
-  /// Set externally to record which edge is currently being paginated.
+  /// The scroll edge currently being paginated.
   PaginationEdge get direction => _direction;
   set direction(PaginationEdge value) {
     if (_direction == value) return;
@@ -451,22 +473,21 @@ class InfinitePaginator<T> extends Paginator<T> {
     notifyListeners();
   }
 
-  /// Whether the leading edge still has more data to fetch. Derived directly
-  /// from the leading edge's completion state (defaulting to `true` before
-  /// the first leading-edge completion and after [reset]).
+  /// Whether the leading edge still has more data to fetch.
+  ///
+  /// Defaults to `true` before the first leading-edge completion and after
+  /// [reset], and returns `false` once disposed.
   bool get hasPrev =>
       !isDisposed && (_hasMoreByEdge[PaginationEdge.leading] ?? true);
 }
 
-/// Flat-edge paginator that fires only when the consumer explicitly
-/// invokes [onStart] / [onComplete] — no automatic scroll-edge
-/// triggers.
+/// A flat-edge [Paginator] that loads only on explicit caller requests.
 ///
-/// Use when pagination is driven by a manual "Load more" button or
-/// any other explicit user action rather than scroll proximity.
+/// Suited for pagination driven by an explicit user action (such as a "Load
+/// more" button) rather than automatic scroll-edge triggers, where the caller
+/// calls [onStart], [onComplete], and [onError] directly.
 class ManualPaginator<T> extends Paginator<T> {
-  /// Creates a manual paginator backed by [store] (or a fresh empty
-  /// [PageStore] when omitted).
+  /// Creates a [ManualPaginator] backed by [store] and [triggers].
   ///
   /// {@macro mz_collection.Paginator.singleFlight}
   ManualPaginator({super.store, super.triggers, super.singleFlight});

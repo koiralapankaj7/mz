@@ -1,3 +1,5 @@
+/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:mz_table/src/material/mz_material_table_slots.dart';
 /// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
 library;
 
@@ -11,22 +13,40 @@ import 'package:mz_table/src/theme/mz_table_theme.dart' show MzTableTheme;
 // MzTableTokens — design tokens for mz_table
 // ============================================================================
 //
-// Tokens only (colours, typography, spacing, density, radii, motion,
-// icons). [MzTableThemeData.fromTokens] derives table defaults from these,
+// Tokens only (colors, typography, spacing, density, radii, motion,
+// icons). MzTableThemeData.fromTokens derives table defaults from these,
 // so an app maps its design system once at the root and every table follows.
-// Resolution of the ambient tokens: the nearest [MzTableTheme]'s
-// [MzTableThemeData.tokens], else the neutral [MzTableTokens.fallback] (or
-// [MzTableTokens.fallbackDark] under a dark platform brightness). Material
-// apps derive tokens from `ThemeData` via `MzMaterialTableTheme` or
-// `mzTableTokensFromMaterial` in `package:mz_table/material.dart`.
+// Resolution of the ambient tokens: the nearest MzTableTheme's
+// MzTableThemeData.tokens, else the neutral MzTableTokens.fallback (or
+// MzTableTokens.fallbackDark under a dark platform brightness). Material
+// apps derive tokens from ThemeData via MzMaterialTableTheme or
+// mzTableTokensFromMaterial in package:mz_table/material.dart.
 
-/// Colour tokens of an [MzTableTokens].
+/// Color palette tokens for an [MzTableTokens].
 ///
-/// [selection], [hover] and [focus] derive from [primary] (20 %, 8 % and
-/// 12 % opacity) unless set.
+/// The interactive state fills ([selection], [hover], and [focus]) default to
+/// translucent tints of [primary] (20%, 8%, and 12% opacity, respectively)
+/// when omitted.
+///
+/// ```dart
+/// final brandColors = MzTableColors.neutral.copyWith(
+///   primary: const Color(0xFF005AC1),
+///   onPrimary: const Color(0xFFFFFFFF),
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzTableTokens.colors], which carries these colors in a token set.
+///  * [mzTableColorsFromColorScheme], which maps a Material [ColorScheme] to
+///    an [MzTableColors].
 @immutable
 class MzTableColors {
-  /// Creates colour tokens.
+  /// Creates an [MzTableColors] with the required semantic colors and optional
+  /// interactive fill overrides.
+  ///
+  /// When [selection], [hover], or [focus] is omitted, its getter derives a
+  /// translucent tint from [primary].
   const MzTableColors({
     required this.primary,
     required this.onPrimary,
@@ -43,12 +63,15 @@ class MzTableColors {
     this._focus,
   });
 
-  /// Interpolates every colour between [a] and [b].
+  /// Creates an [MzTableColors] by linearly interpolating every color between
+  /// [a] and [b] at fraction [t].
   ///
-  /// A fill ([selection], [hover], [focus]) that neither sets stays derived
-  /// from the interpolated [primary] (the same colour), so the result of a
-  /// finished theme animation equals its target and its fills still follow
-  /// a later [copyWith] of [primary]; a fill either sets is interpolated.
+  /// Returns [a] directly when `identical(a, b)`. An optional state fill
+  /// ([selection], [hover], or [focus]) left unset on both [a] and [b] remains
+  /// derived from the interpolated [primary], preserving value equality at the
+  /// animation target and allowing subsequent [copyWith] updates to [primary]
+  /// to propagate. If either [a] or [b] sets an explicit fill, the effective
+  /// fills are interpolated via [Color.lerp].
   factory MzTableColors.lerp(MzTableColors a, MzTableColors b, double t) {
     if (identical(a, b)) return a;
     Color c(Color x, Color y) => Color.lerp(x, y, t)!;
@@ -71,7 +94,7 @@ class MzTableColors {
     );
   }
 
-  /// Neutral light colours (greys; no brand accent).
+  /// Neutral light-mode color palette with grayscale accents.
   static const neutral = MzTableColors(
     primary: Color(0xff4a4f57),
     onPrimary: Color(0xffffffff),
@@ -85,7 +108,7 @@ class MzTableColors {
     shadow: Color(0xff000000),
   );
 
-  /// Neutral dark colours.
+  /// Neutral dark-mode color palette with grayscale accents.
   static const neutralDark = MzTableColors(
     primary: Color(0xffc3c8d0),
     onPrimary: Color(0xff1d1f22),
@@ -99,50 +122,61 @@ class MzTableColors {
     shadow: Color(0xff000000),
   );
 
-  /// Accent of interactive and selected things.
+  /// The accent color used for interactive controls, selection indicators, and
+  /// focus highlights.
   final Color primary;
 
-  /// Content on [primary].
+  /// The foreground color for text and icons rendered on top of [primary].
   final Color onPrimary;
 
-  /// Background of surfaces (tables, lists, menus).
+  /// The primary background color for table surfaces, lists, and menus.
   final Color surface;
 
-  /// Content on [surface].
+  /// The primary foreground color for text and icons rendered on [surface].
   final Color onSurface;
 
-  /// Muted surface (headers, bands, stripes).
+  /// The muted surface color used for secondary regions such as headers,
+  /// group panels, and disabled rows.
   final Color surfaceVariant;
 
-  /// Lines and borders.
+  /// The color used for grid lines, dividers, and tree connector guides.
   final Color outline;
 
-  /// Errors and invalid input.
+  /// The color used for validation errors and invalid inputs.
   final Color error;
 
-  /// Success and saved changes.
+  /// The color used for positive feedback, saved indicators, and dirty cell
+  /// tints.
   final Color success;
 
-  /// Warnings.
+  /// The color used for validation warnings and cell note corner markers.
   final Color warning;
 
-  /// Shadows (used with an opacity).
+  /// The base color used for drop shadows and pin edge shadows (typically
+  /// applied with reduced opacity).
   final Color shadow;
 
   final Color? _selection;
   final Color? _hover;
   final Color? _focus;
 
-  /// Fill of selected things; [primary] at 20 % when not set.
+  /// The fill color for selected rows and cells.
+  ///
+  /// Defaults to [primary] at 20% opacity when not explicitly provided.
   Color get selection => _selection ?? primary.withValues(alpha: 0.2);
 
-  /// Fill of hovered things; [primary] at 8 % when not set.
+  /// The fill color for hovered rows and interactive targets.
+  ///
+  /// Defaults to [primary] at 8% opacity when not explicitly provided.
   Color get hover => _hover ?? primary.withValues(alpha: 0.08);
 
-  /// Fill of focused things; [primary] at 12 % when not set.
+  /// The fill color for keyboard-focused rows, headers, and highlighted items.
+  ///
+  /// Defaults to [primary] at 12% opacity when not explicitly provided.
   Color get focus => _focus ?? primary.withValues(alpha: 0.12);
 
-  /// A copy with the given colours replaced.
+  /// Creates a copy of this color palette with the given fields replaced by the
+  /// non-null argument values.
   MzTableColors copyWith({
     Color? primary,
     Color? onPrimary,
@@ -209,14 +243,23 @@ class MzTableColors {
   );
 }
 
-/// Text style tokens of an [MzTableTokens]; null styles use the ambient
-/// [DefaultTextStyle].
+/// Text style tokens for an [MzTableTokens].
+///
+/// Any style left `null` falls back to the ambient [DefaultTextStyle].
+///
+/// See also:
+///
+///  * [MzTableTokens.typography], which carries these styles in a token set.
+///  * [mzTableTypographyFromTextTheme], which maps a Material [TextTheme] to an
+///    [MzTableTypography].
 @immutable
 class MzTableTypography {
-  /// Creates typography tokens.
+  /// Creates an [MzTableTypography] with optional [body], [label], and
+  /// [caption] text styles.
   const MzTableTypography({this.body, this.label, this.caption});
 
-  /// Interpolates between [a] and [b].
+  /// Creates an [MzTableTypography] by linearly interpolating between [a] and
+  /// [b] at fraction [t] using [TextStyle.lerp].
   factory MzTableTypography.lerp(
     MzTableTypography a,
     MzTableTypography b,
@@ -229,16 +272,20 @@ class MzTableTypography {
           caption: TextStyle.lerp(a.caption, b.caption, t),
         );
 
-  /// Cell and item text.
+  /// The text style for data cell content and body items, or `null` to use the
+  /// ambient [DefaultTextStyle].
   final TextStyle? body;
 
-  /// Headers, buttons and menu items.
+  /// The text style for column headers, pager controls, buttons, and menu
+  /// items, or `null` to use the ambient [DefaultTextStyle].
   final TextStyle? label;
 
-  /// Secondary text (counts, hints, status).
+  /// The text style for secondary metadata such as counts, hints, and status
+  /// bar labels, or `null` to use the ambient [DefaultTextStyle].
   final TextStyle? caption;
 
-  /// A copy with the given styles replaced.
+  /// Creates a copy of this typography set with the given styles replaced by
+  /// the non-null argument values.
   MzTableTypography copyWith({
     TextStyle? body,
     TextStyle? label,
@@ -261,13 +308,21 @@ class MzTableTypography {
   int get hashCode => Object.hash(body, label, caption);
 }
 
-/// Corner radius tokens of an [MzTableTokens].
+/// Corner radius tokens (in logical pixels) for an [MzTableTokens].
+///
+/// See also:
+///
+///  * [MzTableTokens.radii], which carries these radii in a token set.
 @immutable
 class MzTableRadii {
-  /// Creates radius tokens.
+  /// Creates an [MzTableRadii] with [small], [medium], and [large] corner
+  /// radii.
+  ///
+  /// Defaults to `2.0`, `4.0`, and `8.0` logical pixels, respectively.
   const MzTableRadii({this.small = 2, this.medium = 4, this.large = 8});
 
-  /// Interpolates between [a] and [b].
+  /// Creates an [MzTableRadii] by linearly interpolating between [a] and [b]
+  /// at fraction [t], clamping each resulting radius to be non-negative.
   factory MzTableRadii.lerp(MzTableRadii a, MzTableRadii b, double t) =>
       MzTableRadii(
         small: lerpDouble(a.small, b.small, t)!.clamp(0.0, double.infinity),
@@ -275,16 +330,23 @@ class MzTableRadii {
         large: lerpDouble(a.large, b.large, t)!.clamp(0.0, double.infinity),
       );
 
-  /// Small elements (cells, chips, handles).
+  /// The corner radius for small elements such as cells, chips, and handles.
+  ///
+  /// Defaults to `2.0` logical pixels.
   final double small;
 
-  /// Medium elements (inputs, menus).
+  /// The corner radius for medium elements such as inputs and menus.
+  ///
+  /// Defaults to `4.0` logical pixels.
   final double medium;
 
-  /// Large elements (surfaces, dialogs).
+  /// The corner radius for large elements such as surfaces and dialogs.
+  ///
+  /// Defaults to `8.0` logical pixels.
   final double large;
 
-  /// A copy with the given radii replaced.
+  /// Creates a copy of this radius set with the given values replaced by the
+  /// non-null argument values.
   MzTableRadii copyWith({double? small, double? medium, double? large}) =>
       MzTableRadii(
         small: small ?? this.small,
@@ -304,10 +366,19 @@ class MzTableRadii {
   int get hashCode => Object.hash(small, medium, large);
 }
 
-/// Animation tokens of an [MzTableTokens].
+/// Animation duration and easing curve tokens for an [MzTableTokens].
+///
+/// See also:
+///
+///  * [MzTableMotion.none], which disables animations for reduced-motion
+///    environments or deterministic tests.
+///  * [MzTableTokens.motion], which carries these values in a token set.
 @immutable
 class MzTableMotion {
-  /// Creates motion tokens.
+  /// Creates an [MzTableMotion] with [short], [medium], and [long] durations
+  /// and an easing [curve].
+  ///
+  /// Defaults to 120 ms, 200 ms, and 300 ms with [Curves.easeOutCubic].
   const MzTableMotion({
     this.short = const Duration(milliseconds: 120),
     this.medium = const Duration(milliseconds: 200),
@@ -315,8 +386,9 @@ class MzTableMotion {
     this.curve = Curves.easeOutCubic,
   });
 
-  /// Interpolates the durations between [a] and [b]; the curve switches
-  /// at the midpoint.
+  /// Creates an [MzTableMotion] by linearly interpolating durations between
+  /// [a] and [b] at fraction [t] (clamped to non-negative values) and
+  /// switching [curve] at `t < 0.5`.
   factory MzTableMotion.lerp(MzTableMotion a, MzTableMotion b, double t) {
     Duration d(Duration x, Duration y) => Duration(
       microseconds: lerpDouble(
@@ -333,7 +405,8 @@ class MzTableMotion {
     );
   }
 
-  /// No animation (reduced motion, tests).
+  /// Zero-duration motion tokens using [Curves.linear] for reduced-motion
+  /// preferences or tests.
   static const none = MzTableMotion(
     short: Duration.zero,
     medium: Duration.zero,
@@ -341,19 +414,30 @@ class MzTableMotion {
     curve: Curves.linear,
   );
 
-  /// Hover, highlight and small state changes.
+  /// The duration for brief transitions such as hover and highlight changes.
+  ///
+  /// Defaults to 120 milliseconds.
   final Duration short;
 
-  /// Drag feedback, expansion.
+  /// The duration for mid-length transitions such as drag feedback and
+  /// expansion.
+  ///
+  /// Defaults to 200 milliseconds.
   final Duration medium;
 
-  /// Larger movements (reorder settle, panels).
+  /// The duration for larger transitions such as reorder settle and side
+  /// panels.
+  ///
+  /// Defaults to 300 milliseconds.
   final Duration long;
 
-  /// Easing of the transitions.
+  /// The easing curve applied to table transitions.
+  ///
+  /// Defaults to [Curves.easeOutCubic].
   final Curve curve;
 
-  /// A copy with the given values replaced.
+  /// Creates a copy of these motion tokens with the given values replaced by
+  /// the non-null argument values.
   MzTableMotion copyWith({
     Duration? short,
     Duration? medium,
@@ -379,62 +463,71 @@ class MzTableMotion {
   int get hashCode => Object.hash(short, medium, long, curve);
 }
 
-/// How tightly components lay out their rows and controls.
+/// Visual compactness presets that govern row and header heights in
+/// [MzTableThemeData.withDensity].
 enum MzTableDensity {
-  /// Dense data.
+  /// Tight spacing suited for dense desktop data grids (28 px rows, 32 px
+  /// header).
   compact,
 
-  /// Each component's own default.
+  /// Balanced spacing matching the table's default heights (48 px rows and
+  /// header).
   standard,
 
-  /// Touch-friendly.
+  /// Generous touch-friendly spacing (52 px rows, 56 px header).
   comfortable,
 }
 
-/// The icons a table shows, by role.
+/// Semantic icon roles rendered across table chrome, headers, and pagination
+/// controls.
+///
+/// Resolved to glyphs or custom widgets via [MzTableIcons].
 enum MzTableIconRole {
-  /// Expands a collapsed group, tree node or detail row.
+  /// Icon for expanding a collapsed group, tree node, or detail row.
   expand,
 
-  /// Collapses an expanded group, tree node or detail row.
+  /// Icon for collapsing an expanded group, tree node, or detail row.
   collapse,
 
-  /// Column sorted ascending.
+  /// Icon indicating a column is sorted in ascending order.
   sortAscending,
 
-  /// Column sorted descending.
+  /// Icon indicating a column is sorted in descending order.
   sortDescending,
 
-  /// Active filter.
+  /// Icon indicating a column has an active filter.
   filter,
 
-  /// Opens a menu.
+  /// Icon for opening a column or overflow menu.
   menu,
 
-  /// Drag handle.
+  /// Icon for a drag handle used to reorder rows or columns.
   dragHandle,
 
-  /// First page.
+  /// Icon for navigating to the first page in a pager.
   firstPage,
 
-  /// Previous page.
+  /// Icon for navigating to the previous page in a pager.
   previousPage,
 
-  /// Next page.
+  /// Icon for navigating to the next page in a pager.
   nextPage,
 
-  /// Last page.
+  /// Icon for navigating to the last page in a pager.
   lastPage,
 
-  /// Search field.
+  /// Icon for a search or quick-filter input field.
   search,
 
-  /// Clears a field or removes a value.
+  /// Icon for clearing a field or removing a chip or value.
   clear,
 }
 
-/// Builds the widget of an icon [role] (for an icon font or SVG set of
-/// another design system); [data] is the [MzTableIcons]' glyph for it.
+/// Signature for a builder that produces a custom widget for an
+/// [MzTableIconRole] (for example, using an SVG set or custom icon font).
+///
+/// Receives the default [IconData] glyph [data] from [MzTableIcons] along with
+/// optional [size] and [color] overrides.
 typedef MzTableIconBuilder = Widget Function(
   BuildContext context,
   MzTableIconRole role,
@@ -443,15 +536,22 @@ typedef MzTableIconBuilder = Widget Function(
   Color? color,
 });
 
-/// Icon tokens of an [MzTableTokens]: one glyph per [MzTableIconRole], and an
-/// optional [builder] that replaces the [Icon] widgets.
+/// Icon tokens for an [MzTableTokens], mapping each [MzTableIconRole] to an
+/// [IconData] glyph and an optional widget [builder].
 ///
-/// Painted icons (for example the expand markers of painted table cells)
-/// always use the glyphs, since they are drawn without widgets.
+/// Default glyphs correspond to Material Icons code points defined as pure
+/// [IconData] constants so core table widgets remain independent of Material
+/// imports. Canvas-painted indicators (such as expand markers on painted rows)
+/// always render the [IconData] glyphs directly because no widget is built.
+///
+/// See also:
+///
+///  * [MzTableIconRole], the roles indexed by this icon set.
+///  * [MzTableTokens.icons], which carries these icons in a token set.
 @immutable
 class MzTableIcons {
-  /// Creates an icon set; the defaults are Material icon glyphs (defined as
-  /// pure [IconData] constants so core stays free of Material imports).
+  /// Creates an [MzTableIcons] with default Material icon glyphs and an
+  /// optional custom [builder].
   const MzTableIcons({
     this.expand = _kChevronRight,
     this.collapse = _kExpandMore,
@@ -519,49 +619,60 @@ class MzTableIcons {
   );
   static const IconData _kClose = IconData(0xe16a, fontFamily: 'MaterialIcons');
 
-  /// See [MzTableIconRole.expand].
+  /// The glyph for [MzTableIconRole.expand] (defaults to a direction-aware
+  /// chevron right).
   final IconData expand;
 
-  /// See [MzTableIconRole.collapse].
+  /// The glyph for [MzTableIconRole.collapse] (defaults to an expand-more
+  /// chevron).
   final IconData collapse;
 
-  /// See [MzTableIconRole.sortAscending].
+  /// The glyph for [MzTableIconRole.sortAscending] (defaults to an upward
+  /// arrow).
   final IconData sortAscending;
 
-  /// See [MzTableIconRole.sortDescending].
+  /// The glyph for [MzTableIconRole.sortDescending] (defaults to a downward
+  /// arrow).
   final IconData sortDescending;
 
-  /// See [MzTableIconRole.filter].
+  /// The glyph for [MzTableIconRole.filter] (defaults to a filter funnel).
   final IconData filter;
 
-  /// See [MzTableIconRole.menu].
+  /// The glyph for [MzTableIconRole.menu] (defaults to a vertical more icon).
   final IconData menu;
 
-  /// See [MzTableIconRole.dragHandle].
+  /// The glyph for [MzTableIconRole.dragHandle] (defaults to a drag indicator).
   final IconData dragHandle;
 
-  /// See [MzTableIconRole.firstPage].
+  /// The glyph for [MzTableIconRole.firstPage] (defaults to a direction-aware
+  /// first-page icon).
   final IconData firstPage;
 
-  /// See [MzTableIconRole.previousPage].
+  /// The glyph for [MzTableIconRole.previousPage] (defaults to a
+  /// direction-aware chevron left).
   final IconData previousPage;
 
-  /// See [MzTableIconRole.nextPage].
+  /// The glyph for [MzTableIconRole.nextPage] (defaults to a direction-aware
+  /// chevron right).
   final IconData nextPage;
 
-  /// See [MzTableIconRole.lastPage].
+  /// The glyph for [MzTableIconRole.lastPage] (defaults to a direction-aware
+  /// last-page icon).
   final IconData lastPage;
 
-  /// See [MzTableIconRole.search].
+  /// The glyph for [MzTableIconRole.search] (defaults to a magnifying glass).
   final IconData search;
 
-  /// See [MzTableIconRole.clear].
+  /// The glyph for [MzTableIconRole.clear] (defaults to a close icon).
   final IconData clear;
 
-  /// Replaces the default [Icon] widget; null uses [Icon].
+  /// Builder that overrides the default [Icon] widget rendered by [widget].
+  ///
+  /// Defaults to `null`, which builds a standard [Icon] from the resolved
+  /// glyph.
   final MzTableIconBuilder? builder;
 
-  /// The glyph of [role].
+  /// Returns the [IconData] glyph configured for [role].
   IconData operator [](MzTableIconRole role) => switch (role) {
     MzTableIconRole.expand => expand,
     MzTableIconRole.collapse => collapse,
@@ -578,8 +689,11 @@ class MzTableIcons {
     MzTableIconRole.clear => clear,
   };
 
-  /// The widget of [role]: [data] (or this set's glyph) through [builder],
-  /// or an [Icon].
+  /// Builds a widget displaying [role], using [data] when provided or this
+  /// icon set's glyph for [role] otherwise.
+  ///
+  /// Delegates to [builder] if non-null, or returns an [Icon] sized to [size]
+  /// and tinted with [color].
   Widget widget(
     BuildContext context,
     MzTableIconRole role, {
@@ -592,7 +706,8 @@ class MzTableIcons {
         Icon(glyph, size: size, color: color);
   }
 
-  /// A copy with the given icons replaced.
+  /// Creates a copy of this icon set with the given fields replaced by the
+  /// non-null argument values.
   MzTableIcons copyWith({
     IconData? expand,
     IconData? collapse,
@@ -663,19 +778,44 @@ class MzTableIcons {
   );
 }
 
-/// Design tokens for mz_table widgets.
+/// Design-system tokens consumed by table widgets to derive default styling.
 ///
-/// Provide it through [MzTableTheme] (`MzTableTheme(data:
-/// MzTableThemeData(tokens: ...))` or `MzTableThemeData.fromTokens(...)`).
-/// Material apps can use `MzMaterialTableTheme` or
-/// `mzTableTokensFromMaterial` from `package:mz_table/material.dart`. Without
-/// an enclosing [MzTableTheme] with tokens, tables use the neutral
-/// [MzTableTokens.fallback] (or [MzTableTokens.fallbackDark] under dark
-/// platform brightness). Map another design system with a factory of your own
-/// at the app root.
+/// Supplied to descendant tables through [MzTableTheme] via
+/// [MzTableThemeData.tokens] or [MzTableThemeData.fromTokens]. Material
+/// applications can derive tokens automatically from [ThemeData] using
+/// [MzMaterialTableTheme] or [mzTableTokensFromMaterial]. Without an enclosing
+/// [MzTableTheme] carrying tokens, [MzTableTokens.of] resolves to
+/// [MzTableTokens.fallback] (or [MzTableTokens.fallbackDark] when the ambient
+/// platform brightness is [Brightness.dark]).
+///
+/// ```dart
+/// MzTableTheme(
+///   data: MzTableThemeData.fromTokens(
+///     MzTableTokens(
+///       colors: MzTableColors.neutral.copyWith(
+///         primary: const Color(0xFF005AC1),
+///       ),
+///       density: MzTableDensity.compact,
+///     ),
+///   ),
+///   child: table,
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableThemeData.fromTokens], which converts tokens into a full table
+///    theme.
+///  * [MzTableTheme], which propagates tokens down the widget tree.
+///  * [MzMaterialTableTheme], which derives tokens from Material [ThemeData].
 @immutable
 class MzTableTokens {
-  /// Creates design tokens; unset groups are neutral.
+  /// Creates an [MzTableTokens] with optional token group overrides.
+  ///
+  /// Unspecified groups default to neutral light colors
+  /// ([MzTableColors.neutral]), ambient typography, `4.0` spacing,
+  /// [MzTableDensity.standard], default radii, default motion, and Material
+  /// icon glyphs.
   const MzTableTokens({
     this.colors = MzTableColors.neutral,
     this.typography = const MzTableTypography(),
@@ -686,43 +826,55 @@ class MzTableTokens {
     this.icons = const MzTableIcons(),
   });
 
-  /// Neutral light tokens.
+  /// Neutral light-mode fallback tokens.
   static const fallback = MzTableTokens();
 
-  /// Neutral dark tokens.
+  /// Neutral dark-mode fallback tokens using [MzTableColors.neutralDark].
   static const fallbackDark = MzTableTokens(colors: MzTableColors.neutralDark);
 
-  /// The nearest [MzTableTheme]'s [MzTableThemeData.tokens], or null.
+  /// Returns [MzTableThemeData.tokens] from the closest [MzTableTheme]
+  /// ancestor enclosing [context], or `null` if none is set.
+  ///
+  /// Registers [context] as a dependent of the ancestor [MzTableTheme].
   static MzTableTokens? maybeOf(BuildContext context) =>
       MzTableTheme.maybeOf(context)?.tokens;
 
-  /// The tokens in effect: [maybeOf], else [MzTableTokens.fallback] (or
-  /// [MzTableTokens.fallbackDark] under a dark platform brightness).
+  /// Returns the effective [MzTableTokens] for [context].
+  ///
+  /// Uses [maybeOf] when available, otherwise falls back to
+  /// [MzTableTokens.fallbackDark] when the ambient platform brightness is
+  /// [Brightness.dark] or [MzTableTokens.fallback] otherwise.
   static MzTableTokens of(BuildContext context) =>
       MzTableTheme.maybeOf(context)?.tokens ?? mzAmbientTableTokensOf(context);
 
-  /// Colours.
+  /// The color palette tokens.
   final MzTableColors colors;
 
-  /// Text styles.
+  /// The text style tokens.
   final MzTableTypography typography;
 
-  /// Base spacing unit in logical pixels; paddings are multiples of it.
+  /// The base spacing unit in logical pixels; table paddings and gaps scale as
+  /// multiples of this value.
+  ///
+  /// Defaults to `4.0`.
   final double spacing;
 
-  /// Layout density.
+  /// The layout density preset governing default row and header heights.
+  ///
+  /// Defaults to [MzTableDensity.standard].
   final MzTableDensity density;
 
-  /// Corner radii.
+  /// The corner radius tokens.
   final MzTableRadii radii;
 
-  /// Animation durations and curve.
+  /// The animation duration and curve tokens.
   final MzTableMotion motion;
 
-  /// Icons.
+  /// The icon glyphs and optional widget builder.
   final MzTableIcons icons;
 
-  /// A copy with the given token groups replaced.
+  /// Creates a copy of these tokens with the given groups replaced by the
+  /// non-null argument values.
   MzTableTokens copyWith({
     MzTableColors? colors,
     MzTableTypography? typography,
@@ -741,7 +893,12 @@ class MzTableTokens {
     icons: icons ?? this.icons,
   );
 
-  /// Linearly interpolates between this token set and [other].
+  /// Linearly interpolates between this token set and [other] at fraction [t].
+  ///
+  /// Returns `this` when [other] is `null` or `identical(this, other)`.
+  /// Interpolates [colors], [typography], [spacing] (clamped to be
+  /// non-negative), [radii], and [motion]; [density] and [icons] switch at
+  /// `t < 0.5`.
   MzTableTokens lerp(MzTableTokens? other, double t) {
     if (other == null || identical(this, other)) return this;
     return MzTableTokens(
@@ -776,8 +933,8 @@ class MzTableTokens {
       Object.hash(colors, typography, spacing, density, radii, motion, icons);
 }
 
-/// The ambient fallback tokens from platform brightness, ignoring any
-/// enclosing [MzTableTheme].
+/// Returns the neutral fallback [MzTableTokens] matching the ambient platform
+/// brightness of [context], ignoring any enclosing [MzTableTheme].
 @internal
 MzTableTokens mzAmbientTableTokensOf(BuildContext context) =>
     MediaQuery.maybePlatformBrightnessOf(context) == Brightness.dark

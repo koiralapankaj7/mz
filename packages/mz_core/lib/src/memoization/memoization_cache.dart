@@ -1,23 +1,51 @@
+/// @docImport 'memoizer.dart';
+library;
+
 import 'dart:async';
 import 'dart:collection';
 
-/// An owner-scoped, bounded LRU cache with in-flight deduplication.
+/// An owner-scoped, capacity-bounded LRU cache with monotonic TTL expiration
+/// and in-flight asynchronous deduplication.
 ///
-/// TTL begins when computation completes and uses elapsed, monotonic time.
-/// Invalidating, evicting or disposing an entry does not cancel caller-owned
-/// work. Its existing callers still receive the result, which cannot overwrite
-/// a replacement entry. Keys must retain stable equality and hash codes.
+/// TTL countdowns begin when a computation completes and measure elapsed
+/// monotonic time. Invalidating, evicting, or disposing an entry never cancels
+/// caller-owned work; existing callers still receive its result, which cannot
+/// overwrite a replacement entry. Keys must retain stable equality and hash
+/// codes.
+///
+/// ### Ownership and lifecycle
+///
+/// The creator owns this cache and calls [dispose] on teardown to release
+/// retained entries. Calling [dispose] more than once is safe and has no
+/// effect.
+///
+/// ```dart
+/// final cache = MemoizationCache<String, String>(maxEntries: 64);
+/// final name = await cache.run(
+///   'user:42',
+///   () async => 'Ada',
+///   ttl: const Duration(minutes: 5),
+/// );
+/// cache.dispose();
+/// ```
+///
+/// See also:
+///
+/// * [Memoizer], which provides global static tag-based memoization.
 final class MemoizationCache<K, V> {
   /// Creates a cache bounded by [maxEntries], including pending entries.
   ///
-  /// An optional monotonic [clock] supports deterministic testing. The default
-  /// clock is an instance-owned stopwatch. Capacity must be positive.
+  /// [maxEntries] defaults to `256` and must be positive. An optional
+  /// monotonic [clock] supports deterministic testing; the default clock is an
+  /// instance-owned stopwatch.
   MemoizationCache({this.maxEntries = 256, Duration Function()? clock})
     : _customClock = clock {
     if (maxEntries < 1) throw ArgumentError.value(maxEntries, 'maxEntries');
   }
 
   /// Maximum retained entries, including pending computations.
+  ///
+  /// Defaults to `256`.
   final int maxEntries;
   final Duration Function()? _customClock;
   Stopwatch? _defaultWatch;
@@ -41,7 +69,9 @@ final class MemoizationCache<K, V> {
   /// Whether this owner has been disposed.
   bool get isDisposed => _disposed;
 
-  /// Retained, non-expired entries. This diagnostic prunes expired values.
+  /// Retained, non-expired entries.
+  ///
+  /// Reading this property prunes expired values.
   int get count {
     removeExpired();
     return _entries.length;
@@ -180,7 +210,7 @@ final class MemoizationCache<K, V> {
   /// Runs or joins a computation and caches its value.
   ///
   /// A hit, including a pending hit, refreshes LRU order. A forced refresh
-  /// replaces ownership without cancelling the previous caller's future.
+  /// replaces ownership without canceling the previous caller's future.
   /// Computation must not await its own pending cache entry.
   /// Errors are retried by default; [cacheErrors] retains the failed future
   /// with the same TTL. A failing TTL clock evicts the entry and fails a
@@ -402,25 +432,27 @@ final class MemoizationCache<K, V> {
     return node;
   }
 
-  /// Reads a completed value, or null for missing, pending or expired entries.
+  /// Reads a completed value for [key], returning `null` for missing, pending,
+  /// or expired entries.
   ///
-  /// Promotes a cache hit to most-recently-used. Use [hasValue] to distinguish
-  /// a cached null from a cache miss.
+  /// Promotes a cache hit to most-recently-used. Calling [hasValue]
+  /// distinguishes a cached `null` from a cache miss.
   V? getValue(K key) => _lookup(key, touch: true)?.value;
 
-  /// Whether a completed value, including null, is cached.
+  /// Returns whether a completed value (including `null`) is cached for [key].
   bool hasValue(K key) => _lookup(key, touch: true)?.hasValue ?? false;
 
-  /// Whether a failed computation is cached (via `cacheErrors: true`).
+  /// Returns whether a failed computation is cached for [key] via
+  /// `cacheErrors: true`.
   bool hasError(K key) => _lookup(key, touch: false)?.hasError ?? false;
 
-  /// Whether an owned computation has not yet completed.
+  /// Returns whether an owned computation for [key] has not yet completed.
   bool isPending(K key) => _lookup(key, touch: true)?.isPending ?? false;
 
-  /// Invalidates one entry without cancelling its caller-owned work.
+  /// Invalidates the entry for [key] without canceling its caller-owned work.
   void clear(K key) => _removeKey(key);
 
-  /// Invalidates every entry whose key satisfies [test] without cancelling
+  /// Invalidates every entry whose key satisfies [test] without canceling
   /// caller-owned work.
   void clearWhere(bool Function(K key) test) {
     if (_head == null) return;
@@ -444,14 +476,16 @@ final class MemoizationCache<K, V> {
     }
   }
 
-  /// Invalidates all entries without cancelling caller-owned work.
+  /// Invalidates all entries without canceling caller-owned work.
   void clearAll() {
     _resetEmpty();
     _clearEpoch++;
     _mutationVersion++;
   }
 
-  /// Removes expired completed entries. Pending computations do not expire.
+  /// Removes expired completed entries.
+  ///
+  /// Pending computations do not expire.
   void removeExpired() {
     if (_disposed || _head == null || _ttlCount == 0) {
       _nextExpiryMicros = null;
@@ -490,7 +524,9 @@ final class MemoizationCache<K, V> {
     }
   }
 
-  /// Releases all ownership and rejects new computations. Safe to repeat.
+  /// Releases all ownership and rejects new computations.
+  ///
+  /// Safe to call repeatedly.
   void dispose() {
     _disposed = true;
     clearAll();

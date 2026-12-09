@@ -34,9 +34,9 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
   @protected
   void editTyped(MzTableVicinity cell, TextEditingValue value);
 
-  /// The text input connection the table holds while its node has the
-  /// primary focus and it edits, and the text the input method sent since
-  /// it opened (`EditableTextState._textInputConnection` and its value).
+  // The text input connection the table holds while its node has the
+  // primary focus and it edits, and the text the input method sent since
+  // it opened (`EditableTextState._textInputConnection` and its value).
   TextInputConnection? _connection;
   _MzTextInputClient? _client;
   TextEditingValue _inputValue = TextEditingValue.empty;
@@ -69,12 +69,12 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
     super.dispose();
   }
 
-  /// Opens the text input while the table's node has the primary focus
-  /// and the table edits, else closes it (the open editor takes it over).
-  /// The soft keyboard is not asked for: a touch opens the editor, which
-  /// shows it. On the web with a screen reader the focused cell's
-  /// semantics node holds the input focus, which a text input would take:
-  /// none then.
+  // Opens the text input while the table's node has the primary focus
+  // and the table edits, else closes it (the open editor takes it over).
+  // The soft keyboard is not asked for: a touch opens the editor, which
+  // shows it. On the web with a screen reader the focused cell's
+  // semantics node holds the input focus, which a text input would take:
+  // none then.
   void _syncInput() {
     final open =
         widget.focusNode.hasPrimaryFocus &&
@@ -111,8 +111,8 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
     }
   }
 
-  /// Closes the connection. Closing one another client took over is a
-  /// no-op (`TextInputConnection.close`).
+  // Closes the connection. Closing one another client took over is a
+  // no-op (`TextInputConnection.close`).
   void _closeInput() {
     _client?.detach();
     _client = null;
@@ -126,9 +126,9 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
   @override
   AutofillScope? get currentAutofillScope => null;
 
-  /// What the input method added since the last value goes to
-  /// [_typedText] with the part it still composes (the editor it opens
-  /// starts with it and the composition goes on there).
+  // What the input method added since the last value goes to
+  // [_typedText] with the part it still composes (the editor it opens
+  // starts with it and the composition goes on there).
   void _resetInput() {
     _inputValue = TextEditingValue.empty;
     _connection?.setEditingState(_inputValue);
@@ -210,9 +210,9 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
   @override
   void insertContent(KeyboardInsertedContent content) {}
 
-  /// What the input method added on the table's focus: it opens the
-  /// focused cell's editor with it (its composing range kept, so the
-  /// composition goes on there), or goes on in the open text editor.
+  // What the input method added on the table's focus: it opens the
+  // focused cell's editor with it (its composing range kept, so the
+  // composition goes on there), or goes on in the open text editor.
   bool _typedText(TextEditingValue added) {
     if (widget.editing == null) return false;
     if (openCell case final open?) {
@@ -241,9 +241,9 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
   }
 }
 
-/// Detachable [TextInputClient] passed to [TextInput.attach] so Flutter's
-/// `TextInput._lastConnection` does not retain [MzTableKeysState] (and its
-/// widget tree) after the table closes its connection or unmounts.
+// Detachable [TextInputClient] passed to [TextInput.attach] so Flutter's
+// `TextInput._lastConnection` does not retain [MzTableKeysState] (and its
+// widget tree) after the table closes its connection or unmounts.
 class _MzTextInputClient with TextInputClient {
   _MzTextInputClient(this._client);
 

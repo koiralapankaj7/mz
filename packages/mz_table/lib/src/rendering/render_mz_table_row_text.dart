@@ -23,7 +23,7 @@ import 'package:mz_table/src/theme/mz_table_style.dart';
 /// what it laid out ([paintedText] for a style of a cell's own states).
 @internal
 final class MzRowText {
-  /// The text of [row]'s cells.
+  /// Creates an [MzRowText] representing the text of [row]'s cells.
   MzRowText(this.row);
 
   /// The row whose cells these are.
@@ -133,10 +133,11 @@ final class MzRowText {
     }
   }
 
-  /// The style of [cell] in this row: the column's (or the theme's), the
-  /// app's for the column, then the row's own format. A band cell takes
-  /// the style of the column it starts at, and in spanned bands a group
-  /// cell has the band line (`MzTableBorder.header`) under it.
+  /// The style of [cell] in this row: the column's (or the theme's), the app's
+  /// for the column, then the row's own format.
+  ///
+  /// A band cell takes the style of the column it starts at, and in spanned
+  /// bands a group cell has the band line (`MzTableBorder.header`) under it.
   MzCellStyle? cellStyleOf(MzRowCell cell) {
     final column = cell.column;
     final t = row.theme;
@@ -340,9 +341,9 @@ final class MzRowText {
     };
   }
 
-  /// [text] laid out in [style] for [cell] at [width] (in a fixed row,
-  /// [room] high), held; when [store] is true, writes `cut` and `shown`
-  /// directly onto [cell].
+  // [text] laid out in [style] for [cell] at [width] (in a fixed row,
+  // [room] high), held; when [store] is true, writes `cut` and `shown`
+  // directly onto [cell].
   MzRowCellText _textIn(
     MzRowCell cell,
     Object text,
@@ -482,8 +483,10 @@ final class MzRowText {
   static const EdgeInsets _kTextPadding = EdgeInsets.symmetric(horizontal: 8);
 
   /// The padding of [cell]'s text: the cell style's, else the theme's (a
-  /// band's label has none: it is centred in its cell). A column's own
-  /// [MzColumn.cellStyle] takes the theme's place, padding included.
+  /// band's label has none: it is centered in its cell).
+  ///
+  /// A column's own [MzColumn.cellStyle] takes the theme's place, padding
+  /// included.
   EdgeInsets paddingOf(MzRowCell cell) =>
       (row.role == .group && row.isLabel(cell.column.id)
               ? row.theme.toggleTheme.labelPadding ?? _kTextPadding
@@ -506,7 +509,7 @@ final class MzRowText {
   }
 
   /// Lays out the [RenderMzTableRow.disclosure]'s marker glyph in [cell]
-  /// ([text] is the cell's text style, for its colour), as [layoutIcon]
+  /// ([text] is the cell's text style, for its color), as [layoutIcon]
   /// lays out a mark's.
   void layoutToggle(MzRowCell cell, TextStyle text) {
     final disclosure = row.disclosure!;
@@ -527,7 +530,7 @@ final class MzRowText {
   }
 
   /// Lays out the glyph of [icon] at the start of [cell] ([width] wide),
-  /// in its colour or the cell's text colour, as `Icon` lays out its
+  /// in its color or the cell's text color, as `Icon` lays out its
   /// glyph in the icon's font.
   void layoutIcon(
     MzRowCell cell,
@@ -546,8 +549,8 @@ final class MzRowText {
           : padding.left + lead;
   }
 
-  /// The glyph of [data] at [size] in [color] (null: black), held, as
-  /// `Icon` lays out its glyph in the icon's font.
+  // The glyph of [data] at [size] in [color] (null: black), held, as
+  // `Icon` lays out its glyph in the icon's font.
   MzCachedParagraph _glyph(IconData data, double size, Color? color) =>
       row.textCache.paragraph(
         String.fromCharCode(data.codePoint),

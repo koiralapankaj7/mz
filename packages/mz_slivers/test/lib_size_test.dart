@@ -1,8 +1,8 @@
 // The size gates of lib/src, as mz_table's lib_size_test: a folder over
 // its gate fails, and so does a lib/src folder with no gate, and so does
 // all of lib (its barrel too) over [_libCap]. The gates count code lines
-// ([codeLinesOf]: no blank line, no comment or doc comment and no import
-// or export directive; ruling A9-4, so a fix never pays for code by
+// ([codeLinesOf]: no blank line, no comment or doc comment and no import,
+// export, or library directive; ruling A9-4, so a fix never pays for code by
 // deleting docs). Each gate is its folder's code at audit 9 (767beb15f;
 // the line gates of audit 8, 9c5997589, M4, had no spare); they only
 // come down.
@@ -126,13 +126,17 @@ const _gates = <String, int>{
 const _libCap = 21696;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
-/// comments included) and not part of an import or export directive.
+/// comments included) and not part of an import, export, or library directive.
 int codeLinesOf(File file) {
   var lines = 0;
   var directive = false;
   for (final line in file.readAsLinesSync()) {
     final text = line.trim();
-    if (directive || text.startsWith('import ') || text.startsWith('export ')) {
+    if (directive ||
+        text.startsWith('import ') ||
+        text.startsWith('export ') ||
+        text == 'library;' ||
+        text.startsWith('library ')) {
       directive = !text.endsWith(';');
     } else if (text.isNotEmpty && !text.startsWith('//')) {
       lines++;

@@ -1,11 +1,13 @@
-/// Browser output has no process terminal.
+/// Whether standard output is attached to a process terminal (always `false`
+/// on web).
 bool get hasTerminal => false;
 
-/// Default formatting width in non-terminal environments.
+/// The default formatting width in non-terminal environments (`80`).
 int get columns => 80;
 
-/// Browser output defaults to plain text.
+/// Whether the output environment supports ANSI escape codes (always `false`
+/// on web).
 bool get supportsAnsi => false;
 
-/// Browsers have no process environment variables.
+/// Whether the `NO_COLOR` environment variable is set (always `false` on web).
 bool get hasNoColor => false;

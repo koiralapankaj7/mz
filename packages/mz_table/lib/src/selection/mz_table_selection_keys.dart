@@ -14,12 +14,13 @@ import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart';
 
-/// The selection of a table's keys (`MzTableSelection`), mixed into the
-/// keys' State as `EditableTextState` mixes in its role parts: the ranges
-/// a key or a drag makes and their report, select all (rows or cells),
-/// the focused column's selection, and which row Space and Shift+arrow
-/// select. Each reports through the table's `MzTableSelection` callbacks,
-/// from the input handler that asked.
+/// The selection of a table's keys (`MzTableSelection`), mixed into the keys'
+/// State as `EditableTextState` mixes in its role parts: the ranges a key or a
+/// drag makes and their report, select all (rows or cells), the focused
+/// column's selection, and which row Space and Shift+arrow select.
+///
+/// Each reports through the table's `MzTableSelection` callbacks, from the
+/// input handler that asked.
 @internal
 mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
   @override
@@ -50,10 +51,11 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
     cause: cause,
   );
 
-  /// Whether the cell of [row] in [column] is selected: in a range as the
-  /// table shows it (a merged cell at its edge whole), in a selected
-  /// column or selected by itself. A right click there keeps the
-  /// selection.
+  /// Returns whether the cell of [row] in [column] is selected: in a range as
+  /// the table shows it (a merged cell at its edge whole), in a selected column
+  /// or selected by itself.
+  ///
+  /// A right click there keeps the selection.
   bool cellSelected(int row, Object column) {
     final range = widget.controller.range;
     if (range.isColumnSelected(column) || range.isCellSelected(row, column)) {

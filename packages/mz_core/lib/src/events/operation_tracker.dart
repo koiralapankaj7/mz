@@ -24,6 +24,8 @@ enum OperationStatus {
 @immutable
 final class OperationSnapshot {
   /// Creates an [OperationSnapshot].
+  ///
+  /// [status] defaults to [OperationStatus.idle] and [attempt] defaults to `0`.
   const OperationSnapshot({
     required this.key,
     this.status = OperationStatus.idle,
@@ -43,10 +45,14 @@ final class OperationSnapshot {
   final Object key;
 
   /// The current [OperationStatus] for [key].
+  ///
+  /// Defaults to [OperationStatus.idle].
   final OperationStatus status;
 
   /// One-based attempt number for the current or failed execution (`0` when
   /// [OperationStatus.idle] or [OperationStatus.queued]).
+  ///
+  /// Defaults to `0`.
   final int attempt;
 
   /// The most recent error when [status] is [OperationStatus.retrying] or
@@ -87,17 +93,33 @@ final class OperationSnapshot {
       'error: $error)';
 }
 
-/// Lazy, reactive per-key tracker for keyed events dispatched through an
+/// A lazy, reactive per-key tracker for keyed events dispatched through an
 /// [EventManager].
 ///
 /// Accessed via [EventManager.operations]. Nothing is allocated until
 /// [EventManager.operations] is read or a keyed event (an event with a
 /// non-null [BaseEvent.concurrencyKey]) is enqueued.
 ///
-/// Implements [Listenable] for global status banners/toolbars and provides
+/// Implements [Listenable] for global status banners or toolbars and provides
 /// O(1) scoped per-key subscriptions via [addKeyListener] and
 /// [removeKeyListener] so individual cells or rows rebuild only when their own
 /// key changes.
+///
+/// ```dart
+/// final manager = EventManager<void>(mode: const ExecutionMode.keyed());
+/// void onCellChanged() {
+///   final snap = manager.operations.statusOf('A1');
+///   print('A1 status: ${snap.status}');
+/// }
+/// manager.operations.addKeyListener('A1', onCellChanged);
+/// ```
+///
+/// See also:
+///
+/// * [OperationSnapshot], which reports the point-in-time status for each key.
+/// * [OperationStatus], which enumerates the lifecycle states of a keyed
+///   operation.
+/// * [Keyed], which enables concurrent keyed lanes in [EventManager].
 final class OperationTracker<T> implements Listenable {
   OperationTracker._(this._manager);
 
@@ -115,10 +137,10 @@ final class OperationTracker<T> implements Listenable {
   OperationSnapshot statusOf(Object key) =>
       _snapshots[key] ?? OperationSnapshot.idle(key);
 
-  /// Returns `true` if [key] has a queued, running, or retrying operation.
+  /// Returns whether [key] has a queued, running, or retrying operation.
   bool isKeyBusy(Object key) => _snapshots[key]?.isBusy ?? false;
 
-  /// Returns `true` if [key]'s latest operation failed terminally.
+  /// Returns whether [key]'s latest operation failed terminally.
   bool hasErrorFor(Object key) => _snapshots[key]?.hasError ?? false;
 
   /// The set of keys that currently have an in-flight operation.
@@ -187,7 +209,7 @@ final class OperationTracker<T> implements Listenable {
 
   /// Cancels any active or queued operations for [key].
   ///
-  /// Returns `true` if at least one operation was cancelled.
+  /// Returns `true` if at least one operation was canceled.
   bool cancelKey(Object key, {Object? reason}) {
     if (_disposed || _manager._closed) return false;
     return _manager._cancelKey(

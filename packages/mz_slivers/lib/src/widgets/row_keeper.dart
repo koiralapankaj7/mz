@@ -18,74 +18,79 @@ import 'package:mz_slivers/src/widgets/mount_pacing.dart';
 import 'package:mz_slivers/src/widgets/mz_sliver_element.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart';
 
-/// Lets an [MzSliver] give the rows that leave it to the rows that come
-/// into view, for [MzSliver.itemReuse].
+/// Configuration for pooling and reusing off-screen item rows in an [MzSliver],
+/// used by [MzSliver.itemReuse].
 ///
-/// Without it, every row that scrolls into view is a new widget, element and
-/// render object, and every row that leaves is unmounted. With it, a row that
-/// leaves is kept off screen in a small pool, and a row that comes into view
-/// takes a pooled row of the same kind ([reuseKeyOf])
-/// instead: its wrappers (and their elements and render objects) stay, and
-/// its content widget is given to the pooled row's content element as
-/// `Element.updateChild` gives it, by [Widget.canUpdate]. A far jump (a
-/// scrollbar drag, `jumpTo`) or a fling then costs a data swap and a
-/// layout per row rather than a mount and an unmount.
+/// Without item reuse, every row that scrolls into view builds a new widget,
+/// element, and render object, and every row that leaves is unmounted. With
+/// [MzSliverItemReuse], rows that leave are retained off screen in a small pool
+/// and handed to incoming rows of the same reuse key ([reuseKeyOf]). Their
+/// wrapper elements and render objects stay mounted, and the incoming content
+/// widget updates the pooled content element through `Element.updateChild` and
+/// [Widget.canUpdate]. A far jump (such as a scrollbar drag or `jumpTo`) or
+/// fast fling then incurs a data update and layout per row rather than full
+/// mount and unmount cycles.
 ///
-/// So the content's key decides, as everywhere in Flutter. Content without
-/// a key (or of the same key) updates in place: its [State] objects are
-/// given the new row's widgets in [State.didUpdateWidget], as in a
-/// [ListView.builder] whose items shift, and keep whatever they hold. Use
-/// that for rows whose state follows their widget (painted rows,
-/// stateless rows, rows that read their state from the item). Content
-/// keyed by its item (`ValueKey(item.id)`, the identity the list follows
-/// items by) mounts anew when the pooled row is given another key: only
-/// the wrappers are reused. Key a stateful part below the content
-/// instead to remount only that part, or give such rows no reuse key
-/// ([reuseKeyOf] returning null).
+/// Content keys determine whether state is preserved or remounted, following
+/// standard Flutter rules:
 ///
-/// What the list keeps right by itself: a row holding the keyboard focus,
-/// a row kept alive ([AutomaticKeepAlive]), pinned headers and footers,
-/// placeholders and the rows of a running reorder drag are never reused;
-/// they leave as without reuse. A pooled row is out of focus traversal
-/// (each row carries a focus node for that): no key reaches it, from the
-/// list or from a control beside it. Its tickers are muted (each row also
-/// carries a [TickerMode]), so its animations stop until a row takes it.
-/// Mount pacing
-/// ([MzMountPacing.progressiveMounting] and the other budgets) decides as
-/// without reuse which rows show their content; reuse only changes how
-/// that content appears: a row coming into view with its content takes a
-/// pooled row, and so does a placeholder when it fills in (during and
-/// after a scrollbar drag, rows come into view as placeholders).
+///  * Content without a key (or with an equal key) updates in place, calling
+///    [State.didUpdateWidget] on existing [State] objects while preserving
+///    their internal state, suitable for stateless rows or rows whose state
+///    derives from the widget.
+///  * Content keyed by item identity (such as `ValueKey(item.id)`) remounts
+///    when a pooled row receives a different key, reusing only the outer
+///    wrappers. Keying a stateful subtree inside the row limits remounting to
+///    that subtree; returning `null` from [reuseKeyOf] opts an item out of
+///    reuse altogether.
 ///
-/// Turning reuse on or off remounts the list's rows, as changing
-/// [MzSliver.addRepaintBoundaries] does.
+/// Rows holding keyboard focus, rows kept alive via [AutomaticKeepAlive],
+/// pinned headers and footers, placeholders, and rows participating in an
+/// active reorder drag are never pooled and unmount normally. Pooled rows are
+/// excluded from focus traversal and muted via [TickerMode] so their animations
+/// pause until reused.
+///
+/// When combined with [MzMountPacing], pacing still determines when real
+/// content appears; reuse applies both when rows enter with content and when
+/// placeholders promote to real content.
+///
+/// Toggling [MzSliver.itemReuse] between `null` and non-null remounts all
+/// mounted rows, similar to changing [MzSliver.addRepaintBoundaries].
+///
+/// See also:
+///
+///  * [MzSliver.itemReuse], which enables row reuse on a sliver.
+///  * [MzMountPacing], which spreads mounting across frames.
 @immutable
 class MzSliverItemReuse with Diagnosticable {
-  /// Creates row reuse settings.
+  /// Creates an [MzSliverItemReuse] configuration.
+  ///
+  /// When provided, [maxPooled] must be non-negative.
   const MzSliverItemReuse({this.maxPooled, this.reuseKeyOf})
     : assert(
         maxPooled == null || maxPooled >= 0,
         'maxPooled must be null or >= 0',
       );
 
-  /// The kind of row the item at an index builds: a row built for one
-  /// item may be given to another item of an equal (`==`) key. Return null
-  /// to keep an item's row for that item alone.
+  /// Callback returning a reuse bucket key for the item at the given index.
   ///
-  /// Null (the default) puts every item in one group: any row may take any
-  /// other. Pinned headers and footers are never reused.
+  /// A pooled row built for one item may be reused by another item whose
+  /// returned key is equal (`==`). Returning `null` prevents that item's row
+  /// from being pooled or reusing a pooled row.
+  ///
+  /// Defaults to `null`, which places every eligible item into a single shared
+  /// pool. Pinned headers and footers are never reused.
   final Object? Function(int index)? reuseKeyOf;
 
-  /// The most rows kept off screen for reuse.
+  /// Maximum number of rows retained off screen for reuse.
   ///
-  /// Null (the default) keeps at most as many as the list had mounted when
-  /// the rows left (one screen and its cache area): enough for every row of
-  /// a far jump to reuse one, and never more rows than the list already
-  /// held. With 0 a row is reused only by a row that comes into view in the
-  /// same frame, as in a fling.
+  /// When `null` (the default), the pool retains at most as many rows as the
+  /// list had mounted when those rows left (one viewport plus its cache area).
+  /// When `0`, a leaving row can only be reused by an item entering in the
+  /// same frame, such as during a fling.
   final int? maxPooled;
 
-  /// Creates a copy of these reuse settings with the given fields replaced.
+  /// Returns a copy of this [MzSliverItemReuse] with the given fields replaced.
   MzSliverItemReuse copyWith({
     int? maxPooled,
     Object? Function(int index)? reuseKeyOf,
@@ -144,13 +149,13 @@ class MzRowKeeper {
       ? null
       : MzRowKeeper(list, widget.list.pacing, widget.list.itemReuse);
 
-  /// The list element this keeper works for.
+  // The list element this keeper works for.
   final MzSliverElement _list;
 
   /// Mount pacing ([MzSliver.pacing]); null without it.
   MzMountPacer? pacer;
 
-  /// Row reuse ([MzSliver.itemReuse]); null without it.
+  // Row reuse ([MzSliver.itemReuse]); null without it.
   _ItemPool? _pool;
 
   /// Whether row reuse is active.
@@ -158,44 +163,45 @@ class MzRowKeeper {
 
   /// Dropped children kept alive at negative slots under
   /// [MzMountPacing.chunkedMountBudget], or dropped by a scroll jump, and
-  /// released over the next frames ([MzMountPacer.unmountsPerFrame] per
-  /// frame), so unmounting heavy items is spread across frames. A parked
-  /// item whose index is built again is reused with its state: [parkedAt]
-  /// holds them by their current index, remapped with the mounted rows on
-  /// every structural change, and [parked] all of them (pooled rows too),
-  /// oldest first.
+  /// released over the next frames ([MzMountPacer.unmountsPerFrame] per frame),
+  /// so unmounting heavy items is spread across frames.
+  ///
+  /// A parked item whose index is built again is reused with its state:
+  /// [parkedAt] holds them by their current index, remapped with the mounted
+  /// rows on every structural change, and [parked] all of them (pooled rows
+  /// too), oldest first.
   final LinkedHashSet<Element> parked = LinkedHashSet<Element>.identity();
   final Map<int, Element> parkedAt = <int, Element>{};
 
-  /// The [Element.slot] the next parked row takes. This package says
-  /// "item" for a place in the list (a plain item, a header or a footer)
-  /// and "slot" only for Flutter's [Element.slot]: a mounted row's slot is
-  /// its item index, a parked row's a negative number from here.
+  // The [Element.slot] the next parked row takes. This package says
+  // "item" for a place in the list (a plain item, a header or a footer)
+  // and "slot" only for Flutter's [Element.slot]: a mounted row's slot is
+  // its item index, a parked row's a negative number from here.
   int _nextParkedSlot = -1;
 
   /// Deferred rows awaiting promotion, in mount order (visible first).
   final LinkedHashSet<MzRowRecord> pendingPromotion =
       LinkedHashSet<MzRowRecord>();
 
-  /// Set for a rebuild that only releases parked items and replaces
-  /// placeholders with pooled rows ([promotePending]).
+  /// Whether the current rebuild only releases parked items and promotes
+  /// placeholders from the pool ([promotePending]).
   bool releaseOnly = false;
 
-  /// Set while [_promoteFromPool] builds an item whose mount pacing already
-  /// admitted.
+  // Set while [_promoteFromPool] builds an item whose mount pacing already
+  // admitted.
   bool _promoting = false;
 
-  /// Work waiting for the next frame, as [_kNextLayout], [_kNextRelease]
-  /// and [_kNextPromotion] bits; nonzero while [_frameTicker] runs.
+  // Work waiting for the next frame, as [_kNextLayout], [_kNextRelease]
+  // and [_kNextPromotion] bits; nonzero while [_frameTicker] runs.
   int _nextFrameWork = 0;
 
-  /// Runs the work of the next frames ([_runNextFrame]) at their start, as
-  /// an [AnimationController] runs: a [Ticker] of the list's [State]
-  /// ([RawMzSliver.vsync]), made on first use and disposed with the
-  /// keeper. It runs while work waits and stops when none does; like every
-  /// ticker of a [TickerProviderStateMixin], it waits while the
-  /// [TickerMode] at the list is disabled (an offstage route, a hidden
-  /// tab).
+  // Runs the work of the next frames ([_runNextFrame]) at their start, as
+  // an [AnimationController] runs: a [Ticker] of the list's [State]
+  // ([RawMzSliver.vsync]), made on first use and disposed with the
+  // keeper. It runs while work waits and stops when none does; like every
+  // ticker of a [TickerProviderStateMixin], it waits while the
+  // [TickerMode] at the list is disabled (an offstage route, a hidden
+  // tab).
   Ticker? _frameTicker;
 
   /// Whether the list gave up pacing and reuse and the keeper keeps no row:
@@ -207,6 +213,8 @@ class MzRowKeeper {
       pendingPromotion.isEmpty &&
       _nextFrameWork == 0;
 
+  /// Disposes the frame ticker and clears all pooled, parked, and pending
+  /// promotion row references.
   void dispose() {
     _frameTicker?.dispose();
     _frameTicker = null;
@@ -232,8 +240,8 @@ class MzRowKeeper {
     _updatePacer(newWidget);
   }
 
-  /// Follows a new [MzSliver.pacing]: a list that stops pacing
-  /// fills in its placeholders at once.
+  // Follows a new [MzSliver.pacing]: a list that stops pacing
+  // fills in its placeholders at once.
   void _updatePacer(RawMzSliver widget) {
     final pacing = widget.list.pacing;
     if (pacing == null) {
@@ -247,7 +255,7 @@ class MzRowKeeper {
     (pacer ??= MzMountPacer(pacing)).settings = pacing;
   }
 
-  /// Follows a new [MzSliver.itemReuse].
+  // Follows a new [MzSliver.itemReuse].
   void _updatePool(RawMzSliver widget) {
     final reuse = widget.list.itemReuse;
     if (reuse == null) {
@@ -304,21 +312,25 @@ class MzRowKeeper {
 
   // ---- Mount timing ------------------------------------------------------
 
-  /// The clock as the real content of a row starts to mount (a new row,
-  /// or a placeholder filling in), or null when its mount is not timed:
-  /// without pacing, for a pinned header or footer (not [timed]), or with
-  /// a count budget alone. [endMount] records it.
+  /// The clock as the real content of a row starts to mount (a new row, or a
+  /// placeholder filling in), or null when its mount is not timed: without
+  /// pacing, for a pinned header or footer (not [timed]), or with a count
+  /// budget alone.
+  ///
+  /// [endMount] records it.
   int? startMount({required bool timed}) {
     final pacer = this.pacer;
     if (pacer == null || !timed || !pacer.timesMounts) return null;
     return pacer.now;
   }
 
-  /// Records the mount that [startMount] started at [start]: it counts
-  /// toward the mount budget. With [MzMountPacing.mountBudgetIncludesLayout],
-  /// the [row] (a new row, or a placeholder's that fills in) times its
-  /// next layout and paint in its own box ([timeFirstLayoutAndPaint]), so
-  /// timing adds no widget, element or render object to a row.
+  /// Records the mount that [startMount] started at [start]: it counts toward
+  /// the mount budget.
+  ///
+  /// With [MzMountPacing.mountBudgetIncludesLayout], the [row] (a new row, or a
+  /// placeholder's that fills in) times its next layout and paint in its own
+  /// box ([timeFirstLayoutAndPaint]), so timing adds no widget, element or
+  /// render object to a row.
   void endMount(int start, Element? row) {
     final pacer = this.pacer!;
     pacer.recordMount(pacer.now - start);
@@ -327,11 +339,13 @@ class MzRowKeeper {
 
   // ---- How a row comes back ----------------------------------------------
 
-  /// The one way a kept row comes back, as item [index] builds with no
-  /// row mounted for it: the item's own parked row (with its state and
-  /// focus), else, when mount pacing lets the item mount, a pooled row of
-  /// its [reuseKey]. Mount pacing may give a new placeholder row instead
-  /// (the `row`), or leave the item unbuilt: then null.
+  /// The one way a kept row comes back, as item [index] builds with no row
+  /// mounted for it: the item's own parked row (with its state and focus),
+  /// else, when mount pacing lets the item mount, a pooled row of its
+  /// [reuseKey].
+  ///
+  /// Mount pacing may give a new placeholder row instead (the `row`), or leave
+  /// the item unbuilt: then null.
   ///
   /// A placeholder never takes a pooled row (the row's content would
   /// unmount under it); it carries the reuse key, so that it can be pooled
@@ -385,7 +399,7 @@ class MzRowKeeper {
     return (child: null, row: null, unparked: false, reusedFrom: null);
   }
 
-  /// How the new item at [index] mounts: at once without pacing.
+  // How the new item at [index] mounts: at once without pacing.
   MzMountDecision _decide(int index) {
     final pacer = this.pacer;
     if (pacer == null) return .mount;
@@ -401,9 +415,10 @@ class MzRowKeeper {
   // ---- How a row leaves --------------------------------------------------
 
   /// Keeps [child], which item [index] drops (or which left the data, when
-  /// [left]): pooled when another item may take it, parked when mount
-  /// pacing spreads unmounts over frames. Returns false when it unmounts
-  /// now.
+  /// [left]): pooled when another item may take it, parked when mount pacing
+  /// spreads unmounts over frames.
+  ///
+  /// Returns false when it unmounts now.
   bool keep(Element child, int index, {bool left = false}) {
     if (_pool case final pool? when _canPool(pool, child)) {
       _free(pool, child, index, left: left);
@@ -420,9 +435,9 @@ class MzRowKeeper {
     return false;
   }
 
-  /// Whether the dropped [child] can be given to another item: a reusable
-  /// row (real content, not pinned, with a reuse key) that is not kept
-  /// alive, does not hold the focus, and no drag is moving.
+  // Whether the dropped [child] can be given to another item: a reusable
+  // row (real content, not pinned, with a reuse key) that is not kept
+  // alive, does not hold the focus, and no drag is moving.
   bool _canPool(_ItemPool pool, Element child) {
     final inputs = _list.rows[child]?.inputs;
     if (inputs?.reuseKey == null ||
@@ -438,10 +453,10 @@ class MzRowKeeper {
     return !identical(pool.focusedRow(_list.rowFocus), child);
   }
 
-  /// Takes the dropped [child] off the list, for a build of this scope to
-  /// reuse: its render object moves to a parked item (out of layout,
-  /// paint, hit testing and semantics); its wrappers stay as they are.
-  /// [index] is the index it leaves.
+  // Takes the dropped [child] off the list, for a build of this scope to
+  // reuse: its render object moves to a parked item (out of layout,
+  // paint, hit testing and semantics); its wrappers stay as they are.
+  // [index] is the index it leaves.
   void _free(_ItemPool pool, Element child, int index, {required bool left}) {
     if (pool.free.isEmpty) {
       // The rows mounted when this scope began dropping rows.
@@ -455,11 +470,11 @@ class MzRowKeeper {
     pool.free.add(child);
   }
 
-  /// Moves [child] to a parked item instead of unmounting it now. Its
-  /// content widget is reused, so only the thin wrappers update: with
-  /// reuse, the one that takes the item's nodes out of focus traversal,
-  /// and the reorder wrapper, which a parked item turns inert. [index] is
-  /// the index it leaves.
+  // Moves [child] to a parked item instead of unmounting it now. Its
+  // content widget is reused, so only the thin wrappers update: with
+  // reuse, the one that takes the item's nodes out of focus traversal,
+  // and the reorder wrapper, which a parked item turns inert. [index] is
+  // the index it leaves.
   void _park(Element child, int index, {required bool left}) {
     final row = _list.rows[child]!;
     pendingPromotion.remove(row);
@@ -471,8 +486,8 @@ class MzRowKeeper {
     scheduleRelease();
   }
 
-  /// Records the parked [child] of [row], last built at [index] (none
-  /// when it [left] the data).
+  // Records the parked [child] of [row], last built at [index] (none
+  // when it [left] the data).
   void _addParked(
     Element child,
     MzRowRecord row,
@@ -491,7 +506,7 @@ class MzRowKeeper {
     row.parkedAt = index;
   }
 
-  /// Forgets the parked [child] (about to unmount, or taken back).
+  // Forgets the parked [child] (about to unmount, or taken back).
   void _removeParked(Element child) {
     parked.remove(child);
     final row = _list.rows[child];
@@ -503,12 +518,12 @@ class MzRowKeeper {
     row.parkedAt = null;
   }
 
-  /// Moves [child] to the parked [slot] with its wrappers in their parked
-  /// form ([MzSliverElement.wrapItem] with `parked`: its tickers muted,
-  /// its reorder wrapper inert; the list's traversal policy passes over
-  /// its nodes);
-  /// its content is not built again, and without reorder no wrapper inside
-  /// the row updates.
+  // Moves [child] to the parked [slot] with its wrappers in their parked
+  // form ([MzSliverElement.wrapItem] with `parked`: its tickers muted,
+  // its reorder wrapper inert; the list's traversal policy passes over
+  // its nodes);
+  // its content is not built again, and without reorder no wrapper inside
+  // the row updates.
   Element _wrapParked(Element child, MzRowWrapInputs inputs, int slot) {
     // The reorder wrapper turns inert as its row parks; it sits inside the
     // row, so the row's wrappers update (not its content: the same
@@ -521,10 +536,11 @@ class MzRowKeeper {
     return _list.updateRow(child, wrapped, slot)!;
   }
 
-  /// Moves the parked rows to their new indexes ([newIndexOf]); one that
-  /// left the data (or left it earlier, and has no index) is found by its
-  /// key when it comes back before it is released. One that is not found
-  /// stays parked without an index until it is released.
+  /// Moves the parked rows to their new indexes ([newIndexOf]); one that left
+  /// the data (or left it earlier, and has no index) is found by its key when
+  /// it comes back before it is released.
+  ///
+  /// One that is not found stays parked without an index until it is released.
   void remapParked(int Function(Element row, int old) newIndexOf) {
     if (parked.isEmpty) return;
     parkedAt.clear();
@@ -559,7 +575,7 @@ class MzRowKeeper {
     }
   }
 
-  /// Parked items waiting to unmount: all but the rows pooled for reuse.
+  // Parked items waiting to unmount: all but the rows pooled for reuse.
   int get _releasable => parked.length - (_pool?.pooled.length ?? 0);
 
   void releaseParked() {
@@ -650,8 +666,8 @@ class MzRowKeeper {
     _list.createChild(index);
   }
 
-  /// Shows the real content of the placeholder of [row] in its own
-  /// element: the content mounts under it.
+  // Shows the real content of the placeholder of [row] in its own
+  // element: the content mounts under it.
   void _fillPlaceholder(MzRowRecord row) {
     final deferred = row.deferred;
     if (deferred == null || deferred.value) return;
@@ -659,14 +675,14 @@ class MzRowKeeper {
     if (mzSliverCounters case final counters?) counters.rowsMounted++;
   }
 
-  /// Promotes pending placeholders at the start of upcoming frames, up to
-  /// the mount budget per frame, until none remain. While the user keeps
-  /// jumping (a scrollbar drag), promotion waits: those items are about to
-  /// be replaced.
-  ///
-  /// Mount pacing on purpose: during a scrollbar jump, or where the list's
-  /// settings ask for it, the data's placeholders (or the list's skeleton)
-  /// stand in meanwhile.
+  // Promotes pending placeholders at the start of upcoming frames, up to
+  // the mount budget per frame, until none remain. While the user keeps
+  // jumping (a scrollbar drag), promotion waits: those items are about to
+  // be replaced.
+  //
+  // Mount pacing on purpose: during a scrollbar jump, or where the list's
+  // settings ask for it, the data's placeholders (or the list's skeleton)
+  // stand in meanwhile.
   void _schedulePromotion() {
     if (pendingPromotion.isEmpty) {
       pacer?.filledIn();
@@ -675,8 +691,8 @@ class MzRowKeeper {
     scheduleNextFrame(_kNextPromotion);
   }
 
-  /// Promotes pending placeholders at the start of a frame, while its
-  /// mount budget admits them.
+  // Promotes pending placeholders at the start of a frame, while its
+  // mount budget admits them.
   void _promoteNextFrame() {
     // A jump the user made since the last layout replaces these items in
     // this frame's layout: promoting them now is wasted work. Without
@@ -708,16 +724,16 @@ class MzRowKeeper {
     _schedulePromotion();
   }
 
-  /// Replaces the placeholder at [index], which pacing just admitted, with
-  /// a pooled row of its reuse key, if there is one: the placeholder (a
-  /// few widgets) unmounts and the pooled row is pointed at the item, as
-  /// a row coming into view takes one. Without reuse, or with no such row,
-  /// returns false and changes nothing.
-  ///
-  /// A placeholder never takes a pooled row while it is one (the row's
-  /// content would unmount under it); its content comes from the pool
-  /// once it fills in, so the rows of a jump the user makes (a scrollbar
-  /// drag) and of the scroll after it are reused too.
+  // Replaces the placeholder at [index], which pacing just admitted, with
+  // a pooled row of its reuse key, if there is one: the placeholder (a
+  // few widgets) unmounts and the pooled row is pointed at the item, as
+  // a row coming into view takes one. Without reuse, or with no such row,
+  // returns false and changes nothing.
+  //
+  // A placeholder never takes a pooled row while it is one (the row's
+  // content would unmount under it); its content comes from the pool
+  // once it fills in, so the rows of a jump the user makes (a scrollbar
+  // drag) and of the scroll after it are reused too.
   bool _promoteFromPool(int index) {
     final pool = _pool;
     final placeholder = _list.childElements[index];
@@ -776,11 +792,11 @@ class MzRowKeeper {
   }
 }
 
-/// The rows a list with [MzSliver.itemReuse] keeps for reuse.
-///
-/// Rows a build scope drops wait in [free] (parked, wrappers as built)
-/// for the scope's builds; at its end the rest are [pooled] (parked, and
-/// kept from release) while there is room.
+// The rows a list with [MzSliver.itemReuse] keeps for reuse.
+//
+// Rows a build scope drops wait in [free] (parked, wrappers as built)
+// for the scope's builds; at its end the rest are [pooled] (parked, and
+// kept from release) while there is room.
 class _ItemPool {
   /// Rows dropped in the current build scope, most recent last.
   final List<Element> free = <Element>[];
@@ -788,7 +804,7 @@ class _ItemPool {
   /// Parked rows kept for reuse.
   final Set<Element> pooled = <Element>{};
 
-  /// [pooled] by reuse key, most recent last.
+  // [pooled] by reuse key, most recent last.
   final Map<Object, List<Element>> _byKey = <Object, List<Element>>{};
 
   /// The most rows [pooled] may hold at the end of this scope.
@@ -798,7 +814,7 @@ class _ItemPool {
   /// pooled rows in its build.
   final Set<MzRowRecord> promotions = <MzRowRecord>{};
 
-  /// The row holding the primary focus, found once per build scope.
+  // The row holding the primary focus, found once per build scope.
   Element? _focused;
   bool _focusFound = false;
 
@@ -822,7 +838,7 @@ class _ItemPool {
     return child;
   }
 
-  /// Whether [take] would find a row of [reuseKey].
+  /// Returns whether [take] would find a row of [reuseKey].
   bool has(Object reuseKey, Map<Element, MzRowRecord> rows) {
     if (_byKey[reuseKey]?.isNotEmpty ?? false) return true;
     for (final child in free) {
@@ -885,9 +901,11 @@ class _ItemPool {
   }
 }
 
-/// The key of a reusable item's wrappers: equal for every item of one
-/// reuse key ([MzSliverItemReuse.reuseKeyOf]), so a row built for one item
-/// updates into another. Its own type, so it never equals an app's key.
+/// The key of a reusable item's wrappers: equal for every item of one reuse key
+/// ([MzSliverItemReuse.reuseKeyOf]), so a row built for one item updates into
+/// another.
+///
+/// Its own type, so it never equals an app's key.
 @immutable
 @internal
 class MzReuseKey extends LocalKey {
@@ -902,16 +920,17 @@ class MzReuseKey extends LocalKey {
   int get hashCode => Object.hash(MzReuseKey, value);
 }
 
-/// [MzRowKeeper._nextFrameWork] bits.
+// [MzRowKeeper._nextFrameWork] bits.
 const int _kNextLayout = 1;
 const int _kNextRelease = 2;
 const int _kNextPromotion = 4;
 
-/// An item's placeholder while mount pacing defers its content, and its
-/// content once [ready] turns true, like a [ValueListenableBuilder] of
-/// [ready] (an element that listens, with no [State]). The build that swaps
-/// the placeholder for the content is timed for the pacing budget
-/// ([MzRowKeeper.startMount]).
+/// An item's placeholder while mount pacing defers its content, and its content
+/// once [ready] turns true, like a [ValueListenableBuilder] of [ready] (an
+/// element that listens, with no [State]).
+///
+/// The build that swaps the placeholder for the content is timed for the pacing
+/// budget ([MzRowKeeper.startMount]).
 @internal
 class MzFillIn extends Widget {
   const MzFillIn({
@@ -944,8 +963,8 @@ class _MzFillInElement extends ComponentElement {
 
   MzFillIn get _fillIn => widget as MzFillIn;
 
-  /// What the last build showed: the content (true) or the placeholder;
-  /// null before the first build.
+  // What the last build showed: the content (true) or the placeholder;
+  // null before the first build.
   bool? _shown;
 
   @override

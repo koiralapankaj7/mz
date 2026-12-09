@@ -19,9 +19,9 @@ final class _FastActiveSlot<E> {
 /// Owns bounded history, lifecycle subscriptions and per-admission log groups.
 ///
 /// Adapters supply state observation and rendering. Eviction and clear stop
-/// tracking that admission without cancelling its caller-owned event.
+/// tracking that admission without canceling its caller-owned event.
 mixin EventLogTracking<E extends Object, S> on MZLogger {
-  /// Maximum retained admissions, or null for explicitly unbounded history.
+  /// Maximum retained admissions, or `null` for explicitly unbounded history.
   int? get maxHistorySize;
 
   final _history = ListQueue<Object>();
@@ -69,7 +69,7 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
   @protected
   void Function() observeEvent(E event, void Function(S? state) listener);
 
-  /// Whether a state finishes the current admission.
+  /// Returns whether [state] finishes the current admission.
   @protected
   bool eventStateIsTerminal(S state);
 
@@ -180,7 +180,7 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
       subscription.active &&
       identical(_subscriptions[event], subscription);
 
-  /// Whether the current rendering still owns this event admission.
+  /// Returns whether the current rendering still owns this event admission.
   @protected
   bool canRenderTrackedEvent(E event) {
     final subscription = _lookupSubscription(event);
@@ -324,7 +324,9 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
     return changed;
   }
 
-  /// Closes admission before releasing resources. Safe to call repeatedly.
+  /// Closes admission before releasing resources.
+  ///
+  /// Safe to call repeatedly.
   @protected
   void disposeEventTracking() {
     if (_trackingClosed) return;
@@ -439,54 +441,55 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
       (_sharedClock ??= (Stopwatch()..start())).elapsedMicroseconds;
 }
 
-/// Internal package helper for fast synchronous event history tracking.
+/// Starts fast synchronous event history tracking for [event] on [tracking].
 int beginFastTrackedEvent<E extends Object, S>(
   EventLogTracking<E, S> tracking,
   E event,
 ) => tracking._beginFast(event);
 
-/// Internal package helper completing a fast synchronous tracked event.
+/// Completes a fast synchronous tracked [event] for [generation] on
+/// [tracking].
 bool finishFastTrackedEvent<E extends Object, S>(
   EventLogTracking<E, S> tracking,
   E event,
   int generation,
 ) => tracking._finishFast(event, generation);
 
-/// Internal package helper returning an existing active group for [event]
-/// without requiring callers to eagerly evaluate group title/description.
+/// Returns an existing active [LogGroup] for [event] on [tracking] without
+/// eagerly evaluating group title or description.
 LogGroup? activeTrackedEventGroup<E extends Object, S>(
   EventLogTracking<E, S> tracking,
   E event,
 ) => tracking._activeTrackedGroup(event);
 
-/// Internal package helper checking whether [event] is still the active fast
-/// tracked event for [generation].
+/// Returns whether [event] is still the active fast-tracked event for
+/// [generation] on [tracking].
 bool isFastTrackedEvent<E extends Object, S>(
   EventLogTracking<E, S> tracking,
   E event,
   int generation,
 ) => tracking._isFastTracked(event, generation);
 
-/// Internal package helper checking whether any fast tracked event is active.
+/// Returns whether any fast-tracked event is currently active on [tracking].
 @pragma('vm:prefer-inline')
 bool hasFastTrackedEvent<E extends Object, S>(
   EventLogTracking<E, S> tracking,
 ) => tracking._hasFastActive;
 
-/// Internal package helper upgrading a fast-started event to full tracking
-/// in-place in history order.
+/// Upgrades a fast-started [event] for [generation] to full tracking in place
+/// in history order on [tracking].
 bool materializeFastTrackedEvent<E extends Object, S>(
   EventLogTracking<E, S> tracking,
   E event,
   int generation,
 ) => tracking._materializeFast(event, generation);
 
-/// Internal package helper reading the shared monotonic microsecond clock.
+/// Reads the shared monotonic microsecond clock from [tracking].
 @pragma('vm:prefer-inline')
 int readFastEventClockMicros<E extends Object, S>(
   EventLogTracking<E, S> tracking,
 ) => tracking._readClockMicros();
 
-/// Internal package helper allocating the next unique event log group ID.
+/// Allocates and returns the next unique event log group sequence number.
 @pragma('vm:prefer-inline')
 int nextEventLogGroupNumber() => ++EventLogTracking._groupCounter;

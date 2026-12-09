@@ -55,9 +55,13 @@ class BufferedFileOutput extends LogOutput {
   /// and stops once the queue drains empty, so an idle instance does not keep
   /// the VM isolate alive.
   ///
-  /// [onError] receives background flush failures; explicit [flush]/[dispose]
-  /// errors remain on their returned futures. Automatic retries pause after
-  /// failure.
+  /// [bufferSize] defaults to `100` and [flushInterval] defaults to 5 seconds.
+  /// Throws [ArgumentError] if [flushInterval] is not positive, [bufferSize]
+  /// is less than `1`, or [maxPendingEntries] is less than `1`.
+  ///
+  /// [onError] receives background flush failures; explicit [flush] and
+  /// [dispose] errors remain on their returned futures. Automatic retries
+  /// pause after failure.
   BufferedFileOutput(
     this.file, {
     LogFormatter? formatter,
@@ -91,12 +95,18 @@ class BufferedFileOutput extends LogOutput {
   final LogFormatter formatter;
 
   /// Entry threshold for automatic flushing; this is not a capacity limit.
+  ///
+  /// Defaults to `100`.
   final int bufferSize;
 
   /// How often to flush the buffer automatically while records are buffered.
+  ///
+  /// Defaults to 5 seconds.
   final Duration flushInterval;
 
-  /// Optional pending-entry limit. Null preserves unbounded admission.
+  /// Optional pending-entry limit.
+  ///
+  /// When `null`, preserves unbounded admission.
   final int? maxPendingEntries;
 
   late final _FileLogDrain _drain;
@@ -151,12 +161,21 @@ class BufferedFileOutput extends LogOutput {
 }
 
 /// Rotating file output with size and file count limits.
+///
+/// Individual oversized records remain whole in their own file rather than
+/// being split across rotated files. The [maxFiles] count includes the
+/// unsuffixed base file.
 class RotatingFileOutput extends LogOutput {
   /// Creates a rotating file output.
   ///
-  /// One owner must control each file prefix. Background failures use [onError]
-  /// or the originating zone; explicit [flush]/[dispose] errors use their
-  /// futures.
+  /// One owner must control each file prefix. [maxSizeBytes] defaults to
+  /// `10 * 1024 * 1024` (10 MiB), [maxFiles] defaults to `5`, and [bufferSize]
+  /// defaults to `100`. Throws [ArgumentError] if [basePath] is blank or ends
+  /// with a path separator, or if [maxSizeBytes], [maxFiles], [bufferSize], or
+  /// [maxPendingEntries] (when non-null) is less than `1`.
+  ///
+  /// Background failures use [onError] or the originating zone; explicit
+  /// [flush] and [dispose] errors use their returned futures.
   RotatingFileOutput(
     this.basePath, {
     LogFormatter? formatter,
@@ -196,12 +215,18 @@ class RotatingFileOutput extends LogOutput {
   final LogFormatter formatter;
 
   /// Maximum size in bytes before rotating.
+  ///
+  /// Defaults to `10 * 1024 * 1024` (10 MiB).
   final int maxSizeBytes;
 
   /// Maximum retained files, including the unsuffixed base file.
+  ///
+  /// Defaults to `5`.
   final int maxFiles;
 
   /// Entry threshold for automatic flushing; arrivals are coalesced.
+  ///
+  /// Defaults to `100`.
   final int bufferSize;
 
   /// Optional limit including queued and in-flight records.
@@ -348,11 +373,10 @@ class RotatingFileOutput extends LogOutput {
     if (sink != null) await sink.close();
   }
 
-  /// Drains pending records, rejects new writes and closes the owned sink.
+  /// Drains pending records, rejects new writes, and closes the owned sink.
   ///
   /// Concurrent and successful calls share completion. Failures propagate;
-  /// a later disposal call can retry. Individual oversized records remain whole
-  /// in their own file. The file-count limit includes the unsuffixed base file.
+  /// a later disposal call can retry.
   Future<void> dispose() => _drain.close(closeDestination: _closeCurrentFile);
 }
 

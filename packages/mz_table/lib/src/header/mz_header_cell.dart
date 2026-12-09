@@ -1,3 +1,8 @@
+/// @docImport 'package:mz_table/src/filtering/mz_table_filtering.dart';
+/// @docImport 'package:mz_table/src/header/mz_table_header.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -12,49 +17,68 @@ import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 // ([MzTableHeaderCellThemeData]): the band layout, the sort indicator's
 // place and the label styles by column state.
 
-/// How the header lays out the bands of column groups above the leaf
-/// header row ([MzTableHeaderCellThemeData.bandLayout]).
+/// Strategy for laying out [MzColumnGroup] bands above the leaf header row.
+///
+/// Configured via [MzTableHeaderCellThemeData.bandLayout].
 enum MzBandLayout {
-  /// One band per group level, top-aligned: a group's label sits in the
-  /// band of its depth, and columns with fewer group levels leave the
-  /// bands below their groups blank above their leaf headers (the
-  /// default). Each band draws its line across the whole row.
+  /// Places each group depth in its own horizontal band aligned to the top.
+  ///
+  /// Columns nested at shallower depths leave the unused bands between their
+  /// parent group and leaf header blank, and each band draws a full-width
+  /// horizontal divider. This is the default layout.
   levels,
 
-  /// A group sits right on top of its children, and a
-  /// group or leaf header whose subtree has fewer levels than its
-  /// siblings' grows upward to fill the rows they leave free. A leaf
-  /// header without groups spans the whole header height. Every group
-  /// cell draws its line under itself, and the column lines stop where
-  /// the cells end, so each group and subgroup is boxed. Pointers over a
-  /// grown cell reach it, wherever its label is.
+  /// Expands shallower groups and ungrouped leaf headers upward to fill unused
+  /// band rows.
+  ///
+  /// A leaf column without enclosing groups spans the full header height. Each
+  /// group cell draws its own bottom divider, and vertical column dividers stop
+  /// at cell boundaries so every group and subgroup forms a self-contained box.
   spanned,
 }
 
-/// Where a header cell puts its sort indicator
-/// ([MzTableHeaderCellThemeData.sortIconPosition],
-/// [MzColumn.sortIconPosition]).
+/// Horizontal placement of the sort indicator within a header cell.
+///
+/// Configured globally via [MzTableHeaderCellThemeData.sortIconPosition] or per
+/// column via [MzColumn.sortIconPosition].
 enum MzSortIconPosition {
-  /// At the cell's end, after the label's space (the default).
+  /// Places the sort indicator at the trailing edge of the header cell, after
+  /// the label's allocated space.
+  ///
+  /// This is the default position.
   end,
 
-  /// Right after the label's text; the filter marker and menu button stay
-  /// at the end.
+  /// Places the sort indicator immediately after the label text, leaving the
+  /// filter marker and menu button at the trailing edge.
   afterLabel,
 
-  /// At the cell's start, before the label.
+  /// Places the sort indicator at the leading edge of the header cell, before
+  /// the label.
   start,
 }
 
-/// Header label text styles by column state, set on the theme
-/// ([MzTableHeaderCellThemeData.labelStyle]).
+/// Text style overrides applied to default header labels based on column state.
 ///
-/// Each style applies while its state holds, merged over the header text
-/// style ([MzTableThemeData.headerTheme]) in the order filtered, sorted,
-/// hovered, focused (later ones win).
+/// Configured via [MzTableHeaderCellThemeData.labelStyle]. Each non-null style
+/// whose state holds in [MzHeaderCellState] is merged over
+/// [MzTableThemeData.headerTheme]'s [MzTableRowThemeData.textStyle] in
+/// increasing precedence order: [filtered], [sorted], [hovered], and [focused].
+///
+/// ```dart
+/// const MzHeaderLabelStyle(
+///   sorted: TextStyle(fontWeight: FontWeight.w600),
+///   filtered: TextStyle(fontStyle: FontStyle.italic),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzHeaderCellState], the state snapshot passed to [resolve].
+///  * [MzTableHeaderCellThemeData.labelStyle], where this style is configured.
 @immutable
 class MzHeaderLabelStyle with Diagnosticable {
-  /// Creates header label styles.
+  /// Creates an [MzHeaderLabelStyle] with optional per-state [TextStyle]
+  /// overrides.
   const MzHeaderLabelStyle({
     this.sorted,
     this.filtered,
@@ -62,19 +86,26 @@ class MzHeaderLabelStyle with Diagnosticable {
     this.focused,
   });
 
-  /// Style of a sorted column's label.
+  /// The text style override applied when [MzHeaderCellState.sorted] is `true`.
   final TextStyle? sorted;
 
-  /// Style of a filtered column's label.
+  /// The text style override applied when [MzHeaderCellState.filtered] is
+  /// `true`.
   final TextStyle? filtered;
 
-  /// Style of a label under the mouse.
+  /// The text style override applied when [MzHeaderCellState.hovered] is
+  /// `true`.
   final TextStyle? hovered;
 
-  /// Style of a label with keyboard focus.
+  /// The text style override applied when [MzHeaderCellState.focused] is
+  /// `true`.
   final TextStyle? focused;
 
-  /// The style for [state], or null when no style applies.
+  /// Resolves the merged [TextStyle] for [state], or returns `null` when no
+  /// matching style is set.
+  ///
+  /// Active styles merge in the order [filtered], [sorted], [hovered],
+  /// [focused], so later styles override earlier properties.
   TextStyle? resolve(MzHeaderCellState state) {
     TextStyle? out;
     for (final s in [
@@ -88,7 +119,10 @@ class MzHeaderLabelStyle with Diagnosticable {
     return out;
   }
 
-  /// These styles with [other]'s merged over them.
+  /// Returns a new [MzHeaderLabelStyle] with non-null properties from [other]
+  /// merged over this style.
+  ///
+  /// Returns `this` when [other] is `null`.
   MzHeaderLabelStyle merge(MzHeaderLabelStyle? other) {
     if (other == null) return this;
     TextStyle? m(TextStyle? a, TextStyle? b) => a?.merge(b) ?? b;
@@ -100,7 +134,8 @@ class MzHeaderLabelStyle with Diagnosticable {
     );
   }
 
-  /// A copy with the given styles replaced.
+  /// Returns a copy of this [MzHeaderLabelStyle] with the specified fields
+  /// replaced.
   MzHeaderLabelStyle copyWith({
     TextStyle? sorted,
     TextStyle? filtered,
@@ -113,8 +148,11 @@ class MzHeaderLabelStyle with Diagnosticable {
     focused: focused ?? this.focused,
   );
 
-  /// Linearly interpolates between two sets of header label styles, style
-  /// by style with [TextStyle.lerp].
+  /// Linearly interpolates between two [MzHeaderLabelStyle] objects [a] and
+  /// [b] at fraction [t] using [TextStyle.lerp].
+  ///
+  /// Returns [a] when `identical(a, b)` or [t] equals `0`, and returns [b]
+  /// when [t] equals `1`.
   static MzHeaderLabelStyle? lerp(
     MzHeaderLabelStyle? a,
     MzHeaderLabelStyle? b,
@@ -158,11 +196,11 @@ class MzHeaderLabelStyle with Diagnosticable {
   int get hashCode => Object.hash(sorted, filtered, hovered, focused);
 }
 
-/// The state of a leaf header cell, which its label style resolves from
-/// ([MzHeaderLabelStyle]).
+/// Snapshot of a leaf header cell's interactive and data states used by
+/// [MzHeaderLabelStyle.resolve].
 @immutable
 class MzHeaderCellState {
-  /// Creates a header cell state.
+  /// Creates an [MzHeaderCellState].
   const MzHeaderCellState({
     this.order,
     this.filtered = false,
@@ -170,19 +208,25 @@ class MzHeaderCellState {
     this.focused = false,
   });
 
-  /// The column's sort order, or null when it is not sorted.
+  /// The column's active sort order, or `null` when unsorted.
   final MzSortOrder? order;
 
-  /// Whether the column is sorted.
+  /// Whether the column currently has a non-null [order].
   bool get sorted => order != null;
 
-  /// Whether the column has an active filter.
+  /// Whether the column currently has an active filter.
+  ///
+  /// Defaults to `false`.
   final bool filtered;
 
-  /// Whether the mouse is over the cell.
+  /// Whether a pointer is currently hovering over the header cell.
+  ///
+  /// Defaults to `false`.
   final bool hovered;
 
-  /// Whether the cell has keyboard focus.
+  /// Whether the header cell currently has keyboard focus.
+  ///
+  /// Defaults to `false`.
   final bool focused;
 
   @override
@@ -197,17 +241,11 @@ class MzHeaderCellState {
   int get hashCode => Object.hash(order, filtered, hovered, focused);
 }
 
-/// A header cell's parts ([child], a row of a label and its fixed parts:
-/// the sort indicator, the filter marker, the menu button, a fold toggle)
-/// in a cell narrower than they are: laid out as wide as the fixed parts
-/// need and clipped at the cell's edge, as a column resized narrower than
-/// its parts (a resizable column's minimum is 0) shows what fits, with no
-/// overflow. The label takes no width of its own ([MzHeaderPartsLabel]),
-/// so a cell wide enough for the fixed parts lays out as a plain row and
-/// its label ellipsizes.
+/// Clips an overflowing header row of fixed icons and an [MzHeaderPartsLabel]
+/// to the header cell width without triggering layout overflow errors.
 @internal
 class MzHeaderPartsClip extends SingleChildRenderObjectWidget {
-  /// Clips [child] to the cell.
+  /// Creates an [MzHeaderPartsClip] wrapping [child].
   const MzHeaderPartsClip({required Widget super.child, super.key});
 
   @override
@@ -234,7 +272,7 @@ class _RenderMzHeaderPartsClip extends RenderProxyBox {
 
   final _clip = LayerHandle<ClipRectLayer>();
 
-  /// Where the child starts: an overflowing row keeps its start edge.
+  // Horizontal paint offset keeping the child's start edge visible on overflow.
   double get _dx => _textDirection == .rtl ? size.width - child!.size.width : 0;
 
   @override
@@ -297,12 +335,11 @@ class _RenderMzHeaderPartsClip extends RenderProxyBox {
   }
 }
 
-/// A header cell's label in an [MzHeaderPartsClip]: it asks for no
-/// width of its own (its minimum intrinsic width is 0), so it shrinks and
-/// ellipsizes before the fixed parts clip.
+/// Wrapper inside [MzHeaderPartsClip] that reports a zero minimum intrinsic
+/// width so the label ellipsizes before fixed header icons clip.
 @internal
 class MzHeaderPartsLabel extends SingleChildRenderObjectWidget {
-  /// The label [child].
+  /// Creates an [MzHeaderPartsLabel] wrapping [child].
   const MzHeaderPartsLabel({required Widget super.child, super.key});
 
   @override
@@ -315,22 +352,14 @@ class _RenderMzHeaderPartsLabel extends RenderProxyBox {
   double computeMinIntrinsicWidth(double height) => 0;
 }
 
-/// The header cell of a sorted or filtered column: its label, the sort
-/// indicator (with the key's place when several keys sort) and the filter
-/// marker; and of the hovered column with a menu: its label and the
-/// [menuButton] at the end; and of a column whose label takes the theme's
-/// hovered or focused style (`MzHeaderLabelStyle`) while it is [hovered]
-/// or [focused].
+/// Default widget-backed header cell mounted only for columns that are sorted,
+/// filtered, hovered, focused, or displaying a [menuButton].
 ///
-/// Follows `DataTable`'s heading cell (material/data_table.dart), which
-/// puts an arrow beside the label of the sorted column
-/// (its private sort arrow). Only sorted or filtered columns and the
-/// hovered or focused one build this widget; the other labels stay
-/// painted by the header row.
+/// Unadorned columns remain painted directly by the header row without
+/// mounting this widget.
 @internal
 class MzSortedHeaderCell extends StatelessWidget {
-  /// The cell of [column], sorted in [order] (null: not sorted) and
-  /// [filtered].
+  /// Creates an [MzSortedHeaderCell] for [column].
   const MzSortedHeaderCell({
     required this.column,
     required this.order,
@@ -343,32 +372,30 @@ class MzSortedHeaderCell extends StatelessWidget {
     super.key,
   });
 
-  /// Whether the header row's cell node says the label
-  /// (`MzHeaderCellWords.label`): the label's own node is left out, so
-  /// the cell is one node with its name and its sort state, as the 1.x table's
-  /// header cell `Semantics` was.
+  /// Whether the enclosing header row already exposes the column label through
+  /// semantics, in which case the inner label is wrapped in [ExcludeSemantics].
   final bool labelled;
 
-  /// The column.
+  /// The leaf column represented by this header cell.
   final MzColumn column;
 
-  /// Its sort order, or null when it is not sorted.
+  /// The column's active sort order, or `null` when unsorted.
   final MzSortOrder? order;
 
-  /// Whether it is filtered (`MzTableFiltering.inputs`): its label takes
-  /// the filtered style and the filter marker follows it.
+  /// Whether the column currently has an active filter in
+  /// [MzTableFiltering.inputs].
   final bool filtered;
 
-  /// Whether the mouse is on it: its label takes the hovered style.
+  /// Whether a pointer is hovering over this header cell.
   final bool hovered;
 
-  /// Whether the keyboard focuses it: its label takes the focused style.
+  /// Whether this header cell has keyboard focus.
   final bool focused;
 
-  /// Its 1-based place among several sort keys, or null.
+  /// The 1-based multi-sort priority index, or `null` when not applicable.
   final int? index;
 
-  /// The column menu's button, at the cell's end; null for none.
+  /// Optional column menu trigger widget placed at the trailing edge.
   final Widget? menuButton;
 
   @override
@@ -392,16 +419,17 @@ class MzSortedHeaderCell extends StatelessWidget {
   }
 }
 
-/// Builds a header cell from its [parts], or null for the default
-/// arrangement ([MzHeaderCellParts.arrange]) (`MzTableHeader.partsBuilder`).
+/// Signature for a builder ([MzTableHeader.partsBuilder]) that arranges a
+/// header cell's standard [parts] into a custom widget.
+///
+/// Returning `null` falls back to [MzHeaderCellParts.arrange].
 typedef MzHeaderPartsBuilder = Widget? Function(
   BuildContext context,
   MzHeaderCellParts parts,
 );
 
 /// Resolves a header cell's alignment from [column] and [cells], projecting
-/// inherited data-cell alignment onto vertical center (`y = 0`) so headers
-/// never slam against the top or bottom edge when data cells align vertically.
+/// inherited data-cell alignment onto vertical center (`y = 0`).
 @internal
 AlignmentGeometry mzHeaderAlignmentOf(
   MzColumn column,
@@ -418,8 +446,8 @@ AlignmentGeometry mzHeaderAlignmentOf(
   };
 }
 
-/// Shared alignment, inner padding, and resolved label style for a header cell
-/// ([MzHeaderCellParts.of] and `MzHeaderLabel.resolve`).
+/// Resolves shared alignment, inner padding, and merged text style for a
+/// header cell label.
 @internal
 ({AlignmentGeometry alignment, EdgeInsetsGeometry padding, TextStyle style})
 mzHeaderLabelLook(
@@ -447,47 +475,45 @@ mzHeaderLabelLook(
   return (alignment: alignment, padding: padding, style: style);
 }
 
-/// The parts of a column's header cell, each the widget the default cell
-/// shows: its [label], the sort indicator ([sortIcon]), the filter marker
-/// ([filterIcon]) and the column menu's [menuButton], with the state they
-/// show ([sortOrder], [sortIndex], [filtered]).
+/// The composable widgets and state that make up a column's default header
+/// cell.
 ///
-/// `MzTableHeader.partsBuilder` gets them for every header cell and
-/// arranges them in a widget of its own, as `DataTable`'s heading cell
-/// puts its arrow beside its label; [arrange] is the default arrangement.
-/// To change one part and keep the arrangement, arrange a [copyWith]:
+/// Passed to [MzTableHeader.partsBuilder] so applications can customize,
+/// reorder, or wrap individual parts ([label], [sortIcon], [filterIcon], and
+/// [menuButton]) while retaining the table's tap-to-sort handling, keyboard
+/// navigation, and header semantics. Calling [arrange] on a [copyWith] copy
+/// replaces one or more parts while preserving the standard row layout.
 ///
 /// ```dart
 /// MzTableHeader(
-///   partsBuilder: (context, parts) => Tooltip(
-///     message: parts.column.label,
-///     child: parts
-///         .copyWith(
-///           // A label of the app's that follows the sort, as a
-///           // `DataColumn.label` the app builds from its sort.
-///           label: Text(
-///             parts.column.label,
-///             style: TextStyle(
-///               fontWeight: parts.sortOrder == null ? null : FontWeight.bold,
-///             ),
+///   partsBuilder: (context, parts) => parts
+///       .copyWith(
+///         label: Text(
+///           parts.column.label,
+///           style: TextStyle(
+///             fontWeight: parts.sortOrder == null
+///                 ? FontWeight.normal
+///                 : FontWeight.bold,
 ///           ),
-///           // A sort indicator of the app's for this column.
-///           sortIcon: switch (parts.sortOrder) {
-///             MzSortOrder.ascending => const Icon(Icons.north, size: 16),
-///             MzSortOrder.descending => const Icon(Icons.south, size: 16),
-///             null => null,
-///           },
-///         )
-///         .arrange(),
-///   ),
+///         ),
+///         sortIcon: switch (parts.sortOrder) {
+///           MzSortOrder.ascending => const Text('▲'),
+///           MzSortOrder.descending => const Text('▼'),
+///           null => null,
+///         },
+///       )
+///       .arrange(),
 /// )
 /// ```
 ///
-/// The cell around the widget stays the table's: a tap on it sorts, the
-/// keys reach it and screen readers hear its label and sort state.
+/// See also:
+///
+///  * [MzTableHeader.partsBuilder], which receives an [MzHeaderCellParts]
+///    instance for each header cell.
+///  * [MzHeaderLabelStyle], which themes the default label text style by state.
 @immutable
 final class MzHeaderCellParts {
-  /// The parts of [column]'s header cell.
+  /// Creates an [MzHeaderCellParts] snapshot for [column].
   const MzHeaderCellParts({
     required this.column,
     required this.label,
@@ -503,13 +529,14 @@ final class MzHeaderCellParts {
     this.menuShown = false,
   });
 
-  /// The parts the table shows for [column] in [context] (under the
-  /// table): its label in the header's text style, the theme's sort
-  /// indicator for [order] (with [index] when several keys sort), the
-  /// filter marker when [filtered], and [menuButton], shown by
-  /// [arrange] while [menuShown] (the mouse is on the column). The label
-  /// takes the theme's label styles (`MzHeaderLabelStyle`) for its sort,
-  /// its filter, and while it is [hovered] or [focused].
+  /// Creates the default [MzHeaderCellParts] for [column] resolved against the
+  /// ambient [MzTableThemeData] in [context].
+  ///
+  /// Builds [label] from [MzColumn.headerBuilder] or a styled [Text] widget
+  /// applying [MzHeaderLabelStyle] for [order], [filtered], [hovered], and
+  /// [focused]. Constructs themed [sortIcon] (including [index] when non-null)
+  /// and [filterIcon] widgets as needed, and sets [menuShown] to
+  /// `menuShown && menuButton != null`.
   factory MzHeaderCellParts.of(
     BuildContext context,
     MzColumn column, {
@@ -591,50 +618,57 @@ final class MzHeaderCellParts {
     );
   }
 
-  /// The column.
+  /// The column represented by this header cell.
   final MzColumn column;
 
-  /// The label: the column's `headerBuilder`, else its title in the
-  /// header's text style (the sorted and filtered styles included).
+  /// The label widget built from [MzColumn.headerBuilder] or a styled [Text]
+  /// widget displaying [MzColumn.label].
   final Widget label;
 
-  /// The column's sort order, or null when it is not sorted.
+  /// The column's active sort order, or `null` when unsorted.
   final MzSortOrder? sortOrder;
 
-  /// Its 1-based place among several sort keys, or null.
+  /// The 1-based priority index when multiple columns are sorted, or `null`.
   final int? sortIndex;
 
-  /// Whether the column is filtered.
+  /// Whether the column currently has an active filter.
+  ///
+  /// Defaults to `false`.
   final bool filtered;
 
-  /// The sort indicator (with [sortIndex] when several keys sort), or
-  /// null when the column is not sorted.
+  /// The themed sort indicator widget (including [sortIndex] when multi-sorted)
+  /// or `null` when unsorted.
   final Widget? sortIcon;
 
-  /// The filter marker, or null when the column is not filtered.
+  /// The themed filter indicator widget, or `null` when not filtered.
   final Widget? filterIcon;
 
-  /// The column menu's button (it opens the menu), or null for a column
-  /// without a menu.
+  /// The button widget that opens the column menu, or `null` if the column has
+  /// no menu.
   final Widget? menuButton;
 
-  /// Whether the default cell shows [menuButton] now: the mouse is on the
-  /// column.
+  /// Whether [arrange] shows [menuButton] by default (for example while the
+  /// column header is hovered).
+  ///
+  /// Defaults to `false`.
   final bool menuShown;
 
-  /// Where the default cell puts [sortIcon] (the column's, else the
-  /// theme's).
+  /// The resolved placement for [sortIcon], taken from
+  /// [MzColumn.sortIconPosition], [MzTableHeaderCellThemeData.sortIconPosition]
+  /// or [MzSortIconPosition.end].
   final MzSortIconPosition sortIconPosition;
 
-  /// The cell's padding around its parts.
+  /// The inner padding surrounding the arranged header parts.
   final EdgeInsetsGeometry padding;
 
-  /// Where the label sits in its space.
+  /// The alignment of [label] within its available space.
   final AlignmentGeometry alignment;
 
-  /// These parts with the given ones replaced; the state they show
-  /// ([column], [sortOrder], [sortIndex], [filtered], [menuShown]) stays
-  /// the cell's.
+  /// Returns a copy of these parts with the specified widgets or layout
+  /// properties replaced.
+  ///
+  /// State properties ([column], [sortOrder], [sortIndex], [filtered], and
+  /// [menuShown]) are preserved from this instance.
   MzHeaderCellParts copyWith({
     Widget? label,
     Widget? sortIcon,
@@ -658,10 +692,13 @@ final class MzHeaderCellParts {
     alignment: alignment ?? this.alignment,
   );
 
-  /// The default cell: [label], [sortIcon] at [sortIconPosition] and
-  /// [filterIcon] after it, and [menuButton] at the end while it is
-  /// [menuShown] (always with [showMenuButton]). A cell narrower than its
-  /// parts clips them.
+  /// Arranges [label], [sortIcon], [filterIcon], and [menuButton] into the
+  /// default header cell widget.
+  ///
+  /// Places [sortIcon] according to [sortIconPosition], followed by
+  /// [filterIcon] and [menuButton] at the trailing edge. Includes [menuButton]
+  /// when [menuShown] or [showMenuButton] is `true`. Clips overflowing parts
+  /// cleanly when the column is narrower than its fixed indicators.
   Widget arrange({bool showMenuButton = false}) {
     final menu = menuShown || showMenuButton ? menuButton : null;
     final sort = sortIcon;

@@ -30,7 +30,8 @@ import 'package:mz_table/src/theme/mz_table_slots.dart';
 /// a setting that wraps the rows keeps each box's state.
 @internal
 class MzFilterRow extends StatefulWidget {
-  /// The filter row of [filtering] over [plan]'s columns.
+  /// Creates an [MzFilterRow] representing the filter row of [filtering] over
+  /// [plan]'s columns.
   const MzFilterRow({
     required this.filtering,
     required this.settings,
@@ -82,22 +83,22 @@ class MzFilterRow extends StatefulWidget {
 /// ([boxOf]), as `TextField` reaches its `EditableTextState` by key.
 @internal
 class MzFilterRowState extends State<MzFilterRow> {
-  /// The column whose box holds the focus (the boxes beside it stay
-  /// mounted, so the arrows and Tab reach them).
+  // The column whose box holds the focus (the boxes beside it stay
+  // mounted, so the arrows and Tab reach them).
   final ValueNotifier<Object?> _focused = ValueNotifier<Object?>(null);
 
-  /// The node of each shown box's cell, around whatever box it shows (the
-  /// app's own too), registered by the cell as it mounts, as a
-  /// `FormField` registers with its `Form`: the arrows, and Up from the
-  /// first row, put the focus on its first node.
+  // The node of each shown box's cell, around whatever box it shows (the
+  // app's own too), registered by the cell as it mounts, as a
+  // `FormField` registers with its `Form`: the arrows, and Up from the
+  // first row, put the focus on its first node.
   final Map<Object, FocusNode> _cells = {};
 
   /// The first node of column [id]'s box, when the row shows one that
   /// takes the focus.
   FocusNode? boxOf(Object id) => _cells[id]?.traversalDescendants.firstOrNull;
 
-  /// The row count as a box last reported (the user's input, as an
-  /// anchor), until a new count follows: a live feed announces nothing.
+  // The row count as a box last reported (the user's input, as an
+  // anchor), until a new count follows: a live feed announces nothing.
   int? _reportedAt;
   bool _pendingAnnounce = false;
 
@@ -124,9 +125,9 @@ class MzFilterRowState extends State<MzFilterRow> {
       ? .none
       : widget.filtering.kindOf(column);
 
-  /// The columns with a box, in the order they show (the leading pinned
-  /// ones, the body's, the trailing pinned ones), with their pins: read
-  /// from the widget (one filter row; the focus handlers read it too).
+  // The columns with a box, in the order they show (the leading pinned
+  // ones, the body's, the trailing pinned ones), with their pins: read
+  // from the widget (one filter row; the focus handlers read it too).
   List<(Object, MzColumnPin)> get _order {
     final plan = widget.plan;
     final w = widget.columnsWidth?.call();
@@ -139,12 +140,12 @@ class MzFilterRowState extends State<MzFilterRow> {
     ];
   }
 
-  /// The boxes that stay mounted out of the row's window: each region's
-  /// first and last, so Tab into the row reaches them with the body
-  /// scrolled the other way, [at] itself (it keeps the focus while
-  /// it scrolls into view), and the ones before and after it, so
-  /// the arrows reach them past a column wider than the window (they
-  /// reveal themselves as they take the focus).
+  // The boxes that stay mounted out of the row's window: each region's
+  // first and last, so Tab into the row reaches them with the body
+  // scrolled the other way, [at] itself (it keeps the focus while
+  // it scrolls into view), and the ones before and after it, so
+  // the arrows reach them past a column wider than the window (they
+  // reveal themselves as they take the focus).
   Set<Object> _kept(List<(Object, MzColumnPin)> boxes, int at) => {
     for (final (i, (id, pin)) in boxes.indexed)
       if (i == 0 ||
@@ -160,11 +161,11 @@ class MzFilterRowState extends State<MzFilterRow> {
     widget.settings()?.onChanged?.call(MzFilterChange(input));
   }
 
-  /// The arrows of the box of column [id]: Up to its header cell, Down
-  /// to its first row, and
-  /// Left and Right, from the end of a text that way (or a box with no
-  /// text), to the next box that way on screen (mirrored in right-to-left
-  /// text). At the row's end the focus stays.
+  // The arrows of the box of column [id]: Up to its header cell, Down
+  // to its first row, and
+  // Left and Right, from the end of a text that way (or a box with no
+  // text), to the next box that way on screen (mirrored in right-to-left
+  // text). At the row's end the focus stays.
   KeyEventResult _arrows(KeyEvent event, Object id) {
     final (key, kb) = (event.logicalKey, HardwareKeyboard.instance);
     if (event is KeyUpEvent ||
@@ -385,8 +386,8 @@ mixin MzFilterRowSlot on State<MzSliverTable> {
   @protected
   GlobalKey<MzTableKeysState> get keys;
 
-  /// The filter row, whose boxes the keys go up into, as `TextField`
-  /// reaches its `EditableTextState` by key.
+  // The filter row, whose boxes the keys go up into, as `TextField`
+  // reaches its `EditableTextState` by key.
   final _filterRowKey = GlobalKey<MzFilterRowState>(
     debugLabel: 'mz-table filter row',
   );
@@ -394,8 +395,8 @@ mixin MzFilterRowSlot on State<MzSliverTable> {
   /// Whether the filter row shows under the header.
   bool get showsFilterRow => widget.filtering?.filterRow ?? false;
 
-  /// Down in column [id]'s filter box: the keyboard goes to the column's
-  /// cell of the first row, when the table takes keys there.
+  // Down in column [id]'s filter box: the keyboard goes to the column's
+  // cell of the first row, when the table takes keys there.
   bool _filterDown(Object id) {
     final nav = widget.navigation;
     if (nav == null || nav.focusMode == .none) return false;
@@ -431,9 +432,9 @@ mixin MzFilterRowSlot on State<MzSliverTable> {
     return true;
   }
 
-  /// Up in column [id]'s filter box: the keyboard goes to the column's
-  /// header cell, when the header takes keys (the 1.x table's
-  /// `focusHeaderCell`).
+  // Up in column [id]'s filter box: the keyboard goes to the column's
+  // header cell, when the header takes keys (the 1.x table's
+  // `focusHeaderCell`).
   bool _filterUp(Object id) {
     final nav = widget.navigation;
     final state = widget.header == null ? null : keys.currentState;

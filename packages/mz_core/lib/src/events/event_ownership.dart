@@ -8,10 +8,12 @@ class EventOwnership<A extends Object> {
   /// Creates ownership with typed cancellation and dispatch callbacks.
   EventOwnership({required this.onCancelled, required this.onChanged});
 
-  /// Applies token cancellation to one still-owned admission.
+  /// The callback that applies token cancellation to one still-owned
+  /// admission.
   final void Function(A admission) onCancelled;
 
-  /// Reconsiders dispatch after any observed token-state change.
+  /// The callback that reconsiders dispatch after any observed token-state
+  /// change.
   final void Function() onChanged;
 
   final _admissions = LinkedHashMap<A, EventToken?>.identity();
@@ -392,7 +394,7 @@ class EventCallbackErrors {
   Object? _error;
   StackTrace? _stack;
 
-  /// Invokes [callback] and retains the first error and stack trace.
+  /// Calls [callback] and retains the first thrown error and stack trace.
   void invoke(void Function() callback) {
     try {
       callback();
@@ -476,10 +478,12 @@ class EventBatchSettlement {
     );
   }
 
-  /// Last captured completion, or null before an attempt has been built.
+  /// Last captured completion, or `null` before an attempt has been built.
+  ///
+  /// Setting this property captures an already combined physical completion
+  /// without allocating another tracker.
   Future<Object?>? get completion => _completion;
 
-  /// Captures an already combined physical completion without another tracker.
   set completion(Future<Object?> completion) => _completion = completion;
 
   /// Returns the most recently built attempt's physical completion.

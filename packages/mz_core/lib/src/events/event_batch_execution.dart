@@ -3,7 +3,7 @@ import 'dart:collection';
 
 import 'package:mz_core/src/events/event_ownership.dart';
 
-/// An original input and its failure, or null when not yet attempted.
+/// An original input and its failure, or `null` when not yet attempted.
 typedef EventBatchFailure<E, F> = ({E event, F? error});
 
 /// Executes one batch attempt without depending on event or Flutter types.
@@ -16,6 +16,8 @@ typedef EventBatchFailure<E, F> = ({E event, F? error});
 /// children.
 class EventBatchExecution<E, F extends Object> {
   /// Creates a single-use attempt with caller-owned callbacks and inputs.
+  ///
+  /// [eagerError] defaults to `true` and [concurrent] defaults to `false`.
   EventBatchExecution({
     required this.events,
     required this.action,
@@ -29,31 +31,38 @@ class EventBatchExecution<E, F extends Object> {
   /// Original inputs, snapshotted when execution begins.
   final Iterable<E> events;
 
-  /// Builds one input's logical result.
+  /// The callback that executes one input event and returns its logical
+  /// result.
   final FutureOr<Object?> Function(E event) action;
 
-  /// Captures a child's physical completion immediately after its action.
+  /// The callback that captures a child's physical completion immediately
+  /// after its action starts.
   final Future<Object?> Function(E event, Future<Object?> action)
   physicalCompletion;
 
-  /// Translates one failed action into the caller's error type.
+  /// The callback translating a failed action into the caller's error type.
   ///
-  /// A translator that throws fails the batch with its original error and stack
-  /// instead of manufacturing an untranslated retry entry. Concurrent failure
-  /// observed before logical completion takes precedence over aggregation.
-  /// Late errors are observed without replacing an already delivered result.
+  /// A translator that throws fails the batch with its original error and
+  /// stack instead of manufacturing an untranslated retry entry. Concurrent
+  /// failure observed before logical completion takes precedence over
+  /// aggregation. Late errors are observed without replacing an already
+  /// delivered result.
   final F Function(E event, Object error, StackTrace stackTrace) failure;
 
-  /// Builds the caller's aggregate failure and retry boundary.
+  /// The callback building the caller's aggregate failure and retry boundary.
   ///
   /// If this factory throws, its original error and stack fail the batch.
   /// Physical settlement continues independently of factory failure.
   final Object Function(List<EventBatchFailure<E, F>> pending) batchFailure;
 
   /// Whether failure stops sequential work or returns concurrently early.
+  ///
+  /// Defaults to `true`.
   final bool eagerError;
 
   /// Whether every input starts together.
+  ///
+  /// Defaults to `false`.
   final bool concurrent;
 
   final _lifetime = EventActionLifetime();
@@ -61,7 +70,8 @@ class EventBatchExecution<E, F extends Object> {
   var _started = false;
   List<EventBatchFailure<E, F>>? _failures;
 
-  /// Starts once; subsequent calls fail before invoking any input again.
+  /// Starts execution once; subsequent calls throw a [StateError] before
+  /// calling any input again.
   Future<List<Object?>> run() {
     if (_started) throw StateError('Batch attempt has already started');
     _started = true;

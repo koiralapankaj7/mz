@@ -12,7 +12,7 @@ void main() {
 @reflectiveTest
 class AddListenFalseTest extends AnalysisRuleTest {
   @override
-  String get analysisRule => ControllerListenInCallback.code.name;
+  String get analysisRule => ControllerListenInCallback.code.lowerCaseName;
 
   @override
   void setUp() {

@@ -1,3 +1,4 @@
+/// @docImport 'package:mz_table/src/columns/mz_column_menu.dart';
 /// @docImport 'package:mz_table/src/localizations/mz_table_localizations.dart';
 library;
 
@@ -13,32 +14,50 @@ import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 // "(Select all)" and "(Blanks)". The table counts nothing: the app hands
 // the counts in (MzTableFiltering.countsFor) when the checklist opens.
 // This file holds its values and rules; the dialog that shows them is a
-// Material slot (stage 7).
+// slot in the Material adapter.
 
-/// The Excel-style value filter of a column (`MzColumnMenu.checklist`,
-/// [MzColumnFilterDetails.checklist]): the column's values, each with the
-/// number of rows that have it, a search box that narrows the list,
-/// "(Select all)" and "(Blanks)" (null and blank text as one entry).
+/// Configuration for a column's Excel-style value checklist filter
+/// ([MzColumnMenu.checklist] and [MzColumnFilterDetails.checklist]).
 ///
-/// The values and their counts come from the app: the table asks
-/// `MzTableFiltering.countsFor` once, when the checklist opens, and lists
-/// what it returns in the order the map gives (counting and ordering are
-/// data; the table counts and sorts nothing). An app counts over the rows
-/// every other filter keeps but not the column's own, so a value the user
-/// unchecks keeps its count and stays in the list. Without `countsFor`, or
-/// when it returns null for the column, there is no checklist.
+/// Displays distinct column values alongside their row counts, a search box to
+/// narrow the list, "(Select all)", and a combined "(Blanks)" entry for `null`
+/// and whitespace-only strings.
 ///
-/// As in Excel, applying while the search box has text keeps the checked
-/// values it shows and drops the rest; checking every listed value removes
-/// the column's filter.
+/// Distinct values and their counts are supplied by the application via
+/// [MzTableFiltering.countsFor] when the checklist opens and are listed in the
+/// map's iteration order. Counting over rows kept by all other filters (but not
+/// this column's own filter) ensures unchecked values remain listed with their
+/// counts. When [MzTableFiltering.countsFor] is `null` or returns `null`, no
+/// checklist is displayed.
+///
+/// Applying while a search query is active retains only the checked entries
+/// among the visible search results; checking every listed value clears the
+/// column's filter.
+///
+/// ```dart
+/// const MzColumnMenu(
+///   filterDialog: true,
+///   checklist: MzValueChecklist(maxValues: 500),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableFiltering.countsFor], which supplies the value-to-count map.
+///  * [MzColumnFilterDetails], which packages checklist state for filter UIs.
 @immutable
 class MzValueChecklist with Diagnosticable {
-  /// Creates value filter settings.
+  /// Creates an [MzValueChecklist] with a maximum of [maxValues] distinct
+  /// values.
+  ///
+  /// [maxValues] defaults to `1000` and must be greater than `0`.
   const MzValueChecklist({this.maxValues = 1000})
     : assert(maxValues > 0, 'maxValues must be positive');
 
-  /// The most distinct values listed; a column with more gets the
-  /// "contains" field instead.
+  /// The maximum number of distinct values displayed in the checklist.
+  ///
+  /// Defaults to `1000`. Columns with more distinct values than [maxValues]
+  /// fall back to the plain text "contains" filter field.
   final int maxValues;
 
   @override
@@ -55,11 +74,27 @@ class MzValueChecklist with Diagnosticable {
   }
 }
 
-/// What a column's filter box or value checklist shows and where it
-/// reports, as `MzColumnFilterField` is for a filter row box.
+/// State and callbacks for rendering a column's filter dialog or value
+/// checklist.
+///
+/// ```dart
+/// final details = MzColumnFilterDetails.of(
+///   field,
+///   title: 'Filter Status',
+///   checklist: const MzValueChecklist(),
+///   counts: const {'Open': 12, 'Closed': 5},
+/// );
+/// final entries = details.entries('(Blanks)');
+/// ```
+///
+/// See also:
+///
+///  * [MzColumnFilterField], the corresponding descriptor for inline filter-row
+///    inputs.
+///  * [MzValueChecklist], which configures value-checklist behavior.
 @immutable
 class MzColumnFilterDetails {
-  /// Creates filter details.
+  /// Creates an [MzColumnFilterDetails] for [column].
   const MzColumnFilterDetails({
     required this.column,
     required this.title,
@@ -72,10 +107,14 @@ class MzColumnFilterDetails {
     this.checklist,
   });
 
-  /// The details of [field]'s box with [checklist] over the app's
-  /// [counts] (`MzTableFiltering.countsFor`, read once as it opens), in
-  /// the app's order, up to [MzValueChecklist.maxValues] values; [title]
-  /// is its localized title (`MzTableLocalizations.filterTitle`).
+  /// Creates an [MzColumnFilterDetails] from [field] and localized [title].
+  ///
+  /// Populates [values] from [counts] (supplied by
+  /// [MzTableFiltering.countsFor], preserving map iteration order) only when
+  /// both [checklist] and [counts] are non-null and `counts.length` does not
+  /// exceed [MzValueChecklist.maxValues]; otherwise [values] is `null`.
+  /// Initializes [checked] from `field.input?.values` or all [values], and
+  /// [format] from [MzColumn.format] or [MzColumn.defaultFormat].
   factory MzColumnFilterDetails.of(
     MzColumnFilterField field, {
     required String title,
@@ -101,41 +140,48 @@ class MzColumnFilterDetails {
     );
   }
 
-  /// The filtered column.
+  /// The column being filtered.
   final MzColumn column;
 
-  /// The number of rows with each of [values], counted over the rows
-  /// every other filter keeps (not this column's own); null without a
-  /// [checklist].
+  /// The row counts for each distinct value in [values], or `null` when no
+  /// counts were provided.
   final Map<Object?, int>? counts;
 
-  /// The value filter shown: a search box over [values], each with its
-  /// count, "(Select all)" and "(Blanks)". Null for the plain box.
+  /// The checklist configuration, or `null` when showing a plain text filter
+  /// box.
   final MzValueChecklist? checklist;
 
-  /// Localized title.
+  /// The localized dialog title (typically from
+  /// [MzTableLocalizations.filterTitle]).
   final String title;
 
-  /// The active "contains" text, or empty.
+  /// The current "contains" query text, or an empty string when unset.
   final String query;
 
-  /// Distinct values of the column in the app's order, or null when there
-  /// are too many to offer as a checklist.
+  /// The distinct values offered by the checklist in application order, or
+  /// `null` when a checklist is disabled or exceeds
+  /// [MzValueChecklist.maxValues].
   final List<Object?>? values;
 
-  /// The values the active filter keeps (all [values] without a values
-  /// filter).
+  /// The set of values currently kept by the filter.
+  ///
+  /// Contains all [values] when no value filter is active on [column].
   final Set<Object?> checked;
 
-  /// Display text of a value.
+  /// Function formatting a column value into its display label.
   final String Function(Object? value) format;
 
-  /// Reports the column's new filter input (an empty one clears it).
+  /// Callback reporting the updated [MzColumnFilterInput] for [column].
+  ///
+  /// Passing an empty input clears the column's filter.
   final ValueChanged<MzColumnFilterInput> onChanged;
 
-  /// The input a form with [query] and [checked] describes: the text when
-  /// it is not blank, else the kept values when some are unchecked, else
-  /// an empty input (no filter).
+  /// Builds the [MzColumnFilterInput] corresponding to [query] and [checked].
+  ///
+  /// When trimmed [query] is non-empty, returns a text filter. Otherwise, when
+  /// [values] is non-null and at least one value is unchecked in [checked]
+  /// (treating `double.nan` values as equal), returns a value-set filter with
+  /// [checked]. Otherwise returns an empty input clearing the filter.
   MzColumnFilterInput inputOf(String query, Set<Object?> checked) {
     final (text, all) = (query.trim(), values);
     final allChecked =
@@ -147,9 +193,12 @@ class MzColumnFilterDetails {
     );
   }
 
-  /// The checklist's entries: "(Blanks)" ([blanksLabel], every blank
-  /// value as one, [mzIsBlankFilterValue]) first, then the values in the
-  /// app's order, each with its count.
+  /// Returns a new list of [MzValueChecklistEntry] items derived from [values]
+  /// and [counts].
+  ///
+  /// All blank values (`null`, empty, or whitespace-only strings) are collapsed
+  /// into a single leading entry labeled [blanksLabel] with summed counts,
+  /// followed by the remaining formatted values in application order.
   List<MzValueChecklistEntry> entries(String blanksLabel) {
     final counts = this.counts ?? const <Object?, int>{};
     final (blanks, list) = (<Object?>[], <MzValueChecklistEntry>[]);
@@ -169,9 +218,12 @@ class MzColumnFilterDetails {
     return list;
   }
 
-  /// The values a checklist of [entries] showing [shown] keeps, with
-  /// [checked] checked: the checked ones among the shown ones, or null
-  /// (no filter) when every listed value is kept.
+  /// Computes the set of values kept when applying a checklist with [entries]
+  /// currently narrowed to [shown] and selections in [checked].
+  ///
+  /// Returns a new set containing the values of every entry in [shown] where
+  /// [MzValueChecklistEntry.isChecked] is `true`, or `null` when every value in
+  /// [entries] is kept (indicating the column filter should be cleared).
   static Set<Object?>? kept(
     List<MzValueChecklistEntry> entries,
     List<MzValueChecklistEntry> shown,
@@ -191,35 +243,40 @@ bool _containsValue(Set<Object?> set, Object? value) =>
     ? set.any((v) => v is double && v.isNaN)
     : set.contains(value);
 
-/// One entry of a value checklist: its [label], the [values] it stands
-/// for (several for "(Blanks)") and the rows that have them ([count]).
+/// A single selectable row in an [MzValueChecklist].
+///
+/// Pairs a display [label] with the underlying [values] it represents (a single
+/// value for normal items, or multiple blank values for "(Blanks)") and the
+/// total row [count].
 @immutable
 class MzValueChecklistEntry {
-  /// An entry of [values] labelled [label].
+  /// Creates an [MzValueChecklistEntry] with [label], [values], and [count].
   MzValueChecklistEntry(this.label, this.values, this.count)
     : _search = label.toLowerCase();
 
-  /// What the entry shows.
+  /// The display text shown for this checklist entry.
   final String label;
 
-  /// The values it stands for.
+  /// The underlying column values represented by this entry.
   final List<Object?> values;
 
-  /// The rows with them.
+  /// The number of rows matching [values].
   final int count;
 
   final String _search;
 
-  /// Whether the search box's [query] shows this entry (its label holds
-  /// the trimmed query, in any case).
+  /// Returns whether [label] contains the trimmed [query] in a case-insensitive
+  /// comparison.
   bool matches(String query) => _search.contains(query.trim().toLowerCase());
 
-  /// Whether any value of the entry is among [checked].
+  /// Returns whether any value in [values] is present in [checked], treating
+  /// `double.nan` values as equal.
   bool isChecked(Set<Object?> checked) =>
       values.any((v) => _containsValue(checked, v));
 }
 
-/// Whether [value] is listed as "(Blanks)": null or blank text.
+/// Returns whether [value] belongs to the "(Blanks)" checklist entry (`null` or
+/// a whitespace-only [String]).
 @internal
 bool mzIsBlankFilterValue(Object? value) =>
     value == null || (value is String && value.trim().isEmpty);

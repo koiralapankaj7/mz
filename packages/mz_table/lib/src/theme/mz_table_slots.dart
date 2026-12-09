@@ -1,4 +1,7 @@
+/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:mz_table/src/material/mz_material_table_slots.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 /// @docImport 'package:mz_table/src/theme/mz_table_theme.dart';
 library;
 
@@ -15,52 +18,72 @@ import 'package:mz_table/src/grouping/mz_table_group_panel.dart';
 import 'package:mz_table/src/rows/mz_row_swiping.dart';
 import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 
-/// Builds the bubble of a painted cell's tooltip showing [message]; the
-/// table fades it in and out (the `RawTooltip`'s animation) and keeps it
-/// off the pointer's way.
+/// Signature for a builder that renders the tooltip bubble of a painted cell
+/// displaying [message].
+///
+/// The table handles fade-in and fade-out transitions via [RawTooltip] and
+/// positions the bubble away from the pointer.
 typedef MzTooltipBuilder = Widget Function(
   BuildContext context,
   String message,
 );
 
-/// Shows a date picker for a date cell's editor and completes with the
-/// date picked, or null when it closed without one.
+/// Signature for a callback that presents a date picker for a date cell editor.
+///
+/// Completes with the selected [DateTime], or `null` if the picker closes
+/// without a selection.
 typedef MzShowDatePicker = Future<DateTime?> Function(
   BuildContext context,
   MzDatePickerDetails details,
 );
 
-/// Shows the column menu's value checklist of [details] on a route
-/// ([MzTableSlots.showFilterDialog]); completes when it closes.
+/// Signature for a callback that presents the column menu's value checklist
+/// dialog for [details] on a route.
+///
+/// Completes when the dialog closes. See [MzTableSlots.showFilterDialog].
 typedef MzShowColumnFilter = Future<void> Function(
   BuildContext context,
   MzColumnFilterDetails details,
 );
 
-/// Shows the column menu's dialog with the filter box of [field] on a
-/// route ([MzTableSlots.showFilterBox]); completes when it closes.
+/// Signature for a callback that presents the column menu's filter dialog
+/// containing the filter box for [field] on a route.
+///
+/// Completes when the dialog closes. See [MzTableSlots.showFilterBox].
 typedef MzShowFilterBox = Future<void> Function(
   BuildContext context,
   MzColumnFilterField field,
 );
 
-/// Draws a filter row's typed box around its text from [details]
-/// ([MzTableSlots.filterBoxBuilder]).
+/// Signature for a builder that decorates a filter row's typed input box from
+/// [details].
+///
+/// See [MzTableSlots.filterBoxBuilder].
 typedef MzFilterBoxBuilder = Widget Function(
   BuildContext context,
   MzFilterBoxDetails details,
 );
 
-/// What a typed filter box shows ([MzFilterBoxBuilder]): the box's
-/// [child] (its `EditableText`) for [field], with its [hint] while it is
-/// [empty]. The box keeps the text, the keys and the reports; the builder
-/// only draws, as `InputDecorator` draws around a `TextField`'s
-/// `EditableText` (and as [MzCellEditorBoxDetails] is for a cell editor),
-/// and may report through [MzColumnFilterField.onChanged] (a date range
-/// picker).
+/// State and content passed to an [MzFilterBoxBuilder] to decorate a typed
+/// filter input box.
+///
+/// Supplies the underlying [child] (an [EditableText]) for [field], its
+/// localized [hint], and whether it is [empty]. The table owns the text
+/// controller, keyboard handling, and change reporting; the builder supplies
+/// visual framing much like [InputDecorator] wraps a [TextField]'s
+/// [EditableText] (and like [MzCellEditorBoxDetails] for cell editors), and may
+/// report programmatic values through [MzColumnFilterField.onChanged] (for
+/// example, from a date range picker).
+///
+/// See also:
+///
+///  * [MzTableSlots.filterBoxBuilder], which installs the box builder.
+///  * [MzCellEditorBoxDetails], the corresponding details object for cell
+///    editors.
 @immutable
 class MzFilterBoxDetails {
-  /// The box of [field] around [child].
+  /// Creates an [MzFilterBoxDetails] describing a filter box for [field]
+  /// wrapping [child].
   const MzFilterBoxDetails({
     required this.field,
     required this.hint,
@@ -68,29 +91,34 @@ class MzFilterBoxDetails {
     this.empty = false,
   });
 
-  /// The column's filter box: its kind, input, validity and reports.
+  /// The column's filter field metadata, current input, validity, and change
+  /// callbacks.
   final MzColumnFilterField field;
 
-  /// The localized hint ("Contains…", a number or date range).
+  /// The localized placeholder hint shown when [empty] is `true`.
   final String hint;
 
-  /// Whether the box holds no text (the hint shows).
+  /// Whether the input currently contains no text and should display [hint].
   final bool empty;
 
-  /// The box's text widget.
+  /// The editable text widget to place inside the decorated box.
   final Widget child;
 }
 
-/// Builds the box of a cell editor around its value from [details]
-/// ([MzTableSlots.editorBoxBuilder]).
+/// Signature for a builder that decorates a cell editor around its value widget
+/// from [details].
+///
+/// See [MzTableSlots.editorBoxBuilder].
 typedef MzCellEditorBoxBuilder = Widget Function(
   BuildContext context,
   MzCellEditorBoxDetails details,
 );
 
-/// Builds the checkbox of a yes / no cell editor showing [value];
-/// [onChanged] commits (null: the checkbox only shows the value, a row's
-/// other editor).
+/// Signature for a builder that renders the checkbox of a boolean cell editor
+/// displaying [value].
+///
+/// Calling [onChanged] commits a new boolean value. When [onChanged] is `null`,
+/// the checkbox is read-only (for example, in an inactive cell of a row edit).
 typedef MzCheckboxBuilder = Widget Function(
   BuildContext context,
   // A builder's value is positional, as in ValueWidgetBuilder.
@@ -99,16 +127,25 @@ typedef MzCheckboxBuilder = Widget Function(
   ValueChanged<bool?>? onChanged,
 );
 
-/// What the box of a cell editor shows ([MzCellEditorBoxBuilder]): the
-/// editor's [child] (a text editor's `EditableText`, a date's or choice's
-/// label, a checkbox) in the look of its [style] and state. The editor
-/// places the box in the cell ([MzCellEditorStyle.padding] and
-/// alignment), handles its keys and taps, and reports; the box only
-/// draws, as `InputDecorator` draws around a `TextField`'s
-/// `EditableText`.
+/// State and content passed to an [MzCellEditorBoxBuilder] to decorate a
+/// built-in cell editor.
+///
+/// Supplies the editor's value widget [child] (such as an [EditableText], a
+/// date or choice label, or a checkbox) together with its resolved [style] and
+/// interaction flags. The editor itself handles positioning
+/// ([MzCellEditorStyle.padding] and [MzCellEditorStyle.alignment]), keyboard
+/// shortcuts, pointer events, and commit/cancel reporting; the builder supplies
+/// visual framing much like [InputDecorator] frames a [TextField]'s
+/// [EditableText].
+///
+/// See also:
+///
+///  * [MzTableSlots.editorBoxBuilder], which installs the editor box builder.
+///  * [MzCellEditorStyle], which describes the box's visual attributes.
 @immutable
 class MzCellEditorBoxDetails {
-  /// The box of a [kind] editor around [child].
+  /// Creates an [MzCellEditorBoxDetails] describing the box for a [kind] editor
+  /// wrapping [child].
   const MzCellEditorBoxDetails({
     required this.kind,
     required this.child,
@@ -118,43 +155,50 @@ class MzCellEditorBoxDetails {
     this.empty = false,
   });
 
-  /// The editor's kind.
+  /// The kind of built-in editor being decorated.
   final MzCellEditorKind kind;
 
-  /// The editor's look: the theme's style for [kind] with the editor's own
-  /// on top; null for none (a dense, borderless box).
+  /// The resolved editor style (the theme's style for [kind] merged with the
+  /// editor's own style), or `null` for a dense borderless box.
   final MzCellEditorStyle? style;
 
-  /// Whether the editor has the keyboard.
+  /// Whether the editor currently holds keyboard focus.
   final bool focused;
 
-  /// Whether the value is invalid (the editor shows the message).
+  /// Whether the current draft value has a validation error.
   final bool error;
 
-  /// Whether the editor shows no value (an empty text).
+  /// Whether the editor currently displays an empty value.
   final bool empty;
 
-  /// The editor's value widget.
+  /// The editor's inner value widget to place inside the decorated box.
   final Widget child;
 }
 
-/// What a date editor's picker opens on ([MzShowDatePicker]).
+/// Date bounds and initial selection passed to an [MzShowDatePicker] callback.
+///
+/// See also:
+///
+///  * [MzShowDatePicker], which displays a picker using these bounds.
+///  * [MzTableSlots.showDatePicker], which installs the date picker slot.
 @immutable
 class MzDatePickerDetails {
-  /// A picker on [initialDate], between [firstDate] and [lastDate].
+  /// Creates an [MzDatePickerDetails] starting on [initialDate] within the
+  /// range `[firstDate, lastDate]`.
   const MzDatePickerDetails({
     required this.initialDate,
     required this.firstDate,
     required this.lastDate,
   });
 
-  /// The date it opens on: the cell's, else today's (inside the range).
+  /// The initially highlighted date: the cell's current value, or today's date
+  /// clamped inside `[firstDate, lastDate]`.
   final DateTime initialDate;
 
-  /// The earliest date it offers.
+  /// The earliest selectable date offered by the picker.
   final DateTime firstDate;
 
-  /// The latest date it offers.
+  /// The latest selectable date offered by the picker.
   final DateTime lastDate;
 
   @override
@@ -168,62 +212,99 @@ class MzDatePickerDetails {
   int get hashCode => Object.hash(initialDate, firstDate, lastDate);
 }
 
-/// Builds the list a choice cell editor opens from [details]
-/// ([MzTableSlots.choicePickerBuilder]); the editor places it under the
-/// cell.
+/// Signature for a builder that renders the dropdown list opened by a choice
+/// cell editor from [details].
+///
+/// The editor anchors and positions the returned widget beneath the cell. See
+/// [MzTableSlots.choicePickerBuilder].
 typedef MzChoicePickerBuilder = Widget Function(
   BuildContext context,
   MzChoicePickerDetails details,
 );
 
-/// What a choice editor's list offers ([MzChoicePickerBuilder]): its
-/// [labels] in order, the [current] one and where a pick reports.
+/// Options and selection callback passed to an [MzChoicePickerBuilder] when a
+/// choice cell editor opens its dropdown list.
 ///
-/// Like `MzColumnMenuDetails` for the column menu: plain values and the
-/// editor's callback for them. The list takes the focus on the current
-/// option (the first without one) so the arrows and Enter work at once.
+/// Parallel to [MzColumnMenuDetails], this carries plain option strings and a
+/// selection callback. The list typically focuses [current] (or index `0` when
+/// [current] is `null`) so arrow keys and Enter work immediately.
+///
+/// See also:
+///
+///  * [MzChoicePickerBuilder], which builds the picker UI from these details.
+///  * [MzTableSlots.choicePickerBuilder], which installs the choice picker
+///    slot.
 @immutable
 class MzChoicePickerDetails {
-  /// The list of [labels] with [current] chosen now.
+  /// Creates an [MzChoicePickerDetails] offering [labels] with [current]
+  /// selected and reporting picks to [onPicked].
   const MzChoicePickerDetails({
     required this.labels,
     required this.current,
     required this.onPicked,
   });
 
-  /// The options' labels, in order.
+  /// The display labels of the available choices, in order.
   final List<String> labels;
 
-  /// The index of the current option in [labels], or null for none.
+  /// The zero-based index of the currently selected option in [labels], or
+  /// `null` if no option matches the current value.
   final int? current;
 
-  /// Picks the option at an index of [labels]: the editor commits it and
-  /// closes the list.
+  /// Callback that selects the option at the given index in [labels],
+  /// committing the value and closing the list.
   final ValueChanged<int> onPicked;
 }
 
-/// The looks of the built-in UI of the tables below it: the column menu
-/// and the dialogs it opens (the filter dialogs and the column chooser),
-/// the columns panel and its side sheet, the tooltip bubble, the swipe
-/// action strip, the filter row's typed boxes, the cell editors' boxes,
-/// checkbox, choice list and date picker, the group chips and the
-/// scrollbars. A null slot keeps the table's plain look, built with the
-/// widgets layer alone (a `RawMenuAnchor` menu, a plain bubble, a plain
-/// strip, the date typed as text), or shows nothing where the table has
-/// none (the dialogs, the side sheet, the columns panel).
+/// Provides design-system widget builders and modal route launchers for
+/// descendant [MzTable] and [MzSliverTable] widgets.
 ///
-/// Follows [ScrollConfiguration], an inherited widget that carries the
-/// builders of a scroll view's parts (`ScrollBehavior.buildScrollbar`):
-/// the table theme ([MzTableTheme]) holds values only. `MzMaterialTableTheme`
-/// (`package:mz_table/material.dart`) provides Material's slots.
+/// Covers every built-in UI surface a table renders: the column menu and its
+/// filter and column-chooser dialogs, the columns panel and side sheet, cell
+/// tooltip bubbles, row swipe action strips, filter row boxes and non-typed
+/// inputs, cell editor boxes, checkboxes, choice pickers, date pickers, group
+/// panel chips, and scrollbars.
 ///
-/// The nearest [MzTableSlots] wins; [MzTableSlots.merge] adds slots to
-/// those already in scope. An [InheritedTheme], as [IconTheme] is: the
-/// routes a table opens (`showDialog`, `showMenu`) carry its slots
-/// ([InheritedTheme.capture]), so a dialog opened from a table shows the
-/// table's looks.
+/// Any slot left `null` falls back to the table's widgets-only default
+/// (such as a [RawMenuAnchor] menu, a plain tooltip bubble, a plain swipe
+/// strip, or ISO text entry for dates), or omits the UI where no widgets-only
+/// fallback exists (dialogs, side sheets, and the columns panel).
+///
+/// Analogous to [ScrollConfiguration], [MzTableSlots] carries builders while
+/// [MzTableTheme] carries value-only theme data. Material applications can
+/// populate these slots via [MzMaterialTableTheme] and [MzMaterialTableSlots].
+///
+/// The nearest enclosing [MzTableSlots] takes precedence; [MzTableSlots.merge]
+/// overlays individual slots onto an enclosing scope. Because [MzTableSlots]
+/// extends [InheritedTheme], routes opened from inside a table (such as
+/// [showDialog] and [showMenu]) inherit its slots via
+/// [InheritedTheme.capture].
+///
+/// ```dart
+/// MzTableSlots.merge(
+///   tooltipBuilder: (context, message) => DecoratedBox(
+///     decoration: const BoxDecoration(
+///       color: Color(0xE6222222),
+///       borderRadius: BorderRadius.all(Radius.circular(4)),
+///     ),
+///     child: Padding(
+///       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+///       child: Text(message),
+///     ),
+///   ),
+///   child: table,
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableTheme], which provides value-only styling defaults to descendant
+///    tables.
+///  * [MzMaterialTableTheme], which installs Material's [MzMaterialTableSlots]
+///    for a subtree or app.
 class MzTableSlots extends InheritedTheme {
-  /// The slots of the tables in [child].
+  /// Creates an [MzTableSlots] providing the given UI builders to descendant
+  /// tables in [child].
   const MzTableSlots({
     required super.child,
     super.key,
@@ -245,9 +326,11 @@ class MzTableSlots extends InheritedTheme {
     this.groupChipBuilder,
   });
 
-  /// [child] with the given slots over the ones already in scope: a null
-  /// slot keeps the outer one, as `IconTheme.merge` keeps the outer
-  /// values.
+  /// Creates a widget that overlays the non-null slot builders onto the
+  /// nearest enclosing [MzTableSlots] and applies the result to [child].
+  ///
+  /// Any slot omitted or `null` preserves the corresponding slot from the
+  /// ancestor [MzTableSlots], mirroring [IconTheme.merge].
   static Widget merge({
     required Widget child,
     Key? key,
@@ -294,79 +377,112 @@ class MzTableSlots extends InheritedTheme {
     },
   );
 
-  /// The nearest [MzTableSlots] above [context], or null.
+  /// Returns the closest [MzTableSlots] ancestor enclosing [context], or `null`
+  /// if none exists.
+  ///
+  /// Registers [context] as a dependent of the ancestor [MzTableSlots].
   static MzTableSlots? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<MzTableSlots>();
 
-  /// Builds the column menu's panel ([MzSliverTable.columnMenu]); a plain
-  /// list of its entries when null.
+  /// Builder for the column menu panel ([MzSliverTable.columnMenu]).
+  ///
+  /// Defaults to `null`, which renders a plain widgets-layer list of entries.
   final MzColumnMenuWidgetBuilder? columnMenuBuilder;
 
-  /// Builds the bubble of a painted cell's tooltip; the table's plain
-  /// bubble when null.
+  /// Builder for the tooltip bubble shown on painted cells.
+  ///
+  /// Defaults to `null`, which renders the table's plain tooltip bubble.
   final MzTooltipBuilder? tooltipBuilder;
 
-  /// Builds the action strip a row swipe reveals
-  /// ([MzSliverTable.rowSwiping]); a plain strip of the actions on their
-  /// colours when null.
+  /// Builder for the action strip revealed when swiping a row
+  /// ([MzSliverTable.rowSwiping]).
+  ///
+  /// Defaults to `null`, which renders a plain strip of actions using their
+  /// configured colors.
   final MzSwipeActionsBuilder? swipeActionsBuilder;
 
-  /// Shows the picker of a date cell's editor; without it a date is typed
-  /// (ISO text).
+  /// Callback that presents a date picker for date cell editors.
+  ///
+  /// Defaults to `null`, in which case dates are entered as ISO text.
   final MzShowDatePicker? showDatePicker;
 
-  /// Builds the box of every cell editor (text, number, date, choice,
-  /// checkbox) around its value; the style's own box
-  /// ([MzCellEditorStyle]) when null.
+  /// Builder for the visual container around every built-in cell editor (text,
+  /// number, date, choice, and checkbox).
+  ///
+  /// Defaults to `null`, which renders the box directly from
+  /// [MzCellEditorStyle].
   final MzCellEditorBoxBuilder? editorBoxBuilder;
 
-  /// Builds the checkbox of the yes / no editor; the table's painted
-  /// checkbox when null.
+  /// Builder for the checkbox rendered inside boolean cell editors.
+  ///
+  /// Defaults to `null`, which renders the table's painted checkbox.
   final MzCheckboxBuilder? checkboxBuilder;
 
-  /// Builds the tables' scrollbars (`MzTableScrollbars.builder` wins for
-  /// a table); the table's own `RawScrollbar` when null.
+  /// Builder for the table's scrollbars.
+  ///
+  /// Per-table [MzTableScrollbars.builder] takes precedence over this slot.
+  /// Defaults to `null`, which falls back to [RawScrollbar].
   final MzScrollbarBuilder? scrollbarBuilder;
 
-  /// Shows the column menu's "Filter…" value checklist
-  /// ([MzColumnMenu.checklist]) on a route, as `showDialog` does; with
-  /// too many values to list, a "contains" field. None when null.
+  /// Callback that presents the column menu's value checklist dialog
+  /// ([MzColumnMenu.checklist]) on a route, such as via [showDialog].
+  ///
+  /// When there are too many distinct values to list, the dialog shows a
+  /// "contains" input instead. Defaults to `null`, which provides no checklist
+  /// dialog.
   final MzShowColumnFilter? showFilterDialog;
 
-  /// Shows the column menu's "Filter…" dialog without a value checklist
-  /// (or without counts to list): the column's filter box, which reports
-  /// as it is used, on a route, as `showDialog` does. None when null.
+  /// Callback that presents the column menu's non-checklist filter dialog on a
+  /// route, such as via [showDialog].
+  ///
+  /// Displays the column's filter input box and reports changes as the input is
+  /// edited. Defaults to `null`, which provides no filter box dialog.
   final MzShowFilterBox? showFilterBox;
 
-  /// Draws the filter row's typed boxes (text, number, date) around their
-  /// text ([MzFilterBoxDetails]), as `InputDecorator` draws around a
-  /// `TextField`'s `EditableText`; the table's plain box when null.
+  /// Builder that decorates the filter row's typed input boxes (text, number,
+  /// and date) from [MzFilterBoxDetails].
+  ///
+  /// Serves the same framing role that [InputDecorator] performs for a
+  /// [TextField]'s [EditableText]. Defaults to `null`, which renders the
+  /// table's plain box.
   final MzFilterBoxBuilder? filterBoxBuilder;
 
-  /// Builds the filter row's non-typed inputs (such as set checklists and
-  /// boolean dropdowns) when [MzTableFiltering.inputBuilder] returns null;
-  /// returning null falls back to the table's built-in typed box.
+  /// Builder for non-typed filter row inputs (such as set checklists and
+  /// boolean dropdowns) consulted when [MzTableFiltering.inputBuilder] returns
+  /// `null`.
+  ///
+  /// Returning `null` falls back to the table's built-in typed filter box.
+  /// Defaults to `null`.
   final MzColumnFilterFieldBuilder? filterInputBuilder;
 
-  /// Builds the column menu's column chooser ([MzColumnMenu.columnChooser])
-  /// from the columns panel's details (visibility only, and
-  /// [MzColumnPanelDetails.onClose] closes it), centred over a barrier in
-  /// the table's menu anchor; none when null.
+  /// Builder for the column menu's column chooser
+  /// ([MzColumnMenu.columnChooser]).
+  ///
+  /// Receives [MzColumnPanelDetails] configured for visibility toggles with
+  /// [MzColumnPanelDetails.onClose] closing the chooser, centered over a
+  /// barrier in the table's menu anchor. Defaults to `null`, which provides no
+  /// column chooser.
   final MzColumnPanelBuilder? columnChooserBuilder;
 
-  /// Builds a [MzColumnPanel] that has no builder of its own; nothing when
-  /// null.
+  /// Builder for an [MzColumnPanel] that does not specify its own builder.
+  ///
+  /// Defaults to `null`, which renders nothing.
   final MzColumnPanelBuilder? columnPanelBuilder;
 
-  /// Shows the side sheet [showMzColumnPanel] opens; none when null.
+  /// Callback that presents the side sheet opened by [showMzColumnPanel].
+  ///
+  /// Defaults to `null`, which provides no side sheet.
   final MzShowSideSheet? showSideSheet;
 
-  /// Builds the list a choice cell editor opens; the editor's plain list
-  /// when null.
+  /// Builder for the dropdown option list opened by choice cell editors.
+  ///
+  /// Defaults to `null`, which renders the editor's plain option list.
   final MzChoicePickerBuilder? choicePickerBuilder;
 
-  /// Builds a group panel's chips ([MzGroupChip]) and the chip a column
-  /// dragged to it shows; a plain chip in the table's colours when null.
+  /// Builder for chips displayed in a group panel ([MzGroupChip]) and for the
+  /// chip preview shown while dragging a column onto the panel.
+  ///
+  /// Defaults to `null`, which renders a plain chip using the table's colors.
   final MzGroupChipBuilder? groupChipBuilder;
 
   @override

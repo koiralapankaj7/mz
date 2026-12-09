@@ -48,7 +48,7 @@ import 'package:mz_table/src/theme/mz_table_style.dart';
 ///
 /// Follows `EditableText`: one overridable action per intent
 /// (`Action.overridable`), made once and reading the current widget when
-/// invoked. The rows in view, a cell's rect and a reveal come from its
+/// called. The rows in view, a cell's rect and a reveal come from its
 /// table ([view]), as `ScrollAction` reads its `Scrollable`'s position. It
 /// reports only
 /// from its input handlers. [builder] gets the overlay box over the
@@ -58,7 +58,8 @@ import 'package:mz_table/src/theme/mz_table_style.dart';
 /// Escape with nothing to cancel) is not enabled, so the key goes up.
 @internal
 class MzTableKeys extends StatefulWidget {
-  /// The keys of a table of [delegate]'s rows in [plan]'s columns.
+  /// Creates an [MzTableKeys] representing the keys of a table of [delegate]'s
+  /// rows in [plan]'s columns.
   const MzTableKeys({
     required this.delegate,
     required this.plan,
@@ -139,12 +140,12 @@ class MzTableKeys extends StatefulWidget {
   /// The rows' merged cells: the keys pass over the cells a span covers.
   final MzCellGeometry? geometry;
 
-  /// Left / Right on the focused cell of a row that opens (a group row, a
-  /// tree branch, a detail row), or Enter and Space on a group row:
-  /// whether the table opens (`expand` true), closes (false) or flips
-  /// (null) the row at `row` from its cell of `column`, doing it when
-  /// `run`. The key then folds the row instead of moving, as a tree
-  /// view's arrows do.
+  /// Left / Right on the focused cell of a row that opens (a group row, a tree
+  /// branch, a detail row), or Enter and Space on a group row: whether the
+  /// table opens (`expand` true), closes (false) or flips (null) the row at
+  /// `row` from its cell of `column`, doing it when `run`.
+  ///
+  /// The key then folds the row instead of moving, as a tree view's arrows do.
   final bool Function(
     int row,
     Object column, {
@@ -160,9 +161,10 @@ class MzTableKeys extends StatefulWidget {
   final bool Function(int row, {required bool last, required bool run})?
   onEnterDetail;
 
-  /// Enter or Space on the header of a minimized column's strip: whether
-  /// the strip opens its column, opening it when `run`. The header's
-  /// arrows stop at strips while it is set.
+  /// Enter or Space on the header of a minimized column's strip: whether the
+  /// strip opens its column, opening it when `run`.
+  ///
+  /// The header's arrows stop at strips while it is set.
   final bool Function(Object column, {required bool run})? onStrip;
 
   /// Whether the table has group rows (`MzTableGrouping`): the plain moves
@@ -286,7 +288,7 @@ class MzTableKeysState extends State<MzTableKeys>
         SingleTickerProviderStateMixin,
         MzTableMenuAnchor,
         MzHeaderKeys {
-  /// The cursor and the draft, which the open edit is read from.
+  // The cursor and the draft, which the open edit is read from.
   late Listenable _edit;
 
   @override
@@ -336,24 +338,24 @@ class MzTableKeysState extends State<MzTableKeys>
     super.dispose();
   }
 
-  /// Whether row [index] takes the focus (an enabled data row).
+  /// Returns whether row [index] takes the focus (an enabled data row).
   @override
   bool rowEnabled(int index) => widget.style?.row?.call(index)?.enabled ?? true;
 
-  /// The rows a page key moves by: the rows that show between the pinned
-  /// rows (the first one whole, the last perhaps in part), as the 1.x table's
-  /// `pageRows`.
+  // The rows a page key moves by: the rows that show between the pinned
+  // rows (the first one whole, the last perhaps in part), as the 1.x table's
+  // `pageRows`.
   int get _pageRows {
     final range = widget.view.rowsInView;
     return range == null ? 10 : math.max(1, range.last - range.first + 1);
   }
 
-  /// The first row in view, where the first key enters.
+  // The first row in view, where the first key enters.
   int get _firstRowInView => widget.view.rowsInView?.first ?? 0;
 
-  /// The topmost row the viewport shows: the first row in view, or, with
-  /// sticking group rows, the outermost one stuck at the top: that of the
-  /// section of the row there (`MzTableDelegate.groupRowOf`).
+  // The topmost row the viewport shows: the first row in view, or, with
+  // sticking group rows, the outermost one stuck at the top: that of the
+  // section of the row there (`MzTableDelegate.groupRowOf`).
   int get _topRowShown {
     if (!widget.groups || !widget.groupsStick) return _firstRowInView;
     final rows = widget.delegate;
@@ -401,7 +403,7 @@ class MzTableKeysState extends State<MzTableKeys>
     );
   }
 
-  /// Whether shown column [column] of [row] starts its cell (no merged
+  /// Returns whether shown column [column] of [row] starts its cell (no merged
   /// cell before it covers it, `MzCellGeometry.startOf`).
   @override
   bool startsCell(int row, int column) {
@@ -419,10 +421,10 @@ class MzTableKeysState extends State<MzTableKeys>
     _ => null,
   };
 
-  /// The cursor's row and column place, the moves' read: a column that
-  /// does not show keeps its place between its shown neighbours
-  /// ([mzColumnPlaceOf]), as the gap before shown place `column`
-  /// (`between`); null when it is nowhere or its row or column is gone.
+  // The cursor's row and column place, the moves' read: a column that
+  // does not show keeps its place between its shown neighbours
+  // ([mzColumnPlaceOf]), as the gap before shown place `column`
+  // (`between`); null when it is nowhere or its row or column is gone.
   (int, int, {bool between})? _cursorPlace() {
     final position = widget.controller.cursor.value;
     if (position == null) return null;
@@ -459,7 +461,7 @@ class MzTableKeysState extends State<MzTableKeys>
 
   bool get _rowFocus => widget.navigation?.focusMode == MzCellFocusMode.row;
 
-  /// Whether the keys stop at [column]'s cells: it shows them (not
+  /// Returns whether the keys stop at [column]'s cells: it shows them (not
   /// minimized to a strip, not without width), as in the 1.x table.
   static bool takesKeys(MzColumn column) =>
       !column.minimized && !_noWidth(column);
@@ -469,9 +471,9 @@ class MzTableKeysState extends State<MzTableKeys>
   static MzColumn? rowFocusColumn(Iterable<MzColumn> leaves) =>
       leaves.where(takesKeys).firstOrNull ?? leaves.firstOrNull;
 
-  /// Whether [column] is declared with no width (a fixed width of zero,
-  /// or a range that ends at zero): it shows no cell, so no key stops
-  /// there and it never edits.
+  // Whether [column] is declared with no width (a fixed width of zero,
+  // or a range that ends at zero): it shows no cell, so no key stops
+  // there and it never edits.
   static bool _noWidth(MzColumn column) => switch (column.width) {
     MzFixedColumnWidth(:final pixels) => pixels <= 0,
     MzResizableColumnWidth(:final maxExtent) ||
@@ -538,14 +540,14 @@ class MzTableKeysState extends State<MzTableKeys>
     }
   }
 
-  /// Whether row [index] is a group row that holds the focus as a row.
+  // Whether row [index] is a group row that holds the focus as a row.
   bool _isGroupRow(int index) =>
       widget.groups &&
       index >= 0 &&
       index < widget.delegate.rowCount &&
       widget.delegate.rowKindAt(index).isGroup;
 
-  /// Space on the focused row: flips its selection.
+  // Space on the focused row: flips its selection.
   void _toggleRow() {
     final row = toggledRow();
     if (row == null) return;
@@ -566,7 +568,7 @@ class MzTableKeysState extends State<MzTableKeys>
     }
   }
 
-  /// The index of the group row the cursor is on, or null.
+  // The index of the group row the cursor is on, or null.
   int? get _focusedGroup => switch (cursorAt()) {
     (final row, _) when _isGroupRow(row) => row,
     _ => null,
@@ -621,16 +623,16 @@ class MzTableKeysState extends State<MzTableKeys>
     );
   }
 
-  /// Whether Left / Right [move] folds the focused row
-  /// ([MzTableKeys.onFold]), doing it when [run].
+  // Whether Left / Right [move] folds the focused row
+  // ([MzTableKeys.onFold]), doing it when [run].
   bool _folds(MzTableMove move, {bool run = false}) {
     if (move != MzTableMove.left && move != MzTableMove.right) return false;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return _fold(expand: (move == MzTableMove.right) != rtl, run: run);
   }
 
-  /// Whether the focused row folds to [expand] (null flips it), doing it
-  /// when [run].
+  // Whether the focused row folds to [expand] (null flips it), doing it
+  // when [run].
   bool _fold({required bool? expand, required bool run}) {
     final fold = widget.onFold;
     final at = cursorAt();
@@ -640,11 +642,11 @@ class MzTableKeysState extends State<MzTableKeys>
     return fold(at.$1, widget.leaves[at.$2].id, expand: expand, run: run);
   }
 
-  /// Folds, unfolds ([expand]) or flips the group row at [row] when [run]
-  /// (Enter, Space, Left / Right): an [MzToggleGroupIntent] through the
-  /// actions from under the table's own, whose built-in one
-  /// ([MzTableKeys.onFold]) an [Action] above the table overrides, as
-  /// the 1.x table dispatched it. Whether an action takes it.
+  // Folds, unfolds ([expand]) or flips the group row at [row] when [run]
+  // (Enter, Space, Left / Right): an [MzToggleGroupIntent] through the
+  // actions from under the table's own, whose built-in one
+  // ([MzTableKeys.onFold]) an [Action] above the table overrides, as
+  // the 1.x table dispatched it. Whether an action takes it.
   bool _foldGroup(int row, {required bool? expand, required bool run}) {
     final delegate = widget.delegate;
     final intent = MzToggleGroupIntent(
@@ -662,7 +664,7 @@ class MzTableKeysState extends State<MzTableKeys>
     return true;
   }
 
-  /// The table's own fold of a group row ([MzToggleGroupIntent]).
+  // The table's own fold of a group row ([MzToggleGroupIntent]).
   bool _foldGroupRow(MzToggleGroupIntent intent, {required bool run}) =>
       widget.leaves.isNotEmpty &&
       (widget.onFold?.call(
@@ -673,8 +675,8 @@ class MzTableKeysState extends State<MzTableKeys>
           ) ??
           false);
 
-  /// Whether [move] goes into an open detail area
-  /// ([MzTableKeys.onEnterDetail]), moving the focus there when [run].
+  // Whether [move] goes into an open detail area
+  // ([MzTableKeys.onEnterDetail]), moving the focus there when [run].
   bool _entersDetail(MzTableMove move, {bool run = false}) {
     final onEnter = widget.onEnterDetail;
     bool enter(int row, {required bool last}) =>
@@ -732,11 +734,11 @@ class MzTableKeysState extends State<MzTableKeys>
     focusCell(to, column);
   }
 
-  /// Row focus, Left or Right with nothing to fold and, in a tree, no row
-  /// to walk to: scrolls the body
-  /// columns to show the next column that way, as a list's arrows do (the
-  /// key stays the table's), as in the 1.x table. Whether the move was
-  /// this one.
+  // Row focus, Left or Right with nothing to fold and, in a tree, no row
+  // to walk to: scrolls the body
+  // columns to show the next column that way, as a list's arrows do (the
+  // key stays the table's), as in the 1.x table. Whether the move was
+  // this one.
   bool _scrollsColumns(MzTableMove move, {bool run = false}) {
     if (widget.navigation?.focusMode != MzCellFocusMode.row ||
         (move != MzTableMove.left && move != MzTableMove.right)) {
@@ -899,9 +901,9 @@ class MzTableKeysState extends State<MzTableKeys>
     );
   }
 
-  /// Up on the first row: the node of the cursor's column's filter box,
-  /// when the filter row shows one (the keys go up into it, as the 1.x table's
-  /// did); null for any other move.
+  // Up on the first row: the node of the cursor's column's filter box,
+  // when the filter row shows one (the keys go up into it, as the 1.x table's
+  // did); null for any other move.
   FocusNode? _boxAbove(MzMoveIntent intent) {
     if (intent.move != MzTableMove.up || intent.extendsRange) return null;
     final at = cursorAt();
@@ -933,10 +935,12 @@ class MzTableKeysState extends State<MzTableKeys>
       : (row >= 0 && row < widget.delegate.rowCount ? row : null);
 
   /// A press on the cell of row [row] in column [column] (stage 2's pointer
-  /// handlers call it): moves the cursor there, and with cell selection
-  /// starts a range there, extends it with [extend] (Shift) or adds one
-  /// with [add] (Ctrl/Cmd). Without [edit] (a right click's, which opens
-  /// the menu) the press edits nothing.
+  /// handlers call it): moves the cursor there, and with cell selection starts
+  /// a range there, extends it with [extend] (Shift) or adds one with [add]
+  /// (Ctrl/Cmd).
+  ///
+  /// Without [edit] (a right click's, which opens the menu) the press edits
+  /// nothing.
   void pressCell(
     int row,
     Object column, {
@@ -1054,15 +1058,15 @@ class MzTableKeysState extends State<MzTableKeys>
     }
   }
 
-  /// Whether the table takes no keys (focus mode none): a press edits.
+  // Whether the table takes no keys (focus mode none): a press edits.
   bool get _keysOff =>
       (widget.navigation?.focusMode ?? MzCellFocusMode.none) ==
       MzCellFocusMode.none;
 
   // ---- Activate, cancel, leave ---------------------------------------------
 
-  /// Whether the focus may take the cell of [row] in column [column]
-  /// (`MzTableNavigation.canActivate`), for the keys and the pointer.
+  // Whether the focus may take the cell of [row] in column [column]
+  // (`MzTableNavigation.canActivate`), for the keys and the pointer.
   bool _allows(int row, Object column) =>
       widget.navigation?.canActivate?.call(
         MzTableVicinity(
@@ -1081,9 +1085,9 @@ class MzTableKeysState extends State<MzTableKeys>
     _ => false,
   };
 
-  /// The controls inside the widget cell at the cursor (the focus nodes of
-  /// the table's scope over that cell, as `mzDetailAreaNodes` finds a
-  /// detail area's), in traversal order.
+  // The controls inside the widget cell at the cursor (the focus nodes of
+  // the table's scope over that cell, as `mzDetailAreaNodes` finds a
+  // detail area's), in traversal order.
   List<FocusNode> _cellControls() {
     final at = cursorAt();
     if (at == null || _isGroupRow(at.$1)) return const [];
@@ -1122,15 +1126,15 @@ class MzTableKeysState extends State<MzTableKeys>
     return false;
   }
 
-  /// Whether a control inside the focused widget cell holds the focus (no
-  /// editor open): Enter is the control's, Escape brings the focus back to
-  /// the cell, as in the grid pattern.
+  // Whether a control inside the focused widget cell holds the focus (no
+  // editor open): Enter is the control's, Escape brings the focus back to
+  // the cell, as in the grid pattern.
   bool get _inCellControl =>
       openCell == null &&
       _cellControls().contains(FocusManager.instance.primaryFocus);
 
-  /// Enter on a widget cell with controls moves the focus to its first
-  /// one (the grid pattern); whether it did.
+  // Enter on a widget cell with controls moves the focus to its first
+  // one (the grid pattern); whether it did.
   bool _enterCell() {
     final controls = _cellControls();
     if (controls.isEmpty) return false;
@@ -1138,7 +1142,7 @@ class MzTableKeysState extends State<MzTableKeys>
     return true;
   }
 
-  /// Reports the cell at the cursor activated; true.
+  // Reports the cell at the cursor activated; true.
   bool _activate() {
     if (cursorAt() case (final row, final column)) {
       widget.navigation?.onCellActivate?.call(
@@ -1171,17 +1175,17 @@ class MzTableKeysState extends State<MzTableKeys>
 
   // ---- Announcements --------------------------------------------------------
 
-  /// Says the data row [row] the keys reached, on iOS only, while
-  /// semantics are on: its cell of place [column] (in row focus, the
-  /// row's first content cell, past the feature columns), its selected
-  /// state ([selected], else the app's) and its place; the 1.x table's
-  /// `announceFocus`.
-  ///
-  /// The focused cell's or row's node holds the input focus, which screen
-  /// readers read elsewhere (the web moves the DOM focus to it; Android,
-  /// macOS, Windows and Linux send a focus event), as the ARIA grid
-  /// pattern does: an announcement there would read each move twice.
-  /// VoiceOver on iOS does not follow that focus.
+  // Says the data row [row] the keys reached, on iOS only, while
+  // semantics are on: its cell of place [column] (in row focus, the
+  // row's first content cell, past the feature columns), its selected
+  // state ([selected], else the app's) and its place; the 1.x table's
+  // `announceFocus`.
+  //
+  // The focused cell's or row's node holds the input focus, which screen
+  // readers read elsewhere (the web moves the DOM focus to it; Android,
+  // macOS, Windows and Linux send a focus event), as the ARIA grid
+  // pattern does: an announcement there would read each move twice.
+  // VoiceOver on iOS does not follow that focus.
   void _announce(int row, int column, {bool? selected}) {
     final rows = widget.delegate;
     if (kIsWeb ||
@@ -1236,9 +1240,9 @@ class MzTableKeysState extends State<MzTableKeys>
     );
   }
 
-  /// Says the group row at [index] with its state and place as the keys
-  /// reach it, while semantics are on (§2.17: from input handlers; a fold
-  /// is said by the row the fold reaches).
+  // Says the group row at [index] with its state and place as the keys
+  // reach it, while semantics are on (§2.17: from input handlers; a fold
+  // is said by the row the fold reaches).
   void _announceGroupRow(int index) {
     final group = widget.delegate.groupAt(index);
     if (group == null || !WidgetsBinding.instance.semanticsEnabled) return;
@@ -1256,9 +1260,9 @@ class MzTableKeysState extends State<MzTableKeys>
 
   // ---- The widgets ----------------------------------------------------------
 
-  /// One action per intent, made once (at the first build) and reading
-  /// the current settings when the keys ask, as `EditableTextState`'s
-  /// `_actions` map is: a new settings object needs no new map.
+  // One action per intent, made once (at the first build) and reading
+  // the current settings when the keys ask, as `EditableTextState`'s
+  // `_actions` map is: a new settings object needs no new map.
   late final Map<Type, Action<Intent>> _actions = _builtInActions();
 
   Map<Type, Action<Intent>> _builtInActions() {
@@ -1456,11 +1460,11 @@ class MzTableKeysState extends State<MzTableKeys>
     };
   }
 
-  /// The focus came in: with `focusOnEntry`, the cell the cursor holds
-  /// comes back, scrolled into view; a cursor on a row and no cell (the
-  /// app's, or row navigation's) or none goes to the row's first cell the
-  /// keys take (the first row shown without a cursor), as the 1.x table's
-  /// `focusCellOnEntry`.
+  // The focus came in: with `focusOnEntry`, the cell the cursor holds
+  // comes back, scrolled into view; a cursor on a row and no cell (the
+  // app's, or row navigation's) or none goes to the row's first cell the
+  // keys take (the first row shown without a cursor), as the 1.x table's
+  // `focusCellOnEntry`.
   void _focusChanged(bool focused) {
     if (!focused || !(widget.navigation?.focusOnEntry ?? false)) return;
     if (onHeader) return;
@@ -1473,10 +1477,10 @@ class MzTableKeysState extends State<MzTableKeys>
     if (_entry() case (final row, final column)) focusCell(row, column);
   }
 
-  /// The box the table's overlay layer holds over its visible part
-  /// (`MzTableNode.overlay`): the focus node, shortcuts and menu
-  /// anchor, so taking the focus scrolls nothing. The table builds its
-  /// keys only with a setting that takes them (`MzSliverTable`'s build).
+  // The box the table's overlay layer holds over its visible part
+  // (`MzTableNode.overlay`): the focus node, shortcuts and menu
+  // anchor, so taking the focus scrolls nothing. The table builds its
+  // keys only with a setting that takes them (`MzSliverTable`'s build).
   Widget _keysBox() {
     final navigation = widget.navigation;
     var box = menuAnchor(
@@ -1568,21 +1572,21 @@ class MzTableKeysState extends State<MzTableKeys>
   }
 }
 
-/// Escape in a control of the focused widget cell: the focus goes back to
-/// the cell (the grid pattern).
+// Escape in a control of the focused widget cell: the focus goes back to
+// the cell (the grid pattern).
 class _MzLeaveCellIntent extends Intent {
   const _MzLeaveCellIntent();
 }
 
-/// A built-in table action: [enabled] says whether the key is the table's
-/// (else it goes on), [run] does it.
+// A built-in table action: [enabled] says whether the key is the table's
+// (else it goes on), [run] does it.
 class _MzAction<T extends Intent> extends Action<T> {
   _MzAction(this.enabled, this.run);
 
   final bool Function(T intent) enabled;
   final void Function(T intent) run;
 
-  /// This action, not enabled while [waits] says so.
+  // This action, not enabled while [waits] says so.
   _MzAction<T> unless(ValueGetter<bool> waits) =>
       _MzAction<T>((intent) => !waits() && enabled(intent), run);
 
@@ -1596,9 +1600,9 @@ class _MzAction<T extends Intent> extends Action<T> {
   }
 }
 
-/// An editor's request to the table ([MzCommitEditIntent] and its
-/// siblings): enabled while the table edits, its result what [run]
-/// answers (a refusing message, or null).
+// An editor's request to the table ([MzCommitEditIntent] and its
+// siblings): enabled while the table edits, its result what [run]
+// answers (a refusing message, or null).
 class _MzEditAction<T extends Intent> extends Action<T> {
   _MzEditAction(this.run);
 

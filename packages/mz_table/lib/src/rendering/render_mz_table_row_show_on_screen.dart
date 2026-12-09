@@ -8,20 +8,22 @@ import 'package:mz_table/src/rendering/mz_row_cell.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 
 /// Where a [RenderMzTableRow]'s regions scroll sideways to show one of its
-/// cells: the body beside the pins, a scroll area inside its own region,
-/// as each region is a viewport of its own (`RenderViewportBase`'s
-/// `getOffsetToReveal`). The row, a `RenderAbstractViewport` for the
-/// horizontal axis, answers its reveals and moves its offsets from these
-/// (its `showOnScreen`, `showCellOnScreen`).
+/// cells: the body beside the pins, a scroll area inside its own region, as
+/// each region is a viewport of its own (`RenderViewportBase`'s
+/// `getOffsetToReveal`).
+///
+/// The row, a `RenderAbstractViewport` for the horizontal axis, answers its
+/// reveals and moves its offsets from these (its `showOnScreen`,
+/// `showCellOnScreen`).
 @internal
 final class MzRowReveal {
-  /// The reveals of [row].
+  /// Creates an [MzRowReveal] representing the reveals of [row].
   MzRowReveal(this.row);
 
   /// The row whose regions scroll.
   final RenderMzTableRow row;
 
-  /// The cell of the window that [target] is in, or null.
+  // The cell of the window that [target] is in, or null.
   MzRowCell? _cellHolding(RenderObject target) {
     RenderObject? child = target;
     while (child != null && child.parent != row) {
@@ -40,14 +42,14 @@ final class MzRowReveal {
     _ => null,
   };
 
-  /// The offset of [region]'s scroll that shows [rect] (row-local,
-  /// physical) of one of its cells inside the region, or the current one
-  /// when it shows, within the scroll's extent (as
-  /// `ScrollPosition.ensureVisible` clamps). The body shows beside the
-  /// pins; a scroll area inside its own region, as each region is a
-  /// viewport of its own. A body cell of [column] shows clear of the
-  /// scrolled-past columns that stay over it once it shows (the 1.x table's
-  /// `scrollToColumn`).
+  /// The offset of [region]'s scroll that shows [rect] (row-local, physical) of
+  /// one of its cells inside the region, or the current one when it shows,
+  /// within the scroll's extent (as `ScrollPosition.ensureVisible` clamps).
+  ///
+  /// The body shows beside the pins; a scroll area inside its own region, as
+  /// each region is a viewport of its own. A body cell of [column] shows clear
+  /// of the scrolled-past columns that stay over it once it shows (the 1.x
+  /// table's `scrollToColumn`).
   double offsetToShow(Rect rect, MzColumnPin region, {Object? column}) {
     final solution = row.solution!;
     final shown = row.regionRect(solution, mzIsBody(region) ? .none : region);
@@ -118,10 +120,10 @@ final class MzRowReveal {
     return pixels;
   }
 
-  /// Of a body cell at [rect] wider than the [body]: the body-wide part at
-  /// the side its cells align to (a start-aligned column's start, an
-  /// end-aligned one's end, such as amounts), which its reveal shows; null
-  /// when [rect] is no body cell's.
+  // Of a body cell at [rect] wider than the [body]: the body-wide part at
+  // the side its cells align to (a start-aligned column's start, an
+  // end-aligned one's end, such as amounts), which its reveal shows; null
+  // when [rect] is no body cell's.
   Rect? _alignedEdge(Rect rect, Rect body) {
     for (final cell in row.windowCells) {
       if (!mzIsBody(cell.region)) continue;
@@ -133,8 +135,8 @@ final class MzRowReveal {
     return null;
   }
 
-  /// The body-wide part of [rect] (a cell of [column] wider than the
-  /// [body]) at the side [column]'s cells align to.
+  // The body-wide part of [rect] (a cell of [column] wider than the
+  // [body]) at the side [column]'s cells align to.
   Rect _edgeOf(MzColumn column, Rect rect, Rect body) {
     final right = column.textAlignment.resolve(row.textDirection).x > 0;
     return right

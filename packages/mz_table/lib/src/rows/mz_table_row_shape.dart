@@ -34,7 +34,7 @@ typedef MzRowLongPress = ({
 /// turning any feature on or off keeps the row's subtree mounted.
 @internal
 class MzTableRowShape extends RenderObjectWidget {
-  /// The shape around [child].
+  /// Creates an [MzTableRowShape] representing the shape around [child].
   const MzTableRowShape({
     required this.child,
     super.key,
@@ -142,7 +142,8 @@ class MzTableRowShape extends RenderObjectWidget {
   /// Pointer movement during a press on the row.
   final MzRowPointerCallback<TapDragUpdateDetails>? onPressDrag;
 
-  /// The end of a press on the row (null when cancelled).
+  /// Callback that runs at the end of a press on the row (`null` when
+  /// canceled).
   final MzRowPointerCallback<TapDragEndDetails?>? onPressDragEnd;
 
   /// A pointer down on the row, handed on before the row's own recognizers.
@@ -321,8 +322,8 @@ class _MzRowShapeElement extends RenderObjectElement {
       renderObject._setSlot(slot, null);
 }
 
-/// Optional swipe-to-reveal controller for [_MzRowShapeElement], allocated
-/// only when `MzTableRowShape.swiping != null`.
+// Optional swipe-to-reveal controller for [_MzRowShapeElement], allocated
+// only when `MzTableRowShape.swiping != null`.
 final class _MzRowSwipe implements TickerProvider {
   _MzRowSwipe(this._el);
 
@@ -550,8 +551,8 @@ final class _MzRowSwipe implements TickerProvider {
     );
   }
 
-  /// Picks [preferred] when it meets WCAG AA (>= 4.5:1) against [bg], else
-  /// black or white (whichever gives the higher contrast, always >= 4.58:1).
+  // Picks [preferred] when it meets WCAG AA (>= 4.5:1) against [bg], else
+  // black or white (whichever gives the higher contrast, always >= 4.58:1).
   static Color _contrastForeground(Color bg, Color preferred) {
     final bgLum = bg.computeLuminance();
     double ratio(double a, double b) =>

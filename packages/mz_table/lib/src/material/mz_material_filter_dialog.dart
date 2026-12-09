@@ -44,10 +44,10 @@ Future<void> mzShowMaterialFilterDialog(
       : _MzValueFilterDialog(details: details),
 );
 
-/// A "contains" field and, when the details list them, a checklist of
-/// the values; Clear reports an empty input, Apply the form's
-/// ([MzColumnFilterDetails.inputOf]). The form is the dialog's draft, as a
-/// `TextField`'s text is, until it applies.
+// A "contains" field and, when the details list them, a checklist of
+// the values; Clear reports an empty input, Apply the form's
+// ([MzColumnFilterDetails.inputOf]). The form is the dialog's draft, as a
+// `TextField`'s text is, until it applies.
 class _MzFilterDialog extends StatefulWidget {
   const _MzFilterDialog({required this.details});
 
@@ -124,14 +124,14 @@ class _MzFilterDialogState extends State<_MzFilterDialog> {
   }
 }
 
-/// The height of a value entry at the normal text size: about half of it
-/// is the label's line, which grows with the text scale (see build).
+// The height of a value entry at the normal text size: about half of it
+// is the label's line, which grows with the text scale (see build).
 const double _kEntryExtent = 40;
 
-/// The value checklist: a search box over the values, each with its
-/// count, "(Select all)" over the shown ones and "(Blanks)". The checks
-/// are the dialog's draft until it applies ([MzColumnFilterDetails.kept]);
-/// Enter in the search box applies, as Apply does.
+// The value checklist: a search box over the values, each with its
+// count, "(Select all)" over the shown ones and "(Blanks)". The checks
+// are the dialog's draft until it applies ([MzColumnFilterDetails.kept]);
+// Enter in the search box applies, as Apply does.
 class _MzValueFilterDialog extends StatefulWidget {
   const _MzValueFilterDialog({required this.details});
 
@@ -146,12 +146,12 @@ class _MzValueFilterDialogState extends State<_MzValueFilterDialog> {
     ..addListener(_narrow);
   late final Set<Object?> _checked = {...widget.details.checked};
 
-  /// Every entry: "(Blanks)" first, then the values in the app's order.
+  // Every entry: "(Blanks)" first, then the values in the app's order.
   late final List<MzValueChecklistEntry> _entries = widget.details.entries(
     MzTableLocalizations.of(context).filterBlanks,
   );
 
-  /// The entries the search box shows.
+  // The entries the search box shows.
   late List<MzValueChecklistEntry> _shown = _matching(_search.text);
   bool _closed = false;
 
@@ -175,7 +175,7 @@ class _MzValueFilterDialogState extends State<_MzValueFilterDialog> {
     super.dispose();
   }
 
-  /// True when every shown entry is checked, false when none, else null.
+  // True when every shown entry is checked, false when none, else null.
   bool? get _allShown {
     if (_shown.isEmpty) return false;
     final n = _shown.where((e) => e.isChecked(_checked)).length;
@@ -354,13 +354,13 @@ class _MzValueFilterDialogState extends State<_MzValueFilterDialog> {
   }
 }
 
-/// The value filter's title, search field and list ([children], in that
-/// order), from the top, in the height the dialog leaves them beside its
-/// buttons. With room, each at its own height. Short of it (a landscape
-/// phone, the keyboard up, large text), the search field always shows
-/// and, in turn: the space under the field narrows, the list shrinks to
-/// two and a half entries, the title gives way (with the space above it),
-/// and the list shrinks to nothing. The list scrolls in what it gets.
+// The value filter's title, search field and list ([children], in that
+// order), from the top, in the height the dialog leaves them beside its
+// buttons. With room, each at its own height. Short of it (a landscape
+// phone, the keyboard up, large text), the search field always shows
+// and, in turn: the space under the field narrows, the list shrinks to
+// two and a half entries, the title gives way (with the space above it),
+// and the list shrinks to nothing. The list scrolls in what it gets.
 class _MzValueFilterLayout extends MultiChildRenderObjectWidget {
   const _MzValueFilterLayout({
     required this.entryExtent,
@@ -751,11 +751,12 @@ Widget? mzMaterialFilterInput(MzColumnFilterField field) =>
     };
 
 /// The set (multi-select) filter box: a button opening a checklist of the
-/// column's values ([MzColumnFilterField.values], read as it opens). It
-/// reports the values left ticked, null when every one is.
+/// column's values ([MzColumnFilterField.values], read as it opens).
+///
+/// It reports the values left ticked, null when every one is.
 @internal
 class MzFilterSetInput extends StatefulWidget {
-  /// The box of [field].
+  /// Creates an [MzFilterSetInput] representing the box of [field].
   const MzFilterSetInput({required this.field, super.key});
 
   /// The column's filter box.
@@ -834,7 +835,7 @@ mixin _MzScrollDismissMenuMixin<T extends StatefulWidget> on State<T> {
 
 class _MzFilterSetInputState extends State<MzFilterSetInput>
     with _MzScrollDismissMenuMixin<MzFilterSetInput> {
-  /// The offered values, read when the menu opens.
+  // The offered values, read when the menu opens.
   List<Object?> _values = const [];
 
   MzColumnFilterField get _field => widget.field;
@@ -928,7 +929,7 @@ class _MzFilterSetInputState extends State<MzFilterSetInput>
 /// The boolean filter box: any, yes or no.
 @internal
 class MzFilterBooleanInput extends StatefulWidget {
-  /// The box of [field].
+  /// Creates an [MzFilterBooleanInput] representing the box of [field].
   const MzFilterBooleanInput({required this.field, super.key});
 
   /// The column's filter box.

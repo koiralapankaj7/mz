@@ -1,26 +1,46 @@
+/// @docImport 'package:mz_table/src/localizations/mz_table_localizations.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 
-/// How the rows of a table that have not loaded yet look: the
-/// `MzTableRowKind.placeholder` rows of its delegate, painted as skeleton
-/// bars in the table's columns (`MzTableCellThemeData.placeholderColor`)
-/// by the row itself, with no widget per cell.
+/// Configuration that paints skeleton bars for unloaded
+/// [MzTableRowKind.placeholder] rows in an [MzTable] or [MzSliverTable].
 ///
-/// Loading is the app's: the table asks the delegate for each placeholder
-/// row it shows (`MzTableDelegate.buildSpecialRow`), so the delegate knows
-/// which rows to load, as a `SliverChildBuilderDelegate` is asked for its
-/// children. A row the delegate builds (at the theme's row height) shows
-/// in place of the skeleton. Without these settings a placeholder row is
-/// the delegate's alone, as any special row.
+/// The table still calls [MzTableDelegate.buildSpecialRow] for each visible
+/// placeholder row so the data source knows which indices are on screen and
+/// can trigger loading. When [MzTableDelegate.buildSpecialRow] returns a
+/// widget, that widget renders in place of the skeleton at the theme's row
+/// height; when it returns `null`, the row paints skeleton bars directly in
+/// each column using [MzTableCellThemeData.placeholderColor] without building
+/// per-cell widgets.
 ///
-/// A screen reader hears one row that says it is loading
-/// (`MzTableLocalizations.loadingRow`).
+/// When [MzSliverTable.placeholder] is `null`, placeholder rows are rendered
+/// solely by [MzTableDelegate.buildSpecialRow] like any other special row.
+///
+/// Screen readers announce each skeleton row using
+/// [MzTableLocalizations.loadingRow].
 ///
 /// ```dart
-/// placeholder: const MzTablePlaceholder(), // skeleton bars
+/// MzTable(
+///   delegate: pagedDelegate,
+///   columns: columns,
+///   placeholder: const MzTablePlaceholder(),
+/// );
 /// ```
+///
+/// See also:
+///
+///  * [MzTableRowKind.placeholder], the row kind for unloaded rows.
+///  * [MzTableCellThemeData.placeholderColor], which configures the skeleton
+///    bar fill color.
 @immutable
 class MzTablePlaceholder with Diagnosticable {
-  /// Placeholder rows painted as skeleton bars.
+  /// Creates an [MzTablePlaceholder] configuration that paints skeleton bars
+  /// for unloaded placeholder rows.
   const MzTablePlaceholder();
 
   @override

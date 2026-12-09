@@ -1,6 +1,10 @@
 /// @docImport 'package:mz_slivers/mz_slivers.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column.dart';
+/// @docImport 'package:mz_table/src/grouping/mz_table_group_panel.dart';
+/// @docImport 'package:mz_table/src/rows/mz_row_details.dart';
 /// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_tree.dart';
+/// @docImport 'package:mz_table/src/selection/mz_table_selection.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
@@ -19,54 +23,67 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 // ============================================================================
 //
 // The delegate says which rows are group rows (MzTableRowKind.group) and group
-// footers, and gives each its group (groupAt). The table
-// draws them: the default group row (expand marker, "value (count)" label
-// spanning the columns up to the first aggregate, the aggregates), stuck or
-// scrolling, with section decorations and spacing from the groups, and
-// reports what the person asks for: a group toggled (onExpansionChanged)
-// and a column grouped or ungrouped (onGroupingChanged). It stores nothing
-// and never groups rows itself, as `DataRow.selected` is the app's.
+// footers, and gives each its group (groupAt). The table draws them: the
+// default group row (expand marker, "value (count)" label spanning the columns
+// up to the first aggregate, the aggregates), stuck or scrolling, with section
+// decorations and spacing from the groups, and reports what the person asks
+// for: a group toggled (onExpansionChanged) and a column grouped or ungrouped
+// (onGroupingChanged). It stores nothing and never groups rows itself.
 
-/// Builds the row of the group at [index] of the table's delegate; null
-/// builds the table's default group row.
+/// Signature for callbacks passed to [MzTableGrouping.groupRowBuilder] that
+/// build a custom group header row widget at delegate [index] for [group].
+///
+/// Returning `null` falls back to the table's default group header row.
 typedef MzTableGroupRowBuilder = Widget? Function(
   BuildContext context,
   int index,
   MzTableGroup group,
 );
 
-/// Builds the group footer row at [index] of the table's delegate, for
-/// [group] when the delegate tells it; null leaves the row to the
-/// delegate's [MzTableDelegate.buildSpecialRow].
+/// Signature for callbacks passed to [MzTableGrouping.footerBuilder] that build
+/// a custom group footer row widget at delegate [index].
+///
+/// Receives [group] when supplied by the delegate. Returning `null` falls back
+/// to [MzTableDelegate.buildSpecialRow].
 typedef MzTableGroupFooterBuilder = Widget? Function(
   BuildContext context,
   int index,
   MzTableGroup? group,
 );
 
-/// The group rows of an [MzSliverTable] or [MzTable]: how they look and
-/// stick, and what a tap on one reports.
+/// Configuration for row grouping presentation, pinning, and user interaction
+/// in an [MzTable] or [MzSliverTable].
 ///
-/// The rows come grouped from the delegate ([MzTableDelegate.rowKindAt],
-/// [MzTableDelegate.groupAt]); the table only draws them. A tap on a group
-/// row calls [onExpansionChanged] with the group's key, and the app
-/// collapses or expands it in its rows.
+/// Grouping of data is owned by the application and exposed through
+/// [MzTableDelegate.rowKindAt] and [MzTableDelegate.groupAt]; the table renders
+/// the group headers, group footers, decorations, and spacing without storing
+/// grouped state itself. Toggling a group calls [onExpansionChanged], and
+/// grouping, ungrouping, or reordering grouped columns calls
+/// [onGroupingChanged].
 ///
 /// ```dart
 /// MzTable(
-///   delegate: groupedOrders,          // rowKindAt + groupAt
+///   delegate: groupedOrders,
 ///   columns: columns,
 ///   grouping: MzTableGrouping(
-///     groupedColumns: _groupBy,
-///     onExpansionChanged: (change) =>
-///         setState(() => _open = change.applyTo(_open)),
+///     groupedColumns: groupBy,
+///     onExpansionChanged: (change) {
+///       setState(() => expandedGroups = change.applyTo(expandedGroups));
+///     },
 ///     decoration: (group) => MzGroupDecoration.card(),
 ///   ),
 /// )
 /// ```
+///
+/// See also:
+///
+///  * [MzTableGroup], the metadata supplied by [MzTableDelegate.groupAt] for
+///    each group header row.
+///  * [MzTableGroupPanel], a drag-to-group chip bar paired with this object.
+///  * [MzGroupDecoration], which draws rails, cards, or gutters around groups.
 @immutable
 class MzTableGrouping with Diagnosticable {
-  /// Group row settings; all optional.
+  /// Creates an [MzTableGrouping] configuration.
   const MzTableGrouping({
     this.groupRowBuilder,
     this.footerBuilder,
@@ -80,53 +97,70 @@ class MzTableGrouping with Diagnosticable {
     this.onExpansionChanged,
   });
 
-  /// Builds a group row; null (or a null result) builds the default row:
-  /// the expand marker and "value (count)" label (indented by the group's
-  /// depth) across the columns up to the first one with an aggregate, then
-  /// the aggregates ([MzTableGroup.aggregates]) in their columns.
+  /// Builder for custom group header rows.
+  ///
+  /// When `null` or returning `null`, renders the default group row containing
+  /// the expand marker and `"value (count)"` label indented by
+  /// [MzTableGroup.depth] across columns up to the first aggregate column,
+  /// followed by formatted [MzTableGroup.aggregates] in their respective
+  /// columns.
   final MzTableGroupRowBuilder? groupRowBuilder;
 
-  /// Builds the group footer rows ([MzTableRowKind.groupFooter]); null
-  /// leaves them to the delegate.
+  /// Builder for [MzTableRowKind.groupFooter] rows.
+  ///
+  /// When `null` or returning `null`, defers to
+  /// [MzTableDelegate.buildSpecialRow].
   final MzTableGroupFooterBuilder? footerBuilder;
 
-  /// Whether group rows stay under the header while their rows scroll
-  /// (nested groups stick as a chain).
+  /// Whether group header rows pin beneath the table header while their member
+  /// rows scroll.
+  ///
+  /// Defaults to `true`. Nested group headers stack in depth order.
   final bool pinned;
 
-  /// Whether a group's footer row stays at the bottom while the group's
-  /// rows scroll; the delegate then tells each row's footer
-  /// ([MzTableDelegate.groupEndOf]).
+  /// Whether group footer rows pin to the bottom edge while their group's rows
+  /// scroll through the viewport.
+  ///
+  /// Defaults to `false`. Requires [MzTableDelegate.groupEndOf] to identify
+  /// each group's footer row index.
   final bool pinFooters;
 
-  /// How the pinned rows hold and let go ([MzSliverPinning]); by default
-  /// they clip the rows that scroll under them.
+  /// Behavior controlling how pinned group headers and footers clip and release
+  /// scrolling rows.
+  ///
+  /// Defaults to `const MzSliverPinning()`.
   final MzSliverPinning pinning;
 
-  /// The decoration of each group: a rail, an inset card, a tint behind
-  /// the group row and its rows ([MzGroupDecoration]); null leaves groups
-  /// plain. Painted by the list behind the rows, one painter per group in
-  /// view.
+  /// Builder resolving an [MzGroupDecoration] (such as a rail, card, or gutter)
+  /// for each group.
+  ///
+  /// Painted behind the rows by the sliver using one painter per visible group.
+  /// When `null` or returning `null`, groups render without extra decoration.
   final MzGroupDecorationBuilder? decoration;
 
-  /// The space around each group's parts ([MzSectionSpacing]); null adds
-  /// none.
+  /// Builder resolving [MzSectionSpacing] gaps around each group.
+  ///
+  /// When `null` or returning `null`, no extra spacing is inserted.
   final MzGroupSpacingBuilder? spacing;
 
-  /// The ids of the columns the rows are grouped by, outermost first.
+  /// The ordered list of column identifiers currently grouped by, outermost
+  /// first.
+  ///
+  /// Defaults to an empty list. Displayed as chips by [MzTableGroupPanel].
   final List<Object> groupedColumns;
 
-  /// Called with the new grouped column ids when the person groups by a
-  /// column, ungroups or reorders the grouping; the app groups its rows
-  /// and gives the new [groupedColumns]. Null makes the grouping
-  /// read-only.
+  /// Callback called when the user groups by a column, ungroups a column, or
+  /// reorders grouped columns (such as via [MzTableGroupPanel] or a column
+  /// menu).
+  ///
+  /// When `null`, grouping is read-only.
   final ValueChanged<MzGroupingChange>? onGroupingChanged;
 
-  /// Called when the user opens or closes a group: a tap on its row,
-  /// Enter, Space or Left / Right, a screen reader's expand or collapse.
-  /// Never for folds the app gives. Null leaves group rows inert. Read
-  /// when the user acts, not compared, as
-  /// `ExpansionTile.onExpansionChanged` is.
+  /// Callback called when the user expands or collapses a group via tap,
+  /// keyboard (Enter, Space, Left, or Right), or semantics action.
+  ///
+  /// Never called for programmatic collapse changes supplied by the delegate.
+  /// When `null`, group rows do not toggle on interaction.
   final ValueChanged<MzExpansionChange>? onExpansionChanged;
 
   Object get _fields => (
@@ -181,21 +215,24 @@ class MzTableGrouping with Diagnosticable {
   }
 }
 
-/// A group, tree branch or row detail the user opened or closed
-/// (`onExpansionChanged` of [MzTableGrouping], `MzTableTree` and
-/// `MzRowDetails`), as `ExpansionTile.onExpansionChanged` tells it.
+/// User request to expand or collapse a group, tree node, or row detail panel.
+///
+/// Delivered to `onExpansionChanged` on [MzTableGrouping], [MzTableTree], and
+/// [MzRowDetails].
 @immutable
 class MzExpansionChange {
-  /// The section or row keyed [key] asked [expanded].
+  /// Creates an [MzExpansionChange] setting [key] to [expanded].
   const MzExpansionChange(this.key, {required this.expanded});
 
-  /// The group's section key, or the branch's or detail row's row key.
+  /// The stable identifier of the group ([MzTableGroup.key]), tree branch, or
+  /// detail row being toggled.
   final Object key;
 
-  /// Whether it is to show open.
+  /// Whether the target should become expanded (`true`) or collapsed (`false`).
   final bool expanded;
 
-  /// The open keys [keys] with this change: a new set.
+  /// Returns a new set copied from [keys] with [key] added when [expanded] is
+  /// `true` or removed when [expanded] is `false`.
   Set<Object> applyTo(Set<Object> keys) =>
       expanded ? {...keys, key} : ({...keys}..remove(key));
 
@@ -212,15 +249,15 @@ class MzExpansionChange {
   String toString() => 'MzExpansionChange($key, expanded: $expanded)';
 }
 
-/// The columns the user grouped the rows by, outermost first
-/// ([MzTableGrouping.onGroupingChanged]).
+/// User request to update the ordered list of grouped columns, delivered to
+/// [MzTableGrouping.onGroupingChanged].
 @immutable
 class MzGroupingChange {
-  /// The grouping by [columnIds].
+  /// Creates an [MzGroupingChange] with the requested [columnIds].
   const MzGroupingChange(this.columnIds);
 
-  /// The grouped column ids, outermost first: the new
-  /// [MzTableGrouping.groupedColumns].
+  /// The updated list of grouped column identifiers, outermost first, intended
+  /// for [MzTableGrouping.groupedColumns].
   final List<Object> columnIds;
 
   @override
@@ -234,8 +271,8 @@ class MzGroupingChange {
   String toString() => 'MzGroupingChange($columnIds)';
 }
 
-/// The label of [group] ([MzTableLocalizations.groupLabel]), the value
-/// formatted by [column]; English words when [strings] is null.
+/// Formats the localized display label for [group] using [column]'s formatter
+/// and [strings] (falling back to [DefaultMzTableLocalizations]).
 @internal
 String mzGroupLabelText(
   MzTableGroup group,
@@ -250,16 +287,15 @@ String mzGroupLabelText(
   );
 }
 
-/// The aggregates of a default group row: [group]'s
-/// ([MzTableGroup.aggregates]) in the columns that have one, formatted by
-/// each column; `==` by group, as `RenderParagraph` compares its span.
+/// Cell-text provider exposing [MzTableGroup.aggregates] formatted per column
+/// for default group header rows.
 @internal
 @immutable
 final class MzGroupRowCells extends MzTableRowCellText {
-  /// The cells of [group]'s row.
+  /// Creates an [MzGroupRowCells] for [group].
   const MzGroupRowCells(this.group);
 
-  /// The group the row shows.
+  /// The group whose aggregate cells are painted.
   final MzTableGroup group;
 
   @override
@@ -277,10 +313,32 @@ final class MzGroupRowCells extends MzTableRowCellText {
   int get hashCode => group.hashCode;
 }
 
-/// A group header row: the rows sharing a grouped column's [value].
+/// Descriptor for a single group header row returned by
+/// [MzTableDelegate.groupAt].
+///
+/// Represents the contiguous section of rows sharing [value] in column
+/// [columnId], along with its nesting [depth], item [count], collapse state,
+/// precomputed [aggregates], and tristate selection state.
+///
+/// ```dart
+/// const group = MzTableGroup(
+///   key: 'region:APAC',
+///   columnId: 'region',
+///   value: 'APAC',
+///   depth: 0,
+///   count: 42,
+///   collapsed: false,
+///   aggregates: {'amount': 12500.0},
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzTableGrouping], which configures how group rows render and pin.
+///  * [MzTableDelegate.groupAt], which supplies instances for group rows.
 @immutable
 class MzTableGroup {
-  /// Creates a group header row.
+  /// Creates an [MzTableGroup] describing a group header row.
   const MzTableGroup({
     required this.key,
     required this.columnId,
@@ -292,33 +350,38 @@ class MzTableGroup {
     this.selected = false,
   });
 
-  /// Stable identity, reported in `MzExpansionChange.key`.
+  /// Stable identity of this group, reported in [MzExpansionChange.key].
   final Object key;
 
-  /// The grouped column.
+  /// The identifier of the grouped column.
   final Object columnId;
 
-  /// The shared value.
+  /// The shared column value represented by this group.
   final Object? value;
 
-  /// Nesting level, 0 for the outermost grouping.
+  /// Zero-based nesting depth (`0` for outermost groups).
   final int depth;
 
-  /// Number of items in the group (nested groups included).
+  /// Total number of data items contained in this group, including nested
+  /// subgroups.
   final int count;
 
-  /// Whether the group's rows are hidden.
+  /// Whether the group's child rows are currently hidden.
   final bool collapsed;
 
-  /// Aggregates of the group's items by column id ([MzColumn.aggregate]).
+  /// Precomputed aggregate values for this group keyed by column identifier
+  /// for columns declaring [MzColumn.aggregate].
+  ///
+  /// Defaults to an empty map.
   final Map<Object, Object?> aggregates;
 
-  /// Whether all (true), none (false) or some (null) of the group's rows
-  /// are selected, as a tristate `Checkbox.value`: the app's selection,
-  /// which the group row's checkbox shows in a table that selects rows
-  /// with a checkbox column. A tap on it asks for the group's rows (or for
-  /// none of them when all are selected) through the selection's
-  /// `onChanged`.
+  /// Tristate selection status of the group's rows: `true` when all are
+  /// selected, `false` when none are selected, and `null` when partially
+  /// selected.
+  ///
+  /// Defaults to `false`. Rendered in the group row's checkbox when row
+  /// checkbox selection is active; toggling it reports through
+  /// [MzTableSelection.onChanged].
   final bool? selected;
 
   Object get _fields =>

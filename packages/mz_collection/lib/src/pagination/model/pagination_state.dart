@@ -7,22 +7,17 @@ part of '../../../pagination.dart';
 /// {@template mz_collection.page_token}
 /// Represents a position in paginated data.
 ///
-/// Tokens are immutable identifiers that tell the data source where to
-/// fetch the next page from.
+/// Tokens are immutable identifiers that tell a data source where to fetch the
+/// next page from.
 ///
-/// ## Built-in Tokens
+/// Built-in tokens:
 ///
-/// - [EmptyToken]: Initial state, no pagination yet
-/// - [OffsetToken]: Offset-based pagination (offset + limit)
-/// - [CursorToken]: Cursor-based pagination (opaque string)
-/// - [EndToken]: No more data available
+/// * [EmptyToken]: initial state before any pagination has occurred.
+/// * [OffsetToken]: offset-based pagination (offset plus optional total).
+/// * [CursorToken]: cursor-based pagination (opaque string cursor).
+/// * [EndToken]: sentinel indicating no more data is available.
 ///
-/// ## Custom Tokens
-///
-/// Extend [PageToken] for custom pagination schemes:
-///
-/// {@tool snippet}
-/// Creating a custom grid-based token:
+/// Subclasses can extend [PageToken] for custom pagination schemes:
 ///
 /// ```dart
 /// class GridToken extends PageToken {
@@ -31,34 +26,21 @@ part of '../../../pagination.dart';
 ///   final int column;
 /// }
 /// ```
-/// {@end-tool}
-///
-/// {@tool snippet}
-/// Creating a node-aware token for hierarchical pagination:
-///
-/// ```dart
-/// class NodeToken<T> extends PageToken {
-///   const NodeToken({required this.node, this.offset = 0});
-///   final Node<T> node;
-///   final int offset;
-/// }
-/// ```
-/// {@end-tool}
 /// {@endtemplate}
 abstract class PageToken {
-  /// Creates a page token.
+  /// Creates a [PageToken] for const subclasses.
   const PageToken();
 
-  /// Creates an offset-based token.
+  /// Creates an [OffsetToken] at [offset] with an optional [total] count.
   const factory PageToken.offset(int offset, {int? total}) = OffsetToken;
 
-  /// Creates a cursor-based token.
+  /// Creates a [CursorToken] wrapping [cursor].
   const factory PageToken.cursor(String cursor) = CursorToken;
 
-  /// Initial empty token.
+  /// The initial empty token before any page has been fetched.
   static const PageToken empty = EmptyToken();
 
-  /// End of data token.
+  /// The terminal token indicating that no further pages exist.
   static const PageToken end = EndToken();
 
   /// Whether this token represents the end of data.
@@ -67,56 +49,51 @@ abstract class PageToken {
   /// Whether this token is empty (initial state).
   bool get isEmpty => this is EmptyToken;
 
-  /// Whether this token has more data to load.
+  /// Whether this token points to a subsequent page to load.
   bool get hasMore => !isEnd && !isEmpty;
 }
 
-/// Initial empty token - no pagination has occurred yet.
+/// The initial empty [PageToken] before any pagination has occurred.
 @immutable
 class EmptyToken extends PageToken {
-  /// Creates an empty token.
+  /// Creates an [EmptyToken].
   const EmptyToken();
 
   @override
   String toString() => 'EmptyToken';
 }
 
-/// End of data - no more pages available.
+/// The terminal [PageToken] indicating that no more pages are available.
 @immutable
 class EndToken extends PageToken {
-  /// Creates an end token.
+  /// Creates an [EndToken].
   const EndToken();
 
   @override
   String toString() => 'EndToken';
 }
 
-/// Offset-based pagination token.
-///
-/// Used when the API supports offset/limit style pagination.
-///
-/// {@tool snippet}
-/// Creating offset tokens:
+/// An offset-based [PageToken] for offset/limit pagination APIs.
 ///
 /// ```dart
-/// final token = OffsetToken(0); // Start
-/// final next = OffsetToken(20, total: 100); // Page 2, 100 total items
+/// const first = OffsetToken(0);
+/// const second = OffsetToken(20, total: 100);
 /// ```
-/// {@end-tool}
 @immutable
 class OffsetToken extends PageToken {
-  /// Creates an offset token.
+  /// Creates an [OffsetToken] at [offset] with an optional [total] item count.
   const OffsetToken(this.offset, {this.total});
 
-  /// The current offset position.
+  /// The zero-based offset position.
   final int offset;
 
-  /// Total count of items (if known).
+  /// The total number of items if known by the server, or `null` otherwise.
   final int? total;
 
-  /// Whether there are more items based on total count.
+  /// Returns whether more items remain after loading [currentCount] items from
+  /// [offset].
   ///
-  /// Returns `true` if total is unknown.
+  /// Returns `true` when [total] is `null`.
   bool hasMoreItems(int currentCount) {
     final t = total;
     if (t == null) return true;
@@ -135,23 +112,17 @@ class OffsetToken extends PageToken {
       'OffsetToken($offset${total != null ? ', total: $total' : ''})';
 }
 
-/// Cursor-based pagination token.
-///
-/// Used when the API returns opaque cursors for pagination.
-///
-/// {@tool snippet}
-/// Creating a cursor token:
+/// A cursor-based [PageToken] wrapping an opaque server cursor string.
 ///
 /// ```dart
-/// final token = CursorToken('eyJpZCI6MTIzfQ==');
+/// const token = CursorToken('eyJpZCI6MTIzfQ==');
 /// ```
-/// {@end-tool}
 @immutable
 class CursorToken extends PageToken {
-  /// Creates a cursor token.
+  /// Creates a [CursorToken] wrapping [cursor].
   const CursorToken(this.cursor);
 
-  /// The opaque cursor string.
+  /// The opaque cursor string returned by the server.
   final String cursor;
 
   @override
@@ -170,67 +141,58 @@ class CursorToken extends PageToken {
 // =============================================================================
 
 /// {@template mz_collection.pagination_edge}
-/// Represents a direction/edge where pagination can occur.
+/// Identifies a direction or edge where pagination occurs.
 ///
-/// ## Built-in Edges
+/// Built-in edges:
 ///
-/// For vertical lists:
-/// - [PaginationEdge.leading] / [PaginationEdge.top]: Load older/previous items
-/// - [PaginationEdge.trailing] / [PaginationEdge.bottom]: Load newer/next items
+/// * Vertical lists: [PaginationEdge.leading] / [PaginationEdge.top] for older
+///   or previous items, and [PaginationEdge.trailing] / [PaginationEdge.bottom]
+///   for newer or next items.
+/// * Horizontal lists: [PaginationEdge.left] and [PaginationEdge.right].
+/// * Node- or group-scoped loads: [PaginationEdge.none].
 ///
-/// For horizontal lists:
-/// - [PaginationEdge.left]: Load items to the left
-/// - [PaginationEdge.right]: Load items to the right
-///
-/// ## Custom Edges
-///
-/// For complex layouts (family trees, graphs):
-///
-/// {@tool snippet}
-/// Creating custom pagination edges:
+/// Custom edges can be constructed for specialized layouts such as graphs:
 ///
 /// ```dart
 /// const ancestorsEdge = PaginationEdge('ancestors');
 /// const descendantsEdge = PaginationEdge('descendants');
-/// const siblingsEdge = PaginationEdge('siblings');
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 @immutable
 class PaginationEdge {
-  /// Creates a custom pagination edge.
+  /// Creates a [PaginationEdge] with the given [id].
   const PaginationEdge(this.id);
 
-  /// Unique identifier for this edge.
+  /// The unique identifier for this edge.
   final String id;
 
   // ---------------------------------------------------------------------------
   // Common edges
   // ---------------------------------------------------------------------------
 
-  /// Leading edge (top in vertical, left in horizontal LTR).
+  /// The leading edge (top in vertical, left in horizontal LTR layouts).
   static const leading = PaginationEdge('leading');
 
-  /// Trailing edge (bottom in vertical, right in horizontal LTR).
+  /// The trailing edge (bottom in vertical, right in horizontal LTR layouts).
   static const trailing = PaginationEdge('trailing');
 
-  /// Top edge (alias for leading in vertical layouts).
+  /// The top edge (vertical alias for [leading]).
   static const top = PaginationEdge('top');
 
-  /// Bottom edge (alias for trailing in vertical layouts).
+  /// The bottom edge (vertical alias for [trailing]).
   static const bottom = PaginationEdge('bottom');
 
-  /// Left edge (for horizontal or grid layouts).
+  /// The left edge for horizontal or 2D grid layouts.
   static const left = PaginationEdge('left');
 
-  /// Right edge (for horizontal or grid layouts).
+  /// The right edge for horizontal or 2D grid layouts.
   static const right = PaginationEdge('right');
 
-  /// Sentinel for "no direction" — node / tree pagination where
-  /// fetching is scoped to a parent (group, folder) rather than
-  /// happening at a list edge. Loaders dispatching on edge should
-  /// treat `none` as "scope is in caller request metadata,
-  /// not in the edge."
+  /// Sentinel edge for node- or group-scoped pagination without a scroll
+  /// direction.
+  ///
+  /// Loaders dispatching on edge should treat [none] as indicating that the
+  /// scope is carried in request metadata rather than a list edge.
   static const none = PaginationEdge('none');
 
   @override
@@ -247,28 +209,31 @@ class PaginationEdge {
 // Edge State
 // =============================================================================
 
-/// Loading status for a pagination edge.
+/// The loading lifecycle status of a single pagination edge or trigger.
 enum LoadingStatus {
-  /// Ready to load, not currently loading.
+  /// Ready to load, with no request currently in flight.
   idle,
 
-  /// Currently loading data.
+  /// Actively loading a page.
   loading,
 
-  /// Last load resulted in an error.
+  /// The most recent load attempt failed with an error.
   error,
 
-  /// No more data available at this edge.
+  /// All available pages have been loaded.
   exhausted,
 }
 
 /// {@template mz_collection.edge_state}
-/// State of pagination for a single edge.
+/// Immutable pagination state for a single edge or trigger identifier.
 ///
-/// Tracks the next token, loading status, and any errors.
+/// Tracks the next [token], current [status], last [error], and [retryCount].
 /// {@endtemplate}
 class EdgeState {
-  /// Creates an edge state.
+  /// Creates an [EdgeState].
+  ///
+  /// Defaults to [token] of `const EmptyToken()`, [status] of
+  /// [LoadingStatus.idle], `null` [error], and [retryCount] of `0`.
   const EdgeState({
     this.token = const EmptyToken(),
     this.status = LoadingStatus.idle,
@@ -276,19 +241,25 @@ class EdgeState {
     this.retryCount = 0,
   });
 
-  /// The next token to use for fetching.
+  /// The token used for the next page request.
+  ///
+  /// Defaults to `const EmptyToken()`.
   final PageToken token;
 
-  /// Current loading status.
+  /// The current loading status.
+  ///
+  /// Defaults to [LoadingStatus.idle].
   final LoadingStatus status;
 
-  /// Error from last failed load attempt.
+  /// The error from the most recent failed load attempt, or `null` if none.
   final Object? error;
 
-  /// Number of retry attempts after errors.
+  /// The number of consecutive failed attempts since the last success or reset.
+  ///
+  /// Defaults to `0`.
   final int retryCount;
 
-  /// Whether this edge can load more data.
+  /// Whether this edge can start another load.
   bool get canLoad =>
       status != LoadingStatus.loading &&
       status != LoadingStatus.exhausted &&
@@ -297,13 +268,15 @@ class EdgeState {
   /// Whether this edge is currently loading.
   bool get isLoading => status == LoadingStatus.loading;
 
-  /// Whether this edge has an error.
+  /// Whether this edge is in [LoadingStatus.error].
   bool get hasError => status == LoadingStatus.error;
 
-  /// Whether this edge has no more data.
+  /// Whether this edge has no more data to load.
   bool get isExhausted => status == LoadingStatus.exhausted || token.isEnd;
 
-  /// Creates a copy with modified values.
+  /// Returns a copy of this state with the given fields replaced.
+  ///
+  /// When [clearError] is `true`, [error] is cleared to `null`.
   EdgeState copyWith({
     PageToken? token,
     LoadingStatus? status,
@@ -331,75 +304,34 @@ class EdgeState {
 // =============================================================================
 
 /// {@template mz_collection.pagination_state}
-/// Manages pagination state using a unified ID-based approach.
+/// Manages pagination state for one or more string-identified contexts.
 ///
-/// Each pagination context is identified by a string ID. This supports:
-/// - Simple lists: `'trailing'`, `'leading'`
-/// - Tree nodes: `'folder_1'`, `'folder_1/subfolder'`
-/// - Grids: `'row_5'`, `'column_3'`
-/// - Any custom scheme you need
+/// Each pagination context is keyed by an opaque string identifier, supporting:
 ///
-/// ## Basic Usage
-///
-/// {@tool snippet}
-/// Simple infinite scroll:
+/// * Simple lists: `'trailing'`, `'leading'`.
+/// * Tree nodes or groups: `'folder_1'`, `'folder_1/subfolder'`.
+/// * Grids: `'row_5'`, `'column_3'`.
+/// * Any custom identifier scheme.
 ///
 /// ```dart
 /// final state = PaginationState();
-///
-/// // Register and start loading
 /// state.register('trailing');
 /// state.startLoading('trailing');
-///
-/// // Complete with next token
-/// state.complete('trailing', nextToken: PageToken.offset(20));
-///
-/// // Check state
+/// state.complete('trailing', nextToken: const PageToken.offset(20));
 /// if (state.canLoad('trailing')) {
-///   // Can load more
+///   // Ready for the next page.
 /// }
 /// ```
-/// {@end-tool}
 ///
-/// ## Tree/Hierarchical Data
+/// See also:
 ///
-/// {@tool snippet}
-/// Lazy loading children for tree nodes:
-///
-/// ```dart
-/// // Set hint that node has children (for expand arrow)
-/// state.setHint('folder_1', hasMore: true);
-///
-/// // User expands folder - start loading
-/// state.register('folder_1');
-/// state.startLoading('folder_1');
-///
-/// // Complete loading
-/// state.complete('folder_1', nextToken: cursor);
-///
-/// // Check state for UI
-/// if (state.canLoad('folder_1')) {
-///   // Show "Load more" button
-/// }
-/// ```
-/// {@end-tool}
-///
-/// ## Bidirectional Pagination
-///
-/// {@tool snippet}
-/// Chat-style bidirectional loading:
-///
-/// ```dart
-/// state.register('leading');   // Load older messages
-/// state.register('trailing');  // Load newer messages
-///
-/// // Load in either direction
-/// state.startLoading('leading');
-/// ```
-/// {@end-tool}
+/// * [EdgeState], which holds the per-ID token, status, and error.
+/// * [PaginationSnapshot], which serializes offset-based state.
+/// * [Paginator], which pairs flat-edge state with a [PaginationState] of
+///   per-trigger contexts.
 /// {@endtemplate}
 class PaginationState with ChangeListenable {
-  /// Creates a pagination state with optional initial IDs.
+  /// Creates a [PaginationState], optionally registering [ids].
   PaginationState({Iterable<String>? ids}) {
     if (ids != null) {
       ids.forEach(register);
@@ -414,8 +346,8 @@ class PaginationState with ChangeListenable {
     super.addListener(listener);
   }
 
-  /// Delivers the current state change; inside a [batch], once when the
-  /// batch ends.
+  /// Delivers a change notification, coalescing calls inside [batch] until
+  /// the outermost batch finishes.
   @override
   void notifyChanged() {
     if (_batchDepth > 0) {
@@ -427,14 +359,15 @@ class PaginationState with ChangeListenable {
 
   int _batchDepth = 0;
 
-  /// Whether the [batch] in progress changed anything.
+  // Whether the batch in progress changed anything.
   bool _batchChanged = false;
 
-  /// Runs [changes] as one change: listeners are told once, after
-  /// [changes] returns, when anything changed, and never see the state
-  /// between its steps (a refresh resets every edge and starts loading
-  /// the first page: a listener sees the edge loading, never idle in
-  /// between). Batches nest; the outermost tells.
+  /// Runs [changes] as a single coalesced notification batch.
+  ///
+  /// Listeners are notified at most once after [changes] returns if anything
+  /// changed, preventing intermediate states (such as idle between reset and
+  /// startLoading during a refresh) from being observed. Nested batches
+  /// coalesce into the outermost batch.
   R batch<R>(R Function() changes) {
     _batchDepth++;
     try {
@@ -451,37 +384,35 @@ class PaginationState with ChangeListenable {
   // State Storage
   // ---------------------------------------------------------------------------
 
-  /// Unified state map: ID → EdgeState
+  // Unified state map: ID -> EdgeState.
   final Map<String, EdgeState> _states = {};
 
-  /// Hints for IDs that may have more data (e.g., nodes with children).
+  // Hints for IDs that may have more data (for example, nodes with children).
   final Map<String, bool> _hints = {};
 
   // ---------------------------------------------------------------------------
   // Registration
   // ---------------------------------------------------------------------------
 
-  /// Registers a pagination context.
+  /// Registers a pagination context for [id].
   ///
-  /// Call this before starting to load data for an ID. The ID starts idle
-  /// with [initialToken] (or [EmptyToken]).
+  /// The registered ID starts idle with [initialToken] (or [EmptyToken]).
+  /// Registering an already-registered ID replaces its token, loading status,
+  /// error, and retry count while keeping its hint; [isRegistered] can be
+  /// checked first to preserve existing state.
   ///
-  /// Registering an ID that is already registered replaces its state: the
-  /// token, loading status, error and retry count start over. Its hint is
-  /// kept. Check [isRegistered] first to keep existing state.
-  ///
-  /// [initialToken] is not remembered: [reset], [resetAll] and
-  /// [restoreState] do not return to it.
+  /// [initialToken] is not stored separately, so [reset], [resetAll], and
+  /// [restoreState] do not revert to it.
   void register(String id, {PageToken? initialToken}) {
     if (isDisposed) return;
     _states[id] = EdgeState(token: initialToken ?? PageToken.empty);
     notifyChanged();
   }
 
-  /// Registers multiple pagination contexts, each idle with [EmptyToken].
+  /// Registers every ID in [ids] as idle with [EmptyToken] and notifies once.
   ///
-  /// Like [register], an ID that is already registered has its state
-  /// replaced (its hint is kept). Notifies once.
+  /// As with [register], an already-registered ID has its state replaced while
+  /// its hint is preserved.
   void registerAll(Iterable<String> ids) {
     if (isDisposed) return;
     for (final id in ids) {
@@ -490,7 +421,7 @@ class PaginationState with ChangeListenable {
     notifyChanged();
   }
 
-  /// Removes a pagination context.
+  /// Removes the pagination state and any hint for [id].
   void unregister(String id) {
     final hadState = _states.remove(id) != null;
     final hadHint = _hints.remove(id) != null;
@@ -499,23 +430,23 @@ class PaginationState with ChangeListenable {
     }
   }
 
-  /// Whether an ID is registered.
+  /// Returns whether [id] is registered.
   bool isRegistered(String id) => _states.containsKey(id);
 
-  /// All registered IDs.
+  /// All registered pagination context identifiers.
   Iterable<String> get ids => _states.keys;
 
-  /// Number of registered IDs.
+  /// The number of registered pagination contexts.
   int get count => _states.length;
 
   // ---------------------------------------------------------------------------
   // Loading Lifecycle
   // ---------------------------------------------------------------------------
 
-  /// Marks an ID as loading.
+  /// Marks [id] as loading and returns whether loading started.
   ///
-  /// If the ID is not registered, it will be auto-registered.
-  /// Returns `false` if already loading or exhausted.
+  /// Auto-registers [id] if it is not yet registered. Returns `false` if
+  /// disposed, already loading, or exhausted.
   bool startLoading(String id) {
     if (isDisposed) return false;
     var state = _states[id];
@@ -536,14 +467,15 @@ class PaginationState with ChangeListenable {
     return true;
   }
 
-  /// Marks an ID as successfully loaded.
+  /// Marks [id] as having completed a page load.
   ///
-  /// If [nextToken] is null or [EndToken], the ID is marked exhausted.
+  /// When [nextToken] is `null` or an [EndToken], [id] is marked
+  /// [LoadingStatus.exhausted] and its hint is cleared.
   ///
-  /// The ID does not have to be loading: a completion that arrives after
-  /// [reset], [resetAll] or a repeated [register] still applies and replaces
-  /// the fresh state. When a request may outlive a reset, drop its late
-  /// result yourself, for example by checking [isLoading] first.
+  /// [id] does not need to be in [LoadingStatus.loading]: a completion that
+  /// arrives after [reset], [resetAll], or a repeated [register] still
+  /// applies. Callers whose requests may outlive a reset should check
+  /// [isLoading] or generation tracking before calling [complete].
   void complete(String id, {PageToken? nextToken}) {
     if (isDisposed) return;
     final state = _states[id];
@@ -565,7 +497,7 @@ class PaginationState with ChangeListenable {
     notifyChanged();
   }
 
-  /// Marks an ID as failed with an error.
+  /// Marks [id] as failed with [error] and increments its retry count.
   void fail(String id, Object error) {
     if (isDisposed) return;
     final state = _states[id];
@@ -579,15 +511,15 @@ class PaginationState with ChangeListenable {
     notifyChanged();
   }
 
-  /// Resets a registered ID to an idle state with [token] (or
-  /// [EmptyToken]), clearing its error and retry count. Does nothing for an
-  /// unregistered ID.
+  /// Resets a registered [id] to idle with [token] (or [EmptyToken]), clearing
+  /// its error and retry count.
   ///
-  /// The token passed to [register] as `initialToken` is not remembered:
-  /// pass it again as [token] to start over from it.
+  /// Does nothing if [id] is not registered or this state is disposed. Because
+  /// `initialToken` passed to [register] is not remembered, supply [token]
+  /// explicitly when restarting from a non-empty token.
   ///
-  /// Hints are **kept** by default ([keepHint] `true`), unlike [resetAll],
-  /// which clears them by default. Pass `keepHint: false` to drop the hint.
+  /// Unlike [resetAll], hints are kept by default ([keepHint] defaults to
+  /// `true`); setting [keepHint] to `false` removes the hint for [id].
   void reset(String id, {PageToken? token, bool keepHint = true}) {
     if (isDisposed) return;
     if (!_states.containsKey(id)) return;
@@ -599,13 +531,12 @@ class PaginationState with ChangeListenable {
     notifyChanged();
   }
 
-  /// Resets every registered ID to an idle state with [EmptyToken],
-  /// clearing errors and retry counts. Tokens passed to [register] as
-  /// `initialToken` are not restored.
+  /// Resets every registered ID to idle with [EmptyToken], clearing all errors
+  /// and retry counts.
   ///
-  /// Hints are **cleared** by default ([keepHints] `false`), unlike
-  /// [reset], which keeps an ID's hint by default. Pass `keepHints: true` to
-  /// keep them.
+  /// Initial tokens previously passed to [register] are not restored. Unlike
+  /// [reset], hints are cleared by default ([keepHints] defaults to `false`);
+  /// setting [keepHints] to `true` preserves existing hints.
   void resetAll({bool keepHints = false}) {
     if (isDisposed) return;
     for (final id in _states.keys) {
@@ -617,10 +548,13 @@ class PaginationState with ChangeListenable {
     notifyChanged();
   }
 
-  /// Releases tokens, errors and hints without notifying retired listeners.
+  /// Permanently closes this state via [close] and releases tokens, errors,
+  /// and hints without notifying listeners.
   ///
-  /// A paginator only retires state it created. Borrowed state remains usable
-  /// until its caller closes it. Closed state rejects late loading writes.
+  /// A [Paginator] disposes only state it created internally; caller-supplied
+  /// state remains open until its owner disposes it. Idempotent when called
+  /// more than once; after disposal mutating calls are ignored and new
+  /// listener registrations are not added.
   @override
   void dispose() {
     if (_disposed) return;
@@ -635,17 +569,17 @@ class PaginationState with ChangeListenable {
   // Queries
   // ---------------------------------------------------------------------------
 
-  /// Gets the state for an ID.
+  /// Returns the [EdgeState] for [id], or `null` if [id] is not registered.
   EdgeState? getState(String id) => _states[id];
 
-  /// Gets the token for an ID.
+  /// Returns the current [PageToken] for [id], or [PageToken.empty] if
+  /// unregistered.
   PageToken getToken(String id) => _states[id]?.token ?? PageToken.empty;
 
-  /// Whether an ID can load more data.
+  /// Returns whether [id] can load more data.
   ///
-  /// Returns true if:
-  /// - ID is registered and not loading/exhausted
-  /// - OR ID has a hint (may have data to load)
+  /// Returns `true` when [id] is registered and neither loading nor exhausted,
+  /// or when [id] is unregistered but has a `true` hint.
   bool canLoad(String id) {
     final state = _states[id];
     if (state != null) return state.canLoad;
@@ -653,26 +587,27 @@ class PaginationState with ChangeListenable {
     return _hints[id] ?? false;
   }
 
-  /// Whether an ID is loading.
+  /// Returns whether [id] is currently loading.
   bool isLoading(String id) => _states[id]?.isLoading ?? false;
 
-  /// Whether an ID has an error.
+  /// Returns whether [id] is currently in an error state.
   bool hasError(String id) => _states[id]?.hasError ?? false;
 
-  /// Whether an ID is exhausted (no more data).
+  /// Returns whether [id] is exhausted (no more data).
   bool isExhausted(String id) => _states[id]?.isExhausted ?? false;
 
-  /// Gets the error for an ID.
+  /// Returns the recorded error for [id], or `null` if none.
   Object? getError(String id) => _states[id]?.error;
 
-  /// Whether any ID is currently loading.
+  /// Whether any registered ID is currently loading.
   bool get isAnyLoading => _states.values.any((e) => e.isLoading);
 
-  /// Whether all IDs are exhausted.
+  /// Whether at least one ID is registered and every registered ID is
+  /// exhausted.
   bool get isAllExhausted =>
       _states.isNotEmpty && _states.values.every((e) => e.isExhausted);
 
-  /// IDs that can load more data.
+  /// The registered IDs that can currently load more data.
   Iterable<String> get loadableIds =>
       _states.entries.where((e) => e.value.canLoad).map((e) => e.key);
 
@@ -680,10 +615,10 @@ class PaginationState with ChangeListenable {
   // Hints (for lazy loading, e.g., "has children")
   // ---------------------------------------------------------------------------
 
-  /// Sets a hint for an ID.
+  /// Sets a lazy-loading hint for [id].
   ///
-  /// Use this to indicate that an ID may have data to load, even before
-  /// registration. Common use case: marking tree nodes as having children.
+  /// Indicates whether [id] may have unloaded data even before registration
+  /// (for example, marking tree nodes that have unloaded children).
   void setHint(String id, {required bool hasMore}) {
     if (isDisposed) return;
     if (_hints[id] != hasMore) {
@@ -692,7 +627,8 @@ class PaginationState with ChangeListenable {
     }
   }
 
-  /// Sets hints for multiple IDs.
+  /// Sets lazy-loading hints for multiple IDs in [hints] with at most one
+  /// notification.
   void setHints(Map<String, bool> hints) {
     if (isDisposed) return;
     var changed = false;
@@ -705,46 +641,43 @@ class PaginationState with ChangeListenable {
     if (changed) notifyChanged();
   }
 
-  /// Gets the hint for an ID.
-  ///
-  /// Returns null if no hint is set.
+  /// Returns the hint for [id], or `null` if no hint is set.
   bool? getHint(String id) => _hints[id];
 
-  /// Whether an ID has a "has more" hint.
+  /// Returns whether [id] has a `true` "has more" hint.
   bool hasHint(String id) => _hints[id] ?? false;
 
-  /// Clears the hint for an ID.
+  /// Clears any hint stored for [id].
   void clearHint(String id) {
     if (_hints.remove(id) != null) {
       notifyChanged();
     }
   }
 
-  /// All IDs with a hint set, whether the hint is `true` or `false` (see
-  /// [getHint]); [clearHint] removes an ID from this list.
+  /// All IDs that currently have a hint set, whether `true` or `false`.
   ///
-  /// To list only IDs hinted to have more data, filter with [hasHint]:
-  /// `hintedIds.where(hasHint)`.
+  /// [clearHint] removes an ID from this iterable. Filtering with [hasHint]
+  /// (`hintedIds.where(hasHint)`) yields only IDs hinted to have more data.
   Iterable<String> get hintedIds => _hints.keys;
 
   // ---------------------------------------------------------------------------
   // Convenience for PaginationEdge compatibility
   // ---------------------------------------------------------------------------
 
-  /// Registers an edge (convenience for `register(edge.id)`).
+  /// Registers [edge] by its [PaginationEdge.id].
   void addEdge(PaginationEdge edge, {PageToken? initialToken}) {
     register(edge.id, initialToken: initialToken);
   }
 
-  /// Registers multiple edges.
+  /// Registers all edges in [edges] by their identifiers.
   void addEdges(Iterable<PaginationEdge> edges) {
     registerAll(edges.map((e) => e.id));
   }
 
-  /// Removes an edge (convenience for `unregister(edge.id)`).
+  /// Unregisters [edge] by its [PaginationEdge.id].
   void removeEdge(PaginationEdge edge) => unregister(edge.id);
 
-  /// Whether an edge is registered.
+  /// Returns whether [edge] is registered.
   bool hasEdge(PaginationEdge edge) => isRegistered(edge.id);
 
   // ---------------------------------------------------------------------------
@@ -770,10 +703,10 @@ class PaginationState with ChangeListenable {
   // State Serialization
   // ---------------------------------------------------------------------------
 
-  /// Returns a [PaginationSnapshot] containing the current page/offset state.
+  /// Captures a [PaginationSnapshot] of the current offset-based tokens.
   ///
-  /// Note: Only offset-based tokens are serializable. Cursor-based tokens
-  /// are typically session-specific and are not included.
+  /// Only [OffsetToken] values are serializable; cursor-based tokens are
+  /// typically session-specific and are omitted.
   PaginationSnapshot captureState() {
     final offsets = <String, int>{};
 
@@ -787,11 +720,11 @@ class PaginationState with ChangeListenable {
     return PaginationSnapshot.fromOffsets(offsets);
   }
 
-  /// Restores pagination state from a [PaginationSnapshot].
+  /// Restores offset-based pagination state from [snapshot].
   ///
-  /// Only restores offset-based pagination. IDs not present in the snapshot
-  /// are reset to initial state. IDs in the snapshot that don't exist are
-  /// auto-registered. Ignored after [close] / [dispose].
+  /// Registered IDs absent from [snapshot] are reset to an idle [EdgeState],
+  /// and IDs present in [snapshot] are restored (or auto-registered) with
+  /// their saved [OffsetToken]. Ignored after [dispose].
   void restoreState(PaginationSnapshot snapshot) {
     if (isDisposed) return;
     // Reset existing IDs not in snapshot
@@ -815,76 +748,47 @@ class PaginationState with ChangeListenable {
 // =============================================================================
 
 /// {@template mz_collection.pagination_snapshot}
-/// A serializable snapshot of pagination state (offset-based only).
+/// A serializable snapshot of offset-based pagination state.
 ///
-/// Use this to persist the current page/offset state for deep linking or
-/// restoring scroll position.
-///
-/// Note: Only offset-based pagination is serializable. Cursor-based pagination
-/// tokens are typically session-specific and are not included.
-///
-/// ## JSON Serialization
-///
-/// {@tool snippet}
-/// Serialize pagination state to JSON:
+/// Persists per-edge offsets for deep linking or restoring scroll position.
+/// Only [OffsetToken] values are serializable; cursor-based tokens are
+/// typically session-specific and are omitted.
 ///
 /// ```dart
 /// final snapshot = pagination.captureState();
-///
-/// // To JSON
 /// final json = snapshot.toJson();
-/// // Result: {'offsets': {'trailing': 40, 'leading': 0}}
+/// final fromJson = PaginationSnapshot.fromJson(json);
 ///
-/// // From JSON
-/// final restored = PaginationSnapshot.fromJson(json);
-/// ```
-/// {@end-tool}
-///
-/// ## URL Query String
-///
-/// {@tool snippet}
-/// Serialize pagination state to URL query string:
-///
-/// ```dart
-/// final snapshot = pagination.captureState();
-///
-/// // To query string
 /// final query = snapshot.toQueryString();
-/// // Result: 'page.trailing=40&page.leading=0'
-///
-/// // Build URL
-/// final url = '/items?$query';
-///
-/// // From query string
-/// final restored = PaginationSnapshot.fromQueryString(query);
+/// final fromQuery = PaginationSnapshot.fromQueryString(query);
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [PaginationState.captureState] - Creates a snapshot from current state.
-/// * [PaginationState.restoreState] - Restores state from a snapshot.
+/// * [PaginationState.captureState], which captures a snapshot from live
+///   state.
+/// * [PaginationState.restoreState], which restores state from a snapshot.
 /// {@endtemplate}
 @immutable
 class PaginationSnapshot {
   const PaginationSnapshot._(this._offsets);
 
-  /// Creates an empty pagination snapshot.
+  /// Creates an empty [PaginationSnapshot].
   const PaginationSnapshot.empty() : _offsets = const {};
 
-  /// Creates a pagination snapshot from offset values per edge.
+  /// Creates a [PaginationSnapshot] from per-edge [offsets].
   factory PaginationSnapshot.fromOffsets(Map<String, int> offsets) {
     if (offsets.isEmpty) return const PaginationSnapshot.empty();
     return PaginationSnapshot._(Map.unmodifiable(offsets));
   }
 
-  /// Creates a snapshot from a JSON map.
+  /// Creates a [PaginationSnapshot] from a JSON map.
   ///
-  /// The map should have an 'offsets' field with a map of edge IDs to offsets.
-  /// Like [PaginationSnapshot.fromQueryString], malformed input is skipped
-  /// instead of throwing: a missing or non-map 'offsets' field gives an empty
-  /// snapshot, and entries whose key is not a string or whose value is not an
-  /// integer are ignored.
+  /// Expects an `'offsets'` map of string edge IDs to integer offsets. As with
+  /// [PaginationSnapshot.fromQueryString], malformed input is skipped rather
+  /// than throwing: a missing or non-map `'offsets'` entry yields an empty
+  /// snapshot, and entries with non-string keys or non-integer values are
+  /// ignored.
   factory PaginationSnapshot.fromJson(Map<String, dynamic> json) {
     final offsetsMap = json['offsets'];
     if (offsetsMap is! Map || offsetsMap.isEmpty) {
@@ -900,10 +804,10 @@ class PaginationSnapshot {
     return PaginationSnapshot._(Map.unmodifiable(offsets));
   }
 
-  /// Creates a snapshot from a URL query string.
+  /// Creates a [PaginationSnapshot] from a URL query string.
   ///
-  /// Parses parameters with `page.` prefix. Parameters that are not
-  /// properly URL-encoded or whose value is not an integer are skipped.
+  /// Parses `page.<edgeId>=<offset>` parameters. Parameters that are malformed
+  /// or whose value is not a valid integer are skipped.
   factory PaginationSnapshot.fromQueryString(String queryString) {
     if (queryString.isEmpty) return const PaginationSnapshot.empty();
 
@@ -928,12 +832,12 @@ class PaginationSnapshot {
     return PaginationSnapshot._(Map.unmodifiable(offsets));
   }
 
-  /// ASCII text whose every `%` starts a two-digit hex escape.
+  // ASCII text whose every `%` starts a two-digit hex escape.
   static final _wellFormedComponent = RegExp(
     r'^(?:[\x00-\x24\x26-\x7F]|%[0-9A-Fa-f]{2})*$',
   );
 
-  /// Decodes one query component, or returns null when it is malformed.
+  // Decodes one query component, or returns null when it is malformed.
   static String? _decodeQueryComponent(String component) {
     if (!_wellFormedComponent.hasMatch(component)) return null;
     try {
@@ -945,19 +849,19 @@ class PaginationSnapshot {
 
   final Map<String, int> _offsets;
 
-  /// Returns the offset for a specific edge.
+  /// Returns the saved offset for [edgeId], or `null` if absent.
   int? operator [](String edgeId) => _offsets[edgeId];
 
-  /// Returns all edge IDs that have offsets in this snapshot.
+  /// The edge IDs that have offsets in this snapshot.
   Iterable<String> get edgeIds => _offsets.keys;
 
-  /// Returns all offsets as a map.
+  /// An unmodifiable map of edge IDs to their saved offsets.
   Map<String, int> get offsets => _offsets;
 
-  /// Whether this snapshot has any pagination state.
+  /// Whether this snapshot contains no edge offsets.
   bool get isEmpty => _offsets.isEmpty;
 
-  /// Whether this snapshot has pagination state.
+  /// Whether this snapshot contains at least one edge offset.
   bool get isNotEmpty => _offsets.isNotEmpty;
 
   /// The number of edges with offset state in this snapshot.
@@ -965,17 +869,16 @@ class PaginationSnapshot {
 
   /// Converts this snapshot to a JSON-serializable map.
   ///
-  /// The resulting map can be encoded with `jsonEncode` and stored or
-  /// transmitted.
+  /// The returned map can be encoded with `jsonEncode` and passed back to
+  /// [PaginationSnapshot.fromJson].
   Map<String, dynamic> toJson() {
     return {'offsets': _offsets};
   }
 
-  /// Converts this snapshot to a URL query string.
+  /// Converts this snapshot to a URL query string of the form
+  /// `page.<edgeId>=<offset>`.
   ///
-  /// Format: `page.{edgeId}={offset}&page.{edgeId}={offset}`
-  ///
-  /// Values are URL-encoded. Empty snapshots produce an empty string.
+  /// Edge identifiers are URL-encoded. Empty snapshots return `''`.
   String toQueryString() {
     if (_offsets.isEmpty) return '';
 

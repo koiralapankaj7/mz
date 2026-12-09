@@ -17,13 +17,22 @@ typedef _Apply<T> =
       required bool initial,
     });
 
-/// Adapts a paginator to a caller-owned collection.
+/// Adapts a paginator to a caller-owned collection without duplicating items.
 ///
-/// Generation, completion, and error hooks own request validity. This boundary
-/// supplies the loader and collection mutation without accumulating a second
-/// copy of the collection in the paginator's store.
+/// Generation, completion, and error hooks govern request validity. This
+/// boundary supplies the loader and collection mutation directly so the
+/// paginator does not accumulate a second copy of the items.
+///
+/// See also:
+///
+/// * [PaginationState], which tracks shared edge and node loading state.
+/// * [PageRequest], which carries the pagination token and metadata to the
+///   loader.
+/// * [PageResponse], which carries loaded items and the next token.
 class CollectionPaginationAdapter<T> {
-  /// Creates an adapter for one edge or opaque group/node identifier.
+  /// Creates a [CollectionPaginationAdapter] for a single edge or node [id].
+  ///
+  /// Throws an [ArgumentError] if [pageSize] is not positive.
   CollectionPaginationAdapter({
     required this.id,
     required this.state,
@@ -49,10 +58,12 @@ class CollectionPaginationAdapter<T> {
     );
   }
 
-  /// Caller-defined edge or group/node identifier.
+  /// The caller-defined edge or group/node identifier.
   final String id;
 
-  /// Shared pagination status; this adapter never disposes it.
+  /// The shared pagination state updated by this adapter.
+  ///
+  /// This adapter never disposes [state].
   final PaginationState state;
   DataLoader<T>? _loader;
   PageRequest Function(PageToken token)? _requestBuilder;
@@ -75,7 +86,12 @@ class CollectionPaginationAdapter<T> {
       identical(_pending, operation) &&
       _paginator.current(operation.request, operation.generation);
 
-  /// Loads one page; concurrent calls share the current request.
+  /// Loads one page for [id].
+  ///
+  /// Concurrent calls share the in-flight request. When [replace] is `true`,
+  /// the response is applied with [PageApplication.replace]; otherwise leading
+  /// and top edges use [PageApplication.prepend] and all other identifiers use
+  /// [PageApplication.append].
   Future<void> load({bool replace = false, Map<String, dynamic>? extra}) {
     if (_disposed) return Future.value();
     if (_pending case final operation?) return operation.completion.future;
@@ -161,17 +177,20 @@ class CollectionPaginationAdapter<T> {
     }
   }
 
-  /// Retires this adapter's request without changing unrelated shared state.
+  /// Retires this adapter's in-flight request without changing unrelated
+  /// shared state.
   void reset() {
     if (_disposed) return;
     _retire();
     _paginator.reset();
   }
 
-  /// Retires this adapter's request like [reset], but leaves its callers
-  /// waiting: returns the completer of the future [load] gave them (null
-  /// when no request was in flight), for the caller to complete when the
-  /// load that replaces the request settles, as a refresh does.
+  /// Retires this adapter's in-flight request while leaving callers awaiting
+  /// its completion.
+  ///
+  /// Returns the [Completer] backing the future returned by [load], or `null`
+  /// when no request is in flight, so a replacement operation (such as a
+  /// refresh) can complete it when the replacement settles.
   @internal
   Completer<void>? handOver() {
     if (_disposed) return null;
@@ -182,7 +201,12 @@ class CollectionPaginationAdapter<T> {
     return completion == null || completion.isCompleted ? null : completion;
   }
 
-  /// Retires requests and releases callbacks; late failures are consumed.
+  /// Permanently disposes this adapter, retiring any in-flight request,
+  /// disposing its internal paginator, and releasing callbacks.
+  ///
+  /// Borrowed [state] is never disposed by this adapter. Idempotent when
+  /// called more than once; after disposal [load] returns an immediately
+  /// completed future and late failures from retired requests are ignored.
   void dispose() {
     if (_disposed) return;
     _disposed = true;

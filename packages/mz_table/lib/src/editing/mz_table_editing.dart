@@ -1,5 +1,8 @@
 /// @docImport 'package:flutter/widgets.dart';
+/// @docImport 'package:mz_table/src/cells/mz_cell_marks.dart';
+/// @docImport 'package:mz_table/src/editing/mz_cell_editors.dart';
 /// @docImport 'package:mz_table/src/navigation/mz_table_intents.dart';
+/// @docImport 'package:mz_table/src/rows/mz_row_style.dart';
 /// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
@@ -24,76 +27,88 @@ import 'package:mz_table/src/selection/mz_cell_range.dart';
 //
 // The table mounts an editor in the cell of its open draft (a tap, F2,
 // Enter, typing on the focused cell), parses and validates what the
-// editor commits, and reports it ([MzTableEditing.onEdit]); the app writes
+// editor commits, and reports it (MzTableEditing.onEdit); the app writes
 // it into its data, or stages it and hands it back
-// ([MzTableEditing.pending]). The table keeps nothing but the draft
-// ([MzEditDraft], `MzTableController.draft`). Every event comes from an
+// (MzTableEditing.pending). The table keeps nothing but the draft
+// (MzEditDraft, MzTableController.draft). Every event comes from an
 // input handler (a key, a tap, the focus leaving the editor), never as
-// the table builds: an edit code or new data ends is not reported, as
-// `TextField.onChanged` is not for code.
+// the table builds.
 
-/// How a table's edits reach the data; see [MzTableEditing.mode].
+/// How committed edits from an [MzTable] or [MzSliverTable] are delivered to
+/// the application.
+///
+/// Configured via [MzTableEditing.mode].
 enum MzEditMode {
-  /// Each cell's value is reported as its editor commits (Enter, Tab, an
-  /// arrow, the focus leaving: [MzCellEditEnd]); the app writes it.
+  /// Reports each cell immediately upon commit as an [MzCellEditEnd].
+  ///
+  /// The application persists each committed value directly.
   cell,
 
-  /// Editing a row edits its editable cells together: Tab and Shift+Tab
-  /// move between the row's cells (wrapping within the row). Each cell's
-  /// value is reported as it commits ([MzCellEditEnd]), and the app stages
-  /// it and hands it back ([MzTableEditing.pending]), so it shows in the
-  /// row. The row's end (Enter, the edit leaving the row) is reported
-  /// with the row's values and [MzTableEditing.validateRow]'s result
-  /// ([MzRowEditEnd]); the app then writes them as one step. Escape
-  /// cancels the whole row (a cancelled [MzRowEditEnd]).
+  /// Edits all editable cells of a row together before delivering a single
+  /// [MzRowEditEnd].
+  ///
+  /// Tab and Shift+Tab cycle within the row's editable cells. Each committed
+  /// cell fires [MzCellEditEnd] so the application can stage it in
+  /// [MzTableEditing.pending]. Leaving the row or pressing Enter validates the
+  /// row via [MzTableEditing.validateRow] and fires [MzRowEditEnd]; pressing
+  /// Escape cancels the entire row with a canceled [MzRowEditEnd].
   row,
 
-  /// Each cell's value is reported as it commits ([MzCellEditEnd]); the
-  /// app stages it, hands it back ([MzTableEditing.pending]), shown in its
-  /// cell with the dirty mark, and saves (or drops) the batch itself.
+  /// Reports each committed cell as an [MzCellEditEnd] for application-managed
+  /// staging and batch persistence.
+  ///
+  /// Staged values supplied back via [MzTableEditing.pending] are rendered with
+  /// a dirty indicator until the application saves or discards the batch.
   batch,
 }
 
-/// Which editors a row edit ([MzEditMode.row]) mounts; see
-/// [MzTableEditing.rowEditors].
+/// Which cell editors are mounted simultaneously during an [MzEditMode.row]
+/// edit.
+///
+/// Configured via [MzTableEditing.rowEditors].
 enum MzRowEditors {
-  /// Only the active cell's editor; the row's other cells paint their
-  /// (pending) values.
+  /// Mounts only the active cell's editor while sibling cells paint their
+  /// current or pending values.
   active,
 
-  /// The editor of every editable cell of the row being edited, so the
-  /// row reads as a form. The draft's cell is the active one; the others
-  /// start from their (pending) values and commit as the focus leaves
-  /// them.
+  /// Mounts editors for every editable cell in the active row simultaneously.
+  ///
+  /// The draft's cell is the focused editor; sibling editors display their
+  /// starting or pending values and become active when focused or tapped.
   all,
 }
 
-/// Built-in non-blocking indicator styles painted on cells whose edit is
-/// currently saving (`MzTableEditing.saving` or `MzCellMarks.isSavingAt`).
+/// Built-in non-blocking progress indicator styles painted on cells whose edits
+/// are currently saving.
+///
+/// Applies to cells listed in [MzTableEditing.saving] or matched by
+/// [MzCellMarks.isSavingAt].
 enum MzCellSavingStyle {
   /// Paints no saving indicator and starts no animation ticker.
   none,
 
-  /// Sweeping indeterminate progress hairline along a cell edge (bottom by
-  /// default).
+  /// Paints a sweeping indeterminate progress hairline along a cell edge
+  /// (bottom by default).
   line,
 
-  /// Subtle animated shimmer highlight sweeping across the cell background.
+  /// Paints an animated shimmer highlight sweeping across the cell background.
   shimmer,
 
-  /// Compact rotating arc spinner in a cell corner (top-end by default).
+  /// Paints a compact rotating arc spinner in a cell corner (top-end by
+  /// default).
   spinner,
 
-  /// Softly pulsing dot in a cell corner (top-end by default).
+  /// Paints a softly pulsing dot in a cell corner (top-end by default).
   dot,
 }
 
-/// Custom canvas painter overriding the built-in [MzCellSavingStyle] indicator
-/// for a cell currently saving (`MzTableEditing.saving` or
-/// `MzCellMarks.isSavingAt`).
+/// Signature for custom canvas painters that replace the built-in
+/// [MzCellSavingStyle] indicator for saving cells.
 ///
-/// [progress] runs linearly in `[0, 1)` over the theme's `savingPeriod` (or
-/// stays at `0.0` when reduced motion is enabled).
+/// Applies to cells marked in [MzTableEditing.saving] or
+/// [MzCellMarks.isSavingAt]. The [progress] parameter runs linearly in
+/// `[0.0, 1.0)` over [MzTableCellThemeData.savingPeriod], or remains `0.0` when
+/// reduced motion is enabled.
 typedef MzCellSavingPainter = void Function(
   Canvas canvas,
   Rect cellRect,
@@ -102,107 +117,130 @@ typedef MzCellSavingPainter = void Function(
   TextDirection textDirection,
 );
 
-/// How pointer taps open an inline cell editor (`MzTableEditing.trigger`).
+/// How pointer taps open an inline cell editor.
+///
+/// Configured via [MzTableEditing.trigger].
 enum MzEditTrigger {
-  /// Default spreadsheet gesture: clicking an unfocused cell focuses it first,
-  /// and clicking an already-focused cell opens its editor (without
-  /// `MzTableNavigation`, any click edits immediately).
+  /// Focuses an unfocused cell on the first click and opens its editor on a
+  /// click while already focused.
+  ///
+  /// When [MzTableNavigation] is not enabled, a single click opens the editor
+  /// immediately.
   focusedTap,
 
-  /// Single-click instant edit: clicking any editable cell immediately focuses
-  /// it, dismisses any hover tooltip, and opens its editor on click 1 (even
-  /// when switching directly from another open editor).
+  /// Focuses any editable cell, dismisses any hover tooltip, and opens its
+  /// editor on the first click, including when switching directly from another
+  /// open editor.
   tap,
 
-  /// Double-tap opens the editor; single taps only move focus/selection.
+  /// Opens the editor on double-tap while single taps only move focus or
+  /// selection.
   doubleTap,
 
-  /// Pointer taps never open an editor; editing starts only from keyboard
-  /// gestures (F2, Enter, typing) or programmatically via the controller.
+  /// Never opens an editor from pointer taps.
+  ///
+  /// Editing starts only from keyboard shortcuts (F2, Enter, typing) or
+  /// programmatically through [MzTableController].
   manual,
 }
 
 /// Where keyboard focus moves after committing a cell edit with Enter in
-/// [MzEditMode.cell] or [MzEditMode.batch] (`MzTableEditing.enterMove`).
+/// [MzEditMode.cell] or [MzEditMode.batch].
+///
+/// Configured via [MzTableEditing.enterMove].
 enum MzEnterMove {
-  /// Keeps focus on the committed cell (default).
+  /// Keeps focus on the committed cell.
   stay,
 
-  /// Moves focus down to the next data row in the same column (spreadsheet
-  /// numeric entry).
+  /// Moves focus down to the next data row in the same column.
   down,
 
   /// Moves focus to the next editable cell in reading order.
   nextEditable,
 }
 
-/// How a cell's edit ended ([MzCellEditEnd.reason], [MzRowEditEnd.reason]).
+/// The user action that ended a cell or row edit.
+///
+/// Reported on [MzCellEditEnd.reason] and [MzRowEditEnd.reason].
 enum MzCellEditEndReason {
-  /// Enter or the input method's done action, Space on a checkbox cell, or
-  /// a pick in an editor's picker.
+  /// Committed via Enter, the input method's done action, Space on a checkbox
+  /// cell, or selecting an item in a picker.
   enter,
 
-  /// Tab or Shift+Tab moved the edit on.
+  /// Committed by pressing Tab or Shift+Tab to advance editing.
   tab,
 
-  /// An arrow key moved the edit on.
+  /// Committed by pressing an arrow key to move out of the editor.
   arrow,
 
-  /// A tap elsewhere (another cell, outside the editor) or on the cell's
-  /// checkbox.
+  /// Committed by tapping elsewhere or toggling a checkbox cell.
   tap,
 
-  /// The focus left the editor for another widget.
+  /// Committed because focus moved to another widget outside the editor.
   focusLeft,
 
-  /// Escape: the edit was cancelled ([MzCellEditEnd.cancelled]).
+  /// Canceled via Escape.
+  ///
+  /// Produces an [MzCellEditEnd] or [MzRowEditEnd] whose `cancelled` getter is
+  /// `true`.
   escape,
 }
 
-/// Checks a row's new values together ([MzTableEditing.validateRow]):
-/// null accepts them, a `String` or an error [MzValidation] refuses them,
-/// a warning or info accepts them with a note. [row] is the row's index
-/// in the table's delegate; [values] are by column id.
+/// Signature for row-level validators configured on
+/// [MzTableEditing.validateRow].
+///
+/// Receives the delegate [row] index and a map of column ids to candidate
+/// [values]. Returning `null` accepts the row; returning a [String] or an
+/// error-severity [MzValidation] rejects it; returning a warning or info
+/// [MzValidation] accepts it with an advisory note.
 typedef MzRowValidator = Object? Function(int row, Map<Object, Object?> values);
 
-/// A phase of a cell edit the user makes ([MzTableEditing.onEdit]):
-/// [MzCellEditStart], [MzCellEditUpdate], [MzCellEditEnd], or the end of a
-/// row's edit ([MzRowEditEnd], [MzEditMode.row]).
+/// Base class for lifecycle events emitted by [MzTableEditing.onEdit].
 ///
-/// As `TextField.onChanged` and `onSubmitted` report what the user types
-/// and commits, and never what code sets, each phase comes from an input
-/// handler: a key, a tap, the focus leaving the editor. The family is open
-/// (not sealed), as Flutter's `ScrollNotification` is, so a new phase does
-/// not break a switch.
+/// Concrete subclasses include [MzCellEditStart], [MzCellEditUpdate],
+/// [MzCellEditEnd], and [MzRowEditEnd]. Events are emitted exclusively from
+/// user input handlers (keys, taps, or focus changes) and never from
+/// programmatic state changes during widget builds.
+///
+/// This class is intentionally open (not `sealed`) so new event phases can be
+/// introduced without breaking existing consumers.
 @immutable
 abstract class MzCellEditEvent {
-  /// Describes a phase of the edit of [columnId] in row [row].
+  /// Creates an [MzCellEditEvent] for const subclasses.
   const MzCellEditEvent({
     required this.row,
     required this.rowKey,
     required this.columnId,
   });
 
-  /// The edited row's index in the table's delegate, as the event fires.
+  /// The index of the edited row in the table's [MzTableDelegate] when the
+  /// event fired.
   final int row;
 
-  /// The edited row's key ([MzTableDelegate.rowKey]), or null when the
-  /// delegate names no rows.
+  /// The stable key of the edited row from [MzTableDelegate.rowKey], or `null`
+  /// when the delegate does not assign row keys.
   final Object? rowKey;
 
-  /// The edited column's id ([MzRowEditEnd]: the cell the row's edit
-  /// ended from).
+  /// The identifier of the edited column.
+  ///
+  /// For [MzRowEditEnd], this is the column of the active cell when the row
+  /// edit concluded.
   final Object columnId;
 
-  /// The row's identity: its key, else its index. The key the app's
-  /// [MzTableEditing.pending] and [MzTableEditing.errors] use.
+  /// The effective row identifier: [rowKey] when non-null, otherwise [row].
+  ///
+  /// Matches the outer key used by [MzTableEditing.pending],
+  /// [MzTableEditing.errors], and [MzTableEditing.saving].
   Object get rowId => rowKey ?? row;
 }
 
-/// The user opened a cell's editor (a tap, F2, Enter, typing on the
-/// focused cell, Tab or an arrow moving an edit on to it).
+/// Edit event emitted when the user opens a cell editor.
+///
+/// Triggered by a pointer gesture matching [MzTableEditing.trigger], pressing
+/// F2 or Enter, typing on a focused cell, or moving into the cell from another
+/// open editor via Tab or arrow keys.
 class MzCellEditStart extends MzCellEditEvent {
-  /// Describes the start of an edit.
+  /// Creates an [MzCellEditStart] event.
   const MzCellEditStart({
     required super.row,
     required super.rowKey,
@@ -210,18 +248,21 @@ class MzCellEditStart extends MzCellEditEvent {
     required this.value,
   });
 
-  /// The cell's value as the edit starts: the app's pending value
-  /// ([MzTableEditing.pending]), else the column's.
+  /// The initial cell value when editing began.
+  ///
+  /// Resolves from [MzTableEditing.pending] if a staged value exists for this
+  /// cell, otherwise from the column's value accessor.
   final Object? value;
 
   @override
   String toString() => 'MzCellEditStart($rowId, $columnId)';
 }
 
-/// The user typed in the cell's editor: the draft's text now
-/// ([MzEditDraft.text]), as `TextField.onChanged` reports it.
+/// Edit event emitted as the user types in a text-based cell editor.
+///
+/// Mirrors changes to [MzEditDraft.text] while the editor is open.
 class MzCellEditUpdate extends MzCellEditEvent {
-  /// Describes the text typed so far.
+  /// Creates an [MzCellEditUpdate] event.
   const MzCellEditUpdate({
     required super.row,
     required super.rowKey,
@@ -229,27 +270,25 @@ class MzCellEditUpdate extends MzCellEditEvent {
     required this.text,
   });
 
-  /// The text in the editor, with its selection.
+  /// The current text and selection in the editor.
   final TextEditingValue text;
 
   @override
   String toString() => 'MzCellEditUpdate($rowId, $columnId, "${text.text}")';
 }
 
-/// The user ended a cell's edit: committed [value] by [reason], or
-/// cancelled it (Escape).
+/// Edit event emitted when a cell edit commits or is canceled.
 ///
-/// In [MzEditMode.cell] the app writes [value]; in [MzEditMode.row] and
-/// [MzEditMode.batch] it stages it and hands it back
-/// ([MzTableEditing.pending]). An edit ends once: when the user commits
-/// (Enter, Tab, an arrow, a tap elsewhere, the focus leaving, a checkbox's
-/// tap or a picker's pick); an edit left with nothing committed ends with
-/// [value] the same as [oldValue]. An end a key, a screen reader or a
-/// checkbox makes without an editor comes alone, with no
-/// [MzCellEditStart], as `ReorderableListView` reports a key's move by
-/// `onReorder` alone.
+/// In [MzEditMode.cell], the application writes [value] directly. In
+/// [MzEditMode.row] and [MzEditMode.batch], the application stages [value] and
+/// passes it back through [MzTableEditing.pending].
+///
+/// Each edit ends at most once. When an edit is canceled or committed without
+/// changes, [value] matches [oldValue]. Direct edits performed without opening
+/// an editor (such as toggling a checkbox via Space or a screen reader action)
+/// emit [MzCellEditEnd] without a preceding [MzCellEditStart].
 class MzCellEditEnd extends MzCellEditEvent {
-  /// Describes the end of an edit.
+  /// Creates an [MzCellEditEnd] event.
   const MzCellEditEnd({
     required super.row,
     required super.rowKey,
@@ -260,23 +299,28 @@ class MzCellEditEnd extends MzCellEditEvent {
     this.validation,
   });
 
-  /// The cell's value as the edit started ([MzCellEditStart.value]).
+  /// The cell value when editing started, matching [MzCellEditStart.value].
   final Object? oldValue;
 
-  /// The parsed, validated value the user committed; [oldValue] when the
-  /// edit was cancelled or left unchanged.
+  /// The parsed and validated value committed by the user, or [oldValue] when
+  /// the edit was canceled or left unchanged.
   final Object? value;
 
-  /// How the edit ended.
+  /// The user action that concluded the edit.
   final MzCellEditEndReason reason;
 
-  /// Whether the edit was cancelled (Escape): nothing to write.
+  /// Whether the edit was canceled via [MzCellEditEndReason.escape].
+  ///
+  /// When `true`, no data change should be written.
   bool get cancelled => reason == MzCellEditEndReason.escape;
 
-  /// What the checks said of [value] when they accept it with a note (a
-  /// warning or an info, [MzValidation]); null when fine. The app keeps it
-  /// to show ([MzTableEditing.errors]). A refused value is never
-  /// reported: its editor stays open with the message.
+  /// Non-blocking validation feedback (warning or info) returned for [value],
+  /// or `null` when validation passed cleanly.
+  ///
+  /// The application can store this in [MzTableEditing.errors] to display cell
+  /// decoration and tooltip feedback. Values rejected with
+  /// [MzValidationSeverity.error] never produce an [MzCellEditEnd]; their
+  /// editor remains open with the error message.
   final MzValidation? validation;
 
   @override
@@ -284,16 +328,17 @@ class MzCellEditEnd extends MzCellEditEvent {
       'MzCellEditEnd($rowId, $columnId, ${reason.name}, $oldValue → $value)';
 }
 
-/// The user ended the edit of a row ([MzEditMode.row]): its edit left the
-/// row (Enter, Tab or a tap into another row, the focus leaving the
-/// table) or was cancelled (Escape).
+/// Edit event emitted when an [MzEditMode.row] edit concludes.
 ///
-/// [values] are the row's staged values by column id, as the app handed
-/// them back ([MzTableEditing.pending]) with the one just committed. The
-/// app writes them as one step, after [validation]; with [cancelled] it
-/// drops them.
+/// Fires when editing leaves the row (via Enter, Tab or a tap into another
+/// row, or focus leaving the table) or is canceled via Escape.
+///
+/// The [values] map contains the row's staged values from
+/// [MzTableEditing.pending] combined with the newly committed cell. When
+/// [cancelled] is `true`, staged values for the row are discarded; otherwise
+/// the application writes [values] atomically according to [validation].
 class MzRowEditEnd extends MzCellEditEvent {
-  /// Describes the end of a row's edit.
+  /// Creates an [MzRowEditEnd] event.
   const MzRowEditEnd({
     required super.row,
     required super.rowKey,
@@ -303,19 +348,22 @@ class MzRowEditEnd extends MzCellEditEvent {
     this.validation,
   });
 
-  /// The row's values by column id.
+  /// The row's candidate values keyed by column identifier.
   final Map<Object, Object?> values;
 
-  /// How the row's edit ended.
+  /// The user action that concluded the row edit.
   final MzCellEditEndReason reason;
 
-  /// Whether the row's edit was cancelled (Escape): its staged values go.
+  /// Whether the row edit was canceled via [MzCellEditEndReason.escape].
+  ///
+  /// When `true`, staged edits for the row should be discarded.
   bool get cancelled => reason == MzCellEditEndReason.escape;
 
-  /// What [MzTableEditing.validateRow] said of [values]: null when fine,
-  /// an error refuses the row (the app keeps it staged and shows the
-  /// error), a warning or info accepts it with a note. Null when
-  /// [cancelled].
+  /// Result returned by [MzTableEditing.validateRow] for [values], or `null`
+  /// when valid or when [cancelled] is `true`.
+  ///
+  /// An [MzValidationSeverity.error] rejects the row commit; warning and info
+  /// results accept it with an advisory note.
   final MzValidation? validation;
 
   @override
@@ -323,26 +371,33 @@ class MzRowEditEnd extends MzCellEditEvent {
       'MzRowEditEnd($rowId, ${reason.name}, ${values.length} values)';
 }
 
-/// A drag of the fill handle (or Ctrl/Cmd+D, fill down; Alt+Shift+Down or
-/// Up, fill a row) from [source] over [target], for
-/// [MzTableEditing.onFill]: the app fills the cells of [target] outside
-/// [source] (mz_collection's `fillSeries` continues a series).
+/// Description of a fill-handle drag or keyboard fill shortcut reported to
+/// [MzTableEditing.onFill].
 ///
-/// A fill never writes a disabled row (`MzRowStyle.enabled`): a fill over
-/// one is reported once per run of rows around it, all with the same
-/// [source]. The run next to [source] has a [target] that holds it; a run
-/// past a disabled row has a [target] of its own rows, from its end
-/// nearer [source] ([MzCellRange.anchorRow]) to its far end.
+/// Triggered by dragging the selection fill handle, pressing Ctrl/Cmd+D (fill
+/// down), or pressing Alt+Shift+Down/Up (fill row). The application copies or
+/// extrapolates values from [source] into the cells of [target] outside
+/// [source].
+///
+/// Disabled rows (where [MzRowStyle.enabled] is `false`) are never written. A
+/// fill spanning a disabled row is reported once per contiguous enabled run,
+/// each sharing the same [source]. The run adjacent to [source] includes
+/// [source] inside [target], while runs past a disabled row contain only their
+/// own rows ordered from the edge nearest [source] ([MzCellRange.anchorRow])
+/// outward.
 @immutable
 class MzCellFill {
-  /// A fill from [source] over [target].
+  /// Creates an [MzCellFill] from [source] over [target].
   const MzCellFill({required this.source, required this.target});
 
-  /// The range the fill starts from.
+  /// The original cell range supplying the fill values.
   final MzCellRange source;
 
-  /// The range the fill covers: [source] and the rows it fills next to
-  /// it, or a run of rows past a disabled row.
+  /// The range covered by the fill operation.
+  ///
+  /// Contains [source] plus the newly filled rows for the contiguous run next
+  /// to [source], or only the filled rows for a run separated by a disabled
+  /// row.
   final MzCellRange target;
 
   @override
@@ -356,53 +411,78 @@ class MzCellFill {
   String toString() => 'MzCellFill($source → $target)';
 }
 
-/// The user asked to undo (Ctrl/Cmd+Z, [MzUndoIntent]):
-/// [MzTableEditing.onUndo]. The undo state is the data's, as
-/// `UndoHistoryController.onUndo` only tells its listeners; the event
-/// carries no value.
+/// Notification delivered to [MzTableEditing.onUndo] when the user triggers an
+/// undo shortcut (Ctrl/Cmd+Z or [MzUndoIntent]).
+///
+/// Undo history is owned by the application; this marker carries no payload.
 @immutable
 class MzEditUndo {
-  /// The user asked to undo.
+  /// Creates an [MzEditUndo] event.
   const MzEditUndo();
 
   @override
   String toString() => 'MzEditUndo()';
 }
 
-/// The user asked to redo (Ctrl/Cmd+Y, Ctrl/Cmd+Shift+Z, [MzRedoIntent]):
-/// [MzTableEditing.onRedo].
+/// Notification delivered to [MzTableEditing.onRedo] when the user triggers a
+/// redo shortcut (Ctrl/Cmd+Y, Ctrl/Cmd+Shift+Z, or [MzRedoIntent]).
+///
+/// Redo history is owned by the application; this marker carries no payload.
 @immutable
 class MzEditRedo {
-  /// The user asked to redo.
+  /// Creates an [MzEditRedo] event.
   const MzEditRedo();
 
   @override
   String toString() => 'MzEditRedo()';
 }
 
-/// Editing for an [MzTable] or [MzSliverTable] (`editing:`): an editor in
-/// the draft's cell, which reports what the user commits ([onEdit]).
+/// Configuration for inline cell and row editing in an [MzTable] or
+/// [MzSliverTable].
 ///
-/// A tap on a cell (on the focused cell with [MzTableNavigation]), F2,
-/// Enter or typing on the focused cell opens the cell's editor
-/// ([editorFor], by default the column's `MzColumn.editor`). What the
-/// editor commits is parsed ([parse]) and validated ([validate], and in
-/// [MzEditMode.cell] [validateRow]); a refused value keeps its editor
-/// open with the message. An accepted one is reported ([MzCellEditEnd])
-/// and the app writes it, as a `Form`'s fields report and the app saves.
-/// In [MzEditMode.row] and [MzEditMode.batch] the app stages it and hands
-/// its staged values back ([pending]); the table paints them with the
-/// dirty mark, and reports a row's end ([MzRowEditEnd], row mode). The
-/// validation results the app keeps are handed back too ([errors]).
+/// Editing is stateless with respect to application data: the table maintains
+/// only the active [MzEditDraft] on [MzTableController.draft] and emits
+/// [MzCellEditEvent] notifications through [onEdit]. Committed values are
+/// parsed by [parse] and checked by [validate] (and [validateRow] in
+/// [MzEditMode.cell]); rejected values keep the editor open with an error
+/// message, while accepted values are delivered via [MzCellEditEnd].
 ///
-/// The table keeps only the draft (`MzTableController.draft`), as a
-/// `TextField` keeps only its controller's text. Without [onEdit]
-/// nothing is reported. Rows are named by their key, else their index
-/// ([MzTableDelegate.rowKey]): give an editable table keys so an edit,
-/// its staged values and its results follow their row as rows move.
+/// In [MzEditMode.row] and [MzEditMode.batch], the application stages edits and
+/// passes them back through [pending] so cells paint a dirty mark and editors
+/// open with staged values. Persisted validation messages can be passed back
+/// via [errors], and asynchronous in-flight saves via [saving].
+///
+/// Providing stable row keys through [MzTableDelegate.rowKey] ensures active
+/// drafts, [pending] entries, [errors], and [saving] indicators remain attached
+/// to the right row if rows are sorted, filtered, or reordered.
+///
+/// ```dart
+/// MzTable.builder(
+///   rowCount: rows.length,
+///   rowKey: (index) => rows[index].id,
+///   columns: columns,
+///   editing: MzTableEditing(
+///     onEdit: (event) {
+///       if (event is MzCellEditEnd && !event.cancelled) {
+///         // Persist event.value for (event.rowId, event.columnId).
+///       }
+///     },
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzEditDraft], which holds the transient state of the open editor.
+///  * [MzCellTextEditor], [MzCellCheckboxEditor], [MzCellChoiceEditor],
+///    [MzCellDateEditor], and [MzCellEditorHost], the built-in and custom cell
+///    editor widgets.
 @immutable
 class MzTableEditing with Diagnosticable {
-  /// Editing with these callbacks; every one is optional.
+  /// Creates an [MzTableEditing] configuration.
+  ///
+  /// Setting [rowEditors] to [MzRowEditors.all] requires [mode] to be
+  /// [MzEditMode.row].
   const MzTableEditing({
     this.editorFor,
     this.mode = MzEditMode.cell,
@@ -428,108 +508,132 @@ class MzTableEditing with Diagnosticable {
          'MzRowEditors.all needs MzEditMode.row',
        );
 
-  /// The editor of a column; null for none. Defaults to the column's
-  /// `MzColumn.editor`.
+  /// Function returning the [MzCellEditorBuilder] for a given column, or `null`
+  /// if the column is not editable.
   ///
-  /// Compared by identity, as `SliverChildBuilderDelegate` compares its
-  /// builder: a new function rebuilds every row, so keep it stable (a
-  /// method tear-off or a top-level function, not a closure made in
-  /// `build`).
+  /// Defaults to [MzColumn.editor] when `null`. Compared by identity; using a
+  /// stable tear-off or top-level function avoids unnecessary row rebuilds.
   final MzCellEditorBuilder? Function(MzColumn column)? editorFor;
 
-  /// How edits reach the app: per cell, per row, or in a batch.
+  /// The commit granularity for edits: per cell, per row, or batched.
+  ///
+  /// Defaults to [MzEditMode.cell].
   final MzEditMode mode;
 
-  /// Which editors a row edit ([MzEditMode.row]) shows: only the active
-  /// cell's (the default; the row's other cells paint their pending
-  /// values), or with [MzRowEditors.all] the editor of every editable cell
-  /// of the row at once. Either way Tab and Shift+Tab move between the
-  /// row's editable cells, and the row's end is reported as a whole
-  /// ([MzRowEditEnd]).
+  /// Which editors are mounted during an [MzEditMode.row] edit.
+  ///
+  /// Defaults to [MzRowEditors.active], which mounts only the active cell's
+  /// editor while sibling cells paint their pending values. Setting
+  /// [MzRowEditors.all] mounts every editable cell in the row simultaneously
+  /// and requires [mode] to be [MzEditMode.row].
   final MzRowEditors rowEditors;
 
-  /// Turns typed text into the column's value; a thrown [FormatException]
-  /// refuses the text with its message (any other error is a bug and goes
-  /// on to the framework). Defaults to the column's [MzColumn.parse], else
-  /// the text itself.
+  /// Function that parses typed text into the column's domain value.
+  ///
+  /// Throwing a [FormatException] rejects the edit and displays its message on
+  /// the editor; any other exception propagates to the framework. Defaults to
+  /// [MzColumn.parse], or the raw [String] if neither is specified.
   final Object? Function(MzColumn column, String text)? parse;
 
-  /// Checks a value for the cell of a row (its index): null accepts
-  /// it, a `String` or an error [MzValidation] refuses it, a warning or
-  /// info [MzValidation] accepts it with a note
-  /// ([MzCellEditEnd.validation]). Defaults to the column's
-  /// `MzColumn.validate`.
+  /// Function that validates a candidate value for a cell at a delegate row
+  /// index.
+  ///
+  /// Returning `null` accepts the value. Returning a [String] or an error
+  /// [MzValidation] rejects the commit and keeps the editor open. Returning a
+  /// warning or info [MzValidation] accepts the commit and attaches the result
+  /// to [MzCellEditEnd.validation]. Defaults to [MzColumn.validate] when
+  /// `null`.
   final Object? Function(int row, MzColumn column, Object? value)? validate;
 
-  /// Checks a row's new values together: in [MzEditMode.cell] each value
-  /// as it commits (an error refuses it), in [MzEditMode.row] the row's
-  /// values as its edit ends ([MzRowEditEnd.validation]). A batch
-  /// ([MzEditMode.batch]) is the app's to check as it saves.
+  /// Function that validates all values of a row together.
+  ///
+  /// In [MzEditMode.cell], called as each cell commits so an error rejects the
+  /// cell. In [MzEditMode.row], called when the row edit ends and attached to
+  /// [MzRowEditEnd.validation]. Not called automatically in [MzEditMode.batch].
   final MzRowValidator? validateRow;
 
-  /// Called with each phase of an edit the user makes: [MzCellEditStart],
-  /// [MzCellEditUpdate], [MzCellEditEnd] and, in [MzEditMode.row],
-  /// [MzRowEditEnd]. Never called for an edit code or new data ends.
+  /// Callback called for each user-driven editing event: [MzCellEditStart],
+  /// [MzCellEditUpdate], [MzCellEditEnd], and (in [MzEditMode.row])
+  /// [MzRowEditEnd].
+  ///
+  /// Never called for edits ended programmatically or by incoming data updates.
+  /// When `null`, editing events are discarded.
   final ValueChanged<MzCellEditEvent>? onEdit;
 
-  /// The values the app staged ([MzEditMode.row], [MzEditMode.batch]), by
-  /// row key (the row's index without keys), then column id: each cell
-  /// shows its value with the dirty mark, and its editor starts from it.
-  /// The app's data, as `DataRow.selected` is: the table keeps no copy and
-  /// reads it only for the rows it shows.
+  /// Staged edits owned by the application for [MzEditMode.row] or
+  /// [MzEditMode.batch], keyed by row identifier (`rowKey ?? row`) and then
+  /// column identifier.
+  ///
+  /// Defaults to an empty map. Each staged cell paints its pending value with a
+  /// dirty mark, and opening its editor starts from the staged value. The table
+  /// does not copy this map and reads only visible rows.
   final Map<Object, Map<Object, Object?>> pending;
 
-  /// The validation results the app keeps, by row key (the row's index
-  /// without keys), then column id: each cell is framed in its result's
-  /// colour ([MzTableCellThemeData.errorColor], `warningColor`,
-  /// `infoColor`), and its tooltip and screen reader hint tell the
-  /// message.
+  /// Persisted validation results keyed by row identifier (`rowKey ?? row`) and
+  /// then column identifier.
+  ///
+  /// Defaults to an empty map. Matching cells are framed with
+  /// [MzTableCellThemeData.errorColor], [MzTableCellThemeData.warningColor], or
+  /// [MzTableCellThemeData.infoColor], and expose the message in tooltips and
+  /// semantics hints.
   final Map<Object, Map<Object, MzValidation>> errors;
 
-  /// Cells whose edits are currently saving, by row key (the row's index
-  /// without keys) to the set of saving column ids.
+  /// Cells whose edits are currently saving asynchronously, keyed by row
+  /// identifier (`rowKey ?? row`) to the set of saving column identifiers.
   ///
-  /// Saving cells paint a non-blocking indicator (controlled by [savingStyle],
-  /// [savingPainter], and [MzTableCellThemeData]) and remain editable.
+  /// Defaults to an empty map. Saving cells render a non-blocking indicator
+  /// configured by [savingStyle], [savingPainter], and [MzTableCellThemeData],
+  /// and remain interactive.
   final Map<Object, Set<Object>> saving;
 
-  /// Per-table override for the built-in saving indicator style; overrides
-  /// [MzTableCellThemeData.savingStyle]. Set to [MzCellSavingStyle.none] to
-  /// opt out with zero animation cost.
+  /// Per-table override for the built-in saving indicator style.
+  ///
+  /// Overrides [MzTableCellThemeData.savingStyle]. Setting this to
+  /// [MzCellSavingStyle.none] disables the indicator with zero animation cost.
+  /// Falls back to the theme when `null`.
   final MzCellSavingStyle? savingStyle;
 
-  /// Per-table custom canvas painter for saving cells; overrides
-  /// [MzTableCellThemeData.savingPainter] and [savingStyle].
+  /// Custom canvas painter for saving cells, overriding both [savingStyle] and
+  /// [MzTableCellThemeData.savingPainter].
+  ///
+  /// When `null`, the resolved [MzCellSavingStyle] or theme painter is used.
   final MzCellSavingPainter? savingPainter;
 
-  /// How pointer taps open an editable cell's editor. Defaults to
-  /// [MzEditTrigger.focusedTap].
+  /// Pointer gesture that opens an editable cell's inline editor.
+  ///
+  /// Defaults to [MzEditTrigger.focusedTap].
   final MzEditTrigger trigger;
 
-  /// Whether opening a text-based editor (by tap, double-tap, F2, Enter, or
-  /// Tab — not by typing a replacement character) selects all existing text.
-  /// Defaults to `false`.
+  /// Whether opening a text-based editor selects all existing text.
+  ///
+  /// Applies to edits opened by tap, double-tap, F2, Enter, or Tab, and not to
+  /// edits started by typing a replacement character. Defaults to `false`.
   final bool selectAllOnEdit;
 
-  /// Where focus moves after committing a cell edit with Enter in
-  /// [MzEditMode.cell] or [MzEditMode.batch]. Defaults to [MzEnterMove.stay].
+  /// Focus movement applied after committing a cell edit with Enter in
+  /// [MzEditMode.cell] or [MzEditMode.batch].
+  ///
+  /// Defaults to [MzEnterMove.stay].
   final MzEnterMove enterMove;
 
   /// Whether Tab and Shift+Tab skip read-only and feature columns even when
-  /// committing from Enter mode (an edit started by typing directly on a
-  /// focused cell). Defaults to `false`.
+  /// committing from Enter mode (an edit started by typing on a focused cell).
+  ///
+  /// Defaults to `false`.
   final bool tabToEditable;
 
-  /// Called when the fill handle is dragged (or Ctrl/Cmd+D fills down,
-  /// Alt+Shift+Down or Up fills a row); with it the active range shows the
-  /// handle.
+  /// Callback called when the user drags the selection fill handle or triggers
+  /// fill down (Ctrl/Cmd+D) or fill row (Alt+Shift+Down/Up).
+  ///
+  /// When non-null, active cell ranges display the fill handle.
   final ValueChanged<MzCellFill>? onFill;
 
-  /// Called for Ctrl/Cmd+Z ([MzUndoIntent]): the app undoes (undo state is
-  /// the data's), as `UndoHistoryController.onUndo` tells its listeners.
+  /// Callback called when the user triggers undo (Ctrl/Cmd+Z or
+  /// [MzUndoIntent]).
   final ValueChanged<MzEditUndo>? onUndo;
 
-  /// Called for Ctrl/Cmd+Y and Ctrl/Cmd+Shift+Z ([MzRedoIntent]).
+  /// Callback called when the user triggers redo (Ctrl/Cmd+Y, Ctrl/Cmd+Shift+Z,
+  /// or [MzRedoIntent]).
   final ValueChanged<MzEditRedo>? onRedo;
 
   @override
@@ -574,54 +678,78 @@ class MzTableEditing with Diagnosticable {
     }
   }
 
-  /// Default keyboard navigation enabled when a table turns on editing without
-  /// explicit `navigation:` (kept on the settings object so unused editing
-  /// tree-shakes `MzTableNavigation` and `MzTableKeys` out of bare web
-  /// bundles).
+  /// The default cell-based navigation configuration enabled when a table sets
+  /// [MzTable.editing] without an explicit [MzTable.navigation].
   @internal
   MzTableNavigation get defaultNavigation => const MzTableNavigation.cells();
 }
 
-/// How serious a validation result ([MzValidation]) is.
+/// Severity level of an [MzValidation] result.
 enum MzValidationSeverity {
-  /// The value is wrong: it is not reported, and the editor keeps the
-  /// message until the user corrects or cancels the edit.
+  /// Blocking error that prevents committing the value and keeps the editor
+  /// open with the message until corrected or canceled.
   error,
 
-  /// The value is reported, and the cell is marked with the message (a
-  /// figure over budget, a date in the past).
+  /// Non-blocking warning that allows committing the value while marking the
+  /// cell with the message.
   warning,
 
-  /// The value is reported, and the cell carries the message as a note.
+  /// Non-blocking informational note that allows committing the value while
+  /// attaching the message to the cell.
   info,
 }
 
-/// What a validator says about a value: a [message] with a [severity].
+/// Result returned by a cell or row validator, pairing a user-facing [message]
+/// with a [severity].
+///
+/// ```dart
+/// MzValidation? validateAmount(int row, Object? value) {
+///   final amount = value as num?;
+///   if (amount == null || amount < 0) {
+///     return const MzValidation.error('Amount must be non-negative.');
+///   }
+///   if (amount > 10000) {
+///     return const MzValidation.warning('Exceeds standard approval limit.');
+///   }
+///   return null;
+/// }
+/// ```
+///
+/// See also:
+///
+///  * [MzTableEditing.validate], which checks individual cell values.
+///  * [MzTableEditing.validateRow], which checks an entire row's values.
 @immutable
 final class MzValidation {
-  /// A result of [severity] with [message].
+  /// Creates an [MzValidation] with the given [message] and [severity].
   const MzValidation(this.message, this.severity);
 
-  /// An error: the value is not reported.
+  /// Creates an [MzValidation] with [MzValidationSeverity.error].
   const MzValidation.error(this.message) : severity = .error;
 
-  /// A warning: the value is reported and the cell is marked.
+  /// Creates an [MzValidation] with [MzValidationSeverity.warning].
   const MzValidation.warning(this.message) : severity = .warning;
 
-  /// An info note: the value is reported and the cell carries [message].
+  /// Creates an [MzValidation] with [MzValidationSeverity.info].
   const MzValidation.info(this.message) : severity = .info;
 
-  /// What the user reads.
+  /// The human-readable message displayed in error popovers, tooltips, and
+  /// semantics announcements.
   final String message;
 
-  /// How serious it is.
+  /// The severity level determining whether the edit is blocked or allowed with
+  /// feedback.
   final MzValidationSeverity severity;
 
-  /// Whether the value is refused (an [MzValidationSeverity.error]).
+  /// Whether [severity] is [MzValidationSeverity.error], rejecting the edit.
   bool get isError => severity == MzValidationSeverity.error;
 
-  /// The result a validator returned: null when the value is fine, a
-  /// `String` is an error with that message, an [MzValidation] is itself.
+  /// Normalizes a raw validator return value [result] into an [MzValidation].
+  ///
+  /// Returns `null` when [result] is `null`, returns [result] unchanged when it
+  /// is already an [MzValidation], and wraps a [String] in
+  /// [MzValidation.error]. Any other type triggers an assertion in debug mode
+  /// and converts to an error via `'$result'` in release mode.
   static MzValidation? of(Object? result) => switch (result) {
     null => null,
     final MzValidation validation => validation,
@@ -649,11 +777,16 @@ final class MzValidation {
   String toString() => 'MzValidation.${severity.name}($message)';
 }
 
-/// Checks the value an editor commits for the cell of row [row].
+/// Signature for column-level validators configured on [MzColumn.validate].
+///
+/// Receives the delegate [row] index and the candidate [value]. Returning
+/// `null` accepts the value; returning a [String] or an error [MzValidation]
+/// rejects it; returning a warning or info [MzValidation] accepts it with an
+/// advisory note.
 typedef MzCellValidator = Object? Function(int row, Object? value);
 
-/// What [result] says in words (a cell's tooltip, and what screen readers
-/// hear after its text).
+/// Formats [result] with localized severity prefixes from [strings] for cell
+/// tooltips and screen-reader announcements.
 @internal
 String mzValidationText(MzValidation result, MzTableLocalizations strings) =>
     switch (result.severity) {
@@ -662,41 +795,72 @@ String mzValidationText(MzValidation result, MzTableLocalizations strings) =>
       MzValidationSeverity.info => strings.validationInfo(result.message),
     };
 
-/// The value being typed or picked in a table's open editor: the cell it
-/// is for and either a [TextEditingController] (a text editor) or an
-/// [Object] value (a checkbox, choice or date editor).
+/// Observable transient state for a table's currently open cell editor.
+///
+/// Tracks which [cell] is being edited along with either a
+/// [TextEditingController] ([text]) for text-based editors or a typed [value]
+/// for non-text editors (such as checkbox, choice, or date editors), plus any
+/// active validation [error].
+///
+/// Owned and disposed by [MzTableController] (accessible via
+/// [MzTableController.draft]). Any standalone instance must be disposed by its
+/// owner via [dispose] so its internal [TextEditingController] is released.
+///
+/// ```dart
+/// final draft = MzEditDraft();
+/// draft.begin(
+///   const MzTableVicinity(row: 0, column: 'name'),
+///   text: 'Ada',
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzTableController.draft], which exposes a table's active draft.
+///  * [MzCellEditorHost], which adapts custom input widgets to an
+///    [MzEditDraft].
 class MzEditDraft extends ChangeNotifier {
-  /// An empty draft.
+  /// Creates an empty [MzEditDraft] with no open cell.
   MzEditDraft();
 
-  /// The cell being edited, or null when no editor is open.
+  /// The cell currently being edited, or `null` when no editor is open.
   MzTableVicinity? get cell => _cell;
   MzTableVicinity? _cell;
 
-  /// The text editor's controller, while the draft is a text editor's.
+  /// The [TextEditingController] backing the open text editor, or `null` when
+  /// no text draft is active.
+  ///
+  /// Created lazily on [begin] when a non-null `text` argument is passed, and
+  /// disposed when [dispose] is called on this draft.
   TextEditingController? get text => _texts ? _text : null;
   TextEditingController? _text;
   bool _texts = false;
 
-  /// The value of a non-text editor.
+  /// The current candidate value of a non-text or custom editor.
+  ///
+  /// Assigning a new value marks the draft as holding an explicit custom value,
+  /// clears any active [error], and notifies listeners unless the value is
+  /// unchanged, [error] is already `null`, and a custom value was already set.
   Object? get value => _value;
   Object? _value;
   bool _customValue = false;
 
-  /// Whether [value] was explicitly written after [begin] (for custom editors
-  /// using `MzCellEditorController.setValue` on columns that also have text).
+  /// Whether [value] was explicitly assigned after [begin], such as via
+  /// [MzCellEditorController.setValue] on a column that also provides text.
   @internal
   bool get hasCustomValue => _customValue;
 
-  /// Clears [hasCustomValue] when the text controller takes precedence again.
+  /// Clears [hasCustomValue] when [text] takes precedence again.
   @internal
   void clearCustomValue() => _customValue = false;
 
-  /// The text the edit started from.
+  /// The starting text or initial typed character captured when [begin] was
+  /// called, or `null` when none was supplied.
   String? get initialText => _initialText;
   String? _initialText;
 
-  /// The message of the value the checks refused; null for none.
+  /// The active blocking validation error message for the open editor, or
+  /// `null` when no error is present.
   String? get error => _error;
   String? _error;
   set error(String? value) {
@@ -705,7 +869,11 @@ class MzEditDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether the edit began by typing (a spreadsheet's Enter mode).
+  /// Whether the active edit began by typing directly onto a focused cell
+  /// (spreadsheet Enter mode).
+  ///
+  /// In Enter mode, Left and Right arrow keys commit and move to adjacent cells
+  /// instead of moving the caret inside the text field.
   bool get entering => _entering;
   bool _entering = false;
   set entering(bool value) {
@@ -714,22 +882,33 @@ class MzEditDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether the edit moved on to this cell from another editor (Tab or
-  /// an arrow).
+  /// Whether editing arrived at [cell] by navigating from another open editor
+  /// via Tab or an arrow key.
+  ///
+  /// Picker editors such as [MzCellChoiceEditor] and [MzCellDateEditor] remain
+  /// collapsed when [moved] is `true` so keyboard traversal passes smoothly.
   bool get moved => _moved;
   bool _moved = false;
 
-  /// Whether the draft is for [cell].
+  /// Returns whether this draft currently targets [cell].
   bool holds(MzTableVicinity cell) =>
       _cell?.column == cell.column && isRow(cell.row, cell.rowKey);
 
-  /// Whether the draft is for row [row] whose key is [rowKey].
+  /// Returns whether this draft currently targets the row identified by [row]
+  /// and [rowKey].
+  ///
+  /// Compares [rowKey] when the draft's [cell] carries a non-null key, and
+  /// falls back to comparing [row] indices otherwise.
   bool isRow(int row, Object? rowKey) => switch (_cell) {
     final c? => c.rowKey != null ? c.rowKey == rowKey : c.row == row,
     null => false,
   };
 
-  /// Starts a draft of [cell].
+  /// Begins editing [cell] and notifies listeners.
+  ///
+  /// Resets [error] to `null`, [entering] to `false`, and [moved] to [moved].
+  /// When [text] is non-null, initializes [MzEditDraft.text] with [text];
+  /// [initialText] stores `text ?? typed`.
   void begin(
     MzTableVicinity cell, {
     Object? value,
@@ -751,7 +930,6 @@ class MzEditDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sets the non-text value, clearing any validation error.
   set value(Object? value) {
     if (value == _value && _error == null && _customValue) return;
     _value = value;
@@ -760,9 +938,8 @@ class MzEditDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether the table is updating this draft inside `didUpdateWidget` (build
-  /// phase), where `OverlayPortalController.show`/`hide` and synchronous
-  /// listener notifications cannot run (as `ScrollPosition.correctPixels`).
+  /// Whether the table is updating this draft during a widget build phase where
+  /// synchronous listener notifications and overlay updates cannot run.
   @internal
   bool inBuild = false;
 
@@ -771,7 +948,9 @@ class MzEditDraft extends ChangeNotifier {
     if (!inBuild) super.notifyListeners();
   }
 
-  /// Drops the draft.
+  /// Clears the active draft state and notifies listeners.
+  ///
+  /// Does nothing when [cell] is already `null`.
   void clear() {
     if (_cell == null) return;
     _texts = _entering = _moved = _customValue = false;

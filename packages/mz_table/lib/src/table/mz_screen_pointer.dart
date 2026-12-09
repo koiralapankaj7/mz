@@ -16,11 +16,12 @@ enum MzOpenedBy {
   keys,
 }
 
-/// What screen state that outlives its event holds (contract A7): a
-/// pointer into the table, never a value read from the app. A row (its
-/// index when the state began, its key when the delegate names rows, and
-/// its kind), a column id, and how it began ([by]); a row below zero is
-/// the header (as [MzCellPosition.header]).
+/// What screen state that outlives its event holds (contract A7): a pointer
+/// into the table, never a value read from the app.
+///
+/// A row (its index when the state began, its key when the delegate names rows,
+/// and its kind), a column id, and how it began ([by]); a row below zero is the
+/// header (as [MzCellPosition.header]).
 ///
 /// The state finds its row again with [rowIn] wherever it builds or acts,
 /// and reads everything it shows from the app then, as a `Tooltip` or a
@@ -30,9 +31,9 @@ enum MzOpenedBy {
 @internal
 @immutable
 final class MzScreenPointer {
-  /// A pointer at row [row] (keyed [rowKey], of [kind]) and [column]; at
-  /// the header's cell of [column] with [row] below zero (a column's menu,
-  /// its drag, its tooltip).
+  /// Creates an [MzScreenPointer]: a pointer at row [row] (keyed [rowKey], of
+  /// [kind]) and [column]; at the header's cell of [column] with [row] below
+  /// zero (a column's menu, its drag, its tooltip).
   const MzScreenPointer({
     required this.row,
     this.kind,
@@ -41,8 +42,8 @@ final class MzScreenPointer {
     this.by = .pointer,
   });
 
-  /// A pointer at row [row] of [rows] (its key and kind read now; the
-  /// header below zero) and [column].
+  /// Creates an [MzScreenPointer]: a pointer at row [row] of [rows] (its key
+  /// and kind read now; the header below zero) and [column].
   MzScreenPointer.at(
     MzTableDelegate rows,
     this.row, {
@@ -51,15 +52,16 @@ final class MzScreenPointer {
   }) : rowKey = row < 0 ? null : rows.rowKey(row),
        kind = row < 0 ? null : rows.rowKindAt(row);
 
-  /// A pointer at the header's cell of [column].
+  /// Creates an [MzScreenPointer]: a pointer at the header's cell of [column].
   const MzScreenPointer.header(Object this.column)
     : row = -1,
       rowKey = null,
       kind = null,
       by = .pointer;
 
-  /// The cursor's [position] (the controller's value, which has no kind:
-  /// the keys may rest on any row, so any kind is its row).
+  /// Creates an [MzScreenPointer] representing the cursor's [position] (the
+  /// controller's value, which has no kind: the keys may rest on any row, so
+  /// any kind is its row).
   MzScreenPointer.cursor(MzCellPosition position)
     : row = position.row,
       rowKey = position.rowKey,
@@ -74,8 +76,10 @@ final class MzScreenPointer {
   /// then the row's identity, as `ListView` keeps state by index.
   final Object? rowKey;
 
-  /// The row's kind: a data row's pointer never finds a group, footer or
-  /// app row, nor the other way round. Null for the header and the cursor.
+  /// The row's kind: a data row's pointer never finds a group, footer or app
+  /// row, nor the other way round.
+  ///
+  /// Null for the header and the cursor.
   final MzTableRowKind? kind;
 
   /// The column's id, or null for the row alone.
@@ -87,15 +91,15 @@ final class MzScreenPointer {
   /// Whether this points at the header.
   bool get isHeader => row < 0;
 
-  /// The row's index in [rows] now, or null when it is gone: by its key
-  /// when it has one ([MzTableDelegate.indexOfRowKey], else the row at
-  /// its old index when it still has that key, else,
-  /// for a delegate without a key index, one search outward from there,
-  /// rule 6), else its index while the rows reach it; a row of another
-  /// kind than [kind] is gone too. A delegate that finds the key of the
-  /// row now at the old place has a key index: a key it does not find is
-  /// gone. Null for the header. The one rule every piece of screen state
-  /// finds its row by (A7).
+  /// The row's index in [rows] now, or null when it is gone: by its key when it
+  /// has one ([MzTableDelegate.indexOfRowKey], else the row at its old index
+  /// when it still has that key, else, for a delegate without a key index, one
+  /// search outward from there, rule 6), else its index while the rows reach
+  /// it; a row of another kind than [kind] is gone too.
+  ///
+  /// A delegate that finds the key of the row now at the old place has a key
+  /// index: a key it does not find is gone. Null for the header. The one rule
+  /// every piece of screen state finds its row by (A7).
   int? rowIn(MzTableDelegate rows) => kindAt(rows, rowOfKey(rows, row));
 
   /// [found] when its row in [rows] is of [kind], else null: the kind
@@ -131,8 +135,8 @@ final class MzScreenPointer {
     return null;
   }
 
-  /// What equal pointers share: a keyed row's key (wherever it is now), an
-  /// unkeyed row's index, the kind, the column and how it began.
+  // What equal pointers share: a keyed row's key (wherever it is now), an
+  // unkeyed row's index, the kind, the column and how it began.
   Object get _identity => (rowKey == null, rowKey ?? row, kind, column, by);
 
   @override

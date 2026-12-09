@@ -33,7 +33,6 @@
 ///
 /// ## Quick Start
 ///
-/// {@tool snippet}
 /// Basic fuzzy search usage:
 ///
 /// ```dart
@@ -48,11 +47,9 @@
 /// // Apply to items
 /// final matches = users.where(filter.apply);
 /// ```
-/// {@end-tool}
 ///
 /// ## With FilterManager
 ///
-/// {@tool snippet}
 /// Using fuzzy search with FilterManager:
 ///
 /// ```dart
@@ -70,7 +67,6 @@
 /// // Update search
 /// filterManager.getFilter<String>('search')?.add('marekting');  // finds "marketing"
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 library;
 
@@ -92,8 +88,8 @@ enum FuzzyMatchStrategy {
 
   /// Fuzzy match at the start of the value only.
   ///
-  /// Good for autocomplete-style matching where you expect the user
-  /// to type from the beginning.
+  /// Suited for autocomplete-style matching where queries begin from the start
+  /// of the text.
   startsWith,
 
   /// Each query word must fuzzy-match a word in the value.
@@ -102,9 +98,10 @@ enum FuzzyMatchStrategy {
   /// should match (with typo tolerance) words in the target.
   wholeWord,
 
-  /// Most permissive - any word in value within distance of any query word.
+  /// Most permissive mode matching any word in the value within edit distance
+  /// of any query word.
   ///
-  /// Use when you want maximum recall at the cost of precision.
+  /// Maximizes recall at the cost of precision.
   anywhere,
 }
 
@@ -119,11 +116,10 @@ enum FuzzyMatchStrategy {
 /// - [maxDistance]: Maximum allowed edit distance (default: 2)
 /// - [minSimilarity]: Minimum similarity ratio 0.0-1.0 (optional alternative)
 /// - [strategy]: How matching is applied (default: contains)
-/// - [caseSensitive]: Whether matching is case-sensitive (default: false)
+/// - [caseSensitive]: Whether matching is case-sensitive (default: `false`)
 ///
 /// ## Examples
 ///
-/// {@tool snippet}
 /// Various FuzzySearchFilter configurations:
 ///
 /// ```dart
@@ -146,17 +142,14 @@ enum FuzzyMatchStrategy {
 /// );
 /// nameSearch.query = 'Jon Smth';  // Matches "John Smith"
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 class FuzzySearchFilter<T> extends Filter<T, String> {
-  /// Creates a fuzzy search filter.
+  /// Creates a [FuzzySearchFilter].
   ///
-  /// The [valuesRetriever] extracts searchable strings from each item.
-  ///
-  /// Set [maxDistance] to control typo tolerance (default: 2).
-  /// Alternatively, use [minSimilarity] for ratio-based matching.
-  ///
-  /// The [strategy] determines how matching is applied.
+  /// [valuesRetriever] extracts searchable strings from each item.
+  /// [maxDistance] controls typo tolerance (defaults to `2`); [minSimilarity]
+  /// optionally enables ratio-based matching instead. [strategy] determines
+  /// how matching is applied (defaults to [FuzzyMatchStrategy.contains]).
   FuzzySearchFilter({
     required ValuesRetriever<T> valuesRetriever,
     super.id = 'fuzzy_search',
@@ -192,8 +185,8 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
 
   /// Creates a remote-only fuzzy search filter.
   ///
-  /// This filter always returns true for [apply] since filtering
-  /// happens server-side. Use [query] to get the search string for API calls.
+  /// This filter always returns `true` from [apply] because filtering runs
+  /// server-side; [query] exposes the search string for API requests.
   factory FuzzySearchFilter.remote({
     String id = 'fuzzy_search',
     String? query,
@@ -390,7 +383,7 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
     }
   }
 
-  /// Contains strategy: check if any word in value fuzzy-matches query.
+  // Contains strategy: check if any word in value fuzzy-matches query.
   static bool _fuzzyContains(
     String value,
     String query,
@@ -445,7 +438,7 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
     return false;
   }
 
-  /// StartsWith strategy: fuzzy match at beginning only.
+  // StartsWith strategy: fuzzy match at beginning only.
   static bool _fuzzyStartsWith(
     String value,
     String query,
@@ -515,7 +508,7 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
     return false;
   }
 
-  /// WholeWord strategy: each query word must match a value word.
+  // WholeWord strategy: each query word must match a value word.
   static bool _fuzzyWholeWord(
     String value,
     List<String> queryWords,
@@ -574,7 +567,7 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
     return true;
   }
 
-  /// Anywhere strategy: any query word matches any value word.
+  // Anywhere strategy: any query word matches any value word.
   static bool _fuzzyAnywhere(
     String value,
     List<String> queryWords,
@@ -630,7 +623,7 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
     return false;
   }
 
-  /// Splits text into words (alphanumeric sequences).
+  // Splits text into words (alphanumeric sequences).
   static List<String> _splitIntoWords(String text) {
     final parts = text.split(_wordSplitRegExp);
     final result = <String>[];
@@ -641,7 +634,7 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
     return result;
   }
 
-  /// The first [length] characters of [value], or null when [value] is shorter.
+  // The first [length] characters of [value], or null when [value] is shorter.
   static String? _prefix(
     String value,
     int length, {
@@ -654,13 +647,13 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
     return runes.length < length ? null : String.fromCharCodes(runes);
   }
 
-  /// The edits a query (or query word) of [length] characters tolerates:
-  /// half its length, at most [maxDistance]. With more, a query no longer
-  /// than [maxDistance] would match every value.
+  // The edits a query (or query word) of [length] characters tolerates:
+  // half its length, at most [maxDistance]. With more, a query no longer
+  // than [maxDistance] would match every value.
   static int _allowedEdits(int length, int maxDistance) =>
       math.min(maxDistance, length ~/ 2);
 
-  /// Checks if [a] is within the allowed edit distance of the query [b].
+  // Checks if [a] is within the allowed edit distance of the query [b].
   static bool _isWithinDistance(
     String a,
     int aLength,
@@ -733,7 +726,6 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
 ///
 /// ## Examples
 ///
-/// {@tool snippet}
 /// Computing edit distance between strings:
 ///
 /// ```dart
@@ -741,7 +733,6 @@ class FuzzySearchFilter<T> extends Filter<T, String> {
 /// levenshteinDistance('hello', 'helo');     // 1
 /// levenshteinDistance('abc', 'abc');        // 0
 /// ```
-/// {@end-tool}
 ///
 /// ## Performance
 ///
@@ -834,7 +825,6 @@ int levenshteinDistance(String a, String b) {
 ///
 /// Formula: 1 - (levenshteinDistance / maxLength)
 ///
-/// {@tool snippet}
 /// Computing similarity ratio:
 ///
 /// ```dart
@@ -842,7 +832,6 @@ int levenshteinDistance(String a, String b) {
 /// similarity('hello', 'helo');  // 0.8 (1 edit out of 5)
 /// similarity('abc', 'xyz');     // 0.0
 /// ```
-/// {@end-tool}
 double similarity(String a, String b) {
   if (a == b) return 1;
 
@@ -859,14 +848,12 @@ double similarity(String a, String b) {
 /// Better for keyboard typos like "teh" -> "the". Characters are Unicode
 /// code points, as in [levenshteinDistance].
 ///
-/// {@tool snippet}
 /// Comparing Damerau-Levenshtein vs Levenshtein:
 ///
 /// ```dart
 /// damerauLevenshteinDistance('teh', 'the');  // 1 (transposition)
 /// levenshteinDistance('teh', 'the');         // 2 (delete + insert)
 /// ```
-/// {@end-tool}
 int damerauLevenshteinDistance(String text, String other) {
   if (text == other) return 0;
   final a = text.runes.toList();
@@ -909,10 +896,9 @@ int damerauLevenshteinDistance(String text, String other) {
 
 /// Finds the best fuzzy match for a query in a list of candidates.
 ///
-/// Returns the candidate with the lowest edit distance, or null if
+/// Returns the candidate with the lowest edit distance, or `null` if
 /// all candidates exceed [maxDistance].
 ///
-/// {@tool snippet}
 /// Finding the best match from candidates:
 ///
 /// ```dart
@@ -920,7 +906,6 @@ int damerauLevenshteinDistance(String text, String other) {
 /// print(best?.candidate); // 'John'
 /// print(best?.distance);  // 1
 /// ```
-/// {@end-tool}
 FuzzyMatch? findBestMatch(
   String query,
   Iterable<String> candidates, {
@@ -955,14 +940,12 @@ FuzzyMatch? findBestMatch(
 ///
 /// Returns matches sorted by distance (best first).
 ///
-/// {@tool snippet}
 /// Finding all matches within distance:
 ///
 /// ```dart
 /// final matches = findAllMatches('jon', ['John', 'Jane', 'Jonathan']);
 /// // Returns: [FuzzyMatch('John', 1), FuzzyMatch('Jonathan', 4)]
 /// ```
-/// {@end-tool}
 List<FuzzyMatch> findAllMatches(
   String query,
   Iterable<String> candidates, {
@@ -1013,10 +996,11 @@ class FuzzyMatch {
   /// ([findBestMatch] and [findAllMatches] give it).
   final int? queryLength;
 
-  /// The similarity ratio (0.0 to 1.0): 1 less [distance] over the longer
-  /// of the candidate and the query, as the top-level `similarity`
-  /// function gives it. Without [queryLength], over the longer of the
-  /// candidate and [distance].
+  /// Similarity ratio in `[0.0, 1.0]`, computed as `1 - distance / maxLen`.
+  ///
+  /// Matches the top-level `similarity` function using the longer of
+  /// [candidate] and [queryLength] (or [distance] when [queryLength] is
+  /// `null`).
   double get similarity {
     final length = math.max(candidate.runes.length, queryLength ?? distance);
     return length == 0 ? 1 : 1 - distance / length;
@@ -1068,12 +1052,11 @@ class SubstringMatch {
 
 /// Finds the best fuzzy matching substring within [text] for [query].
 ///
-/// Returns the position and details of the best match, or null if no match
+/// Returns the position and details of the best match, or `null` if no match
 /// is found within [maxDistance].
 ///
 /// This is useful for highlighting matched text in UI:
 ///
-/// {@tool snippet}
 /// Finding and highlighting matched text:
 ///
 /// ```dart
@@ -1085,7 +1068,6 @@ class SubstringMatch {
 ///   // Build highlighted text span...
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// ## Matching Strategy
 ///
@@ -1098,7 +1080,7 @@ class SubstringMatch {
 /// - [text]: The text to search within
 /// - [query]: The search query
 /// - [maxDistance]: Maximum edit distance allowed (default: 2)
-/// - [caseSensitive]: Whether matching is case-sensitive (default: false)
+/// - [caseSensitive]: Whether matching is case-sensitive (default: `false`)
 ///
 /// As in [FuzzySearchFilter.maxDistance], a query of n characters
 /// (Unicode code points) tolerates at most n ~/ 2 edits, capped by
@@ -1156,10 +1138,9 @@ SubstringMatch? findBestSubstringMatch(
 
 /// Finds all fuzzy matching substrings within [text] for [query].
 ///
-/// Returns all matches sorted by distance (best first). Useful when you
-/// want to highlight all occurrences of a fuzzy match.
+/// Returns matches sorted by edit distance (best first), then by position.
+/// Suited for highlighting every occurrence of a fuzzy match.
 ///
-/// {@tool snippet}
 /// Finding all substring matches for highlighting:
 ///
 /// ```dart
@@ -1170,13 +1151,12 @@ SubstringMatch? findBestSubstringMatch(
 /// );
 /// // Returns matches for "John" and "Jon"
 /// ```
-/// {@end-tool}
 ///
-/// Note: Overlapping matches are included. Use [findBestSubstringMatch]
-/// if you only need the single best match.
+/// Overlapping matches may be included; [findBestSubstringMatch] returns only
+/// the single best match.
 ///
-/// As in [FuzzySearchFilter.maxDistance], a query of n characters
-/// (Unicode code points) tolerates at most n ~/ 2 edits, capped by
+/// As in [FuzzySearchFilter.maxDistance], a query of `n` characters
+/// (Unicode code points) tolerates at most `n ~/ 2` edits, capped by
 /// [maxDistance]. Offsets are UTF-16 indexes into [text] and never split a
 /// surrogate pair.
 List<SubstringMatch> findAllSubstringMatches(
@@ -1225,14 +1205,11 @@ List<SubstringMatch> findAllSubstringMatches(
   return matches;
 }
 
-/// The edits a substring query of [length] characters tolerates, matching
-/// FuzzySearchFilter: half its length, at most [maxDistance].
+// Maximum edits tolerated for a substring query of length code points.
 int _substringEdits(int length, int maxDistance) =>
     math.min(maxDistance, length ~/ 2);
 
-/// [text] as Unicode code points, each with its normalized form and its
-/// UTF-16 offset, so matches are found on code points but reported as
-/// offsets into the original text.
+// Unicode code points of text paired with normalized forms and UTF-16 offsets.
 class _Chars {
   _Chars(this.text, {required bool caseSensitive}) {
     var offset = 0;
@@ -1264,7 +1241,7 @@ class _Chars {
     return -1;
   }
 
-  /// Code point ranges of the whitespace-separated words.
+  // Code point ranges of whitespace-separated words.
   Iterable<(int, int)> words() sync* {
     int? start;
     for (var i = 0; i <= length; i++) {
@@ -1316,7 +1293,7 @@ int _listDistance(List<String> a, List<String> b) {
 // Helper Functions
 // =============================================================================
 
-/// Returns whether [text] contains only 7-bit ASCII code units.
+// Returns whether text contains only 7-bit ASCII code units.
 @pragma('vm:prefer-inline')
 bool _isAscii(String text) {
   for (var i = 0; i < text.length; i++) {
@@ -1325,8 +1302,8 @@ bool _isAscii(String text) {
   return true;
 }
 
-/// Reusable scratch buffers for bounded Levenshtein distance in
-/// [FuzzySearchFilter].
+// Reusable scratch buffers for bounded Levenshtein distance in
+// FuzzySearchFilter.
 final class _LevenshteinScratch {
   Int32List _prev = Int32List(64);
   Int32List _curr = Int32List(64);
@@ -1341,9 +1318,8 @@ final class _LevenshteinScratch {
     _curr = Int32List(next);
   }
 
-  /// Computes Levenshtein distance between [a] and [b], returning a value
-  /// greater than [maxDistance] as soon as every cell in the current row
-  /// exceeds [maxDistance].
+  // Computes bounded Levenshtein distance between a and b, bailing out early
+  // as soon as every cell in the current row exceeds maxDistance.
   int distance(
     String a,
     String b, {
@@ -1444,7 +1420,7 @@ final class _LevenshteinScratch {
   }
 }
 
-/// Returns the minimum of three integers.
+// Returns the minimum of three integers.
 @pragma('vm:prefer-inline')
 int _min3(int a, int b, int c) {
   if (a <= b && a <= c) return a;

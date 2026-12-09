@@ -1,14 +1,35 @@
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_border.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_tokens.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
-/// An interpolation between two [MzTableThemeData]s for
-/// [MzAnimatedTableTheme] using [MzTableThemeData.lerp].
+/// An interpolation between two [MzTableThemeData] values.
+///
+/// This class specializes the interpolation of [Tween] to use
+/// [MzTableThemeData.lerp]. When either [begin] or [end] is `null`, an empty
+/// `const MzTableThemeData()` is used in its place.
+///
+/// See also:
+///
+///  * [MzAnimatedTableTheme], which uses this tween to animate theme changes.
+///  * [MzTableThemeData.lerp], which performs the per-property interpolation.
 class MzTableThemeDataTween extends Tween<MzTableThemeData> {
-  /// Creates an [MzTableThemeData] tween between [begin] and [end].
+  /// Creates an [MzTableThemeDataTween] that interpolates between [begin] and
+  /// [end].
+  ///
+  /// Both [begin] and [end] may be `null`; a `null` endpoint defaults to
+  /// `const MzTableThemeData()` during [lerp].
   MzTableThemeDataTween({super.begin, super.end});
 
+  /// Returns the [MzTableThemeData] interpolated at [t].
+  ///
+  /// When [begin] or [end] is `null`, `const MzTableThemeData()` is substituted
+  /// for the missing endpoint.
   @override
   MzTableThemeData lerp(double t) => switch ((begin, end)) {
     (final a?, final b?) => a.lerp(b, t),
@@ -19,13 +40,38 @@ class MzTableThemeDataTween extends Tween<MzTableThemeData> {
 }
 
 /// Animated version of [MzTableTheme] that smoothly transitions [data]
-/// (colors, light/dark tokens, density heights, borders, and tree guides)
-/// over [duration] using [curve] whenever [data] changes.
+/// whenever it changes.
 ///
-/// Works identically in Material, Cupertino, and standalone non-Material
-/// `WidgetsApp` applications.
+/// Changes to [data] — including colors, light and dark [MzTableTokens],
+/// density heights, [MzTableBorder] sides, and tree guides — animate over
+/// [duration] using [curve]. Because this widget depends only on the widgets
+/// layer, it works identically in Material, Cupertino, and standalone
+/// [WidgetsApp] applications.
+///
+/// ```dart
+/// MzAnimatedTableTheme(
+///   data: isCompact
+///       ? MzTableThemeData.fromTokens(
+///           const MzTableTokens(density: MzTableDensity.compact),
+///         )
+///       : MzTableThemeData.fromTokens(MzTableTokens.fallback),
+///   duration: const Duration(milliseconds: 250),
+///   curve: Curves.easeOutCubic,
+///   child: table,
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableTheme], the non-animated inherited widget this wraps.
+///  * [MzTableThemeDataTween], which interpolates between theme values.
+///  * [MzTable], which reads the interpolated theme from the widget tree.
 class MzAnimatedTableTheme extends ImplicitlyAnimatedWidget {
-  /// Creates an animated table theme wrapper around [child].
+  /// Creates an [MzAnimatedTableTheme] that animates transitions to [data] for
+  /// [child].
+  ///
+  /// The [curve] defaults to [Curves.linear] and [duration] defaults to
+  /// 200 milliseconds.
   const MzAnimatedTableTheme({
     required this.data,
     required this.child,
@@ -35,10 +81,10 @@ class MzAnimatedTableTheme extends ImplicitlyAnimatedWidget {
     super.key,
   });
 
-  /// Target table theme data to animate toward.
+  /// The target table theme data to animate toward.
   final MzTableThemeData data;
 
-  /// The subtree rendered with the interpolated [MzTableTheme].
+  /// The widget subtree rendered with the interpolated [MzTableTheme].
   final Widget child;
 
   @override

@@ -1,4 +1,9 @@
+/// @docImport 'package:mz_table/src/columns/mz_column_menu.dart';
+/// @docImport 'package:mz_table/src/header/mz_header_cell.dart';
+/// @docImport 'package:mz_table/src/navigation/mz_cell_cursor.dart';
+/// @docImport 'package:mz_table/src/selection/mz_table_selection.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
 
 import 'dart:math' as math;
@@ -20,36 +25,65 @@ import 'package:mz_table/src/rows/raw_mz_table_row.dart'
 import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
-/// Builds the widget of [column]'s header cell, or null for the painted
-/// label.
+/// Signature for a builder that creates a custom widget for [column]'s header
+/// cell.
+///
+/// Returning `null` falls back to the table's default header label painting.
 typedef MzHeaderCellBuilder = Widget? Function(
   BuildContext context,
   MzColumn column,
 );
 
-/// Builds the widget of [group]'s cell in a band of column groups, or null
-/// for the group's `MzColumnGroup.headerBuilder`, then its painted label.
+/// Signature for a builder that creates a custom widget for [group]'s band
+/// header cell.
+///
+/// Returning `null` falls back to [MzColumnGroup.headerBuilder], and then to
+/// painting [MzColumnGroup.label].
 typedef MzHeaderGroupCellBuilder = Widget? Function(
   BuildContext context,
   MzColumnGroup group,
 );
 
-/// The table's heading row: the columns' labels, as `DataTable`'s heading
-/// row (material/data_table.dart) shows its `DataColumn.label`s.
+/// Configuration for the heading row and column group bands of an [MzTable] or
+/// [MzSliverTable].
 ///
-/// The labels are painted by the row (`MzColumn.label` in the header
-/// cell theme's text style, placed by `MzColumn.headerAlignment`), so a
-/// header of plain labels mounts no widget per column; [cellBuilder]
-/// gives a column a widget of its own instead.
+/// By default, header labels are painted directly by the header row using
+/// [MzColumn.label], [MzColumn.headerAlignment], and the header text style
+/// without mounting a widget per column. Supplying [cellBuilder] replaces
+/// individual column header cells with custom widgets, while [partsBuilder]
+/// rearranges or wraps the standard header parts ([MzHeaderCellParts]).
 ///
-/// Column groups (`MzColumnGroup`) stack bands above the row, laid out as
-/// the header cell theme's `MzTableHeaderCellThemeData.bandLayout` says
-/// (`MzBandLayout.levels` or `MzBandLayout.spanned`), each band
-/// `MzTableThemeData.bandHeight` high; a band cell paints its group's
-/// label, or shows [groupCellBuilder]'s widget.
+/// When the column tree contains [MzColumnGroup] nodes, group bands stack above
+/// the leaf header row according to [MzTableHeaderCellThemeData.bandLayout]
+/// ([MzBandLayout.levels] or [MzBandLayout.spanned]), each band sized by
+/// [MzTableThemeData.bandHeight].
+///
+/// ```dart
+/// MzTable(
+///   delegate: delegate,
+///   columns: columns,
+///   header: MzTableHeader(
+///     pinned: true,
+///     autoHeight: true,
+///     onFoldChanged: (change) {
+///       setState(() {
+///         columns = change.applyTo(columns);
+///       });
+///     },
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzSliverTable.header], where this configuration is supplied.
+///  * [MzHeaderCellParts], the composable parts passed to [partsBuilder].
+///  * [MzColumnGroup], which defines grouped header bands above leaf columns.
 @immutable
 class MzTableHeader with Diagnosticable {
-  /// A header row.
+  /// Creates an [MzTableHeader] configuration.
+  ///
+  /// The [height] argument must be `null` or a finite non-negative value.
   const MzTableHeader({
     this.pinned = true,
     this.height,
@@ -68,88 +102,109 @@ class MzTableHeader with Diagnosticable {
          'MzTableHeader.height must be null or a finite value >= 0',
        );
 
-  /// Whether the header stays at the top of the viewport as the rows
-  /// scroll under it.
+  /// Whether the header stays pinned at the top of the viewport while rows
+  /// scroll underneath.
+  ///
+  /// Defaults to `true`.
   final bool pinned;
 
-  /// The header row's height; null for the theme's
-  /// (`MzTableThemeData.headerHeight`).
+  /// Explicit height of the leaf header row in logical pixels.
+  ///
+  /// When `null`, falls back to [MzTableThemeData.headerHeight]. Must be finite
+  /// and non-negative when provided.
   final double? height;
 
-  /// Whether the header row grows to fit its tallest label (for
-  /// `MzColumn.headerMaxLines` above one), never shorter than [height] or
-  /// the theme's header height. With `MzBandLayout.spanned` the bands fit
-  /// their tallest group cell too, never shorter than the theme's band
-  /// height, and a cell spanning several rows never sizes them. Off by
-  /// default: the rows keep their heights.
+  /// Whether the header row grows vertically to accommodate multi-line labels.
+  ///
+  /// Useful when columns configure [MzColumn.headerMaxLines] greater than `1`.
+  /// The resulting height is never shorter than [height] or
+  /// [MzTableThemeData.headerHeight]. With [MzBandLayout.spanned], group bands
+  /// also grow to fit their tallest non-spanning group cell while respecting
+  /// [MzTableThemeData.bandHeight]. Defaults to `false`.
   final bool autoHeight;
 
-  /// The widget of a column's header cell; null (or a null result) paints
-  /// the column's label.
+  /// Builder for a custom widget inside a leaf column's header cell.
+  ///
+  /// Returning `null` (or leaving this `null`) paints the column's label
+  /// directly. Only whether this callback is non-null participates in
+  /// [operator ==].
   final MzHeaderCellBuilder? cellBuilder;
 
-  /// Arranges the parts of a column's header cell (its label, sort
-  /// indicator, filter marker and menu button, `MzHeaderCellParts`) in a
-  /// widget, or returns null for the default cell
-  /// (`MzHeaderCellParts.arrange`). Asked for every header cell [cellBuilder]
-  /// leaves to the table, so with it each header cell is a widget; a tap
-  /// on the cell still sorts.
+  /// Builder that arranges a header cell's standard parts
+  /// ([MzHeaderCellParts]) into a custom widget.
+  ///
+  /// Called for every header cell not replaced by [cellBuilder]; returning
+  /// `null` falls back to [MzHeaderCellParts.arrange]. Because each header cell
+  /// mounts a widget when this builder is supplied, header interactions such as
+  /// tapping to sort remain handled by the surrounding table cell. Only whether
+  /// this callback is non-null participates in [operator ==].
   final MzHeaderPartsBuilder? partsBuilder;
 
-  /// The widget of a column group's band cell; null (or a null result)
-  /// takes the group's `MzColumnGroup.headerBuilder`, then paints its
-  /// label.
+  /// Builder for a custom widget inside a column group's band header cell.
+  ///
+  /// Returning `null` (or leaving this `null`) falls back to
+  /// [MzColumnGroup.headerBuilder] and then to painting [MzColumnGroup.label].
+  /// Only whether this callback is non-null participates in [operator ==].
   final MzHeaderGroupCellBuilder? groupCellBuilder;
 
-  /// The words the header cells say to screen readers (their sort state,
-  /// the hint of their tap), over the localizations'
-  /// (`MzTableLocalizations.semanticsLabels`): set some, keep the rest.
+  /// Overrides for the semantic strings announced by header cells (such as sort
+  /// state and tap hints).
+  ///
+  /// Any field left `null` inherits from
+  /// [MzTableLocalizations.semanticsLabels].
   final MzTableSemanticsLabels? semanticsLabels;
 
-  /// Called when the user opens or closes a collapsible column group
-  /// (`MzColumnGroup.collapsible`) from its band's toggle: a tap, Enter or
-  /// Space, a screen reader's tap. As `ExpansionTile.onExpansionChanged`
-  /// reports a tile's, it reports what the user asked for; the fold is the
-  /// app's (`MzColumnGroup.expanded`, [MzColumnFoldChange.applyTo]), and a
-  /// fold the app sets is not reported. No toggle shows without it.
+  /// Callback called when the user toggles a collapsible [MzColumnGroup].
   ///
-  /// Only whether it is set counts in [operator ==].
+  /// Triggered by tapping the band's fold toggle, pressing Enter or Space on
+  /// it, or activating it through a screen reader. Reports user-initiated
+  /// requests only; programmatic updates to [MzColumnGroup.expanded] are not
+  /// reported back. When `null`, collapsible groups show no toggle button.
+  /// Only whether this callback is non-null participates in [operator ==].
   final ValueChanged<MzColumnFoldChange>? onFoldChanged;
 
-  /// A header cell was tapped; the [MzColumnIntent] it returns says what
-  /// the tap does next: [MzColumnIntent.sort] sorts the column (with the
-  /// table's sorting), [MzColumnIntent.select] selects it (with a
-  /// selection that selects columns, `MzTableSelection.columns`),
-  /// [MzColumnIntent.handled] nothing more. Null (or a null result) keeps
-  /// the default: a column the table sorts sorts, else a selection that
-  /// selects columns selects it. As `DataColumn.onSort` it hears the tap
-  /// on the header row's own recognizer.
+  /// Callback called when a leaf header cell is tapped.
   ///
-  /// The callbacks are read when the user acts, so only whether each is
-  /// set counts in [operator ==].
+  /// The returned [MzColumnIntent] determines subsequent handling:
+  /// [MzColumnIntent.sort] triggers sorting, [MzColumnIntent.select] selects
+  /// the column when [MzTableSelection.columns] is enabled, and
+  /// [MzColumnIntent.handled] suppresses default behavior. Returning `null` (or
+  /// leaving this `null`) applies the default behavior: sort if sortable,
+  /// otherwise select if column selection is enabled. Only whether this
+  /// callback is non-null participates in [operator ==].
   final MzColumnIntent? Function(MzColumn column)? onColumnTap;
 
-  /// A header cell was double-tapped. Setting it delays a single tap (its
-  /// sort) until the double tap timeout, as a `GestureDetector` with
-  /// `onDoubleTap` delays its `onTap`.
+  /// Callback called when a leaf header cell is double-tapped.
+  ///
+  /// Providing this callback delays single-tap recognition (such as sorting)
+  /// until the double-tap disambiguation timeout elapses. Only whether this
+  /// callback is non-null participates in [operator ==].
   final ValueChanged<MzColumn>? onColumnDoubleTap;
 
-  /// A header cell was long-pressed (a finger or a stylus); without it a
-  /// hold opens the column menu (with `columnMenu:`).
+  /// Callback called when a leaf header cell is long-pressed by touch or
+  /// stylus.
+  ///
+  /// When `null` and [MzSliverTable.columnMenu] is configured, a long press
+  /// opens the column menu instead. Only whether this callback is non-null
+  /// participates in [operator ==].
   final ValueChanged<MzColumn>? onColumnLongPress;
 
-  /// A header cell got a secondary tap at a global position; without it a
-  /// right click opens the column menu (with `columnMenu:`).
+  /// Callback called when a leaf header cell receives a secondary tap (right
+  /// click) at `globalPosition`.
+  ///
+  /// When `null` and [MzSliverTable.columnMenu] is configured, a secondary tap
+  /// opens the column menu instead. Only whether this callback is non-null
+  /// participates in [operator ==].
   final void Function(MzColumn column, Offset globalPosition)?
   onColumnSecondaryTap;
 
-  /// The painted labels of the header cells: each column's
-  /// `MzColumn.label`.
+  /// Shared cell-text provider returning [MzColumn.label] for painted header
+  /// cells.
   @internal
   static const MzTableRowCellText labels = _MzHeaderLabels();
 
-  /// The band cell builder the table's bands take: [groupCellBuilder],
-  /// with a collapsible group's toggle when [onFoldChanged] is set.
+  /// Effective band cell builder combining [groupCellBuilder] with collapsible
+  /// group toggles when [onFoldChanged] is non-null.
   @internal
   MzTableGroupCellBuilder? get bandCellBuilder => onFoldChanged != null
       ? _foldCell
@@ -157,9 +212,8 @@ class MzTableHeader with Diagnosticable {
       ? null
       : (context, group, _) => groupCellBuilder!(context, group);
 
-  /// [group]'s band cell, ending at column [end], with its open / close
-  /// toggle at its end when it is collapsible; else the app's cell, or
-  /// null for the painted label.
+  // Builds group's band cell (ending at column end) with its fold toggle when
+  // group.collapsible is true, or falls back to custom/painted label content.
   Widget? _foldCell(BuildContext context, MzColumnGroup group, Object end) {
     final own =
         groupCellBuilder?.call(context, group) ??
@@ -264,23 +318,31 @@ class MzTableHeader with Diagnosticable {
   }
 }
 
-/// The user opened or closed a collapsible column group
-/// ([MzTableHeader.onFoldChanged]), as `ExpansionTile.onExpansionChanged`
-/// reports a tile's.
+/// Request reported to [MzTableHeader.onFoldChanged] when the user expands or
+/// collapses a collapsible [MzColumnGroup].
+///
+/// See also:
+///
+///  * [MzColumnGroup.collapsible], which enables group folding.
+///  * [MzColumnGroup.expanded], which stores the group's current fold state.
 @immutable
 class MzColumnFoldChange {
-  /// Group [groupId] is now [expanded], or closed.
+  /// Creates an [MzColumnFoldChange] setting group [groupId] to [expanded].
   const MzColumnFoldChange(this.groupId, {required this.expanded});
 
-  /// The id of the [MzColumnGroup].
+  /// The identifier of the target [MzColumnGroup].
   final Object groupId;
 
-  /// Whether the group is open now.
+  /// Whether the group is requested to be expanded (`true`) or collapsed
+  /// (`false`).
   final bool expanded;
 
-  /// [columns] with group [groupId]'s [MzColumnGroup.expanded] set to
-  /// [expanded]: a pure function. Nodes it does not change stay the same
-  /// objects.
+  /// Returns a column tree with the matching [MzColumnGroup]'s
+  /// [MzColumnGroup.expanded] state set to [expanded].
+  ///
+  /// This is a pure transformation: unaffected nodes keep their object
+  /// identity, and if no group matches or its state already equals [expanded],
+  /// [columns] itself is returned unchanged.
   List<MzColumnNode> applyTo(List<MzColumnNode> columns) {
     var changed = false;
     final out = [
@@ -319,12 +381,9 @@ class MzColumnFoldChange {
   String toString() => 'MzColumnFoldChange($groupId, $expanded)';
 }
 
-/// A collapsible group's open / close toggle in its band: a button for
-/// screen readers (its state in the expanded flag, said once) and a stop
-/// of the keyboard, which Enter and Space fold, as a button's do. The
-/// table's cursor reaches it from the header row (Up,
-/// `MzCellPosition.header(level:)`): it then shows the focus ring and has
-/// the screen reader's focus.
+// Collapsible group fold toggle rendered in the band header cell. Supports
+// pointer taps, keyboard activation (Enter/Space), semantics expanded state,
+// and table cursor focus via MzCellPosition.header(level:).
 class _MzFoldToggle extends StatelessWidget {
   const _MzFoldToggle({
     required this.group,

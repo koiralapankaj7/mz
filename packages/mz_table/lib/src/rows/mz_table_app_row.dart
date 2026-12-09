@@ -1,3 +1,9 @@
+/// @docImport 'package:mz_table/src/cells/mz_cell_geometry.dart';
+/// @docImport 'package:mz_table/src/grouping/mz_table_grouping.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -15,54 +21,50 @@ import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 
-/// One row of a table's columns outside any table: an app's own row over
-/// the tables, between them or in a list of its own.
+/// A single column-aligned row rendered against an [MzColumnPlan], either
+/// standalone outside a table or as a custom or group row inside one.
 ///
-/// The row shows [plan] (the app's columns and pins, a value it makes
-/// from its own columns, as a table does) at the row's width, in the
-/// table theme around it, and scrolls sideways with the
-/// [MzTableHorizontalScroll] above it, pinned columns staying put. With
-/// no [MzTableHorizontalScroll] above, the row shows the start of its
-/// columns.
+/// The row lays out [plan] at its available width using the ambient
+/// [MzTableTheme] and synchronizes horizontal scrolling with an enclosing
+/// [MzTableHorizontalScroll] while keeping pinned columns stationary. Without
+/// an enclosing [MzTableHorizontalScroll], the row displays from offset `0.0`.
 ///
-/// - [MzTableRow.new] shows the data row at [index], as a table's row
-///   does: its painted cells read the columns by index
-///   (`MzColumn.text`) and `MzColumn.cellBuilder` builds its widget cells.
-/// - [MzTableRow.header] shows the columns' labels, as a table's header.
-/// - [MzTableRow.cells] shows the app's cells per column, as a table's
-///   footer: a ruler, a summary, a toolbar per column. Each cell is
-///   [cellText]'s painted text (no widget), styled by [cellFormat], else
-///   [cellBuilder]'s widget; [columnSpan] merges a cell over the columns
-///   after it; [semanticsLabel] and [cellSemantics] say what a screen
-///   reader hears of the row and of its cells; [autoHeight] grows the
-///   row to its content.
+/// Three constructors correspond to distinct row roles:
 ///
-/// The row takes no input of its own: wrap it in the gesture detectors it
-/// needs. A table's row features (selection, the cursor, editing, the
-/// drag preview of a column move or resize) are the table's alone and do
-/// not reach the row (§2.19 of the design, R23).
+///  * [MzTableRow.new] renders a data row at [index] using each column's
+///    [MzColumn.text] and [MzColumn.cellBuilder].
+///  * [MzTableRow.header] renders the column labels as a standalone header
+///    row.
+///  * [MzTableRow.cells] renders custom per-column content from [cellText] and
+///    [cellBuilder], with optional [cellFormat], [columnSpan],
+///    [semanticsLabel], [cellSemantics], and [autoHeight].
 ///
-/// Inside a table, a special row or a group row
-/// (`MzTableDelegate.buildSpecialRow`, `MzTableGrouping.groupRowBuilder`)
-/// reads the table's own plan with [MzSliverTable.planOf]; an
-/// [MzTableRow.cells] of that plan is then one of the table's rows: it
-/// lays out as a data row does (the table's text cache, its pinned
-/// regions and sideways scroll, the data rows' height and text), draws
-/// no row lines of the border (its [decoration] does), and has one state
-/// of its own: the theme's hovered layer while the mouse is over it.
+/// When an [MzTableRow.cells] widget is built inside a table (such as from
+/// [MzTableDelegate.buildSpecialRow] or [MzTableGrouping.groupRowBuilder])
+/// with the same [MzColumnPlan] obtained from [MzSliverTable.planOf], it
+/// reuses the table's scope, text cache, pinned regions, and horizontal
+/// scroll offsets directly. Standalone rows attach no built-in table gesture
+/// handlers, selection, cursor, or editing support.
 ///
 /// ```dart
-/// groupRowBuilder: (context, index, group) => MzTableRow.cells(
+/// MzTableRow.cells(
 ///   plan: MzSliverTable.planOf(context),
 ///   columnSpan: (column) => column.id == 'name' ? 2 : 1,
-///   cellText: (column) => column.id == 'name'
-///       ? '${group.value} (${group.count})'
-///       : null,
-///   cellBuilder: (context, column) => const AddLineButton(),
-/// ),
+///   cellText: (column) => column.id == 'name' ? 'Subtotal' : null,
+///   cellBuilder: (context, column) => const SizedBox.shrink(),
+/// );
 /// ```
+///
+/// See also:
+///
+///  * [MzColumnPlan], which defines the columns and pins laid out by this row.
+///  * [MzTableHorizontalScroll], which links horizontal scrolling across
+///    standalone rows and tables.
+///  * [MzSliverTable.planOf], which retrieves the active [MzColumnPlan] inside
+///    a table's custom or group row builder.
 class MzTableRow extends StatefulWidget {
-  /// The data row at [index] of [plan]'s columns.
+  /// Creates an [MzTableRow] displaying the data row at [index] across the
+  /// columns in [plan].
   const MzTableRow({
     required this.plan,
     super.key,
@@ -79,7 +81,8 @@ class MzTableRow extends StatefulWidget {
        cellSemantics = null,
        autoHeight = false;
 
-  /// The labels of [plan]'s columns, as a table's header row.
+  /// Creates an [MzTableRow] displaying the column labels of [plan] as a
+  /// header row.
   const MzTableRow.header({
     required this.plan,
     super.key,
@@ -96,9 +99,10 @@ class MzTableRow extends StatefulWidget {
        cellSemantics = null,
        autoHeight = false;
 
-  /// The app's cell for each of [plan]'s columns ([cellBuilder]'s widget,
-  /// else [cellText]'s painted text), as a table's footer row; among a
-  /// table's rows, as one of them.
+  /// Creates an [MzTableRow] rendering custom per-column cells across [plan].
+  ///
+  /// For each column, painted text from [cellText] takes precedence when
+  /// non-null; otherwise [cellBuilder] builds a widget cell.
   const MzTableRow.cells({
     required this.plan,
     super.key,
@@ -115,64 +119,78 @@ class MzTableRow extends StatefulWidget {
        index = 0,
        rowKey = null;
 
-  /// The columns and pins the row shows.
+  /// The column layout plan defining which columns and pinned regions this row
+  /// renders.
   final MzColumnPlan plan;
 
-  /// The row index the columns read the data row's cells at.
+  /// The data row index passed to column callbacks when constructed with
+  /// [MzTableRow.new].
+  ///
+  /// Defaults to `0`. Unused for [MzTableRow.header] and [MzTableRow.cells].
   final int index;
 
-  /// The data row's identity, which its widget cells see
-  /// (`MzTableVicinity.rowKey`).
+  /// The optional row identity exposed as [MzTableVicinity.rowKey] to widget
+  /// cells in [MzTableRow.new].
   final Object? rowKey;
 
-  /// The row's height; null for the theme's (the data, header or footer
-  /// height of `MzTableThemeData`).
+  /// The explicit height of the row in logical pixels.
+  ///
+  /// When `null`, falls back to the corresponding data, header, or footer row
+  /// height from [MzTableThemeData].
   final double? height;
 
-  /// Whether an [MzTableRow.cells] row grows to its content: its tallest
-  /// cell, in every column wherever it shows (a widget cell's height,
-  /// painted text wrapped to its column's `MzColumn.maxLines`), never
-  /// shorter than [height] or the theme's, as `MzTableHeader.autoHeight`
-  /// grows the header to its tallest label. In a table, the table's list
-  /// measures the row, unless the table gives it a fixed height
-  /// (`MzSliverTable.itemExtent`; an `itemExtentBuilder` that answers
-  /// null for it leaves it to its content). False: the row is [height]
-  /// tall.
+  /// Whether an [MzTableRow.cells] row expands vertically to fit its tallest
+  /// cell.
+  ///
+  /// Defaults to `false`, fixing the row to [height] (or the theme default).
+  /// When `true`, the row grows to the tallest widget or wrapped painted text
+  /// cell (bounded by [MzColumn.maxLines]), never shrinking below [height] or
+  /// the theme default. Inside a table, fixed [MzSliverTable.itemExtent]
+  /// overrides this unless [MzSliverTable.itemExtentBuilder] returns `null`
+  /// for the row.
   final bool autoHeight;
 
-  /// The widget of a column's cell that [cellText] does not paint, for
-  /// [MzTableRow.cells]; null for an empty cell.
+  /// Builder that creates a widget cell for columns where [cellText] returns
+  /// `null` in [MzTableRow.cells].
+  ///
+  /// When `null`, columns without painted text render empty.
   final MzFooterCellBuilder? cellBuilder;
 
-  /// The painted text of a column's cell, for [MzTableRow.cells], read as
-  /// the row lays out (as `MzColumn.text`); null builds [cellBuilder]'s
-  /// widget there instead (an empty string paints an empty cell).
+  /// Callback that returns painted text for a column in [MzTableRow.cells].
+  ///
+  /// Returning `null` falls back to [cellBuilder] for that column; returning
+  /// an empty string paints an empty cell without building a widget.
   final String? Function(MzColumn column)? cellText;
 
-  /// What a screen reader says of the row, for [MzTableRow.cells]; null
-  /// for its cells' words alone.
+  /// The optional semantics label announced for an [MzTableRow.cells] row.
+  ///
+  /// When `null`, screen readers read the row's cell semantics alone.
   final String? semanticsLabel;
 
-  /// What a screen reader hears of a column's cell state (enabled,
-  /// selected, focused, its actions), for [MzTableRow.cells]; asked only
-  /// while semantics are on. Null for none.
+  /// Callback that returns per-cell semantics metadata (enabled, selected,
+  /// focused, or actions) for [MzTableRow.cells].
+  ///
+  /// Queried only when semantics are enabled. When `null`, cells carry no
+  /// extra semantics state.
   final MzCellSemantics? Function(MzColumn column)? cellSemantics;
 
-  /// A column's own cell style in the row, over the column's
-  /// `MzColumn.cellStyle` (as `MzColumn.cellFormat` is for a data row):
-  /// its text style, alignment, padding and fill.
+  /// Callback that returns a per-column [MzCellStyle] override merged over
+  /// [MzColumn.cellStyle] for [MzTableRow.cells].
   final MzCellStyle? Function(MzColumn column)? cellFormat;
 
-  /// How many shown columns a column's cell spans, counting itself (1 for
-  /// a plain cell), for [MzTableRow.cells]; the columns it covers show
-  /// nothing of their own. A span ends where the columns' region (their
-  /// `MzColumn.pin`) changes, as `MzMergedCells.columnSpan`'s does.
+  /// Callback that returns how many consecutive visible columns a cell spans
+  /// in [MzTableRow.cells], including itself.
+  ///
+  /// Returning `1` (or `null` callback) produces an unmerged cell. Spans stop
+  /// at pinned region boundaries ([MzColumn.pin]), matching
+  /// [MzMergedCells.columnSpan].
   final int Function(MzColumn column)? columnSpan;
 
-  /// A header or cells row's own decoration, over the theme's.
+  /// The row decoration painted for [MzTableRow.header] and [MzTableRow.cells]
+  /// rows, overriding the theme's default decoration.
   final MzRowDecoration? decoration;
 
-  /// What the row shows.
+  /// The internal row role represented by this widget.
   @internal
   final MzTableRowRole role;
 
@@ -207,10 +225,8 @@ class MzTableRow extends StatefulWidget {
   }
 }
 
-/// The row's own text cache and its theme at the text scale, kept while
-/// their inputs are the same values, as a table's State keeps them (§1 of
-/// the design, R12). A row of the table around it has neither: it lays
-/// out in the table's.
+// Holds a standalone row's own text cache and scaled theme cache; rows inside
+// a table reuse the enclosing MzTableScope instead.
 class _MzTableRowState extends State<MzTableRow> {
   MzTextCache? _textCache;
   ViewportOffset? _still;
@@ -233,8 +249,7 @@ class _MzTableRowState extends State<MzTableRow> {
     super.dispose();
   }
 
-  /// The row's sideways offsets: the ancestor's for the body; the plain
-  /// pins do not scroll, and a scroll area shows its start.
+  // Cached horizontal offset record for standalone rows.
   MzTableHorizontalOffsets? _horizontal;
 
   MzTableHorizontalOffsets _offsetsFor(ViewportOffset body) {
@@ -306,8 +321,8 @@ class _MzTableRowState extends State<MzTableRow> {
   }
 }
 
-/// The painted cells of an [MzTableRow.cells]: the app's callbacks,
-/// compared by `==` (a builder's same callbacks lay no text out again).
+// Wraps MzTableRow.cells callbacks with value equality to avoid redundant text
+// layout passes.
 @immutable
 final class _MzAppRowCells extends MzTableRowCellText {
   const _MzAppRowCells(this.text, this.format, this.span, this.semantics);
@@ -343,12 +358,13 @@ final class _MzAppRowCells extends MzTableRowCellText {
   int get hashCode => _fields.hashCode;
 }
 
-/// Carries a group decoration's [inset] and [radius] to an [MzTableRow.cells]
-/// custom row so its columns stay aligned with the table while its own paint
-/// stays inside the group's card or gutter.
+/// An [InheritedWidget] that supplies group decoration [inset] and [radius] to
+/// descendant [MzTableRow.cells] rows so their painted decoration stays inside
+/// the group's card or gutter while columns stay aligned with the table.
 @internal
 final class MzRowDecorationInset extends InheritedWidget {
-  /// Passes [inset] and [radius] to [child].
+  /// Creates an [MzRowDecorationInset] providing [inset] and [radius] to
+  /// [child].
   const MzRowDecorationInset({
     required super.child,
     super.key,
@@ -356,13 +372,14 @@ final class MzRowDecorationInset extends InheritedWidget {
     this.radius,
   });
 
-  /// Horizontal inset for the row's own decoration paint.
+  /// The horizontal inset applied to the row's own decoration paint.
   final EdgeInsets? inset;
 
-  /// Clip radius for the row's own decoration paint.
+  /// The clip radius applied to the row's own decoration paint.
   final BorderRadius? radius;
 
-  /// Nearest [MzRowDecorationInset], registering a dependency on it.
+  /// Returns the nearest enclosing [MzRowDecorationInset], registering a
+  /// dependency on [context], or `null` if none is present.
   static MzRowDecorationInset? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<MzRowDecorationInset>();
 

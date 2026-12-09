@@ -180,4 +180,4 @@ This package is part of the [mz_utils](https://pub.dev/packages/mz_utils) ecosys
 
 ## License
 
-MIT License - see the [LICENSE](../../LICENSE) file for details.
+MIT License - see the [LICENSE](https://github.com/koiralapankaj7/mz/blob/main/LICENSE) file for details.

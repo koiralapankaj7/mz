@@ -291,13 +291,17 @@ const _knownOver = <String, (String, int)>{};
 const _libCap = 45256;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
-/// comments included) and not part of an import or export directive.
+/// comments included) and not part of an import, export, or library directive.
 int codeLinesOf(File file) {
   var lines = 0;
   var directive = false;
   for (final line in file.readAsLinesSync()) {
     final text = line.trim();
-    if (directive || text.startsWith('import ') || text.startsWith('export ')) {
+    if (directive ||
+        text.startsWith('import ') ||
+        text.startsWith('export ') ||
+        text == 'library;' ||
+        text.startsWith('library ')) {
       directive = !text.endsWith(';');
     } else if (text.isNotEmpty && !text.startsWith('//')) {
       lines++;
@@ -330,6 +334,8 @@ void main() {
     final file = File('${Directory.systemTemp.createTempSync().path}/a.dart')
       ..writeAsStringSync('''
 /// A doc.
+library;
+
 import 'a.dart'
     show A, B;
 export 'b.dart';

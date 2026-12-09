@@ -1,3 +1,5 @@
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
 
@@ -14,50 +16,66 @@ import 'package:mz_table/src/theme/mz_table_border.dart';
 // Group decoration: a rail, an inset card or a tint around a group's rows
 // ============================================================================
 //
-// [MzTableGrouping.decoration] resolves one [MzGroupDecoration] per group.
+// MzTableGrouping.decoration resolves one MzGroupDecoration per group.
 // The decoration is painted by the table's sliver behind the group's rows (one
 // cached painter per visible group, no widget per group or row), so the
 // painted row path stays as fast as without it. Rows inside a decorated
-// group can inset their own paint ([MzGroupDecoration.rowInset]) to sit
+// group can inset their own paint (MzGroupDecoration.rowInset) to sit
 // inside a narrower card.
 
-/// Decides how each group of an [MzTable] is decorated
-/// (`MzTableGrouping.decoration`); null leaves the group plain.
+/// Signature for callbacks passed to [MzTableGrouping.decoration] that resolve
+/// an [MzGroupDecoration] for [group].
+///
+/// Returning `null` leaves [group] undecorated.
 typedef MzGroupDecorationBuilder = MzGroupDecoration? Function(
   MzTableGroup group,
 );
 
-/// Decides the empty space around each group of an [MzTable]
-/// (`MzTableGrouping.spacing`); null adds none.
+/// Signature for callbacks passed to [MzTableGrouping.spacing] that resolve
+/// spacing around [group].
+///
+/// Returning `null` adds no extra spacing around [group].
 typedef MzGroupSpacingBuilder = MzSectionSpacing? Function(MzTableGroup group);
 
-/// How one group of an [MzTable] is decorated: a [decoration] painted
-/// behind the group (its group row and every row in it, nested groups
-/// included), and a [rowInset] for the rows' own paint.
+/// Visual decoration painted around a group's rows in an [MzTable] or
+/// [MzSliverTable].
 ///
-/// The decorated area spans the group along the rows, from its group row
-/// (or the row below, without [includeGroupRow]) through its last row, and
-/// the table's visible width across, shrunk by [margin] (which does not
-/// move rows; `MzTableGrouping.spacing` does). It is fixed to the
-/// table's viewport: it does not scroll horizontally with the columns, and
-/// pinned columns lie over it. Nested groups paint over their parents.
+/// Combines a section [decoration] painted behind the group (spanning from its
+/// group header row, or the row below when [includeGroupRow] is `false`,
+/// through its last row, including nested groups) with optional [rowInset] and
+/// [rowRadius] geometry applied to the rows' own painted layers.
 ///
-/// Rows keep their layout. With [rowInset] the rows' fills, borders, row
-/// lines and selection, hover and focus layers stay inside the card, so a
-/// rail or the card's edge shows beside them; cell content does not move,
-/// so give the leading column room (padding, or a narrow leading column)
-/// when the inset is wide.
+/// Horizontally, the decorated area spans the table's visible viewport width
+/// shrunk by [margin] (which does not shift rows; layout gaps are configured
+/// through [MzTableGrouping.spacing]). The decoration stays fixed to the
+/// viewport rather than scrolling horizontally with columns, and pinned columns
+/// paint above it. Nested groups paint over their enclosing parent groups.
+///
+/// Rows retain their column layout. With [rowInset], row fills, borders,
+/// dividers, and selection, hover, and focus overlays stay inside the inset
+/// bounds so a rail, gutter, or card edge remains visible alongside them; cell
+/// content itself does not shift, so leading column padding or a dedicated
+/// leading column can be used to clear wide insets.
 ///
 /// ```dart
-/// grouping: MzTableGrouping(
+/// MzTableGrouping(
 ///   decoration: (group) => group.depth == 0
-///       ? MzGroupDecoration.card(color: Colors.blueGrey.shade50)
-///       : MzGroupDecoration.rail(color: Colors.blue, indent: 12),
-/// ),
+///       ? MzGroupDecoration.card(color: const Color(0xFFF5F7FA))
+///       : MzGroupDecoration.rail(
+///           color: const Color(0xFF1976D2),
+///           indent: 12.0,
+///         ),
+/// )
 /// ```
+///
+/// See also:
+///
+///  * [MzTableGrouping.decoration], where this decoration is returned per
+///    group.
+///  * [MzSectionDecoration], the underlying sliver section decoration.
 @immutable
 class MzGroupDecoration with Diagnosticable {
-  /// Creates a group decoration.
+  /// Creates an [MzGroupDecoration].
   const MzGroupDecoration({
     this.decoration,
     this.margin = EdgeInsets.zero,
@@ -71,10 +89,14 @@ class MzGroupDecoration with Diagnosticable {
     this.clipBehavior,
   });
 
-  /// A rail: a [width] line of [color] down the group's start edge, [indent]
-  /// from the table's start (indent nested groups by their depth), from
-  /// the group row (or the row below, without [includeGroupRow]) to the
-  /// group's last row. [rowInset] keeps the rows' own paint off the rail.
+  /// Creates an [MzGroupDecoration] painting a vertical accent rail along the
+  /// group's start edge.
+  ///
+  /// Draws a directional start border of [color] and thickness [width]
+  /// (defaulting to `3.0`) offset by [indent] (defaulting to `0.0`) from the
+  /// table's start edge. Stepping [indent] by [MzTableGroup.depth] nests rails
+  /// cleanly. Supplying [rowInset] keeps row fills and highlights clear of the
+  /// rail.
   factory MzGroupDecoration.rail({
     required Color color,
     double width = 3,
@@ -98,13 +120,16 @@ class MzGroupDecoration with Diagnosticable {
     borderOnTop: borderOnTop,
   );
 
-  /// An inset card: the group's rows sit in a rounded card [margin] inside
-  /// the table, under the group row (or around it too, with
-  /// [includeGroupRow]). The rows' own paint stays inside the card unless
-  /// [insetRows] is false, and with [clipRows] (default) the first and
-  /// last rows' fills and lines follow the card's rounded corners. False
-  /// [lineUnderGroupRow] leaves the card's top edge as the only line under
-  /// the group row.
+  /// Creates an [MzGroupDecoration] framing a group's rows inside a rounded
+  /// card.
+  ///
+  /// Defaults to [includeGroupRow] as `false`, [borderRadius] of `8.0`,
+  /// horizontal [margin] of `8.0`, [insetRows] as `true`, and [clipRows] as
+  /// `true`. When [insetRows] is `true`, [rowInset] matches [margin] and
+  /// [rowRadius] matches [borderRadius] (provided [clipRows] is also `true`).
+  /// When [clipRows] is `false`, [clipBehavior] is set to [Clip.none]. Setting
+  /// [lineUnderGroupRow] to `false` lets the card's top border act as the sole
+  /// divider beneath the group header row.
   factory MzGroupDecoration.card({
     Color? color,
     BorderSide? side,
@@ -138,19 +163,16 @@ class MzGroupDecoration with Diagnosticable {
     clipBehavior: clipRows ? null : Clip.none,
   );
 
-  /// A gutter: a [width] band of [color] down the group's start edge,
-  /// [indent] from the table's start, from the group row (or the row
-  /// below, without [includeGroupRow]) to the group's last row, with an
-  /// optional [side] line along its inner edge. The group row's expand
-  /// marker sits in it when the gutter is at least as wide as the label's
-  /// start padding plus the marker (the default 40 fits a depth-0 marker).
-  /// Rows' own paint (fills, lines, selection) starts after the gutter
-  /// unless [insetRows] is false; cell content does not move, so give the
-  /// first column room (a leading column of [width], or start padding).
+  /// Creates an [MzGroupDecoration] painting a solid start-edge gutter band of
+  /// [color] and [width] (defaulting to `40.0`), offset by [indent] (defaulting
+  /// to `0.0`), with an optional inner-edge [side] border (defaulting to
+  /// [BorderSide.none]).
   ///
-  /// A tablet layout's grey gutter with the chevron in it is
-  /// `MzGroupDecoration.gutter(color: Colors.grey.shade200)`; nested
-  /// groups can step their [indent] by depth.
+  /// When [width] is at least as wide as a group header's start padding plus
+  /// its expand toggle (the default `40.0` fits a depth-0 toggle), the toggle
+  /// sits visually inside the gutter. When [insetRows] is `true` (the default),
+  /// [rowInset] starts at `indent + width` so row fills and highlights begin
+  /// after the gutter; cell content does not move automatically.
   factory MzGroupDecoration.gutter({
     required Color color,
     double width = 40,
@@ -171,70 +193,86 @@ class MzGroupDecoration with Diagnosticable {
     followsPin: followsPin,
   );
 
-  /// What to paint behind the group, typically a [BoxDecoration] (colour,
-  /// rounded corners, border or a single directional side, gradient,
-  /// shadows); nothing when null (a decoration with only a [rowInset]).
+  /// The [Decoration] painted behind the group, typically a [BoxDecoration].
+  ///
+  /// When `null`, no section background or border is painted, allowing a
+  /// decoration to configure [rowInset] alone.
   final Decoration? decoration;
 
-  /// Insets of the decorated area from the group's rows and the table's
-  /// visible width. Directional insets follow the table's text direction.
-  /// Negative values extend it.
+  /// Insets shrinking the decorated region from the group's vertical bounds and
+  /// the table's visible horizontal bounds.
+  ///
+  /// Defaults to [EdgeInsets.zero]. Directional insets resolve against the
+  /// table's [TextDirection]; negative values expand the decorated region.
   final EdgeInsetsGeometry margin;
 
-  /// Whether the decoration starts at the group row (default) or at the
-  /// row below it, for a group row that heads a card of rows.
+  /// Whether the decorated region begins at the group header row rather than
+  /// the first row beneath it.
+  ///
+  /// Defaults to `true` (or `false` for [MzGroupDecoration.card]).
   final bool includeGroupRow;
 
-  /// Insets the own paint of every row in the group (row decoration, row
-  /// line, selection, hover and focus layers) from the table's edges; only
-  /// its start and end (left and right) apply. Rows of a nested group take
-  /// that group's inset when it sets one, else this one; the group row
-  /// takes this inset with [includeGroupRow], else its parent group's.
-  /// Detail panels and custom rows (`MzTableRowKind.custom`) are padded
-  /// by it. Null leaves rows edge to edge (or at the parent's inset).
+  /// Horizontal inset applied to each member row's own painted layers (row
+  /// decoration, divider line, selection, hover, and focus highlights).
+  ///
+  /// Only horizontal (`start`/`end` or `left`/`right`) components apply. Nested
+  /// groups override their parent's inset when non-null and inherit it
+  /// otherwise; the group header row receives this inset when [includeGroupRow]
+  /// is `true` and its parent's inset otherwise. Detail panels and
+  /// [MzTableRowKind.custom] rows are padded by this inset. When `null`, rows
+  /// extend edge to edge (or inherit the parent group's inset).
   final EdgeInsetsGeometry? rowInset;
 
-  /// Whether the decoration follows the group's rows while a row drag
-  /// displaces them (default), so a card or rail never cuts through rows
-  /// that moved aside for the drop gap. Following repaints the table's
-  /// row sliver once per animation frame, and only during a drag; false
-  /// keeps the decoration at the rows' resting positions mid-drag (the
-  /// cheapest drag). Outside drags both paint the same.
+  /// Whether the decorated region tracks displaced rows during a row drag
+  /// reorder so cards and rails do not intersect moved rows.
+  ///
+  /// Defaults to `true`, which repaints the row sliver on each drag animation
+  /// frame. Setting this to `false` keeps the decoration at resting row
+  /// positions mid-drag for minimal drag repaint work.
   final bool followsDrag;
 
-  /// Whether the decoration's leading and trailing edges follow the group's
-  /// pinned header and footer while pinned, keeping its rounded corners and
-  /// borders visible while rows scroll and clip inside it.
+  /// Whether the decoration's leading and trailing edges track the group's
+  /// pinned header and footer so rounded corners and borders remain visible
+  /// while body rows scroll inside.
   ///
-  /// See [MzSectionDecoration.followsPin].
+  /// Defaults to `false`. Forwarded to [MzSectionDecoration.followsPin].
   final bool followsPin;
 
-  /// Corners for the own paint of the group's first and last rows (their
-  /// top and bottom corners), so fills, hover and lines stay inside a
-  /// rounded decoration; resolved inside [rowInset]. Null (default) paints
-  /// square rows.
+  /// Corner radius applied to the first row's top corners and the last row's
+  /// bottom corners inside [rowInset] so row fills, hover states, and lines
+  /// conform to rounded group decorations.
+  ///
+  /// When `null` (the default), rows paint with square corners.
   final BorderRadiusGeometry? rowRadius;
 
-  /// Whether the group row keeps the table's row line ([MzTableBorder.row])
-  /// while rows follow it (default). False drops it, for a card whose own
-  /// top edge is the line under the group row; a collapsed or empty group
-  /// keeps its line.
+  /// Whether the group header row keeps the table's horizontal row border
+  /// ([MzTableBorder.row]) when followed by child rows.
+  ///
+  /// Defaults to `true`. Setting this to `false` omits the line for expanded
+  /// non-empty groups so a card's top border serves as the divider; collapsed
+  /// and empty groups always retain their row line.
   final bool lineUnderGroupRow;
 
-  /// Whether a [BoxDecoration]'s border paints over the group's rows
-  /// (default), so a selected or hovered row never covers it; the fill
-  /// and shadows stay behind the rows. False paints the whole decoration
-  /// behind them. See [MzSectionDecoration.borderOnTop].
+  /// Whether a [BoxDecoration]'s border paints above the group's rows so
+  /// selection or hover fills do not cover it.
+  ///
+  /// Defaults to `true`; background fills and shadows remain behind the rows.
+  /// When `false`, the entire decoration paints behind the rows. Forwarded to
+  /// [MzSectionDecoration.borderOnTop].
   final bool borderOnTop;
 
-  /// How rows inside this group are clipped to [decoration]'s bounds and
-  /// rounded corners. See [MzSectionDecoration.clipBehavior].
+  /// Clipping behavior applied to rows inside this group against
+  /// [decoration]'s bounds and rounded corners.
+  ///
+  /// Forwarded to [MzSectionDecoration.clipBehavior].
   final Clip? clipBehavior;
 
-  /// The sliver's section decoration for this group, or null. With
-  /// [openBottom] (resolved in [direction]), bottom corners are squared and
-  /// the bottom border extends past the clip edge so a continuing `followsPin`
-  /// card does not close mid-group.
+  /// Converts this group decoration into an [MzSectionDecoration], or `null`
+  /// when [decoration] is `null`.
+  ///
+  /// When [openBottom] is `true`, squares bottom corners in [direction] and
+  /// extends the bottom margin past the bottom border so a continuing
+  /// [followsPin] card does not close mid-group.
   @internal
   MzSectionDecoration? sectionFor({
     bool openBottom = false,
@@ -266,7 +304,8 @@ class MzGroupDecoration with Diagnosticable {
     );
   }
 
-  /// The sliver's section decoration for this group, or null.
+  /// The default [MzSectionDecoration] for this group, or `null` when
+  /// [decoration] is `null`.
   @internal
   MzSectionDecoration? get section => sectionFor();
 
@@ -317,8 +356,8 @@ class MzGroupDecoration with Diagnosticable {
   int get hashCode => _fields.hashCode;
 }
 
-/// A band of [color], [width] wide, along the start edge of the painted
-/// rect, with [side] along its inner edge ([MzGroupDecoration.gutter]).
+// A solid band along the start edge of the painted rect with an optional inner
+// BorderSide, backing MzGroupDecoration.gutter.
 @immutable
 class _MzGutterDecoration extends Decoration {
   const _MzGutterDecoration({

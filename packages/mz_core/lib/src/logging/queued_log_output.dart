@@ -38,7 +38,12 @@ final class LogQueueOverflow implements Exception {
 /// Draining yields an event-loop turn between batches, including when the
 /// destination completes synchronously.
 final class QueuedLogOutput extends LogOutput {
-  /// Creates a bounded output. The destination remains caller-owned.
+  /// Creates a bounded [QueuedLogOutput].
+  ///
+  /// The destination remains caller-owned. [capacity] defaults to `256`,
+  /// [batchSize] defaults to `64`, and [overflowPolicy] defaults to
+  /// [LogOverflowPolicy.dropOldest]. Throws [ArgumentError] if [capacity] is
+  /// less than `1` or [batchSize] is outside `1..capacity`.
   QueuedLogOutput({
     required FutureOr<void> Function(List<LogEntry> entries) writeBatch,
     super.sanitizer,
@@ -57,20 +62,30 @@ final class QueuedLogOutput extends LogOutput {
   final FutureOr<void> Function(List<LogEntry>) _writeBatch;
 
   /// Maximum pending entries, including the active batch.
+  ///
+  /// Defaults to `256`.
   final int capacity;
 
   /// Maximum entries passed to the destination per batch.
+  ///
+  /// Defaults to `64`.
   final int batchSize;
 
   /// Queue overflow behavior.
+  ///
+  /// Defaults to [LogOverflowPolicy.dropOldest].
   final LogOverflowPolicy overflowPolicy;
 
-  /// Handles automatic flush failures; absent handlers report to the zone.
+  /// The optional callback called on automatic flush failures.
+  ///
+  /// When `null`, background flush failures are reported to the originating
+  /// [Zone].
   final LogErrorHandler? onError;
 
   /// Optional deferred turn scheduler between drained batches.
   ///
-  /// Null uses the platform event-loop turn scheduler ([scheduleEventTurn]).
+  /// When `null`, uses the platform event-loop turn scheduler
+  /// ([scheduleEventTurn]).
   final void Function() Function(void Function())? turnScheduler;
 
   final _queue = ListQueue<LogEntry>();
@@ -96,9 +111,9 @@ final class QueuedLogOutput extends LogOutput {
   /// Whether all accepted entries have drained and close completed.
   bool get isClosed => _closed;
 
-  /// Attempts to enqueue, returning false when overflow drops this entry.
+  /// Attempts to enqueue [entry], returning `false` when overflow drops it.
   ///
-  /// Writes after close begins throw StateError. An active batch is never
+  /// Writes after close begins throw [StateError]. An active batch is never
   /// evicted while the destination is processing it.
   bool tryWrite(LogEntry entry) {
     if (!_accepting) throw StateError('QueuedLogOutput is closing.');

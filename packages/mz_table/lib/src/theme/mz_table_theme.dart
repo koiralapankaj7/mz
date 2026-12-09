@@ -1,3 +1,10 @@
+/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:mz_table/src/material/mz_material_table_slots.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/theme/mz_animated_table_theme.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_slots.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
@@ -5,30 +12,47 @@ import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableTokens, mzAmbientTableTokensOf;
 
-/// Provides [MzTableThemeData] (and its design [MzTableThemeData.tokens]) to
-/// the tables below it, over the defaults derived from the ambient
-/// [MzTableTokens] ([MzTableTheme.of]).
+/// Applies an [MzTableThemeData] to descendant [MzTable] and [MzSliverTable]
+/// widgets.
 ///
-/// Follows `DataTableTheme` (material/data_table_theme.dart) and
-/// [IconTheme]: the nearest [MzTableTheme] wins, and an inner one replaces
-/// an outer one rather than adding to it. Use [MzTableTheme.merge] to add
-/// to the theme already in scope.
+/// Follows the inheritance model of [DataTableTheme] and [IconTheme]: the
+/// nearest enclosing [MzTableTheme] wins, and a nested [MzTableTheme] replaces
+/// an outer one rather than merging with it. To layer overrides onto an
+/// existing ancestor theme, consider [MzTableTheme.merge].
 ///
-/// Routes opened from inside the theme (dialogs, menus, side sheets) keep
-/// it: [InheritedTheme.capture] carries the nearest [MzTableTheme] into
-/// them.
+/// Because [MzTableTheme] extends [InheritedTheme], routes opened from inside
+/// the subtree (such as dialogs, menus, and side sheets) inherit the theme
+/// automatically through [InheritedTheme.capture].
+///
+/// ```dart
+/// MzTableTheme(
+///   data: const MzTableThemeData(
+///     dataRowHeight: 40,
+///     border: MzTableBorder.horizontal(BorderSide(color: Color(0xFFD5D8DC))),
+///   ),
+///   child: table,
+/// )
+/// ```
 ///
 /// See also:
 ///
-///  * [MzTableThemeData], the data this widget provides.
+///  * [MzTableThemeData], which holds the theme values applied by this widget.
+///  * [MzAnimatedTableTheme], which smoothly animates transitions between theme
+///    values.
 ///  * [MzTableTokens], the design tokens carried in [MzTableThemeData.tokens].
-///  * [MzTableTheme.of], which resolves the theme in effect.
+///  * [MzMaterialTableTheme], which bridges Material [ThemeData] and
+///    [MzTableThemeExtension] into [MzTableTheme] and [MzTableSlots].
 class MzTableTheme extends InheritedTheme {
-  /// Applies [data] to the tables in [child].
+  /// Creates an [MzTableTheme] that applies [data] to descendant tables in
+  /// [child].
   const MzTableTheme({required this.data, required super.child, super.key});
 
-  /// Creates a theme that merges [data] over the [MzTableTheme] already in
-  /// scope ([MzTableThemeData.merge]) and applies the result to [child].
+  /// Creates a widget that merges [data] over the nearest enclosing
+  /// [MzTableTheme] and applies the result to [child].
+  ///
+  /// Non-null fields in [data] override the corresponding fields from the
+  /// ancestor theme via [MzTableThemeData.merge]. If no ancestor [MzTableTheme]
+  /// exists, [data] is applied directly.
   static Widget merge({
     required MzTableThemeData data,
     required Widget child,
@@ -39,19 +63,19 @@ class MzTableTheme extends InheritedTheme {
         MzTableTheme(data: maybeOf(context)?.merge(data) ?? data, child: child),
   );
 
-  /// The theme data.
+  /// The table styling defaults provided to descendant widgets.
   final MzTableThemeData data;
 
-  /// The table theme in effect at [context]: [MzTableThemeData.fromTokens]
-  /// of the tokens in scope (the nearest [MzTableTheme]'s
-  /// [MzTableThemeData.tokens], else the ambient Material, Cupertino or
-  /// fallback [MzTableTokens]) with the nearest [MzTableTheme] on top (see
-  /// [maybeOf]; use [merge] to add to an outer theme instead of replacing
-  /// it), as `DataTableTheme.of` resolves a `DataTableThemeData`.
+  /// Returns the effective [MzTableThemeData] for [context].
   ///
-  /// It returns a new object on each call. A table keeps the one it
-  /// resolved while the inputs are the same objects, as `ScrollableState`
-  /// keeps its `_configuration`.
+  /// Resolves defaults via [MzTableThemeData.fromTokens] using the nearest
+  /// [MzTableTheme]'s [MzTableThemeData.tokens] when set, or the ambient
+  /// platform-brightness fallback [MzTableTokens] otherwise, and merges the
+  /// nearest [MzTableTheme]'s data over those defaults. Registers [context] as
+  /// a dependent of the nearest [MzTableTheme] (and [MediaQuery] platform
+  /// brightness when falling back to ambient tokens).
+  ///
+  /// Returns a newly constructed [MzTableThemeData] on each call.
   static MzTableThemeData of(BuildContext context) {
     final local = maybeOf(context);
     final tokens = local?.tokens ?? mzAmbientTableTokensOf(context);
@@ -59,8 +83,12 @@ class MzTableTheme extends InheritedTheme {
     return local == null ? base : base.merge(local);
   }
 
-  /// The data of the nearest [MzTableTheme] above [context], or null
-  /// without one. Widgets resolve the full theme with [MzTableTheme.of].
+  /// Returns the [MzTableThemeData] from the closest [MzTableTheme] ancestor
+  /// enclosing [context], or `null` if none exists.
+  ///
+  /// Registers [context] as a dependent of the ancestor [MzTableTheme]. To
+  /// obtain a fully resolved theme including token-derived defaults, call
+  /// [MzTableTheme.of].
   static MzTableThemeData? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<MzTableTheme>()?.data;
 
@@ -78,21 +106,21 @@ class MzTableTheme extends InheritedTheme {
   }
 }
 
-/// The theme of a table's rows, mixed into the table's State as
-/// `EditableTextState` mixes in its role parts: `MzTableTheme.of` with the
-/// rows' text style (the ambient `DefaultTextStyle`) and their heights
-/// grown for the text scale, resolved as the dependencies change (R12).
+/// Mixin that resolves and caches the effective [MzTableThemeData],
+/// [DefaultTextStyle], and [TextScaler] for an [MzSliverTable] state.
 @internal
 mixin MzTableThemeResolution on State<MzSliverTable> {
   final MzTableThemeCache _themeCache = MzTableThemeCache();
 
-  /// The table's theme, its heights grown for the text scale.
+  /// The resolved table theme with row heights scaled for the ambient text
+  /// scale.
   MzTableThemeData get theme => _themeCache.theme;
 
-  /// The rows' text style: the ambient `DefaultTextStyle`.
+  /// The ambient [DefaultTextStyle] text style resolved during the last
+  /// dependency update.
   TextStyle get textStyle => _themeCache.textStyle;
 
-  /// The text scale of the rows' text.
+  /// The ambient [TextScaler] resolved during the last dependency update.
   TextScaler get textScaler => _themeCache.textScaler;
 
   @override
@@ -102,10 +130,11 @@ mixin MzTableThemeResolution on State<MzSliverTable> {
   }
 }
 
-/// Memoized [MzTableTheme.of] grown for the ambient text scale
-/// ([mzTableThemeWithTextScale]), re-resolved only when the ambient
-/// [MzTableTokens], [MzTableThemeData], [TextScaler] or [DefaultTextStyle]
-/// changes.
+/// Memoizes the resolved [MzTableThemeData] scaled for the ambient
+/// [TextScaler] via [mzTableThemeWithTextScale].
+///
+/// Recomputes only when the ambient [MzTableTokens], [MzTableThemeData],
+/// [TextScaler], or [DefaultTextStyle] changes by value.
 @internal
 final class MzTableThemeCache {
   MzTableTokens? _tokens;
@@ -114,16 +143,18 @@ final class MzTableThemeCache {
   TextStyle? _ambient;
   MzTableThemeData? _theme;
 
-  /// The theme from the last [resolve].
+  /// The resolved theme from the most recent [resolve] call.
   MzTableThemeData get theme => _theme!;
 
-  /// The ambient text style from the last [resolve].
+  /// The ambient text style from the most recent [resolve] call.
   TextStyle get textStyle => _ambient!;
 
-  /// The text scale from the last [resolve].
+  /// The text scaler from the most recent [resolve] call, or
+  /// [TextScaler.noScaling] before [resolve] has been called.
   TextScaler get textScaler => _scaler ?? TextScaler.noScaling;
 
-  /// The resolved theme at [context]'s text scale.
+  /// Resolves and caches the effective [MzTableThemeData] for [context],
+  /// growing row heights for the ambient [TextScaler].
   MzTableThemeData resolve(BuildContext context) {
     final tableTheme = MzTableTheme.maybeOf(context);
     final tokens = tableTheme?.tokens ?? mzAmbientTableTokensOf(context);

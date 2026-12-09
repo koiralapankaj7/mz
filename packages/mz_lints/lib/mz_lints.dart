@@ -1,28 +1,29 @@
-/// Custom lint rules for Flutter apps using mz_core.
+/// Custom analyzer plugin lint rules and quick fixes for Flutter state
+/// management.
 ///
-/// This library provides analyzer plugin rules that help prevent common
-/// mistakes when working with Flutter's state management patterns:
+/// This library registers warning-level rules that catch common Flutter
+/// state-management mistakes, including Flutter-layer controller lookups and
+/// `Listenable` / `ChangeNotifier` lifecycle bugs:
 ///
-/// - [ControllerListenInCallback] - Warns when `Controller.ofType` is called
-///   from a callback without `listen: false`.
-/// - [DisposeNotifier] - Ensures `ChangeNotifier` subclasses are properly
-///   disposed in `State` classes.
-/// - [RemoveListener] - Verifies that `addListener` calls have matching
-///   `removeListener` calls in `dispose()`.
-/// - [DuplicateListener] - Warns when the same listener is added multiple
-///   times without removal.
+/// * [ControllerListenInCallback], which warns when `Controller.ofType` or
+///   `Controller.maybeOfType` (Flutter-layer controller lookup helpers) is
+///   called inside a callback without `listen: false`.
+/// * [DisposeNotifier], which verifies that used `ChangeNotifier` fields
+///   created in `State` classes are disposed in `dispose()`.
+/// * [RemoveListener], which verifies that `addListener` and
+///   `addStatusListener` calls have matching removals in `dispose()`.
+/// * [DuplicateListener], which warns when the same listener is registered
+///   multiple times without an intervening removal.
 ///
-/// ## Usage
+/// ## Configuration
 ///
-/// Add mz_lints to your `analysis_options.yaml`:
+/// Listing `mz_lints` under top-level `plugins` in `analysis_options.yaml`
+/// enables all warning rules by default:
 ///
 /// ```yaml
-/// analyzer:
-///   plugins:
-///     - mz_lints
+/// plugins:
+///   mz_lints: ^0.1.0
 /// ```
-///
-/// The rules are registered as warnings and enabled by default.
 library;
 
 import 'package:analysis_server_plugin/plugin.dart';
@@ -36,33 +37,31 @@ import 'package:mz_lints/src/rules/dispose_notifier.dart';
 import 'package:mz_lints/src/rules/duplicate_listener.dart';
 import 'package:mz_lints/src/rules/remove_listener.dart';
 
-/// The plugin instance that the Dart analysis server uses.
+/// The plugin singleton loaded by the Dart analysis server.
 ///
-/// This singleton is automatically discovered and loaded by the analyzer
-/// when mz_lints is listed in the `analyzer.plugins` section of
-/// `analysis_options.yaml`.
+/// Automatically discovered and loaded when `mz_lints` is listed under
+/// top-level `plugins` in `analysis_options.yaml`.
 final plugin = MzLintsPlugin();
 
-/// An analyzer plugin that provides custom lint rules for mz_core.
+/// An analysis server [Plugin] providing custom lint rules and quick fixes for
+/// Flutter state management and listener lifecycles.
 ///
-/// This plugin registers warning-level lint rules that detect common
-/// mistakes in Flutter state management:
+/// Registers warning-level rules enabled by default:
 ///
-/// - Missing `listen: false` in callbacks
-/// - Undisposed `ChangeNotifier` instances
-/// - Missing `removeListener` calls
-/// - Duplicate `addListener` calls without removal
+/// * [ControllerListenInCallback] with [AddListenFalse].
+/// * [DisposeNotifier] with [AddDisposeMethod] and [AddDisposeCall].
+/// * [DuplicateListener] with [RemoveDuplicateListener] and
+///   [AddRemoveBeforeAdd].
+/// * [RemoveListener] with [AddRemoveListenerCall] and
+///   [UseAutoDisposeListener].
 ///
-/// Each rule includes quick fixes to automatically resolve the issues.
+/// See also:
+///
+/// * [plugin], which is the top-level instance loaded by the analysis server.
 class MzLintsPlugin extends Plugin {
-  /// The unique identifier for this plugin.
   @override
   String get name => 'mz_lints';
 
-  /// Registers all lint rules and their associated quick fixes.
-  ///
-  /// The rules are registered as warnings, meaning they are enabled by default
-  /// without requiring explicit configuration in `analysis_options.yaml`.
   @override
   void register(PluginRegistry registry) {
     // Register as warning rules (enabled by default, no need to list in linter)

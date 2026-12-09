@@ -1,3 +1,8 @@
+/// @docImport 'package:mz_table/src/cells/mz_cell_marks.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
+library;
+
 import 'dart:async' show Timer;
 
 import 'package:flutter/foundation.dart';
@@ -17,12 +22,20 @@ import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
-/// Context passed to [MzCellTooltipBuilder] describing the hovered or focused
-/// cell so callers can build rich status tooltips or interactive action
-/// popovers (for example Retry, Revert, or custom details).
+/// Contextual details passed to [MzCellTooltipBuilder] for a hovered, focused,
+/// or long-pressed data cell.
+///
+/// Supplies the cell's coordinates, assembled default [message], editing
+/// [validation], saving/dirty/truncation flags, and a [dismiss] callback so
+/// builders can render custom tooltips or interactive action popovers.
+///
+/// See also:
+///
+///  * [MzCellTooltips], which enables cell tooltips and interactive popovers.
+///  * [MzCellTooltipBuilder], which receives instances of this class.
 @immutable
 final class MzCellTooltipDetails with Diagnosticable {
-  /// Creates tooltip details for a data cell.
+  /// Creates an [MzCellTooltipDetails] describing a data cell's tooltip state.
   const MzCellTooltipDetails({
     required this.row,
     required this.rowKey,
@@ -35,35 +48,38 @@ final class MzCellTooltipDetails with Diagnosticable {
     required this.dismiss,
   });
 
-  /// Data row index of the hovered or focused cell.
+  /// The delegate row index of the targeted data cell.
   final int row;
 
-  /// Stable row key (`MzTableDelegate.rowKey`), or `null` when rows are
+  /// The stable row key from [MzTableDelegate.rowKey], or `null` when rows are
   /// keyless.
   final Object? rowKey;
 
-  /// Identifier of the cell's column (`MzColumn.id`).
+  /// The identifier of the targeted column ([MzColumn.id]).
   final Object columnId;
 
-  /// Default assembled tooltip message (validation, saving status, column
-  /// tooltip/overflow text, note), or `null` when none apply.
+  /// The assembled default tooltip text combining validation, saving status,
+  /// column tooltip or overflow text, and note lines, or `null` when none
+  /// apply.
   final String? message;
 
-  /// Active validation result from `MzTableEditing.errors`, if any.
+  /// The active [MzValidation] entry from [MzTableEditing.errors], or `null` if
+  /// the cell has no validation message.
   final MzValidation? validation;
 
-  /// Whether this cell is currently saving (`MzTableEditing.saving` or
-  /// `MzCellMarks.isSavingAt`).
+  /// Whether this cell currently has an in-flight asynchronous save via
+  /// [MzTableEditing.saving] or [MzCellMarks.isSavingAt].
   final bool isSaving;
 
-  /// Whether this cell has staged/dirty edits (`MzTableEditing.pending` or
-  /// `MzCellMarks.isDirtyAt`).
+  /// Whether this cell has staged or dirty edits via [MzTableEditing.pending]
+  /// or [MzCellMarks.isDirtyAt].
   final bool isDirty;
 
-  /// Whether the cell's painted text is truncated in its row layout.
+  /// Whether the cell's painted text was truncated by its column width.
   final bool isCut;
 
-  /// Immediately dismisses the active tooltip or interactive popover.
+  /// Callback that immediately dismisses the active tooltip or interactive
+  /// popover.
   final VoidCallback dismiss;
 
   @override
@@ -106,38 +122,49 @@ final class MzCellTooltipDetails with Diagnosticable {
   }
 }
 
-/// Builds a custom tooltip or interactive hover popover for a data cell.
+/// Signature for [MzCellTooltips.builder], creating a custom tooltip or
+/// interactive hover popover for a data cell.
 ///
-/// Returning `null` suppresses the tooltip for that cell (useful for showing
-/// custom popovers only on cells with errors, saving indicators, or actions).
+/// Returning `null` suppresses the tooltip for that cell.
 typedef MzCellTooltipBuilder = Widget? Function(
   BuildContext context,
   MzCellTooltipDetails details,
 );
 
-/// Cell tooltips and notes of a table (`MzSliverTable.tooltips`).
+/// Cell tooltip and note configuration for an [MzTable] or [MzSliverTable].
 ///
-/// With these settings a painted cell or a widget cell shows, when the
-/// mouse rests on it, the keyboard's cursor rests on it (in cell or row
-/// focus) or a finger presses it long, in one bubble and each
-/// on a line of its own: its validation message, saving status, column
-/// `MzColumn.tooltip` (or, with `MzColumn.overflowTooltip`, its whole text
-/// when it is cut off) and its note (`MzColumn.noteOf`). A painted cell with
-/// a note also paints a marker in its top end corner
-/// (`MzTableCellThemeData.noteMarkerColor`), and screen readers hear the note
-/// and the tooltip in the cell's hint.
+/// When enabled via [MzTable.tooltips] or [MzSliverTable.tooltips], hovering,
+/// focusing via keyboard navigation, or long-pressing a cell displays a tooltip
+/// combining its validation message, saving status, [MzColumn.tooltip] (or full
+/// text when truncated and overflow tooltips are enabled), and
+/// [MzColumn.noteOf]. Painted cells with notes also display a corner marker in
+/// [MzTableCellThemeData.noteMarkerColor], and assistive technologies announce
+/// notes and tooltips as cell hints.
 ///
-/// Pass [builder] to render a custom tooltip widget (returning `null`
-/// suppresses the tooltip for that cell), and set [interactive] to `true` to
-/// allow moving the pointer onto the popover to click buttons (such as Retry
-/// or Revert) within [exitDuration].
+/// Providing [builder] replaces the default tooltip bubble (returning `null`
+/// suppresses display for a cell). Enabling [interactive] keeps the overlay
+/// open while the pointer moves onto the popover within [exitDuration].
+///
+/// ```dart
+/// MzCellTooltips(
+///   overflow: true,
+///   waitDuration: const Duration(milliseconds: 250),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzCellTooltipDetails], the metadata passed to [builder].
+///  * [MzTableSlots.tooltipBuilder], which customizes the default tooltip
+///    bubble appearance.
+///  * [MzTable.tooltips], where this configuration is attached.
 @immutable
 class MzCellTooltips with Diagnosticable {
-  /// Cell tooltips that show after [waitDuration] (200 ms hover-intent by
-  /// default: snappy on rest while keeping pointer sweeps across cells at zero
-  /// rebuilds; pass [Duration.zero] for instant tooltips matching Flutter's
-  /// `Tooltip`) and, for columns that do not choose
-  /// (`MzColumn.overflowTooltip` null), show cut-off text when [overflow].
+  /// Creates an [MzCellTooltips] configuration.
+  ///
+  /// [waitDuration] defaults to `200ms` (`Duration.zero` shows tooltips
+  /// immediately on hover), [overflow] defaults to `false`, [interactive]
+  /// defaults to `false`, and [exitDuration] defaults to `180ms`.
   const MzCellTooltips({
     this.waitDuration = const Duration(milliseconds: 200),
     this.overflow = false,
@@ -146,28 +173,34 @@ class MzCellTooltips with Diagnosticable {
     this.exitDuration = const Duration(milliseconds: 180),
   });
 
-  /// How long the pointer or the keyboard's cursor rests in a cell before
-  /// its tooltip shows.
+  /// The delay the pointer or keyboard cursor must rest on a cell before its
+  /// tooltip appears.
+  ///
+  /// Defaults to `200ms`.
   final Duration waitDuration;
 
-  /// Whether cut-off text shows whole in a tooltip in columns that leave
-  /// it to the table (`MzColumn.overflowTooltip` null). Text that fits
-  /// shows none.
+  /// Whether truncated cell text is shown in a tooltip for columns whose
+  /// [MzColumn.overflowTooltip] is `null`.
+  ///
+  /// Defaults to `false`. Text that fits within its column does not show an
+  /// overflow tooltip.
   final bool overflow;
 
-  /// Optional custom widget builder for data-cell tooltips and popovers.
+  /// Optional builder for custom data-cell tooltips and interactive popovers.
   ///
   /// Returning `null` suppresses the tooltip for that cell.
   final MzCellTooltipBuilder? builder;
 
-  /// Whether the tooltip/popover accepts pointer input and stays open while
-  /// the pointer moves from the cell onto the popover (within [exitDuration]).
+  /// Whether the tooltip accepts pointer events and remains open while the
+  /// pointer moves between the cell and the popover within [exitDuration].
   ///
-  /// Defaults to `false` (lightweight `IgnorePointer` tooltip).
+  /// Defaults to `false`, rendering a non-interactive [IgnorePointer] tooltip.
   final bool interactive;
 
-  /// Grace period before an [interactive] popover dismisses after the pointer
-  /// leaves the cell or popover, allowing smooth pointer travel between them.
+  /// The grace period before an [interactive] popover dismisses after the
+  /// pointer leaves both the cell and the popover.
+  ///
+  /// Defaults to `180ms`.
   final Duration exitDuration;
 
   @override
@@ -211,35 +244,22 @@ class MzCellTooltips with Diagnosticable {
   }
 }
 
-/// The cell whose tooltip may show: the table's screen state while the
-/// pointer is on a cell that has one (or a finger presses it, or a key
-/// moved the cursor onto it). A pointer only (A7, [at]): on every build
-/// the table finds the row again ([MzScreenPointer.rowIn]) and reads what
-/// the cell tells again ([_tipData]), as a `Tooltip` in a list item
-/// rebuilds with its item; a gone row, or a cell that tells nothing now,
-/// shows no tip. The overlay layer puts the anchor over the cell (§2.16 of
-/// the design).
+/// Internal pointer to the cell whose tooltip is currently active.
 @internal
 @immutable
 class MzCellTip {
-  /// The tooltip of the cell [at] points at (its row -1 for the header);
-  /// [MzOpenedBy.press] shows it at the press's deadline,
-  /// [MzOpenedBy.keys] once the cursor rested there for
-  /// `MzCellTooltips.waitDuration`, as a hover's shows (WCAG 1.4.13).
+  /// Creates an [MzCellTip] targeting [at].
   MzCellTip(this.at);
 
-  /// The cell.
+  /// The targeted cell pointer.
   final MzScreenPointer at;
 
-  /// The key of this tip's `RawTooltip`: a new tip is a new tooltip.
+  /// The key for this tip's [RawTooltip] widget.
   final GlobalKey<RawTooltipState> key = GlobalKey<RawTooltipState>();
 }
 
-/// The `RawTooltip` of a cell's tip ([MzCellTip]): with [showsAtMount]
-/// (a key's tip, which mounts as its cell's wait ends) it is visible from
-/// its first build, as no mouse rests on the cell to show it; otherwise a
-/// `RawTooltip` (the mouse on the cell shows a hover's, a long press's
-/// deadline a press's).
+// RawTooltip wrapper that shows immediately on mount for keyboard-triggered
+// tips and defers to manual trigger control otherwise.
 class _MzCellTooltip extends RawTooltip {
   _MzCellTooltip.of(
     MzCellTip tip,
@@ -257,7 +277,7 @@ class _MzCellTooltip extends RawTooltip {
          child: const SizedBox.expand(),
        );
 
-  /// Whether the tooltip shows as it mounts.
+  // Whether the tooltip becomes visible immediately upon mounting.
   final bool showsAtMount;
 
   @override
@@ -275,9 +295,8 @@ class _MzCellTooltipState extends RawTooltipState {
   }
 }
 
-/// Interactive hover popover rendered in an `OverlayPortal` over the cell's
-/// tip slot so the pointer can travel smoothly from the cell into the popover
-/// to click actions without `RawTooltip`'s `MouseRegion.onExit` hiding it.
+// Interactive hover popover rendered in an OverlayPortal so the pointer can
+// move from the cell onto the popover without RawTooltip hiding it.
 class _MzInteractiveCellTip extends StatefulWidget {
   const _MzInteractiveCellTip({
     required this.visible,
@@ -359,9 +378,7 @@ final class _MzInteractiveTipLayout extends SingleChildLayoutDelegate {
       old.target != target || old.targetSize != targetSize;
 }
 
-/// Where a cell's tooltip shows: below the cell (above it when it does
-/// not fit), clear of it, so the pointer on the cell is not on the bubble.
-/// `Tooltip`'s default with the cell's half height as its vertical offset.
+// Positions a cell tooltip below (or above if needed) the cell bounds.
 Offset _tipPosition(TooltipPositionContext context) => positionDependentBox(
   size: context.overlaySize,
   childSize: context.tooltipSize,
@@ -370,8 +387,7 @@ Offset _tipPosition(TooltipPositionContext context) => positionDependentBox(
   preferBelow: context.preferBelow,
 );
 
-/// The bubble of a cell's tooltip showing [content], faded in and out by
-/// [animation] (the `RawTooltip` animation).
+// Wraps tooltip content in a fade transition honoring reduced-motion settings.
 Widget _cellTip(
   BuildContext context,
   Animation<double> animation,
@@ -386,8 +402,8 @@ Widget _cellTip(
   ),
 );
 
-/// The bubble saying [message]: the [MzTableSlots.tooltipBuilder] in
-/// scope, else [message] in the surface colour on an on-surface fill.
+// Renders the default tooltip bubble using MzTableSlots.tooltipBuilder or
+// surface/onSurface theme tokens.
 Widget _bubbleOf(BuildContext context, String message) {
   if (MzTableSlots.maybeOf(context)?.tooltipBuilder case final build?) {
     return build(context, message);
@@ -422,7 +438,7 @@ typedef _MzTipInfo = ({
   bool isHeader,
 });
 
-/// Resolves the tooltip metadata for the cell of column [id] in [row].
+// Resolves the tooltip metadata for the cell of column [id] in [row].
 _MzTipInfo? _tipData(
   BuildContext context,
   MzSliverTable table,
@@ -599,8 +615,7 @@ mixin MzCellTipWait {
   /// as a strip, whose header tip restores it).
   MzRowGestureBuilderDelegate get delegate;
 
-  /// Single shared timer factory so this file keeps one hygiene-audited timer
-  /// site for both show-intent wait and interactive exit grace.
+  // Single shared timer factory for both show-intent wait and exit grace.
   static Timer _startTimer(Duration wait, VoidCallback onFire) =>
       Timer(wait, onFire);
 
@@ -680,7 +695,7 @@ mixin MzCellTipWait {
     if (tips.value != null) tips.value = null;
   }
 
-  /// Tracks pointer hover over an interactive tooltip popover, cancelling
+  /// Tracks pointer hover over an interactive tooltip popover, canceling
   /// pending dismissal on enter and scheduling [exitDuration] dismissal on
   /// exit.
   void onPopoverHover({
@@ -748,7 +763,7 @@ mixin MzCellTipWait {
     _exitTimer = null;
   }
 
-  /// The tip waiting for the pointer (or the cursor) to rest, and its wait.
+  // Pending tooltip waiting for the hover/cursor delay timer.
   (MzCellTip, Timer)? _waiting;
   Timer? _exitTimer;
   bool _popoverHovered = false;

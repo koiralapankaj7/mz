@@ -11,65 +11,68 @@ import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/layout/item_places.dart';
 import 'package:mz_slivers/src/layout/mz_sliver_layout.dart';
 
-/// Where an [MzSliverLayout] puts the items: the renderer's per-item
-/// storage, owned by the render object and reused across layouts.
+/// Per-item geometry storage written by an [MzSliverLayout] and owned by the
+/// sliver render object across layout passes.
 ///
-/// A layout either writes every item's place into the arrays
-/// ([naturalOffsets], [extents], [crossOffsets], [crossExtents]), sized
-/// first with [ensureSized], or, as [MzListLayout] and [MzGridLayout] with
-/// regular tiles do, leaves places that compute an item's place from its
-/// index, as a [SliverGridLayout] answers `getGeometryForChildIndex`. The
-/// arrays then hold them once read. Either way an item has one place.
+/// A layout either writes every item's position into the typed arrays
+/// ([naturalOffsets], [extents], [crossOffsets], [crossExtents]) after calling
+/// [ensureSized], or installs lazy computed placements (as [MzListLayout] and
+/// regular [MzGridLayout] do, analogous to [SliverGridLayout]).
 ///
-/// The renderer gives a layout its sink; the default constructor makes
-/// one to drive a layout directly, for example in a test.
+/// The renderer supplies its internal sink automatically; the
+/// [MzItemLayoutSink.new] factory constructs a standalone sink for driving a
+/// layout directly in unit tests.
+///
+/// See also:
+///
+/// * [MzSliverLayout.computeLayout], which populates this sink.
+/// * [MzItemExtentSource], which supplies item extents and kinds to layouts.
 abstract final class MzItemLayoutSink {
-  /// An empty sink, of no items.
+  /// Creates an empty [MzItemLayoutSink] with zero items.
   factory MzItemLayoutSink() = MzItemExtents;
 
-  /// Per-item main-axis offset from the sliver's leading edge, in scroll
+  /// The per-item main-axis offsets from the sliver's leading edge, in scroll
   /// offset coordinates.
   ///
   /// Reading this getter on a lazy computed layout (such as [MzListLayout] or
-  /// [MzGridLayout]) settles pending shifts and materializes the lazy
-  /// placement into O(N) dense per-item [Float64List] arrays. Avoid reading
-  /// it casually on large datasets unless the layout writes dense arrays.
+  /// [MzGridLayout]) settles pending shifts and materializes lazy placement
+  /// into `O(N)` dense [Float64List] arrays; accessing it on large datasets is
+  /// only intended for layouts that write dense arrays.
   Float64List get naturalOffsets;
 
-  /// Per-item main-axis extent: the value
-  /// [MzItemExtentSource.extentOf] returned for the item at the time of
-  /// layout, or the extent the layout imposes on it (grid cells).
+  /// The per-item main-axis extents returned by [MzItemExtentSource.extentOf]
+  /// or imposed by the layout (such as grid cells).
   ///
   /// Reading this getter on a lazy computed layout materializes lazy placement
-  /// into O(N) dense per-item [Float64List] arrays.
+  /// into `O(N)` dense [Float64List] arrays.
   Float64List get extents;
 
-  /// Per-item cross-axis offset from the left (vertical lists) or top
-  /// (horizontal lists) edge. Zero for full-width items; the column
-  /// position for grid items.
+  /// The per-item cross-axis offsets from the leading cross-axis edge (`0.0`
+  /// for full-width items, or the column offset for grid and masonry cells).
   ///
   /// Reading this getter on a lazy computed layout materializes lazy placement
-  /// into O(N) dense per-item [Float64List] arrays.
+  /// into `O(N)` dense [Float64List] arrays.
   Float64List get crossOffsets;
 
-  /// Per-item cross-axis extent. Equals `constraints.crossAxisExtent` for
-  /// full-width items; cell width for grid items.
+  /// The per-item cross-axis extents (`constraints.crossAxisExtent` for
+  /// full-width items, or cell width for grid and masonry items).
   ///
   /// Reading this getter on a lazy computed layout materializes lazy placement
-  /// into O(N) dense per-item [Float64List] arrays.
+  /// into `O(N)` dense [Float64List] arrays.
   Float64List get crossExtents;
 
-  /// Total scroll extent (sum of all item extents plus any padding).
+  /// The total scroll extent across all items, spacing, and padding.
   ///
-  /// The renderer sets it from what [MzSliverLayout.computeLayout]
-  /// returns; [MzSliverLayout.applyExtentChanges] updates it.
+  /// Populated by the renderer from the return value of
+  /// [MzSliverLayout.computeLayout] and updated by
+  /// [MzSliverLayout.applyExtentChanges].
   double get totalExtent;
   set totalExtent(double value);
 
-  /// Resize all arrays to [itemCount].
+  /// Resizes all backing typed arrays to hold at least [itemCount] entries.
   ///
-  /// Called by the layout before writing. Safe to call when already at
-  /// the right size — the implementation no-ops in that case.
+  /// Safe to call repeatedly when already sized appropriately, in which case
+  /// this method is a no-op.
   void ensureSized(int itemCount);
 }
 
@@ -85,10 +88,11 @@ abstract class MzDeferredPlacement {
   void place(int from, int to);
 }
 
-/// The per-item geometry of a [RenderMzSliver]: offsets (with a lazy
-/// pending move), main and cross extents, the measured extents with their
-/// running sums by kind, and the visible-range searches over them. It
-/// keeps no row identity: like [RenderSliverMultiBoxAdaptor], the list knows
+/// The per-item geometry of a [RenderMzSliver]: offsets (with a lazy pending
+/// move), main and cross extents, the measured extents with their running sums
+/// by kind, and the visible-range searches over them.
+///
+/// It keeps no row identity: like [RenderSliverMultiBoxAdaptor], the list knows
 /// a row's key only from its mounted element.
 ///
 /// Single items are read through [offsetAt], [extentAt], [crossOffsetOf],
@@ -101,14 +105,16 @@ abstract class MzDeferredPlacement {
 /// once per renderer, so its members stay monomorphic and inline.
 @internal
 final class MzItemExtents implements MzItemLayoutSink {
-  /// The current index, whose pin flags ([MzSliverIndex.flagsAt]: bit 0
-  /// header, bit 1 footer, zero for an item) tell the kinds apart. Set by
-  /// the renderer when it adopts an index.
+  /// The current index, whose pin flags ([MzSliverIndex.flagsAt]: bit 0 header,
+  /// bit 1 footer, zero for an item) tell the kinds apart.
+  ///
+  /// Set by the renderer when it adopts an index.
   MzSliverIndex? index;
 
-  /// Space laid out before each item by `MzSliver.sectionSpacing`, length
-  /// item count + 1; null when no decoration asks for any. Set by the
-  /// renderer as it resolves the spacing.
+  /// Space laid out before each item by `MzSliver.sectionSpacing`, length item
+  /// count + 1; null when no decoration asks for any.
+  ///
+  /// Set by the renderer as it resolves the spacing.
   MzSectionSpace? spaceForLayout;
 
   /// The rows the previous layout laid out that this one keeps, in item
@@ -117,15 +123,15 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// kept ones of their column above them.
   final Set<int> keptRows = <int>{};
 
-  /// The pin flags of item [i], 0 outside the index.
+  // The pin flags of item [i], 0 outside the index.
   int _flagsAt(int i) =>
       index != null && i >= 0 && i < index!.itemCount ? index!.flagsAt(i) : 0;
 
   // ---- Geometry storage -------------------------------------------------
 
-  /// Offsets, extents and (unless [uniformCrossAxis]) cross-axis offsets
-  /// and extents, one entry per item. The cross-axis arrays are empty when
-  /// the items share one cross-axis placement.
+  // Offsets, extents and (unless [uniformCrossAxis]) cross-axis offsets
+  // and extents, one entry per item. The cross-axis arrays are empty when
+  // the items share one cross-axis placement.
   Float64List _offsets = _noItems;
   Float64List _extents = _noItems;
   Float64List _crossOffsetBuffer = _noItems;
@@ -134,11 +140,12 @@ final class MzItemExtents implements MzItemLayoutSink {
 
   // ---- Offsets ----------------------------------------------------------
 
-  /// Item offsets as stored, except from [shiftFrom]
-  /// on: either those items lie [shift] further along (measurements or an
-  /// edit before them moved them, and the move waits until something reads
-  /// every offset, [naturalOffsets]), or, with a [deferred] placement, the
-  /// layout has not placed them yet and places them as they are read.
+  /// Item offsets as stored, except from [shiftFrom] on: either those items lie
+  /// [shift] further along (measurements or an edit before them moved them, and
+  /// the move waits until something reads every offset, [naturalOffsets]), or,
+  /// with a [deferred] placement, the layout has not placed them yet and places
+  /// them as they are read.
+  ///
   /// Single items read through [offsetAt].
   Float64List get offsetStore => _offsets;
 
@@ -175,10 +182,12 @@ final class MzItemExtents implements MzItemLayoutSink {
     return offsetStore;
   }
 
-  /// Forgets the pending move or placement: every offset is about to be
-  /// written anew. With [keepPlaces] (only the constraints changed since
-  /// the last layout, over the same items and extents), computed [places]
-  /// keep their pieces for the next layout to give new tiles.
+  /// Forgets the pending move or placement: every offset is about to be written
+  /// anew.
+  ///
+  /// With [keepPlaces] (only the constraints changed since the last layout,
+  /// over the same items and extents), computed [places] keep their pieces for
+  /// the next layout to give new tiles.
   void dropShift({bool keepPlaces = false, bool clearSlack = true}) {
     if (keepPlaces && _places != null) return;
     shiftFrom = noShift;
@@ -218,11 +227,11 @@ final class MzItemExtents implements MzItemLayoutSink {
     shift = 0;
   }
 
-  /// Where the deferred placement last started ([defer]). Each call of
-  /// [placeThrough] places at least as many items as the placement has
-  /// placed since, as a growable list doubles its capacity: reading the
-  /// items one by one places each once, in a number of calls logarithmic
-  /// in their count, and places at most twice the items read.
+  // Where the deferred placement last started ([defer]). Each call of
+  // [placeThrough] places at least as many items as the placement has
+  // placed since, as a growable list doubles its capacity: reading the
+  // items one by one places each once, in a number of calls logarithmic
+  // in their count, and places at most twice the items read.
   int _deferredFrom = 0;
 
   void placeThrough(int index) {
@@ -253,7 +262,7 @@ final class MzItemExtents implements MzItemLayoutSink {
     assert((debugOffsetsShifted += count) >= 0, 'a debug count');
   }
 
-  /// Applies the pending move, or places the deferred items.
+  // Applies the pending move, or places the deferred items.
   void _settleShift() {
     if (_places != null) {
       _writePlaces();
@@ -265,7 +274,7 @@ final class MzItemExtents implements MzItemLayoutSink {
     }
   }
 
-  /// Adds [delta] to the stored offsets of items `[from, to)`.
+  // Adds [delta] to the stored offsets of items `[from, to)`.
   void _addTo(int from, int to, double delta) {
     if (from >= to || delta == 0) return;
     final store = _offsets;
@@ -294,8 +303,8 @@ final class MzItemExtents implements MzItemLayoutSink {
     return _hasCross ? _crossExtentBuffer : _noItems;
   }
 
-  /// Whether the items keep per-item cross-axis placement ([crossOffsets]
-  /// and [crossExtents] hold every item).
+  // Whether the items keep per-item cross-axis placement ([crossOffsets]
+  // and [crossExtents] hold every item).
   bool _hasCross = false;
 
   /// The extent of item [index].
@@ -306,9 +315,11 @@ final class MzItemExtents implements MzItemLayoutSink {
   MzItemPlaces? _places;
   MzItemPlaces? _spare;
 
-  /// The places that compute the items' places, or null when the arrays
-  /// hold them. While set, every offset read takes the slow path of
-  /// [offsetAt] ([shiftFrom] is 0), and the arrays are stale.
+  /// The places that compute the items' places, or null when the arrays hold
+  /// them.
+  ///
+  /// While set, every offset read takes the slow path of [offsetAt]
+  /// ([shiftFrom] is 0), and the arrays are stale.
   MzItemPlaces? get places => _places;
 
   void _dropBounds() {
@@ -329,8 +340,8 @@ final class MzItemExtents implements MzItemLayoutSink {
     return _places = _spare ??= MzItemPlaces(this);
   }
 
-  /// Writes every item's place from the [places] into the arrays, which
-  /// then hold them, and drops the places.
+  // Writes every item's place from the [places] into the arrays, which
+  // then hold them, and drops the places.
   void _writePlaces() {
     final places = _places!;
     shiftFrom = noShift;
@@ -349,8 +360,8 @@ final class MzItemExtents implements MzItemLayoutSink {
     noteMoved(_length);
   }
 
-  /// Gives the cross-axis buffers the shape of the geometry buffers,
-  /// zeroed.
+  // Gives the cross-axis buffers the shape of the geometry buffers,
+  // zeroed.
   void _allocateCross() {
     _crossOffsetBuffer = Float64List(_offsets.length);
     _crossExtentBuffer = Float64List(_offsets.length);
@@ -380,8 +391,8 @@ final class MzItemExtents implements MzItemLayoutSink {
   double pinnedCrossOffset = 0;
   double pinnedCrossExtent = 0;
 
-  /// The per-item array of a list without items, or without per-item
-  /// cross-axis values.
+  // The per-item array of a list without items, or without per-item
+  // cross-axis values.
   static final Float64List _noItems = Float64List(0);
 
   double _crossOf(int i, {required bool extent}) {
@@ -413,10 +424,12 @@ final class MzItemExtents implements MzItemLayoutSink {
     _crossOffsetBuffer = _crossExtentBuffer = _noItems;
   }
 
-  /// After a full layout of a layout whose items share a cross-axis
-  /// placement ([uniform]), samples the per-item arrays once for an item and
-  /// once for a pinned item of the first [count] items, keeps the values as
-  /// scalars and frees the arrays. O(items up to the first of each kind).
+  /// After a full layout of a layout whose items share a cross-axis placement
+  /// ([uniform]), samples the per-item arrays once for an item and once for a
+  /// pinned item of the first [count] items, keeps the values as scalars and
+  /// frees the arrays.
+  ///
+  /// O(items up to the first of each kind).
   void collapseUniformCrossAxis({required bool uniform, required int count}) {
     if (!uniform) {
       uniformCrossAxis = false;
@@ -523,27 +536,27 @@ final class MzItemExtents implements MzItemLayoutSink {
     shift = sh;
   }
 
-  /// Scratch list of [applyExtentChangesLazily]: the changed items.
+  // Scratch list of [applyExtentChangesLazily]: the changed items.
   final List<int> _scratchChanged = <int>[];
 
   // ---- Visible-range search -----------------------------------------------
 
-  /// Running maximum of item ends for layouts whose ends are not monotonic
-  /// (see `MzSliverLayout.offsetsMonotonic`): `_maxBottomUpTo[i]` is the
-  /// furthest end of items `0..i`. Monotonic, so the visible range is still
-  /// found by binary search. Offsets never decrease in any layout, so they
-  /// need no such bound.
-  ///
-  /// Valid before [_boundsValidBefore], and extended on demand only as far
-  /// as a search needs: a measurement moves the items from its row on, and
-  /// the next search recomputes the bounds from there to the viewport, not
-  /// to the end of the list.
+  // Running maximum of item ends for layouts whose ends are not monotonic
+  // (see `MzSliverLayout.offsetsMonotonic`): `_maxBottomUpTo[i]` is the
+  // furthest end of items `0..i`. Monotonic, so the visible range is still
+  // found by binary search. Offsets never decrease in any layout, so they
+  // need no such bound.
+  //
+  // Valid before [_boundsValidBefore], and extended on demand only as far
+  // as a search needs: a measurement moves the items from its row on, and
+  // the next search recomputes the bounds from there to the viewport, not
+  // to the end of the list.
   Float64List _maxBottomUpTo = Float64List(0);
   int _boundsValidBefore = 0;
 
-  /// Upper bound on cross-column offset inversions `offsetAt(a) - offsetAt(b)`
-  /// for `a < b` (zero for every monotonic layout; increased when masonry
-  /// absorbs a measurement above kept rows in a single column).
+  // Upper bound on cross-column offset inversions `offsetAt(a) - offsetAt(b)`
+  // for `a < b` (zero for every monotonic layout; increased when masonry
+  // absorbs a measurement above kept rows in a single column).
   double _offsetSlack = 0;
 
   /// Records that a single-column adjustment moved offsets by up to [delta].
@@ -557,7 +570,7 @@ final class MzItemExtents implements MzItemLayoutSink {
     if (from < _boundsValidBefore) _boundsValidBefore = from;
   }
 
-  /// Extends the running bounds through item [index].
+  // Extends the running bounds through item [index].
   void _boundsThrough(int index) {
     if (_maxBottomUpTo.length != _length) {
       _maxBottomUpTo = Float64List(_length);
@@ -573,10 +586,10 @@ final class MzItemExtents implements MzItemLayoutSink {
     _boundsValidBefore = index + 1;
   }
 
-  /// The number of items, from the first, a search for [target] may look
-  /// at: all of them, or with a [deferred] placement the items placed so
-  /// far once one of them starts past [target] (offsets never decrease, so
-  /// no later item starts before it).
+  // The number of items, from the first, a search for [target] may look
+  // at: all of them, or with a [deferred] placement the items placed so
+  // far once one of them starts past [target] (offsets never decrease, so
+  // no later item starts before it).
   int _searchable(double target) =>
       deferred == null ? _length : placedPast(target);
 
@@ -592,11 +605,12 @@ final class MzItemExtents implements MzItemLayoutSink {
     return lo;
   }
 
-  /// Smallest index of the first [count] items whose item ends past
-  /// [target] (an item ending exactly at it is left out, as in
-  /// [SliverFixedExtentList]), or the last item when none does. A [target]
-  /// at or before the start gives item 0. Binary search; [monotonic] says
-  /// item ends never decrease.
+  /// Smallest index of the first [count] items whose item ends past [target]
+  /// (an item ending exactly at it is left out, as in [SliverFixedExtentList]),
+  /// or the last item when none does.
+  ///
+  /// A [target] at or before the start gives item 0. Binary search; [monotonic]
+  /// says item ends never decrease.
   int firstIntersecting(double target, int count, {required bool monotonic}) {
     if (count == 0 || target <= 0) return 0;
     if (!monotonic) {
@@ -616,8 +630,8 @@ final class MzItemExtents implements MzItemLayoutSink {
     ).clamp(0, count - 1);
   }
 
-  /// Maximum consecutive 0-extent items allowed in a single visible range
-  /// query so 0-extent lists or 0-width grids never mount all N items at once.
+  // Maximum consecutive 0-extent items allowed in a single visible range
+  // query so 0-extent lists or 0-width grids never mount all N items at once.
   static const int _kMaxZeroExtentWindow = 64;
 
   /// Largest index of the first [count] items whose item top is `< target`.
@@ -649,15 +663,15 @@ final class MzItemExtents implements MzItemLayoutSink {
   // headers, and a mixed pinned average would skew every unmeasured
   // header's estimate.
 
-  /// The measured extent of every item, negated (`-0.0` for a measured
-  /// 0), for at least [rowLength] items; a non-negative entry (a new
-  /// array's 0) is not measured, so a new array needs no fill. A positive
-  /// entry is not measured but still in [_measuredItems] ([_forget]).
+  // The measured extent of every item, negated (`-0.0` for a measured
+  // 0), for at least [rowLength] items; a non-negative entry (a new
+  // array's 0) is not measured, so a new array needs no fill. A positive
+  // entry is not measured but still in [_measuredItems] ([_forget]).
   Float64List _measured = _noItems;
   int _rowLength = 0;
 
-  /// The items [_measured] holds an extent for (and those it forgot since
-  /// [resetRows]), each once, so that [resetRows] clears them alone.
+  // The items [_measured] holds an extent for (and those it forgot since
+  // [resetRows]), each once, so that [resetRows] clears them alone.
   final List<int> _measuredItems = <int>[];
   bool _measuredSorted = true;
 
@@ -668,7 +682,7 @@ final class MzItemExtents implements MzItemLayoutSink {
   double measuredAt(int index) =>
       _measured[index].isNegative ? -_measured[index] : double.nan;
 
-  /// Whether item [i] lays out at an estimate: neither measured nor
+  /// Returns whether item [i] lays out at an estimate: neither measured nor
   /// declared.
   bool estimatedAt(int i) =>
       (i >= _measured.length || !_measured[i].isNegative) &&
@@ -698,7 +712,7 @@ final class MzItemExtents implements MzItemLayoutSink {
     _measured[index] = -value;
   }
 
-  /// Lists item [index] in [_measuredItems] unless it is.
+  // Lists item [index] in [_measuredItems] unless it is.
   void _list(int index) {
     final s = _measured[index];
     if (s != 0 || s.isNegative) return;
@@ -708,8 +722,8 @@ final class MzItemExtents implements MzItemLayoutSink {
     _measuredItems.add(index);
   }
 
-  /// Clears the measured extent of item [index] (it stays listed),
-  /// taking it out of the averages of [flags]'s kind.
+  // Clears the measured extent of item [index] (it stays listed),
+  // taking it out of the averages of [flags]'s kind.
   void _forget(int index, int flags) {
     final stored = _measured[index];
     if (!stored.isNegative) return;
@@ -730,12 +744,12 @@ final class MzItemExtents implements MzItemLayoutSink {
     _rowLength = n;
   }
 
-  /// Keeps the measured extent of every item at its index for the [n]
-  /// items of the new [index] (those past the old count unmeasured),
-  /// counted by the kinds [index] gives them; [old] is the index they were
-  /// measured under. A pinned item [index] has not read, or whose declared
-  /// extent changed, loses its measurement. Returns whether a declared
-  /// extent changed.
+  /// Keeps the measured extent of every item at its index for the [n] items of
+  /// the new [index] (those past the old count unmeasured), counted by the
+  /// kinds [index] gives them; [old] is the index they were measured under.
+  ///
+  /// A pinned item [index] has not read, or whose declared extent changed,
+  /// loses its measurement. Returns whether a declared extent changed.
   ///
   /// Costs the measured items and the pinned items of both indexes, not
   /// the item count: a plain item stays one unless [index] read it as a
@@ -797,9 +811,10 @@ final class MzItemExtents implements MzItemLayoutSink {
     ];
   }
 
-  /// Starts the measured extents over for [n] items: none measured. Costs
-  /// the items measured, as the array is kept while it holds [n] (and shrunk
-  /// on large reductions).
+  /// Starts the measured extents over for [n] items: none measured.
+  ///
+  /// Costs the items measured, as the array is kept while it holds [n] (and
+  /// shrunk on large reductions).
   void resetRows(int n) {
     for (final i in _measuredItems) {
       _measured[i] = 0;
@@ -812,7 +827,7 @@ final class MzItemExtents implements MzItemLayoutSink {
   final Float64List _sums = Float64List(_kMeasureBins);
   final Int32List _counts = Int32List(_kMeasureBins);
 
-  /// The bucket of an item with [flags]: item, pinned header, or pinned footer.
+  // The bucket of an item with [flags]: item, pinned header, or pinned footer.
   static int _kind(int flags) => flags == 0
       ? _kEstItem
       : (flags & mzPinHeaderFlag != 0 ? _kEstHeader : _kEstFooter);

@@ -1,3 +1,7 @@
+// Nominal single-member protocol interfaces keep optional pump capabilities
+// explicit without detaching their documentation comments.
+// ignore_for_file: one_member_abstracts
+
 import 'dart:async';
 import 'dart:collection';
 
@@ -30,7 +34,8 @@ abstract interface class EventQueueWork {
 /// Queue storage has already been reconciled. A faulty adapter must repair its
 /// own flag before further use; neither failure is discarded.
 class EventQueueMembershipException implements Exception {
-  /// Preserves both failures and their original stacks.
+  /// Creates an [EventQueueMembershipException] preserving both failures and
+  /// their original stack traces.
   const EventQueueMembershipException({
     required this.operationError,
     required this.operationStack,
@@ -56,8 +61,6 @@ class EventQueueMembershipException implements Exception {
 }
 
 /// Optional owner boundary for asynchronous execution failures.
-// A nominal optional capability supplies an owner-specific error boundary.
-// ignore: one_member_abstracts
 abstract interface class EventQueueErrorHandler {
   /// Delivers an execution failure after the physical queue slot is released.
   void handleAsyncError(Object error, StackTrace stackTrace);
@@ -65,7 +68,6 @@ abstract interface class EventQueueErrorHandler {
 
 /// Optional protocol allowing an admission to release its active queue slot
 /// once both its logical lifecycle and physical settlement are idle.
-// ignore: one_member_abstracts
 abstract interface class EventQueueSlotAware {
   /// Registers an idempotent slot-release callback for the current execution.
   void attachSlotRelease(void Function() release);
@@ -74,25 +76,27 @@ abstract interface class EventQueueSlotAware {
 /// Optional protocol for admissions that settle their own asynchronous
 /// execution, releasing the pump slot once and handling async errors without
 /// an extra wrapper Future or closure per dispatch.
-// ignore: one_member_abstracts
 abstract interface class EventQueueSelfSettling {
-  /// Runs the admission. Returns `true` if execution is asynchronous (in which
-  /// case the admission guarantees calling [onSlotComplete] exactly once), or
-  /// `false` if it completed synchronously.
+  /// Runs the admission and reports whether execution is asynchronous.
+  ///
+  /// Returns `true` if execution is asynchronous (in which case the admission
+  /// guarantees calling [onSlotComplete] exactly once), or `false` if it
+  /// completed synchronously.
   bool executeSelfSettling(void Function() onSlotComplete);
 }
 
 /// Optional protocol exposing an event's concurrency lane key for [Keyed]
 /// scheduling.
 abstract interface class EventQueueKeyedWork {
-  /// Optional lane key. Work sharing the same non-null key never overlaps.
+  /// Optional lane key for serialized execution.
+  ///
+  /// Work sharing the same non-null key never overlaps.
   Object? get concurrencyKey;
 }
 
 /// Optional protocol allowing an admission to abort and report a synchronous
 /// failure encountered while inspecting its queued state (such as
 /// [EventQueueWork.isPaused]).
-// ignore: one_member_abstracts
 abstract interface class EventQueueFailureHandler {
   /// Fails and detaches a queued admission after [error] prevented dispatch.
   void failQueued(Object error, StackTrace stackTrace);
@@ -113,8 +117,9 @@ class EventQueuePump<E extends EventQueueWork> {
   /// propagate to the caller; pending work remains available for retry.
   ///
   /// [batchStopwatch] is borrowed and reset/started/stopped by dispatch. A fake
-  /// clock can supply it without changing [frameBudget]. Null uses Stopwatch.
-  /// A null [frameBudget] leaves only [maxBatchSize] to end a turn and never
+  /// clock can supply it without changing [frameBudget]. When `null`, uses
+  /// [Stopwatch]. A `null` [frameBudget] leaves only [maxBatchSize] to end a
+  /// turn and never
   /// reads the stopwatch.
   EventQueuePump({
     this.maxBatchSize = 50,
@@ -160,7 +165,7 @@ class EventQueuePump<E extends EventQueueWork> {
   final int maxBatchSize;
 
   /// Elapsed budget checked between callbacks, without preempting callbacks;
-  /// null for none.
+  /// `null` for none.
   final Duration? frameBudget;
 
   // Compared as an int so the per-admission check allocates no Duration.
@@ -171,7 +176,8 @@ class EventQueuePump<E extends EventQueueWork> {
 
   /// Optional cancellable event-turn scheduler.
   ///
-  /// Null retains real platform yielding; custom callbacks must be deferred
+  /// When `null`, retains real platform yielding; custom callbacks must be
+  /// deferred
   /// and return an idempotent canceler. Timer injection enables fake clocks.
   final void Function() Function(void Function())? turnScheduler;
 
@@ -366,7 +372,9 @@ class EventQueuePump<E extends EventQueueWork> {
   /// once the window expires instead.
   void scheduleNext() => _scheduleNextBasedOnMode();
 
-  /// Stops dispatch turns and timers. The owner releases admissions separately.
+  /// Stops dispatch turns and timers.
+  ///
+  /// The owner releases admissions separately.
   void close() {
     if (_closed) return;
     _closed = true;
@@ -378,7 +386,7 @@ class EventQueuePump<E extends EventQueueWork> {
     if (_activeCount == 0) _isProcessing = false;
   }
 
-  /// Whether more events can be started based on [mode].
+  // Whether more events can be started based on mode.
   bool get _canStartMore => switch (mode) {
     Sequential() => _canStartSequential,
     Concurrent(:final maxConcurrency) => _canStartConcurrent(maxConcurrency),
@@ -389,8 +397,8 @@ class EventQueuePump<E extends EventQueueWork> {
     ),
   };
 
-  /// Whether newly admitted work in [Keyed] mode can begin synchronously in
-  /// the current turn.
+  /// Returns whether newly admitted work in [Keyed] mode can begin
+  /// synchronously in the current turn.
   bool canStartImmediately({required bool isKeyless}) =>
       !_closed &&
       !_isPaused &&
@@ -433,7 +441,7 @@ class EventQueuePump<E extends EventQueueWork> {
   /// Number of events currently executing.
   int get activeEventCount => _activeCount;
 
-  /// Stopwatch for time-based batching (reused to avoid allocations).
+  // Stopwatch for time-based batching (reused to avoid allocations).
   Stopwatch? _batchStopwatch;
   bool _batchClockRunning = false;
 
@@ -496,8 +504,10 @@ class EventQueuePump<E extends EventQueueWork> {
   }
 
   /// Marks an inline fast-path attempt as awaiting an async [Future] without
-  /// wrapping in an admission or `_settle` helper. The caller must call
-  /// [finishFastAsync] once when the physical action settles.
+  /// wrapping in an admission or `_settle` helper.
+  ///
+  /// The caller must call [finishFastAsync] once when the physical action
+  /// settles.
   void beginFastAsync() {
     _dispatching = false;
     if (_queue.isNotEmpty && !_closed && !_isPaused) {
@@ -766,8 +776,8 @@ class EventQueuePump<E extends EventQueueWork> {
     return false;
   }
 
-  /// Checks whether every remaining queued item starting at [from] is paused
-  /// or waiting on a busy concurrency key, without mutating queue order.
+  // Checks whether every remaining queued item starting at from is paused or
+  // waiting on a busy concurrency key, without mutating queue order.
   bool _areRemainingPaused({required int from}) {
     final queue = _queue;
     final maxFailures = queue.length;
@@ -892,7 +902,7 @@ class EventQueuePump<E extends EventQueueWork> {
   late final void Function() _onKeylessEventCompleteRef =
       _onKeylessEventComplete;
 
-  /// Called when an async event completes to potentially start more events.
+  // Called when an async event completes to potentially start more events.
   void _onEventComplete() {
     _releaseActive();
 
@@ -905,7 +915,7 @@ class EventQueuePump<E extends EventQueueWork> {
     }
   }
 
-  /// Schedules next batch based on the execution mode.
+  // Schedules next batch based on the execution mode.
   void _scheduleNextBasedOnMode() {
     if (_closed || _queue.isEmpty || _isPaused) {
       if (_activeCount == 0) _isProcessing = false;
@@ -976,7 +986,7 @@ class EventQueuePump<E extends EventQueueWork> {
   /// Events added while paused will be queued but not processed until
   /// [resumeEvents] (or [clearEvents], which resumes) is called.
   ///
-  /// Any pending throttle/rate-limit timers are cancelled while paused.
+  /// Any pending throttle or rate-limit timers are canceled while paused.
   void pauseEvents() {
     if (_closed || _isPaused) return;
     _isPaused = true;
@@ -1006,10 +1016,8 @@ class EventQueuePump<E extends EventQueueWork> {
   /// Clears all pending events from the queue and resumes dispatch when
   /// [pauseEvents] paused it.
   ///
-  /// [reason] Optional reason for clearing events, which will be passed to
-  /// cancelled events.
-  ///
-  /// Any pending throttle/rate-limit timers are cancelled.
+  /// The optional [reason] is forwarded to canceled events. Any pending
+  /// throttle or rate-limit timers are canceled.
   void clearEvents([Object? reason]) {
     // Cancel any pending throttle/rate-limit timer
     _rateLimitTimer?.cancel();
@@ -1037,10 +1045,8 @@ class EventQueuePump<E extends EventQueueWork> {
       ..rethrowIfPresent();
   }
 
-  /// Inserts this admission into the queue based on priority.
-  ///
-  /// Higher priority events are placed earlier in the queue.
-  /// Events with equal priority maintain FIFO ordering.
+  // Inserts this admission into the queue based on priority.
+  // Higher priority events are placed earlier; equal priorities keep FIFO.
   void _insertByPriority(E work) {
     final priority = work.priority;
     if (_closed) throw StateError('Event queue pump is closed');

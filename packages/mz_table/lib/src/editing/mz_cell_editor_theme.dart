@@ -1,5 +1,6 @@
 /// @docImport 'package:mz_table/src/columns/mz_column_type.dart';
 /// @docImport 'package:mz_table/src/editing/mz_cell_editors.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_slots.dart';
 /// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
 library;
 
@@ -10,31 +11,41 @@ import 'package:mz_table/src/editing/mz_cell_editors.dart'
 import 'package:mz_table/src/theme/mz_table_theme.dart' show MzTableTheme;
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
-/// How a built-in cell editor looks: its box (a border for each state, a
-/// fill, padding inside and around it) and its text style, as
-/// `InputDecorationTheme` holds a field's look. Values only (blueprint
-/// 2.18): the pickers and the checkbox a Material table shows are slots of
-/// `package:mz_table/material.dart`, not fields of a style.
+/// Visual styling for a built-in cell editor, including its box decoration,
+/// padding, alignment, and text style.
 ///
-/// Set one for every editor or per kind in [MzCellEditorThemeData]
-/// ([MzTableThemeData.editorTheme]), or pass one to an editor
-/// (`editorStyle`, also on the [MzColumnType] factories); the editor's own
-/// style goes over the theme's, field by field. Without any style the
-/// editors are dense and borderless.
+/// An [MzCellEditorStyle] holds visual values only; widget replacements such as
+/// custom pickers or checkboxes are configured through [MzTableSlots].
+///
+/// Styles can be configured globally or per editor kind in
+/// [MzCellEditorThemeData] (via [MzTableThemeData.editorTheme]), or supplied
+/// directly to an editor widget (such as [MzCellTextEditor.editorStyle]) or an
+/// [MzColumnType] factory. An editor's own style merges over the theme's style
+/// field by field. When neither provides a style, built-in editors render
+/// densely without a border.
 ///
 /// ```dart
 /// MzTableThemeData(
 ///   editorTheme: MzCellEditorThemeData(
 ///     all: MzCellEditorStyle.outlined(
-///       padding: const EdgeInsets.all(4),
+///       padding: const EdgeInsets.all(4.0),
 ///     ),
 ///   ),
 /// )
 /// ```
+///
+/// See also:
+///
+///  * [MzCellEditorThemeData], which groups editor styles by
+///    [MzCellEditorKind] in an [MzTableThemeData].
+///  * [MzCellTextEditor], [MzCellDateEditor], [MzCellChoiceEditor], and
+///    [MzCellCheckboxEditor], which consume this style.
 @immutable
 class MzCellEditorStyle with Diagnosticable {
-  /// Creates an editor style; null fields keep the defaults (or the
-  /// style below in the merge).
+  /// Creates an [MzCellEditorStyle] with optional overrides.
+  ///
+  /// Null fields keep default editor styling or fall through to the base style
+  /// during [merge].
   const MzCellEditorStyle({
     this.textStyle,
     this.padding,
@@ -47,15 +58,25 @@ class MzCellEditorStyle with Diagnosticable {
     this.fillColor,
   });
 
-  /// An outlined box: a rounded [border] with [radius], [contentPadding]
-  /// inside and [padding] between the box and the cell's edges. Merge
-  /// another style on top ([merge]) for the remaining fields.
+  /// Creates an [MzCellEditorStyle] with a rounded outline border.
   ///
-  /// The border's colour follows the state (the theme's outline, its
-  /// primary colour when focused); [color] sets the colour of the border
-  /// at rest and [focusedColor] the colour of the focused one, [width]
-  /// wide (the focused one a pixel wider). [width] applies only to those
-  /// borders.
+  /// The [border] is a [RoundedRectangleBorder] with corner [radius]
+  /// (defaulting to `4.0`). Its stroke color resolves from
+  /// [MzTableTokens.colors] (`outline` at rest, `primary` with a 1-pixel wider
+  /// stroke when focused) unless [color] or [focusedColor] is provided.
+  ///
+  /// When [color] is non-null, [enabledBorder] uses [color] with stroke [width]
+  /// (defaulting to `1.0`). When [focusedColor] is non-null, [focusedBorder]
+  /// uses [focusedColor] with stroke `width + 1`.
+  ///
+  /// The [width] must be positive, [radius] must be non-negative, and changing
+  /// [width] from `1.0` requires at least one of [color] or [focusedColor] to
+  /// be non-null.
+  ///
+  /// The [padding] defaults to
+  /// `EdgeInsets.symmetric(horizontal: 4, vertical: 4)` and [contentPadding]
+  /// defaults to `EdgeInsets.symmetric(horizontal: 8, vertical: 8)`. Additional
+  /// fields can be layered on top with [merge].
   factory MzCellEditorStyle.outlined({
     Color? color,
     Color? focusedColor,
@@ -104,39 +125,64 @@ class MzCellEditorStyle with Diagnosticable {
     );
   }
 
-  /// Merged over the table's cell text style.
+  /// The text style merged over the table's cell text style.
+  ///
+  /// When `null`, the ambient cell text style is used unchanged.
   final TextStyle? textStyle;
 
-  /// Space between the cell's edges and the editor; none when null.
+  /// The outer space between the cell bounds and the editor box.
+  ///
+  /// When `null`, no outer padding is added around the editor box.
   final EdgeInsetsGeometry? padding;
 
-  /// Where the editor sits in the cell: centre start (the checkbox:
-  /// centre) when null.
+  /// The alignment of the editor within its cell.
+  ///
+  /// When `null`, defaults to [AlignmentDirectional.centerStart] for text,
+  /// number, date, and choice editors, and [Alignment.center] for checkbox
+  /// editors.
   final AlignmentGeometry? alignment;
 
-  /// Space between the box's border and the text; 8 pixels on either side
-  /// when null.
+  /// The inner space between the editor box border and its content.
+  ///
+  /// When `null`, defaults to `EdgeInsets.symmetric(horizontal: 8)`.
   final EdgeInsetsGeometry? contentPadding;
 
-  /// The box's shape in every state. The side of an [OutlinedBorder] takes
-  /// the state's colour (the theme's outline, its primary colour when
-  /// focused); the state borders below are drawn as they are.
+  /// The fallback border shape used when a state-specific border is `null`.
+  ///
+  /// When this is an [OutlinedBorder] whose [OutlinedBorder.side] is not
+  /// [BorderSide.none], its stroke color adapts to the editor's focus state
+  /// using [MzTableTokens.colors] (`outline` at rest, `primary` with
+  /// `side.width + 1` when focused). State-specific borders ([enabledBorder],
+  /// [focusedBorder], [errorBorder]) are painted without automatic recoloring.
   final ShapeBorder? border;
 
-  /// The border at rest, drawn as it is; [border] when null.
+  /// The border painted when the editor is unfocused and valid.
+  ///
+  /// Painted as provided. Falls back to [border] when `null`.
   final ShapeBorder? enabledBorder;
 
-  /// The border while the editor has the focus; [border] when null.
+  /// The border painted while the editor has focus and is valid.
+  ///
+  /// Painted as provided. Falls back to [border] when `null`.
   final ShapeBorder? focusedBorder;
 
-  /// The border while the value is invalid. Null keeps the table's error
-  /// frame ([MzTableCellThemeData.errorColor]) over the editor.
+  /// The border painted while the editor holds a validation error.
+  ///
+  /// When `null`, the active non-error border is used and the table paints its
+  /// default error frame using [MzTableCellThemeData.errorColor] around the
+  /// editor.
   final ShapeBorder? errorBorder;
 
-  /// Fills the box.
+  /// The background color painted inside the editor box.
+  ///
+  /// When `null`, no background fill is painted.
   final Color? fillColor;
 
-  /// This style with [other]'s non-null fields on top.
+  /// Returns a copy of this style with non-null fields from [other] applied on
+  /// top.
+  ///
+  /// If [other] is `null`, returns `this`. Both [textStyle] values are combined
+  /// with [TextStyle.merge].
   MzCellEditorStyle merge(MzCellEditorStyle? other) {
     if (other == null) return this;
     return MzCellEditorStyle(
@@ -152,9 +198,8 @@ class MzCellEditorStyle with Diagnosticable {
     );
   }
 
-  /// The box of an editor in this style around [child], drawn with
-  /// widgets: the border of the state ([focused], [error]) and the fill,
-  /// with [contentPadding] inside.
+  /// Wraps [child] in this style's decorated box for the given [focused] and
+  /// [error] states, applying [contentPadding] inside the border.
   @internal
   Widget box(
     BuildContext context,
@@ -192,8 +237,8 @@ class MzCellEditorStyle with Diagnosticable {
     );
   }
 
-  /// Wraps an editor [child] in [padding] and [alignment] ([fallback] when
-  /// unset).
+  /// Aligns [child] using [alignment] (falling back to [fallback]) and wraps it
+  /// in [padding] when non-null.
   @internal
   Widget place(
     Widget child, {
@@ -206,9 +251,12 @@ class MzCellEditorStyle with Diagnosticable {
     );
   }
 
-  /// The style of a [kind] editor at [context]: the theme's
-  /// ([MzTableThemeData.editorTheme]) with [own] on top; null when neither
-  /// sets one (the editor keeps its default look).
+  /// Returns the resolved [MzCellEditorStyle] for [kind] in [context], with
+  /// [own] merged on top.
+  ///
+  /// Reads [MzTableThemeData.editorTheme] from the nearest [MzTableTheme].
+  /// Returns `null` when neither the theme nor [own] provides a style for
+  /// [kind], leaving the editor with its default appearance.
   static MzCellEditorStyle? of(
     BuildContext context,
     MzCellEditorKind kind, [
@@ -264,14 +312,32 @@ class MzCellEditorStyle with Diagnosticable {
   }
 }
 
-/// Styles of the built-in cell editors in a table theme
-/// ([MzTableThemeData.editorTheme]), as `InputDecorationTheme` styles a
-/// theme's fields: [all] for the text, number, date and choice editors,
-/// with a per-kind style on top of it. The checkbox editor takes only
-/// [checkbox] (an outlined box rarely suits a check).
+/// Theme configuration holding [MzCellEditorStyle] overrides for built-in cell
+/// editors in [MzTableThemeData.editorTheme].
+///
+/// The [all] style serves as the base for [text], [number], [date], and
+/// [choice] editors, with each per-kind style merged over [all] in [styleOf].
+/// Checkbox editors read [checkbox] exclusively because box borders rarely suit
+/// a checkbox control.
+///
+/// ```dart
+/// MzCellEditorThemeData(
+///   all: MzCellEditorStyle.outlined(),
+///   number: const MzCellEditorStyle(
+///     alignment: AlignmentDirectional.centerEnd,
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzCellEditorStyle], which defines the visual properties for each kind.
+///  * [MzTableThemeData.editorTheme], where this theme data is supplied.
 @immutable
 class MzCellEditorThemeData with Diagnosticable {
-  /// Creates editor styles; null entries keep the defaults.
+  /// Creates an [MzCellEditorThemeData] with optional per-kind editor styles.
+  ///
+  /// Null entries keep default editor styling.
   const MzCellEditorThemeData({
     this.all,
     this.text,
@@ -281,25 +347,36 @@ class MzCellEditorThemeData with Diagnosticable {
     this.checkbox,
   });
 
-  /// The text, number, date and choice editors.
+  /// The base style applied to [MzCellEditorKind.text],
+  /// [MzCellEditorKind.number], [MzCellEditorKind.date], and
+  /// [MzCellEditorKind.choice] editors.
+  ///
+  /// Does not apply to [MzCellEditorKind.checkbox].
   final MzCellEditorStyle? all;
 
-  /// Text editors, over [all].
+  /// The style override for [MzCellEditorKind.text] editors, merged over [all].
   final MzCellEditorStyle? text;
 
-  /// Number editors, over [all].
+  /// The style override for [MzCellEditorKind.number] editors, merged over
+  /// [all].
   final MzCellEditorStyle? number;
 
-  /// Date editors, over [all].
+  /// The style override for [MzCellEditorKind.date] editors, merged over [all].
   final MzCellEditorStyle? date;
 
-  /// Choice editors, over [all].
+  /// The style override for [MzCellEditorKind.choice] editors, merged over
+  /// [all].
   final MzCellEditorStyle? choice;
 
-  /// Checkbox editors ([all] does not apply).
+  /// The style for [MzCellEditorKind.checkbox] editors.
+  ///
+  /// Evaluated independently of [all].
   final MzCellEditorStyle? checkbox;
 
-  /// The style of [kind] editors, or null for the default look.
+  /// Returns the effective [MzCellEditorStyle] for [kind], or `null` when
+  /// neither [all] nor the per-kind override is set.
+  ///
+  /// For [MzCellEditorKind.checkbox], returns [checkbox] without merging [all].
   MzCellEditorStyle? styleOf(MzCellEditorKind kind) => switch (kind) {
     .checkbox => checkbox,
     .text => all?.merge(text) ?? text,
@@ -308,7 +385,10 @@ class MzCellEditorThemeData with Diagnosticable {
     .choice => all?.merge(choice) ?? choice,
   };
 
-  /// This theme with [other]'s styles merged on top, kind by kind.
+  /// Returns a copy of this theme with non-null styles from [other] merged on
+  /// top, kind by kind.
+  ///
+  /// Returns `this` when [other] is `null`.
   MzCellEditorThemeData merge(MzCellEditorThemeData? other) {
     if (other == null) return this;
     MzCellEditorStyle? m(MzCellEditorStyle? a, MzCellEditorStyle? b) =>

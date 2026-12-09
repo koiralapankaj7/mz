@@ -32,8 +32,8 @@ typedef MzTableGroupCellBuilder = Widget? Function(
   Object end,
 );
 
-/// The size of a minimized column's expand marker without a toggle theme
-/// size: the table's icon size (`MzCellIcon`'s 16).
+// The size of a minimized column's expand marker without a toggle theme
+// size: the table's icon size (`MzCellIcon`'s 16).
 const double _kMarkerIconSize = 16;
 
 /// One row of a table: a [RenderMzTableRow] over the table's columns,
@@ -52,7 +52,7 @@ const double _kMarkerIconSize = 16;
 /// strip's expand marker.
 @internal
 class RawMzTableRow extends RenderObjectWidget {
-  /// A row of the table around [key]'s context.
+  /// Creates a [RawMzTableRow]: a row of the table around [key]'s context.
   const RawMzTableRow({
     required this.role,
     super.key,
@@ -169,9 +169,11 @@ class RawMzTableRow extends RenderObjectWidget {
   /// null for none.
   final Object? checkboxColumn;
 
-  /// Toggles the row from its checkbox (a screen reader's tap); null
-  /// when the box cannot toggle (a disabled row). The row's node reads it
-  /// through its element ([MzTableRowChildManager.onCheckboxTap]).
+  /// Toggles the row from its checkbox (a screen reader's tap); null when the
+  /// box cannot toggle (a disabled row).
+  ///
+  /// The row's node reads it through its element
+  /// ([MzTableRowChildManager.onCheckboxTap]).
   final VoidCallback? onCheckboxTap;
 
   /// A screen reader's tap on a data cell of the row, by column, read as
@@ -182,12 +184,13 @@ class RawMzTableRow extends RenderObjectWidget {
   /// row's window: a filter row's boxes that Tab and the arrows reach.
   final Set<Object> keepMounted;
 
-  /// Whether [column] may show a widget in this row: a data column's
+  /// Returns whether [column] may show a widget in this row: a data column's
   /// `MzColumn.cellBuilder`; in a header, [cellBuilder] or the column's
   /// `MzColumn.headerBuilder`, and a minimized column's marker; in a band,
   /// [groupCellBuilder] or the group's `MzColumnGroup.headerBuilder`; in a
-  /// footer or an app row, [cellBuilder]. A minimized data or footer cell
-  /// shows none.
+  /// footer or an app row, [cellBuilder].
+  ///
+  /// A minimized data or footer cell shows none.
   bool buildsCell(
     MzColumn column, {
     MzColumnGroup? group,
@@ -232,9 +235,9 @@ class RawMzTableRow extends RenderObjectWidget {
     };
   }
 
-  /// [cell], the widget of [column]'s cell, past the [disclosure]'s indent
-  /// and marker when it is the disclosure's column, so a widget cell lines
-  /// up with a painted one (the row's text padding, then the lead).
+  // [cell], the widget of [column]'s cell, past the [disclosure]'s indent
+  // and marker when it is the disclosure's column, so a widget cell lines
+  // up with a painted one (the row's text padding, then the lead).
   Widget _disclosed(BuildContext context, MzColumn column, Widget cell) {
     final d = disclosure;
     if (d == null || d.column != column.id) return cell;
@@ -402,7 +405,7 @@ class RawMzTableRow extends RenderObjectWidget {
 @internal
 class MzTableRowElement extends RenderObjectElement
     implements MzTableRowChildManager {
-  /// The element of [widget].
+  /// Creates an [MzTableRowElement] representing the element of [widget].
   MzTableRowElement(RawMzTableRow super.widget);
 
   @override
@@ -434,16 +437,16 @@ class MzTableRowElement extends RenderObjectElement
     );
   }
 
-  /// The widget cells, by column id, in the order the row asked for them.
+  // The widget cells, by column id, in the order the row asked for them.
   Map<Object, Element>? _cells;
 
-  /// What the row's last layout asked each widget cell to show, by column
-  /// id, for a data row's cells to build again in place ([update]).
+  // What the row's last layout asked each widget cell to show, by column
+  // id, for a data row's cells to build again in place ([update]).
   Map<Object, MzTableRowCell>? _asked;
   Map<Object, MzTableRowCell>? _prevAsked;
 
-  /// Whether the cells build again in the row's next layout, as
-  /// the needs-build flag of `LayoutBuilder`'s element.
+  // Whether the cells build again in the row's next layout, as
+  // the needs-build flag of `LayoutBuilder`'s element.
   bool _needsBuild = false;
 
   @override
@@ -502,8 +505,8 @@ class MzTableRowElement extends RenderObjectElement
   RenderBox? childOf(Object columnId) =>
       _cells?[columnId]?.renderObject as RenderBox?;
 
-  /// What a screen reader says of [column]'s painted cell of [row] now,
-  /// read in the row's update (the build it is part of).
+  // What a screen reader says of [column]'s painted cell of [row] now,
+  // read in the row's update (the build it is part of).
   String? _spokenNow(MzColumn column, int row) =>
       column.semanticsText?.call(this, row);
 
@@ -589,13 +592,13 @@ class MzTableRowElement extends RenderObjectElement
     }
   }
 
-  /// Builds the cell of [cell]'s column, as `Element.updateChild` does: a
-  /// cell already built keeps its build when the row's layout asks for it
-  /// again unless the cells build again ([rebuild]) or it shows something
-  /// else (another group, a minimized strip); a new text style updates
-  /// only the cell's `DefaultTextStyle`, around the same widget (whose
-  /// element then builds nothing). [textStyle] is the style the cell had
-  /// before.
+  // Builds the cell of [cell]'s column, as `Element.updateChild` does: a
+  // cell already built keeps its build when the row's layout asks for it
+  // again unless the cells build again ([rebuild]) or it shows something
+  // else (another group, a minimized strip); a new text style updates
+  // only the cell's `DefaultTextStyle`, around the same widget (whose
+  // element then builds nothing). [textStyle] is the style the cell had
+  // before.
   void _build(
     MzTableRowCell cell, {
     required bool rebuild,
@@ -676,8 +679,8 @@ class MzTableRowElement extends RenderObjectElement
     )!;
   }
 
-  /// A screen reader's tap on the widget cell of [column]: the row's cell
-  /// tap now.
+  // A screen reader's tap on the widget cell of [column]: the row's cell
+  // tap now.
   void _tapCell(Object column) => widget.onCellTap?.call(column);
 
   @override
@@ -728,9 +731,9 @@ class MzTableRowElement extends RenderObjectElement
     }
   }
 
-  /// The cells build again in the row's next layout, as
-  /// `LayoutBuilder`'s element schedules its builder; a row that asked for
-  /// no widget cell lays out for nothing.
+  // The cells build again in the row's next layout, as
+  // `LayoutBuilder`'s element schedules its builder; a row that asked for
+  // no widget cell lays out for nothing.
   void _scheduleCellBuild() {
     if (!renderObject.asksForCells) return;
     _needsBuild = true;
@@ -1026,8 +1029,8 @@ class _RenderMzCellSemantics extends RenderShiftedBox {
     );
   }
 
-  /// RenderPositionedBox's size: the constraints' largest, the child's
-  /// where they are unbounded.
+  // RenderPositionedBox's size: the constraints' largest, the child's
+  // where they are unbounded.
   static Size _alignedSize(BoxConstraints constraints, Size child) => Size(
     constraints.maxWidth == double.infinity ? child.width : double.infinity,
     constraints.maxHeight == double.infinity ? child.height : double.infinity,
@@ -1083,13 +1086,13 @@ class _RenderMzCellSemantics extends RenderShiftedBox {
   void _tap() => _onTap?.call();
 }
 
-/// A data cell's widget, built in its own context: as a list item is its
-/// own widget, an inherited widget the cell reads rebuilds that cell, and
-/// a change of the row's own inputs leaves it be. Its column is the one
-/// the row gave it: new columns reach it through the row, which every
-/// table build updates (contract A5). It depends on nothing of the table,
-/// so no table change builds it on its own before the row has its new
-/// index (the app's builder never runs for a stale row, R3).
+// A data cell's widget, built in its own context: as a list item is its
+// own widget, an inherited widget the cell reads rebuilds that cell, and
+// a change of the row's own inputs leaves it be. Its column is the one
+// the row gave it: new columns reach it through the row, which every
+// table build updates (contract A5). It depends on nothing of the table,
+// so no table change builds it on its own before the row has its new
+// index (the app's builder never runs for a stale row, R3).
 class _MzDataCell extends StatelessWidget {
   const _MzDataCell(this.column, this.vicinity);
 
@@ -1101,9 +1104,9 @@ class _MzDataCell extends StatelessWidget {
       column.cellBuilder?.call(context, vicinity) ?? const SizedBox.shrink();
 }
 
-/// The open editor of a data cell (`MzTableEditScope`): the table's
-/// `MzTableEditing.editorFor`, else its column's editor, built in its own
-/// context as [_MzDataCell] builds a cell.
+// The open editor of a data cell (`MzTableEditScope`): the table's
+// `MzTableEditing.editorFor`, else its column's editor, built in its own
+// context as [_MzDataCell] builds a cell.
 class _MzEditorCell extends StatelessWidget {
   const _MzEditorCell(this.vicinity);
 

@@ -1,3 +1,7 @@
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -19,15 +23,15 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 // A drop area (usually above the table) showing the grouped columns as
 // chips, outermost first. A header cell dropped on it groups by its column;
 // chips drag to reorder the grouping and remove themselves. A controlled
-// widget, as DropdownButton: given the table's grouping it shows its
-// groupedColumns and reports every change through onGroupingChanged; the
-// app groups its rows and builds the panel and the table with the new
-// grouping.
+// widget: given the table's grouping it shows its groupedColumns and reports
+// every change through onGroupingChanged; the app groups its rows and builds
+// the panel and the table with the new grouping.
 
-/// What a group chip shows ([MzGroupChip]).
+/// Data passed to [MzGroupChip] and [MzGroupChipBuilder] describing a single
+/// grouped column chip.
 @immutable
 class MzGroupChipDetails {
-  /// Creates group chip details.
+  /// Creates an [MzGroupChipDetails] for [column] with display [label].
   const MzGroupChipDetails({
     required this.column,
     required this.label,
@@ -35,49 +39,69 @@ class MzGroupChipDetails {
     this.removeTooltip,
   });
 
-  /// The grouped (or dragged) column.
+  /// The grouped or dragged column.
   final MzColumn column;
 
-  /// The column's name ([MzColumn.label]).
+  /// The display label resolved for [column] (from [MzColumn.label] or the
+  /// localized untitled fallback).
   final String label;
 
-  /// Stops grouping by the column; null for drag feedback.
+  /// Callback that removes [column] from the active grouping, or `null` when
+  /// the grouping is read-only or when rendering drag feedback.
   final VoidCallback? onRemove;
 
-  /// Localized tooltip of the remove action
-  /// ([MzTableLocalizations.ungroup]).
+  /// The localized tooltip and accessibility label for the remove button (from
+  /// [MzTableLocalizations.ungroup]), or `null` when not removable.
   final String? removeTooltip;
 }
 
-/// Builds a group panel's chip from [details]
-/// (`MzTableSlots.groupChipBuilder`).
+/// Signature for callbacks configured on [MzTableSlots.groupChipBuilder] that
+/// build a custom chip widget for [MzTableGroupPanel].
 typedef MzGroupChipBuilder = Widget Function(
   BuildContext context,
   MzGroupChipDetails details,
 );
 
-/// A drop target above (or near) a table for drag-to-group: shows a
-/// table's grouped columns as chips (outermost first) and a hint while
-/// none is grouped. A header cell dragged onto it (vertically out of the
-/// header; a finger after a hold) groups by that column; a chip dragged
-/// onto another moves it in the grouping; a chip's remove action
-/// ungroups. Keyboard and screen reader users move a chip with Alt+Left
-/// and Alt+Right (while the focus is in it) and its move actions.
+/// Interactive drag-to-group drop bar displaying the grouped columns of an
+/// [MzTable] or [MzSliverTable] as reorderable chips.
 ///
-/// A controlled widget, as a `DropdownButton` with `value` and
-/// `onChanged`: it shows [grouping]'s `groupedColumns` (the settings the
-/// table gets) with the titles of the app's [columns], and reports every
-/// change through [grouping]'s `onGroupingChanged`, the callback the
-/// table's header reports to. It keeps nothing: the app groups its rows
-/// and builds the panel and the table with the new grouping. A header
-/// cell drags its column's id to it, as a `Draggable` to a `DragTarget`: the
-/// table's header cells are drag sources while the grouping reports.
+/// Renders [MzTableGrouping.groupedColumns] (outermost first) as [MzGroupChip]
+/// widgets, or [hint] when no columns are grouped. Dragging a table header cell
+/// onto the panel groups by that column; dragging a chip onto another chip
+/// reorders the grouping; activating a chip's remove control ungroups it.
+/// Keyboard and screen-reader users can reorder focused chips with Alt+Left,
+/// Alt+Right, and custom semantics reorder actions.
 ///
-/// Height, fill and hint style come from
-/// [MzTableThemeData.groupPanelTheme], the drag-over fill from the hovered
-/// [MzTableThemeData.rowDecoration]; the chips are [MzGroupChip]s.
+/// This is a controlled widget: it keeps no grouping state of its own and
+/// reports every user change through [MzTableGrouping.onGroupingChanged]. When
+/// [MzTableGrouping.onGroupingChanged] is `null`, the panel is read-only and
+/// hides remove controls and drag reordering.
+///
+/// Default height, fill, and hint typography come from
+/// [MzTableThemeData.groupPanelTheme], and the active drag-over fill uses the
+/// hovered state of [MzTableThemeData.rowDecoration].
+///
+/// ```dart
+/// Column(
+///   children: [
+///     MzTableGroupPanel(columns: columns, grouping: grouping),
+///     Expanded(
+///       child: MzTable(
+///         delegate: delegate,
+///         columns: columns,
+///         grouping: grouping,
+///       ),
+///     ),
+///   ],
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableGrouping], which defines the grouping state and change callback.
+///  * [MzGroupChip], the chip widget rendered for each grouped column.
 class MzTableGroupPanel extends StatelessWidget {
-  /// Creates a group panel for [grouping] over [columns].
+  /// Creates an [MzTableGroupPanel] reflecting [grouping] over [columns].
   const MzTableGroupPanel({
     required this.columns,
     required this.grouping,
@@ -86,27 +110,35 @@ class MzTableGroupPanel extends StatelessWidget {
     this.hint,
   });
 
-  /// The app's columns, the ones the table beside the panel gets
-  /// (`MzSliverTable.columns`), whose titles the chips show: pass the same
-  /// list to both.
+  /// The column definitions shared with the paired table
+  /// ([MzSliverTable.columns]), used to resolve chip labels and validate
+  /// dropped column identifiers.
   final List<MzColumnNode> columns;
 
-  /// The table's grouping (`MzSliverTable.grouping`): the panel shows its
-  /// `groupedColumns` and reports every change through its
-  /// `onGroupingChanged` (none: read-only). Give the same settings the
-  /// table gets, and rebuild the panel with the new ones.
+  /// The table's grouping configuration ([MzSliverTable.grouping]).
+  ///
+  /// The panel renders [MzTableGrouping.groupedColumns] and dispatches edits to
+  /// [MzTableGrouping.onGroupingChanged]. When
+  /// [MzTableGrouping.onGroupingChanged] is `null`, the panel is read-only.
   final MzTableGrouping grouping;
 
-  /// Panel height; [MzTableThemeData.groupPanelHeight] when null.
+  /// Fixed height of the group panel in logical pixels.
+  ///
+  /// When `null`, uses a minimum height of [MzTableThemeData.groupPanelHeight]
+  /// scaled with the ambient text scale.
   final double? height;
 
-  /// Shown while no column is grouped;
-  /// [MzTableLocalizations.groupPanelHint] text when null.
+  /// Placeholder widget displayed while [MzTableGrouping.groupedColumns] has no
+  /// matching columns.
+  ///
+  /// Defaults to a single-line [Text] showing
+  /// [MzTableLocalizations.groupPanelHint] when `null`.
   final Widget? hint;
 
-  /// Whether rows can be grouped by [column] through [grouping]: it
-  /// reports, and [column] is no row-number column. A header cell of such
-  /// a column is a drag source.
+  /// Returns whether rows can be grouped by [column] under [grouping].
+  ///
+  /// Requires a non-null [MzTableGrouping.onGroupingChanged] and excludes
+  /// row-number columns and [MzRowReordering.handleColumnId].
   @internal
   static bool groups(MzTableGrouping? grouping, MzColumn? column) =>
       grouping?.onGroupingChanged != null &&
@@ -126,22 +158,19 @@ class MzTableGroupPanel extends StatelessWidget {
 
   List<Object> get _grouped => grouping.groupedColumns;
 
-  /// Asks for the grouping [next] through `onGroupingChanged`.
+  // Reports the updated grouping through onGroupingChanged when changed.
   void _set(List<Object> next) {
     if (listEquals(next, _grouped)) return;
     grouping.onGroupingChanged?.call(MzGroupingChange(List.unmodifiable(next)));
   }
 
-  /// Groups by [id] at [index] (last when null), moved there when it is
-  /// grouped already.
+  // Inserts or moves id into the grouping at index (appending when null).
   void _group(Object id, {int? index}) {
     final next = [..._grouped]..remove(id);
     _set(next..insert((index ?? next.length).clamp(0, next.length), id));
   }
 
-  /// Groups by [moved] at the chip of [target]: after it when [moved] was
-  /// before it, so a move to the right lands right of it; before it
-  /// otherwise (a header dropped on a chip too).
+  // Moves or inserts moved relative to target's chip position.
   void _moveOnto(Object moved, Object target) {
     final g = _grouped;
     final from = g.indexOf(moved);
@@ -291,20 +320,37 @@ class MzTableGroupPanel extends StatelessWidget {
       );
 }
 
-/// A group panel's chip: the column's label in an outlined box, with a
-/// remove button when the chip has [MzGroupChipDetails.onRemove]; the
-/// `MzTableSlots.groupChipBuilder` in scope builds it when set (Material's
-/// `InputChip` under `MzMaterialTableTheme`).
+/// Chip widget representing a single grouped column in an [MzTableGroupPanel].
+///
+/// Delegates to [MzTableSlots.groupChipBuilder] when present in scope.
+/// Otherwise renders [MzGroupChipDetails.label] inside an outlined rounded box
+/// styled from [MzTableTokens], with a trailing remove button whenever
+/// [MzGroupChipDetails.onRemove] is non-null.
+///
+/// ```dart
+/// MzGroupChip(
+///   details: MzGroupChipDetails(
+///     column: statusColumn,
+///     label: 'Status',
+///     onRemove: () => ungroup('status'),
+///     removeTooltip: 'Ungroup Status',
+///   ),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzTableGroupPanel], which displays a row of these chips.
+///  * [MzTableSlots.groupChipBuilder], which overrides the chip presentation.
 class MzGroupChip extends StatelessWidget {
-  /// Creates the chip for [details].
+  /// Creates an [MzGroupChip] for [details].
   const MzGroupChip({required this.details, super.key});
 
-  /// The grouped column and callbacks of the chip.
+  /// The column metadata, label, and remove callback rendered by this chip.
   final MzGroupChipDetails details;
 
-  /// The chip that follows the pointer while [column] is dragged to a
-  /// group panel, with the themes at [context] (it shows in the overlay,
-  /// as `InheritedTheme.captureAll` carries a menu's).
+  /// Builds the drag-feedback chip shown in the overlay while dragging [column]
+  /// toward an [MzTableGroupPanel], capturing inherited themes from [context].
   @internal
   static Widget feedback(BuildContext context, MzColumn column) =>
       InheritedTheme.captureAll(

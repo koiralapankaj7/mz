@@ -1,3 +1,8 @@
+/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
@@ -21,19 +26,30 @@ import 'package:mz_table/src/theme/mz_table_slots.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
-/// Builds a table's scrollbar from [details] (its controller, axis, the
-/// table's style and the scrolling content), as `ScrollBehavior.
-/// buildScrollbar` builds a scroll view's; see [MzTableScrollbars.builder]
-/// and `MzTableSlots.scrollbarBuilder`.
+/// Signature for a builder that constructs a table scrollbar from [details].
+///
+/// Serves the same role as [ScrollBehavior.buildScrollbar], receiving the
+/// controller, axis, notification predicate, optional [MzScrollbarStyle], and
+/// scrolling child. See [MzTableScrollbars.builder] and
+/// [MzTableSlots.scrollbarBuilder].
 typedef MzScrollbarBuilder = Widget Function(
   BuildContext context,
   MzScrollbarDetails details,
 );
 
-/// What a table's scrollbar shows and follows ([MzScrollbarBuilder]).
+/// Scrollbar configuration and child subtree passed to an
+/// [MzScrollbarBuilder].
+///
+/// See also:
+///
+///  * [MzScrollbarBuilder], which builds a scrollbar widget from these
+///    details.
+///  * [MzTableScrollbars], which controls scrollbar placement, span, and
+///    styling.
 @immutable
 class MzScrollbarDetails {
-  /// The scrollbar of [controller] along [axis] around [child].
+  /// Creates an [MzScrollbarDetails] for [controller] scrolling along [axis]
+  /// around [child].
   const MzScrollbarDetails({
     required this.controller,
     required this.axis,
@@ -46,102 +62,120 @@ class MzScrollbarDetails {
     this.padding,
   });
 
-  /// The scroll the scrollbar follows and drives.
+  /// The [ScrollController] observed and driven by the scrollbar.
   final ScrollController controller;
 
-  /// The scroll's axis.
+  /// The scroll axis ([Axis.horizontal] or [Axis.vertical]).
   final Axis axis;
 
-  /// The notifications the scrollbar hears: its own region's
-  /// (`RawScrollbar.notificationPredicate`).
+  /// Predicate selecting the [ScrollNotification] events handled by this
+  /// scrollbar, matching [RawScrollbar.notificationPredicate].
   final ScrollNotificationPredicate notificationPredicate;
 
-  /// The table's style for its scrollbars ([MzTableScrollbars.style]),
-  /// over the look's own; null keeps the look's.
+  /// The table-specific [MzScrollbarStyle] from [MzTableScrollbars.style], or
+  /// `null` to keep the design system's scrollbar defaults.
   final MzScrollbarStyle? style;
 
-  /// The thumb's thickness ([MzTableScrollbars.thickness]); the style's
-  /// when null.
+  /// The thumb thickness override from [MzTableScrollbars.thickness], or `null`
+  /// to fall back to [style] or the scrollbar default.
   final double? thickness;
 
-  /// Whether the thumb stays visible ([MzTableScrollbars.thumbVisibility]);
-  /// the style's when null.
+  /// Whether the thumb remains visible when idle from
+  /// [MzTableScrollbars.thumbVisibility], or `null` to fall back to [style] or
+  /// the scrollbar default.
   final bool? thumbVisibility;
 
-  /// Whether the track shows ([MzTableScrollbars.trackVisibility]); the
-  /// style's when null.
+  /// Whether the track is drawn behind the thumb from
+  /// [MzTableScrollbars.trackVisibility], or `null` to fall back to [style] or
+  /// the scrollbar default.
   final bool? trackVisibility;
 
-  /// The track's insets (`RawScrollbar.padding`): the body's bar keeps off
-  /// the pinned columns; null for the media padding.
+  /// The track insets forwarded to [RawScrollbar.padding] (for example, to
+  /// clear pinned columns or pinned rows), or `null` to use ambient media
+  /// padding.
   final EdgeInsets? padding;
 
-  /// The scrolling content, which the position's notifications bubble
-  /// through.
+  /// The scrolling content subtree through which scroll notifications bubble.
   final Widget child;
 }
 
-/// Where a table's scrollbar sits relative to its rows and surface border.
+/// Positioning mode of a table scrollbar relative to its rows and outer
+/// surface border.
 enum MzScrollbarPlacement {
-  /// Floats over the table's rows without reserving layout space; rows and
+  /// Floats above the table's rows without reserving layout space so rows and
   /// grid borders paint behind the thumb.
   overlay,
 
-  /// Reserves a dedicated strip inside the table's surface and border so
-  /// the thumb never covers cell content.
+  /// Reserves a dedicated gutter strip inside the table's surface and outer
+  /// border so the thumb never obscures cell content.
   inside,
 
-  /// Reserves a dedicated strip outside the table's surface and border so
-  /// the table's outline closes around its rows alone.
+  /// Reserves a dedicated gutter strip outside the table's surface and outer
+  /// border so the table outline encloses the rows alone.
   outside,
 }
 
-/// Which region of the table a scrollbar spans when columns are pinned
-/// (or in a pinned scroll area).
+/// Horizontal region spanned by a table scrollbar when columns are pinned or
+/// placed in pinned scroll areas.
 enum MzScrollbarSpan {
-  /// Only the scrolling body between the pinned columns:
-  /// - Horizontal: the track covers the body columns (and each scroll area
-  ///   region that scrolls gets a thumb of its own over the region).
-  /// - Vertical: the scrollbar sits at the trailing edge of the scrolling
-  ///   body, immediately before any trailing pinned columns.
+  /// Restricts the scrollbar to the scrolling body between pinned columns.
+  ///
+  ///  * Horizontal: the body track spans only the body columns, and each
+  ///    overflowing pinned scroll area renders its own thumb.
+  ///  * Vertical: aligns at the trailing edge of the scrolling body,
+  ///    immediately before any trailing pinned columns.
   body,
 
-  /// The table's whole width or trailing edge, pinned columns included:
-  /// - Horizontal: one long track across the full table width (scroll areas
-  ///   still scroll with the wheel, trackpad or keyboard, without their own
-  ///   thumb).
-  /// - Vertical: sits at the table's trailing edge (right in LTR, left in
-  ///   RTL).
+  /// Spans the table's full width or outer trailing edge, including pinned
+  /// columns.
+  ///
+  ///  * Horizontal: renders a single track across the entire table width
+  ///    (pinned scroll areas remain scrollable via wheel, trackpad, or keyboard
+  ///    without separate thumbs).
+  ///  * Vertical: aligns at the table's outer trailing edge (right in LTR,
+  ///    left in RTL).
   table,
 }
 
-/// Scrollbars of an `MzTable`: a vertical one, and a horizontal one for
-/// the columns.
+/// Configuration for the vertical and horizontal scrollbars of an [MzTable] or
+/// [MzSliverTable].
 ///
-/// Both are the scrollbar the app's [ScrollBehavior] builds
-/// ([ScrollBehavior.buildScrollbar], a [RawScrollbar] or a Material app's
-/// `Scrollbar`), so they look and behave like any other scrollbar in the
-/// app; a set field of [style] wins over the bar's own defaults.
+/// By default, scrollbars delegate to the active
+/// [MzTableSlots.scrollbarBuilder] (such as Material's [Scrollbar]) or fall
+/// back to [RawScrollbar], with any non-null fields of [style] overriding
+/// defaults.
 ///
-/// By default both scrollbars float over the rows
-/// ([MzScrollbarPlacement.overlay]), matching Flutter's standard across macOS
-/// and Windows: the vertical one at the table's trailing edge
-/// ([verticalSpan] = [MzScrollbarSpan.table]) clearing pinned headers and
-/// footers ([verticalClearsPinnedRows]), and the horizontal one over the
-/// scrolling body ([horizontalSpan] = [MzScrollbarSpan.body]) above any pinned
-/// footer ([horizontalBeforeFooter]). Either bar can instead reserve a
-/// dedicated gutter [MzScrollbarPlacement.inside] or
-/// [MzScrollbarPlacement.outside] the table's border, and the vertical bar can
-/// align with the scrolling body before trailing pinned columns
-/// ([verticalSpan] = [MzScrollbarSpan.body]).
+/// Both bars default to [MzScrollbarPlacement.overlay]: the vertical bar sits
+/// at the table's outer trailing edge ([MzScrollbarSpan.table]) clearing
+/// pinned header and footer rows ([verticalClearsPinnedRows]), while the
+/// horizontal bar sits over the scrolling body ([MzScrollbarSpan.body]) above
+/// any pinned footer ([horizontalBeforeFooter]). Either bar can instead
+/// reserve a gutter via [MzScrollbarPlacement.inside] or
+/// [MzScrollbarPlacement.outside].
+///
+/// ```dart
+/// const MzTableThemeData(
+///   scrollbars: MzTableScrollbars(
+///     thumbVisibility: true,
+///     horizontalPlacement: MzScrollbarPlacement.inside,
+///     verticalPlacement: MzScrollbarPlacement.inside,
+///     gutterColor: Color(0xFFF1F2F4),
+///   ),
+/// )
+/// ```
 ///
 /// See also:
 ///
-///  * [MzTableThemeData.scrollbars], where a table takes its scrollbars
-///    from.
+///  * [MzTableThemeData.scrollbars], which applies this configuration to a
+///    table.
+///  * [MzScrollbarStyle], which customizes thumb and track appearance by
+///    [WidgetState].
 @immutable
 class MzTableScrollbars with Diagnosticable {
-  /// Creates a scrollbar configuration.
+  /// Creates an [MzTableScrollbars] configuration.
+  ///
+  /// Asserts that [gutterExtent] (when non-null) and [gutterSpacing] are
+  /// non-negative.
   const MzTableScrollbars({
     this.thickness,
     this.thumbVisibility,
@@ -170,97 +204,127 @@ class MzTableScrollbars with Diagnosticable {
          'MzTableScrollbars: gutterSpacing must be >= 0',
        );
 
-  /// Thickness of both scrollbars; [style]'s or the look's when null.
+  /// The thickness of both scrollbars in logical pixels, or `null` to defer to
+  /// [style] or the scrollbar's default.
   final double? thickness;
 
-  /// Whether the thumbs stay visible when idle; [style]'s or the look's
-  /// (fade out when idle) when null.
+  /// Whether scrollbar thumbs remain visible while idle, or `null` to defer to
+  /// [style] or the scrollbar's default (fade out when idle).
   final bool? thumbVisibility;
 
-  /// Whether the tracks show behind the thumbs; [style]'s or the look's
-  /// (hidden) when null.
+  /// Whether scrollbar tracks are painted behind the thumbs, or `null` to
+  /// defer to [style] or the scrollbar's default (hidden).
   final bool? trackVisibility;
 
-  /// Whether the table shows a vertical scrollbar. When off, the vertical
-  /// scrollbar Flutter adds on desktop and web stays off too.
+  /// Whether the table displays a vertical scrollbar.
+  ///
+  /// When `false`, also suppresses Flutter's automatic desktop/web vertical
+  /// scrollbar. Defaults to `true`.
   final bool vertical;
 
-  /// Whether the table shows a horizontal scrollbar.
+  /// Whether the table displays a horizontal scrollbar.
+  ///
+  /// Defaults to `true`.
   final bool horizontal;
 
-  /// Where the horizontal scrollbar sits relative to the table's rows and
-  /// border; [MzScrollbarPlacement.overlay] by default.
+  /// The placement of the horizontal scrollbar relative to the table's rows
+  /// and outer border.
+  ///
+  /// Defaults to [MzScrollbarPlacement.overlay].
   final MzScrollbarPlacement horizontalPlacement;
 
-  /// Where the vertical scrollbar sits relative to the table's rows and
-  /// border; [MzScrollbarPlacement.overlay] by default.
+  /// The placement of the vertical scrollbar relative to the table's rows and
+  /// outer border.
+  ///
+  /// Defaults to [MzScrollbarPlacement.overlay].
   final MzScrollbarPlacement verticalPlacement;
 
-  /// What the horizontal track covers when columns are pinned or scroll area;
-  /// the scrolling body by default.
+  /// The horizontal region spanned by the horizontal scrollbar track when
+  /// columns are pinned or in pinned scroll areas.
+  ///
+  /// Defaults to [MzScrollbarSpan.body].
   final MzScrollbarSpan horizontalSpan;
 
-  /// Where the vertical scrollbar aligns horizontally when trailing columns
-  /// are pinned: [MzScrollbarSpan.table] (the table's trailing edge) by
-  /// default, or [MzScrollbarSpan.body] (the end of the scrolling body,
-  /// immediately before trailing pinned columns, when [verticalPlacement] is
-  /// [MzScrollbarPlacement.overlay] or [MzScrollbarPlacement.inside]).
+  /// The horizontal alignment of the vertical scrollbar when trailing columns
+  /// are pinned.
+  ///
+  /// Defaults to [MzScrollbarSpan.table] (the table's outer trailing edge).
+  /// [MzScrollbarSpan.body] places the vertical bar immediately before
+  /// trailing pinned columns when [verticalPlacement] is
+  /// [MzScrollbarPlacement.overlay] or [MzScrollbarPlacement.inside].
   final MzScrollbarSpan verticalSpan;
 
   /// Whether the horizontal scrollbar sits above a pinned footer and trailing
-  /// pinned rows (`true`, the default) or below the footer (`false`). Applies
-  /// when [horizontalPlacement] is [MzScrollbarPlacement.overlay] or
+  /// pinned rows (`true`, the default) or below the footer (`false`).
+  ///
+  /// Applies when [horizontalPlacement] is [MzScrollbarPlacement.overlay] or
   /// [MzScrollbarPlacement.inside].
   final bool horizontalBeforeFooter;
 
-  /// Whether the vertical scrollbar track clears pinned header/leading rows
-  /// at the top and pinned footer/trailing rows at the bottom (`true`, the
-  /// default), or spans the table's full height (`false`).
+  /// Whether the vertical scrollbar track clears pinned header/leading rows at
+  /// the top and pinned footer/trailing rows at the bottom (`true`, the
+  /// default) or spans the table's full height (`false`).
   final bool verticalClearsPinnedRows;
 
-  /// Thickness of a dedicated scrollbar gutter strip
-  /// ([MzScrollbarPlacement.inside] or [MzScrollbarPlacement.outside]); room
-  /// for the thickest thumb (a hovered one, 12px over a visible track in a
-  /// Material app) and its margins when null.
+  /// The thickness of a dedicated scrollbar gutter strip
+  /// ([MzScrollbarPlacement.inside] or [MzScrollbarPlacement.outside]) in
+  /// logical pixels.
+  ///
+  /// Must be non-negative when non-null. When `null`, computed automatically to
+  /// fit the hovered thumb thickness (12 px with a visible track, 8 px
+  /// otherwise) plus twice the cross-axis margin.
   final double? gutterExtent;
 
-  /// Gap between the table's outer border and an
-  /// [MzScrollbarPlacement.outside] scrollbar strip (horizontal and vertical);
-  /// collapses to `0` when the axis does not overflow. Ignored for
-  /// [MzScrollbarPlacement.overlay] and [MzScrollbarPlacement.inside].
+  /// The gap in logical pixels between the table's outer border and an
+  /// [MzScrollbarPlacement.outside] scrollbar strip.
+  ///
+  /// Collapses to `0.0` when the axis does not overflow. Must be non-negative.
+  /// Ignored for [MzScrollbarPlacement.overlay] and
+  /// [MzScrollbarPlacement.inside]. Defaults to `0.0`.
   final double gutterSpacing;
 
-  /// Fill of a dedicated scrollbar gutter strip ([MzScrollbarPlacement.inside]
-  /// or [MzScrollbarPlacement.outside]); none (the table's surface, or what is
-  /// behind the table) when null. Ignored when [gutterDecoration] is set.
+  /// The solid background color painted behind a dedicated scrollbar gutter
+  /// strip ([MzScrollbarPlacement.inside] or [MzScrollbarPlacement.outside]).
+  ///
+  /// Ignored when [gutterDecoration] is non-null or placement is
+  /// [MzScrollbarPlacement.overlay]. Defaults to `null` (transparent).
   final Color? gutterColor;
 
-  /// Decoration of a dedicated scrollbar gutter strip
-  /// ([MzScrollbarPlacement.inside] or [MzScrollbarPlacement.outside]), e.g. a
-  /// [BoxDecoration] with rounded corners, custom border, or gradient. Takes
-  /// precedence over [gutterColor] when both are set; ignored for
-  /// [MzScrollbarPlacement.overlay].
+  /// The [Decoration] painted behind a dedicated scrollbar gutter strip
+  /// ([MzScrollbarPlacement.inside] or [MzScrollbarPlacement.outside]), such
+  /// as a [BoxDecoration] with rounded corners, borders, or a gradient.
+  ///
+  /// Takes precedence over [gutterColor] when both are set. Ignored for
+  /// [MzScrollbarPlacement.overlay]. Defaults to `null`.
   final Decoration? gutterDecoration;
 
-  /// Whether an [MzScrollbarPlacement.inside] scrollbar gutter paints its
-  /// separator border and continues the rows' pinned-column divider and pin
-  /// shadow ([MzTableBorder.pinned], [MzTablePinThemeData.shadow]). On by
-  /// default.
+  /// Whether an [MzScrollbarPlacement.inside] gutter paints its separator line
+  /// and continues pinned-column dividers and pin shadows
+  /// ([MzTableBorder.pinned], [MzTablePinThemeData.shadow]).
+  ///
+  /// Defaults to `true`.
   final bool gutterLines;
 
-  /// Scrollbar look for this table (colors, radius, thickness, margins,
-  /// minimum thumb length, whether the track can be dragged), scroll area
-  /// regions' thumbs included. Its set fields win over the bar's own
-  /// defaults (a Material app's `ScrollbarTheme`); null ones keep them.
+  /// The visual styling for the table's scrollbars (including pinned scroll
+  /// area thumbs).
+  ///
+  /// Non-null fields override the scrollbar's defaults (such as Material's
+  /// [ScrollbarTheme]); `null` fields preserve them.
   final MzScrollbarStyle? style;
 
-  /// Builds this table's scrollbars (both, and the scroll areas' bars)
-  /// instead of the design system's (`MzTableSlots.scrollbarBuilder`) or
-  /// the table's own [RawScrollbar].
+  /// Builder that constructs the table's scrollbars (and pinned scroll area
+  /// bars), overriding [MzTableSlots.scrollbarBuilder] and the default
+  /// [RawScrollbar].
   final MzScrollbarBuilder? builder;
 
-  /// Interpolates between [a] and [b]: numbers, colors and [style]
-  /// blend, the other settings switch halfway.
+  /// Linearly interpolates between two [MzTableScrollbars] configurations [a]
+  /// and [b] at fraction [t].
+  ///
+  /// Returns [a] when `identical(a, b)` or `t == 0`, [b] when `t == 1`, and
+  /// switches at `t < 0.5` when either [a] or [b] is `null`. Non-negative
+  /// extents ([thickness], [gutterExtent], [gutterSpacing]), [gutterColor],
+  /// [gutterDecoration], and [style] interpolate continuously; booleans,
+  /// placements, spans, and [builder] switch at `t < 0.5`.
   static MzTableScrollbars? lerp(
     MzTableScrollbars? a,
     MzTableScrollbars? b,
@@ -286,7 +350,8 @@ class MzTableScrollbars with Diagnosticable {
     );
   }
 
-  /// A copy with the given fields replaced.
+  /// Creates a copy of this configuration with the given fields replaced by
+  /// the non-null argument values.
   MzTableScrollbars copyWith({
     double? thickness,
     bool? thumbVisibility,
@@ -406,16 +471,30 @@ class MzTableScrollbars with Diagnosticable {
   int get hashCode => _fields.hashCode;
 }
 
-/// How an `MzTable` scrollbar's thumb and track look, by state
-/// ([WidgetState.hovered], [WidgetState.dragged]), with widgets alone:
-/// the table's own scrollbars and the thumbs it draws over scroll areas
-/// read it.
+/// State-dependent thumb and track styling for table scrollbars, built on
+/// `package:flutter/widgets.dart` without Material dependencies.
 ///
-/// [MzTableScrollbars.style] sets one for a table, as `ScrollbarThemeData`
-/// sets one for a Material app; null fields keep the bar's defaults.
+/// Mirrors [ScrollbarThemeData] for [MzTableScrollbars.style] (including
+/// pinned scroll area thumbs). Any field left `null` keeps the underlying
+/// scrollbar's default.
+///
+/// ```dart
+/// const scrollbarStyle = MzScrollbarStyle(
+///   radius: Radius.circular(6),
+///   thickness: WidgetStatePropertyAll<double>(8),
+///   thumbColor: WidgetStatePropertyAll<Color>(Color(0x664A4F57)),
+///   crossAxisMargin: 2,
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzTableScrollbars.style], which applies this style to a table's
+///    scrollbars.
+///  * [ScrollbarThemeData], the Material equivalent that this class parallels.
 @immutable
 class MzScrollbarStyle with Diagnosticable {
-  /// Creates a scrollbar style; null fields keep the values below.
+  /// Creates an [MzScrollbarStyle] with optional thumb and track overrides.
   const MzScrollbarStyle({
     this.thumbVisibility,
     this.thickness,
@@ -430,40 +509,46 @@ class MzScrollbarStyle with Diagnosticable {
     this.interactive,
   });
 
-  /// Whether the thumb shows while not scrolling.
+  /// Whether the scrollbar thumb remains visible while not scrolling, resolved
+  /// per [WidgetState].
   final WidgetStateProperty<bool?>? thumbVisibility;
 
-  /// The thumb's thickness.
+  /// The scrollbar thumb thickness in logical pixels, resolved per
+  /// [WidgetState] (such as [WidgetState.hovered] or [WidgetState.dragged]).
   final WidgetStateProperty<double?>? thickness;
 
-  /// Whether the track shows behind the thumb.
+  /// Whether the scrollbar track is drawn behind the thumb, resolved per
+  /// [WidgetState].
   final WidgetStateProperty<bool?>? trackVisibility;
 
-  /// The thumb's corners.
+  /// The corner radius of the scrollbar thumb.
   final Radius? radius;
 
-  /// The thumb's colour.
+  /// The fill color of the scrollbar thumb, resolved per [WidgetState].
   final WidgetStateProperty<Color?>? thumbColor;
 
-  /// The track's colour.
+  /// The fill color of the scrollbar track, resolved per [WidgetState].
   final WidgetStateProperty<Color?>? trackColor;
 
-  /// The colour of the track's edge.
+  /// The border color along the edge of the scrollbar track, resolved per
+  /// [WidgetState].
   final WidgetStateProperty<Color?>? trackBorderColor;
 
-  /// Space between the thumb and the edge it runs along.
+  /// The distance in logical pixels between the thumb and the edge it runs
+  /// along.
   final double? crossAxisMargin;
 
-  /// Space at either end of the track.
+  /// The padding in logical pixels at either end of the scrollbar track.
   final double? mainAxisMargin;
 
-  /// The thumb's shortest length.
+  /// The minimum length of the scrollbar thumb in logical pixels.
   final double? minThumbLength;
 
-  /// Whether the thumb can be dragged and the track tapped.
+  /// Whether the scrollbar thumb can be dragged and the track tapped to scroll.
   final bool? interactive;
 
-  /// A copy with the given fields replaced.
+  /// Creates a copy of this style with the given fields replaced by the
+  /// non-null argument values.
   MzScrollbarStyle copyWith({
     WidgetStateProperty<bool?>? thumbVisibility,
     WidgetStateProperty<double?>? thickness,
@@ -490,8 +575,13 @@ class MzScrollbarStyle with Diagnosticable {
     interactive: interactive ?? this.interactive,
   );
 
-  /// Interpolates between [a] and [b], as Flutter's
-  /// `ScrollbarThemeData.lerp`.
+  /// Linearly interpolates between two [MzScrollbarStyle] values [a] and [b]
+  /// at fraction [t], matching [ScrollbarThemeData.lerp].
+  ///
+  /// Returns [a] when `identical(a, b)` or `t == 0`, and [b] when `t == 1`.
+  /// Non-negative extents, [radius] (clamped to [Radius.zero]), and colors
+  /// interpolate continuously; [thumbVisibility], [trackVisibility], and
+  /// [interactive] switch at `t < 0.5`.
   static MzScrollbarStyle? lerp(
     MzScrollbarStyle? a,
     MzScrollbarStyle? b,
@@ -525,7 +615,10 @@ class MzScrollbarStyle with Diagnosticable {
     );
   }
 
-  /// This style with [other]'s non-null fields on top.
+  /// Returns a new [MzScrollbarStyle] with the non-null fields of [other]
+  /// layered over this style.
+  ///
+  /// Returns `this` when [other] is `null`.
   MzScrollbarStyle merge(MzScrollbarStyle? other) => other == null
       ? this
       : MzScrollbarStyle(
@@ -602,16 +695,9 @@ class MzScrollbarStyle with Diagnosticable {
 // The bars: Flutter's scrollbar over a table's positions
 // ============================================================================
 
-/// The scrollbar of [controller] around [child] along [axis], with
-/// [bars]'s look: the table's builder or the design system's
-/// (`MzTableSlots.scrollbarBuilder`), else Flutter's [RawScrollbar] in the
-/// colour tokens of [MzTableTokens], [MzTableScrollbars.style]'s fields going
-/// over them (its state properties resolved idle: a plain [RawScrollbar]
-/// has no hovered or dragged look, Material's `Scrollbar` slot has).
-///
-/// [child] must be what the position's notifications bubble through
-/// (its notification context, or a widget above it): a [RawScrollbar]
-/// hears only those (widgets/scrollbar.dart).
+/// Builds a scrollbar for [controller] around [child] along [axis] using
+/// [bars], delegating to [MzTableScrollbars.builder],
+/// [MzTableSlots.scrollbarBuilder], or a token-styled [RawScrollbar].
 @internal
 Widget mzTableScrollbar({
   required ScrollController controller,
@@ -679,8 +765,8 @@ Widget mzTableScrollbar({
   );
 }
 
-/// Whether the ambient [ScrollConfiguration] targets a desktop platform where
-/// tables show scrollbars by default.
+/// Returns whether the ambient [ScrollConfiguration] targets a desktop
+/// platform where tables display scrollbars by default.
 @internal
 bool mzIsDesktopScrollPlatform(BuildContext context) =>
     switch (ScrollConfiguration.of(context).getPlatform(context)) {
@@ -690,9 +776,9 @@ bool mzIsDesktopScrollPlatform(BuildContext context) =>
       _ => false,
     };
 
-/// The height of a scrollbar strip with [bars]'s look: room for a hovered
-/// thumb over a visible track and its margins (`MzTableScrollbars.gutterExtent`
-/// when set).
+/// Computes the cross-axis extent of a dedicated scrollbar strip for [bars],
+/// returning [MzTableScrollbars.gutterExtent] when set or room for a hovered
+/// thumb and its margins otherwise.
 @internal
 double mzScrollbarStripExtent(MzTableScrollbars? bars) {
   if (bars?.gutterExtent case final extent?) return extent;
@@ -719,13 +805,16 @@ typedef _StripState = ({
   MzScrollbarPlacement placement,
 });
 
-/// Layout-time channel between an `MzSliverTable` and [MzTableScrollbarHost].
+/// Layout-time channel connecting an [MzSliverTable] to its enclosing
+/// [MzTableScrollbarHost].
 @internal
 final class MzScrollbarHostSlot extends ChangeNotifier {
   _StripState? _state;
   int _version = 0;
   Listenable? _preview;
 
+  /// Monotonically increasing revision bumped whenever published state or a
+  /// drag preview changes.
   int get version => _version;
 
   void _bump() {
@@ -772,9 +861,11 @@ final class MzScrollbarHostSlot extends ChangeNotifier {
 }
 
 /// Provides the enclosing [MzTableScrollbarHost]'s [slot], shared
-/// [inlineStrip], and whether the host owns the horizontal strip.
+/// [inlineStrip], and horizontal strip ownership to descendant slivers.
 @internal
 class MzScrollbarHostScope extends InheritedWidget {
+  /// Creates an [MzScrollbarHostScope] exposing host scrollbar channels to
+  /// [child].
   const MzScrollbarHostScope({
     required this.slot,
     required this.inlineStrip,
@@ -784,11 +875,22 @@ class MzScrollbarHostScope extends InheritedWidget {
     super.key,
   });
 
+  /// The live layout-time channel publishing sliver scrollbar metrics.
   final MzScrollbarHostSlot slot;
+
+  /// The hosted horizontal scrollbar strip mounted inline when placement is
+  /// [MzScrollbarPlacement.inside].
   final Widget inlineStrip;
+
+  /// Whether the enclosing host positions the horizontal strip outside the
+  /// sliver's inline flow.
   final bool handlesHorizontal;
+
+  /// Callback returning whether a global pointer offset hits an active hosted
+  /// scrollbar.
   final bool Function(Offset globalPosition) hitsScrollbarAt;
 
+  /// Returns the closest [MzScrollbarHostScope] above [context], or `null`.
   static MzScrollbarHostScope? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<MzScrollbarHostScope>();
 
@@ -796,31 +898,34 @@ class MzScrollbarHostScope extends InheritedWidget {
   bool updateShouldNotify(MzScrollbarHostScope oldWidget) => false;
 }
 
-/// The strip holding a table's horizontal scrollbars: the body's bar, and one
-/// bar per pinned scroll area that scrolls.
+/// Strip holding a table's horizontal scrollbars for the body and any
+/// overflowing pinned scroll areas.
 @internal
 class MzTableScrollbarStrip extends StatelessWidget {
-  /// The inline strip of the regions' [controllers].
+  /// Creates an inline [MzTableScrollbarStrip] backed by [controllers] and
+  /// [barKeys].
   const MzTableScrollbarStrip({
     required Map<MzTableScrollRegion, ScrollController> this.controllers,
     required List<GlobalKey> this.barKeys,
     super.key,
   }) : slot = null;
 
-  /// A hosted strip backed by [slot].
+  /// Creates a hosted [MzTableScrollbarStrip] driven by [slot].
   const MzTableScrollbarStrip.hosted({
     required MzScrollbarHostSlot this.slot,
     super.key,
   }) : controllers = null,
        barKeys = null;
 
-  /// The controllers of the regions that have a bar (inline mode).
+  /// The region scroll controllers in inline mode, or `null` in hosted mode.
   final Map<MzTableScrollRegion, ScrollController>? controllers;
 
-  /// The regions' notification contexts, by region (inline mode).
+  /// The notification context keys per region in inline mode, or `null` in
+  /// hosted mode.
   final List<GlobalKey>? barKeys;
 
-  /// The host slot providing live table state at layout time (hosted mode).
+  /// The host slot supplying live table state in hosted mode, or `null` in
+  /// inline mode.
   final MzScrollbarHostSlot? slot;
 
   @override
@@ -964,8 +1069,8 @@ class MzTableScrollbarStrip extends StatelessWidget {
   }
 }
 
-/// Layout builder for [MzTableScrollbarStrip]: answers intrinsics/dry layout
-/// and paints gutter fill, top border, and pinned edges directly.
+// Layout builder for MzTableScrollbarStrip supporting intrinsics, dry layout,
+// and direct painting of gutter lines and pinned edges.
 class _MzStripBuilder extends AbstractLayoutBuilder<(BoxConstraints, int)> {
   const _MzStripBuilder({required this.builder, this.slot, this.inline});
 
@@ -1157,14 +1262,9 @@ class _RenderMzStrip extends RenderBox
     return p;
   }
 
-  /// Intercepts primary taps on horizontal scrollbar tracks (body and pinned
-  /// scroll areas) before `RawScrollbar`'s track-tap recognizer runs.
-  ///
-  /// Horizontal positions owned by [MzTableScrollContext] have no horizontal
-  /// [Scrollable] ancestor, so `RawScrollbarState.handleTrackTapDown` would
-  /// otherwise assert `Scrollable.maybeOf(notificationContext) != null` (in
-  /// overlay/outside placements) or resolve the vertical `CustomScrollView`
-  /// (in inside placement).
+  // Intercepts primary taps on horizontal scrollbar tracks before
+  // RawScrollbar's track-tap recognizer runs because MzTableScrollContext
+  // positions have no horizontal Scrollable ancestor.
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
     if (event is! PointerDownEvent || event.buttons != kPrimaryButton) return;
@@ -1305,14 +1405,12 @@ class _RenderMzStrip extends RenderBox
   }
 }
 
-/// The scroll behavior that builds the table's own scrollbar along [axis]
-/// (`ScrollBehavior.buildScrollbar`), on every platform, as a
-/// `MaterialScrollBehavior` builds its own (material/app.dart).
+/// [ScrollBehavior] that delegates to [parent] while building table-styled
+/// scrollbars along [axis] on every platform.
 @internal
 class MzTableScrollBehavior extends ScrollBehavior {
-  /// [parent]'s behavior with [bars]'s bar along [axis]: its track inset
-  /// by [padding], or under the pinned rows' height [top]. [scrollbar]
-  /// selects the table's bar (true), none (false), or [parent]'s (null).
+  /// Creates an [MzTableScrollBehavior] wrapping [parent] with [bars] along
+  /// [axis].
   const MzTableScrollBehavior(
     this.parent,
     this.bars, {
@@ -1322,11 +1420,25 @@ class MzTableScrollBehavior extends ScrollBehavior {
     this.scrollbar = true,
   });
 
+  /// The ambient [ScrollBehavior] delegated to for physics, overscroll, and
+  /// non-table scrollbars.
   final ScrollBehavior parent;
+
+  /// The table scrollbar configuration applied along [axis], or `null`.
   final MzTableScrollbars? bars;
+
+  /// The scroll axis handled by this behavior.
   final Axis axis;
+
+  /// The top track inset used when [padding] is `null`.
   final double top;
+
+  /// Explicit scrollbar track padding, or `null` to derive from [MediaQuery]
+  /// padding with [top].
   final EdgeInsets? padding;
+
+  /// Scrollbar mode: `true` builds the table's bar, `false` suppresses bars,
+  /// and `null` delegates to [parent].
   final bool? scrollbar;
 
   @override
@@ -1406,11 +1518,14 @@ class MzTableScrollBehavior extends ScrollBehavior {
           );
 }
 
-/// Hosts an `MzTable`'s scrollbars across [MzScrollbarPlacement.overlay],
-/// [MzScrollbarPlacement.inside] and [MzScrollbarPlacement.outside], plus
-/// [MzScrollbarSpan.body] vertical alignment before trailing pinned columns.
+/// Hosts an [MzTable]'s scrollbars across [MzScrollbarPlacement.overlay],
+/// [MzScrollbarPlacement.inside], and [MzScrollbarPlacement.outside], as well
+/// as [MzScrollbarSpan.body] vertical alignment before trailing pinned
+/// columns.
 @internal
 class MzTableScrollbarHost extends StatefulWidget {
+  /// Creates an [MzTableScrollbarHost] wrapping the table's scroll view and
+  /// surface.
   const MzTableScrollbarHost({
     required this.theme,
     required this.rowsBehavior,
@@ -1863,8 +1978,8 @@ class _MzTableScrollbarHostState extends State<MzTableScrollbarHost> {
   }
 }
 
-/// Positions a body-aligned vertical scrollbar before trailing pinned columns
-/// at layout time without creating a `LayoutBuilder` scope.
+// Positions a body-aligned vertical scrollbar before trailing pinned columns
+// at layout time without creating a LayoutBuilder scope.
 class _MzBodyVerticalDelegate extends SingleChildLayoutDelegate {
   _MzBodyVerticalDelegate(
     this.slot,
@@ -1951,10 +2066,9 @@ class _MzBodyVerticalDelegate extends SingleChildLayoutDelegate {
           );
 }
 
-/// A [Stack] whose hit test visits every overlapping child (topmost first) so
-/// overlay scrollbars keep hover/drag priority while wheel signals reach the
-/// scroll view underneath, while absorbing hits over an opaque body-aligned
-/// vertical gutter so hidden cells underneath cannot be clicked.
+// Stack whose hit test visits every overlapping child (topmost first) so
+// overlay scrollbars keep hover/drag priority while wheel signals reach the
+// scroll view underneath, absorbing hits over opaque body-aligned gutters.
 class _MzOverlayStack extends Stack {
   const _MzOverlayStack({
     required super.children,
@@ -2015,9 +2129,9 @@ class _RenderMzOverlayStack extends RenderStack {
   }
 }
 
-/// Increments [ScrollNotification.depth] above a hosted horizontal strip so
-/// sideways notifications leave `MzTable` at depth 1 while the strip's own
-/// `RawScrollbar` still hears depth 0.
+// Increments ScrollNotification.depth above a hosted horizontal strip so
+// sideways notifications leave MzTable at depth 1 while the strip's own
+// RawScrollbar still observes depth 0.
 class _MzStripViewport extends SingleChildRenderObjectWidget {
   const _MzStripViewport({required super.child});
 

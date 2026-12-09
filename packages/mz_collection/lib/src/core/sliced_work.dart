@@ -1,31 +1,36 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
-/// Work done in steps, either in slices of at most [SlicedWork.budget]
-/// with a yield between them (`run`) or all at once (`finish`).
+/// Cooperative frame-sliced work runner executing step-based jobs within a
+/// time budget.
 library;
 
 import 'dart:async';
 
-/// One step of [SlicedWork]: does some work and returns true when all of
-/// it is done.
+/// Signature for one incremental step of [SlicedWork].
 ///
-/// A long step should ask [expired] now and then (say every 256 items) and
-/// return false once it is true, keeping its position for the next step.
-/// While [SlicedWork.finish] runs, [expired] is always false.
+/// Performs a chunk of work and returns `true` once the entire job is complete.
+/// Long-running steps should check [expired] periodically (for example every
+/// 256 items) and return `false` once it returns `true`, preserving cursor
+/// state for the next slice. While [SlicedWork.finish] is running, [expired]
+/// always returns `false`.
 typedef SliceStep = bool Function(bool Function() expired);
 
-/// Work split into steps that run in slices between yields, so a large
-/// computation (filtering 100k items, filling sections) never blocks one
-/// frame for long.
+/// Cooperative runner that executes a step-based computation in bounded time
+/// slices between asynchronous yields.
 ///
-/// [run] calls [step] until the budget of the slice is spent, yields
-/// (`yieldSlice`, next event loop turn by default) and goes on until the
-/// step reports it is done. [finish] does what is left at once, for
-/// example when a later edit needs the result now. Either way [onDone]
-/// runs once, then [done] completes.
+/// Prevents heavy rebuilds (such as filtering 100k items or populating large
+/// sections) from blocking a single frame. Calling [run] repeatedly executes
+/// [step] until [budget] elapses, yields via the configured slice callback
+/// (the next event-loop turn by default), and continues until [step] returns
+/// `true`. Calling [finish] completes any remaining work synchronously (for
+/// example when a subsequent mutation requires an immediate result). In either
+/// case, [onDone] runs once before [done] completes.
 ///
 /// ```dart
+/// import 'dart:async';
+/// import 'package:mz_collection/mz_collection.dart';
+///
 /// var next = 0;
 /// final work = SlicedWork((expired) {
 ///   while (next < items.length) {
@@ -36,11 +41,14 @@ typedef SliceStep = bool Function(bool Function() expired);
 ///   return true;
 /// }, onDone: applyResults);
 /// unawaited(work.run());
-/// // ...
-/// work.finish(); // when the result is needed before the slices end
+/// // Finish synchronously if the result is needed before slices complete:
+/// work.finish();
 /// ```
 class SlicedWork {
-  /// Creates work done by calling [step] until it returns true.
+  /// Creates a [SlicedWork] runner that calls [step] until it returns `true`.
+  ///
+  /// [budget] defaults to `4ms`. When [yieldSlice] is `null`, yields to the
+  /// next event-loop turn via `Future<void>.delayed(Duration.zero)`.
   SlicedWork(
     this.step, {
     this.onDone,
@@ -48,13 +56,19 @@ class SlicedWork {
     Future<void> Function()? yieldSlice,
   }) : _yieldSlice = yieldSlice ?? _nextTurn;
 
-  /// Does the next part of the work; true when the work is done.
+  /// The incremental step callback executed on each slice until it returns
+  /// `true`.
   final SliceStep step;
 
-  /// Runs once when the work is done, before [done] completes.
+  /// Optional completion callback called once when [step] finishes, immediately
+  /// before [done] completes.
+  ///
+  /// Defaults to `null`.
   final void Function()? onDone;
 
-  /// Most time one slice of [run] spends before it yields.
+  /// Maximum duration spent in one slice of [run] before yielding.
+  ///
+  /// Defaults to `const Duration(milliseconds: 4)`.
   final Duration budget;
 
   final Future<void> Function() _yieldSlice;
@@ -66,17 +80,17 @@ class SlicedWork {
   final _completer = Completer<void>();
   bool _finished = false;
 
-  /// Completes after [onDone] once the work is done.
+  /// A future that completes after [onDone] once the work finishes.
   Future<void> get done => _completer.future;
 
-  /// Whether the work is done.
+  /// Whether the work has completed.
   bool get isDone => _finished;
 
-  /// Does the work in slices of at most [budget], yielding between them.
+  /// Executes the work in slices of at most [budget], yielding between slices.
   ///
-  /// Returns when the work is done, also when [finish] did the rest
-  /// meanwhile. A step that throws stops the work: the error goes to the
-  /// returned future and [done] does not complete.
+  /// Completes once [step] returns `true` or once [finish] drains the
+  /// remaining work synchronously. If [step] throws, execution stops, the
+  /// returned future completes with that error, and [done] does not complete.
   Future<void> run() async {
     while (!_finished) {
       final watch = Stopwatch()..start();
@@ -88,7 +102,9 @@ class SlicedWork {
     }
   }
 
-  /// Does what is left of the work now; does nothing when it is done.
+  /// Synchronously executes all remaining work immediately.
+  ///
+  /// Does nothing if [isDone] is already `true`.
   void finish() {
     if (_finished) return;
     while (!step(_never)) {}

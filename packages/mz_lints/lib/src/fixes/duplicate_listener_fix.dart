@@ -2,20 +2,23 @@
 // Fixes require an analysis server context to test, which is not available
 // in unit tests. These are tested through integration tests with the IDE.
 
+/// @docImport 'package:mz_lints/src/rules/duplicate_listener.dart';
+library;
+
 import 'package:analysis_server_plugin/edit/dart/correction_producer.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
-/// A quick fix that removes a duplicate `addListener` call.
+/// A quick fix producer that removes a duplicate `addListener` or
+/// `addStatusListener` call.
 ///
-/// This fix is triggered by the `duplicate_listener` lint rule when the same
-/// listener is added multiple times without removal.
-///
-/// ## Example
+/// Triggered by [DuplicateListener] when the same listener callback is
+/// registered multiple times without an intervening removal.
 ///
 /// Before fix:
+///
 /// ```dart
 /// @override
 /// void initState() {
@@ -26,6 +29,7 @@ import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 /// ```
 ///
 /// After fix:
+///
 /// ```dart
 /// @override
 /// void initState() {
@@ -33,6 +37,11 @@ import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 ///   _controller.addListener(_onChanged);
 /// }
 /// ```
+///
+/// See also:
+///
+/// * [DuplicateListener], which reports the diagnostic fixed by this producer.
+/// * [AddRemoveBeforeAdd], which inserts a removal before re-adding.
 class RemoveDuplicateListener extends ResolvedCorrectionProducer {
   static const _fixKind = FixKind(
     'mz_lints.fix.removeDuplicateListener',
@@ -49,20 +58,16 @@ class RemoveDuplicateListener extends ResolvedCorrectionProducer {
   /// Creates a [RemoveDuplicateListener] fix producer.
   RemoveDuplicateListener({required super.context});
 
-  /// This fix can be applied to multiple occurrences in a single file.
   @override
   CorrectionApplicability get applicability =>
       CorrectionApplicability.acrossSingleFile;
 
-  /// The kind of fix for single application.
   @override
   FixKind get fixKind => _fixKind;
 
-  /// The kind of fix for batch application across a file.
   @override
   FixKind get multiFixKind => _multiFixKind;
 
-  /// Computes and applies the fix by removing the duplicate addListener call.
   @override
   Future<void> compute(ChangeBuilder builder) async {
     // The node should be the MethodInvocation (addListener call)
@@ -104,16 +109,16 @@ class RemoveDuplicateListener extends ResolvedCorrectionProducer {
   }
 }
 
-/// A quick fix that adds a `removeListener` call before the duplicate
-/// `addListener` call.
+/// A quick fix producer that inserts a `removeListener` or
+/// `removeStatusListener` call before a duplicate `addListener` call.
 ///
-/// This fix is triggered by the `duplicate_listener` lint rule when a listener
-/// is added in `didUpdateWidget` or `didChangeDependencies` without first
-/// removing the previous listener.
-///
-/// ## Example
+/// Triggered on any [DuplicateListener] diagnostic to insert a removal
+/// statement immediately before the duplicate registration, rewriting
+/// `widget.` receiver references to `oldWidget.` when present (such as in
+/// `didUpdateWidget`).
 ///
 /// Before fix:
+///
 /// ```dart
 /// @override
 /// void didUpdateWidget(MyWidget oldWidget) {
@@ -123,6 +128,7 @@ class RemoveDuplicateListener extends ResolvedCorrectionProducer {
 /// ```
 ///
 /// After fix:
+///
 /// ```dart
 /// @override
 /// void didUpdateWidget(MyWidget oldWidget) {
@@ -131,6 +137,11 @@ class RemoveDuplicateListener extends ResolvedCorrectionProducer {
 ///   widget.controller.addListener(_onChanged);
 /// }
 /// ```
+///
+/// See also:
+///
+/// * [DuplicateListener], which reports the diagnostic fixed by this producer.
+/// * [RemoveDuplicateListener], which deletes redundant `addListener` calls.
 class AddRemoveBeforeAdd extends ResolvedCorrectionProducer {
   static const _fixKind = FixKind(
     'mz_lints.fix.addRemoveBeforeAdd',
@@ -147,20 +158,16 @@ class AddRemoveBeforeAdd extends ResolvedCorrectionProducer {
   /// Creates an [AddRemoveBeforeAdd] fix producer.
   AddRemoveBeforeAdd({required super.context});
 
-  /// This fix can be applied to multiple occurrences in a single file.
   @override
   CorrectionApplicability get applicability =>
       CorrectionApplicability.acrossSingleFile;
 
-  /// The kind of fix for single application.
   @override
   FixKind get fixKind => _fixKind;
 
-  /// The kind of fix for batch application across a file.
   @override
   FixKind get multiFixKind => _multiFixKind;
 
-  /// Computes and applies the fix by adding removeListener before addListener.
   @override
   Future<void> compute(ChangeBuilder builder) async {
     // The node should be the MethodInvocation (addListener call)
@@ -218,7 +225,7 @@ class AddRemoveBeforeAdd extends ResolvedCorrectionProducer {
     });
   }
 
-  /// Gets the offset of the start of the line containing [offset].
+  // Returns the offset of the start of the line containing offset.
   int _getLineStart(int offset) {
     final content = unitResult.content;
     int lineStart = offset;

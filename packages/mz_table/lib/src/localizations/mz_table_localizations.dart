@@ -1,45 +1,30 @@
 /// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column.dart';
+/// @docImport 'package:mz_table/src/editing/mz_table_editing.dart';
+/// @docImport 'package:mz_table/src/filtering/mz_value_checklist.dart';
+/// @docImport 'package:mz_table/src/header/mz_table_header.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+/// @docImport 'package:mz_table/src/selection/mz_checkbox_column.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
+/// @docImport 'package:mz_table/src/theme/mz_table_slots.dart';
 library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/footer/mz_table_status_bar.dart';
 
-/// The text scaler of a table's text field around [context]: the
-/// `MediaQuery`'s, with no scaling given as [TextScaler.noScaling] itself.
-/// It normalizes a value around Flutter's one-way `TextScaler` equality.
-///
-/// `SystemTextScaler(1.0) == TextScaler.noScaling` is true, but
-/// `TextScaler.noScaling == SystemTextScaler(1.0)` is false, and Flutter
-/// compares the two in opposite orders:
-///
-/// - `TextPainter.textScaler`'s setter (flutter/lib/src/painting/
-///   text_painter.dart:918) tests `value == _textScaler`, so a painter
-///   that holds `noScaling` (a field's first build) keeps it when given
-///   the system scaler;
-/// - `RenderEditable.textScaler`'s setter (flutter/lib/src/rendering/
-///   editable.dart:1040) tests its painter's [TextPainter.textScaler]
-///   against the new value with the painter's on the left, which is then
-///   `noScaling == SystemTextScaler`: false, so it marks the field for
-///   layout on every build.
-///
-/// The table passes the `MediaQuery`'s instance unchanged otherwise; given
-/// as `noScaling`, both compare equal and an equal build lays out nothing
-/// (contract A5: every table build updates the cells on screen).
+/// Returns the ambient [TextScaler] from [context], normalized to
+/// [TextScaler.noScaling] when unscaled to avoid asymmetric equality relayouts
+/// in Flutter's [TextPainter] and `RenderEditable`.
 @internal
 TextScaler mzFieldTextScalerOf(BuildContext context) {
   final scaler = MediaQuery.textScalerOf(context);
   return scaler == TextScaler.noScaling ? TextScaler.noScaling : scaler;
 }
 
-/// The direction of [text]'s first strong letter (Unicode's rule for a
-/// paragraph's own direction, as HTML's `dir="auto"`), or null when it has
-/// none (digits, punctuation, symbols).
-///
-/// A built-in string laid out in its own direction keeps its punctuation
-/// in place in a table of the other direction: English "Contains…" in an
-/// RTL table, not "…Contains".
+/// Returns the [TextDirection] of the first strong directional letter in
+/// [text] (following Unicode's paragraph direction heuristic), or `null` if
+/// [text] contains only digits, punctuation, or symbols.
 @internal
 TextDirection? mzTextDirectionOf(String text) {
   for (final c in text.runes) {
@@ -70,42 +55,58 @@ TextDirection? mzTextDirectionOf(String text) {
   return null;
 }
 
-/// Strings of the table's built-in UI and semantics.
+/// Localized strings for the built-in UI chrome and accessibility semantics of
+/// [MzTable].
 ///
-/// Follows `MaterialLocalizations`: looked up with [of], the English
-/// [DefaultMzTableLocalizations] without a delegate in scope. Provide
-/// translations by adding a [LocalizationsDelegate] of a subclass to the
-/// app's `localizationsDelegates`; a [Localizations.override] changes them
-/// for a subtree. Extend [DefaultMzTableLocalizations] rather than
-/// implementing this class: strings added later then fall back to English
-/// instead of breaking the build.
+/// Follows the pattern of [MaterialLocalizations]: widgets resolve strings via
+/// [MzTableLocalizations.of], falling back to the English
+/// [DefaultMzTableLocalizations] when no delegate is registered. Custom
+/// translations are installed by adding a [LocalizationsDelegate] to the
+/// application's `localizationsDelegates`, or overridden for a subtree with
+/// [Localizations.override]. Consider extending [DefaultMzTableLocalizations]
+/// rather than implementing this class directly so newly added strings inherit
+/// English fallbacks without breaking subclasses.
+///
+/// ```dart
+/// class SpanishTableLocalizations extends DefaultMzTableLocalizations {
+///   const SpanishTableLocalizations();
+///
+///   @override
+///   String get sortAscending => 'Ordenar ascendente';
+///
+///   @override
+///   String get sortDescending => 'Ordenar descendente';
+/// }
+/// ```
 ///
 /// See also:
 ///
-///  * [DefaultMzTableLocalizations], the English strings.
-///  * [MaterialLocalizations], the Material strings this class sits beside.
+///  * [DefaultMzTableLocalizations], which provides the default English
+///    strings.
+///  * [MzTableSemanticsLabels], which allows per-table overrides of screen
+///    reader strings on [MzTableHeader.semanticsLabels].
+///  * [MaterialLocalizations], the Material localization contract this class
+///    complements.
 abstract class MzTableLocalizations {
-  /// Const constructor for subclasses.
+  /// Creates an [MzTableLocalizations] for const subclasses.
   const MzTableLocalizations();
 
-  /// Loads the English strings for `en` locales. Optional: [of] falls
-  /// back to them without a delegate.
+  /// A [LocalizationsDelegate] that loads [DefaultMzTableLocalizations] for
+  /// `en` locales.
+  ///
+  /// Registering this delegate is optional because [of] automatically falls
+  /// back to [DefaultMzTableLocalizations] when no delegate is in scope.
   static const LocalizationsDelegate<MzTableLocalizations> delegate =
       _MzTableLocalizationsDelegate();
 
-  /// The strings in scope, or the English defaults.
+  /// Returns the [MzTableLocalizations] in effect for [context], falling back
+  /// to `const DefaultMzTableLocalizations()` when none is registered.
   ///
-  /// Below a table these are the strings the table was built with, also
-  /// inside the dialogs, menus and sheets opened from it: they are carried
-  /// into routes with [InheritedTheme.capture], as `showDialog` and
-  /// `showMenu` carry the themes. So a [Localizations.override] around a
-  /// table also reaches its dialogs, including the ones its slots open
-  /// (`MzTableSlots.showDatePicker`).
-  ///
-  /// Inside the table itself the nearest [Localizations] apply, so a
-  /// [Localizations.override] in a cell or an editor changes the strings
-  /// below it. Inside a route opened from a table, whichever of the carried
-  /// strings or a closer [Localizations.override] is nearer wins.
+  /// Captures the table's active strings via [InheritedTheme.capture] so
+  /// routes opened from a table (dialogs, menus, side sheets, and slot pickers
+  /// such as [MzTableSlots.showDatePicker]) inherit a surrounding
+  /// [Localizations.override]. Inside a table or route, a nearer
+  /// [Localizations.override] always takes precedence.
   static MzTableLocalizations of(BuildContext context) {
     final scope = context
         .getElementForInheritedWidgetOfExactType<_MzTableStringsScope>();
@@ -135,274 +136,288 @@ abstract class MzTableLocalizations {
         const DefaultMzTableLocalizations();
   }
 
-  /// Marks the strings of [context] ([of]) for the routes opened from
-  /// inside [child] ([InheritedTheme.capture]); [child] itself keeps
-  /// reading the nearest [Localizations].
+  /// Captures the [MzTableLocalizations] of [context] for routes opened from
+  /// within [child] while letting [child] itself continue reading the nearest
+  /// [Localizations].
   @internal
   static Widget scope(BuildContext context, {required Widget child}) =>
       _MzTableStringsCapture(strings: of(context), child: child);
 
-  /// Column menu: sort the column ascending.
+  /// The column menu label for sorting a column in ascending order.
   String get sortAscending;
 
-  /// Column menu: sort the column descending.
+  /// The column menu label for sorting a column in descending order.
   String get sortDescending;
 
-  /// Column menu: remove the sort.
+  /// The column menu label for clearing the active sort on a column.
   String get clearSort;
 
-  /// Column menu: open the filter dialog.
+  /// The column menu label for opening the column filter dialog.
   String get filterMenuItem;
 
-  /// Column menu: remove the column's filter.
+  /// The column menu label for clearing the active filter on a column.
   String get clearFilter;
 
-  /// Column menu: group rows by [column].
+  /// Returns the column menu label for grouping rows by [column].
   String groupBy(String column);
 
-  /// Column menu: stop grouping by [column].
+  /// Returns the column menu label for removing grouping by [column].
   String ungroup(String column);
 
-  /// Column menu: pin the column to the leading side (the left in
-  /// left-to-right text, the right in right-to-left text), so the text
-  /// should not name a physical side.
+  /// The column menu label for pinning a column to the leading edge (left in
+  /// LTR, right in RTL, so translations should avoid physical side names).
   String get pinLeading;
 
-  /// Column menu: pin the column to the trailing side (the right in
-  /// left-to-right text, the left in right-to-left text), so the text
-  /// should not name a physical side.
+  /// The column menu label for pinning a column to the trailing edge (right in
+  /// LTR, left in RTL, so translations should avoid physical side names).
   String get pinTrailing;
 
-  /// Column menu: unpin the column.
+  /// The column menu label for unpinning a column.
   String get unpin;
 
-  /// Column menu: pin every column up to and including this one to the
-  /// leading side.
+  /// The column menu label for pinning every column up to and including the
+  /// current column to the leading edge.
   String get pinUpToHere;
 
-  /// Column menu: unpin every leading column.
+  /// The column menu label for unpinning all leading pinned columns.
   String get unpinLeading;
 
-  /// Column menu: fit the column's width to its content.
+  /// The column menu label for sizing a single column to fit its content.
   String get autoFitWidth;
 
-  /// Column menu: fit every column's width to its content.
+  /// The column menu label for sizing every column to fit its content.
   String get autoFitAllColumns;
 
-  /// Column menu: share the table's width among the columns.
+  /// The column menu label for distributing the table width across columns.
   String get sizeColumnsToFit;
 
-  /// Column menu: hide the column.
+  /// The column menu label for hiding a column.
   String get hideColumn;
 
-  /// Column menu: minimize the column to a narrow strip.
+  /// The column menu label for minimizing a column to a narrow strip.
   String get minimizeColumn;
 
-  /// Column menu, and the tooltip of a minimized column's header: restore
-  /// the column's width.
+  /// The column menu label and header tooltip for restoring a minimized
+  /// column's width.
   String get restoreColumn;
 
-  /// Column menu: open the column chooser.
+  /// The column menu label for opening the column visibility chooser.
   String get chooseColumnsMenuItem;
 
-  /// Filter dialog title for [column].
+  /// Returns the filter dialog title for [column].
   String filterTitle(String column);
 
-  /// Filter dialog: hint of the "contains" text field.
+  /// The placeholder hint for the "contains" text filter field.
   String get containsHint;
 
-  /// Filter dialog: remove the filter.
+  /// The filter dialog action label for clearing the filter.
   String get clear;
 
-  /// Filter dialog: apply the filter.
+  /// The filter dialog action label for applying the filter.
   String get apply;
 
   // The strings below came after the first translations: each has an
   // English default here, so a translation written before them still
   // compiles (and shows English until it overrides them).
 
-  /// Value filter (`MzValueChecklist`): hint of the box that narrows the
-  /// listed values. English by default.
+  /// The placeholder hint for the search input inside [MzValueChecklist].
+  ///
+  /// Defaults to `'Search'`.
   String get filterSearchHint => 'Search';
 
-  /// Value filter (`MzValueChecklist`): the entry that checks or clears
-  /// every listed value. English by default.
+  /// The checklist entry label that toggles all listed values in
+  /// [MzValueChecklist].
+  ///
+  /// Defaults to `'(Select all)'`.
   String get filterSelectAll => '(Select all)';
 
-  /// Value filter (`MzValueChecklist`): the entry of the empty values
-  /// (null and blank text). English by default.
+  /// The checklist entry label representing empty or `null` values in
+  /// [MzValueChecklist].
+  ///
+  /// Defaults to `'(Blanks)'`.
   String get filterBlanks => '(Blanks)';
 
-  /// Semantics: the selected state of a row, in the announcement of the
-  /// keyboard's focused row on iOS (whose VoiceOver does not follow the
-  /// focus). English by default.
+  /// The semantic state label announced for a selected row on iOS VoiceOver
+  /// when keyboard focus moves between rows.
+  ///
+  /// Defaults to `'selected'`.
   String get rowSelected => 'selected';
 
-  /// Semantics: the header action that moves a column one place to the
-  /// left on screen, with column reorder on. English by default.
+  /// The semantic header action label for moving a column one position left
+  /// when column reordering is enabled.
+  ///
+  /// Defaults to `'Move left'`.
   String get moveColumnLeft => 'Move left';
 
-  /// Semantics: the header action that moves a column one place to the
-  /// right on screen, with column reorder on. English by default.
+  /// The semantic header action label for moving a column one position right
+  /// when column reordering is enabled.
+  ///
+  /// Defaults to `'Move right'`.
   String get moveColumnRight => 'Move right';
 
-  /// Announced to screen readers after a paste that left [count] cells
-  /// unwritten (text a column does not parse, a value its validation
-  /// refuses); each such cell shows its error. English by default.
+  /// Returns the screen-reader announcement after a paste operation rejected
+  /// [count] cells due to parse or validation failures.
+  ///
+  /// Defaults to English singular/plural phrasing formatted with
+  /// [formatCount].
   String pasteRejected(int count) => count == 1
       ? '${formatCount(1)} pasted cell was not accepted'
       : '${formatCount(count)} pasted cells were not accepted';
 
-  /// A cell's validation warning (`MzValidation.warning`) as its tooltip
-  /// and screen readers give it. English by default.
+  /// Returns the tooltip and screen-reader string for a cell's
+  /// [MzValidation.warning] [message].
+  ///
+  /// Defaults to `'Warning: $message'`.
   String validationWarning(String message) => 'Warning: $message';
 
-  /// A cell's validation info note (`MzValidation.info`) as its tooltip
-  /// and screen readers give it. English by default.
+  /// Returns the tooltip and screen-reader string for a cell's
+  /// [MzValidation.info] [message].
+  ///
+  /// Defaults to `'Info: $message'`.
   String validationInfo(String message) => 'Info: $message';
 
-  /// Column chooser title.
+  /// The title of the column chooser dialog and columns panel.
   String get columns;
 
-  /// Column chooser: close.
+  /// The action label for closing the column chooser.
   String get done;
 
-  /// Label of the totals row in exports.
+  /// The label for the totals summary row in exports.
   String get total;
 
-  /// Filter row: semantics label of [column]'s filter input.
+  /// Returns the semantic label for [column]'s filter row input.
   String filterRowLabel(String column);
 
-  /// Filter row: hint of a number filter input.
+  /// The placeholder hint for numeric filter row inputs.
   String get numberFilterHint;
 
-  /// Filter row: hint of a date filter input.
+  /// The placeholder hint for date filter row inputs.
   String get dateFilterHint;
 
-  /// Filter row: message of a number or date input whose text does not
-  /// parse.
+  /// The error message for a numeric or date filter whose text cannot be
+  /// parsed.
   String get invalidFilter;
 
-  /// Filter row: a set or boolean filter that keeps every row.
+  /// The filter row label representing an unfiltered set or boolean column.
   String get filterAll;
 
-  /// Filter row: a set filter keeping [count] values.
+  /// Returns the filter row label summarizing a set filter with [count]
+  /// selected values.
   String filterSelected(int count);
 
-  /// Filter row: boolean filter keeping true values.
+  /// The filter row label for a boolean filter matching `true` values.
   String get filterYes;
 
-  /// Filter row: boolean filter keeping false values.
+  /// The filter row label for a boolean filter matching `false` values.
   String get filterNo;
 
-  /// Semantics: a boolean cell that is checked.
+  /// The semantic value announced for a checked boolean cell.
   String get cellChecked;
 
-  /// Semantics: a boolean cell that is not checked.
+  /// The semantic value announced for an unchecked boolean cell.
   String get cellNotChecked;
 
-  /// Filter row: tooltip of the date range picker button.
+  /// The tooltip for the date range picker button in a date filter input.
   String get pickDateRange;
 
-  /// Column panel: drag handle that reorders [column].
+  /// Returns the semantic drag-handle label for reordering [column] in the
+  /// columns panel.
   String reorderColumn(String column);
 
-  /// Column panel: tooltip of [column]'s pin choice.
+  /// Returns the tooltip for the pin menu of [column] in the columns panel.
   String pinColumn(String column);
 
-  /// Group panel: hint shown while no column is grouped.
+  /// The hint displayed in the group panel when no columns are grouped.
   String get groupPanelHint;
 
-  /// Semantics: the select-all checkbox of a selection column.
+  /// The semantic label for the select-all checkbox in a selection column
+  /// header.
   String get selectAllRows;
 
-  /// The name of a checkbox column (`MzCheckboxColumn`) without a title,
-  /// in the column chooser, the columns panel and the cell position
-  /// screen readers announce.
+  /// The fallback column name for an untitled [MzCheckboxColumn] in the column
+  /// chooser, columns panel, and screen-reader cell positions.
   String get selectionColumnTitle;
 
-  /// Semantics: the label of a row's checkbox in a checkbox column, for
-  /// the row named [row] (the text of its first data column), so a screen
-  /// reader moving down the column tells the rows apart.
+  /// Returns the semantic label for the selection checkbox of the row
+  /// identified by [row].
   String selectRow(String row);
 
-  /// The name people hear and see for a column without an
-  /// `MzColumn.title` (one with only a header builder): never its id.
+  /// The fallback human-readable name for a column without [MzColumn.title]
+  /// (never exposing its internal id).
   String get untitledColumn;
 
-  /// Semantics: the action of a column header that opens its column menu.
+  /// The semantic action label on a column header that opens its column menu.
   String get columnMenu;
 
-  /// Semantics: the hint of a resizable column's header cell, the column
-  /// called [label]: the keys that resize it (Alt+Left and Alt+Right on
-  /// the focused header cell, its increase and decrease actions); its
-  /// value is the column's width ([columnWidth]).
+  /// Returns the semantic resize hint for a resizable column named [label]
+  /// (describing keyboard resize shortcuts Alt+Left and Alt+Right).
   String resizeColumn(String label);
 
-  /// Semantics: a resizable column's width, [pixels] logical pixels wide,
-  /// in its header cell's value (and the value its increase and decrease
-  /// actions lead to). Numbers through [formatCount].
+  /// Returns the semantic width description for a resizable column that is
+  /// [pixels] logical pixels wide, formatting numbers with [formatCount].
   String columnWidth(int pixels);
 
-  /// Semantics: the name of a collapsible column group that has no label,
-  /// [columns] leaf columns under it. Numbers through [formatCount].
+  /// Returns the fallback semantic name for an unlabeled collapsible column
+  /// group spanning [columns] leaf columns, formatting numbers with
+  /// [formatCount].
   String columnGroup(int columns);
 
-  /// Semantics: the [number]th of the row's swipe actions labelled
-  /// [label] (screen readers tell actions apart by their labels).
-  /// Numbers through [formatCount].
+  /// Returns a disambiguated semantic label for the [number]th row swipe
+  /// action labeled [label], formatting numbers with [formatCount].
   String numberedAction(String label, int number);
 
-  /// Semantics: header value of a column sorted ascending.
+  /// The semantic header value for a column sorted in ascending order.
   String get sortedAscending;
 
-  /// Semantics: header value of a column sorted descending.
+  /// The semantic header value for a column sorted in descending order.
   String get sortedDescending;
 
-  /// Semantics: header value of a column with an active filter.
+  /// The semantic header value for a column with an active filter.
   String get filtered;
 
-  /// Semantics: tap hint of a sortable column header.
+  /// The semantic tap hint for a sortable column header.
   String get sortHint;
 
-  /// Semantics: hint of a body cell that edits (F2, Enter, or typing).
+  /// The semantic hint for an editable body cell.
   String get editableCell;
 
-  /// Semantics: hint of a body cell whose edit is currently saving.
+  /// The semantic hint for a body cell whose edit is currently saving.
   String get savingCell;
 
-  /// Semantics: the action that opens an editable body cell's editor.
+  /// The semantic action label that opens an editable body cell's editor.
   String get editCell;
 
-  /// Semantics: header value of a column's 1-based sort [index] while more
-  /// than one column is sorted.
+  /// Returns the semantic header value for a column's one-based sort [index]
+  /// during multi-column sorting.
   String sortPriority(int index);
 
-  /// Semantics label of an expandable group, tree or detail cell showing
-  /// [label].
+  /// Returns the semantic label for an expandable group, tree, or detail
+  /// toggle displaying [label] with state [expanded].
   String toggleLabel(String label, {required bool expanded});
 
-  /// Quick filter field: hint text.
+  /// The placeholder hint for the quick-filter search field.
   String get quickFilterHint;
 
-  /// Quick filter field: clear button.
+  /// The tooltip and semantic label for the quick-filter clear button.
   String get clearQuickFilter;
 
-  /// Semantics label of a row that has not loaded yet
-  /// (a `MzTableRowKind.placeholder` row).
+  /// The semantic label for an unloaded placeholder row
+  /// ([MzTableRowKind.placeholder]).
   String get loadingRow;
 
-  /// Closes a dialog without applying it.
+  /// The action label for dismissing a dialog without applying changes.
   String get cancel;
 
-  /// Semantics: the note of a cell (`MzColumn.noteOf`), read after its
-  /// position.
+  /// Returns the semantic description for a cell's [note] ([MzColumn.noteOf]),
+  /// announced after its cell position.
   String cellNote(String note);
 
-  /// Semantics: where a body cell is, read after its text: its column
-  /// [header], 1-based [row] of [rowCount] and [column] of [columnCount].
-  /// Also announced when the keyboard cell cursor moves on iOS, whose
-  /// VoiceOver does not read the focused cell by itself.
+  /// Returns the semantic position description for a body cell, given its
+  /// column [header] and one-based [row] of [rowCount] and [column] of
+  /// [columnCount].
+  ///
+  /// Announced after the cell's text and also spoken when the keyboard cell
+  /// cursor moves on iOS VoiceOver.
   String cellPosition({
     required String header,
     required int row,
@@ -411,33 +426,34 @@ abstract class MzTableLocalizations {
     required int columnCount,
   });
 
-  /// Semantics: label of the 1-based [row] of [rowCount].
+  /// Returns the semantic label for one-based [row] of [rowCount].
   String rowPosition(int row, int rowCount);
 
-  /// Semantics: label of the whole table, with its [rowCount] rows and
+  /// Returns the semantic summary for the table with [rowCount] rows and
   /// [columnCount] visible columns.
   String tableSummary(int rowCount, int columnCount);
 
-  /// Context menu: copy the cell, or the selected range or rows.
+  /// The context menu label for copying the active cell, range, or selected
+  /// rows.
   String get copy;
 
-  /// Context menu: the screen-reader label of the barrier that closes
-  /// an open menu.
+  /// The semantic label for the modal barrier that dismisses an open menu.
   String get dismissMenu;
 
-  /// Context menu: copy with a header row.
+  /// The context menu label for copying cells along with a header row.
   String get copyWithHeaders;
 
-  /// Context menu: copy the whole row.
+  /// The context menu label for copying an entire row.
   String get copyRow;
 
-  /// Pager: label of the page size choice.
+  /// The pager label beside the page-size dropdown.
   String get rowsPerPage;
 
-  /// Pager: the rows shown, [first] to [last] (1-based) of [total].
+  /// Returns the pager range label showing one-based rows [first] through
+  /// [last] of [total].
   ///
-  /// [totalIsApproximate] is true when [total] is an estimate (a lazy
-  /// source that does not know its row count yet).
+  /// When [totalIsApproximate] is `true`, indicates that [total] is an
+  /// estimate (for example, from a lazy data source).
   String pageRange(
     int first,
     int last,
@@ -445,39 +461,46 @@ abstract class MzTableLocalizations {
     bool totalIsApproximate = false,
   });
 
-  /// Pager: first page button.
+  /// The pager tooltip for navigating to the first page.
   String get firstPage;
 
-  /// Pager: previous page button.
+  /// The pager tooltip for navigating to the previous page.
   String get previousPage;
 
-  /// Pager: next page button.
+  /// The pager tooltip for navigating to the next page.
   String get nextPage;
 
-  /// Pager: last page button.
+  /// The pager tooltip for navigating to the last page.
   String get lastPage;
 
-  /// Status bar: number of rows.
+  /// Returns the status bar label displaying the total [count] of rows.
   String rowCount(int count);
 
-  /// Status bar: number of selected rows.
+  /// Returns the status bar label displaying the [count] of selected rows.
   String selectedRowCount(int count);
 
-  /// Status bar: aggregate [name] of the selected range and its [value].
+  /// Returns the status bar label for range aggregate [name] with formatted
+  /// [value].
   String rangeAggregate(MzRangeAggregate name, String value);
 
-  /// Group row: the default label of a group of [count] rows whose shared
-  /// value reads [value].
+  /// Returns the default group header label for a group whose shared value is
+  /// [value] containing [count] rows.
   String groupLabel(String value, int count);
 
-  /// A whole number: every default string that says a number (positions,
-  /// counts, the pager's range, widths, the sort badge) writes it with
-  /// this, so overriding it alone localizes the digits.
+  /// Formats a whole number [count] for display across built-in strings
+  /// (counts, positions, pager ranges, widths, and sort badges).
+  ///
+  /// Overriding this method localizes numeric digits throughout all default
+  /// strings.
   String formatCount(int count);
 
-  /// The header semantics words as [MzTableSemanticsLabels], every one
-  /// set; a table merges its header's labels into them
-  /// ([MzTableSemanticsLabels.merge]). A value: two reads are equal.
+  /// The header and grid semantic strings packaged as an
+  /// [MzTableSemanticsLabels] with every field populated.
+  ///
+  /// Tables merge [MzTableHeader.semanticsLabels] over this value via
+  /// [MzTableSemanticsLabels.merge]. Because [MzTableSemanticsLabels]
+  /// implements value equality, repeated reads on the same instance compare
+  /// equal.
   MzTableSemanticsLabels get semanticsLabels => MzTableSemanticsLabels(
     sortedAscending: sortedAscending,
     sortedDescending: sortedDescending,
@@ -490,13 +513,21 @@ abstract class MzTableLocalizations {
   );
 }
 
-/// The English [MzTableLocalizations]; extend it to change single strings.
+/// Default English implementation of [MzTableLocalizations].
+///
+/// Subclasses can override individual getters or methods while inheriting
+/// English fallbacks for all remaining strings.
+///
+/// See also:
+///
+///  * [MzTableLocalizations], the base interface for table localizations.
 class DefaultMzTableLocalizations extends MzTableLocalizations {
-  /// Creates the English strings.
+  /// Creates a [DefaultMzTableLocalizations] providing English table strings.
   const DefaultMzTableLocalizations();
 
-  /// Loads the English strings, for a [LocalizationsDelegate] of an app's
-  /// own (compare [DefaultMaterialLocalizations.load]).
+  /// Loads [DefaultMzTableLocalizations] synchronously for [locale] in a
+  /// custom [LocalizationsDelegate], matching
+  /// [DefaultMaterialLocalizations.load].
   static Future<MzTableLocalizations> load(Locale locale) =>
       SynchronousFuture<MzTableLocalizations>(
         const DefaultMzTableLocalizations(),
@@ -779,12 +810,9 @@ class DefaultMzTableLocalizations extends MzTableLocalizations {
       '${columnCount == 1 ? 'column' : 'columns'}';
 }
 
-/// The [MzTableLocalizations] of a table, kept for the routes opened from
-/// it.
-///
-/// [MzTableLocalizations.of] never reads it, so a [Localizations.override]
-/// inside the table still applies there; [InheritedTheme.capture] finds it
-/// and wraps the route's content in a [_MzTableStringsScope].
+// Captures a table's active MzTableLocalizations so InheritedTheme.capture
+// wraps routes opened from the table in _MzTableStringsScope without affecting
+// lookups inside the table itself.
 class _MzTableStringsCapture extends InheritedTheme {
   const _MzTableStringsCapture({required this.strings, required super.child});
 
@@ -799,9 +827,8 @@ class _MzTableStringsCapture extends InheritedTheme {
   bool updateShouldNotify(_MzTableStringsCapture oldWidget) => false;
 }
 
-/// The [MzTableLocalizations] of a table inside a route opened from it,
-/// which [MzTableLocalizations.of] reads first; carried on into the routes
-/// opened from that route.
+// Exposes captured MzTableLocalizations inside routes opened from a table,
+// propagating into nested routes opened from those routes.
 class _MzTableStringsScope extends InheritedTheme {
   const _MzTableStringsScope({required this.strings, required super.child});
 
@@ -831,8 +858,10 @@ class _MzTableLocalizationsDelegate
   bool shouldReload(_MzTableLocalizationsDelegate old) => false;
 }
 
-/// Builds the position of a body cell read by assistive technology; see
-/// [MzTableSemanticsLabels.cellPosition].
+/// Signature for a function that formats the semantic position of a body cell
+/// for assistive technology.
+///
+/// See [MzTableSemanticsLabels.cellPosition].
 typedef MzCellPositionLabel = String Function({
   required String header,
   required int row,
@@ -841,24 +870,33 @@ typedef MzCellPositionLabel = String Function({
   required int columnCount,
 });
 
-/// Words assistive technology reads for a table: header states, and the
-/// position of rows and cells. The table takes them from
-/// [MzTableLocalizations.semanticsLabels]; pass these to
-/// `MzTableHeader.semanticsLabels` to override some of them for one table.
+/// Per-table overrides for screen-reader labels announced for headers, rows,
+/// cells, and the table summary.
 ///
-/// A field left null keeps the localizations' words, as a [TextStyle]'s
-/// null fields keep the inherited style: `MzTableSemanticsLabels(sortHint:
-/// 'x')` changes the sort hint only, and the other words stay those of the
-/// app's locale ([merge]).
+/// Supplied to [MzTableHeader.semanticsLabels] and merged over
+/// [MzTableLocalizations.semanticsLabels] via [merge]. Any field left `null`
+/// preserves the active locale's string, analogous to how [TextStyle] merges
+/// non-null fields over an inherited style.
+///
+/// ```dart
+/// const MzTableHeader(
+///   semanticsLabels: MzTableSemanticsLabels(
+///     sortHint: 'Double tap to sort column',
+///   ),
+/// )
+/// ```
 ///
 /// See also:
 ///
-///  * [MzTableLocalizations], whose strings these default to; a
-///    [Localizations.override] with a delegate of your own changes them for
-///    a whole subtree.
+///  * [MzTableLocalizations], which supplies the default localized strings
+///    underlying these overrides.
+///  * [MzTableHeader.semanticsLabels], where per-table overrides are attached.
 @immutable
 class MzTableSemanticsLabels with Diagnosticable {
-  /// Creates the labels; a null one keeps the localizations' words.
+  /// Creates an [MzTableSemanticsLabels] with optional semantic overrides.
+  ///
+  /// Any field left `null` inherits the corresponding string from
+  /// [MzTableLocalizations].
   const MzTableSemanticsLabels({
     this.sortedAscending,
     this.sortedDescending,
@@ -870,34 +908,36 @@ class MzTableSemanticsLabels with Diagnosticable {
     this.tableSummary,
   });
 
-  /// Hint of a body cell (read after its text) and the announcement of
-  /// the keyboard cell cursor on iOS: its column header and 1-based row
-  /// and column of the counts.
+  /// Function that formats the semantic position hint of a body cell (and the
+  /// keyboard cell cursor announcement on iOS VoiceOver).
   final MzCellPositionLabel? cellPosition;
 
-  /// Label of a row: its 1-based position of the row count.
+  /// Function that formats the semantic label for a one-based row position
+  /// within the total row count.
   final String Function(int row, int rowCount)? rowPosition;
 
-  /// Label of the table: its row and visible column counts.
+  /// Function that formats the semantic summary of the table from its row
+  /// count and visible column count.
   final String Function(int rowCount, int columnCount)? tableSummary;
 
-  /// Value of the column header sorted ascending.
+  /// The semantic header value for a column sorted in ascending order.
   final String? sortedAscending;
 
-  /// Value of the column header sorted descending.
+  /// The semantic header value for a column sorted in descending order.
   final String? sortedDescending;
 
-  /// Value of a column header with an active filter.
+  /// The semantic header value for a column with an active filter.
   final String? filtered;
 
-  /// Tap hint of a sortable column header ("double tap to sort").
+  /// The semantic tap hint for a sortable column header.
   final String? sortHint;
 
-  /// Value of a column header's 1-based sort index while more than one
-  /// column is sorted.
+  /// Function that formats the semantic header value for a column's one-based
+  /// sort priority index during multi-column sorting.
   final String Function(int index)? sortPriority;
 
-  /// These labels with the given ones replaced.
+  /// Creates a copy of these semantic labels with the given fields replaced by
+  /// the non-null argument values.
   MzTableSemanticsLabels copyWith({
     String? sortedAscending,
     String? sortedDescending,
@@ -918,9 +958,10 @@ class MzTableSemanticsLabels with Diagnosticable {
     tableSummary: tableSummary ?? this.tableSummary,
   );
 
-  /// These labels with [other]'s set (non-null) ones in their place; these
-  /// when [other] is null. The table merges a header's labels into the
-  /// localizations' ones ([MzTableLocalizations.semanticsLabels]).
+  /// Returns a new [MzTableSemanticsLabels] with the non-null fields of
+  /// [other] layered over these labels.
+  ///
+  /// Returns `this` when [other] is `null`.
   MzTableSemanticsLabels merge(MzTableSemanticsLabels? other) => other == null
       ? this
       : copyWith(

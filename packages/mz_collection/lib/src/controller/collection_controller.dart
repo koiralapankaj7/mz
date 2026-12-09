@@ -35,7 +35,6 @@
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating a controller with a dataLoader:
 ///
 /// ```dart
@@ -68,11 +67,9 @@
 ///   print(task.title);
 /// }
 /// ```
-/// {@end-tool}
 ///
 /// ## With Grouping
 ///
-/// {@tool snippet}
 /// Using grouping to organize items hierarchically:
 ///
 /// ```dart
@@ -90,7 +87,6 @@
 ///   print('${groupNode.id}: ${groupNode.length} items');
 /// }
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 library;
 
@@ -115,10 +111,10 @@ import 'collection_stream.dart';
 // Data Loader
 // =============================================================================
 
-/// Function type for loading a page of data.
+/// Signature for loading a page of items for [CollectionController].
 ///
-/// Use this with `CollectionController`'s `dataLoader` parameter to fetch
-/// data from external sources (APIs, databases, etc.).
+/// Supplied to [CollectionController.new] via `dataLoader` to fetch pages from
+/// external APIs, databases, or repositories.
 ///
 /// ## Example
 ///
@@ -164,8 +160,10 @@ sealed class CollectionChange {
 /// not others (rows that arrived, an expansion, a sort) reads it instead of
 /// guessing from the items.
 enum CollectionRebuildCause {
-  /// Not told: a [CollectionRebuilt] made outside the controller. The
-  /// controller always names its cause.
+  /// Unspecified cause for a [CollectionRebuilt] created outside the
+  /// controller.
+  ///
+  /// The controller itself always reports a specific cause.
   other,
 
   /// Items came into the collection ([CollectionController.add],
@@ -213,25 +211,32 @@ enum CollectionRebuildCause {
   restored,
 }
 
-/// The structure was rebuilt: re-read everything. [cause] says what made
-/// it; a [CollectionController.batch] that merged changes of several
-/// causes reports one rebuild per cause.
+/// Structural rebuild notification requiring readers to re-read positions.
+///
+/// [cause] identifies what triggered the rebuild. A
+/// [CollectionController.batch] merging changes of several causes reports one
+/// rebuild per cause.
 final class CollectionRebuilt extends CollectionChange {
-  /// Creates a rebuild change.
+  /// Creates a [CollectionRebuilt] change with the given [cause] (defaults to
+  /// [CollectionRebuildCause.other]).
   const CollectionRebuilt({this.cause = CollectionRebuildCause.other});
 
-  /// What made the rebuild.
+  /// Cause that triggered the rebuild.
   final CollectionRebuildCause cause;
 }
 
-/// An item was inserted at [index] among the items of section [nodeId].
+/// Change emitted when an item is inserted at [index] in section [nodeId].
 final class CollectionItemInserted extends CollectionChange {
-  /// Creates an insertion.
+  /// Creates a [CollectionItemInserted] change for section [nodeId] at [index].
+  ///
+  /// [isNew] defaults to `true`.
   const CollectionItemInserted(this.nodeId, this.index, {this.isNew = true})
     : section = null,
       entry = null;
 
-  /// An insertion of [item] into [section].
+  /// Creates an internal [CollectionItemInserted] for [item] in [section].
+  ///
+  /// [isNew] defaults to `true`.
   @internal
   CollectionItemInserted.inSection(
     Node<Object?> this.section,
@@ -241,16 +246,16 @@ final class CollectionItemInserted extends CollectionChange {
   }) : nodeId = section.id,
        entry = (item,);
 
-  /// Whether the item came into the collection with this change (an add,
-  /// a page): a row arrived. False for an item the collection held already
-  /// that takes a new place: the second half of a move (the
-  /// [CollectionItemRemoved] before it took the item from its old place:
-  /// an update its sort or group moved, [CollectionController.move]), or
-  /// an update that brought it into the query.
+  /// Whether the item newly entered the collection with this change (such as
+  /// from an add or page load).
+  ///
+  /// `false` when an existing item moved to a new section or index (following
+  /// a [CollectionItemRemoved] from its previous position) or became visible
+  /// after an update.
   final bool isNew;
 
   /// The inserted item, when the controller reported the change (a record,
-  /// as the item may be null): aggregates follow it without a pass over
+  /// as the item may be `null`): aggregates follow it without a pass over
   /// the section.
   @internal
   final (Object?,)? entry;
@@ -275,7 +280,7 @@ final class CollectionItemRemoved extends CollectionChange {
     : section = null,
       entry = null;
 
-  /// A removal of [item] from [section].
+  /// Creates an internal [CollectionItemRemoved] for [item] from [section].
   @internal
   CollectionItemRemoved.inSection(
     Node<Object?> this.section,
@@ -286,7 +291,7 @@ final class CollectionItemRemoved extends CollectionChange {
       entry = (item,);
 
   /// The removed item, when the controller reported the change (a record,
-  /// as the item may be null).
+  /// as the item may be `null`).
   @internal
   final (Object?,)? entry;
 
@@ -302,20 +307,23 @@ final class CollectionItemRemoved extends CollectionChange {
   /// Index among the section's items before the removal.
   final int index;
 
-  /// Key of the removed item, when known. The item is no longer in its
-  /// section, so a listener that keeps something per key reads it here.
+  /// Key of the removed item, or `null` when unavailable.
+  ///
+  /// Provided so listeners tracking per-key state can react even though the
+  /// item is no longer present in its section.
   final String? key;
 }
 
-/// The item at [index] among the items of section [nodeId] was replaced by
-/// a new version of itself (same key) that kept its place: no row moved.
+/// Change emitted when the item at [index] in section [nodeId] is replaced in
+/// place by a new version with the same key.
 final class CollectionItemUpdated extends CollectionChange {
-  /// Creates an in-place update.
+  /// Creates an in-place [CollectionItemUpdated] change.
   const CollectionItemUpdated(this.nodeId, this.index)
     : section = null,
       replacement = null;
 
-  /// An update in [section] of [previous] to [item].
+  /// Creates an internal [CollectionItemUpdated] in [section] replacing
+  /// [previous] with [item].
   @internal
   CollectionItemUpdated.inSection(
     Node<Object?> this.section,
@@ -343,17 +351,17 @@ final class CollectionItemUpdated extends CollectionChange {
   final int index;
 }
 
-/// Section [nodeId] moved from index [from] to index [to] among its
-/// parent's children (the sections between shift by one); its items and
-/// sections below it did not change. Reported after the item change that
-/// made it move, when sections that tie under their level's group sort
-/// reorder by their first items.
+/// Change emitted when section [nodeId] moves from [from] to [to] among its
+/// parent's children without altering its descendant items or subsections.
+///
+/// Reported after an item mutation when sections tied under their group sort
+/// reorder according to their first items.
 final class CollectionSectionMoved extends CollectionChange {
-  /// Creates a section move.
+  /// Creates a [CollectionSectionMoved] change.
   const CollectionSectionMoved(this.nodeId, this.from, this.to)
     : section = null;
 
-  /// A move of [section].
+  /// Creates an internal [CollectionSectionMoved] for [section].
   @internal
   CollectionSectionMoved.inSection(
     Node<Object?> this.section,
@@ -388,7 +396,7 @@ final class CollectionExpansionChanged extends CollectionChange {
   /// Creates an expansion change.
   const CollectionExpansionChanged(this.nodeId) : section = null;
 
-  /// A change of [section]'s expansion.
+  /// Creates an internal [CollectionExpansionChanged] for [section].
   @internal
   CollectionExpansionChanged.inSection(Node<Object?> this.section)
     : nodeId = section.id;
@@ -417,7 +425,7 @@ class CollectionController<T> with ChangeListenable {
   ///   local ones included; skip the ids the server does not handle.
   /// - [filter], [sort], [group], [selection] - Optional managers
   /// - [parentKeyOf] - Makes this an item tree: the key of an item's parent,
-  ///   or null for a root. Every item is a row; an item with children is an
+  ///   or `null` for a root. Every item is a row; an item with children is an
   ///   expandable branch (see [isTree]). Grouping is ignored in a tree. The
   ///   key `'root'` is reserved for the root node. A change that would make
   ///   an item its own ancestor (a parent cycle) throws an [ArgumentError]
@@ -470,7 +478,7 @@ class CollectionController<T> with ChangeListenable {
     _initRoot();
   }
 
-  /// Function to extract a unique string key from an item.
+  // Function to extract a unique string key from an item.
   String Function(T item)? _keyOf;
 
   /// The live identity callback; terminal cleanup releases its captures.
@@ -493,7 +501,7 @@ class CollectionController<T> with ChangeListenable {
   // Sliced rebuilds
   // ===========================================================================
 
-  /// Item count from which query changes rebuild in slices; null for never.
+  /// Item count from which query changes rebuild in slices; `null` for never.
   final int? sliceThreshold;
 
   /// Most work done between two yields of a sliced rebuild.
@@ -508,9 +516,9 @@ class CollectionController<T> with ChangeListenable {
     return threshold != null && _items.length >= threshold;
   }
 
-  /// Rebuilds the structure for the current queries in slices of at most
-  /// [sliceBudget], restarting when the data changes meanwhile and giving
-  /// up when a newer rebuild starts.
+  // Rebuilds the structure for the current queries in slices of at most
+  // [sliceBudget], restarting when the data changes meanwhile and giving
+  // up when a newer rebuild starts.
   Future<void> _rebuildSliced(CollectionRebuildCause cause) async {
     _slicedCauses.add(cause);
     final version = ++_rebuildVersion;
@@ -646,11 +654,11 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// Version of the sliced rebuild in progress, if any.
+  // Version of the sliced rebuild in progress, if any.
   int? _slicedVersion;
 
-  /// Collapse snapshot deferred from [restoreState] while a sliced rebuild
-  /// is in flight, applied once the new [_root] is installed.
+  // Collapse snapshot deferred from [restoreState] while a sliced rebuild
+  // is in flight, applied once the new [_root] is installed.
   CollapseSnapshot? _pendingCollapse;
 
   void _applyExpansion(Node<T> target, CollapseSnapshot captured) {
@@ -669,8 +677,8 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// The causes of the sliced rebuilds started since the structure was
-  /// last rebuilt: the rebuild that ends them reports them.
+  // The causes of the sliced rebuilds started since the structure was
+  // last rebuilt: the rebuild that ends them reports them.
   final _slicedCauses = <CollectionRebuildCause>{};
 
   static const _rebuiltAdded = CollectionRebuilt(
@@ -683,9 +691,9 @@ class CollectionController<T> with ChangeListenable {
     cause: CollectionRebuildCause.updated,
   );
 
-  /// The changes a rebuild of the whole structure reports: one
-  /// [CollectionRebuilt] for [cause] and one for each sliced rebuild it
-  /// ended ([_slicedCauses], which it clears). A const list for one cause.
+  // The changes a rebuild of the whole structure reports: one
+  // [CollectionRebuilt] for [cause] and one for each sliced rebuild it
+  // ended ([_slicedCauses], which it clears). A const list for one cause.
   List<CollectionChange> _takeRebuilt(CollectionRebuildCause? cause) {
     if (_slicedCauses.isEmpty ||
         (_slicedCauses.length == 1 && _slicedCauses.first == cause)) {
@@ -713,7 +721,7 @@ class CollectionController<T> with ChangeListenable {
         .restored => const [CollectionRebuilt(cause: .restored)],
       };
 
-  /// Whether [flushUpdates] left the queue for the end of the rebuild.
+  // Whether [flushUpdates] left the queue for the end of the rebuild.
   bool _flushWaits = false;
   final List<Completer<void>> _settledWaiters = [];
 
@@ -722,10 +730,12 @@ class CollectionController<T> with ChangeListenable {
   bool get isRebuilding =>
       _slicedVersion != null && _slicedVersion == _rebuildVersion;
 
-  /// Completes when no sliced rebuild is in progress: when it finishes, is
-  /// replaced by a synchronous rebuild, or the controller is disposed.
-  /// Completes with the error when the rebuild throws (for example a
-  /// throwing sort comparator or filter predicate).
+  /// Returns a [Future] that completes once no sliced rebuild is in progress.
+  ///
+  /// Resolves when the active sliced rebuild finishes, is superseded by a
+  /// synchronous rebuild, or the controller is disposed. Completes with an
+  /// error if the rebuild throws (for example from a throwing comparator or
+  /// filter predicate).
   Future<void> whenSettled() {
     if (!isRebuilding) return Future<void>.value();
     final waiter = Completer<void>();
@@ -758,8 +768,8 @@ class CollectionController<T> with ChangeListenable {
     if (!isRebuilding) _releaseWaiters();
   }
 
-  /// Ends the sliced rebuild and completes [whenSettled] futures (with
-  /// [error] when it failed).
+  // Ends the sliced rebuild and completes [whenSettled] futures (with
+  // [error] when it failed).
   void _releaseWaiters([Object? error, StackTrace? stack]) {
     _slicedVersion = null;
     if (_flushWaits && !_isDisposed) {
@@ -786,26 +796,26 @@ class CollectionController<T> with ChangeListenable {
   final bool _initiallyExpanded;
   final bool _treeInGroups;
 
-  /// Whether the current structure was built as an item tree: the branch
-  /// states [_captureExpansion] reads are its nodes'.
+  // Whether the current structure was built as an item tree: the branch
+  // states [_captureExpansion] reads are its nodes'.
   bool _builtAsTree = false;
 
-  /// Parents recorded for children loaded through [loadChildren] whose
-  /// [parentKeyOf] is null.
+  // Parents recorded for children loaded through [loadChildren] whose
+  // [parentKeyOf] is null.
   final Map<String, String> _loadedParents = {};
 
-  /// Branch keys whose expansion differs from [initiallyExpanded], as of the
-  /// last structure built without an active filter. In a grouped tree
-  /// ([isGroupedTree]) the branches have no nodes: this is their state.
+  // Branch keys whose expansion differs from [initiallyExpanded], as of the
+  // last structure built without an active filter. In a grouped tree
+  // ([isGroupedTree]) the branches have no nodes: this is their state.
   final Set<String> _treeToggled = {};
 
-  /// Whether the current structure was built with an active filter (its
-  /// branches are expanded to show matches, not by [_treeToggled]).
+  // Whether the current structure was built with an active filter (its
+  // branches are expanded to show matches, not by [_treeToggled]).
   bool _treeFiltered = false;
 
-  /// Whether the filter changed since the last tree build: the next build
-  /// expands every branch to show the matches. Other builds of a filtered
-  /// tree (edits, a new sort) keep the branches collapsed meanwhile.
+  // Whether the filter changed since the last tree build: the next build
+  // expands every branch to show the matches. Other builds of a filtered
+  // tree (edits, a new sort) keep the branches collapsed meanwhile.
   bool _filterChanged = false;
 
   /// Whether this controller holds an item tree ([parentKeyOf] was given).
@@ -853,7 +863,7 @@ class CollectionController<T> with ChangeListenable {
   /// Whether tree branches start expanded.
   bool get initiallyExpanded => _initiallyExpanded;
 
-  /// The parent key of [item] in a tree, or null for a root (or when this is
+  /// The parent key of [item] in a tree, or `null` for a root (or when this is
   /// not a tree).
   String? parentKeyOf(T item) {
     final parentKeyOf = _parentKeyOf;
@@ -861,14 +871,11 @@ class CollectionController<T> with ChangeListenable {
     return parentKeyOf(item) ?? _loadedParents[keyOf(item)];
   }
 
-  /// The section ([Node]) holding the item with [key] in the current
-  /// structure, or null when it is absent or filtered out. With multi-value
-  /// grouping (an item in several sections) this is null; search the
-  /// structure instead.
+  /// Returns the section ([Node]) currently holding the item keyed [key], or
+  /// `null` when absent, filtered out, or under multi-value grouping.
   ///
-  /// O(depth) for an item its section holds by its key, as
-  /// [sectionIdOf] keeps it; a scan of the section otherwise (a stored null
-  /// item, or a section that holds another item under the key).
+  /// Runs in O(depth) when cached by [sectionIdOf], falling back to a section
+  /// scan when needed.
   Node<T>? sectionOf(String key) {
     final found = _itemIndex[key];
     final T item;
@@ -886,17 +893,13 @@ class CollectionController<T> with ChangeListenable {
     return node != null && _indexIn(node, item) >= 0 ? node : null;
   }
 
-  /// The id of the section ([Node]) holding the item with [key] in the
-  /// current structure: what [sectionOf] returns, by id. Null when the key
-  /// is absent or filtered out, with multi-value grouping, and once the
-  /// controller is disposed.
+  /// Returns the ID of the section ([Node]) currently holding the item keyed
+  /// [key], or `null` when absent, filtered out, under multi-value grouping,
+  /// or disposed.
   ///
-  /// O(1) per call (amortized): the answer is kept per key and checked
-  /// against its node (key present, node still in the structure) on every
-  /// read; only a key whose node changed since (a rebuild, or the item
-  /// moving to another section) is looked up again, by its group path.
+  /// Amortized O(1): results are cached per key and validated against the
+  /// structure on read; only moved keys re-resolve their group path.
   ///
-  /// {@tool snippet}
   /// ```dart
   /// final controller = CollectionController<Task>(
   ///   keyOf: (t) => t.id,
@@ -910,7 +913,6 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// controller.sectionIdOf(task.id); // e.g. 'open'
   /// ```
-  /// {@end-tool}
   String? sectionIdOf(String key) {
     if (_isDisposed) return null;
     final cached = _sectionOfKey[key];
@@ -935,12 +937,10 @@ class CollectionController<T> with ChangeListenable {
   /// [Node.indexOfKey], it costs no read of the section after each change,
   /// so it suits one-off lookups between edits.
   ///
-  /// {@tool snippet}
   /// ```dart
   /// controller.addAll([a, b, c]); // ungrouped, unsorted
   /// controller.sectionIndexOf(c.id); // 2
   /// ```
-  /// {@end-tool}
   int sectionIndexOf(String key) {
     if (sectionIdOf(key) == null) return -1;
     final node = _sectionOfKey[key]!;
@@ -949,11 +949,11 @@ class CollectionController<T> with ChangeListenable {
     return structureIsTree ? _indexIn(node, item) : _sectionIndexOf(node, item);
   }
 
-  /// The section last found for each key ([sectionIdOf]); checked on read,
-  /// cleared with the structure and when a key leaves.
+  // The section last found for each key ([sectionIdOf]); checked on read,
+  // cleared with the structure and when a key leaves.
   final Map<String, Node<T>> _sectionOfKey = {};
 
-  /// Whether [node] is part of the current structure (reaches [_root]).
+  // Whether [node] is part of the current structure (reaches [_root]).
   bool _inStructure(Node<T> node) {
     for (Node<T>? level = node; level != null; level = level.parent) {
       if (identical(level, _root)) return true;
@@ -961,11 +961,11 @@ class CollectionController<T> with ChangeListenable {
     return false;
   }
 
-  /// [item]'s index among the items of section [node] by a binary search
-  /// in their order (local sorts, then source rank), or -1 when it is not
-  /// where that order puts it (or in an item tree). O(log n): a reader
-  /// that finds an item's row needs no index of the section's keys.
-  /// [key] is [item]'s: each step reads one other key.
+  /// Returns [item]'s index among the own items of [node] via binary search in
+  /// section order, or `-1` when absent or in an item tree.
+  ///
+  /// Runs in O(log n) using local sort order followed by source rank, avoiding
+  /// a per-section key index. [key] must be `keyOf(item)`.
   @internal
   int orderedIndexIn(Node<T> node, T item, String key) {
     final rank = _sequence[key];
@@ -992,14 +992,12 @@ class CollectionController<T> with ChangeListenable {
     return low < node.length && identical(node.at(low), item) ? low : -1;
   }
 
-  /// The section the item with [key] belongs in by its group path (or tree
-  /// parent), without checking that the item is there (it may be filtered
-  /// out). Null when absent or with multi-value grouping.
+  /// Returns the section [Node] that [key] maps to by its built group path or
+  /// tree parent without checking filter membership, or `null` when absent or
+  /// under multi-value grouping.
   ///
-  /// The path is read by the grouping the structure was built with (the
-  /// levels its root records), not by the group manager's options: while a
-  /// sliced rebuild runs ([isRebuilding]) the manager holds the grouping
-  /// the structure takes only when it ends.
+  /// Uses the grouping captured when the current structure was built so
+  /// results remain consistent while a sliced rebuild ([isRebuilding]) runs.
   @internal
   Node<T>? sectionCandidate(String key) {
     final found = _itemIndex[key];
@@ -1049,11 +1047,11 @@ class CollectionController<T> with ChangeListenable {
         _ => false,
       };
 
-  /// The section the structure holds [item] in by its group path, each
-  /// level read by the option the structure was built with:
-  /// the structure's own grouping, also while a sliced rebuild runs. Null
-  /// when a level has no section for the item, or with multi-value
-  /// grouping (an item may be in several sections). O(depth).
+  // The section the structure holds [item] in by its group path, each
+  // level read by the option the structure was built with:
+  // the structure's own grouping, also while a sliced rebuild runs. Null
+  // when a level has no section for the item, or with multi-value
+  // grouping (an item may be in several sections). O(depth).
   Node<T>? _builtSectionOf(T item) {
     final root = _root;
     if (root is! _GroupedRoot<T>) return root;
@@ -1082,8 +1080,10 @@ class CollectionController<T> with ChangeListenable {
       : const [];
 
   /// Selects the item with [key] together with every descendant in the
-  /// current tree; [Tristate.no] deselects them and [Tristate.toggle]
-  /// selects all unless all are already selected.
+  /// current tree.
+  ///
+  /// [state] defaults to [Tristate.yes] (select); [Tristate.no] deselects them
+  /// and [Tristate.toggle] selects all unless all are already selected.
   void selectTree(String key, {Tristate state = Tristate.yes, Object? scope}) {
     _requireOpen();
     final keys = [key, ...descendantKeysOf(key)];
@@ -1116,17 +1116,17 @@ class CollectionController<T> with ChangeListenable {
   Map<String, T> _itemIndex = {};
   final Map<String, int> _positions = {};
 
-  /// Whether null is a T: a nullable T can store a null item, which a read
-  /// by key returns as it returns an absent key.
+  // Whether null is a T: a nullable T can store a null item, which a read
+  // by key returns as it returns an absent key.
   final bool _nullItems = null is T;
 
-  /// Whether the item stored with [key] is a nullable T's null item. Asked
-  /// only after a read by [key] gave null, so a non-null T pays one field
-  /// read on a miss and nothing on a hit.
+  // Whether the item stored with [key] is a nullable T's null item. Asked
+  // only after a read by [key] gave null, so a non-null T pays one field
+  // read on a miss and nothing on a hit.
   bool _storesNullAt(String key) => _nullItems && _itemIndex.containsKey(key);
 
-  /// The item [replacements] holds for [item]'s key, or [item] when it holds
-  /// none (a null item of a nullable T is a replacement too).
+  // The item [replacements] holds for [item]'s key, or [item] when it holds
+  // none (a null item of a nullable T is a replacement too).
   T _replaced(Map<String, T> replacements, T item) {
     final key = keyOf(item);
     final replacement = replacements[key];
@@ -1136,33 +1136,31 @@ class CollectionController<T> with ChangeListenable {
 
   bool _positionsReady = false;
 
-  /// Source-order rank of every key: ties in sorted sections break by it,
-  /// so single-item patches order items exactly like a rebuild.
+  // Source-order rank of every key: ties in sorted sections break by it,
+  // so single-item patches order items exactly like a rebuild.
   Map<String, int> _sequence = {};
   int _nextSequence = 0;
 
-  /// Rank given to the next prepended item minus one (ranks below every
-  /// committed item's).
+  // Rank given to the next prepended item minus one (ranks below every
+  // committed item's).
   int _firstSequence = 0;
 
   List<CollectionChange> _changes = const [];
 
-  /// How the structure changed for the notification in progress: empty when
-  /// it did not (selection, pagination state), [CollectionRebuilt] after a
-  /// rebuild, or item insertions / removals / in-place updates
-  /// ([CollectionItemUpdated]), the section moves they cause
-  /// ([CollectionSectionMoved]) and expansion changes after single-item
-  /// patches. Listeners such as `CollectionProjection` apply
-  /// these instead of re-reading everything.
+  /// Structural changes associated with the notification currently in progress.
+  ///
+  /// Empty for non-structural notifications (selection or pagination state);
+  /// holds [CollectionRebuilt] after a rebuild, or granular item, section, and
+  /// expansion patches so listeners such as `CollectionProjection` can update
+  /// incrementally.
   List<CollectionChange> get changes => _changes;
 
-  /// Grows by one with every notification that reports [changes] (each
-  /// structural change), before the listeners are called.
+  /// Monotonic counter incremented before every structural notification that
+  /// reports [changes].
   ///
-  /// A listener of another owner that a listener of this controller
-  /// changes mid-notification compares it with the serial it last handled
-  /// to tell whether this controller's changes in progress still have to
-  /// reach it (a `CollectionProjection` asked to rebuild then waits).
+  /// Listeners coordinating with other owners compare this value against their
+  /// last-handled serial to detect whether an in-progress controller update
+  /// has already reached them.
   int get changeSerial => _changeSerial;
   int _changeSerial = 0;
 
@@ -1198,18 +1196,18 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// The [changeSerial] of the notification being told, or -1.
+  // The [changeSerial] of the notification being told, or -1.
   int _telling = -1;
 
-  /// The structural changes of each [configure] since the last told
-  /// notification, oldest first: entry `i` made serial `_logBase + i + 1`.
+  // The structural changes of each [configure] since the last told
+  // notification, oldest first: entry `i` made serial `_logBase + i + 1`.
   final List<List<CollectionChange>> _configuredLog = [];
 
-  /// The [changeSerial] before the first entry of [_configuredLog].
+  // The [changeSerial] before the first entry of [_configuredLog].
   int _logBase = 0;
 
-  /// Most [configure] changes kept for readers that have not read them: a
-  /// reader further behind reads everything again.
+  // Most [configure] changes kept for readers that have not read them: a
+  // reader further behind reads everything again.
   static const _maxConfiguredLog = 16;
 
   void _logConfigured(List<CollectionChange> changes) {
@@ -1224,7 +1222,7 @@ class CollectionController<T> with ChangeListenable {
 
   /// The structural changes since the collection's [changeSerial] was
   /// [serial], in the form [changes] reports them (merged as a [batch]
-  /// merges its changes), or null when the collection no longer has them:
+  /// merges its changes), or `null` when the collection no longer has them:
   /// the reader reads the structure again.
   ///
   /// It has the changes made by [configure] since the last notification it
@@ -1283,10 +1281,10 @@ class CollectionController<T> with ChangeListenable {
   /// widget's settings reach the collection without telling a listener
   /// during the build that gives them.
   ///
-  /// A manager shared with another collection is held too: that
-  /// collection follows at its next change of the manager. Configure only
-  /// what the configuring owner owns. Changes made outside [configure]
-  /// tell as usual; calls nest. Returns what [edits] returns.
+  /// A manager shared with another collection is held too: that collection
+  /// follows at its next change of the manager, so callers should configure
+  /// only what the configuring owner owns. Changes made outside [configure]
+  /// notify as usual; calls nest and return the value returned by [edits].
   R configure<R>(R Function() edits) {
     _requireOpen();
     final filter = _filter;
@@ -1346,10 +1344,10 @@ class CollectionController<T> with ChangeListenable {
 
   int _batchDepth = 0;
 
-  /// Structural change lists held by the [batch] in progress, in order.
+  // Structural change lists held by the [batch] in progress, in order.
   List<List<CollectionChange>>? _batched;
 
-  /// Whether anything notified during the [batch] in progress.
+  // Whether anything notified during the [batch] in progress.
   bool _batchNotified = false;
 
   /// Runs [edits] as one change: listeners are called once, after [edits]
@@ -1391,7 +1389,6 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// Returns what [edits] returns.
   ///
-  /// {@tool snippet}
   /// ```dart
   /// controller.batch(() {
   ///   controller
@@ -1400,7 +1397,6 @@ class CollectionController<T> with ChangeListenable {
   ///     ..add(created);
   /// }); // One notification, one projection update.
   /// ```
-  /// {@end-tool}
   R batch<R>(R Function() edits) {
     _requireOpen();
     _batchDepth++;
@@ -1414,12 +1410,12 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// Whether the [batch] in progress changed the remote filters or sorts:
-  /// [_checkRemoteQuery] compares the final query when it ends.
+  // Whether the [batch] in progress changed the remote filters or sorts:
+  // [_checkRemoteQuery] compares the final query when it ends.
   bool _remoteQueryChanged = false;
 
-  /// Reloads once when the remote query a [batch] leaves differs from the
-  /// one the server last saw.
+  // Reloads once when the remote query a [batch] leaves differs from the
+  // one the server last saw.
   void _checkRemoteQuery() {
     if (!_remoteQueryChanged || _isDisposed) return;
     _remoteQueryChanged = false;
@@ -1435,10 +1431,11 @@ class CollectionController<T> with ChangeListenable {
   /// Whether a [batch] is in progress.
   bool get isBatching => _batchDepth > 0;
 
-  /// Whether the [batch] in progress changed the structure without telling
-  /// the listeners yet. A listener of another owner (a
-  /// `CollectionProjection` asked to rebuild inside the batch) waits for the
-  /// batch's notification while this is true.
+  /// Whether the active [batch] has accumulated structural changes that have
+  /// not yet been notified to listeners.
+  ///
+  /// Coordinated listeners such as `CollectionProjection` defer rebuilds while
+  /// this is `true`.
   bool get hasPendingChanges => _batched != null;
 
   void _flushBatch() {
@@ -1450,16 +1447,16 @@ class CollectionController<T> with ChangeListenable {
     _notify(_mergeBatch(lists));
   }
 
-  /// Most items a batch's merged notification moves (inserts, removes or
-  /// moves sections) one by one; a batch that moves more reports a
-  /// rebuild, which a reader handles in one pass.
+  // Most items a batch's merged notification moves (inserts, removes or
+  // moves sections) one by one; a batch that moves more reports a
+  // rebuild, which a reader handles in one pass.
   static const _maxMergedMoves = 256;
 
-  /// The rebuilds that stand for a batch's change [lists]: one per cause
-  /// of the changes they merge, in the order the causes came. An item the
-  /// batch added counts as added, one removed as removed, one updated (in
-  /// place, or moved by its sort, group or tree parent) as updated, a
-  /// group or branch expanded or collapsed as expansion. O(changes).
+  // The rebuilds that stand for a batch's change [lists]: one per cause
+  // of the changes they merge, in the order the causes came. An item the
+  // batch added counts as added, one removed as removed, one updated (in
+  // place, or moved by its sort, group or tree parent) as updated, a
+  // group or branch expanded or collapsed as expansion. O(changes).
   static List<CollectionChange> _mergedRebuilt(
     List<List<CollectionChange>> lists,
   ) {
@@ -1488,8 +1485,8 @@ class CollectionController<T> with ChangeListenable {
     return [for (final cause in causes) CollectionRebuilt(cause: cause)];
   }
 
-  /// Whether the change after [list]'s change at [i] (a removal) is the
-  /// insertion that ends its move.
+  // Whether the change after [list]'s change at [i] (a removal) is the
+  // insertion that ends its move.
   static bool _movesOn(List<CollectionChange> list, int i) =>
       i + 1 < list.length &&
       switch (list[i + 1]) {
@@ -1497,7 +1494,7 @@ class CollectionController<T> with ChangeListenable {
         _ => false,
       };
 
-  /// The changes one notification reports for a batch's change [lists].
+  // The changes one notification reports for a batch's change [lists].
   List<CollectionChange> _mergeBatch(List<List<CollectionChange>>? lists) {
     if (lists == null) return const [];
     if (lists.length == 1) return lists.single;
@@ -1597,12 +1594,12 @@ class CollectionController<T> with ChangeListenable {
   int _dataVersion = 0;
   final Map<String, CollectionPaginationAdapter<T>> _pageAdapters = {};
 
-  /// Ids of the adapters that load a node's children.
+  // Ids of the adapters that load a node's children.
   final Set<String> _nodeAdapterIds = {};
 
-  /// Edges and nodes reset by a refresh whose first page has not replaced
-  /// their items yet (it is in flight or failed): their next load starts
-  /// from the first page and must replace what they hold.
+  // Edges and nodes reset by a refresh whose first page has not replaced
+  // their items yet (it is in flight or failed): their next load starts
+  // from the first page and must replace what they hold.
   final Set<String> _staleIds = {};
 
   /// Read-only live source order, independent of filtering/grouping.
@@ -1727,12 +1724,12 @@ class CollectionController<T> with ChangeListenable {
     if (superseded && !isRebuilding) _releaseWaiters();
   }
 
-  /// Inserts a new identity at a source-order position. Duplicate returns
-  /// false.
+  /// Inserts a new identity at source-order [index], returning `false` if its
+  /// key already exists.
   ///
   /// Patched in place like [add] and [insertInSection] (O(log n) to find
   /// its place, plus the shift of the source list): the item takes a source
-  /// rank between its neighbours' ([sourceRankOf]), so an insert at the top
+  /// rank between its neighbors' ([sourceRankOf]), so an insert at the top
   /// of 100,000 items reports one [CollectionItemInserted]. Rebuilt when a
   /// patch cannot keep a rebuild's structure (as for [insertInSection]),
   /// and in an item tree unless it goes last.
@@ -1747,12 +1744,11 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// Adds [item], a new identity, so that it shows at [index] among the own
-  /// items of the section [nodeId]: just before the item shown there now
-  /// (in source order too), or after the section's last item when [index]
-  /// is its length (as [add] places it). Returns false, changing nothing,
-  /// when the key is already present.
+  /// Inserts a new [item] so it appears at [index] among the own items of
+  /// section [nodeId], returning `false` if its key already exists.
   ///
+  /// Places [item] immediately before the item currently at [index] (or after
+  /// the section's last item when [index] equals the section's length).
   /// [item] must belong in [nodeId] (by its group values; the root id
   /// while ungrouped). A section that does not
   /// exist yet takes only [index] 0 (the item creates it, as [add] does).
@@ -1762,19 +1758,17 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// Patched in place like [add] (O(log n) to find the position, plus the
   /// shift of the source list): the item takes a source rank between its
-  /// neighbours' ([sourceRankOf]); when they are consecutive, the shorter
+  /// neighbors' ([sourceRankOf]); when they are consecutive, the shorter
   /// run of consecutive ranks next to it moves up or down by one (ranks
   /// keep their order). Rebuilt when a patch cannot keep a rebuild's
   /// structure (multi-value or remote options, a new unsorted group that
   /// would not go last, declared sections it would reorder). An unsorted
   /// group the item now appears first in moves among its siblings.
   ///
-  /// {@tool snippet}
   /// ```dart
   /// // Sections by status; insert a task second among the open ones.
   /// controller.insertInSection('open', 1, task);
   /// ```
-  /// {@end-tool}
   bool insertInSection(String nodeId, int index, T item) {
     _requireOpen();
     if (isTree) {
@@ -1817,14 +1811,14 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// A free source rank for an item that goes at [position] of the source
-  /// list (before the item there): between its neighbours' ranks; when
-  /// they are consecutive, the shorter run of consecutive ranks on either
-  /// side moves outward by one to make room.
-  ///
-  /// With [skip], the source list holds at that index an item that is not
-  /// counted (one that moves there: [_patchMove]); [position] counts the
-  /// others.
+  // A free source rank for an item that goes at [position] of the source
+  // list (before the item there): between its neighbours' ranks; when
+  // they are consecutive, the shorter run of consecutive ranks on either
+  // side moves outward by one to make room.
+  //
+  // With [skip], the source list holds at that index an item that is not
+  // counted (one that moves there: [_patchMove]); [position] counts the
+  // others.
   int _rankBefore(int position, {int skip = -1}) {
     final length = skip < 0 ? _items.length : _items.length - 1;
     T itemAt(int index) => _items[skip < 0 || index < skip ? index : index + 1];
@@ -1865,10 +1859,11 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// Adds [items] (new keys only, in order) before the existing ones, as a
-  /// page that arrives at the start; returns how many were added. Patched
-  /// in place when the collection is ungrouped or grouped only by sorted
-  /// options into existing sections; rebuilt otherwise.
+  /// Prepends new [items] (skipping existing keys) before existing source
+  /// items and returns how many were added.
+  ///
+  /// Patched in place when ungrouped or grouped only by sorted options into
+  /// existing sections; triggers a rebuild otherwise.
   int prependAll(Iterable<T> items) {
     final prepared = _prepare(items, replaceDuplicates: false);
     final fresh = [
@@ -1952,12 +1947,12 @@ class CollectionController<T> with ChangeListenable {
     _commitItems(next, .moved);
   }
 
-  /// Moves the item at [from] of the source list to [to] (its index after
-  /// removal) in place: it takes the source rank of its new place and
-  /// moves within its section (and the sorted items) to where that rank
-  /// puts it, shifting only the items in between, O(|to - from|) plus the
-  /// sections' moves. Returns false, changing nothing, when a rebuild is
-  /// needed.
+  // Moves the item at [from] of the source list to [to] (its index after
+  // removal) in place: it takes the source rank of its new place and
+  // moves within its section (and the sorted items) to where that rank
+  // puts it, shifting only the items in between, O(|to - from|) plus the
+  // sections' moves. Returns false, changing nothing, when a rebuild is
+  // needed.
   bool _patchMove(int from, int to) {
     if (!_canPatch) return false;
     final item = _items[from];
@@ -2030,9 +2025,9 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// Where [item], stored at [index] of [length] items read through [at]
-  /// but no longer in order there (its rank changed), goes among the others
-  /// (ordered by [_sectionCompare]): its index once moved.
+  // Where [item], stored at [index] of [length] items read through [at]
+  // but no longer in order there (its rank changed), goes among the others
+  // (ordered by [_sectionCompare]): its index once moved.
   int _placeAmongOthers(
     T Function(int index) at,
     int length,
@@ -2066,8 +2061,8 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
-  /// [applyDiff] as in-place patches with one notification; false, changing
-  /// nothing, when a rebuild is needed.
+  // [applyDiff] as in-place patches with one notification; false, changing
+  // nothing, when a rebuild is needed.
   bool _applyDiffInPlace(Map<String, T> prepared, Set<String> removeKeys) {
     // A key both removed and upserted re-enters last: leave it to a rebuild.
     if (removeKeys.any(prepared.containsKey)) return false;
@@ -2124,9 +2119,9 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// Whether each section the removals of the [applyDiff] in progress
-  /// dropped was collapsed, by id (while it also adds or updates items),
-  /// else null: a section it creates again keeps that state.
+  // Whether each section the removals of the [applyDiff] in progress
+  // dropped was collapsed, by id (while it also adds or updates items),
+  // else null: a section it creates again keeps that state.
   Map<String, bool>? _droppedSections;
 
   /// Sets group expansion without changing domain objects or logical selection.
@@ -2149,9 +2144,11 @@ class CollectionController<T> with ChangeListenable {
     _notify([CollectionExpansionChanged.inSection(node)]);
   }
 
-  /// Whether the section or branch [nodeId] is expanded: its node's state,
-  /// or in a grouped tree ([isGroupedTree]) the state of the item keyed
-  /// [nodeId]'s children. False when there is neither.
+  /// Returns whether section or tree branch [nodeId] is currently expanded.
+  ///
+  /// Checks the section node's collapse state, or in a grouped tree
+  /// ([isGroupedTree]) the item branch's expansion state. Returns `false` when
+  /// [nodeId] is absent.
   bool isExpanded(String nodeId) {
     if (_root.findNode(nodeId) case final node?) return !node.isCollapsed;
     if (structureIsGroupedTree && _itemIndex.containsKey(nodeId)) {
@@ -2290,7 +2287,7 @@ class CollectionController<T> with ChangeListenable {
     _dataLoader = loader;
   }
 
-  /// Loads a page with the current [dataLoader].
+  // Loads a page with the current [dataLoader].
   Future<PageResponse<T>> _loadWithCurrent(PageRequest request) =>
       _dataLoader!(request);
 
@@ -2371,16 +2368,16 @@ class CollectionController<T> with ChangeListenable {
   late Node<T> _root;
   List<T>? _cachedFilteredItems;
 
-  /// Every stored item in local sort order (ties in source order), kept
-  /// while the sort and the items are unchanged so filter and grouping
-  /// changes never re-sort. Null when it must be recomputed.
+  // Every stored item in local sort order (ties in source order), kept
+  // while the sort and the items are unchanged so filter and grouping
+  // changes never re-sort. Null when it must be recomputed.
   List<T>? _sortedItems;
 
-  /// The sorted list computed by the last [_structureItems] call.
+  // The sorted list computed by the last [_structureItems] call.
   List<T>? _lastSorted;
 
-  /// The local sort chain [_sortedItems] was ordered by:
-  /// (option, order, customValue).
+  // The local sort chain [_sortedItems] was ordered by:
+  // (option, order, customValue).
   List<(SortOption<T, dynamic>, SortOrder, Object?)>? _sortedBy;
 
   List<(SortOption<T, dynamic>, SortOrder, Object?)> _localSortChain() => [
@@ -2393,12 +2390,12 @@ class CollectionController<T> with ChangeListenable {
         ),
   ];
 
-  /// [sorted] re-ordered for the same sort chain with every direction
-  /// flipped: runs of equal items reverse, each run keeps source order.
+  // [sorted] re-ordered for the same sort chain with every direction
+  // flipped: runs of equal items reverse, each run keeps source order.
   List<T> _flipSorted(List<T> sorted) => _sort!.reverseOrder(sorted);
 
-  /// The items in source order while building the structure (orders
-  /// unsorted groups by first appearance).
+  // The items in source order while building the structure (orders
+  // unsorted groups by first appearance).
   List<T>? _buildSource;
   int _rebuildVersion = 0;
 
@@ -2430,10 +2427,10 @@ class CollectionController<T> with ChangeListenable {
   /// Whether the collection has items (after filtering); see [isEmpty].
   bool get isNotEmpty => !isEmpty;
 
-  /// Gets an item by key.
+  /// Returns the item with [key], or `null` if absent.
   T? operator [](String key) => _itemIndex[key];
 
-  /// Whether an item with the given key exists.
+  /// Returns whether an item with [key] exists in this collection.
   bool containsKey(String key) => _itemIndex.containsKey(key);
 
   /// Default page size for pagination.
@@ -2458,7 +2455,7 @@ class CollectionController<T> with ChangeListenable {
     _pagination.addChangeListener(_onPaginationChanged);
   }
 
-  /// Hinted keys the current tree structure was built with.
+  // Hinted keys the current tree structure was built with.
   Set<String> _builtHints = const {};
 
   Set<String> _activeHints() => {
@@ -2554,8 +2551,8 @@ class CollectionController<T> with ChangeListenable {
     _remoteRefreshListeners.remove(listener);
   }
 
-  /// Refreshes after a remote query change and hands the refresh to the
-  /// [addRemoteRefreshListener] listeners.
+  // Refreshes after a remote query change and hands the refresh to the
+  // [addRemoteRefreshListener] listeners.
   void _refreshInBackground() {
     final refreshing = refresh();
     unawaited(refreshing.catchError((Object _) {}));
@@ -2566,19 +2563,19 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// The remote filters' ids and values when the server last saw them.
+  // The remote filters' ids and values when the server last saw them.
   int? _lastRemoteFilterState;
 
-  /// What the server sees of the remote filters: those with values (a
-  /// request leaves out a filter without values), so adding one without
-  /// values asks nothing, and removing one with values asks again.
+  // What the server sees of the remote filters: those with values (a
+  // request leaves out a filter without values), so adding one without
+  // values asks nothing, and removing one with values asks again.
   int _remoteFilterState() => Object.hashAll([
     for (final filter in _filter?.remoteFilters ?? <Filter<T, dynamic>>[])
       if (filter.isNotEmpty)
         Object.hash(filter.id, Object.hashAllUnordered(filter.values)),
   ]);
 
-  /// The remote sorts' ids and directions when the server last saw them.
+  // The remote sorts' ids and directions when the server last saw them.
   int? _lastRemoteSortState;
 
   int _remoteSortState() => Object.hashAll([
@@ -2690,9 +2687,9 @@ class CollectionController<T> with ChangeListenable {
     if (superseded && !isRebuilding) _releaseWaiters();
   }
 
-  /// Re-sorts the items of each existing section in place (a sort never
-  /// changes which section an item is in), without grouping again. False
-  /// for item trees and ungrouped collections, which rebuild.
+  // Re-sorts the items of each existing section in place (a sort never
+  // changes which section an item is in), without grouping again. False
+  // for item trees and ungrouped collections, which rebuild.
   bool _resortSections({bool flip = false}) {
     final group = _group;
     if (isTree || group == null || group.isEmpty || !_canPatch) return false;
@@ -2743,8 +2740,8 @@ class CollectionController<T> with ChangeListenable {
   // Declared sections
   // ===========================================================================
 
-  /// Sections declared by the caller (group values per level, outermost
-  /// first), in declaration order.
+  // Sections declared by the caller (group values per level, outermost
+  // first), in declaration order.
   final List<List<Object?>> _declared = [];
 
   bool get _hasDeclared => _declared.isNotEmpty;
@@ -2759,7 +2756,7 @@ class CollectionController<T> with ChangeListenable {
   /// an empty column in its place); without a group sort it follows its
   /// siblings, in declaration order. Values
   /// beyond the grouping levels are ignored, as are the values after a
-  /// null one; declarations have no effect in an item tree or while the
+  /// `null` one; declarations have no effect in an item tree or while the
   /// collection is ungrouped. Returns whether [values] were newly declared.
   ///
   /// ```dart
@@ -2782,8 +2779,10 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// Removes the declaration of [values]; its section goes when it holds no
-  /// items. Returns whether [values] were declared.
+  /// Removes the declared section for [values] and returns whether it was
+  /// declared.
+  ///
+  /// Sections that still hold items remain in the structure until emptied.
   bool undeclareSection(List<Object?> values) {
     _requireOpen();
     final index = _declared.indexWhere((e) => _sameValues(e, values));
@@ -2816,11 +2815,11 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// Whether the section for [values] (cut to the grouping levels) exists.
+  // Whether the section for [values] (cut to the grouping levels) exists.
   bool _sectionExists(List<Object?> values) => _sectionAt(values) != null;
 
-  /// The section for [values] (cut to the grouping levels), or null when it
-  /// does not exist; the root in an item tree or while ungrouped.
+  // The section for [values] (cut to the grouping levels), or null when it
+  // does not exist; the root in an item tree or while ungrouped.
   Node<T>? _sectionAt(List<Object?> values) {
     final group = _group;
     if (isTree || group == null || group.isEmpty) return _root;
@@ -2837,8 +2836,8 @@ class CollectionController<T> with ChangeListenable {
     return node;
   }
 
-  /// Rebuilds the structure after a declaration change (in slices from
-  /// [sliceThreshold]).
+  // Rebuilds the structure after a declaration change (in slices from
+  // [sliceThreshold]).
   void _restructure() {
     final group = _group;
     if (isTree || group == null || group.isEmpty) return;
@@ -2855,7 +2854,7 @@ class CollectionController<T> with ChangeListenable {
     if (superseded && !isRebuilding) _releaseWaiters();
   }
 
-  /// Whether [node] or a section below it holds items.
+  // Whether [node] or a section below it holds items.
   static bool _holdsItems(Node<Object?> node) =>
       node.isNotEmpty || node.children.any(_holdsItems);
 
@@ -3068,10 +3067,9 @@ class CollectionController<T> with ChangeListenable {
     return removed.length;
   }
 
-  /// Gets multiple items by their keys.
+  /// Returns the items that exist for [keys] in iteration order.
   ///
-  /// Returns a list of items that exist for the given keys.
-  /// Items that don't exist are omitted from the result.
+  /// Keys that do not exist in this collection are omitted from the result.
   List<T> getAll(Iterable<String> keys) {
     final result = <T>[];
     for (final key in keys) {
@@ -3090,7 +3088,7 @@ class CollectionController<T> with ChangeListenable {
   // ===========================================================================
 
   /// The revision of an item, newer comparing greater (a sequence number,
-  /// a timestamp), for [queueUpdate]; null to let the last queued update
+  /// a timestamp), for [queueUpdate]; `null` to let the last queued update
   /// win.
   ///
   /// A queued update older than the one already queued for its key is
@@ -3099,11 +3097,11 @@ class CollectionController<T> with ChangeListenable {
   /// even one stored meanwhile by [update], a page load or [replaceAll].
   final Comparable<Object?> Function(T item)? revisionOf;
 
-  /// The latest queued update of each key, until [flushUpdates]; null
-  /// until the first [queueUpdate].
+  // The latest queued update of each key, until [flushUpdates]; null
+  // until the first [queueUpdate].
   Map<String, T>? _queued;
 
-  /// The emptied map of the last flush, reused by the next queued update.
+  // The emptied map of the last flush, reused by the next queued update.
   Map<String, T>? _spareQueue;
 
   List<void Function()>? _flushRequestListeners;
@@ -3124,8 +3122,8 @@ class CollectionController<T> with ChangeListenable {
   /// older than the one queued before it. At the flush, an update whose key
   /// is not stored then is skipped.
   ///
-  /// When the queue was empty, the [addFlushRequestListener] listeners are
-  /// called: the owner flushes when it suits it (a view, just before its
+  /// When the queue was empty, [addFlushRequestListener] listeners are called
+  /// so the owner can schedule a flush (for example immediately before its
   /// next frame builds). Nothing else runs per queued update.
   void queueUpdate(T item) {
     _requireOpen();
@@ -3162,8 +3160,8 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// Keeps [item] as the queued update of [key] unless the one queued
-  /// already is newer.
+  // Keeps [item] as the queued update of [key] unless the one queued
+  // already is newer.
   void _merge(Map<String, T> queued, String key, T item) {
     if (revisionOf case final revision?
         when queued.containsKey(key) &&
@@ -3173,8 +3171,8 @@ class CollectionController<T> with ChangeListenable {
     queued[key] = item;
   }
 
-  /// Applies the queued updates ([queueUpdate]) as one change and empties
-  /// the queue. Returns the number of items replaced.
+  /// Applies all queued updates from [queueUpdate] as a single batch, empties
+  /// the queue, and returns the number of items replaced.
   ///
   /// Each queued item replaces the stored item with its key, as [update]
   /// does, inside one [batch]: listeners are called once, and a view
@@ -3187,10 +3185,10 @@ class CollectionController<T> with ChangeListenable {
   /// tree, see [update]), the error propagates, the updates before it
   /// stay applied and the rest are dropped.
   ///
-  /// While a sliced rebuild is in progress ([isRebuilding]) nothing is
-  /// applied: the queue waits for the rebuild, and its flush is asked for
-  /// again ([addFlushRequestListener]) when the rebuild ends. Call [settle]
-  /// first to apply the updates now.
+  /// While a sliced rebuild is in progress ([isRebuilding]), nothing is
+  /// applied: the queue waits for the rebuild, and its flush is requested
+  /// again ([addFlushRequestListener]) when the rebuild ends. Calling [settle]
+  /// first lets the updates apply immediately.
   int flushUpdates() {
     _requireOpen();
     final queued = _queued;
@@ -3259,8 +3257,8 @@ class CollectionController<T> with ChangeListenable {
   /// can schedule the flush.
   ///
   /// The collection does not know about frames: a Flutter owner schedules
-  /// the flush just before its next frame builds, so the updates show in
-  /// that frame and the ones that arrive before it merge. Like
+  /// the flush immediately before its next frame builds, so the updates show
+  /// in that frame and the ones that arrive before it merge. Like
   /// [addChangeListener], the same listener can be added more than once
   /// and is then called once per registration.
   ///
@@ -3306,7 +3304,6 @@ class CollectionController<T> with ChangeListenable {
   /// - Already loading
   /// - No more data available (pagination exhausted)
   ///
-  /// {@tool snippet}
   /// Basic usage:
   ///
   /// ```dart
@@ -3320,7 +3317,6 @@ class CollectionController<T> with ChangeListenable {
   /// // Force fresh reload
   /// await controller.refresh();
   /// ```
-  /// {@end-tool}
   ///
   /// With [skipEmptyPages], a page that leaves the collection empty while
   /// [edge] has more after it is followed by the next one, until a page
@@ -3331,8 +3327,9 @@ class CollectionController<T> with ChangeListenable {
   /// next page is asked for in a new event-loop turn, so a loader that
   /// answers empty pages from memory never holds up input or frames, and
   /// a [skipEmptyPages] load asked for while such a chain runs (by a
-  /// listener that hears a page land) joins it instead of starting
-  /// another.
+  /// listener that hears a page land) joins it instead of starting another.
+  /// [edge] defaults to [PaginationEdge.trailing] and [skipEmptyPages]
+  /// defaults to `false`.
   Future<void> load({
     PaginationEdge edge = PaginationEdge.trailing,
     Map<String, dynamic>? extra,
@@ -3358,11 +3355,11 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// The [load]s with `skipEmptyPages` running, by edge id.
+  // The [load]s with `skipEmptyPages` running, by edge id.
   final Map<String, Future<void>> _emptyPageChains = {};
 
-  /// Loads pages of [edge] while they leave the collection empty and the
-  /// edge has more ([load]'s `skipEmptyPages`).
+  // Loads pages of [edge] while they leave the collection empty and the
+  // edge has more ([load]'s `skipEmptyPages`).
   Future<void> _loadPastEmptyPages(
     PaginationEdge edge,
     CollectionPaginationAdapter<T> adapter,
@@ -3388,14 +3385,14 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// Whether the top-level rows are stale: an edge was reset (by a refresh
-  /// or [restoreState]) and no first page has replaced them since. Every
-  /// edge's next first page then replaces them, the first to land wins and
-  /// the others extend it.
+  // Whether the top-level rows are stale: an edge was reset (by a refresh
+  // or [restoreState]) and no first page has replaced them since. Every
+  // edge's next first page then replaces them, the first to land wins and
+  // the others extend it.
   bool get _edgesStale => _staleIds.any((id) => !_nodeAdapterIds.contains(id));
 
-  /// Resets the paging of every edge: once one edge's rows are stale, the
-  /// rows the others loaded go with them.
+  // Resets the paging of every edge: once one edge's rows are stale, the
+  // rows the others loaded go with them.
   void _resetEdges() {
     for (final MapEntry(key: id, value: adapter) in _pageAdapters.entries) {
       if (_nodeAdapterIds.contains(id)) continue;
@@ -3413,8 +3410,8 @@ class CollectionController<T> with ChangeListenable {
   /// page, and a late page never lands.
   ///
   /// If the refresh fails, the items stay as they were and the next [load]
-  /// of [edge] (or [loadChildren] of an item tree node) replaces them with
-  /// its first page instead of appending to them.
+  /// of [edge] (defaults to [PaginationEdge.trailing]) or [loadChildren] of an
+  /// item tree node replaces them with its first page instead of appending.
   Future<void> refresh({
     PaginationEdge edge = PaginationEdge.trailing,
     Map<String, dynamic>? extra,
@@ -3437,11 +3434,11 @@ class CollectionController<T> with ChangeListenable {
     await _settleWith(load, waiting);
   }
 
-  /// [load], completing the futures of the loads it superseded ([waiting],
-  /// from [CollectionPaginationAdapter.handOver]) once it settles: a
-  /// refresh while another load is in flight starts over, and whoever
-  /// awaits the earlier load waits for the rows that replace its page. The
-  /// failure, if any, is reported by [load] alone.
+  // [load], completing the futures of the loads it superseded ([waiting],
+  // from [CollectionPaginationAdapter.handOver]) once it settles: a
+  // refresh while another load is in flight starts over, and whoever
+  // awaits the earlier load waits for the rows that replace its page. The
+  // failure, if any, is reported by [load] alone.
   Future<void> _settleWith(Future<void> load, List<Completer<void>> waiting) {
     if (waiting.isEmpty) return load;
     void settle() {
@@ -3547,7 +3544,7 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
-  /// Whether a node may have children that aren't loaded yet.
+  /// Returns whether the node with [nodeId] may have unloaded children.
   bool mayHaveChildren(String nodeId) {
     final node = _root.findNode(nodeId);
     if (node == null) return isTree && _pagination.hasHint(nodeId);
@@ -3565,7 +3562,7 @@ class CollectionController<T> with ChangeListenable {
   /// Does nothing if already loading or no more data available.
   ///
   /// The request's `extra` always includes `{'nodeId': nodeId}`, merged with
-  /// any [extra] given here.
+  /// any [extra] given here. [edge] defaults to [PaginationEdge.trailing].
   Future<void> loadChildren(
     String nodeId, {
     PaginationEdge edge = PaginationEdge.trailing,
@@ -3579,17 +3576,17 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
-  /// The edges and nodes among [ids] whose next first page replaces what
-  /// they hold after their paging was reset: edges and item tree nodes. A
-  /// group section's rows partly come from the top-level pages (its own
-  /// pages continue after them), so its first page does not replace them.
+  // The edges and nodes among [ids] whose next first page replaces what
+  // they hold after their paging was reset: edges and item tree nodes. A
+  // group section's rows partly come from the top-level pages (its own
+  // pages continue after them), so its first page does not replace them.
   Iterable<String> _staleAfterReset(Iterable<String> ids) =>
       isTree ? ids : ids.where((id) => !_nodeAdapterIds.contains(id));
 
-  /// A replacing page drops the children of the nodes [ids]: none of them
-  /// is stale any more, and their paging starts again, since pages they
-  /// loaded meanwhile (after the refresh began) are gone. Only a first page
-  /// in flight is kept: it lands after the replacement.
+  // A replacing page drops the children of the nodes [ids]: none of them
+  // is stale any more, and their paging starts again, since pages they
+  // loaded meanwhile (after the refresh began) are gone. Only a first page
+  // in flight is kept: it lands after the replacement.
   void _replacing(Iterable<String> ids) {
     for (final id in [...ids]) {
       _staleIds.remove(id);
@@ -3607,8 +3604,9 @@ class CollectionController<T> with ChangeListenable {
   /// The first page replaces the node's loaded descendants, so the
   /// pagination of nested nodes below it is reset too (child hints are
   /// kept) and their requests in flight are retired. [extra] works as in
-  /// [loadChildren]. If the refresh fails, the next [loadChildren] of the
-  /// node replaces its children instead of appending to them.
+  /// [loadChildren], and [edge] defaults to [PaginationEdge.trailing]. If the
+  /// refresh fails, the next [loadChildren] of the node replaces its children
+  /// instead of appending to them.
   Future<void> refreshChildren(
     String nodeId, {
     PaginationEdge edge = PaginationEdge.trailing,
@@ -3658,7 +3656,7 @@ class CollectionController<T> with ChangeListenable {
 
   /// Restores collection state from a [CollectionSnapshot].
   ///
-  /// Components that are null in [snapshot] are left as they are (all of
+  /// Components that are `null` in [snapshot] are left as they are (all of
   /// them for [CollectionSnapshot.empty]).
   ///
   /// Selected keys whose items are not in the collection are dropped, as
@@ -3732,7 +3730,7 @@ class CollectionController<T> with ChangeListenable {
   // would; when that cannot be guaranteed cheaply it returns false and the
   // caller rebuilds.
 
-  /// Whether single-item patches are supported in the current state.
+  // Whether single-item patches are supported in the current state.
   bool get _canPatch {
     // An item tree, also one shown in groups (whose rows a projection
     // nests by parent): rebuilds.
@@ -3758,23 +3756,23 @@ class CollectionController<T> with ChangeListenable {
     return filter == null || filter.isEmpty || filter.apply(item);
   }
 
-  /// Orders items within a section: local sort, then source order.
+  // Orders items within a section: local sort, then source order.
   int _sectionCompare(T a, T b) {
     final result = _sort?.compareLocal(a, b) ?? 0;
     if (result != 0) return result;
     return _sequence[keyOf(a)]!.compareTo(_sequence[keyOf(b)]!);
   }
 
-  /// Sorts [items] (stored items) in place in [_sectionCompare] order,
-  /// reading each sort value once per item instead of once per comparison.
-  /// Returns [items].
+  // Sorts [items] (stored items) in place in [_sectionCompare] order,
+  // reading each sort value once per item instead of once per comparison.
+  // Returns [items].
   List<T> _sortBySection(List<T> items) {
     if (items.length < 2) return items;
     final sorted = [for (final i in _sectionOrder(items)) items[i]];
     return items..setAll(0, sorted);
   }
 
-  /// The positions of [items] (stored items) in [_sectionCompare] order.
+  // The positions of [items] (stored items) in [_sectionCompare] order.
   List<int> _sectionOrder(List<T> items) {
     // Source order first: the sort keeps the order of equal items.
     final ranks = [for (final item in items) _sequence[keyOf(item)]!];
@@ -3786,9 +3784,11 @@ class CollectionController<T> with ChangeListenable {
     return [for (final p in positions) byRank[p]];
   }
 
-  /// The section ids (outermost first) [item] belongs to under the current
-  /// grouping, whether or not it is in the collection: its first value per
-  /// level for multi-value options. Empty when ungrouped or for item trees.
+  /// Returns the section IDs (outermost first) that [item] maps to under the
+  /// current grouping, or an empty list when ungrouped or in an item tree.
+  ///
+  /// Uses the first group value per level for multi-value options, regardless
+  /// of whether [item] is currently stored in the collection.
   List<String> groupPathOf(T item) {
     if (isTree) return const [];
     final ids = <String>[];
@@ -3798,8 +3798,8 @@ class CollectionController<T> with ChangeListenable {
     return ids;
   }
 
-  /// The section path of [item]: one group key per level until an option
-  /// gives none (the item then stays at that level).
+  // The section path of [item]: one group key per level until an option
+  // gives none (the item then stays at that level).
   List<(GroupOption<T, dynamic>, String)> _groupPath(T item) {
     final group = _group;
     if (group == null || group.isEmpty) return const [];
@@ -3812,10 +3812,10 @@ class CollectionController<T> with ChangeListenable {
     return path;
   }
 
-  /// The node for [path], or null when a level does not exist. With
-  /// [create], missing levels are created for [item]: an unsorted group at
-  /// the end of its siblings (a rebuild orders them by first appearance),
-  /// a sorted one at its place by the group sort ([_sortedSlot]).
+  // The node for [path], or null when a level does not exist. With
+  // [create], missing levels are created for [item]: an unsorted group at
+  // the end of its siblings (a rebuild orders them by first appearance),
+  // a sorted one at its place by the group sort ([_sortedSlot]).
   Node<T>? _sectionFor(
     List<(GroupOption<T, dynamic>, String)> path, {
     required bool create,
@@ -3850,13 +3850,13 @@ class CollectionController<T> with ChangeListenable {
     return node;
   }
 
-  /// Where a new section of the sorted [option] whose first item is [item]
-  /// goes among [parent]'s children, as a rebuild puts it: by the group
-  /// sort of the sections' first items' values, sections that tie by their
-  /// first items in display order ([_sectionCompare]), before declared
-  /// sections that hold no items. [siblings] are [parent]'s children
-  /// without the one at [skip] (when it is one of them): the index is among
-  /// the others.
+  // Where a new section of the sorted [option] whose first item is [item]
+  // goes among [parent]'s children, as a rebuild puts it: by the group
+  // sort of the sections' first items' values, sections that tie by their
+  // first items in display order ([_sectionCompare]), before declared
+  // sections that hold no items. [siblings] are [parent]'s children
+  // without the one at [skip] (when it is one of them): the index is among
+  // the others.
   int _sortedSlot(
     Node<T> parent,
     GroupOption<T, dynamic> option,
@@ -3883,10 +3883,10 @@ class CollectionController<T> with ChangeListenable {
     return low;
   }
 
-  /// Whether a rebuild puts [section] before a section of [option] whose
-  /// first item is [item] and group value [value]: when its
-  /// own first item's value sorts before, or ties and its first item comes
-  /// first. Declared sections without items go after.
+  // Whether a rebuild puts [section] before a section of [option] whose
+  // first item is [item] and group value [value]: when its
+  // own first item's value sorts before, or ties and its first item comes
+  // first. Declared sections without items go after.
   bool _goesBefore(
     Node<T> section,
     GroupOption<T, dynamic> option,
@@ -3902,8 +3902,8 @@ class CollectionController<T> with ChangeListenable {
     return result < 0 || (result == 0 && _sectionCompare(first.$1, item) < 0);
   }
 
-  /// The first item in display order under [node] (a rebuild sorts groups
-  /// by it), or null when it holds none.
+  // The first item in display order under [node] (a rebuild sorts groups
+  // by it), or null when it holds none.
   (T,)? _firstItemOf(Node<T> node) {
     var first = node.isEmpty ? null : (node.at(0),);
     for (final child in node.children) {
@@ -3916,12 +3916,12 @@ class CollectionController<T> with ChangeListenable {
     return first;
   }
 
-  /// Moves [section], whose first item changed (no other section's did),
-  /// to where its new first item puts it among its siblings, as a rebuild
-  /// would (only among the sections its group sort ties it with: the
-  /// others are in order and its group value did not change); returns the
-  /// move, or null when it stays. Sections of unsorted levels stay (their
-  /// patches check the order beforehand).
+  // Moves [section], whose first item changed (no other section's did),
+  // to where its new first item puts it among its siblings, as a rebuild
+  // would (only among the sections its group sort ties it with: the
+  // others are in order and its group value did not change); returns the
+  // move, or null when it stays. Sections of unsorted levels stay (their
+  // patches check the order beforehand).
   CollectionSectionMoved? _moveAmongTies(Node<T> section) {
     final parent = section.parent;
     final option = section.extra;
@@ -3955,16 +3955,16 @@ class CollectionController<T> with ChangeListenable {
     return CollectionSectionMoved.inSection(section, from, to);
   }
 
-  /// [_moveAmongTies] for [node] and each of its ancestors (whose first
-  /// item changes with it); returns the moves, deepest first.
+  // [_moveAmongTies] for [node] and each of its ancestors (whose first
+  // item changes with it); returns the moves, deepest first.
   List<CollectionChange> _settleUp(Node<T> node) => [
     for (Node<T>? level = node; level != null; level = level.parent)
       ?_moveAmongTies(level),
   ];
 
-  /// Re-sorts by their first items each run of tied sections on a sorted
-  /// level that holds one of [sections] or of their ancestors, after an
-  /// edit that changed several sections' first items at once.
+  // Re-sorts by their first items each run of tied sections on a sorted
+  // level that holds one of [sections] or of their ancestors, after an
+  // edit that changed several sections' first items at once.
   void _settleRuns(Iterable<Node<T>> sections) {
     final changed = LinkedHashMap<Node<T>, Set<Node<T>>>.identity();
     for (final section in sections) {
@@ -4039,8 +4039,8 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// Whether the group [values] of a level's sections (null for one that
-  /// holds no items) are in [sort]'s order.
+  // Whether the group [values] of a level's sections (null for one that
+  // holds no items) are in [sort]'s order.
   static bool _inGroupOrder(
     List<(Object?,)?> values,
     SortOption<Object?, dynamic> sort,
@@ -4056,9 +4056,9 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// The positions of a level's sections in the order a rebuild gives
-  /// them: by [sort] of their group [values], ties by their first items
-  /// ([firsts]) in display order, sections without items last.
+  // The positions of a level's sections in the order a rebuild gives
+  // them: by [sort] of their group [values], ties by their first items
+  // ([firsts]) in display order, sections without items last.
   List<int> _sortedSections(
     List<(Object?,)?> values,
     List<(T,)?> firsts,
@@ -4084,12 +4084,12 @@ class CollectionController<T> with ChangeListenable {
     ];
   }
 
-  /// Insertion index of [item] among [node]'s items (after equal items).
+  // Insertion index of [item] among [node]'s items (after equal items).
   int _insertionIndex(Node<T> node, T item) =>
       _placeIn(node.at, node.length, item);
 
-  /// Where [item] goes among [length] items ordered by [_sectionCompare]
-  /// (read through [at]): after the items it ties with.
+  // Where [item] goes among [length] items ordered by [_sectionCompare]
+  // (read through [at]): after the items it ties with.
   int _placeIn(T Function(int index) at, int length, T item) {
     var low = 0;
     var high = length;
@@ -4104,19 +4104,19 @@ class CollectionController<T> with ChangeListenable {
     return low;
   }
 
-  /// The index [item] takes when it replaces the item at [from] among
-  /// [length] items ordered by [_sectionCompare] (read through [at]) and
-  /// moves to its sorted place: its place among the others, so an item
-  /// changed in place (the one at [from]) moves too.
+  // The index [item] takes when it replaces the item at [from] among
+  // [length] items ordered by [_sectionCompare] (read through [at]) and
+  // moves to its sorted place: its place among the others, so an item
+  // changed in place (the one at [from]) moves too.
   int _movedIndex(T Function(int index) at, int length, int from, T item) =>
       _placeIn((i) => at(i < from ? i : i + 1), length - 1, item);
 
-  /// Re-places each `(previous, item)` of [updates] among the [length]
-  /// items read through [at] (ordered by [_sectionCompare], each previous
-  /// stored there), one [move] at a time, so the cost is the items moved
-  /// past rather than the whole list. Returns false, changing nothing,
-  /// when a previous item is not where the order puts it or the moves
-  /// would shift more items than [length] in all (one merge is cheaper).
+  // Re-places each `(previous, item)` of [updates] among the [length]
+  // items read through [at] (ordered by [_sectionCompare], each previous
+  // stored there), one [move] at a time, so the cost is the items moved
+  // past rather than the whole list. Returns false, changing nothing,
+  // when a previous item is not where the order puts it or the moves
+  // would shift more items than [length] in all (one merge is cheaper).
   bool _moveEach(
     T Function(int index) at,
     int length,
@@ -4145,7 +4145,7 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// Smallest source rank among the items under [node].
+  // Smallest source rank among the items under [node].
   int _firstRank(Node<T> node) {
     var first = _nextSequence;
     if (_sort?.isEmpty ?? true) {
@@ -4166,18 +4166,18 @@ class CollectionController<T> with ChangeListenable {
     return first;
   }
 
-  /// The smallest source rank among each section's own items under a local
-  /// sort (the items are in sort order, so finding it reads them all), kept
-  /// while the section changes only through the patches that update it
-  /// ([_keepFirstRank]); null until [_firstRank] first needs one.
+  // The smallest source rank among each section's own items under a local
+  // sort (the items are in sort order, so finding it reads them all), kept
+  // while the section changes only through the patches that update it
+  // ([_keepFirstRank]); null until [_firstRank] first needs one.
   Expando<_FirstRank>? _firstRanks;
 
-  /// Changes whenever the ranks of stored items change, which drops every
-  /// [_firstRanks] entry.
+  // Changes whenever the ranks of stored items change, which drops every
+  // [_firstRanks] entry.
   int _rankEpoch = 0;
 
-  /// Smallest source rank among [node]'s own items (not its children's),
-  /// under a local sort: read once, then kept by the patches.
+  // Smallest source rank among [node]'s own items (not its children's),
+  // under a local sort: read once, then kept by the patches.
   int _ownFirstRank(Node<T> node) {
     final ranks = _firstRanks ??= Expando<_FirstRank>('first rank');
     final entry = ranks[node];
@@ -4198,10 +4198,10 @@ class CollectionController<T> with ChangeListenable {
     return first;
   }
 
-  /// The rank of [node]'s first own item in source order, found among the
-  /// first source items (ranks follow source order): for a section of k of
-  /// n items about n / k reads, not k. Null when it is not among as many
-  /// source items as [node] holds ([_readFirstRank] then costs no more).
+  // The rank of [node]'s first own item in source order, found among the
+  // first source items (ranks follow source order): for a section of k of
+  // n items about n / k reads, not k. Null when it is not among as many
+  // source items as [node] holds ([_readFirstRank] then costs no more).
   int? _sourceFirstRank(Node<T> node) {
     final limit = math.min(node.length, _items.length);
     for (var i = 0; i < limit; i++) {
@@ -4215,7 +4215,7 @@ class CollectionController<T> with ChangeListenable {
     return null;
   }
 
-  /// The smallest rank among [node]'s own items, read from all of them.
+  // The smallest rank among [node]'s own items, read from all of them.
   int _readFirstRank(Node<T> node) {
     var first = _nextSequence;
     for (var i = 0; i < node.length; i++) {
@@ -4226,9 +4226,9 @@ class CollectionController<T> with ChangeListenable {
     return first;
   }
 
-  /// [node]'s [_firstRanks] entry while it is valid, read before a patch
-  /// changes the node's items, to hand to [_keepFirstRank] after it. Null
-  /// (one check) when no first rank was ever read.
+  // [node]'s [_firstRanks] entry while it is valid, read before a patch
+  // changes the node's items, to hand to [_keepFirstRank] after it. Null
+  // (one check) when no first rank was ever read.
   _FirstRank? _firstRankBefore(Node<T> node) {
     final entry = _firstRanks?[node];
     if (entry == null ||
@@ -4239,10 +4239,10 @@ class CollectionController<T> with ChangeListenable {
     return entry;
   }
 
-  /// Keeps [entry] (from [_firstRankBefore]) valid after a patch that
-  /// changed only [node]'s items: [joined] is the smallest rank of the
-  /// items added, [left] the rank of the item removed. Without [entry] the
-  /// node reads its items again when next asked.
+  // Keeps [entry] (from [_firstRankBefore]) valid after a patch that
+  // changed only [node]'s items: [joined] is the smallest rank of the
+  // items added, [left] the rank of the item removed. Without [entry] the
+  // node reads its items again when next asked.
   void _keepFirstRank(
     Node<T> node,
     _FirstRank? entry, {
@@ -4256,13 +4256,13 @@ class CollectionController<T> with ChangeListenable {
     entry.version = node.version;
   }
 
-  /// Whether placing an item of [rank] in [path] keeps a rebuild's group
-  /// order: an existing unsorted level that appears only after [rank]
-  /// moves before the siblings that appear after it ([_attach]; added to
-  /// [leads], top level first), unless declared sections fix the order; a
-  /// missing unsorted level is only allowed for the newest item (it goes
-  /// last). Sorted levels find their place ([_sortedSlot],
-  /// [_moveAmongTies]). Levels below a missing one are new and alone.
+  // Whether placing an item of [rank] in [path] keeps a rebuild's group
+  // order: an existing unsorted level that appears only after [rank]
+  // moves before the siblings that appear after it ([_attach]; added to
+  // [leads], top level first), unless declared sections fix the order; a
+  // missing unsorted level is only allowed for the newest item (it goes
+  // last). Sorted levels find their place ([_sortedSlot],
+  // [_moveAmongTies]). Levels below a missing one are new and alone.
   bool _pathKeepsOrder(
     List<(GroupOption<T, dynamic>, String)> path,
     int rank, {
@@ -4290,20 +4290,20 @@ class CollectionController<T> with ChangeListenable {
     return !_hasDeclared || path.isEmpty || _holdsItems(node);
   }
 
-  /// The id of [parent]'s section for group [key]: the key at the top
-  /// level (the root has no parent: a group keyed `'root'` is not the
-  /// root), else the parent's id, `/` and the key.
+  // The id of [parent]'s section for group [key]: the key at the top
+  // level (the root has no parent: a group keyed `'root'` is not the
+  // root), else the parent's id, `/` and the key.
   static String _childId(Node<Object?> parent, String key) =>
       parent.hasParent ? '${parent.id}/$key' : key;
 
-  /// Appends [fresh] (new keys, in order) in place: each visible item is
-  /// merged into its section at its sorted position, with new unsorted
-  /// sections last. Returns false, changing nothing, when a rebuild is
-  /// needed or cheaper.
-  ///
-  /// Reports the insertions ([_insertions]) when the append is [alone] in
-  /// its notification (no other change made with it) and created no
-  /// section; a rebuild otherwise.
+  // Appends [fresh] (new keys, in order) in place: each visible item is
+  // merged into its section at its sorted position, with new unsorted
+  // sections last. Returns false, changing nothing, when a rebuild is
+  // needed or cheaper.
+  //
+  // Reports the insertions ([_insertions]) when the append is [alone] in
+  // its notification (no other change made with it) and created no
+  // section; a rebuild otherwise.
   bool _patchAppend(List<T> fresh, {bool alone = true}) {
     if (!_canPatch || _items.isEmpty || fresh.length * 4 > _items.length) {
       return false;
@@ -4360,8 +4360,8 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// Orders sections as their items are displayed: depth first, a
-  /// section's children before its own items.
+  // Orders sections as their items are displayed: depth first, a
+  // section's children before its own items.
   static int _compareDisplayOrder<T>(Node<T> a, Node<T> b) {
     final pathA = _childPath(a);
     final pathB = _childPath(b);
@@ -4371,7 +4371,7 @@ class CollectionController<T> with ChangeListenable {
     return pathB.length - pathA.length;
   }
 
-  /// The child indices from the root down to [node].
+  // The child indices from the root down to [node].
   static List<int> _childPath<T>(Node<T> node) {
     final path = <int>[];
     for (var level = node; level.hasParent; level = level.parent!) {
@@ -4386,19 +4386,19 @@ class CollectionController<T> with ChangeListenable {
     return path.reversed.toList();
   }
 
-  /// Most items a patch reports one by one ([CollectionItemInserted]); a
-  /// patch that adds more reports a rebuild, which a reader handles in one
-  /// pass.
+  // Most items a patch reports one by one ([CollectionItemInserted]); a
+  // patch that adds more reports a rebuild, which a reader handles in one
+  // pass.
   static const _maxReportedInsertions = 16;
 
-  /// The changes to report for [bySection]'s items, merged into their
-  /// sections: one [CollectionItemInserted] per item, in order of its index
-  /// (each index counts the items inserted before it), then the moves of
-  /// the section whose first item it became ([_settleUp]). With [settle],
-  /// sections whose first item changed are moved among the sections they
-  /// tie with first. A rebuild when not [report], when more items than
-  /// [_maxReportedInsertions] were added, or when several sections' first
-  /// items changed and that moved a section.
+  // The changes to report for [bySection]'s items, merged into their
+  // sections: one [CollectionItemInserted] per item, in order of its index
+  // (each index counts the items inserted before it), then the moves of
+  // the section whose first item it became ([_settleUp]). With [settle],
+  // sections whose first item changed are moved among the sections they
+  // tie with first. A rebuild when not [report], when more items than
+  // [_maxReportedInsertions] were added, or when several sections' first
+  // items changed and that moved a section.
   List<CollectionChange> _insertions(
     Map<Node<T>, List<T>> bySection, {
     required bool settle,
@@ -4460,8 +4460,8 @@ class CollectionController<T> with ChangeListenable {
     return changes;
   }
 
-  /// The id of the section [path] leads to when it creates sections and
-  /// one of them is sorted; null otherwise.
+  // The id of the section [path] leads to when it creates sections and
+  // one of them is sorted; null otherwise.
   String? _newSortedSection(List<(GroupOption<T, dynamic>, String)> path) {
     var node = _root;
     for (var level = 0; level < path.length; level++) {
@@ -4479,8 +4479,8 @@ class CollectionController<T> with ChangeListenable {
     return null;
   }
 
-  /// [sorted] and [added] (both ordered by [_sectionCompare]) as one list;
-  /// an added item goes after the items it ties with.
+  // [sorted] and [added] (both ordered by [_sectionCompare]) as one list;
+  // an added item goes after the items it ties with.
   List<T> _mergeSorted(List<T> sorted, List<T> added) {
     debugCountShifts(sorted.length + added.length);
     if (added.length * 32 < sorted.length) {
@@ -4537,12 +4537,12 @@ class CollectionController<T> with ChangeListenable {
     return merged;
   }
 
-  /// Replaces each `(previous, item)` pair in place when every item keeps
-  /// its visibility and section (re-sorted within it); its source position
-  /// and rank stay. Does not notify. Returns the changes to report, or
-  /// null, changing nothing, when a rebuild is needed or cheaper: one
-  /// [CollectionItemUpdated] per visible item when every item keeps its
-  /// index in its section, otherwise [CollectionRebuilt].
+  // Replaces each `(previous, item)` pair in place when every item keeps
+  // its visibility and section (re-sorted within it); its source position
+  // and rank stay. Does not notify. Returns the changes to report, or
+  // null, changing nothing, when a rebuild is needed or cheaper: one
+  // [CollectionItemUpdated] per visible item when every item keeps its
+  // index in its section, otherwise [CollectionRebuilt].
   List<CollectionChange>? _patchUpdateMany(List<(T, T)> updates) {
     if (updates.isEmpty) return const [];
     if (!_canPatch || updates.length * 4 > _items.length) return null;
@@ -4616,8 +4616,8 @@ class CollectionController<T> with ChangeListenable {
     return const [_rebuiltUpdated];
   }
 
-  /// Whether every `(index, item)` of [bySection] still sorts at its index
-  /// with the other updates of its section applied.
+  // Whether every `(index, item)` of [bySection] still sorts at its index
+  // with the other updates of its section applied.
   bool _updatesFitInPlace(Map<Node<T>, List<(int, T)>> bySection) {
     for (final MapEntry(key: node, value: entries) in bySection.entries) {
       final replaced = <int, T>{
@@ -4631,7 +4631,7 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// Keeps [_sortedItems] in step with many in-place [updates].
+  // Keeps [_sortedItems] in step with many in-place [updates].
   void _resortUpdated(List<(T, T)> updates) {
     final sorted = _sortedItems;
     if (sorted == null) return;
@@ -4658,9 +4658,9 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
-  /// Removes [removed] (present items, in source order) in place. Returns
-  /// false, changing nothing, when a rebuild is needed or cheaper: when a
-  /// group whose first-appearing item goes would move among its siblings.
+  // Removes [removed] (present items, in source order) in place. Returns
+  // false, changing nothing, when a rebuild is needed or cheaper: when a
+  // group whose first-appearing item goes would move among its siblings.
   bool _patchRemoveMany(List<T> removed, {bool notify = true}) {
     if (!_canPatch || removed.length * 4 > _items.length) return false;
     final bySection = LinkedHashMap<Node<T>, List<int>>.identity();
@@ -4731,8 +4731,8 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// Index of [item] among [length] items ordered by [_sectionCompare]
-  /// (read through [at]), or -1.
+  // Index of [item] among [length] items ordered by [_sectionCompare]
+  // (read through [at]), or -1.
   int _sortedIndexOf(T Function(int index) at, int length, T item) {
     var low = 0;
     var high = length;
@@ -4747,35 +4747,37 @@ class CollectionController<T> with ChangeListenable {
     return low < length && identical(at(low), item) ? low : -1;
   }
 
-  /// The source-order rank of the item with [key], or null when absent.
+  /// Returns the source-order rank of the item with [key], or `null` when
+  /// absent.
   ///
   /// Ranks order items as [sourceItems] lists them (lower first) and break
   /// ties in sorted sections. They are not positions: a prepended page gets
-  /// ranks below every other item's (negative ones), and a removal leaves
-  /// a gap, until a rebuild ranks every item by its position again; an
-  /// [insertInSection] may shift a few neighbours' ranks by one (keeping
-  /// their order). Use [sourceIndexOf] for the position. O(1).
+  /// ranks below every other item's (negative ones), and a removal leaves a
+  /// gap until a rebuild ranks every item by its position again; an
+  /// [insertInSection] may shift a few neighbors' ranks by one while keeping
+  /// their order. For the zero-based position, see [sourceIndexOf]. Runs in
+  /// O(1).
   ///
-  /// {@tool snippet}
   /// ```dart
   /// controller.addAll([a, b]);
   /// controller.sourceRankOf(a.id)! < controller.sourceRankOf(b.id)!; // true
   /// ```
-  /// {@end-tool}
   int? sourceRankOf(String key) => _sequence[key];
 
-  /// The position of the item with [key] in [sourceItems], or -1 when
-  /// absent. O(log n): a binary search by [sourceRankOf].
+  /// Returns the zero-based position of the item keyed [key] in [sourceItems],
+  /// or `-1` when absent.
+  ///
+  /// Runs in O(log n) via binary search over [sourceRankOf].
   int sourceIndexOf(String key) {
     // By rank, not by item: a nullable T's null item is stored too.
     final rank = _sequence[key];
     return rank == null ? -1 : _sourceIndexOfRank(rank);
   }
 
-  /// Index of [item] in the source list (ordered by source rank).
+  // Index of [item] in the source list (ordered by source rank).
   int _sourceIndexOf(T item) => _sourceIndexOfRank(_sequence[keyOf(item)]!);
 
-  /// Index of the item with source rank [rank] in the source list.
+  // Index of the item with source rank [rank] in the source list.
   int _sourceIndexOfRank(int rank) {
     var low = 0;
     var high = _items.length;
@@ -4790,8 +4792,8 @@ class CollectionController<T> with ChangeListenable {
     return low;
   }
 
-  /// Whether removing [gone] from [sections] keeps a rebuild's order of
-  /// unsorted groups (by first appearance) among their siblings.
+  // Whether removing [gone] from [sections] keeps a rebuild's order of
+  // unsorted groups (by first appearance) among their siblings.
   bool _removalKeepsGroupOrder(Iterable<Node<T>> sections, Set<T> gone) {
     final parents = LinkedHashSet<Node<T>>.identity();
     for (final section in sections) {
@@ -4822,8 +4824,8 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// Keeps [_sortedItems] in step with a patch: drops [removed] and adds
-  /// [added] at its sorted position (ties by source rank).
+  // Keeps [_sortedItems] in step with a patch: drops [removed] and adds
+  // [added] at its sorted position (ties by source rank).
   void _patchSorted({(T,)? removed, (T,)? added}) {
     final sorted = _sortedItems;
     if (sorted == null) return;
@@ -4875,22 +4877,22 @@ class CollectionController<T> with ChangeListenable {
     _notify(changes);
   }
 
-  /// [item]'s index among [node]'s items (by reference), or -1: a binary
-  /// search when [node] is ordered by [_sectionCompare] and [item] still
-  /// sorts where it was, otherwise a scan.
+  // [item]'s index among [node]'s items (by reference), or -1: a binary
+  // search when [node] is ordered by [_sectionCompare] and [item] still
+  // sorts where it was, otherwise a scan.
   int _sectionIndexOf(Node<T> node, T item) {
     final index = _sortedIndexOf(node.at, node.length, item);
     return index >= 0 ? index : _indexIn(node, item);
   }
 
-  /// Whether [item] can take index [index] among [length] items ordered by
-  /// [_sectionCompare] (read through [at]) without breaking the order.
+  // Whether [item] can take index [index] among [length] items ordered by
+  // [_sectionCompare] (read through [at]) without breaking the order.
   bool _fitsAt(T Function(int index) at, int length, int index, T item) =>
       (index == 0 || _sectionCompare(at(index - 1), item) < 0) &&
       (index == length - 1 || _sectionCompare(item, at(index + 1)) < 0);
 
-  /// Keeps [_sortedItems] in step with replacing [previous] by [item]: in
-  /// place when [item] sorts where [previous] was.
+  // Keeps [_sortedItems] in step with replacing [previous] by [item]: in
+  // place when [item] sorts where [previous] was.
   void _replaceSorted(T previous, T item) {
     final sorted = _sortedItems;
     if (sorted == null) return;
@@ -4905,8 +4907,8 @@ class CollectionController<T> with ChangeListenable {
     moveWithin(sorted, index, to, item);
   }
 
-  /// Keeps [_sortedItems] in step with replacing [previous] by [item],
-  /// moving it to its sorted place (shifting only the items in between).
+  // Keeps [_sortedItems] in step with replacing [previous] by [item],
+  // moving it to its sorted place (shifting only the items in between).
   void _moveSorted(T previous, T item) {
     final sorted = _sortedItems;
     if (sorted == null) return;
@@ -4923,7 +4925,7 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
-  /// [item]'s index among [node]'s items (by reference), or -1.
+  // [item]'s index among [node]'s items (by reference), or -1.
   static int _indexIn<T>(Node<T> node, T item) {
     for (var i = 0; i < node.length; i++) {
       if (identical(node.at(i), item)) {
@@ -4935,11 +4937,11 @@ class CollectionController<T> with ChangeListenable {
     return -1;
   }
 
-  /// Inserts visible [item] into the section for [path] at its sorted
-  /// position; reports the insertion and the moves of the sections whose
-  /// first item it becomes among the sections they tie with, and of the
-  /// unsorted groups it now appears first in ([leads], from
-  /// [_pathKeepsOrder]), or a rebuild when sections were created.
+  // Inserts visible [item] into the section for [path] at its sorted
+  // position; reports the insertion and the moves of the sections whose
+  // first item it becomes among the sections they tie with, and of the
+  // unsorted groups it now appears first in ([leads], from
+  // [_pathKeepsOrder]), or a rebuild when sections were created.
   List<CollectionChange> _attach(
     List<(GroupOption<T, dynamic>, String)> path,
     T item, {
@@ -4995,15 +4997,15 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
-  /// Removes [key] from its section, dropping sections left empty; a
-  /// section whose first item it was moves among the sections it ties with,
-  /// and an unsorted group whose first-appearing item it was moves after
-  /// the groups that appear before its next one. Returns the change (none
-  /// when the item was filtered out), or null, changing nothing, when a
-  /// rebuild would order the sections differently.
-  /// [path] is the item's section path when it is not its current one; the
-  /// top [kept] levels of it are the ones the item goes back into (an
-  /// update that changes only its deeper groups): they keep their order.
+  // Removes [key] from its section, dropping sections left empty; a
+  // section whose first item it was moves among the sections it ties with,
+  // and an unsorted group whose first-appearing item it was moves after
+  // the groups that appear before its next one. Returns the change (none
+  // when the item was filtered out), or null, changing nothing, when a
+  // rebuild would order the sections differently.
+  // [path] is the item's section path when it is not its current one; the
+  // top [kept] levels of it are the ones the item goes back into (an
+  // update that changes only its deeper groups): they keep their order.
   List<CollectionChange>? _detach(
     String key,
     T item, {
@@ -5071,11 +5073,11 @@ class CollectionController<T> with ChangeListenable {
     return [CollectionItemRemoved.inSection(node, index, key, item), ...moves];
   }
 
-  /// Moves [section] of an unsorted level, whose first-appearing item
-  /// changed (it left, or an older one joined), to where that item puts it
-  /// among its siblings, as a rebuild orders them; returns the move, or
-  /// null when it stays. The siblings are in order, so the search stops at
-  /// the first one that stays on the same side.
+  // Moves [section] of an unsorted level, whose first-appearing item
+  // changed (it left, or an older one joined), to where that item puts it
+  // among its siblings, as a rebuild orders them; returns the move, or
+  // null when it stays. The siblings are in order, so the search stops at
+  // the first one that stays on the same side.
   CollectionSectionMoved? _moveByFirstRank(Node<T> section) {
     final parent = section.parent!;
     final rank = _firstRank(section);
@@ -5211,9 +5213,9 @@ class CollectionController<T> with ChangeListenable {
   // in several sections ([GroupOption.multi]) re-places it in the sections
   // its new values name, each as a single-value update does in its one.
 
-  /// Whether an update can patch a structure grouped by a multi-value
-  /// option: local queries only, and the structure built with the group
-  /// manager's grouping (no sliced rebuild toward another one).
+  // Whether an update can patch a structure grouped by a multi-value
+  // option: local queries only, and the structure built with the group
+  // manager's grouping (no sliced rebuild toward another one).
   bool get _canPatchMultiValue {
     if (_parentKeyOf != null || isRebuilding) return false;
     if (_filter?.remoteFilters.isNotEmpty ?? false) return false;
@@ -5238,9 +5240,9 @@ class CollectionController<T> with ChangeListenable {
     return level == root.levels.length;
   }
 
-  /// Every section path of [item] under a multi-value grouping: one per
-  /// combination of its keys, level by level, until a level gives none
-  /// (the item then stays at that level, as a rebuild places it).
+  // Every section path of [item] under a multi-value grouping: one per
+  // combination of its keys, level by level, until a level gives none
+  // (the item then stays at that level, as a rebuild places it).
   List<List<(GroupOption<T, dynamic>, String)>> _groupPaths(T item) {
     var paths = [<(GroupOption<T, dynamic>, String)>[]];
     for (final option in _group!.options) {
@@ -5260,14 +5262,14 @@ class CollectionController<T> with ChangeListenable {
     for (final (_, key) in path) key,
   ].join('\u0000');
 
-  /// [_patchReplace] under a multi-value grouping: in each section the item
-  /// stays in, it is replaced or moved to its sorted place; it leaves the
-  /// sections its new values no longer name and joins the ones they name
-  /// now, when that changes no section's place among its siblings (an
-  /// unsorted level orders its sections by their first items, and
-  /// sections an item opens together tie: the order they were opened in,
-  /// which only a rebuild finds). Returns false, changing nothing, when a
-  /// rebuild is needed.
+  // [_patchReplace] under a multi-value grouping: in each section the item
+  // stays in, it is replaced or moved to its sorted place; it leaves the
+  // sections its new values no longer name and joins the ones they name
+  // now, when that changes no section's place among its siblings (an
+  // unsorted level orders its sections by their first items, and
+  // sections an item opens together tie: the order they were opened in,
+  // which only a rebuild finds). Returns false, changing nothing, when a
+  // rebuild is needed.
   bool _patchMultiReplace(String key, T previous, T item, int index) {
     final rank = _sequence[key]!;
     final oldPaths = {
@@ -5367,9 +5369,9 @@ class CollectionController<T> with ChangeListenable {
       !(_filter?.isNotEmpty ?? false) &&
       !(_sort?.remoteSorts.isNotEmpty ?? false);
 
-  /// The node holding [item]'s siblings: the root, or its parent's branch.
-  /// With [create], a missing branch of an existing parent item is created
-  /// (expanded per [initiallyExpanded]). Null when the tree is out of step.
+  // The node holding [item]'s siblings: the root, or its parent's branch.
+  // With [create], a missing branch of an existing parent item is created
+  // (expanded per [initiallyExpanded]). Null when the tree is out of step.
   Node<T>? _treeHolder(T item, {required bool create}) {
     final chain = <String>[];
     var current = item;
@@ -5410,8 +5412,8 @@ class CollectionController<T> with ChangeListenable {
     return node;
   }
 
-  /// Drops [node] when it is a branch left with no children and no hint
-  /// (a rebuild would not create it).
+  // Drops [node] when it is a branch left with no children and no hint
+  // (a rebuild would not create it).
   bool _pruneBranch(Node<T> node) {
     if (!node.hasParent || node.isNotEmpty || node.hasChildren) return false;
     if (_pagination.hasHint(node.id)) return false;
@@ -5607,7 +5609,7 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// The local filter's test when it removes anything, else null.
+  // The local filter's test when it removes anything, else null.
   bool Function(T item)? get _localFilterTest {
     final filter = _filter;
     return filter != null && filter.hasActiveLocalFilters ? filter.apply : null;
@@ -5625,8 +5627,8 @@ class CollectionController<T> with ChangeListenable {
     return kept;
   }
 
-  /// The items the structure holds: filtered items, or in a tree the items
-  /// that pass the filter plus their ancestors.
+  // The items the structure holds: filtered items, or in a tree the items
+  // that pass the filter plus their ancestors.
   Iterable<T> _structureItems(Iterable<T> items) {
     if (isTree) return _treeKept(items);
     final list = items is List<T> ? items : items.toList();
@@ -5680,31 +5682,31 @@ class CollectionController<T> with ChangeListenable {
     });
   }
 
-  /// Ids of the sections before the rebuild in progress, when an option
-  /// starts its new sections collapsed ([_startsCollapsed]); else null.
+  // Ids of the sections before the rebuild in progress, when an option
+  // starts its new sections collapsed ([_startsCollapsed]); else null.
   Set<String>? _sectionsBefore;
 
-  /// Each section's collapse state before the rebuild in progress, by id,
-  /// while a filter is on or [_hiddenSections] holds any; else null.
+  // Each section's collapse state before the rebuild in progress, by id,
+  // while a filter is on or [_hiddenSections] holds any; else null.
   Map<String, bool>? _expansionBefore;
 
-  /// Whether each section that went while a filter was on was collapsed,
-  /// by id; null when there is none. A section that comes back takes its
-  /// state from here; the memory goes with the first structure built
-  /// without a filter.
+  // Whether each section that went while a filter was on was collapsed,
+  // by id; null when there is none. A section that comes back takes its
+  // state from here; the memory goes with the first structure built
+  // without a filter.
   Map<String, bool>? _hiddenSections;
 
-  /// Whether any filter (local or remote) is on.
+  // Whether any filter (local or remote) is on.
   bool get _filtering => _filter?.isNotEmpty ?? false;
 
-  /// Remembers the state of [section], which a patch drops, while a filter
-  /// is on.
+  // Remembers the state of [section], which a patch drops, while a filter
+  // is on.
   void _hideSection(Node<T> section) {
     if (_filtering) (_hiddenSections ??= {})[section.id] = section.isCollapsed;
   }
 
-  /// Gives the sections of [root] that a filter hid their remembered
-  /// state, and remembers the sections of [_expansionBefore] it hides.
+  // Gives the sections of [root] that a filter hid their remembered
+  // state, and remembers the sections of [_expansionBefore] it hides.
   void _restoreHidden(Node<T> root) {
     final before = _expansionBefore;
     if (before == null) return;
@@ -5731,7 +5733,7 @@ class CollectionController<T> with ChangeListenable {
     if (_hiddenSections?.isEmpty ?? false) _hiddenSections = null;
   }
 
-  /// Whether new sections of [option] start collapsed.
+  // Whether new sections of [option] start collapsed.
   static bool _startsCollapsed(GroupOption<Object?, dynamic> option) =>
       option.collapsed && option.collapsible;
 
@@ -5789,7 +5791,7 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  /// A tree built by [_treeKept] for the [_buildTreeNodes] call that follows.
+  // A tree built by [_treeKept] for the [_buildTreeNodes] call that follows.
   Node<T>? _pendingTree;
 
   _TreeBuild<T> _treeJob(List<T> items, {required bool filtered}) {
@@ -5809,8 +5811,8 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
-  /// Items passing the filter plus every ancestor of a passing item, in
-  /// source order (orphans count as roots); builds the tree on the way.
+  // Items passing the filter plus every ancestor of a passing item, in
+  // source order (orphans count as roots); builds the tree on the way.
   List<T> _treeKept(Iterable<T> items) {
     final job = _treeJob(
       items is List<T> ? items : items.toList(),
@@ -5822,9 +5824,9 @@ class CollectionController<T> with ChangeListenable {
     return job.kept;
   }
 
-  /// Builds the item tree: roots in the root node; each item with children
-  /// (or a child hint) owns a node keyed by its key holding its children.
-  /// Siblings are sorted per level.
+  // Builds the item tree: roots in the root node; each item with children
+  // (or a child hint) owns a node keyed by its key holding its children.
+  // Siblings are sorted per level.
   Node<T> _buildTreeNodes(List<T> items) {
     final pending = _pendingTree;
     if (pending != null) {
@@ -5870,8 +5872,8 @@ class CollectionController<T> with ChangeListenable {
     return sortMgr.sort(items);
   }
 
-  /// Keys of the rows below [nodeId]: in a tree its stored descendants,
-  /// hidden ones included; otherwise the rows its section shows.
+  // Keys of the rows below [nodeId]: in a tree its stored descendants,
+  // hidden ones included; otherwise the rows its section shows.
   Set<String> _keysBelow(String nodeId) {
     if (!isTree || nodeId == 'root') {
       return _root.findNode(nodeId)?.flattenedKeys.toSet() ?? <String>{};
@@ -5892,11 +5894,11 @@ class CollectionController<T> with ChangeListenable {
     return below;
   }
 
-  /// Applies a page of children loaded for [nodeId]: upserts them once in
-  /// source order (structure comes from the rebuild, so nothing is added
-  /// twice) after dropping the rows [dropped] (what a replacing page
-  /// replaces). In a tree, children without their own parent key are
-  /// recorded under [nodeId].
+  // Applies a page of children loaded for [nodeId]: upserts them once in
+  // source order (structure comes from the rebuild, so nothing is added
+  // twice) after dropping the rows [dropped] (what a replacing page
+  // replaces). In a tree, children without their own parent key are
+  // recorded under [nodeId].
   void _applyChildPage(
     String nodeId,
     List<T> items, {
@@ -6003,6 +6005,15 @@ class CollectionController<T> with ChangeListenable {
     super.addChangeListener(listener);
   }
 
+  /// Permanently disposes this controller and closes it via [close].
+  ///
+  /// Idempotent when called more than once. Completes pending [settle]
+  /// waiters, cancels bound streams, disposes page adapters, detaches borrowed
+  /// `filter`, `sort`, `group`, and `selection` managers (closing an
+  /// internally created [SelectionManager] while leaving a caller-supplied one
+  /// open), unregisters and closes [pagination], disposes the node tree and
+  /// cached item lists, and removes all listeners. Subsequent mutations and
+  /// listener registrations throw a [StateError].
   @override
   void dispose() {
     for (final waiter in _settledWaiters) {
@@ -6191,8 +6202,9 @@ class CollectionController<T> with ChangeListenable {
   /// When [diff] is `true` (default), each emitted snapshot is diffed by
   /// [keyOf] against the current items so only changed, added, or removed
   /// items are patched — preserving expansion, scroll position, and 120 FPS
-  /// incremental updates (and performing a no-op if nothing changed). Provide
-  /// [equals] to customize change detection; by default `==` is used.
+  /// incremental updates (and performing a no-op if nothing changed). An
+  /// optional [equals] callback customizes change detection; by default `==`
+  /// is used.
   ///
   /// When [diff] is `false`, each emission calls [replaceAll] in exact stream
   /// order.
@@ -6202,11 +6214,11 @@ class CollectionController<T> with ChangeListenable {
   /// window closes.
   ///
   /// When [id] is provided, any previous binding registered with the same [id]
-  /// (and its pending coalesce timer) is automatically cancelled before
+  /// (and its pending coalesce timer) is automatically canceled before
   /// attaching [stream] — preventing stale emissions when switching queries
   /// (for example re-binding a Drift `.watch()` query).
   ///
-  /// The returned [StreamSubscription] is tracked and automatically cancelled
+  /// The returned [StreamSubscription] is tracked and automatically canceled
   /// when [dispose] is called; callers may also cancel it early or call
   /// [unbindStream] / [unbindStreams].
   StreamSubscription<Iterable<T>> bindStream(
@@ -6347,14 +6359,14 @@ class CollectionController<T> with ChangeListenable {
   /// WebSocket feed, or database change stream) to this controller.
   ///
   /// When [id] is provided, any previous binding registered with the same [id]
-  /// (and its pending coalesce timer) is automatically cancelled before
+  /// (and its pending coalesce timer) is automatically canceled before
   /// attaching [stream].
   ///
   /// When [coalesce] is non-null and positive, events arriving within that
   /// window are buffered and applied together inside a single [batch] so
   /// high-frequency bursts emit one notification.
   ///
-  /// The returned [StreamSubscription] is tracked and automatically cancelled
+  /// The returned [StreamSubscription] is tracked and automatically canceled
   /// when [dispose] is called; callers may also cancel it early or call
   /// [unbindStream] / [unbindStreams].
   StreamSubscription<CollectionStreamEvent<T>> bindEvents(
@@ -6624,7 +6636,7 @@ final class _TrackedStreamSubscription<E> implements StreamSubscription<E> {
 /// - [CollapseSnapshot] - Collapsed node IDs
 /// - [PaginationSnapshot] - Current page/offset positions
 ///
-/// Use this for complete state persistence or deep linking.
+/// Suitable for complete state persistence or deep linking.
 /// {@endtemplate}
 @immutable
 class CollectionSnapshot {
@@ -6638,9 +6650,11 @@ class CollectionSnapshot {
     this.pagination,
   });
 
-  /// Creates a snapshot without components: restoring it changes nothing.
-  /// To reset a controller, restore one captured from a clean controller
-  /// (or `CollectionSnapshot.fromQueryString('')`).
+  /// Creates an empty [CollectionSnapshot] with all components set to `null`.
+  ///
+  /// Restoring an empty snapshot leaves existing controller state unchanged;
+  /// resetting a controller requires restoring a snapshot captured from a
+  /// clean controller (or `CollectionSnapshot.fromQueryString('')`).
   const CollectionSnapshot.empty()
     : filter = null,
       sort = null,
@@ -6720,7 +6734,7 @@ class CollectionSnapshot {
   /// Pagination state snapshot.
   final PaginationSnapshot? pagination;
 
-  /// Whether all components are empty/null.
+  /// Whether all components are empty/`null`.
   bool get isEmpty =>
       (filter?.isEmpty ?? true) &&
       (sort?.isEmpty ?? true) &&
@@ -6873,7 +6887,10 @@ class CollectionSnapshot {
 /// {@endtemplate}
 @immutable
 class PageRequest implements paging.PaginationRequest {
-  /// Creates a page request.
+  /// Creates a [PageRequest].
+  ///
+  /// Defaults to [PaginationEdge.trailing], [PageToken.empty], and a [limit]
+  /// of `20`.
   const PageRequest({
     this.edge = PaginationEdge.trailing,
     this.token = PageToken.empty,
@@ -6945,8 +6962,10 @@ class PageRequest implements paging.PaginationRequest {
   /// Active sort criteria: the whole sort chain, including local sorts.
   final List<SortCriteria>? sort;
 
-  /// Active grouping criteria. Order in the list (or each criterion's
-  /// `order` field) determines nesting depth.
+  /// Active grouping criteria in nesting order.
+  ///
+  /// List position (or each criterion's [GroupCriteria.order]) determines
+  /// nesting depth.
   final List<GroupCriteria>? groups;
 
   /// Legacy single-level grouping criterion.
@@ -6955,15 +6974,14 @@ class PageRequest implements paging.PaginationRequest {
   /// Whether the legacy single-level grouping criterion is present.
   bool get hasGroup => group != null;
 
-  /// Opaque caller-supplied metadata that flows from the originating
-  /// trigger (or programmatic call site) all the way into the
-  /// consumer's `dataLoader`. Used to carry context the framework
-  /// itself doesn't interpret — e.g., the group key for per-group
-  /// item fetches, parent node ids for tree pagination, scope
-  /// markers, custom server-side flags.
+  /// Opaque caller-supplied metadata forwarded from the originating trigger or
+  /// programmatic call site into the consumer's `dataLoader`.
   ///
-  /// Treat the keys as a contract between the trigger emission point
-  /// and the loader; the controller does not inspect them.
+  /// Carries context the framework does not interpret, such as a group key for
+  /// per-group item fetches, parent node IDs for tree pagination, scope
+  /// markers, or custom server-side flags. Keys form a contract between the
+  /// trigger emission point and the loader; the controller does not inspect
+  /// them.
   @override
   final Map<String, dynamic>? extra;
 
@@ -7123,8 +7141,8 @@ class PageRequest implements paging.PaginationRequest {
 String _disposedKey<T>(T _) =>
     throw StateError('CollectionController identity has been released');
 
-/// A section's smallest own source rank, valid for the section's
-/// [Node.version] and the controller's rank epoch it was read at.
+// A section's smallest own source rank, valid for the section's
+// [Node.version] and the controller's rank epoch it was read at.
 final class _FirstRank {
   _FirstRank(this.version, this.epoch, this.rank);
 
@@ -7133,17 +7151,17 @@ final class _FirstRank {
   int rank;
 }
 
-/// Builds grouped sections from items in local sort order, one grouping
-/// level at a time, in bounded [step]s (synchronous rebuilds run it to the
-/// end; sliced rebuilds yield between steps).
-///
-/// Groups of an option with a `sortOption` are ordered by it, and groups it
-/// ties by their first item in [items] (display) order; other groups keep
-/// their first appearance in source order ([source] when the items are
-/// sorted, otherwise the order of [items]). Items with no key at a level
-/// stay at that level as direct items. Multi-value options put an item in
-/// each of its groups. [declared] sections exist even without items;
-/// those that hold none follow their siblings, in declaration order.
+// Builds grouped sections from items in local sort order, one grouping
+// level at a time, in bounded [step]s (synchronous rebuilds run it to the
+// end; sliced rebuilds yield between steps).
+//
+// Groups of an option with a `sortOption` are ordered by it, and groups it
+// ties by their first item in [items] (display) order; other groups keep
+// their first appearance in source order ([source] when the items are
+// sorted, otherwise the order of [items]). Items with no key at a level
+// stay at that level as direct items. Multi-value options put an item in
+// each of its groups. [declared] sections exist even without items;
+// those that hold none follow their siblings, in declaration order.
 final class _GroupBuild<T> {
   _GroupBuild({
     required this.items,
@@ -7159,26 +7177,26 @@ final class _GroupBuild<T> {
     if (options.isEmpty) _level = options.length;
   }
 
-  /// Items in local sort order.
+  // Items in local sort order.
   final List<T> items;
 
-  /// Grouping levels, outermost first.
+  // Grouping levels, outermost first.
   final List<GroupOption<T, dynamic>> options;
 
-  /// Item identity.
+  // Item identity.
   final String Function(T item) keyOf;
 
-  /// All items in source order when [items] are sorted; null when [items]
-  /// are in source order.
+  // All items in source order when [items] are sorted; null when [items]
+  // are in source order.
   final List<T>? source;
 
-  /// Which [source] items [items] holds (the local filter), or null for all.
+  // Which [source] items [items] holds (the local filter), or null for all.
   final bool Function(T item)? include;
 
-  /// Declared sections' group values, in declaration order.
+  // Declared sections' group values, in declaration order.
   final List<List<Object?>> declared;
 
-  /// The structure being built.
+  // The structure being built.
   final Node<T> root;
 
   // Placements (item index, section) still descending, in item order.
@@ -7196,7 +7214,7 @@ final class _GroupBuild<T> {
   Node<T>? _lastParent;
   Map<String, _Bucket<T>>? _lastChildren;
 
-  /// Processes up to [budget] placements; true when the structure is done.
+  // Processes up to [budget] placements; true when the structure is done.
   bool step(int budget) {
     if (_done) return true;
     var left = budget;
@@ -7288,9 +7306,9 @@ final class _GroupBuild<T> {
   static String _idFor(Node<Object?> parent, String key) =>
       CollectionController._childId(parent, key);
 
-  /// Sets each bucket's [_Bucket.first] to the source position of its first
-  /// item, scanning [source] only until every bucket is seen (instead of a
-  /// rank lookup per placed item).
+  // Sets each bucket's [_Bucket.first] to the source position of its first
+  // item, scanning [source] only until every bucket is seen (instead of a
+  // rank lookup per placed item).
   void _markFirstAppearances(List<T> source) {
     var unseen = 0;
     for (final children in _buckets.values) {
@@ -7333,7 +7351,7 @@ final class _GroupBuild<T> {
     }
   }
 
-  /// Calls [visit] with [item]'s group keys at [level] ([option]'s level).
+  // Calls [visit] with [item]'s group keys at [level] ([option]'s level).
   void _keysAt(
     T item,
     GroupOption<T, dynamic> option,
@@ -7347,9 +7365,9 @@ final class _GroupBuild<T> {
     }
   }
 
-  /// Adds a bucket without items for each declared section at this level
-  /// that no item entered (placed by the level's group sort, else after
-  /// the others in declaration order).
+  // Adds a bucket without items for each declared section at this level
+  // that no item entered (placed by the level's group sort, else after
+  // the others in declaration order).
   void _seedDeclared(GroupOption<T, dynamic> option) {
     for (final values in declared) {
       if (values.length <= _level) continue;
@@ -7441,10 +7459,10 @@ final class _GroupBuild<T> {
   }
 }
 
-/// The root of a grouped structure: it records the grouping it was built
-/// with, so the structure states its own shape (O(1) to read) whatever
-/// sections it holds (a first section without sub-sections, seeded empty
-/// ones) and whatever the group manager holds while a sliced rebuild runs.
+// The root of a grouped structure: it records the grouping it was built
+// with, so the structure states its own shape (O(1) to read) whatever
+// sections it holds (a first section without sub-sections, seeded empty
+// ones) and whatever the group manager holds while a sliced rebuild runs.
 final class _GroupedRoot<T> extends Node<T> {
   _GroupedRoot({
     required super.keyOf,
@@ -7453,20 +7471,20 @@ final class _GroupedRoot<T> extends Node<T> {
        multiValue = levels.any((option) => option.isMultiValue),
        super(id: 'root');
 
-  /// The grouping levels the structure was built with, outermost first.
+  // The grouping levels the structure was built with, outermost first.
   final List<GroupOption<T, dynamic>> levels;
 
-  /// Whether some level is a multi-value option ([GroupOption.multi]).
+  // Whether some level is a multi-value option ([GroupOption.multi]).
   final bool multiValue;
 }
 
-/// One group being built by [_GroupBuild].
+// One group being built by [_GroupBuild].
 final class _Bucket<T> {
   _Bucket(this.node, T sample, {this.hasValue = false, this.value})
     : _sample = sample,
       seeded = false;
 
-  /// A declared section no item entered, of the group [value].
+  // A declared section no item entered, of the group [value].
   _Bucket.seeded(this.node, this.value)
     : _sample = null,
       seeded = true,
@@ -7474,38 +7492,38 @@ final class _Bucket<T> {
 
   final Node<T> node;
 
-  /// Whether it was declared and no item entered it.
+  // Whether it was declared and no item entered it.
   final bool seeded;
 
-  /// Whether [value] holds the bucket's explicit group value (seeded or
-  /// multi-value).
+  // Whether [value] holds the bucket's explicit group value (seeded or
+  // multi-value).
   final bool hasValue;
 
-  /// The explicit group value when [hasValue] is true.
+  // The explicit group value when [hasValue] is true.
   final Object? value;
 
-  /// Source position of its first item (-1 until known).
+  // Source position of its first item (-1 until known).
   int first = -1;
 
-  /// Where its key is among its first item's keys at its level (a
-  /// multi-value option gives an item several): sections an item is the
-  /// first of keep the order of its keys, as without a sort.
+  // Where its key is among its first item's keys at its level (a
+  // multi-value option gives an item several): sections an item is the
+  // first of keep the order of its keys, as without a sort.
   int firstKey = 0;
 
   final Object? _sample;
 
-  /// Its first item in sort order (for the option's group sort); not for
-  /// [seeded] buckets.
+  // Its first item in sort order (for the option's group sort); not for
+  // [seeded] buckets.
   T get sample => _sample as T;
 
-  /// Its items when it is at the last level, in sort order.
+  // Its items when it is at the last level, in sort order.
   final List<T> items = [];
 }
 
-/// Builds an item tree in bounded [step]s: indexes items by key, keeps
-/// filter matches with their ancestors (when [filter] is given), collects
-/// children by parent key, then builds sections level by level with
-/// siblings sorted by [sortItems]. Orphans count as roots.
+// Builds an item tree in bounded [step]s: indexes items by key, keeps
+// filter matches with their ancestors (when [filter] is given), collects
+// children by parent key, then builds sections level by level with
+// siblings sorted by [sortItems]. Orphans count as roots.
 final class _TreeBuild<T> {
   _TreeBuild({
     required this.items,
@@ -7526,10 +7544,10 @@ final class _TreeBuild<T> {
   final List<T> Function(List<T> items) sortItems;
   final bool Function(String key) hasHint;
 
-  /// The tree.
+  // The tree.
   final Node<T> root;
 
-  /// The items in the tree, in source order.
+  // The items in the tree, in source order.
   List<T> get kept => _kept;
 
   final Map<String, T> _byKey;
@@ -7542,7 +7560,7 @@ final class _TreeBuild<T> {
   int _stage = 0;
   int _cursor = 0;
 
-  /// Does up to about [budget] units of work; true when the tree is done.
+  // Does up to about [budget] units of work; true when the tree is done.
   bool step(int budget) {
     var left = budget;
     while (left > 0) {
@@ -7641,8 +7659,8 @@ final class _TreeBuild<T> {
     return true;
   }
 
-  /// Items whose parent chain loops back to them are never reached from
-  /// the root: reports them instead of dropping them.
+  // Items whose parent chain loops back to them are never reached from
+  // the root: reports them instead of dropping them.
   void _checkAllPlaced() {
     if (_placed == _kept.length) return;
     final placed = <String>{};

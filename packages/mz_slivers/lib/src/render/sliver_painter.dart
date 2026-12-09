@@ -25,12 +25,12 @@ import 'package:mz_slivers/src/widgets/tree_guides.dart';
 @internal
 mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     implements MzInternalPaintContext {
-  /// The decoration of the section that starts at item [header].
+  // The decoration of the section that starts at item [header].
   MzSectionDecoration? _decorationOf(int header, {int? next}) =>
       sectionDecoration?.resolve(sectionInfoOf(header, next: next));
 
-  /// The section header enclosing [item] (or [item] itself when it starts a
-  /// section), or -1.
+  // The section header enclosing [item] (or [item] itself when it starts a
+  // section), or -1.
   int _enclosingHeader(int item) =>
       compiledIndex.isPinnedHeaderAt(item) || compiledIndex.isLooseHeader(item)
       ? item
@@ -117,7 +117,7 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
   int _decoratedEnd(int header, int next, MzSectionDecoration section) =>
       !section.includeFooter && isOwnFooter(header, next - 1) ? next - 1 : next;
 
-  /// The painters of [sectionDecoration], while it is given.
+  // The painters of [sectionDecoration], while it is given.
   _SectionPaint? _sections;
 
   void disposeSectionPainters() {
@@ -164,7 +164,7 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
 
   double get _paintOverlap => math.max<double>(0, constraints.overlap);
 
-  /// The paint direction and extent of the paint or hit test in progress.
+  // The paint direction and extent of the paint or hit test in progress.
   AxisDirection _axis = .down;
   double _extent = 0;
 
@@ -863,7 +863,7 @@ typedef _SectionCard = ({
   bool followsPin,
 });
 
-/// Paints a [MzSliverPainting]'s section decorations and caches their painters.
+// Paints a [MzSliverPainting]'s section decorations and caches their painters.
 final class _SectionPaint {
   _SectionPaint(this.sliver);
 

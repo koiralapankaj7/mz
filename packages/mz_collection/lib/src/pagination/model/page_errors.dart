@@ -1,14 +1,19 @@
 part of '../../../pagination.dart';
 
-/// Error from a flat (edge-based) pagination attempt.
+/// An error from a flat (edge-based) pagination attempt.
 ///
 /// Routed to [Paginator.onError] and keyed by the failed request's
 /// [PaginationRequest.edge].
+///
+/// See also:
+///
+/// * [TriggerPageError], which represents a trigger-scoped pagination error.
+/// * [Paginator.onError], which records a [PageError] on a paginator.
 class PageError extends Error {
-  /// Creates a flat-pagination error tied to the [request] that
-  /// failed. [asyncError] carries the underlying exception and stack;
-  /// [onRetry], when supplied, is invoked from the default error UI's
-  /// retry action.
+  /// Creates a [PageError] tied to the failed [request].
+  ///
+  /// [asyncError] carries the underlying exception and stack trace. When
+  /// [onRetry] is supplied, retry actions call it to re-run the failed load.
   PageError({
     required this.asyncError,
     required this.request,
@@ -16,27 +21,28 @@ class PageError extends Error {
     this.debugKey,
   });
 
-  /// The underlying asynchronous error.
+  /// The underlying asynchronous error and stack trace.
   final AsyncError asyncError;
 
-  /// The request that failed.
+  /// The pagination request that failed.
   final PaginationRequest request;
 
   /// Optional callback to retry the failed pagination attempt.
   final PageRetryCallback? onRetry;
 
-  /// Optional key for debugging purposes.
+  /// Optional label identifying this error in diagnostics.
   final String? debugKey;
 
-  /// The underlying error object.
+  /// The underlying error object from [asyncError].
   Object get error => asyncError.error;
 
   @override
   StackTrace get stackTrace => asyncError.stackTrace;
 
-  /// Returns a copy with the supplied fields replaced. Useful when a
-  /// caller wants to wrap the error (e.g. attach a different retry
-  /// callback) without rebuilding the underlying [AsyncError].
+  /// Returns a copy of this error with the supplied fields replaced.
+  ///
+  /// Allows attaching a different [onRetry] callback or [debugKey] without
+  /// rebuilding [asyncError].
   PageError copyWith({
     PaginationRequest? request,
     AsyncError? asyncError,
@@ -55,19 +61,22 @@ class PageError extends Error {
   String toString() => '${asyncError.error}';
 }
 
-/// Error from a trigger-scoped pagination attempt.
+/// An error from a trigger-scoped pagination attempt.
 ///
-/// Distinct from [PageError] so error routing can dispatch trigger
-/// failures to `paginator.triggers.fail(triggerId, ...)` while keeping
-/// flat-pagination errors flowing through `paginator.onError(...)` — the
-/// two state machines stay separate.
+/// Distinct from [PageError] so error routing can dispatch trigger failures to
+/// [PaginationState.fail] while flat-pagination errors flow through
+/// [Paginator.onError], keeping the two state machines separate.
 ///
-/// "Trigger" here refers to the pagination trigger ID keyspace: any
-/// opaque identifier the consumer maps onto. The paginator does not
-/// interpret the id (it could be a group key, tree node id, page
-/// number, etc.).
+/// "Trigger" refers to the opaque pagination trigger identifier keyspace
+/// managed by [PaginationState] (such as a group key, tree node ID, or page
+/// identifier).
+///
+/// See also:
+///
+/// * [PageError], which represents a flat edge-based pagination error.
+/// * [PaginationState.fail], which records a trigger failure.
 class TriggerPageError extends Error {
-  /// Creates a trigger-scoped pagination error.
+  /// Creates a [TriggerPageError] for the failed [triggerId].
   TriggerPageError({
     required this.triggerId,
     required this.asyncError,
@@ -75,19 +84,19 @@ class TriggerPageError extends Error {
     this.debugKey,
   });
 
-  /// The id of the trigger whose paginate attempt failed.
+  /// The identifier of the trigger whose pagination attempt failed.
   final String triggerId;
 
-  /// The underlying asynchronous error.
+  /// The underlying asynchronous error and stack trace.
   final AsyncError asyncError;
 
   /// Optional callback to retry the failed pagination attempt.
   final PageRetryCallback? onRetry;
 
-  /// Optional key for debugging purposes.
+  /// Optional label identifying this error in diagnostics.
   final String? debugKey;
 
-  /// The underlying error object.
+  /// The underlying error object from [asyncError].
   Object get error => asyncError.error;
 
   @override

@@ -10,11 +10,12 @@ import 'package:mz_table/src/header/mz_header_cell.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
-/// Where the cells of one header row go when column groups stack bands
-/// above the leaf header row: per leaf column id, the leaves the cell
-/// starting there merges, the rows above it reaches over, and the group
-/// it shows. A [RenderMzHeaderBands] works the rows out at its width and
-/// hands each [RenderMzTableRow] its own ([RenderMzTableRow.band]).
+/// Where the cells of one header row go when column groups stack bands above
+/// the leaf header row: per leaf column id, the leaves the cell starting there
+/// merges, the rows above it reaches over, and the group it shows.
+///
+/// A [RenderMzHeaderBands] works the rows out at its width and hands each
+/// [RenderMzTableRow] its own ([RenderMzTableRow.band]).
 @internal
 @immutable
 final class MzHeaderBandRow {
@@ -53,11 +54,13 @@ final class MzHeaderBandRow {
 }
 
 /// The band row where column [id]'s line starts in [rows]: the row of the
-/// outermost cell that ends at its trailing edge, so it starts under any
-/// column groups spanning past it (in both `MzBandLayout.levels` and
-/// `MzBandLayout.spanned`). [leaves] are the shown columns in the order the
-/// row shows them. A pure function of the plan: the resize zones read it with
-/// the declared band heights (as in the 1.x table).
+/// outermost cell that ends at its trailing edge, so it starts under any column
+/// groups spanning past it (in both `MzBandLayout.levels` and
+/// `MzBandLayout.spanned`).
+///
+/// [leaves] are the shown columns in the order the row shows them. A pure
+/// function of the plan: the resize zones read it with the declared band
+/// heights (as in the 1.x table).
 @internal
 int mzBandEdgeOf(List<MzHeaderBandRow> rows, List<MzColumn> leaves, Object id) {
   if (rows.isEmpty) return 0;
@@ -106,7 +109,7 @@ List<MzHeaderBandRow> mzHeaderBandRows(
       : _levels(leaves, depth, groupAt, regionOf);
 }
 
-/// Each leaf's groups, outermost first.
+// Each leaf's groups, outermost first.
 Map<Object, List<MzColumnGroup>> _groupPaths(List<MzColumnNode> nodes) {
   final out = <Object, List<MzColumnGroup>>{};
   void walk(List<MzColumnNode> nodes, List<MzColumnGroup> path) {
@@ -124,9 +127,9 @@ Map<Object, List<MzColumnGroup>> _groupPaths(List<MzColumnNode> nodes) {
   return out;
 }
 
-/// One band per group level ([MzBandLayout.levels]): a group's cell in the
-/// band of its depth over each run of its leaves in one region; the leaf
-/// row below takes no group.
+// One band per group level ([MzBandLayout.levels]): a group's cell in the
+// band of its depth over each run of its leaves in one region; the leaf
+// row below takes no group.
 List<MzHeaderBandRow> _levels(
   List<MzColumn> leaves,
   int depth,
@@ -169,9 +172,9 @@ List<MzHeaderBandRow> _levels(
   return out;
 }
 
-/// One header cell of the spanned layout: a group (or a leaf when [group]
-/// is null) over the leaves `[start, end)`, in the header rows
-/// `[top, bottom]`.
+// One header cell of the spanned layout: a group (or a leaf when [group]
+// is null) over the leaves `[start, end)`, in the header rows
+// `[top, bottom]`.
 final class _MzBandNode {
   _MzBandNode(this.group, this.start, this.end);
 
@@ -187,9 +190,9 @@ final class _MzBandNode {
   int bottom = 0;
 }
 
-/// Groups sitting on their children ([MzBandLayout.spanned]): a cell
-/// whose subtree is shallower than its neighbours' grows upward into the
-/// rows they leave free, a leaf without groups spans the whole header.
+// Groups sitting on their children ([MzBandLayout.spanned]): a cell
+// whose subtree is shallower than its neighbours' grows upward into the
+// rows they leave free, a leaf without groups spans the whole header.
 List<MzHeaderBandRow> _spanned(
   List<MzColumn> leaves,
   int depth,
@@ -304,7 +307,8 @@ List<MzHeaderBandRow> _spanned(
 /// out.
 @internal
 class MzHeaderBands extends MultiChildRenderObjectWidget {
-  /// The header rows [children], the leaf row last.
+  /// Creates an [MzHeaderBands] representing the header rows [children], the
+  /// leaf row last.
   const MzHeaderBands({required super.children, super.key});
 
   @override
@@ -335,15 +339,16 @@ class MzHeaderBandsParentData extends ContainerBoxParentData<RenderBox> {}
 /// ([mzHeaderBandRows] at the width) and the tops of the rows above
 /// ([RenderMzTableRow.bandTops]), so a cell rising over them knows its
 /// height, as a measured band grows. These are set inside
-/// [invokeLayoutCallback]: they depend on the heights the rows above just
-/// took, as `LayoutBuilder` changes its subtree from the constraints its
+/// [invokeLayoutCallback]: they depend on the heights the rows above
+/// computed, as `LayoutBuilder` changes its subtree from the constraints its
 /// layout got. A pointer over a rising cell reaches it: the rows below
 /// the pointer are hit first.
 class RenderMzHeaderBands extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, MzHeaderBandsParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, MzHeaderBandsParentData> {
-  /// The header rows of [_plan]'s groups in [bandLayout].
+  /// Creates a [RenderMzHeaderBands] representing the header rows of [_plan]'s
+  /// groups in [bandLayout].
   RenderMzHeaderBands({required this._plan, required MzBandLayout bandLayout})
     : _layout = bandLayout;
 
@@ -377,8 +382,8 @@ class RenderMzHeaderBands extends RenderBox
     super.detach();
   }
 
-  /// The rows of the last layout, and the solution they were worked out
-  /// at, kept until the next one as `RenderTable` keeps its column widths.
+  // The rows of the last layout, and the solution they were worked out
+  // at, kept until the next one as `RenderTable` keeps its column widths.
   MzColumnSolution? _solution;
   MzBandLayout? _rowsLayout;
   List<MzHeaderBandRow> _rows = const [];
@@ -456,10 +461,10 @@ class RenderMzHeaderBands extends RenderBox
   void paint(PaintingContext context, Offset offset) =>
       defaultPaint(context, offset);
 
-  /// Whether [position] (local) is over the bands of column groups, above
-  /// the header row (and not on a grown leaf header that rises into the
-  /// bands under `MzBandLayout.spanned`): a tap there is on a group, not
-  /// on a leaf column.
+  /// Returns whether [position] (local) is over the bands of column groups,
+  /// above the header row (and not on a grown leaf header that rises into the
+  /// bands under `MzBandLayout.spanned`): a tap there is on a group, not on a
+  /// leaf column.
   bool isOverBands(Offset position) {
     final row = lastChild;
     if (row == null) return false;

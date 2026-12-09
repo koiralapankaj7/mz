@@ -15,8 +15,8 @@ double? _lerpNonNegative(double? a, double? b, double t) {
   return v < 0.0 ? 0.0 : v;
 }
 
-/// Visual preset for paint-only tree and thread connector guides in [MzSliver]
-/// (and `MzTableTree` when re-exported by `mz_table`).
+/// Visual preset for paint-only tree and thread connector guides in
+/// [MzSliver].
 enum MzTreeGuideStyle {
   /// Crisp orthogonal vertical rails and horizontal elbows (`│`, `├`, `└`).
   solid,
@@ -74,8 +74,10 @@ enum MzTreeGlowEffect {
 enum MzTreeGuidePaintOrder {
   /// Paints after item children (before list dividers) inside pinned and
   /// rounded-card clips so opaque row backgrounds and hover fills never hide
-  /// the guide lines. Use [MzTreeGuides.anchorGap] in [MzTreeGuideStyle.thread]
-  /// to leave clear space around circular avatars.
+  /// the guide lines.
+  ///
+  /// Combining this with [MzTreeGuides.anchorGap] in [MzTreeGuideStyle.thread]
+  /// leaves clear space around circular avatars.
   aboveItems,
 
   /// Paints after section backgrounds and before item children so opaque
@@ -92,43 +94,56 @@ typedef MzTreeItemInfoBuilder = MzTreeItemInfo? Function(int index);
 typedef MzTreeGuidePainter =
     void Function(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details);
 
-/// Called when a user taps a specific guide column (`level` in
-/// `0 .. depth - 1`, or `depth` in [MzTreeGuideStyle.thread]) on item `index`.
+/// Signature for a callback called when a user taps a guide column on item
+/// [index].
+///
+/// [level] is in `0 .. depth - 1`, or `depth` in [MzTreeGuideStyle.thread].
 typedef MzTreeGuideTapCallback = void Function(int index, int level);
 
-/// Called when the pointer moves across items or guide columns.
+/// Signature for a callback called when pointer hover moves across items or
+/// guide columns.
 ///
-/// `index` is the item under the pointer (`null` when the pointer leaves), and
-/// `level` is the guide column under the pointer (`null` when over the item
+/// [index] is the item under the pointer (`null` when the pointer leaves), and
+/// [level] is the guide column under the pointer (`null` when over the item
 /// body outside the guide columns or on pointer exit).
 typedef MzTreeGuideHoverCallback = void Function(int? index, int? level);
 
-/// Predicate deciding whether a tree item at `index` with `info` should glow
-/// continuously even without pointer hover or active selection (for example,
-/// highlighting live/running branches or active status nodes).
+/// Predicate deciding whether a tree item at [index] with [info] should glow
+/// continuously without pointer hover or active selection (for example,
+/// highlighting live or running branches).
 typedef MzTreeGuideGlowPredicate =
     bool Function(int index, MzTreeItemInfo info);
 
-/// Pure color callback defining a custom traveling glow effect along a
-/// highlighted tree/thread guide path without touching `Canvas`.
+/// Signature for a pure color callback defining a custom traveling glow effect
+/// along a highlighted tree or thread guide path without touching [Canvas].
 ///
 /// [position] is the normalized arc-length coordinate (`0.0..1.0`) along the
 /// branch in the configured [MzTreeGlowDirection] (`0.0` at travel start,
-/// `1.0` at travel end — or normalized distance from the hovered/active row
+/// `1.0` at travel end, or normalized distance from the hovered or active row
 /// in [MzTreeGlowDirection.bidirectional]), and [progress] is the eased
 /// animation value (`0.0..1.0`) driven by [MzTreeGuideHighlight.duration] and
-/// [MzTreeGuideHighlight.curve]. Return `null` to skip painting at that point.
+/// [MzTreeGuideHighlight.curve]. Returning `null` skips painting at that
+/// point.
 typedef MzTreeGlowEffectBuilder =
     Color? Function(double position, double progress);
 
-/// Data-agnostic tree/thread topology for a single item at a known index.
+/// Data-agnostic tree or conversation-thread topology for a single item at a
+/// known index.
 ///
-/// Passed to [MzSliver] through `treeInfoBuilder` or `MzSliverChildDelegate`
-/// (`treeInfoOf`). Keeping topology separate from widget trees allows guides
-/// to paint directly onto the sliver canvas and span spacing gaps at 120 FPS.
+/// Supplied to [MzSliver] through
+/// [MzSliverChildBuilderDelegate.treeInfoBuilder] or
+/// [MzSliverChildDelegate.treeInfoOf]. Keeping topology separate from widget
+/// trees allows guides to paint directly onto the sliver canvas and span
+/// spacing gaps at 120 FPS.
+///
+/// See also:
+///
+///  * [MzTreeGuides], which configures how guides render for this topology.
 @immutable
 class MzTreeItemInfo with Diagnosticable {
-  /// Creates immutable per-item tree or conversation thread topology.
+  /// Creates an [MzTreeItemInfo] describing per-item tree or thread topology.
+  ///
+  /// [depth] must be non-negative.
   const MzTreeItemInfo({
     this.depth = 0,
     this.hasChildren = false,
@@ -257,21 +272,24 @@ class MzTreeItemInfo with Diagnosticable {
   }
 }
 
-/// Optional paint-only branch highlight and directional glow animation
-/// configuration for [MzTreeGuides].
+/// Paint-only branch highlight and directional glow animation configuration
+/// for [MzTreeGuides].
 ///
 /// Driven by an internal controller ticker on the render object so hovering an
-/// item/rail or selecting an active item animates purely in `paint()` with
+/// item or rail or selecting an active item animates purely during paint with
 /// zero widget rebuilds and zero layouts.
 @immutable
 class MzTreeGuideHighlight with Diagnosticable {
-  /// Creates a branch highlight and directional glow configuration.
+  /// Creates an [MzTreeGuideHighlight] configuration.
   ///
   /// By default the glow travels strictly inside the line stroke
-  /// (`glowWidth == null`, `blurRadius == 0`) as a single directional sweep
-  /// triggered on hover or active selection (`repeat == false`). Set
-  /// [alwaysGlowWhen] to continuously glow specific items matching a condition,
-  /// or set `repeat: true` to loop while hovered/active.
+  /// (`glowWidth == null`, `blurRadius == 0.0`) as a single directional sweep
+  /// triggered on hover or active selection (`repeat == false`). Supplying
+  /// [alwaysGlowWhen] continuously glows matching items, and setting
+  /// `repeat: true` loops while hovered or active.
+  ///
+  /// [pulseLength] must be in `(0, 1]`, and [glowWidth], [blurRadius], and
+  /// [strokeWidth] must be non-negative when provided.
   const MzTreeGuideHighlight({
     this.direction = MzTreeGlowDirection.parentToChild,
     this.effect = MzTreeGlowEffect.comet,
@@ -369,7 +387,11 @@ class MzTreeGuideHighlight with Diagnosticable {
   /// continuously even without pointer hover or active selection.
   final MzTreeGuideGlowPredicate? alwaysGlowWhen;
 
-  /// Linearly interpolates between two [MzTreeGuideHighlight] instances.
+  /// Linearly interpolates between [a] and [b] at fraction [t].
+  ///
+  /// When [a] or [b] is `null`, the non-null endpoint fades its colors,
+  /// gradients, stroke widths, and blur radius in from or out to transparent
+  /// and zero.
   static MzTreeGuideHighlight? lerp(
     MzTreeGuideHighlight? a,
     MzTreeGuideHighlight? b,
@@ -865,7 +887,7 @@ class MzTreeGuideDetails with Diagnosticable, MzTreeGuideRowInput {
   @override
   final double? anchorY;
 
-  /// Vertical skip clearance centered at `yForAnchor()`.
+  /// Vertical skip clearance centered at [yForAnchor].
   @override
   final double anchorGap;
 
@@ -1139,8 +1161,8 @@ class MzTreeGuides with Diagnosticable {
          'railWidth must be finite and >= 0',
        );
 
-  /// Classic crisp orthogonal L/T tree connector lines, optionally with
-  /// rounded elbows via [cornerRadius].
+  /// Creates an [MzTreeGuides] with crisp orthogonal L/T connector lines,
+  /// optionally with rounded elbows via [cornerRadius].
   const MzTreeGuides.solid({
     this.indent,
     this.startIndent = 0.0,
@@ -1191,8 +1213,8 @@ class MzTreeGuides with Diagnosticable {
          'dimensions must be finite and non-negative',
        );
 
-  /// Dashed tree connector lines, optionally combining rounded elbows via
-  /// [cornerRadius].
+  /// Creates an [MzTreeGuides] with dashed connector lines, optionally
+  /// combining rounded elbows via [cornerRadius].
   const MzTreeGuides.dashed({
     this.indent,
     this.startIndent = 0.0,
@@ -1247,8 +1269,8 @@ class MzTreeGuides with Diagnosticable {
          'dimensions must be finite and valid (dashLength > 0)',
        );
 
-  /// Vertical rails with rounded elbows (`cornerRadius`), optionally rendered
-  /// as dashed strokes (`dashed: true`).
+  /// Creates an [MzTreeGuides] with vertical rails and rounded elbows
+  /// ([cornerRadius]), rendered as dashed strokes when [dashed] is `true`.
   const MzTreeGuides.rounded({
     this.indent,
     this.startIndent = 0.0,
@@ -1304,8 +1326,8 @@ class MzTreeGuides with Diagnosticable {
          'dimensions must be finite and valid (dashLength > 0)',
        );
 
-  /// Reddit-style continuous vertical depth rails with optional O(1) gutter
-  /// click/hover handlers for collapsing ancestor subtrees.
+  /// Creates an [MzTreeGuides] with Reddit-style continuous vertical depth
+  /// rails and optional O(1) gutter tap and hover handlers.
   const MzTreeGuides.rail({
     this.indent,
     this.startIndent = 0.0,
@@ -1352,8 +1374,8 @@ class MzTreeGuides with Diagnosticable {
          'dimensions must be finite and non-negative',
        );
 
-  /// Twitter/X-style avatar-aligned vertical conversation connectors spanning
-  /// variable card heights and spacing gaps.
+  /// Creates an [MzTreeGuides] with avatar-aligned vertical conversation
+  /// connectors spanning variable card heights and spacing gaps.
   const MzTreeGuides.thread({
     this.indent,
     this.startIndent = 0.0,
@@ -1400,7 +1422,8 @@ class MzTreeGuides with Diagnosticable {
          'dimensions must be finite and non-negative',
        );
 
-  /// Full `Canvas` escape hatch delegating per-row guide painting to [painter].
+  /// Creates an [MzTreeGuides] that delegates per-row guide painting on
+  /// [Canvas] to [painter].
   const MzTreeGuides.custom({
     required MzTreeGuidePainter this.painter,
     this.style = MzTreeGuideStyle.solid,
@@ -1459,95 +1482,122 @@ class MzTreeGuides with Diagnosticable {
          'dimensions must be finite and valid (dashLength > 0)',
        );
 
-  /// Preset style when [painter] is null (or fallback style for
-  /// [paintDefault]).
+  /// Preset style used when [painter] is `null`, or fallback style for
+  /// [paintDefault].
+  ///
+  /// Defaults to [MzTreeGuideStyle.solid].
   final MzTreeGuideStyle style;
 
-  /// Width of a single depth step (`null` defaults to `24.0` in `MzSliver` or
-  /// `MzTableTree.indent` in `mz_table`).
+  /// Width of a single depth step (`null` defaults to `24.0` in [MzSliver]).
   final double? indent;
 
   /// Leading inset before depth `0` begins.
+  ///
+  /// Defaults to `0.0`.
   final double startIndent;
 
-  /// Cross-axis anchor position within a depth step (`null` centers in
+  /// Cross-axis anchor position within a depth step (`null` centers at
   /// `effectiveIndent * 0.5`).
+  ///
+  /// Defaults to `null` (or `28.0` in [MzTreeGuides.thread]).
   final double? anchorX;
 
-  /// Main-axis anchor center inside an item (`null` uses vertical midpoint).
+  /// Main-axis anchor center inside an item (`null` uses the vertical
+  /// midpoint).
   final double? anchorY;
 
   /// Clearance left open around [anchorY] when drawing
   /// [MzTreeGuideStyle.thread] stems so lines do not cross avatars.
+  ///
+  /// Defaults to `0.0`.
   final double anchorGap;
 
-  /// Resting line color (used when neither [gradient] nor hover/active applies).
+  /// Resting line color used when neither [gradient] nor hover or active
+  /// overrides apply.
+  ///
+  /// Defaults to `Color(0x33000000)`.
   final Color color;
 
-  /// Optional resting [Gradient] applied via `Paint.shader`.
+  /// Optional resting [Gradient] applied via [Paint.shader].
   final Gradient? gradient;
 
-  /// Color applied to hovered guide rails/branches.
+  /// Color applied to hovered guide rails and branches.
   final Color? hoverColor;
 
-  /// Gradient applied to hovered guide rails/branches.
+  /// Gradient applied to hovered guide rails and branches.
   final Gradient? hoverGradient;
 
-  /// Color applied to active guide rails/branches.
+  /// Color applied to active guide rails and branches.
   final Color? activeColor;
 
-  /// Gradient applied to active guide rails/branches.
+  /// Gradient applied to active guide rails and branches.
   final Gradient? activeGradient;
 
-  /// Resting line thickness.
+  /// Resting line thickness in logical pixels.
+  ///
+  /// Defaults to `1.5` (or `2.0` for [MzTreeGuides.rail] and
+  /// [MzTreeGuides.thread]).
   final double strokeWidth;
 
-  /// Line thickness for hovered rails/branches (defaults to `strokeWidth`).
+  /// Line thickness for hovered rails and branches (defaults to
+  /// [strokeWidth]).
   final double? hoverStrokeWidth;
 
-  /// Line thickness for active rails/branches (defaults to `strokeWidth`).
+  /// Line thickness for active rails and branches (defaults to [strokeWidth]).
   final double? activeStrokeWidth;
 
   /// Dash stroke length when [style] is [MzTreeGuideStyle.dashed].
+  ///
+  /// Defaults to `4.0`.
   final double dashLength;
 
   /// Gap length between dashes when [style] is [MzTreeGuideStyle.dashed].
+  ///
+  /// Defaults to `3.0`.
   final double dashGap;
 
-  /// Elbow curve radius when [style] is [MzTreeGuideStyle.rounded].
+  /// Elbow curve radius in logical pixels.
+  ///
+  /// Defaults to `6.0` for [MzTreeGuideStyle.rounded] and `0.0` otherwise.
   final double cornerRadius;
 
   /// Horizontal elbow arm length (`null` meets `startIndent + depth * indent`).
   final double? connectorLength;
 
   /// Optional width override for [MzTreeGuideStyle.rail].
+  ///
+  /// Defaults to `null` (or `2.5` in [MzTreeGuides.rail]).
   final double? railWidth;
 
   /// Optional paint-only branch highlight and directional glow animation.
   final MzTreeGuideHighlight? highlight;
 
-  /// Whether guides paint above or behind child widgets.
+  /// Paint layer order of tree guides relative to child widgets.
+  ///
+  /// Defaults to [MzTreeGuidePaintOrder.aboveItems].
   final MzTreeGuidePaintOrder paintOrder;
 
-  /// Index of the currently active/focused item.
+  /// Index of the currently active or focused item, or `null`.
   final int? activeIndex;
 
-  /// Guide column level (`0 .. depth - 1`) that is currently active.
+  /// Guide column level (`0 .. depth - 1`) that is currently active, or
+  /// `null`.
   final int? activeLevel;
 
-  /// Called on tap inside a guide column `(index, level)`.
+  /// Callback called when a user taps a guide column `(index, level)`.
   final MzTreeGuideTapCallback? onGuideTap;
 
-  /// Called on hover change `(index, level)`.
+  /// Callback called when pointer hover changes across guide columns
+  /// `(index, level)`.
   final MzTreeGuideHoverCallback? onGuideHover;
 
-  /// Optional custom `Canvas` guide painter.
+  /// Optional custom [Canvas] guide painter.
   final MzTreeGuidePainter? painter;
 
-  /// Optional `Listenable` triggering paint-only repaints (`markNeedsPaint()`).
+  /// Optional [Listenable] that triggers paint-only repaints on notification.
   final Listenable? repaint;
 
-  /// Returns `indent ?? fallback`.
+  /// Returns [indent] when non-null, or [fallback] otherwise.
   double effectiveIndent([double fallback = 24.0]) => indent ?? fallback;
 
   /// Whether render-layer pointer hit-testing is needed.
@@ -1702,18 +1752,20 @@ class MzTreeGuides with Diagnosticable {
     }
   }
 
-  /// Static convenience wrapper forwarding to `details.guides.paintDefault`.
+  /// Paints the built-in guide preset by forwarding to
+  /// [MzTreeGuides.paintDefault] on `details.guides`.
   static void paintDefaultGuides(
     Canvas canvas,
     Rect gutterRect,
     MzTreeGuideDetails details,
   ) => details.guides.paintDefault(canvas, gutterRect, details);
 
-  /// Computes per-row highlighted level bitmasks in `[rangeStart .. rangeEnd]`
-  /// in bounded O(visible) time, writing bitmasks into `outBits`.
+  /// Computes per-row highlighted level bitmasks across the inclusive range
+  /// from [rangeStart] through [rangeEnd] in bounded O(visible) time, writing
+  /// bitmasks into [outBits].
   ///
   /// Uses a JS-safe 30-bit mask (`0..29`); levels `>= 30` are omitted from
-  /// `outBits`. Returns `(branchStart, branchEnd)` inclusive item indices
+  /// [outBits]. Returns `(branchStart, branchEnd)` inclusive item indices
   /// spanning the traced branch, or `null` if [targetIndex] has no metadata.
   static (int startIndex, int endIndex)? computeBranchBits({
     required int itemCount,
@@ -1993,8 +2045,8 @@ class MzTreeGuides with Diagnosticable {
     }
   }
 
-  /// High-speed zero-allocation row & gap painting entry point shared
-  /// across `RenderMzSliver` and `RenderMzTableRow`.
+  /// Paints a single row and its trailing gap using caller-owned scratch
+  /// buffers (`linePaint`, `glowPaint`, and `scratchPath`).
   void paintRowWithScratch({
     required Canvas canvas,
     required Rect gutterRect,
@@ -2696,12 +2748,10 @@ class MzTreeGuides with Diagnosticable {
     );
   }
 
-  /// Resolves stroke paints for [level] and returns glow mode & resolved
-  /// traveling colors:
-  /// `0` = no glow pass, `1` = shader/pulse in-line overlay on top of
-  /// [linePaint], `2` = progressive path-traveling effect (`comet`, `trace`,
-  /// `beam`) drawn along exact sub-segments, `-1` = opt-in outer/blurred halo
-  /// clipped beneath [linePaint].
+  // Resolves stroke paints for level and returns glow mode & resolved
+  // traveling colors: 0 = no glow pass, 1 = shader/pulse in-line overlay on
+  // top of linePaint, 2 = progressive path-traveling effect (comet, trace,
+  // beam), -1 = opt-in outer/blurred halo clipped beneath linePaint.
   ({
     int mode,
     Color activeColor,
@@ -3477,7 +3527,11 @@ class MzTreeGuides with Diagnosticable {
     return curPhase;
   }
 
-  /// Linearly interpolates between two [MzTreeGuides] configurations.
+  /// Linearly interpolates between [a] and [b] at fraction [t].
+  ///
+  /// When [a] or [b] is `null`, the non-null endpoint fades its colors,
+  /// gradients, stroke widths, rail width, and [highlight] in from or out to
+  /// transparent and zero.
   static MzTreeGuides? lerp(MzTreeGuides? a, MzTreeGuides? b, double t) {
     if (identical(a, b) || (a == null && b == null)) return a;
     if (t == 0.0) return a;

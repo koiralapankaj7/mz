@@ -13,7 +13,7 @@ void main() {
 @reflectiveTest
 class AddRemoveListenerCallTest extends AnalysisRuleTest {
   @override
-  String get analysisRule => RemoveListener.code.name;
+  String get analysisRule => RemoveListener.code.lowerCaseName;
 
   @override
   void setUp() {
@@ -43,7 +43,7 @@ class MyClass {
 @reflectiveTest
 class UseAutoDisposeListenerTest extends AnalysisRuleTest {
   @override
-  String get analysisRule => RemoveListener.code.name;
+  String get analysisRule => RemoveListener.code.lowerCaseName;
 
   @override
   void setUp() {

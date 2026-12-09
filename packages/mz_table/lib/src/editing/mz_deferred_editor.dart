@@ -4,48 +4,60 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 
-/// Builds the editor of an [MzDeferredEditor]. Pass [focusNode] to the
-/// editor's text field: it takes the focus as it mounts.
+/// Signature for callbacks that build the active editor of an
+/// [MzDeferredEditor].
+///
+/// The returned widget attaches [focusNode] so that it receives focus as soon
+/// as it mounts.
 typedef MzDeferredEditorBuilder = Widget Function(
   BuildContext context,
   FocusNode focusNode,
 );
 
-/// An editable cell that shows a lightweight display until it is focused or
-/// tapped, then mounts the editor in its place.
+/// An editable cell widget that renders a lightweight display until focused or
+/// tapped, then mounts a full editor in its place.
 ///
-/// A `TextField` mounts dozens of elements, a render editable, gesture
-/// recognizers and cursor state. Grids of editable cells mount hundreds of
-/// them, though only one can hold the caret. This widget mounts the editor for
-/// the active cell only.
+/// Heavy text input widgets mount many elements, gesture recognizers, and text
+/// editing state even when idle. In large grids where only one cell can hold
+/// the caret at a time, deferring editor mounting keeps idle cells lightweight.
 ///
-/// [focusNode] is the cell's node, on a [Focus] around the display or the
-/// editor, so tab traversal, `focusNode.requestFocus()` and taps of the
-/// primary button (moving at most [kTouchSlop]) all reach the cell; a
-/// secondary or middle click does not. Once [focusNode] gains focus the
-/// editor mounts with a node of its own, a child of [focusNode], which
-/// takes the focus as it attaches (as a [FocusNode.requestFocus] made
-/// before a node is in the tree does), so the editor sees a regular focus
-/// gain and opens its text input connection. [focusNode] keeps the focus
-/// ([FocusNode.hasFocus]) while the editor has it, and the display returns
-/// when the focus leaves the cell. While editing, [focusNode] is left out
-/// of traversal ([FocusNode.skipTraversal]): Tab moves from the editor to
-/// the next cell; focus given back to [focusNode] itself goes on to the
-/// editor.
+/// The [focusNode] is attached to a [Focus] wrapping either [display] or
+/// [editor]. Tab traversal, calling [FocusNode.requestFocus], or tapping with
+/// the primary pointer button (moving at most [kTouchSlop]) activates the cell;
+/// secondary and middle clicks do not. When [focusNode] gains focus, [editor]
+/// mounts with an internal child [FocusNode] that requests focus upon
+/// attachment, opening the text input connection cleanly. While editing,
+/// [focusNode] keeps [FocusNode.hasFocus] and sets [FocusNode.skipTraversal] to
+/// `true` so Tab advances to the next cell, while pressing Escape triggers
+/// [DismissIntent] to unfocus the cell and return to [display].
 ///
-/// The editor sits in a semantics node of its own (a container), which
-/// leaves with it.
+/// The active editor is wrapped in a dedicated [Semantics] container node that
+/// unmounts together with the editor.
 ///
-/// Keep the edited value outside this widget (for example in a
-/// `TextEditingController` owned by the caller) so both builders read it.
-/// The tap that activates the cell does not place the caret at the pointer;
-/// the editor applies its default selection when it gains focus.
+/// Edited state is best stored outside this widget (for example in a
+/// [TextEditingController] owned by the parent) so both [display] and [editor]
+/// read the same value. The activating tap does not position the caret at the
+/// tap point; the mounted editor applies its default focus selection.
+///
+/// ```dart
+/// MzDeferredEditor(
+///   display: (context) => Text(controller.text),
+///   editor: (context, focusNode) => EditableText(
+///     controller: controller,
+///     focusNode: focusNode,
+///     style: DefaultTextStyle.of(context).style,
+///     cursorColor: const Color(0xFF000000),
+///     backgroundCursorColor: const Color(0xFFFFFFFF),
+///   ),
+/// )
+/// ```
 ///
 /// See also:
 ///
-///  * [EditableText], the editor this widget defers.
+///  * [EditableText], a text editor commonly deferred with this widget.
 class MzDeferredEditor extends StatefulWidget {
-  /// Creates a cell that defers mounting [editor] until activated.
+  /// Creates an [MzDeferredEditor] that defers mounting [editor] until
+  /// activated.
   const MzDeferredEditor({
     required this.display,
     required this.editor,
@@ -56,27 +68,38 @@ class MzDeferredEditor extends StatefulWidget {
     this.onEditingChanged,
   });
 
-  /// Builds the content shown while the cell is not being edited.
+  /// Builder for the lightweight widget shown while the cell is not editing.
   final WidgetBuilder display;
 
-  /// Builds the editor; it must attach the given focus node.
+  /// Builder for the active editor widget mounted when the cell gains focus.
+  ///
+  /// The returned widget attaches the provided [FocusNode] so focus transfers
+  /// immediately on mount.
   final MzDeferredEditorBuilder editor;
 
-  /// The cell's focus node: it has the focus while the display or the editor
-  /// does (the editor's own node is its child). Created and owned
-  /// internally when null.
+  /// The focus node representing this cell.
+  ///
+  /// Retains [FocusNode.hasFocus] while either [display] or the child [editor]
+  /// is focused. When `null`, an internal [FocusNode] is created and disposed
+  /// automatically; when supplied externally, the caller owns its lifecycle.
   final FocusNode? focusNode;
 
-  /// Whether the cell can take focus and taps activate the editor.
+  /// Whether the cell can take focus and activate the editor on tap.
   ///
-  /// Turning it off while the editor is mounted takes focus away from the
-  /// editor, which then leaves.
+  /// Defaults to `true`. Changing this to `false` while the editor is mounted
+  /// unfocuses the cell and unmounts the editor.
   final bool enabled;
 
-  /// Cursor shown over the display. No mouse region is inserted when null.
+  /// The mouse cursor displayed over [display] while inactive.
+  ///
+  /// When `null`, no [MouseRegion] is inserted.
   final MouseCursor? mouseCursor;
 
-  /// Called with `true` when the editor mounts and `false` when it leaves.
+  /// Callback called with `true` when [editor] mounts and `false` when it
+  /// unmounts.
+  ///
+  /// If this widget is disposed while editing, the `false` notification is
+  /// scheduled as a post-frame callback.
   final ValueChanged<bool>? onEditingChanged;
 
   @override
@@ -104,8 +127,8 @@ class _MzDeferredEditorState extends State<MzDeferredEditor> {
   FocusNode? _ownedNode;
   FocusNode? _editorNode;
 
-  /// Whether the editor is mounted: the cell's focus as last heard, as
-  /// `Focus` keeps its last primary focus to tell `onFocusChange`.
+  // Whether the editor is mounted: the cell's focus as last heard, as Focus
+  // keeps its last primary focus to notify onFocusChange.
   bool _editing = false;
   int? _pointer;
   Offset _downAt = Offset.zero;
@@ -114,8 +137,8 @@ class _MzDeferredEditorState extends State<MzDeferredEditor> {
       widget.focusNode ??
       (_ownedNode ??= FocusNode(debugLabel: 'MzDeferredEditor'));
 
-  /// The editor's node, a child of [_node]; made at the first edit, so an
-  /// idle cell holds no node but its own.
+  // The editor's node, a child of _node; created lazily at the first edit so an
+  // idle cell allocates only its own node.
   FocusNode get _editor =>
       _editorNode ??= FocusNode(debugLabel: 'MzDeferredEditor.editor');
 

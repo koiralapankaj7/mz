@@ -51,7 +51,6 @@
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
 /// Creating and querying links:
 ///
 /// ```dart
@@ -73,13 +72,11 @@
 /// // Check if linked
 /// print(links.areLinked('alice', 'bob')); // true
 /// ```
-/// {@end-tool}
 ///
 /// ## Link Types
 ///
 /// Links are typed, enabling different relationship semantics:
 ///
-/// {@tool snippet}
 /// Using typed links for different relationships:
 ///
 /// ```dart
@@ -99,7 +96,6 @@
 /// final parents = links.getLinkedNodeIds('child', type: 'parent');
 /// final managers = links.getLinkedNodeIds('emp', type: 'reports_to');
 /// ```
-/// {@end-tool}
 ///
 /// {@endtemplate}
 library;
@@ -127,7 +123,7 @@ enum LinkDirection {
 
   /// Link goes from target to source only.
   ///
-  /// Rarely used directly; typically just reverse the source/target.
+  /// Rarely needed directly; reversing source and target is typically clearer.
   incoming,
 
   /// Link goes both ways.
@@ -155,7 +151,6 @@ enum LinkDirection {
 ///
 /// ## Example
 ///
-/// {@tool snippet}
 /// Creating different types of NodeLinks:
 ///
 /// ```dart
@@ -185,7 +180,6 @@ enum LinkDirection {
 ///   metadata: {'since': '2024-01-01', 'area': 'engineering'},
 /// );
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 @immutable
 class NodeLink {
@@ -224,19 +218,19 @@ class NodeLink {
   /// Can store additional context like dates, weights, labels, etc.
   final Map<String, dynamic>? metadata;
 
-  /// Whether this link involves the given node (as source or target).
+  /// Returns whether this link involves [nodeId] as either source or target.
   bool involves(String nodeId) => sourceId == nodeId || targetId == nodeId;
 
-  /// Gets the "other" node ID from the perspective of [fromNodeId].
+  /// Returns the opposite node ID from the perspective of [fromNodeId].
   ///
-  /// Returns null if [fromNodeId] is not part of this link.
+  /// Returns `null` if [fromNodeId] is not part of this link.
   String? otherNode(String fromNodeId) {
     if (sourceId == fromNodeId) return targetId;
     if (targetId == fromNodeId) return sourceId;
     return null;
   }
 
-  /// Whether this link can be traversed from [fromNodeId].
+  /// Returns whether this link can be traversed from [fromNodeId].
   ///
   /// Outgoing links are traversable from their source, incoming links from
   /// their target, bidirectional links from either end.
@@ -300,7 +294,6 @@ class NodeLink {
 ///
 /// ## Example: Org Chart with Matrix Reporting
 ///
-/// {@tool snippet}
 /// Matrix reporting with multiple managers:
 ///
 /// ```dart
@@ -325,11 +318,9 @@ class NodeLink {
 /// final dottedLine = links.getLinkedNodeIds('alice', type: 'dotted_line');
 /// final allManagers = links.getLinkedNodeIds('alice'); // Both
 /// ```
-/// {@end-tool}
 ///
 /// ## Example: Family Tree
 ///
-/// {@tool snippet}
 /// Family relationships with multi-parent support:
 ///
 /// ```dart
@@ -354,7 +345,6 @@ class NodeLink {
 /// final parents = links.getLinkedNodeIds('child', type: 'parent');
 /// print(parents); // ['john', 'jane']
 /// ```
-/// {@end-tool}
 /// {@endtemplate}
 class LinkManager with ChangeListenable {
   /// Creates an empty link manager.
@@ -364,16 +354,16 @@ class LinkManager with ChangeListenable {
   // Storage
   // ---------------------------------------------------------------------------
 
-  /// All links by ID.
+  // All links by ID.
   final Map<String, NodeLink> _links = {};
 
-  /// Index: sourceId → Set of link IDs.
+  // Index: sourceId → Set of link IDs.
   final Map<String, Set<String>> _outgoing = {};
 
-  /// Index: targetId → Set of link IDs.
+  // Index: targetId → Set of link IDs.
   final Map<String, Set<String>> _incoming = {};
 
-  /// Index: type → Set of link IDs.
+  // Index: type → Set of link IDs.
   final Map<String, Set<String>> _byType = {};
 
   // ---------------------------------------------------------------------------
@@ -408,7 +398,7 @@ class LinkManager with ChangeListenable {
   // CRUD Operations
   // ---------------------------------------------------------------------------
 
-  /// Gets a link by ID.
+  /// Returns the link with [linkId], or `null` if not found.
   NodeLink? operator [](String linkId) => _links[linkId];
 
   /// Adds a link.
@@ -464,7 +454,7 @@ class LinkManager with ChangeListenable {
 
   /// Removes a link by ID.
   ///
-  /// Returns the removed link, or null if not found.
+  /// Returns the removed link, or `null` if not found.
   NodeLink? remove(String linkId) {
     ensureActive();
     if (!_links.containsKey(linkId)) return null;
@@ -548,7 +538,7 @@ class LinkManager with ChangeListenable {
   // Queries
   // ---------------------------------------------------------------------------
 
-  /// Gets all outgoing links from a node.
+  /// Returns all outgoing links from [nodeId].
   ///
   /// For bidirectional links, this includes links where the node is either
   /// source or target.
@@ -563,7 +553,7 @@ class LinkManager with ChangeListenable {
         .toList();
   }
 
-  /// Gets all incoming links to a node.
+  /// Returns all incoming links to [nodeId].
   ///
   /// For bidirectional links, this includes links where the node is either
   /// source or target.
@@ -578,7 +568,7 @@ class LinkManager with ChangeListenable {
         .toList();
   }
 
-  /// Gets all links involving a node (both directions).
+  /// Returns all links involving [nodeId] in either direction.
   List<NodeLink> getAllLinks(String nodeId, {String? type}) {
     final outgoing = getOutgoingLinks(nodeId, type: type);
     final incoming = getIncomingLinks(nodeId, type: type);
@@ -591,17 +581,15 @@ class LinkManager with ChangeListenable {
     ];
   }
 
-  /// Gets IDs of nodes linked from this node.
+  /// Returns the IDs of nodes linked from [nodeId].
   ///
-  /// Returns the "other end" of each link from [nodeId].
+  /// Returns the opposite endpoint of each link involving [nodeId].
   ///
-  /// {@tool snippet}
   /// Querying linked node IDs:
   ///
   /// ```dart
   /// final managers = links.getLinkedNodeIds('employee', type: 'reports_to');
   /// ```
-  /// {@end-tool}
   List<String> getLinkedNodeIds(String nodeId, {String? type}) {
     final nodeLinks = getAllLinks(nodeId, type: type);
 
@@ -612,7 +600,7 @@ class LinkManager with ChangeListenable {
         .toList();
   }
 
-  /// Gets all links of a specific type.
+  /// Returns all links of [type].
   List<NodeLink> getLinksByType(String type) {
     final linkIds = _byType[type];
     if (linkIds == null) return const [];
@@ -620,7 +608,7 @@ class LinkManager with ChangeListenable {
     return linkIds.map((id) => _links[id]).whereType<NodeLink>().toList();
   }
 
-  /// Checks if two nodes are linked (directly).
+  /// Returns whether [nodeA] and [nodeB] are directly linked.
   bool areLinked(String nodeA, String nodeB, {String? type}) {
     final nodeLinks = getAllLinks(nodeA, type: type);
     return nodeLinks.any(
@@ -630,7 +618,7 @@ class LinkManager with ChangeListenable {
     );
   }
 
-  /// Gets the link between two nodes (if any).
+  /// Returns the link between [nodeA] and [nodeB], or `null` if none exists.
   NodeLink? getLinkBetween(String nodeA, String nodeB, {String? type}) {
     final nodeLinks = getAllLinks(nodeA, type: type);
     for (final link in nodeLinks) {
@@ -652,11 +640,10 @@ class LinkManager with ChangeListenable {
   // Graph Traversal
   // ---------------------------------------------------------------------------
 
-  /// Gets all nodes reachable from [startNodeId] via links.
+  /// Returns all nodes reachable from [startNodeId] via links.
   ///
   /// Uses BFS traversal. Respects link direction.
   ///
-  /// {@tool snippet}
   /// Finding all reachable nodes via graph traversal:
   ///
   /// ```dart
@@ -667,7 +654,6 @@ class LinkManager with ChangeListenable {
   ///   maxDepth: 5,
   /// );
   /// ```
-  /// {@end-tool}
   Set<String> getReachableNodes(
     String startNodeId, {
     String? type,
@@ -699,16 +685,14 @@ class LinkManager with ChangeListenable {
 
   /// Finds shortest path between two nodes via links.
   ///
-  /// Returns list of node IDs from start to end, or null if no path exists.
+  /// Returns list of node IDs from start to end, or `null` if no path exists.
   ///
-  /// {@tool snippet}
   /// Finding the shortest path between nodes:
   ///
   /// ```dart
   /// final path = links.findPath('alice', 'diana', type: 'reports_to');
   /// print(path); // ['alice', 'bob', 'diana']
   /// ```
-  /// {@end-tool}
   List<String>? findPath(
     String startNodeId,
     String endNodeId, {
@@ -783,12 +767,11 @@ class LinkManager with ChangeListenable {
   // Node-Aware Queries
   // ---------------------------------------------------------------------------
 
-  /// Gets all nodes linked to the given node.
+  /// Returns all nodes linked to [nodeId].
   ///
   /// Requires [root] to look up nodes by ID. Returns nodes that exist in the
   /// tree and have links to/from [nodeId].
   ///
-  /// {@tool snippet}
   /// Getting linked nodes:
   ///
   /// ```dart
@@ -798,7 +781,6 @@ class LinkManager with ChangeListenable {
   ///   type: 'reports_to',
   /// );
   /// ```
-  /// {@end-tool}
   List<Node<T>> getLinkedNodes<T>(
     String nodeId,
     Node<T> root, {
@@ -817,12 +799,11 @@ class LinkManager with ChangeListenable {
     return result;
   }
 
-  /// Gets all items linked to the given node.
+  /// Returns all items linked to [nodeId].
   ///
   /// Requires [root] to look up nodes by ID. Returns the first item from each
   /// linked node that exists in the tree.
   ///
-  /// {@tool snippet}
   /// Getting linked items:
   ///
   /// ```dart
@@ -832,7 +813,6 @@ class LinkManager with ChangeListenable {
   ///   type: 'depends_on',
   /// );
   /// ```
-  /// {@end-tool}
   List<T> getLinkedItems<T>(
     String nodeId,
     Node<T> root, {
@@ -855,6 +835,11 @@ class LinkManager with ChangeListenable {
   // Disposal
   // ---------------------------------------------------------------------------
 
+  /// Clears all stored [NodeLink]s and their adjacency and type indices, and
+  /// removes all listeners from this manager without permanently closing it.
+  ///
+  /// For terminal disposal that rejects subsequent writes and listener
+  /// registrations, call [close].
   @override
   void dispose() {
     _links.clear();

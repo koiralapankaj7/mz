@@ -1,16 +1,20 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
-/// Utility class for checking if a lint rule should be ignored.
+/// Parsed ignore comment directives for a Dart [CompilationUnit].
 ///
-/// Supports the standard Dart ignore comment formats:
-/// - `// ignore_for_file: rule1, rule2` - ignores rules for the entire file
-/// - `// ignore: rule1, rule2` - ignores rules for the next line
+/// Supports standard Dart ignore comment formats (both line comments `//` and
+/// block comments `/* ... */`):
+///
+/// * `// ignore_for_file: rule1, rule2` (or `/* ignore_for_file: ... */`) to
+///   ignore rules for the entire file.
+/// * `// ignore: rule1, rule2` (or `/* ignore: ... */`) to ignore rules on the
+///   same or immediately following line.
 class IgnoreInfo {
-  /// The set of rules ignored for the entire file.
+  // Rules ignored for the entire file.
   final Set<String> _ignoredForFile;
 
-  /// Map of line numbers to sets of ignored rules on that line.
+  // Map of 1-based line numbers to sets of ignored rules on that line.
   final Map<int, Set<String>> _ignoredOnLine;
 
   IgnoreInfo._({
@@ -19,7 +23,7 @@ class IgnoreInfo {
   }) : _ignoredForFile = ignoredForFile,
        _ignoredOnLine = ignoredOnLine;
 
-  /// Creates an [IgnoreInfo] from a [CompilationUnit].
+  /// Creates an [IgnoreInfo] by scanning all comments in [unit].
   factory IgnoreInfo.fromUnit(CompilationUnit unit) {
     final ignoredForFile = <String>{};
     final ignoredOnLine = <int, Set<String>>{};
@@ -54,7 +58,7 @@ class IgnoreInfo {
     );
   }
 
-  /// Process all comments attached to a token.
+  // Processes all comments attached to a token.
   static void _processCommentsForToken(
     Token? comment,
     CompilationUnit unit,
@@ -70,7 +74,7 @@ class IgnoreInfo {
     }
   }
 
-  /// Parses a single comment for ignore directives.
+  // Parses a single comment for ignore directives.
   static void _parseComment(
     String commentText,
     int commentLine,
@@ -102,7 +106,7 @@ class IgnoreInfo {
     }
   }
 
-  /// Parses comma-separated rule names from a string.
+  // Parses comma-separated rule names from a string.
   static void _parseRules(String rulesText, Set<String> rules) {
     final ruleNames = rulesText.split(',');
     for (final rule in ruleNames) {
@@ -113,16 +117,14 @@ class IgnoreInfo {
     }
   }
 
-  /// Returns true if the given [ruleName] should be ignored for the entire
-  /// file.
+  /// Returns whether [ruleName] is ignored for the entire file.
   bool isIgnoredForFile(String ruleName) {
     return _ignoredForFile.contains(ruleName);
   }
 
-  /// Returns true if the given [ruleName] should be ignored at the given
-  /// [line].
+  /// Returns whether [ruleName] is ignored at one-based [line].
   ///
-  /// This checks both file-level ignores and line-level ignores.
+  /// Checks both file-level and line-level ignore directives.
   bool isIgnoredAtLine(String ruleName, int line) {
     if (_ignoredForFile.contains(ruleName)) {
       return true;
@@ -134,10 +136,8 @@ class IgnoreInfo {
     return false;
   }
 
-  /// Returns true if the given [ruleName] should be ignored at the given
-  /// [node].
-  ///
-  /// Uses the node's offset to determine the line number.
+  /// Returns whether [ruleName] is ignored at the source line of [node] in
+  /// [unit].
   bool isIgnoredAtNode(String ruleName, AstNode node, CompilationUnit unit) {
     final line = unit.lineInfo.getLocation(node.offset).lineNumber;
     return isIgnoredAtLine(ruleName, line);

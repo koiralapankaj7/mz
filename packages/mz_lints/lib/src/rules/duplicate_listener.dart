@@ -1,3 +1,6 @@
+/// @docImport 'package:mz_lints/src/fixes/duplicate_listener_fix.dart';
+library;
+
 import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
@@ -8,13 +11,15 @@ import 'package:analyzer/error/error.dart';
 import 'package:mz_lints/src/rules/remove_listener.dart';
 import 'package:mz_lints/src/utils/ignore_info.dart';
 
-/// A lint rule that warns when the same listener is added multiple times
-/// without removing the previous one first.
+/// A lint rule that warns when the same listener callback is registered
+/// multiple times without an intervening removal.
 ///
-/// This rule uses a counter-based approach to simulate execution:
-/// - Each `addListener` increments the count for that (target, callback) pair
-/// - Each `removeListener` decrements the count
-/// - If count is already 1+ when adding, it's a duplicate (LINT)
+/// Tracks registration counts per `(target, callback)` pair while simulating
+/// lifecycle and helper method execution:
+///
+/// * Each `addListener` or `addStatusListener` call increments the count.
+/// * Each `removeListener` or `removeStatusListener` call decrements it.
+/// * Adding while the count is already `1` or greater triggers a warning.
 ///
 /// **BAD:**
 /// ```dart
@@ -64,8 +69,13 @@ import 'package:mz_lints/src/utils/ignore_info.dart';
 ///   }
 /// }
 /// ```
+///
+/// See also:
+///
+/// * [RemoveDuplicateListener], which removes redundant `addListener` calls.
+/// * [AddRemoveBeforeAdd], which inserts a removal before re-adding.
 class DuplicateListener extends AnalysisRule {
-  /// The diagnostic code for this rule.
+  /// The diagnostic code reported by this rule.
   static const LintCode code = LintCode(
     'duplicate_listener',
     "Listener '{0}' may be added multiple times without removal.",
@@ -75,7 +85,7 @@ class DuplicateListener extends AnalysisRule {
     severity: DiagnosticSeverity.WARNING,
   );
 
-  /// Creates a new instance of [DuplicateListener].
+  /// Creates a [DuplicateListener] analysis rule.
   DuplicateListener()
     : super(
         name: 'duplicate_listener',
@@ -100,7 +110,7 @@ class DuplicateListener extends AnalysisRule {
 class _Visitor extends SimpleAstVisitor<void> {
   final AnalysisRule rule;
 
-  /// Lifecycle methods in execution order for State classes.
+  // Lifecycle methods in execution order for State classes.
   static const _lifecycleOrder = [
     'initState',
     'didChangeDependencies',
@@ -117,7 +127,10 @@ class _Visitor extends SimpleAstVisitor<void> {
     final methodBodies = <String, MethodDeclaration>{};
     final collector = _CombinedCollector(operationsByMethod, methodCalls);
 
-    for (final member in node.members) {
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return;
+
+    for (final member in classBody.members) {
       if (member is MethodDeclaration) {
         final methodName = member.name.lexeme;
         methodBodies[methodName] = member;
@@ -151,7 +164,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     // Get ignore info only if we need to report (lazy evaluation)
     final unit = node.root as CompilationUnit;
     final ignoreInfo = IgnoreInfo.fromUnit(unit);
-    final ruleName = DuplicateListener.code.name;
+    final ruleName = DuplicateListener.code.lowerCaseName;
 
     // Check if this rule is ignored for the entire file
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;
@@ -269,7 +282,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
   }
 
-  /// Simulates execution of a method and tracks listener counts.
+  // Simulates execution of a method and tracks listener counts.
   void _simulateExecution(
     String methodName,
     Map<String, List<_ExecutionEvent>> eventsByMethod,
@@ -324,7 +337,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     visited.remove(methodName);
   }
 
-  /// Creates a normalized key for grouping listeners.
+  // Creates a normalized key for grouping listeners.
   String _normalizeKey(String? targetName, String callbackName) {
     var normalizedTarget = targetName ?? '';
 
@@ -336,7 +349,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     return '$normalizedTarget.$callbackName';
   }
 
-  /// Collects all methods reachable from the given method (transitively).
+  // Collects all methods reachable from the given method transitively.
   void _collectReachableMethods(
     String methodName,
     Map<String, List<_MethodCallInfo>> methodCalls,
@@ -352,7 +365,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 }
 
-/// Represents an add or remove listener operation.
+// Represents an add or remove listener operation.
 class _ListenerOperation {
   final String? targetName;
   final String callbackName;
@@ -371,7 +384,7 @@ class _ListenerOperation {
   });
 }
 
-/// An event during execution simulation.
+// An event during execution simulation.
 class _ExecutionEvent {
   final int offset;
   final _ListenerOperation? operation;
@@ -380,7 +393,7 @@ class _ExecutionEvent {
   _ExecutionEvent(this.offset, {this.operation, this.methodCall});
 }
 
-/// Information about a method call.
+// Information about a method call.
 class _MethodCallInfo {
   final String callee;
   final int offset;
@@ -388,7 +401,8 @@ class _MethodCallInfo {
   _MethodCallInfo(this.callee, this.offset);
 }
 
-/// Combined visitor to collect both listener operations and method calls in one pass.
+// Combined visitor to collect both listener operations and method calls in one
+// pass.
 class _CombinedCollector extends RecursiveAstVisitor<void> {
   final Map<String, List<_ListenerOperation>> operationsByMethod;
   final Map<String, List<_MethodCallInfo>> methodCalls;

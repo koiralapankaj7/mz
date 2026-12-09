@@ -33,8 +33,7 @@ typedef LogTurnScheduler = LogTurnCanceler Function(void Function() callback);
 ///
 /// ## Basic Usage
 ///
-/// {@tool snippet}
-/// Create a logger and log different severity levels:
+/// Creating a logger and logging different severity levels:
 ///
 /// ```dart
 /// final logger = MZLogger(
@@ -51,11 +50,9 @@ typedef LogTurnScheduler = LogTurnCanceler Function(void Function() callback);
 /// logger.error('Failed to connect');
 /// logger.fatal('Critical system failure');
 /// ```
-/// {@end-tool}
 ///
 /// ## Using Log Groups
 ///
-/// {@tool snippet}
 /// Group related log entries for better organization:
 ///
 /// ```dart
@@ -87,12 +84,10 @@ typedef LogTurnScheduler = LogTurnCanceler Function(void Function() callback);
 ///   return data;
 /// });
 /// ```
-/// {@end-tool}
 ///
 /// ## Level Filtering and Sampling
 ///
-/// {@tool snippet}
-/// Control log volume with filters and sampling:
+/// Controlling log volume with filters and sampling:
 ///
 /// ```dart
 /// // Only log warnings and above
@@ -110,46 +105,46 @@ typedef LogTurnScheduler = LogTurnCanceler Function(void Function() callback);
 ///   filter: (entry, group) => entry.name == 'ignored',
 /// );
 /// ```
-/// {@end-tool}
 ///
 /// See also:
 ///
-/// * [LogLevel], which defines severity levels
-/// * [LogEntry], which represents a single log message
-/// * [LogGroup], which groups related log entries
-/// * [LogOutput], which controls where logs are written
-/// * [MZLoggerX], for convenience methods (trace, debug, info, etc.)
+/// * [LogLevel], which defines severity levels.
+/// * [LogEntry], which represents a single log message.
+/// * [LogGroup], which groups related log entries.
+/// * [LogOutput], which controls where logs are written.
+/// * [MZLoggerX], which provides convenience logging methods.
 /// {@endtemplate}
 class MZLogger {
-  /// Creates a new logger instance.
+  /// Creates an [MZLogger] with the given output, filtering, sampling, and
+  /// group buffering configuration.
   ///
-  /// {@macro mz_core.MZLogger}
+  /// The [output] parameter specifies where logs are written and defaults to
+  /// [ConsoleOutput] when omitted.
   ///
-  /// The [output] parameter specifies where logs are written. Defaults to
-  /// [ConsoleOutput] if not provided.
+  /// The [minimumLevel] parameter controls which log levels are output
+  /// (defaults to [LogLevel.info]).
   ///
-  /// The [minimumLevel] parameter controls which log levels are output.
-  /// Messages below this level are filtered out. Defaults to [LogLevel.info].
-  ///
-  /// The [sampleRate] parameter controls probabilistic logging. A value of 1.0
-  /// (default) logs all messages, while 0.1 logs approximately 10% of messages.
-  /// Must be between 0.0 (exclusive) and 1.0 (inclusive).
+  /// The [sampleRate] parameter controls probabilistic logging (defaults to
+  /// `1.0`). Throws [ArgumentError] if not in `(0.0, 1.0]`.
   ///
   /// The [groupTimeout] parameter sets the maximum time a log group can remain
-  /// open before being auto-completed. This prevents memory leaks from
-  /// uncompleted groups. Defaults to 5 minutes.
+  /// open before auto-completing (defaults to 5 minutes). Throws
+  /// [ArgumentError] if negative.
   ///
-  /// The [observer] parameter allows monitoring all log entries before they're
-  /// written to the output.
+  /// The [maxActiveGroups], [maxBufferedEntries], and [maxEntriesPerGroup]
+  /// parameters bound group buffering when non-null. Throws [ArgumentError]
+  /// if any provided limit is less than or equal to zero.
+  ///
+  /// The [observer] parameter monitors accepted log entries before they are
+  /// written to [output].
   ///
   /// The [filter] parameter provides fine-grained control over which entries
-  /// are logged. Return `true` to filter out (skip) an entry.
+  /// are logged; returning `true` excludes an entry.
   ///
   /// The [onError] parameter handles errors that occur during logging
-  /// operations. If not provided, errors are printed using [print].
+  /// operations; when omitted, errors are printed using [print].
   ///
-  /// {@tool snippet}
-  /// Create a logger with custom configuration:
+  /// Creating a logger with custom configuration:
   ///
   /// ```dart
   /// final logger = MZLogger(
@@ -176,7 +171,6 @@ class MZLogger {
   ///   },
   /// );
   /// ```
-  /// {@end-tool}
   MZLogger({
     this.debugLabel,
     LogOutput? output,
@@ -215,6 +209,7 @@ class MZLogger {
   final LogOutput output;
 
   /// Observer that receives entries accepted by the filter.
+  ///
   /// An entry logged to a group that is not active is rejected before the
   /// filter and observer run, so the observer only sees deliverable entries.
   /// Disposal or replacement of the target group during filtering stops
@@ -240,11 +235,14 @@ class MZLogger {
   /// Error handler for logging errors.
   final LogErrorHandler? onError;
 
-  /// Optional simultaneous active-group capacity. New groups reject overflow.
-  /// Replacing an existing ID remains allowed and releases its old records.
+  /// Optional simultaneous active-group capacity.
+  ///
+  /// New groups reject overflow. Replacing an existing ID remains allowed and
+  /// releases its old records.
   final int? maxActiveGroups;
 
   /// Optional total grouped-record capacity across all active groups.
+  ///
   /// Direct entries and records owned by output destinations are excluded.
   final int? maxBufferedEntries;
 
@@ -284,7 +282,6 @@ class MZLogger {
   /// Returns `true` if the callback was executed, `false` if logging is
   /// disabled.
   ///
-  /// {@tool snippet}
   /// Guard expensive logging operations:
   ///
   /// ```dart
@@ -295,7 +292,6 @@ class MZLogger {
   ///   print('Logging executed');
   /// }
   /// ```
-  /// {@end-tool}
   /// {@endtemplate}
   bool guard(void Function() callback) {
     if (!isEnabled || _isDisposed) return false;
@@ -305,20 +301,19 @@ class MZLogger {
 
   /// Starts a log group with automatic timeout cleanup.
   ///
-  /// Groups allow you to organize related log entries together. Entries added
-  /// with [logEntry] using the group's ID will be batched and output together
-  /// when [completeGroup] is called.
+  /// Groups organize related log entries together. Entries logged via
+  /// [logEntry] with the group's ID are buffered and written together when
+  /// [completeGroup] is called.
   ///
-  /// **Important**: A timeout is automatically set using [groupTimeout]. If the
-  /// group is not manually completed before the timeout, it will be
-  /// auto-completed to prevent memory leaks.
+  /// A timeout is automatically set using [groupTimeout]. If the group is not
+  /// manually completed before the timeout, it will be auto-completed to
+  /// prevent memory leaks.
   ///
   /// Starting a group whose id is already active restarts it: the entries
   /// buffered for that id are dropped without being written, and the
   /// timeout starts again.
   ///
-  /// {@tool snippet}
-  /// Create and use a log group:
+  /// Creating and completing a log group:
   ///
   /// ```dart
   /// logger.startGroup(const LogGroup(
@@ -349,13 +344,12 @@ class MZLogger {
   ///
   /// logger.completeGroup('task-123');
   /// ```
-  /// {@end-tool}
   ///
   /// See also:
   ///
-  /// * [group], which provides a more convenient API for grouping
-  /// * [completeGroup], which outputs and closes a group
-  /// * [LogGroup], which represents a group of log entries
+  /// * [group], which provides a more convenient API for grouping.
+  /// * [completeGroup], which outputs and closes a group.
+  /// * [LogGroup], which represents a group of log entries.
   void startGroup(LogGroup group) {
     if (!isEnabled || _isDisposed) return;
     _beginGroup(group);
@@ -455,8 +449,7 @@ class MZLogger {
   /// provides a human-readable name. The [description] parameter adds optional
   /// context.
   ///
-  /// {@tool snippet}
-  /// Use group to automatically handle group lifecycle:
+  /// Managing a group lifecycle automatically with [group]:
   ///
   /// ```dart
   /// final user = await logger.group(
@@ -471,12 +464,11 @@ class MZLogger {
   ///   description: 'User data fetch operation',
   /// );
   /// ```
-  /// {@end-tool}
   ///
   /// See also:
   ///
-  /// * [startGroup], for manual group management
-  /// * [completeGroup], for manual group completion
+  /// * [startGroup], which starts a log group manually.
+  /// * [completeGroup], which completes a log group manually.
   Future<T> group<T>(
     String id,
     String title,
@@ -510,7 +502,6 @@ class MZLogger {
   /// Returns `false` if the entry was filtered out (by level, sampling, or
   /// custom filter), `true` if it was logged.
   ///
-  /// {@tool snippet}
   /// Log entries at different levels:
   ///
   /// ```dart
@@ -541,13 +532,12 @@ class MZLogger {
   ///
   /// logger.completeGroup('startup');
   /// ```
-  /// {@end-tool}
   ///
   /// See also:
   ///
-  /// * [LogEntry], which represents a log entry
-  /// * [LogLevel], for the available severity levels
-  /// * [MZLoggerX], for convenience methods (trace, debug, info, etc.)
+  /// * [LogEntry], which represents a log entry.
+  /// * [LogLevel], which defines the available severity levels.
+  /// * [MZLoggerX], which provides convenience logging methods.
   bool logEntry(LogEntry entry, {String? groupId}) {
     if (!isEnabled ||
         _isDisposed ||
@@ -621,11 +611,10 @@ class MZLogger {
   /// (throws [Exception] in that case), `true` if the group was completed
   /// successfully.
   ///
-  /// **Note**: If the group has no entries, nothing is written to the output.
+  /// If the group has no entries, nothing is written to the output.
   ///
   /// Throws an [Exception] if no group with the given [groupId] exists.
   ///
-  /// {@tool snippet}
   /// Complete a log group:
   ///
   /// ```dart
@@ -642,19 +631,18 @@ class MZLogger {
   /// // Output all entries at once
   /// logger.completeGroup('batch-123');
   /// ```
-  /// {@end-tool}
   ///
   /// See also:
   ///
-  /// * [startGroup], which creates a new group
-  /// * [group], which automatically completes the group
+  /// * [startGroup], which creates a new group.
+  /// * [group], which automatically completes the group.
   bool completeGroup(String groupId) {
     if (!isEnabled || _isDisposed) return false;
     _finishGroup(groupId);
     return true;
   }
 
-  /// Whether a group remains registered with this logger.
+  /// Returns whether a group remains registered with this logger.
   @protected
   bool hasActiveLogGroup(String groupId) => _activeGroups.containsKey(groupId);
 
@@ -694,18 +682,19 @@ class MZLogger {
     if (entries != null && entries.isNotEmpty) _safeWriteGroup(group, entries);
   }
 
-  /// Disposes resources and cancels all timers.
+  /// Disposes logger resources and cancels all pending group timers.
   ///
-  /// This method should be called when the logger is no longer needed. It:
+  /// Releases internal state when the logger is no longer needed:
   ///
-  /// * Cancels all pending group timeout timers
-  /// * Clears all active groups and their buffered entries
+  /// * Cancels all pending group timeout timers.
+  /// * Clears all active groups and their buffered entries.
   ///
-  /// **Important**: After calling [dispose], the logger should not be used.
-  /// Buffered group entries will be lost if not completed before disposal.
+  /// Caller-owned [output] is neither flushed nor disposed. After calling
+  /// [dispose], buffered group entries that were not completed are lost and
+  /// subsequent logging calls are ignored. Calling [dispose] more than once is
+  /// safe and has no effect.
   ///
-  /// {@tool snippet}
-  /// Dispose a logger when done:
+  /// Disposing a logger when done:
   ///
   /// ```dart
   /// class MyService {
@@ -718,7 +707,6 @@ class MZLogger {
   ///   }
   /// }
   /// ```
-  /// {@end-tool}
   void dispose() => disposeLoggingResources();
 
   /// Releases base resources when another mixin owns the dispose method.
@@ -753,6 +741,7 @@ class MZLogger {
   }
 
   /// Reports a logging failure through the configured handler or console.
+  ///
   /// Framework processing mixins use this port across Dart library boundaries.
   @protected
   void handleLoggingError(Object error, StackTrace? stackTrace) {
@@ -778,7 +767,8 @@ class MZLogger {
 // ==================== LOG OUTPUT =====================
 // +++++++++++++++++++++++++++++++++++++++++++++++++++++
 
-/// Console output implementation using an overridable writer
+/// A [LogOutput] that writes formatted log entries and groups to the console
+/// through an overridable [writeMessage] writer.
 class ConsoleOutput extends LogOutput {
   /// Creates a console output with optional formatter and sanitizer.
   ConsoleOutput({LogFormatter? formatter, super.sanitizer})
@@ -812,12 +802,17 @@ class ConsoleOutput extends LogOutput {
   Future<void> flush() async {}
 }
 
-/// Logger that processes FIFO commands in bounded event-loop batches.
+/// An [MZLogger] that processes FIFO commands in bounded event-loop batches.
 ///
-/// Await [close] to finish accepted commands and flush the caller-owned output.
-/// [dispose] immediately discards pending commands and group entries.
+/// Awaiting [close] drains accepted commands and flushes the caller-owned
+/// output. Calling [dispose] immediately discards pending commands and
+/// buffered group entries.
 class AsyncLogger extends MZLogger with AsyncLogProcessing {
-  /// Creates a logger. Admission is unbounded unless a limit is supplied.
+  /// Creates an [AsyncLogger].
+  ///
+  /// Admission is unbounded unless [maxPendingTasks] is supplied. [batchSize]
+  /// defaults to `64` and must be positive. Throws [ArgumentError] if
+  /// [batchSize] or [maxPendingTasks] (when non-null) is not positive.
   AsyncLogger({
     super.debugLabel,
     super.output,
@@ -837,11 +832,13 @@ class AsyncLogger extends MZLogger with AsyncLogProcessing {
     validateProcessingLimits();
   }
 
-  /// Optional pending command limit. Includes group start/completion commands.
+  /// Optional pending command limit.
+  ///
+  /// Includes group start and completion commands.
   @override
   final int? maxPendingTasks;
 
-  /// Optional cancellable turn scheduler; null uses the platform event loop.
+  /// Optional cancellable turn scheduler; `null` uses the platform event loop.
   ///
   /// Custom schedulers must defer callbacks and return an idempotent canceler.
   /// A timer scheduler allows deterministic fake-clock tests without replacing
@@ -850,6 +847,8 @@ class AsyncLogger extends MZLogger with AsyncLogProcessing {
   final LogTurnScheduler? turnScheduler;
 
   /// Maximum commands processed before yielding to another event-loop turn.
+  ///
+  /// Defaults to `64`.
   @override
   final int batchSize;
 }
@@ -866,8 +865,8 @@ mixin AsyncLogProcessing on MZLogger {
 
   /// Optional deferred turn scheduler, shared with compatibility facades.
   ///
-  /// Null keeps the platform scheduler. The callback must be deferred and its
-  /// returned cancellation function must be idempotent.
+  /// When `null`, keeps the platform scheduler. The callback must be deferred
+  /// and its returned cancellation function must be idempotent.
   LogTurnScheduler? get turnScheduler => null;
 
   /// Validates configured limits before accepting commands.
@@ -899,6 +898,7 @@ mixin AsyncLogProcessing on MZLogger {
   }
 
   /// Number of queued commands, excluding the current synchronous callback.
+  ///
   /// Deferred owned cleanup waits separately until a command slot is free.
   int get pendingCount => _queue.length;
 
@@ -943,6 +943,7 @@ mixin AsyncLogProcessing on MZLogger {
   }
 
   /// Runs an operation with FIFO group ownership.
+  ///
   /// Accepted cleanup waits for capacity and runs after logging is disabled.
   /// Close or disposal owns cleanup once shutdown begins.
   @override
@@ -1031,9 +1032,11 @@ mixin AsyncLogProcessing on MZLogger {
     }
   }
 
-  /// Drains accepted commands and flushes output. Output remains caller-owned.
-  /// Failed output flush can be retried by calling close again.
-  /// Output/observer callbacks must not await their own logger close.
+  /// Drains accepted commands and flushes output.
+  ///
+  /// Output remains caller-owned. A failed output flush can be retried by
+  /// calling [close] again. Output and observer callbacks must not await their
+  /// own logger close.
   Future<void> close() {
     if (_closeFuture case final active?) return active;
     _closing = true;
@@ -1067,6 +1070,12 @@ mixin AsyncLogProcessing on MZLogger {
     return completed.future;
   }
 
+  /// Stops accepting commands, cancels scheduled processing, clears queued
+  /// commands and pending completions, and disposes base logger resources.
+  ///
+  /// Completes any pending [close] drain waiter when no batch is actively
+  /// running. Caller-owned [output] is neither flushed nor disposed. Calling
+  /// [dispose] more than once is safe and has no effect.
   @override
   void dispose() {
     _closing = true;
@@ -1118,17 +1127,19 @@ class JsonOutput extends LogOutput {
 
   /// Whether to format JSON with indentation and newlines.
   ///
-  /// When false, each entry or group is emitted as one compact JSON string
-  /// without a trailing line terminator or ANSI coloring. Newlines inside
-  /// string values are JSON-escaped. The writer owns any record separator.
+  /// Defaults to `true`. When `false`, each entry or group is emitted as one
+  /// compact JSON string without a trailing line terminator or ANSI coloring.
+  /// Newlines inside string values are JSON-escaped. The writer owns any
+  /// record separator.
   final bool prettyPrint;
 
   /// Target line width for pretty-printed JSON, measured in UTF-16 code units.
   ///
-  /// Formatting wraps between JSON tokens and excludes ANSI escape sequences
-  /// from the width. Indentation is reduced where needed. A single token longer
-  /// than this width remains intact and may overflow: splitting a JSON string
-  /// or number would change its value or make the output invalid.
+  /// Defaults to `80`. Formatting wraps between JSON tokens and excludes ANSI
+  /// escape sequences from the width. Indentation is reduced where needed. A
+  /// single token longer than this width remains intact and may overflow:
+  /// splitting a JSON string or number would change its value or make the
+  /// output invalid.
   ///
   /// Must be positive when pretty printing. Ignored for compact output.
   final int frameLength;
@@ -1136,13 +1147,14 @@ class JsonOutput extends LogOutput {
   /// Optional custom writer function for output.
   final void Function(String)? writer;
 
-  /// Whether pretty-printed JSON includes ANSI syntax colours.
+  /// Whether pretty-printed JSON includes ANSI syntax colors.
   ///
-  /// Defaults to `true`. Set it to `false` when the destination does not
-  /// render ANSI escape sequences, such as a file, a browser console or a log
-  /// collector. To follow the terminal, pass
-  /// `colorize: LogFormatter.detectColorSupport()`, which honours `NO_COLOR`.
-  /// Compact output ([prettyPrint] false) is never coloured.
+  /// Defaults to `true`. Setting this to `false` disables ANSI escape
+  /// sequences for destinations that do not render them, such as files,
+  /// browser consoles, or log collectors. Passing
+  /// `colorize: LogFormatter.detectColorSupport()` follows terminal support
+  /// and honors `NO_COLOR`. Compact output (`prettyPrint: false`) is never
+  /// colorized.
   final bool colorize;
 
   /// Console port overridden by platform adapters.
@@ -1958,7 +1970,7 @@ class MultiOutput extends LogOutput {
 
   /// Destinations, snapshotted at the start of each operation.
   ///
-  /// Caller changes apply to subsequent operations. Duplicate slots are invoked
+  /// Caller changes apply to subsequent operations. Duplicate slots are called
   /// separately. This output does not dispose or close its destinations.
   final List<LogOutput> outputs;
 

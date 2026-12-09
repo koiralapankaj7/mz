@@ -1,3 +1,8 @@
+/// @docImport 'package:mz_table/src/navigation/mz_cell_cursor.dart';
+/// @docImport 'package:mz_table/src/navigation/mz_table_navigation.dart';
+/// @docImport 'package:mz_table/src/rendering/mz_table_node.dart';
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -39,16 +44,38 @@ import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
-/// A scrolling table: a header row, the [delegate]'s rows in [columns]
-/// and an optional footer, in a box of its own.
+/// A self-scrolling virtualized data table displaying a header, rows from
+/// [delegate] laid out in [columns], and an optional [footer].
 ///
-/// It is `CustomScrollView(slivers: [MzSliverTable(...)])`, as `ListView`
-/// is a `CustomScrollView` over a `SliverList` (widgets/scroll_view.dart),
-/// inside the theme's surface (`MzTableThemeData.surface`), so the box and
-/// the sliver forms run one code path. The scroll-view parameters are
-/// `ListView`'s; the table's are [MzSliverTable]'s.
+/// Internally wraps a single [MzSliverTable] inside a [CustomScrollView] and
+/// the active [MzTableThemeData.surface], so box and sliver tables share the
+/// exact same virtualization, layout, and interaction engine.
+///
+/// The table requires bounded horizontal constraints (and bounded vertical
+/// constraints unless [shrinkWrap] is `true`). Optional capabilities—sorting,
+/// filtering, selection, navigation, editing, clipboard, pinning, grouping,
+/// trees, row details, and drag-and-drop—are enabled by supplying their
+/// respective configuration objects; `null` leaves a feature disabled.
+///
+/// ```dart
+/// MzTable.builder(
+///   rowCount: 100,
+///   rowKey: (row) => row,
+///   columns: [
+///     MzColumn(id: 'id', title: 'ID', text: (row) => '#$row'),
+///     MzColumn(id: 'title', title: 'Title', text: (row) => 'Task $row'),
+///   ],
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzSliverTable], the sliver equivalent for embedding inside an existing
+///    [CustomScrollView].
+///  * [MzTable.builder], a convenience constructor for index-addressed rows.
+///  * [MzTableTheme], which controls visual tokens and default styling.
 class MzTable extends StatelessWidget {
-  /// A table of [delegate]'s rows in [columns].
+  /// Creates an [MzTable] backed by [delegate] and displaying [columns].
   const MzTable({
     required this.delegate,
     required this.columns,
@@ -106,8 +133,11 @@ class MzTable extends StatelessWidget {
     this.rowReordering,
   });
 
-  /// A table of [rowCount] data rows, read by index, as
-  /// `ListView.builder`; see [MzSliverTable.builder].
+  /// Creates an [MzTable] with [rowCount] index-addressed data rows backed by
+  /// an [MzTableBuilderDelegate].
+  ///
+  /// See [MzSliverTable.builder] for details on [rowKey], [indexOfRowKey],
+  /// [fitRows], [treeAt], and [dataVersion].
   MzTable.builder({
     required int rowCount,
     required this.columns,
@@ -177,175 +207,209 @@ class MzTable extends StatelessWidget {
          dataVersion: dataVersion,
        );
 
-  /// See [MzSliverTable.delegate].
+  /// {@macro mz_table.MzSliverTable.delegate}
   final MzTableDelegate delegate;
 
-  /// See [MzSliverTable.columns].
+  /// {@macro mz_table.MzSliverTable.columns}
   final List<MzColumnNode> columns;
 
-  /// The vertical scrolling: direction, controller and physics, as a
-  /// `TwoDimensionalScrollView`'s `verticalDetails`.
+  /// The vertical scroll configuration (direction, controller, and physics)
+  /// for the table's internal [CustomScrollView].
+  ///
+  /// Defaults to `const ScrollableDetails.vertical()`. Asserts in debug mode
+  /// that [ScrollableDetails.direction] is vertical.
   final ScrollableDetails verticalDetails;
 
-  /// See [MzSliverTable.horizontalDetails].
+  /// The horizontal scroll configuration (controller and physics) for the
+  /// unpinned scrolling body columns.
+  ///
+  /// When `null`, the table creates and owns an internal horizontal
+  /// [ScrollController]. Asserts in debug mode that a non-null
+  /// [ScrollableDetails.direction] is horizontal (`Axis.horizontal`); the
+  /// effective scroll direction follows the ambient [Directionality].
   final ScrollableDetails? horizontalDetails;
 
-  /// See [MzSliverTable.leadingAreaDetails].
+  /// {@macro mz_table.MzSliverTable.leadingAreaDetails}
   final ScrollableDetails? leadingAreaDetails;
 
-  /// See [MzSliverTable.trailingAreaDetails].
+  /// {@macro mz_table.MzSliverTable.trailingAreaDetails}
   final ScrollableDetails? trailingAreaDetails;
 
-  /// See [MzSliverTable.header].
+  /// {@macro mz_table.MzSliverTable.header}
   final MzTableHeader? header;
 
-  /// See [MzSliverTable.footer].
+  /// {@macro mz_table.MzSliverTable.footer}
   final MzTableFooter? footer;
 
-  /// See [MzSliverTable.itemExtent].
+  /// {@macro mz_table.MzSliverTable.itemExtent}
   final double? itemExtent;
 
-  /// See [MzSliverTable.itemExtentBuilder].
+  /// {@macro mz_table.MzSliverTable.itemExtentBuilder}
   final MzTableItemExtentBuilder? itemExtentBuilder;
 
-  /// See [MzSliverTable.estimatedItemExtent].
+  /// {@macro mz_table.MzSliverTable.estimatedItemExtent}
   final double? estimatedItemExtent;
 
-  /// See [MzSliverTable.estimatedGroupRowExtent].
+  /// {@macro mz_table.MzSliverTable.estimatedGroupRowExtent}
   final double? estimatedGroupRowExtent;
 
-  /// See [MzSliverTable.style].
+  /// {@macro mz_table.MzSliverTable.style}
   final MzTableStyle? style;
 
-  /// See [MzSliverTable.pinning].
+  /// {@macro mz_table.MzSliverTable.pinning}
   final MzTablePinning? pinning;
 
-  /// See [MzSliverTable.gestures].
+  /// {@macro mz_table.MzSliverTable.gestures}
   final MzTableGestures? gestures;
 
-  /// See [MzSliverTable.selection].
+  /// {@macro mz_table.MzSliverTable.selection}
   final MzTableSelection? selection;
 
-  /// See [MzSliverTable.sorting].
+  /// {@macro mz_table.MzSliverTable.sorting}
   final MzTableSorting? sorting;
 
-  /// See [MzSliverTable.filtering].
+  /// {@macro mz_table.MzSliverTable.filtering}
   final MzTableFiltering? filtering;
 
-  /// See [MzSliverTable.cellMarks].
+  /// {@macro mz_table.MzSliverTable.cellMarks}
   final MzCellMarks? cellMarks;
 
-  /// See [MzSliverTable.rowSwiping].
+  /// {@macro mz_table.MzSliverTable.rowSwiping}
   final MzRowSwiping? rowSwiping;
 
-  /// See [MzSliverTable.tooltips].
+  /// {@macro mz_table.MzSliverTable.tooltips}
   final MzCellTooltips? tooltips;
 
-  /// See [MzSliverTable.mergedCells].
+  /// {@macro mz_table.MzSliverTable.mergedCells}
   final MzMergedCells? mergedCells;
 
-  /// See [MzSliverTable.emptyBuilder].
+  /// {@macro mz_table.MzSliverTable.emptyBuilder}
   final WidgetBuilder? emptyBuilder;
 
-  /// See [MzSliverTable.emptyHasScrollBody].
+  /// {@macro mz_table.MzSliverTable.emptyHasScrollBody}
   final bool emptyHasScrollBody;
 
-  /// See [MzSliverTable.foregroundBuilder].
+  /// {@macro mz_table.MzSliverTable.foregroundBuilder}
   final WidgetBuilder? foregroundBuilder;
 
-  /// See [MzSliverTable.performance].
+  /// {@macro mz_table.MzSliverTable.performance}
   final MzTablePerformance performance;
 
-  /// See [MzSliverTable.mountOverFrames].
+  /// {@macro mz_table.MzSliverTable.mountOverFrames}
   final bool mountOverFrames;
 
-  /// See [ScrollView.primary].
+  /// Whether this table is the primary vertical scroll view associated with the
+  /// parent [PrimaryScrollController], matching [ScrollView.primary].
   final bool? primary;
 
-  /// See [ScrollView.shrinkWrap].
+  /// Whether the vertical scroll view shrink-wraps its content along the main
+  /// axis, matching [ScrollView.shrinkWrap].
+  ///
+  /// Defaults to `false`.
   final bool shrinkWrap;
 
-  /// See [ScrollView.scrollCacheExtent].
+  /// The vertical viewport cache extent in logical pixels, or `null` to use the
+  /// default viewport cache extent.
+  ///
+  /// When non-null, converted internally to [ScrollCacheExtent.pixels] and
+  /// passed to [ScrollView.scrollCacheExtent].
   final double? cacheExtent;
 
-  /// See [ScrollView.clipBehavior].
+  /// The clipping behavior applied to the internal [CustomScrollView], matching
+  /// [ScrollView.clipBehavior].
+  ///
+  /// Defaults to [Clip.hardEdge].
   final Clip clipBehavior;
 
-  /// See [ScrollView.dragStartBehavior].
+  /// The gesture recognition strategy determining when drag start behavior
+  /// begins for vertical scrolling, matching [ScrollView.dragStartBehavior].
+  ///
+  /// Defaults to [DragStartBehavior.start].
   final DragStartBehavior dragStartBehavior;
 
-  /// See [ScrollView.keyboardDismissBehavior].
+  /// How vertical scrolling dismisses the on-screen keyboard, matching
+  /// [ScrollView.keyboardDismissBehavior].
   final ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior;
 
-  /// See [ScrollView.restorationId].
+  /// Optional restoration identifier for saving and restoring vertical scroll
+  /// offset, matching [ScrollView.restorationId].
   final String? restorationId;
 
-  /// See [ScrollView.scrollBehavior].
+  /// Optional [ScrollBehavior] overriding how scroll physics, overscroll
+  /// indicators, and scrollbars behave for this table.
   final ScrollBehavior? scrollBehavior;
 
-  /// See [ScrollView.hitTestBehavior].
+  /// The hit-test behavior of the internal [CustomScrollView], matching
+  /// [ScrollView.hitTestBehavior].
+  ///
+  /// Defaults to [HitTestBehavior.opaque].
   final HitTestBehavior hitTestBehavior;
 
-  /// See [MzSliverTable.controller].
+  /// {@macro mz_table.MzSliverTable.controller}
   final MzTableController? controller;
 
-  /// See [MzSliverTable.focusNode].
+  /// {@macro mz_table.MzSliverTable.focusNode}
   final FocusNode? focusNode;
 
-  /// See [MzSliverTable.autofocus].
+  /// {@macro mz_table.MzSliverTable.autofocus}
   final bool autofocus;
 
-  /// See [MzSliverTable.navigation].
+  /// {@macro mz_table.MzSliverTable.navigation}
   final MzTableNavigation? navigation;
 
-  /// See [MzSliverTable.clipboard].
+  /// {@macro mz_table.MzSliverTable.clipboard}
   final MzTableClipboard? clipboard;
 
-  /// See [MzSliverTable.editing].
+  /// {@macro mz_table.MzSliverTable.editing}
   final MzTableEditing? editing;
 
-  /// See [MzSliverTable.grouping].
+  /// {@macro mz_table.MzSliverTable.grouping}
   final MzTableGrouping? grouping;
 
-  /// See [MzSliverTable.tree].
+  /// {@macro mz_table.MzSliverTable.tree}
   final MzTableTree? tree;
 
-  /// See [MzSliverTable.rowDetails].
+  /// {@macro mz_table.MzSliverTable.rowDetails}
   final MzRowDetails? rowDetails;
 
-  /// See [MzSliverTable.placeholder].
+  /// {@macro mz_table.MzSliverTable.placeholder}
   final MzTablePlaceholder? placeholder;
 
-  /// See [MzSliverTable.contextMenuBuilder].
+  /// {@macro mz_table.MzSliverTable.contextMenuBuilder}
   final MzTableContextMenuBuilder? contextMenuBuilder;
 
-  /// See [MzSliverTable.contextMenuAnimationStyle].
+  /// {@macro mz_table.MzSliverTable.contextMenuAnimationStyle}
   final AnimationStyle? contextMenuAnimationStyle;
 
-  /// See [MzSliverTable.columnMenu].
+  /// {@macro mz_table.MzSliverTable.columnMenu}
   final MzColumnMenu? columnMenu;
 
-  /// See [MzSliverTable.columnResizing].
+  /// {@macro mz_table.MzSliverTable.columnResizing}
   final MzColumnResizing? columnResizing;
 
-  /// See [MzSliverTable.columnReordering].
+  /// {@macro mz_table.MzSliverTable.columnReordering}
   final MzColumnReordering? columnReordering;
 
-  /// See [MzSliverTable.columnHiding].
+  /// {@macro mz_table.MzSliverTable.columnHiding}
   final MzColumnHiding? columnHiding;
 
-  /// See [MzSliverTable.rowReordering].
+  /// {@macro mz_table.MzSliverTable.rowReordering}
   final MzRowReordering? rowReordering;
 
-  /// The keys of a table on this platform, as `DefaultTextEditingShortcuts`
-  /// binds a text field's: the arrows (Shift extends the range, Ctrl/Cmd
-  /// goes to the data edge), Page Up / Down, Home / End, Tab, Enter,
-  /// Escape, Space, F2, the menu key and Shift+F10, Delete / Backspace and
-  /// the command keys. `MzTableNavigation.shortcuts` binds keys over them.
+  /// The default keyboard shortcut bindings for a table on
+  /// [defaultTargetPlatform].
+  ///
+  /// Includes arrow movement (with Shift range extension and Ctrl/Cmd
+  /// edge jumps), Page Up/Page Down, Home/End, Tab, Enter, Escape, Space, F2,
+  /// Shift+F10 / context menu key, Delete/Backspace, and clipboard/undo
+  /// command chords. Custom bindings in [MzTableNavigation.shortcuts] override
+  /// these defaults.
   static Map<ShortcutActivator, Intent> get defaultShortcuts =>
       mzTableShortcutsFor(defaultTargetPlatform);
 
-  /// [defaultShortcuts] on [platform]: Cmd on Apple platforms, else Ctrl.
+  /// Returns the default keyboard shortcut bindings for [platform].
+  ///
+  /// Uses Cmd modifiers on Apple platforms and Ctrl elsewhere.
   static Map<ShortcutActivator, Intent> defaultShortcutsFor(
     TargetPlatform platform,
   ) => mzTableShortcutsFor(platform);
@@ -427,8 +491,7 @@ class MzTable extends StatelessWidget {
     );
   }
 
-  /// The table's rows: the sliver it hands every setting but the scroll
-  /// view's.
+  // Inner sliver forwarding all table-specific parameters.
   MzSliverTable get _sliver => MzSliverTable(
     delegate: delegate,
     columns: columns,
@@ -548,9 +611,7 @@ extension on MzTable {
     itemExtentBuilder: extents ? itemExtentBuilder : null,
   );
 
-  /// The height of the rows that pin at the table's top
-  /// ([mzPinnedTopExtent]), which the vertical bar's track stays under
-  /// (O14); 0 when the header scrolls away.
+  // Height of auto-height pinned header chrome tracked above the scrollbar.
   double _headerTop(
     MzTableThemeData scaled,
     TextScaler scaler,
@@ -581,10 +642,7 @@ extension on MzTable {
     );
   }
 
-  /// The height of the rows that pin at the table's bottom (trailing pinned
-  /// rows and [footer]), which the vertical bar clears when
-  /// `verticalClearsPinnedRows` is true and the overlay horizontal bar sits
-  /// above when `horizontalBeforeFooter` is true.
+  // Height of trailing pinned rows and footer cleared by scrollbars.
   double _pinnedBottom(MzTableThemeData scaled) {
     final count = delegate.rowCount;
     final lead = math.min(pinning?.leadingRowCount ?? 0, count);
@@ -657,7 +715,7 @@ class MzTableSurface extends StatelessWidget {
   }
 }
 
-/// No surface: paints nothing and takes no hits.
+// No-op decoration painting nothing and declining hit tests.
 class _NoSurface extends Decoration {
   const _NoSurface();
 
@@ -676,11 +734,8 @@ class _NoPainter extends BoxPainter {
   void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {}
 }
 
-/// Says once what the table needs when it is given no width (or, but
-/// shrink-wrapped, no height) to fill, as `RenderViewport` says it of an
-/// unbounded viewport (rendering/viewport.dart), then takes the smallest
-/// size its constraints allow, so the parent lays out with no errors of
-/// its own from the viewports inside.
+// Reports a clear FlutterError when MzTable receives unbounded width or
+// unbounded height (without shrinkWrap), preventing cascading viewport errors.
 class _MzTableBounds extends SingleChildRenderObjectWidget {
   const _MzTableBounds({required this.shrinkWrap, required super.child});
 

@@ -1,3 +1,7 @@
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -22,15 +26,18 @@ import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart';
 
-/// The Material looks of a table's built-in UI, for the slots of
-/// [MzTableSlots]: the column menu as a Material menu panel, the tooltip
-/// bubble of the ambient [TooltipTheme], Material's date picker, the cell
-/// editors' boxes as [InputDecorator]s, Material's [Checkbox] and
-/// Material's [Scrollbar].
+/// Material Design slot builders for [MzTableSlots].
 ///
-/// The table itself is built with `package:flutter/widgets.dart` alone; a
-/// Material app installs these looks with `MzMaterialTableTheme`, for the
-/// whole app or around the table:
+/// Supplies Material implementations for the table's built-in UI surfaces:
+/// column menus ([PopupMenuTheme]), filter and column-chooser dialogs, the
+/// columns panel and side sheet, tooltip bubbles ([TooltipTheme]), cell editor
+/// boxes ([InputDecorator]), boolean checkboxes ([Checkbox]), choice pickers,
+/// date pickers ([material.showDatePicker]), group panel chips ([InputChip]),
+/// and scrollbars ([Scrollbar] and [ScrollbarTheme]).
+///
+/// Core table widgets depend only on `package:flutter/widgets.dart`. Material
+/// applications install these slots for an entire app or subtree using
+/// [MzMaterialTableTheme]:
 ///
 /// ```dart
 /// MaterialApp(
@@ -39,13 +46,21 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart';
 /// )
 /// ```
 ///
-/// Each one is also here to call from a slot of the app's own that
-/// replaces only some cases.
+/// Individual static methods can also be called directly from custom
+/// [MzTableSlots] builders that override only selected cases.
+///
+/// See also:
+///
+///  * [MzMaterialTableTheme], which installs these slots and bridges Material
+///    [ThemeData] into [MzTableTheme].
+///  * [MzTableSlots], the inherited widget that holds table UI builders.
 abstract final class MzMaterialTableSlots {
-  /// The column menu: a Material menu panel (from the ambient
-  /// [PopupMenuTheme]) with an entry per item and a divider between
-  /// sections; the first enabled entry takes the focus and the arrows move
-  /// it.
+  /// Builds the column menu as a Material popup menu panel styled from the
+  /// ambient [PopupMenuTheme].
+  ///
+  /// Renders each item in [details] separated by dividers between sections.
+  /// Focuses the first enabled entry automatically and supports Up/Down arrow
+  /// navigation.
   static Widget columnMenu(BuildContext context, MzColumnMenuDetails details) =>
       MzMaterialMenuPanel(
         sections: [
@@ -61,54 +76,67 @@ abstract final class MzMaterialTableSlots {
         ],
       );
 
-  /// The column menu's "Filter…" value checklist (`MzColumnMenu.checklist`)
-  /// on the nearest navigator: a Material dialog with a search box over
-  /// the values with their counts, "(Select all)" and "(Blanks)"; a
-  /// "contains" field when there are too many values to list.
+  /// Shows the column menu's value checklist ([MzColumnMenu.checklist]) in a
+  /// Material dialog on the nearest [Navigator].
+  ///
+  /// Displays a search field over distinct values with counts, "(Select all)",
+  /// and "(Blanks)", or falls back to a "contains" text field when there are
+  /// too many values to list.
   static Future<void> showFilterDialog(
     BuildContext context,
     MzColumnFilterDetails details,
   ) => mzShowMaterialFilterDialog(context, details);
 
-  /// The column menu's "Filter…" dialog without a checklist, on the
-  /// nearest navigator: the column's box (a dense text field, the set or
-  /// boolean box) in a Material dialog with Clear and Apply.
+  /// Shows a Material filter dialog for [field] on the nearest [Navigator]
+  /// when no value checklist is used.
+  ///
+  /// Presents the column's filter input box together with Clear and Apply
+  /// actions.
   static Future<void> showFilterBox(
     BuildContext context,
     MzColumnFilterField field,
   ) => mzShowMaterialFilterBox(context, field);
 
-  /// The typed filter boxes' look (text, number, date): a dense,
-  /// borderless input decoration with the hint, an error icon for text
-  /// the app cannot read and a date range picker for a date box.
+  /// Builds a Material-styled typed filter box (text, number, or date) from
+  /// [details].
+  ///
+  /// Renders a dense borderless [InputDecoration] with the localized hint, an
+  /// error indicator for unparseable text, and a date range picker trigger for
+  /// date columns.
   static Widget filterBox(BuildContext context, MzFilterBoxDetails details) =>
       mzMaterialFilterBox(context, details);
 
-  /// The column menu's column chooser (`MzColumnMenu.columnChooser`): a
-  /// Material dialog with a checkbox per column and Done.
+  /// Builds the column menu's column chooser ([MzColumnMenu.columnChooser]) as
+  /// a Material dialog listing a visibility checkbox per column and a Done
+  /// action.
   static Widget columnChooser(
     BuildContext context,
     MzColumnPanelDetails details,
   ) => mzMaterialColumnChooser(context, details);
 
-  /// The columns panel (`MzColumnPanel`): a Material reorderable list with
-  /// a visibility checkbox, a pin menu, a group-by toggle and a drag
-  /// handle per column.
+  /// Builds the columns management panel ([MzColumnPanel]) as a Material
+  /// reorderable list with visibility checkboxes, pin menus, group-by toggles,
+  /// and drag handles.
   static Widget columnPanel(
     BuildContext context,
     MzColumnPanelDetails details,
   ) => MzMaterialColumnPanel(details: details);
 
-  /// The side sheet of `showMzColumnPanel`: a Material sheet sliding in at
-  /// the end edge over a barrier, on the nearest navigator, closed by its
-  /// content, the barrier or Escape.
+  /// Shows the side sheet opened by [showMzColumnPanel] on the nearest
+  /// [Navigator].
+  ///
+  /// Slides in from the trailing edge over a modal barrier and dismisses on
+  /// barrier tap, Escape, or the content's close callback.
   static Future<void> showSideSheet(
     BuildContext context,
     MzSideSheetDetails details,
   ) => mzShowMaterialSideSheet(context, details);
 
-  /// A choice editor's list: a Material menu panel of the options, the
-  /// current one (else the first) focused, the arrows moving it.
+  /// Builds a choice cell editor's dropdown list as a Material popup menu
+  /// panel displaying [details].
+  ///
+  /// Focuses [MzChoicePickerDetails.current] (or the first option when `null`)
+  /// and supports arrow-key navigation.
   static Widget choicePicker(
     BuildContext context,
     MzChoicePickerDetails details,
@@ -122,13 +150,13 @@ abstract final class MzMaterialTableSlots {
     ],
   );
 
-  /// A group panel's chip (`MzGroupChip`): a Material [InputChip] with a
-  /// delete button.
+  /// Builds a group panel chip ([MzGroupChip]) as a Material [InputChip] with
+  /// a delete action.
   static Widget groupChip(BuildContext context, MzGroupChipDetails details) =>
       mzMaterialGroupChip(context, details);
 
-  /// The cell tooltip bubble: Material's tooltip look, from the ambient
-  /// [TooltipTheme].
+  /// Builds a cell tooltip bubble styled from the ambient [TooltipTheme] and
+  /// [Theme].
   static Widget tooltip(BuildContext context, String message) {
     final theme = Theme.of(context);
     final t = TooltipTheme.of(context);
@@ -171,30 +199,31 @@ abstract final class MzMaterialTableSlots {
     );
   }
 
-  /// The box of every cell editor: an [InputDecorator] whose
-  /// [InputDecoration] comes from the editor's `MzCellEditorStyle` (dense
-  /// and borderless without one), as a [TextField] decorates its field.
+  /// Builds a cell editor's framing box as an [InputDecorator] configured from
+  /// [MzCellEditorBoxDetails.style] (or dense and borderless when `null`).
   static Widget editorBox(
     BuildContext context,
     MzCellEditorBoxDetails details,
   ) => mzMaterialEditorBox(context, details);
 
-  /// The filter row's Material boxes (`MzTableFiltering.inputBuilder`): a
-  /// checklist menu of the column's values for a set column and an any /
-  /// yes / no dropdown for a boolean one; null for the other kinds, which
-  /// keep the table's own typed box.
+  /// Builds Material filter row inputs for set and boolean columns
+  /// ([MzTableFiltering.inputBuilder]).
+  ///
+  /// Returns a checklist menu for set columns, an any/yes/no dropdown for
+  /// boolean columns, and `null` for all other column kinds so the table's
+  /// built-in typed filter box is used.
   ///
   /// ```dart
-  /// filtering: MzTableFiltering(
-  ///   inputs: _inputs,
-  ///   onChanged: _filter,
+  /// MzTableFiltering(
+  ///   inputs: inputs,
+  ///   onChanged: onFilterChanged,
   ///   inputBuilder: MzMaterialTableSlots.filterInput,
-  /// ),
+  /// )
   /// ```
   static Widget? filterInput(BuildContext context, MzColumnFilterField field) =>
       mzMaterialFilterInput(field);
 
-  /// The yes / no editor's checkbox: a Material [Checkbox].
+  /// Builds a Material [Checkbox] for boolean cell editors displaying [value].
   static Widget checkbox(
     BuildContext context,
     // Matches MzCheckboxBuilder.
@@ -203,9 +232,10 @@ abstract final class MzMaterialTableSlots {
     ValueChanged<bool?>? onChanged,
   ) => mzMaterialCheckbox(context, value, onChanged);
 
-  /// [child] with the Material editor boxes ([editorBox]) where
-  /// [decorationBuilder] has the last word on each editor's
-  /// [InputDecoration], over the slots in scope:
+  /// Wraps [child] in an [MzTableSlots.merge] that installs Material editor
+  /// boxes ([editorBox]) customized by [decorationBuilder].
+  ///
+  /// Preserves all other slots already in scope.
   ///
   /// ```dart
   /// MzMaterialTableSlots.decoratedEditors(
@@ -225,9 +255,12 @@ abstract final class MzMaterialTableSlots {
     child: child,
   );
 
-  /// A table's scrollbar: Material's [Scrollbar] under the ambient
-  /// [ScrollbarTheme], with the table's style (`MzTableScrollbars.style`)
-  /// over it for the scrollbar alone (the content keeps the app's).
+  /// Builds a Material [Scrollbar] for [details] layered over the ambient
+  /// [ScrollbarTheme].
+  ///
+  /// Applies [MzScrollbarDetails.style] only to the table scrollbar while
+  /// restoring the ambient [ScrollbarTheme] and [MediaQuery] for
+  /// [MzScrollbarDetails.child].
   static Widget scrollbar(BuildContext context, MzScrollbarDetails details) {
     final app = ScrollbarTheme.of(context);
     final s = details.style;
@@ -308,8 +341,9 @@ abstract final class MzMaterialTableSlots {
     return bar;
   }
 
-  /// The date editor's picker: Material's date picker dialog, on the
-  /// nearest navigator.
+  /// Shows Material's date picker dialog ([material.showDatePicker]) on the
+  /// nearest [Navigator] (`useRootNavigator: false`) using the bounds in
+  /// [details].
   static Future<DateTime?> showDatePicker(
     BuildContext context,
     MzDatePickerDetails details,
@@ -322,8 +356,8 @@ abstract final class MzMaterialTableSlots {
   );
 }
 
-/// The web's default shortcuts map Up and Down arrows to scrolling; inside
-/// Material menus they move the focus between entries.
+/// Arrow-key focus traversal shortcuts installed inside Material menus so Up
+/// and Down arrows move focus between entries rather than scrolling the page.
 @internal
 const kMzMenuArrowShortcuts = <ShortcutActivator, Intent>{
   SingleActivator(LogicalKeyboardKey.arrowUp): DirectionalFocusIntent(
@@ -334,7 +368,7 @@ const kMzMenuArrowShortcuts = <ShortcutActivator, Intent>{
   ),
 };
 
-/// An entry of a Material menu panel ([MzMaterialMenuPanel]).
+/// A single menu item record rendered inside an [MzMaterialMenuPanel].
 @internal
 typedef MzMaterialMenuEntry = ({
   String label,
@@ -342,20 +376,16 @@ typedef MzMaterialMenuEntry = ({
   VoidCallback onChosen,
 });
 
-/// What a Material popup menu shows, without its route (the table's menu
-/// anchor places it): the ambient [PopupMenuTheme]'s panel (its Material 3,
-/// else 2, defaults) with an entry per item and a divider between
-/// sections; the first enabled entry takes the focus and the arrows move
-/// it.
+/// Material popup menu panel rendered inside a table's menu anchor without
+/// pushing a modal route.
 ///
-/// As [animation] runs (a popup menu's timing, from the table's menu
-/// anchor) the panel grows from its top-end corner, to full width in the
-/// first unit and to full height by the last entry's, and each entry fades
-/// in over a unit and a half from its own start, as Flutter's popup menu
-/// (material/popup_menu.dart) fades its entries in.
+/// Styled from the ambient [PopupMenuTheme] (Material 3 or Material 2
+/// defaults) with a [PopupMenuDivider] between non-empty [sections]. Animates
+/// width, height, and staggered per-entry opacity from the top-end corner
+/// using [animation].
 @internal
 class MzMaterialMenuPanel extends StatelessWidget {
-  /// The panel of [sections].
+  /// Creates an [MzMaterialMenuPanel] displaying [sections].
   const MzMaterialMenuPanel({
     required this.sections,
     this.animation = kAlwaysCompleteAnimation,
@@ -364,17 +394,17 @@ class MzMaterialMenuPanel extends StatelessWidget {
     super.key,
   });
 
-  /// The entries, in groups separated by dividers.
+  /// The groups of menu entries separated by [PopupMenuDivider] widgets.
   final List<List<MzMaterialMenuEntry>> sections;
 
-  /// The menu's open and close animation.
+  /// The open and close reveal animation for the panel.
   final Animation<double> animation;
 
-  /// The menu's semantics label (as `showMenu` names its menu).
+  /// The semantic label announced for the menu container.
   final String? label;
 
-  /// The entry that takes the focus as the panel opens, counted over all
-  /// [sections]; the first enabled one when null.
+  /// The zero-based flat entry index across [sections] that receives initial
+  /// focus when opening, or `null` to focus the first enabled entry.
   final int? focused;
 
   @override
@@ -470,8 +500,8 @@ class MzMaterialMenuPanel extends StatelessWidget {
   }
 }
 
-/// An entry of [MzMaterialMenuPanel]: a popup menu item's look (height
-/// 36, the popup theme's label style), chosen by a tap, Enter or Space.
+// A single entry row in MzMaterialMenuPanel (minimum height 36, styled from
+// PopupMenuTheme) activated by tap, Enter, or Space.
 class _MzMaterialMenuEntry extends StatelessWidget {
   const _MzMaterialMenuEntry({required this.item, required this.autofocus});
 
@@ -513,25 +543,25 @@ class _MzMaterialMenuEntry extends StatelessWidget {
   }
 }
 
-/// Builds the final [InputDecoration] of a Material cell editor from the
-/// one its style made (`MzMaterialTableSlots.decoratedEditors`): a suffix
-/// icon on date editors, a prefix on numbers, anything [InputDecoration]
-/// offers.
+/// Signature for a builder that customizes the [InputDecoration] produced for
+/// a Material cell editor of [kind].
+///
+/// Used by [MzMaterialTableSlots.decoratedEditors] to add properties such as
+/// prefix or suffix icons to [decoration].
 typedef MzCellEditorDecorationBuilder = InputDecoration Function(
   BuildContext context,
   MzCellEditorKind kind,
   InputDecoration decoration,
 );
 
-/// The dense, borderless decoration of an editor without a style.
+// Dense, borderless decoration used when an editor has no MzCellEditorStyle.
 const InputDecoration _dense = InputDecoration(
   isDense: true,
   border: InputBorder.none,
   contentPadding: EdgeInsets.symmetric(horizontal: 8),
 );
 
-/// [shape] as an [InputBorder]: itself when it is one, an
-/// [OutlineInputBorder] of a rounded rectangle's radius and side.
+// Converts a ShapeBorder to an equivalent InputBorder when possible.
 InputBorder? _input(ShapeBorder? shape, TextDirection direction) =>
     switch (shape) {
       null => null,
@@ -544,9 +574,9 @@ InputBorder? _input(ShapeBorder? shape, TextDirection direction) =>
       _ => null,
     };
 
-/// The [InputDecoration] of a [kind] editor in [style] (dense and
-/// borderless without one); [error] swaps in its error border; then
-/// [builder].
+/// Builds the [InputDecoration] for a Material cell editor of [kind] using
+/// [style], substituting the error border when [error] is `true` and passing
+/// the result through [builder] if non-null.
 @internal
 InputDecoration mzMaterialEditorDecoration(
   BuildContext context,
@@ -571,10 +601,8 @@ InputDecoration mzMaterialEditorDecoration(
   return builder?.call(context, kind, decoration) ?? decoration;
 }
 
-/// An editor's box: an [InputDecorator] decorated by its style, then
-/// [builder], as a `TextField` decorates its `EditableText`. Without a
-/// style a text or number editor is a dense, borderless field and the
-/// others show their value plain (a checkbox as it is).
+/// Builds the Material editor framing box for [details], optionally applying
+/// [builder] to the resolved [InputDecoration].
 @internal
 Widget mzMaterialEditorBox(
   BuildContext context,
@@ -614,8 +642,8 @@ Widget mzMaterialEditorBox(
   );
 }
 
-/// The yes / no editor's checkbox: a Material [Checkbox] (the editor takes
-/// the keys and the focus; the checkbox stays out of the traversal).
+/// Builds a non-focus-traversable Material [Checkbox] displaying [value] for
+/// boolean cell editors.
 @internal
 Widget mzMaterialCheckbox(
   BuildContext context,
@@ -631,8 +659,14 @@ Widget mzMaterialCheckbox(
 
 final _fromMaterial = Expando<MzTableTokens>('MzTableTokens');
 
-/// Colours from a Material [ColorScheme]; [success] and [warning] (which
-/// Material lacks) can be passed.
+/// Derives an [MzTableColors] palette from a Material [ColorScheme].
+///
+/// Maps [ColorScheme.surfaceContainerHighest] to
+/// [MzTableColors.surfaceVariant] and [ColorScheme.outlineVariant] to
+/// [MzTableColors.outline]. Because [ColorScheme] has no dedicated success or
+/// warning roles, [success] and [warning] can be supplied explicitly; when
+/// omitted they default to [MzTableColors.neutral] or
+/// [MzTableColors.neutralDark] according to [ColorScheme.brightness].
 MzTableColors mzTableColorsFromColorScheme(
   ColorScheme scheme, {
   Color? success,
@@ -657,8 +691,10 @@ MzTableColors mzTableColorsFromColorScheme(
   );
 }
 
-/// Typography from a Material [TextTheme] (`bodyMedium`, `labelLarge`,
-/// `bodySmall`).
+/// Derives an [MzTableTypography] from a Material [TextTheme], mapping
+/// [TextTheme.bodyMedium] to [MzTableTypography.body], [TextTheme.labelLarge]
+/// to [MzTableTypography.label], and [TextTheme.bodySmall] to
+/// [MzTableTypography.caption].
 MzTableTypography mzTableTypographyFromTextTheme(TextTheme theme) =>
     MzTableTypography(
       body: theme.bodyMedium,
@@ -666,8 +702,14 @@ MzTableTypography mzTableTypographyFromTextTheme(TextTheme theme) =>
       caption: theme.bodySmall,
     );
 
-/// Design tokens derived from a Material [theme]: its colour scheme, text
-/// theme and density. Cached per [ThemeData] instance.
+/// Derives an [MzTableTokens] from a Material [ThemeData], caching the result
+/// per [ThemeData] instance.
+///
+/// Maps [ThemeData.colorScheme] via [mzTableColorsFromColorScheme],
+/// [ThemeData.textTheme] via [mzTableTypographyFromTextTheme], and
+/// [VisualDensity.vertical] to [MzTableDensity.compact] (negative),
+/// [MzTableDensity.comfortable] (positive), or [MzTableDensity.standard]
+/// (zero).
 MzTableTokens mzTableTokensFromMaterial(ThemeData theme) =>
     _fromMaterial[theme] ??= MzTableTokens(
       colors: mzTableColorsFromColorScheme(theme.colorScheme),
@@ -679,10 +721,15 @@ MzTableTokens mzTableTokensFromMaterial(ThemeData theme) =>
       },
     );
 
-/// A table theme kept in a Material [ThemeData.extensions], so that it
-/// switches and animates with the app's light and dark themes.
+/// A [ThemeExtension] from `package:material_ui/material_ui.dart` that stores
+/// an [MzTableThemeData] inside [ThemeData.extensions].
 ///
-/// [MzMaterialTableTheme] gives it to the tables below it.
+/// This extension targets `package:material_ui/material_ui.dart`'s [ThemeData]
+/// (not `package:flutter/material.dart`). Storing table theme overrides in
+/// [ThemeData.extensions] allows them to switch and interpolate automatically
+/// alongside light and dark Material themes. [MzMaterialTableTheme] reads this
+/// extension and exposes its [data] to descendant tables through
+/// [MzTableTheme].
 ///
 /// ```dart
 /// MaterialApp(
@@ -695,12 +742,18 @@ MzTableTokens mzTableTokensFromMaterial(ThemeData theme) =>
 ///   home: const OrdersPage(),
 /// )
 /// ```
+///
+/// See also:
+///
+///  * [MzMaterialTableTheme], which reads this extension and applies it to
+///    descendant tables.
+///  * [MzTableThemeData], the wrapped table styling configuration.
 @immutable
 class MzTableThemeExtension extends ThemeExtension<MzTableThemeExtension> {
-  /// Keeps [data] in a Material theme.
+  /// Creates an [MzTableThemeExtension] holding [data].
   const MzTableThemeExtension(this.data);
 
-  /// The table theme.
+  /// The table theme overrides stored in the Material [ThemeData].
   final MzTableThemeData data;
 
   @override
@@ -719,25 +772,44 @@ class MzTableThemeExtension extends ThemeExtension<MzTableThemeExtension> {
   int get hashCode => data.hashCode;
 }
 
-/// Gives the tables in [child] Material's looks: the slots of
-/// [MzMaterialTableSlots] under the [MzTableSlots] already in scope (an
-/// app's own slot wins over a Material one), and the
-/// [MzTableThemeExtension] of the ambient [Theme] under the [MzTableTheme]
-/// already in scope.
+/// Bridges Material's [Theme] into [MzTableTheme] and [MzTableSlots] for
+/// descendant [MzTable] and [MzSliverTable] widgets.
 ///
-/// Like Material's [Theme] for Cupertino widgets: the table itself reads
-/// only [MzTableTheme] and [MzTableSlots], and this widget turns the
-/// Material theme into them.
+/// Installs [MzMaterialTableSlots] beneath any slots already provided by an
+/// enclosing [MzTableSlots] (preserving custom slot overrides, and passing
+/// [MzTableSlots.swipeActionsBuilder] through unchanged). Also merges the
+/// ambient [MzTableThemeExtension] beneath any enclosing [MzTableTheme],
+/// deriving [MzTableTokens] via [mzTableTokensFromMaterial] when neither theme
+/// supplies tokens.
+///
+/// ```dart
+/// MaterialApp(
+///   builder: MzMaterialTableTheme.builder,
+///   home: const OrdersPage(),
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzMaterialTableSlots], the Material slot implementations installed by
+///    this widget.
+///  * [MzTableThemeExtension], which carries table theme overrides inside
+///    [ThemeData.extensions].
+///  * [MzTableTheme], the core inherited theme populated by this widget.
 class MzMaterialTableTheme extends StatelessWidget {
-  /// Gives the tables in [child] Material's looks.
+  /// Creates an [MzMaterialTableTheme] that supplies Material table styling
+  /// and slots to [child].
   const MzMaterialTableTheme({required this.child, super.key});
 
-  /// An app-wide [MzMaterialTableTheme], for `MaterialApp.builder`: the
-  /// pages, dialogs and menus of the app all get it.
+  /// Wraps [child] in an [MzMaterialTableTheme], matching the signature of
+  /// [MaterialApp.builder] so every route, dialog, and menu inherits Material
+  /// table styling.
+  ///
+  /// Renders [SizedBox.shrink] if [child] is `null`.
   static Widget builder(BuildContext context, Widget? child) =>
       MzMaterialTableTheme(child: child ?? const SizedBox.shrink());
 
-  /// The subtree.
+  /// The widget subtree receiving Material table theme and slot defaults.
   final Widget child;
 
   @override
@@ -782,15 +854,18 @@ class MzMaterialTableTheme extends StatelessWidget {
   }
 }
 
-/// Converts a Material [InputDecoration] (resolved over
-/// `Theme.of(context).inputDecorationTheme`) into a Canvas-painted
-/// [MzCellStyle] for `MzTableCellThemeData.editableCellStyle`.
+/// Converts a Material [InputDecoration] (resolved against the ambient
+/// [ThemeData.inputDecorationTheme]) into a canvas-painted [MzCellStyle] for
+/// [MzTableCellThemeData.editableCellStyle].
 ///
-/// Maps [OutlineInputBorder] (with its border radius and side),
-/// [UnderlineInputBorder] (bottom border side and top fill radius),
-/// [InputBorder.none], `enabledBorder` / `focusedBorder` / `disabledBorder`,
-/// `filled` / `fillColor`, `hoverColor`, `contentPadding`, and
-/// [SystemMouseCursors.text] with zero per-cell widgets until editing starts.
+/// Maps [OutlineInputBorder], [UnderlineInputBorder], [InputBorder.none],
+/// [InputDecoration.enabledBorder], [InputDecoration.focusedBorder] (applied
+/// to both [WidgetState.focused] and [WidgetState.hovered]),
+/// [InputDecoration.disabledBorder], [InputDecoration.filled],
+/// [InputDecoration.fillColor], [InputDecoration.hoverColor],
+/// [InputDecoration.contentPadding], and [SystemMouseCursors.text] without
+/// mounting per-cell widgets until editing begins. When [decoration] is `null`,
+/// `const InputDecoration()` is resolved against the ambient input theme.
 MzCellStyle mzCellStyleFromInputDecoration(
   BuildContext context, {
   InputDecoration? decoration,

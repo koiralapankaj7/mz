@@ -1,3 +1,8 @@
+/// @docImport 'package:mz_table/src/columns/mz_column.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/cells/mz_cell_style.dart';
@@ -6,21 +11,32 @@ import 'package:mz_table/src/editing/mz_table_editing.dart'
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
-/// A range of a cell's text to mark (a find match), `start` included and
-/// `end` not, in UTF-16 code units, as a `TextRange`.
+/// A UTF-16 character range highlighted inside a cell's text, such as a find
+/// match.
+///
+/// The range is half-open: [start] is inclusive and [end] is exclusive,
+/// matching [TextRange].
+///
+/// See also:
+///
+///  * [MzCellMarks.textMarksAt], which supplies [MzTextMark] lists per cell.
+///  * [MzCellMarks.spanOf], which builds a styled [TextSpan] from marks.
 @immutable
 class MzTextMark {
-  /// The range from [start] to [end].
+  /// Creates an [MzTextMark] spanning `[start, end)`.
+  ///
+  /// Asserts that `0 <= start <= end`. [current] defaults to `false`.
   const MzTextMark(this.start, this.end, {this.current = false})
     : assert(start >= 0 && end >= start, 'a range from start to end');
 
-  /// The first marked code unit.
+  /// The inclusive starting UTF-16 code-unit offset in the cell's text.
   final int start;
 
-  /// The code unit after the last marked one.
+  /// The exclusive ending UTF-16 code-unit offset in the cell's text.
   final int end;
 
-  /// Whether this is the current match (`MzCellMarks.currentMatchStyle`).
+  /// Whether this range is the currently focused match, styled with
+  /// [MzCellMarks.currentMatchStyle] instead of [MzCellMarks.matchStyle].
   final bool current;
 
   @override
@@ -37,77 +53,111 @@ class MzTextMark {
   String toString() => 'MzTextMark($start, $end${current ? ', current' : ''})';
 }
 
-/// The extra look of a table's cells from data: conditional formats, find
-/// marks, flashes, dirty marks, icons and data bars
-/// (`MzSliverTable.cellMarks`).
+/// Data-driven visual decorations painted onto table cells without rebuilding
+/// row widgets.
 ///
-/// A [Listenable] the rows listen to, as a `CustomPainter` takes a
-/// `repaint` listenable (rendering/custom_paint.dart): when it notifies,
-/// the shown rows (only those of [changedRowKeys] when it names them) lay
-/// out and paint again, reading the marks of [markedColumns] by row key
-/// (`MzTableDelegate.rowKey`, so rows need keys) and column id. No row
-/// builds. A notification also starts the table's flash, which fades the
-/// theme's flash colour out of the cells [flashesAt] names over the
-/// theme's flash duration.
+/// Attached to [MzTable.cellMarks] or [MzSliverTable.cellMarks], an
+/// [MzCellMarks] implementation is a [Listenable] observed by visible rows for
+/// conditional formatting, find-match highlights, change flashes, dirty
+/// markers, asynchronous saving indicators, leading icons, and background data
+/// bars.
 ///
-/// The data layer (collection_view, or the app) implements it.
+/// When this listenable notifies, visible rows (restricted to [changedRowKeys]
+/// when non-null) re-read marks for columns in [markedColumns] keyed by
+/// [MzTableDelegate.rowKey] and column identifier, repainting without
+/// rebuilding widgets. Each notification also triggers a fade animation over
+/// [MzTableCellThemeData.flashDuration] for cells where [flashesAt] returns
+/// `true`.
+///
+/// ```dart
+/// class StatusMarks extends MzCellMarks with ChangeNotifier {
+///   @override
+///   Set<Object> get markedColumns => const {'progress'};
+///
+///   @override
+///   MzCellBar? barAt(Object rowKey, Object columnId) =>
+///       const MzCellBar(0.65, Color(0x332196F3));
+/// }
+/// ```
+///
+/// See also:
+///
+///  * [MzTextMark], which highlights character ranges inside cell text.
+///  * [MzCellIcon] and [MzCellBar], which add leading icons and background data
+///    bars.
+///  * [MzTable.cellMarks], where this listenable is attached.
 abstract class MzCellMarks implements Listenable {
-  /// Const constructor for subclasses.
+  /// Creates an [MzCellMarks] for const subclasses.
   const MzCellMarks();
 
-  /// The style of a find match in a cell's text, merged over the cell's.
+  /// The default [TextStyle] applied to non-current find matches.
   static const TextStyle defaultMatchStyle = TextStyle(
     backgroundColor: Color(0x66FFC107),
   );
 
-  /// The style of the current find match.
+  /// The default [TextStyle] applied to the currently focused find match.
   static const TextStyle defaultCurrentMatchStyle = TextStyle(
     backgroundColor: Color(0xFFFF9800),
   );
 
-  /// The columns that have any marks; the others are never asked.
+  /// The set of column identifiers that currently carry any cell marks.
+  ///
+  /// Columns absent from this set are skipped during row layout and paint.
   Set<Object> get markedColumns;
 
-  /// The extra look of the cell, merged over its column's
-  /// (`MzColumn.cellFormat`); null for none.
+  /// Returns an optional [MzCellStyle] override for the cell at [rowKey] and
+  /// [columnId], merged on top of [MzColumn.cellFormat], or `null` for none.
   MzCellStyle? formatAt(Object rowKey, Object columnId) => null;
 
-  /// Ranges of the cell's text to mark; null for none.
+  /// Returns the text ranges to highlight in the cell at [rowKey] and
+  /// [columnId], or `null` for none.
   List<MzTextMark>? textMarksAt(Object rowKey, Object columnId) => null;
 
-  /// Whether the cell flashes in the flash the last notification started.
+  /// Returns whether the cell at [rowKey] and [columnId] flashes on the most
+  /// recent notification.
   bool flashesAt(Object rowKey, Object columnId) => false;
 
-  /// Whether the cell holds a change not saved yet: it gets the theme's
-  /// dirty colour.
+  /// Returns whether the cell at [rowKey] and [columnId] has an unsaved dirty
+  /// edit and should display the theme's dirty indicator color.
   bool isDirtyAt(Object rowKey, Object columnId) => false;
 
-  /// Whether the cell's edit is currently saving: it paints the table's
-  /// non-blocking saving indicator (`MzCellSavingStyle` /
-  /// `MzTableCellThemeData`) without rebuilding row widgets.
+  /// Returns whether the cell at [rowKey] and [columnId] has an in-flight
+  /// asynchronous save and should paint the table's saving indicator
+  /// ([MzCellSavingStyle] or [MzTableCellThemeData.savingPainter]).
   bool isSavingAt(Object rowKey, Object columnId) => false;
 
-  /// An icon at the start of the cell, before its text (a highlight
-  /// rule's); null for none.
+  /// Returns an optional [MzCellIcon] painted before the text of the cell at
+  /// [rowKey] and [columnId], or `null` for none.
   MzCellIcon? iconAt(Object rowKey, Object columnId) => null;
 
-  /// A data bar under the cell's text; null for none.
+  /// Returns an optional background [MzCellBar] painted behind the text of the
+  /// cell at [rowKey] and [columnId], or `null` for none.
   MzCellBar? barAt(Object rowKey, Object columnId) => null;
 
-  /// The keys of the rows whose marks the last notification changed (a
-  /// find step: the row of the match it left and the one it reached),
-  /// read as the rows hear it: only those rows lay out again. Null (the
-  /// default): any row's may have.
+  /// The row keys affected by the most recent notification, or `null` if any
+  /// visible row may have changed.
+  ///
+  /// Returning a targeted iterable lets the table re-read only the affected
+  /// rows (for example, the previous and next rows when stepping between find
+  /// matches).
   Iterable<Object>? get changedRowKeys => null;
 
-  /// The style of [textMarksAt] ranges.
+  /// The [TextStyle] merged onto non-current [textMarksAt] ranges.
+  ///
+  /// Defaults to [defaultMatchStyle].
   TextStyle get matchStyle => defaultMatchStyle;
 
-  /// The style of the [MzTextMark.current] range.
+  /// The [TextStyle] merged onto [MzTextMark.current] ranges.
+  ///
+  /// Defaults to [defaultCurrentMatchStyle].
   TextStyle get currentMatchStyle => defaultCurrentMatchStyle;
 
-  /// [text] with [marks] in [matchStyle] and [currentMatchStyle], as
-  /// `TextEditingController.buildTextSpan` styles its composing range.
+  /// Builds a [TextSpan] applying [marks] to [text] using [matchStyle] and
+  /// [currentMatchStyle].
+  ///
+  /// Overlapping or out-of-order ranges in [marks] are sorted and clamped to
+  /// `[0, text.length]`, preferring [MzTextMark.current] ranges at equal start
+  /// offsets.
   TextSpan spanOf(String text, List<MzTextMark> marks) {
     final sorted = [...marks]
       ..sort(
@@ -132,17 +182,19 @@ abstract class MzCellMarks implements Listenable {
   }
 }
 
-/// An icon painted at the start of a cell, before its text (a highlight
-/// rule's arrow or flag), as an `Icon` paints its glyph.
+/// An icon painted at the leading edge of a cell before its text.
+///
+/// Returned by [MzCellMarks.iconAt] for conditional formatting indicators such
+/// as status flags or trend arrows.
 @immutable
 final class MzCellIcon {
-  /// [icon] in [color], else in the cell's text colour.
+  /// Creates an [MzCellIcon] rendering [icon] with an optional [color].
   const MzCellIcon(this.icon, {this.color});
 
-  /// The icon.
+  /// The icon glyph to paint.
   final IconData icon;
 
-  /// Its colour; null takes the cell's text colour.
+  /// The icon color, or `null` to inherit the cell's resolved text color.
   final Color? color;
 
   @override
@@ -153,17 +205,20 @@ final class MzCellIcon {
   int get hashCode => Object.hash(icon, color);
 }
 
-/// A bar painted under a cell's text over [fraction] of its width, from its
-/// start (a data bar: the cell's value against its column's).
+/// A horizontal background data bar painted behind a cell's text.
+///
+/// Returned by [MzCellMarks.barAt] to visualize a normalized numeric value
+/// across [fraction] of the cell's width from its start edge.
 @immutable
 final class MzCellBar {
-  /// A bar of [fraction] (0 to 1) of the cell's width in [color].
+  /// Creates an [MzCellBar] spanning [fraction] (`0.0` to `1.0`) of the cell
+  /// width in [color].
   const MzCellBar(this.fraction, this.color);
 
-  /// How much of the cell's width the bar covers, 0 to 1.
+  /// The fraction of the cell width covered by the bar, from `0.0` to `1.0`.
   final double fraction;
 
-  /// The bar's colour.
+  /// The fill color of the data bar.
   final Color color;
 
   @override
@@ -187,7 +242,8 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   /// shared saving ticker stops immediately once no visible cell is saving.
   ({int first, int last})? get savingScanRange;
 
-  /// Made with the first cell marks: a table without marks has none.
+  // Lazily created when cell marks are attached so tables without marks
+  // allocate no AnimationController.
   AnimationController? _flashController;
   AnimationController? _savingController;
   bool _disableAnimations = false;
@@ -234,7 +290,7 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
     return null;
   }
 
-  /// Callback rows invoke during layout when a cell reports `isSavingAt` while
+  /// Callback rows call during layout when a cell reports `isSavingAt` while
   /// the shared saving ticker is idle.
   VoidCallback? get onSavingCellSeen =>
       _savingDisabled || _disableAnimations ? null : _onSavingCellSeen;
@@ -368,9 +424,8 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
     super.dispose();
   }
 
-  /// The marks changed: the flash starts again for the cells they name,
-  /// unless the platform asks for reduced motion
-  /// (`MediaQueryData.disableAnimations`), where no flash shows.
+  // Restarts the flash animation for marked cells unless reduced motion is
+  // enabled via MediaQueryData.disableAnimations.
   void _marksChanged() {
     if (!_marksActive || widget.cellMarks == null) return;
     _savingFromMarks = _scanMarksSaving();

@@ -1,3 +1,7 @@
+/// @docImport 'package:flutter/rendering.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
+library;
+
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -21,9 +25,10 @@ import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
-/// The width a [MzColumnWidth.fit] column takes, measured from the rows
-/// a table samples ([MzColumnPlan.fit]); null keeps the column's initial
-/// width.
+/// Signature for a callback that measures the content width of an
+/// [MzColumnWidth.fit] column ([MzColumnPlan.fit]).
+///
+/// Returning `null` falls back to [MzFitColumnWidth.initial].
 typedef MzFitWidthOf = double? Function(MzColumn column);
 
 /// Pre-resolved window cell descriptor cached by [MzColumnPlan.windowSlotsOf].
@@ -35,36 +40,50 @@ typedef MzWindowSlot = ({
   bool minimized,
 });
 
-/// The width of a minimized column when `MzTablePinning.minimizedExtent`
-/// is null: room for the strip's expand marker, a 44 px touch target
-/// (Material's minimum interactive size, `kMinInteractiveDimension`).
+/// Default logical-pixel width (`44.0`) of a minimized column strip when
+/// [MzTablePinning.minimizedExtent] is `null`.
 @internal
 const double kMzMinimizedColumnExtent = 44;
 
-/// The columns a table shows: a pure value of the app's [columns], the
-/// table's pin settings ([pinning]) and the measurer of its fit columns
-/// ([fit]). [solve] gives the pixel widths at a viewport width, as
-/// `RenderTable` solves its `TableColumnWidth`s in each layout
-/// (rendering/table.dart), and asks [fit] as `IntrinsicColumnWidth` asks
-/// its cells' intrinsic widths during that layout.
+/// Immutable layout model derived from a table's [columns], [pinning]
+/// configuration, and optional [fit] measurer.
 ///
-/// Nothing here is state. A table makes a plan only when one of its inputs
-/// differs by value (the columns' nodes, the pin settings, the rows stamp
-/// and title looks its fit columns measure for, the text style), and
-/// hands it to its rows through an inherited widget, as `Directionality`
-/// reaches `RichText.updateRenderObject`. The rows solve it as they lay
-/// out; the plan keeps the last two solutions by width (and drag
-/// preview), so the rows of a frame share one, and they go with the plan.
+/// Calling [solve] resolves concrete pixel widths and pinned regions for a
+/// given viewport width, similar to how [RenderTable] resolves
+/// [TableColumnWidth] specifications on each layout pass. Each [MzColumnPlan]
+/// memoizes its two most recent `(viewportWidth, preview)` solutions so every
+/// row in a frame shares a single [MzColumnSolution].
+///
+/// ```dart
+/// final plan = MzColumnPlan(
+///   const [
+///     MzColumn(id: 'id', title: 'ID', width: MzColumnWidth.fixed(64)),
+///     MzColumn(id: 'name', title: 'Name', width: MzColumnWidth.flex()),
+///   ],
+/// );
+/// final solution = plan.solve(600);
+/// final nameWidth = solution.widthById['name']; // 536.0
+/// ```
+///
+/// See also:
+///
+///  * [MzColumnSolution], the solved geometry returned by [solve].
+///  * [MzColumnWidth], the column width specifications resolved by this plan.
+///  * [MzTablePinning], which configures pinned regions and pin budgets.
 class MzColumnPlan {
-  /// The plan of [columns] under [pinning], its fit columns measured by
-  /// [fit].
+  /// Creates an [MzColumnPlan] for [columns] with optional [pinning] and [fit]
+  /// measurement callback.
+  ///
+  /// In debug mode, throws a [FlutterError] if two leaf columns in [columns]
+  /// share the same [MzColumn.id].
   MzColumnPlan(
     List<MzColumnNode> columns, {
     MzTablePinning? pinning,
     MzFitWidthOf? fit,
   }) : this.previewed(columns, pinning: pinning, fit: fit);
 
-  /// The plan of [columns] a table makes, showing its drag [preview].
+  /// Creates an [MzColumnPlan] augmented with transient table screen state
+  /// such as drag [preview], [budgetOpened], [editedColumn], and [slide].
   @internal
   MzColumnPlan.previewed(
     List<MzColumnNode> columns, {
@@ -79,61 +98,48 @@ class MzColumnPlan {
     assert(_debugUniqueIds(allLeaves), 'throws itself, naming the id');
   }
 
-  /// The app's columns, hidden ones included, as a tree of
-  /// [MzColumn]s and [MzColumnGroup]s.
+  /// Unmodifiable column tree of [MzColumn] and [MzColumnGroup] nodes,
+  /// including hidden columns.
   final List<MzColumnNode> columns;
 
-  /// Every leaf of [columns], hidden ones included, in their order.
+  /// Unmodifiable list of all leaf [MzColumn] nodes in depth-first order,
+  /// including hidden columns.
   final List<MzColumn> allLeaves;
 
-  /// The table's pin settings: the budget, the scroll areas, the width of
-  /// a minimized column.
+  /// The table's pinning configuration (pin budget, scroll-area extents, and
+  /// minimized strip width), or `null` when pinning options are at defaults.
   final MzTablePinning? pinning;
 
-  /// Measures the [MzColumnWidth.fit] columns, asked as [solve] solves a
-  /// width; null keeps their initial widths.
+  /// Callback that returns measured pixel widths for [MzColumnWidth.fit]
+  /// columns during [solve], or `null` to keep [MzFitColumnWidth.initial].
   final MzFitWidthOf? fit;
 
-  /// The table's drag preview over the app's columns (a resize or a move
-  /// in progress): its widths, minimized columns, order and pins show
-  /// until the drag ends. The table State's notifier, the same object for
-  /// the table's life, so it keeps the plan's identity; the rows, the
-  /// header and the scrollbars listen to it and lay out again, as
-  /// `RenderEditable` listens to `showCursor`. Null in a plan made outside
-  /// a table.
+  /// Listenable drag preview exposing transient resize widths, minimized
+  /// overrides, reorder order, and cross-region pins while a drag is active.
   @internal
   final ValueListenable<MzColumnPreview?>? preview;
 
-  /// The columns the pin budget minimized that the user opened from their
-  /// strips, the latest last: the budget minimizes the others first
-  /// (`MzPinBudget.minimizeFirst`). The table's screen state.
+  /// Budget-minimized column ids opened from their strips, ordered oldest to
+  /// most recently opened.
   @internal
   final List<Object> budgetOpened;
 
-  /// The column an edit is open in, which the pin budget never minimizes
-  /// (`MzPinBudget.minimizeFirst`), so no editor is left in a strip; it
-  /// minimizes once the edit ends. The table's screen state, set only as
-  /// an edit opens or closes. Null in a plan made outside a table.
+  /// Identifier of the column currently hosting an open cell editor, protected
+  /// from [MzPinBudget.minimizeFirst], or `null` when none applies.
   @internal
   final Object? editedColumn;
 
-  /// The body's own minimum while a chained resize holds it below
-  /// `MzPinBudget.minBody` (`MzPinBudget.collapsibleBody`): the app's
-  /// `MzPinBudget.bodyFloor`, which each `MzColumnResizeEnd` reports;
-  /// null otherwise. A drag's [preview] shows its own.
+  /// The body width floor from [MzPinBudget.bodyFloor], or `null` when unset.
   @internal
   double? get bodyFloor => pinBudget?.bodyFloor;
 
-  /// How far the cells a move's new order put elsewhere have slid to
-  /// their places (0 to 1): the table State's animation for its life, as
-  /// `SliverReorderableList` eases its items to their new places; the
-  /// rows repaint as it ticks. Each cell starts where
-  /// [MzColumnPreview.slide] says. Null in a plan made outside a table.
+  /// Progress animation (`0.0` to `1.0`) easing displaced columns to their new
+  /// positions during a column reorder drag, or `null` outside a table.
   @internal
   final Animation<double>? slide;
 
-  /// The physical x offset column [id]'s cells show at now: their
-  /// [MzColumnPreview.slide] start, eased to 0 by [slide].
+  /// Returns the current physical x-offset for column [id] during a reorder
+  /// slide animation, eased from [MzColumnPreview.slide] toward `0.0`.
   @internal
   double slideOf(Object id) {
     final from = preview?.value?.slide[id];
@@ -141,8 +147,8 @@ class MzColumnPlan {
     return from == null || slide == null ? 0 : from * (1 - slide.value);
   }
 
-  /// This plan without its [preview]: the app's columns as they are, for
-  /// what a drag measures against (a move's drop place).
+  /// Equivalent plan without [preview], used to compute drag geometry against
+  /// the application's committed column order.
   @internal
   MzColumnPlan get withoutPreview => preview == null ? this : _withoutPreview;
 
@@ -166,32 +172,37 @@ class MzColumnPlan {
 
   // ---- Pin settings ---------------------------------------------------------
 
-  /// [MzTablePinning.budget].
+  /// The pin budget from [MzTablePinning.budget], or `null` if unconstrained.
   MzPinBudget? get pinBudget => pinning?.budget;
 
-  /// [MzTablePinning.leadingExtent].
+  /// The leading scroll-area cap from [MzTablePinning.leadingExtent], or
+  /// `null` if uncapped.
   MzPinExtent? get leadingScrollAreaExtent => pinning?.leadingExtent;
 
-  /// [MzTablePinning.trailingExtent].
+  /// The trailing scroll-area cap from [MzTablePinning.trailingExtent], or
+  /// `null` if uncapped.
   MzPinExtent? get trailingScrollAreaExtent => pinning?.trailingExtent;
 
-  /// [MzTablePinning.fit]; [MzScrollAreaFit.content] when null.
+  /// The scroll-area sizing mode from [MzTablePinning.fit], defaulting to
+  /// [MzScrollAreaFit.content].
   MzScrollAreaFit get scrollAreaFit => pinning?.fit ?? .content;
 
-  /// [MzTablePinning.leadingFit].
+  /// The leading scroll-area sizing mode override from
+  /// [MzTablePinning.leadingFit], or `null` to inherit [scrollAreaFit].
   MzScrollAreaFit? get leadingScrollAreaFit => pinning?.leadingFit;
 
-  /// [MzTablePinning.trailingFit].
+  /// The trailing scroll-area sizing mode override from
+  /// [MzTablePinning.trailingFit], or `null` to inherit [scrollAreaFit].
   MzScrollAreaFit? get trailingScrollAreaFit => pinning?.trailingFit;
 
-  /// The width of a minimized column ([MzTablePinning.minimizedExtent], 44
-  /// by default).
+  /// The logical-pixel width of a minimized column strip, from
+  /// [MzTablePinning.minimizedExtent] or `44.0` by default.
   double get minimizedExtent =>
       pinning?.minimizedExtent ?? kMzMinimizedColumnExtent;
 
-  /// The smallest body [budget] allows at [width]: a chained resize's
-  /// floor ([bodyFloor], or the [preview]'s) below it under
-  /// `MzPinBudget.collapsibleBody`.
+  /// Returns the effective minimum body width permitted by [budget] at
+  /// [width], lowered to the active floor when [MzPinBudget.collapsibleBody]
+  /// is enabled.
   @internal
   double? minBodyOf(MzPinBudget budget, double width) {
     final minBody = budget.minBody?.resolve(width);
@@ -204,8 +215,11 @@ class MzColumnPlan {
 
   // ---- Columns --------------------------------------------------------------
 
-  /// The shown leaf columns in display order: not hidden, nor left out by
-  /// a closed group; in a move's order while the [preview] has one.
+  /// Unmodifiable list of visible leaf columns in display order.
+  ///
+  /// Excludes columns marked [MzColumn.hidden] and columns hidden by collapsed
+  /// [MzColumnGroup]s. Reflects the transient drag order while a column
+  /// reorder preview is active.
   List<MzColumn> get leaves {
     final order = preview?.value?.order;
     if (order == null) return _leaves;
@@ -221,15 +235,15 @@ class MzColumnPlan {
     ]);
   }
 
-  /// Shown leaf columns keyed by id, lazily memoized.
+  /// Lazily memoized map of visible leaf columns keyed by [MzColumn.id].
   @internal
   Map<Object, MzColumn> get leavesById => _leavesById;
   late final Map<Object, MzColumn> _leavesById = {
     for (final c in _leaves) c.id: c,
   };
 
-  /// Shown leaf column indices keyed by id (in [leaves] order), lazily
-  /// memoized.
+  /// Lazily memoized map of visible leaf column indices in [leaves] order,
+  /// keyed by [MzColumn.id].
   @internal
   Map<Object, int> get leafIndexById {
     if (preview?.value?.order == null) return _leafIndexById;
@@ -252,45 +266,45 @@ class MzColumnPlan {
     ]);
   }();
 
-  /// The largest header height the shown columns declare
-  /// ([MzColumn.headerExtent]), before the text scale; 0 for none.
+  /// The largest declared [MzColumn.headerExtent] across [leaves] before text
+  /// scaling, or `0` when none is declared.
   late final double headerExtent = leaves.fold(
     0,
     (most, c) => math.max(most, c.headerExtent ?? 0),
   );
 
-  /// Whether a shown column merges its cells over rows
+  /// Whether any visible leaf column in [leaves] merges equal adjacent cells
   /// ([MzColumn.spansRows]).
   late final bool spansRows = leaves.any((c) => c.spansRows);
 
-  /// Whether a shown column renders row numbers ([MzColumn.rowNumberStart]).
+  /// Whether any visible leaf column displays row numbers
+  /// ([MzColumn.rowNumberStart]).
   @internal
   late final bool hasRowNumber = leaves.any((c) => c.rowNumberStart != null);
 
-  /// Whether a shown column supplies [MzColumn.semanticsText].
+  /// Whether any visible leaf column provides [MzColumn.semanticsText].
   @internal
   late final bool hasSemanticsText = leaves.any((c) => c.semanticsText != null);
 
-  /// Whether a header cell has a tooltip for a mouse that comes straight
-  /// onto it (the header's enter): a column's [MzColumn.headerTooltip], or
-  /// a minimized column's strip. A strip the [pinBudget] makes shows its
-  /// tooltip as the mouse moves on it, so a budget alone makes the header
-  /// no mouse region (the 1.x table's count).
+  /// Whether any visible leaf column declares [MzColumn.headerTooltip] or is
+  /// explicitly [MzColumn.minimized].
   @internal
   late final bool headerTips = _leaves.any(
     (c) => c.headerTooltip != null || c.minimized,
   );
 
-  /// Whether any leaf column is explicitly minimized by the app.
+  /// Whether any leaf column in [allLeaves] has [MzColumn.minimized] set to
+  /// `true`.
   @internal
   bool get hasMinimized => allLeaves.any((c) => c.minimized);
 
-  /// Whether any shown leaf column builds widget cells
-  /// (`MzColumn.cellBuilder`).
+  /// Whether any visible leaf column mounts widget cells via
+  /// [MzColumn.cellBuilder].
   @internal
   late final bool hasWidgetColumns = _leaves.any((c) => c.cellBuilder != null);
 
-  /// The first [MzColumnGroup] in [columns], or null when columns are flat.
+  /// The first top-level [MzColumnGroup] in [columns], or `null` when columns
+  /// are flat.
   @internal
   late final MzColumnGroup? firstGroup = _firstGroup();
   MzColumnGroup? _firstGroup() {
@@ -304,18 +318,22 @@ class MzColumnPlan {
   List<Object>? _orderOf;
   List<MzColumn> _ordered = const [];
 
-  /// The shown leaf columns in the app's order, whatever the [preview]
-  /// shows.
+  /// Unmodifiable list of visible leaf columns in the application's committed
+  /// order, ignoring any active drag preview.
   @internal
   List<MzColumn> get appLeaves => _leaves;
 
-  /// The column with [id], hidden ones included.
+  /// Returns the leaf [MzColumn] with [id] (including hidden columns), or
+  /// `null` if no column has that identifier.
   MzColumn? columnById(Object id) => _byId[id];
 
-  /// The column whose cell shows at [dx] (from the row's left) in a row
-  /// [width] wide, at the given sideways offsets; null between or past the
-  /// cells. A pure read of the plan, as `RenderTable` finds a cell from a
-  /// position: the column a pointer on a row is over (gestures, hover).
+  /// Returns the id of the visible column at physical horizontal offset [dx]
+  /// within a row of [width], or `null` when [dx] is outside `[0, width)` or
+  /// does not hit a column.
+  ///
+  /// Accounts for [textDirection] (defaulting to [TextDirection.ltr]), body
+  /// [scroll], [leadingScrollAreaScroll], [trailingScrollAreaScroll], and
+  /// sticky scrolled-past columns.
   Object? columnAtX(
     double dx,
     double width, {
@@ -336,25 +354,26 @@ class MzColumnPlan {
 
   late final Map<Object, MzColumn> _byId = {for (final c in allLeaves) c.id: c};
 
-  /// The pin of [column]: a move's across regions while the [preview]
-  /// shows one, else the column's.
+  /// Returns the active [MzColumnPin] for [column], reflecting any active
+  /// cross-region reorder preview override.
   MzColumnPin pinOf(MzColumn column) =>
       preview?.value?.pins[column.id] ?? column.pin;
 
-  /// Whether column [id] is minimized: by a resize in progress (the
-  /// [preview]), else by the app ([MzColumn.minimized]). Columns the pin
-  /// budget minimizes at a width are in
-  /// [MzColumnSolution.budgetMinimizedIds].
+  /// Returns whether column [id] is minimized by an active resize preview or by
+  /// [MzColumn.minimized].
+  ///
+  /// Columns minimized dynamically by a pin budget at a specific viewport width
+  /// are instead listed in [MzColumnSolution.budgetMinimizedIds].
   bool isMinimized(Object id) =>
       preview?.value?.minimized[id] ?? _byId[id]?.minimized ?? false;
 
-  /// The width a resize in progress gives column [id] (the [preview]);
-  /// null for the column's own.
+  /// Returns the transient width override for column [id] from an active resize
+  /// preview, or `null` when none applies.
   @internal
   double? previewWidthOf(Object id) => preview?.value?.widths[id];
 
-  /// Whether the collapsible group [id] is open ([MzColumnGroup.expanded]);
-  /// true for other groups.
+  /// Returns whether the collapsible [MzColumnGroup] with [id] is expanded, or
+  /// `true` for non-collapsible groups or unrecognized ids.
   bool isGroupExpanded(Object id) => _groupOpen[id] ?? true;
 
   late final Map<Object, bool> _groupOpen = () {
@@ -372,12 +391,9 @@ class MzColumnPlan {
     return open;
   }();
 
-  /// Ids of the columns their closed collapsible groups hide.
-  ///
-  /// When a collapsible group collapses, any nested collapsible child group
-  /// subtree collapses with it so child summary columns do not leak into the
-  /// collapsed parent. Non-collapsible visual sub-bands inside a collapsed
-  /// group still evaluate their leaves' `groupShow`.
+  // Returns ids of leaf columns hidden by closed collapsible groups. Nested
+  // collapsible subtrees collapse with a collapsed parent; non-collapsible
+  // sub-bands still evaluate their leaves' groupShow.
   Set<Object> _hiddenByGroups() {
     if (_groupOpen.isEmpty) return const {};
     final hidden = <Object>{};
@@ -424,7 +440,8 @@ class MzColumnPlan {
     return hidden;
   }
 
-  /// Parent group id of each leaf (null at the top level).
+  /// Map of each leaf column id to its immediate parent [MzColumnGroup.id], or
+  /// `null` for top-level columns.
   @internal
   late final Map<Object, Object?> parentGroups = () {
     final out = <Object, Object?>{};
@@ -443,8 +460,7 @@ class MzColumnPlan {
     return out;
   }();
 
-  /// The band levels the shown columns need in a header: the most column
-  /// groups one of [leaves] sits in.
+  /// Maximum [MzColumnGroup] nesting depth across visible [leaves].
   @internal
   late final int bandDepth = () {
     int walk(List<MzColumnNode> nodes, int level) {
@@ -462,8 +478,8 @@ class MzColumnPlan {
     return walk(columns, 0);
   }();
 
-  /// The width of a [MzColumnWidth.fit] column [column]: the one [fit]
-  /// measured, else its initial width, within its bounds.
+  /// Returns the clamped pixel width for a [MzColumnWidth.fit] [column] using
+  /// [fit] or [MzFitColumnWidth.initial].
   @internal
   static double fitWidthOf(
     MzColumn column,
@@ -476,16 +492,16 @@ class MzColumnPlan {
 
   // ---- Solving --------------------------------------------------------------
 
-  /// The last solution solved for this plan, or null before first layout.
+  /// The most recently computed [MzColumnSolution], or `null` before the first
+  /// [solve] call.
   @internal
   MzColumnSolution? get lastSolution => _solved?.solution;
 
   MzColumnSolution? _slotSol;
   final List<(List<Object>, List<MzWindowSlot>)> _slotCache = [];
 
-  /// Pre-resolved window cell descriptors for `(solution, ids)`, memoized
-  /// across the active window slices so every row in a frame avoids per-cell
-  /// map lookups.
+  /// Returns memoized [MzWindowSlot] descriptors for `(solution, ids)` so rows
+  /// in a frame avoid repeated per-cell lookups.
   @internal
   List<MzWindowSlot> windowSlotsOf(
     MzColumnSolution solution,
@@ -517,10 +533,11 @@ class MzColumnPlan {
     return built;
   }
 
-  /// The widths and regions of the columns at [viewportWidth], with the
-  /// [MzColumnWidth.fit] columns at the widths [fit] measures and the
-  /// [preview]'s drag shown: the same solution for the same width and
-  /// preview (the rows of a frame share one).
+  /// Resolves column widths and pinned regions at [viewportWidth].
+  ///
+  /// Measures [MzColumnWidth.fit] columns through [fit] and applies any active
+  /// drag preview. Caches the two most recent `(viewportWidth, preview)`
+  /// solutions so all rows in a frame share a single [MzColumnSolution].
   MzColumnSolution solve(double viewportWidth) =>
       _solvedAt(viewportWidth).solution;
 
@@ -560,8 +577,9 @@ class MzColumnPlan {
   List<MzColumn>? _displayLeaves;
   MzColumnPreview? _displayLeavesPreview;
 
-  /// [leaves] in display region order without a viewport width (leading,
-  /// leading scroll area, body/sticky, trailing scroll area, trailing).
+  /// Unmodifiable list of visible [leaves] grouped in display region order
+  /// (leading, leading scroll area, body and scrolled-past, trailing scroll
+  /// area, trailing) without solving against a viewport width.
   List<MzColumn> get displayLeaves {
     final current = preview?.value;
     if (_displayLeaves != null &&
@@ -585,10 +603,12 @@ class MzColumnPlan {
     ]);
   }
 
-  /// [leaves] in the order they show at [viewportWidth]: leading pins, the
-  /// body, trailing pins (a side's plain pins at the edge, its scroll area
-  /// next to the body). The same list for the same width, as [solve]'s
-  /// solution (rows ask for it as they paint).
+  /// Returns an unmodifiable list of visible [leaves] in solved display order
+  /// at [viewportWidth] (leading pins, body, trailing pins).
+  ///
+  /// Returns [leaves] directly when [viewportWidth] is non-finite. Cached
+  /// alongside [solve] so repeated calls for the same width share the same list
+  /// instance.
   List<MzColumn> displayLeavesAt(double viewportWidth) {
     if (!viewportWidth.isFinite) return leaves;
     return _solvedAt(viewportWidth).display;
@@ -601,15 +621,12 @@ class MzColumnPlan {
 
 // ---- The drag preview -----------------------------------------------------
 
-/// What a drag in progress shows over the app's columns (screen state,
-/// contract rule 2): the widths, minimized columns, order and pins of a
-/// resize or a move, until it ends. A value; the table State's
-/// `preview` notifier holds the current one ([MzColumnPlan.preview]),
-/// and the app's columns show again once it is null.
+/// Immutable snapshot of transient drag state overlaid on an [MzColumnPlan]
+/// while a column resize or reorder drag is in progress.
 @internal
 @immutable
 final class MzColumnPreview {
-  /// A preview; the defaults show the app's columns.
+  /// Creates an [MzColumnPreview] with optional transient layout overrides.
   const MzColumnPreview({
     this.widths = const {},
     this.minimized = const {},
@@ -621,41 +638,34 @@ final class MzColumnPreview {
     this.dropTarget,
   });
 
-  /// The widths of a resize in progress, by column id: they win over the
-  /// app's until it ends; a minimized column's is the width of its strip
-  /// a chained resize opens part way (`MzResizeBehavior.chain`).
+  /// Transient pixel widths by column id during an active resize drag.
   final Map<Object, double> widths;
 
-  /// The columns a resize in progress minimized (true) or opened (false),
-  /// by column id, over the app's [MzColumn.minimized].
+  /// Transient minimized overrides by column id during a chained resize drag.
   final Map<Object, bool> minimized;
 
-  /// The leaf ids in the order a move in progress shows; null for the
-  /// app's order.
+  /// Transient leaf column id order during a reorder drag, or `null` to keep
+  /// the application's order.
   final List<Object>? order;
 
-  /// The pins a move across regions gives, by column id.
+  /// Transient cross-region pin overrides by column id during a reorder drag.
   final Map<Object, MzColumnPin> pins;
 
-  /// The body floor a chained resize shows (`MzColumnPlan.bodyFloor`):
-  /// [double.infinity] for none (the budget's `minBody` holds); null keeps
-  /// the plan's.
+  /// Transient body floor during a chained resize drag, `double.infinity` to
+  /// clear it, or `null` to inherit [MzColumnPlan.bodyFloor].
   final double? bodyFloor;
 
-  /// Where the cells a move's new order put elsewhere start their slide
-  /// to their places: each one's physical x offset from its new place, by
-  /// column id ([MzColumnPlan.slide] eases them to 0).
+  /// Initial physical x-offsets by column id for reorder slide animations.
   final Map<Object, double> slide;
 
-  /// The column id currently being dragged to reorder, or null.
+  /// Identifier of the column currently being dragged to reorder, or `null`.
   final Object? draggedId;
 
-  /// The insertion seam of an active column drag (`columnId`, whether the
-  /// drop lands after it, and target [MzColumnPin]), or null when at its
-  /// original place.
+  /// Active insertion seam record for a column drag, or `null` when at the
+  /// column's original position.
   final ({Object columnId, bool after, MzColumnPin pin})? dropTarget;
 
-  /// This preview, its cells starting their slide at [slide].
+  /// Returns a copy of this preview with [slide] replaced.
   MzColumnPreview withSlide(Map<Object, double> slide) => MzColumnPreview(
     widths: widths,
     minimized: minimized,
@@ -667,10 +677,8 @@ final class MzColumnPreview {
     dropTarget: dropTarget,
   );
 
-  /// Whether this preview introduces no column layout change (empty
-  /// [widths], [minimized], [pins], and null [order] and [bodyFloor]), such
-  /// as a non-displacing column drag that only carries [draggedId] and
-  /// [dropTarget].
+  /// Whether this preview introduces no layout changes (empty [widths],
+  /// [minimized], [pins], and `null` [order] and [bodyFloor]).
   bool get hasNoLayoutChange =>
       widths.isEmpty &&
       minimized.isEmpty &&
@@ -678,8 +686,8 @@ final class MzColumnPreview {
       pins.isEmpty &&
       bodyFloor == null;
 
-  /// Whether [a] and [b] produce the same column layout, treating null and a
-  /// layout-empty preview ([hasNoLayoutChange]) as equivalent.
+  /// Returns whether [a] and [b] produce the same column layout, treating
+  /// `null` and a layout-empty preview as equivalent.
   static bool sameLayout(MzColumnPreview? a, MzColumnPreview? b) {
     if (identical(a, b)) return true;
     if (a == null) return b!.hasNoLayoutChange;
@@ -687,9 +695,8 @@ final class MzColumnPreview {
     return a.sameDragAs(b);
   }
 
-  /// Whether this preview shows the same drag as [other] (its slide
-  /// aside): the same widths, minimized columns, order and pins objects
-  /// and body floor, so a plan's solution of one is the other's.
+  /// Returns whether this preview matches [other]'s layout-affecting fields
+  /// (ignoring [slide]).
   bool sameDragAs(MzColumnPreview? other) => other == null
       ? hasNoLayoutChange
       : (identical(widths, other.widths) ||
@@ -709,24 +716,22 @@ final class MzColumnPreview {
 
 // ---- Width helpers ---------------------------------------------------------
 
-/// Widths closer than this count as equal.
+/// Minimum pixel delta (`0.01`) below which two widths are treated as equal.
 @internal
 const double mzWidthEpsilon = 0.01;
 
-/// Cells whose widths sum to within this of their viewport fill it.
+/// Floating-point tolerance (`1e-6`) for comparing summed widths against a
+/// viewport extent.
 @internal
 const double mzWidthTolerance = 1e-6;
 
-/// Resolves the flex cells of [widths] (the NaNs) into [space]; returns
-/// the space they take. [flexAt] gives cell `i`'s spec, and [skip] leaves
-/// cells out of the pixel snapping.
+/// Resolves [double.nan] flex slots in [widths] across [space] using CSS
+/// flexbox
+/// bound-freezing rules and returns the total allocated width.
 ///
-/// Every flex cell takes its share of [space] by flex units within its
-/// bounds, the CSS flexbox way: while shares break bounds, the side that
-/// breaks them most freezes at its bounds and the other cells share what
-/// is left, so the widths do not depend on the cells' order. The cells
-/// left free end on whole logical pixels from the start of the run, and
-/// the last one takes what is left, so together they fill [space] exactly.
+/// Calls [flexAt] for each flex slot's specification, excludes slots matching
+/// [skip] from pixel snapping, and snaps edges to whole logical pixels when
+/// [snap] is `true`.
 @internal
 double mzResolveFlex(
   Float64List widths,
@@ -814,8 +819,7 @@ double mzResolveFlex(
   return settled + shared;
 }
 
-/// A plan's solution of one width and preview, and the display order it
-/// gives.
+// Cached solution and display-ordered leaves for a single width and preview.
 class _MzSolved {
   _MzSolved(this.plan, this.width, this.preview, this.solution)
     : leaves = plan.leaves;
@@ -838,11 +842,9 @@ class _MzSolved {
   }();
 }
 
-/// The plan of a table's columns ([MzColumnPlan]), mixed into the table's
-/// State as `EditableTextState` mixes in its role parts: the plan of
-/// `MzSliverTable.columns` and `MzSliverTable.pinning` with the checkbox
-/// and handle columns, the previews and slides of the column sessions,
-/// and the fit columns' widths measured in the table's text (R12).
+/// State mixin on [MzSliverTable] that builds and caches the table's
+/// [MzColumnPlan] from its columns, pinning, selection checkbox, row drag
+/// handle, and measured fit widths.
 @internal
 mixin MzColumnPlanning
     on
@@ -852,56 +854,53 @@ mixin MzColumnPlanning
         MzColumnResizeSession,
         MzColumnMoveSession,
         MzRowReorderSession {
-  /// The rows stamp: bumped when the rows may have changed.
+  /// The current row-generation stamp incremented when row data may have
+  /// changed.
   int get generation;
 
-  /// The table's laid-out texts, which the fit columns measure through.
+  /// The table's shared text paragraph cache used for fit-column measurement.
   MzTextCache get textCache;
 
-  /// The rows' text style and its scale.
+  /// The resolved body row text style.
   TextStyle get textStyle;
+
+  /// The ambient text scaler for the table.
   TextScaler get textScaler;
 
-  /// The table's controller, whose cursor and draft an edit follows.
+  /// The table's controller tracking cursor and active edit draft state.
   MzTableController get controller;
 
-  /// The checkbox column's painter: the table's settings when a row
-  /// paints (a tear-off, equal for the State's life, so the plan keeps it).
+  /// Paints the selection checkbox column cell at [rect] for data [row].
   void paintCheckbox(Canvas canvas, Rect rect, int row);
 
   MzColumnPlan? _plan;
 
-  /// The value of the app's columns the plan was made of: every node,
-  /// groups and leaves in their order ([_nodesOf]), so a column added,
-  /// removed or moved in the app's list, in place too, makes a new plan.
+  // Flattened node snapshot of the application's column tree used for identity
+  // comparison across rebuilds.
   List<MzColumnNode> _planNodes = const [];
 
-  /// The nodes of the app's columns the plan was made of: a new list only
-  /// when they change (`MzTableScope.columns`).
+  /// The flattened list of column nodes from which the current [columnPlan] was
+  /// built.
   List<MzColumnNode> get planNodes => _planNodes;
   MzCheckboxColumn? _planCheckbox;
   bool _planHandle = false;
 
-  /// Each fit column's title look ([_fitLooks]) the plan was made with.
+  // Sort-order and sortability snapshot for fit columns in the current plan.
   List<(MzSortOrder?, bool)>? _planFit;
 
-  /// The fit columns' sample widths and the rows stamp they were measured
-  /// at: measured with each new plan and as the stamp moves (the
-  /// off-screen pass that re-reads heights, contract A6); the rows on
-  /// screen are measured on every build ([_fitWidths]). Stored as plain
-  /// widths so no delegate or measurer is ever retained across rebuilds.
+  // Cached sample widths for fit columns paired with the generation stamp at
+  // which they were measured.
   (int, Map<Object, double>)? _planSample;
 
-  /// The widths the plan's fit columns take: the widest of their sample
-  /// and of the rows on screen, measured on every build ([_fitWidths]).
+  // Final merged fit widths (max of sample and visible rows) for the current
+  // plan.
   Map<Object, double>? _planWidths;
 
   @override
   MzColumnPlan get columnPlan => _plan!;
 
-  /// The theme, text style, text scaler and direction the fit columns were
-  /// measured in: a new border only (lines the rows paint, never measure)
-  /// keeps the plan.
+  // Visual inputs affecting fit-width measurement (theme excluding border,
+  // textStyle, textScaler, and TextDirection).
   (MzTableThemeData, TextStyle, TextScaler, TextDirection)? _planLook;
 
   @override
@@ -913,7 +912,7 @@ mixin MzColumnPlanning
     super.dispose();
   }
 
-  /// Every node of [columns], each group before its children.
+  // Returns all column nodes in pre-order (each group before its children).
   static List<MzColumnNode> _nodesOf(List<MzColumnNode> columns) => [
     for (final node in columns) ...[
       node,
@@ -921,11 +920,7 @@ mixin MzColumnPlanning
     ],
   ];
 
-  /// The title look each fit column of [nodes] is measured with, as
-  /// values: its title's style follows its sort order and the indicator's
-  /// room whether it sorts (the 1.x table measured both), so a new sort
-  /// measures the fit columns again, and new sort settings (a new
-  /// `canSort` closure) with the same answers measure nothing.
+  // Extracts (sortOrder, sortable) tuples for visible fit columns.
   List<(MzSortOrder?, bool)> _fitLooks(List<MzColumnNode> nodes) {
     final sorting = widget.sorting;
     return [
@@ -935,11 +930,7 @@ mixin MzColumnPlanning
     ];
   }
 
-  /// The width each fit column of [nodes] takes now: the widest of its
-  /// sample ([sample]) and of its data rows on screen (and those the
-  /// delegate names), measured again on every build, as
-  /// `IntrinsicColumnWidth` measures on every layout (rule A9-6: whatever
-  /// the rows stamp says, a value that grew on screen is never cut).
+  // Computes current fit widths as the max of sampled and visible row widths.
   Map<Object, double> _fitWidths(
     List<MzColumnNode> nodes,
     Map<Object, double> sample,
@@ -965,18 +956,12 @@ mixin MzColumnPlanning
     return true;
   }
 
-  /// The cursor or the draft moved: the table builds again only when the
-  /// column an edit is open in changed (the marks carry the cursor and a
-  /// gone row's stand-in themselves, `MzCursorRangeMarks`).
+  /// Rebuilds [columnPlan] if the column hosting an active edit has changed.
   void editMoved() {
     if (_editedColumn != _plan?.editedColumn) setState(resolveColumnPlan);
   }
 
-  /// The column an edit is open in, which a minimizeFirst pin budget never
-  /// minimizes (as in the 1.x table): the active cursor's
-  /// column while the draft holds it (or its row just appeared, before
-  /// `MzTableKeys.didUpdateWidget` seeds the draft). Null without such a
-  /// budget, so an edit opening or closing makes no plan of its own then.
+  // Returns the edited column id protected from minimizeFirst budgets, or null.
   Object? get _editedColumn {
     if (widget.editing == null ||
         !(widget.pinning?.budget?.minimizeFirst ?? false)) {
@@ -991,15 +976,6 @@ mixin MzColumnPlanning
         : null;
   }
 
-  /// The plan of [MzSliverTable.columns] and [MzSliverTable.pinning], kept
-  /// while what it is made of is equal by value: the app's columns (each
-  /// node, [_nodesOf]), the pin settings (`==`), the checkbox column and
-  /// row handle, the table's screen state (the open edit's column, the
-  /// opened strips), and with fit columns their title looks and their
-  /// widths measured now ([_fitWidths]), the theme but its border and the
-  /// text style.
-  /// True when it made a new plan: the one answer to "the columns
-  /// changed" (an app that edits its list in place included).
   @override
   bool resolveColumnPlan() {
     final plan = _plan;
@@ -1082,16 +1058,16 @@ mixin MzColumnPlanning
     return true;
   }
 
-  /// The data rows that show, first and last (`MzTableViewClient`).
+  /// The inclusive `(first, last)` range of currently visible data row indices,
+  /// or `null` before rows are laid out.
   ({int first, int last})? get rowsInView;
 
-  /// The widest content of [column]'s rows in view: a fit by the user.
   @override
   double contentWidthOf(MzColumn column) =>
       _measurer(column, mzUserFitRows(widget.delegate, column.id, rowsInView));
 
-  /// The widest content of a column's given rows, measured in the table's
-  /// text: a fit column's width and a fit by the user.
+  // Builds a column measurer bound to the table's current delegate, text cache,
+  // theme, and merged-cell geometry.
   double Function(MzColumn column, Iterable<int> rows) get _measurer {
     final plan = _plan;
     final geometry = plan == null || widget.mergedCells?.columnSpan == null

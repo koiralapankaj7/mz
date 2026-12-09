@@ -31,9 +31,9 @@ enum MzTableScrollRegion {
   trailing,
 }
 
-/// The region of [s] under the table's x [dx] (physical; the
-/// rows'), for a table with the scroll areas [leading] and [trailing]: a
-/// pure read of the solved columns, made at event time.
+// The region of [s] under the table's x [dx] (physical; the
+// rows'), for a table with the scroll areas [leading] and [trailing]: a
+// pure read of the solved columns, made at event time.
 MzTableScrollRegion _scrollRegionAt(
   MzColumnSolution s,
   double dx, {
@@ -62,8 +62,8 @@ MzTableScrollRegion _scrollRegionAt(
 /// sideways drags to the widgets around it.
 @internal
 class MzHorizontalDrag extends HorizontalDragGestureRecognizer {
-  /// A drag that [allows] a pointer at the table's x (the rows', which
-  /// span the table).
+  /// Creates an [MzHorizontalDrag]: a drag that [allows] a pointer at the
+  /// table's x (the rows', which span the table).
   MzHorizontalDrag({required this.allows, super.debugOwner});
 
   /// Whether a pointer at the table's x may start a drag.
@@ -80,11 +80,13 @@ class MzHorizontalDrag extends HorizontalDragGestureRecognizer {
 
 /// The [ScrollContext] of a pinned scroll area's position: the table's
 /// ([table]) in all but the notification context, which is the area's own
-/// scrollbar ([bar]), so each bar hears only its area. Its drags and
-/// semantics are the table's own (the body position's).
+/// scrollbar ([bar]), so each bar hears only its area.
+///
+/// Its drags and semantics are the table's own (the body position's).
 @internal
 class MzScrollAreaContext implements ScrollContext {
-  /// The context of a scroll area of [table], heard by [bar].
+  /// Creates an [MzScrollAreaContext] representing the context of a scroll area
+  /// of [table], heard by [bar].
   MzScrollAreaContext(this.table, this.bar);
 
   /// The table's own context (its State).
@@ -185,10 +187,11 @@ void mzSidewaysPointerSignal(
 /// The table's own horizontal scrolling (D9), the [ScrollContext] of one
 /// [ScrollPosition] per region (the body and any pinned scroll areas), as
 /// `ScrollableState` keeps its position, with no horizontal `Scrollable`.
-/// An area's position takes the State through an [MzScrollAreaContext],
-/// so its scrollbar hears only its area. `RenderMzTableNode` applies
-/// the dimensions in its layout. Under an [MzTableHorizontalScroll] the
-/// body scrolls by the ancestor's position.
+///
+/// An area's position takes the State through an [MzScrollAreaContext], so its
+/// scrollbar hears only its area. `RenderMzTableNode` applies the dimensions in
+/// its layout. Under an [MzTableHorizontalScroll] the body scrolls by the
+/// ancestor's position.
 ///
 /// A State mixin, as `RestorationMixin`. Unlike `ScrollableState`, an old
 /// position is disposed at once, not in a microtask: the rows drop it as
@@ -213,18 +216,18 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
   late ScrollBehavior _configuration;
   ScrollPhysics? _physics;
 
-  /// The controllers made for the regions whose details give none.
+  // The controllers made for the regions whose details give none.
   final Map<MzTableScrollRegion, ScrollController> _fallbacks = {};
 
-  /// The position of each region the table has, with the controller it is
-  /// attached to, as `ScrollableState` detaches from its old widget's
-  /// controller.
+  // The position of each region the table has, with the controller it is
+  // attached to, as `ScrollableState` detaches from its old widget's
+  // controller.
   final Map<MzTableScrollRegion, (ScrollPosition, ScrollController)>
   _positions = {};
 
-  /// The position of the [MzTableHorizontalScroll] above the table, which
-  /// the body scrolls by in place of a position of its own (§2.13: the
-  /// `PrimaryScrollController` lookup shape); null when there is none.
+  // The position of the [MzTableHorizontalScroll] above the table, which
+  // the body scrolls by in place of a position of its own (§2.13: the
+  // `PrimaryScrollController` lookup shape); null when there is none.
   ScrollPosition? _ancestor;
 
   /// The body's position: the ancestor's, or the table's own.
@@ -238,11 +241,11 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
   /// The positions the semantics sliver applies the widths to.
   late MzTableHorizontalPositions horizontalPositions;
 
-  /// The position of [region], or null when the table has no such region.
+  // The position of [region], or null when the table has no such region.
   ScrollPosition? _positionOf(MzTableScrollRegion region) =>
       _positions[region]?.$1;
 
-  /// The details of [region] in [table].
+  // The details of [region] in [table].
   static ScrollableDetails? _detailsOf(
     MzSliverTable table,
     MzTableScrollRegion region,
@@ -252,8 +255,8 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
     .trailing => table.trailingAreaDetails,
   };
 
-  /// Whether [table] has the pinned scroll area [region] (the body is
-  /// the table's unless an ancestor scrolls it).
+  // Whether [table] has the pinned scroll area [region] (the body is
+  // the table's unless an ancestor scrolls it).
   static bool _hasArea(MzSliverTable table, MzTableScrollRegion region) =>
       switch (region) {
         .body => true,
@@ -261,7 +264,7 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
         .trailing => table.pinning?.trailingExtent != null,
       };
 
-  /// The controller of [region]'s position.
+  // The controller of [region]'s position.
   ScrollController _controllerOf(MzTableScrollRegion region) =>
       _detailsOf(widget, region)?.controller ??
       (_fallbacks[region] ??= ScrollController());
@@ -273,9 +276,9 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
       GlobalKey(debugLabel: 'mz-table ${region.name} bar'),
   ];
 
-  /// The context of each region's position, by region: the State for the
-  /// body, an [MzScrollAreaContext] for an area (one for its life: a new
-  /// position absorbs only one of the same context).
+  // The context of each region's position, by region: the State for the
+  // body, an [MzScrollAreaContext] for an area (one for its life: a new
+  // position absorbs only one of the same context).
   late final List<ScrollContext> _contexts = [
     for (final region in MzTableScrollRegion.values)
       if (region == MzTableScrollRegion.body)
@@ -335,9 +338,9 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
   @override
   void saveOffset(double offset) {}
 
-  /// Replaced positions waiting until the next update or dispose so a
-  /// `GlobalKey` reparenting in the same build frame (`RenderMzTableRow.attach`
-  /// before `updateRenderObject`) never touches a disposed `ScrollPosition`.
+  // Replaced positions waiting until the next update or dispose so a
+  // `GlobalKey` reparenting in the same build frame (`RenderMzTableRow.attach`
+  // before `updateRenderObject`) never touches a disposed `ScrollPosition`.
   final List<ScrollPosition> _retiredPositions = <ScrollPosition>[];
 
   void _drainRetired() {
@@ -354,12 +357,12 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
   ScrollPhysics? _physicsOf(MzTableScrollRegion region) =>
       _regionPhysics[region] ?? _physics;
 
-  /// Makes or updates the positions for the current configuration: from
-  /// `didChangeDependencies` and `didUpdateWidget`, as
-  /// `ScrollableState._updatePosition`. A body position made as the table
-  /// leaves the [MzTableHorizontalScroll] [left] starts at its offset, so
-  /// the rows stay where they were, as a new position absorbs an old one's
-  /// pixels (`ScrollPosition.absorb`).
+  // Makes or updates the positions for the current configuration: from
+  // `didChangeDependencies` and `didUpdateWidget`, as
+  // `ScrollableState._updatePosition`. A body position made as the table
+  // leaves the [MzTableHorizontalScroll] [left] starts at its offset, so
+  // the rows stay where they were, as a new position absorbs an old one's
+  // pixels (`ScrollPosition.absorb`).
   void _updateHorizontalPositions({ScrollPosition? left}) {
     _drainRetired();
     _configuration = ScrollConfiguration.of(context);
@@ -435,8 +438,8 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
     }
   }
 
-  /// The region under the table's x [dx] (physical): the plan solved at the
-  /// body's width now (a memo of the plan), as the rows laid it out.
+  // The region under the table's x [dx] (physical): the plan solved at the
+  // body's width now (a memo of the plan), as the rows laid it out.
   MzTableScrollRegion _regionAt(double dx) {
     final body = _ancestor ?? _positionOf(MzTableScrollRegion.body);
     if (body == null || !body.hasViewportDimension) {
@@ -451,8 +454,8 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
     );
   }
 
-  /// Whether [region] can scroll: the body as its position told
-  /// ([setCanDrag]), an area as `ScrollPosition` would tell its context.
+  // Whether [region] can scroll: the body as its position told
+  // ([setCanDrag]), an area as `ScrollPosition` would tell its context.
   bool _regionCanDrag(MzTableScrollRegion region) {
     if (region == MzTableScrollRegion.body) return _bodyCanDrag;
     final position = _positionOf(region);
@@ -462,10 +465,10 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
         (_physicsOf(region)?.shouldAcceptUserOffset(position) ?? true);
   }
 
-  /// The table's one sideways drag, as `ScrollableState` keeps one
-  /// recognizer for its viewport: the table's semantics sliver gives it
-  /// every pointer that lands on the table (`MzTableNode.onPointerDown`),
-  /// and [_configureDrag] sets it up for the current configuration.
+  // The table's one sideways drag, as `ScrollableState` keeps one
+  // recognizer for its viewport: the table's semantics sliver gives it
+  // every pointer that lands on the table (`MzTableNode.onPointerDown`),
+  // and [_configureDrag] sets it up for the current configuration.
   late final MzHorizontalDrag _dragRecognizer =
       MzHorizontalDrag(allows: _allowsDragAt, debugOwner: this)
         ..onDown = _handleDragDown
@@ -496,9 +499,9 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
   void addHorizontalPointerPanZoom(PointerPanZoomStartEvent event) =>
       _dragRecognizer.addPointerPanZoom(event);
 
-  /// Whether a drag that starts at the table's x [dx] scrolls a region: the
-  /// recognizer joins the arena only then, as `ScrollableState` removes
-  /// its recognizer while its position cannot scroll.
+  // Whether a drag that starts at the table's x [dx] scrolls a region: the
+  // recognizer joins the arena only then, as `ScrollableState` removes
+  // its recognizer while its position cannot scroll.
   bool _allowsDragAt(double dx) => _regionCanDrag(_regionAt(dx));
 
   MzTableScrollRegion? _dragRegion;
@@ -572,8 +575,8 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
     _configureDrag();
   }
 
-  /// Whether the scroll behavior or its physics are another kind than the
-  /// positions were made with (`ScrollableState._shouldUpdatePosition`).
+  // Whether the scroll behavior or its physics are another kind than the
+  // positions were made with (`ScrollableState._shouldUpdatePosition`).
   bool _scrollChanged() {
     final configuration = ScrollConfiguration.of(context);
     if (configuration.runtimeType != _configuration.runtimeType ||
@@ -656,11 +659,13 @@ mixin MzTableScrollContext on State<MzSliverTable>, TickerProvider
   /// identity across table rebuilds.
   late Map<MzTableScrollRegion, ScrollController> horizontalControllers;
 
-  /// The horizontal scrollbar strip under the rows, with a bar for each
-  /// region the table has ([showsScrollbarStrip]). Made with the positions
-  /// and kept while they are, so a table build updates none of it: the
-  /// same widget, as a const child, is kept by `Element.updateChild` (the
-  /// strip builds again only for what it depends on, the table's scope).
+  /// The horizontal scrollbar strip under the rows, with a bar for each region
+  /// the table has ([showsScrollbarStrip]).
+  ///
+  /// Made with the positions and kept while they are, so a table build updates
+  /// none of it: the same widget, as a const child, is kept by
+  /// `Element.updateChild` (the strip builds again only for what it depends on,
+  /// the table's scope).
   late Widget scrollbarStrip;
 
   /// A screen reader's scroll left or right on the table's node: the body

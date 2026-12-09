@@ -1,3 +1,5 @@
+/// @docImport 'package:mz_table/src/columns/mz_column.dart';
+/// @docImport 'package:mz_table/src/header/mz_table_header.dart';
 /// @docImport 'package:mz_table/src/navigation/mz_table_navigation.dart';
 /// @docImport 'package:mz_table/src/table/mz_screen_pointer.dart';
 /// @docImport 'package:mz_table/src/table/mz_table_controller.dart';
@@ -6,32 +8,52 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 
-/// How the keyboard's focused cell of a table moves.
+/// How keyboard focus moves across cells and rows of a table.
+///
+/// See also:
+///
+///  * [MzTableNavigation.focusMode], which configures this mode on a table.
 enum MzCellFocusMode {
-  /// Over the cells (the default).
+  /// Focus moves individually across visible cells.
+  ///
+  /// This is the default for [MzTableNavigation.cells].
   cell,
 
-  /// Over rows: the focused cell is always the row's first column that takes
-  /// keys (not minimized, not without width), so Up / Down move between rows,
-  /// Home / End go to the first / last row, Left / Right scroll the columns,
-  /// and Tab and Shift+Tab leave the table. No cell shows the focus; the row
-  /// does.
+  /// Focus moves across rows rather than individual cells.
+  ///
+  /// The cursor rests on each row's first focusable column (neither minimized
+  /// nor zero-width). Up and Down move between rows, Home and End jump to the
+  /// first or last row, Left and Right scroll columns horizontally (or toggle
+  /// tree/detail expansion), and Tab / Shift+Tab leave the table. The focus
+  /// ring highlights the row instead of an individual cell.
   row,
 
-  /// Nowhere: no cell takes the keyboard focus.
+  /// No cell or row accepts keyboard focus.
   none,
 }
 
-/// Where a table's keyboard cursor is: a row (its index and, when the
-/// delegate names rows, its key), a column id, and how it got there; or
-/// a header cell ([MzCellPosition.header]).
+/// An immutable address identifying where a table's keyboard cursor currently
+/// rests.
 ///
-/// An immutable value, as `TextEditingValue` is for a text field. The row
-/// is found again by [rowKey] when the delegate gives keys
-/// ([MzScreenPointer.rowIn]), else [row] is the index.
+/// Represents either a body cell (by [row] index, optional [rowKey], and
+/// [column] identifier) or a header cell constructed with
+/// [MzCellPosition.header]. When the table's [MzTableDelegate] provides row
+/// keys, the table tracks the cursor by [rowKey] across row reorders and
+/// updates; otherwise it tracks by [row].
+///
+/// See also:
+///
+///  * [MzCellCursor], the [ValueNotifier] that holds the active
+///    [MzCellPosition].
+///  * [MzTableController.cursor], which exposes the cursor on a table
+///    controller.
 @immutable
 class MzCellPosition {
-  /// The cursor at row [row] (whose key is [rowKey]) in [column].
+  /// Creates an [MzCellPosition] at [row] (optionally keyed by [rowKey]) in
+  /// [column].
+  ///
+  /// When [row] is negative (representing a header position), [rowKey] must be
+  /// `null` and [active] must be `false`.
   const MzCellPosition({
     required this.row,
     this.rowKey,
@@ -43,11 +65,14 @@ class MzCellPosition {
          'header row < 0 cannot have rowKey or active',
        );
 
-  /// The cursor on the header's cell of [column], as a grid's header row
-  /// takes the keyboard focus (Up from the first row): [level] 0 is the
-  /// header row, 1 the band of the column's nearest collapsible group
-  /// (`MzColumnGroup.collapsible`, with `MzTableHeader.onFoldChanged`), 2
-  /// the next such group out. Its [row] is `-1 - level`.
+  /// Creates an [MzCellPosition] targeting the header cell of [column] at
+  /// header [level].
+  ///
+  /// The [level] must be greater than or equal to `0`, where `0` is the main
+  /// header row, `1` is the nearest enclosing collapsible [MzColumnGroup] band
+  /// (when [MzTableHeader.onFoldChanged] is configured), and higher levels
+  /// walk outward to outer collapsible bands. The resulting [row] is
+  /// `-1 - level`, [rowKey] is `null`, and [active] is `false`.
   const MzCellPosition.header({
     required Object this.column,
     int level = 0,
@@ -57,33 +82,39 @@ class MzCellPosition {
        rowKey = null,
        active = false;
 
-  /// Whether the cursor is on the header ([MzCellPosition.header]).
+  /// Whether this position targets a header row or header group band created
+  /// with [MzCellPosition.header] (`row < 0`).
   bool get isHeader => row < 0;
 
-  /// The header level of a [MzCellPosition.header] cursor (0 for the
-  /// header row).
+  /// The zero-based header level (`-1 - row`) when [isHeader] is `true`.
   int get headerLevel => -1 - row;
 
-  /// The row's index when the cursor was put there; below zero on the
-  /// header ([isHeader]).
+  /// The delegate row index when this position was created, or `-1 - level`
+  /// when [isHeader] is `true`.
   final int row;
 
-  /// The row's key (`MzTableDelegate.rowKey`), or null when the delegate
-  /// names no rows: the cursor then stays at [row].
+  /// The row's key from [MzTableDelegate.rowKey], or `null` when rows are
+  /// unkeyed or [isHeader] is `true`.
   final Object? rowKey;
 
-  /// The column's id, or null for the row alone (row focus).
+  /// The column identifier, or `null` when addressing a row without a specific
+  /// column.
   final Object? column;
 
-  /// Whether the cell is active: its widget has the keys, or its editor is
-  /// open.
+  /// Whether the cell is currently active, such as when its embedded widget
+  /// holds keyboard focus or its inline editor is open.
+  ///
+  /// Defaults to `false`.
   final bool active;
 
-  /// Whether a key put the cursor here (a key shows the focus ring, a tap
-  /// does not ask for it).
+  /// Whether keyboard input placed the cursor at this position.
+  ///
+  /// Defaults to `false`. Keyboard placement displays the focus ring, whereas
+  /// pointer taps do not automatically request keyboard focus styling.
   final bool byKeyboard;
 
-  /// This position with the fields given replaced.
+  /// Creates a copy of this position with the given fields replaced by the
+  /// non-null parameter values.
   MzCellPosition copyWith({
     int? row,
     Object? rowKey,
@@ -98,8 +129,10 @@ class MzCellPosition {
     byKeyboard: byKeyboard ?? this.byKeyboard,
   );
 
-  /// Whether this is the row [index] whose key is [key]: by key when the
-  /// cursor has one, else by index.
+  /// Returns whether this position matches the row at [index] with key [key].
+  ///
+  /// Compares by [rowKey] when [rowKey] is non-null, and by [row] index
+  /// otherwise.
   bool isRow(int index, Object? key) =>
       rowKey != null ? rowKey == key : row == index;
 
@@ -121,18 +154,35 @@ class MzCellPosition {
       '${active ? ', active' : ''}${byKeyboard ? ', keyboard' : ''})';
 }
 
-/// A table's keyboard cursor: a [ValueNotifier] of the [MzCellPosition] it
-/// is at, or null before it is anywhere.
+/// A [ValueNotifier] holding a table's current keyboard cursor
+/// [MzCellPosition], or `null` when no cell or header is focused.
 ///
-/// Follows `TextEditingController` (a `ValueNotifier` of an immutable
-/// value): setting [value] from code moves the cursor and reports
-/// nothing; the table reports the user's moves
-/// (`MzTableNavigation.onCursorChanged`). It never clamps: the table finds
-/// the row where it reads the cursor ([MzScreenPointer.rowIn]), as
-/// `EditableText` clamps the selection where it uses it. The rows listen
-/// to it and only repaint.
+/// Updating [value] programmatically (or calling [focusCell] or [clear])
+/// notifies listening rows to repaint without firing
+/// [MzTableNavigation.onCursorChanged]; that callback fires only for user
+/// input. The cursor never clamps its stored [MzCellPosition]; the table
+/// resolves [MzCellPosition.rowKey] and bounds against the active delegate
+/// when reading it.
+///
+/// Callers that instantiate an [MzCellCursor] directly are responsible for
+/// calling [dispose] when it is no longer needed. When accessed through
+/// [MzTableController.cursor], [MzTableController.dispose] disposes it.
+///
+/// ```dart
+/// final controller = MzTableController();
+/// controller.cursor.focusCell(0, 'name', rowKey: 'order-1');
+/// controller.cursor.clear();
+/// controller.dispose();
+/// ```
+///
+/// See also:
+///
+///  * [MzCellPosition], the immutable value held by this notifier.
+///  * [MzTableController.cursor], which owns a table's cursor.
+///  * [MzTableNavigation], which configures keyboard navigation behavior.
 class MzCellCursor extends ValueNotifier<MzCellPosition?> {
-  /// A cursor at [value], or nowhere.
+  /// Creates an [MzCellCursor] initially positioned at [value], or `null` when
+  /// omitted.
   MzCellCursor([MzCellPosition? value]) : _at = value, super(null);
 
   MzCellPosition? _at;
@@ -147,10 +197,11 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
     notifyListeners();
   }
 
-  /// Moves the cursor, in its column, to row [row] keyed [rowKey] (off the
-  /// table for null) telling no one, as `ScrollPosition.correctPixels`:
-  /// the table's own move as it builds, when the key the cursor was on is
-  /// gone (the app's change, rule 5).
+  /// Updates the stored row and [rowKey] without notifying listeners, or
+  /// clears the cursor when [row] is `null`.
+  ///
+  /// Called by the table during build when the previously focused row key is
+  /// no longer present in the delegate.
   @internal
   void correct(int? row, {Object? rowKey}) => _at = switch ((row, _at)) {
     (final row?, final at?) => MzCellPosition(
@@ -162,20 +213,20 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
     _ => null,
   };
 
-  /// Puts the cursor on the cell at [row] in [column] ([rowKey] is the
-  /// row's key, when the delegate names rows).
+  /// Moves the cursor to the cell at [row] in [column] with optional [rowKey].
   void focusCell(int row, Object? column, {Object? rowKey}) =>
       value = MzCellPosition(row: row, rowKey: rowKey, column: column);
 
-  /// Takes the cursor off the table.
+  /// Clears the cursor by setting [value] to `null`.
   void clear() => value = null;
 }
 
-/// The data row that shows the focus of a row gone from index [at], as
-/// the 1.x table did: the row now at its index when it is a data
-/// row (the next row of its group moved up), else the data row before it
-/// (the previous one of its group), else the next data row after it, else
-/// the last one before it; null without data rows.
+/// Returns the fallback data row index for a row removed from index [at], or
+/// `null` if [delegate] contains no data rows.
+///
+/// Prefers the row currently at [at] if it is a data row, then the data row
+/// immediately before [at], then the next data row after [at], and finally the
+/// last data row preceding [at].
 int? mzStandInRow(int at, MzTableDelegate delegate) {
   final count = delegate.rowCount;
   if (count <= 0) return null;

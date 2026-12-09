@@ -76,19 +76,31 @@ final class _ThrottlerOperation {
   }
 }
 
-/// Throttles function calls either via an owner-scoped instance or by global
-/// string tag.
+/// Limits function call frequency to at most once per interval, either through
+/// an owner-scoped instance or by global string tag.
 ///
-/// [Throttler] limits how often an action executes to at most once per
-/// interval. Unlike [Debouncer], which delays execution until calls stop,
-/// [Throttler] executes on the leading edge (by default) and coalesces
-/// subsequent calls during the interval into at most one trailing run.
+/// Unlike [Debouncer], which delays execution until calls stop, [Throttler]
+/// executes on the leading edge by default and coalesces subsequent calls
+/// during the interval into at most one trailing run.
 ///
-/// Prefer instantiating `Throttler(duration)` when a single owner (such as a
-/// controller or widget state) controls the lifetime and calls [dispose] on
-/// teardown. Use the static tag methods (`Throttler.throttle`, etc.) when
-/// coordinating by tag across call sites, cancelling each tag individually
-/// when its owner is disposed.
+/// Instantiating `Throttler(duration)` is preferred when a single owner (such
+/// as a controller or widget state) controls the lifetime and calls [dispose]
+/// on teardown. The static tag methods ([Throttler.throttle],
+/// [Throttler.cancel]) coordinate across call sites by tag, canceling each tag
+/// individually when its owner disposes.
+///
+/// ### Ownership and lifecycle
+///
+/// Owner-scoped instances must be disposed with [dispose] when no longer
+/// needed so pending interval timers do not leak. Calling [dispose] more than
+/// once is safe and has no effect.
+///
+/// ```dart
+/// final throttler = Throttler(const Duration(milliseconds: 100));
+/// throttler(() => onScroll()); // leading edge runs immediately
+/// throttler(() => onScroll()); // coalesced into trailing run
+/// throttler.dispose();
+/// ```
 ///
 /// See also:
 ///
@@ -96,7 +108,9 @@ final class _ThrottlerOperation {
 final class Throttler {
   /// Creates an owner-scoped throttler with interval [duration].
   ///
-  /// Throws [ArgumentError] if [duration] is negative.
+  /// [immediateCall] controls whether calls execute on the leading edge by
+  /// default and defaults to `true`. Throws [ArgumentError] if [duration] is
+  /// negative.
   Throttler(this.duration, {bool immediateCall = true})
     : _defaultImmediateCall = immediateCall {
     _validateDuration(duration);
@@ -146,6 +160,7 @@ final class Throttler {
   }
 
   /// Cancels any pending throttle interval and prevents future calls.
+  ///
   /// Idempotent.
   void dispose() {
     if (_disposed) return;

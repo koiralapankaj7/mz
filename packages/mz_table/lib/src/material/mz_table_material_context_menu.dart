@@ -1,5 +1,6 @@
 /// @docImport 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
 
 import 'package:flutter/foundation.dart';
@@ -10,11 +11,20 @@ import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/material/mz_material_table_slots.dart'
     show MzMaterialMenuEntry, MzMaterialMenuPanel;
 
-/// The platform's context menu for a row of a table, as
-/// [AdaptiveTextSelectionToolbar.editableText] is a `TextField`'s: Copy
-/// (with [MzTableClipboard]; labeled [MzTableLocalizations.copy]), the
-/// row's swipe actions ([MzTableContextMenuDetails.rowActions]) and
-/// [buttonItems], at the menu's anchor.
+/// A Material context menu for rows of an [MzTable] or [MzSliverTable].
+///
+/// The default constructor builds an [AdaptiveTextSelectionToolbar] anchored
+/// at [MzTableContextMenuDetails.anchor], prepending a localized Copy action
+/// (when [MzTableClipboard] is enabled) and any
+/// [MzTableContextMenuDetails.rowActions] before [buttonItems]. On iOS and
+/// macOS, disabled items (those with a `null` `onPressed` callback) are dimmed
+/// to 38% opacity. Renders [SizedBox.shrink] when no items are present.
+///
+/// [MzTableMaterialContextMenu.popup] renders a Material popup menu panel
+/// styled from the ambient [PopupMenuTheme] instead, grouping Copy and row
+/// actions as the first section followed by [sections] separated by dividers,
+/// and animating with [MzTableContextMenuDetails.animation]
+/// ([MzSliverTable.contextMenuAnimationStyle]).
 ///
 /// ```dart
 /// MzTable.builder(
@@ -29,7 +39,6 @@ import 'package:mz_table/src/material/mz_material_table_slots.dart'
 ///         label: 'Open',
 ///         onPressed: () {
 ///           details.hide();
-///           // By the row's key: rows may move under the open menu.
 ///           open(orderById[details.rowKey]!);
 ///         },
 ///       ),
@@ -38,14 +47,19 @@ import 'package:mz_table/src/material/mz_material_table_slots.dart'
 /// )
 /// ```
 ///
-/// [MzTableMaterialContextMenu.popup] is a Material popup menu instead:
-/// the ambient [PopupMenuTheme]'s panel, growing as a popup menu does
-/// with the table's `contextMenuAnimationStyle`.
+/// Exported from `package:mz_table/material.dart` to keep core table widgets
+/// free of Material dependencies.
 ///
-/// Kept apart from the widgets-only table, in the Material layer
-/// (`package:mz_table/material.dart`).
+/// See also:
+///
+///  * [MzTableContextMenuDetails], the anchor, row metadata, and built-in
+///    actions supplied to [MzSliverTable.contextMenuBuilder].
+///  * [AdaptiveTextSelectionToolbar], the adaptive toolbar used by the default
+///    constructor.
 class MzTableMaterialContextMenu extends StatelessWidget {
-  /// The menu of [details], with [buttonItems] after Copy.
+  /// Creates an [MzTableMaterialContextMenu] rendered as an
+  /// [AdaptiveTextSelectionToolbar] for [details], appending [buttonItems]
+  /// after Copy and any row swipe actions.
   const MzTableMaterialContextMenu({
     required this.details,
     this.buttonItems = const [],
@@ -53,12 +67,16 @@ class MzTableMaterialContextMenu extends StatelessWidget {
   }) : sections = const [],
        _popup = false;
 
-  /// The menu of [details] as a Material popup menu at its anchor: Copy
-  /// and the row's swipe actions, then [sections], a divider between each
-  /// group. The first enabled entry takes the focus and the arrows move
-  /// it; a chosen entry closes the menu, then runs. It grows from its
-  /// top-end corner and its entries fade in one after another as
-  /// [MzTableContextMenuDetails.animation] runs, as a popup menu's do.
+  /// Creates an [MzTableMaterialContextMenu] rendered as a Material popup menu
+  /// panel anchored at [MzTableContextMenuDetails.anchor].
+  ///
+  /// Places Copy and [MzTableContextMenuDetails.rowActions] in the first
+  /// section followed by non-empty groups from [sections], separated by
+  /// dividers. Focuses the first enabled entry automatically, supports arrow
+  /// navigation, calls [MzTableContextMenuDetails.hide] before running the
+  /// chosen item's callback, and animates using
+  /// [MzTableContextMenuDetails.animation]. Requires [MaterialLocalizations]
+  /// in scope.
   const MzTableMaterialContextMenu.popup({
     required this.details,
     this.sections = const [],
@@ -66,15 +84,19 @@ class MzTableMaterialContextMenu extends StatelessWidget {
   }) : buttonItems = const [],
        _popup = true;
 
-  /// Where and for what row the menu opened
-  /// ([MzSliverTable.contextMenuBuilder]).
+  /// The anchor, row index, row key, built-in actions, and animation provided
+  /// by [MzSliverTable.contextMenuBuilder].
   final MzTableContextMenuDetails details;
 
-  /// The app's items, after Copy.
+  /// The additional menu buttons shown after Copy and row swipe actions when
+  /// using the default constructor.
   final List<ContextMenuButtonItem> buttonItems;
 
-  /// The app's entries of a [MzTableMaterialContextMenu.popup], in groups
-  /// after Copy and the row's actions.
+  /// The grouped menu entries shown after Copy and row swipe actions when
+  /// using [MzTableMaterialContextMenu.popup].
+  ///
+  /// Empty inner lists are omitted; non-empty groups are separated by
+  /// dividers.
   final List<List<ContextMenuButtonItem>> sections;
 
   final bool _popup;

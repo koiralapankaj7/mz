@@ -38,7 +38,8 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 /// as the filter row says only the rows a typed filter leaves, L8-5).
 @internal
 class MzGroupRowSlot extends StatefulWidget {
-  /// The slot of [child], the row of [group] at [index] keyed [rowKey].
+  /// Creates an [MzGroupRowSlot] representing the slot of [child], the row of
+  /// [group] at [index] keyed [rowKey].
   const MzGroupRowSlot({
     required this.index,
     required this.rowKey,
@@ -54,7 +55,7 @@ class MzGroupRowSlot extends StatefulWidget {
   /// record) and the app has not answered yet.
   final bool asked;
 
-  /// Called once the row said the fold the user asked for.
+  /// Callback called once the row said the fold the user asked for.
   final VoidCallback? onSaid;
 
   /// The row's index in the delegate.
@@ -117,11 +118,12 @@ class _MzGroupRowSlotState extends State<MzGroupRowSlot> {
 }
 
 /// The inset and corners of the own paint of the row at [index] of [rows]
-/// (`MzGroupDecoration.rowInset`, `rowRadius`), whose groups [decorate]
-/// styles: a row's from the nearest group around it with an inset, its
-/// corners from its own group; a [group] row's from its own decoration
-/// when that includes the group row, else its parent's inset. Only the
-/// insets' left and right apply, resolved in [direction].
+/// (`MzGroupDecoration.rowInset`, `rowRadius`), whose groups [decorate] styles:
+/// a row's from the nearest group around it with an inset, its corners from its
+/// own group; a [group] row's from its own decoration when that includes the
+/// group row, else its parent's inset.
+///
+/// Only the insets' left and right apply, resolved in [direction].
 @internal
 ({EdgeInsets? inset, BorderRadius? radius}) mzGroupRowPaint(
   MzTableDelegate rows,
@@ -205,17 +207,17 @@ MzRowLines? mzGroupRowLines(
   );
 }
 
-/// The group row around the group row at [groupRow], or null.
+// The group row around the group row at [groupRow], or null.
 int? _parentOf(MzTableDelegate rows, int groupRow) =>
     switch (rows.groupRowOf(groupRow)) {
       final parent? when parent >= 0 && parent < groupRow => parent,
       _ => null,
     };
 
-/// The corners of the row at [index] in the group at [groupRow] styled
-/// [style]: its rowRadius' top corners on the group's first row (the
-/// group row itself with includeGroupRow), its bottom ones on its last;
-/// null between.
+// The corners of the row at [index] in the group at [groupRow] styled
+// [style]: its rowRadius' top corners on the group's first row (the
+// group row itself with includeGroupRow), its bottom ones on its last;
+// null between.
 BorderRadius? _radiusOf(
   MzTableDelegate rows,
   int index,
@@ -238,8 +240,8 @@ BorderRadius? _radiusOf(
   );
 }
 
-/// Whether the row at [index] is the last of the group at [groupRow]: the
-/// row after it is outside that group.
+// Whether the row at [index] is the last of the group at [groupRow]: the
+// row after it is outside that group.
 bool _endsGroup(MzTableDelegate rows, int groupRow, int index) {
   if (index + 1 >= rows.rowCount) return true;
   var g = rows.groupRowOf(index + 1);
@@ -250,10 +252,12 @@ bool _endsGroup(MzTableDelegate rows, int groupRow, int index) {
 }
 
 /// The group rows and the other special rows of a table's State
-/// ([MzSliverTable.grouping], [MzTableDelegate.buildSpecialRow]): the
-/// table stores no group state; the delegate tells each row's group
-/// (`groupAt`), and a fold reports an [MzExpansionChange] the app applies
-/// to its rows, as `DataRow.selected` and `onSelectChanged`. A State mixin.
+/// ([MzSliverTable.grouping], [MzTableDelegate.buildSpecialRow]): the table
+/// stores no group state; the delegate tells each row's group (`groupAt`), and
+/// a fold reports an [MzExpansionChange] the app applies to its rows, as
+/// `DataRow.selected` and `onSelectChanged`.
+///
+/// A State mixin.
 @internal
 mixin MzGroupRowBuilder on State<MzSliverTable> {
   /// The table's columns as they show.
@@ -328,8 +332,8 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
           );
   }
 
-  /// The default row of [group] at [index]: its marker and label across
-  /// the label run, its aggregates in their columns (painted by the row).
+  // The default row of [group] at [index]: its marker and label across
+  // the label run, its aggregates in their columns (painted by the row).
   Widget _groupRow(
     BuildContext context,
     int index,
@@ -457,10 +461,11 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
     return i != null && d.rowKindAt(i).isGroup ? d.groupAt(i) : null;
   }
 
-  /// Asks the app to open or close the group whose row is at [index]. A
-  /// group row folded while it sticks is revealed first: the list places
-  /// it with the rows the app gives next, so the person stays at the
-  /// group rather than deep in the next one.
+  /// Asks the app to open or close the group whose row is at [index].
+  ///
+  /// A group row folded while it sticks is revealed first: the list places it
+  /// with the rows the app gives next, so the person stays at the group rather
+  /// than deep in the next one.
   void toggleGroup(int index) {
     final changed = widget.grouping?.onExpansionChanged;
     final group = widget.delegate.groupAt(index);
@@ -472,8 +477,8 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
     changed(MzExpansionChange(group.key, expanded: group.collapsed));
   }
 
-  /// The group the user last asked to fold or open, until its row says
-  /// the fold (a gesture record, as the filter row's last report).
+  // The group the user last asked to fold or open, until its row says
+  // the fold (a gesture record, as the filter row's last report).
   Object? _foldAsked;
 
   void _foldSaid() => _foldAsked = null;

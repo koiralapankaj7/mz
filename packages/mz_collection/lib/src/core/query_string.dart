@@ -1,19 +1,23 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
-/// Query-string parsing shared by the snapshot `fromQueryString` factories.
+/// Query-string parsing helpers shared by snapshot `fromQueryString`
+/// factories.
 ///
-/// The snapshots encode each id, key or value with [Uri.encodeComponent]
-/// and join them with `,` (and `:` for sort directions). Decoding the whole
-/// parameter first, as [Uri.splitQueryString] does, turns an encoded `,`
-/// back into a separator and an encoded `%` into a malformed escape, so the
-/// parameters are split here first and each part is decoded on its own.
+/// Snapshot encoders encode each ID, key, or value with [Uri.encodeComponent]
+/// and join them with `,` (and `:` for sort directions). Because
+/// [Uri.splitQueryString] decodes the entire parameter value up front—turning
+/// an encoded `,` back into a separator and an encoded `%` into a malformed
+/// escape—these helpers split raw parameters first and decode each part
+/// individually.
 library;
 
-/// The parameters of [query] with decoded names and still-encoded values.
+/// Extracts parameters from [query] with decoded names and still-encoded
+/// values.
 ///
-/// A name that is not properly encoded is skipped. A repeated name keeps
-/// its last value, as in [Uri.splitQueryString].
+/// Parameter names that are not properly percent-encoded are skipped. When a
+/// name appears more than once, the last value wins, matching
+/// [Uri.splitQueryString].
 Map<String, String> rawQueryParameters(String query) {
   final params = <String, String>{};
   if (query.isEmpty) return params;
@@ -28,8 +32,8 @@ Map<String, String> rawQueryParameters(String query) {
   return params;
 }
 
-/// Decodes one encoded part of a query parameter, or returns null when it
-/// is not properly encoded.
+/// Decodes one percent-encoded [part] of a query parameter, or returns `null`
+/// when [part] is not properly encoded.
 String? decodeQueryPart(String part) {
   if (!_wellFormed.hasMatch(part)) return null;
   try {
@@ -39,12 +43,14 @@ String? decodeQueryPart(String part) {
   }
 }
 
-/// ASCII text whose every `%` starts a two-digit hex escape.
-/// [Uri.decodeQueryComponent] rejects raw non-ASCII with an [ArgumentError].
+// ASCII text whose every `%` starts a two-digit hex escape.
+// Uri.decodeQueryComponent rejects raw non-ASCII with an ArgumentError.
 final _wellFormed = RegExp(r'^(?:[\x00-\x24\x26-\x7F]|%[0-9A-Fa-f]{2})*$');
 
-/// The comma-separated parts of a still-encoded [value], each decoded;
-/// parts that are not properly encoded are skipped.
+/// Splits a still-encoded comma-separated [value] and decodes each part.
+///
+/// Parts that are not properly percent-encoded are omitted from the returned
+/// list.
 List<String> decodeQueryList(String value) => [
   for (final part in value.split(',')) ?decodeQueryPart(part),
 ];

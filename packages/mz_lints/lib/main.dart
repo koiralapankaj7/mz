@@ -1,3 +1,17 @@
+/// Entry point discovered by the Dart analysis server plugin loader for
+/// `mz_lints`.
+///
+/// Registers the [MzLintsPlugin] singleton exposed as [plugin].
+///
+/// See also:
+///
+/// * [ControllerListenInCallback], which warns on callback controller lookups
+///   missing `listen: false`.
+/// * [DisposeNotifier], which verifies `ChangeNotifier` disposal in `State`.
+/// * [DuplicateListener], which detects duplicate listener registrations.
+/// * [RemoveListener], which verifies matching listener removals in `dispose`.
+library;
+
 import 'package:analysis_server_plugin/plugin.dart';
 import 'package:analysis_server_plugin/registry.dart';
 import 'package:mz_lints/src/fixes/controller_listen_fix.dart';
@@ -9,10 +23,22 @@ import 'package:mz_lints/src/rules/dispose_notifier.dart';
 import 'package:mz_lints/src/rules/duplicate_listener.dart';
 import 'package:mz_lints/src/rules/remove_listener.dart';
 
-/// The plugin instance that the analysis server will use.
+/// The plugin singleton loaded by the Dart analysis server when `mz_lints` is
+/// enabled in `analysis_options.yaml`.
 final plugin = MzLintsPlugin();
 
-/// A plugin that provides custom lint rules for mz_utils.
+/// An analysis server [Plugin] providing custom lint rules and quick fixes for
+/// Flutter state management and listener lifecycles.
+///
+/// Registers warning-level rules ([ControllerListenInCallback],
+/// [DisposeNotifier], [DuplicateListener], and [RemoveListener]) together with
+/// their quick fixes so they run automatically without extra linter
+/// configuration.
+///
+/// See also:
+///
+/// * [plugin], which is the top-level instance discovered by the analysis
+///   server.
 class MzLintsPlugin extends Plugin {
   @override
   String get name => 'mz_lints';

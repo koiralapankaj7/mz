@@ -15,7 +15,7 @@ import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
 import 'package:mz_slivers/src/render/scroll_anchoring.dart';
 
-/// Distance (logical pixels) under which a reveal counts as landed.
+// Distance (logical pixels) under which a reveal counts as landed.
 const double _kRevealTolerance = 0.5;
 
 /// Pin-aware reveal of a [RenderMzSliver]'s items: [showOnScreen],
@@ -40,10 +40,10 @@ const double _kRevealTolerance = 0.5;
 /// That is the reveal's one step outside a layout ([_afterFrame]).
 @internal
 mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
-  /// Whether item [index] is the one a reveal is placing
-  /// ([MzSliverState.revealIndex], [MzSliverState.ensureVisible]): it
-  /// mounts in the reveal's layout whatever the mount pacing, so a focus
-  /// moved to it lands in that frame.
+  /// Returns whether item [index] is the one a reveal is placing
+  /// ([MzSliverState.revealIndex], [MzSliverState.ensureVisible]): it mounts in
+  /// the reveal's layout whatever the mount pacing, so a focus moved to it
+  /// lands in that frame.
   bool isRevealItem(int index) =>
       index == fillAnchor || _pendingReveal?.item == index;
 
@@ -61,39 +61,40 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   /// The item the pending reveal places, or null.
   int? get pendingRevealItem => _pendingReveal?.item;
 
-  /// The reveal in flight, as a [ScrollPosition] has one activity: a newer
-  /// reveal replaces it and completes its future, as
-  /// [ScrollPosition.beginActivity] disposes the activity it replaces (a
-  /// [DrivenScrollActivity] completes its `done` future then).
+  // The reveal in flight, as a [ScrollPosition] has one activity: a newer
+  // reveal replaces it and completes its future, as
+  // [ScrollPosition.beginActivity] disposes the activity it replaces (a
+  // [DrivenScrollActivity] completes its `done` future then).
   _Reveal? _reveal;
 
-  /// Starts [reveal] in place of the reveal in flight, which ends.
+  // Starts [reveal] in place of the reveal in flight, which ends.
   void _beginReveal(_Reveal reveal) {
     final previous = _reveal;
     _reveal = reveal;
     previous?.end();
   }
 
-  /// Ends [reveal] if it is the reveal in flight: it placed its item, gave
-  /// way to a scroll, or can no longer run. A newer reveal has ended it
-  /// already.
+  // Ends [reveal] if it is the reveal in flight: it placed its item, gave
+  // way to a scroll, or can no longer run. A newer reveal has ended it
+  // already.
   void _endReveal(_Reveal reveal) {
     if (!identical(reveal, _reveal)) return;
     _reveal = null;
     reveal.end();
   }
 
-  /// A reveal asked for an item past the items this list laid out: the
-  /// target recorded for this list's next layout, which [revealItem]
-  /// marks, as [_pendingReveal] is the target of a reveal in flight. That
-  /// layout reveals the item if its data has it (a reveal asked with the
-  /// data that brings it, [adoptRevealItem]) and forgets it either way.
+  // A reveal asked for an item past the items this list laid out: the
+  // target recorded for this list's next layout, which [revealItem]
+  // marks, as [_pendingReveal] is the target of a reveal in flight. That
+  // layout reveals the item if its data has it (a reveal asked with the
+  // data that brings it, [adoptRevealItem]) and forgets it either way.
   _Reveal? _askedPastItems;
 
   /// Makes the reveal asked for an item past the items this list laid out
-  /// ([_askedPastItems]) the reveal in flight, when the data this layout
-  /// lays out has its item. Called as a layout pass starts, before it reads
-  /// the items it shows.
+  /// ([_askedPastItems]) the reveal in flight, when the data this layout lays
+  /// out has its item.
+  ///
+  /// Called as a layout pass starts, before it reads the items it shows.
   void adoptRevealItem() {
     final reveal = _askedPastItems;
     if (reveal == null) return;
@@ -137,9 +138,9 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return 0;
   }
 
-  /// Schedules [pending]'s scroll move of [move] after the current frame,
-  /// used for animated reveals and for parent slivers that drop
-  /// [SliverGeometry.scrollOffsetCorrection].
+  // Schedules [pending]'s scroll move of [move] after the current frame,
+  // used for animated reveals and for parent slivers that drop
+  // [SliverGeometry.scrollOffsetCorrection].
   void _moveRevealAfterFrame(_Reveal pending, double move) {
     _pendingReveal = null;
     final viewport = enclosingViewport!;
@@ -157,9 +158,11 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   }
 
   /// Whether every sliver between this one and its [enclosingViewport]
-  /// propagates [SliverGeometry.scrollOffsetCorrection]. Flutter's
-  /// [RenderSliverConstrainedCrossAxis] and [RenderSliverCrossAxisGroup]
-  /// drop it and collapse a correction-only geometry to zero extent.
+  /// propagates [SliverGeometry.scrollOffsetCorrection].
+  ///
+  /// Flutter's [RenderSliverConstrainedCrossAxis] and
+  /// [RenderSliverCrossAxisGroup] drop it and collapse a correction-only
+  /// geometry to zero extent.
   bool get acceptsScrollOffsetCorrection {
     var node = parent;
     while (node != null && node is! RenderAbstractViewport) {
@@ -172,11 +175,11 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return true;
   }
 
-  /// [ViewportOffset.moveTo] with [pending]'s duration and curve. The
-  /// target is in the scroll range already ([_revealTarget]): in a layout,
-  /// the range this list's new extent makes, which the viewport sets only
-  /// after this list laid out, so the position must not clamp it to the
-  /// range it has.
+  // [ViewportOffset.moveTo] with [pending]'s duration and curve. The
+  // target is in the scroll range already ([_revealTarget]): in a layout,
+  // the range this list's new extent makes, which the viewport sets only
+  // after this list laid out, so the position must not clamp it to the
+  // range it has.
   Future<void> _moveTo(ViewportOffset offset, double target, _Reveal pending) =>
       offset.moveTo(
         target,
@@ -185,13 +188,13 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
         clamp: false,
       );
 
-  /// Runs [step] for [reveal] after this frame, while [reveal] is the
-  /// reveal in flight and this list is attached: the one step of a reveal
-  /// outside a layout, for the enclosing scroll views, which a layout may
-  /// not move. `EditableText._scheduleShowCaretOnScreen` shows the caret in
-  /// its enclosing scroll views the same way. A reveal asked between
-  /// frames asks for the frame ([SchedulerBinding.ensureVisualUpdate]), as
-  /// a [ScrollPosition] that moves does.
+  // Runs [step] for [reveal] after this frame, while [reveal] is the
+  // reveal in flight and this list is attached: the one step of a reveal
+  // outside a layout, for the enclosing scroll views, which a layout may
+  // not move. `EditableText._scheduleShowCaretOnScreen` shows the caret in
+  // its enclosing scroll views the same way. A reveal asked between
+  // frames asks for the frame ([SchedulerBinding.ensureVisualUpdate]), as
+  // a [ScrollPosition] that moves does.
   void _afterFrame(_Reveal reveal, VoidCallback step) {
     final scheduler = SchedulerBinding.instance;
     scheduler.addPostFrameCallback((_) {
@@ -201,11 +204,11 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     scheduler.ensureVisualUpdate();
   }
 
-  /// Once the animation of [moving] to [target] ends (in the frame of its
-  /// last tick), corrects from the positions it measured. An animation
-  /// that ends elsewhere was stopped by a scroll that took over (the user,
-  /// a `jumpTo`): the reveal gives way, as one that a scroll overtakes does
-  /// ([revealLive]).
+  // Once the animation of [moving] to [target] ends (in the frame of its
+  // last tick), corrects from the positions it measured. An animation
+  // that ends elsewhere was stopped by a scroll that took over (the user,
+  // a `jumpTo`): the reveal gives way, as one that a scroll overtakes does
+  // ([revealLive]).
   void _afterRevealAnimation(
     ViewportOffset offset,
     Future<void> moved,
@@ -283,9 +286,9 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     );
   }
 
-  /// Whether [rect] (in [child]'s coordinates, null for all of it) of the
-  /// pinned [child] is inside the band its pin chain leaves visible: below
-  /// the leading chain for a footer, above the trailing chain for a header.
+  // Whether [rect] (in [child]'s coordinates, null for all of it) of the
+  // pinned [child] is inside the band its pin chain leaves visible: below
+  // the leading chain for a footer, above the trailing chain for a header.
   bool _pinnedRectVisible(RenderBox child, MzSliverParentData pd, Rect? rect) {
     final (start, end) = _mainRange(rect, child.size);
     final top = pd.mainAxisOffset - constraints.scrollOffset;
@@ -297,9 +300,9 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
         top + end <= bandEnd + _kRevealTolerance;
   }
 
-  /// The main-axis span of [rect] (in an item child's coordinates, null for
-  /// all of it) as distances from the item's leading edge in scroll terms,
-  /// for a child of [size].
+  // The main-axis span of [rect] (in an item child's coordinates, null for
+  // all of it) as distances from the item's leading edge in scroll terms,
+  // for a child of [size].
   (double, double) _mainRange(Rect? rect, Size size) {
     final vertical = constraints.axis == .vertical;
     final extent = vertical ? size.height : size.width;
@@ -310,10 +313,12 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return reversed ? (extent - hi, extent - lo) : (lo, hi);
   }
 
-  /// Pin-aware scroll-to-reveal. Accounts for both leading and trailing
-  /// active chain extents — fills the gap `getOffsetToReveal` can't
-  /// express via `maxScrollObstructionExtentBefore` — and for the slivers
-  /// pinned before this one in its viewport ([_obstructionBefore]).
+  /// Pin-aware scroll-to-reveal.
+  ///
+  /// Accounts for both leading and trailing active chain extents — fills the
+  /// gap `getOffsetToReveal` can't express via
+  /// `maxScrollObstructionExtentBefore` — and for the slivers pinned before
+  /// this one in its viewport ([_obstructionBefore]).
   ///
   /// Once this list's viewport shows the item (or can scroll no further),
   /// the enclosing viewports scroll the least distance that shows it, as
@@ -391,17 +396,17 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   /// [RenderViewportBase] (directly or through sliver groups).
   bool get canReveal => attached && enclosingViewport != null;
 
-  /// Hands [reveal]'s first move to this list's next layout (see
-  /// [MzSliverReveal]), which it marks.
-  ///
-  /// A scroll in flight plays out first ([_revealWhenScrollEnds]): the
-  /// reveal does not stomp on a programmatic `ensureVisible(duration:)`,
-  /// and a finger that lands before it ends makes the reveal give way.
-  ///
-  /// An item in place by the last layout lays nothing out (a key that
-  /// moves the focus to a row on screen): the reveal is done, and only the
-  /// enclosing scroll views may still have to show it, after the frame
-  /// ([_afterFrame]).
+  // Hands [reveal]'s first move to this list's next layout (see
+  // [MzSliverReveal]), which it marks.
+  //
+  // A scroll in flight plays out first ([_revealWhenScrollEnds]): the
+  // reveal does not stomp on a programmatic `ensureVisible(duration:)`,
+  // and a finger that lands before it ends makes the reveal give way.
+  //
+  // An item in place by the last layout lays nothing out (a key that
+  // moves the focus to a row on screen): the reveal is done, and only the
+  // enclosing scroll views may still have to show it, after the frame
+  // ([_afterFrame]).
   void _awaitFirstMove(_Reveal reveal) {
     final offset = enclosingViewport?.offset;
     if (offset is ScrollPosition && offset.isScrollingNotifier.value) {
@@ -423,13 +428,13 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     _awaitRevealLayout(reveal..moved = false);
   }
 
-  /// Whether the item geometry waits for a layout: new data, an edit, or
-  /// the list's first layout.
+  // Whether the item geometry waits for a layout: new data, an edit, or
+  // the list's first layout.
   bool get _geometryStale =>
       layoutDirty || spliceStart >= 0 || items.length != itemCount;
 
-  /// Whether [reveal]'s item sits where it asked by the last layout's
-  /// positions, measured: its first move moves nothing in this list.
+  // Whether [reveal]'s item sits where it asked by the last layout's
+  // positions, measured: its first move moves nothing in this list.
   bool _inPlace(_Reveal reveal) {
     final item = reveal.item;
     if (!canReveal ||
@@ -444,9 +449,9 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return target == null || (target - pixels).abs() <= _kRevealTolerance;
   }
 
-  /// The first move of [reveal] after the scroll it waited for, from
-  /// positions that may still be estimates. The layout at the new position
-  /// places the item from the positions it measures ([revealCorrection]).
+  // The first move of [reveal] after the scroll it waited for, from
+  // positions that may still be estimates. The layout at the new position
+  // places the item from the positions it measures ([revealCorrection]).
   void _revealStep(_Reveal reveal) {
     if (!identical(reveal, _reveal)) return;
     final itemIndex = reveal.item;
@@ -508,30 +513,30 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     }
   }
 
-  /// The scroll position whose scroll in flight a reveal waits for, and
-  /// the listener that starts the reveal when it ends.
+  // The scroll position whose scroll in flight a reveal waits for, and
+  // the listener that starts the reveal when it ends.
   ScrollPosition? _revealWaitPosition;
   VoidCallback? _revealWaitListener;
 
-  /// Makes [reveal]'s first move when the scroll in flight on [position]
-  /// ends. A
-  /// finger that lands on the list ends it too, and takes the scroll: the
-  /// reveal gives way, as one that a scroll overtakes does ([revealLive]).
-  /// Moving the list then would also start a scroll inside the call that
-  /// takes hold, under the finger.
-  ///
-  /// The scroll ends after the frame's last tick (an animation's or a
-  /// fling's end), inside its viewport's layout (new content dimensions
-  /// settle a fling: [ScrollPosition.applyContentDimensions],
-  /// `applyNewDimensions`, `goIdle`), or between frames (a finger lifts).
-  /// When the scroll moved the list since its last layout, this frame's
-  /// layout is still to come: the reveal scrolls at once, and the
-  /// enclosing scroll views follow in the same frame. So does an animated
-  /// reveal otherwise: [ScrollPosition.animateTo] moves nothing until its
-  /// first tick, so it may start even inside a viewport's layout, and
-  /// takes that frame as its start. A reveal without an animation, whose
-  /// scroll ended where nothing may be marked or moved (a viewport's
-  /// layout), jumps after the frame instead ([_afterFrame]).
+  // Makes [reveal]'s first move when the scroll in flight on [position]
+  // ends. A
+  // finger that lands on the list ends it too, and takes the scroll: the
+  // reveal gives way, as one that a scroll overtakes does ([revealLive]).
+  // Moving the list then would also start a scroll inside the call that
+  // takes hold, under the finger.
+  //
+  // The scroll ends after the frame's last tick (an animation's or a
+  // fling's end), inside its viewport's layout (new content dimensions
+  // settle a fling: [ScrollPosition.applyContentDimensions],
+  // `applyNewDimensions`, `goIdle`), or between frames (a finger lifts).
+  // When the scroll moved the list since its last layout, this frame's
+  // layout is still to come: the reveal scrolls at once, and the
+  // enclosing scroll views follow in the same frame. So does an animated
+  // reveal otherwise: [ScrollPosition.animateTo] moves nothing until its
+  // first tick, so it may start even inside a viewport's layout, and
+  // takes that frame as its start. A reveal without an animation, whose
+  // scroll ended where nothing may be marked or moved (a viewport's
+  // layout), jumps after the frame instead ([_afterFrame]).
   void _revealWhenScrollEnds(ScrollPosition position, _Reveal reveal) {
     _stopRevealWait();
     _scrolledSinceLayout = false;
@@ -568,11 +573,11 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
       ..isScrollingNotifier.addListener(listener);
   }
 
-  /// Whether the scroll a reveal waits for moved since this list's last
-  /// layout. The viewport lays out every sliver of it after its offset
-  /// moves (a correction in a layout moves it without telling anyone), so
-  /// while it is true, this frame's layout of the list is still to come
-  /// and a scroll may start.
+  // Whether the scroll a reveal waits for moved since this list's last
+  // layout. The viewport lays out every sliver of it after its offset
+  // moves (a correction in a layout moves it without telling anyone), so
+  // while it is true, this frame's layout of the list is still to come
+  // and a scroll may start.
   bool _scrolledSinceLayout = false;
 
   void _heardScroll() => _scrolledSinceLayout = true;
@@ -593,10 +598,10 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     _revealWaitListener = null;
   }
 
-  /// The reveal whose item the next layouts place (see [revealCorrection]).
+  // The reveal whose item the next layouts place (see [revealCorrection]).
   _Reveal? _pendingReveal;
 
-  /// Hands [pending] to this list's next layout.
+  // Hands [pending] to this list's next layout.
   void _awaitRevealLayout(_Reveal pending) {
     if (!attached) _endReveal(pending);
     if (!identical(pending, _reveal) || !attached) return;
@@ -607,9 +612,9 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     markNeedsLayout();
   }
 
-  /// Whether the pending reveal still applies; drops it when a newer
-  /// reveal replaced it, its item is gone, or a scroll that started since
-  /// it moved (the user, another animation) belongs to someone else.
+  /// Returns whether the pending reveal still applies; drops it when a newer
+  /// reveal replaced it, its item is gone, or a scroll that started since it
+  /// moved (the user, another animation) belongs to someone else.
   bool revealLive() {
     final pending = _pendingReveal!;
     final offset = enclosingViewport?.offset;
@@ -627,8 +632,8 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return false;
   }
 
-  /// How far the scroll offset moves to bring [pending]'s item where it
-  /// asked, from this pass's positions and pins; zero when it sits there.
+  // How far the scroll offset moves to bring [pending]'s item where it
+  // asked, from this pass's positions and pins; zero when it sits there.
   double _revealMove(_Reveal pending) {
     final pixels = enclosingViewport!.offset.pixels;
     final result = _revealTarget(
@@ -659,9 +664,9 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return pending == null ? 0 : _asCorrection(_revealMove(pending));
   }
 
-  /// [move] as this sliver's scroll offset correction: the viewport applies
-  /// the correction of a sliver before its center against the scroll
-  /// direction.
+  // [move] as this sliver's scroll offset correction: the viewport applies
+  // the correction of a sliver before its center against the scroll
+  // direction.
   double _asCorrection(double move) =>
       constraints.growthDirection == .reverse ? -move : move;
 
@@ -770,14 +775,14 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return 0;
   }
 
-  /// Tells the render objects enclosing [viewport] to show where
-  /// [reveal]'s item will be once [viewport] scrolls to [pixels], from this
-  /// list's current positions, before the layout that places it: the
-  /// enclosing viewports scroll in the same frame (and with the same
-  /// animation) as [viewport], and so does any box that shows its
-  /// descendants without being a viewport (one that lifts its child above
-  /// a phone's keyboard, say). The layout checks the item landed there
-  /// ([revealCorrection]).
+  // Tells the render objects enclosing [viewport] to show where
+  // [reveal]'s item will be once [viewport] scrolls to [pixels], from this
+  // list's current positions, before the layout that places it: the
+  // enclosing viewports scroll in the same frame (and with the same
+  // animation) as [viewport], and so does any box that shows its
+  // descendants without being a viewport (one that lifts its child above
+  // a phone's keyboard, say). The layout checks the item landed there
+  // ([revealCorrection]).
   void _revealPredictedInAncestors(
     RenderViewportBase<dynamic> viewport,
     _Reveal reveal,
@@ -798,11 +803,11 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     );
   }
 
-  /// Where [reveal]'s item (only its rect, in the item child's
-  /// coordinates, when given) sits in [viewport]'s coordinates when
-  /// [viewport]'s scroll offset is [pixels], from this list's current
-  /// positions. Measured along the main axis as [_revealTarget] measures
-  /// it; the cross axis does not scroll.
+  // Where [reveal]'s item (only its rect, in the item child's
+  // coordinates, when given) sits in [viewport]'s coordinates when
+  // [viewport]'s scroll offset is [pixels], from this list's current
+  // positions. Measured along the main axis as [_revealTarget] measures
+  // it; the cross axis does not scroll.
   Rect _itemRectInViewport(
     RenderViewportBase<dynamic> viewport,
     _Reveal reveal,
@@ -830,8 +835,8 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
         : .fromLTWH(mainStart, origin.dy + crossStart, h, crossExtent);
   }
 
-  /// The main-axis offset and extent of item [itemIndex], or of [rect] of
-  /// it (in the item child's coordinates) when given.
+  // The main-axis offset and extent of item [itemIndex], or of [rect] of
+  // it (in the item child's coordinates) when given.
   (double, double) _itemSpan(int itemIndex, Rect? rect) {
     final offset = items.offsetAt(itemIndex);
     final extent = items.extentAt(itemIndex);
@@ -845,12 +850,12 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return (offset + start, end - start);
   }
 
-  /// Where the main-axis offset [naturalY] of this sliver is in
-  /// [viewport] scrolled to [pixels], in the slivers' frame: from the
-  /// viewport's edge this sliver grows from (the leading edge after the
-  /// center, the trailing edge before it). A [RenderViewport] puts scroll
-  /// offset zero `anchor` of the way from its leading edge, and scrolling
-  /// forward moves slivers before the center away from their edge.
+  // Where the main-axis offset [naturalY] of this sliver is in
+  // [viewport] scrolled to [pixels], in the slivers' frame: from the
+  // viewport's edge this sliver grows from (the leading edge after the
+  // center, the trailing edge before it). A [RenderViewport] puts scroll
+  // offset zero `anchor` of the way from its leading edge, and scrolling
+  // forward moves slivers before the center away from their edge.
   double _frameTop(
     RenderViewportBase<dynamic> viewport,
     double naturalY,
@@ -864,19 +869,19 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return reverse ? zero + global + pixels : zero + global - pixels;
   }
 
-  /// Asks the viewports enclosing [viewport] to show [reveal]'s item,
-  /// which [viewport] shows as far as it can scroll.
-  ///
-  /// [RenderObject.showOnScreen] from [viewport]'s parent: each enclosing
-  /// viewport scrolls the least distance that shows the item (clear of the
-  /// slivers pinned in it) and passes the rest up, as
-  /// [Scrollable.ensureVisible] walks every enclosing scrollable.
-  /// [viewport] itself is skipped: its [RenderViewportBase.showOnScreen]
-  /// would place the item by [RenderViewportBase.getOffsetToReveal], which
-  /// does not know this list's pinned chains.
-  ///
-  /// The reveal's rect is the part of the item to show, in the item child's
-  /// coordinates; null shows all of it.
+  // Asks the viewports enclosing [viewport] to show [reveal]'s item,
+  // which [viewport] shows as far as it can scroll.
+  //
+  // [RenderObject.showOnScreen] from [viewport]'s parent: each enclosing
+  // viewport scrolls the least distance that shows the item (clear of the
+  // slivers pinned in it) and passes the rest up, as
+  // [Scrollable.ensureVisible] walks every enclosing scrollable.
+  // [viewport] itself is skipped: its [RenderViewportBase.showOnScreen]
+  // would place the item by [RenderViewportBase.getOffsetToReveal], which
+  // does not know this list's pinned chains.
+  //
+  // The reveal's rect is the part of the item to show, in the item child's
+  // coordinates; null shows all of it.
   void _revealInAncestors(
     RenderViewportBase<dynamic> viewport,
     _Reveal reveal,
@@ -897,16 +902,16 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     );
   }
 
-  /// The extent the slivers before this one (in its viewport's growth
-  /// order) cover at the viewport's leading edge once they are pinned:
-  /// [RenderViewport.maxScrollObstructionExtentBefore] for this sliver,
-  /// summed through the sliver groups between it and the viewport. A
-  /// pinned `SliverAppBar` counts with its collapsed extent, as in
-  /// [RenderViewportBase.getOffsetToReveal].
-  ///
-  /// A [RenderSliverOverlapInjector] counts with the extent of the
-  /// [NestedScrollView] header it stands in for: the header covers that
-  /// much of the inner viewport once the inner view scrolls.
+  // The extent the slivers before this one (in its viewport's growth
+  // order) cover at the viewport's leading edge once they are pinned:
+  // [RenderViewport.maxScrollObstructionExtentBefore] for this sliver,
+  // summed through the sliver groups between it and the viewport. A
+  // pinned `SliverAppBar` counts with its collapsed extent, as in
+  // [RenderViewportBase.getOffsetToReveal].
+  //
+  // A [RenderSliverOverlapInjector] counts with the extent of the
+  // [NestedScrollView] header it stands in for: the header covers that
+  // much of the inner viewport once the inner view scrolls.
   double _obstructionBefore() {
     var extent = 0.0;
     RenderObject node = this;
@@ -941,28 +946,28 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     return extent;
   }
 
-  /// Scroll offset that reveals [reveal]'s item from the current offsets,
-  /// or null when it is already in the unobstructed band and alignment
-  /// and leading edge are null. With an alignment, or when the scroll
-  /// range is known, the target is clamped to the scroll range.
-  ///
-  /// Without an alignment, the item goes to the nearer edge of the band:
-  /// the leading one (in the slivers' frame) when it is before the band,
-  /// else the trailing one. The result's `leadingEdge` tells which (null
-  /// with an alignment). A leading edge given picks the edge instead,
-  /// even for an item inside the band.
-  ///
-  /// The item is measured where the viewport lays it out, in either growth
-  /// direction (after or before the center) and for any
-  /// [RenderViewport.anchor].
-  ///
-  /// With a rect (in the item child's coordinates), only that part of the
-  /// item is revealed; the pinned chains taken into account stay the
-  /// item's.
-  ///
-  /// [extentShift] is how much this list's extent grew since the viewport
-  /// last set its scroll range, which the target is clamped to: during a
-  /// layout, rows measured since then move its end.
+  // Scroll offset that reveals [reveal]'s item from the current offsets,
+  // or null when it is already in the unobstructed band and alignment
+  // and leading edge are null. With an alignment, or when the scroll
+  // range is known, the target is clamped to the scroll range.
+  //
+  // Without an alignment, the item goes to the nearer edge of the band:
+  // the leading one (in the slivers' frame) when it is before the band,
+  // else the trailing one. The result's `leadingEdge` tells which (null
+  // with an alignment). A leading edge given picks the edge instead,
+  // even for an item inside the band.
+  //
+  // The item is measured where the viewport lays it out, in either growth
+  // direction (after or before the center) and for any
+  // [RenderViewport.anchor].
+  //
+  // With a rect (in the item child's coordinates), only that part of the
+  // item is revealed; the pinned chains taken into account stay the
+  // item's.
+  //
+  // [extentShift] is how much this list's extent grew since the viewport
+  // last set its scroll range, which the target is clamped to: during a
+  // layout, rows measured since then move its end.
   ({double target, bool? leadingEdge})? _revealTarget(
     _Reveal reveal,
     double pixels, {
@@ -1050,10 +1055,10 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   }
 }
 
-/// A reveal asked for ([RenderMzSliver.revealItem]): what it reveals, and
-/// the future it returned, completed when it ends, as a
-/// [DrivenScrollActivity] completes its `done` future when it ends or is
-/// replaced.
+// A reveal asked for ([RenderMzSliver.revealItem]): what it reveals, and
+// the future it returned, completed when it ends, as a
+// [DrivenScrollActivity] completes its `done` future when it ends or is
+// replaced.
 class _Reveal {
   _Reveal({
     required this.item,
@@ -1082,13 +1087,15 @@ class _Reveal {
   // The state of the move that waits for the layouts that place [item]
   // from measured positions ([MzSliverReveal.revealCorrection]).
 
-  /// Without an [alignment], the edge of the unobstructed band the first
-  /// move brought the item to, which the corrections keep; null with an
-  /// alignment, or while the item is in view.
+  /// Whether the first move without an [alignment] brought the item to the
+  /// leading edge of the unobstructed band (`null` with an alignment or while
+  /// already in view).
   bool? leadingEdge;
 
-  /// Whether the scroll offset made the reveal's first move. False for a
-  /// reveal whose first move is the next layout's or the next frame's.
+  /// Whether the scroll offset made the reveal's first move.
+  ///
+  /// False for a reveal whose first move is the next layout's or the next
+  /// frame's.
   bool moved = true;
 
   /// Where the reveal told the enclosing viewports the item would be, in
@@ -1098,9 +1105,11 @@ class _Reveal {
   /// This list's scroll extent when the viewport last set its scroll range.
   double extent = 0;
 
-  /// This list's measured item count, extent, and active pin extents at
-  /// the reveal's last pass ([MzSliverReveal.revealCorrection]): a pass
-  /// that changed none of them made no progress. Null before its first pass.
+  /// This list's measured item count, extent, and active pin extents at the
+  /// reveal's last pass ([MzSliverReveal.revealCorrection]): a pass that
+  /// changed none of them made no progress.
+  ///
+  /// Null before its first pass.
   int? measuredAtLastPass;
   double? extentAtLastPass;
   double? leadingAtLastPass;

@@ -1,3 +1,4 @@
+/// @docImport 'package:mz_table/src/rows/mz_row_style.dart';
 /// @docImport 'package:mz_table/src/selection/mz_table_selection.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
@@ -25,37 +26,51 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableIconRole, MzTableTokens;
 
 // ============================================================================
-// Row moves (§2.11): a row dragged up or down, Alt+Up / Alt+Down /
-// Alt+Home / Alt+End on the focused row, a screen reader's move actions.
+// Row moves: a row dragged up or down, Alt+Up / Alt+Down / Alt+Home / Alt+End
+// on the focused row, and a screen reader's move actions.
 // ============================================================================
 //
-// The drag is the list's (mz_slivers' reorder engine: pickup, the gap, the
-// auto-scroll of the enclosing scroll view, Escape, the move actions). The
-// table configures it ([MzRowReorderSession.rowReorderConfig]) and turns
-// each drop into an [MzRowMove] of the delegate's rows. The app owns the
-// order, as `ReorderableListView.onReorder`'s owner does: the table never
-// moves a row.
+// The drag is managed by mz_slivers' reorder engine (pickup, the gap,
+// auto-scroll of the enclosing scroll view, Escape, and semantic move
+// actions). The table configures it and turns each drop into an MzRowMove of
+// the delegate's rows. The application owns row order and applies moves itself.
 
-/// How a pointer picks up a row ([MzRowReordering.pickup]).
+/// The pointer gesture that picks up a row for reordering.
+///
+/// See also:
+///
+///  * [MzRowReordering.pickup], which configures how pointer drags start.
+///  * [MzRowDragHandle], which picks up a row on an immediate drag regardless
+///    of the configured pickup mode.
 enum MzRowPickup {
-  /// A long press anywhere on the row, then a drag (the touch default).
+  /// A long press anywhere on the row followed by a drag.
+  ///
+  /// This is the default on touch platforms so vertical swipes continue to
+  /// scroll the table.
   longPress,
 
-  /// A plain drag anywhere on the row, without waiting (the desktop and
-  /// web default for a mouse).
+  /// An immediate drag anywhere on the row without waiting for a long press.
+  ///
+  /// This is the default for mouse and trackpad pointers on desktop and web
+  /// platforms when cell range selection is not active.
   drag,
 
-  /// Only a drag that starts on an [MzRowDragHandle] inside the row; the
-  /// table shows a handle column first ([MzRowReordering.handleColumnId]).
+  /// Only a drag that starts on an [MzRowDragHandle] inside the row.
+  ///
+  /// When [MzRowReordering.showHandleColumn] is `true`, the table prepends a
+  /// leading pinned drag-handle column identified by
+  /// [MzRowReordering.handleColumnId].
   handle,
 }
 
-/// A row beside the drop point of an [MzRowMove] ([MzRowMove.before],
-/// [MzRowMove.after]): a data row, a group row, a footer, a custom or a
-/// load-more row.
+/// A non-moving row immediately adjacent to the drop target of an [MzRowMove].
+///
+/// Exposed through [MzRowMove.before] and [MzRowMove.after] so callers can
+/// inspect neighboring data rows, group headers, group footers, or custom rows
+/// when deciding whether to accept or how to apply a drop.
 @immutable
 final class MzRowNeighbour {
-  /// The row at [index] of [kind].
+  /// Creates an [MzRowNeighbour] describing the row at [index] of [kind].
   const MzRowNeighbour({
     required this.index,
     required this.kind,
@@ -63,20 +78,22 @@ final class MzRowNeighbour {
     this.group,
   });
 
-  /// The row's index in the delegate, as when the move started.
+  /// The row's index in the [MzTableDelegate] when the move started.
   final int index;
 
-  /// What the row is.
+  /// The kind of row represented by this neighbor.
   final MzTableRowKind kind;
 
-  /// The row's key: a group row's [MzTableGroup.key], else
-  /// [MzTableDelegate.rowKey] (a data row's falls back to its index).
+  /// The row's key: [MzTableGroup.key] for a group row, or
+  /// [MzTableDelegate.rowKey] otherwise (falling back to [index] for data
+  /// rows).
   final Object? key;
 
-  /// A group row's or footer's group ([MzTableDelegate.groupAt]).
+  /// The [MzTableGroup] associated with a group header or group footer row, or
+  /// `null` for other row kinds.
   final MzTableGroup? group;
 
-  /// A group row's nesting depth; 0 for the other kinds.
+  /// The nesting depth of [group], or `0` when [group] is `null`.
   int get depth => group?.depth ?? 0;
 
   @override
@@ -94,13 +111,25 @@ final class MzRowNeighbour {
   String toString() => 'MzRowNeighbour($index, $kind, $key)';
 }
 
-/// One row drop ([MzRowReorderEnd.move]): which rows move, and where they
-/// land. Indexes are the delegate's rows as they were when the move
-/// started.
+/// A committed row reorder drop describing which rows move and where they land.
+///
+/// Delivered on [MzRowReorderEnd.move]. All indices refer to the delegate's
+/// row layout as it was when the move started.
+///
+/// See also:
+///
+///  * [MzRowReorderEnd.applyTo], which applies this move to a flat list of
+///    rows.
+///  * [MzRowReordering.canDrop], which receives an [MzRowMove] to validate a
+///    candidate drop target.
 @immutable
 final class MzRowMove {
-  /// Describes a move; the table makes these for drops. Make one to apply
-  /// a move without a drag (a "Move to..." menu) or in tests.
+  /// Creates an [MzRowMove] describing the rows at [indexes] moving to
+  /// [insertIndex] / [toIndex].
+  ///
+  /// The table constructs instances automatically during drags and keyboard
+  /// moves; callers can also construct instances directly for programmatic
+  /// moves or tests.
   const MzRowMove({
     required this.indexes,
     required this.keys,
@@ -114,64 +143,83 @@ final class MzRowMove {
     this.after,
   });
 
-  /// Every moved row's index, ascending: the dragged rows, or a dragged
-  /// group's row with every row of its group (a range, made in O(1)).
+  /// The ascending delegate indices of every moved row.
+  ///
+  /// For a group drag, this is a contiguous range starting at the group header
+  /// row and covering all descendant rows and footers in that group.
   final List<int> indexes;
 
-  /// The keys of the moved data rows ([MzTableDelegate.rowKey], else the
-  /// index), in order; for the table's moves read from its delegate as the
-  /// app iterates them (a group of 50,000 rows drags reading none).
+  /// The keys of the moved data rows in ascending order.
+  ///
+  /// Each key comes from [MzTableDelegate.rowKey] (falling back to the row
+  /// index). For moves created by the table, this iterable reads lazily from
+  /// the delegate so dragging large groups does not eagerly materialize keys.
   final Iterable<Object> keys;
 
-  /// The gap the rows land in, counted before they are taken out: they end
-  /// up between the rows now at `insertIndex - 1` and `insertIndex`. For a
-  /// drop onto a group row, the gap right after it.
+  /// The insertion gap index in the pre-removal row order.
+  ///
+  /// The moved rows land between the rows at `insertIndex - 1` and
+  /// `insertIndex`. For a drop onto a group row ([into] is `true`), this is
+  /// the gap immediately after that group header row.
   final int insertIndex;
 
-  /// Where the first moved row ends up, counted with the moved rows taken
-  /// out.
+  /// The destination index of the first moved row after removing [indexes]
+  /// from the list.
   final int toIndex;
 
-  /// Whether the rows were dropped onto a group row (into its group) rather
-  /// than between two rows.
+  /// Whether the rows were dropped onto a group header row (into that group)
+  /// rather than into a gap between rows.
+  ///
+  /// Defaults to `false`.
   final bool into;
 
-  /// For each moved data row, the innermost group it was in; null outside
-  /// groups. Empty when the table has no grouping. Read as [keys] are.
+  /// The innermost [MzTableGroup] of each moved data row before the move, or
+  /// `null` for rows outside groups.
+  ///
+  /// Empty when grouping is not active. For table-created moves, this iterable
+  /// is evaluated lazily like [keys].
   final Iterable<MzTableGroup?> fromGroups;
 
-  /// The groups the rows land in, outermost first; empty outside groups.
+  /// The ancestor chain of groups the moved rows land in, ordered from
+  /// outermost to innermost.
+  ///
+  /// Empty when the destination is outside any group or when grouping is not
+  /// active.
   final List<MzTableGroup> toGroupPath;
 
-  /// The dragged group, when a group row was dragged with its rows.
+  /// The dragged [MzTableGroup] when a group header row and its rows are
+  /// moved together, or `null` for data or custom row moves.
   final MzTableGroup? group;
 
-  /// The row just before the drop point that does not move (for a drop
-  /// onto a group row, that group row); null at the start of the rows.
+  /// The non-moving row immediately before the drop point, or `null` at the
+  /// start of the body rows.
+  ///
+  /// When [into] is `true`, this is the target group header row itself.
   final MzRowNeighbour? before;
 
-  /// The row just after the drop point that does not move; null at the
-  /// end of the rows.
+  /// The non-moving row immediately after the drop point, or `null` at the
+  /// end of the body rows.
   final MzRowNeighbour? after;
 
-  /// The innermost group the rows land in; null outside groups.
+  /// The innermost group the moved rows land in, or `null` outside groups.
   MzTableGroup? get toGroup => toGroupPath.isEmpty ? null : toGroupPath.last;
 
-  /// The key of [toGroup].
+  /// The [MzTableGroup.key] of [toGroup], or `null` when [toGroup] is `null`.
   Object? get toGroupKey => toGroup?.key;
 
-  /// The keys of the groups the rows come from (each once; null for rows
-  /// outside groups).
+  /// A newly created set of unique group keys from [fromGroups], containing
+  /// `null` for any moved row outside a group.
   Set<Object?> get fromGroupKeys => {for (final g in fromGroups) g?.key};
 
-  /// Whether some row lands in another group than the one it was in.
+  /// Whether at least one moved row lands in a different group than the one it
+  /// started in.
   bool get changesGroup =>
       fromGroups.any((group) => group?.key != toGroup?.key);
 
-  /// Whether a group row was dragged ([group]).
+  /// Whether a group header row and its contents are being moved.
   bool get isGroupMove => group != null;
 
-  /// How many rows move.
+  /// The total number of rows in [indexes].
   int get count => indexes.length;
 
   @override
@@ -181,18 +229,19 @@ final class MzRowMove {
       '${into ? ', into' : ''}, toGroup: ${toGroup?.key})';
 }
 
-/// A phase of a row move the user makes ([MzRowReordering.onReorder]):
-/// [MzRowReorderStart], [MzRowReorderUpdate] or [MzRowReorderEnd], as
-/// `ReorderableListView` reports `onReorderStart`, `onReorder` and
-/// `onReorderEnd`. Open (not sealed).
+/// Base class for lifecycle events reported by [MzRowReordering.onReorder].
 ///
-/// Places are the delegate's row indexes as they were when the move
-/// started; [to] is where the picked row lands, counted with the moved rows
-/// taken out (`rows.insert(to, rows.removeAt(from))`), so no off-by-one is
-/// needed.
+/// The table emits [MzRowReorderStart] when a pointer drag picks up a row,
+/// [MzRowReorderUpdate] whenever the candidate drop position changes, and
+/// [MzRowReorderEnd] when the drag drops or is canceled. Keyboard and screen
+/// reader moves emit [MzRowReorderEnd] directly.
+///
+/// Indices reflect the delegate's rows as they were when the move started.
+/// The [to] index is already adjusted for removing the moved rows so
+/// `rows.insert(to, rows.removeAt(from))` needs no off-by-one adjustment.
 @immutable
 abstract class MzRowReorderEvent {
-  /// A phase of the move of the row [rowKey] from [from] to [to].
+  /// Creates an [MzRowReorderEvent] for const subclasses.
   const MzRowReorderEvent({
     required this.rowKey,
     required this.from,
@@ -200,22 +249,27 @@ abstract class MzRowReorderEvent {
     this.group,
   });
 
-  /// The picked row's key ([MzTableDelegate.rowKey], else its index).
+  /// The key of the picked row from [MzTableDelegate.rowKey], or its delegate
+  /// index when no row key is provided.
   final Object rowKey;
 
-  /// The picked row's index when the move started.
+  /// The delegate index of the picked row when the move started.
   final int from;
 
-  /// Where the picked row lands now (its drop place).
+  /// The current post-removal destination index for the picked row.
   final int to;
 
-  /// The innermost group the rows land in now; null outside groups.
+  /// The innermost [MzTableGroup] at the current position, or `null` outside
+  /// groups.
   final MzTableGroup? group;
 }
 
-/// A pointer picked a row up; [group] is the group it is in.
+/// Event emitted when a pointer drag picks up a row.
+///
+/// The [group] field holds the group containing the picked row when the drag
+/// begins, and [to] equals [from].
 class MzRowReorderStart extends MzRowReorderEvent {
-  /// The start of a move.
+  /// Creates an [MzRowReorderStart] for the row keyed [rowKey] at [from].
   const MzRowReorderStart({
     required super.rowKey,
     required super.from,
@@ -226,9 +280,9 @@ class MzRowReorderStart extends MzRowReorderEvent {
   String toString() => 'MzRowReorderStart($rowKey, $from)';
 }
 
-/// The drop place of a row drag changed.
+/// Event emitted during a drag whenever the candidate drop position changes.
 class MzRowReorderUpdate extends MzRowReorderEvent {
-  /// A step of a move.
+  /// Creates an [MzRowReorderUpdate] moving [rowKey] from [from] to [to].
   const MzRowReorderUpdate({
     required super.rowKey,
     required super.from,
@@ -240,10 +294,15 @@ class MzRowReorderUpdate extends MzRowReorderEvent {
   String toString() => 'MzRowReorderUpdate($rowKey, $from -> $to)';
 }
 
-/// A row drag ended, or the keys or a screen reader moved rows in one
-/// step.
+/// Event emitted when a pointer drag finishes or a keyboard or screen reader
+/// row move completes.
+///
+/// When [move] is non-null, [applyTo] produces the reordered row list. When
+/// the drag was dropped back in place, rejected by [MzRowReordering.canDrop],
+/// invalidated by underlying row mutations, or canceled (such as with Escape),
+/// [move] is `null`.
 class MzRowReorderEnd extends MzRowReorderEvent {
-  /// The end of a move.
+  /// Creates an [MzRowReorderEnd] for the row keyed [rowKey].
   const MzRowReorderEnd({
     required super.rowKey,
     required super.from,
@@ -253,17 +312,19 @@ class MzRowReorderEnd extends MzRowReorderEvent {
     this.cancelled = false,
   });
 
-  /// The drop: every moved row, where they land and the groups; null when
-  /// nothing moved (a drop back in place, a refused place, a cancel).
+  /// The committed [MzRowMove], or `null` if no rows moved.
   final MzRowMove? move;
 
-  /// Whether the drag was cancelled (Escape, a cancelled pointer) rather
-  /// than dropped.
+  /// Whether the drag was canceled (for example via Escape or a canceled
+  /// pointer) rather than dropped.
+  ///
+  /// Defaults to `false`.
   final bool cancelled;
 
-  /// [rows], a flat list of the delegate's rows, with the moved rows at
-  /// their new place: a pure function, as `TextEditingDelta.apply` is.
-  /// [rows] itself when nothing moved.
+  /// Returns a new list with the moved rows in [rows] relocated according to
+  /// [move].
+  ///
+  /// Returns [rows] unchanged without allocating when [move] is `null`.
   List<E> applyTo<E>(List<E> rows) {
     final move = this.move;
     if (move == null) return rows;
@@ -280,10 +341,12 @@ class MzRowReorderEnd extends MzRowReorderEvent {
       '${cancelled ? ', cancelled' : ''})';
 }
 
-/// What a row drag carries, for [MzRowReordering.feedbackBuilder].
+/// Details passed to [MzRowReordering.feedbackBuilder] while a row drag is in
+/// progress.
 @immutable
 final class MzRowDragDetails {
-  /// The drag of the rows at [indexes], picked up by [index].
+  /// Creates an [MzRowDragDetails] for the rows at [indexes] picked up via
+  /// [index].
   const MzRowDragDetails({
     required this.index,
     required this.indexes,
@@ -292,40 +355,66 @@ final class MzRowDragDetails {
     this.group,
   });
 
-  /// The row the pointer picked up.
+  /// The delegate index of the primary row picked up by the pointer.
   final int index;
 
-  /// Every dragged row, ascending.
+  /// The ascending delegate indices of all rows carried by this drag.
   final List<int> indexes;
 
-  /// The dragged group, for a group drag.
+  /// The dragged [MzTableGroup] when dragging a group header row, or `null`
+  /// otherwise.
   final MzTableGroup? group;
 
-  /// The picked row as the table draws it.
+  /// The default rendered representation of the picked row.
   final Widget child;
 
-  /// Runs forward on pickup and back on drop.
+  /// The lift animation that drives forward on pickup and reverses on drop.
   final Animation<double> animation;
 }
 
-/// Row moves of a table (`MzSliverTable.rowReordering`): a long press on
-/// touch, a drag with a mouse (or from an [MzRowDragHandle]); Alt+Up,
-/// Alt+Down, Alt+Home and Alt+End on the focused row; a screen reader's
-/// move actions on a row.
+/// Configuration for drag, keyboard, and screen reader row reordering in an
+/// [MzTable] or [MzSliverTable].
 ///
-/// Follows `ReorderableListView`: the order is the app's. Every phase of a
-/// drag is reported to [onReorder] ([MzRowReorderStart], an
-/// [MzRowReorderUpdate] as the drop place changes, [MzRowReorderEnd]); a
-/// move by the keys or a screen reader reports [MzRowReorderEnd] only. The
-/// app moves its rows ([MzRowReorderEnd.applyTo]). Without [onReorder] the
-/// rows look and pick up as these settings say but do not drag.
+/// The application owns the row order, as with [ReorderableList]. Pointer
+/// drags emit [MzRowReorderStart], zero or more [MzRowReorderUpdate] events,
+/// and a final [MzRowReorderEnd] to [onReorder]; keyboard shortcuts
+/// (Alt+Up, Alt+Down, Alt+Home, Alt+End) and screen reader move
+/// actions emit [MzRowReorderEnd] directly. When [onReorder] is `null`, the
+/// table keeps the reorder wrappers in place without allowing drags.
 ///
-/// With `MzSliverTable.grouping`, a group row that [canDrag] lets go drags
-/// its group, and the middle of a group row takes a drop into its group
-/// ([dropOntoGroups]).
+/// With [MzSliverTable.grouping] active, group rows permitted by [canDrag]
+/// drag their entire group, and hovering the middle of a group row drops rows
+/// into that group when [dropOntoGroups] is `true`.
+///
+/// Equality compares configuration values and whether [onReorder] is `null`,
+/// without comparing callback closures by identity.
+///
+/// ```dart
+/// MzTable.builder(
+///   rowCount: tasks.length,
+///   rowKey: (index) => tasks[index].id,
+///   columns: columns,
+///   rowReordering: MzRowReordering(
+///     pickup: MzRowPickup.handle,
+///     onReorder: (event) {
+///       if (event is MzRowReorderEnd && event.move != null) {
+///         setState(() => tasks = event.applyTo(tasks));
+///       }
+///     },
+///   ),
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzRowDragHandle], which marks a custom widget inside a cell as a drag
+///    handle.
+///  * [MzRowReorderEvent], the event hierarchy passed to [onReorder].
+///  * [MzSliverTable.rowReordering], the table property that accepts this
+///    configuration.
 @immutable
 class MzRowReordering with Diagnosticable {
-  /// Row moves, reported to [onReorder].
+  /// Creates an [MzRowReordering] configuration for a table.
   const MzRowReordering({
     this.onReorder,
     this.pickup,
@@ -341,59 +430,95 @@ class MzRowReordering with Diagnosticable {
     this.displaceRows = true,
   });
 
-  /// The id of the drag handle column the table puts first for
-  /// [MzRowPickup.handle].
+  /// The column identifier of the built-in leading drag-handle column added
+  /// when [pickup] resolves to [MzRowPickup.handle] and [showHandleColumn] is
+  /// `true`.
   static const Object handleColumnId = '_mzRowDragHandle';
 
-  /// Called with each phase of a row move the user makes. A row order the
-  /// app sets is not reported. Read when the user moves rows.
+  /// Callback called for each phase of a user-initiated row move.
+  ///
+  /// Programmatic changes to the row list are not reported. When `null`,
+  /// pointer and keyboard reordering are disabled while preserving row state.
   final ValueChanged<MzRowReorderEvent>? onReorder;
 
-  /// How rows are picked up; when null, a long press on touch platforms
-  /// and a plain mouse drag on desktop and web (where a touch still picks
-  /// up by long press, so that a swipe scrolls; a handle while cells
-  /// select by ranges, [MzTableSelection.range]). [MzRowDragHandle]s in
-  /// cells pick their row up with every setting.
+  /// The pointer gesture used to start a row drag.
+  ///
+  /// When `null`, defaults to [MzRowPickup.longPress] on touch platforms
+  /// (Android, iOS, Fuchsia), [MzRowPickup.handle] on desktop and web when
+  /// cell range selection ([MzTableSelection.range]) is enabled, and
+  /// [MzRowPickup.drag] otherwise (with touch pointers on desktop still
+  /// requiring a long press so vertical drags scroll). Any [MzRowDragHandle]
+  /// inside a cell starts a drag immediately regardless of this setting.
   final MzRowPickup? pickup;
 
-  /// Whether the table prepends its built-in drag handle column
-  /// ([handleColumnId]) when [pickup] is [MzRowPickup.handle]. Set to false
-  /// when the table's own columns place [MzRowDragHandle]s themselves.
+  /// Whether the table automatically prepends its built-in drag-handle column
+  /// ([handleColumnId]) when [pickup] resolves to [MzRowPickup.handle].
+  ///
+  /// Defaults to `true`. Setting this to `false` allows the table's own
+  /// columns to place [MzRowDragHandle] widgets manually.
   final bool showHandleColumn;
 
-  /// Whether the row at an index of a kind may be picked up, asked for
-  /// data rows, group rows (which drag their group) and custom rows; every
-  /// enabled data row (and no other) when null. Load-more, footer and
-  /// placeholder rows never drag.
+  /// Predicate that determines whether the row at `index` of `kind` can be
+  /// picked up.
+  ///
+  /// Queried for [MzTableRowKind.row], [MzTableRowKind.group] (which drags the
+  /// entire group), and [MzTableRowKind.custom] rows. When `null`, every
+  /// enabled data row ([MzRowStyle.enabled]) can be dragged and other row
+  /// kinds cannot. Disabled data rows, group footers, and placeholders never
+  /// drag.
   final bool Function(int index, MzTableRowKind kind)? canDrag;
 
-  /// Whether a drop may land where [MzRowMove] says; the list shows no gap
-  /// there when false.
+  /// Predicate that determines whether a candidate drop described by `move`
+  /// is permitted.
+  ///
+  /// Returning `false` suppresses the drop gap and prevents the drop from
+  /// committing. When `null`, all moves satisfying the table's structural
+  /// rules are accepted.
   final bool Function(MzRowMove move)? canDrop;
 
-  /// The rows that move with the picked one (the selected rows); just the
-  /// picked one when null.
+  /// Callback that returns all delegate row indices that move together when
+  /// the data row at `index` is picked up (such as a multi-row selection).
+  ///
+  /// The picked row itself is always included and non-data indices are
+  /// filtered out. When `null`, only the picked row moves.
   final List<int> Function(int index)? dragItems;
 
-  /// Draws the dragged rows; the picked row, lifted, when null.
+  /// Builder that creates the floating drag proxy widget from the given
+  /// [MzRowDragDetails].
+  ///
+  /// When `null`, the table renders the picked row with an elevated shadow and
+  /// a count badge when dragging multiple rows or a multi-row group.
   final Widget Function(BuildContext context, MzRowDragDetails details)?
   feedbackBuilder;
 
-  /// Paints the gap between rows; the list's line when null.
+  /// The indicator painted at the gap between rows during a drag.
+  ///
+  /// When `null`, the default [MzLineDropIndicator] is painted.
   final MzDropIndicator? dropIndicator;
 
-  /// Paints over the group a drag would land in; none when null.
+  /// The indicator painted over a group section when a drag targets that
+  /// group.
+  ///
+  /// When `null`, no group highlight indicator is painted.
   final MzDropIndicator? groupDropIndicator;
 
-  /// Whether hovering the middle of a group row drops the rows into that
-  /// group ([MzRowMove.into]) rather than opening a gap beside it.
+  /// Whether hovering over the middle of a group header row drops rows into
+  /// that group ([MzRowMove.into]) instead of opening a gap beside it.
+  ///
+  /// Defaults to `true`. Only takes effect when [MzSliverTable.grouping] is
+  /// configured.
   final bool dropOntoGroups;
 
-  /// How the picked row looks while it floats ([MzDragSourceMode.hidden]
-  /// leaves a gap).
+  /// How the source row slot renders in the table while its floating proxy is
+  /// dragged.
+  ///
+  /// Defaults to [MzDragSourceMode.hidden].
   final MzDragSourceMode sourceMode;
 
-  /// Whether rows slide aside to open the gap while dragging.
+  /// Whether neighboring rows animate aside to open a gap at the target drop
+  /// position during a drag.
+  ///
+  /// Defaults to `true`.
   final bool displaceRows;
 
   Object get _fields => (
@@ -445,19 +570,38 @@ class MzRowReordering with Diagnosticable {
   }
 }
 
-/// A part of a row that picks the row up on a plain drag, with a mouse or
-/// a finger, when the table's row moves are on (a grip in a narrow
-/// leading column): `ReorderableDragStartListener`. Inert without row
-/// moves; rows that [MzRowReordering.canDrag] rejects stay put.
+/// A widget inside a table cell that starts a row reorder drag immediately on
+/// pointer down, similar to [ReorderableDragStartListener].
+///
+/// Works with mouse, trackpad, and touch pointers regardless of
+/// [MzRowReordering.pickup]. Remains inert when row reordering is disabled or
+/// when [MzRowReordering.canDrag] rejects the row.
+///
+/// ```dart
+/// MzColumn(
+///   id: 'handle',
+///   width: const MzColumnWidth.fixed(32.0),
+///   cellBuilder: (context, cell) => const MzRowDragHandle(
+///     child: Center(child: Text('::')),
+///   ),
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzRowReordering], which enables row reordering on the table.
+///  * [MzRowPickup.handle], which restricts drags to drag handles.
 class MzRowDragHandle extends StatelessWidget {
-  /// A drag handle around [child].
+  /// Creates an [MzRowDragHandle] that starts a row drag when [child] is
+  /// dragged.
   const MzRowDragHandle({required this.child, super.key, this.cursor});
 
-  /// The handle's content.
+  /// The widget displayed as the interactive drag handle.
   final Widget child;
 
-  /// The mouse cursor over the handle; [SystemMouseCursors.grab] when
-  /// null.
+  /// The mouse cursor shown while hovering over this handle.
+  ///
+  /// Defaults to [SystemMouseCursors.grab] when `null`.
   final MouseCursor? cursor;
 
   @override
@@ -471,7 +615,7 @@ class MzRowDragHandle extends StatelessWidget {
   }
 }
 
-/// The handle column's cell: a grip that picks its row up.
+// Default handle column cell showing a grip icon that picks up its row.
 Widget _handleCell(BuildContext context, _) => MzRowDragHandle(
   child: Center(
     child: MzTableThemeData.icon(
@@ -483,8 +627,7 @@ Widget _handleCell(BuildContext context, _) => MzRowDragHandle(
   ),
 );
 
-/// The list's configuration without row moves: off, with the rows' move
-/// actions (none while off) on their own nodes as when on.
+// Disabled sliver reorder config keeping semantic action structure consistent.
 const MzReorderConfig _kNoRowReordering = MzReorderConfig(
   enabled: false,
   onReorder: _noReorder,
@@ -494,7 +637,7 @@ const MzReorderConfig _kNoRowReordering = MzReorderConfig(
 
 void _noReorder(MzReorderDrop drop) {}
 
-/// The drag handle column, pinned first, 32 wide, made once.
+// Leading pinned 32 px drag handle column reused across tables.
 const MzColumn _kHandleColumn = MzColumn(
   id: MzRowReordering.handleColumnId,
   width: MzColumnWidth.fixed(32),
@@ -504,8 +647,7 @@ const MzColumn _kHandleColumn = MzColumn(
   cellBuilder: _handleCell,
 );
 
-/// The pointers that drag the whole row on desktop by default (a touch
-/// waits for a long press there, so a swipe scrolls).
+// Pointer kinds that drag whole rows immediately on desktop by default.
 const Set<PointerDeviceKind> _kMouseDevices = {
   PointerDeviceKind.mouse,
   PointerDeviceKind.trackpad,
@@ -514,40 +656,46 @@ const Set<PointerDeviceKind> _kMouseDevices = {
 
 // ---- The session: the State side of a move ---------------------------------
 
-/// The row-move side of the table's State (`MzSliverTable.rowReordering`,
-/// §2.11), as `EditableTextState` takes its roles from mixins: the list's
-/// reorder configuration, the rows' pickup, the handle column, the keys'
-/// move and the events. The State gives the members marked `@protected`
-/// and abstract.
+/// State mixin implementing [MzSliverTable.rowReordering] for the table state.
+///
+/// Provides the sliver reorder configuration, pointer pickup handling, drag
+/// handle column injection, keyboard row-move action, and reorder event
+/// translation.
 @internal
 mixin MzRowReorderSession on State<MzSliverTable> {
-  /// The list slot of data row [row], or null for a pinned row.
+  /// Returns the sliver list slot index of data row [row], or `null` if the
+  /// row is pinned outside the scrollable list.
   @protected
   int? rowSlotOf(int row);
 
-  /// The data row in list slot [slot], or null for another slot.
+  /// Returns the delegate row index at sliver list slot [slot], or `null` if
+  /// the slot does not correspond to a body row.
   @protected
   int? rowAtSlot(int slot);
 
-  /// The rows' list, once it is built.
+  /// The underlying [MzSliverState] once mounted, or `null` before layout.
   @protected
   MzSliverState? get rowList;
 
-  /// Whether the data row at [index] is enabled (`MzRowStyle.enabled`).
+  /// Returns whether the data row at [index] is enabled according to
+  /// [MzRowStyle.enabled].
   @protected
   bool rowEnabledAt(int index);
 
-  /// The row of a pointer now: the State's one row search (A7).
+  /// Resolves the current delegate row index for [at], falling back to a
+  /// stand-in row when [standIn] is `true`.
   @protected
   int? rowOf(MzScreenPointer at, {bool standIn = false});
 
-  /// The table's cursor and focus node (the app's or the table's own).
+  /// The active [MzCellCursor] for the table.
   @protected
   MzCellCursor get rowCursor;
+
+  /// The active [FocusNode] for the table.
   @protected
   FocusNode get rowFocusNode;
 
-  /// The table's resolved theme.
+  /// The resolved [MzTableThemeData] for the table.
   @protected
   MzTableThemeData get theme;
 
@@ -567,31 +715,26 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     _ => null,
   };
 
-  /// Whether the rows sit in groups the table knows (drops into a
-  /// group, the groups a move lands in).
+  // Whether grouping is active so group drops and paths apply.
   bool get _sections => widget.grouping != null;
 
   // ---- The handle column ----------------------------------------------------
 
-  /// Whether the rows pick up by handle ([MzRowPickup.handle]): the
-  /// columns have the handle column first ([withRowHandle]).
+  /// Whether the table prepends its built-in drag-handle column.
   @protected
   bool get showsRowHandle =>
       (widget.rowReordering?.showHandleColumn ?? false) &&
       _pickup == MzRowPickup.handle;
 
-  /// [columns] with the handle column first while rows pick up by handle
-  /// ([showsRowHandle]). [columns] are the table's own and its checkbox
-  /// column, whose index counts the table's own only, as the 1.x table's.
+  /// Returns [columns] with the built-in drag-handle column prepended when
+  /// [showsRowHandle] is `true`.
   @protected
   List<MzColumnNode> withRowHandle(List<MzColumnNode> columns) =>
       showsRowHandle ? [_kHandleColumn, ...columns] : columns;
 
   // ---- The list's reorder ---------------------------------------------------
 
-  /// The list's reorder configuration ([MzSliver.reorder]): turned off without
-  /// row moves, so the rows keep their shape (and their state) when row moves
-  /// turn on or off, as the 1.x table's.
+  /// The [MzReorderConfig] supplied to the table's sliver list.
   @protected
   MzReorderConfig get rowReorderConfig {
     final settings = widget.rowReordering;
@@ -634,8 +777,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
 
   bool _canMoveNext(int from, int to) => rowAtSlot(to) != null;
 
-  /// Whether [drop] may land: a move between body rows, or into a group
-  /// row, that the table's rules and [MzRowReordering.canDrop] allow.
+  // Returns whether drop satisfies structural rules and canDrop.
   bool _accepts(MzReorderDrop drop) => switch (_moveOf(drop)) {
     final move? when drop.intoIndex == null => _allows(move),
     final move? => _isGroup(rowAtSlot(drop.intoIndex!)) && _allows(move),
@@ -647,7 +789,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       ? widget.rowReordering?.groupDropIndicator
       : null;
 
-  /// Whether the row at [index] picks up.
+  // Returns whether the row at index may be picked up.
   bool _canDrag(int index) {
     final kind = _rows.rowKindAt(index);
     if (kind.isRow && !rowEnabledAt(index)) return false;
@@ -658,9 +800,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     return kind.isRow;
   }
 
-  /// The rows the drag of [index] carries: a group row's group (to the
-  /// next group row of its level or above, its footer included) as a
-  /// range ([_groupEndOf]), its [MzRowReordering.dragItems], or the row.
+  // Returns the ascending indices carried by a drag of index.
   List<int> _rowsOf(int index) {
     if (_rows.rowKindAt(index).isGroup) {
       return MzIndexRange(index, _groupEndOf(index) - index);
@@ -674,10 +814,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     return [index];
   }
 
-  /// The end (exclusive) of the group whose group row is at [group]: the
-  /// first row after it whose chain of `groupRowOf` (its group, that
-  /// group's group, ...) misses [group], by a binary search (a group's
-  /// rows, its footer too, are contiguous).
+  // Returns the exclusive end index of the group starting at group.
   int _groupEndOf(int group) {
     bool inside(int i) {
       var row = _parentGroupOf(i);
@@ -690,8 +827,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     return _search(group + 1, _rows.rowCount, inside);
   }
 
-  /// The first of [from] to [to] (exclusive) for which [test] is false,
-  /// where [test] holds up to some point and fails after it.
+  // Binary search for the first index in [from, to) where test is false.
   static int _search(int from, int to, bool Function(int at) test) {
     var (lo, hi) = (from, to);
     while (lo < hi) {
@@ -701,12 +837,11 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     return lo;
   }
 
-  /// How many of [sorted] are below [value].
+  // Counts elements in sorted that are strictly less than value.
   static int _countBelow(List<int> sorted, int value) =>
       _search(0, sorted.length, (i) => sorted[i] < value);
 
-  /// The rows at [slots] (ascending), a range when both are (a group's,
-  /// O(1)); null when one is outside the body rows.
+  // Maps ascending sliver slots back to delegate row indices, or null.
   List<int>? _rowsAtSlots(List<int> slots) {
     if (slots.isEmpty) return const [];
     final (first, n) = (rowAtSlot(slots.first), slots.length);
@@ -719,8 +854,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     return rows.length == n ? rows : null;
   }
 
-  /// What a drag picked up, to tell at its drop whether the rows changed
-  /// under it: how many, and the first and last (pointers, O(1)).
+  // O(1) fingerprint to detect whether underlying rows mutated during a drag.
   (int, MzScreenPointer, MzScreenPointer) _fingerprint(List<int> rows) => (
     rows.length,
     MzScreenPointer.at(_rows, rows.first),
@@ -750,14 +884,12 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     return slots.isEmpty ? [slot] : slots;
   }
 
-  /// What the drag picked up, as it was then ([_fingerprint]): a drop
-  /// over rows that changed under it (the delegate reads live data the
-  /// table has not built) moves nothing.
+  // Fingerprint captured at pickup to reject drops over mutated delegate rows.
   (int, MzScreenPointer, MzScreenPointer)? _picked;
 
   Object _keyOf(int index) => _rows.rowKey(index) ?? index;
 
-  /// The neighbour row at [slot]; null outside the body rows.
+  // Returns the neighbor descriptor at slot, or null outside body rows.
   MzRowNeighbour? _neighbour(int? slot) {
     final index = slot == null ? null : rowAtSlot(slot);
     if (index == null) return null;
@@ -771,8 +903,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     );
   }
 
-  /// The innermost group of [index] (a data or custom row); null outside
-  /// groups.
+  // Returns the innermost group containing index, or null outside groups.
   MzTableGroup? _groupOf(int index) {
     if (index < 0 || index >= _rows.rowCount) return null;
     final row = _rows.groupRowOf(index);
@@ -781,8 +912,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
         : null;
   }
 
-  /// The move [drop] describes, or null when it lands outside the body
-  /// rows (beside the header or the trailing pinned rows).
+  // Translates a sliver drop into an MzRowMove, or null outside body rows.
   MzRowMove? _moveOf(MzReorderDrop drop) {
     final indexes = _rowsAtSlots(drop.indices);
     if (indexes == null || indexes.isEmpty) return null;
@@ -840,8 +970,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     );
   }
 
-  /// Whether [move] may land: the table's own rules, then
-  /// [MzRowReordering.canDrop].
+  // Validates move against table structural rules and MzRowReordering.canDrop.
   bool _allows(MzRowMove move) {
     final before = move.before;
     final after = move.after;
@@ -869,18 +998,14 @@ mixin MzRowReorderSession on State<MzSliverTable> {
 
   // ---- The events -----------------------------------------------------------
 
-  /// The move in progress, from its start to its end: the picked row (a
-  /// pointer, A7: its index and group are read again from the list's
-  /// slot now) and whether a pointer drags it.
+  // Active move state from start until end.
   ({MzScreenPointer at, bool pointer})? _drag;
 
-  /// The group of the row at [index] (a grouped table's), or null.
+  // Returns the group of index when grouping is active, or null.
   MzTableGroup? _groupIn(int index) =>
       widget.grouping == null ? null : _groupOf(index);
 
-  /// A move the list starts: a pointer drag (the list is dragging as it
-  /// tells) reports its Start; a screen reader's move reports its End
-  /// only.
+  // Records drag start and emits MzRowReorderStart for pointer drags.
   void _moveStarted(int slot) {
     _drag = null;
     final from = rowAtSlot(slot);
@@ -909,16 +1034,12 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     );
   }
 
-  /// A committed drop: the keys go on in the table, as after a press on a
-  /// row. The End reads its move ([_moveEnded]).
+  // Restores table focus after a committed drop.
   void _dropped(MzReorderDrop drop) {
     if (widget.navigation != null) rowFocusNode.requestFocus();
   }
 
-  /// The move's end, after its drop: a pointer drag's End (moved, in
-  /// place or cancelled), a screen reader's when it moved a row; its row,
-  /// group and move read from the rows now. A drop [_allows] refuses, or
-  /// over rows that changed under the drag ([_picked]), moves nothing.
+  // Emits MzRowReorderEnd after drop or cancel, validating against _picked.
   void _moveEnded(MzReorderEnd end) {
     final (drag, picked, drop) = (_drag, _picked, end.drop);
     _drag = null;
@@ -945,23 +1066,22 @@ mixin MzRowReorderSession on State<MzSliverTable> {
 
   // ---- Keys -----------------------------------------------------------------
 
-  /// The keys' move ([MzMoveRowIntent], Alt+arrows, Alt+Home and Alt+End)
-  /// of the focused row; one for the State's life. It overrides the keys'
-  /// own (Alt+Down opens the focused cell's editor) while the row moves.
+  /// The [Action] handling keyboard [MzMoveRowIntent] shortcuts on the focused
+  /// row.
   @protected
   late final Action<MzMoveRowIntent> moveRowAction = _MzMoveRowAction(this);
 
-  /// Whether a menu holds focus or a cell editor is open (keyboard row
-  /// reorder stays off).
+  /// Whether a menu holds focus or a cell editor is open, temporarily
+  /// suppressing keyboard row reordering.
   @protected
   bool get rowKeysBusy;
 
-  /// The laid-out data row [row], or null when not laid out.
+  /// Returns the laid-out [RenderMzTableRow] for delegate index [row], or
+  /// `null` when not currently laid out.
   @protected
   RenderMzTableRow? renderRowOf(int row);
 
-  /// The move [intent] makes of the focused row, or null when it does not
-  /// move (no row moves, or nowhere to go).
+  // Computes the keyboard move for intent on the focused row, or null.
   ({MzReorderDrop drop, MzRowMove move})? _keyMove(MzMoveRowIntent intent) {
     final settings = widget.rowReordering;
     final position = rowCursor.value;
@@ -1055,9 +1175,8 @@ mixin MzRowReorderSession on State<MzSliverTable> {
 
   // ---- Pickup ---------------------------------------------------------------
 
-  /// [MzRowReordering.pickup], else the platform's: on desktop and web a
-  /// handle while cells select by ranges (a mouse drag over the rows
-  /// selects cells then).
+  // Resolved pickup mode combining MzRowReordering.pickup with platform
+  // defaults.
   MzRowPickup get _pickup =>
       widget.rowReordering?.pickup ??
       switch (defaultTargetPlatform) {
@@ -1069,16 +1188,12 @@ mixin MzRowReorderSession on State<MzSliverTable> {
         _ => MzRowPickup.drag,
       };
 
-  /// Whether rows drag by the desktop default: a mouse drags the whole
-  /// row, a touch picks up by long press.
+  // Whether desktop default pickup applies (mouse immediate, touch long-press).
   bool get _touchLongPress =>
       widget.rowReordering?.pickup == null && _pickup == MzRowPickup.drag;
 
-  /// The pointer-down listener of the row at [index]'s shape while rows
-  /// move: a plain drag picks the row up ([MzRowPickup.drag]), told as the
-  /// pointer comes, so a row built before follows a new pickup. It
-  /// takes the pointer before the row's own recognizers, so a drag of a row
-  /// that moves wins over a press's drag (the 1.x table).
+  /// Returns the pointer-down listener for the row at [index] when row
+  /// reordering is configured, or `null` otherwise.
   @protected
   PointerDownEventListener? rowPickUp(int index) =>
       widget.rowReordering == null ? null : (event) => _pickUp(index, event);
@@ -1198,8 +1313,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       );
 }
 
-/// The keys' row move: the focused row moves while it can; else the keys'
-/// own action for the intent ([callingAction], Alt+Down's editor) runs.
+// Moves the focused row when possible; otherwise delegates to callingAction.
 class _MzMoveRowAction extends Action<MzMoveRowIntent> {
   _MzMoveRowAction(this._session);
 

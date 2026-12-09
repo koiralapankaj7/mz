@@ -1,3 +1,5 @@
+/// @docImport 'package:flutter/services.dart';
+/// @docImport 'package:flutter/widgets.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
@@ -7,24 +9,46 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 
-/// The clipboard keys of an [MzTable] or [MzSliverTable] (`clipboard:`):
-/// Ctrl/Cmd+C copies (Ctrl/Cmd+Shift+C with the column titles), Ctrl/Cmd+V
-/// pastes ([onPaste]), Ctrl/Cmd+X cuts ([onCut]) and Delete or Backspace
-/// clears ([onClear]) the selected cells.
+/// Clipboard shortcut configuration for an [MzTable] or [MzSliverTable].
 ///
-/// Follows `EditableText`'s copy, cut and paste actions over Flutter's
-/// `Clipboard` (services/clipboard.dart): copy puts the cells on the
-/// clipboard as tab separated text, each cell its column's text. Paste,
-/// cut and clear are data changes the app makes, so each is off without
-/// its report: without [onPaste] nothing pastes, without [onClear] Delete
-/// and Backspace clear nothing, and without [onCut] (or [onClear]) a cut
-/// only copies. The table writes no cell.
+/// Enables keyboard copy (Ctrl/Cmd+C, or Ctrl/Cmd+Shift+C with column
+/// titles), paste (Ctrl/Cmd+V via [onPaste]), cut (Ctrl/Cmd+X via [onCut]),
+/// and clear (Delete/Backspace via [onClear]) over the active cell
+/// selection.
 ///
-/// On the web, `Clipboard.getData` asks for the browser's permission when
-/// it is called outside a paste event (Chrome).
+/// Copy writes selected cells to the system [Clipboard] as tab-separated
+/// values using each column's text representation. Because paste, cut, and
+/// clear mutate application data, each action is active only when its
+/// corresponding callback is non-null: without [onPaste] pasting is ignored,
+/// without [onClear] Delete and Backspace do nothing, and without [onCut]
+/// or [onClear] cutting performs a copy only.
+///
+/// On web platforms, [Clipboard.getData] may prompt for browser clipboard
+/// permission when called outside a native paste event.
+///
+/// ```dart
+/// MzTableClipboard(
+///   copyHeaders: true,
+///   onPaste: (paste) {
+///     // Apply paste.values starting at (paste.row, paste.column).
+///   },
+///   onClear: (clear) {
+///     // Clear cells in clear.ranges.
+///   },
+/// )
+/// ```
+///
+/// See also:
+///
+///  * [MzCellPaste], [MzCellCut], and [MzCellClear], the payloads reported by
+///    clipboard actions.
+///  * [mzFillRange], which tiles pasted grids across a target selection.
+///  * [MzTable.clipboard], where this configuration is attached.
 @immutable
 class MzTableClipboard with Diagnosticable {
-  /// Clipboard keys with these reports; copy needs none.
+  /// Creates an [MzTableClipboard] configuration.
+  ///
+  /// Copying works even when [onPaste], [onCut], and [onClear] are all `null`.
   const MzTableClipboard({
     this.onPaste,
     this.onCut,
@@ -32,22 +56,32 @@ class MzTableClipboard with Diagnosticable {
     this.copyHeaders = false,
   });
 
-  /// The user pasted text: the app writes the cells.
+  /// Callback that runs when clipboard text is pasted into the table.
+  ///
+  /// When `null`, paste shortcuts are ignored.
   final ValueChanged<MzCellPaste>? onPaste;
 
-  /// The user cut cells, once the clipboard holds their text: the app
-  /// clears them.
+  /// Callback that runs when selected cells are cut after their text has been
+  /// written to the clipboard.
+  ///
+  /// When `null`, cutting falls back to [onClear] if provided, or copies only.
   final ValueChanged<MzCellCut>? onCut;
 
-  /// The user cleared cells (Delete, Backspace, or a cut without
-  /// [onCut]): the app clears them.
+  /// Callback that runs when selected cells are cleared with Delete or
+  /// Backspace, or when cells are cut without [onCut].
+  ///
+  /// When `null`, clear shortcuts are ignored.
   final ValueChanged<MzCellClear>? onClear;
 
-  /// Whether a copy puts the column titles first (Ctrl/Cmd+Shift+C always
-  /// does).
+  /// Whether standard copy (Ctrl/Cmd+C) prepends column header titles to the
+  /// copied tab-separated output.
+  ///
+  /// Defaults to `false`. Ctrl/Cmd+Shift+C always includes headers.
   final bool copyHeaders;
 
-  /// Whether a cut is reported (else it only copies).
+  /// Whether cutting cells reports a mutation via [onCut] or [onClear].
+  ///
+  /// When `false`, cut shortcuts copy cells without reporting a clear.
   bool get reportsCut => onCut != null || onClear != null;
 
   @override
@@ -67,15 +101,22 @@ class MzTableClipboard with Diagnosticable {
   }
 }
 
-/// Clipboard text the user pasted into a table
-/// ([MzTableClipboard.onPaste]): [values] from the cell at [row] in
-/// [column] on, the pasted columns continuing rightward in display order.
+/// Clipboard payload reported to [MzTableClipboard.onPaste] when text is pasted
+/// into a table.
 ///
-/// A one-shot user action (a subject and a verb, D14). The range grows to
-/// the pasted block (screen state) before the app hears it.
+/// [values] represents a rectangular grid of cell strings anchored at [row] and
+/// [column], continuing rightward in display column order. Before
+/// [MzTableClipboard.onPaste] is called, the table expands its selection range
+/// to match the pasted block.
+///
+/// See also:
+///
+///  * [mzFillRange], which tiles single values or exact sub-blocks across a
+///    larger selected range.
+///  * [MzTableClipboard], which enables clipboard shortcuts.
 @immutable
 class MzCellPaste {
-  /// A paste of [values] whose top-left cell is [column] in row [row].
+  /// Creates an [MzCellPaste] anchored at [row] and [column] with [values].
   const MzCellPaste({
     required this.row,
     required this.column,
@@ -83,67 +124,77 @@ class MzCellPaste {
     this.rowKey,
   });
 
-  /// The top-left target row's index.
+  /// The index of the top-left target row.
   final int row;
 
-  /// That row's key, when the delegate names rows.
+  /// The key of the top-left target row, or `null` when the delegate does not
+  /// assign row keys.
   final Object? rowKey;
 
-  /// The top-left target column's id.
+  /// The identifier of the top-left target column.
   final Object column;
 
-  /// Rows of cell texts: one value fills the range, a block that fits it
-  /// an exact number of times repeats, else it pastes once.
+  /// The parsed grid of pasted cell strings, one inner list per row.
   final List<List<String>> values;
 
   @override
   String toString() => 'MzCellPaste($row, $column, ${values.length} lines)';
 }
 
-/// A cut the user made (Ctrl/Cmd+X), once the clipboard holds the cells
-/// ([MzTableClipboard.onCut]): the app clears [ranges], as `TextField`
-/// cuts through its `onChanged`.
+/// Clipboard payload reported to [MzTableClipboard.onCut] after selected cells
+/// are copied to the system clipboard.
+///
+/// The application is responsible for clearing the cells covered by [ranges].
+///
+/// See also:
+///
+///  * [MzCellClear], reported when clearing without copying or when
+///    [MzTableClipboard.onCut] is `null`.
 @immutable
 class MzCellCut {
-  /// The cut of [ranges], copied as [grid].
+  /// Creates an [MzCellCut] for [ranges] with the copied cell text [grid].
   const MzCellCut(this.ranges, this.grid);
 
-  /// The ranges cut, by row index and column id: the data rows of the
-  /// selected range as it showed (widened to its columns, clamped to the
-  /// rows), where they are as the clipboard took the text, found by their
-  /// keys: rows that moved meanwhile move the ranges, gone rows leave
-  /// them. The app skips the ones it keeps (disabled rows).
+  /// The cut cell ranges resolved against current row indices.
+  ///
+  /// When rows carry keys and move while the clipboard write is in flight,
+  /// ranges follow their keys and drop rows that were removed. The application
+  /// may skip protected or disabled rows.
   final List<MzCellRange> ranges;
 
-  /// The cells' text as the clipboard holds it, rows of cells.
+  /// The copied cell strings written to the clipboard, one inner list per row.
   final List<List<String>> grid;
 
   @override
   String toString() => 'MzCellCut(${ranges.length} ranges)';
 }
 
-/// A clear the user made (Delete or Backspace; a cut without
-/// [MzTableClipboard.onCut]) ([MzTableClipboard.onClear]): the app clears
-/// [ranges].
+/// Payload reported to [MzTableClipboard.onClear] when cells are cleared with
+/// Delete or Backspace, or cut when [MzTableClipboard.onCut] is `null`.
+///
+/// See also:
+///
+///  * [MzCellCut], reported when [MzTableClipboard.onCut] is provided.
 @immutable
 class MzCellClear {
-  /// The clear of [ranges].
+  /// Creates an [MzCellClear] for [ranges].
   const MzCellClear(this.ranges);
 
-  /// The ranges cleared, by row index and column id: the selected range
-  /// as it shows (widened to its columns, clamped to the rows). The table
-  /// reads none of its rows; the app skips the ones it keeps (disabled,
-  /// group or special rows).
+  /// The cell ranges to clear, clamped to the table's current bounds.
+  ///
+  /// The application may skip disabled, group, or special rows.
   final List<MzCellRange> ranges;
 
   @override
   String toString() => 'MzCellClear(${ranges.length} ranges)';
 }
 
-/// [grid] (pasted lines of values) for a selected range [height] rows by
-/// [width] columns, as a spreadsheet pastes: one value fills the range; a
-/// block repeats over a range that is an exact multiple of it in both
-/// directions; otherwise it pastes once, from the range's top-left cell.
+/// Expands [grid] to fill a target selection of [height] rows by [width]
+/// columns using spreadsheet tiling rules.
+///
+/// A single-cell grid fills every cell in the target area, and a rectangular
+/// grid whose dimensions divide [height] and [width] evenly repeats across the
+/// selection. Otherwise [grid] is returned unchanged.
 List<List<String>> mzFillRange(
   List<List<String>> grid, {
   required int height,
@@ -172,11 +223,13 @@ List<List<String>> mzFillRange(
   ];
 }
 
-/// Parses tab-separated text (Excel / Sheets clipboard): tabs between
-/// cells, newlines (LF or CRLF) between rows, double-quoted cells may hold
-/// tabs, newlines and doubled quotes. A quote that is never closed is
-/// text, as in a spreadsheet: it does not take the rest of the paste into
-/// its cell.
+/// Parses tab-separated clipboard text into a two-dimensional list of cell
+/// strings.
+///
+/// Tabs separate cells, LF or CRLF separates rows, and double-quoted cells may
+/// contain embedded tabs, newlines, and escaped double quotes (`""`). An
+/// unclosed leading quote is treated as literal text rather than consuming the
+/// remainder of [text].
 List<List<String>> mzParseTsv(String text) {
   final rows = <List<String>>[];
   var row = <String>[];
@@ -231,12 +284,11 @@ List<List<String>> mzParseTsv(String text) {
 
 final RegExp _tsvSpecial = RegExp('[\t\n\r"]');
 
-/// Formats rows of cells as tab-separated text, quoting cells that hold
-/// tabs, newlines or quotes.
+/// Formats [rows] of cell strings as tab-separated text, quoting cells that
+/// contain tabs, newlines, or double quotes.
 ///
-/// A last row of one empty cell ends in a newline, so that [mzParseTsv]
-/// reads it back (a blank cell at the end of a copied column pastes as
-/// blank).
+/// When the last row contains a single empty cell, a trailing newline is
+/// appended so [mzParseTsv] round-trips the trailing blank cell accurately.
 String mzToTsv(List<List<String>> rows) {
   final text = [
     for (final row in rows)

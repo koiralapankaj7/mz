@@ -43,6 +43,9 @@ class _MockPluginRegistry implements PluginRegistry {
   int assistsCount = 0;
 
   @override
+  Iterable<Never> enabled(Map<String, Object?> ruleConfigs) => const [];
+
+  @override
   void registerWarningRule(dynamic rule) {
     warningRulesCount++;
   }

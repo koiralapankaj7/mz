@@ -4,8 +4,8 @@ import 'package:mz_core/src/events/event_engine.dart'
     show EventToken, RetryPolicy;
 import 'package:mz_core/src/events/event_queue_pump.dart';
 
-/// Private sentinel distinguishing an event's own timeout from a
-/// [TimeoutException] thrown by caller code inside `buildAction`.
+// Private sentinel distinguishing an event's own timeout from a
+// TimeoutException thrown by caller code inside buildAction.
 final class _EventAttemptTimeout {
   const _EventAttemptTimeout();
   static const _instance = _EventAttemptTimeout();
@@ -13,9 +13,9 @@ final class _EventAttemptTimeout {
 
 /// Shared execution and resource lifecycle for typed event adapters.
 ///
-/// Adapters supply state values, owner bookkeeping, actions and callbacks.
+/// Adapters supply state values, owner bookkeeping, actions, and callbacks.
 /// Synchronous actions retain synchronous results. Logical cancellation
-/// releases ownership without cancelling caller-owned physical Futures.
+/// releases ownership without canceling caller-owned physical Futures.
 abstract class EventAdmission<M, S, F extends Object>
     implements
         EventQueueWork,
@@ -56,16 +56,16 @@ abstract class EventAdmission<M, S, F extends Object>
   bool get hasLifecycleFailure =>
       _terminalFailure != null || _logicalFailureDelivered;
 
-  /// Whether an owner rejects further work.
+  /// Returns whether an owner rejects further work.
   bool isManagerClosed(M manager);
 
-  /// Whether the owner has globally paused event dispatch.
+  /// Returns whether the owner has globally paused event dispatch.
   bool isManagerPaused(M manager) => false;
 
   /// Notifies the owner that a retry wait elapsed while paused.
   void onRetryDeferred(M manager) {}
 
-  /// Notifies the owner that a deferred retry was resumed or cancelled.
+  /// Notifies the owner that a deferred retry was resumed or canceled.
   void onRetryCleared(M? manager) {}
 
   @override
@@ -80,7 +80,7 @@ abstract class EventAdmission<M, S, F extends Object>
     release();
   }
 
-  /// Releases the queue slot early (for example, when superseded or cancelled
+  /// Releases the queue slot early (for example, when superseded or canceled
   /// by key) without waiting for the physical future to settle.
   void releaseSlotEarly() => _releaseSlotOnce();
 
@@ -99,7 +99,7 @@ abstract class EventAdmission<M, S, F extends Object>
   /// Shared cancellation token, if supplied.
   EventToken? get token;
 
-  /// Whether the adapter's event state was directly cancelled.
+  /// Whether the adapter's event state was directly canceled.
   bool get isCancelled;
 
   /// Whether a cancellation state still needs to be published when
@@ -160,6 +160,7 @@ abstract class EventAdmission<M, S, F extends Object>
 
   /// Optional zero-allocation hook for inline-awaited actions where
   /// `identical(physicalCompletion(action), action)` and no timeout is set.
+  ///
   /// Returns `true` if the owner accepted inline tracking (so [endInlineAction]
   /// will be called on settlement instead of [trackAction]).
   bool beginInlineAction(M manager) => false;
@@ -239,9 +240,11 @@ abstract class EventAdmission<M, S, F extends Object>
     _deferFailureDelivery = true;
   }
 
-  /// Finishes [beginSyncDispatch]. When [readingResult] is `false` (because
-  /// synchronous dispatch threw another error before [result] could be read),
-  /// forwards any failure deferred by [failQueued] to [handleAsyncError].
+  /// Finishes [beginSyncDispatch].
+  ///
+  /// When [readingResult] is `false` (because synchronous dispatch threw
+  /// another error before [result] could be read), forwards any failure
+  /// deferred by [failQueued] to [handleAsyncError].
   void endSyncDispatch({required bool readingResult}) {
     _deferFailureDelivery = false;
     final hadDeferredQueued = _deferredQueuedFailure;
@@ -1017,10 +1020,11 @@ abstract class EventAdmission<M, S, F extends Object>
     }
   }
 
-  /// Returns sync result immediately if available, otherwise a Future.
+  /// The synchronous result when already settled, or a [Future] resolving to
+  /// the outcome when asynchronous.
   ///
-  /// This optimization ensures synchronous events remain synchronous
-  /// without unnecessary Future wrapper overhead.
+  /// Preserves synchronous completion for synchronous events without
+  /// allocating an unnecessary [Future] wrapper.
   FutureOr<Object?> get result {
     if (_isTerminated && _completer == null) {
       if (_terminalFailure case final failure?) {

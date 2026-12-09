@@ -1,3 +1,6 @@
+/// @docImport 'package:mz_table/src/rendering/mz_cursor_range_marks.dart';
+/// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
+/// @docImport 'package:mz_table/src/table/mz_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table_controller.dart';
 library;
 
@@ -16,19 +19,34 @@ import 'package:mz_table/src/selection/mz_table_selection.dart';
 // row index and a column id, and whole columns. They are kept at their
 // address. When the rows change (a sort, a filter, rows inserted) a range
 // stays where it is, as in a spreadsheet; the table clamps it to the rows
-// and the shown columns each time it reads it (R21). Only the user, or the
-// app through the controller, ends it.
+// and the shown columns each time it reads it. Only the user, or the app
+// through the controller, ends it.
 
-/// A rectangle of cells between an anchor cell and a focus (extent) cell,
-/// by row index and column id.
+/// An immutable rectangular range of cells spanning from an anchor cell
+/// ([anchorRow], [anchorColumn]) to a focus endpoint ([focusRow],
+/// [focusColumn]).
 ///
-/// Follows `TextSelection`'s base and extent (services/text_editing.dart):
-/// Shift+arrow moves the [focusRow]/[focusColumn] end while the anchor
-/// stays. The address is raw: rows past the table's end are clamped where
-/// the range is read ([clampTo], [MzCellRangeController.ranges]).
+/// Mirrors [TextSelection]'s base and extent model: extending a range with
+/// Shift+arrow or a drag updates [focusRow] and [focusColumn] while keeping
+/// the anchor fixed. Stored coordinates are unclamped; the table clamps them
+/// against the active row count and visible columns whenever it paints,
+/// copies, or reports ranges via [clampTo] and [rectIn].
+///
+/// ```dart
+/// const range = MzCellRange(0, 'name', 4, 'total');
+/// final extended = range.withFocus(6, 'status');
+/// final clamped = extended.clampTo(5);
+/// ```
+///
+/// See also:
+///
+///  * [MzCellRangeController], which manages active ranges, whole columns, and
+///    individual cells.
+///  * [MzTableSelection.cells], which enables cell range selection on a table.
 @immutable
 class MzCellRange {
-  /// The range from the anchor cell to the focus cell.
+  /// Creates an [MzCellRange] from ([anchorRow], [anchorColumn]) to
+  /// ([focusRow], [focusColumn]).
   const MzCellRange(
     this.anchorRow,
     this.anchorColumn,
@@ -36,36 +54,44 @@ class MzCellRange {
     this.focusColumn,
   );
 
-  /// The range of the one cell at [row] in [column].
+  /// Creates an [MzCellRange] covering the single cell at [row] in [column].
   const MzCellRange.cell(int row, Object column)
     : this(row, column, row, column);
 
-  /// A row index past every table's end, for a range that reaches the last
-  /// row whatever rows come (select all): clamped on read.
+  /// Sentinel row index (`9007199254740991`, `2^53 - 1`) representing the end
+  /// of any table for select-all ranges.
+  ///
+  /// Clamped to `rowCount - 1` by [clampTo] whenever the table reads the
+  /// range.
   static const int lastRow = 9007199254740991;
 
-  /// The row the range was started at.
+  /// The delegate row index where the range started.
   final int anchorRow;
 
-  /// The column the range was started at.
+  /// The column identifier where the range started.
   final Object anchorColumn;
 
-  /// The row the range extends to.
+  /// The delegate row index to which the range currently extends.
   final int focusRow;
 
-  /// The column the range extends to.
+  /// The column identifier to which the range currently extends.
   final Object focusColumn;
 
-  /// The first and last row, in order.
+  /// The ordered `(firstRow, lastRow)` pair spanning [anchorRow] and
+  /// [focusRow], inclusive.
   (int, int) get rows =>
       anchorRow <= focusRow ? (anchorRow, focusRow) : (focusRow, anchorRow);
 
-  /// This range extended to [row] in [column] (the anchor stays).
+  /// Returns a new [MzCellRange] keeping this range's anchor and moving its
+  /// focus endpoint to [row] in [column].
   MzCellRange withFocus(int row, Object column) =>
       MzCellRange(anchorRow, anchorColumn, row, column);
 
-  /// This range with its rows clamped to a table of [rowCount] rows; null
-  /// when the table has none.
+  /// Returns this range clamped to `[0, rowCount - 1]`, or `null` when
+  /// [rowCount] is less than or equal to `0`.
+  ///
+  /// Returns `this` unchanged when both [anchorRow] and [focusRow] are already
+  /// within bounds.
   MzCellRange? clampTo(int rowCount) {
     if (rowCount <= 0) return null;
     final last = rowCount - 1;
@@ -83,14 +109,13 @@ class MzCellRange {
     );
   }
 
-  /// The range's rows and its columns' places in the shown [leaves] (first,
-  /// last row; first, last column). An end on a column that does not show
-  /// keeps its place between its shown neighbours in the app's order [all]
-  /// (all its leaf columns, hidden ones too; [leaves] when null), as
-  /// [mzColumnPlaceOf] reads it: the range clamps to the shown columns
-  /// inside it, as in a spreadsheet. Null when no shown column is inside
-  /// it, or the columns no longer have an end's. A pure function of the
-  /// address and the columns.
+  /// Resolves this range's row bounds and visible column indices within
+  /// [leaves], returning `(firstRow, lastRow, firstColumn, lastColumn)` or
+  /// `null` if no visible column falls inside the range.
+  ///
+  /// When [all] is provided (all leaf columns including hidden ones), an
+  /// endpoint on a hidden column resolves to its position between neighboring
+  /// visible columns. Defaults to [leaves] when [all] is `null`.
   (int, int, int, int)? rectIn(List<MzColumn> leaves, [List<MzColumn>? all]) {
     final a = mzColumnPlaceOf(anchorColumn, leaves, all ?? leaves);
     final b = mzColumnPlaceOf(focusColumn, leaves, all ?? leaves);
@@ -119,18 +144,37 @@ class MzCellRange {
       'MzCellRange($anchorRow/$anchorColumn → $focusRow/$focusColumn)';
 }
 
-/// The cell ranges, whole columns and single cells a table highlights: its
-/// raw address (R21), with no tie to a table.
+/// A [ChangeNotifier] holding the active cell ranges, selected whole columns,
+/// and individually selected cells of an [MzTable] or [MzSliverTable].
 ///
-/// Follows `TextEditingController`'s selection (widgets/editable_text.dart):
-/// a holder of an address that never clamps; `EditableText` clamps where it
-/// uses the selection, as the table clamps a range to its rows and shown
-/// columns where it paints, reports or copies it ([MzCellRange.clampTo],
-/// [MzCellRange.rectIn]). Setting it from code reports nothing; the
-/// table's input handlers report their changes through
-/// [MzTableSelection.onRangeChanged].
+/// Stores raw addresses without clamping to a particular table; tables clamp
+/// ranges to their active rows and visible columns at paint, copy, and report
+/// time via [MzCellRange.clampTo] and [MzCellRange.rectIn]. Programmatic
+/// updates notify listeners without triggering
+/// [MzTableSelection.onRangeChanged]; that callback fires only in response to
+/// user input.
+///
+/// Callers that instantiate an [MzCellRangeController] directly are
+/// responsible for calling [dispose] when finished. When accessed through
+/// [MzTableController.range], [MzTableController.dispose] disposes it.
+///
+/// ```dart
+/// final controller = MzCellRangeController();
+/// controller
+///   ..startRange(0, 'name')
+///   ..extendRange(3, 'total')
+///   ..selectColumn('status');
+/// controller.dispose();
+/// ```
+///
+/// See also:
+///
+///  * [MzCellRange], which represents a single rectangular cell range.
+///  * [MzTableController.range], which exposes this controller on a table
+///    controller.
+///  * [MzTableSelection.cells], which enables cell range selection.
 class MzCellRangeController extends ChangeNotifier {
-  /// An empty selection.
+  /// Creates an empty [MzCellRangeController].
   MzCellRangeController();
 
   List<MzCellRange> _ranges = <MzCellRange>[];
@@ -138,37 +182,42 @@ class MzCellRangeController extends ChangeNotifier {
   Set<(int, Object)> _cells = <(int, Object)>{};
   MzTableVicinity? _columnAnchor;
 
-  /// The ranges, oldest first, as set (not clamped).
+  /// An unmodifiable view of the stored [MzCellRange]s, ordered oldest first,
+  /// without clamping.
   List<MzCellRange> get ranges => UnmodifiableListView(_ranges);
 
-  /// The last (active) range, or null.
+  /// The most recently started (active) [MzCellRange], or `null` when [ranges]
+  /// is empty.
   MzCellRange? get range => _ranges.lastOrNull;
 
-  /// The whole columns selected, by id.
+  /// An unmodifiable view of the selected whole-column identifiers.
   Set<Object> get columns => UnmodifiableSetView(_columns);
 
-  /// The cells selected one by one (row index, column id).
+  /// An unmodifiable view of individually selected `(row, column)` cell pairs.
   Set<(int, Object)> get cells => UnmodifiableSetView(_cells);
 
-  /// Whether nothing is selected.
+  /// Whether no ranges, columns, or individual cells are selected.
   bool get isEmpty => _ranges.isEmpty && _columns.isEmpty && _cells.isEmpty;
 
-  /// Whether column [id] is selected as a whole.
+  /// Returns whether the whole column identified by [id] is selected.
   bool isColumnSelected(Object id) => _columns.contains(id);
 
-  /// Whether the cell at [row] in [column] is selected by itself.
+  /// Returns whether the cell at [row] in [column] is individually selected in
+  /// [cells].
   bool isCellSelected(int row, Object column) => _cells.contains((row, column));
 
-  /// Starts a range at the cell [row], [column]: beside the others when
-  /// [add], else in their place.
+  /// Starts a single-cell range at [row] in [column].
+  ///
+  /// When [add] is `true`, appends the new range alongside existing [ranges];
+  /// otherwise replaces all existing [ranges].
   void startRange(int row, Object column, {bool add = false}) {
     if (!add) return setRange(MzCellRange.cell(row, column));
     _ranges.add(MzCellRange.cell(row, column));
     notifyListeners();
   }
 
-  /// Extends the active range to [row], [column] (starts one when there is
-  /// none).
+  /// Extends the active [range] to [row] in [column], or starts a new
+  /// single-cell range there if [ranges] is empty.
   void extendRange(int row, Object column) {
     if (_ranges.isEmpty) return startRange(row, column);
     final next = _ranges.last.withFocus(row, column);
@@ -177,7 +226,7 @@ class MzCellRangeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Makes [range] the only range.
+  /// Replaces all stored [ranges] with [range] as the sole active range.
   void setRange(MzCellRange range) {
     if (_ranges.length == 1 && _ranges.first == range) return;
     _ranges
@@ -186,15 +235,18 @@ class MzCellRangeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Ends every range (the columns and cells stay).
+  /// Removes all stored [ranges] while preserving [columns] and [cells].
   void clearRanges() {
     if (_ranges.isEmpty) return;
     _ranges.clear();
     notifyListeners();
   }
 
-  /// Selects (or with [selected] false deselects; null toggles) the cell
-  /// [row], [column] under [mode]. Returns whether anything changed.
+  /// Selects, deselects, or toggles the cell at [row] in [column] in [cells]
+  /// according to [mode], returning whether the selection changed.
+  ///
+  /// Passing `true` for [selected] selects the cell, `false` deselects it, and
+  /// `null` toggles its current state. Defaults to [MzSelectionMode.multiple].
   bool selectCell(
     int row,
     Object column, {
@@ -202,8 +254,12 @@ class MzCellRangeController extends ChangeNotifier {
     MzSelectionMode mode = MzSelectionMode.multiple,
   }) => _apply(_cells, mode, (row, column), selected);
 
-  /// Selects (or deselects; null toggles) column [id] under [mode].
-  /// Returns whether anything changed.
+  /// Selects, deselects, or toggles the whole column identified by [id] in
+  /// [columns] according to [mode], returning whether the selection changed.
+  ///
+  /// Passing `true` for [selected] selects the column, `false` deselects it,
+  /// and `null` toggles its current state. Defaults to
+  /// [MzSelectionMode.multiple].
   bool selectColumn(
     Object id, {
     bool? selected,
@@ -222,7 +278,7 @@ class MzCellRangeController extends ChangeNotifier {
     return changed;
   }
 
-  /// Ends every range, column and cell.
+  /// Clears all selected [ranges], [columns], and [cells].
   void clear() {
     if (isEmpty) return;
     _ranges = _ranges.length > 64 ? <MzCellRange>[] : (_ranges..clear());
@@ -232,8 +288,7 @@ class MzCellRangeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Replaces, toggles ([add]), or extends a contiguous range ([extend] over
-  /// [columnOrder]) of selected columns in one notification (for header taps).
+  // Replaces, toggles, or Shift-extends selected columns in one notification.
   bool _tapColumn(
     Object id, {
     required bool add,
@@ -312,13 +367,12 @@ class MzCellRangeController extends ChangeNotifier {
       '${_cells.length} cells)';
 }
 
-/// The ranges of a table of [rowCount] rows as the table reads them (its
-/// paint, events, clipboard and fill handle): clamped to its rows (a
-/// range past the end reads as reaching the last row), each widened
-/// sideways over the merged cells of [geometry] its top and bottom rows
-/// cut, so a range takes a merged cell at its edge whole. Two rows are
-/// read, whatever the range's height; a row inside the range widens its
-/// own cells as it paints (`MzCursorRangeMarks.isSelected`).
+/// Returns an unmodifiable list of [ranges] clamped to [rowCount] rows and,
+/// when [geometry] defines column spans, widened horizontally across any
+/// merged cells intersected by each range's top and bottom rows.
+///
+/// Interior rows widen their own cells during painting via
+/// [MzCursorRangeMarks.isSelected].
 List<MzCellRange> mzShownRanges(
   Iterable<MzCellRange> ranges,
   int rowCount, [
@@ -333,9 +387,7 @@ List<MzCellRange> mzShownRanges(
         _widened(clamped, geometry, solution),
 ]);
 
-/// [range] with its columns widened over the merged cells its top and
-/// bottom rows cut; each end moves out on its own side. A range with an
-/// end on a column that does not show widens nothing (it reads as clamped).
+// Widens range horizontally across merged cells on its top and bottom rows.
 MzCellRange _widened(
   MzCellRange range,
   MzCellGeometry geometry, [
@@ -367,14 +419,15 @@ MzCellRange _widened(
   );
 }
 
-/// The user changed a table's cell ranges or its selected columns.
+/// Event reported to [MzTableSelection.onRangeChanged] when user input changes
+/// a table's cell ranges or selected whole columns.
 ///
-/// One-shot change event (a subject and the word Change, D14): it carries
-/// the new value, as `TextField.onChanged` does, clamped to the table's
-/// rows.
+/// Carries the updated, clamped selection state alongside the [cause] of the
+/// user interaction.
 @immutable
 class MzCellRangeChange {
-  /// A change to [ranges] and [columns] made by [cause].
+  /// Creates an [MzCellRangeChange] with the updated [ranges], [widened]
+  /// ranges, [columns], and [cause].
   const MzCellRangeChange({
     required this.ranges,
     required this.widened,
@@ -382,19 +435,20 @@ class MzCellRangeChange {
     required this.cause,
   });
 
-  /// The ranges, clamped to the table's rows.
+  /// The updated cell ranges clamped to the table's row count.
   final List<MzCellRange> ranges;
 
-  /// [ranges] widened over the merged cells they cut.
+  /// The [ranges] widened horizontally across any intersected merged cells.
   final List<MzCellRange> widened;
 
-  /// The whole columns selected.
+  /// The identifiers of all currently selected whole columns.
   final Set<Object> columns;
 
-  /// What made the change: a tap, a drag or a key.
+  /// The input mechanism that caused this change, such as a tap, drag, or key
+  /// press.
   final SelectionChangedCause cause;
 
-  /// The active range, or null.
+  /// The active (most recent) [MzCellRange] in [ranges], or `null` when empty.
   MzCellRange? get range => ranges.lastOrNull;
 
   @override
@@ -403,24 +457,20 @@ class MzCellRangeChange {
       '${columns.length} columns, $cause)';
 }
 
-/// What the range input does to a table's cell ranges (its controller's
-/// `MzTableController.range`, screen state) and reports through
-/// [MzTableSelection.onRangeChanged]: a press, a drag, select all, a
-/// column. As `TextSelection`'s base and extent move by input, here at
-/// once, and only the input handlers (the table's keys) call these.
+/// Internal helpers translating pointer and keyboard range gestures into
+/// updates on [MzCellRangeController] and [MzTableSelection.onRangeChanged].
 @internal
 abstract final class MzRangeSelect {
-  /// Whether [selection] makes ranges of cells (not with the focus on
-  /// rows, [rowFocus]).
+  /// Returns whether [selection] enables cell selection when row focus is
+  /// [rowFocus].
   static bool selectsCells(
     MzTableSelection? selection, {
     required bool rowFocus,
   }) => (selection?.selectsCells ?? false) && !rowFocus;
 
-  /// A tap on the header of column [id] that the tap does not sort
-  /// (`MzColumnAction.select`): selects it alone, toggles it with [add]
-  /// (Ctrl/Cmd), or extends a contiguous range from the anchor column with
-  /// [extend] (Shift) across [columnOrder]; a change is reported.
+  /// Handles a column header tap for [id] by selecting, toggling ([add]), or
+  /// extending ([extend] across [columnOrder]) the column selection and
+  /// reporting any change.
   static void tapHeader(
     MzTableSelection selection,
     MzCellRangeController ranges,
@@ -455,9 +505,8 @@ abstract final class MzRangeSelect {
     }
   }
 
-  /// Reports [ranges] when they differ from [before] (or [columns]
-  /// changed), clamped to [rowCount] rows (R21), with the ranges that are
-  /// new, as the user's [cause] made them.
+  /// Reports an [MzCellRangeChange] to [MzTableSelection.onRangeChanged] when
+  /// [ranges] differs from [before] or [columns] is `true`.
   static void report(
     MzTableSelection? selection,
     MzCellRangeController ranges,
@@ -483,16 +532,15 @@ abstract final class MzRangeSelect {
     );
   }
 
-  /// Every cell of [leaves], to the last row whatever the count (the
-  /// sentinel is clamped where it is read), so the range stays all of
-  /// the rows as they come and go.
+  /// Selects all cells across [leaves] from row `0` through
+  /// [MzCellRange.lastRow].
   static void selectAll(MzCellRangeController ranges, List<MzColumn> leaves) =>
       ranges.setRange(
         MzCellRange(0, leaves.first.id, MzCellRange.lastRow, leaves.last.id),
       );
 
-  /// A press on the cell of [row] in [column]: starts a range there,
-  /// extends it with [extend] (Shift) or adds one with [add] (Ctrl/Cmd).
+  /// Handles a primary press on the cell at [row] in [column] by starting,
+  /// extending ([extend]), or adding ([add]) a range in [ranges].
   static void press(
     MzTableSelection selection,
     MzCellRangeController ranges,
@@ -513,12 +561,9 @@ abstract final class MzRangeSelect {
     }
   }
 
-  /// A key moved the cursor to the cell of [row] in [column] from
-  /// [from] (the cursor's cell, or null): with [extend] (Shift) the range
-  /// grows from [from] to it (the active range when [from] is its moving
-  /// end and both its columns [shows], else a new one, as the 1.x table's
-  /// `startRange` off the range's end and over a range whose columns
-  /// went), else it collapses to that cell.
+  /// Updates [ranges] after keyboard navigation moves from [from] to [row] in
+  /// [column], extending the active range when [extend] is `true` and both
+  /// endpoints remain visible according to [shows].
   static void move(
     MzTableSelection selection,
     MzCellRangeController ranges,

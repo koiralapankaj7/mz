@@ -2,28 +2,38 @@ import 'dart:async';
 
 import 'package:listen/listen.dart';
 
-/// A cleanup failure with its original stack trace.
+/// A single cleanup failure paired with its original [StackTrace].
+///
+/// Aggregated inside [DisposalException.failures] when one or more callbacks
+/// throw during [DisposalScope.dispose] or [DisposalScope.disposeSync].
 final class DisposalFailure {
-  /// Records the original failure.
+  /// Creates a [DisposalFailure] recording [error] and [stackTrace].
   const DisposalFailure(this.error, this.stackTrace);
 
-  /// Error thrown by the cleanup callback.
+  /// The error thrown by the cleanup callback.
   final Object error;
 
-  /// Stack trace from the cleanup operation.
+  /// The stack trace captured when [error] was thrown.
   final StackTrace stackTrace;
 
   @override
   String toString() => 'DisposalFailure($error)';
 }
 
-/// Reports every failed cleanup after all registered operations finish.
+/// An exception aggregating every [DisposalFailure] thrown while draining a
+/// [DisposalScope] or rolling back a [ListenerSubscription].
+///
+/// See also:
+///
+/// * [DisposalFailure], which holds each individual error and stack trace.
+/// * [DisposalScope.dispose], which runs every callback before throwing.
 final class DisposalException implements Exception {
-  /// Creates an immutable aggregate of failures.
+  /// Creates a [DisposalException] wrapping an unmodifiable copy of
+  /// [failures].
   DisposalException(Iterable<DisposalFailure> failures)
     : failures = List.unmodifiable(failures);
 
-  /// Failures in reverse registration order.
+  /// The unmodifiable list of cleanup failures in reverse registration order.
   final List<DisposalFailure> failures;
 
   @override
@@ -38,14 +48,23 @@ final class DisposalException implements Exception {
   }
 }
 
-/// Owns one synchronous listener registration through framework-neutral ports.
+/// A lifecycle handle owning one synchronous listener registration through
+/// framework-neutral add/remove callbacks.
 ///
-/// Register ownership before [attach] if a source may notify during addition.
-/// The default constructor installs a distinct callback for exact removal.
-/// The direct constructor preserves callback identity for direct consumers.
-/// Disposal clears the user callback before entering external removal code.
+/// Registering ownership before calling [attach] guards against sources that
+/// notify synchronously during registration. The default constructor installs
+/// a distinct wrapper callback for exact removal and partial-add rollback;
+/// [ListenerSubscription.direct] preserves the caller's callback identity.
+/// Calling [dispose] clears the callback reference before entering external
+/// removal code.
+///
+/// See also:
+///
+/// * [DisposalScope.subscribe], which creates and tracks a
+///   [ListenerSubscription] automatically.
 final class ListenerSubscription {
-  /// Creates a subscription that has not yet been attached.
+  /// Creates an unattached [ListenerSubscription] with an isolated wrapper
+  /// callback for exact removal and rollback.
   ListenerSubscription({
     required void Function(void Function() listener) removeListener,
     required void Function() listener,
@@ -53,11 +72,13 @@ final class ListenerSubscription {
        _listener = listener,
        _direct = false;
 
-  /// Preserves the original callback for direct source removal.
+  /// Creates an unattached [ListenerSubscription] that preserves the original
+  /// [listener] callback identity for direct source removal.
   ///
-  /// Failed additions must be atomic in this mode: no source removal is tried
-  /// on failure because it could remove a pre-existing identical callback.
-  /// Use the default constructor when partial-add rollback is required.
+  /// Failed additions must be atomic in direct mode: no source removal is
+  /// attempted on failure because doing so could remove a pre-existing
+  /// identical callback. Consider [ListenerSubscription.new] when partial-add
+  /// rollback is required.
   ListenerSubscription.direct({
     required void Function(void Function() listener) removeListener,
     required void Function() listener,
@@ -135,12 +156,31 @@ final class ListenerSubscription {
   }
 }
 
-/// Owns cleanup callbacks and removes listener subscriptions deterministically.
+/// A deterministic lifecycle scope that owns cleanup callbacks and listener
+/// subscriptions.
 ///
-/// Disposal invokes callbacks synchronously in reverse registration order,
-/// then awaits their asynchronous completion. One failure does not suppress
-/// another callback. Repeated disposal returns the same completion future.
-/// Sources passed to [listen] remain owned by the caller.
+/// Disposal calls registered callbacks synchronously in reverse registration
+/// order, then awaits any asynchronous cleanups. One failing callback never
+/// suppresses remaining cleanups; all failures are aggregated into a
+/// [DisposalException]. Repeated [dispose] calls share the same completion
+/// [Future]. Sources passed to [listen] remain owned by the caller.
+///
+/// ```dart
+/// final scope = DisposalScope();
+/// final controller = ValueController<int>(0);
+/// scope
+///   ..add(controller.dispose)
+///   ..listen(controller, () => print(controller.value));
+///
+/// controller.value = 42;
+/// scope.disposeSync();
+/// ```
+///
+/// See also:
+///
+/// * [DisposalRegistration], which provides the handle returned for early
+///   individual release.
+/// * [DisposalException], which aggregates failures thrown during cleanup.
 final class DisposalScope {
   List<DisposalRegistration?>? _registrations;
   int _liveCount = 0;
@@ -148,18 +188,23 @@ final class DisposalScope {
   Completer<void>? _pendingCompleter;
   DisposalException? _syncDisposalError;
 
-  /// Whether disposal has begun. No new registrations are accepted afterward.
+  /// Whether disposal has begun.
+  ///
+  /// Once `true`, subsequent calls to [add], [listen], and [subscribe] throw a
+  /// [StateError].
   bool get isDisposed => _disposal != null || _syncDisposalError != null;
 
-  /// Number of retained cleanup registrations.
+  /// The number of currently retained cleanup registrations.
   int get registrationCount => _liveCount;
 
-  /// Registers cleanup, returning a handle for early release.
+  /// Registers [cleanup] and returns a [DisposalRegistration] handle for
+  /// optional early release.
   ///
-  /// Throws [StateError] after disposal begins, without invoking [cleanup].
-  /// Cleanup must not await disposal of its own scope or registration, which
-  /// would create a circular wait. An early-released registration is no longer
-  /// owned by the scope; await its returned future at the release site.
+  /// Throws a [StateError] after disposal begins, without calling [cleanup].
+  /// A cleanup callback must not await disposal of its own scope or
+  /// registration, which would create a circular wait. An early-released
+  /// registration is removed from this scope; its returned [Future] should be
+  /// awaited at the release site.
   DisposalRegistration add(FutureOr<void> Function() cleanup) {
     _checkOpen();
     final list = _registrations ??= <DisposalRegistration?>[];
@@ -374,12 +419,13 @@ final class DisposalScope {
     return slots;
   }
 
-  /// Runs all synchronous cleanups immediately; throws [StateError] if any
-  /// registered cleanup returns a [Future].
+  /// Runs all registered synchronous cleanups immediately; throws a
+  /// [StateError] if any registered cleanup returns a [Future].
   ///
-  /// Use this in synchronous lifecycles (such as widget `State.dispose`) where
-  /// every registered callback is synchronous. Any synchronous failures are
-  /// aggregated and thrown as [DisposalException].
+  /// Intended for synchronous lifecycles (such as widget `State.dispose`)
+  /// where every registered callback is synchronous. Any synchronous failures
+  /// are aggregated and thrown as a [DisposalException]. Idempotent once
+  /// disposed.
   void disposeSync() {
     if (isDisposed) return;
     final registrations = _registrations;
@@ -517,7 +563,12 @@ final Future<void> _completedDisposal = Zone.root.run(
   () => (Completer<void>.sync()..complete()).future,
 );
 
-/// A cleanup registration that may be released before its owning scope.
+/// A handle to a cleanup callback registered in a [DisposalScope] that can be
+/// released early before the scope itself disposes.
+///
+/// See also:
+///
+/// * [DisposalScope.add], which creates [DisposalRegistration] handles.
 final class DisposalRegistration {
   DisposalRegistration._(this._owner, this._cleanup, this._index);
 
@@ -553,8 +604,8 @@ final class DisposalRegistration {
     return _disposal!;
   }
 
-  /// Starts cleanup once, returning `null` on sync success, [DisposalFailure]
-  /// on sync throw, or the shared [Future] when asynchronous.
+  // Starts cleanup once, returning null on sync success, DisposalFailure on
+  // sync throw, or the shared Future when asynchronous.
   Object? _startCleanup(Zone cleanupZone) {
     final cleanup = _cleanup!;
     _cleanup = null;

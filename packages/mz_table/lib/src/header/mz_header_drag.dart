@@ -7,16 +7,17 @@ import 'package:mz_table/src/header/mz_header_cell.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
-/// The pointers a header drag starts at once: a mouse's, as a `Draggable`
-/// starts. The others (touch, stylus) hold first (D4).
+// The pointers a header drag starts at once: a mouse's, as a `Draggable`
+// starts. The others (touch, stylus) hold first (D4).
 const Set<PointerDeviceKind> _kAtOnce = {
   PointerDeviceKind.mouse,
   PointerDeviceKind.trackpad,
 };
 
-/// The pointers whose hold on a header cell opens its column menu as it
-/// lets go: those without a hover to show the menu button (as in the 1.x
-/// table). A mouse's slow click stays a click.
+/// The pointers whose hold on a header cell opens its column menu as it lets
+/// go: those without a hover to show the menu button (as in the 1.x table).
+///
+/// A mouse's slow click stays a click.
 @internal
 const Set<PointerDeviceKind> mzHoldDevices = {
   PointerDeviceKind.touch,
@@ -40,8 +41,8 @@ const Set<PointerDeviceKind> mzHoldDevices = {
 /// `LongPressDraggable` are two widgets.
 @internal
 class MzHeaderDraggable extends Draggable<Object> {
-  /// The drag source of the header cell [child] of the column whose id is
-  /// [data].
+  /// Creates an [MzHeaderDraggable] representing the drag source of the header
+  /// cell [child] of the column whose id is [data].
   const MzHeaderDraggable({
     required Object super.data,
     required super.child,
@@ -74,16 +75,16 @@ class MzHeaderDraggable extends Draggable<Object> {
   /// once (a mouse).
   final bool delayed;
 
-  /// Called with the global position the column was picked up at, after
-  /// [onDragStarted].
+  /// Callback called with the global position the column was picked up at,
+  /// after [onDragStarted].
   final ValueChanged<Offset> onPickedUp;
 
-  /// Called with the active [Drag] handle once the drag starts, so the caller
-  /// can cancel the drag programmatically (e.g. on Escape).
+  /// Callback called with the active [Drag] handle once the drag starts, so the
+  /// caller can cancel the drag programmatically (e.g. on Escape).
   final ValueChanged<Drag>? onDragHandle;
 
-  /// Called as the drag's pointer is cancelled, before [onDragEnd] (a
-  /// `DragTarget` hears it as a leave).
+  /// Callback that runs when the drag pointer is canceled, before [onDragEnd]
+  /// (a `DragTarget` receives it as a leave).
   final VoidCallback? onCancel;
 
   @override
@@ -111,9 +112,9 @@ class MzHeaderDraggable extends Draggable<Object> {
   }
 }
 
-/// A header cell's [Drag] (the `Draggable`'s own) that tells [onCancel]
-/// as its pointer is cancelled, as `SliverReorderableList`'s own drag
-/// (widgets/reorderable_list.dart) hears its cancel.
+// A header cell's [Drag] (the `Draggable`'s own) that tells [onCancel]
+// as its pointer is cancelled, as `SliverReorderableList`'s own drag
+// (widgets/reorderable_list.dart) hears its cancel.
 class _MzHeaderDrag implements Drag {
   _MzHeaderDrag(this.drag, this.onCancel);
 
@@ -149,7 +150,7 @@ class _MzHeaderDrag implements Drag {
 /// that carry a drag source or semantics actions.
 @internal
 class MzHeaderLabel extends StatelessWidget {
-  /// The label of [column].
+  /// Creates an [MzHeaderLabel] representing the label of [column].
   const MzHeaderLabel({required this.column, super.key});
 
   /// The column.
@@ -159,10 +160,11 @@ class MzHeaderLabel extends StatelessWidget {
   Widget build(BuildContext context) => resolve(context, column, inCell: true);
 
   /// [column]'s label with what it reads from the table around [context]
-  /// resolved: a widget that needs no table above it (a drag's feedback
-  /// shows in the overlay). When [inCell] is true (mounted inside a padded
-  /// header cell), avoids duplicating cell padding already applied by
-  /// `RenderMzTableRow`.
+  /// resolved: a widget that needs no table above it (a drag's feedback shows
+  /// in the overlay).
+  ///
+  /// When [inCell] is true (mounted inside a padded header cell), avoids
+  /// duplicating cell padding already applied by `RenderMzTableRow`.
   static Widget resolve(
     BuildContext context,
     MzColumn column, {
@@ -193,7 +195,8 @@ class MzHeaderLabel extends StatelessWidget {
 /// `ReorderableListView`'s proxy decorator lifts a dragged item.
 @internal
 class MzHeaderDragFeedback extends StatelessWidget {
-  /// The lifted copy of a header cell.
+  /// Creates an [MzHeaderDragFeedback] representing the lifted copy of a header
+  /// cell.
   const MzHeaderDragFeedback({
     required this.width,
     required this.height,
@@ -207,9 +210,10 @@ class MzHeaderDragFeedback extends StatelessWidget {
     super.key,
   });
 
-  /// The feedback of a header cell of [width] in the table around
-  /// [context], showing [child]: the feedback leaves the table, so [child]
-  /// reads nothing from it ([MzHeaderLabel.resolve]).
+  /// Creates an [MzHeaderDragFeedback] representing the feedback of a header
+  /// cell of [width] in the table around [context], showing [child]: the
+  /// feedback leaves the table, so [child] reads nothing from it
+  /// ([MzHeaderLabel.resolve]).
   factory MzHeaderDragFeedback.of(
     BuildContext context, {
     required double width,

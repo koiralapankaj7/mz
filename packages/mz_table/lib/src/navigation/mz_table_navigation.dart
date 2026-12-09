@@ -1,4 +1,5 @@
 /// @docImport 'package:mz_table/src/navigation/mz_table_intents.dart';
+/// @docImport 'package:mz_table/src/rows/mz_table_delegate.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table_controller.dart';
@@ -10,18 +11,17 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 
-/// The keyboard focus moved to another cell, by a key or a tap: the new
-/// cell, reported to [MzTableNavigation.onCursorChanged]. The cursor
-/// (`MzTableController.cursor`) has moved already: screen state changes
-/// at once, as a `TextField`'s selection does, and `onChanged`-style
-/// callbacks carry the new value (`TextField.onSelectionChanged`).
+/// Event reported to [MzTableNavigation.onCursorChanged] when user input moves
+/// keyboard focus to another cell or out of the rows.
 ///
-/// Only the user's input is reported (a key, a tap), never a change the
-/// app makes ([MzCellCursor.value]), as `TextField.onChanged` is not
-/// called for its controller's changes.
+/// By the time this event is delivered, [MzTableController.cursor] has already
+/// been updated to the new position. Only user input (keyboard navigation or
+/// pointer taps) triggers this event; programmatic writes to
+/// [MzCellCursor.value] do not.
 @immutable
 class MzCursorChange {
-  /// The focus is at [row], [column] now.
+  /// Creates an [MzCursorChange] recording a cursor move to [row] and [column]
+  /// triggered by [cause].
   const MzCursorChange({
     required this.row,
     required this.column,
@@ -29,34 +29,33 @@ class MzCursorChange {
     this.rowKey,
   });
 
-  /// The cell's row index; null when the focus left the rows.
+  /// The new focused row index, or `null` when focus left the table rows.
   final int? row;
 
-  /// The row's key (`MzTableDelegate.rowKey`), when the delegate names
-  /// rows.
+  /// The row's key from [MzTableDelegate.rowKey], or `null` if the delegate
+  /// does not assign keys or focus left the rows.
   final Object? rowKey;
 
-  /// The cell's column id; null when the focus left the rows.
+  /// The new focused column identifier, or `null` when focus left the rows.
   final Object? column;
 
-  /// How the user did it: [SelectionChangedCause.keyboard] or
-  /// [SelectionChangedCause.tap].
+  /// The input mechanism that moved the cursor, such as
+  /// [SelectionChangedCause.keyboard] or [SelectionChangedCause.tap].
   final SelectionChangedCause cause;
 
   @override
   String toString() => _describe(this, 'MzCursorChange', row, rowKey, column);
 }
 
-/// A key moved the focus past the table's last row (Down, Page Down, the
-/// table's end key on it), reported to [MzTableNavigation.onCursorPastEnd]:
-/// the app may load more rows, as a list loads more on its
-/// `ScrollEndNotification`. [row] is the last row's.
+/// Event reported to [MzTableNavigation.onCursorPastEnd] when a navigation key
+/// attempts to move focus past the table's last row.
 ///
-/// A one-shot user action that carries no new value (a subject and a
-/// verb, D14).
+/// Emitted on Down, Page Down, or table-end navigation from the final row so
+/// applications can trigger incremental loading or move focus elsewhere.
 @immutable
 class MzCursorPastEnd {
-  /// A key went past [row], the last row.
+  /// Creates an [MzCursorPastEnd] for a navigation attempt past [row] in
+  /// [column].
   const MzCursorPastEnd({
     required this.row,
     required this.column,
@@ -64,31 +63,31 @@ class MzCursorPastEnd {
     this.cause = SelectionChangedCause.keyboard,
   });
 
-  /// The last row's index.
+  /// The delegate index of the last row.
   final int row;
 
-  /// The row's key (`MzTableDelegate.rowKey`), when the delegate names
-  /// rows.
+  /// The last row's key from [MzTableDelegate.rowKey], or `null` if unkeyed.
   final Object? rowKey;
 
-  /// The focused cell's column id.
+  /// The identifier of the currently focused column.
   final Object column;
 
-  /// How the user did it: a key.
+  /// The input mechanism that triggered the event.
+  ///
+  /// Defaults to [SelectionChangedCause.keyboard].
   final SelectionChangedCause cause;
 
   @override
   String toString() => _describe(this, 'MzCursorPastEnd', row, rowKey, column);
 }
 
-/// Enter activated the focused cell, and no editor took it: the table's
-/// [MzActivateIntent], as a focused `InkWell` hears Enter, reported to
-/// [MzTableNavigation.onCellActivate].
+/// Event reported to [MzTableNavigation.onCellActivate] when Enter activates
+/// the focused row or cell without an inline editor consuming the event.
 ///
-/// A one-shot user action that carries no new value (D14).
+/// Triggered by the table's built-in [MzActivateIntent] handler.
 @immutable
 class MzCellActivate {
-  /// The cell at [row], [column] is activated.
+  /// Creates an [MzCellActivate] for the cell at [row] in [column].
   const MzCellActivate({
     required this.row,
     required this.column,
@@ -96,17 +95,19 @@ class MzCellActivate {
     this.cause = SelectionChangedCause.keyboard,
   });
 
-  /// The cell's row index.
+  /// The delegate index of the activated row.
   final int row;
 
-  /// The row's key (`MzTableDelegate.rowKey`), when the delegate names
-  /// rows.
+  /// The activated row's key from [MzTableDelegate.rowKey], or `null` if
+  /// unkeyed.
   final Object? rowKey;
 
-  /// The cell's column id.
+  /// The identifier of the activated column.
   final Object column;
 
-  /// How the user did it: a key.
+  /// The input mechanism that activated the cell.
+  ///
+  /// Defaults to [SelectionChangedCause.keyboard].
   final SelectionChangedCause cause;
 
   @override
@@ -123,23 +124,45 @@ String _describe(
     '${objectRuntimeType(event, name)}($row'
     '${rowKey == null ? '' : ' ($rowKey)'}, $column)';
 
-/// Keyboard navigation for an [MzTable] or [MzSliverTable] (`navigation:`):
-/// a focused row ([MzTableNavigation.rows]) or cell
-/// ([MzTableNavigation.cells]) the keys move, shown while the table holds
-/// the focus. The focus is the table's cell cursor
-/// ([MzTableController.cursor]), by row key (else index) and column id.
+/// Configuration for keyboard focus, cursor movement, and shortcut overrides in
+/// an [MzTable] or [MzSliverTable].
 ///
-/// The keys are the table's defaults ([MzTable.defaultShortcuts]: arrows,
-/// Page Up / Down, Home / End, Tab, Enter, Escape, Space, the command
-/// keys) in a `Shortcuts` widget, over which [shortcuts] binds others, and
-/// [actions] replaces what an intent does, as `DefaultTextEditingShortcuts`
-/// and `EditableText`'s overridable actions work. Enter in row mode is
-/// [MzActivateIntent]: an app overrides it through [actions].
+/// Supports either row-level focus ([MzTableNavigation.rows]) or cell-level
+/// focus ([MzTableNavigation.cells]), stored in [MzTableController.cursor] by
+/// row key (or index) and column identifier.
+///
+/// Default bindings from [MzTable.defaultShortcuts] are installed in an
+/// internal [Shortcuts] widget; [shortcuts] layers additional or replacement
+/// bindings on top, and [actions] replaces individual [MzTableIntent]
+/// handlers (which are also overridable from ancestor [Actions] widgets via
+/// [Action.overridable]).
+///
+/// ```dart
+/// MzTable.builder(
+///   rowCount: orders.length,
+///   rowKey: (index) => orders[index].id,
+///   columns: columns,
+///   navigation: MzTableNavigation.cells(
+///     focusOnEntry: true,
+///     onCellActivate: (event) => openOrder(orders[event.row]),
+///   ),
+/// );
+/// ```
+///
+/// See also:
+///
+///  * [MzCellCursor], which holds the active [MzCellPosition].
+///  * [MzTableIntent], the set of built-in intents handled by the table.
+///  * [MzTable.defaultShortcuts], the platform default key bindings.
 @immutable
 class MzTableNavigation with Diagnosticable {
-  /// A focused row: Up and Down (Page Up / Down, Home / End) move it, Enter
-  /// activates it ([MzCellActivate] to [onCellActivate]; an app's
-  /// [actions] for [MzActivateIntent] replace it), Tab leaves the table.
+  /// Creates an [MzTableNavigation] configured for row-level focus
+  /// ([MzCellFocusMode.row]).
+  ///
+  /// Up, Down, Page Up, Page Down, Home, and End move focus between rows;
+  /// Enter activates the focused row via [onCellActivate] (or a custom
+  /// [MzActivateIntent] handler in [actions]); Tab and Shift+Tab leave the
+  /// table. Sets [canActivate] to `null` and [revealFocusedCells] to `false`.
   const MzTableNavigation.rows({
     this.focusAfterRows,
     this.onCursorChanged,
@@ -154,10 +177,13 @@ class MzTableNavigation with Diagnosticable {
        canActivate = null,
        revealFocusedCells = false;
 
-  /// A focused cell: the arrows move it over the cells [canActivate]
-  /// allows, Tab and Shift+Tab go through them in reading order (past the
-  /// last one the focus leaves the table), Enter activates the cell
-  /// ([MzCellActivate]).
+  /// Creates an [MzTableNavigation] configured for cell-level focus
+  /// ([MzCellFocusMode.cell] by default).
+  ///
+  /// Arrow keys move focus across cells permitted by [canActivate], Tab and
+  /// Shift+Tab traverse cells in reading order (exiting the table past the
+  /// first or last cell), and Enter activates the focused cell via
+  /// [onCellActivate].
   const MzTableNavigation.cells({
     this.canActivate,
     this.focusMode = MzCellFocusMode.cell,
@@ -173,65 +199,81 @@ class MzTableNavigation with Diagnosticable {
     this.actions,
   });
 
-  /// Which cells the keyboard's focus may take; every cell when null.
+  /// Predicate that determines whether keyboard focus (and inline editing) can
+  /// enter `cell`.
   ///
-  /// An editable table also asks it which cells edit. It is compared by
-  /// identity, as `SliverChildBuilderDelegate` compares its builder: a new
-  /// function rebuilds every row of an editable table, so keep it stable
-  /// (a method tear-off or a top-level function, not a closure made in
-  /// `build`).
+  /// When `null`, every cell is focusable. Compared by function identity on
+  /// editable tables, so supplying a tear-off or top-level function rather
+  /// than an inline closure in `build` avoids rebuilding rows unnecessarily.
   final bool Function(MzTableVicinity cell)? canActivate;
 
-  /// How the focus moves: over cells, over rows (resting on the first
-  /// column) or nowhere.
+  /// How keyboard focus moves across the table.
+  ///
+  /// Fixed to [MzCellFocusMode.row] in [MzTableNavigation.rows] and defaults
+  /// to [MzCellFocusMode.cell] in [MzTableNavigation.cells].
   final MzCellFocusMode focusMode;
 
-  /// Whether the table taking the focus (Tab into it, code) brings the
-  /// focused cell along: the last one when its row still shows, else the
-  /// first cell, scrolled into view. Off: the first key places it.
+  /// Whether focusing the table (such as via Tab entry or
+  /// [FocusNode.requestFocus]) immediately places and reveals a focused cell.
+  ///
+  /// Defaults to `false`, waiting for the first navigation key before placing
+  /// the cursor. When `true`, restores the last focused row if still present
+  /// or focuses the first cell.
   final bool focusOnEntry;
 
-  /// Whether a widget inside a body cell taking the focus scrolls its cell
-  /// into view.
+  /// Whether a focusable widget inside a body cell automatically scrolls its
+  /// cell into view upon gaining focus.
+  ///
+  /// Defaults to `true` in [MzTableNavigation.cells] and is `false` in
+  /// [MzTableNavigation.rows].
   final bool revealFocusedCells;
 
-  /// Whether a focused row the rows no longer have (removed, filtered
-  /// out) gives the next key the row now at its index, clamped to the
-  /// rows. Off, the first key places the focus again.
+  /// Whether removing or filtering out the currently focused row hands focus
+  /// to the stand-in row at the clamped index on the next key press.
+  ///
+  /// Defaults to `true`. When `false`, the next navigation key places focus
+  /// from the beginning.
   final bool handsFocusOn;
 
-  /// Whether the keys (Up from the first row) and a screen reader's focus
-  /// reach the header row; off, the header is the mouse's only (AG Grid's
-  /// `suppressHeaderFocus`).
+  /// Whether keyboard navigation (Up from the first row) and screen reader
+  /// focus can enter the header row.
+  ///
+  /// Defaults to `true`. When `false`, the header responds only to pointer
+  /// interaction.
   final bool header;
 
-  /// Down on the last row hands the focus on to what follows the rows (a
-  /// "load more" after them): true when it took the focus, else
-  /// [onCursorPastEnd] hears of the key.
+  /// Callback called when pressing Down on the last row to optionally transfer
+  /// focus to a widget below the table (such as a load-more control).
+  ///
+  /// Returning `true` indicates that focus was consumed; returning `false` (or
+  /// omitting this callback) falls through to [onCursorPastEnd].
   final bool Function()? focusAfterRows;
 
-  /// Called when a key or a tap moves the keyboard focus, with the new
-  /// cell, as `TextField.onSelectionChanged` gets the new selection.
+  /// Callback called when user input (keyboard or tap) moves the cursor.
   ///
-  /// Only input is reported, never a move the app makes.
+  /// Not called for programmatic changes to [MzTableController.cursor].
   final ValueChanged<MzCursorChange>? onCursorChanged;
 
-  /// Called when Down, Page Down or the table's end key is pressed on the
-  /// last row.
+  /// Callback called when Down, Page Down, or table-end navigation is pressed
+  /// on the last row and [focusAfterRows] does not consume focus.
   final ValueChanged<MzCursorPastEnd>? onCursorPastEnd;
 
-  /// Called when Enter activates the focused cell (no editor took it).
+  /// Callback called when Enter activates the focused row or cell and no
+  /// inline editor consumes the event.
   final ValueChanged<MzCellActivate>? onCellActivate;
 
-  /// Key bindings over the table's defaults.
+  /// Additional or replacement shortcut bindings layered over
+  /// [MzTable.defaultShortcuts].
   final Map<ShortcutActivator, Intent>? shortcuts;
 
-  /// Actions over the table's own: an [Action] here replaces what the
-  /// table does for its intent type (an `Actions` widget above the table
-  /// does too: the table's actions are overridable, `Action.overridable`).
+  /// Custom [Action] overrides layered over the table's built-in intent
+  /// handlers.
+  ///
+  /// Built-in table actions are also overridable from an ancestor [Actions]
+  /// widget via [Action.overridable].
   final Map<Type, Action<Intent>>? actions;
 
-  /// Whether the focus rests on rows.
+  /// Whether [focusMode] is [MzCellFocusMode.row].
   bool get rows => focusMode == MzCellFocusMode.row;
 
   @override
