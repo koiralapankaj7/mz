@@ -122,11 +122,12 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
 
     // Find the containing class
     final classDeclaration = node.thisOrAncestorOfType<ClassDeclaration>();
-    if (classDeclaration == null) return;
+    final classBody = classDeclaration?.body;
+    if (classBody is! BlockClassBody) return;
 
     // Find or create dispose method
     MethodDeclaration? disposeMethod;
-    for (final member in classDeclaration.members) {
+    for (final member in classBody.members) {
       if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
         disposeMethod = member;
         break;
@@ -135,7 +136,7 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
 
     if (disposeMethod == null) {
       // Add a new dispose method
-      final lastMember = classDeclaration.members.lastOrNull;
+      final lastMember = classBody.members.lastOrNull;
       if (lastMember == null) return;
 
       await builder.addDartFileEdit(file, (builder) {

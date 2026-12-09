@@ -99,7 +99,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     // Check ignore comments before reporting
     final unit = node.root as CompilationUnit;
     final ignoreInfo = IgnoreInfo.fromUnit(unit);
-    final ruleName = ControllerListenInCallback.code.name;
+    final ruleName = ControllerListenInCallback.code.lowerCaseName;
 
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;
     if (ignoreInfo.isIgnoredAtNode(ruleName, node.methodName, unit)) return;

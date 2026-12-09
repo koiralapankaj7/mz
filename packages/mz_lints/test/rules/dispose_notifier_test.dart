@@ -12,7 +12,7 @@ void main() {
 @reflectiveTest
 class DisposeNotifierTest extends AnalysisRuleTest {
   @override
-  String get analysisRule => DisposeNotifier.code.name;
+  String get analysisRule => DisposeNotifier.code.lowerCaseName;
 
   @override
   void setUp() {

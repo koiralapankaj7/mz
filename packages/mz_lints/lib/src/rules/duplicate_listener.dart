@@ -127,7 +127,10 @@ class _Visitor extends SimpleAstVisitor<void> {
     final methodBodies = <String, MethodDeclaration>{};
     final collector = _CombinedCollector(operationsByMethod, methodCalls);
 
-    for (final member in node.members) {
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return;
+
+    for (final member in classBody.members) {
       if (member is MethodDeclaration) {
         final methodName = member.name.lexeme;
         methodBodies[methodName] = member;
@@ -161,7 +164,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     // Get ignore info only if we need to report (lazy evaluation)
     final unit = node.root as CompilationUnit;
     final ignoreInfo = IgnoreInfo.fromUnit(unit);
-    final ruleName = DuplicateListener.code.name;
+    final ruleName = DuplicateListener.code.lowerCaseName;
 
     // Check if this rule is ignored for the entire file
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;

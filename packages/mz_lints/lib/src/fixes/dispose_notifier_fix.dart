@@ -84,17 +84,18 @@ class AddDisposeMethod extends ResolvedCorrectionProducer {
 
     // Find the containing class
     final classDeclaration = node.thisOrAncestorOfType<ClassDeclaration>();
-    if (classDeclaration == null) return;
+    final classBody = classDeclaration?.body;
+    if (classBody is! BlockClassBody) return;
 
     // Check if dispose method already exists
-    final hasDispose = classDeclaration.members.any(
+    final hasDispose = classBody.members.any(
       (m) => m is MethodDeclaration && m.name.lexeme == 'dispose',
     );
 
     if (hasDispose) return; // Use AddDisposeCall instead
 
     // Find the last member to insert after
-    final lastMember = classDeclaration.members.lastOrNull;
+    final lastMember = classBody.members.lastOrNull;
     if (lastMember == null) return;
 
     await builder.addDartFileEdit(file, (builder) {
@@ -182,11 +183,12 @@ class AddDisposeCall extends ResolvedCorrectionProducer {
 
     // Find the containing class
     final classDeclaration = node.thisOrAncestorOfType<ClassDeclaration>();
-    if (classDeclaration == null) return;
+    final classBody = classDeclaration?.body;
+    if (classBody is! BlockClassBody) return;
 
     // Find the dispose method
     MethodDeclaration? disposeMethod;
-    for (final member in classDeclaration.members) {
+    for (final member in classBody.members) {
       if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
         disposeMethod = member;
         break;

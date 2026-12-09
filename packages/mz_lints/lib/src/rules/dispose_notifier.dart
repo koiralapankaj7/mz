@@ -113,15 +113,18 @@ class _Visitor extends SimpleAstVisitor<void> {
     // Get the compilation unit and ignore info
     final unit = node.root as CompilationUnit;
     final ignoreInfo = IgnoreInfo.fromUnit(unit);
-    final ruleName = DisposeNotifier.code.name;
+    final ruleName = DisposeNotifier.code.lowerCaseName;
 
     // Check if this rule is ignored for the entire file
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;
 
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return;
+
     // Find all notifier fields created in this class
     final notifierFields = <FieldDeclaration, List<VariableDeclaration>>{};
 
-    for (final member in node.members) {
+    for (final member in classBody.members) {
       if (member is FieldDeclaration) {
         final notifiers = <VariableDeclaration>[];
         for (final variable in member.fields.variables) {
@@ -253,12 +256,13 @@ class _Visitor extends SimpleAstVisitor<void> {
   // Returns names of notifiers disposed in the dispose method.
   Set<String> _getDisposedNames(ClassDeclaration node) {
     final disposed = <String>{};
-
-    for (final member in node.members) {
-      if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
-        final body = member.body;
-        if (body is BlockFunctionBody) {
-          body.block.accept(_DisposeVisitor(disposed));
+    if (node.body case final BlockClassBody classBody) {
+      for (final member in classBody.members) {
+        if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
+          final body = member.body;
+          if (body is BlockFunctionBody) {
+            body.block.accept(_DisposeVisitor(disposed));
+          }
         }
       }
     }
@@ -269,8 +273,10 @@ class _Visitor extends SimpleAstVisitor<void> {
   // Returns names of fields referenced in methods (excluding dispose).
   Set<String> _getReferencedNames(ClassDeclaration node) {
     final referenced = <String>{};
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return referenced;
 
-    for (final member in node.members) {
+    for (final member in classBody.members) {
       // Skip the dispose method - we handle that separately
       if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
         continue;

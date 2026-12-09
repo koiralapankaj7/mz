@@ -13,7 +13,7 @@ void main() {
 @reflectiveTest
 class AddDisposeMethodTest extends AnalysisRuleTest {
   @override
-  String get analysisRule => DisposeNotifier.code.name;
+  String get analysisRule => DisposeNotifier.code.lowerCaseName;
 
   @override
   void setUp() {
@@ -43,7 +43,7 @@ class MyClass {
 @reflectiveTest
 class AddDisposeCallTest extends AnalysisRuleTest {
   @override
-  String get analysisRule => DisposeNotifier.code.name;
+  String get analysisRule => DisposeNotifier.code.lowerCaseName;
 
   @override
   void setUp() {
