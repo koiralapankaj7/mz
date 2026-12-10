@@ -180,13 +180,23 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   // the range this list's new extent makes, which the viewport sets only
   // after this list laid out, so the position must not clamp it to the
   // range it has.
-  Future<void> _moveTo(ViewportOffset offset, double target, _Reveal pending) =>
-      offset.moveTo(
-        target,
-        duration: pending.duration,
-        curve: pending.curve,
-        clamp: false,
-      );
+  Future<void> _moveTo(ViewportOffset offset, double target, _Reveal pending) {
+    final maxViewports = pending.maxAnimatedViewports;
+    if (pending.duration != .zero && maxViewports != null) {
+      final maxDistance = constraints.viewportMainAxisExtent * maxViewports;
+      final delta = target - offset.pixels;
+      if (maxDistance > 0 && delta.abs() > maxDistance) {
+        final start = delta > 0 ? target - maxDistance : target + maxDistance;
+        offset.correctBy(start - offset.pixels);
+      }
+    }
+    return offset.moveTo(
+      target,
+      duration: pending.duration,
+      curve: pending.curve,
+      clamp: false,
+    );
+  }
 
   // Runs [step] for [reveal] after this frame, while [reveal] is the
   // reveal in flight and this list is attached: the one step of a reveal
@@ -352,6 +362,11 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   /// brings the item (a reveal asked with the data that brings it): that
   /// layout reveals it ([adoptRevealItem]).
   ///
+  /// When [duration] is non-zero and [maxAnimatedViewports] is provided, a
+  /// jump farther than `maxAnimatedViewports` viewports first shifts the
+  /// scroll offset via [ViewportOffset.correctBy] to that distance before the
+  /// target and animates only the remaining stretch.
+  ///
   /// The returned future completes when the reveal ends: the layout that
   /// placed the item ran its last correction (at the end of the animation
   /// when [duration] is non-zero), or the reveal stopped (a newer reveal
@@ -363,6 +378,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     Curve curve = Curves.ease,
     double? alignment,
     Rect? rect,
+    double? maxAnimatedViewports,
   }) {
     final reveal = _Reveal(
       item: itemIndex,
@@ -370,6 +386,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
       curve: curve,
       alignment: alignment,
       rect: rect,
+      maxAnimatedViewports: maxAnimatedViewports,
     );
     if (canReveal && itemIndex >= itemCount) {
       // Not an item of the data this list laid out: done, and the reveal in
@@ -1066,6 +1083,7 @@ class _Reveal {
     required this.curve,
     required this.alignment,
     required this.rect,
+    this.maxAnimatedViewports,
   });
 
   final int item;
@@ -1073,6 +1091,7 @@ class _Reveal {
   final Curve curve;
   final double? alignment;
   final Rect? rect;
+  final double? maxAnimatedViewports;
 
   final Completer<void> _done = Completer<void>();
 

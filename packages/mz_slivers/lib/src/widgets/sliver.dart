@@ -614,6 +614,15 @@ class MzSliverState extends State<MzSliver>
   /// respecting preceding pinned slivers (such as a pinned `SliverAppBar` or
   /// [SliverOverlapInjector]).
   ///
+  /// When [duration] is non-zero and [maxAnimatedViewports] is provided, a long
+  /// jump whose distance exceeds `maxAnimatedViewports` viewports silently
+  /// teleports to `maxAnimatedViewports` viewports before the target via
+  /// [ViewportOffset.correctBy] and animates only that final stretch. This
+  /// keeps animated jumps across large lists (such as jumping to a message in
+  /// a 10,000-row chat) at 120 FPS without mounting intermediate off-screen
+  /// rows. When non-null, [maxAnimatedViewports] must be finite and greater
+  /// than zero (for example `3.0`).
+  ///
   /// The returned [Future] completes once the final correction settles (after
   /// [duration] when non-zero), or immediately if interrupted by a newer
   /// reveal, an external scroll, item removal, disposal, or an invalid
@@ -623,10 +632,17 @@ class MzSliverState extends State<MzSliver>
     Duration duration = Duration.zero,
     Curve curve = Curves.ease,
     double? alignment,
+    double? maxAnimatedViewports,
   }) {
     assert(
       alignment == null || alignment.isFinite,
       'revealIndex alignment must be finite, got $alignment.',
+    );
+    assert(
+      maxAnimatedViewports == null ||
+          (maxAnimatedViewports.isFinite && maxAnimatedViewports > 0),
+      'revealIndex maxAnimatedViewports must be finite and positive, '
+      'got $maxAnimatedViewports.',
     );
     final sliver = _renderSliver;
     if (sliver == null || !sliver.canReveal || index < 0) return Future.value();
@@ -635,6 +651,7 @@ class MzSliverState extends State<MzSliver>
       duration: duration,
       curve: curve,
       alignment: alignment,
+      maxAnimatedViewports: maxAnimatedViewports,
     );
   }
 
@@ -642,10 +659,11 @@ class MzSliverState extends State<MzSliver>
   /// unobstructed band between pinned headers and footers.
   ///
   /// Pin-aware analog of [Scrollable.ensureVisible], using [alignment],
-  /// [duration], and [curve] with the same semantics as [revealIndex]. Tab
-  /// traversal, caret reveal, click-to-focus, and [RenderObject.showOnScreen]
-  /// already perform pin-aware reveal automatically; this method covers manual
-  /// [FocusNode.requestFocus] calls into off-screen items.
+  /// [duration], [curve], and [maxAnimatedViewports] with the same semantics
+  /// as [revealIndex]. Tab traversal, caret reveal, click-to-focus, and
+  /// [RenderObject.showOnScreen] already perform pin-aware reveal
+  /// automatically; this method covers manual [FocusNode.requestFocus] calls
+  /// into off-screen items.
   ///
   /// The returned [Future] completes immediately when [context] is not inside
   /// an item of this sliver.
@@ -654,10 +672,17 @@ class MzSliverState extends State<MzSliver>
     Duration duration = Duration.zero,
     Curve curve = Curves.ease,
     double? alignment,
+    double? maxAnimatedViewports,
   }) {
     assert(
       alignment == null || alignment.isFinite,
       'ensureVisible alignment must be finite, got $alignment.',
+    );
+    assert(
+      maxAnimatedViewports == null ||
+          (maxAnimatedViewports.isFinite && maxAnimatedViewports > 0),
+      'ensureVisible maxAnimatedViewports must be finite and positive, '
+      'got $maxAnimatedViewports.',
     );
     final sliver = _renderSliver;
     if (sliver == null) return Future.value();
@@ -666,6 +691,7 @@ class MzSliverState extends State<MzSliver>
           duration: duration,
           curve: curve,
           alignment: alignment,
+          maxAnimatedViewports: maxAnimatedViewports,
           sliver: sliver,
         ) ??
         Future.value();
