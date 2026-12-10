@@ -2397,4 +2397,241 @@ void _revealOuterPinsTests() {
       expect(_row(tester, 30).top, moreOrLessEquals(kToolbarHeight + 50));
     });
   });
+
+  group('maxAnimatedViewports', () {
+    testWidgets(
+      'caps long forward & backward animated jumps without middle builds',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(400, 600)
+          ..devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final sliverKey = GlobalKey<MzSliverState>();
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        var builds = 0;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: CustomScrollView(
+              controller: controller,
+              slivers: [
+                MzSliver.builder(
+                  key: sliverKey,
+                  itemCount: 5000,
+                  itemBuilder: (context, index) {
+                    builds++;
+                    final h = 60.0 + (index % 5) * 20.0;
+                    return SizedBox(height: h, child: Text('row $index'));
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Long forward jump: 0 -> 2500 with 3-viewport cap.
+        builds = 0;
+        final forward = sliverKey.currentState!.revealIndex(
+          2500,
+          alignment: 0.25,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          maxAnimatedViewports: 3,
+        );
+        await tester.pumpAndSettle();
+        await forward;
+
+        expect(find.text('row 2500'), findsOneWidget);
+        expect(builds, lessThan(60));
+        final row2500 = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('row 2500'),
+                matching: find.byType(SizedBox),
+              )
+              .first,
+        );
+        expect(
+          row2500.top,
+          moreOrLessEquals(0.25 * (600.0 - row2500.height), epsilon: 1),
+        );
+
+        // Long backward jump: 2500 -> 50 with 3-viewport cap.
+        builds = 0;
+        final backward = sliverKey.currentState!.revealIndex(
+          50,
+          alignment: 0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          maxAnimatedViewports: 3,
+        );
+        await tester.pumpAndSettle();
+        await backward;
+
+        expect(find.text('row 50'), findsOneWidget);
+        expect(builds, lessThan(60));
+        final row50 = tester.getRect(
+          find
+              .ancestor(
+                of: find.text('row 50'),
+                matching: find.byType(SizedBox),
+              )
+              .first,
+        );
+        expect(row50.top, moreOrLessEquals(0, epsilon: 1));
+      },
+    );
+
+    testWidgets('short animated jump within cap does not teleport', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(400, 600)
+        ..devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final sliverKey = GlobalKey<MzSliverState>();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: CustomScrollView(
+            controller: controller,
+            slivers: [
+              MzSliver.builder(
+                key: sliverKey,
+                itemCount: 200,
+                itemExtent: 50,
+                itemBuilder: (_, index) => Text('row $index'),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Target is 1000px away (< 3 * 600 = 1800px), so animation starts at 0.
+      final future = sliverKey.currentState!.revealIndex(
+        20,
+        alignment: 0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.linear,
+        maxAnimatedViewports: 3,
+      );
+      await tester.pump(); // starts animation in post-frame callback
+      await tester.pump(); // t = 0 tick
+      expect(controller.offset, closeTo(0, 1));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(controller.offset, closeTo(500, 60));
+      await tester.pumpAndSettle();
+      await future;
+      expect(controller.offset, moreOrLessEquals(1000, epsilon: 1));
+    });
+
+    testWidgets('works with reverse scroll view and pinned headers', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(400, 600)
+        ..devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final sliverKey = GlobalKey<MzSliverState>();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: CustomScrollView(
+            controller: controller,
+            reverse: true,
+            slivers: [
+              MzSliver.builder(
+                key: sliverKey,
+                itemCount: 2000,
+                itemExtent: 60,
+                itemKindBuilder: (i) => i % 50 == 0
+                    ? const MzSliverItemKind.header(level: 0)
+                    : MzSliverItemKind.item,
+                itemBuilder: (_, index) => Text('msg $index'),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final future = sliverKey.currentState!.revealIndex(
+        1025,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 300),
+        maxAnimatedViewports: 2,
+      );
+      await tester.pumpAndSettle();
+      await future;
+
+      expect(find.text('msg 1025'), findsOneWidget);
+    });
+
+    testWidgets('ensureVisible forwards maxAnimatedViewports and asserts', (
+      tester,
+    ) async {
+      final sliverKey = GlobalKey<MzSliverState>();
+      BuildContext? row0Context;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: CustomScrollView(
+            slivers: [
+              MzSliver.builder(
+                key: sliverKey,
+                itemCount: 10,
+                itemExtent: 50,
+                itemBuilder: (context, index) {
+                  if (index == 0) row0Context = context;
+                  return Text('row $index');
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final ensured = sliverKey.currentState!.ensureVisible(
+        row0Context!,
+        duration: const Duration(milliseconds: 200),
+        maxAnimatedViewports: 3,
+      );
+      await tester.pumpAndSettle();
+      await ensured;
+
+      for (final bad in [0.0, -1.0, double.nan, double.infinity]) {
+        expect(
+          () => sliverKey.currentState!.revealIndex(
+            0,
+            duration: const Duration(milliseconds: 100),
+            maxAnimatedViewports: bad,
+          ),
+          throwsAssertionError,
+        );
+        expect(
+          () => sliverKey.currentState!.ensureVisible(
+            row0Context!,
+            duration: const Duration(milliseconds: 100),
+            maxAnimatedViewports: bad,
+          ),
+          throwsAssertionError,
+        );
+      }
+    });
+  });
 }

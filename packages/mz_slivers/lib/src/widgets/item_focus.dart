@@ -863,6 +863,7 @@ Future<void>? revealInEnclosingMzSliver(
   required Duration duration,
   required Curve curve,
   double? alignment,
+  double? maxAnimatedViewports,
   bool descendant = false,
   RenderMzSliver? sliver,
 }) {
@@ -899,6 +900,7 @@ Future<void>? revealInEnclosingMzSliver(
     curve: curve,
     alignment: alignment,
     rect: rect,
+    maxAnimatedViewports: maxAnimatedViewports,
   );
 }
 

@@ -72,7 +72,8 @@ const _gates = <String, int>{
   // 2026-12-07 real-world scenario fixes: deferred hover-exit callback
   // (avoid setState-during-build), activeIndex/conditional glow bounds &
   // empty-list ticker stop, data-before-treeGuides ordering (+27).
-  'render': 6527,
+  // 2026-12-10 maxAnimatedViewports viewport teleport-then-animate (+7).
+  'render': 6534,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -99,7 +100,8 @@ const _gates = <String, int>{
   // MzTreeGlowEffect path engine & MzTreeGlowEffectBuilder (+973).
   // 2026-12-07 0.2.1 audit fixes: MzTreeGuideRowInput/MzMutableTreeGuideInput,
   // reversed axes & horizontal elbow, clamped lerp, named asserts (+442).
-  'widgets': 7284,
+  // 2026-12-10 maxAnimatedViewports on revealIndex & ensureVisible (+11).
+  'widgets': 7295,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -123,7 +125,8 @@ const _gates = <String, int>{
 // rounded+dashed, paintDefault, MzTreeGlowEffect & effectBuilder (+1079).
 // 2026-12-07 0.2.1 audit fixes across render/ and widgets/ (+813).
 // 2026-12-07 real-world scenario P1 fixes in render/ (+27).
-const _libCap = 21696;
+// 2026-12-10 maxAnimatedViewports on revealIndex & ensureVisible (+3).
+const _libCap = 21699;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.
