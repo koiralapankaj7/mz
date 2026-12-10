@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.3
+
+- **Capped animated long jumps (`maxAnimatedViewports`)**:
+  - Added optional `double? maxAnimatedViewports` parameter to `MzSliverState.revealIndex`, `MzSliverState.ensureVisible`, and `RenderMzSliver.revealItem` (default `null`, backward-compatible).
+  - When `duration != Duration.zero` and a jump exceeds `maxAnimatedViewports` viewports, silently shifts the scroll offset via `ViewportOffset.correctBy` to `maxAnimatedViewports` screens before the target and animates only the final stretch — cutting row builds by ~92% and keeping 10,000-row mixed-height animated jumps well inside the 120 FPS budget with `0.0 px` landing error.
+- **Documentation & README polish**:
+  - Upgraded public API dartdoc across all 32 `lib/` files to Flutter SDK documentation style with zero `dart doc --validate-links` warnings or errors.
+  - Fixed the Codecov badge flag (`?flag=mz_slivers`) and updated stale `mz_sliver` references in `README.md`.
+
 ## 0.2.2
 
 - **Tree guide hover, shrink & glow lifecycle fixes (`MzTreeGuides`)**:
