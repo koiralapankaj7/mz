@@ -1,12 +1,12 @@
 <div align="center">
 
-# mz_sliver
+# mz_slivers
 
 **One lazy Flutter sliver for lists, grids, masonry, and custom layouts — with nested pinned headers & footers, painted section cards, and drag-and-drop reorder.**
 
 [![pub package](https://img.shields.io/pub/v/mz_slivers.svg)](https://pub.dev/packages/mz_slivers)
 [![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_sliver)](https://codecov.io/gh/koiralapankaj7/mz)
+[![codecov](https://codecov.io/gh/koiralapankaj7/mz/branch/main/graph/badge.svg?flag=mz_slivers)](https://codecov.io/gh/koiralapankaj7/mz)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 ![Pure widgets.dart](https://img.shields.io/badge/pure-widgets.dart-02569B?logo=flutter&logoColor=white)
@@ -14,11 +14,11 @@
 ![120 FPS Web](https://img.shields.io/badge/web%20CanvasKit-120%20FPS-blueviolet)
 ![1M+ Rows](https://img.shields.io/badge/scale-1M%2B%20rows-orange)
 
-[Features](#features) • [Showcase](#showcase) • [Why mz_sliver?](#why-mz_sliver) • [Quick Start](#quick-start) • [Recipes](#recipes) • [API Overview](#api-overview) • [Example Gallery](#example-gallery) • [AI Skills](#bundled-ai-skills)
+[Features](#features) • [Showcase](#showcase) • [Why mz_slivers?](#why-mz_slivers) • [Quick Start](#quick-start) • [Recipes](#recipes) • [API Overview](#api-overview) • [Example Gallery](#example-gallery) • [AI Skills](#bundled-ai-skills)
 
 <br />
 
-![mz_sliver live demo showing nested pinned sections, animated layout transitions, and drag reorder](doc/screenshots/playground_demo.webp)
+![mz_slivers live demo showing nested pinned sections, animated layout transitions, and drag reorder](doc/screenshots/playground_demo.webp)
 <br />
 <sub>Nested pinned sections, animated List ↔ Grid ↔ Masonry FLIP transitions, and drag-and-drop reorder — all from a single <code>MzSliver</code>.</sub>
 
@@ -109,7 +109,7 @@
 ## Installation
 
 ```sh
-flutter pub add mz_sliver
+flutter pub add mz_slivers
 ```
 
 Or add it to your `pubspec.yaml`:

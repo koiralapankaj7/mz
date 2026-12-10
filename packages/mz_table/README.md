@@ -40,7 +40,7 @@
   <tr>
     <td width="50%" valign="top">
       <strong>⚡ 2D Virtualization at 120 FPS</strong><br />
-      Rows lay out lazily via <code>mz_sliver</code> and off-viewport columns are culled (<code>MzTablePerformance.columnCacheExtent</code>). Painted text cells draw directly with <code>dart:ui</code> paragraphs, and optional <code>mountOverFrames</code> spreads heavy widget rows across frames.
+      Rows lay out lazily via <code>mz_slivers</code> and off-viewport columns are culled (<code>MzTablePerformance.columnCacheExtent</code>). Painted text cells draw directly with <code>dart:ui</code> paragraphs, and optional <code>mountOverFrames</code> spreads heavy widget rows across frames.
     </td>
     <td width="50%" valign="top">
       <strong>📌 Unified Column &amp; Row Pinning</strong><br />
@@ -387,7 +387,7 @@ dart pub global run skills get
 | --- | --- |
 | [**mz_core**](https://pub.dev/packages/mz_core) | Pure-Dart notifications, event queues, disposal scopes, scheduling, memoization, undo history, and logging |
 | [**mz_collection**](https://pub.dev/packages/mz_collection) | Pure-Dart collection state management (filter, sort, group, tree, selection, pagination) |
-| [**mz_sliver**](https://pub.dev/packages/mz_slivers) | One lazy sliver for lists, grids, masonry, tree/thread guides, and nested pinned sections (powers `mz_table`) |
+| [**mz_slivers**](https://pub.dev/packages/mz_slivers) | One lazy sliver for lists, grids, masonry, tree/thread guides, and nested pinned sections (powers `mz_table`) |
 | [**mz_lints**](https://pub.dev/packages/mz_lints) | Custom Dart lint rules for Flutter apps |
 
 ## License
