@@ -528,6 +528,7 @@ class CollectionController<T> with ChangeListenable {
     } catch (error, stack) {
       if (_isDisposed) return;
       if (version == _rebuildVersion) {
+        _slicedCauses.clear();
         // whenSettled callers get the failure; otherwise report it like a
         // synchronous rebuild would.
         final reported = _settledWaiters.isNotEmpty;
@@ -560,11 +561,16 @@ class CollectionController<T> with ChangeListenable {
       if (isTree) {
         final job = _treeJob(_items, filtered: true);
         var abandoned = false;
-        while (!job.step(1024)) {
-          if (!await keepGoing()) {
-            abandoned = true;
-            break;
+        try {
+          while (!job.step(1024)) {
+            if (!await keepGoing()) {
+              abandoned = true;
+              break;
+            }
           }
+        } catch (_) {
+          job.root.dispose();
+          rethrow;
         }
         if (abandoned || !current()) {
           job.root.dispose();
@@ -630,11 +636,16 @@ class CollectionController<T> with ChangeListenable {
           declared: [..._declared],
         );
         var abandoned = false;
-        while (!job.step(1024)) {
-          if (!await keepGoing()) {
-            abandoned = true;
-            break;
+        try {
+          while (!job.step(1024)) {
+            if (!await keepGoing()) {
+              abandoned = true;
+              break;
+            }
           }
+        } catch (_) {
+          job.root.dispose();
+          rethrow;
         }
         if (abandoned || !current()) {
           job.root.dispose();
@@ -755,6 +766,7 @@ class CollectionController<T> with ChangeListenable {
       _invalidateFilteredCache();
       _rebuildRoot();
     } catch (error, stack) {
+      _slicedCauses.clear();
       _releaseWaiters(error, stack);
       rethrow;
     }
@@ -1171,17 +1183,20 @@ class CollectionController<T> with ChangeListenable {
       return;
     }
     _changeSerial++;
+    final unmodifiable = changes.isEmpty
+        ? const <CollectionChange>[]
+        : List<CollectionChange>.unmodifiable(changes);
     if (isConfiguring) {
       // Configured state ([configure]): recorded for the readers, told to
       // no one ([notifyChanged] only moves [changeVersion] now).
-      _logConfigured(changes);
+      _logConfigured(unmodifiable);
       notifyChanged();
       return;
     }
     final telling = _telling;
     final previousChanges = _changes;
     _telling = _changeSerial;
-    _changes = changes;
+    _changes = unmodifiable;
     try {
       notifyChanged();
     } finally {
@@ -1251,8 +1266,10 @@ class CollectionController<T> with ChangeListenable {
         if (list.isNotEmpty) list,
     ];
     if (changed.isEmpty) return const [];
-    if (changed.length == 1) return changed.first;
-    return _mergeBatch(changed);
+    if (changed.length == 1) {
+      return List<CollectionChange>.unmodifiable(changed.first);
+    }
+    return List<CollectionChange>.unmodifiable(_mergeBatch(changed));
   }
 
   // ===========================================================================
@@ -2088,30 +2105,57 @@ class CollectionController<T> with ChangeListenable {
     if (removed.isNotEmpty && (fresh.isNotEmpty || updates.isNotEmpty)) {
       _droppedSections = {};
     }
+    final versionBefore = _dataVersion;
     try {
       if (removed.isNotEmpty && !_patchRemoveMany(removed, notify: false)) {
         return false;
       }
-      final updated = _patchUpdateMany(updates);
+      List<CollectionChange>? updated;
+      try {
+        updated = _patchUpdateMany(updates);
+      } catch (_) {
+        if (removed.isNotEmpty && _dataVersion == versionBefore) {
+          _commitPatch(const [_rebuiltRemoved]);
+        }
+        rethrow;
+      }
       if (updated == null) {
         // Removals already applied, unannounced: rebuild from here.
-        _commitItems(
-          [for (final item in _items) _replaced(prepared, item), ...fresh],
-          fresh.isNotEmpty
-              ? .added
-              : removed.isNotEmpty
-              ? .removed
-              : .updated,
-        );
+        try {
+          _commitItems(
+            [for (final item in _items) _replaced(prepared, item), ...fresh],
+            fresh.isNotEmpty
+                ? .added
+                : removed.isNotEmpty
+                ? .removed
+                : .updated,
+          );
+        } catch (_) {
+          if (removed.isNotEmpty && _dataVersion == versionBefore) {
+            _commitPatch(const [_rebuiltRemoved]);
+          }
+          rethrow;
+        }
         return true;
       }
-      if (fresh.isEmpty ||
-          !_patchAppend(fresh, alone: removed.isEmpty && updated.isEmpty)) {
-        if (fresh.isEmpty) {
-          _commitPatch(removed.isEmpty ? updated : const [_rebuiltRemoved]);
-        } else {
-          _commitItems([..._items, ...fresh], .added);
+      try {
+        if (fresh.isEmpty ||
+            !_patchAppend(fresh, alone: removed.isEmpty && updated.isEmpty)) {
+          if (fresh.isEmpty) {
+            _commitPatch(removed.isEmpty ? updated : const [_rebuiltRemoved]);
+          } else {
+            _commitItems([..._items, ...fresh], .added);
+          }
         }
+      } catch (_) {
+        if (_dataVersion == versionBefore) {
+          if (removed.isNotEmpty) {
+            _commitPatch(const [_rebuiltRemoved]);
+          } else if (updates.isNotEmpty) {
+            _commitPatch(updated);
+          }
+        }
+        rethrow;
       }
       return true;
     } finally {
@@ -2557,8 +2601,9 @@ class CollectionController<T> with ChangeListenable {
     final refreshing = refresh();
     unawaited(refreshing.catchError((Object _) {}));
     if (_remoteRefreshListeners.isEmpty) return;
-    // A snapshot: a listener may add or remove listeners.
+    // A snapshot: a listener may add, remove listeners, or dispose.
     for (final listener in List.of(_remoteRefreshListeners)) {
+      if (_isDisposed || !_remoteRefreshListeners.contains(listener)) continue;
       listener(refreshing);
     }
   }
@@ -2675,6 +2720,8 @@ class CollectionController<T> with ChangeListenable {
       final filter = _filter;
       if (!isTree &&
           !(_group?.hasActiveGroups ?? false) &&
+          !_root.hasChildren &&
+          _root is! _GroupedRoot<T> &&
           sorted != null &&
           (filter == null || filter.isEmpty)) {
         _root.replaceItemsUnique(List<T>.of(sorted), takeOwnership: true);
@@ -3004,8 +3051,18 @@ class CollectionController<T> with ChangeListenable {
       // One notification: the append reports it, or the updates alone.
       if (fresh.isEmpty) {
         if (updates.isNotEmpty) _commitPatch(updated);
-      } else if (!_patchAppend(fresh, alone: updated.isEmpty)) {
-        _commitItems([..._items, ...fresh], .added);
+      } else {
+        final versionBefore = _dataVersion;
+        try {
+          if (!_patchAppend(fresh, alone: updated.isEmpty)) {
+            _commitItems([..._items, ...fresh], .added);
+          }
+        } catch (_) {
+          if (updates.isNotEmpty && _dataVersion == versionBefore) {
+            _commitPatch(updated);
+          }
+          rethrow;
+        }
       }
       return fresh.length;
     }
@@ -3282,8 +3339,13 @@ class CollectionController<T> with ChangeListenable {
   void _requestFlush() {
     final listeners = _flushRequestListeners;
     if (listeners == null || listeners.isEmpty) return;
-    // A snapshot: a listener may add or remove listeners.
+    // A snapshot: a listener may add, remove listeners, or dispose.
     for (final listener in List.of(listeners)) {
+      if (_isDisposed ||
+          _flushRequestListeners == null ||
+          !_flushRequestListeners!.contains(listener)) {
+        continue;
+      }
       listener();
     }
   }
@@ -3484,6 +3546,16 @@ class CollectionController<T> with ChangeListenable {
         ),
         apply: (response, mode, {required initial}) {
           _requireOpen();
+          if (nodeId != null &&
+              isTree &&
+              nodeId != 'root' &&
+              !_itemIndex.containsKey(nodeId)) {
+            // The node left the collection while its page was loading:
+            // drop the page and its hints, and start its paging again.
+            _pageAdapters[nodeId]?.reset();
+            _pagination.reset(nodeId);
+            return;
+          }
           // Hints first, so a tree's structure shows hinted branches.
           if (response.childHints case final hints?) {
             _pagination.setHints(hints);
@@ -3492,13 +3564,6 @@ class CollectionController<T> with ChangeListenable {
             final replace =
                 response.application == PageApplication.replace ||
                 mode == PageApplication.replace;
-            if (isTree && nodeId != 'root' && !_itemIndex.containsKey(nodeId)) {
-              // The node left the collection while its page was loading:
-              // drop the page and start its paging again.
-              _pageAdapters[nodeId]?.reset();
-              _pagination.reset(nodeId);
-              return;
-            }
             final dropped = replace ? _keysBelow(nodeId) : const <String>{};
             if (replace) {
               _staleIds.remove(nodeId);
@@ -6909,7 +6974,8 @@ class PageRequest implements paging.PaginationRequest {
     PaginationEdge edge = PaginationEdge.trailing,
   }) {
     final PageToken token;
-    if (int.tryParse(params['offset'] ?? '') case final int offset) {
+    if (int.tryParse(params['offset'] ?? '') case final int offset
+        when offset >= 0) {
       token = PageToken.offset(offset);
     } else if (params['cursor'] case final String cursor
         when cursor.isNotEmpty) {
@@ -6917,12 +6983,14 @@ class PageRequest implements paging.PaginationRequest {
     } else {
       token = PageToken.empty;
     }
+    final parsedLimit = int.tryParse(params['limit'] ?? '');
+    final rawSearch = params['search'];
 
     return PageRequest(
       edge: edge,
       token: token,
-      limit: int.tryParse(params['limit'] ?? '') ?? 20,
-      search: params['search'],
+      limit: parsedLimit != null && parsedLimit > 0 ? parsedLimit : 20,
+      search: rawSearch != null && rawSearch.isNotEmpty ? rawSearch : null,
       filters: FilterCriteria.fromQueryParams(params),
       sort: SortCriteria.fromQueryParams(params),
       group:
@@ -7054,6 +7122,7 @@ class PageRequest implements paging.PaginationRequest {
     bool clearGroups = false,
     bool clearExtra = false,
   }) {
+    assert(group == null || groups == null, 'Use group or groups, not both');
     return PageRequest(
       edge: edge ?? this.edge,
       token: token ?? this.token,
@@ -7108,19 +7177,64 @@ class PageRequest implements paging.PaginationRequest {
     filters != null ? Object.hashAll(filters!) : null,
     sort != null ? Object.hashAll(sort!) : null,
     groups != null ? Object.hashAll(groups!) : null,
-    extra != null
-        ? Object.hashAllUnordered(
-            extra!.entries.map((e) => Object.hash(e.key, e.value)),
-          )
-        : null,
+    extra != null ? _deepHash(extra) : null,
   );
+
+  static bool _deepEquals(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_deepEquals(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    if (a is Map && b is Map) {
+      return _mapEquals(a, b);
+    }
+    if (a is Set && b is Set) {
+      if (a.length != b.length) return false;
+      if (a.isEmpty) return true;
+      final bList = b.toList(growable: false);
+      final matched = List<bool>.filled(bList.length, false);
+      for (final x in a) {
+        var found = false;
+        for (var i = 0; i < bList.length; i++) {
+          if (!matched[i] && _deepEquals(x, bList[i])) {
+            matched[i] = true;
+            found = true;
+            break;
+          }
+        }
+        if (!found) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
+
+  static int _deepHash(Object? value) {
+    if (value is List) {
+      return Object.hashAll(value.map(_deepHash));
+    }
+    if (value is Map) {
+      return Object.hashAllUnordered(
+        value.entries.map((e) => Object.hash(e.key, _deepHash(e.value))),
+      );
+    }
+    if (value is Set) {
+      return Object.hashAllUnordered(value.map(_deepHash));
+    }
+    return value.hashCode;
+  }
 
   static bool _mapEquals<K, V>(Map<K, V>? a, Map<K, V>? b) {
     if (a == null && b == null) return true;
     if (a == null || b == null) return false;
     if (a.length != b.length) return false;
     for (final entry in a.entries) {
-      if (!b.containsKey(entry.key) || b[entry.key] != entry.value) {
+      if (!b.containsKey(entry.key) ||
+          !_deepEquals(entry.value, b[entry.key])) {
         return false;
       }
     }

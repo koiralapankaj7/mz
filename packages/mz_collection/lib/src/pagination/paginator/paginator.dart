@@ -128,6 +128,11 @@ abstract class Paginator<T> with ChangeListenable {
   // as stale.
   final _generations = <Object?, int>{};
 
+  // Generation that recorded the current settled error for each key, so
+  // invalidateGeneration can clear its own error once while the retired
+  // generation still rejects late onComplete / duplicate onError callbacks.
+  final _errorGenerations = <Object?, int>{};
+
   // Per-trigger pagination state machine tracking canLoad, isLoading,
   // getToken, hasError, isExhausted, and hints for each registered trigger ID.
   final PaginationState _triggers;
@@ -157,6 +162,7 @@ abstract class Paginator<T> with ChangeListenable {
   int bumpGeneration(Object? key) {
     final next = ++_generation;
     _generations[key] = next;
+    _errorGenerations.remove(key);
     return next;
   }
 
@@ -174,9 +180,11 @@ abstract class Paginator<T> with ChangeListenable {
     if (key == null) {
       _retirementEpoch++;
       _generations.clear();
+      _errorGenerations.clear();
       _loadingKeys.clear();
     } else {
       _generations.remove(key);
+      _errorGenerations.remove(key);
       _loadingKeys.remove(key);
     }
     notifyListeners();
@@ -227,16 +235,30 @@ abstract class Paginator<T> with ChangeListenable {
       _offset = _loadedOffset(request, response);
       _maxOffset ??= response.totalCount;
     }
-    _endLoading(key);
+    _endLoading(key, retireKey: true);
     _errors.remove(key);
-    if (isDirty) notifyListeners();
+    _errorGenerations.remove(key);
+    if (isDirty && !isDisposed) notifyListeners();
   }
 
   // Ends the request in flight for key (with singleFlight, the one in
   // flight for any key). Returns whether one was in flight.
-  bool _endLoading(Object? key) {
-    if (!singleFlight) return _loadingKeys.remove(key);
+  // When [retireKey] is true, removes [key]'s active generation so late or
+  // duplicate callbacks for the completed/invalidated generation are dropped.
+  // In singleFlight mode, any other keys whose in-flight requests were cleared
+  // are retired too so their stale callbacks cannot disturb a newer load.
+  bool _endLoading(Object? key, {required bool retireKey}) {
+    if (!singleFlight) {
+      if (retireKey) _generations.remove(key);
+      return _loadingKeys.remove(key);
+    }
     final wasLoading = _loadingKeys.isNotEmpty;
+    for (final activeKey in _loadingKeys) {
+      if (retireKey || activeKey != key) {
+        _generations.remove(activeKey);
+      }
+    }
+    if (retireKey) _generations.remove(key);
     _loadingKeys.clear();
     return wasLoading;
   }
@@ -282,10 +304,19 @@ abstract class Paginator<T> with ChangeListenable {
     final key = keyFor(error.request);
     if (error == _errors[key] || isDisposed) return;
     if (generation != null && isStale(key, generation)) return;
+    final settledGeneration = generation ?? _generations[key];
     _errors
       ..remove(key)
       ..[key] = error;
-    _endLoading(key);
+    // Retire [key]'s active generation so late onComplete or duplicate onError
+    // callbacks for this failed request are rejected as stale, while recording
+    // the settled error's generation for a one-shot invalidateGeneration.
+    _endLoading(key, retireKey: true);
+    if (settledGeneration != null) {
+      _errorGenerations[key] = settledGeneration;
+    } else {
+      _errorGenerations.remove(key);
+    }
     notifyListeners();
   }
 
@@ -297,8 +328,9 @@ abstract class Paginator<T> with ChangeListenable {
   void invalidate(PaginationRequest request, {bool isDirty = true}) {
     if (isDisposed) return;
     final key = keyFor(request);
-    final wasLoading = _endLoading(key);
+    final wasLoading = _endLoading(key, retireKey: false);
     final hadError = _errors.remove(key) != null;
+    _errorGenerations.remove(key);
     if (isDirty && (wasLoading || hadError)) notifyListeners();
   }
 
@@ -311,7 +343,11 @@ abstract class Paginator<T> with ChangeListenable {
   /// `false` once a newer [onStart], [cancel], [reset], or [dispose] retired
   /// it.
   bool invalidateGeneration(PaginationRequest request, int generation) {
-    if (isDisposed || isStale(keyFor(request), generation)) return false;
+    if (isDisposed) return false;
+    final key = keyFor(request);
+    if (isStale(key, generation) && _errorGenerations[key] != generation) {
+      return false;
+    }
     invalidate(request);
     return true;
   }
@@ -401,13 +437,9 @@ abstract class Paginator<T> with ChangeListenable {
     if (isDisposed) return;
     _retirementEpoch++;
     _generations.clear();
+    _errorGenerations.clear();
     _loadingKeys.clear();
     _errors.clear();
-    if (triggerIds != null) {
-      triggerIds.forEach(_triggers.reset);
-    } else if (_ownsTriggers) {
-      _triggers.resetAll();
-    }
     _offset = null;
     _maxOffset = null;
     _hasMoreByEdge.clear();
@@ -415,7 +447,12 @@ abstract class Paginator<T> with ChangeListenable {
       _hasMoreByEdge[edge] = true;
     }
     clearStore();
-    if (isDirty) {
+    if (triggerIds != null) {
+      triggerIds.forEach(_triggers.reset);
+    } else if (_ownsTriggers) {
+      _triggers.resetAll();
+    }
+    if (isDirty && !isDisposed) {
       notifyListeners();
     }
   }
@@ -442,6 +479,7 @@ abstract class Paginator<T> with ChangeListenable {
     _loadingKeys.clear();
     _errors.clear();
     _generations.clear();
+    _errorGenerations.clear();
     _hasMoreByEdge.clear();
     _offset = null;
     _maxOffset = null;
@@ -468,7 +506,7 @@ class InfinitePaginator<T> extends Paginator<T> {
   /// The scroll edge currently being paginated.
   PaginationEdge get direction => _direction;
   set direction(PaginationEdge value) {
-    if (_direction == value) return;
+    if (isDisposed || _direction == value) return;
     _direction = value;
     notifyListeners();
   }

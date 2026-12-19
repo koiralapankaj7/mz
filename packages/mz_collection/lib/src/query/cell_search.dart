@@ -266,6 +266,7 @@ class CellSearch<T> with ChangeListenable {
     int limit = 10000,
   }) {
     ensureActive();
+    RangeError.checkNotNegative(limit, 'limit');
     _catchUpIfBehind();
     final previous = _query;
     final searchFields = List<Object>.unmodifiable(fields);
@@ -680,19 +681,22 @@ class CellSearch<T> with ChangeListenable {
     final shown = last.shown;
     final cells = <int>[];
     final keys = <String>[];
+    final keptBits = <int>{};
     for (var i = 0; i < last.length; i++) {
       final cell = last.cells[i];
       final place = cell ~/ width;
       final f = cell - place * width;
       final row = shown[place];
+      final bit = row * width + f;
       final hit = _test(matcher, f, row);
       if (hit && cells.length < _limit) {
         cells.add(cell);
         keys.add(last.keys[i]);
+        keptBits.add(bit);
         continue;
       }
       if (hit) _truncated = true;
-      _clearHit(row * width + f);
+      if (!keptBits.contains(bit)) _clearHit(bit);
     }
     _count = cells.length;
     _matches = _MatchList(_fields, shown, cells, keys);

@@ -136,6 +136,8 @@
 /// {@endtemplate}
 library;
 
+import 'dart:collection';
+
 import 'package:meta/meta.dart';
 
 import '../core/core.dart';
@@ -424,10 +426,14 @@ class SelectionManager with ChangeListenable {
 
   /// How many keys [scope] selects out of [total] keys: [total] less the
   /// excluded ones in an inverted scope ([selectAllExcept]).
-  int selectedCount({required int total, Object? scope}) =>
-      _inverted.contains(scope)
-      ? total - (_byScope[scope]?.length ?? 0)
-      : _byScope[scope]?.length ?? 0;
+  int selectedCount({required int total, Object? scope}) {
+    RangeError.checkNotNegative(total, 'total');
+    if (!_inverted.contains(scope)) {
+      return _byScope[scope]?.length ?? 0;
+    }
+    final remaining = total - (_byScope[scope]?.length ?? 0);
+    return remaining < 0 ? 0 : remaining;
+  }
 
   static bool _sameKeys(Set<String>? a, Set<String> b) =>
       (a?.length ?? 0) == b.length && (b.isEmpty || a!.containsAll(b));
@@ -581,8 +587,10 @@ class SelectionManager with ChangeListenable {
   /// The selected keys in [scope], as a live view without a copy (unlike
   /// [allSelectedIn]): it reflects later changes and must not be iterated
   /// while the selection changes.
-  Iterable<String> selectedKeys({Object? scope}) =>
-      _listable(scope) ?? const <String>[];
+  Iterable<String> selectedKeys({Object? scope}) {
+    final set = _listable(scope);
+    return set == null ? const <String>[] : UnmodifiableSetView<String>(set);
+  }
 
   // ===========================================================================
   // Global Queries (All Scopes)
@@ -638,14 +646,15 @@ class SelectionManager with ChangeListenable {
     required ChildrenOf childrenOf,
     Object? scope,
   }) {
-    var total = countIn(keysIn(root), scope: scope);
-    for (final child in childrenOf(root)) {
-      total += countInTree(
-        child,
-        scope: scope,
-        keysIn: keysIn,
-        childrenOf: childrenOf,
-      );
+    var total = 0;
+    final visited = <String>{root};
+    final stack = <String>[root];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      total += countIn(keysIn(node), scope: scope);
+      for (final child in childrenOf(node)) {
+        if (visited.add(child)) stack.add(child);
+      }
     }
     return total;
   }
@@ -683,6 +692,7 @@ class SelectionManager with ChangeListenable {
     var hasUnselected = false;
     var selectedCount = 0;
 
+    final visited = <String>{root};
     final stack = <String>[root];
     while (stack.isNotEmpty) {
       final node = stack.removeLast();
@@ -697,7 +707,9 @@ class SelectionManager with ChangeListenable {
           return SelectionState.partial;
         }
       }
-      childrenOf(node).forEach(stack.add);
+      for (final child in childrenOf(node)) {
+        if (visited.add(child)) stack.add(child);
+      }
     }
 
     if (selectedCount == 0) return SelectionState.none;

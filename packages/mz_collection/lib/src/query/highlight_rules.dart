@@ -466,6 +466,7 @@ class HighlightRules<T, S> with ChangeListenable {
 
   /// Moves the rule at [from] to [to], shifting the rules between.
   void move(int from, int to) {
+    ensureActive();
     if (from == to) return;
     final list = [..._rules];
     rules = list..insert(to, list.removeAt(from));
@@ -600,6 +601,8 @@ class HighlightRules<T, S> with ChangeListenable {
     _disposed = true;
     _collection?.removeChangeListener(_catchUp);
     _stats.clear();
+    _rowItem = _noItem;
+    _rowHits.clear();
     super.dispose();
   }
 

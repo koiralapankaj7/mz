@@ -60,6 +60,12 @@ class EmptyToken extends PageToken {
   const EmptyToken();
 
   @override
+  bool operator ==(Object other) => other is EmptyToken;
+
+  @override
+  int get hashCode => (EmptyToken).hashCode;
+
+  @override
   String toString() => 'EmptyToken';
 }
 
@@ -68,6 +74,12 @@ class EmptyToken extends PageToken {
 class EndToken extends PageToken {
   /// Creates an [EndToken].
   const EndToken();
+
+  @override
+  bool operator ==(Object other) => other is EndToken;
+
+  @override
+  int get hashCode => (EndToken).hashCode;
 
   @override
   String toString() => 'EndToken';

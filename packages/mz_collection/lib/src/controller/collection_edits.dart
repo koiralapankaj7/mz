@@ -68,11 +68,19 @@ class CollectionEdits<T> with ChangeListenable {
   // Edits made while an async operation is in flight, recorded once it ends.
   final List<(int, _Edit<T>)> _deferred = [];
 
-  // Signed undo steps between the accepted baseline and the current state.
+  // Signed undo steps between the accepted baseline (or latest branch point)
+  // and the current state.
   int _sinceAccept = 0;
+
+  // Redo steps saved when a new edit branches below the accepted baseline, so
+  // [revert] can replay from the branch point back to the accepted baseline.
+  final List<_Edit<T>> _toBaseline = [];
 
   // Epoch incremented by accept so in-flight undo/redo cannot drift baseline.
   int _acceptEpoch = 0;
+
+  static bool _sameValue(Object? a, Object? b) =>
+      a == b || (a is double && b is double && a.isNaN && b.isNaN);
 
   /// Whether at least one step can be undone.
   bool get canUndo => _history.undoCount > 0;
@@ -165,7 +173,7 @@ class CollectionEdits<T> with ChangeListenable {
       return false;
     }
     final previous = read(item);
-    if (previous == value) return false;
+    if (_sameValue(previous, value)) return false;
     _writeField(key, field, value, read: read, write: write);
     if (_disposed) return true;
     _push(
@@ -205,7 +213,7 @@ class CollectionEdits<T> with ChangeListenable {
     if (!_added.contains(key)) {
       final fields = _originals.putIfAbsent(key, () => {});
       if (!fields.containsKey(field)) fields[field] = previous;
-      if (fields[field] == value) {
+      if (_sameValue(fields[field], value)) {
         fields.remove(field);
         if (fields.isEmpty) _originals.remove(key);
       }
@@ -312,14 +320,29 @@ class CollectionEdits<T> with ChangeListenable {
       return;
     }
     final edits = _transaction = <_Edit<T>>[];
-    try {
-      _batched(body);
-    } finally {
+    var finalized = false;
+    var recorded = false;
+    void commitTransaction() {
+      if (finalized) return;
+      finalized = true;
       _transaction = null;
       if (edits.isNotEmpty && !isDisposed) {
         _record(edits.length == 1 ? edits.single : _Group<T>(edits));
-        notifyChanged();
+        recorded = true;
       }
+    }
+
+    try {
+      _batched(() {
+        try {
+          body();
+        } finally {
+          commitTransaction();
+        }
+      });
+    } finally {
+      commitTransaction();
+      if (recorded && !isDisposed) notifyChanged();
     }
   }
 
@@ -339,8 +362,17 @@ class CollectionEdits<T> with ChangeListenable {
       _deferred.add((_acceptEpoch, edit));
       return;
     }
+    _captureBranchBaseline();
     _history.record(edit);
     _sinceAccept++;
+  }
+
+  void _captureBranchBaseline() {
+    if (_sinceAccept < 0) {
+      final steps = _history.peekRedo(-_sinceAccept);
+      _toBaseline.insertAll(0, steps);
+      _sinceAccept = 0;
+    }
   }
 
   // Serializes operation behind any currently running undo, redo, or revert.
@@ -389,6 +421,7 @@ class CollectionEdits<T> with ChangeListenable {
       final pending = List<(int, _Edit<T>)>.of(_deferred);
       _deferred.clear();
       for (final (epoch, edit) in pending) {
+        if (epoch == _acceptEpoch) _captureBranchBaseline();
         _history.record(edit);
         if (epoch == _acceptEpoch) _sinceAccept++;
       }
@@ -490,6 +523,7 @@ class CollectionEdits<T> with ChangeListenable {
     _removed.clear();
     _replaced.clear();
     _sinceAccept = 0;
+    _toBaseline.clear();
     _acceptEpoch++;
     notifyChanged();
   }
@@ -510,8 +544,18 @@ class CollectionEdits<T> with ChangeListenable {
       await _redoNow();
     }
     if (_disposed) return;
+    if (_toBaseline.isNotEmpty) {
+      final replay = List<_Edit<T>>.of(_toBaseline);
+      _toBaseline.clear();
+      for (final step in replay) {
+        if (_disposed) return;
+        _apply(step, forward: true);
+      }
+    }
+    if (_disposed) return;
     _history.clear();
     _sinceAccept = 0;
+    _toBaseline.clear();
     _originals.clear();
     _added.clear();
     _removed.clear();
@@ -535,7 +579,7 @@ class CollectionEdits<T> with ChangeListenable {
           if (!fields.containsKey(field.field)) {
             fields[field.field] = field.before;
           }
-          if (fields[field.field] == field.after) {
+          if (_sameValue(fields[field.field], field.after)) {
             fields.remove(field.field);
             if (fields.isEmpty) _originals.remove(field.key);
           }
@@ -567,6 +611,7 @@ class CollectionEdits<T> with ChangeListenable {
     _removed.clear();
     _replaced.clear();
     _sinceAccept = 0;
+    _toBaseline.clear();
     super.dispose();
     close();
   }
@@ -638,6 +683,17 @@ class _UndoHistory<E> {
   int get redoCount => _redo.length;
   E? get lastUndo => _undo.isEmpty ? null : _undo.last;
   E? get lastRedo => _redo.isEmpty ? null : _redo.last;
+
+  /// Returns up to the next [count] redo entries in forward replay order
+  /// (top of redo stack first).
+  List<E> peekRedo(int count) {
+    if (count <= 0 || _redo.isEmpty) return const [];
+    final available = count < _redo.length ? count : _redo.length;
+    final list = _redo.toList(growable: false);
+    return [
+      for (var i = 0; i < available; i++) list[list.length - 1 - i],
+    ];
+  }
 
   void record(E entry) {
     if (_disposed) throw StateError('Undo history is disposed');

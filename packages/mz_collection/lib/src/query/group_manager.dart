@@ -1288,7 +1288,11 @@ class GroupManager<T> with ChangeListenable {
       if (sortOption != null) sortOrders[option.id] = sortOption.sortOrder;
     }
 
-    return GroupSnapshot._(activeIds, orders, sortOrders);
+    return GroupSnapshot._(
+      List<String>.unmodifiable(activeIds),
+      Map<String, int>.unmodifiable(orders),
+      Map<String, SortOrder>.unmodifiable(sortOrders),
+    );
   }
 
   /// Restores group state from a [GroupSnapshot].

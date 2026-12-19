@@ -134,7 +134,8 @@ final class ExportGrid {
     String escape(String text) => const HtmlEscape()
         .convert(text)
         .replaceAll('\r\n', '<br>')
-        .replaceAll('\n', '<br>');
+        .replaceAll('\n', '<br>')
+        .replaceAll('\r', '<br>');
     final texts = _texts(escapeFormulas);
     final out = StringBuffer('<table>\n');
     var body = texts;
@@ -190,8 +191,9 @@ final class ExportGrid {
       for (var c = 0; c < widths.length; c++) {
         if (widths[c] case final pixels? when pixels.isFinite && pixels > 0) {
           // Excel's character width for 7-pixel digits (Calibri 11), capped
-          // at Excel's maximum column width of 255 characters.
-          final raw = ((pixels - 5) / 7).clamp(0.0, 255.0);
+          // at Excel's maximum column width of 255 characters. Keep positive
+          // pixel widths non-zero so narrow columns are not hidden.
+          final raw = ((pixels - 5) / 7).clamp(0.1, 255.0);
           final width = (raw * 100).truncate() / 100;
           final fixed = width.toStringAsFixed(2);
           final formatted = fixed.endsWith('0')
@@ -368,7 +370,8 @@ String _xlsxColumn(int index) {
   return String.fromCharCodes(letters);
 }
 
-// XML text escaping, dropping characters XML 1.0 does not allow.
+// XML text escaping, dropping characters XML 1.0 does not allow
+// (control chars except TAB/LF/CR, unpaired surrogates, and U+FFFE/U+FFFF).
 String _xmlEscape(String text) {
   final out = StringBuffer();
   for (final rune in text.runes) {
@@ -383,7 +386,7 @@ String _xmlEscape(String text) {
         out.write('&quot;');
       case 0x09 || 0x0A || 0x0D:
         out.writeCharCode(rune);
-      case < 0x20:
+      case < 0x20 || (>= 0xD800 && <= 0xDFFF) || 0xFFFE || 0xFFFF:
         break;
       default:
         out.writeCharCode(rune);
@@ -392,11 +395,30 @@ String _xmlEscape(String text) {
   return out.toString();
 }
 
-// A valid worksheet name: at most 31 characters, none of []:*?/\ .
+// A valid worksheet name: at most 31 UTF-16 code units, none of []:*?/\ or
+// control characters, no leading/trailing single quotes, and never split
+// mid-surrogate pair.
 String _sheetName(String name) {
-  final clean = name.replaceAll(RegExp(r'[\[\]:*?/\\]'), ' ').trim();
-  final short = clean.length > 31 ? clean.substring(0, 31) : clean;
-  return short.isEmpty ? 'Sheet1' : short;
+  var clean = name
+      .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '')
+      .replaceAll(RegExp(r'[\[\]:*?/\\]'), ' ')
+      .trim();
+  while (clean.startsWith("'")) {
+    clean = clean.substring(1).trimLeft();
+  }
+  while (clean.endsWith("'")) {
+    clean = clean.substring(0, clean.length - 1).trimRight();
+  }
+  if (clean.length > 31) {
+    var end = 31;
+    final last = clean.codeUnitAt(end - 1);
+    if (last >= 0xD800 && last <= 0xDBFF) end--;
+    clean = clean.substring(0, end).trimRight();
+    while (clean.endsWith("'")) {
+      clean = clean.substring(0, clean.length - 1).trimRight();
+    }
+  }
+  return clean.isEmpty ? 'Sheet1' : clean;
 }
 
 // A ZIP archive of files (name to UTF-8 text), stored without compression.
