@@ -27,30 +27,28 @@ class IgnoreInfo {
   factory IgnoreInfo.fromUnit(CompilationUnit unit) {
     final ignoredForFile = <String>{};
     final ignoredOnLine = <int, Set<String>>{};
+    final lineInfo = unit.lineInfo;
 
-    // Get all comments from the compilation unit
-    final token = unit.beginToken;
-    var currentToken = token;
+    var currentToken = unit.beginToken;
+    int? previousTokenLine;
 
-    while (currentToken != currentToken.next &&
-        currentToken.type.toString() != 'EOF') {
-      // Check preceding comments
+    while (true) {
+      final isEof = currentToken.isEof;
+      final currentTokenLine = isEof
+          ? null
+          : lineInfo.getLocation(currentToken.offset).lineNumber;
       _processCommentsForToken(
         currentToken.precedingComments,
         unit,
+        previousTokenLine,
+        currentTokenLine,
         ignoredForFile,
         ignoredOnLine,
       );
+      if (isEof || currentToken == currentToken.next) break;
+      previousTokenLine = lineInfo.getLocation(currentToken.end - 1).lineNumber;
       currentToken = currentToken.next!;
     }
-
-    // Also check the EOF token's preceding comments
-    _processCommentsForToken(
-      currentToken.precedingComments,
-      unit,
-      ignoredForFile,
-      ignoredOnLine,
-    );
 
     return IgnoreInfo._(
       ignoredForFile: ignoredForFile,
@@ -62,6 +60,8 @@ class IgnoreInfo {
   static void _processCommentsForToken(
     Token? comment,
     CompilationUnit unit,
+    int? previousTokenLine,
+    int? currentTokenLine,
     Set<String> ignoredForFile,
     Map<int, Set<String>> ignoredOnLine,
   ) {
@@ -69,7 +69,16 @@ class IgnoreInfo {
     while (currentComment != null) {
       final commentText = currentComment.lexeme;
       final line = unit.lineInfo.getLocation(currentComment.offset).lineNumber;
-      _parseComment(commentText, line, ignoredForFile, ignoredOnLine);
+      final hasCodeOnSameLine =
+          (previousTokenLine != null && previousTokenLine == line) ||
+          (currentTokenLine != null && currentTokenLine == line);
+      _parseComment(
+        commentText,
+        line,
+        hasCodeOnSameLine: hasCodeOnSameLine,
+        ignoredForFile: ignoredForFile,
+        ignoredOnLine: ignoredOnLine,
+      );
       currentComment = currentComment.next;
     }
   }
@@ -77,10 +86,11 @@ class IgnoreInfo {
   // Parses a single comment for ignore directives.
   static void _parseComment(
     String commentText,
-    int commentLine,
-    Set<String> ignoredForFile,
-    Map<int, Set<String>> ignoredOnLine,
-  ) {
+    int commentLine, {
+    required bool hasCodeOnSameLine,
+    required Set<String> ignoredForFile,
+    required Map<int, Set<String>> ignoredOnLine,
+  }) {
     // Remove comment markers
     var text = commentText.trim();
     if (text.startsWith('//')) {
@@ -93,44 +103,57 @@ class IgnoreInfo {
       text = text.trim();
     }
 
+    final lower = text.toLowerCase();
     // Check for ignore_for_file
-    if (text.startsWith('ignore_for_file:')) {
+    if (lower.startsWith('ignore_for_file:')) {
       final rules = text.substring('ignore_for_file:'.length);
       _parseRules(rules, ignoredForFile);
     }
-    // Check for ignore (applies to next line)
-    else if (text.startsWith('ignore:')) {
+    // Check for ignore (applies to same line when trailing/inline with code,
+    // otherwise immediately following line).
+    else if (lower.startsWith('ignore:')) {
       final rules = text.substring('ignore:'.length);
-      final lineRules = ignoredOnLine.putIfAbsent(commentLine + 1, () => {});
+      final targetLine = hasCodeOnSameLine ? commentLine : commentLine + 1;
+      final lineRules = ignoredOnLine.putIfAbsent(targetLine, () => {});
       _parseRules(rules, lineRules);
     }
   }
 
-  // Parses comma-separated rule names from a string.
+  static final RegExp _ruleNamePattern = RegExp(r'^[a-zA-Z0-9_./=]+');
+
+  // Parses comma-separated rule names from a string, ignoring trailing
+  // explanations and normalizing names to lowercase.
   static void _parseRules(String rulesText, Set<String> rules) {
-    final ruleNames = rulesText.split(',');
+    final commentIdx = rulesText.indexOf('//');
+    final stripped = commentIdx >= 0
+        ? rulesText.substring(0, commentIdx)
+        : rulesText;
+    final ruleNames = stripped.split(',');
     for (final rule in ruleNames) {
       final trimmed = rule.trim();
-      if (trimmed.isNotEmpty) {
-        rules.add(trimmed);
+      if (trimmed.isEmpty) continue;
+      final match = _ruleNamePattern.firstMatch(trimmed);
+      if (match != null) {
+        rules.add(match.group(0)!.toLowerCase());
       }
     }
   }
 
   /// Returns whether [ruleName] is ignored for the entire file.
   bool isIgnoredForFile(String ruleName) {
-    return _ignoredForFile.contains(ruleName);
+    return _ignoredForFile.contains(ruleName.toLowerCase());
   }
 
   /// Returns whether [ruleName] is ignored at one-based [line].
   ///
   /// Checks both file-level and line-level ignore directives.
   bool isIgnoredAtLine(String ruleName, int line) {
-    if (_ignoredForFile.contains(ruleName)) {
+    final normalized = ruleName.toLowerCase();
+    if (_ignoredForFile.contains(normalized)) {
       return true;
     }
     final lineIgnores = _ignoredOnLine[line];
-    if (lineIgnores != null && lineIgnores.contains(ruleName)) {
+    if (lineIgnores != null && lineIgnores.contains(normalized)) {
       return true;
     }
     return false;

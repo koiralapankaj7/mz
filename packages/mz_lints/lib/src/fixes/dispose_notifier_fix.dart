@@ -7,6 +7,7 @@ library;
 
 import 'package:analysis_server_plugin/edit/dart/correction_producer.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
@@ -82,9 +83,10 @@ class AddDisposeMethod extends ResolvedCorrectionProducer {
 
     final fieldName = node.name.lexeme;
 
-    // Find the containing class
-    final classDeclaration = node.thisOrAncestorOfType<ClassDeclaration>();
-    final classBody = classDeclaration?.body;
+    // Find the containing class or mixin
+    final classBody =
+        node.thisOrAncestorOfType<ClassDeclaration>()?.body ??
+        node.thisOrAncestorOfType<MixinDeclaration>()?.body;
     if (classBody is! BlockClassBody) return;
 
     // Check if dispose method already exists
@@ -181,9 +183,10 @@ class AddDisposeCall extends ResolvedCorrectionProducer {
 
     _fieldName = node.name.lexeme;
 
-    // Find the containing class
-    final classDeclaration = node.thisOrAncestorOfType<ClassDeclaration>();
-    final classBody = classDeclaration?.body;
+    // Find the containing class or mixin
+    final classBody =
+        node.thisOrAncestorOfType<ClassDeclaration>()?.body ??
+        node.thisOrAncestorOfType<MixinDeclaration>()?.body;
     if (classBody is! BlockClassBody) return;
 
     // Find the dispose method
@@ -201,6 +204,7 @@ class AddDisposeCall extends ResolvedCorrectionProducer {
     if (body is! BlockFunctionBody) return;
 
     final block = body.block;
+    final disposeOffset = disposeMethod.offset;
 
     // Find super.dispose() call to insert before it
     ExpressionStatement? superDisposeStatement;
@@ -242,20 +246,43 @@ class AddDisposeCall extends ResolvedCorrectionProducer {
           builder.write('$indent$_fieldName.dispose();');
         });
       } else {
-        // Empty dispose method, insert before closing brace
-        final lineStart = _getLineStart(block.rightBracket.offset);
-        final braceIndent = unitResult.content.substring(
-          lineStart,
+        // Empty dispose method (single-line `void dispose() {}` or multi-line).
+        final methodIndent = _getLineIndent(disposeOffset);
+        final stmtIndent = '$methodIndent  ';
+        final content = unitResult.content;
+        final between = content.substring(
+          block.leftBracket.end,
           block.rightBracket.offset,
         );
-        // Statement indent is typically brace indent + 2 spaces
-        final stmtIndent = '$braceIndent  ';
-        builder.addInsertion(block.rightBracket.offset, (builder) {
-          builder.write('$stmtIndent$_fieldName.dispose();');
-          builder.writeln();
-        });
+        if (!between.contains('\n')) {
+          builder.addSimpleReplacement(
+            SourceRange(
+              block.leftBracket.end,
+              block.rightBracket.offset - block.leftBracket.end,
+            ),
+            '\n$stmtIndent$_fieldName.dispose();\n$methodIndent',
+          );
+        } else {
+          final closeLineStart = _getLineStart(block.rightBracket.offset);
+          builder.addInsertion(closeLineStart, (builder) {
+            builder.write('$stmtIndent$_fieldName.dispose();');
+            builder.writeln();
+          });
+        }
       }
     });
+  }
+
+  // Returns leading whitespace on the line containing offset.
+  String _getLineIndent(int offset) {
+    final content = unitResult.content;
+    final lineStart = _getLineStart(offset);
+    var end = lineStart;
+    while (end < content.length &&
+        (content[end] == ' ' || content[end] == '\t')) {
+      end++;
+    }
+    return content.substring(lineStart, end);
   }
 
   // Returns the offset of the start of the line containing offset.

@@ -132,7 +132,9 @@ abstract final class Memoizer {
                   _now();
                   if (identical(_entries[tag], entry)) _entries.remove(tag);
                 } else {
-                  final expiry = ttl == null ? null : _now() + ttl;
+                  final expiry = ttl == null
+                      ? null
+                      : _computeExpiry(_now(), ttl);
                   if (identical(_entries[tag], entry)) {
                     entry.recordValue(value, expiry);
                   }
@@ -152,7 +154,9 @@ abstract final class Memoizer {
                     _now();
                     if (identical(_entries[tag], entry)) _entries.remove(tag);
                   } else {
-                    final expiry = ttl == null ? null : _now() + ttl;
+                    final expiry = ttl == null
+                        ? null
+                        : _computeExpiry(_now(), ttl);
                     if (identical(_entries[tag], entry)) {
                       entry._expiresAt = expiry;
                     }
@@ -227,6 +231,20 @@ abstract final class Memoizer {
 
   /// Removes all expired entries from the cache.
   static void removeExpired() {
-    _entries.removeWhere((_, entry) => entry.isExpired);
+    if (_entries.isEmpty) return;
+    final snapshot = _entries.entries.toList(growable: false);
+    for (final MapEntry(:key, :value) in snapshot) {
+      if (value.isExpired && identical(_entries[key], value)) {
+        _entries.remove(key);
+      }
+    }
+  }
+
+  static Duration? _computeExpiry(Duration now, Duration ttl) {
+    final nowMicros = now.inMicroseconds;
+    final ttlMicros = ttl.inMicroseconds;
+    final sum = nowMicros + ttlMicros;
+    if (sum < nowMicros || sum - ttlMicros != nowMicros) return null;
+    return Duration(microseconds: sum);
   }
 }

@@ -536,11 +536,27 @@ class UndoHistoryStore<E> {
   Future<void> _yieldTurn() {
     final completer = Completer<void>();
     _turnCompleter = completer;
-    _cancelTurn = (turnScheduler ?? scheduleEventTurn)(() {
-      _cancelTurn = null;
-      _turnCompleter = null;
-      completer.complete();
-    });
+    var settled = false;
+    final void Function() cancel;
+    try {
+      cancel = (turnScheduler ?? scheduleEventTurn)(() {
+        settled = true;
+        if (identical(_turnCompleter, completer)) {
+          _cancelTurn = null;
+          _turnCompleter = null;
+        }
+        if (!completer.isCompleted) completer.complete();
+      });
+    } on Object {
+      if (identical(_turnCompleter, completer)) {
+        _cancelTurn = null;
+        _turnCompleter = null;
+      }
+      rethrow;
+    }
+    if (!settled && identical(_turnCompleter, completer)) {
+      _cancelTurn = cancel;
+    }
     return completer.future;
   }
 
@@ -549,8 +565,13 @@ class UndoHistoryStore<E> {
     final completer = _turnCompleter;
     _cancelTurn = null;
     _turnCompleter = null;
-    cancel?.call();
-    completer?.complete();
+    try {
+      cancel?.call();
+    } finally {
+      if (completer != null && !completer.isCompleted) {
+        completer.complete();
+      }
+    }
   }
 
   /// Clears both stacks and invalidates any pending transfer.

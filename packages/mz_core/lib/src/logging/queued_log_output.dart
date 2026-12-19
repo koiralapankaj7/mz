@@ -143,25 +143,30 @@ final class QueuedLogOutput extends LogOutput {
   void _scheduleFlush() {
     if (_scheduled || _flushFuture != null || _automaticFailed) return;
     _scheduled = true;
-    scheduleMicrotask(() {
+    try {
+      scheduleMicrotask(() {
+        _scheduled = false;
+        if (!_accepting || _queue.isEmpty || _flushFuture != null) return;
+        _explicitWaiter = false;
+        unawaited(
+          _startFlush().then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {
+              _automaticFailed = true;
+              if (_explicitWaiter) return;
+              if (onError case final handler?) {
+                handler(error, stack);
+              } else {
+                Zone.current.handleUncaughtError(error, stack);
+              }
+            },
+          ),
+        );
+      });
+    } on Object {
       _scheduled = false;
-      if (!_accepting || _queue.isEmpty || _flushFuture != null) return;
-      _explicitWaiter = false;
-      unawaited(
-        _startFlush().then<void>(
-          (_) {},
-          onError: (Object error, StackTrace stack) {
-            _automaticFailed = true;
-            if (_explicitWaiter) return;
-            if (onError case final handler?) {
-              handler(error, stack);
-            } else {
-              Zone.current.handleUncaughtError(error, stack);
-            }
-          },
-        ),
-      );
-    });
+      rethrow;
+    }
   }
 
   /// Drains entries, including arrivals during the active flush.

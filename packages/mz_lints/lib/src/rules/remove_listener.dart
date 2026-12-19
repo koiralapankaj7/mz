@@ -115,7 +115,9 @@ class RemoveListener extends AnalysisRule {
     RuleContext context,
   ) {
     final visitor = _Visitor(this);
-    registry.addClassDeclaration(this, visitor);
+    registry
+      ..addClassDeclaration(this, visitor)
+      ..addMixinDeclaration(this, visitor);
   }
 }
 
@@ -126,14 +128,26 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitClassDeclaration(ClassDeclaration node) {
-    // Check if this class extends State<T>
     if (!_isStateClass(node)) return;
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return;
+    _analyzeStateDeclaration(node, classBody);
+  }
 
-    // Single pass: collect all method info, listener operations, and method calls
-    final methodBodies = <String, MethodDeclaration>{};
+  @override
+  void visitMixinDeclaration(MixinDeclaration node) {
+    if (!_isStateMixin(node)) return;
+    _analyzeStateDeclaration(node, node.body);
+  }
+
+  void _analyzeStateDeclaration(AstNode node, BlockClassBody classBody) {
+    // Single pass: collect all method info, listener operations, disposed
+    // scopes, scope-registered removals, and method calls.
     final addListenersByMethod = <String, List<_ListenerInfo>>{};
     final removeListenersByMethod = <String, List<_ListenerInfo>>{};
     final methodCallsByMethod = <String, List<String>>{};
+    final disposedScopesByMethod = <String, List<String>>{};
+    final scopeRemovalsByScope = <String, List<_ListenerInfo>>{};
     final lifecycleMethodNames = <String>[];
     String? disposeMethodName;
 
@@ -141,15 +155,13 @@ class _Visitor extends SimpleAstVisitor<void> {
       addListenersByMethod,
       removeListenersByMethod,
       methodCallsByMethod,
+      disposedScopesByMethod,
+      scopeRemovalsByScope,
     );
-
-    final classBody = node.body;
-    if (classBody is! BlockClassBody) return;
 
     for (final member in classBody.members) {
       if (member is MethodDeclaration) {
         final methodName = member.name.lexeme;
-        methodBodies[methodName] = member;
         collector.currentMethod = methodName;
         member.accept(collector);
 
@@ -163,7 +175,6 @@ class _Visitor extends SimpleAstVisitor<void> {
       }
     }
 
-    // Early exit: no lifecycle methods means nothing to check
     if (lifecycleMethodNames.isEmpty) return;
 
     // Collect addListener calls from lifecycle methods (including through helpers)
@@ -179,10 +190,10 @@ class _Visitor extends SimpleAstVisitor<void> {
       );
     }
 
-    // Early exit: no listeners added means nothing to check
     if (addedListeners.isEmpty) return;
 
-    // Collect removeListener calls from dispose (including through helpers)
+    // Collect removeListener calls from dispose (including through helpers
+    // and any DisposalScope disposed in dispose()).
     final removedListeners = <_ListenerInfo>[];
     if (disposeMethodName != null) {
       _collectListenersTransitively(
@@ -192,13 +203,28 @@ class _Visitor extends SimpleAstVisitor<void> {
         removedListeners,
         <String>{},
       );
+      if (scopeRemovalsByScope.isNotEmpty) {
+        final disposedScopes = <String>{};
+        _collectStringsTransitively(
+          disposeMethodName,
+          disposedScopesByMethod,
+          methodCallsByMethod,
+          disposedScopes,
+          <String>{},
+        );
+        for (final scopeName in disposedScopes) {
+          final scoped = scopeRemovalsByScope[scopeName];
+          if (scoped != null) removedListeners.addAll(scoped);
+        }
+      }
     }
 
-    // Find unremoved listeners
+    // Find unremoved listeners (must match callback, target, and listener kind)
     final unremovedListeners = <_ListenerInfo>[];
     for (final added in addedListeners) {
       final isRemoved = removedListeners.any(
         (removed) =>
+            removed.isStatusListener == added.isStatusListener &&
             removed.callbackName == added.callbackName &&
             _targetMatches(added.targetName, removed.targetName),
       );
@@ -207,18 +233,14 @@ class _Visitor extends SimpleAstVisitor<void> {
       }
     }
 
-    // Early exit: all listeners are properly removed
     if (unremovedListeners.isEmpty) return;
 
-    // Get ignore info only if we need to report (lazy evaluation)
     final unit = node.root as CompilationUnit;
     final ignoreInfo = IgnoreInfo.fromUnit(unit);
     final ruleName = RemoveListener.code.lowerCaseName;
 
-    // Check if this rule is ignored for the entire file
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;
 
-    // Report unremoved listeners
     for (final added in unremovedListeners) {
       if (!ignoreInfo.isIgnoredAtNode(ruleName, added.node, unit)) {
         rule.reportAtNode(added.node, arguments: [added.callbackName]);
@@ -234,16 +256,13 @@ class _Visitor extends SimpleAstVisitor<void> {
     List<_ListenerInfo> result,
     Set<String> visited,
   ) {
-    if (visited.contains(methodName)) return;
-    visited.add(methodName);
+    if (!visited.add(methodName)) return;
 
-    // Add direct listeners from this method
     final listeners = listenersByMethod[methodName];
     if (listeners != null) {
       result.addAll(listeners);
     }
 
-    // Recursively check called methods
     final calls = methodCallsByMethod[methodName];
     if (calls != null) {
       for (final calledMethod in calls) {
@@ -258,39 +277,57 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
   }
 
+  void _collectStringsTransitively(
+    String methodName,
+    Map<String, List<String>> valuesByMethod,
+    Map<String, List<String>> methodCallsByMethod,
+    Set<String> result,
+    Set<String> visited,
+  ) {
+    if (!visited.add(methodName)) return;
+    final values = valuesByMethod[methodName];
+    if (values != null) result.addAll(values);
+    final calls = methodCallsByMethod[methodName];
+    if (calls != null) {
+      for (final calledMethod in calls) {
+        _collectStringsTransitively(
+          calledMethod,
+          valuesByMethod,
+          methodCallsByMethod,
+          result,
+          visited,
+        );
+      }
+    }
+  }
+
   // Checks if two target names match (accounting for widget.x vs x patterns).
   bool _targetMatches(String? added, String? removed) {
-    // Both null means both are calling on self - matches
-    if (added == null && removed == null) {
-      return true;
-    }
-    // One null, one not - doesn't match
-    if (added == null || removed == null) {
-      return false;
-    }
-    // Exact match
-    if (added == removed) {
-      return true;
-    }
-    // Handle widget.controller vs controller patterns
+    if (added == null && removed == null) return true;
+    if (added == null || removed == null) return false;
+    if (added == removed) return true;
     final addedParts = added.split('.');
     final removedParts = removed.split('.');
-
-    // Compare the last meaningful part (the actual controller name)
     return addedParts.last == removedParts.last;
   }
 
-  // Returns true if this class extends State<T>.
   bool _isStateClass(ClassDeclaration node) {
     final extendsClause = node.extendsClause;
     if (extendsClause == null) return false;
-
-    final superclass = extendsClause.superclass;
-    final element = superclass.element;
+    final element = extendsClause.superclass.element;
     return element != null && _extendsState(element);
   }
 
-  // Recursively checks if the element extends Flutter's State class.
+  bool _isStateMixin(MixinDeclaration node) {
+    final constraints = node.onClause?.superclassConstraints;
+    if (constraints == null) return false;
+    for (final constraint in constraints) {
+      final element = constraint.element;
+      if (element != null && _extendsState(element)) return true;
+    }
+    return false;
+  }
+
   bool _extendsState(Element element) {
     if (element is! InterfaceElement) return false;
 
@@ -300,7 +337,6 @@ class _Visitor extends SimpleAstVisitor<void> {
       if (libraryName != null && libraryName.startsWith('flutter.')) {
         return true;
       }
-      // Also check the library identifier
       final libraryId = library.identifier;
       if (libraryId.contains('flutter')) {
         return true;
@@ -320,35 +356,78 @@ class _Visitor extends SimpleAstVisitor<void> {
 class _ListenerInfo {
   final String? targetName;
   final String callbackName;
+  final bool isStatusListener;
   final AstNode node;
 
   _ListenerInfo({
     required this.targetName,
     required this.callbackName,
+    required this.isStatusListener,
     required this.node,
   });
 }
 
-// Combined visitor to collect add/remove listeners and method calls in one
-// pass.
+String? _extractCallbackName(Expression callback) {
+  if (callback is SimpleIdentifier) return callback.name;
+  if (callback is PrefixedIdentifier) return callback.identifier.name;
+  if (callback is PropertyAccess) return callback.propertyName.name;
+  return null;
+}
+
+String? _extractScopeName(Expression? target) {
+  if (target is SimpleIdentifier) return target.name;
+  if (target is PrefixedIdentifier) return target.identifier.name;
+  if (target is PropertyAccess) return target.propertyName.name;
+  return null;
+}
+
+// Combined visitor to collect add/remove listeners, disposed scopes,
+// scope-registered removals, and method calls in one pass.
 class _CombinedListenerCollector extends RecursiveAstVisitor<void> {
   final Map<String, List<_ListenerInfo>> addListenersByMethod;
   final Map<String, List<_ListenerInfo>> removeListenersByMethod;
   final Map<String, List<String>> methodCallsByMethod;
+  final Map<String, List<String>> disposedScopesByMethod;
+  final Map<String, List<_ListenerInfo>> scopeRemovalsByScope;
   String currentMethod = '';
 
   _CombinedListenerCollector(
     this.addListenersByMethod,
     this.removeListenersByMethod,
     this.methodCallsByMethod,
+    this.disposedScopesByMethod,
+    this.scopeRemovalsByScope,
   );
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
     final methodName = node.methodName.name;
-    final target = node.target;
+    final realTarget = node.realTarget;
 
-    // Check for listener operations
+    if (methodName == 'dispose' || methodName == 'disposeSync') {
+      final scopeName = _extractScopeName(realTarget);
+      if (scopeName != null) {
+        disposedScopesByMethod
+            .putIfAbsent(currentMethod, () => <String>[])
+            .add(scopeName);
+      }
+    }
+
+    // Track DisposalScope.add(() => controller.removeListener(_fn)).
+    if (methodName == 'add' && node.argumentList.arguments.isNotEmpty) {
+      final scopeName = _extractScopeName(realTarget);
+      if (scopeName != null) {
+        final cleanup = node.argumentList.arguments.first;
+        final removals = <_ListenerInfo>[];
+        cleanup.accept(_ScopedRemovalCollector(removals));
+        if (removals.isNotEmpty) {
+          scopeRemovalsByScope
+              .putIfAbsent(scopeName, () => <_ListenerInfo>[])
+              .addAll(removals);
+        }
+      }
+    }
+
     final isAdd =
         methodName == 'addListener' || methodName == 'addStatusListener';
     final isRemove =
@@ -357,19 +436,14 @@ class _CombinedListenerCollector extends RecursiveAstVisitor<void> {
     if (isAdd || isRemove) {
       final args = node.argumentList.arguments;
       if (args.isNotEmpty) {
-        final callback = args.first;
-        String? callbackName;
-
-        if (callback is SimpleIdentifier) {
-          callbackName = callback.name;
-        } else if (callback is PrefixedIdentifier) {
-          callbackName = callback.identifier.name;
-        }
-
+        final callbackName = _extractCallbackName(args.first);
         if (callbackName != null) {
           final info = _ListenerInfo(
-            targetName: getTargetName(target),
+            targetName: getTargetName(realTarget),
             callbackName: callbackName,
+            isStatusListener:
+                methodName == 'addStatusListener' ||
+                methodName == 'removeStatusListener',
             node: node,
           );
           if (isAdd) {
@@ -385,13 +459,42 @@ class _CombinedListenerCollector extends RecursiveAstVisitor<void> {
       }
     }
 
-    // Check for local method calls (no target or 'this' target)
-    if (target == null || target is ThisExpression) {
+    // Check for local method calls (unqualified, `this.m()`, or `this..m()`).
+    if (realTarget == null || realTarget is ThisExpression) {
       methodCallsByMethod
           .putIfAbsent(currentMethod, () => <String>[])
           .add(methodName);
     }
 
+    super.visitMethodInvocation(node);
+  }
+}
+
+class _ScopedRemovalCollector extends RecursiveAstVisitor<void> {
+  final List<_ListenerInfo> removals;
+
+  _ScopedRemovalCollector(this.removals);
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final methodName = node.methodName.name;
+    if (methodName == 'removeListener' ||
+        methodName == 'removeStatusListener') {
+      final args = node.argumentList.arguments;
+      if (args.isNotEmpty) {
+        final callbackName = _extractCallbackName(args.first);
+        if (callbackName != null) {
+          removals.add(
+            _ListenerInfo(
+              targetName: getTargetName(node.realTarget),
+              callbackName: callbackName,
+              isStatusListener: methodName == 'removeStatusListener',
+              node: node,
+            ),
+          );
+        }
+      }
+    }
     super.visitMethodInvocation(node);
   }
 }

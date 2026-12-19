@@ -85,7 +85,8 @@ final class OperationSnapshot {
           identical(other.event, event);
 
   @override
-  int get hashCode => Object.hash(key, status, attempt, error, event);
+  int get hashCode =>
+      Object.hash(key, status, attempt, error, identityHashCode(event));
 
   @override
   String toString() =>
@@ -121,7 +122,12 @@ final class OperationSnapshot {
 ///   operation.
 /// * [Keyed], which enables concurrent keyed lanes in [EventManager].
 final class OperationTracker<T> implements Listenable {
-  OperationTracker._(this._manager);
+  OperationTracker._(this._manager) {
+    if (_manager._closed) {
+      _disposed = true;
+      _notifier.dispose();
+    }
+  }
 
   final EventManager<T> _manager;
   final Controller _notifier = Controller();
@@ -130,7 +136,14 @@ final class OperationTracker<T> implements Listenable {
   final Map<Object, _QueuedEvent<T, BaseEvent<T>>> _owners =
       <Object, _QueuedEvent<T, BaseEvent<T>>>{};
   final Map<Object, BaseEvent<T>> _failedEvents = <Object, BaseEvent<T>>{};
+  List<_RetryWatch>? _retryWatches;
   bool _disposed = false;
+
+  /// Whether this tracker has been disposed with its owning [EventManager].
+  bool get isDisposed => _disposed;
+
+  /// Whether any global or per-key listeners are currently registered.
+  bool get hasListeners => _notifier.hasListeners;
 
   /// Returns the current [OperationSnapshot] for [key], or an
   /// [OperationSnapshot.idle] snapshot if no operation is tracked for [key].
@@ -184,10 +197,41 @@ final class OperationTracker<T> implements Listenable {
   /// Returns `null` if [key] has no failed operation or the manager is closed.
   FutureOr<Object?> retryKey(Object key) {
     if (_disposed || _manager._closed) return null;
-    final failed = _failedEvents.remove(key);
+    final failed = _failedEvents[key];
     if (failed == null) return null;
-    _snapshots.remove(key);
-    return _manager.enqueue(failed.cloneForRetry());
+    final cloned = failed.cloneForRetry();
+    if (_disposed ||
+        _manager._closed ||
+        !identical(_failedEvents[key], failed)) {
+      return null;
+    }
+    final previousSnapshot = _snapshots.remove(key);
+    _failedEvents.remove(key);
+    final watch = _RetryWatch(key);
+    final watches = (_retryWatches ??= <_RetryWatch>[])..add(watch);
+    try {
+      final result = _manager.enqueue(cloned);
+      if (!_disposed &&
+          !watch.notified &&
+          !_owners.containsKey(key) &&
+          !_snapshots.containsKey(key)) {
+        _notifyKey(key);
+      }
+      return result;
+    } on Object {
+      if (!_disposed &&
+          !_owners.containsKey(key) &&
+          !_snapshots.containsKey(key)) {
+        _failedEvents[key] = failed;
+        if (previousSnapshot != null) {
+          _snapshots[key] = previousSnapshot;
+        }
+      }
+      rethrow;
+    } finally {
+      watches.remove(watch);
+      if (watches.isEmpty) _retryWatches = null;
+    }
   }
 
   /// Retries every key currently in [OperationStatus.failed] and awaits any
@@ -196,11 +240,18 @@ final class OperationTracker<T> implements Listenable {
     if (_disposed || _manager._closed) return;
     final keys = _failedEvents.keys.toList(growable: false);
     final pending = <Future<Object?>>[];
-    for (final key in keys) {
-      final result = retryKey(key);
-      if (result is Future<Object?>) {
-        pending.add(result);
+    try {
+      for (final key in keys) {
+        final result = retryKey(key);
+        if (result is Future<Object?>) {
+          pending.add(result);
+        }
       }
+    } on Object {
+      for (final future in pending) {
+        unawaited(future.then<void>((_) {}, onError: (_, _) {}));
+      }
+      rethrow;
     }
     if (pending.isNotEmpty) {
       await Future.wait<Object?>(pending);
@@ -225,17 +276,23 @@ final class OperationTracker<T> implements Listenable {
   bool dismissKey(Object key) {
     if (_disposed || _failedEvents.remove(key) == null) return false;
     _snapshots.remove(key);
-    _notifier.notifyListeners(key: key);
+    _notifyKey(key);
     return true;
+  }
+
+  void _notifyKey(Object key) {
+    if (_retryWatches case final watches?) {
+      for (final watch in watches) {
+        if (watch.key == key) watch.notified = true;
+      }
+    }
+    _notifier.notifyListeners(key: key);
   }
 
   void _markQueued(Object key, _QueuedEvent<T, BaseEvent<T>> owner) {
     if (_disposed) return;
     final current = _snapshots[key];
-    if (_owners.containsKey(key) &&
-        current != null &&
-        (current.status == OperationStatus.running ||
-            current.status == OperationStatus.retrying)) {
+    if (_owners.containsKey(key) && current != null && current.isBusy) {
       return;
     }
     _owners[key] = owner;
@@ -245,7 +302,7 @@ final class OperationTracker<T> implements Listenable {
       status: OperationStatus.queued,
       event: owner._event,
     );
-    _notifier.notifyListeners(key: key);
+    _notifyKey(key);
   }
 
   void _markRunning(
@@ -262,7 +319,7 @@ final class OperationTracker<T> implements Listenable {
       attempt: attempt,
       event: owner._event,
     );
-    _notifier.notifyListeners(key: key);
+    _notifyKey(key);
   }
 
   void _markRetrying(
@@ -279,15 +336,33 @@ final class OperationTracker<T> implements Listenable {
       error: error,
       event: owner._event,
     );
-    _notifier.notifyListeners(key: key);
+    _notifyKey(key);
+  }
+
+  void _promoteOrClear(Object key, _QueuedEvent<T, BaseEvent<T>> owner) {
+    final next = _manager._pump.firstQueuedForKey(
+      key,
+      exclude: owner,
+      where: (entry) => !entry.isTerminated,
+    );
+    if (next != null) {
+      _owners[key] = next;
+      _snapshots[key] = OperationSnapshot(
+        key: key,
+        status: OperationStatus.queued,
+        event: next._event,
+      );
+    } else {
+      _owners.remove(key);
+      _snapshots.remove(key);
+    }
+    _notifyKey(key);
   }
 
   void _markCompleted(Object key, _QueuedEvent<T, BaseEvent<T>> owner) {
     if (_disposed || !identical(_owners[key], owner)) return;
-    _owners.remove(key);
     _failedEvents.remove(key);
-    _snapshots.remove(key);
-    _notifier.notifyListeners(key: key);
+    _promoteOrClear(key, owner);
   }
 
   void _markFailed(
@@ -306,14 +381,12 @@ final class OperationTracker<T> implements Listenable {
       error: error,
       event: owner._event,
     );
-    _notifier.notifyListeners(key: key);
+    _notifyKey(key);
   }
 
   void _markCancelled(Object key, _QueuedEvent<T, BaseEvent<T>> owner) {
     if (_disposed || !identical(_owners[key], owner)) return;
-    _owners.remove(key);
-    _snapshots.remove(key);
-    _notifier.notifyListeners(key: key);
+    _promoteOrClear(key, owner);
   }
 
   void _dispose() {
@@ -324,4 +397,11 @@ final class OperationTracker<T> implements Listenable {
     _failedEvents.clear();
     _notifier.dispose();
   }
+}
+
+final class _RetryWatch {
+  _RetryWatch(this.key);
+
+  final Object key;
+  bool notified = false;
 }

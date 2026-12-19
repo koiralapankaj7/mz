@@ -5493,10 +5493,12 @@ class EventManager<T> extends Controller {
   /// The number of events currently in the queue.
   int get queueLength => _queue.length;
 
-  /// An iterable of all events currently in the queue.
+  /// An unmodifiable snapshot of all events currently in the queue.
   ///
   /// Events are returned in the order they will be processed.
-  Iterable<BaseEvent<T>> get pendingEvents => _queue.map((e) => e._event);
+  Iterable<BaseEvent<T>> get pendingEvents => _queue.isEmpty
+      ? const []
+      : List<BaseEvent<T>>.unmodifiable(_queue.map((e) => e._event));
 
   /// Disposes of the event manager and its owned resources.
   ///
@@ -5781,10 +5783,22 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   void _onStateChange(EventState? state) {
     if (isTerminated) return;
     if (state is EventCancel) {
-      if (_event.concurrencyKey case final key?) {
-        _owningManager?._operations?._markCancelled(key, this);
+      Object? cancelError;
+      StackTrace? cancelStack;
+      if (_owningManager?._operations case final ops?) {
+        try {
+          if (_event.concurrencyKey case final key?) {
+            ops._markCancelled(key, this);
+          }
+        } on Object catch (error, stack) {
+          cancelError = error;
+          cancelStack = stack;
+        }
       }
       terminate(attachedManager);
+      if (cancelError != null) {
+        Error.throwWithStackTrace(cancelError, cancelStack!);
+      }
     }
   }
 
@@ -5874,40 +5888,88 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 
   @override
   void completed(Object? data) {
+    Object? firstError;
+    StackTrace? firstStack;
     final manager = _owningManager;
     if (!_superseded && manager != null && !manager._closed) {
-      if (_event.concurrencyKey case final key?) {
-        manager._operations?._markCompleted(key, this);
+      if (manager._operations case final ops?) {
+        try {
+          if (_event.concurrencyKey case final key?) {
+            ops._markCompleted(key, this);
+          }
+        } on Object catch (error, stack) {
+          firstError = error;
+          firstStack = stack;
+        }
       }
       if (_event case final OptimisticEvent<T> optimistic) {
-        optimistic.onConfirmed(manager, data);
+        try {
+          optimistic.onConfirmed(manager, data);
+        } on Object catch (error, stack) {
+          firstError ??= error;
+          firstStack ??= stack;
+        }
       }
     }
-    onDone?.call(_event, data);
+    if (onDone case final done?) {
+      try {
+        done(_event, data);
+      } on Object catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+      }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
+    }
   }
 
   @override
   void failed(BaseError failure) {
+    Object? firstError;
+    StackTrace? firstStack;
     final manager = _owningManager;
     if (!_superseded && manager != null && !manager._closed) {
-      if (_event.concurrencyKey case final key?) {
-        manager._operations?._markFailed(
-          key,
-          this,
-          failure,
-          attempt: _attemptCount == 0 ? 1 : _attemptCount,
-        );
+      if (manager._operations case final ops?) {
+        try {
+          if (_event.concurrencyKey case final key?) {
+            ops._markFailed(
+              key,
+              this,
+              failure,
+              attempt: _attemptCount == 0 ? 1 : _attemptCount,
+            );
+          }
+        } on Object catch (error, stack) {
+          firstError = error;
+          firstStack = stack;
+        }
       }
       if (_event case final OptimisticEvent<T> optimistic
           when optimistic._optimisticApplied) {
-        optimistic.rollback(
-          manager,
-          optimistic._optimisticSnapshot,
-          failure,
-        );
+        try {
+          optimistic.rollback(
+            manager,
+            optimistic._optimisticSnapshot,
+            failure,
+          );
+        } on Object catch (error, stack) {
+          firstError ??= error;
+          firstStack ??= stack;
+        }
       }
     }
-    onError?.call(failure);
+    if (onError case final errorHandler?) {
+      try {
+        errorHandler(failure);
+      } on Object catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+      }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
+    }
   }
 }
 
@@ -6476,8 +6538,13 @@ mixin PropertyStore {
     return _stateRecords?[key];
   }
 
-  /// Returns all property values (without the debug-only state records).
-  Iterable<dynamic> getProperties() => _properties?.values ?? const <dynamic>[];
+  /// Returns an unmodifiable snapshot of all property values (without the
+  /// debug-only state records).
+  Iterable<dynamic> getProperties() {
+    final properties = _properties;
+    if (properties == null || properties.isEmpty) return const <dynamic>[];
+    return List<dynamic>.unmodifiable(properties.values);
+  }
 
   /// Clears all stored properties (the debug-only state records stay).
   void clearProperties() {

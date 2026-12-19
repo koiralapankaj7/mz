@@ -91,7 +91,7 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
     }
 
     // Get the target and callback
-    final target = node.target;
+    final target = node.realTarget;
     final args = node.argumentList.arguments;
     if (args.isEmpty) return;
 
@@ -101,6 +101,8 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
       callbackName = callback.name;
     } else if (callback is PrefixedIdentifier) {
       callbackName = callback.identifier.name;
+    } else if (callback is PropertyAccess) {
+      callbackName = callback.propertyName.name;
     }
     if (callbackName == null) return;
 
@@ -120,9 +122,10 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
         ? 'removeStatusListener'
         : 'removeListener';
 
-    // Find the containing class
-    final classDeclaration = node.thisOrAncestorOfType<ClassDeclaration>();
-    final classBody = classDeclaration?.body;
+    // Find the containing class or mixin
+    final classBody =
+        node.thisOrAncestorOfType<ClassDeclaration>()?.body ??
+        node.thisOrAncestorOfType<MixinDeclaration>()?.body;
     if (classBody is! BlockClassBody) return;
 
     // Find or create dispose method
@@ -156,6 +159,7 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
       if (body is! BlockFunctionBody) return;
 
       final block = body.block;
+      final disposeOffset = disposeMethod.offset;
 
       // Find super.dispose() call to insert before it
       ExpressionStatement? superDisposeStatement;
@@ -197,23 +201,46 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
             builder.write('$indent$targetStr.$removeMethod($callbackName);');
           });
         } else {
-          // Empty dispose method, insert before closing brace
-          final lineStart = _getLineStart(block.rightBracket.offset);
-          final braceIndent = unitResult.content.substring(
-            lineStart,
+          // Empty dispose method (single-line `void dispose() {}` or multi-line).
+          final methodIndent = _getLineIndent(disposeOffset);
+          final stmtIndent = '$methodIndent  ';
+          final content = unitResult.content;
+          final between = content.substring(
+            block.leftBracket.end,
             block.rightBracket.offset,
           );
-          // Statement indent is typically brace indent + 2 spaces
-          final stmtIndent = '$braceIndent  ';
-          builder.addInsertion(block.rightBracket.offset, (builder) {
-            builder.write(
-              '$stmtIndent$targetStr.$removeMethod($callbackName);',
+          if (!between.contains('\n')) {
+            builder.addSimpleReplacement(
+              SourceRange(
+                block.leftBracket.end,
+                block.rightBracket.offset - block.leftBracket.end,
+              ),
+              '\n$stmtIndent$targetStr.$removeMethod($callbackName);\n$methodIndent',
             );
-            builder.writeln();
-          });
+          } else {
+            final closeLineStart = _getLineStart(block.rightBracket.offset);
+            builder.addInsertion(closeLineStart, (builder) {
+              builder.write(
+                '$stmtIndent$targetStr.$removeMethod($callbackName);',
+              );
+              builder.writeln();
+            });
+          }
         }
       });
     }
+  }
+
+  // Returns leading whitespace on the line containing offset.
+  String _getLineIndent(int offset) {
+    final content = unitResult.content;
+    final lineStart = _getLineStart(offset);
+    var end = lineStart;
+    while (end < content.length &&
+        (content[end] == ' ' || content[end] == '\t')) {
+      end++;
+    }
+    return content.substring(lineStart, end);
   }
 
   // Returns the offset of the start of the line containing offset.
@@ -301,8 +328,15 @@ class UseAutoDisposeListener extends ResolvedCorrectionProducer {
     final methodName = node.methodName.name;
     if (methodName != 'addListener') return;
 
+    // Skip multi-section cascades so we don't replace unrelated chained calls.
+    if (node.isCascaded &&
+        node.parent is CascadeExpression &&
+        (node.parent! as CascadeExpression).cascadeSections.length > 1) {
+      return;
+    }
+
     // Get the target and callback
-    final target = node.target;
+    final target = node.realTarget;
     final args = node.argumentList.arguments;
     if (args.isEmpty) return;
 

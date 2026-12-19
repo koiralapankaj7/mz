@@ -172,8 +172,10 @@ mixin class Controller implements Listenable {
     if (key == null) {
       _global = _addToPlainSlot(_global, listener);
     } else if (key is Iterable<Object?>) {
-      for (final k in key) {
-        if (k != null) _addKeyedVoid(k, listener);
+      final keys = _uniqueKeys(key);
+      if (_disposed) return;
+      for (final k in keys) {
+        _addKeyedVoid(k, listener);
       }
     } else {
       _addKeyedVoid(key, listener);
@@ -196,7 +198,9 @@ mixin class Controller implements Listenable {
       return;
     }
     if (key is Iterable<Object?>) {
-      for (final k in _uniqueKeys(key)) {
+      final keys = _uniqueKeys(key);
+      if (_disposed) return;
+      for (final k in keys) {
         _removeKeyedVoid(k, listener);
       }
       return;
@@ -223,7 +227,9 @@ mixin class Controller implements Listenable {
     if (key == null) {
       _removeComplexGlobal(listener, isPayload: true);
     } else if (key is Iterable<Object?>) {
-      for (final k in _uniqueKeys(key)) {
+      final keys = _uniqueKeys(key);
+      if (_disposed) return;
+      for (final k in keys) {
         _removeComplexKeyed(k, listener, isPayload: true);
       }
     } else {
@@ -243,6 +249,10 @@ mixin class Controller implements Listenable {
         ..dispose();
     }
     final scopeKey = _freezeScopeKey(key);
+    if (_disposed) {
+      return ListenerSubscription(listener: _noop, removeListener: _noopRemove)
+        ..dispose();
+    }
     return ListenerSubscription(
       removeListener: (fn) => removeListener(fn, key: scopeKey),
       listener: listener,
@@ -261,6 +271,10 @@ mixin class Controller implements Listenable {
         ..dispose();
     }
     final scopeKey = _freezeScopeKey(key);
+    if (_disposed) {
+      return ListenerSubscription(listener: _noop, removeListener: _noopRemove)
+        ..dispose();
+    }
     KeyValueCallback? target = listener;
     void wrapped(Object? k, Object? v) => target?.call(k, v);
     return ListenerSubscription(
@@ -295,6 +309,7 @@ mixin class Controller implements Listenable {
         if (keyed == null || _tryNotifyPlainListKeys(key, keyed)) return;
       }
       final keys = _uniqueKeys(key);
+      if (_disposed) return;
       if (keys.isEmpty) {
         _notifySlot(_global, _globalComplex, null, value);
       } else {
@@ -325,7 +340,7 @@ mixin class Controller implements Listenable {
     _keyed = null;
     _keyedComplex = null;
     _hasTombstones = false;
-    _errorHandler = null;
+    if (_notifyingDepth == 0) _errorHandler = null;
     _keyedMutationVersion++;
   }
 
@@ -348,9 +363,10 @@ mixin class Controller implements Listenable {
     }
     final complexEnd = complex.length;
     if (plain == null) {
+      final seen = complexEnd > 1 ? HashSet<Object>() : null;
       _notifyingDepth++;
       try {
-        _deliverComplex(complex, complexEnd, deliveredKey, value, null);
+        _deliverComplex(complex, complexEnd, deliveredKey, value, seen);
       } finally {
         _exitNotify();
       }
@@ -450,10 +466,14 @@ mixin class Controller implements Listenable {
     NotificationCallback? c3;
     var count = 0;
 
+    final ver = _keyedMutationVersion;
     for (var i = 0; i < len; i++) {
+      if (_disposed) return true;
       final k = keys[i];
       if (k == null) continue;
       final slot = keyed[k];
+      if (_disposed) return true;
+      if (_keyedMutationVersion != ver) return false;
       if (slot == null) continue;
       if (slot is! NotificationCallback) return false;
       switch (count++) {
@@ -472,7 +492,6 @@ mixin class Controller implements Listenable {
     }
     if (count == 0) return true;
 
-    final ver = _keyedMutationVersion;
     _notifyingDepth++;
     try {
       final ran0 = c0!;
@@ -509,28 +528,36 @@ mixin class Controller implements Listenable {
   }
 
   void _notifyMultipleKeys(List<Object> keys, Object? value) {
+    final verBeforeNotify = _keyedMutationVersion;
     final keyed = _keyed;
     final keyedComplex = _keyedComplex;
     final snaps = <(Object, Object?, int, List<_ComplexEntry>?, int)>[];
+    var hasComplex = false;
     for (final k in keys) {
+      if (_disposed) return;
       final plain = keyed?[k];
       final complex = keyedComplex?[k];
       if (plain == null && complex == null) continue;
+      if (complex != null) hasComplex = true;
       snaps.add((k, plain, _plainEnd(plain), complex, complex?.length ?? 0));
     }
+    if (_disposed) return;
     final gPlain = _global;
     final gEnd = _plainEnd(gPlain);
     final gComplex = _globalComplex;
     final gComplexEnd = gComplex?.length ?? 0;
+    if (gComplex != null) hasComplex = true;
     if (gPlain == null && gComplex == null && snaps.isEmpty) return;
 
-    final verBeforeNotify = _keyedMutationVersion;
+    final deliveredKeys = hasComplex
+        ? UnmodifiableListView<Object>(keys)
+        : keys;
     final seen = HashSet<Object>();
     _notifyingDepth++;
     try {
       _deliverPlain(gPlain, gEnd, seen);
       if (gComplex != null && !_disposed) {
-        _deliverComplex(gComplex, gComplexEnd, keys, value, seen);
+        _deliverComplex(gComplex, gComplexEnd, deliveredKeys, value, seen);
       }
       for (final (k, plain, plainEnd, complex, complexEnd) in snaps) {
         if (_disposed) return;
@@ -542,7 +569,7 @@ mixin class Controller implements Listenable {
           checkSingleAlive: _keyedMutationVersion != verBeforeNotify,
         );
         if (complex != null && !_disposed) {
-          _deliverComplex(complex, complexEnd, keys, value, seen);
+          _deliverComplex(complex, complexEnd, deliveredKeys, value, seen);
         }
       }
     } finally {
@@ -641,9 +668,14 @@ mixin class Controller implements Listenable {
 
   @pragma('vm:prefer-inline')
   void _exitNotify() {
-    if (--_notifyingDepth == 0 && _hasTombstones) {
-      _hasTombstones = false;
-      if (!_disposed) _compactTombstones();
+    if (--_notifyingDepth == 0) {
+      if (_disposed) {
+        _errorHandler = null;
+        _hasTombstones = false;
+      } else if (_hasTombstones) {
+        _hasTombstones = false;
+        _compactTombstones();
+      }
     }
   }
 
@@ -761,15 +793,15 @@ mixin class Controller implements Listenable {
     if (key == null) {
       append(_globalComplex ??= <_ComplexEntry>[]);
     } else if (key is Iterable<Object?>) {
-      for (final k in key) {
-        if (k != null) {
-          append(
-            (_keyedComplex ??= <Object, List<_ComplexEntry>>{}).putIfAbsent(
-              k,
-              () => <_ComplexEntry>[],
-            ),
-          );
-        }
+      final keys = _uniqueKeys(key);
+      if (_disposed) return;
+      for (final k in keys) {
+        append(
+          (_keyedComplex ??= <Object, List<_ComplexEntry>>{}).putIfAbsent(
+            k,
+            () => <_ComplexEntry>[],
+          ),
+        );
       }
     } else {
       append(

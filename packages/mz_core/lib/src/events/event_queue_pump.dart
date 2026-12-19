@@ -188,8 +188,10 @@ class EventQueuePump<E extends EventQueueWork> {
   final bool _allowKeylessSyncBypass;
   Map<Object, E>? _activeByKey;
   int _keylessActiveCount = 0;
-  int _keylessQueuedCount = 0;
+  HashSet<E>? _keylessQueued;
   LinkedHashSet<E>? _insertionOrder;
+
+  int get _keylessQueuedCount => _keylessQueued?.length ?? 0;
   int _scanCursor = 0;
   bool _isProcessing = false;
   bool _dispatching = false;
@@ -259,9 +261,33 @@ class EventQueuePump<E extends EventQueueWork> {
   bool hasKey(Object key) {
     if (_activeByKey?.containsKey(key) ?? false) return true;
     for (final queued in _queue) {
-      if (_keyOf(queued) == key) return true;
+      try {
+        if (_keyOf(queued) == key) return true;
+      } on Object {
+        continue;
+      }
     }
     return false;
+  }
+
+  /// Returns the first queued admission whose
+  /// [EventQueueKeyedWork.concurrencyKey] equals [key], optionally skipping
+  /// [exclude] or any item rejected by [where].
+  E? firstQueuedForKey(
+    Object key, {
+    E? exclude,
+    bool Function(E work)? where,
+  }) {
+    for (final queued in _queue) {
+      if (identical(queued, exclude)) continue;
+      if (where != null && !where(queued)) continue;
+      try {
+        if (_keyOf(queued) == key) return queued;
+      } on Object {
+        continue;
+      }
+    }
+    return null;
   }
 
   /// Removes and returns all queued admissions whose
@@ -272,7 +298,13 @@ class EventQueuePump<E extends EventQueueWork> {
     final removed = <E>[];
     final survivors = <E>[];
     for (final queued in _queue) {
-      if (_keyOf(queued) == key) {
+      var matched = false;
+      try {
+        matched = _keyOf(queued) == key;
+      } on Object {
+        matched = false;
+      }
+      if (matched) {
         removed.add(queued);
       } else {
         survivors.add(queued);
@@ -284,6 +316,7 @@ class EventQueuePump<E extends EventQueueWork> {
       ..addAll(survivors);
     for (final work in removed) {
       _insertionOrder?.remove(work);
+      _keylessQueued?.remove(work);
       work.setQueued(value: false);
     }
     _scanCursor = 0;
@@ -293,9 +326,7 @@ class EventQueuePump<E extends EventQueueWork> {
   bool _isKeylessWork(E work) => _keyOf(work) == null;
 
   void _onQueuedRemoved(E work) {
-    if (_isKeyed && _isKeylessWork(work) && _keylessQueuedCount > 0) {
-      _keylessQueuedCount--;
-    }
+    _keylessQueued?.remove(work);
   }
 
   /// Adapter-owned queue membership; owners remove terminated admissions here.
@@ -348,9 +379,10 @@ class EventQueuePump<E extends EventQueueWork> {
     _admitting++;
     var inserted = false;
     try {
+      final isKeyless = _isKeyed && _isKeylessWork(work);
       first ? _queue.addFirst(work) : _insertByPriority(work);
       _insertionOrder?.add(work);
-      if (_isKeyed && _isKeylessWork(work)) _keylessQueuedCount++;
+      if (isKeyless) (_keylessQueued ??= HashSet<E>.identity()).add(work);
       _scanCursor = 0;
       inserted = true;
       work.setQueued(value: true);
@@ -643,7 +675,35 @@ class EventQueuePump<E extends EventQueueWork> {
         wrapped = false;
         continue;
       }
-      final itemKey = _isKeyed ? _keyOf(completer) : null;
+      final Object? itemKey;
+      if (_isKeyed) {
+        try {
+          itemKey = _keyOf(completer);
+        } on Object catch (error, stackTrace) {
+          if (completer case final EventQueueFailureHandler handler) {
+            _failQueuedWork(completer, handler, error, stackTrace);
+            if (_closed || _isPaused) break;
+            cursor = 0;
+            skippedInTurn = 0;
+            wrapped = false;
+            continue;
+          }
+          rethrow;
+        }
+        if (_closed || _isPaused) break;
+        if (cursor >= _queue.length ||
+            !identical(
+              cursor == 0 ? _queue.first : _queue.elementAt(cursor),
+              completer,
+            )) {
+          cursor = 0;
+          skippedInTurn = 0;
+          wrapped = false;
+          continue;
+        }
+      } else {
+        itemKey = null;
+      }
       final blockedByKeyless =
           _isKeyed && itemKey == null && _keylessActiveCount > 0;
       final blockedByCapacity = itemKey != null && !_canStartMore;
@@ -688,9 +748,7 @@ class EventQueuePump<E extends EventQueueWork> {
         _insertionOrder?.remove(completer);
         _removeIdentical(completer);
       }
-      if (_isKeyed && itemKey == null && _keylessQueuedCount > 0) {
-        _keylessQueuedCount--;
-      }
+      _keylessQueued?.remove(completer);
       cursor = 0;
       skippedInTurn = 0;
       wrapped = false;
@@ -707,10 +765,11 @@ class EventQueuePump<E extends EventQueueWork> {
 
       try {
         if (completer case final EventQueueSelfSettling selfSettling) {
+          final activeKey = itemKey;
           final onSlotComplete = !_isKeyed
               ? _onEventCompleteRef
-              : itemKey != null
-              ? () => _onKeyedEventComplete(itemKey, completer)
+              : activeKey != null
+              ? () => _onKeyedEventComplete(activeKey, completer)
               : _onKeylessEventCompleteRef;
           if (!selfSettling.executeSelfSettling(onSlotComplete)) {
             _releaseWorkSlot(itemKey, completer);
@@ -1031,7 +1090,7 @@ class EventQueuePump<E extends EventQueueWork> {
     final pending = _queue.toList();
     _queue.clear();
     _insertionOrder?.clear();
-    _keylessQueuedCount = 0;
+    _keylessQueued?.clear();
     final errors = EventCallbackErrors();
     for (final completer in pending) {
       errors
