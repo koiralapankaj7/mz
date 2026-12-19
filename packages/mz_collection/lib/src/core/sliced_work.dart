@@ -77,28 +77,53 @@ class SlicedWork {
 
   static bool _never() => false;
 
-  final _completer = Completer<void>();
+  Completer<void>? _completer;
+  (Object, StackTrace)? _doneError;
+  Future<void>? _running;
   bool _finished = false;
 
   /// A future that completes after [onDone] once the work finishes.
-  Future<void> get done => _completer.future;
+  Future<void> get done {
+    if (_completer case final c?) return c.future;
+    if (_finished) {
+      if (_doneError case (final error, final stack)) {
+        return Future<void>.error(error, stack);
+      }
+      return Future<void>.value();
+    }
+    return (_completer = Completer<void>()).future;
+  }
 
   /// Whether the work has completed.
   bool get isDone => _finished;
 
   /// Executes the work in slices of at most [budget], yielding between slices.
   ///
-  /// Completes once [step] returns `true` or once [finish] drains the
-  /// remaining work synchronously. If [step] throws, execution stops, the
-  /// returned future completes with that error, and [done] does not complete.
-  Future<void> run() async {
-    while (!_finished) {
-      final watch = Stopwatch()..start();
-      if (step(() => watch.elapsed > budget)) {
-        _complete();
-        return;
+  /// Concurrent calls while already running join the in-flight run instead of
+  /// stepping [step] concurrently. Completes once [step] returns `true` or once
+  /// [finish] drains the remaining work synchronously. If [step] throws,
+  /// execution stops, the returned future completes with that error, and [done]
+  /// does not complete.
+  Future<void> run() {
+    if (_finished) return Future<void>.value();
+    if (_running case final active?) return active;
+    final future = _runLoop();
+    _running = future;
+    return future;
+  }
+
+  Future<void> _runLoop() async {
+    try {
+      while (!_finished) {
+        final watch = Stopwatch()..start();
+        if (step(() => watch.elapsed > budget)) {
+          _complete();
+          return;
+        }
+        await _yieldSlice();
       }
-      await _yieldSlice();
+    } finally {
+      _running = null;
     }
   }
 
@@ -114,7 +139,17 @@ class SlicedWork {
   void _complete() {
     if (_finished) return;
     _finished = true;
-    onDone?.call();
-    _completer.complete();
+    try {
+      onDone?.call();
+    } catch (error, stack) {
+      _doneError = (error, stack);
+      if (_completer case final c? when !c.isCompleted) {
+        c.completeError(error, stack);
+      }
+      rethrow;
+    }
+    if (_completer case final c? when !c.isCompleted) {
+      c.complete();
+    }
   }
 }

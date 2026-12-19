@@ -1770,13 +1770,13 @@ class FilterManager<T> with ChangeListenable {
   /// Returns whether a filter with [id] exists in this manager.
   bool contains(String id) => _filters.containsKey(id);
 
-  bool _batching = false;
+  int _batchDepth = 0;
   bool _batchDirty = false;
 
   void _onFilterChanged(Filter<T, dynamic> filter) {
     _cachedDefaultExpression = null; // Invalidate cache
     onChanged?.call(filter);
-    if (_batching) {
+    if (_batchDepth > 0) {
       _batchDirty = true;
       return;
     }
@@ -1855,16 +1855,15 @@ class FilterManager<T> with ChangeListenable {
   /// {@endtemplate}
   void clear() {
     ensureActive();
-    _batching = true;
-    _batchDirty = false;
+    _batchDepth++;
     try {
-      for (final filter in _filters.values) {
+      for (final filter in List<Filter<T, dynamic>>.of(_filters.values)) {
         filter.clear();
       }
     } finally {
-      _batching = false;
+      _batchDepth--;
     }
-    if (_batchDirty) {
+    if (_batchDepth == 0 && _batchDirty) {
       _batchDirty = false;
       notifyChanged();
     }
@@ -2138,10 +2137,10 @@ class FilterManager<T> with ChangeListenable {
     final values = <String, List<dynamic>>{};
     for (final filter in _filters.values) {
       if (filter.isNotEmpty) {
-        values[filter.id] = filter.values.toList();
+        values[filter.id] = List<dynamic>.unmodifiable(filter.values);
       }
     }
-    return FilterSnapshot._(values);
+    return FilterSnapshot._(Map<String, List<dynamic>>.unmodifiable(values));
   }
 
   /// Restores filter state from a [FilterSnapshot].
@@ -2165,13 +2164,22 @@ class FilterManager<T> with ChangeListenable {
   /// ```
   void restoreState(FilterSnapshot snapshot) {
     ensureActive();
-    for (final filter in _filters.values) {
-      final values = snapshot._values[filter.id];
-      if (values != null && values.isNotEmpty) {
-        filter._restore(values);
-      } else {
-        filter.clear();
+    _batchDepth++;
+    try {
+      for (final filter in List<Filter<T, dynamic>>.of(_filters.values)) {
+        final values = snapshot._values[filter.id];
+        if (values != null && values.isNotEmpty) {
+          filter._restore(values);
+        } else {
+          filter.clear();
+        }
       }
+    } finally {
+      _batchDepth--;
+    }
+    if (_batchDepth == 0 && _batchDirty) {
+      _batchDirty = false;
+      notifyChanged();
     }
   }
 }
@@ -2235,7 +2243,12 @@ class FilterSnapshot {
   ///
   /// The map keys are filter IDs, and values are lists of selected values.
   factory FilterSnapshot.fromValues(Map<String, List<dynamic>> values) {
-    return FilterSnapshot._(Map.unmodifiable(values));
+    return FilterSnapshot._(
+      Map<String, List<dynamic>>.unmodifiable({
+        for (final entry in values.entries)
+          entry.key: List<dynamic>.unmodifiable(entry.value),
+      }),
+    );
   }
 
   /// Creates a snapshot from a JSON map.
@@ -2269,7 +2282,9 @@ class FilterSnapshot {
       if (filterId.isEmpty) continue;
 
       final valueStrings = decodeQueryList(entry.value);
-      values[filterId] = valueStrings.map(_parseValue).toList();
+      values[filterId] = List<dynamic>.unmodifiable(
+        valueStrings.map(_parseValue),
+      );
     }
 
     return FilterSnapshot._(Map.unmodifiable(values));

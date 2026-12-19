@@ -81,6 +81,9 @@ class CollectionPaginationAdapter<T> {
     );
   }
 
+  /// Whether this adapter has been permanently disposed.
+  bool get isDisposed => _disposed;
+
   bool _current(_Operation<T> operation) =>
       !_disposed &&
       identical(_pending, operation) &&
@@ -93,7 +96,7 @@ class CollectionPaginationAdapter<T> {
   /// and top edges use [PageApplication.prepend] and all other identifiers use
   /// [PageApplication.append].
   Future<void> load({bool replace = false, Map<String, dynamic>? extra}) {
-    if (_disposed) return Future.value();
+    if (_disposed || state.isDisposed) return Future.value();
     if (_pending case final operation?) return operation.completion.future;
     if (state.isRegistered(id) && !state.canLoad(id)) return Future.value();
     final request = _requestBuilder!(state.getToken(id)).copyWith(extra: extra);
@@ -108,7 +111,13 @@ class CollectionPaginationAdapter<T> {
     _pending = operation;
     operation.generation = _paginator.onStart(request)!;
     try {
-      state.startLoading(id);
+      if (!state.startLoading(id)) {
+        if (identical(_pending, operation)) {
+          _pending = null;
+          _paginator.reset();
+        }
+        return Future.value();
+      }
     } catch (_) {
       if (identical(_pending, operation)) {
         _pending = null;
@@ -132,17 +141,24 @@ class CollectionPaginationAdapter<T> {
         response,
         generation: operation.generation,
       );
-      // Applying data may synchronously reset/dispose the collection.
-      if (_current(operation)) {
+      // Applying data may synchronously reset/dispose the adapter or
+      // collection. `onComplete` retired `operation.generation`, so ownership
+      // is tracked by `_pending` identity and disposal state.
+      if (!_disposed && identical(_pending, operation)) {
         _pending = null;
         owned = true;
-        state.complete(id, nextToken: response.nextToken);
+        if (!state.isDisposed) {
+          state.complete(id, nextToken: response.nextToken);
+        }
       }
     } catch (error, stack) {
-      if (!_current(operation)) {
-        if (owned) rethrow;
+      if (owned) {
+        if (!operation.completion.isCompleted) {
+          operation.completion.completeError(error, stack);
+        }
         return;
       }
+      if (!_current(operation)) return;
       _pending = null;
       owned = true;
       _paginator.onError(
@@ -152,9 +168,12 @@ class CollectionPaginationAdapter<T> {
         ),
         generation: operation.generation,
       );
-      state.fail(id, error);
-      if (!operation.completion.isCompleted) {
-        operation.completion.completeError(error, stack);
+      try {
+        if (!state.isDisposed) state.fail(id, error);
+      } finally {
+        if (!operation.completion.isCompleted) {
+          operation.completion.completeError(error, stack);
+        }
       }
     } finally {
       // A retired request was completed when it was retired, or handed

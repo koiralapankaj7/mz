@@ -216,20 +216,24 @@ class Schedule<K> {
   /// Each set in the returned list is a strongly connected component of dated
   /// tasks that no finite dates can satisfy.
   List<Set<K>> cycles() {
+    final selfLoops = <K>{
+      for (final link in links)
+        if (link.from == link.to && (_tasks[link.from]?.isDated ?? false))
+          link.from,
+    };
     final ordered = _order().toSet();
     final left = [
       for (final link in _dated)
         if (!ordered.contains(link.from) && !ordered.contains(link.to)) link,
     ];
-    if (left.isEmpty) return const [];
+    if (left.isEmpty && selfLoops.isEmpty) return const [];
     final outgoing = <K, Set<K>>{};
-    final selfLoops = <K>{};
     for (final link in left) {
-      if (link.from == link.to) {
-        selfLoops.add(link.from);
-      }
       (outgoing[link.from] ??= {}).add(link.to);
       outgoing.putIfAbsent(link.to, () => {});
+    }
+    for (final loopKey in selfLoops) {
+      outgoing.putIfAbsent(loopKey, () => {});
     }
     var nextIndex = 0;
     final indexOf = <K, int>{};
@@ -238,41 +242,49 @@ class Schedule<K> {
     final onStack = <K>{};
     final groups = <Set<K>>[];
 
-    void strongConnect(K v) {
-      final vIndex = nextIndex++;
-      indexOf[v] = vIndex;
-      lowLink[v] = vIndex;
-      stack.add(v);
-      onStack.add(v);
-
-      for (final w in outgoing[v]!) {
-        final wIndex = indexOf[w];
-        if (wIndex == null) {
-          strongConnect(w);
-          final wLow = lowLink[w]!;
-          if (wLow < lowLink[v]!) lowLink[v] = wLow;
-        } else if (onStack.contains(w)) {
-          if (wIndex < lowLink[v]!) lowLink[v] = wIndex;
-        }
+    for (final start in outgoing.keys) {
+      if (indexOf.containsKey(start)) continue;
+      final callStack = <(K, Iterator<K>)>[];
+      void enter(K v) {
+        final vIndex = nextIndex++;
+        indexOf[v] = vIndex;
+        lowLink[v] = vIndex;
+        stack.add(v);
+        onStack.add(v);
+        callStack.add((v, outgoing[v]!.iterator));
       }
 
-      if (lowLink[v] == vIndex) {
-        final component = <K>{};
-        while (true) {
-          final w = stack.removeLast();
-          onStack.remove(w);
-          component.add(w);
-          if (w == v) break;
+      enter(start);
+      while (callStack.isNotEmpty) {
+        final (v, iter) = callStack.last;
+        if (iter.moveNext()) {
+          final w = iter.current;
+          final wIndex = indexOf[w];
+          if (wIndex == null) {
+            enter(w);
+          } else if (onStack.contains(w)) {
+            if (wIndex < lowLink[v]!) lowLink[v] = wIndex;
+          }
+        } else {
+          callStack.removeLast();
+          if (lowLink[v] == indexOf[v]) {
+            final component = <K>{};
+            while (true) {
+              final w = stack.removeLast();
+              onStack.remove(w);
+              component.add(w);
+              if (w == v) break;
+            }
+            if (component.length > 1 || selfLoops.contains(v)) {
+              groups.add(component);
+            }
+          }
+          if (callStack.isNotEmpty) {
+            final parent = callStack.last.$1;
+            final vLow = lowLink[v]!;
+            if (vLow < lowLink[parent]!) lowLink[parent] = vLow;
+          }
         }
-        if (component.length > 1 || selfLoops.contains(v)) {
-          groups.add(component);
-        }
-      }
-    }
-
-    for (final v in outgoing.keys) {
-      if (!indexOf.containsKey(v)) {
-        strongConnect(v);
       }
     }
     return groups;
@@ -402,29 +414,69 @@ class Schedule<K> {
     }
     final spans = <K, (int, int)?>{};
     final visiting = <K>{};
-    (int, int)? span(K key) {
-      if (spans.containsKey(key)) return spans[key];
-      if (!visiting.add(key)) return null; // A parent loop.
-      final task = _tasks[key];
-      (int, int)? result;
-      final kids = children[key];
-      if (kids != null && (task == null || !task.isDated || overrideDated)) {
-        for (final kid in kids) {
-          final s = span(kid);
-          if (s == null) continue;
-          result = result == null
-              ? s
+    (int, int)? span(K root) {
+      if (spans.containsKey(root)) return spans[root];
+      final callStack = <(K, int, List<K>?, (int, int)?)>[];
+      void push(K key) {
+        visiting.add(key);
+        final task = _tasks[key];
+        final kids = children[key];
+        final useKids =
+            kids != null && (task == null || !task.isDated || overrideDated);
+        callStack.add((key, 0, useKids ? kids : null, null));
+      }
+
+      push(root);
+      while (callStack.isNotEmpty) {
+        final frame = callStack.last;
+        final key = frame.$1;
+        final idx = frame.$2;
+        final kids = frame.$3;
+        var result = frame.$4;
+        if (kids != null && idx < kids.length) {
+          final kid = kids[idx];
+          callStack[callStack.length - 1] = (key, idx + 1, kids, result);
+          if (spans.containsKey(kid)) {
+            final s = spans[kid];
+            if (s != null) {
+              result = result == null
+                  ? s
+                  : (
+                      s.$1 < result.$1 ? s.$1 : result.$1,
+                      s.$2 > result.$2 ? s.$2 : result.$2,
+                    );
+              callStack[callStack.length - 1] = (key, idx + 1, kids, result);
+            }
+          } else if (!visiting.contains(kid)) {
+            push(kid);
+          }
+          continue;
+        }
+        callStack.removeLast();
+        final task = _tasks[key];
+        if (result == null && task != null && task.isDated) {
+          result = (_day(task.start!), _day(task.end!));
+        }
+        visiting.remove(key);
+        spans[key] = result;
+        if (result != null && callStack.isNotEmpty) {
+          final parent = callStack.last;
+          final pRes = parent.$4;
+          final merged = pRes == null
+              ? result
               : (
-                  s.$1 < result.$1 ? s.$1 : result.$1,
-                  s.$2 > result.$2 ? s.$2 : result.$2,
+                  result.$1 < pRes.$1 ? result.$1 : pRes.$1,
+                  result.$2 > pRes.$2 ? result.$2 : pRes.$2,
                 );
+          callStack[callStack.length - 1] = (
+            parent.$1,
+            parent.$2,
+            parent.$3,
+            merged,
+          );
         }
       }
-      if (result == null && task != null && task.isDated) {
-        result = (_day(task.start!), _day(task.end!));
-      }
-      visiting.remove(key);
-      return spans[key] = result;
+      return spans[root];
     }
 
     return {

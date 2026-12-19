@@ -1170,8 +1170,22 @@ class Node<T> with ChangeListenable, Iterable<T> {
       ..addEntries(entries);
 
     if (recursive) {
-      for (final child in _children.values) {
-        child.sortChildren(compare: compare, recursive: true, notify: false);
+      final stack = <Node<T>>[..._children.values];
+      while (stack.isNotEmpty) {
+        final node = stack.removeLast();
+        node.ensureActive();
+        if (node._children.length >= 2) {
+          final nodeEntries = node._children.entries.toList()
+            ..sort((a, b) {
+              if (compare != null) return compare(a.value, b.value);
+              return a.key.compareTo(b.key);
+            });
+          node._children
+            ..clear()
+            ..addEntries(nodeEntries);
+          node._version++;
+        }
+        stack.addAll(node._children.values);
       }
     }
 
@@ -1204,18 +1218,31 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// ```
   int get height {
     if (_cachedHeight != null) return _cachedHeight!;
+    if (_children.isEmpty) return _cachedHeight = 0;
 
-    if (_children.isEmpty) {
-      _cachedHeight = 0;
-      return 0;
+    final order = <Node<T>>[];
+    final stack = <Node<T>>[this];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      if (node._cachedHeight != null) continue;
+      order.add(node);
+      for (final child in node._children.values) {
+        if (child._cachedHeight == null) stack.add(child);
+      }
     }
-
-    var maxChildHeight = 0;
-    for (final child in _children.values) {
-      final childHeight = child.height;
-      if (childHeight > maxChildHeight) maxChildHeight = childHeight;
+    for (var i = order.length - 1; i >= 0; i--) {
+      final node = order[i];
+      if (node._children.isEmpty) {
+        node._cachedHeight = 0;
+        continue;
+      }
+      var maxChildHeight = 0;
+      for (final child in node._children.values) {
+        final childHeight = child._cachedHeight!;
+        if (childHeight > maxChildHeight) maxChildHeight = childHeight;
+      }
+      node._cachedHeight = maxChildHeight + 1;
     }
-    _cachedHeight = maxChildHeight + 1;
     return _cachedHeight!;
   }
 
@@ -1295,7 +1322,10 @@ class Node<T> with ChangeListenable, Iterable<T> {
     while (stack.isNotEmpty) {
       final node = stack.removeLast();
       if (node.id == nodeId) return node;
-      node._children.values.forEach(stack.add);
+      final children = node._children.values.toList(growable: false);
+      for (var i = children.length - 1; i >= 0; i--) {
+        stack.add(children[i]);
+      }
     }
     return null;
   }
@@ -1325,7 +1355,10 @@ class Node<T> with ChangeListenable, Iterable<T> {
     while (stack.isNotEmpty) {
       final node = stack.removeLast();
       if (node._byKey.containsKey(key)) return node;
-      node._children.values.forEach(stack.add);
+      final children = node._children.values.toList(growable: false);
+      for (var i = children.length - 1; i >= 0; i--) {
+        stack.add(children[i]);
+      }
     }
     return null;
   }
@@ -1415,6 +1448,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// ```
   bool replaceWith(Node<T> other, {bool notify = true}) {
     ensureActive();
+    other.ensureActive();
     final p = _parent;
     if (p == null) return false;
     p._checkCanAdopt(other);
@@ -1438,11 +1472,16 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return true;
   }
 
-  // Updates depth for this node and all descendants.
+  // Updates depth for this node and all descendants iteratively.
   void _updateDepthRecursive(int newDepth) {
-    _depth = newDepth;
-    for (final child in _children.values) {
-      child._updateDepthRecursive(newDepth + 1);
+    final stack = <(Node<T>, int)>[(this, newDepth)];
+    while (stack.isNotEmpty) {
+      final (node, depth) = stack.removeLast();
+      node._depth = depth;
+      final nextDepth = depth + 1;
+      for (final child in node._children.values) {
+        stack.add((child, nextDepth));
+      }
     }
   }
 
@@ -1525,20 +1564,21 @@ class Node<T> with ChangeListenable, Iterable<T> {
   void collapseToLevel(int level, {bool notify = true}) {
     ensureActive();
     final changed = <Node<T>>[];
-
-    void traverse(Node<T> node, int currentLevel) {
+    final stack = <(Node<T>, int)>[(this, 0)];
+    while (stack.isNotEmpty) {
+      final (node, currentLevel) = stack.removeLast();
       final shouldCollapse = currentLevel >= level;
       if (node._isCollapsed != shouldCollapse) {
         node._isCollapsed = shouldCollapse;
         node._version++;
         changed.add(node);
       }
-      for (final child in node._children.values) {
-        traverse(child, currentLevel + 1);
+      final children = node._children.values.toList(growable: false);
+      final nextLevel = currentLevel + 1;
+      for (var i = children.length - 1; i >= 0; i--) {
+        stack.add((children[i], nextLevel));
       }
     }
-
-    traverse(this, 0);
 
     if (notify && changed.isNotEmpty) {
       for (final node in changed) {
@@ -1745,18 +1785,28 @@ class Node<T> with ChangeListenable, Iterable<T> {
       if (node._children.isEmpty) {
         yield node;
       } else {
-        node._children.values.forEach(stack.add);
+        final children = node._children.values.toList(growable: false);
+        for (var i = children.length - 1; i >= 0; i--) {
+          stack.add(children[i]);
+        }
       }
     }
   }
 
   /// Nodes at specific depth from this node.
   Iterable<Node<T>> nodesAtDepth(int targetDepth) sync* {
-    if (targetDepth == 0) {
-      yield this;
-    } else {
-      for (final child in _children.values) {
-        yield* child.nodesAtDepth(targetDepth - 1);
+    if (targetDepth < 0) return;
+    final stack = <(Node<T>, int)>[(this, 0)];
+    while (stack.isNotEmpty) {
+      final (node, depth) = stack.removeLast();
+      if (depth == targetDepth) {
+        yield node;
+        continue;
+      }
+      final children = node._children.values.toList(growable: false);
+      final nextDepth = depth + 1;
+      for (var i = children.length - 1; i >= 0; i--) {
+        stack.add((children[i], nextDepth));
       }
     }
   }
@@ -1992,11 +2042,15 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// ```
   Node<T>? firstNodeAtLevel(int level) {
     if (level < 0) return null;
-    if (level == 0) return this;
-
-    for (final child in _children.values) {
-      final found = child.firstNodeAtLevel(level - 1);
-      if (found != null) return found;
+    final stack = <(Node<T>, int)>[(this, 0)];
+    while (stack.isNotEmpty) {
+      final (node, depth) = stack.removeLast();
+      if (depth == level) return node;
+      final children = node._children.values.toList(growable: false);
+      final nextDepth = depth + 1;
+      for (var i = children.length - 1; i >= 0; i--) {
+        stack.add((children[i], nextDepth));
+      }
     }
     return null;
   }
@@ -2018,12 +2072,14 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// ```
   Node<T>? lastNodeAtLevel(int level) {
     if (level < 0) return null;
-    if (level == 0) return this;
-
-    final childList = _children.values.toList();
-    for (var i = childList.length - 1; i >= 0; i--) {
-      final found = childList[i].lastNodeAtLevel(level - 1);
-      if (found != null) return found;
+    final stack = <(Node<T>, int)>[(this, 0)];
+    while (stack.isNotEmpty) {
+      final (node, depth) = stack.removeLast();
+      if (depth == level) return node;
+      final nextDepth = depth + 1;
+      for (final child in node._children.values) {
+        stack.add((child, nextDepth));
+      }
     }
     return null;
   }
@@ -2069,20 +2125,21 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// final workNodes = root.filterNodes((n) => n.id.startsWith('work'));
   /// ```
   List<Node<T>> filterNodes(bool Function(Node<T> node) test) {
-    List<Node<T>> walkAndCopy(Node<T> node) {
+    final result = <Node<T>>[];
+    final stack = <Node<T>>[this];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
       if (test(node)) {
         // Node matches - include it with all its descendants
-        return [node.clone()];
+        result.add(node.clone());
+        continue;
       }
-      // Node doesn't match - check children
-      final matchingChildren = <Node<T>>[];
-      for (final child in node._children.values) {
-        matchingChildren.addAll(walkAndCopy(child));
+      final children = node._children.values.toList(growable: false);
+      for (var i = children.length - 1; i >= 0; i--) {
+        stack.add(children[i]);
       }
-      return matchingChildren;
     }
-
-    return walkAndCopy(this);
+    return result;
   }
 
   // ===========================================================================
@@ -2120,6 +2177,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       id: newId ?? id,
       keyOf: keyOf,
       extra: extra,
+      sectionValue: sectionValue,
       items: _items,
     ).._isCollapsed = _isCollapsed;
   }
@@ -2188,6 +2246,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       id: id ?? this.id,
       keyOf: keyOf ?? this.keyOf,
       extra: extra ?? this.extra,
+      sectionValue: sectionValue,
       items: items ?? _items,
       children:
           children ?? [for (final child in _children.values) child.clone()],

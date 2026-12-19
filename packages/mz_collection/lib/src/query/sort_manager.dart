@@ -1184,9 +1184,22 @@ class _NoSort extends SortOption<Never, Never> {
   _NoSort() : super._(id: '', label: null, enabled: false);
 
   @override
-  set sortOrder(SortOrder value) {
-    ensureActive();
-  }
+  set sortOrder(SortOrder value) {}
+
+  @override
+  void silentUpdate(SortOrder? value) {}
+
+  @override
+  void toggle({bool triState = true}) {}
+
+  @override
+  void addListener(ChangeListener listener) {}
+
+  @override
+  void dispose() {}
+
+  @override
+  void close() {}
 
   @override
   int compare(Object? a, Object? b) => 0;
@@ -1347,11 +1360,15 @@ class SortManager<T> with ChangeListenable {
     this.onSortChanged,
   }) {
     if (options == null) return;
+    SortOption<T, dynamic>? initial;
     for (final (index, option) in options.indexed) {
       _options[option.id] = option;
       if (index == currentOptionIndex) {
-        setCurrent(option, silent: true);
+        initial = option;
       }
+    }
+    if (initial != null) {
+      setCurrent(_options[initial.id], silent: true);
     }
   }
 
@@ -1522,7 +1539,7 @@ class SortManager<T> with ChangeListenable {
     }
 
     // Add to registry and chain
-    _options.putIfAbsent(option.id, () => option);
+    _options[option.id] = option;
     if (order != null) option.silentUpdate(order);
     _activeSorts.add(option);
     _addOptionListener(option);
@@ -2015,10 +2032,12 @@ class SortManager<T> with ChangeListenable {
   SortSnapshot captureState() {
     // Sorts in the chain without an order are kept too, so restoring the
     // snapshot keeps them in the chain.
-    return SortSnapshot._([
-      for (final option in _activeSorts)
-        SortEntry(id: option.id, order: option.sortOrder),
-    ]);
+    return SortSnapshot._(
+      List<SortEntry>.unmodifiable([
+        for (final option in _activeSorts)
+          SortEntry(id: option.id, order: option.sortOrder),
+      ]),
+    );
   }
 
   /// Restores sort state from a [SortSnapshot].

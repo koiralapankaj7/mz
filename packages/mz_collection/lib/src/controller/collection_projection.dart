@@ -640,6 +640,7 @@ class CollectionProjection<T> with ChangeListenable {
   int indexOfSlotId(String id) {
     if (_closed || _length == 0) return -1;
     if (id.startsWith('\u0000')) return _runSlots()[id] ?? -1;
+    if (id.startsWith('\u0001\u0000')) return indexOfKey(id.substring(2));
     if (_multiValueSections) {
       if (id.startsWith('\u0001')) {
         final split = id.indexOf('\u0000', 1);
@@ -747,6 +748,11 @@ class CollectionProjection<T> with ChangeListenable {
           ? '\u0001${sectionId.length}\u0000$sectionId$key'
           : '$sectionId\u0000$key';
     }
+    if (key.startsWith('\u0000') ||
+        key.startsWith('\u0001') ||
+        (multiValue && key.contains('\u0000'))) {
+      return '\u0001\u0000$key';
+    }
     return key;
   }
 
@@ -811,6 +817,7 @@ class CollectionProjection<T> with ChangeListenable {
     final rangeIndex = _rangeIndex(index);
     if (rangeIndex < 0) return null;
     final range = _ranges[rangeIndex];
+    if (range.header || range.more) return null;
     final branch = range.branch;
     return TreeRowInfo(
       depth: range.depth,
@@ -1083,7 +1090,7 @@ class CollectionProjection<T> with ChangeListenable {
     if (_keyIndicesReady) return -1;
     final revision = _version;
     for (final range in _ranges) {
-      if (range.header || !range.node.containsKey(key)) continue;
+      if (range.header || range.more || !range.node.containsKey(key)) continue;
       final indices = _sectionKeyIndices[range.node] ??= _keyPositionsOf(
         range,
         revision,
@@ -1166,7 +1173,7 @@ class CollectionProjection<T> with ChangeListenable {
     }
     for (var i = 0; i < _ranges.length; i++) {
       final range = _ranges[i];
-      if (range.header || !identical(range.node, node)) continue;
+      if (range.header || range.more || !identical(range.node, node)) continue;
       if (local >= range.offset && local < range.offset + range.count) {
         debugCountScans(i + 1);
         return range.start + local - range.offset;
@@ -1471,6 +1478,7 @@ class CollectionProjection<T> with ChangeListenable {
           :final index,
           :final section,
         ):
+          if (controller.structureIsGroupedTree) return null;
           final node = _nodeOf(section, nodeId);
           if (node == null) return null;
           final run = _itemRun(node);
@@ -1480,6 +1488,7 @@ class CollectionProjection<T> with ChangeListenable {
           _resizeRun(run, at, 1);
           edits.add(ProjectionInsert(at, 1));
         case CollectionItemRemoved(:final nodeId, :final index, :final section):
+          if (controller.structureIsGroupedTree) return null;
           final node = _nodeOf(section, nodeId);
           if (node == null) return null;
           final run = _itemRun(node);
@@ -1501,6 +1510,7 @@ class CollectionProjection<T> with ChangeListenable {
           if (edit == null) return null;
           edits.addAll(edit);
         case CollectionItemUpdated(:final nodeId, :final index, :final section):
+          if (controller.structureIsGroupedTree) return null;
           final node = _nodeOf(section, nodeId);
           if (node == null) return null;
           final run = _itemRun(node);
@@ -1825,7 +1835,9 @@ class CollectionProjection<T> with ChangeListenable {
   void collapseToLevel(int level) {
     if (_closed || controller.isDisposed) return;
     // The root is node level 0, so section depth d is node level d + 1.
-    controller.root.collapseToLevel(level + 1);
+    // Clamp below 0 so the root node itself is never collapsed.
+    final nodeLevel = level < 0 ? 1 : level + 1;
+    controller.root.collapseToLevel(nodeLevel);
     _expansionChanged();
   }
 
@@ -1987,7 +1999,9 @@ class CollectionProjection<T> with ChangeListenable {
       // stop grouping them.
       _readShape();
       _followTallies(changes);
-      _changes = edits;
+      _changes = edits.isEmpty
+          ? const []
+          : List<ProjectionChange>.unmodifiable(edits);
     }
   }
 
