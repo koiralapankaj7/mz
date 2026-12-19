@@ -211,6 +211,9 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
   @override
   void insertContent(KeyboardInsertedContent content) {}
 
+  static bool _validRange(TextRange range, int length) =>
+      range.isValid && range.isNormalized && range.end <= length;
+
   // What the input method added on the table's focus: it opens the
   // focused cell's editor with it (its composing range kept, so the
   // composition goes on there), or goes on in the open text editor.
@@ -220,14 +223,15 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
       final text = draft.text;
       if (text == null) return false;
       final c = text.value.composing;
-      final prefix = c.isValid ? text.text.substring(0, c.start) : text.text;
-      final suffix = c.isValid ? text.text.substring(c.end) : '';
+      final valid = _validRange(c, text.text.length);
+      final prefix = valid ? text.text.substring(0, c.start) : text.text;
+      final suffix = valid ? text.text.substring(c.end) : '';
       final start = prefix.length;
       final typed = prefix + added.text + suffix;
       text.value = TextEditingValue(
         text: typed,
         selection: TextSelection.collapsed(offset: start + added.text.length),
-        composing: added.composing.isValid
+        composing: _validRange(added.composing, added.text.length)
             ? TextRange(
                 start: start + added.composing.start,
                 end: start + added.composing.end,
@@ -238,7 +242,8 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
       return true;
     }
     if (!editFocused(typed: added.text)) return false;
-    if (draft.text case final text? when added.composing.isValid) {
+    if (draft.text case final text?
+        when _validRange(added.composing, text.text.length)) {
       text.value = text.value.copyWith(composing: added.composing);
     }
     return true;

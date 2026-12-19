@@ -50,9 +50,10 @@ const _gates = <String, (List<String>, int)>{
   // +21: 0.3.0 MzSliverTable/MzTableScope cell saving ticker wiring &
   // savingScanRange.
   // +10: 0.3.0 dismissTip / onTipPopoverHover delegation & MzTableKeys wiring.
-  // +26: QA hardening: MzTableController post-dispose guards, sliver saving
-  // visibility pause, and programmatic edit tooltip dismissal.
-  'table': (['table'], 2523),
+  // +35: QA hardening: MzTableController post-dispose guards, sliver saving
+  // visibility pause, programmatic edit tooltip dismissal, mounted guard on
+  // deferred tooltip popover hover.
+  'table': (['table'], 2532),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -97,9 +98,10 @@ const _gates = <String, (List<String>, int)>{
   // and saving semantics hint.
   // +58: 0.3.0 editableCellStyle canvas paint, hover repaint, cursorOver &
   // MzTableNodeBuilder tooltip dismissal hooks.
-  // +32: QA hardening: non-uniform borderRadius guard, tooltip bodyViewport
-  // clip, span repaint/rowDx/joinsUp, widget note marker, single-line clip.
-  'rendering': (['rendering'], 7781),
+  // +36: QA hardening: non-uniform borderRadius guard, tooltip bodyViewport
+  // clip & deferred popover hover hook, span repaint/rowDx/joinsUp, widget
+  // note marker, single-line clip.
+  'rendering': (['rendering'], 7785),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -133,9 +135,10 @@ const _gates = <String, (List<String>, int)>{
   // +316: 0.3.0 interactive MzCellTooltips/MzCellTooltipDetails popover hover
   // bridge + auto saving status & MzCellStyle.inputField factory.
   // +16: 0.3.0 MzCellStyle.inputField underlined/disabled/padding/textStyle.
-  // +34: QA hardening: interactive tooltip _popoverHovered/exit-timer fixes,
-  // cell saving rescan/pinned/activate sync, mergesUp spanCols parity.
-  'cells': (['cells'], 1346),
+  // +56: QA hardening: interactive tooltip _popoverHovered/dispose/deferred
+  // exit-timer & forTip guards, cell saving rescan/pinned/activate sync,
+  // mergesUp spanCols parity.
+  'cells': (['cells'], 1368),
   // +41: _groupMove & leaveDetail merged-cell navigation, focusAfterRows &
   // group pastEnd, pressRow/pressCell row-mode commits, ancestry _cellControls.
   // +10: single-click checkbox toggle in row edit + MzRowEditors.all.
@@ -171,10 +174,10 @@ const _gates = <String, (List<String>, int)>{
   // selectAllOnEdit, and MzEditDraft custom-value tracking.
   // +9: 0.3.0 native TextSelectionGestureDetectorBuilder pointer selection on
   // MzCellTextEditor.
-  // +17: QA hardening: MzCellEditorHost custom-value & caret-only filter,
+  // +21: QA hardening: MzCellEditorHost custom-value & caret-only filter,
   // text-editor click clears entering, deactivate cleanup, enterMove guard,
-  // IME composing replacement.
-  'editing': (['editing'], 3813),
+  // IME composing replacement & range bounds guard.
+  'editing': (['editing'], 3817),
   // +6: filter-row ArrowDown focusCell reveal & ArrowLeft/Right showOnScreen;
   // +2: formatter wrap.
   // +16: date range filter text formatting & min/max clearing.
@@ -314,8 +317,8 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-08: 0.3.0 PR #41 MzCellTextEditor native pointer selection,
 // MzCellStyle.inputField underlined/disabled/padding/textStyle, and
 // mzCellStyleFromInputDecoration (+99).
-// 2026-12-19: Enterprise QA hardening across 21 P0/P1 subsystems (+257).
-const _libCap = 45513;
+// 2026-12-19: Enterprise QA hardening across 21 P0/P1 subsystems (+296).
+const _libCap = 45552;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

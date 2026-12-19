@@ -1518,7 +1518,11 @@ mixin MzTableNodeBuilder
 
   /// Notifies the tooltip controller when the pointer enters or leaves an
   /// interactive tooltip popover.
-  void onTipPopoverHover({required bool entered});
+  void onTipPopoverHover({
+    required bool entered,
+    MzCellTip? forTip,
+    bool defer = false,
+  });
 
   /// The table's one sliver around its rows: the table node, the sideways
   /// positions' dimensions and pointer input, and the overlay layer: the keys'

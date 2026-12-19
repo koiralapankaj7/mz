@@ -17,6 +17,7 @@ import 'package:mz_table/src/columns/mz_column_resizing.dart';
 import 'package:mz_table/src/filtering/mz_typed_filter_box.dart';
 import 'package:mz_table/src/filtering/mz_value_checklist.dart';
 import 'package:mz_table/src/navigation/mz_cell_moves.dart';
+import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 
 import '../support/edit_harness.dart';
@@ -521,6 +522,167 @@ void main() {
         expect(find.text('Tip 0'), findsNothing);
       },
     );
+
+    testWidgets(
+      'interactive tooltip with exitDuration zero scrolled behind pinned '
+      'header while hovered does not throw during build/layout',
+      (tester) async {
+        final vScroll = ScrollController();
+        addTearDown(vScroll.dispose);
+
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 300,
+            height: 200,
+            child: MzTable.builder(
+              verticalDetails: ScrollableDetails.vertical(controller: vScroll),
+              rowCount: 30,
+              rowKey: (i) => i,
+              tooltips: MzCellTooltips(
+                interactive: true,
+                waitDuration: Duration.zero,
+                exitDuration: Duration.zero,
+                builder: (context, details) => Container(
+                  key: ValueKey('zero-tip-${details.row}'),
+                  padding: const EdgeInsets.all(8),
+                  color: const Color(0xffffffff),
+                  child: Text('ZeroTip ${details.row}'),
+                ),
+              ),
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  title: 'A',
+                  width: const MzColumnWidth.fixed(150),
+                  text: (i) => 'a$i',
+                  noteOf: (i) => 'note $i',
+                ),
+              ],
+            ),
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+
+        await mouse.moveTo(cellCenterOf(tester, 0, 'a'));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('zero-tip-0')), findsOneWidget);
+
+        // Hover directly onto the interactive popover (_hovered = true).
+        await mouse.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('zero-tip-0'))),
+        );
+        await tester.pump();
+
+        // Scroll row 0 behind pinned header (visible: true -> false).
+        vScroll.jumpTo(56);
+        await tester.pump();
+        await tester.pump(Duration.zero);
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const ValueKey('zero-tip-0')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'unmounting interactive popover on content clear resets hover state '
+      'and table unmount while hovered leaks nothing',
+      (tester) async {
+        late StateSetter rebuild;
+        var hasError = true;
+        var exitDuration = Duration.zero;
+        var mountedTable = true;
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              if (!mountedTable) return const SizedBox.shrink();
+              return MzTable.builder(
+                rowCount: 3,
+                rowKey: (i) => i,
+                editing: MzTableEditing(
+                  errors: hasError
+                      ? const {
+                          0: {'a': MzValidation.error('Bad')},
+                        }
+                      : const {},
+                ),
+                tooltips: MzCellTooltips(
+                  interactive: true,
+                  waitDuration: Duration.zero,
+                  exitDuration: exitDuration,
+                  builder: (context, details) => details.message == null
+                      ? null
+                      : Container(
+                          key: ValueKey('err-tip-${details.row}'),
+                          padding: const EdgeInsets.all(8),
+                          color: const Color(0xffffffff),
+                          child: Text(details.message!),
+                        ),
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'a',
+                    width: const MzColumnWidth.fixed(120),
+                    text: (i) => 'a$i',
+                    noteOf: (i) => i == 1 ? 'note 1' : null,
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+
+        await mouse.moveTo(cellCenterOf(tester, 0, 'a'));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('err-tip-0')), findsOneWidget);
+
+        await mouse.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('err-tip-0'))),
+        );
+        await tester.pump();
+
+        // Clear error while pointer is hovering popover with Duration.zero
+        // exitDuration -> popover disposes during build/layout without throw.
+        rebuild(() => hasError = false);
+        await tester.pump();
+        await tester.pump(Duration.zero);
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const ValueKey('err-tip-0')), findsNothing);
+
+        // Switch to non-zero exitDuration, hover row 1 and verify normal
+        // dismiss works (hover state was not wedged by unmount).
+        rebuild(() => exitDuration = const Duration(milliseconds: 80));
+        await tester.pump();
+        await mouse.moveTo(cellCenterOf(tester, 1, 'a'));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('err-tip-1')), findsOneWidget);
+
+        await mouse.moveTo(const Offset(750, 550));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byKey(const ValueKey('err-tip-1')), findsNothing);
+
+        // Hover row 1 popover again, then unmount the entire table cleanly.
+        await mouse.moveTo(cellCenterOf(tester, 1, 'a'));
+        await tester.pump();
+        await mouse.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('err-tip-1'))),
+        );
+        await tester.pump();
+        rebuild(() => mountedTable = false);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('P1-3: cell saving marks lifecycle', () {
@@ -793,6 +955,134 @@ void main() {
           );
           await tester.pump();
           expect(controller.draft.text?.text, '你');
+
+          // Out-of-bounds platform IME composing range does not throw.
+          tester
+              .state<MzTableKeysState>(find.byType(MzTableKeys))
+              .updateEditingValue(
+                const TextEditingValue(
+                  text: '你x',
+                  selection: TextSelection.collapsed(offset: 2),
+                  composing: TextRange(start: 0, end: 99),
+                ),
+              );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        },
+      );
+
+      testWidgets(
+        'IME composing bounds guard survives stale/inverted draft composing '
+        'and shortened onEdit text without RangeError',
+        (tester) async {
+          final malformedText = _StaleComposingTextController();
+          final customDraft = _StaleComposingDraft(malformedText);
+          final controller = _StaleComposingTableController(customDraft);
+          addTearDown(controller.dispose);
+
+          await pumpApp(
+            tester,
+            MzTable.builder(
+              controller: controller,
+              rowCount: 2,
+              rowKey: (i) => i,
+              navigation: const MzTableNavigation.cells(),
+              editing: const MzTableEditing(),
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  width: const MzColumnWidth.fixed(120),
+                  text: (i) => 'a$i',
+                  editor: _textEditor,
+                ),
+              ],
+            ),
+          );
+
+          await tester.tapAt(cellCenterOf(tester, 0, 'a'));
+          await tester.pump();
+
+          final keys = tester.state<MzTableKeysState>(find.byType(MzTableKeys))
+            // Open editor via IME composition.
+            ..updateEditingValue(
+              const TextEditingValue(
+                text: 'a',
+                selection: TextSelection.collapsed(offset: 1),
+                composing: TextRange(start: 0, end: 1),
+              ),
+            );
+          await tester.pump();
+          expect(controller.draft.text?.text, 'a');
+
+          // Case 1: stale out-of-bounds composing range (end > length).
+          malformedText.forcedComposing = const TextRange(start: 0, end: 99);
+          keys.updateEditingValue(
+            const TextEditingValue(
+              text: 'ab',
+              selection: TextSelection.collapsed(offset: 2),
+              composing: TextRange(start: 0, end: 2),
+            ),
+          );
+          malformedText.forcedComposing = null;
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(malformedText.text, 'aab');
+
+          // Case 2: non-normalized inverted composing range (start > end).
+          malformedText.forcedComposing = const TextRange(start: 2, end: 0);
+          keys.updateEditingValue(
+            const TextEditingValue(
+              text: 'c',
+              selection: TextSelection.collapsed(offset: 1),
+            ),
+          );
+          malformedText.forcedComposing = null;
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(malformedText.text, 'aabc');
+
+          // Case 3: onEdit clears draft text while IME opens with composing.
+          final truncController = MzTableController();
+          addTearDown(truncController.dispose);
+          await pumpApp(
+            tester,
+            MzTable.builder(
+              controller: truncController,
+              rowCount: 2,
+              rowKey: (i) => i,
+              navigation: const MzTableNavigation.cells(),
+              editing: MzTableEditing(
+                onEdit: (event) {
+                  if (event is MzCellEditStart) {
+                    truncController.draft.text?.text = '';
+                  }
+                },
+              ),
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  width: const MzColumnWidth.fixed(120),
+                  text: (i) => 'a$i',
+                  editor: _textEditor,
+                ),
+              ],
+            ),
+          );
+          await tester.tapAt(cellCenterOf(tester, 0, 'a'));
+          await tester.pump();
+          tester
+              .state<MzTableKeysState>(find.byType(MzTableKeys))
+              .updateEditingValue(
+                const TextEditingValue(
+                  text: 'ni',
+                  selection: TextSelection.collapsed(offset: 2),
+                  composing: TextRange(start: 0, end: 2),
+                ),
+              );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(truncController.draft.text?.text, isEmpty);
+          expect(truncController.draft.text?.value.composing, TextRange.empty);
         },
       );
 
@@ -1394,4 +1684,71 @@ void main() {
       expect(controller.cursor.value?.active ?? false, isFalse);
     });
   });
+}
+
+class _StaleComposingTextController extends TextEditingController {
+  TextRange? forcedComposing;
+
+  @override
+  TextEditingValue get value {
+    final base = super.value;
+    final forced = forcedComposing;
+    if (forced == null) return base;
+    return TextEditingValue(
+      text: base.text,
+      selection: base.selection,
+      composing: forced,
+    );
+  }
+
+  @override
+  set value(TextEditingValue newValue) {
+    forcedComposing = null;
+    super.value = newValue;
+  }
+}
+
+class _StaleComposingDraft extends MzEditDraft {
+  _StaleComposingDraft(this._controller);
+
+  final _StaleComposingTextController _controller;
+
+  @override
+  TextEditingController? get text => super.text != null ? _controller : null;
+
+  @override
+  void begin(
+    MzTableVicinity cell, {
+    Object? value,
+    String? text,
+    String? typed,
+    bool moved = false,
+  }) {
+    super.begin(cell, value: value, text: text, typed: typed, moved: moved);
+    if (text != null) _controller.value = TextEditingValue(text: text);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+}
+
+class _StaleComposingTableController extends MzTableController {
+  _StaleComposingTableController(this._customDraft);
+
+  final MzEditDraft _customDraft;
+
+  @override
+  MzEditDraft get draft => _customDraft;
+
+  @override
+  MzEditDraft? get existingDraft => _customDraft;
+
+  @override
+  void dispose() {
+    _customDraft.dispose();
+    super.dispose();
+  }
 }
