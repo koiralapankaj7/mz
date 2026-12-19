@@ -91,7 +91,7 @@ class MzSliverIndex {
   factory MzSliverIndex.of(MzSliverChildDelegate delegate) {
     final count = delegate.childCount;
     if (delegate.uniformItems) {
-      final extent = delegate.itemExtent ?? double.nan;
+      final extent = _validExtent(0, delegate.itemExtent);
       return (_IndexCompiler(
         count,
       )..place(0, count, MzSliverItemKind.item, extent)).finish();
@@ -675,8 +675,13 @@ class MzSliverIndex {
         }
         // The level of the items of section [s] (the run's outside the
         // run's sections).
-        int levelIn(int s, MzSliverItemKind? read) =>
-            s < 0 ? 0 : (read ?? reader.kindAt(s)).level! + 1;
+        int levelIn(int s, MzSliverItemKind? read) {
+          if (s < 0) return 0;
+          final k = read ?? reader.kindAt(s);
+          assert(k.isHeader, 'itemSectionBuilder gave non-header $s ($k)');
+          return (k.level ?? -1) + 1;
+        }
+
         var level = 0;
         if (heads != null && section != null) {
           // The unread items before each section start are in the section

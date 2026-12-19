@@ -152,9 +152,17 @@ final class MzReorderEngine {
       _draggableBoundsValid = false;
       _notifyHandles();
     }
-    if (session case final s?) {
-      _onConfigUpdatedInDrag(s, old, value);
-    } else {
+    if (session case final s? when old != value) {
+      if (sameData) {
+        _onConfigUpdatedInDrag(s, old, value);
+      } else {
+        if (!_hasPendingConfig) _pendingConfigOld = old;
+        _hasPendingConfig = true;
+        renderer
+          ?..requestLayoutSync()
+          ..markNeedsLayout();
+      }
+    } else if (session == null) {
       displaceAnim?.duration = m.displaceAnimationDuration;
     }
     if (!_disposed &&
@@ -164,6 +172,9 @@ final class MzReorderEngine {
     }
   }
 
+  bool _hasPendingConfig = false;
+  MzReorderConfig? _pendingConfigOld;
+
   void _onConfigUpdatedInDrag(
     MzDragSession s,
     MzReorderConfig? old,
@@ -171,6 +182,7 @@ final class MzReorderEngine {
   ) {
     final displaceChanged =
         old?.motion.displaceDuringDrag != value.motion.displaceDuringDrag;
+    if (value.onDropIntoHover == null) _cancelDropIntoHoverTimer();
     if (old?.canDropTo != value.canDropTo ||
         old?.allowDropInto != value.allowDropInto ||
         old?.rangeOf != value.rangeOf) {
@@ -178,16 +190,14 @@ final class MzReorderEngine {
       _forgetAnswers();
       if (_intoIndex != null &&
           (!value.allowDropInto || !_acceptsDropInto(s, _intoIndex!))) {
-        _setDropInto(null);
-      } else if (value.onDropIntoHover == null) {
-        _cancelDropIntoHoverTimer();
+        _setDropInto(null, notify: false);
       }
       if (!identical(session, s)) return;
       if (_insertIndex case final cur? when !s.staysAt(cur)) {
         final t = cur > s.index ? cur - 1 : cur;
         if ((!withinRange(s.range, t) || !_acceptsGap(s, cur)) &&
             identical(session, s)) {
-          _commitInsertIndex(s, s.index);
+          _commitInsertIndex(s, s.index, notify: false);
         }
       }
       if (!identical(session, s)) return;
@@ -480,8 +490,11 @@ final class MzReorderEngine {
     for (final MapEntry(:key, :value) in _items.entries) {
       if (value.context.findRenderObject() case final RenderBox box
           when box.hasSize) {
-        _cachedNaturalTopLeft[key] =
-            paint?.naturalGlobalTopLeftForItem(key) ?? box.localToGlobal(.zero);
+        final nat = paint != null
+            ? paint!.naturalGlobalTopLeftForItem(key)
+            : box.localToGlobal(.zero);
+        if (nat == null) continue;
+        _cachedNaturalTopLeft[key] = nat;
         _cachedItemSize[key] = box.size;
       }
     }
@@ -1046,13 +1059,26 @@ final class MzReorderEngine {
         !canPickUp(config, item.index, kind: item.widget.kind)) {
       return null;
     }
-    final session = _startSession(config, item, position);
-    _takeDragSet(config, session, item);
-    _showDrag(config, session, item);
     _startingDrag = true;
     _disposeRecognizerDeferred = false;
     try {
+      final session = _startSession(config, item, position);
+      _takeDragSet(config, session, item);
+      _showDrag(config, session, item);
       config.onReorderStart?.call(item.index);
+      if (!identical(this.session, session) || _disposed) return null;
+      _announcer.pickedUp(item.index);
+      return session;
+    } catch (_) {
+      if (session != null) {
+        _cleanupDrag();
+      } else {
+        _stopAutoScroll();
+        _autoScroller = _scrollable = renderer = dragBoundary = overlayBox =
+            null;
+        _dropPickup();
+      }
+      rethrow;
     } finally {
       _startingDrag = false;
       if (_disposeRecognizerDeferred) {
@@ -1061,9 +1087,6 @@ final class MzReorderEngine {
         _recognizer = null;
       }
     }
-    if (!identical(this.session, session) || _disposed) return null;
-    _announcer.pickedUp(item.index);
-    return session;
   }
 
   // The pending pickup's item, when it is still the pressed row and lies
@@ -1118,6 +1141,9 @@ final class MzReorderEngine {
       vsync: host,
     );
     _sessionLayout = r?.sliverLayout;
+    _sessionCrossExtent = r?.constraints.crossAxisExtent;
+    _sessionCrossDirection = r?.constraints.crossAxisDirection;
+    _sessionPaintAxis = r?.paintAxisDirection;
     HardwareKeyboard.instance.addHandler(_onKeyDuringDrag);
     _insertIndex = item.index;
     r
@@ -1326,6 +1352,7 @@ final class MzReorderEngine {
 
   /// [session] moved with the pointer.
   void onSessionUpdate(MzDragSession session) {
+    if (!identical(this.session, session) || session.returning) return;
     // B1: rows changed at the same count (didUpdateWidget's check does not
     // see them) and the drag's rows could not be followed into the new
     // index ([_onIndexReplaced]): committing the drag against stale
@@ -1361,8 +1388,16 @@ final class MzReorderEngine {
   void _onLayoutChanged() {
     final s = session;
     if (s == null) {
-      _needsReflowResync = false;
+      _needsReflowResync = _hasPendingConfig = false;
+      _pendingConfigOld = null;
       return;
+    }
+    if (_hasPendingConfig) {
+      final old = _pendingConfigOld;
+      _hasPendingConfig = false;
+      _pendingConfigOld = null;
+      if (_config case final cfg?) _onConfigUpdatedInDrag(s, old, cfg);
+      if (!identical(session, s)) return;
     }
     final synced = _syncSessionLayout(s, fromBuild: true);
     final resync = _needsReflowResync;
@@ -1372,15 +1407,17 @@ final class MzReorderEngine {
 
   double? _sessionCrossExtent;
   AxisDirection? _sessionCrossDirection;
+  AxisDirection? _sessionPaintAxis;
 
   bool _syncSessionLayout(MzDragSession s, {bool fromBuild = false}) {
     final r = renderer;
     final layout = r?.sliverLayout;
     final prev = _sessionLayout;
     if (r == null || layout == null) return false;
-    final (ce, cd) = (
+    final (ce, cd, pa) = (
       r.constraints.crossAxisExtent,
       r.constraints.crossAxisDirection,
+      r.paintAxisDirection,
     );
     final changed =
         prev == null ||
@@ -1388,10 +1425,13 @@ final class MzReorderEngine {
             (layout.runtimeType != prev.runtimeType ||
                 layout.shouldRelayout(prev))) ||
         (_sessionCrossExtent != null &&
-            (_sessionCrossExtent != ce || _sessionCrossDirection != cd));
+            (_sessionCrossExtent != ce ||
+                _sessionCrossDirection != cd ||
+                _sessionPaintAxis != pa));
     _sessionLayout = layout;
     _sessionCrossExtent = ce;
     _sessionCrossDirection = cd;
+    _sessionPaintAxis = pa;
     if (!changed) return false;
     _invalidateGeometryCache();
     reflowShifts = null;
@@ -1400,15 +1440,17 @@ final class MzReorderEngine {
     if (s.twoAxis != nextTwoAxis) {
       s.twoAxis = nextTwoAxis;
       if (nextTwoAxis && _intoIndex != null) {
-        _setDropInto(null);
+        _setDropInto(null, notify: !fromBuild);
         if (!identical(session, s)) return true;
       }
       if (_config case final c?) {
         paint?.setDropIndicator(_resolveDropIndicator(c, nextTwoAxis));
       }
     }
-    if (_items[s.index]?.context.findRenderObject() case final RenderBox b
-        when b.hasSize) {
+    final targetBox = fromBuild
+        ? r.itemChildren[s.index]
+        : _items[s.index]?.context.findRenderObject();
+    if (targetBox case final RenderBox b when b.hasSize) {
       s
         ..syncVisuals(r, b)
         ..dragOffset = Offset(
@@ -1446,6 +1488,10 @@ final class MzReorderEngine {
   void _onAutoScrolled() {
     final session = this.session;
     if (session == null || session.returning) return;
+    if (_itemsChangedSince(session)) {
+      cancelReorder();
+      return;
+    }
     if (session.proxyDirty) {
       session.proxyDirty = false;
       _rebuildProxyOverlay();
@@ -1637,10 +1683,12 @@ final class MzReorderEngine {
     }
     _dropIntoHoverTimer = Timer(_config!.motion.dropIntoHoverDuration, () {
       _dropIntoHoverTimer = null;
-      if (_disposed ||
-          session == null ||
-          session!.returning ||
-          _intoIndex != targetIndex) {
+      final s = session;
+      if (_disposed || s == null || s.returning || _intoIndex != targetIndex) {
+        return;
+      }
+      if (_itemsChangedSince(s)) {
+        cancelReorder();
         return;
       }
       _dropIntoHoverFiredFor = targetIndex;
@@ -1648,7 +1696,7 @@ final class MzReorderEngine {
     });
   }
 
-  void _setDropInto(int? index) {
+  void _setDropInto(int? index, {bool notify = true}) {
     if (index == _intoIndex) return;
     _intoIndex = index;
     if (index == null) {
@@ -1658,7 +1706,9 @@ final class MzReorderEngine {
       _scheduleDropIntoHoverTimer(index);
     }
     _refreshIndicatorTarget();
-    if (session case final s? when !s.returning) _targetChanged(s);
+    if (notify && session != null && !session!.returning) {
+      _targetChanged(session!);
+    }
   }
 
   // Where the dragged item previews for each gap tried so far, relative
@@ -1753,7 +1803,11 @@ final class MzReorderEngine {
   // returns when target is unchanged. In grid mode most displaced cells
   // keep the same target across consecutive shifts — without the snapshot
   // they'd snap back to zero on every restart.
-  void _commitInsertIndex(MzDragSession session, int candidate) {
+  void _commitInsertIndex(
+    MzDragSession session,
+    int candidate, {
+    bool notify = true,
+  }) {
     final newInsertIndex = _sectionBoundaryGap(session, candidate);
     if (newInsertIndex == null || newInsertIndex == _insertIndex) return;
     // A rejected landing place keeps the last accepted one.
@@ -1763,7 +1817,7 @@ final class MzReorderEngine {
     if (session.twoAxis) _updateReflowShifts(session, newInsertIndex);
     _shiftForGap(session, newInsertIndex);
     _refreshIndicatorTarget();
-    if (!session.returning && identical(this.session, session)) {
+    if (notify && !session.returning && identical(this.session, session)) {
       _targetChanged(session);
     }
   }
@@ -1903,7 +1957,7 @@ final class MzReorderEngine {
     if (reflowShifts?[from] case final shift?) {
       if (unpinned(from) case final nat?) return nat + shift;
     }
-    if (insert == null || insert == from) {
+    if (insert == null || s.staysAt(insert)) {
       return _landingOf(from) ?? s.proxyOrigin;
     }
     final dropAt = insert > from ? insert - 1 : insert;
@@ -2009,17 +2063,36 @@ final class MzReorderEngine {
       }
     }
     final (:set, :sectionEnd, :keys) = moved;
+    _ensureRead(r, from);
+    final newKind = r.kindOf(from);
     s
       ..index = from
-      ..sourceKind = r.kindOf(from)
+      ..sourceKind = newKind
+      ..sourcePinned = newKind.pinned
       ..range = _config?.rangeOf?.call(from)
       ..shownIndex = cur
       ..sectionEnd = sectionEnd
       ..dragSet = set
       ..proxyDirty = true;
     if (keys != null) s.dragSetKeys = keys;
-    if (_insertIndex case final ins?) _insertIndex = gapOf(ins) ?? from;
+    if (_intoIndex case final into?
+        when MzDropGeometry.sortedContains(set, into) ||
+            !withinRange(s.range, into)) {
+      _cancelDropIntoHoverTimer();
+      _intoIndex = null;
+    }
+    if (_insertIndex case final ins?) {
+      final mapped = gapOf(ins) ?? from;
+      final t = mapped > from ? mapped - 1 : mapped;
+      _insertIndex = s.staysAt(mapped) || withinRange(s.range, t)
+          ? mapped
+          : from;
+    }
     if (pendingGap != null) {
+      if (pendingInto != null &&
+          MzDropGeometry.sortedContains(set, pendingInto)) {
+        return false;
+      }
       s.pendingDrop = _buildDrop(r, from, set, pendingGap, into: pendingInto);
     }
     paint
@@ -2045,6 +2118,8 @@ final class MzReorderEngine {
   ) {
     final oldSet = s.dragSet;
     if (s.sectionEnd != null) {
+      _ensureRead(r, from);
+      if (!r.kindOf(from).isHeader) return null;
       final end = sectionEndOf(r, from);
       return (set: MzIndexRange(from, end - from), sectionEnd: end, keys: null);
     }
@@ -2057,12 +2132,20 @@ final class MzReorderEngine {
       );
     }
     if (keys case [final a, final b] when oldSet is MzIndexRange) {
-      final (first, last) = (row(oldSet.first, a), row(oldSet.last, b));
-      if (first == null || last != first + oldSet.length - 1) return null;
+      final ka = a ?? previousKeyAt(oldSet.first);
+      final kb = b ?? previousKeyAt(oldSet.last);
+      final (first, last) = (row(oldSet.first, ka), row(oldSet.last, kb));
+      if (first == null ||
+          last == null ||
+          last != first + oldSet.length - 1 ||
+          from < first ||
+          from > last) {
+        return null;
+      }
       return (
         set: MzIndexRange(first, oldSet.length),
         sectionEnd: null,
-        keys: null,
+        keys: [ka, kb],
       );
     }
     final found = <(int, Key?)>[];
@@ -2215,7 +2298,8 @@ final class MzReorderEngine {
     _dropPickup();
     s.dispose();
     session = _sessionLayout = _sessionCrossExtent = _sessionCrossDirection =
-        null;
+        _sessionPaintAxis = _pendingConfigOld = null;
+    _hasPendingConfig = false;
     _insertIndex = _intoIndex = _dropIntoHoverFiredFor = null;
     _proxyGeneration++;
     if (!configured) {
@@ -2282,10 +2366,13 @@ void reportReorderEnd(
   MzReorderDrop? drop, {
   required bool cancelled,
 }) {
-  if (drop != null) config?.onReorder?.call(drop);
-  config?.onReorderEnd?.call(
-    MzReorderEnd(fromIndex: from, drop: drop, cancelled: cancelled),
-  );
+  try {
+    if (drop != null) config?.onReorder?.call(drop);
+  } finally {
+    config?.onReorderEnd?.call(
+      MzReorderEnd(fromIndex: from, drop: drop, cancelled: cancelled),
+    );
+  }
 }
 
 // Announces reorder pickup, debounced move targets, drops and cancels via

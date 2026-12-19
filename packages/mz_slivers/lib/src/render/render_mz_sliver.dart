@@ -501,6 +501,21 @@ abstract class RenderMzSliverBase extends RenderSliver
   int lastItemIntersecting(double target) =>
       items.lastIntersecting(target, itemCount);
 
+  /// Caps [last] after at most [_kMaxZeroExtentItems] consecutive zero-extent
+  /// items from [first].
+  int capZeroExtentEnd(int first, int last) {
+    if (last - first < _kMaxZeroExtentItems) return last;
+    var zeros = 0;
+    for (var i = first; i <= last; i++) {
+      if (items.extentAt(i) > 0) {
+        zeros = 0;
+      } else if (++zeros > _kMaxZeroExtentItems) {
+        return i - 1;
+      }
+    }
+    return last;
+  }
+
   /// First position in [sorted] (items in ascending bottom order) whose bottom
   /// (`offset + extent`) is past [line] (`>= line` when [strict], else
   /// `> line`).
@@ -1249,7 +1264,14 @@ class RenderMzSliver extends RenderMzSliverBase
     final end = _visibleEnd - activeTrailingExtent;
     if (start >= end - kEps) return null;
     var first = firstItemIntersecting(start);
-    final last = math.max(first, lastItemIntersecting(end));
+    final last = lastItemIntersecting(end);
+    if (last < first ||
+        items.offsetAt(first) >= end - kEps ||
+        (last == first &&
+            items.offsetAt(first) < start - kEps &&
+            items.offsetAt(first) + items.extentAt(first) <= start + kEps)) {
+      return null;
+    }
     if (whole) {
       var at = first;
       while (at <= last && items.offsetAt(at) < start - kEps) {
@@ -1800,9 +1822,13 @@ class RenderMzSliver extends RenderMzSliverBase
     var read = false;
     for (;;) {
       final start = scrollOffset + constraints.cacheOrigin;
+      final readFirst = firstItemIntersecting(start);
       var changed = readItems(
-        firstItemIntersecting(start),
-        lastItemIntersecting(start + constraints.remainingCacheExtent),
+        readFirst,
+        capZeroExtentEnd(
+          readFirst,
+          lastItemIntersecting(start + constraints.remainingCacheExtent),
+        ),
       );
       if (pendingRevealItem case final item? when item < itemCount) {
         changed = readItems(item, item) || changed;
@@ -2837,19 +2863,6 @@ class RenderMzSliver extends RenderMzSliverBase
     return jumping;
   }
 
-  int _capZeroExtentEnd(int first, int last) {
-    if (last - first < _kMaxZeroExtentItems) return last;
-    var zeros = 0;
-    for (var i = first; i <= last; i++) {
-      if (items.extentAt(i) > 0) {
-        zeros = 0;
-      } else if (++zeros > _kMaxZeroExtentItems) {
-        return i - 1;
-      }
-    }
-    return last;
-  }
-
   // Phase 1: builds the items of the cache area `[cacheStart, cacheEnd)`
   // and the active pinned items, drops the rest, and mounts the real
   // content of placeholders that should show it now, in one build scope.
@@ -2860,7 +2873,7 @@ class RenderMzSliver extends RenderMzSliverBase
     double viewportExtent,
   ) {
     final firstCacheIdx = firstItemIntersecting(cacheStart);
-    final lastCacheIdx = _capZeroExtentEnd(
+    final lastCacheIdx = capZeroExtentEnd(
       firstCacheIdx,
       lastItemIntersecting(cacheEnd),
     );
@@ -3042,7 +3055,7 @@ class RenderMzSliver extends RenderMzSliverBase
       final endShift =
           endCorrection?.call() ?? (keepFilling ? revealRangeShift() : 0.0);
       final first = firstItemIntersecting(cacheStart + endShift);
-      final last = _capZeroExtentEnd(
+      final last = capZeroExtentEnd(
         first,
         lastItemIntersecting(cacheEnd + endShift),
       );

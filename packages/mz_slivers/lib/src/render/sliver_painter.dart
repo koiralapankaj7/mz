@@ -332,7 +332,10 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     if (skeleton.color.a == 0) return;
     final scroll = constraints.scrollOffset;
     final first = firstItemIntersecting(scroll);
-    final last = lastItemIntersecting(scroll + _extent);
+    final last = capZeroExtentEnd(
+      first,
+      lastItemIntersecting(scroll + _extent),
+    );
     if (first < 0) return;
     final padding = skeleton.padding.resolve(textDirection);
     final rtl = textDirection == .rtl;

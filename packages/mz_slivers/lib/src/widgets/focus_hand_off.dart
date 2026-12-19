@@ -102,7 +102,10 @@ final class MzFocusHandOff {
     for (var i = left - 1; i >= 0 && target == null; i--) {
       target = byItem[entries[i].value];
     }
-    if (target == null) return;
+    if (target == null) {
+      release();
+      return;
+    }
     final from = FocusManager.instance.primaryFocus;
     target.requestFocus();
     if (itemOf(target.context) case final item?) {
@@ -150,7 +153,7 @@ final class MzFocusHandOff {
     final cacheStart = constraints.scrollOffset + constraints.cacheOrigin;
     final cacheEnd = cacheStart + constraints.remainingCacheExtent;
     var mounts = math.max(
-      0,
+      math.min(count, 16),
       render.lastItemIntersecting(cacheEnd) -
           render.firstItemIntersecting(cacheStart) +
           1,
@@ -272,7 +275,10 @@ final class MzFocusHandOff {
     }
     _handed = null;
     final target = handed.target;
-    if (target == null) return;
+    if (target == null) {
+      release();
+      return;
+    }
     if (!_stillHanded(handed)) {
       release();
       return;
@@ -303,6 +309,7 @@ final class MzFocusHandOff {
   // leaves the row, or goes on to a row in view. A list without
   // [MzSliver.addAutomaticKeepAlives] has no one to ask.
   void _keepAliveWhileFocused(FocusNode node) {
+    if (!host.widget.list.addAutomaticKeepAlives) return;
     final context = node.context;
     if (context == null) return;
     release();
@@ -364,6 +371,7 @@ final class MzFocusHandOff {
       release();
       target.requestFocus();
     } else if (letGo) {
+      release();
       FocusManager.instance.primaryFocus?.unfocus();
     }
   }

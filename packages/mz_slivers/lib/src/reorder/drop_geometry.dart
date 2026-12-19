@@ -143,15 +143,21 @@ abstract final class MzDropGeometry {
   }) {
     final count = items.length;
     if (probe.twoAxis) {
+      var hit = -1;
       for (var i = 0; i < count; i++) {
         if (!items.containsAt(i, probe.pointer)) continue;
-        final index = items.indexAt(i);
-        if (index == probe.source) return reflows ? null : probe.source;
-        if (!items.acceptsAt(i)) return null;
-        final gap = index > probe.source ? index + 1 : index;
-        return refine?.call(gap) ?? gap;
+        if (items.pinnedAt(i)) {
+          hit = i;
+          break;
+        }
+        if (hit < 0) hit = i;
       }
-      return null;
+      if (hit < 0) return null;
+      final index = items.indexAt(hit);
+      if (index == probe.source) return reflows ? null : probe.source;
+      if (!items.acceptsAt(hit)) return null;
+      final gap = index > probe.source ? index + 1 : index;
+      return refine?.call(gap) ?? gap;
     }
     final vertical = probe.axis == .vertical;
     final p0 = vertical ? probe.proxy.top : probe.proxy.left;

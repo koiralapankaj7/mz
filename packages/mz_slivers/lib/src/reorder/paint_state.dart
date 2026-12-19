@@ -105,7 +105,10 @@ final class MzSliverReorderPaint {
     if (pd.displaceLayerOrNull?.layer case final layer?
         when (oldDx != 0.0 || oldDy != 0.0) && !newZero) {
       layer.offset = Offset(dx, dy);
-      if (decorationsFollowDrag) sliver.markNeedsPaint();
+      if (decorationsFollowDrag ||
+          (dropIndicator != null && index == dropTargetItem)) {
+        sliver.markNeedsPaint();
+      }
       return;
     }
     sliver.markNeedsPaint();
@@ -312,6 +315,12 @@ final class MzSliverReorderPaint {
         ? k + 1
         : k;
 
+    bool live(int k) {
+      if (k < 0 || k >= n) return false;
+      final pd = sliver.itemChildren[k]?.parentData;
+      return pd is! MzSliverParentData || (!pd.keptAlive && !pd.layoutDeferred);
+    }
+
     // Where each new position is: this list's own places when items shift
     // into each other's cells (grids) and no full-width item lies between
     // the two ends of the move, so every run keeps its items; otherwise a
@@ -321,7 +330,7 @@ final class MzSliverReorderPaint {
         _spansWithin(lo, math.max(from, dropAt))) {
       var last = dropAt;
       for (final k in indices) {
-        if (k < n && newAt(k) > last) last = newAt(k);
+        if (live(k) && newAt(k) > last) last = newAt(k);
       }
       // A layout of its own, over the last preview's storage.
       preview = (_preview ??= MzItemExtents())
@@ -356,7 +365,7 @@ final class MzSliverReorderPaint {
 
     return {
       for (final k in indices)
-        if (k < n) k: shiftOf(k),
+        if (live(k)) k: shiftOf(k),
       from: shiftOf(from),
     };
   }
@@ -447,11 +456,10 @@ final class MzSliverReorderPaint {
   Offset? naturalGlobalTopLeftForItem(int index) {
     final child = sliver.itemChildren[index];
     if (child == null || child.parentData is! MzSliverParentData) return null;
+    final pd = child.parentData! as MzSliverParentData;
+    if (pd.keptAlive || pd.layoutDeferred) return null;
     final painted = child.localToGlobal(.zero);
-    final delta = sliver.paintedDelta(
-      child,
-      child.parentData! as MzSliverParentData,
-    );
+    final delta = sliver.paintedDelta(child, pd);
     return delta == .zero ? painted : painted - delta;
   }
 

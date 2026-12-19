@@ -545,6 +545,7 @@ final class MzSliverTreeGuidesController {
 
   void _onHover(int index, int? level) {
     _pendingHoverExit = null;
+    if (index < 0 || index >= _sliver.itemCount) return;
     if (_hoveredIndex == index && _hoveredLevel == level) return;
     _hoveredIndex = index;
     _hoveredLevel = level;
@@ -595,7 +596,7 @@ final class MzSliverTreeGuidesController {
     final lvl = _tapCandidateLevel;
     _clearTapCandidate();
     if (!_attached) return;
-    if (idx != null && lvl != null) {
+    if (idx != null && lvl != null && idx >= 0 && idx < _sliver.itemCount) {
       _guides.onGuideTap?.call(idx, lvl);
     }
   }
@@ -839,9 +840,9 @@ final class MzSliverTreeGuidesController {
       0,
       _sliver.firstItemIntersecting(scroll + clipStart) - 1,
     );
-    final last = math.min(
-      itemCount - 1,
-      _sliver.lastItemIntersecting(scroll + clipEnd),
+    final last = _sliver.capZeroExtentEnd(
+      first,
+      math.min(itemCount - 1, _sliver.lastItemIntersecting(scroll + clipEnd)),
     );
     if (last < first) {
       if (_sliver.pinnedCount == 0) pauseForOffscreen();
@@ -905,30 +906,25 @@ final class MzSliverTreeGuidesController {
       if (span == null) return null;
       final (s, e) = span;
       final topMain = _sliver.items.offsetAt(s) - scroll;
-      final bottomMain =
-          _sliver.items.offsetAt(e) + _sliver.items.extentAt(e) - scroll;
+      final spanMain = math.max<double>(
+        0,
+        _sliver.items.offsetAt(e) +
+            _sliver.items.extentAt(e) -
+            scroll -
+            topMain,
+      );
       final originStart = paintOrigin(
         axis,
         ext,
         topMain,
-        bottomMain - topMain,
+        spanMain,
         _sliver.items.crossOffsetOf(s),
         offset,
       );
       final cross = _sliver.constraints.crossAxisExtent;
       return isVertical
-          ? Rect.fromLTWH(
-              originStart.dx,
-              originStart.dy,
-              cross,
-              bottomMain - topMain,
-            )
-          : Rect.fromLTWH(
-              originStart.dx,
-              originStart.dy,
-              bottomMain - topMain,
-              cross,
-            );
+          ? Rect.fromLTWH(originStart.dx, originStart.dy, cross, spanMain)
+          : Rect.fromLTWH(originStart.dx, originStart.dy, spanMain, cross);
     }
 
     final hoverBounds = branchBoundsForSpan(hoverSpan);

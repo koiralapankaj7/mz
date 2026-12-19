@@ -620,14 +620,31 @@ class MzRowKeeper {
     final free = pool.free;
     if (free.isEmpty) return;
     var room = pool.limit - pool.pooled.length;
+    var evictLeft = pool.limit > 0
+        ? (pool.pooled.length < pool.limit ? pool.pooled.length : pool.limit)
+        : 0;
     final parks = pacer?.parksDrops ?? false;
     for (final child in free) {
+      final key = _list.rows[child]!.inputs!.reuseKey!;
+      if (room <= 0 &&
+          evictLeft > 0 &&
+          pool.pooled.isNotEmpty &&
+          _list.rows[pool.pooled.first]?.inputs?.reuseKey != key) {
+        final oldest = pool.pooled.first;
+        pool.claim(oldest);
+        if (!parks) {
+          _removeParked(oldest);
+          _list.unmountChild(oldest, oldest.slot);
+        }
+        room++;
+        evictLeft--;
+      }
       if (room > 0 || parks) {
         _wrapParked(child, _list.rows[child]!.inputs!, child.slot! as int);
         if (mzSliverCounters case final counters?) counters.rowsParked++;
         if (room > 0) {
           room--;
-          pool.add(child, _list.rows[child]!.inputs!.reuseKey!);
+          pool.add(child, key);
         }
       } else {
         _removeParked(child);

@@ -357,7 +357,12 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
     }
     return itemExtent != oldDelegate.itemExtent ||
         (itemKindBuilder == null) != (oldDelegate.itemKindBuilder == null) ||
-        (itemExtentBuilder == null) != (oldDelegate.itemExtentBuilder == null);
+        (itemExtentBuilder == null) !=
+            (oldDelegate.itemExtentBuilder == null) ||
+        (itemSectionBuilder == null) !=
+            (oldDelegate.itemSectionBuilder == null) ||
+        (itemSectionEndBuilder == null) !=
+            (oldDelegate.itemSectionEndBuilder == null);
   }
 }
 
@@ -451,7 +456,8 @@ class MzSliverChildListDelegate extends MzSliverChildDelegate {
   int sectionOf(int index) => _sections.sectionParentAt(index);
 
   @override
-  int sectionEndOf(int index) => _footerOf[sectionOf(index)] ?? -1;
+  int sectionEndOf(int index) =>
+      _kinds[index].isFooter ? index : (_footerOf[sectionOf(index)] ?? -1);
 
   @override
   ChildIndexGetter get findChildIndexCallback => _indexOfKey;

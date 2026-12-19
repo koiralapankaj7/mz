@@ -22,7 +22,10 @@ const _gates = <String, int>{
   // 2026-12-03 Bucket A polish: @internal pin-flag helpers on MzSliverIndex
   // (+28).
   // 2026-12-06 treeInfoOf / treeInfoBuilder (+5).
-  'data': 1130,
+  // 2026-12-19 QA hardening: structureChanged section builders, top-level
+  // footer sectionEndOf, uniformItems extent validation, non-header
+  // sectionOf assert (+7).
+  'data': 1137,
   // owner-approved 2026-11-27: 1M-row group expand flat (H9-7).
   // 2026-11-28 re-architecture: each folder lowered to its size after the
   // code moved by subject (item store and its interface to layout/, the
@@ -73,7 +76,11 @@ const _gates = <String, int>{
   // (avoid setState-during-build), activeIndex/conditional glow bounds &
   // empty-list ticker stop, data-before-treeGuides ordering (+27).
   // 2026-12-10 maxAnimatedViewports viewport teleport-then-animate (+7).
-  'render': 6534,
+  // 2026-12-19 QA hardening: visibleRange empty-band check, zero-extent paint
+  // & read caps, revealItem release guards & animation safety (including
+  // !hasPixels completion), layoutTransition pre-start cancel, treeGuides OOB
+  // tap/hover guard (+29).
+  'render': 6563,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -84,7 +91,13 @@ const _gates = <String, int>{
   // cursor UX (+163).
   // 2026-12-04 widgets-only refactor: PhysicalModel/PhysicalShape proxy,
   // ancestor surface resolution, OverlayPortal drag proxy (+106).
-  'reorder': 4595,
+  // 2026-12-19 QA hardening: mid-drag config/data/layout-swap crash fixes,
+  // _onDragStart exception cleanup (including null session), GlobalKey
+  // reparent safety, onReorderEnd finally, semanticIndex order,
+  // keptAlive/layoutDeferred filtering, drop-indicator repaint, followDragSet
+  // & pinned z-order, MzReorderConfig ==/hashCode, indicator/drop guards
+  // (+169).
+  'reorder': 4764,
   // Fix wave 2: MzSliver.visibleFirst and its next-frame fill deleted (20).
   // 2026-12-02: MzSliverPinning.clipRows defaults to true (+7) +
   // MzSectionDecoration.followsPin (+10) + clipBehavior (+10).
@@ -101,7 +114,12 @@ const _gates = <String, int>{
   // 2026-12-07 0.2.1 audit fixes: MzTreeGuideRowInput/MzMutableTreeGuideInput,
   // reversed axes & horizontal elbow, clamped lerp, named asserts (+442).
   // 2026-12-10 maxAnimatedViewports on revealIndex & ensureVisible (+11).
-  'widgets': 7295,
+  // 2026-12-19 QA hardening: _focusInLayout loop cap, inactive context/rect
+  // guards, boundary arrow propagation, focusedLeaf/KeepAlive/handOff fixes,
+  // masonry/in-item focus fixes, _ItemPool stale-key eviction, TickerMode
+  // mid-drag cancel, treeGuides overshooting curve/shader leak/dash/NaN/
+  // reversed-glow/traceOnHover/computeBranchBits fixes (+207).
+  'widgets': 7502,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -126,7 +144,9 @@ const _gates = <String, int>{
 // 2026-12-07 0.2.1 audit fixes across render/ and widgets/ (+813).
 // 2026-12-07 real-world scenario P1 fixes in render/ (+27).
 // 2026-12-10 maxAnimatedViewports on revealIndex & ensureVisible (+3).
-const _libCap = 21699;
+// 2026-12-19 enterprise QA hardening pass across data/render/reorder/widgets
+// (+422).
+const _libCap = 22121;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.
