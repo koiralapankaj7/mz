@@ -77,9 +77,10 @@ const _gates = <String, int>{
   // empty-list ticker stop, data-before-treeGuides ordering (+27).
   // 2026-12-10 maxAnimatedViewports viewport teleport-then-animate (+7).
   // 2026-12-19 QA hardening: visibleRange empty-band check, zero-extent paint
-  // & read caps, revealItem release guards & animation safety, layoutTransition
-  // pre-start cancel, treeGuides OOB tap/hover guard (+21).
-  'render': 6555,
+  // & read caps, revealItem release guards & animation safety (including
+  // !hasPixels completion), layoutTransition pre-start cancel, treeGuides OOB
+  // tap/hover guard (+29).
+  'render': 6563,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -91,11 +92,12 @@ const _gates = <String, int>{
   // 2026-12-04 widgets-only refactor: PhysicalModel/PhysicalShape proxy,
   // ancestor surface resolution, OverlayPortal drag proxy (+106).
   // 2026-12-19 QA hardening: mid-drag config/data/layout-swap crash fixes,
-  // _onDragStart exception cleanup, GlobalKey reparent safety, onReorderEnd
-  // finally, semanticIndex order, keptAlive/layoutDeferred filtering,
-  // drop-indicator repaint, followDragSet & pinned z-order, MzReorderConfig
-  // ==/hashCode, indicator/drop guards (+162).
-  'reorder': 4757,
+  // _onDragStart exception cleanup (including null session), GlobalKey
+  // reparent safety, onReorderEnd finally, semanticIndex order,
+  // keptAlive/layoutDeferred filtering, drop-indicator repaint, followDragSet
+  // & pinned z-order, MzReorderConfig ==/hashCode, indicator/drop guards
+  // (+169).
+  'reorder': 4764,
   // Fix wave 2: MzSliver.visibleFirst and its next-frame fill deleted (20).
   // 2026-12-02: MzSliverPinning.clipRows defaults to true (+7) +
   // MzSectionDecoration.followsPin (+10) + clipBehavior (+10).
@@ -143,8 +145,8 @@ const _gates = <String, int>{
 // 2026-12-07 real-world scenario P1 fixes in render/ (+27).
 // 2026-12-10 maxAnimatedViewports on revealIndex & ensureVisible (+3).
 // 2026-12-19 enterprise QA hardening pass across data/render/reorder/widgets
-// (+407).
-const _libCap = 22106;
+// (+422).
+const _libCap = 22121;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

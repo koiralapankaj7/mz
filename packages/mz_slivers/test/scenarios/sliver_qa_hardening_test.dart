@@ -35,6 +35,45 @@ final class _BadUniformDelegate extends MzSliverChildDelegate {
   Widget build(BuildContext context, int index) => const SizedBox.shrink();
 }
 
+final class _LosingPixelsOffset extends ViewportOffset {
+  bool _hasPixels = true;
+  double _pixels = 0;
+
+  @override
+  bool get hasPixels => _hasPixels;
+
+  @override
+  double get pixels => _pixels;
+
+  @override
+  bool applyViewportDimension(double viewportDimension) => true;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) =>
+      true;
+
+  @override
+  void correctBy(double correction) => _pixels += correction;
+
+  @override
+  Future<void> animateTo(
+    double to, {
+    required Duration duration,
+    required Curve curve,
+  }) async {
+    _hasPixels = false;
+  }
+
+  @override
+  void jumpTo(double pixels) => _pixels = pixels;
+
+  @override
+  ScrollDirection get userScrollDirection => ScrollDirection.idle;
+
+  @override
+  bool get allowImplicitScrolling => false;
+}
+
 void main() {
   group('Data layer hardening', () {
     test(
@@ -401,6 +440,46 @@ void main() {
         await tester.pumpAndSettle();
         await future;
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'animated reveal completes cleanly if ViewportOffset loses hasPixels '
+      'before animation finishes',
+      (tester) async {
+        final offset = _LosingPixelsOffset();
+        addTearDown(offset.dispose);
+        final key = GlobalKey<MzSliverState>();
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SizedBox(
+              width: 300,
+              height: 200,
+              child: Viewport(
+                offset: offset,
+                slivers: [
+                  MzSliver.builder(
+                    key: key,
+                    itemCount: 100,
+                    itemExtent: 40,
+                    itemBuilder: (_, i) => Text('lp$i'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        var completed = false;
+        unawaited(
+          key.currentState!
+              .revealIndex(50, duration: const Duration(milliseconds: 100))
+              .then((_) => completed = true),
+        );
+        await tester.pumpAndSettle();
+        expect(completed, isTrue);
       },
     );
   });
@@ -1247,6 +1326,86 @@ void main() {
         await g2.moveBy(const Offset(0, 120));
         await tester.pump();
         expect(key.currentState!.isDragging, isTrue);
+        await g2.up();
+        await tester.pumpAndSettle();
+        expect(reordered, isTrue);
+      },
+    );
+
+    testWidgets(
+      'dragBoundaryProvider throw or cancelReorder+throw in onReorderStart '
+      'preserves original exception and cleans up cleanly',
+      (tester) async {
+        final key = GlobalKey<MzSliverState>();
+        var mode = 0; // 0: boundary throws, 1: cancel+throw, 2: normal
+        var reordered = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 300,
+                height: 400,
+                child: CustomScrollView(
+                  slivers: [
+                    MzSliver.builder(
+                      key: key,
+                      itemCount: 5,
+                      itemExtent: 50,
+                      reorder: MzReorderConfig(
+                        dragBoundaryProvider: (_) {
+                          if (mode == 0) throw StateError('boundary boom');
+                          return null;
+                        },
+                        onReorderStart: (_) {
+                          if (mode == 1) {
+                            key.currentState!.cancelReorder();
+                            throw StateError('cancel then boom');
+                          }
+                        },
+                        onReorder: (_) => reordered = true,
+                      ),
+                      itemBuilder: (_, i) => MzDragHandle(
+                        key: ValueKey('b$i'),
+                        child: Text('b$i'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Repro A: dragBoundaryProvider throws before session is created.
+        final g0 = await tester.startGesture(tester.getCenter(find.text('b0')));
+        await tester.pump();
+        await g0.moveBy(const Offset(0, 40));
+        final err0 = tester.takeException();
+        expect(err0, isA<StateError>());
+        expect('$err0', contains('boundary boom'));
+        await g0.up();
+        await tester.pumpAndSettle();
+        expect(key.currentState!.isDragging, isFalse);
+
+        // Repro B: onReorderStart calls cancelReorder() then throws.
+        mode = 1;
+        final g1 = await tester.startGesture(tester.getCenter(find.text('b0')));
+        await tester.pump();
+        await g1.moveBy(const Offset(0, 40));
+        final err1 = tester.takeException();
+        expect(err1, isA<StateError>());
+        expect('$err1', contains('cancel then boom'));
+        await g1.up();
+        await tester.pumpAndSettle();
+        expect(key.currentState!.isDragging, isFalse);
+
+        // Engine remains healthy for subsequent drag.
+        mode = 2;
+        final g2 = await tester.startGesture(tester.getCenter(find.text('b0')));
+        await tester.pump();
+        await g2.moveBy(const Offset(0, 120));
+        await tester.pump();
         await g2.up();
         await tester.pumpAndSettle();
         expect(reordered, isTrue);

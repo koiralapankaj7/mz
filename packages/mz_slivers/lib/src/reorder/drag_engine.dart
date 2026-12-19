@@ -1070,7 +1070,14 @@ final class MzReorderEngine {
       _announcer.pickedUp(item.index);
       return session;
     } catch (_) {
-      _cleanupDrag();
+      if (session != null) {
+        _cleanupDrag();
+      } else {
+        _stopAutoScroll();
+        _autoScroller = _scrollable = renderer = dragBoundary = overlayBox =
+            null;
+        _dropPickup();
+      }
       rethrow;
     } finally {
       _startingDrag = false;

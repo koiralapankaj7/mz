@@ -147,7 +147,8 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     final offset = viewport.offset;
     final target = offset.pixels + move;
     _afterFrame(pending, () {
-      if (offset is ScrollPosition && offset.isScrollingNotifier.value) {
+      if (!offset.hasPixels ||
+          (offset is ScrollPosition && offset.isScrollingNotifier.value)) {
         _endReveal(pending);
         return;
       }
@@ -229,7 +230,11 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     _Reveal moving,
   ) {
     moved.whenComplete(() {
-      if (!identical(moving, _reveal) || !attached || !offset.hasPixels) return;
+      if (!identical(moving, _reveal)) return;
+      if (!attached || !offset.hasPixels) {
+        _endReveal(moving);
+        return;
+      }
       final p = offset.pixels;
       final clamped =
           offset is ScrollPosition &&
@@ -483,7 +488,10 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     if (!identical(reveal, _reveal)) return;
     final itemIndex = reveal.item;
     final viewport = attached ? enclosingViewport : null;
-    if (viewport == null || itemIndex < 0 || itemIndex >= itemCount) {
+    if (viewport == null ||
+        !viewport.offset.hasPixels ||
+        itemIndex < 0 ||
+        itemIndex >= itemCount) {
       _endReveal(reveal);
       return;
     }
