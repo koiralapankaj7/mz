@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* **Cell editor vertical centering & narrow-cell 2.0x text-scale rendering**:
+  - Editor cells no longer deflate by `cellStyle.padding` in `RenderMzTableRow` before applying `MzCellEditorStyle` (eliminating double/triple padding on plain and outlined editors and aligning active editors with `editableCellStyle` bounds).
+  - Added yielding vertical content padding in `MzCellEditorStyle.box`, `MzCellTextEditor`, and `mzMaterialEditorBox` so tall / CJK / large-scale single-line text stays vertically centered inside compact outlined and Material boxes without colliding with the bottom border.
+  - Added a clipped fallback in `MzRowText` / `MzCachedParagraph.blank` when single-line ellipsizing collapses a narrow cell at high text scales (e.g. `2.0x`) to a zero-width blank line.
+* **Enterprise QA hardening**: hardened interactive tooltip deferred exit & viewport clipping, IME composing replacement bounds, reorder/resize mutual exclusion & mid-drag removal, span/note-marker painting, NaN-safe Material set filters, and overshoot `lerp` clamping.
 * **`MzTableController.isDisposed`** is public.
 * **Accessibility**: with sorting plus column resizing or reordering on, the header cell's sort tap and the column label are now on the same semantics node (`labeledTapTargetGuideline`); the label under the drag and resize semantics is no longer a second node.
 * **Nullable-clearing `copyWith`** across the immutable theme, style and configuration classes (`MzTableThemeData`, `MzTableCellThemeData`, `MzTableHeaderCellThemeData`, `MzTableRowThemeData`, `MzTableBorder`, `MzCellStyle`, `MzRowStyle`, `MzTableScrollbars`, `MzTablePinning` and others): an explicit `null` clears, an omitted argument keeps, a wrong type throws a `TypeError`. `MzTableSemanticsLabels.merge` keeps its fallbacks. `MzColumn.copyWith` is unchanged.

@@ -45,6 +45,17 @@ final class MzCachedParagraph {
   /// ellipsized.
   final bool exceeded;
 
+  /// Whether [paragraph] was ellipsized down to an empty line (zero visible
+  /// glyph width) because the layout width was narrower than the ellipsis.
+  bool get blank => _blank ??= _computeBlank();
+  bool? _blank;
+
+  bool _computeBlank() {
+    if (!exceeded) return false;
+    final lines = paragraph.computeLineMetrics();
+    return lines.isEmpty || lines.every((l) => l.width <= 0);
+  }
+
   /// The distance from the top of the paragraph to its alphabetic baseline.
   double get baseline => _baseline ??= paragraph.alphabeticBaseline;
   double? _baseline;

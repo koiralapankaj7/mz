@@ -625,14 +625,31 @@ Widget mzMaterialEditorBox(
       case _:
     }
   }
+  var decoration = mzMaterialEditorDecoration(
+    context,
+    details.kind,
+    style,
+    error: details.error,
+    builder: builder,
+  );
+  if (decoration.contentPadding != null &&
+      decoration.label == null &&
+      decoration.labelText == null &&
+      decoration.helper == null &&
+      decoration.helperText == null &&
+      decoration.error == null &&
+      decoration.errorText == null) {
+    final p = decoration.contentPadding!.resolve(
+      Directionality.maybeOf(context) ?? TextDirection.ltr,
+    );
+    if (p.vertical > 0) {
+      decoration = decoration.copyWith(
+        contentPadding: EdgeInsets.only(left: p.left, right: p.right),
+      );
+    }
+  }
   return InputDecorator(
-    decoration: mzMaterialEditorDecoration(
-      context,
-      details.kind,
-      style,
-      error: details.error,
-      builder: builder,
-    ),
+    decoration: decoration,
     expands: true,
     textAlignVertical: TextAlignVertical.center,
     isFocused: details.focused,

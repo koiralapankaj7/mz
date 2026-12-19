@@ -4,7 +4,10 @@
 /// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/editing/mz_cell_editors.dart'
     show MzCellEditorKind;
@@ -225,15 +228,17 @@ class MzCellEditorStyle with Diagnosticable {
       }
     }
     final fill = fillColor;
+    final padding = contentPadding ?? const EdgeInsets.symmetric(horizontal: 8);
     return Container(
-      padding: contentPadding ?? const EdgeInsets.symmetric(horizontal: 8),
       decoration: shape == null && fill == null
           ? null
           : ShapeDecoration(
               shape: shape ?? const RoundedRectangleBorder(),
               color: fill,
             ),
-      child: child,
+      child: ClipRect(
+        child: MzEditorContentPadding(padding: padding, child: child),
+      ),
     );
   }
 
@@ -430,5 +435,149 @@ class MzCellEditorThemeData with Diagnosticable {
     ]) {
       properties.add(DiagnosticsProperty(name, style, defaultValue: null));
     }
+  }
+}
+
+/// Applies horizontal [padding] strictly while allowing vertical [padding] to
+/// yield and vertically center [child] when bounded height is tight, so tall
+/// single-line text (e.g. CJK or large text scales) never collides with the
+/// editor border.
+@internal
+class MzEditorContentPadding extends SingleChildRenderObjectWidget {
+  /// Creates an [MzEditorContentPadding] around [child].
+  const MzEditorContentPadding({
+    required this.padding,
+    super.key,
+    this.expand = false,
+    super.child,
+  });
+
+  /// The preferred inner padding around [child].
+  final EdgeInsetsGeometry padding;
+
+  /// Whether to fill available bounded height (used for plain borderless
+  /// editors so taps anywhere in the cell hit the editor).
+  final bool expand;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMzEditorContentPadding(
+        padding: padding,
+        textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+        expand: expand,
+      );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderMzEditorContentPadding)
+      ..padding = padding
+      ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr
+      ..expand = expand;
+  }
+}
+
+class _RenderMzEditorContentPadding extends RenderShiftedBox {
+  _RenderMzEditorContentPadding({
+    required this._padding,
+    required this._textDirection,
+    required this._expand,
+  }) : super(null);
+
+  EdgeInsetsGeometry _padding;
+  EdgeInsets? _resolved;
+  EdgeInsetsGeometry get padding => _padding;
+  set padding(EdgeInsetsGeometry value) {
+    if (_padding == value) return;
+    _padding = value;
+    _resolved = null;
+    markNeedsLayout();
+  }
+
+  TextDirection _textDirection;
+  TextDirection get textDirection => _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    _resolved = null;
+    markNeedsLayout();
+  }
+
+  bool _expand;
+  bool get expand => _expand;
+  set expand(bool value) {
+    if (_expand == value) return;
+    _expand = value;
+    markNeedsLayout();
+  }
+
+  EdgeInsets get _pad => _resolved ??= _padding.resolve(_textDirection);
+
+  BoxConstraints _childConstraints(BoxConstraints c, EdgeInsets pad) {
+    final maxW = math.max<double>(0, c.maxWidth - pad.horizontal);
+    final minW = math.min(
+      maxW,
+      math.max<double>(0, c.minWidth - pad.horizontal),
+    );
+    return BoxConstraints(
+      minWidth: minW,
+      maxWidth: maxW,
+      maxHeight: c.maxHeight,
+    );
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      (child?.getMinIntrinsicWidth(height) ?? 0) + _pad.horizontal;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      (child?.getMaxIntrinsicWidth(height) ?? 0) + _pad.horizontal;
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      (child?.getMinIntrinsicHeight(math.max(0, width - _pad.horizontal)) ??
+          0) +
+      _pad.vertical;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      (child?.getMaxIntrinsicHeight(math.max(0, width - _pad.horizontal)) ??
+          0) +
+      _pad.vertical;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final pad = _pad;
+    final c = child;
+    if (c == null) {
+      return constraints.constrain(Size(pad.horizontal, pad.vertical));
+    }
+    final childSize = c.getDryLayout(_childConstraints(constraints, pad));
+    final h = _expand && constraints.hasBoundedHeight
+        ? constraints.maxHeight
+        : childSize.height + pad.vertical;
+    return constraints.constrain(Size(childSize.width + pad.horizontal, h));
+  }
+
+  @override
+  void performLayout() {
+    final pad = _pad;
+    final c = child;
+    if (c == null) {
+      size = constraints.constrain(Size(pad.horizontal, pad.vertical));
+      return;
+    }
+    c.layout(_childConstraints(constraints, pad), parentUsesSize: true);
+    final h = _expand && constraints.hasBoundedHeight
+        ? constraints.maxHeight
+        : c.size.height + pad.vertical;
+    size = constraints.constrain(Size(c.size.width + pad.horizontal, h));
+    final extraY = size.height - c.size.height;
+    final dy = pad.vertical <= 0
+        ? extraY / 2
+        : extraY >= pad.vertical
+        ? pad.top + (extraY - pad.vertical) / 2
+        : extraY * (pad.top / pad.vertical);
+    (c.parentData! as BoxParentData).offset = Offset(pad.left, dy);
   }
 }

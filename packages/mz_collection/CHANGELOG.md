@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- **Enterprise QA hardening**: hardened `SlicedWork` reentrancy/retry, `CollectionController` in-place patch double-commit prevention, `Paginator` error retirement, deep `Set` equality, `FilterManager` batch flush, and tree/projection/edits/export edge cases.
 - **Nullable-clearing `copyWith`**: `PageError`, `SortOption` (and its subclasses, including `ComparatorSortOption.secondaryComparator`), `Filter`, `CollectionSnapshot`, `NodeLink` and `Node` now clear a nullable field when passed an explicit `null` (`copyWith(label: null)`), keep it when omitted, and throw a `TypeError` for a value of the wrong type. `PageRequest` and `EdgeState` keep their explicit `clear*` flags.
 
 ## 0.1.1

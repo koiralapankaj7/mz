@@ -1364,42 +1364,44 @@ void main() {
       const hoverTint = Color(0x40aa0000);
       final hScroll = ScrollController();
       addTearDown(hScroll.dispose);
+      // Empty titles and data text so pixel samples read cell backgrounds
+      // rather than text glyphs.
       final cols = [
         MzColumn(
           id: 'a',
-          title: 'A',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (i) => '',
         ),
         MzColumn(
           id: 'stickLead',
-          title: 'SL',
+          title: '',
           pin: MzColumnPin.leadingWhenScrolledPast,
           width: const MzColumnWidth.fixed(80),
           text: (i) => '',
         ),
         MzColumn(
           id: 'mid1',
-          title: 'M1',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (i) => '',
         ),
         MzColumn(
           id: 'mid2',
-          title: 'M2',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (i) => '',
         ),
         MzColumn(
           id: 'stickTrail',
-          title: 'ST',
+          title: '',
           pin: MzColumnPin.trailingWhenScrolledPast,
           width: const MzColumnWidth.fixed(80),
           text: (i) => '',
         ),
         MzColumn(
           id: 'z',
-          title: 'Z',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (i) => '',
         ),
@@ -1511,49 +1513,51 @@ void main() {
       const pinFill = Color(0xffd0e0f0);
       final hScroll = ScrollController();
       addTearDown(hScroll.dispose);
+      // Empty titles and data text so pixel samples read cell backgrounds
+      // rather than text glyphs.
       final cols = [
         MzColumn(
           id: 'pinnedLead',
-          title: 'PL',
+          title: '',
           pin: MzColumnPin.leading,
           width: const MzColumnWidth.fixed(60),
           text: (_) => '',
         ),
         MzColumn(
           id: 'a',
-          title: 'A',
+          title: '',
           width: const MzColumnWidth.fixed(80),
           text: (_) => '',
         ),
         MzColumn(
           id: 'stickLead',
-          title: 'SL',
+          title: '',
           pin: MzColumnPin.leadingWhenScrolledPast,
           width: const MzColumnWidth.fixed(60),
           text: (_) => '',
         ),
         MzColumn(
           id: 'mid1',
-          title: 'M1',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (_) => '',
         ),
         MzColumn(
           id: 'mid2',
-          title: 'M2',
+          title: '',
           width: const MzColumnWidth.fixed(100),
           text: (_) => '',
         ),
         MzColumn(
           id: 'stickTrail',
-          title: 'ST',
+          title: '',
           pin: MzColumnPin.trailingWhenScrolledPast,
           width: const MzColumnWidth.fixed(60),
           text: (_) => '',
         ),
         MzColumn(
           id: 'z',
-          title: 'Z',
+          title: '',
           width: const MzColumnWidth.fixed(80),
           text: (_) => '',
         ),

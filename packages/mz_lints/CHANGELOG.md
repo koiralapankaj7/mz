@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Hardened `duplicate_listener` to isolate nested closures, `try`/`catch` blocks, loops, and collection elements, and hardened `IgnoreInfo` directive parsing against edge-case comments.
+
 ### Documentation
 
 - README: requirements and compatibility (`analyzer >=9.0.0 <11.0.0` through `analysis_server_plugin ^0.3.4`, `analyzer_plugin >=0.13.11 <0.15.0`) and how the analysis server resolves the plugin.

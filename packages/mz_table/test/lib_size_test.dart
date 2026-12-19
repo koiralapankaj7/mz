@@ -104,7 +104,9 @@ const _gates = <String, (List<String>, int)>{
   // +36: QA hardening: non-uniform borderRadius guard, tooltip bodyViewport
   // clip & deferred popover hover hook, span repaint/rowDx/joinsUp, widget
   // note marker, single-line clip.
-  'rendering': (['rendering'], 7785),
+  // +26: Wave 3 QA: editor cells skip cellStyle.padding double-deflation &
+  // narrow-cell 2.0x text-scale blank-ellipsis fallback.
+  'rendering': (['rendering'], 7811),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -189,7 +191,9 @@ const _gates = <String, (List<String>, int)>{
   // +21: QA hardening: MzCellEditorHost custom-value & caret-only filter,
   // text-editor click clears entering, deactivate cleanup, enterMove guard,
   // IME composing replacement & range bounds guard.
-  'editing': (['editing'], 3817),
+  // +131: Wave 3 QA: MzEditorContentPadding yielding vertical padding &
+  // vertical centering for tall/CJK text in outlined & plain text editors.
+  'editing': (['editing'], 3948),
   // +6: filter-row ArrowDown focusCell reveal & ArrowLeft/Right showOnScreen;
   // +2: formatter wrap.
   // +16: date range filter text formatting & min/max clearing.
@@ -257,7 +261,9 @@ const _gates = <String, (List<String>, int)>{
   // mzTableTypographyFromTextTheme) wired in MzMaterialTableTheme.
   // +75: 0.3.0 mzCellStyleFromInputDecoration adapter.
   // +8: QA hardening: NaN-safe Material set-filter checkboxes & mounted guard.
-  'material': (['material'], 2056),
+  // +17: Wave 3 QA: strip vertical contentPadding in centered Material
+  // InputDecorator editor boxes so tall/CJK text is never crushed.
+  'material': (['material'], 2073),
 };
 
 /// Groups over their gate today, each with the decision it waits on and
@@ -337,7 +343,10 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-19: API hardening: MzTableController.isDisposed (+1) & sentinel
 // nullable-clearing copyWith across 25 immutable theme/config classes (+56).
 // 2026-12-19: header label on the sort-tap node with resize/reorder (-6).
-const _libCap = 45603;
+// 2026-12-19: Wave 3 QA: outlined/Material editor vertical centering & no
+// cellStyle.padding double-deflation, plus narrow-cell 2.0x blank-ellipsis
+// fallback (+174).
+const _libCap = 45777;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

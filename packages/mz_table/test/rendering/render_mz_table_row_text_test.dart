@@ -1155,6 +1155,59 @@ void main() {
       expect(textRect.center.dy, closeTo(18, 2));
       expect(textRect.right, closeTo(160 - 8, 2));
     });
+
+    testWidgets(
+      'narrow cell at 2.0x text scale does not vanish blank when ellipsis '
+      'exceeds inner width',
+      (tester) async {
+        await pumpApp(
+          tester,
+          MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Directionality(
+              textDirection: TextDirection.rtl,
+              child: MzTableTheme(
+                data: const MzTableThemeData(
+                  dataRowHeight: 42,
+                  cellStyle: MzCellStyle(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
+                ),
+                child: SizedBox(
+                  width: 200,
+                  height: 200,
+                  child: MzTable.builder(
+                    rowCount: 1,
+                    columns: [
+                      MzColumn(
+                        id: 'num',
+                        title: '#',
+                        width: const MzColumnWidth.fixed(46),
+                        text: (_) => '10',
+                        numeric: true,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final row = renderRow(tester, dataRow(0));
+        expect(row.isCutAt('num'), isTrue);
+        final para = row.debugParagraphs.single;
+        final metrics = para.paragraph.computeLineMetrics();
+        // Must paint visible glyphs rather than a 0px blank ellipsized line.
+        expect(
+          metrics.isNotEmpty ? metrics.first.width : 0,
+          greaterThan(0),
+          reason:
+              'width=${para.width} layoutWidth=${para.layoutWidth} '
+              'metrics=$metrics rect=${row.debugTextRects['num']}',
+        );
+        expect(para.width, greaterThan(0));
+      },
+    );
   });
 }
 

@@ -387,5 +387,214 @@ void main() {
       expect(t1.toString(), contains('date:'));
       expect(t1.toString(), contains('checkbox:'));
     });
+
+    testWidgets(
+      'outlined text editor stays vertically centered without colliding with '
+      'the bottom border when cellStyle has padding or text is tall/CJK',
+      (tester) async {
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+        final items = [
+          _Item('你好世界', DateTime(2026, 3, 7), done: false, status: 'open'),
+        ];
+        await tester.pumpWidget(
+          WidgetsApp(
+            color: const Color(0xFF000000),
+            pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+              pageBuilder: (context, _, _) => builder(context),
+            ),
+            home: MzTableTheme(
+              data: MzTableThemeData(
+                dataRowHeight: 42,
+                cellStyle: const MzCellStyle(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+                editorTheme: MzCellEditorThemeData(
+                  all: MzCellEditorStyle.outlined(),
+                ),
+              ),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 400,
+                  height: 200,
+                  child: MzTable.builder(
+                    rowCount: items.length,
+                    rowKey: (row) => row,
+                    columns: [
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(280),
+                        text: (row) => items[row].name,
+                        value: (row) => items[row].name,
+                        editor: (context, cell, draft) => MzCellTextEditor(
+                          cell: cell,
+                          draft: draft,
+                          style: const TextStyle(fontSize: 16, height: 1.4),
+                        ),
+                      ),
+                    ],
+                    controller: controller,
+                    editing: MzTableEditing(onEdit: (e) => _write(items, e)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _activate(tester, controller, 'name');
+
+        final editorRect = tester.getRect(find.byType(MzCellTextEditor));
+        final boxFinder = find.ancestor(
+          of: find.byType(EditableText),
+          matching: find.byType(Container),
+        );
+        final boxRect = tester.getRect(boxFinder);
+        final editableRect = tester.getRect(find.byType(EditableText));
+
+        // The editor receives full cell bounds (42px), not double-padded down
+        // to 18px by cellStyle.padding.
+        expect(editorRect.height, closeTo(42, 0.5));
+        expect(boxRect.height, greaterThanOrEqualTo(30));
+
+        // EditableText keeps its full line height (~22.4px) and sits
+        // vertically centered inside the outlined box without colliding with
+        // the top or bottom border (2px stroke).
+        expect(editableRect.height, greaterThanOrEqualTo(22));
+        expect(editableRect.top, greaterThanOrEqualTo(boxRect.top + 2));
+        expect(editableRect.bottom, lessThanOrEqualTo(boxRect.bottom - 2));
+        expect(editableRect.center.dy, closeTo(boxRect.center.dy, 1.5));
+        expect(editableRect.center.dy, closeTo(editorRect.center.dy, 1.5));
+      },
+    );
+
+    testWidgets(
+      'outlined text editor keeps tall text centered in a compact 36px row '
+      'even without theme cellStyle padding',
+      (tester) async {
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+        final items = [
+          _Item('你好世界', DateTime(2026, 3, 7), done: false, status: 'open'),
+        ];
+        await tester.pumpWidget(
+          WidgetsApp(
+            color: const Color(0xFF000000),
+            pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+              pageBuilder: (context, _, _) => builder(context),
+            ),
+            home: MzTableTheme(
+              data: MzTableThemeData(
+                dataRowHeight: 36,
+                editorTheme: MzCellEditorThemeData(
+                  all: MzCellEditorStyle.outlined(),
+                ),
+              ),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 400,
+                  height: 200,
+                  child: MzTable.builder(
+                    rowCount: items.length,
+                    rowKey: (row) => row,
+                    columns: [
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(280),
+                        text: (row) => items[row].name,
+                        value: (row) => items[row].name,
+                        editor: (context, cell, draft) => MzCellTextEditor(
+                          cell: cell,
+                          draft: draft,
+                          style: const TextStyle(fontSize: 16, height: 1.4),
+                        ),
+                      ),
+                    ],
+                    controller: controller,
+                    editing: MzTableEditing(onEdit: (e) => _write(items, e)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _activate(tester, controller, 'name');
+
+        final boxFinder = find.ancestor(
+          of: find.byType(EditableText),
+          matching: find.byType(Container),
+        );
+        final boxRect = tester.getRect(boxFinder);
+        final editableRect = tester.getRect(find.byType(EditableText));
+
+        expect(boxRect.height, closeTo(28, 0.5));
+        expect(editableRect.height, greaterThanOrEqualTo(22));
+        expect(editableRect.top, greaterThanOrEqualTo(boxRect.top + 2));
+        expect(editableRect.bottom, lessThanOrEqualTo(boxRect.bottom - 2));
+        expect(editableRect.center.dy, closeTo(boxRect.center.dy, 1.5));
+      },
+    );
+
+    testWidgets(
+      'plain text editor does not double-pad when theme cellStyle has padding',
+      (tester) async {
+        final controller = MzTableController();
+        addTearDown(controller.dispose);
+        final items = [
+          _Item('hello', DateTime(2026, 3, 7), done: false, status: 'open'),
+        ];
+        await tester.pumpWidget(
+          WidgetsApp(
+            color: const Color(0xFF000000),
+            pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+              pageBuilder: (context, _, _) => builder(context),
+            ),
+            home: MzTableTheme(
+              data: const MzTableThemeData(
+                dataRowHeight: 42,
+                cellStyle: MzCellStyle(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+              ),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 400,
+                  height: 200,
+                  child: MzTable.builder(
+                    rowCount: items.length,
+                    rowKey: (row) => row,
+                    columns: [
+                      MzColumn(
+                        id: 'name',
+                        width: const MzColumnWidth.fixed(280),
+                        text: (row) => items[row].name,
+                        value: (row) => items[row].name,
+                        editor: (context, cell, draft) => MzCellTextEditor(
+                          cell: cell,
+                          draft: draft,
+                          style: const TextStyle(fontSize: 16, height: 1.4),
+                        ),
+                      ),
+                    ],
+                    controller: controller,
+                    editing: MzTableEditing(onEdit: (e) => _write(items, e)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _activate(tester, controller, 'name');
+
+        final editorRect = tester.getRect(find.byType(MzCellTextEditor));
+        final editableRect = tester.getRect(find.byType(EditableText));
+        // Left edge matches single horizontal padding (12), not 24.
+        expect(editableRect.left - editorRect.left, closeTo(12, 0.5));
+        expect(editableRect.height, greaterThanOrEqualTo(22));
+        expect(editableRect.center.dy, closeTo(editorRect.center.dy, 1.5));
+      },
+    );
   });
 }

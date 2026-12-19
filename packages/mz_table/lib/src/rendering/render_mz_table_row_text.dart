@@ -441,6 +441,20 @@ final class MzRowText {
         fitted = true;
       }
     }
+    var blankEllipsis = false;
+    if (ellipsis && paragraph.blank && inner > 0 && shown.trim().isNotEmpty) {
+      paragraph.discard();
+      paragraph = _layOutCached(
+        text,
+        style,
+        w: double.infinity,
+        lines: 1,
+        ellipsis: false,
+        textAlign: TextAlign.start,
+      );
+      fitted = false;
+      blankEllipsis = true;
+    }
     paragraph.retain();
     final textWidth = fitted
         ? inner
@@ -449,9 +463,11 @@ final class MzRowText {
         : paragraph.width;
     if (store) {
       cell
-        ..cut = fitted || oneLine
-            ? paragraph.exceeded
-            : paragraph.exceeded || paragraph.width > inner + 0.5
+        ..cut =
+            blankEllipsis ||
+            (fitted || oneLine
+                ? paragraph.exceeded
+                : paragraph.exceeded || paragraph.width > inner + 0.5)
         ..shown = shown;
     }
     return MzRowCellText(

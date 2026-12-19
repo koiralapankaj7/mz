@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Enterprise QA hardening**: hardened `DisposalScope`, `EventManager` (reentrancy, retry, supersede/cancel, and keyed execution edge cases), `UndoHistoryStore`, `Debouncer`, `Throttler`, `MemoizationCache`, and `MZLogger` / `LogSanitizer` with adversarial stateful fuzz coverage.
+
 ## 2.1.0
 
 - **Keyed execution mode (`Keyed` / `ExecutionMode.keyed`) & `KeyConflictPolicy`**:

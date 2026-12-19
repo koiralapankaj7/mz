@@ -472,6 +472,58 @@ void main() {
       expect(decorator.decoration.fillColor, const Color(0xffeeeeee));
     });
 
+    testWidgets(
+      'outlined Material editor box centers tall CJK text without crushing '
+      'line height in a compact row',
+      (tester) async {
+        final textController = TextEditingController(text: '你好世界');
+        final focusNode = FocusNode();
+        addTearDown(textController.dispose);
+        addTearDown(focusNode.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Material(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 280,
+                  height: 28,
+                  child: Builder(
+                    builder: (context) => mzMaterialEditorBox(
+                      context,
+                      MzCellEditorBoxDetails(
+                        kind: MzCellEditorKind.text,
+                        style: MzCellEditorStyle.outlined(),
+                        focused: true,
+                        child: EditableText(
+                          controller: textController,
+                          focusNode: focusNode,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            height: 1.4,
+                            color: Color(0xff000000),
+                          ),
+                          cursorColor: const Color(0xff000000),
+                          backgroundCursorColor: const Color(0xffffffff),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final decoratorRect = tester.getRect(find.byType(InputDecorator));
+        final editableRect = tester.getRect(find.byType(EditableText));
+        expect(decoratorRect.height, closeTo(28, 0.5));
+        expect(editableRect.height, greaterThanOrEqualTo(22));
+        expect(editableRect.top, greaterThanOrEqualTo(decoratorRect.top));
+        expect(editableRect.bottom, lessThanOrEqualTo(decoratorRect.bottom));
+        expect(editableRect.center.dy, closeTo(decoratorRect.center.dy, 1.5));
+      },
+    );
+
     group('in a table under MzMaterialTableTheme', () {
       final items = [(name: 'a', done: true, due: DateTime(2024, 3, 7))];
       Widget table({MzCellEditorStyle? style}) => MzMaterialTableTheme(

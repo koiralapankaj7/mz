@@ -2539,8 +2539,9 @@ class RenderMzTableRow extends RenderBox
               ? (cell.child = manager?.childOf(cell.column.id))
               : cell.child;
           if (box == null || !_drives(cell)) continue;
-          final pad =
-              cell.style?.padding?.resolve(_textDirection) ?? EdgeInsets.zero;
+          final pad = showsEditor(cell.column.id)
+              ? EdgeInsets.zero
+              : cell.style?.padding?.resolve(_textDirection) ?? EdgeInsets.zero;
           final w = math.max<double>(0, cell.width - pad.horizontal);
           final h = _needsBoxLayout(box)
               ? (box..layout(
@@ -2728,11 +2729,13 @@ class RenderMzTableRow extends RenderBox
     double width,
     double height,
   ) {
-    final padding = switch (cell.style?.padding) {
-      null => EdgeInsets.zero,
-      final EdgeInsets e => e,
-      final g => g.resolve(_textDirection),
-    };
+    final padding = showsEditor(cell.column.id)
+        ? EdgeInsets.zero
+        : switch (cell.style?.padding) {
+            null => EdgeInsets.zero,
+            final EdgeInsets e => e,
+            final g => g.resolve(_textDirection),
+          };
     var boxWidth = width;
     var shiftX = 0.0;
     if (_w.role == .band && cell.group != null && _solution != null) {

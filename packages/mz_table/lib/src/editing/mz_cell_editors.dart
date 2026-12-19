@@ -403,13 +403,23 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
       focused: owns && _focus.hasFocus,
       error: error != null,
       empty: controller.text.isEmpty,
-      plain: (c) => Padding(
+      plain: (c) => MzEditorContentPadding(
         padding:
+            column?.cellStyle?.padding ??
             scope.theme.cellStyle?.padding ??
             const EdgeInsets.symmetric(horizontal: 8),
-        child: Align(alignment: AlignmentDirectional.centerStart, child: c),
+        expand: true,
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          heightFactor: 1,
+          child: c,
+        ),
       ),
-      wrap: (c) => Align(alignment: AlignmentDirectional.centerStart, child: c),
+      wrap: (c) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        heightFactor: 1,
+        child: c,
+      ),
       child: field,
     );
     if (owns) {
