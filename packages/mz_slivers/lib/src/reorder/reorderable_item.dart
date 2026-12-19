@@ -262,7 +262,7 @@ class MzDragSession extends Drag {
 
   @override
   void update(DragUpdateDetails details) {
-    if (returning) return;
+    if (returning || disposed) return;
     final d = details.delta;
     final delta = twoAxis
         ? d
@@ -282,12 +282,12 @@ class MzDragSession extends Drag {
 
   @override
   void end(DragEndDetails details) {
-    if (!returning) engine.onSessionEnd(this);
+    if (!returning && !disposed) engine.onSessionEnd(this);
   }
 
   @override
   void cancel() {
-    if (!returning) engine.onSessionCancel(this);
+    if (!returning && !disposed) engine.onSessionCancel(this);
   }
 
   final _ProxyPositionNotifier _positionNotifier = _ProxyPositionNotifier();
@@ -439,6 +439,14 @@ class MzDragProxyPortalState extends State<MzDragProxyPortal> {
   }
 
   @override
+  void activate() {
+    super.activate();
+    if (_controller.isShowing && widget.engine.session == null) {
+      setState(() {});
+    }
+  }
+
+  @override
   void dispose() {
     _builder.engine = null;
     widget.engine.detachProxyPortal(this);
@@ -475,11 +483,10 @@ class MzDragProxy extends StatelessWidget {
   final MzReorderConfig config;
 
   @override
-  Widget build(BuildContext context) => MediaQuery(
-    data: (session.media ?? MediaQuery.of(context)).removePadding(
-      removeTop: true,
-    ),
-    child: Stack(
+  Widget build(BuildContext context) {
+    if (session.disposed) return const SizedBox.shrink();
+    final mq = session.media ?? MediaQuery.maybeOf(context);
+    final stack = Stack(
       alignment: .topLeft,
       clipBehavior: .none,
       children: [
@@ -511,8 +518,11 @@ class MzDragProxy extends StatelessWidget {
           child: _buildDecoratedChild(),
         ),
       ],
-    ),
-  );
+    );
+    return mq != null
+        ? MediaQuery(data: mq.removePadding(removeTop: true), child: stack)
+        : stack;
+  }
 
   static Widget _overflow(BoxConstraints c, Widget child) => OverflowBox(
     minWidth: c.minWidth,
@@ -1206,6 +1216,9 @@ class MzReorderableItemState extends State<MzReorderableItem> {
     final box = widget.repaintBoundary
         ? _MzBoundaryItemBox.new
         : _MzItemBox.new;
+    final child = wiring.placeholder
+        ? SizedBox.fromSize(size: engine.session?.itemSize ?? .zero)
+        : _content();
     return box(
       hidden: _isHiddenSource || wiring.placeholder,
       semanticIndex: widget.semanticIndexOf == null
@@ -1214,9 +1227,7 @@ class MzReorderableItemState extends State<MzReorderableItem> {
       container: wiring.actions && !onChild,
       actions: onChild || actions.isEmpty ? null : actions,
       onPointerDown: wiring.longPress ? _handlePointerDown : null,
-      child: wiring.placeholder
-          ? SizedBox.fromSize(size: engine.session?.itemSize ?? .zero)
-          : _content(),
+      child: child,
     );
   }
 

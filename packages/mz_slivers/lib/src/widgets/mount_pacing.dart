@@ -575,6 +575,7 @@ final class MzMountPacer {
         render.lastItemIntersecting(scrollOffset + remainingPaintExtent) -
         firstVis +
         1;
+    if (frames <= 0) return false;
     var share = (shown / frames).ceil();
     if (_isFirstLayout && _pinnedThisLayout > 0 && frames > 1) {
       final reduced = math.max(1, share - _pinnedThisLayout * 3);
@@ -632,7 +633,7 @@ final class MzMountPacer {
   bool admit() {
     _openFrame();
     final count = settings.chunkedMountBudget;
-    if (count != null && _mountsThisFrame >= count) return false;
+    if (count != null && count > 0 && _mountsThisFrame >= count) return false;
     final time = count == null ? _timeBudget : settings.mountTimeBudget;
     if (time != null && !_fits(time)) return false;
     chargeMount();

@@ -150,6 +150,13 @@ class MzReorderDrop {
        assert(
          (intoIndex != null) == (edge == MzDropEdge.onto),
          'intoIndex must be non-null if and only if edge is MzDropEdge.onto',
+       ),
+       assert(
+         (intoIndex ?? 0) >= 0 &&
+             (beforeIndex ?? 0) >= 0 &&
+             (afterIndex ?? 0) >= 0 &&
+             (sectionIndex ?? 0) >= 0,
+         'optional drop indices must not be negative',
        );
 
   /// Index of the primary item picked up by the drag or move.
@@ -453,6 +460,10 @@ class MzLineDropIndicator extends MzDropIndicator {
     AxisDirection axisDirection,
     double devicePixelRatio,
   ) {
+    if (!devicePixelRatio.isFinite || devicePixelRatio <= 0) {
+      paint(canvas, itemRect, edge, axisDirection);
+      return;
+    }
     final pixels = math.max(1, (thickness * devicePixelRatio).round());
     _paintLine(
       canvas,
@@ -474,8 +485,10 @@ class MzLineDropIndicator extends MzDropIndicator {
   ) {
     final paint = Paint()..color = color;
     if (edge == .onto) {
+      final rect = itemRect.deflate(thickness / 2);
+      if (rect.isEmpty) return;
       canvas.drawRect(
-        itemRect.deflate(thickness / 2),
+        rect,
         paint
           ..style = .stroke
           ..strokeWidth = thickness,

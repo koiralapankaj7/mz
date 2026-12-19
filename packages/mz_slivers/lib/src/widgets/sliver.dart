@@ -545,6 +545,13 @@ class MzSliver extends StatefulWidget {
           extentEasing,
           defaultValue: null,
         ),
+      )
+      ..add(
+        DiagnosticsProperty<MzTreeGuides>(
+          'treeGuides',
+          treeGuides,
+          defaultValue: null,
+        ),
       );
   }
 }
@@ -635,6 +642,10 @@ class MzSliverState extends State<MzSliver>
     double? maxAnimatedViewports,
   }) {
     assert(
+      duration >= Duration.zero,
+      'revealIndex duration must not be negative, got $duration.',
+    );
+    assert(
       alignment == null || alignment.isFinite,
       'revealIndex alignment must be finite, got $alignment.',
     );
@@ -674,6 +685,10 @@ class MzSliverState extends State<MzSliver>
     double? alignment,
     double? maxAnimatedViewports,
   }) {
+    assert(
+      duration >= Duration.zero,
+      'ensureVisible duration must not be negative, got $duration.',
+    );
     assert(
       alignment == null || alignment.isFinite,
       'ensureVisible alignment must be finite, got $alignment.',
@@ -809,7 +824,7 @@ class MzSliverState extends State<MzSliver>
   /// animation.
   ///
   /// Omits [MzReorderConfig.onReorder] and fires
-  /// [MzReorderConfig.onReorderEnd] with `committed: false`. Configuration-
+  /// [MzReorderConfig.onReorderEnd] with `cancelled: true`. Configuration-
   /// driven cancellations (disabling reorder, removing the sliver, or
   /// shrinking data past the dragged item) end silently without firing
   /// [MzReorderConfig.onReorderEnd].
@@ -819,6 +834,16 @@ class MzSliverState extends State<MzSliver>
   void initState() {
     super.initState();
     _updateReorder();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_engine != null &&
+        !TickerMode.valuesOf(context).enabled &&
+        _engine!.isDragging) {
+      _engine!.endDragForConfiguration();
+    }
   }
 
   @override
@@ -866,7 +891,12 @@ class MzSliverState extends State<MzSliver>
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     final reorder = mzReorderKey(_activeEngine, event);
     if (reorder != .ignored) return reorder;
-    return widget.focus.arrowKeyTraversal ? mzArrowFocusKey(event) : .ignored;
+    return widget.focus.arrowKeyTraversal
+        ? mzArrowFocusKey(
+            event,
+            pendingToken: () => _traversalPolicy.pendingToken,
+          )
+        : .ignored;
   }
 
   @override

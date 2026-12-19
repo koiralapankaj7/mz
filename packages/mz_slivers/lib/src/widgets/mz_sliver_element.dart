@@ -892,6 +892,7 @@ class MzSliverElement extends RenderObjectElement
       }
     }
     if (oldChild != null && !identical(oldChild, newChild)) {
+      rowFocus.forget(oldChild);
       rows.remove(oldChild);
     }
     if (reusedFrom != null) {

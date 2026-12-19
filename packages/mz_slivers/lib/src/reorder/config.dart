@@ -287,10 +287,10 @@ class MzReorderConfig with Diagnosticable {
   /// Callback returning all item indices that move together when an item is
   /// picked up (for multi-selection drags).
   ///
-  /// Returning `null` or only the picked index drags a single item. Returned
-  /// indices are sorted, deduplicated, filtered to valid bounds, and always
-  /// include the picked item. The picked item follows the pointer while the
-  /// remaining items stay in place at [dragSourceOpacity] (unless
+  /// Returning an empty list or only the picked index drags a single item.
+  /// Returned indices are sorted, deduplicated, filtered to valid bounds, and
+  /// always include the picked item. The picked item follows the pointer while
+  /// the remaining items stay in place at [dragSourceOpacity] (unless
   /// [dragSourceMode] is [MzDragSourceMode.original]) and commit together in
   /// [MzReorderDrop.indices]. Ignored when [headerDragMovesSection] moves a
   /// section.
@@ -493,6 +493,62 @@ class MzReorderConfig with Diagnosticable {
     val('dropIndicator', dropIndicator);
     val('motion', motion, const MzReorderMotion());
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MzReorderConfig &&
+          other.runtimeType == runtimeType &&
+          other.enabled == enabled &&
+          other.onReorder == onReorder &&
+          other.onReorderStart == onReorderStart &&
+          other.onReorderUpdate == onReorderUpdate &&
+          other.onReorderEnd == onReorderEnd &&
+          other.canDrag == canDrag &&
+          other.canDropTo == canDropTo &&
+          other.canMoveTo == canMoveTo &&
+          other.allowDropInto == allowDropInto &&
+          other.onDropIntoHover == onDropIntoHover &&
+          other.rangeOf == rangeOf &&
+          other.dragSetOf == dragSetOf &&
+          other.headerDragMovesSection == headerDragMovesSection &&
+          other.longPressEnabled == longPressEnabled &&
+          other.proxyDecorator == proxyDecorator &&
+          other.dragSourceMode == dragSourceMode &&
+          other.dragSourceOpacity == dragSourceOpacity &&
+          other.dropIndicator == dropIndicator &&
+          other.sectionDropIndicator == sectionDropIndicator &&
+          other.dragBoundaryProvider == dragBoundaryProvider &&
+          other.semanticAnnouncementBuilder == semanticAnnouncementBuilder &&
+          other.semanticActionsOnChild == semanticActionsOnChild &&
+          other.motion == motion);
+
+  @override
+  int get hashCode => Object.hashAll([
+    enabled,
+    onReorder,
+    onReorderStart,
+    onReorderUpdate,
+    onReorderEnd,
+    canDrag,
+    canDropTo,
+    canMoveTo,
+    allowDropInto,
+    onDropIntoHover,
+    rangeOf,
+    dragSetOf,
+    headerDragMovesSection,
+    longPressEnabled,
+    proxyDecorator,
+    dragSourceMode,
+    dragSourceOpacity,
+    dropIndicator,
+    sectionDropIndicator,
+    dragBoundaryProvider,
+    semanticAnnouncementBuilder,
+    semanticActionsOnChild,
+    motion,
+  ]);
 }
 
 /// Motion and animation settings for reorder drags, used by

@@ -24,7 +24,10 @@ import 'package:mz_slivers/src/widgets/sliver.dart';
 /// [EditableText] except Up/Down on single-line fields (`maxLines == 1`) and
 /// leaving unhandled keys to ancestors.
 @internal
-KeyEventResult mzArrowFocusKey(KeyEvent event) {
+KeyEventResult mzArrowFocusKey(
+  KeyEvent event, {
+  Object? Function()? pendingToken,
+}) {
   if (event is! KeyDownEvent && event is! KeyRepeatEvent) return .ignored;
   final kb = HardwareKeyboard.instance;
   if (kb.isAltPressed ||
@@ -57,7 +60,14 @@ KeyEventResult mzArrowFocusKey(KeyEvent event) {
       ? action.isEnabled(intent, focused)
       : action.isEnabled(intent);
   if (!enabled) return .ignored;
+  final beforeLeaf = MzRowFocus.focusedLeaf();
+  final beforePending = pendingToken?.call();
   Actions.of(focused).invokeAction(action, intent, focused);
+  if (action is DirectionalFocusAction &&
+      identical(MzRowFocus.focusedLeaf(), beforeLeaf) &&
+      identical(pendingToken?.call(), beforePending)) {
+    return .ignored;
+  }
   return action.consumesKey(intent) ? .handled : .skipRemainingHandlers;
 }
 
@@ -103,6 +113,9 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     super.invalidateScopeData(node);
     _moves.movedTo.remove(node);
   }
+
+  /// Token identifying any active deferred layout focus request.
+  Object? get pendingToken => _moves.pending;
 
   /// Releases retained scope history and any pending layout focus request
   /// when the owning sliver disposes.
@@ -211,6 +224,20 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
         : _itemOf(focusedChild);
     if (origin != null) {
       final (item, sliver) = origin;
+      // When the nearest FocusScope lives inside an item of this sliver, keep
+      // directional focus inside that scope instead of escaping to offscreen
+      // items of the outer sliver.
+      if (_itemOf(scope) case (
+        _,
+        final scopeSliver,
+      ) when identical(scopeSliver, sliver)) {
+        return _pastParked(
+          scope,
+          focusedChild,
+          direction,
+          () => super.inDirection(currentNode, direction),
+        );
+      }
       // After a paced jump the rows around the focus fill in over a few
       // frames. An item that waits (or is not built), or any item while
       // the focused row is not laid out, is mounted and focused by the
@@ -224,15 +251,15 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
           ? (direction == .up || direction == .down)
           : (direction == .left || direction == .right);
       (double, double) pt(Offset o) => vertical ? (o.dy, o.dx) : (o.dx, o.dy);
-      // Search main-axis stacked controls inside the current item first so
-      // main-axis arrow keys don't skip sibling controls inside a single row.
-      if (alongMain && laidOut) {
-        final curRect = focusedChild.rect;
-        final (curM, curC) = pt(curRect.center);
-        final towardPositive = vertical
-            ? direction == .down
-            : direction == .right;
-        FocusNode? inItemBest;
+      // Search sibling controls inside the current item along [direction].
+      FocusNode? inItemControl() {
+        final curRect = focusedChild!.rect;
+        final dirVertical = direction == .up || direction == .down;
+        final towardPositive = direction == .down || direction == .right;
+        (double, double) dirPt(Offset o) =>
+            dirVertical ? (o.dy, o.dx) : (o.dx, o.dy);
+        final (curM, curC) = dirPt(curRect.center);
+        FocusNode? best;
         var bestDm = double.infinity;
         var bestDc = double.infinity;
         for (final node in _nodesOfItem(scope, focusedChild, sliver, item)) {
@@ -241,17 +268,21 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
           if (rect.contains(curRect.center) || curRect.contains(rect.center)) {
             continue;
           }
-          final (m, c) = pt(rect.center);
+          final (m, c) = dirPt(rect.center);
           final dm = towardPositive ? m - curM : curM - m;
           if (dm <= _itemEpsilon) continue;
           final dc = (c - curC).abs();
           if (dm < bestDm - _itemEpsilon ||
               ((dm - bestDm).abs() <= _itemEpsilon && dc < bestDc)) {
-            (bestDm, bestDc, inItemBest) = (dm, dc, node);
+            (bestDm, bestDc, best) = (dm, dc, node);
           }
         }
-        if (inItemBest != null) {
-          _moveFocus(scope, inItemBest, direction);
+        return best;
+      }
+
+      if (alongMain && laidOut) {
+        if (inItemControl() case final hit?) {
+          _moveFocus(scope, hit, direction);
           return true;
         }
       }
@@ -263,26 +294,47 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
         target = _itemInDirection(sliver, target, direction)
       ) {
         if (!laidOut || !sliver.isItemMounted(target)) {
+          // On cross-axis keys, don't jump to an unmounted neighbor cell past
+          // side-by-side controls inside the current cell.
+          if (!alongMain && laidOut) {
+            if (inItemControl() case final hit?) {
+              _moveFocus(scope, hit, direction);
+              return true;
+            }
+          }
           if (focusTarget(target)) return true;
           continue;
         }
         if (!alongMain) break;
-        final nodes = _nodesOfItem(
+        final allNodes = _nodesOfItem(
           scope,
           focusedChild,
           sliver,
           target,
         ).toList();
-        if (nodes.isEmpty) continue;
+        if (allNodes.isEmpty) continue;
+        final outerNodes = outermost
+            ? [
+                for (final n in allNodes)
+                  if (_outermostInItem(n, target, sliver)) n,
+              ]
+            : const <FocusNode>[];
+        final nodes = outerNodes.isNotEmpty ? outerNodes : allNodes;
         // An item the list mounted since its last layout (a key came
         // before the frame that lays it out): its nodes have no geometry
         // to pick from yet. Focused as an item that waits is.
         if (!nodes.every(_laidOut)) return focusTarget(target);
-        final (_, cross) = pt(focusedChild.rect.center);
+        final (curMain, cross) = pt(focusedChild.rect.center);
         double away(FocusNode node) => (pt(node.rect.center).$2 - cross).abs();
+        double mainDist(FocusNode node) =>
+            (pt(node.rect.center).$1 - curMain).abs();
         _moveFocus(
           scope,
-          nodes.reduce((a, b) => away(b) < away(a) ? b : a),
+          nodes.reduce((a, b) {
+            final (da, db) = (away(a), away(b));
+            if ((da - db).abs() > _itemEpsilon) return db < da ? b : a;
+            return mainDist(b) < mainDist(a) ? b : a;
+          }),
           direction,
         );
         return true;
@@ -368,13 +420,14 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     (double m0, double m1, double c0, double c1) project(Rect r) => vertical
         ? (r.top, r.bottom, r.left, r.right)
         : (r.left, r.right, r.top, r.bottom);
+    if (!_laidOut(from)) return null;
     final o = project(from.rect);
     FocusNode? best;
     var bestInBand = false;
     var bestMain = double.infinity;
     var bestCross = double.infinity;
     for (final node in scope.traversalDescendants) {
-      if (identical(node, from)) continue;
+      if (identical(node, from) || !_laidOut(node)) continue;
       final context = node.context;
       if (context == null || _isParked(context)) continue;
       final (m0, m1, c0, c1) = project(node.rect);
@@ -403,7 +456,13 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
   // Whether [node]'s widget is laid out (a row mounted since the last
   // frame is not).
   static bool _laidOut(FocusNode node) {
-    final box = node.context?.findRenderObject();
+    final context = node.context;
+    if (context == null ||
+        !context.mounted ||
+        !MzRowFocus.isActive(context as Element)) {
+      return false;
+    }
+    final box = context.findRenderObject();
     return box is! RenderBox || box.hasSize;
   }
 
@@ -454,7 +513,12 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
             ? box.main - current.mainEnd
             : current.main - box.mainEnd;
         if (gap < -_itemEpsilon) continue;
-        if (best != null && bestInBand && gap > bestGap + _itemEpsilon) break;
+        if (best != null &&
+            bestInBand &&
+            sliver.sliverLayout.offsetsMonotonic &&
+            gap > bestGap + _itemEpsilon) {
+          break;
+        }
         final inBand =
             box.cross < current.crossEnd - _itemEpsilon &&
             box.crossEnd > current.cross + _itemEpsilon;
@@ -472,13 +536,21 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     final towardEnd = vertical ? direction == .right : direction == .down;
     int? best;
     var bestDistance = double.infinity;
+    final monotonic = sliver.sliverLayout.offsetsMonotonic;
+    final minIdx = monotonic
+        ? 0
+        : sliver.firstItemIntersecting(current.main + _itemEpsilon);
     for (final step in const [-1, 1]) {
-      for (var i = from + step; i >= 0 && i < count; i += step) {
+      for (var i = from + step; i >= minIdx && i < count; i += step) {
         final box = sliver.itemBox(i);
         // Same line: the items overlap along the main axis.
-        if (box.main >= current.mainEnd - _itemEpsilon ||
-            box.mainEnd <= current.main + _itemEpsilon) {
-          break;
+        if (box.main >= current.mainEnd - _itemEpsilon) {
+          if (step > 0) break;
+          continue;
+        }
+        if (box.mainEnd <= current.main + _itemEpsilon) {
+          if (monotonic) break;
+          continue;
         }
         final distance = towardEnd
             ? box.cross - current.crossEnd
@@ -579,6 +651,7 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     // The item the layout in progress revealed: the rows it mounts for the
     // focus run from there.
     var revealed = item;
+    var lastRetried = -1;
     late final int? Function(int index) onMounted;
     onMounted = (index) {
       if (!identical(_moves.pending, request)) return null;
@@ -614,9 +687,12 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
       bool focusAt(int at) {
         final node = _nodeIn(scope, sliver, at, outermost: outermost);
         if (node == null) return false;
-        if (sliver.itemInCacheArea(at) || sliver.isPinnedItem(at)) {
+        if (sliver.itemInCacheArea(at) ||
+            sliver.isPinnedItem(at) ||
+            lastRetried == at) {
           _moveFocus(scope, node, direction, alongRows: false);
         } else {
+          lastRetried = at;
           request.item = at;
           revealed = at;
           unawaited(sliver.revealItem(at));
@@ -728,7 +804,7 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
     }
     if (holder != null) return [holder];
     final chosen = entry(sorted);
-    return chosen == null ? const [] : [chosen];
+    return chosen == null || !sorted.contains(chosen) ? const [] : [chosen];
   }
 }
 
@@ -798,7 +874,12 @@ class _PolicyMoves {
     }
     node.requestFocus();
     final scope = node.nearestScope;
-    if (scope != null) movedTo[scope] = node;
+    if (scope != null) {
+      if (movedTo.length > 4) {
+        movedTo.removeWhere((s, _) => s.context == null);
+      }
+      movedTo[scope] = node;
+    }
     if (context == null) return;
     // Reveal exclusively: if the node is in our sliver, our pin-aware
     // reveal handles it; otherwise fall through to framework reveal. Never
@@ -848,6 +929,9 @@ class _PendingFocus {
 
 // Whether [context] is in an item its list parked (or in a list in one).
 bool _isParked(BuildContext context) {
+  if (!context.mounted || !MzRowFocus.isActive(context as Element)) {
+    return false;
+  }
   final renderObject = context.findRenderObject();
   return renderObject != null && RenderMzSliver.inParkedItem(renderObject);
 }
@@ -867,6 +951,9 @@ Future<void>? revealInEnclosingMzSliver(
   bool descendant = false,
   RenderMzSliver? sliver,
 }) {
+  if (!context.mounted || !MzRowFocus.isActive(context as Element)) {
+    return null;
+  }
   final renderObject = context.findRenderObject();
   if (renderObject == null) return null;
   final match = RenderMzSliver.itemAncestor(renderObject);
@@ -943,9 +1030,11 @@ final class MzRowFocus {
   static FocusNode? focusedLeaf() {
     FocusNode? node = FocusManager.instance.rootScope;
     while (node is FocusScopeNode) {
-      node = node.focusedChild;
+      final child = node.focusedChild;
+      if (child == null) break;
+      node = child;
     }
-    return node;
+    return identical(node, FocusManager.instance.rootScope) ? null : node;
   }
 
   /// Returns whether [element] is active: false once a build removed it, until
@@ -1034,7 +1123,11 @@ final class MzRowFocus {
   // key went to). Unfocusing [focused] then would take it from that node.
   bool _focusMovesOn(FocusNode focused, Element item) {
     final next = focusedLeaf();
-    if (next == null || identical(next, focused)) return false;
+    if (next == null ||
+        identical(next, focused) ||
+        (next is FocusScopeNode && focused.ancestors.contains(next))) {
+      return false;
+    }
     return !identical(itemOf(next.context), item);
   }
 }
@@ -1043,7 +1136,7 @@ final class MzRowFocus {
 /// focus enters a single-tab-stop [MzSliver].
 ///
 /// Receives the sliver's candidate focusable [nodes] in traversal order and
-/// returns the node to focus, or `null` to fall back to the default entry node.
+/// returns the node to focus, or `null` to skip the sliver as a Tab stop.
 ///
 /// See also:
 ///

@@ -182,7 +182,10 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   // range it has.
   Future<void> _moveTo(ViewportOffset offset, double target, _Reveal pending) {
     final maxViewports = pending.maxAnimatedViewports;
-    if (pending.duration != .zero && maxViewports != null) {
+    if (pending.duration != .zero &&
+        maxViewports != null &&
+        maxViewports.isFinite &&
+        maxViewports > 0) {
       final maxDistance = constraints.viewportMainAxisExtent * maxViewports;
       final delta = target - offset.pixels;
       if (maxDistance > 0 && delta.abs() > maxDistance) {
@@ -226,9 +229,11 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     _Reveal moving,
   ) {
     moved.whenComplete(() {
+      if (!identical(moving, _reveal) || !attached || !offset.hasPixels) return;
       final p = offset.pixels;
       final clamped =
           offset is ScrollPosition &&
+          offset.hasContentDimensions &&
           !offset.isScrollingNotifier.value &&
           ((target > offset.maxScrollExtent &&
                   (p - offset.maxScrollExtent).abs() <= _kRevealTolerance) ||
@@ -382,11 +387,16 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   }) {
     final reveal = _Reveal(
       item: itemIndex,
-      duration: duration,
+      duration: duration < .zero ? .zero : duration,
       curve: curve,
-      alignment: alignment,
+      alignment: alignment != null && alignment.isFinite ? alignment : null,
       rect: rect,
-      maxAnimatedViewports: maxAnimatedViewports,
+      maxAnimatedViewports:
+          maxAnimatedViewports != null &&
+              maxAnimatedViewports.isFinite &&
+              maxAnimatedViewports > 0
+          ? maxAnimatedViewports
+          : null,
     );
     if (canReveal && itemIndex >= itemCount) {
       // Not an item of the data this list laid out: done, and the reveal in
@@ -653,11 +663,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   // asked, from this pass's positions and pins; zero when it sits there.
   double _revealMove(_Reveal pending) {
     final pixels = enclosingViewport!.offset.pixels;
-    final result = _revealTarget(
-      pending,
-      pixels,
-      extentShift: items.totalExtent - pending.extent,
-    );
+    final result = _revealTarget(pending, pixels, baseExtent: pending.extent);
     if (pending.alignment == null) {
       pending.leadingEdge ??= result?.leadingEdge;
     }
@@ -988,12 +994,15 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   ({double target, bool? leadingEdge})? _revealTarget(
     _Reveal reveal,
     double pixels, {
-    double extentShift = 0,
+    double? baseExtent,
   }) {
     final _Reveal(item: i, :alignment, :rect, :leadingEdge) = reveal;
     final viewport = enclosingViewport!;
     final offset = viewport.offset;
     final (naturalY, h) = _itemSpan(i, rect);
+    final extentShift = baseExtent == null
+        ? 0.0
+        : items.totalExtent - baseExtent;
     final vpExtent = constraints.viewportMainAxisExtent;
     final overlap = constraints.overlap;
     final obstruction = math.max(overlap, _obstructionBefore());
