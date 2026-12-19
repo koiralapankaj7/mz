@@ -5783,10 +5783,22 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   void _onStateChange(EventState? state) {
     if (isTerminated) return;
     if (state is EventCancel) {
-      if (_event.concurrencyKey case final key?) {
-        _owningManager?._operations?._markCancelled(key, this);
+      Object? cancelError;
+      StackTrace? cancelStack;
+      if (_owningManager?._operations case final ops?) {
+        try {
+          if (_event.concurrencyKey case final key?) {
+            ops._markCancelled(key, this);
+          }
+        } on Object catch (error, stack) {
+          cancelError = error;
+          cancelStack = stack;
+        }
       }
       terminate(attachedManager);
+      if (cancelError != null) {
+        Error.throwWithStackTrace(cancelError, cancelStack!);
+      }
     }
   }
 
@@ -5880,9 +5892,11 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     StackTrace? firstStack;
     final manager = _owningManager;
     if (!_superseded && manager != null && !manager._closed) {
-      if (_event.concurrencyKey case final key?) {
+      if (manager._operations case final ops?) {
         try {
-          manager._operations?._markCompleted(key, this);
+          if (_event.concurrencyKey case final key?) {
+            ops._markCompleted(key, this);
+          }
         } on Object catch (error, stack) {
           firstError = error;
           firstStack = stack;
@@ -5916,14 +5930,16 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     StackTrace? firstStack;
     final manager = _owningManager;
     if (!_superseded && manager != null && !manager._closed) {
-      if (_event.concurrencyKey case final key?) {
+      if (manager._operations case final ops?) {
         try {
-          manager._operations?._markFailed(
-            key,
-            this,
-            failure,
-            attempt: _attemptCount == 0 ? 1 : _attemptCount,
-          );
+          if (_event.concurrencyKey case final key?) {
+            ops._markFailed(
+              key,
+              this,
+              failure,
+              attempt: _attemptCount == 0 ? 1 : _attemptCount,
+            );
+          }
         } on Object catch (error, stack) {
           firstError = error;
           firstStack = stack;

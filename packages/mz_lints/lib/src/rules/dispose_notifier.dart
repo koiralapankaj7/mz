@@ -371,8 +371,7 @@ class _DisposeVisitor extends RecursiveAstVisitor<void> {
         disposedScopes.add(targetName);
       }
     }
-    if ((!node.isCascaded && node.target == null) ||
-        node.target is ThisExpression) {
+    if (node.realTarget == null || node.realTarget is ThisExpression) {
       calledHelpers.add(methodName);
     }
     super.visitMethodInvocation(node);

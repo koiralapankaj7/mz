@@ -459,9 +459,8 @@ class _CombinedListenerCollector extends RecursiveAstVisitor<void> {
       }
     }
 
-    // Check for local method calls (no target and not cascaded, or `this`).
-    if ((!node.isCascaded && node.target == null) ||
-        node.target is ThisExpression) {
+    // Check for local method calls (unqualified, `this.m()`, or `this..m()`).
+    if (realTarget == null || realTarget is ThisExpression) {
       methodCallsByMethod
           .putIfAbsent(currentMethod, () => <String>[])
           .add(methodName);

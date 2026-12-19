@@ -157,7 +157,8 @@ class _Visitor extends SimpleAstVisitor<void> {
         .expand((ops) => ops)
         .toList();
 
-    // Early exit: count adds per normalized registration key.
+    // Early exit: count adds per normalized registration key when no local
+    // helper calls exist (a helper with one add can still be called twice).
     final addCounts = <String, int>{};
     for (final op in allOperations) {
       if (op.isAdd) {
@@ -165,7 +166,9 @@ class _Visitor extends SimpleAstVisitor<void> {
         addCounts[key] = (addCounts[key] ?? 0) + 1;
       }
     }
-    if (addCounts.values.every((count) => count <= 1)) return;
+    if (methodCalls.isEmpty && addCounts.values.every((count) => count <= 1)) {
+      return;
+    }
 
     final unit = declaration.root as CompilationUnit;
     final ignoreInfo = IgnoreInfo.fromUnit(unit);
@@ -194,6 +197,31 @@ class _Visitor extends SimpleAstVisitor<void> {
         _collectReachableMethods(entry, methodCalls, reachable);
       }
 
+      // Include non-reachable methods that directly perform operations or call
+      // helpers performing operations (skipping dead uncalled private methods).
+      final candidateMethods = <String>{
+        ...operationsByMethod.keys,
+        ...methodCalls.keys,
+      };
+      for (final methodName in candidateMethods) {
+        if (reachable.contains(methodName) ||
+            entryPoints.contains(methodName)) {
+          continue;
+        }
+        final isCalledAnywhere =
+            calledBy.containsKey(methodName) &&
+            calledBy[methodName]!.isNotEmpty;
+        if (isCalledAnywhere) continue;
+        if (methodName.startsWith('_')) continue;
+        // Only add as entry point if it can reach at least one operation.
+        final subReachable = <String>{};
+        _collectReachableMethods(methodName, methodCalls, subReachable);
+        if (subReachable.any(operationsByMethod.containsKey)) {
+          entryPoints.add(methodName);
+          reachable.addAll(subReachable);
+        }
+      }
+      // Fallback for mutually recursive or non-root methods not yet covered.
       for (final op in allOperations) {
         final methodName = op.methodName;
         if (!reachable.contains(methodName) &&
@@ -202,20 +230,24 @@ class _Visitor extends SimpleAstVisitor<void> {
           final isCalledAnywhere =
               calledBy.containsKey(methodName) &&
               calledBy[methodName]!.isNotEmpty;
-
-          if (isPrivate && !isCalledAnywhere) {
-            continue;
-          }
-
+          if (isPrivate && !isCalledAnywhere) continue;
           entryPoints.add(methodName);
         }
       }
     } else {
-      for (final op in allOperations) {
-        final methodName = op.methodName;
+      // No lifecycle methods - find root callers (not called by any other
+      // method) that can reach at least one listener operation.
+      final candidateMethods = <String>{
+        ...operationsByMethod.keys,
+        ...methodCalls.keys,
+      };
+      for (final methodName in candidateMethods) {
         if (!calledBy.containsKey(methodName) ||
             calledBy[methodName]!.isEmpty) {
-          if (!entryPoints.contains(methodName)) {
+          final subReachable = <String>{};
+          _collectReachableMethods(methodName, methodCalls, subReachable);
+          if (subReachable.any(operationsByMethod.containsKey) &&
+              !entryPoints.contains(methodName)) {
             entryPoints.add(methodName);
           }
         }
@@ -263,15 +295,27 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (method == null) return;
     if (!visited.add(methodName)) return;
 
+    final returns = _ReturnExits();
     final simulator = _BranchAwareSimulator(
       methodBodies: methodBodies,
       opByNode: opByNode,
       counts: counts,
       visited: visited,
       duplicates: duplicates,
+      returns: returns,
       simulateMethod: _simulateMethod,
     );
     method.body.accept(simulator);
+
+    if (!simulator.terminated) {
+      if (returns.hasReturn) {
+        _mergeBranchMax(counts, returns.counts);
+      }
+    } else if (returns.hasReturn) {
+      counts
+        ..clear()
+        ..addAll(returns.counts);
+    }
 
     visited.remove(methodName);
   }
@@ -310,12 +354,34 @@ void _mergeBranchMax(Map<String, int> target, Map<String, int> branch) {
   }
 }
 
+class _ReturnExits {
+  final Map<String, int> counts = <String, int>{};
+  bool hasReturn = false;
+
+  void record(Map<String, int> branchCounts) {
+    hasReturn = true;
+    _mergeBranchMax(counts, branchCounts);
+  }
+}
+
+bool _isDefaultSwitchMember(SwitchMember member) {
+  if (member is SwitchDefault) return true;
+  if (member is SwitchPatternCase) {
+    final guarded = member.guardedPattern;
+    if (guarded.whenClause != null) return false;
+    final pattern = guarded.pattern;
+    return pattern is WildcardPattern && pattern.type == null;
+  }
+  return false;
+}
+
 class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
   final Map<String, MethodDeclaration> methodBodies;
   final Map<AstNode, _ListenerOperation> opByNode;
   final Map<String, int> counts;
   final Set<String> visited;
   final Set<_ListenerOperation> duplicates;
+  final _ReturnExits returns;
   final void Function(
     String methodName,
     Map<String, MethodDeclaration> methodBodies,
@@ -325,6 +391,7 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
     Set<_ListenerOperation> duplicates,
   )
   simulateMethod;
+  bool terminated = false;
 
   _BranchAwareSimulator({
     required this.methodBodies,
@@ -332,6 +399,7 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
     required this.counts,
     required this.visited,
     required this.duplicates,
+    required this.returns,
     required this.simulateMethod,
   });
 
@@ -342,64 +410,135 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
         counts: branchCounts,
         visited: visited,
         duplicates: duplicates,
+        returns: returns,
         simulateMethod: simulateMethod,
       );
 
   @override
+  void visitBlock(Block node) {
+    for (final stmt in node.statements) {
+      if (terminated) break;
+      stmt.accept(this);
+    }
+  }
+
+  @override
+  void visitReturnStatement(ReturnStatement node) {
+    node.expression?.accept(this);
+    if (!terminated) {
+      returns.record(counts);
+      terminated = true;
+    }
+  }
+
+  @override
+  void visitThrowExpression(ThrowExpression node) {
+    node.expression.accept(this);
+    terminated = true;
+  }
+
+  @override
+  void visitRethrowExpression(RethrowExpression node) {
+    terminated = true;
+  }
+
+  @override
+  void visitBinaryExpression(BinaryExpression node) {
+    final op = node.operator.lexeme;
+    if (op == '??' || op == '&&' || op == '||') {
+      node.leftOperand.accept(this);
+      if (terminated) return;
+      final rightCounts = Map<String, int>.of(counts);
+      final rightSim = _fork(rightCounts);
+      node.rightOperand.accept(rightSim);
+      if (!rightSim.terminated) {
+        _mergeBranchMax(counts, rightCounts);
+      }
+      return;
+    }
+    super.visitBinaryExpression(node);
+  }
+
+  @override
   void visitIfStatement(IfStatement node) {
     node.expression.accept(this);
+    if (terminated) return;
+
     final thenCounts = Map<String, int>.of(counts);
-    node.thenStatement.accept(_fork(thenCounts));
+    final thenSim = _fork(thenCounts);
+    node.thenStatement.accept(thenSim);
 
     final elseCounts = Map<String, int>.of(counts);
+    final elseSim = _fork(elseCounts);
     final elseStmt = node.elseStatement;
     if (elseStmt != null) {
-      elseStmt.accept(_fork(elseCounts));
+      elseStmt.accept(elseSim);
     }
 
-    counts
-      ..clear()
-      ..addAll(thenCounts);
-    _mergeBranchMax(counts, elseCounts);
+    if (thenSim.terminated && elseSim.terminated) {
+      terminated = true;
+      return;
+    }
+    counts.clear();
+    if (!thenSim.terminated) _mergeBranchMax(counts, thenCounts);
+    if (!elseSim.terminated) _mergeBranchMax(counts, elseCounts);
   }
 
   @override
   void visitConditionalExpression(ConditionalExpression node) {
     node.condition.accept(this);
+    if (terminated) return;
+
     final thenCounts = Map<String, int>.of(counts);
-    node.thenExpression.accept(_fork(thenCounts));
+    final thenSim = _fork(thenCounts);
+    node.thenExpression.accept(thenSim);
 
     final elseCounts = Map<String, int>.of(counts);
-    node.elseExpression.accept(_fork(elseCounts));
+    final elseSim = _fork(elseCounts);
+    node.elseExpression.accept(elseSim);
 
-    counts
-      ..clear()
-      ..addAll(thenCounts);
-    _mergeBranchMax(counts, elseCounts);
+    if (thenSim.terminated && elseSim.terminated) {
+      terminated = true;
+      return;
+    }
+    counts.clear();
+    if (!thenSim.terminated) _mergeBranchMax(counts, thenCounts);
+    if (!elseSim.terminated) _mergeBranchMax(counts, elseCounts);
   }
 
   @override
   void visitSwitchStatement(SwitchStatement node) {
     node.expression.accept(this);
+    if (terminated) return;
+
     final baseCounts = Map<String, int>.of(counts);
     final merged = <String, int>{};
     var hasDefault = false;
-    var hasAnyBranch = false;
+    var hasAnyNonTerminating = false;
 
     for (final member in node.members) {
-      if (member is SwitchDefault) hasDefault = true;
+      if (_isDefaultSwitchMember(member)) hasDefault = true;
       if (member.statements.isEmpty) continue;
-      hasAnyBranch = true;
       final branchCounts = Map<String, int>.of(baseCounts);
       final branchSim = _fork(branchCounts);
       for (final stmt in member.statements) {
+        if (branchSim.terminated) break;
         stmt.accept(branchSim);
       }
-      _mergeBranchMax(merged, branchCounts);
+      if (!branchSim.terminated) {
+        hasAnyNonTerminating = true;
+        _mergeBranchMax(merged, branchCounts);
+      }
     }
 
-    if (!hasDefault || !hasAnyBranch) {
+    if (!hasDefault) {
+      hasAnyNonTerminating = true;
       _mergeBranchMax(merged, baseCounts);
+    }
+
+    if (!hasAnyNonTerminating) {
+      terminated = true;
+      return;
     }
 
     counts
@@ -410,17 +549,30 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
   @override
   void visitSwitchExpression(SwitchExpression node) {
     node.expression.accept(this);
+    if (terminated) return;
+
     final baseCounts = Map<String, int>.of(counts);
     final merged = <String, int>{};
+    var hasAnyNonTerminating = false;
 
     for (final c in node.cases) {
       final branchCounts = Map<String, int>.of(baseCounts);
-      c.expression.accept(_fork(branchCounts));
-      _mergeBranchMax(merged, branchCounts);
+      final branchSim = _fork(branchCounts);
+      c.expression.accept(branchSim);
+      if (!branchSim.terminated) {
+        hasAnyNonTerminating = true;
+        _mergeBranchMax(merged, branchCounts);
+      }
     }
 
     if (node.cases.isEmpty) {
+      hasAnyNonTerminating = true;
       _mergeBranchMax(merged, baseCounts);
+    }
+
+    if (!hasAnyNonTerminating) {
+      terminated = true;
+      return;
     }
 
     counts
@@ -430,9 +582,12 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
+    if (terminated) return;
     // Visit target and arguments before applying this invocation's effect.
     node.target?.accept(this);
+    if (terminated) return;
     node.argumentList.accept(this);
+    if (terminated) return;
 
     final op = opByNode[node];
     if (op != null) {
@@ -451,8 +606,8 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
       }
     }
 
-    if ((!node.isCascaded && node.target == null) ||
-        node.target is ThisExpression) {
+    final realTarget = node.realTarget;
+    if (realTarget == null || realTarget is ThisExpression) {
       simulateMethod(
         node.methodName.name,
         methodBodies,
@@ -575,8 +730,7 @@ class _CombinedCollector extends RecursiveAstVisitor<void> {
       }
     }
 
-    if ((!node.isCascaded && node.target == null) ||
-        node.target is ThisExpression) {
+    if (realTarget == null || realTarget is ThisExpression) {
       methodCalls
           .putIfAbsent(currentMethod, () => <_MethodCallInfo>[])
           .add(_MethodCallInfo(invocationName, node.offset));

@@ -340,6 +340,30 @@ mixin MyStateMixin<T extends StatefulWidget> on State<T> {
       [lint(149, 28)],
     );
   }
+
+  Future<void> test_cascaded_this_helper_dispose_no_lint() async {
+    await assertNoDiagnostics(r'''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+
+class MyWidget extends StatefulWidget {}
+
+class _S extends State<MyWidget> {
+  final _c = TextEditingController();
+
+  void _cleanup() => _c.dispose();
+
+  @override
+  void dispose() {
+    this.._cleanup();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(_c.text);
+}
+''');
+  }
 }
 
 @reflectiveTest
@@ -654,6 +678,36 @@ mixin MyMixin<T extends StatefulWidget> on State<T> {
       [lint(258, 25)],
     );
   }
+
+  Future<void> test_cascaded_this_helper_removeListener_no_lint() async {
+    await assertNoDiagnostics(r'''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+
+class MyWidget extends StatefulWidget {}
+
+class _S extends State<MyWidget> {
+  final _c = TextEditingController();
+  void _onChange() {}
+  void _detach() => _c.removeListener(_onChange);
+
+  @override
+  void initState() {
+    super.initState();
+    _c.addListener(_onChange);
+  }
+
+  @override
+  void dispose() {
+    this.._detach();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+''');
+  }
 }
 
 @reflectiveTest
@@ -791,6 +845,139 @@ class MyClass {
 }
 ''',
       [lint(181, 24)],
+    );
+  }
+
+  Future<void> test_guard_clause_early_return_no_lint() async {
+    await assertNoDiagnostics(r'''
+import 'package:flutter/foundation.dart';
+
+class MyClass {
+  final _c = TextEditingController();
+  void _onChange() {}
+
+  void setup(bool cond) {
+    if (cond) {
+      _c.addListener(_onChange);
+      return;
+    }
+    _c.addListener(_onChange);
+  }
+}
+''');
+  }
+
+  Future<void> test_didUpdateWidget_else_return_no_lint() async {
+    await assertNoDiagnostics(r'''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+
+class MyWidget extends StatefulWidget {
+  const MyWidget(this.c);
+  final TextEditingController c;
+}
+
+class _S extends State<MyWidget> {
+  void _onChange() {}
+
+  @override
+  void initState() {
+    super.initState();
+    widget.c.addListener(_onChange);
+  }
+
+  @override
+  void didUpdateWidget(MyWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.c != widget.c) {
+      oldWidget.c.removeListener(_onChange);
+    } else {
+      return;
+    }
+    widget.c.addListener(_onChange);
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+''');
+  }
+
+  Future<void>
+  test_switch_terminating_cases_and_wildcard_default_no_lint() async {
+    await assertNoDiagnostics(r'''
+import 'package:flutter/foundation.dart';
+
+class ReturnSwitchClass {
+  final _c = TextEditingController();
+  void _onChange() {}
+
+  void setupWithReturn(int mode) {
+    switch (mode) {
+      case 0:
+        _c.addListener(_onChange);
+        return;
+      case 1:
+        _c.addListener(_onChange);
+        throw 'stop';
+    }
+    _c.addListener(_onChange);
+  }
+}
+
+class WildcardSwitchClass {
+  final _c = TextEditingController();
+  void _onChange() {}
+
+  void reattachExhaustiveWildcard(int mode) {
+    _c.addListener(_onChange);
+    switch (mode) {
+      case 0:
+        _c.removeListener(_onChange);
+      case _:
+        _c.removeListener(_onChange);
+    }
+    _c.addListener(_onChange);
+  }
+}
+
+class DeadCodeAfterTerminatingBranches {
+  final _c = TextEditingController();
+  void _onChange() {}
+
+  void setup(bool flag) {
+    if (flag) {
+      _c.addListener(_onChange);
+      return;
+    } else {
+      _c.addListener(_onChange);
+      throw 'stop';
+    }
+    // ignore: dead_code
+    _c.addListener(_onChange);
+  }
+}
+''');
+  }
+
+  Future<void> test_cascaded_this_helper_duplicate_reports_lint() async {
+    await assertDiagnostics(
+      r'''
+import 'package:flutter/foundation.dart';
+
+class MyClass {
+  final _c = TextEditingController();
+  void _onChange() {}
+  void _attach() => _c.addListener(_onChange);
+
+  void setup() {
+    this
+      .._attach()
+      .._attach();
+  }
+}
+''',
+      [lint(139, 25)],
     );
   }
 }

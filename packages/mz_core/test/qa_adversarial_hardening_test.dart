@@ -109,6 +109,41 @@ class _ThrowingOptimisticEvent extends OptimisticEvent<void> {
   }
 }
 
+class _ThrowingKeyOnSettleOptimisticEvent extends OptimisticEvent<void> {
+  _ThrowingKeyOnSettleOptimisticEvent({
+    required this.commitFuture,
+    required this.key,
+  });
+
+  final Future<Object?> commitFuture;
+  final Object key;
+  bool throwOnKeyRead = false;
+  bool confirmed = false;
+  bool rolledBack = false;
+
+  @override
+  Object? get concurrencyKey {
+    if (throwOnKeyRead) throw StateError('key boom on settle');
+    return key;
+  }
+
+  @override
+  Object? applyOptimistic(EventManager<void> manager) => 'snap';
+
+  @override
+  FutureOr<Object?> commit(EventManager<void> manager) => commitFuture;
+
+  @override
+  void onConfirmed(EventManager<void> manager, Object? result) {
+    confirmed = true;
+  }
+
+  @override
+  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
+    rolledBack = true;
+  }
+}
+
 class _CaptureOutput extends LogOutput {
   final List<LogEntry> entries = [];
   final List<List<LogEntry>> groups = [];
@@ -583,6 +618,63 @@ void main() {
         expect(onErrorCalled, isTrue);
         expect(eOk.confirmed, isTrue);
         expect(onDoneCalled, isTrue);
+        expect(uncaught, hasLength(2));
+      },
+    );
+
+    test(
+      'E4b: throwing concurrencyKey on settle does not bypass '
+      'OptimisticEvent.onConfirmed/rollback or onDone/onError',
+      () async {
+        final uncaught = <Object>[];
+        final done = Completer<void>();
+        var onDoneCalled = false;
+        var onErrorCalled = false;
+        late _ThrowingKeyOnSettleOptimisticEvent eOk;
+        late _ThrowingKeyOnSettleOptimisticEvent eFail;
+
+        unawaited(
+          runZonedGuarded(() async {
+            final manager = EventManager<void>(mode: const Keyed());
+            final cOk = Completer<Object?>();
+            final cFail = Completer<Object?>();
+            eOk = _ThrowingKeyOnSettleOptimisticEvent(
+              commitFuture: cOk.future,
+              key: 'ok-key',
+            );
+            eFail = _ThrowingKeyOnSettleOptimisticEvent(
+              commitFuture: cFail.future,
+              key: 'fail-key',
+            );
+            try {
+              final fOk = manager.enqueue(
+                eOk,
+                onDone: (_, _) => onDoneCalled = true,
+              );
+              final fFail = manager.enqueue(
+                eFail,
+                onError: (_) => onErrorCalled = true,
+              );
+              // Flip concurrencyKey to throw right before settlement.
+              eOk.throwOnKeyRead = true;
+              eFail.throwOnKeyRead = true;
+              cOk.complete('done');
+              cFail.completeError(StateError('commit-boom'));
+              await fOk;
+              await fFail;
+              await Future<void>.delayed(Duration.zero);
+            } finally {
+              await manager.disposeAsync();
+              if (!done.isCompleted) done.complete();
+            }
+          }, (e, _) => uncaught.add(e)),
+        );
+
+        await done.future.timeout(const Duration(seconds: 2));
+        expect(eOk.confirmed, isTrue);
+        expect(onDoneCalled, isTrue);
+        expect(eFail.rolledBack, isTrue);
+        expect(onErrorCalled, isTrue);
         expect(uncaught, hasLength(2));
       },
     );
