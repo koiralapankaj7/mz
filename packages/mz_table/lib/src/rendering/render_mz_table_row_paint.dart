@@ -281,12 +281,14 @@ final class MzRowCellPainter {
         ..shader = null
         ..blendMode = .srcOver;
     }
-    dec.border?.paint(
-      canvas(),
-      rect,
-      textDirection: row.textDirection,
-      borderRadius: radius,
-    );
+    if (dec.border case final border?) {
+      border.paint(
+        canvas(),
+        rect,
+        textDirection: row.textDirection,
+        borderRadius: border.isUniform ? radius : null,
+      );
+    }
   }
 
   Rect _scopeRect(Offset offset, MzRowDecorationScope scope) {
@@ -439,7 +441,7 @@ final class MzRowCellPainter {
       border.paint(
         canvas(),
         rect,
-        borderRadius: style!.borderRadius,
+        borderRadius: border.isUniform ? style!.borderRadius : null,
         textDirection: row.textDirection,
       );
     }
@@ -588,7 +590,7 @@ final class MzRowCellPainter {
       }
     }
     if (cell.note != null && cell.child == null && !cell.joinsUp) {
-      _paintNoteMarker(canvas, rect);
+      paintNoteMarker(canvas, rect);
     }
     if (cell.child == null) {
       if (row.edits?.errors?[cell.column.id] case final result?) {
@@ -1372,7 +1374,8 @@ final class MzRowCellPainter {
 
   // The marker of a cell with a note: a small triangle in its top end
   // corner, in the theme's note colour.
-  void _paintNoteMarker(MzCanvasOf canvas, Rect rect) {
+  /// Paints a cell's note corner triangle inside [rect].
+  void paintNoteMarker(MzCanvasOf canvas, Rect rect) {
     final color = row.theme.cellTheme.noteMarkerColor;
     if (color == null) return;
     final side = math.min<double>(6, math.min(rect.width, rect.height));

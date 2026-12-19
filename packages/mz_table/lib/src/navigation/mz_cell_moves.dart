@@ -107,7 +107,7 @@ class MzCellGrid {
   /// The nearest cell of row [row] from [column] in [step] that may take
   /// the focus, or null.
   (int, int)? inRow(int row, int column, int step) {
-    if (row < 0 || row >= rowCount) return null;
+    if (row < 0 || row >= rowCount || !isRow(row)) return null;
     for (var c = column; c >= 0 && c < columnCount; c += step) {
       if (canFocus(row, c)) return (row, c);
     }
@@ -258,7 +258,8 @@ MzCellMove? mzMoveCell(
   }
   final towardEnd = _towardEnd.contains(move);
   // Nowhere to go: the focus stays in its row, on a cell it may take.
-  target ??= grid.groupAt(row) || grid.canFocus(row, column)
+  target ??=
+      grid.groupAt(row) || (grid.isRow(row) && grid.canFocus(row, column))
       ? (row, column)
       : grid.from(row, column, 1) ?? grid.from(row, column, -1);
   if (target == null) return null;

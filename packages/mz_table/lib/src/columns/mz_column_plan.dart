@@ -485,10 +485,11 @@ class MzColumnPlan {
     MzColumn column,
     MzFitColumnWidth width,
     MzFitWidthOf? fit,
-  ) => (fit?.call(column) ?? width.initial).clamp(
-    width.minExtent,
-    width.maxExtent,
-  );
+  ) {
+    final raw = fit?.call(column);
+    final w = raw != null && raw.isFinite && raw >= 0 ? raw : width.initial;
+    return w.clamp(width.minExtent, width.maxExtent);
+  }
 
   // ---- Solving --------------------------------------------------------------
 

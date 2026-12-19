@@ -307,7 +307,7 @@ class _MzInteractiveCellTip extends StatefulWidget {
 
   final bool visible;
   final Widget content;
-  final ValueChanged<bool> onHoverChanged;
+  final void Function({required bool entered, bool defer}) onHoverChanged;
 
   @override
   State<_MzInteractiveCellTip> createState() => _MzInteractiveCellTipState();
@@ -317,11 +317,30 @@ class _MzInteractiveCellTipState extends State<_MzInteractiveCellTip> {
   final OverlayPortalController _portal = OverlayPortalController(
     debugLabel: 'mz_table interactive cell tooltip',
   );
+  bool _hovered = false;
 
   @override
   void initState() {
     super.initState();
     _portal.show();
+  }
+
+  @override
+  void didUpdateWidget(_MzInteractiveCellTip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visible && !widget.visible && _hovered) {
+      _hovered = false;
+      widget.onHoverChanged(entered: false, defer: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_hovered) {
+      _hovered = false;
+      widget.onHoverChanged(entered: false, defer: true);
+    }
+    super.dispose();
   }
 
   @override
@@ -340,8 +359,8 @@ class _MzInteractiveCellTipState extends State<_MzInteractiveCellTip> {
             targetSize: cellRect.size,
           ),
           child: MouseRegion(
-            onEnter: (_) => widget.onHoverChanged(true),
-            onExit: (_) => widget.onHoverChanged(false),
+            onEnter: (_) => widget.onHoverChanged(entered: _hovered = true),
+            onExit: (_) => widget.onHoverChanged(entered: _hovered = false),
             child: widget.content,
           ),
         ),
@@ -554,7 +573,8 @@ MzTipSlot? mzShownTip(
           key: ValueKey<MzCellTip>(tip!),
           visible: info.visible,
           content: content,
-          onHoverChanged: (entered) => host.onTipPopoverHover(entered: entered),
+          onHoverChanged: ({required entered, defer = false}) => host
+              .onTipPopoverHover(entered: entered, forTip: tip, defer: defer),
         );
       }
       return _MzCellTooltip.of(
@@ -637,8 +657,7 @@ mixin MzCellTipWait {
       return;
     }
     if (index < -1 || index >= table.delegate.rowCount) {
-      stopWaiting();
-      tips.value = null;
+      dismissTip(tips);
       return;
     }
     final at = MzScreenPointer.at(
@@ -673,17 +692,23 @@ mixin MzCellTipWait {
           !byPress) {
         scheduleTipExit(tips, table.tooltips!.exitDuration);
       } else {
-        tips.value = null;
+        _setTip(tips, null);
       }
       return;
     }
     _cancelExit();
     if (byPress || wait <= Duration.zero) {
-      tips.value = tip;
+      _setTip(tips, tip);
       return;
     }
-    if (!(table.tooltips?.interactive ?? false)) tips.value = null;
+    if (!(table.tooltips?.interactive ?? false)) _setTip(tips, null);
     _waitFor(tip, wait, tips);
+  }
+
+  void _setTip(ValueNotifier<MzCellTip?> tips, MzCellTip? next) {
+    _cancelExit();
+    _popoverHovered = false;
+    tips.value = next;
   }
 
   /// Immediately dismisses any shown or waiting tooltip and cancels any
@@ -702,25 +727,41 @@ mixin MzCellTipWait {
     required bool entered,
     required ValueNotifier<MzCellTip?> tips,
     required Duration exitDuration,
+    MzCellTip? forTip,
+    bool defer = false,
   }) {
+    if (forTip != null && !identical(tips.value, forTip)) {
+      if (!entered && tips.value == null) _popoverHovered = false;
+      return;
+    }
     _popoverHovered = entered;
     if (entered) {
+      stopWaiting();
       _cancelExit();
     } else {
-      scheduleTipExit(tips, exitDuration);
+      scheduleTipExit(tips, exitDuration, defer: defer);
     }
   }
 
   /// Schedules interactive popover dismissal after [exitDuration] unless the
   /// pointer enters the popover or returns to its cell.
-  void scheduleTipExit(ValueNotifier<MzCellTip?> tips, Duration exitDuration) {
-    _cancelExit();
+  void scheduleTipExit(
+    ValueNotifier<MzCellTip?> tips,
+    Duration exitDuration, {
+    bool defer = false,
+  }) {
     if (_popoverHovered || tips.value == null) return;
-    if (exitDuration <= Duration.zero) {
+    if (exitDuration <= Duration.zero && !defer) {
+      _cancelExit();
       tips.value = null;
       return;
     }
-    _exitTimer = _startTimer(exitDuration, () {
+    if (_exitTimer != null) {
+      if (exitDuration > Duration.zero) return;
+      _cancelExit();
+    }
+    final delay = exitDuration <= Duration.zero ? Duration.zero : exitDuration;
+    _exitTimer = _startTimer(delay, () {
       _exitTimer = null;
       if (!_popoverHovered) tips.value = null;
     });
@@ -735,14 +776,13 @@ mixin MzCellTipWait {
   }) {
     if (tip == null) {
       if (_waiting?.$1.at.by == MzOpenedBy.keys) stopWaiting();
-      if (tips.value?.at.by == MzOpenedBy.keys) tips.value = null;
+      if (tips.value?.at.by == MzOpenedBy.keys) _setTip(tips, null);
       return;
     }
     stopWaiting();
-    _cancelExit();
-    tips.value = null;
+    _setTip(tips, null);
     if (wait <= Duration.zero) {
-      tips.value = tip;
+      _setTip(tips, tip);
     } else {
       _waitFor(tip, wait, tips);
     }
@@ -753,7 +793,7 @@ mixin MzCellTipWait {
       tip,
       _startTimer(wait, () {
         _waiting = null;
-        tips.value = tip;
+        _setTip(tips, tip);
       }),
     );
   }

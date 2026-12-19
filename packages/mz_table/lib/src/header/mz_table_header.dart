@@ -230,10 +230,16 @@ class MzTableHeader with Diagnosticable {
       expanded: group.expanded,
       // Read from the table's header when the user folds (the header
       // slot keeps its cells while the header is ==).
-      onToggle: () => context.mounted
-          ? MzTableScope.eventOf(context).table?.header?.onFoldChanged
-                ?.call(MzColumnFoldChange(group.id, expanded: !group.expanded))
-          : null,
+      onToggle: () {
+        if (!context.mounted) return;
+        final s = MzTableScope.eventOf(context);
+        if (!(s.controller?.endEdit() ?? true) || !context.mounted) {
+          return;
+        }
+        s.table?.header?.onFoldChanged?.call(
+          MzColumnFoldChange(group.id, expanded: !group.expanded),
+        );
+      },
     );
     final resizing = scope.table?.columnResizing;
     final last = scope.plan.columnById(end);

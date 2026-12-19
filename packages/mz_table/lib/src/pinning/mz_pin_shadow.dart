@@ -92,7 +92,10 @@ class MzPinShadow with Diagnosticable {
     this.trailing = true,
     this.scrollArea = false,
     this.painter,
-  }) : assert(width >= 0, 'MzPinShadow: width must be >= 0'),
+  }) : assert(
+         width >= 0 && width < double.infinity,
+         'MzPinShadow: width must be finite and >= 0',
+       ),
        assert(appearDistance > 0, 'MzPinShadow: appearDistance must be > 0');
 
   /// Disabled shadow configuration for turning off

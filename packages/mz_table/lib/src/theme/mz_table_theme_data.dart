@@ -850,7 +850,7 @@ class MzTableThemeData with Diagnosticable {
 @internal
 double? mzLerpExtent(double? a, double? b, double t) => a == null || b == null
     ? _pick(a, b, t)
-    : math.max(0, ui.lerpDouble(a, b, t)!);
+    : ui.lerpDouble(a, b, t.clamp(0, 1))!;
 
 T _pick<T>(T a, T b, double t) => t < 0.5 ? a : b;
 
@@ -890,6 +890,10 @@ bool _sameStateTextMetrics(
   if (a == null || b == null) return false;
   for (final s in _kTextMetricStates) {
     if (!_sameTextMetrics(a.resolve(s), b.resolve(s))) return false;
+  }
+  for (final s in MzTableState.values) {
+    final ts = MzTableStates.of(s);
+    if (!_sameTextMetrics(a.resolve(ts), b.resolve(ts))) return false;
   }
   return true;
 }
@@ -1286,7 +1290,11 @@ class MzTableToggleThemeData with Diagnosticable {
     if (t == 1) return b;
     return MzTableToggleThemeData(
       indent: mzLerpExtent(a.indent, b.indent, t),
-      labelPadding: EdgeInsetsGeometry.lerp(a.labelPadding, b.labelPadding, t),
+      labelPadding: EdgeInsetsGeometry.lerp(
+        a.labelPadding,
+        b.labelPadding,
+        t.clamp(0, 1),
+      ),
       iconColor: Color.lerp(a.iconColor, b.iconColor, t),
       iconSize: mzLerpExtent(a.iconSize, b.iconSize, t),
       guides: MzTreeGuides.lerp(a.guides, b.guides, t),
@@ -1545,7 +1553,11 @@ class MzTableHeaderCellThemeData with Diagnosticable {
     return MzTableHeaderCellThemeData(
       style: MzCellStyle.lerp(a.style, b.style, t),
       labelStyle: MzHeaderLabelStyle.lerp(a.labelStyle, b.labelStyle, t),
-      labelPadding: EdgeInsetsGeometry.lerp(a.labelPadding, b.labelPadding, t),
+      labelPadding: EdgeInsetsGeometry.lerp(
+        a.labelPadding,
+        b.labelPadding,
+        t.clamp(0, 1),
+      ),
       focusColor: Color.lerp(a.focusColor, b.focusColor, t),
       alignsWithCells: _pick(a.alignsWithCells, b.alignsWithCells, t),
       bandLayout: _pick(a.bandLayout, b.bandLayout, t),
@@ -1996,8 +2008,8 @@ class MzTableCellThemeData with Diagnosticable {
         b.savingAlignment,
         t,
       ),
-      savingThickness: ui.lerpDouble(a.savingThickness, b.savingThickness, t),
-      savingSize: ui.lerpDouble(a.savingSize, b.savingSize, t),
+      savingThickness: mzLerpExtent(a.savingThickness, b.savingThickness, t),
+      savingSize: mzLerpExtent(a.savingSize, b.savingSize, t),
       savingPeriod: _pick(a.savingPeriod, b.savingPeriod, t),
       savingPainter: _pick(a.savingPainter, b.savingPainter, t),
       rowSpanColor: Color.lerp(a.rowSpanColor, b.rowSpanColor, t),
@@ -2015,7 +2027,7 @@ class MzTableCellThemeData with Diagnosticable {
       editableCellInset: EdgeInsetsGeometry.lerp(
         a.editableCellInset,
         b.editableCellInset,
-        t,
+        t.clamp(0, 1),
       ),
     );
   }

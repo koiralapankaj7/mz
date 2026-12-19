@@ -87,7 +87,10 @@ class MzFilterDraft extends TextEditingController {
     if (text == input) return false;
     final prev = _silent;
     _silent = silent;
-    text = input;
+    value = TextEditingValue(
+      text: input,
+      selection: TextSelection.collapsed(offset: input.length),
+    );
     _silent = prev;
     return true;
   }
@@ -227,6 +230,9 @@ class _MzTypedFilterBoxState extends State<MzTypedFilterBox> {
       old.dispose();
     } else if (_draft.follow(_input, silent: true)) {
       _kept = null;
+      _editableKey.currentState
+        ?..beginBatchEdit()
+        ..endBatchEdit();
     }
   }
 

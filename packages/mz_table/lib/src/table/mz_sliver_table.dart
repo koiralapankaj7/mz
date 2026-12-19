@@ -790,15 +790,22 @@ class _MzSliverTableState extends State<MzSliverTable>
   }
 
   @override
+  bool get isSliverVisible => _guideVisible;
+
+  @override
   void onSliverVisibilityChanged({required bool visible}) {
     if (_guideVisible == visible) return;
     _guideVisible = visible;
     if (!visible) {
       _guideGlow?.stop();
       _guideGlowRepeating = false;
+      syncCellSaving();
       return;
     }
-    if (mounted) _syncGuideGlow(_resolvedTreeGuides(theme));
+    if (mounted) {
+      _syncGuideGlow(_resolvedTreeGuides(theme));
+      syncCellSaving();
+    }
   }
 
   void _onGuideHoverChanged() {
@@ -940,12 +947,21 @@ class _MzSliverTableState extends State<MzSliverTable>
   void dismissTip() => gestures.dismissTip(tip);
 
   @override
-  void onTipPopoverHover({required bool entered}) => gestures.onPopoverHover(
-    entered: entered,
-    tips: tip,
-    exitDuration:
-        widget.tooltips?.exitDuration ?? const Duration(milliseconds: 180),
-  );
+  void onTipPopoverHover({
+    required bool entered,
+    MzCellTip? forTip,
+    bool defer = false,
+  }) {
+    if (!mounted) return;
+    gestures.onPopoverHover(
+      entered: entered,
+      tips: tip,
+      exitDuration:
+          widget.tooltips?.exitDuration ?? const Duration(milliseconds: 180),
+      forTip: forTip,
+      defer: defer,
+    );
+  }
 
   @override
   ValueListenable<MzTableVicinity?> get hover => _hover;
@@ -1119,6 +1135,7 @@ class _MzSliverTableState extends State<MzSliverTable>
             !columnPlan.hasMinimized)) {
       return;
     }
+    if (ctrl.cursor.value?.active ?? false) return dismissTip();
     gestures.showKeyTip(
       tip,
       mzCursorTipOf(

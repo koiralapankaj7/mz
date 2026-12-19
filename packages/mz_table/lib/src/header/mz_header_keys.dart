@@ -164,9 +164,12 @@ mixin MzHeaderKeys on State<MzTableKeys> {
     final level = at.headerLevel;
     final column = at.column!;
     final own = level == 0 ? column : _groupAt(column, level)?.id;
-    var place = -1;
-    for (var c = 0; c < widget.leaves.length && place < 0; c++) {
-      if (own != null && _stopOf(grid, c, level) == own) place = c;
+    var place = widget.leaves.indexWhere((c) => c.id == column);
+    if (place < 0 || own == null || _stopOf(grid, place, level) != own) {
+      place = -1;
+      for (var c = 0; c < widget.leaves.length && place < 0; c++) {
+        if (own != null && _stopOf(grid, c, level) == own) place = c;
+      }
     }
     if (place < 0) return null;
     final last = widget.leaves.length - 1;

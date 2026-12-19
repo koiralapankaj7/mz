@@ -1000,8 +1000,8 @@ class RenderMzTableNode extends RenderSliver
           Offset.zero,
         ).dx;
         final hClip = textRow.visibleClipOf(solution, textCell.region);
-        final left = rowDx + math.max(place.$1, hClip.left);
-        final right = rowDx + math.min(place.$1 + place.$2, hClip.right);
+        final left = math.max(rowDx + place.$1, hClip.left);
+        final right = math.min(rowDx + place.$1 + place.$2, hClip.right);
         if (right <= left) continue;
 
         final text = textCell.restyled?.$2 ?? textCell.text!;
@@ -1518,7 +1518,11 @@ mixin MzTableNodeBuilder
 
   /// Notifies the tooltip controller when the pointer enters or leaves an
   /// interactive tooltip popover.
-  void onTipPopoverHover({required bool entered});
+  void onTipPopoverHover({
+    required bool entered,
+    MzCellTip? forTip,
+    bool defer = false,
+  });
 
   /// The table's one sliver around its rows: the table node, the sideways
   /// positions' dimensions and pointer input, and the overlay layer: the keys'
@@ -1746,14 +1750,26 @@ class RenderMzTipSlot extends RenderShiftedBox
     // in a layout callback, as `OverlayPortal.overlayChildLayoutBuilder`
     // reads its child's.
     Rect? cellRect;
+    var visible = false;
+    final node = parent! as RenderMzTableNode;
     invokeLayoutCallback<BoxConstraints>((_) {
       if (row?.cellRectOf(id) case final rect?) {
-        cellRect = MatrixUtils.transformRect(row!.getTransformTo(this), rect);
+        final r = MatrixUtils.transformRect(row!.getTransformTo(this), rect);
+        cellRect = r;
+        final bounds = row.role == .data
+            ? (node.bodyViewport(ancestor: this, rowIndex: row.index) ??
+                  (Offset.zero & size))
+            : (Offset.zero & size);
+        visible =
+            r.bottom > bounds.top &&
+            r.top < bounds.bottom &&
+            r.right > bounds.left &&
+            r.left < bounds.right;
       }
     });
     _info = (
       cut: row?.isCutAt(id) ?? false,
-      visible: cellRect != null,
+      visible: visible,
       strip: row?.isMinimizedAt(id) ?? false,
     );
     runLayoutCallback();

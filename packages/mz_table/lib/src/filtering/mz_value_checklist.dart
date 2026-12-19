@@ -185,7 +185,7 @@ class MzColumnFilterDetails {
   MzColumnFilterInput inputOf(String query, Set<Object?> checked) {
     final (text, all) = (query.trim(), values);
     final allChecked =
-        all != null && all.every((v) => _containsValue(checked, v));
+        all != null && all.every((v) => mzFilterSetHas(checked, v));
     return MzColumnFilterInput(
       columnId: column.id,
       text: text.isEmpty ? null : text,
@@ -238,10 +238,22 @@ class MzColumnFilterDetails {
   }
 }
 
-bool _containsValue(Set<Object?> set, Object? value) =>
+/// Returns whether [set] contains [value], treating `double.nan` as equal.
+@internal
+bool mzFilterSetHas(Set<Object?> set, Object? value) =>
     value is double && value.isNaN
     ? set.any((v) => v is double && v.isNaN)
     : set.contains(value);
+
+/// Removes [value] from [set], treating `double.nan` as equal.
+@internal
+void mzFilterSetRemove(Set<Object?> set, Object? value) {
+  if (value is double && value.isNaN) {
+    set.removeWhere((v) => v is double && v.isNaN);
+  } else {
+    set.remove(value);
+  }
+}
 
 /// A single selectable row in an [MzValueChecklist].
 ///
@@ -272,7 +284,7 @@ class MzValueChecklistEntry {
   /// Returns whether any value in [values] is present in [checked], treating
   /// `double.nan` values as equal.
   bool isChecked(Set<Object?> checked) =>
-      values.any((v) => _containsValue(checked, v));
+      values.any((v) => mzFilterSetHas(checked, v));
 }
 
 /// Returns whether [value] belongs to the "(Blanks)" checklist entry (`null` or

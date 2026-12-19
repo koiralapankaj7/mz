@@ -138,10 +138,11 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
   void updateEditingValue(TextEditingValue value) {
     final before = _inputValue.text;
     final TextEditingValue(:text, :composing) = value;
+    final replacing = _inputValue.composing.isValid;
     final (
       String added,
       int offset,
-    ) = text.length > before.length && text.startsWith(before)
+    ) = !replacing && text.length > before.length && text.startsWith(before)
         ? (text.substring(before.length), before.length)
         : text.isNotEmpty &&
               text != before &&
@@ -210,6 +211,9 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
   @override
   void insertContent(KeyboardInsertedContent content) {}
 
+  static bool _validRange(TextRange range, int length) =>
+      range.isValid && range.isNormalized && range.end <= length;
+
   // What the input method added on the table's focus: it opens the
   // focused cell's editor with it (its composing range kept, so the
   // composition goes on there), or goes on in the open text editor.
@@ -218,12 +222,16 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
     if (openCell case final open?) {
       final text = draft.text;
       if (text == null) return false;
-      final start = text.text.length;
-      final typed = text.text + added.text;
+      final c = text.value.composing;
+      final valid = _validRange(c, text.text.length);
+      final prefix = valid ? text.text.substring(0, c.start) : text.text;
+      final suffix = valid ? text.text.substring(c.end) : '';
+      final start = prefix.length;
+      final typed = prefix + added.text + suffix;
       text.value = TextEditingValue(
         text: typed,
-        selection: TextSelection.collapsed(offset: typed.length),
-        composing: added.composing.isValid
+        selection: TextSelection.collapsed(offset: start + added.text.length),
+        composing: _validRange(added.composing, added.text.length)
             ? TextRange(
                 start: start + added.composing.start,
                 end: start + added.composing.end,
@@ -234,7 +242,8 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
       return true;
     }
     if (!editFocused(typed: added.text)) return false;
-    if (draft.text case final text? when added.composing.isValid) {
+    if (draft.text case final text?
+        when _validRange(added.composing, text.text.length)) {
       text.value = text.value.copyWith(composing: added.composing);
     }
     return true;

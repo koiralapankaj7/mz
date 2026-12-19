@@ -341,7 +341,9 @@ mixin MzHeaderGestures {
       onHover: trackMouse || budget != null || plan.hasMinimized
           ? _headerHover
           : null,
-      onExit: trackMouse ? (row, _) => _headerExit(row) : null,
+      onExit: trackMouse || budget != null || plan.hasMinimized
+          ? (row, _) => _headerExit(row)
+          : null,
       child: header,
     );
   }

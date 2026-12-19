@@ -378,8 +378,9 @@ List<Object> mzMovedOrder(
   Object? after,
 }) {
   final out = [...order]..remove(id);
-  final at = before != null ? out.indexOf(before) : out.indexOf(after!) + 1;
-  return out..insert(at, id);
+  final anchor = out.indexOf(before ?? after!);
+  if (anchor < 0) return [...order];
+  return out..insert(before != null ? anchor : anchor + 1, id);
 }
 
 // Leaves of the outermost column group containing target that does not contain
@@ -861,6 +862,7 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
         data: column.id,
         delayed: delayed,
         feedback: feedback,
+        canStart: () => !isResizingColumn && !isMovingColumn,
         onDragStarted: () {
           final theme = MzTableScope.eventOf(context).theme;
           final pad =
@@ -1119,7 +1121,12 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
     final pendingDrop = id == null || moved == null || shown != null
         ? null
         : preview?.dropTarget;
-    final hasMove = shown != null || pendingDrop != null;
+    final plan = columnPlan.withoutPreview;
+    final targetCol = pendingDrop == null
+        ? null
+        : plan.columnById(pendingDrop.columnId);
+    final validPending = pendingDrop != null && targetCol != null;
+    final hasMove = shown != null || validPending;
     final endOffset = lastPointer ?? (id == null ? origin : details.offset);
     final held =
         !cancelled &&
@@ -1132,15 +1139,22 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
       _moveScroller.stopAutoScroll();
       final List<Object> order;
       if (shown != null) {
-        order = shown.order!;
-      } else if (pendingDrop == null) {
-        order = mzLeafOrder(columnPlan);
+        final live = mzLeafOrder(plan);
+        final liveSet = live.toSet();
+        order = [
+          for (final cid in shown.order!)
+            if (liveSet.remove(cid)) cid,
+          ...liveSet,
+        ];
+      } else if (!validPending) {
+        order = mzLeafOrder(plan);
       } else {
-        final plan = columnPlan.withoutPreview;
-        final targetCol = plan.columnById(pendingDrop.columnId);
-        final edgeId = targetCol == null || moved == null
-            ? pendingDrop.columnId
-            : _groupEdgeId(plan, moved.$1, targetCol, after: pendingDrop.after);
+        final edgeId = _groupEdgeId(
+          plan,
+          moved!.$1,
+          targetCol,
+          after: pendingDrop.after,
+        );
         order = mzMovedOrder(
           mzLeafOrder(plan),
           id,

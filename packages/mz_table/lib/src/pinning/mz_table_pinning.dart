@@ -539,13 +539,14 @@ class MzColumnPinChange {
     List<MzColumnNode> list,
     int level, {
     bool? open,
+    bool collapsedAncestor = false,
   }) {
     var anyShown = false;
     (MzColumn, int)? first;
     for (final node in list) {
       if (node case MzColumn(:final hidden, :final groupShow) when !hidden) {
         first ??= (node, level);
-        if (mzGroupShows(groupShow, open: open)) {
+        if (!collapsedAncestor && mzGroupShows(groupShow, open: open)) {
           anyShown = true;
           record(node, level);
         }
@@ -554,15 +555,21 @@ class MzColumnPinChange {
         :final collapsible,
         :final expanded,
       )) {
+        final collapseSubtree =
+            collapsedAncestor || (open == false && collapsible);
         final inner = walk(
           children,
           level + 1,
           open: open == false ? false : (collapsible ? expanded : open),
+          collapsedAncestor: collapseSubtree,
         );
         first ??= inner.first;
         if (inner.anyShown) {
           anyShown = true;
-        } else if (collapsible && (open ?? true) && inner.first != null) {
+        } else if (collapsible &&
+            !collapsedAncestor &&
+            (open ?? true) &&
+            inner.first != null) {
           anyShown = true;
           record(inner.first!.$1, inner.first!.$2);
         }
