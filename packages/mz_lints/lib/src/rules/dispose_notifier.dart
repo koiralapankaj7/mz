@@ -96,7 +96,9 @@ class DisposeNotifier extends AnalysisRule {
     RuleContext context,
   ) {
     final visitor = _Visitor(this);
-    registry.addClassDeclaration(this, visitor);
+    registry
+      ..addClassDeclaration(this, visitor)
+      ..addMixinDeclaration(this, visitor);
   }
 }
 
@@ -107,21 +109,37 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitClassDeclaration(ClassDeclaration node) {
-    // Check if this class extends State<T>
     if (!_isStateClass(node)) return;
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return;
+    _analyzeStateDeclaration(
+      node,
+      classBody,
+      node.declaredFragment?.element,
+    );
+  }
 
-    // Get the compilation unit and ignore info
-    final unit = node.root as CompilationUnit;
+  @override
+  void visitMixinDeclaration(MixinDeclaration node) {
+    if (!_isStateMixin(node)) return;
+    _analyzeStateDeclaration(
+      node,
+      node.body,
+      node.declaredFragment?.element,
+    );
+  }
+
+  void _analyzeStateDeclaration(
+    AstNode declaration,
+    BlockClassBody classBody,
+    InterfaceElement? enclosingElement,
+  ) {
+    final unit = declaration.root as CompilationUnit;
     final ignoreInfo = IgnoreInfo.fromUnit(unit);
     final ruleName = DisposeNotifier.code.lowerCaseName;
 
-    // Check if this rule is ignored for the entire file
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;
 
-    final classBody = node.body;
-    if (classBody is! BlockClassBody) return;
-
-    // Find all notifier fields created in this class
     final notifierFields = <FieldDeclaration, List<VariableDeclaration>>{};
 
     for (final member in classBody.members) {
@@ -140,19 +158,13 @@ class _Visitor extends SimpleAstVisitor<void> {
 
     if (notifierFields.isEmpty) return;
 
-    // Find the dispose method and check what's disposed
-    final disposedNames = _getDisposedNames(node);
+    final disposedNames = _getDisposedNames(classBody);
+    final referencedNames = _getReferencedNames(classBody, enclosingElement);
 
-    // Find all referenced field names (excluding in dispose method)
-    final referencedNames = _getReferencedNames(node);
-
-    // Report any notifiers that are referenced but not disposed
     for (final entry in notifierFields.entries) {
       for (final variable in entry.value) {
         final name = variable.name.lexeme;
-        // Only warn if the notifier is actually used somewhere
         if (referencedNames.contains(name) && !disposedNames.contains(name)) {
-          // Check if this specific line is ignored
           if (!ignoreInfo.isIgnoredAtNode(ruleName, variable, unit)) {
             rule.reportAtNode(variable, arguments: [name]);
           }
@@ -166,29 +178,36 @@ class _Visitor extends SimpleAstVisitor<void> {
     final extendsClause = node.extendsClause;
     final superclass = extendsClause?.superclass;
     final element = superclass?.element;
-    // Check if it's State or extends State
     return element != null && _extendsState(element);
+  }
+
+  // Returns true if this mixin constrains on State<T>.
+  bool _isStateMixin(MixinDeclaration node) {
+    final constraints = node.onClause?.superclassConstraints;
+    if (constraints == null) return false;
+    for (final constraint in constraints) {
+      final element = constraint.element;
+      if (element != null && _extendsState(element)) return true;
+    }
+    return false;
   }
 
   // Recursively checks if the element extends Flutter's State class.
   bool _extendsState(Element element) {
     if (element is! InterfaceElement) return false;
 
-    // Check the class name and library
     if (element.name == 'State') {
       final library = element.library;
       final libraryName = library.name;
       if (libraryName != null && libraryName.startsWith('flutter.')) {
         return true;
       }
-      // Also check the library identifier
       final libraryId = library.identifier;
       if (libraryId.contains('flutter')) {
         return true;
       }
     }
 
-    // Check superclass
     final supertype = element.supertype;
     if (supertype != null) {
       final superElement = supertype.element;
@@ -203,13 +222,23 @@ class _Visitor extends SimpleAstVisitor<void> {
     final initializer = variable.initializer;
     if (initializer == null) return false;
 
-    // Check for constructor invocation
+    var expr = initializer;
+    while (true) {
+      if (expr is ParenthesizedExpression) {
+        expr = expr.expression;
+      } else if (expr is CascadeExpression) {
+        expr = expr.target;
+      } else {
+        break;
+      }
+    }
+
     DartType? type;
-    if (initializer is InstanceCreationExpression) {
-      type = initializer.staticType;
-    } else if (initializer is MethodInvocation) {
-      // Handle factory methods
-      type = initializer.staticType;
+    if (expr is InstanceCreationExpression ||
+        expr is MethodInvocation ||
+        expr is DotShorthandConstructorInvocation ||
+        expr is DotShorthandInvocation) {
+      type = expr.staticType;
     }
     return type != null && _isChangeNotifierType(type);
   }
@@ -225,7 +254,6 @@ class _Visitor extends SimpleAstVisitor<void> {
   bool _extendsChangeNotifier(InterfaceElement element) {
     final name = element.name;
 
-    // Check if this is ChangeNotifier itself
     if (name == 'ChangeNotifier') {
       final library = element.library;
       final libraryId = library.identifier;
@@ -234,18 +262,15 @@ class _Visitor extends SimpleAstVisitor<void> {
       }
     }
 
-    // Check superclass
     final supertype = element.supertype;
     if (supertype != null) {
       if (_extendsChangeNotifier(supertype.element)) return true;
     }
 
-    // Check mixins (ChangeNotifier is often used as a mixin)
     for (final mixin in element.mixins) {
       if (_extendsChangeNotifier(mixin.element)) return true;
     }
 
-    // Check interfaces
     for (final interface in element.interfaces) {
       if (_extendsChangeNotifier(interface.element)) return true;
     }
@@ -253,46 +278,67 @@ class _Visitor extends SimpleAstVisitor<void> {
     return false;
   }
 
-  // Returns names of notifiers disposed in the dispose method.
-  Set<String> _getDisposedNames(ClassDeclaration node) {
+  // Returns names of notifiers disposed in dispose() (directly, via cascades,
+  // expression bodies, helper methods, or DisposalScope).
+  Set<String> _getDisposedNames(BlockClassBody classBody) {
+    final methodsByName = <String, MethodDeclaration>{};
+    for (final member in classBody.members) {
+      if (member is MethodDeclaration) {
+        methodsByName[member.name.lexeme] = member;
+      }
+    }
+
     final disposed = <String>{};
-    if (node.body case final BlockClassBody classBody) {
+    final disposedScopes = <String>{};
+    final visitedMethods = <String>{};
+
+    void visitMethod(String name) {
+      if (!visitedMethods.add(name)) return;
+      final method = methodsByName[name];
+      if (method == null) return;
+      final visitor = _DisposeVisitor(disposed, disposedScopes);
+      method.body.accept(visitor);
+      visitor.calledHelpers.forEach(visitMethod);
+    }
+
+    if (methodsByName.containsKey('dispose')) {
+      visitMethod('dispose');
+    }
+
+    // If any DisposalScope field is disposed in dispose(), collect targets
+    // registered with it across all members (e.g. `_scope.add(_c.dispose)`).
+    if (disposedScopes.isNotEmpty) {
+      final scopeVisitor = _ScopeRegistrationVisitor(disposedScopes, disposed);
       for (final member in classBody.members) {
-        if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
-          final body = member.body;
-          if (body is BlockFunctionBody) {
-            body.block.accept(_DisposeVisitor(disposed));
-          }
-        }
+        member.accept(scopeVisitor);
       }
     }
 
     return disposed;
   }
 
-  // Returns names of fields referenced in methods (excluding dispose).
-  Set<String> _getReferencedNames(ClassDeclaration node) {
+  // Returns names of fields referenced in methods/constructors (excluding dispose).
+  Set<String> _getReferencedNames(
+    BlockClassBody classBody,
+    InterfaceElement? enclosingElement,
+  ) {
     final referenced = <String>{};
-    final classBody = node.body;
-    if (classBody is! BlockClassBody) return referenced;
+    final visitor = _ReferenceVisitor(referenced, enclosingElement);
 
     for (final member in classBody.members) {
-      // Skip the dispose method - we handle that separately
       if (member is MethodDeclaration && member.name.lexeme == 'dispose') {
         continue;
       }
 
-      // Check method bodies
       if (member is MethodDeclaration) {
-        member.body.accept(_ReferenceVisitor(referenced));
+        member.body.accept(visitor);
       }
 
-      // Check constructor initializers
       if (member is ConstructorDeclaration) {
         for (final initializer in member.initializers) {
-          initializer.accept(_ReferenceVisitor(referenced));
+          initializer.accept(visitor);
         }
-        member.body.accept(_ReferenceVisitor(referenced));
+        member.body.accept(visitor);
       }
     }
 
@@ -300,37 +346,122 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 }
 
-// Visitor that finds dispose() calls in a method body.
+String? _extractReceiverFieldName(Expression? target) {
+  if (target is SimpleIdentifier) return target.name;
+  if (target is PrefixedIdentifier) return target.identifier.name;
+  if (target is PropertyAccess) return target.propertyName.name;
+  return null;
+}
+
+// Visitor that finds dispose() / disposeSync() calls and local helper calls.
 class _DisposeVisitor extends RecursiveAstVisitor<void> {
   final Set<String> disposedNames;
+  final Set<String> disposedScopes;
+  final Set<String> calledHelpers = <String>{};
 
-  _DisposeVisitor(this.disposedNames);
+  _DisposeVisitor(this.disposedNames, this.disposedScopes);
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (node.methodName.name == 'dispose') {
-      final target = node.target;
-      if (target is SimpleIdentifier) {
-        disposedNames.add(target.name);
-      } else if (target is PrefixedIdentifier) {
-        disposedNames.add(target.identifier.name);
-      } else if (target is PropertyAccess) {
-        // Handle this._controller.dispose()
-        disposedNames.add(target.propertyName.name);
+    final methodName = node.methodName.name;
+    if (methodName == 'dispose' || methodName == 'disposeSync') {
+      final targetName = _extractReceiverFieldName(node.realTarget);
+      if (targetName != null) {
+        disposedNames.add(targetName);
+        disposedScopes.add(targetName);
       }
+    }
+    if ((!node.isCascaded && node.target == null) ||
+        node.target is ThisExpression) {
+      calledHelpers.add(methodName);
     }
     super.visitMethodInvocation(node);
   }
 }
 
-// Visitor that finds identifier references in a method body.
+// Visitor that finds fields whose disposal is registered on a disposed scope
+// (e.g. `_scope.add(_c.dispose)`, `_scope.add(() => _c.dispose())`).
+class _ScopeRegistrationVisitor extends RecursiveAstVisitor<void> {
+  final Set<String> disposedScopes;
+  final Set<String> disposedNames;
+
+  _ScopeRegistrationVisitor(this.disposedScopes, this.disposedNames);
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final methodName = node.methodName.name;
+    final receiverName = _extractReceiverFieldName(node.realTarget);
+
+    if (methodName == 'add' &&
+        receiverName != null &&
+        disposedScopes.contains(receiverName)) {
+      final args = node.argumentList.arguments;
+      if (args.isNotEmpty) {
+        final cleanup = args.first;
+        // Tear-off: _scope.add(_c.dispose) or _scope.add(this._c.dispose)
+        if (cleanup is PrefixedIdentifier &&
+            (cleanup.identifier.name == 'dispose' ||
+                cleanup.identifier.name == 'disposeSync')) {
+          disposedNames.add(cleanup.prefix.name);
+        } else if (cleanup is PropertyAccess &&
+            (cleanup.propertyName.name == 'dispose' ||
+                cleanup.propertyName.name == 'disposeSync')) {
+          final name = _extractReceiverFieldName(cleanup.realTarget);
+          if (name != null) disposedNames.add(name);
+        } else {
+          // Closure: _scope.add(() => _c.dispose())
+          cleanup.accept(_DisposeVisitor(disposedNames, <String>{}));
+        }
+      }
+    }
+
+    super.visitMethodInvocation(node);
+  }
+}
+
+// Visitor that finds identifier references belonging to the enclosing class.
 class _ReferenceVisitor extends RecursiveAstVisitor<void> {
   final Set<String> referencedNames;
+  final InterfaceElement? enclosingElement;
 
-  _ReferenceVisitor(this.referencedNames);
+  _ReferenceVisitor(this.referencedNames, this.enclosingElement);
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
+    if (node.inDeclarationContext()) return;
+    final parent = node.parent;
+    // Skip named argument labels (e.g. Other(controller: null)).
+    if (parent is Label) return;
+    // Skip property access on non-`this` receivers (e.g. other.controller).
+    if (parent is PrefixedIdentifier && identical(parent.identifier, node)) {
+      return;
+    }
+    if (parent is PropertyAccess &&
+        identical(parent.propertyName, node) &&
+        parent.realTarget is! ThisExpression) {
+      return;
+    }
+    // Skip method names called on other receivers (e.g. other.controller()).
+    if (parent is MethodInvocation &&
+        identical(parent.methodName, node) &&
+        parent.realTarget != null &&
+        parent.realTarget is! ThisExpression) {
+      return;
+    }
+
+    final element = node.element;
+    if (element != null && enclosingElement != null) {
+      if (element is LocalVariableElement ||
+          element is FormalParameterElement ||
+          element is TopLevelVariableElement) {
+        return;
+      }
+      final owner = element.enclosingElement;
+      if (owner is InterfaceElement && owner != enclosingElement) {
+        return;
+      }
+    }
+
     referencedNames.add(node.name);
     super.visitSimpleIdentifier(node);
   }

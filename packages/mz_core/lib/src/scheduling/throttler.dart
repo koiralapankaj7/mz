@@ -64,7 +64,15 @@ final class _ThrottlerOperation {
       onComplete();
       return;
     }
-    timer = Timer(interval, _onTimerComplete);
+    timer = null;
+    try {
+      timer = Timer(interval, _onTimerComplete);
+    } on Object {
+      action = null;
+      actionZone = null;
+      onComplete();
+      rethrow;
+    }
     _executeTrailingAction();
   }
 

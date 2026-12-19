@@ -23,8 +23,9 @@
 | Rule | Description | Quick Fixes |
 | ---- | ----------- | ----------- |
 | `dispose_notifier` | ChangeNotifier subclasses created in State must be disposed | Add dispose method, Add dispose call |
-| `remove_listener` | Listeners added to Listenables must be removed in dispose | Add removeListener call |
-| `controller_listen_in_callback` | Controller lookups in callbacks should use `listen: false` | Add 'listen: false' |
+| `remove_listener` | Listeners added to Listenables must be removed in dispose | Add removeListener call, Use `addAutoDisposeListener` |
+| `duplicate_listener` | Listeners should not be added multiple times without intervening removal | Remove duplicate addListener call, Add removeListener before addListener |
+| `controller_listen_in_callback` | `Controller.ofType`/`maybeOfType` in callbacks should use `listen: false` | Add 'listen: false' |
 
 ## Installation
 
@@ -123,9 +124,49 @@ class _MyWidgetState extends State<MyWidget> {
 }
 ```
 
+### duplicate_listener
+
+Warns when the same listener callback is added multiple times on the same target without an intervening removal (respecting mutually exclusive `if`/`switch` branches, `addListener` vs `addStatusListener`, and `mz_core`'s distinct `key:`/`predicate:` scopes):
+
+**BAD:**
+
+```dart
+class _MyWidgetState extends State<MyWidget> {
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onChanged);
+    _controller.addListener(_onChanged); // LINT: duplicate without removal
+  }
+
+  void _onChanged() {}
+}
+```
+
+**GOOD:**
+
+```dart
+class _MyWidgetState extends State<MyWidget> {
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onChanged);
+  }
+
+  @override
+  void didUpdateWidget(MyWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    oldWidget.controller.removeListener(_onChanged);
+    widget.controller.addListener(_onChanged);
+  }
+
+  void _onChanged() {}
+}
+```
+
 ### controller_listen_in_callback
 
-Warns when using `Controller.ofType()` or similar lookup methods inside event handlers without `listen: false`:
+Warns when calling `Controller.ofType()` or `Controller.maybeOfType()` (e.g., Flutter-layer inherited-widget controller lookups) inside non-widget-returning callbacks without `listen: false`:
 
 **BAD:**
 
@@ -176,7 +217,7 @@ class _MyWidgetState extends State<MyWidget> {
 
 ## Related
 
-This package is part of the [mz_utils](https://pub.dev/packages/mz_utils) ecosystem.
+This package is part of the [mz](https://github.com/koiralapankaj7/mz) ecosystem alongside [mz_core](https://pub.dev/packages/mz_core).
 
 ## License
 

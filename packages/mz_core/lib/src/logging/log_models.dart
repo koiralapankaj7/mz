@@ -316,21 +316,53 @@ class LogEntry {
 
 bool _deepEquals(Object? a, Object? b) {
   if (identical(a, b)) return true;
-  if (a is Map && b is Map) {
-    if (a.length != b.length) return false;
-    for (final MapEntry(:key, :value) in a.entries) {
-      if (!b.containsKey(key) || !_deepEquals(value, b[key])) return false;
+  if (a is! Map && a is! List) return a == b;
+  final stack = <(Object?, Object?)>[(a, b)];
+  Map<Object, List<Object>>? visited;
+  while (stack.isNotEmpty) {
+    final (left, right) = stack.removeLast();
+    if (identical(left, right)) continue;
+    if (left is Map && right is Map) {
+      if (left.length != right.length) return false;
+      if (left.isEmpty) continue;
+      if (_markVisitedPair(visited ??= HashMap.identity(), left, right)) {
+        continue;
+      }
+      for (final MapEntry(:key, :value) in left.entries) {
+        if (!right.containsKey(key)) return false;
+        stack.add((value, right[key]));
+      }
+    } else if (left is List && right is List) {
+      if (left.length != right.length) return false;
+      if (left.isEmpty) continue;
+      if (_markVisitedPair(visited ??= HashMap.identity(), left, right)) {
+        continue;
+      }
+      for (var i = 0; i < left.length; i++) {
+        stack.add((left[i], right[i]));
+      }
+    } else if (left != right) {
+      return false;
     }
-    return true;
   }
-  if (a is List && b is List) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (!_deepEquals(a[i], b[i])) return false;
+  return true;
+}
+
+bool _markVisitedPair(
+  Map<Object, List<Object>> visited,
+  Object left,
+  Object right,
+) {
+  final paired = visited[left];
+  if (paired != null) {
+    for (var i = 0; i < paired.length; i++) {
+      if (identical(paired[i], right)) return true;
     }
-    return true;
+    paired.add(right);
+    return false;
   }
-  return a == b;
+  visited[left] = <Object>[right];
+  return false;
 }
 
 /// {@template mz_core.LogGroup}

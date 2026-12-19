@@ -6,6 +6,8 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 
 import 'package:mz_lints/src/utils/ignore_info.dart';
@@ -86,9 +88,16 @@ class _Visitor extends SimpleAstVisitor<void> {
     final methodName = node.methodName.name;
     if (methodName != 'ofType' && methodName != 'maybeOfType') return;
 
-    // Check if the target is 'Controller'
+    // Check if the target is 'Controller' (unprefixed or prefixed import).
     final target = node.target;
-    if (target is! SimpleIdentifier || target.name != 'Controller') return;
+    final isControllerTarget =
+        (target is SimpleIdentifier &&
+            target.name == 'Controller' &&
+            target.element is! LocalVariableElement &&
+            target.element is! FormalParameterElement) ||
+        (target is PrefixedIdentifier &&
+            target.identifier.name == 'Controller');
+    if (!isControllerTarget) return;
 
     // Check if listen: false is already set
     if (_hasListenFalse(node)) return;
@@ -125,38 +134,44 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   // Returns true if node is inside a callback context.
   //
-  // A function is considered a callback if it does not return Widget or
-  // List<Widget>: build methods return widgets, whereas callbacks (onPressed,
-  // onTap, etc.) return void or other non-widget types.
+  // A function is considered a callback if it does not return a Widget (or
+  // Widget subclass, collection, or record containing a Widget): build methods
+  // and widget builders return widgets, whereas callbacks (onPressed, onTap,
+  // etc.) return void or other non-widget types.
   bool _isInsideCallback(AstNode node) {
     AstNode? current = node.parent;
 
     while (current != null) {
-      // Check function expressions (lambdas/closures)
       if (current is FunctionExpression) {
+        final parent = current.parent;
+        if (parent is FunctionDeclaration) {
+          current = parent;
+          continue;
+        }
         final returnType = _getFunctionExpressionReturnType(current);
-        if (!_isWidgetType(returnType)) {
-          return true;
-        }
+        return !_isWidgetDartType(returnType);
       }
 
-      // Check method declarations
       if (current is MethodDeclaration) {
-        final returnType = current.returnType;
-        if (!_isWidgetType(returnType)) {
-          return true;
+        final returnDartType =
+            current.returnType?.type ??
+            current.declaredFragment?.element.returnType;
+        if (_isWidgetDartType(returnDartType) ||
+            _isWidgetTypeAnnotation(current.returnType)) {
+          return false;
         }
-        // If it returns Widget, this is likely a build method - stop here
-        return false;
+        return true;
       }
 
-      // Check function declarations
       if (current is FunctionDeclaration) {
-        final returnType = current.returnType;
-        if (!_isWidgetType(returnType)) {
-          return true;
+        final returnDartType =
+            current.returnType?.type ??
+            current.declaredFragment?.element.returnType;
+        if (_isWidgetDartType(returnDartType) ||
+            _isWidgetTypeAnnotation(current.returnType)) {
+          return false;
         }
-        return false;
+        return true;
       }
 
       current = current.parent;
@@ -165,46 +180,79 @@ class _Visitor extends SimpleAstVisitor<void> {
     return false;
   }
 
-  // Returns the return type annotation from a FunctionExpression if available.
-  TypeAnnotation? _getFunctionExpressionReturnType(FunctionExpression expr) {
-    // FunctionExpression doesn't directly have a return type,
-    // but its parent might give us context
-    final parent = expr.parent;
-
-    // If it's a named expression argument, we can't easily get the type
-    // But we know callbacks like onPressed, onTap return void
-    if (parent is NamedExpression || parent is ArgumentList) {
-      // Function expressions passed as arguments are callbacks
-      return null; // null means non-Widget (callback)
+  DartType? _getFunctionExpressionReturnType(FunctionExpression expr) {
+    final staticType = expr.staticType;
+    if (staticType is FunctionType) {
+      return staticType.returnType;
     }
-
-    // If it's part of a function declaration
-    if (parent is FunctionDeclaration) {
-      return parent.returnType;
-    }
-
-    return null;
+    return expr.declaredFragment?.element.returnType;
   }
 
-  // Returns true if the type annotation represents Widget or List<Widget>.
-  bool _isWidgetType(TypeAnnotation? type) {
+  bool _isWidgetDartType(DartType? type) {
     if (type == null) return false;
-
-    if (type is NamedType) {
-      final typeName = type.name.lexeme;
-      if (typeName == 'Widget') return true;
-
-      // Check for List<Widget>, Iterable<Widget>, etc.
-      final typeArgs = type.typeArguments;
-      if (typeArgs != null && typeArgs.arguments.isNotEmpty) {
-        for (final arg in typeArgs.arguments) {
-          if (arg is NamedType && arg.name.lexeme == 'Widget') {
-            return true;
-          }
+    if (type is RecordType) {
+      for (final field in type.positionalFields) {
+        if (_isWidgetDartType(field.type)) return true;
+      }
+      for (final field in type.namedFields) {
+        if (_isWidgetDartType(field.type)) return true;
+      }
+      return false;
+    }
+    if (type is InterfaceType) {
+      if (_extendsWidget(type.element)) return true;
+      if (type.isDartCoreIterable ||
+          type.isDartCoreList ||
+          type.isDartCoreSet) {
+        for (final arg in type.typeArguments) {
+          if (_isWidgetDartType(arg)) return true;
         }
       }
     }
+    return false;
+  }
 
+  bool _extendsWidget(InterfaceElement element, [Set<InterfaceElement>? seen]) {
+    if (element.name == 'Widget') return true;
+    final visited = seen ?? <InterfaceElement>{};
+    if (!visited.add(element)) return false;
+    final supertype = element.supertype;
+    if (supertype != null && _extendsWidget(supertype.element, visited)) {
+      return true;
+    }
+    for (final iface in element.interfaces) {
+      if (_extendsWidget(iface.element, visited)) return true;
+    }
+    for (final mixin in element.mixins) {
+      if (_extendsWidget(mixin.element, visited)) return true;
+    }
+    return false;
+  }
+
+  // Fallback check on AST type annotations when static types are unresolved.
+  bool _isWidgetTypeAnnotation(TypeAnnotation? type) {
+    if (type == null) return false;
+    if (type is RecordTypeAnnotation) {
+      for (final field in type.positionalFields) {
+        if (_isWidgetTypeAnnotation(field.type)) return true;
+      }
+      final named = type.namedFields;
+      if (named != null) {
+        for (final field in named.fields) {
+          if (_isWidgetTypeAnnotation(field.type)) return true;
+        }
+      }
+      return false;
+    }
+    if (type is NamedType) {
+      if (type.name.lexeme == 'Widget') return true;
+      final typeArgs = type.typeArguments;
+      if (typeArgs != null) {
+        for (final arg in typeArgs.arguments) {
+          if (_isWidgetTypeAnnotation(arg)) return true;
+        }
+      }
+    }
     return false;
   }
 }

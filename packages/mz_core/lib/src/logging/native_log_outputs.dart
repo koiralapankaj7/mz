@@ -85,6 +85,7 @@ class BufferedFileOutput extends LogOutput {
       },
       onError: onError,
       onDrainedEmpty: _stopTimer,
+      onAutoFlushPaused: _stopTimer,
     );
   }
 
@@ -116,7 +117,9 @@ class BufferedFileOutput extends LogOutput {
   int get pendingCount => _drain.pendingCount;
 
   void _ensureTimer() {
-    if (_flushTimer != null || _drain.isClosing) return;
+    if (_flushTimer != null || _drain.isClosing || _drain.isAutoFlushPaused) {
+      return;
+    }
     _flushTimer = Timer.periodic(flushInterval, (_) => _drain.autoFlush());
   }
 
@@ -186,9 +189,14 @@ class RotatingFileOutput extends LogOutput {
     this.maxPendingEntries,
     LogErrorHandler? onError,
   }) : formatter = formatter ?? LogFormatter() {
+    final lastSlash = basePath.lastIndexOf('/');
+    final lastBackslash = basePath.lastIndexOf(r'\');
+    final sep = lastSlash > lastBackslash ? lastSlash : lastBackslash;
+    final fileName = sep >= 0 ? basePath.substring(sep + 1) : basePath;
     if (basePath.trim().isEmpty ||
-        basePath.endsWith('/') ||
-        basePath.endsWith(r'\')) {
+        fileName.isEmpty ||
+        fileName == '.' ||
+        fileName == '..') {
       throw ArgumentError.value(
         basePath,
         'basePath',
@@ -234,6 +242,7 @@ class RotatingFileOutput extends LogOutput {
 
   LogErrorHandler? _onError;
   IOSink? _currentFile;
+  File? _currentFileHandle;
   int _currentFileSize = 0;
   int _currentFileIndex = 0;
   bool _discovered = false;
@@ -275,6 +284,7 @@ class RotatingFileOutput extends LogOutput {
         if (_currentFileSize > 0 &&
             _currentFileSize + bytes.length > maxSizeBytes) {
           await _closeCurrentFile();
+          _recordCurrentFile();
           await _pruneFiles();
           _currentFileIndex++;
           await _openCurrentFile();
@@ -283,6 +293,7 @@ class RotatingFileOutput extends LogOutput {
         _currentFileSize += bytes.length;
       }
       await _currentFile!.flush();
+      _recordCurrentFile();
     } on Object catch (error, stack) {
       try {
         await _closeCurrentFile();
@@ -354,6 +365,7 @@ class RotatingFileOutput extends LogOutput {
     // Probe asynchronously; a remote filesystem may have slow metadata.
     // ignore: avoid_slow_async_io
     _currentFileSize = await file.exists() ? await file.length() : 0;
+    _currentFileHandle = file;
     _currentFile = file.openWrite(mode: FileMode.append);
     // Observe asynchronous open/write errors; flush and close still propagate.
     unawaited(
@@ -362,6 +374,11 @@ class RotatingFileOutput extends LogOutput {
         onError: (Object _, StackTrace _) {},
       ),
     );
+  }
+
+  void _recordCurrentFile() {
+    final file = _currentFileHandle;
+    if (file == null) return;
     if (!_files.any((known) => known.$1 == _currentFileIndex)) {
       _files.add((_currentFileIndex, file));
     }
@@ -387,6 +404,7 @@ final class _FileLogDrain {
     this.writeBatch, {
     this.onError,
     this.onDrainedEmpty,
+    this.onAutoFlushPaused,
   }) {
     if (batchSize < 1) throw ArgumentError.value(batchSize, 'bufferSize');
     if (limit != null && limit! < 1) {
@@ -396,6 +414,7 @@ final class _FileLogDrain {
 
   final LogErrorHandler? onError;
   final void Function()? onDrainedEmpty;
+  final void Function()? onAutoFlushPaused;
   final int batchSize;
   final int? limit;
   final Future<void> Function(List<String>) writeBatch;
@@ -408,6 +427,8 @@ final class _FileLogDrain {
   bool _automaticFailed = false;
 
   bool get isClosing => _closing;
+
+  bool get isAutoFlushPaused => _automaticFailed;
 
   int get pendingCount => _queue.length + _activeCount;
 
@@ -467,6 +488,7 @@ final class _FileLogDrain {
         },
         onError: (Object error, StackTrace stack) {
           _automaticFailed = true;
+          onAutoFlushPaused?.call();
           completer.completeError(error, stack);
         },
       ),

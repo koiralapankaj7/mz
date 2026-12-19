@@ -375,11 +375,24 @@ class MZLogger {
         (_unarmedZone != null && !identical(_unarmedZone, Zone.current))) {
       _armGroupTimer(group);
     } else {
-      (_unarmedGroups ??= <LogGroup>[]).add(group);
+      final pending = (_unarmedGroups ??= <LogGroup>[])..add(group);
       if (!_timerArmScheduled) {
         _timerArmScheduled = true;
         _unarmedZone = Zone.current;
-        scheduleMicrotask(_armPendingGroupTimers);
+        try {
+          scheduleMicrotask(_armPendingGroupTimers);
+        } on Object {
+          _timerArmScheduled = false;
+          _unarmedZone = null;
+          if (pending.isNotEmpty && identical(pending.last, group)) {
+            pending.removeLast();
+          }
+          if (identical(_activeGroups[group.id], group)) {
+            _activeGroups.remove(group.id);
+            _groupEntries.remove(group.id);
+          }
+          rethrow;
+        }
       }
     }
   }
@@ -679,7 +692,9 @@ class MZLogger {
     }
     _bufferedEntryCount -= entries?.length ?? 0;
     if (group == null) throw Exception('Log group not found: $groupId');
-    if (entries != null && entries.isNotEmpty) _safeWriteGroup(group, entries);
+    if (entries != null && entries.isNotEmpty) {
+      _safeWriteGroup(group, List<LogEntry>.unmodifiable(entries));
+    }
   }
 
   /// Disposes logger resources and cancels all pending group timers.
@@ -1867,14 +1882,22 @@ final class _AsciiJsonWriter {
           if (!value.isFinite) {
             throw JsonUnsupportedObjectError(value);
           }
-          if (!_writeInt(value)) ok = false;
+          if (_isWeb && value == 0 && value.isNegative) {
+            _writeAsciiLiteral('-0.0');
+          } else if (!_writeInt(value)) {
+            ok = false;
+          }
         } else if (value is bool) {
           _writeAsciiLiteral(value ? 'true' : 'false');
         } else if (value is double) {
           if (!value.isFinite) {
             throw JsonUnsupportedObjectError(value);
           }
-          _writeAsciiLiteral(value.toString());
+          if (value == 0 && value.isNegative) {
+            _writeAsciiLiteral('-0.0');
+          } else {
+            _writeAsciiLiteral(value.toString());
+          }
         } else {
           ok = false;
         }
@@ -1908,27 +1931,43 @@ final class _AsciiJsonWriter {
     return true;
   }
 
+  static const int _maxRetainedBufferBytes = 65536;
+
+  void _trimBuffer() {
+    if (_buf.length > _maxRetainedBufferBytes) {
+      _buf = Uint8List(1024);
+    }
+  }
+
   String? tryWriteEntry(LogEntry entry) {
     _pos = 0;
-    if (!_writeEntry(entry)) return null;
-    return String.fromCharCodes(_buf, 0, _pos);
+    try {
+      if (!_writeEntry(entry)) return null;
+      return String.fromCharCodes(_buf, 0, _pos);
+    } finally {
+      _trimBuffer();
+    }
   }
 
   String? tryWriteGroup(LogGroup group, List<LogEntry> entries) {
     _pos = 0;
-    _writeAsciiLiteral('{"id":');
-    if (!_writeJsonString(group.id)) return null;
-    _writeAsciiLiteral(',"title":');
-    if (!_writeJsonString(group.title)) return null;
-    _writeAsciiLiteral(',"description":');
-    if (!_writeJsonString(group.description)) return null;
-    _writeAsciiLiteral(',"entries":[');
-    for (var i = 0; i < entries.length; i++) {
-      if (i > 0) _writeByte(0x2C);
-      if (!_writeEntry(entries[i])) return null;
+    try {
+      _writeAsciiLiteral('{"id":');
+      if (!_writeJsonString(group.id)) return null;
+      _writeAsciiLiteral(',"title":');
+      if (!_writeJsonString(group.title)) return null;
+      _writeAsciiLiteral(',"description":');
+      if (!_writeJsonString(group.description)) return null;
+      _writeAsciiLiteral(',"entries":[');
+      for (var i = 0; i < entries.length; i++) {
+        if (i > 0) _writeByte(0x2C);
+        if (!_writeEntry(entries[i])) return null;
+      }
+      _writeAsciiLiteral(']}');
+      return String.fromCharCodes(_buf, 0, _pos);
+    } finally {
+      _trimBuffer();
     }
-    _writeAsciiLiteral(']}');
-    return String.fromCharCodes(_buf, 0, _pos);
   }
 }
 
@@ -1995,10 +2034,11 @@ class MultiOutput extends LogOutput {
   @override
   void writeGroup(LogGroup group, List<LogEntry> entries) {
     final destinations = outputs.toList(growable: false);
+    final frozenEntries = List<LogEntry>.unmodifiable(entries);
     List<LogDestinationFailure>? failures;
     for (var index = 0; index < destinations.length; index++) {
       try {
-        destinations[index].writeGroup(group, entries);
+        destinations[index].writeGroup(group, frozenEntries);
       } on Object catch (error, stackTrace) {
         (failures ??= <LogDestinationFailure>[]).add((
           index: index,

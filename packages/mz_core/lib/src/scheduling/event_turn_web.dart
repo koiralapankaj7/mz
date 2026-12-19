@@ -59,12 +59,22 @@ void Function() scheduleEventTurn(void Function() callback) {
     id = _nextId;
     _nextId = (_nextId + 1) & 0x1FFFFFFF;
   }
-  _pending[id] = Zone.current.bindCallbackGuarded(callback);
+  var active = true;
+  final bound = Zone.current.bindCallbackGuarded(callback);
+  _pending[id] = () {
+    active = false;
+    bound();
+  };
   try {
     channel.port2.postMessage(id.toJS);
   } on Object {
+    active = false;
     _pending.remove(id);
     rethrow;
   }
-  return () => _pending.remove(id);
+  return () {
+    if (!active) return;
+    active = false;
+    _pending.remove(id);
+  };
 }

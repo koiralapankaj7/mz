@@ -243,7 +243,8 @@ final class MemoizationCache<K, V> {
         removeExpired();
         _checkOpen();
         if (_mutationVersion != verBeforePrune) {
-          final afterPrune = _entries[key];
+          final afterPrune = _lookup(key, touch: true);
+          _checkOpen();
           if (afterPrune != null) {
             if (!forceRefresh) return afterPrune.future;
             _removeNode(afterPrune);
@@ -311,7 +312,7 @@ final class MemoizationCache<K, V> {
                   } else {
                     final expiry = ttl == null
                         ? null
-                        : _nowMicros() + ttl.inMicroseconds;
+                        : _computeExpiryMicros(_nowMicros(), ttl);
                     if (_isNodeLinked(node)) {
                       node
                         ..value = value
@@ -355,7 +356,7 @@ final class MemoizationCache<K, V> {
             ..isPending = false
             ..expiresAtMicros = null;
         } else {
-          final expiry = _nowMicros() + ttl.inMicroseconds;
+          final expiry = _computeExpiryMicros(_nowMicros(), ttl);
           if (_mutationVersion == versionBeforeCompute || _isNodeLinked(node)) {
             node
               ..value = result
@@ -391,7 +392,9 @@ final class MemoizationCache<K, V> {
         _nowMicros();
         _removeNode(node);
       } else {
-        final expiry = ttl == null ? null : _nowMicros() + ttl.inMicroseconds;
+        final expiry = ttl == null
+            ? null
+            : _computeExpiryMicros(_nowMicros(), ttl);
         if (_isNodeLinked(node)) {
           node
             ..hasError = true
@@ -409,6 +412,13 @@ final class MemoizationCache<K, V> {
     if (_disposed) throw StateError('MemoizationCache is disposed.');
   }
 
+  static int? _computeExpiryMicros(int now, Duration ttl) {
+    final ttlMicros = ttl.inMicroseconds;
+    final sum = now + ttlMicros;
+    if (sum < now || sum - ttlMicros != now) return null;
+    return sum;
+  }
+
   _CacheNode<K, V>? _lookup(K key, {required bool touch}) {
     final node = _entries[key];
     if (node == null) return null;
@@ -416,14 +426,22 @@ final class MemoizationCache<K, V> {
     if (expiry != null) {
       final verBeforeClock = _mutationVersion;
       final insertedVer = node._insertedVersion;
-      final expired = _nowMicros() >= expiry;
+      final now = _nowMicros();
       if (_disposed) return null;
       if (_mutationVersion != verBeforeClock) {
         if (!_isNodeLinked(node) || node._insertedVersion != insertedVer) {
-          return _entries[key];
+          final replacement = _entries[key];
+          if (replacement == null) return null;
+          final repExpiry = replacement.expiresAtMicros;
+          if (repExpiry != null && now >= repExpiry) {
+            _removeNode(replacement);
+            return null;
+          }
+          if (touch) _moveToTail(replacement);
+          return replacement;
         }
       }
-      if (expired) {
+      if (now >= expiry) {
         _removeNode(node);
         return null;
       }

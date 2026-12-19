@@ -362,13 +362,23 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
     }
     _fastActiveEvent = event;
     _history.addLast(_fastSlot);
-    if (maxHistorySize case final limit?) {
-      while (_history.length > limit) {
-        final oldest = _history.removeFirst();
-        if (oldest is _EventLogSubscription<E>) {
-          _release(oldest.event, oldest);
+    try {
+      if (maxHistorySize case final limit?) {
+        while (_history.length > limit) {
+          final oldest = _history.removeFirst();
+          if (oldest is _EventLogSubscription<E>) {
+            _release(oldest.event, oldest);
+          } else if (identical(oldest, _fastSlot)) {
+            _fastActiveEvent = null;
+          }
         }
       }
+    } on Object {
+      if (identical(_fastActiveEvent, event)) {
+        _fastActiveEvent = null;
+        _history.removeWhere((item) => identical(item, _fastSlot));
+      }
+      rethrow;
     }
     return ++_fastActiveGeneration;
   }

@@ -79,28 +79,43 @@ class RemoveDuplicateListener extends ResolvedCorrectionProducer {
       return;
     }
 
-    // Find the containing statement
-    final statement = node.thisOrAncestorOfType<ExpressionStatement>();
-    if (statement == null) return;
+    // Handle cascade section inside a multi-section cascade without deleting
+    // the entire statement.
+    final AstNode targetNode;
+    if (node.isCascaded &&
+        node.parent is CascadeExpression &&
+        (node.parent! as CascadeExpression).cascadeSections.length > 1) {
+      targetNode = node;
+    } else {
+      final statement = node.thisOrAncestorOfType<ExpressionStatement>();
+      if (statement == null) return;
+      targetNode = statement;
+    }
 
-    // Calculate the range to delete including the newline
+    // Delete only this single line (preserving the newline separating adjacent
+    // statements).
     final content = unitResult.content;
-    var startOffset = statement.offset;
-    var endOffset = statement.end;
+    var startOffset = targetNode.offset;
+    var endOffset = targetNode.end;
 
-    // Include leading whitespace
-    while (startOffset > 0 && content[startOffset - 1] == ' ') {
+    while (startOffset > 0 &&
+        (content[startOffset - 1] == ' ' || content[startOffset - 1] == '\t')) {
       startOffset--;
     }
 
-    // Include newline at start of line if present
-    if (startOffset > 0 && content[startOffset - 1] == '\n') {
-      startOffset--;
-    }
-
-    // If there's a trailing newline, include it
-    if (endOffset < content.length && content[endOffset] == '\n') {
-      endOffset++;
+    final atLineStart = startOffset == 0 || content[startOffset - 1] == '\n';
+    if (atLineStart) {
+      if (endOffset < content.length && content[endOffset] == '\r') {
+        endOffset++;
+      }
+      if (endOffset < content.length && content[endOffset] == '\n') {
+        endOffset++;
+      } else if (startOffset > 0 && content[startOffset - 1] == '\n') {
+        startOffset--;
+        if (startOffset > 0 && content[startOffset - 1] == '\r') {
+          startOffset--;
+        }
+      }
     }
 
     await builder.addDartFileEdit(file, (builder) {
@@ -180,7 +195,7 @@ class AddRemoveBeforeAdd extends ResolvedCorrectionProducer {
     }
 
     // Get the target and callback
-    final target = node.target;
+    final target = node.realTarget;
     final args = node.argumentList.arguments;
     if (args.isEmpty) return;
 
@@ -190,6 +205,8 @@ class AddRemoveBeforeAdd extends ResolvedCorrectionProducer {
       callbackName = callback.name;
     } else if (callback is PrefixedIdentifier) {
       callbackName = callback.identifier.name;
+    } else if (callback is PropertyAccess) {
+      callbackName = callback.propertyName.name;
     }
     if (callbackName == null) return;
 
