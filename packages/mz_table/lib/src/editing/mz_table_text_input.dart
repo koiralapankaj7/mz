@@ -138,10 +138,11 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
   void updateEditingValue(TextEditingValue value) {
     final before = _inputValue.text;
     final TextEditingValue(:text, :composing) = value;
+    final replacing = _inputValue.composing.isValid;
     final (
       String added,
       int offset,
-    ) = text.length > before.length && text.startsWith(before)
+    ) = !replacing && text.length > before.length && text.startsWith(before)
         ? (text.substring(before.length), before.length)
         : text.isNotEmpty &&
               text != before &&
@@ -218,11 +219,14 @@ mixin MzTableTextInput on State<MzTableKeys>, TextInputClient {
     if (openCell case final open?) {
       final text = draft.text;
       if (text == null) return false;
-      final start = text.text.length;
-      final typed = text.text + added.text;
+      final c = text.value.composing;
+      final prefix = c.isValid ? text.text.substring(0, c.start) : text.text;
+      final suffix = c.isValid ? text.text.substring(c.end) : '';
+      final start = prefix.length;
+      final typed = prefix + added.text + suffix;
       text.value = TextEditingValue(
         text: typed,
-        selection: TextSelection.collapsed(offset: typed.length),
+        selection: TextSelection.collapsed(offset: start + added.text.length),
         composing: added.composing.isValid
             ? TextRange(
                 start: start + added.composing.start,

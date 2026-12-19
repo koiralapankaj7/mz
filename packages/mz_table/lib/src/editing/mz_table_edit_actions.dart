@@ -98,6 +98,10 @@ mixin MzTableEditActions on State<MzTableKeys> {
 
   bool _committing = false;
 
+  /// Whether [draftInput] holds an already-parsed value rather than raw text.
+  @protected
+  bool get draftPicked => draft.text == null || draft.hasCustomValue;
+
   @protected
   bool get rowMode => _editing?.mode == MzEditMode.row;
 
@@ -530,9 +534,11 @@ mixin MzTableEditActions on State<MzTableKeys> {
       input,
       reason,
       focusTable: reason != MzCellEditEndReason.focusLeft,
-      picked: picked || draft.text == null,
+      picked: picked || draftPicked,
     );
-    if (error != null || !mounted || target == null) return error;
+    if (error != null || !mounted || target == null || openCell != null) {
+      return error;
+    }
     final row = widget.rowOf(at!);
     final liveCol = widget.leaves.indexWhere((c) => c.id == targetId);
     if (row != null && liveCol >= 0 && widget.navigation != null) {
@@ -625,7 +631,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
       open,
       draftInput,
       MzCellEditEndReason.enter,
-      picked: draft.text == null,
+      picked: draftPicked,
     );
   }
 
@@ -738,7 +744,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
         open,
         draftInput,
         MzCellEditEndReason.arrow,
-        picked: draft.text == null,
+        picked: draftPicked,
       );
       if (error != null || !mounted) return;
     }
@@ -760,7 +766,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
             openCell!,
             draftInput,
             .tap,
-            picked: draft.text == null,
+            picked: draftPicked,
             focusTable: false,
             endsRow: rowMode,
           ) ==
@@ -812,7 +818,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
       open,
       draftInput,
       reason,
-      picked: draft.text == null || draft.hasCustomValue,
+      picked: draftPicked,
       focusTable: target == null,
       close: target == null || entering,
       endsRow:

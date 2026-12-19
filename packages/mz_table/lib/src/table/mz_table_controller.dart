@@ -99,6 +99,12 @@ class MzTableController {
   /// [draft].
   MzTableController();
 
+  bool _disposed = false;
+
+  void _ensureActive() {
+    if (_disposed) throw StateError('MzTableController is disposed.');
+  }
+
   /// The keyboard focus cursor tracking the focused cell or row.
   final MzCellCursor cursor = MzCellCursor();
 
@@ -107,7 +113,10 @@ class MzTableController {
   /// The controller holding selected cell ranges and whole-column selections.
   ///
   /// Created lazily on first access.
-  MzCellRangeController get range => _range ??= MzCellRangeController();
+  MzCellRangeController get range {
+    _ensureActive();
+    return _range ??= MzCellRangeController();
+  }
 
   /// The [range] controller if already allocated, or `null` otherwise.
   @internal
@@ -118,7 +127,10 @@ class MzTableController {
   /// The draft state of the currently open inline cell editor.
   ///
   /// Created lazily on first access.
-  MzEditDraft get draft => _draft ??= MzEditDraft();
+  MzEditDraft get draft {
+    _ensureActive();
+    return _draft ??= MzEditDraft();
+  }
 
   /// The [draft] holder if already allocated, or `null` otherwise.
   @internal
@@ -139,8 +151,10 @@ class MzTableController {
   /// Returns the internal [MzFilterDraft] for column [columnId], creating it if
   /// needed.
   @internal
-  MzFilterDraft filterDraftOf(Object columnId) =>
-      (_filterDrafts ??= {}).putIfAbsent(columnId, MzFilterDraft.new);
+  MzFilterDraft filterDraftOf(Object columnId) {
+    _ensureActive();
+    return (_filterDrafts ??= {}).putIfAbsent(columnId, MzFilterDraft.new);
+  }
 
   /// Returns the existing [MzFilterDraft] for column [columnId], or `null` if
   /// none has been created.
@@ -209,17 +223,19 @@ class MzTableController {
     Duration duration = Duration.zero,
     Curve curve = Curves.ease,
     double? alignment,
-  }) => Future.wait<void>([
-    for (final client in List.of(_clients))
-      if (_clients.contains(client))
-        client.revealCell(
-          row,
-          columnId,
-          duration: duration,
-          curve: curve,
-          alignment: alignment,
-        ),
-  ]);
+  }) => _disposed
+      ? Future<void>.value()
+      : Future.wait<void>([
+          for (final client in List.of(_clients))
+            if (_clients.contains(client))
+              client.revealCell(
+                row,
+                columnId,
+                duration: duration,
+                curve: curve,
+                alignment: alignment,
+              ),
+        ]);
 
   /// Commits or cancels the currently open cell edit and returns whether the
   /// edit closed.
@@ -232,6 +248,7 @@ class MzTableController {
   /// When [cancel] is `true`, the edit closes without reporting a commit
   /// callback and returns `true`. Also returns `true` when no edit is open.
   bool endEdit({bool cancel = false}) {
+    if (_disposed) return true;
     if (!cancel) {
       final wasActive = cursor.value?.active ?? false;
       for (final client in List.of(_clients)) {
@@ -253,6 +270,8 @@ class MzTableController {
   /// controller must not be used after calling [dispose].
   @mustCallSuper
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     cursor.dispose();
     _range?.dispose();
     _draft?.dispose();
@@ -262,9 +281,12 @@ class MzTableController {
   }
 
   @override
-  String toString() =>
-      '${objectRuntimeType(this, 'MzTableController')}('
-      '${hasClients ? 'attached' : 'detached'}, ${cursor.value})';
+  String toString() {
+    final state = _disposed
+        ? 'disposed'
+        : '${hasClients ? 'attached' : 'detached'}, ${cursor.value}';
+    return '${objectRuntimeType(this, 'MzTableController')}($state)';
+  }
 }
 
 /// Provides a default [MzTableController] to descendant tables that display

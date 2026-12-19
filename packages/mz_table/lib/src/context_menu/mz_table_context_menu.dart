@@ -283,7 +283,11 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
   @override
   void didUpdateWidget(MzTableKeys oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_menu.isOpen && _menuNow == null) _menu.close();
+    if (widget.contextMenuBuilder == null && !widget.columnMenu) {
+      if (_menuAt != null || _menu.isOpen) _menuClosed();
+    } else if (_menu.isOpen && _menuNow == null) {
+      _menu.close();
+    }
   }
 
   @override

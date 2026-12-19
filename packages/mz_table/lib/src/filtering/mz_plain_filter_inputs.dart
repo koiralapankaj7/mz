@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/filtering/mz_value_checklist.dart'
-    show mzIsBlankFilterValue;
+    show mzFilterSetHas, mzFilterSetRemove, mzIsBlankFilterValue;
 import 'package:mz_table/src/header/mz_header_cell.dart'
     show MzHeaderPartsClip, MzHeaderPartsLabel;
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
@@ -138,9 +138,12 @@ class MzPlainSetFilterBox extends StatelessWidget {
 
   void _toggleValue(List<Object?> values, Object? value, {required bool on}) {
     final kept = <Object?>{...(field.input?.values ?? values)};
-    on ? kept.add(value) : kept.remove(value);
+    on ? kept.add(value) : mzFilterSetRemove(kept, value);
     _report(
-      kept.length >= values.length && values.every(kept.contains) ? null : kept,
+      kept.length >= values.length &&
+              values.every((v) => mzFilterSetHas(kept, v))
+          ? null
+          : kept,
     );
   }
 
@@ -244,7 +247,7 @@ class MzPlainSetFilterBox extends StatelessWidget {
                 onActivate: () => _toggleValue(
                   values,
                   value,
-                  on: !(selected == null || selected.contains(value)),
+                  on: !(selected == null || mzFilterSetHas(selected, value)),
                 ),
                 child: Row(
                   children: [
@@ -253,7 +256,9 @@ class MzPlainSetFilterBox extends StatelessWidget {
                       height: 16,
                       child: CustomPaint(
                         painter: MzCheckboxPainter(
-                          value: selected == null || selected.contains(value),
+                          value:
+                              selected == null ||
+                              mzFilterSetHas(selected, value),
                           style: checkStyle,
                         ),
                       ),

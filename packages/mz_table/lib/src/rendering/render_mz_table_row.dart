@@ -936,8 +936,23 @@ class RenderMzTableRow extends RenderBox
     if (relayout) {
       markNeedsLayout();
       markNeedsSemanticsUpdate();
+      _repaintSpanNode();
     } else if (repaint) {
       markNeedsPaint();
+      _repaintSpanNode();
+    }
+  }
+
+  void _repaintSpanNode() {
+    if (_w.role != .data ||
+        (_w.geometry?.merged?.mergesDown == null && !_scope.plan.spansRows)) {
+      return;
+    }
+    for (var p = parent; p != null; p = p.parent) {
+      if (p is RenderMzTableNode) {
+        p.markNeedsPaint();
+        return;
+      }
     }
   }
 
@@ -1568,6 +1583,7 @@ class RenderMzTableRow extends RenderBox
   void _markNeedsTextLayout() {
     _laidOut = const [];
     markNeedsLayout();
+    _repaintSpanNode();
   }
 
   @override
@@ -2218,13 +2234,17 @@ class RenderMzTableRow extends RenderBox
                 (s, i) => s + (solution.widthById[i] ?? 0),
               )
             : solution.widthById[id]!;
-        final cell = MzRowCell(
-          col,
-          solution.regionOf(id),
-          w,
-          null,
-          ids: spanIds.length > 1 ? spanIds : const [],
-        );
+        final cell =
+            MzRowCell(
+                col,
+                solution.regionOf(id),
+                w,
+                null,
+                ids: spanIds.length > 1 ? spanIds : const [],
+              )
+              ..joinsUp =
+                  _w.role == .data &&
+                  (_w.geometry?.mergesUp(_w.index, col) ?? false);
         if (_drives(cell)) (measuredList ??= <MzRowCell>[]).add(cell);
       }
     }
@@ -2476,10 +2496,7 @@ class RenderMzTableRow extends RenderBox
     if (fixed == null) {
       for (final cell in measured) {
         final col = cell.column;
-        if ((manager != null && manager.hasCell(col.id)) ||
-            (_w.role == .data &&
-                (_w.geometry?.mergesUp(_w.index, col) ?? false)) ||
-            !_drives(cell)) {
+        if ((manager != null && manager.hasCell(col.id)) || !_drives(cell)) {
           continue;
         }
         final text = identical(cell.read, MzRowCell.unread)
@@ -3144,6 +3161,9 @@ class RenderMzTableRow extends RenderBox
             if (cell.toggle case final toggle?) {
               _painter.paintToggleGlyph(context.canvas, rect, toggle, cell);
             }
+          }
+          if (cell.note != null && !cell.joinsUp) {
+            _painter.paintNoteMarker(() => context.canvas, rect);
           }
           if (cell.saving && !showsEditor(cell.column.id)) {
             _painter.paintSaving(context.canvas, rect);

@@ -157,14 +157,17 @@ final class MzCellMeasure {
 
   /// Measures the single-line width of [text] in logical pixels using [style]
   /// merged over [MzCellMeasure.style].
-  double text(String text, {TextStyle? style}) => textCache
-      .paragraph(
-        text,
-        style == null ? this.style : this.style.merge(style),
-        direction,
-        scaler,
-      )
-      .width;
+  double text(String text, {TextStyle? style}) {
+    final p = textCache.paragraph(
+      text,
+      style == null ? this.style : this.style.merge(style),
+      direction,
+      scaler,
+    );
+    final w = p.width;
+    p.discard();
+    return w;
+  }
 }
 
 /// Signature for a predicate ([MzColumn.spanRowsWhen]) that returns whether
@@ -1251,8 +1254,13 @@ double Function(MzColumn column, Iterable<int> rows) mzColumnMeasurer({
     final indicator = sorting != null && sorting.sorts(column)
         ? cells.sortIconSize ?? 20
         : 0.0;
-    double text(String s, TextStyle st) =>
-        cache.paragraph(s, st, direction, scaler).width;
+    double text(String s, TextStyle st) {
+      final p = cache.paragraph(s, st, direction, scaler);
+      final w = p.width;
+      p.discard();
+      return w;
+    }
+
     final pad =
         (column.headerStyle?.padding ?? cells.labelPadding ?? _kFitTextPadding)
             .horizontal;

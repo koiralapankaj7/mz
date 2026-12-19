@@ -242,13 +242,15 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   /// shared saving ticker stops immediately once no visible cell is saving.
   ({int first, int last})? get savingScanRange;
 
+  /// Whether this table sliver currently intersects the viewport.
+  bool get isSliverVisible => true;
+
   // Lazily created when cell marks are attached so tables without marks
   // allocate no AnimationController.
   AnimationController? _flashController;
   AnimationController? _savingController;
   bool _disableAnimations = false;
   bool _marksActive = false;
-  bool _savingFromMarks = false;
   bool _suppressingSavingTick = false;
 
   AnimationController get _flash =>
@@ -307,24 +309,37 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
     return period > Duration.zero ? period : const Duration(milliseconds: 1200);
   }
 
-  bool _scanMarksSaving() {
+  bool _scanMarksSaving({bool useRange = true}) {
     final marks = widget.cellMarks;
-    if (marks == null || marks.markedColumns.isEmpty) return false;
     final delegate = widget.delegate;
     final rowCount = delegate.rowCount;
-    if (rowCount == 0) return false;
-    final range = savingScanRange;
+    if (marks == null || marks.markedColumns.isEmpty || rowCount == 0) {
+      return false;
+    }
+    final cols = marks.markedColumns;
+    bool hasAt(int i) {
+      final key = delegate.rowKey(i);
+      return key != null && cols.any((id) => marks.isSavingAt(key, id));
+    }
+
+    final range = useRange ? savingScanRange : null;
     final start = range == null ? 0 : range.first.clamp(0, rowCount - 1);
     final end = range == null
         ? (rowCount < 64 ? rowCount - 1 : 63)
         : range.last.clamp(0, rowCount - 1);
-    final cols = marks.markedColumns;
     for (var i = start; i <= end; i++) {
-      final key = delegate.rowKey(i);
-      if (key == null) continue;
-      for (final colId in cols) {
-        if (marks.isSavingAt(key, colId)) return true;
-      }
+      if (hasAt(i)) return true;
+    }
+    final lead = (widget.pinning?.leadingRowCount ?? 0).clamp(0, rowCount);
+    final trail = (widget.pinning?.trailingRowCount ?? 0).clamp(
+      0,
+      rowCount - lead,
+    );
+    for (var i = 0; i < lead; i++) {
+      if (hasAt(i)) return true;
+    }
+    for (var i = rowCount - trail; i < rowCount; i++) {
+      if (hasAt(i)) return true;
     }
     return false;
   }
@@ -347,19 +362,15 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
 
   /// Synchronizes the single table-level saving [AnimationController] with
   /// current editing/marks saving state, theme period, and reduced motion.
-  void syncCellSaving() {
+  void syncCellSaving({bool useRange = true}) {
     if (_savingDisabled) {
-      _savingFromMarks = false;
       _savingController?.dispose();
       _savingController = null;
       return;
     }
     final period = _resolvedSavingPeriod();
-    final hasEditing = _hasEditingSaving;
-    final hasMarks = !hasEditing && (_savingFromMarks || _scanMarksSaving());
-    final hasActive = hasEditing || hasMarks;
-    if (!hasActive || _disableAnimations) {
-      _savingFromMarks = false;
+    final hasActive = _hasEditingSaving || _scanMarksSaving(useRange: useRange);
+    if (!hasActive || _disableAnimations || !isSliverVisible) {
       if (_savingController case final ctrl?) {
         ctrl.stop();
         if (!hasActive && widget.cellMarks == null) {
@@ -373,7 +384,7 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   }
 
   void _onSavingCellSeen() {
-    _savingFromMarks = true;
+    if (!isSliverVisible || !_marksActive) return;
     _startSaving(_resolvedSavingPeriod());
   }
 
@@ -388,6 +399,7 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   void activate() {
     super.activate();
     _marksActive = true;
+    syncCellSaving(useRange: false);
   }
 
   @override
@@ -409,10 +421,7 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
     if (!identical(widget.cellMarks, oldWidget.cellMarks)) {
       oldWidget.cellMarks?.removeListener(_marksChanged);
       widget.cellMarks?.addListener(_marksChanged);
-      if (widget.cellMarks == null) {
-        _flashController?.stop();
-        _savingFromMarks = false;
-      }
+      if (widget.cellMarks == null) _flashController?.stop();
     }
   }
 
@@ -428,7 +437,6 @@ mixin MzCellMarksFlash on State<MzSliverTable>, TickerProvider {
   // enabled via MediaQueryData.disableAnimations.
   void _marksChanged() {
     if (!_marksActive || widget.cellMarks == null) return;
-    _savingFromMarks = _scanMarksSaving();
     syncCellSaving();
     final duration =
         theme.cellTheme.flashDuration ?? const Duration(milliseconds: 600);

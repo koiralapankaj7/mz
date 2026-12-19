@@ -704,14 +704,18 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
   @override
   void didUpdateWidget(MzSliverTable oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final next = columnResizing;
+    final behaviorChanged =
+        next == null ||
+        next.resolvedBehavior != oldWidget.columnResizing?.resolvedBehavior;
+    if (_settling != null &&
+        (behaviorChanged ||
+            !_settling!.columnIds.every(columnPlan.leavesById.containsKey))) {
+      _stopSettle();
+      columnPreview.value = null;
+    }
     if (_resizing.value != null) {
-      final next = columnResizing;
-      if (next == null ||
-          next.resolvedBehavior != oldWidget.columnResizing?.resolvedBehavior) {
-        cancelResize();
-      } else {
-        reconcileResize();
-      }
+      behaviorChanged ? cancelResize() : reconcileResize();
     }
   }
 
@@ -722,8 +726,12 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
   void reconcileResize() {
     if (_resizing.value case final id?) {
       final next = columnResizing;
-      final col = columnPlan.leavesById[id];
-      if (next == null || col == null || !next.resizes(col)) {
+      final byId = columnPlan.leavesById;
+      final col = byId[id];
+      if (next == null ||
+          col == null ||
+          !next.resizes(col) ||
+          (_chain != null && !_chain!.columnIds.every(byId.containsKey))) {
         cancelResize();
       }
     }
@@ -1340,20 +1348,30 @@ class MzColumnResizeThemeData with Diagnosticable {
 
 // Mutable per-column link state during a chained resize drag.
 class _MzChainLink {
-  _MzChainLink(this.index, this.min, this.high, this.low, this.start)
-    : width = start;
+  _MzChainLink(
+    this.index,
+    this.min,
+    this.high,
+    this.low,
+    this.start, {
+    this.startedStrip = false,
+  }) : width = start;
 
   final int index;
   final double min;
   final double high;
   final double low;
   final double start;
+  final bool startedStrip;
   double width;
 
-  bool get strip => low < min && width < min - mzWidthEpsilon;
+  bool get strip => low < min
+      ? width < min - mzWidthEpsilon
+      : startedStrip && (width - start).abs() < mzWidthEpsilon;
 
   _MzChainLink copy() =>
-      _MzChainLink(index, min, high, low, start)..width = width;
+      _MzChainLink(index, min, high, low, start, startedStrip: startedStrip)
+        ..width = width;
 }
 
 /// Stateful solver for an active chained resize ([MzResizeBehavior.chain])
@@ -1400,11 +1418,23 @@ final class MzResizeChain {
       final column = plan.columnById(other);
       if (areas.contains(other) || column == null || !resizes(column)) continue;
       final (min, max) = _resizeBoundsOf(column);
-      final low = strips && column.can(.minimize) ? math.min(extent, min) : min;
-      final start = isStrip(other)
+      final stripStart = isStrip(other);
+      final start = stripStart
           ? plan.previewWidthOf(other) ?? extent
           : solution.widthById[other] ?? min;
-      links.add(_MzChainLink(ids.length, min, max, low, start));
+      final low = stripStart
+          ? math.min(start, extent)
+          : (strips && column.can(.minimize) ? math.min(extent, min) : min);
+      links.add(
+        _MzChainLink(
+          ids.length,
+          min,
+          max,
+          low,
+          start,
+          startedStrip: stripStart,
+        ),
+      );
       ids.add(other);
     }
     final at = ids.indexOf(id);
@@ -1468,8 +1498,11 @@ final class MzResizeChain {
   Map<Object, double> _settleMoves = const {};
   Map<Object, double> _settleMoved = const {};
 
+  /// The column ids participating in this chain.
+  List<Object> get columnIds => _ids;
+
   double _move(List<_MzChainLink> links, int at, double delta) {
-    if (delta == 0) return 0;
+    if (!delta.isFinite || delta == 0) return 0;
     final before = links.sublist(0, at + 1).reversed.toList();
     final after = links.sublist(at + 1);
     double avail(_MzChainLink k, {required bool grow}) =>

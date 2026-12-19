@@ -396,7 +396,12 @@ final class _MzRowSwipe implements TickerProvider {
     if (_x == 0) return;
     final target = _w.swiping == null ? 0.0 : _x.clamp(_bounds.$1, _bounds.$2);
     if (target != _x) {
-      if (target == 0) _clearOpen();
+      if (target == 0) {
+        if (oldWidget.open?.value == oldWidget.rowKey) {
+          oldWidget.open?.value = null;
+        }
+        _clearOpen();
+      }
       _setSilentOffset(target);
     }
   }
@@ -417,8 +422,22 @@ final class _MzRowSwipe implements TickerProvider {
 
   bool get _rtl => _direction == TextDirection.rtl;
 
-  double _widthOf(MzSwipeSide side) =>
-      (_w.swiping?.actionsOn(side).length ?? 0) * _actionWidth;
+  double _itemWidthFor(int count) {
+    final raw = _actionWidth;
+    if (count <= 0 || raw <= 0) return 0;
+    final box = _el.renderObject;
+    if (box.hasSize && box.size.width > 0) {
+      final w = box.size.width;
+      final cap = w > 32 ? w - 32 : w;
+      return math.min(raw, cap / count);
+    }
+    return raw;
+  }
+
+  double _widthOf(MzSwipeSide side) {
+    final count = _w.swiping?.actionsOn(side).length ?? 0;
+    return count * _itemWidthFor(count);
+  }
 
   bool _syncSide() {
     final x = _x;
@@ -502,20 +521,21 @@ final class _MzRowSwipe implements TickerProvider {
     final colors = MzTableTokens.of(_el).colors;
     final theme = _w.swipeTheme;
     final actions = _w.swiping!.actionsOn(side);
+    final itemWidth = _itemWidthFor(actions.length);
     return Align(
       alignment: side == MzSwipeSide.start
           ? AlignmentDirectional.centerStart
           : AlignmentDirectional.centerEnd,
       child: switch (MzTableSlots.maybeOf(_el)?.swipeActionsBuilder) {
         final build? => SizedBox(
-          width: actions.length * _actionWidth,
+          width: actions.length * itemWidth,
           height: .infinity,
           child: build(
             _el,
             MzSwipeActionsDetails(
               side: side,
               actions: actions,
-              actionWidth: _actionWidth,
+              actionWidth: itemWidth,
               theme: theme,
               perform: (i) => _run(side, i, actions[i]),
             ),
@@ -538,7 +558,7 @@ final class _MzRowSwipe implements TickerProvider {
                 return GestureDetector(
                   onTap: () => _run(side, i, a),
                   child: Container(
-                    width: _actionWidth,
+                    width: itemWidth,
                     height: .infinity,
                     color: bg,
                     child: _label(a, fg, theme?.textStyle),

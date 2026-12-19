@@ -20,6 +20,8 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/scrolling/mz_edge_auto_scroller.dart';
+import 'package:mz_table/src/scrolling/mz_table_horizontal_scroll.dart';
+import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/selection/mz_checkbox_column.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
@@ -1096,6 +1098,11 @@ mixin MzCellRangePress {
   void rowPress(int index, BuildContext row, TapDragDownDetails d) {
     _fillCancelled = false;
     if (!MzRowGestureBuilder.pressesCells(_scope(row).table!)) return;
+    if ((MzScrollbarHostScope.maybeOf(row)?.hitsScrollbarAt(d.globalPosition) ??
+            false) ||
+        MzTableHorizontalScroll.hitsScrollbarAt(row, d.globalPosition)) {
+      return;
+    }
     // A press on the fill handle drags it: the drag that follows is the
     // fill's, not the range's.
     if (_fillHandleAt(row, index, d.globalPosition) case final source?) {

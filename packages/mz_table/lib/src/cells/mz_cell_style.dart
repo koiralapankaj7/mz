@@ -284,7 +284,7 @@ class MzCellStyle with Diagnosticable {
       borderRadius: BorderRadius.lerp(a?.borderRadius, b?.borderRadius, t),
       textStyle: _lerp(a?.textStyle, b?.textStyle, t, TextStyle.lerp),
       cursor: t < 0.5 ? a?.cursor : b?.cursor,
-      padding: EdgeInsetsGeometry.lerp(a?.padding, b?.padding, t),
+      padding: EdgeInsetsGeometry.lerp(a?.padding, b?.padding, t.clamp(0, 1)),
       alignment: AlignmentGeometry.lerp(a?.alignment, b?.alignment, t),
     );
   }

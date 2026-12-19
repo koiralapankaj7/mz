@@ -790,15 +790,22 @@ class _MzSliverTableState extends State<MzSliverTable>
   }
 
   @override
+  bool get isSliverVisible => _guideVisible;
+
+  @override
   void onSliverVisibilityChanged({required bool visible}) {
     if (_guideVisible == visible) return;
     _guideVisible = visible;
     if (!visible) {
       _guideGlow?.stop();
       _guideGlowRepeating = false;
+      syncCellSaving();
       return;
     }
-    if (mounted) _syncGuideGlow(_resolvedTreeGuides(theme));
+    if (mounted) {
+      _syncGuideGlow(_resolvedTreeGuides(theme));
+      syncCellSaving();
+    }
   }
 
   void _onGuideHoverChanged() {
@@ -1119,6 +1126,7 @@ class _MzSliverTableState extends State<MzSliverTable>
             !columnPlan.hasMinimized)) {
       return;
     }
+    if (ctrl.cursor.value?.active ?? false) return dismissTip();
     gestures.showKeyTip(
       tip,
       mzCursorTipOf(

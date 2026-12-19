@@ -971,6 +971,7 @@ class MzTableKeysState extends State<MzTableKeys>
         open,
         draftInput,
         MzCellEditEndReason.tap,
+        picked: draftPicked,
         focusTable: false,
         endsRow: rowMode && !keepsRowEdit,
       );
@@ -1366,7 +1367,12 @@ class MzTableKeysState extends State<MzTableKeys>
           if (i.cell case final cell?) {
             var targetRow = cell.row;
             if (openCell case final open? when !draft.holds(cell)) {
-              if (commitOpen(open, draftInput, MzCellEditEndReason.tap) !=
+              if (commitOpen(
+                        open,
+                        draftInput,
+                        MzCellEditEndReason.tap,
+                        picked: draftPicked,
+                      ) !=
                       null ||
                   !mounted) {
                 return;

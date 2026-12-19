@@ -413,11 +413,16 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
       child: field,
     );
     if (owns) {
-      boxed = TextSelectionGestureDetectorBuilder(delegate: this)
-          .buildGestureDetector(
-            behavior: HitTestBehavior.translucent,
-            child: boxed,
-          );
+      boxed = Listener(
+        onPointerDown: (_) {
+          if (draft.entering) draft.entering = false;
+        },
+        child: TextSelectionGestureDetectorBuilder(delegate: this)
+            .buildGestureDetector(
+              behavior: HitTestBehavior.translucent,
+              child: boxed,
+            ),
+      );
     }
     return _MzErrorFrame(
       draft: draft,
@@ -1531,6 +1536,12 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   }
 
   @override
+  void deactivate() {
+    _stopOutsideTap();
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     _stopOutsideTap();
     _draft.removeListener(_draftChanged);
@@ -2163,7 +2174,7 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   );
   TextEditingController? _previewText;
   TextEditingController? _watchedText;
-  bool _valueOverridden = false;
+  TextEditingValue? _lastValue;
   bool _active = true;
 
   @override
@@ -2201,35 +2212,38 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
         ?.errors[identity]?[widget.cell.column];
   }
 
-  Object? get _draftInput => _valueOverridden || _draft.text == null
+  Object? get _draftInput => _draft.hasCustomValue || _draft.text == null
       ? _draft.value
       : _draft.text!.text;
 
-  bool get _isPicked => _valueOverridden || _draft.text == null;
+  bool get _isPicked => _draft.hasCustomValue || _draft.text == null;
 
   Object? _ask(Intent intent) =>
       mounted && _active ? Actions.maybeInvoke(context, intent) : null;
 
   void _syncWatchedText() {
     final next = _ownsDraft ? _draft.text : null;
-    if (identical(_watchedText, next)) return;
+    if (identical(_watchedText, next)) {
+      _lastValue = next?.value;
+      return;
+    }
     _watchedText?.removeListener(_onTextControllerChanged);
     _watchedText = next;
+    _lastValue = next?.value;
     _watchedText?.addListener(_onTextControllerChanged);
   }
 
   void _onTextControllerChanged() {
     if (!_ownsDraft || !mounted || !_active) return;
     final ctrl = _watchedText;
-    if (ctrl == null) return;
-    _valueOverridden = false;
+    if (ctrl == null || ctrl.text == _lastValue?.text) return;
+    _lastValue = ctrl.value;
     _draft.clearCustomValue();
     _ask(MzEditChangedIntent(widget.cell, ctrl.value));
   }
 
   void _setText(String text) {
     if (!_ownsDraft) return;
-    _valueOverridden = false;
     _draft.clearCustomValue();
     final ctrl = _draft.text;
     if (ctrl != null && ctrl.text != text) {
@@ -2239,7 +2253,6 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
 
   void _setValue(Object? value) {
     if (!_ownsDraft) return;
-    _valueOverridden = true;
     _draft.value = value;
   }
 
@@ -2287,7 +2300,6 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
     if (_ownsDraft) {
       if (!_focus.hasFocus) _focus.requestFocus();
     } else {
-      _valueOverridden = false;
       final text = MzTableEditScope.startOfCell(context, widget.cell)?.$2;
       if (text != null) {
         final preview = _previewText ??= TextEditingController();

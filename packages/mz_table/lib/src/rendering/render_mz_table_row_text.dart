@@ -428,7 +428,7 @@ final class MzRowText {
         );
         lines = lines == null ? fit : math.min(lines, fit);
       }
-      if (lines != 1 || ellipsis) {
+      if (lines != 1 || ellipsis || !atStart) {
         paragraph.discard();
         paragraph = _layOutCached(
           text,

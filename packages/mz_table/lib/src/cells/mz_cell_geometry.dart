@@ -254,6 +254,22 @@ class MzCellGeometry {
     if (!delegate.rowKindAt(row).isRow || !delegate.rowKindAt(row - 1).isRow) {
       return false;
     }
+    if (spansColumns) {
+      final cols = leavesFor(solution);
+      final at = cols.indexWhere((c) => c.id == column.id);
+      if (at >= 0) {
+        final (a, b) = (startsOf(row - 1), startsOf(row));
+        if (a != null || b != null) {
+          if ((a?[at] ?? at) != at || (b?[at] ?? at) != at) return false;
+          for (var i = at + 1; i < cols.length; i++) {
+            final inA = (a?[i] ?? i) == at;
+            final inB = (b?[i] ?? i) == at;
+            if (inA != inB) return false;
+            if (!inA) break;
+          }
+        }
+      }
+    }
     if (expandedDetails case final open?
         when open.isNotEmpty &&
             open.contains(delegate.rowKey(row - 1) ?? (row - 1))) {

@@ -201,12 +201,20 @@ class MzResizeHandles extends LeafRenderObjectWidget {
 // once, as `EagerGestureRecognizer` does: its drag still starts only
 // past the slop, and its taps are still counted.
 class _MzZoneGestures extends TapAndHorizontalDragGestureRecognizer {
-  _MzZoneGestures({super.debugOwner});
+  _MzZoneGestures({super.debugOwner, this.onRejected});
+
+  final VoidCallback? onRejected;
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
     super.addAllowedPointer(event);
     if (event.kind == .mouse) resolve(.accepted);
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    super.rejectGesture(pointer);
+    onRejected?.call();
   }
 }
 
@@ -290,8 +298,8 @@ class RenderMzResizeHandles extends RenderBox
   int? _heldMouse;
 
   _MzZoneGestures? _gestures;
-  _MzZoneGestures get _gestureRecognizer =>
-      _gestures ??= _MzZoneGestures(debugOwner: this)
+  _MzZoneGestures get _gestureRecognizer => _gestures ??=
+      _MzZoneGestures(debugOwner: this, onRejected: () => _end(cancelled: true))
         ..dragStartBehavior = .down
         ..onDragStart = _dragStart
         ..onDragUpdate = _dragUpdate
@@ -324,7 +332,7 @@ class RenderMzResizeHandles extends RenderBox
   void _end({required bool cancelled}) {
     if (_pressed == null) return;
     _pressed = null;
-    _w.onEnd(cancelled);
+    if (_w.active.value != null) _w.onEnd(cancelled);
   }
 
   bool _isStrip(Object id) {

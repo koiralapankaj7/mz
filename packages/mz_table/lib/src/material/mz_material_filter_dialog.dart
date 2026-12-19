@@ -101,10 +101,12 @@ class _MzFilterDialogState extends State<_MzFilterDialog> {
             for (final v in d.values ?? const <Object?>[])
               CheckboxListTile(
                 dense: true,
-                value: _checked.contains(v),
+                value: mzFilterSetHas(_checked, v),
                 title: Text(d.format(v)),
                 onChanged: (on) => setState(
-                  () => on ?? false ? _checked.add(v) : _checked.remove(v),
+                  () => on ?? false
+                      ? _checked.add(v)
+                      : mzFilterSetRemove(_checked, v),
                 ),
               ),
           ],
@@ -185,7 +187,13 @@ class _MzValueFilterDialogState extends State<_MzValueFilterDialog> {
   void _set(Iterable<MzValueChecklistEntry> entries, {required bool checked}) =>
       setState(() {
         for (final e in entries) {
-          checked ? _checked.addAll(e.values) : _checked.removeAll(e.values);
+          if (checked) {
+            _checked.addAll(e.values);
+          } else {
+            for (final v in e.values) {
+              mzFilterSetRemove(_checked, v);
+            }
+          }
         }
       });
 
@@ -719,7 +727,7 @@ Future<void> mzShowMaterialFilterBox(
       );
     },
   );
-  if (!applied && dirty) {
+  if (!applied && dirty && context.mounted) {
     field.onChanged(initial ?? MzColumnFilterInput(columnId: field.column.id));
   }
 }
@@ -855,9 +863,10 @@ class _MzFilterSetInputState extends State<MzFilterSetInput>
 
   void _toggle(Object? value, {required bool on}) {
     final kept = <Object?>{...(_field.input?.values ?? _values)};
-    on ? kept.add(value) : kept.remove(value);
+    on ? kept.add(value) : mzFilterSetRemove(kept, value);
     _report(
-      kept.length >= _values.length && _values.every(kept.contains)
+      kept.length >= _values.length &&
+              _values.every((v) => mzFilterSetHas(kept, v))
           ? null
           : kept,
     );
@@ -879,7 +888,8 @@ class _MzFilterSetInputState extends State<MzFilterSetInput>
         ? true
         : selected.isEmpty
         ? false
-        : _values.isNotEmpty && _values.every(selected.contains)
+        : _values.isNotEmpty &&
+              _values.every((v) => mzFilterSetHas(selected, v))
         ? true
         : null;
     return MenuAnchor(
@@ -898,7 +908,7 @@ class _MzFilterSetInputState extends State<MzFilterSetInput>
         ),
         for (final value in _values)
           CheckboxMenuButton(
-            value: selected == null || selected.contains(value),
+            value: selected == null || mzFilterSetHas(selected, value),
             closeOnActivate: false,
             onChanged: (on) => _toggle(value, on: on ?? false),
             child: Text(format(value)),

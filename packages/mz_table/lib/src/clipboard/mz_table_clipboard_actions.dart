@@ -149,6 +149,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       final columns = [for (final r in ranges) ...colsOf(r)];
       if (columns.isEmpty) return null;
       final dataRows = rowsOf(ranges.first.rows);
+      if (dataRows.isEmpty) return null;
       final kept = _visibleCopyColumns(columns, dataRows);
       return [
         if (headers) [for (final c in kept) c.title ?? '${c.id}'],
@@ -161,13 +162,14 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       final columns = colsOf(range);
       if (columns.isEmpty) continue;
       final dataRows = rowsOf(range.rows);
+      if (dataRows.isEmpty) continue;
       final kept = _visibleCopyColumns(columns, dataRows);
       titles ??= kept;
       for (final r in dataRows) {
         grid.add([for (final c in kept) _cellCopyText(c, r)]);
       }
     }
-    return titles == null
+    return titles == null || grid.isEmpty
         ? null
         : [
             if (headers) [for (final c in titles) c.title ?? '${c.id}'],
@@ -505,7 +507,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     }
     final columnId = leaves[c0].id;
     final rowKey = widget.delegate.rowKey(top);
-    final rawWidth = math.min(last - column, leaves.length - 1 - c0) + 1;
+    final rawWidth = math.min(last - c0, leaves.length - 1 - c0) + 1;
     var singleMerged = geometry != null && bottom == row && rawWidth > 1;
     for (var i = 1; singleMerged && i < rawWidth; i++) {
       singleMerged =
@@ -537,7 +539,11 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       if (!mounted) return;
       reportRange(before);
     }
-    if (!mounted || !widget.leaves.any((c) => c.id == columnId)) return;
+    if (!mounted ||
+        top >= widget.delegate.rowCount ||
+        !widget.leaves.any((c) => c.id == columnId)) {
+      return;
+    }
     widget.clipboard?.onPaste?.call(
       MzCellPaste(row: top, rowKey: rowKey, column: columnId, values: values),
     );
