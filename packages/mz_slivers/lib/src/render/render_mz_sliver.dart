@@ -2236,6 +2236,12 @@ class RenderMzSliver extends RenderMzSliverBase
     onRendererDetached = onLayoutChanged = null;
     _parkedSinceLayout.clear();
     items.clear();
+    _children.forEach(dropChild);
+    mountedChildren.clear();
+    _parked.clear();
+    _keptAlive.clear();
+    itemChildren.clear();
+    _proxyPortal = null;
     disposeSectionPainters();
     disposePaintLayers();
     super.dispose();

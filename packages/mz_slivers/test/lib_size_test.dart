@@ -80,7 +80,9 @@ const _gates = <String, int>{
   // & read caps, revealItem release guards & animation safety (including
   // !hasPixels completion), layoutTransition pre-start cancel, treeGuides OOB
   // tap/hover guard (+29).
-  'render': 6563,
+  // 2026-12-19 disposal hardening: RenderMzSliver.dispose drops direct children
+  // so externally retained child RenderObjects cannot retain the sliver (+6).
+  'render': 6569,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -153,7 +155,8 @@ const _gates = <String, int>{
 // (+422).
 // 2026-12-19 API hardening: sentinel nullable-clearing copyWith across
 // reorder/ and widgets/ (+25) & _followRows reentrant readItems fix (-1).
-const _libCap = 22145;
+// 2026-12-19 disposal hardening: RenderMzSliver.dispose drops children (+6).
+const _libCap = 22151;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.
