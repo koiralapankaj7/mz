@@ -13,6 +13,10 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/debug.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 /// Configuration that spreads the mounting and unmounting of an [MzSliver]'s
 /// rows across frames, used by [MzSliver.pacing].
 ///
@@ -188,23 +192,26 @@ class MzMountPacing with Diagnosticable {
   final int? firstLayoutFrames;
 
   /// Returns a copy of this [MzMountPacing] with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzMountPacing copyWith({
-    int? chunkedMountBudget,
-    Duration? mountTimeBudget,
+    Object? chunkedMountBudget = _unset,
+    Object? mountTimeBudget = _unset,
     bool? progressiveMounting,
     bool? progressiveJumps,
     bool? mountBudgetIncludesLayout,
-    IndexedWidgetBuilder? placeholderBuilder,
-    int? firstLayoutFrames,
+    Object? placeholderBuilder = _unset,
+    Object? firstLayoutFrames = _unset,
   }) => MzMountPacing(
-    chunkedMountBudget: chunkedMountBudget ?? this.chunkedMountBudget,
-    mountTimeBudget: mountTimeBudget ?? this.mountTimeBudget,
+    chunkedMountBudget: _opt(chunkedMountBudget, this.chunkedMountBudget),
+    mountTimeBudget: _opt(mountTimeBudget, this.mountTimeBudget),
     progressiveMounting: progressiveMounting ?? this.progressiveMounting,
     progressiveJumps: progressiveJumps ?? this.progressiveJumps,
     mountBudgetIncludesLayout:
         mountBudgetIncludesLayout ?? this.mountBudgetIncludesLayout,
-    placeholderBuilder: placeholderBuilder ?? this.placeholderBuilder,
-    firstLayoutFrames: firstLayoutFrames ?? this.firstLayoutFrames,
+    placeholderBuilder: _opt(placeholderBuilder, this.placeholderBuilder),
+    firstLayoutFrames: _opt(firstLayoutFrames, this.firstLayoutFrames),
   );
 
   @override

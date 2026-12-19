@@ -5,6 +5,10 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 // ============================================================================
 // MzRowDecoration — row-level background, border, gradient painted by the
 // row's render box (no DecoratedBox wrapper)
@@ -204,22 +208,24 @@ class MzRowDecoration with Diagnosticable {
   /// Whether this decoration has a [color], [gradient], or [border] to paint.
   bool get hasPaint => color != null || gradient != null || border != null;
 
-  /// Creates a copy of this decoration with the given fields replaced by the
-  /// non-null parameter values.
+  /// Creates a copy of this decoration with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzRowDecoration copyWith({
-    Color? color,
-    Gradient? gradient,
-    BoxBorder? border,
-    BorderRadiusGeometry? borderRadius,
+    Object? color = _unset,
+    Object? gradient = _unset,
+    Object? border = _unset,
+    Object? borderRadius = _unset,
     MzRowDecorationScope? scope,
-    BlendMode? blendMode,
+    Object? blendMode = _unset,
   }) => MzRowDecoration(
-    color: color ?? this.color,
-    gradient: gradient ?? this.gradient,
-    border: border ?? this.border,
-    borderRadius: borderRadius ?? this.borderRadius,
+    color: _opt(color, this.color),
+    gradient: _opt(gradient, this.gradient),
+    border: _opt(border, this.border),
+    borderRadius: _opt(borderRadius, this.borderRadius),
     scope: scope ?? this.scope,
-    blendMode: blendMode ?? this.blendMode,
+    blendMode: _opt(blendMode, this.blendMode),
   );
 
   /// Linearly interpolates between two [MzRowDecoration] objects.

@@ -12,7 +12,7 @@
 ![Dart Analyzer Plugin](https://img.shields.io/badge/Dart-Analyzer%20Plugin-0175C2?logo=dart&logoColor=white)
 ![Quick Fixes](https://img.shields.io/badge/IDE-Quick%20Fixes-brightgreen)
 
-[Available Rules](#available-rules) • [Installation](#installation) • [Rule Details](#rule-details)
+[Available Rules](#available-rules) • [Installation](#installation) • [Rule Details](#rule-details) • [Compatibility](#requirements--compatibility)
 
 </div>
 
@@ -210,10 +210,16 @@ class _MyWidgetState extends State<MyWidget> {
 }
 ```
 
-## Requirements
+## Requirements & Compatibility
 
-- Dart SDK 3.10.0 or later
-- Flutter 3.38.0 or later (for Flutter projects)
+- **Dart SDK:** 3.10.0 or later
+- **Flutter:** 3.38.0 or later (for Flutter projects)
+- **Analyzer constraint:** `analyzer: ">=9.0.0 <11.0.0"` and `analyzer_plugin: ">=0.13.11 <0.15.0"`, required by `analysis_server_plugin ^0.3.4`.
+
+### Compatibility Notes
+
+- **Using `plugins:` in `analysis_options.yaml` (recommended):** The Dart Analysis Server resolves analyzer plugins in an isolated package graph, so enabling `mz_lints` under `plugins:` in `analysis_options.yaml` does **not** restrict the `analyzer` version used by your application, `build_runner`, or other `dev_dependencies`.
+- **Direct `dev_dependencies` / Dart workspaces:** If you add `mz_lints` to `dev_dependencies` (or include it in a Pub workspace) alongside packages that require `analyzer >=11.0.0` or conflicting `test_api` versions, Pub version resolution may fail until `analysis_server_plugin` supports newer `analyzer` majors. In those setups, omit `mz_lints` from `pubspec.yaml` and configure it solely via `analysis_options.yaml` `plugins:`.
 
 ## Related
 

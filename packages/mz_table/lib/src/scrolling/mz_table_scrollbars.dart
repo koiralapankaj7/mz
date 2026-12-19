@@ -26,6 +26,12 @@ import 'package:mz_table/src/theme/mz_table_slots.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+double? _optDouble(Object? value, double? current) =>
+    identical(value, _unset) ? current : (value as num?)?.toDouble();
+
 /// Signature for a builder that constructs a table scrollbar from [details].
 ///
 /// Serves the same role as [ScrollBehavior.buildScrollbar], receiving the
@@ -350,12 +356,14 @@ class MzTableScrollbars with Diagnosticable {
     );
   }
 
-  /// Creates a copy of this configuration with the given fields replaced by
-  /// the non-null argument values.
+  /// Creates a copy of this configuration with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzTableScrollbars copyWith({
-    double? thickness,
-    bool? thumbVisibility,
-    bool? trackVisibility,
+    Object? thickness = _unset,
+    Object? thumbVisibility = _unset,
+    Object? trackVisibility = _unset,
     bool? vertical,
     bool? horizontal,
     MzScrollbarPlacement? horizontalPlacement,
@@ -364,17 +372,17 @@ class MzTableScrollbars with Diagnosticable {
     MzScrollbarSpan? verticalSpan,
     bool? horizontalBeforeFooter,
     bool? verticalClearsPinnedRows,
-    double? gutterExtent,
+    Object? gutterExtent = _unset,
     double? gutterSpacing,
-    Color? gutterColor,
-    Decoration? gutterDecoration,
+    Object? gutterColor = _unset,
+    Object? gutterDecoration = _unset,
     bool? gutterLines,
-    MzScrollbarStyle? style,
-    MzScrollbarBuilder? builder,
+    Object? style = _unset,
+    Object? builder = _unset,
   }) => MzTableScrollbars(
-    thickness: thickness ?? this.thickness,
-    thumbVisibility: thumbVisibility ?? this.thumbVisibility,
-    trackVisibility: trackVisibility ?? this.trackVisibility,
+    thickness: _optDouble(thickness, this.thickness),
+    thumbVisibility: _opt(thumbVisibility, this.thumbVisibility),
+    trackVisibility: _opt(trackVisibility, this.trackVisibility),
     vertical: vertical ?? this.vertical,
     horizontal: horizontal ?? this.horizontal,
     horizontalPlacement: horizontalPlacement ?? this.horizontalPlacement,
@@ -385,13 +393,13 @@ class MzTableScrollbars with Diagnosticable {
         horizontalBeforeFooter ?? this.horizontalBeforeFooter,
     verticalClearsPinnedRows:
         verticalClearsPinnedRows ?? this.verticalClearsPinnedRows,
-    gutterExtent: gutterExtent ?? this.gutterExtent,
+    gutterExtent: _optDouble(gutterExtent, this.gutterExtent),
     gutterSpacing: gutterSpacing ?? this.gutterSpacing,
-    gutterColor: gutterColor ?? this.gutterColor,
-    gutterDecoration: gutterDecoration ?? this.gutterDecoration,
+    gutterColor: _opt(gutterColor, this.gutterColor),
+    gutterDecoration: _opt(gutterDecoration, this.gutterDecoration),
     gutterLines: gutterLines ?? this.gutterLines,
-    style: style ?? this.style,
-    builder: builder ?? this.builder,
+    style: _opt(style, this.style),
+    builder: _opt(builder, this.builder),
   );
 
   @override
@@ -547,32 +555,34 @@ class MzScrollbarStyle with Diagnosticable {
   /// Whether the scrollbar thumb can be dragged and the track tapped to scroll.
   final bool? interactive;
 
-  /// Creates a copy of this style with the given fields replaced by the
-  /// non-null argument values.
+  /// Creates a copy of this style with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve
+  /// the existing value.
   MzScrollbarStyle copyWith({
-    WidgetStateProperty<bool?>? thumbVisibility,
-    WidgetStateProperty<double?>? thickness,
-    WidgetStateProperty<bool?>? trackVisibility,
-    Radius? radius,
-    WidgetStateProperty<Color?>? thumbColor,
-    WidgetStateProperty<Color?>? trackColor,
-    WidgetStateProperty<Color?>? trackBorderColor,
-    double? crossAxisMargin,
-    double? mainAxisMargin,
-    double? minThumbLength,
-    bool? interactive,
+    Object? thumbVisibility = _unset,
+    Object? thickness = _unset,
+    Object? trackVisibility = _unset,
+    Object? radius = _unset,
+    Object? thumbColor = _unset,
+    Object? trackColor = _unset,
+    Object? trackBorderColor = _unset,
+    Object? crossAxisMargin = _unset,
+    Object? mainAxisMargin = _unset,
+    Object? minThumbLength = _unset,
+    Object? interactive = _unset,
   }) => MzScrollbarStyle(
-    thumbVisibility: thumbVisibility ?? this.thumbVisibility,
-    thickness: thickness ?? this.thickness,
-    trackVisibility: trackVisibility ?? this.trackVisibility,
-    radius: radius ?? this.radius,
-    thumbColor: thumbColor ?? this.thumbColor,
-    trackColor: trackColor ?? this.trackColor,
-    trackBorderColor: trackBorderColor ?? this.trackBorderColor,
-    crossAxisMargin: crossAxisMargin ?? this.crossAxisMargin,
-    mainAxisMargin: mainAxisMargin ?? this.mainAxisMargin,
-    minThumbLength: minThumbLength ?? this.minThumbLength,
-    interactive: interactive ?? this.interactive,
+    thumbVisibility: _opt(thumbVisibility, this.thumbVisibility),
+    thickness: _opt(thickness, this.thickness),
+    trackVisibility: _opt(trackVisibility, this.trackVisibility),
+    radius: _opt(radius, this.radius),
+    thumbColor: _opt(thumbColor, this.thumbColor),
+    trackColor: _opt(trackColor, this.trackColor),
+    trackBorderColor: _opt(trackBorderColor, this.trackBorderColor),
+    crossAxisMargin: _optDouble(crossAxisMargin, this.crossAxisMargin),
+    mainAxisMargin: _optDouble(mainAxisMargin, this.mainAxisMargin),
+    minThumbLength: _optDouble(minThumbLength, this.minThumbLength),
+    interactive: _opt(interactive, this.interactive),
   );
 
   /// Linearly interpolates between two [MzScrollbarStyle] values [a] and [b]

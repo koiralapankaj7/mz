@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Reorder: drags survive a lazily indexed data change**: following the dragged rows into a new index read the picked row (`readItems`) after taking the index, so the session kept a stale index and the next pointer move cancelled the drag (seen in `mz_table` when a setting changed mid-drag). The index is now taken after the read.
+- **Nullable-clearing `copyWith`** on `MzReorderConfig`, `MzTreeItemInfo`, `MzTreeGuideHighlight`, `MzTreeGuides`, `MzSliverFocus`, `MzMountPacing`, `MzSliverItemReuse` and `MzSectionDecoration`: an explicit `null` clears, an omitted argument keeps, a wrong type throws a `TypeError`.
+- macOS goldens `masonry_layout` and `section_decoration_pinned_card` re-baselined for Flutter 3.47.2 Skia antialiasing (fractional-x and rounded-corner edges only).
+
 ## 0.2.3
 
 - **Capped animated long jumps (`maxAnimatedViewports`)**:

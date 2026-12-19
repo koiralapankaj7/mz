@@ -104,6 +104,8 @@ import 'package:meta/meta.dart';
 
 import 'node.dart';
 
+const Object _unset = Object();
+
 // =============================================================================
 // Link Direction
 // =============================================================================
@@ -241,13 +243,16 @@ class NodeLink {
   };
 
   /// Creates a copy with modified values.
+  ///
+  /// Pass `null` explicitly for [metadata] to clear it; omit it to keep the
+  /// existing metadata.
   NodeLink copyWith({
     String? id,
     String? sourceId,
     String? targetId,
     String? type,
     LinkDirection? direction,
-    Map<String, dynamic>? metadata,
+    Object? metadata = _unset,
   }) {
     return NodeLink(
       id: id ?? this.id,
@@ -255,7 +260,9 @@ class NodeLink {
       targetId: targetId ?? this.targetId,
       type: type ?? this.type,
       direction: direction ?? this.direction,
-      metadata: metadata ?? this.metadata,
+      metadata: identical(metadata, _unset)
+          ? this.metadata
+          : metadata as Map<String, dynamic>?,
     );
   }
 

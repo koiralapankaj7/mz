@@ -334,7 +334,7 @@ MzCellPosition: get bool get isHeader
 MzCellPosition: get int get hashCode
 MzCellPosition: get int get headerLevel
 MzCellPosition: get int get row
-MzCellPosition: method MzCellPosition copyWith({int? row, Object? rowKey, Object? column, bool? active, bool? byKeyboard})
+MzCellPosition: method MzCellPosition copyWith({int? row, Object? rowKey = _unset, Object? column = _unset, bool? active, bool? byKeyboard})
 MzCellPosition: method String toString()
 MzCellPosition: method bool ==(Object other)
 MzCellPosition: method bool isRow(int index, Object? key)
@@ -399,7 +399,7 @@ MzCellStyle: get WidgetStateProperty<Color?>? get background
 MzCellStyle: get WidgetStateProperty<MouseCursor?>? get cursor
 MzCellStyle: get WidgetStateProperty<TextStyle?>? get textStyle
 MzCellStyle: get int get hashCode
-MzCellStyle: method MzCellStyle copyWith({WidgetStateProperty<Color?>? background, Gradient? gradient, WidgetStateProperty<BoxBorder?>? border, BorderRadius? borderRadius, WidgetStateProperty<TextStyle?>? textStyle, WidgetStateProperty<MouseCursor?>? cursor, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})
+MzCellStyle: method MzCellStyle copyWith({Object? background = _unset, Object? gradient = _unset, Object? border = _unset, Object? borderRadius = _unset, Object? textStyle = _unset, Object? cursor = _unset, Object? padding = _unset, Object? alignment = _unset})
 MzCellStyle: method MzCellStyle merge(MzCellStyle? other)
 MzCellStyle: method MzCellStyle? lerp(MzCellStyle? a, MzCellStyle? b, double t)
 MzCellStyle: method bool ==(Object other)
@@ -448,7 +448,7 @@ MzCheckboxStyle: get double get borderWidth
 MzCheckboxStyle: get double get radius
 MzCheckboxStyle: get double get size
 MzCheckboxStyle: get int get hashCode
-MzCheckboxStyle: method MzCheckboxStyle copyWith({double? size, double? radius, double? borderWidth, Color? activeColor, Color? checkColor, Color? borderColor})
+MzCheckboxStyle: method MzCheckboxStyle copyWith({double? size, double? radius, double? borderWidth, Object? activeColor = _unset, Object? checkColor = _unset, Object? borderColor = _unset})
 MzCheckboxStyle: method MzCheckboxStyle resolveFrom(MzCheckboxStyle? defaults)
 MzCheckboxStyle: method MzCheckboxStyle? lerp(MzCheckboxStyle? a, MzCheckboxStyle? b, double t)
 MzCheckboxStyle: method bool ==(Object other)
@@ -842,7 +842,7 @@ MzColumnResizeThemeData: get MzResizeVicinity get vicinity
 MzColumnResizeThemeData: get double get handleWidth
 MzColumnResizeThemeData: get double get touchHandleWidth
 MzColumnResizeThemeData: get int get hashCode
-MzColumnResizeThemeData: method MzColumnResizeThemeData copyWith({MzResizeBehavior? behavior, MzResizeVicinity? vicinity, double? handleWidth, double? touchHandleWidth, BorderSide? hoverIndicator, BorderSide? indicator})
+MzColumnResizeThemeData: method MzColumnResizeThemeData copyWith({MzResizeBehavior? behavior, MzResizeVicinity? vicinity, double? handleWidth, double? touchHandleWidth, Object? hoverIndicator = _unset, Object? indicator = _unset})
 MzColumnResizeThemeData: method bool ==(Object other)
 MzColumnResizeThemeData: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzColumnResizeThemeData: new MzColumnResizeThemeData({MzResizeBehavior behavior = MzResizeBehavior.normal, MzResizeVicinity vicinity = MzResizeVicinity.column, double handleWidth = 12, double touchHandleWidth = 24, BorderSide? hoverIndicator, BorderSide? indicator})
@@ -1171,7 +1171,7 @@ MzHeaderCellParts: get Widget? get sortIcon
 MzHeaderCellParts: get bool get filtered
 MzHeaderCellParts: get bool get menuShown
 MzHeaderCellParts: get int? get sortIndex
-MzHeaderCellParts: method MzHeaderCellParts copyWith({Widget? label, Widget? sortIcon, Widget? filterIcon, Widget? menuButton, MzSortIconPosition? sortIconPosition, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})
+MzHeaderCellParts: method MzHeaderCellParts copyWith({Widget? label, Object? sortIcon = _unset, Object? filterIcon = _unset, Object? menuButton = _unset, MzSortIconPosition? sortIconPosition, EdgeInsetsGeometry? padding, AlignmentGeometry? alignment})
 MzHeaderCellParts: method String toString()
 MzHeaderCellParts: method Widget arrange({bool showMenuButton = false})
 MzHeaderCellParts: new MzHeaderCellParts({required MzColumn column, required Widget label, required MzSortIconPosition sortIconPosition, required EdgeInsetsGeometry padding, required AlignmentGeometry alignment, MzSortOrder? sortOrder, int? sortIndex, bool filtered = false, Widget? sortIcon, Widget? filterIcon, Widget? menuButton, bool menuShown = false})
@@ -1192,7 +1192,7 @@ MzHeaderLabelStyle: get TextStyle? get focused
 MzHeaderLabelStyle: get TextStyle? get hovered
 MzHeaderLabelStyle: get TextStyle? get sorted
 MzHeaderLabelStyle: get int get hashCode
-MzHeaderLabelStyle: method MzHeaderLabelStyle copyWith({TextStyle? sorted, TextStyle? filtered, TextStyle? hovered, TextStyle? focused})
+MzHeaderLabelStyle: method MzHeaderLabelStyle copyWith({Object? sorted = _unset, Object? filtered = _unset, Object? hovered = _unset, Object? focused = _unset})
 MzHeaderLabelStyle: method MzHeaderLabelStyle merge(MzHeaderLabelStyle? other)
 MzHeaderLabelStyle: method MzHeaderLabelStyle? lerp(MzHeaderLabelStyle? a, MzHeaderLabelStyle? b, double t)
 MzHeaderLabelStyle: method TextStyle? resolve(MzHeaderCellState state)
@@ -1236,7 +1236,7 @@ MzMountPacing: get bool get progressiveMounting
 MzMountPacing: get int get hashCode
 MzMountPacing: get int? get chunkedMountBudget
 MzMountPacing: get int? get firstLayoutFrames
-MzMountPacing: method MzMountPacing copyWith({int? chunkedMountBudget, Duration? mountTimeBudget, bool? progressiveMounting, bool? progressiveJumps, bool? mountBudgetIncludesLayout, Widget Function(BuildContext, int)? placeholderBuilder, int? firstLayoutFrames})
+MzMountPacing: method MzMountPacing copyWith({Object? chunkedMountBudget = _unset, Object? mountTimeBudget = _unset, bool? progressiveMounting, bool? progressiveJumps, bool? mountBudgetIncludesLayout, Object? placeholderBuilder = _unset, Object? firstLayoutFrames = _unset})
 MzMountPacing: method bool ==(Object other)
 MzMountPacing: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzMountPacing: new MzMountPacing({int? chunkedMountBudget, Duration? mountTimeBudget, bool progressiveMounting = false, bool progressiveJumps = false, bool mountBudgetIncludesLayout = false, Widget Function(BuildContext, int)? placeholderBuilder, int? firstLayoutFrames})
@@ -1304,7 +1304,7 @@ MzPinShadow: get double get appearDistance
 MzPinShadow: get double get width
 MzPinShadow: get int get hashCode
 MzPinShadow: get void Function(Canvas, Rect, MzPinShadowSide, double, {required bool fadeRight})? get painter
-MzPinShadow: method MzPinShadow copyWith({Color? color, double? width, double? appearDistance, MzPinShadowVisibility? visibility, bool? leading, bool? trailing, bool? scrollArea, void Function(Canvas, Rect, MzPinShadowSide, double, {required bool fadeRight})? painter})
+MzPinShadow: method MzPinShadow copyWith({Color? color, double? width, double? appearDistance, MzPinShadowVisibility? visibility, bool? leading, bool? trailing, bool? scrollArea, Object? painter = _unset})
 MzPinShadow: method MzPinShadow? lerp(MzPinShadow? a, MzPinShadow? b, double t)
 MzPinShadow: method bool ==(Object other)
 MzPinShadow: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
@@ -1372,7 +1372,7 @@ MzRowDecoration: get Gradient? get gradient
 MzRowDecoration: get MzRowDecorationScope get scope
 MzRowDecoration: get bool get hasPaint
 MzRowDecoration: get int get hashCode
-MzRowDecoration: method MzRowDecoration copyWith({Color? color, Gradient? gradient, BoxBorder? border, BorderRadiusGeometry? borderRadius, MzRowDecorationScope? scope, BlendMode? blendMode})
+MzRowDecoration: method MzRowDecoration copyWith({Object? color = _unset, Object? gradient = _unset, Object? border = _unset, Object? borderRadius = _unset, MzRowDecorationScope? scope, Object? blendMode = _unset})
 MzRowDecoration: method MzRowDecoration? lerp(MzRowDecoration? a, MzRowDecoration? b, double t)
 MzRowDecoration: method bool ==(Object other)
 MzRowDecoration: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
@@ -1545,7 +1545,7 @@ MzRowStyle: get bool get highlighted
 MzRowStyle: get int get hashCode
 MzRowStyle: get void Function(PointerEnterEvent)? get onEnter
 MzRowStyle: get void Function(PointerExitEvent)? get onExit
-MzRowStyle: method MzRowStyle copyWith({WidgetStateProperty<MzRowDecoration?>? decoration, WidgetStateProperty<MzRowDecoration?>? overlay, WidgetStateProperty<TextStyle?>? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, void Function(PointerEnterEvent)? onEnter, void Function(PointerExitEvent)? onExit, bool? enabled, bool? highlighted})
+MzRowStyle: method MzRowStyle copyWith({Object? decoration = _unset, Object? overlay = _unset, Object? textStyle = _unset, Object? cursor = _unset, Object? padding = _unset, Object? onEnter = _unset, Object? onExit = _unset, bool? enabled, bool? highlighted})
 MzRowStyle: method bool ==(Object other)
 MzRowStyle: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzRowStyle: new MzRowStyle({WidgetStateProperty<MzRowDecoration?>? decoration, WidgetStateProperty<MzRowDecoration?>? overlay, WidgetStateProperty<TextStyle?>? textStyle, MouseCursor? cursor, EdgeInsetsGeometry? padding, void Function(PointerEnterEvent)? onEnter, void Function(PointerExitEvent)? onExit, bool enabled = true, bool highlighted = false})
@@ -1633,7 +1633,7 @@ MzScrollbarStyle: get double? get crossAxisMargin
 MzScrollbarStyle: get double? get mainAxisMargin
 MzScrollbarStyle: get double? get minThumbLength
 MzScrollbarStyle: get int get hashCode
-MzScrollbarStyle: method MzScrollbarStyle copyWith({WidgetStateProperty<bool?>? thumbVisibility, WidgetStateProperty<double?>? thickness, WidgetStateProperty<bool?>? trackVisibility, Radius? radius, WidgetStateProperty<Color?>? thumbColor, WidgetStateProperty<Color?>? trackColor, WidgetStateProperty<Color?>? trackBorderColor, double? crossAxisMargin, double? mainAxisMargin, double? minThumbLength, bool? interactive})
+MzScrollbarStyle: method MzScrollbarStyle copyWith({Object? thumbVisibility = _unset, Object? thickness = _unset, Object? trackVisibility = _unset, Object? radius = _unset, Object? thumbColor = _unset, Object? trackColor = _unset, Object? trackBorderColor = _unset, Object? crossAxisMargin = _unset, Object? mainAxisMargin = _unset, Object? minThumbLength = _unset, Object? interactive = _unset})
 MzScrollbarStyle: method MzScrollbarStyle merge(MzScrollbarStyle? other)
 MzScrollbarStyle: method MzScrollbarStyle? lerp(MzScrollbarStyle? a, MzScrollbarStyle? b, double t)
 MzScrollbarStyle: method bool ==(Object other)
@@ -1827,7 +1827,7 @@ MzSwipeActionThemeData: get TextStyle? get textStyle
 MzSwipeActionThemeData: get double get defaultActionWidth
 MzSwipeActionThemeData: get double? get actionWidth
 MzSwipeActionThemeData: get int get hashCode
-MzSwipeActionThemeData: method MzSwipeActionThemeData copyWith({Color? color, Color? foregroundColor, Color? destructiveColor, double? actionWidth, TextStyle? textStyle})
+MzSwipeActionThemeData: method MzSwipeActionThemeData copyWith({Object? color = _unset, Object? foregroundColor = _unset, Object? destructiveColor = _unset, Object? actionWidth = _unset, Object? textStyle = _unset})
 MzSwipeActionThemeData: method MzSwipeActionThemeData merge(MzSwipeActionThemeData? other)
 MzSwipeActionThemeData: method MzSwipeActionThemeData? lerp(MzSwipeActionThemeData? a, MzSwipeActionThemeData? b, double t)
 MzSwipeActionThemeData: method bool ==(Object other)
@@ -1922,7 +1922,7 @@ MzTableBorder: get bool get columnBeforeGap
 MzTableBorder: get bool get outerColumns
 MzTableBorder: get bool get skipFirst
 MzTableBorder: get int get hashCode
-MzTableBorder: method MzTableBorder copyWith({BorderSide? column, BorderSide? row, BorderSide? header, BorderSide? footer, BorderSide? pinned, bool? skipFirst, BorderSide? rowTop, BorderSide? headerTop, BorderSide? footerBottom, BorderSide? group, BorderSide? groupTop, bool? outerColumns, bool? columnAtRegionEnds, bool? columnBeforeGap})
+MzTableBorder: method MzTableBorder copyWith({Object? column = _unset, Object? row = _unset, Object? header = _unset, Object? footer = _unset, Object? pinned = _unset, bool? skipFirst, Object? rowTop = _unset, Object? headerTop = _unset, Object? footerBottom = _unset, Object? group = _unset, Object? groupTop = _unset, bool? outerColumns, bool? columnAtRegionEnds, bool? columnBeforeGap})
 MzTableBorder: method MzTableBorder? lerp(MzTableBorder? a, MzTableBorder? b, double t)
 MzTableBorder: method bool ==(Object other)
 MzTableBorder: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
@@ -1964,7 +1964,7 @@ MzTableCellThemeData: get TextStyle? get errorTextStyle
 MzTableCellThemeData: get WidgetStateProperty<Color?>? get color
 MzTableCellThemeData: get int get hashCode
 MzTableCellThemeData: method Color? colorFor(WidgetStatesConstraint state)
-MzTableCellThemeData: method MzTableCellThemeData copyWith({WidgetStateProperty<Color?>? color, BorderSide? focusedBorder, BorderSide? rangeBorder, Color? noteMarkerColor, Color? errorColor, TextStyle? errorTextStyle, Color? warningColor, Color? infoColor, Color? fillHandleColor, Color? placeholderColor, Color? flashColor, Duration? flashDuration, Color? rowSpanColor, MzRowSpanAlignment? rowSpanAlignment, MzRowDecoration? highlightedColumnDecoration})
+MzTableCellThemeData: method MzTableCellThemeData copyWith({Object? color = _unset, Object? focusedBorder = _unset, Object? rangeBorder = _unset, Object? noteMarkerColor = _unset, Object? errorColor = _unset, Object? errorTextStyle = _unset, Object? warningColor = _unset, Object? infoColor = _unset, Object? fillHandleColor = _unset, Object? placeholderColor = _unset, Object? flashColor = _unset, Object? flashDuration = _unset, Object? savingColor = _unset, Object? savingStyle = _unset, Object? savingAlignment = _unset, Object? savingThickness = _unset, Object? savingSize = _unset, Object? savingPeriod = _unset, Object? savingPainter = _unset, Object? rowSpanColor = _unset, Object? rowSpanAlignment = _unset, Object? highlightedColumnDecoration = _unset, Object? editableCellStyle = _unset, Object? editableCellInset = _unset})
 MzTableCellThemeData: method MzTableCellThemeData lerp(MzTableCellThemeData a, MzTableCellThemeData b, double t)
 MzTableCellThemeData: method MzTableCellThemeData merge(MzTableCellThemeData? other)
 MzTableCellThemeData: method bool ==(Object other)
@@ -1995,7 +1995,7 @@ MzTableColors: get Color get warning
 MzTableColors: get MzTableColors get neutral
 MzTableColors: get MzTableColors get neutralDark
 MzTableColors: get int get hashCode
-MzTableColors: method MzTableColors copyWith({Color? primary, Color? onPrimary, Color? surface, Color? onSurface, Color? surfaceVariant, Color? outline, Color? error, Color? success, Color? warning, Color? shadow, Color? selection, Color? hover, Color? focus})
+MzTableColors: method MzTableColors copyWith({Color? primary, Color? onPrimary, Color? surface, Color? onSurface, Color? surfaceVariant, Color? outline, Color? error, Color? success, Color? warning, Color? shadow, Object? selection = _unset, Object? hover = _unset, Object? focus = _unset})
 MzTableColors: method bool ==(Object other)
 MzTableColors: new MzTableColors({required Color primary, required Color onPrimary, required Color surface, required Color onSurface, required Color surfaceVariant, required Color outline, required Color error, required Color success, required Color warning, required Color shadow, Color? _selection, Color? _hover, Color? _focus})
 MzTableColors: new MzTableColors.fromColorScheme(ColorScheme scheme, {Color? success, Color? warning})
@@ -2023,6 +2023,7 @@ MzTableController: get MzCellCursor get cursor
 MzTableController: get MzCellRangeController get range
 MzTableController: get MzEditDraft get draft
 MzTableController: get bool get hasClients
+MzTableController: get bool get isDisposed
 MzTableController: method Future<void> revealCell(int row, Object columnId, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})
 MzTableController: method String toString()
 MzTableController: method TextEditingController filterDraft(Object columnId)
@@ -2173,7 +2174,7 @@ MzTableHeaderCellThemeData: get double? get filterIconSize
 MzTableHeaderCellThemeData: get double? get menuIconSize
 MzTableHeaderCellThemeData: get double? get sortIconSize
 MzTableHeaderCellThemeData: get int get hashCode
-MzTableHeaderCellThemeData: method MzTableHeaderCellThemeData copyWith({MzCellStyle? style, MzHeaderLabelStyle? labelStyle, EdgeInsetsGeometry? labelPadding, Color? focusColor, bool? alignsWithCells, MzBandLayout? bandLayout, Color? sortIconColor, double? sortIconSize, MzSortIconPosition? sortIconPosition, double? filterIconSize, double? menuIconSize, Color? reorderShadowColor})
+MzTableHeaderCellThemeData: method MzTableHeaderCellThemeData copyWith({Object? style = _unset, Object? labelStyle = _unset, Object? labelPadding = _unset, Object? focusColor = _unset, Object? alignsWithCells = _unset, Object? bandLayout = _unset, Object? sortIconColor = _unset, Object? sortIconSize = _unset, Object? sortIconPosition = _unset, Object? filterIconSize = _unset, Object? menuIconSize = _unset, Object? reorderShadowColor = _unset})
 MzTableHeaderCellThemeData: method MzTableHeaderCellThemeData lerp(MzTableHeaderCellThemeData a, MzTableHeaderCellThemeData b, double t)
 MzTableHeaderCellThemeData: method MzTableHeaderCellThemeData merge(MzTableHeaderCellThemeData? other)
 MzTableHeaderCellThemeData: method bool ==(Object other)
@@ -2225,7 +2226,7 @@ MzTableIcons: get IconData get sortDescending
 MzTableIcons: get Widget Function(BuildContext, MzTableIconRole, IconData, {Color? color, double? size})? get builder
 MzTableIcons: get int get hashCode
 MzTableIcons: method IconData [](MzTableIconRole role)
-MzTableIcons: method MzTableIcons copyWith({IconData? expand, IconData? collapse, IconData? sortAscending, IconData? sortDescending, IconData? filter, IconData? menu, IconData? dragHandle, IconData? firstPage, IconData? previousPage, IconData? nextPage, IconData? lastPage, IconData? search, IconData? clear, Widget Function(BuildContext, MzTableIconRole, IconData, {Color? color, double? size})? builder})
+MzTableIcons: method MzTableIcons copyWith({IconData? expand, IconData? collapse, IconData? sortAscending, IconData? sortDescending, IconData? filter, IconData? menu, IconData? dragHandle, IconData? firstPage, IconData? previousPage, IconData? nextPage, IconData? lastPage, IconData? search, IconData? clear, Object? builder = _unset})
 MzTableIcons: method Widget widget(BuildContext context, MzTableIconRole role, {IconData? data, double? size, Color? color})
 MzTableIcons: method bool ==(Object other)
 MzTableIcons: new MzTableIcons({IconData expand = Icons.chevron_right, IconData collapse = Icons.expand_more, IconData sortAscending = Icons.arrow_upward, IconData sortDescending = Icons.arrow_downward, IconData filter = Icons.filter_alt, IconData menu = Icons.more_vert, IconData dragHandle = Icons.drag_indicator, IconData firstPage = Icons.first_page, IconData previousPage = Icons.chevron_left, IconData nextPage = Icons.chevron_right, IconData lastPage = Icons.last_page, IconData search = Icons.search, IconData clear = Icons.close, Widget Function(BuildContext, MzTableIconRole, IconData, {Color? color, double? size})? builder})
@@ -2386,7 +2387,7 @@ MzTablePinThemeData: get Color? get fill
 MzTablePinThemeData: get Color? get minimizedFill
 MzTablePinThemeData: get MzPinShadow? get shadow
 MzTablePinThemeData: get int get hashCode
-MzTablePinThemeData: method MzTablePinThemeData copyWith({MzPinShadow? shadow, Color? fill, Color? minimizedFill})
+MzTablePinThemeData: method MzTablePinThemeData copyWith({Object? shadow = _unset, Object? fill = _unset, Object? minimizedFill = _unset})
 MzTablePinThemeData: method MzTablePinThemeData lerp(MzTablePinThemeData a, MzTablePinThemeData b, double t)
 MzTablePinThemeData: method MzTablePinThemeData merge(MzTablePinThemeData? other)
 MzTablePinThemeData: method bool ==(Object other)
@@ -2405,7 +2406,7 @@ MzTablePinning: get int get hashCode
 MzTablePinning: get int get leadingRowCount
 MzTablePinning: get int get trailingRowCount
 MzTablePinning: get void Function(MzColumnPinChange)? get onPinChanged
-MzTablePinning: method MzTablePinning copyWith({int? leadingRowCount, int? trailingRowCount, MzRowPin? Function(int)? rowPin, MzPinBudget? budget, MzScrollAreaFit? fit, MzPinExtent? leadingExtent, MzPinExtent? trailingExtent, MzScrollAreaFit? leadingFit, MzScrollAreaFit? trailingFit, double? minimizedExtent, void Function(MzColumnPinChange)? onPinChanged})
+MzTablePinning: method MzTablePinning copyWith({int? leadingRowCount, int? trailingRowCount, Object? rowPin = _unset, Object? budget = _unset, Object? fit = _unset, Object? leadingExtent = _unset, Object? trailingExtent = _unset, Object? leadingFit = _unset, Object? trailingFit = _unset, Object? minimizedExtent = _unset, Object? onPinChanged = _unset})
 MzTablePinning: method bool ==(Object other)
 MzTablePinning: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTablePinning: new MzTablePinning({int leadingRowCount = 0, int trailingRowCount = 0, MzRowPin? Function(int)? rowPin, MzPinBudget? budget, MzScrollAreaFit? fit, MzPinExtent? leadingExtent, MzPinExtent? trailingExtent, MzScrollAreaFit? leadingFit, MzScrollAreaFit? trailingFit, double? minimizedExtent, void Function(MzColumnPinChange)? onPinChanged})
@@ -2459,7 +2460,7 @@ MzTableRowThemeData: get MzRowDecoration? get decoration
 MzTableRowThemeData: get TextStyle? get textStyle
 MzTableRowThemeData: get double? get height
 MzTableRowThemeData: get int get hashCode
-MzTableRowThemeData: method MzTableRowThemeData copyWith({double? height, MzRowDecoration? decoration, TextStyle? textStyle, MzCellStyle? cellStyle})
+MzTableRowThemeData: method MzTableRowThemeData copyWith({Object? height = _unset, Object? decoration = _unset, Object? textStyle = _unset, Object? cellStyle = _unset})
 MzTableRowThemeData: method MzTableRowThemeData merge(MzTableRowThemeData? other)
 MzTableRowThemeData: method MzTableRowThemeData? lerp(MzTableRowThemeData? a, MzTableRowThemeData? b, double t)
 MzTableRowThemeData: method bool ==(Object other)
@@ -2485,7 +2486,7 @@ MzTableScrollbars: get double get gutterSpacing
 MzTableScrollbars: get double? get gutterExtent
 MzTableScrollbars: get double? get thickness
 MzTableScrollbars: get int get hashCode
-MzTableScrollbars: method MzTableScrollbars copyWith({double? thickness, bool? thumbVisibility, bool? trackVisibility, bool? vertical, bool? horizontal, MzScrollbarPlacement? horizontalPlacement, MzScrollbarPlacement? verticalPlacement, MzScrollbarSpan? horizontalSpan, MzScrollbarSpan? verticalSpan, bool? horizontalBeforeFooter, bool? verticalClearsPinnedRows, double? gutterExtent, double? gutterSpacing, Color? gutterColor, Decoration? gutterDecoration, bool? gutterLines, MzScrollbarStyle? style, Widget Function(BuildContext, MzScrollbarDetails)? builder})
+MzTableScrollbars: method MzTableScrollbars copyWith({Object? thickness = _unset, Object? thumbVisibility = _unset, Object? trackVisibility = _unset, bool? vertical, bool? horizontal, MzScrollbarPlacement? horizontalPlacement, MzScrollbarPlacement? verticalPlacement, MzScrollbarSpan? horizontalSpan, MzScrollbarSpan? verticalSpan, bool? horizontalBeforeFooter, bool? verticalClearsPinnedRows, Object? gutterExtent = _unset, double? gutterSpacing, Object? gutterColor = _unset, Object? gutterDecoration = _unset, bool? gutterLines, Object? style = _unset, Object? builder = _unset})
 MzTableScrollbars: method MzTableScrollbars? lerp(MzTableScrollbars? a, MzTableScrollbars? b, double t)
 MzTableScrollbars: method bool ==(Object other)
 MzTableScrollbars: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
@@ -2521,7 +2522,7 @@ MzTableSemanticsLabels: get String? get sortHint
 MzTableSemanticsLabels: get String? get sortedAscending
 MzTableSemanticsLabels: get String? get sortedDescending
 MzTableSemanticsLabels: get int get hashCode
-MzTableSemanticsLabels: method MzTableSemanticsLabels copyWith({String? sortedAscending, String? sortedDescending, String? filtered, String? sortHint, String Function(int)? sortPriority, String Function({required int column, required int columnCount, required String header, required int row, required int rowCount})? cellPosition, String Function(int, int)? rowPosition, String Function(int, int)? tableSummary})
+MzTableSemanticsLabels: method MzTableSemanticsLabels copyWith({Object? sortedAscending = _unset, Object? sortedDescending = _unset, Object? filtered = _unset, Object? sortHint = _unset, Object? sortPriority = _unset, Object? cellPosition = _unset, Object? rowPosition = _unset, Object? tableSummary = _unset})
 MzTableSemanticsLabels: method MzTableSemanticsLabels merge(MzTableSemanticsLabels? other)
 MzTableSemanticsLabels: method bool ==(Object other)
 MzTableSemanticsLabels: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
@@ -2643,7 +2644,7 @@ MzTableThemeData: get double? get dataRowHeight
 MzTableThemeData: get double? get elevation
 MzTableThemeData: get int get hashCode
 MzTableThemeData: method MzRowDecoration? rowDecorationFor(WidgetStatesConstraint state)
-MzTableThemeData: method MzTableThemeData copyWith({MzTableTokens? tokens, Color? color, ShapeBorder? shape, double? elevation, Color? shadowColor, double? dataRowHeight, MzTableRowThemeData? headerTheme, MzTableRowThemeData? footerTheme, MzTableRowThemeData? bandTheme, MzTableRowThemeData? groupTheme, MzTableRowThemeData? filterRowTheme, MzTableRowThemeData? groupPanelTheme, WidgetStateProperty<MzRowDecoration?>? rowDecoration, MzRowDecoration? stripeDecoration, WidgetStateProperty<TextStyle?>? rowTextStyle, MzTableCellThemeData? cellTheme, MzTableToggleThemeData? toggleTheme, MzCheckboxStyle? selectionCheckbox, MzSwipeActionThemeData? swipeActionTheme, MzCellEditorThemeData? editorTheme, MzCellStyle? cellStyle, MzTableHeaderCellThemeData? headerCellTheme, MzTableBorder? border, MzTablePinThemeData? pinTheme, MzTableScrollbars? scrollbars})
+MzTableThemeData: method MzTableThemeData copyWith({Object? tokens = _unset, Object? color = _unset, Object? shape = _unset, Object? elevation = _unset, Object? shadowColor = _unset, Object? dataRowHeight = _unset, Object? headerTheme = _unset, Object? footerTheme = _unset, Object? bandTheme = _unset, Object? groupTheme = _unset, Object? filterRowTheme = _unset, Object? groupPanelTheme = _unset, Object? rowDecoration = _unset, Object? stripeDecoration = _unset, Object? rowTextStyle = _unset, MzTableCellThemeData? cellTheme, MzTableToggleThemeData? toggleTheme, Object? selectionCheckbox = _unset, Object? swipeActionTheme = _unset, Object? editorTheme = _unset, Object? cellStyle = _unset, MzTableHeaderCellThemeData? headerCellTheme, Object? border = _unset, MzTablePinThemeData? pinTheme, Object? scrollbars = _unset})
 MzTableThemeData: method MzTableThemeData lerp(MzTableThemeData? other, double t)
 MzTableThemeData: method MzTableThemeData merge(MzTableThemeData? other)
 MzTableThemeData: method MzTableThemeData withDensity(MzTableDensity density)
@@ -2657,7 +2658,7 @@ MzTableToggleThemeData: get EdgeInsetsGeometry? get labelPadding
 MzTableToggleThemeData: get double? get iconSize
 MzTableToggleThemeData: get double? get indent
 MzTableToggleThemeData: get int get hashCode
-MzTableToggleThemeData: method MzTableToggleThemeData copyWith({double? indent, EdgeInsetsGeometry? labelPadding, Color? iconColor, double? iconSize})
+MzTableToggleThemeData: method MzTableToggleThemeData copyWith({Object? indent = _unset, Object? labelPadding = _unset, Object? iconColor = _unset, Object? iconSize = _unset, Object? guides = _unset, Object? guideColor = _unset, Object? guideHoverColor = _unset, Object? guideActiveColor = _unset, Object? guideStrokeWidth = _unset, Object? guideHighlight = _unset})
 MzTableToggleThemeData: method MzTableToggleThemeData lerp(MzTableToggleThemeData a, MzTableToggleThemeData b, double t)
 MzTableToggleThemeData: method MzTableToggleThemeData merge(MzTableToggleThemeData? other)
 MzTableToggleThemeData: method bool ==(Object other)
@@ -2695,7 +2696,7 @@ MzTableTypography: get TextStyle? get body
 MzTableTypography: get TextStyle? get caption
 MzTableTypography: get TextStyle? get label
 MzTableTypography: get int get hashCode
-MzTableTypography: method MzTableTypography copyWith({TextStyle? body, TextStyle? label, TextStyle? caption})
+MzTableTypography: method MzTableTypography copyWith({Object? body = _unset, Object? label = _unset, Object? caption = _unset})
 MzTableTypography: method bool ==(Object other)
 MzTableTypography: new MzTableTypography({TextStyle? body, TextStyle? label, TextStyle? caption})
 MzTableTypography: new MzTableTypography.fromTextTheme(TextTheme theme)
@@ -2729,6 +2730,7 @@ MzTreeNode: get bool get expanded
 MzTreeNode: get bool get hasChildren
 MzTreeNode: get int get depth
 MzTreeNode: get int get hashCode
+MzTreeNode: method MzTreeNode copyWith({int? depth, bool? hasChildren, bool? expanded, bool? isLastSibling, Object? ancestorLines = _unset, bool? connectsToPrevious, bool? connectsToNext})
 MzTreeNode: method String toString()
 MzTreeNode: method bool ==(Object other)
 MzTreeNode: new MzTreeNode({required int depth, required bool hasChildren, required bool expanded})

@@ -18,6 +18,12 @@ import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+double? _optDouble(Object? value, double? current) =>
+    identical(value, _unset) ? current : (value as num?)?.toDouble();
+
 // ============================================================================
 // Pinning: pinned rows and columns, and how much room pinned columns take
 // ============================================================================
@@ -147,14 +153,17 @@ class MzTablePinThemeData with Diagnosticable {
 
   /// Returns a copy of this [MzTablePinThemeData] with the given fields
   /// replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve the
+  /// existing value.
   MzTablePinThemeData copyWith({
-    MzPinShadow? shadow,
-    Color? fill,
-    Color? minimizedFill,
+    Object? shadow = _unset,
+    Object? fill = _unset,
+    Object? minimizedFill = _unset,
   }) => MzTablePinThemeData(
-    shadow: shadow ?? this.shadow,
-    fill: fill ?? this.fill,
-    minimizedFill: minimizedFill ?? this.minimizedFill,
+    shadow: _opt(shadow, this.shadow),
+    fill: _opt(fill, this.fill),
+    minimizedFill: _opt(minimizedFill, this.minimizedFill),
   );
 
   /// Linearly interpolates between [a] and [b] at fraction [t].
@@ -415,30 +424,33 @@ class MzTablePinning with Diagnosticable {
   final ValueChanged<MzColumnPinChange>? onPinChanged;
 
   /// Returns a copy of this [MzTablePinning] with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzTablePinning copyWith({
     int? leadingRowCount,
     int? trailingRowCount,
-    MzRowPinBuilder? rowPin,
-    MzPinBudget? budget,
-    MzScrollAreaFit? fit,
-    MzPinExtent? leadingExtent,
-    MzPinExtent? trailingExtent,
-    MzScrollAreaFit? leadingFit,
-    MzScrollAreaFit? trailingFit,
-    double? minimizedExtent,
-    ValueChanged<MzColumnPinChange>? onPinChanged,
+    Object? rowPin = _unset,
+    Object? budget = _unset,
+    Object? fit = _unset,
+    Object? leadingExtent = _unset,
+    Object? trailingExtent = _unset,
+    Object? leadingFit = _unset,
+    Object? trailingFit = _unset,
+    Object? minimizedExtent = _unset,
+    Object? onPinChanged = _unset,
   }) => MzTablePinning(
     leadingRowCount: leadingRowCount ?? this.leadingRowCount,
     trailingRowCount: trailingRowCount ?? this.trailingRowCount,
-    rowPin: rowPin ?? this.rowPin,
-    budget: budget ?? this.budget,
-    fit: fit ?? this.fit,
-    leadingExtent: leadingExtent ?? this.leadingExtent,
-    trailingExtent: trailingExtent ?? this.trailingExtent,
-    leadingFit: leadingFit ?? this.leadingFit,
-    trailingFit: trailingFit ?? this.trailingFit,
-    minimizedExtent: minimizedExtent ?? this.minimizedExtent,
-    onPinChanged: onPinChanged ?? this.onPinChanged,
+    rowPin: _opt(rowPin, this.rowPin),
+    budget: _opt(budget, this.budget),
+    fit: _opt(fit, this.fit),
+    leadingExtent: _opt(leadingExtent, this.leadingExtent),
+    trailingExtent: _opt(trailingExtent, this.trailingExtent),
+    leadingFit: _opt(leadingFit, this.leadingFit),
+    trailingFit: _opt(trailingFit, this.trailingFit),
+    minimizedExtent: _optDouble(minimizedExtent, this.minimizedExtent),
+    onPinChanged: _opt(onPinChanged, this.onPinChanged),
   );
 
   @override

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* **`MzTableController.isDisposed`** is public.
+* **Accessibility**: with sorting plus column resizing or reordering on, the header cell's sort tap and the column label are now on the same semantics node (`labeledTapTargetGuideline`); the label under the drag and resize semantics is no longer a second node.
+* **Nullable-clearing `copyWith`** across the immutable theme, style and configuration classes (`MzTableThemeData`, `MzTableCellThemeData`, `MzTableHeaderCellThemeData`, `MzTableRowThemeData`, `MzTableBorder`, `MzCellStyle`, `MzRowStyle`, `MzTableScrollbars`, `MzTablePinning` and others): an explicit `null` clears, an omitted argument keeps, a wrong type throws a `TypeError`. `MzTableSemanticsLabels.merge` keeps its fallbacks. `MzColumn.copyWith` is unchanged.
+
 ## 0.3.0
 
 * **Non-blocking, customizable, zero-cost cell saving visual system**:

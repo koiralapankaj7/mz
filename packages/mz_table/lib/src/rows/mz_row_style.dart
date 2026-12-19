@@ -10,6 +10,10 @@ import 'package:mz_table/src/rows/mz_row_decoration.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 /// Signature for a builder that returns the [MzRowStyle] for the data row at
 /// [index].
 ///
@@ -118,26 +122,28 @@ class MzRowStyle with Diagnosticable {
   /// Defaults to `false`.
   final bool highlighted;
 
-  /// Creates a copy of this style with the given fields replaced by the
-  /// non-null parameter values.
+  /// Creates a copy of this style with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzRowStyle copyWith({
-    WidgetStateProperty<MzRowDecoration?>? decoration,
-    WidgetStateProperty<MzRowDecoration?>? overlay,
-    WidgetStateProperty<TextStyle?>? textStyle,
-    MouseCursor? cursor,
-    EdgeInsetsGeometry? padding,
-    PointerEnterEventListener? onEnter,
-    PointerExitEventListener? onExit,
+    Object? decoration = _unset,
+    Object? overlay = _unset,
+    Object? textStyle = _unset,
+    Object? cursor = _unset,
+    Object? padding = _unset,
+    Object? onEnter = _unset,
+    Object? onExit = _unset,
     bool? enabled,
     bool? highlighted,
   }) => MzRowStyle(
-    decoration: decoration ?? this.decoration,
-    overlay: overlay ?? this.overlay,
-    textStyle: textStyle ?? this.textStyle,
-    cursor: cursor ?? this.cursor,
-    padding: padding ?? this.padding,
-    onEnter: onEnter ?? this.onEnter,
-    onExit: onExit ?? this.onExit,
+    decoration: _opt(decoration, this.decoration),
+    overlay: _opt(overlay, this.overlay),
+    textStyle: _opt(textStyle, this.textStyle),
+    cursor: _opt(cursor, this.cursor),
+    padding: _opt(padding, this.padding),
+    onEnter: _opt(onEnter, this.onEnter),
+    onExit: _opt(onExit, this.onExit),
     enabled: enabled ?? this.enabled,
     highlighted: highlighted ?? this.highlighted,
   );

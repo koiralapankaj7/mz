@@ -13,6 +13,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/footer/mz_table_status_bar.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 /// Returns the ambient [TextScaler] from [context], normalized to
 /// [TextScaler.noScaling] when unscaled to avoid asymmetric equality relayouts
 /// in Flutter's [TextPainter] and `RenderEditable`.
@@ -936,26 +940,28 @@ class MzTableSemanticsLabels with Diagnosticable {
   /// sort priority index during multi-column sorting.
   final String Function(int index)? sortPriority;
 
-  /// Creates a copy of these semantic labels with the given fields replaced by
-  /// the non-null argument values.
+  /// Creates a copy of these semantic labels with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve the
+  /// existing value.
   MzTableSemanticsLabels copyWith({
-    String? sortedAscending,
-    String? sortedDescending,
-    String? filtered,
-    String? sortHint,
-    String Function(int index)? sortPriority,
-    MzCellPositionLabel? cellPosition,
-    String Function(int row, int rowCount)? rowPosition,
-    String Function(int rowCount, int columnCount)? tableSummary,
+    Object? sortedAscending = _unset,
+    Object? sortedDescending = _unset,
+    Object? filtered = _unset,
+    Object? sortHint = _unset,
+    Object? sortPriority = _unset,
+    Object? cellPosition = _unset,
+    Object? rowPosition = _unset,
+    Object? tableSummary = _unset,
   }) => MzTableSemanticsLabels(
-    sortedAscending: sortedAscending ?? this.sortedAscending,
-    sortedDescending: sortedDescending ?? this.sortedDescending,
-    filtered: filtered ?? this.filtered,
-    sortHint: sortHint ?? this.sortHint,
-    sortPriority: sortPriority ?? this.sortPriority,
-    cellPosition: cellPosition ?? this.cellPosition,
-    rowPosition: rowPosition ?? this.rowPosition,
-    tableSummary: tableSummary ?? this.tableSummary,
+    sortedAscending: _opt(sortedAscending, this.sortedAscending),
+    sortedDescending: _opt(sortedDescending, this.sortedDescending),
+    filtered: _opt(filtered, this.filtered),
+    sortHint: _opt(sortHint, this.sortHint),
+    sortPriority: _opt(sortPriority, this.sortPriority),
+    cellPosition: _opt(cellPosition, this.cellPosition),
+    rowPosition: _opt(rowPosition, this.rowPosition),
+    tableSummary: _opt(tableSummary, this.tableSummary),
   );
 
   /// Returns a new [MzTableSemanticsLabels] with the non-null fields of
@@ -964,15 +970,15 @@ class MzTableSemanticsLabels with Diagnosticable {
   /// Returns `this` when [other] is `null`.
   MzTableSemanticsLabels merge(MzTableSemanticsLabels? other) => other == null
       ? this
-      : copyWith(
-          sortedAscending: other.sortedAscending,
-          sortedDescending: other.sortedDescending,
-          filtered: other.filtered,
-          sortHint: other.sortHint,
-          sortPriority: other.sortPriority,
-          cellPosition: other.cellPosition,
-          rowPosition: other.rowPosition,
-          tableSummary: other.tableSummary,
+      : MzTableSemanticsLabels(
+          sortedAscending: other.sortedAscending ?? sortedAscending,
+          sortedDescending: other.sortedDescending ?? sortedDescending,
+          filtered: other.filtered ?? filtered,
+          sortHint: other.sortHint ?? sortHint,
+          sortPriority: other.sortPriority ?? sortPriority,
+          cellPosition: other.cellPosition ?? cellPosition,
+          rowPosition: other.rowPosition ?? rowPosition,
+          tableSummary: other.tableSummary ?? tableSummary,
         );
 
   @override

@@ -92,18 +92,17 @@ mixin MzHeaderRowBuilder
   // The header's cell of a sorted column: its label with the sort
   // indicator, as `DataTable`'s heading shows an arrow.
   Widget? _headerCell(BuildContext context, MzColumn column) {
-    final cell = _headerContent(
-      context,
-      column,
-      labelled: _labelsHeaderCell(column),
-    );
+    final labelled = _labelsHeaderCell(column);
+    final cell = _headerContent(context, column, labelled: labelled);
     final moves = widget.columnReordering != null && movesColumn(column);
     final drags = moves || (widget.grouping != null && _isGroupDrag(column));
     final resizes = widget.columnResizing?.resizes(column) ?? false;
     if (!drags && !resizes) return cell;
     final core = Semantics(
       customSemanticsActions: drags ? columnMoveActions(context, column) : null,
-      child: cell ?? MzHeaderLabel(column: column),
+      // The cell's node says the label beside its sort tap: the label
+      // widget under the drag and resize semantics says nothing again.
+      child: cell ?? ExcludeSemantics(child: MzHeaderLabel(column: column)),
     );
     final result = resizes ? resizeSemantics(context, column, core) : core;
     return drags ? columnMoveSources(column, result, moves: moves) : result;
@@ -179,16 +178,13 @@ mixin MzHeaderRowBuilder
   }
 
   // Whether [column]'s header cell node says its label itself
-  // (`MzHeaderCellWords.label`): the table's own sorted cell, not wrapped
-  // in a drag source or resize semantics, is one node with its name and
-  // its sort state, as the 1.x table's header cell was.
+  // (`MzHeaderCellWords.label`): the table's own label, drag source and
+  // resize semantics or not, is on the one node with its sort tap and
+  // state (labeledTapTargetGuideline), as the 1.x table's header cell was.
   bool _labelsHeaderCell(MzColumn column) =>
       widget.header?.cellBuilder == null &&
       widget.header?.partsBuilder == null &&
-      column.headerBuilder == null &&
-      (widget.columnReordering == null || !movesColumn(column)) &&
-      (widget.grouping == null || !_isGroupDrag(column)) &&
-      !(widget.columnResizing?.resizes(column) ?? false);
+      column.headerBuilder == null;
 
   /// The header row, under [bands] bands of column groups stacked by
   /// [MzHeaderBands].

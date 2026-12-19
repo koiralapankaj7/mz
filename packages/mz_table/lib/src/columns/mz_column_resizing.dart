@@ -23,6 +23,10 @@ import 'package:mz_table/src/scrolling/mz_table_horizontal_scroll.dart';
 import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 // ============================================================================
 // Column resizing: a handle at each column's trailing edge in the header,
 // dragged to resize, double-tapped to fit; Alt+Left and Alt+Right.
@@ -1296,20 +1300,23 @@ class MzColumnResizeThemeData with Diagnosticable {
 
   /// Returns a copy of this [MzColumnResizeThemeData] with the specified fields
   /// replaced.
+  ///
+  /// Pass `null` explicitly for [hoverIndicator] or [indicator] to clear them;
+  /// omit them to preserve the existing values.
   MzColumnResizeThemeData copyWith({
     MzResizeBehavior? behavior,
     MzResizeVicinity? vicinity,
     double? handleWidth,
     double? touchHandleWidth,
-    BorderSide? hoverIndicator,
-    BorderSide? indicator,
+    Object? hoverIndicator = _unset,
+    Object? indicator = _unset,
   }) => MzColumnResizeThemeData(
     behavior: behavior ?? this.behavior,
     vicinity: vicinity ?? this.vicinity,
     handleWidth: handleWidth ?? this.handleWidth,
     touchHandleWidth: touchHandleWidth ?? this.touchHandleWidth,
-    hoverIndicator: hoverIndicator ?? this.hoverIndicator,
-    indicator: indicator ?? this.indicator,
+    hoverIndicator: _opt(hoverIndicator, this.hoverIndicator),
+    indicator: _opt(indicator, this.indicator),
   );
 
   Object get _fields => (

@@ -13,6 +13,10 @@ import 'package:mz_table/src/sorting/mz_table_sorting.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 // The looks of a header cell that the theme sets
 // ([MzTableHeaderCellThemeData]): the band layout, the sort indicator's
 // place and the label styles by column state.
@@ -136,16 +140,19 @@ class MzHeaderLabelStyle with Diagnosticable {
 
   /// Returns a copy of this [MzHeaderLabelStyle] with the specified fields
   /// replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve the
+  /// existing value.
   MzHeaderLabelStyle copyWith({
-    TextStyle? sorted,
-    TextStyle? filtered,
-    TextStyle? hovered,
-    TextStyle? focused,
+    Object? sorted = _unset,
+    Object? filtered = _unset,
+    Object? hovered = _unset,
+    Object? focused = _unset,
   }) => MzHeaderLabelStyle(
-    sorted: sorted ?? this.sorted,
-    filtered: filtered ?? this.filtered,
-    hovered: hovered ?? this.hovered,
-    focused: focused ?? this.focused,
+    sorted: _opt(sorted, this.sorted),
+    filtered: _opt(filtered, this.filtered),
+    hovered: _opt(hovered, this.hovered),
+    focused: _opt(focused, this.focused),
   );
 
   /// Linearly interpolates between two [MzHeaderLabelStyle] objects [a] and
@@ -668,12 +675,14 @@ final class MzHeaderCellParts {
   /// properties replaced.
   ///
   /// State properties ([column], [sortOrder], [sortIndex], [filtered], and
-  /// [menuShown]) are preserved from this instance.
+  /// [menuShown]) are preserved from this instance. Pass `null` explicitly for
+  /// [sortIcon], [filterIcon], or [menuButton] to omit them; omit the
+  /// parameter to keep the existing widget.
   MzHeaderCellParts copyWith({
     Widget? label,
-    Widget? sortIcon,
-    Widget? filterIcon,
-    Widget? menuButton,
+    Object? sortIcon = _unset,
+    Object? filterIcon = _unset,
+    Object? menuButton = _unset,
     MzSortIconPosition? sortIconPosition,
     EdgeInsetsGeometry? padding,
     AlignmentGeometry? alignment,
@@ -683,9 +692,9 @@ final class MzHeaderCellParts {
     sortOrder: sortOrder,
     sortIndex: sortIndex,
     filtered: filtered,
-    sortIcon: sortIcon ?? this.sortIcon,
-    filterIcon: filterIcon ?? this.filterIcon,
-    menuButton: menuButton ?? this.menuButton,
+    sortIcon: _opt(sortIcon, this.sortIcon),
+    filterIcon: _opt(filterIcon, this.filterIcon),
+    menuButton: _opt(menuButton, this.menuButton),
     menuShown: menuShown,
     sortIconPosition: sortIconPosition ?? this.sortIconPosition,
     padding: padding ?? this.padding,

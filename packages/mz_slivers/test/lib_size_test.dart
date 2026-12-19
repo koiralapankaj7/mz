@@ -97,7 +97,9 @@ const _gates = <String, int>{
   // keptAlive/layoutDeferred filtering, drop-indicator repaint, followDragSet
   // & pinned z-order, MzReorderConfig ==/hashCode, indicator/drop guards
   // (+169).
-  'reorder': 4764,
+  // 2026-12-19 API hardening: sentinel nullable-clearing MzReorderConfig
+  // copyWith (+5) & _followRows reentrant readItems fix (-1).
+  'reorder': 4768,
   // Fix wave 2: MzSliver.visibleFirst and its next-frame fill deleted (20).
   // 2026-12-02: MzSliverPinning.clipRows defaults to true (+7) +
   // MzSectionDecoration.followsPin (+10) + clipBehavior (+10).
@@ -119,7 +121,10 @@ const _gates = <String, int>{
   // masonry/in-item focus fixes, _ItemPool stale-key eviction, TickerMode
   // mid-drag cancel, treeGuides overshooting curve/shader leak/dash/NaN/
   // reversed-glow/traceOnHover/computeBranchBits fixes (+207).
-  'widgets': 7502,
+  // 2026-12-19 API hardening: sentinel nullable-clearing copyWith on
+  // MzTreeItemInfo, MzTreeGuideHighlight, MzTreeGuides, MzSliverFocus,
+  // MzMountPacing, MzSliverItemReuse, MzSectionDecoration (+20).
+  'widgets': 7522,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -146,7 +151,9 @@ const _gates = <String, int>{
 // 2026-12-10 maxAnimatedViewports on revealIndex & ensureVisible (+3).
 // 2026-12-19 enterprise QA hardening pass across data/render/reorder/widgets
 // (+422).
-const _libCap = 22121;
+// 2026-12-19 API hardening: sentinel nullable-clearing copyWith across
+// reorder/ and widgets/ (+25) & _followRows reentrant readItems fix (-1).
+const _libCap = 22145;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

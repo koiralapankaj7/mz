@@ -177,16 +177,23 @@ void main() {
       final semantics = tester.ensureSemantics();
       final app = _App();
       await pumpTable(tester, app.build());
-      final header = find.semantics.byLabel('B');
-      var node = header.evaluate().single;
+      // The column header node says the label; its resize node, inside
+      // it, the width, the steps and the keys (its hint names the column).
+      final header = find.semantics.byLabel('B').evaluate().single;
+      expect(header.getSemanticsData().role, SemanticsRole.columnHeader);
+      final resize = find.semantics.byPredicate(
+        (n) => n.hint == 'Alt+Left or Alt+Right resizes B',
+      );
+      var node = resize.evaluate().single;
+      expect(node.parent, same(header));
+      expect(node.label, isEmpty);
       expect(node.value, '100 pixels wide');
       expect(node.increasedValue, '116 pixels wide');
       expect(node.decreasedValue, '84 pixels wide');
-      expect(node.hint, 'Alt+Left or Alt+Right resizes B');
-      tester.semantics.performAction(header, SemanticsAction.increase);
+      tester.semantics.performAction(resize, SemanticsAction.increase);
       await tester.pump();
       expect(app.widthOf('b'), 116);
-      node = find.semantics.byLabel('B').evaluate().single;
+      node = resize.evaluate().single;
       expect(node.value, '116 pixels wide');
       // The zones are no nodes: the table holds the header and data rows.
       expect(find.semantics.byLabel(RegExp('^Resize')), findsNothing);
@@ -205,10 +212,14 @@ void main() {
           ),
         ),
       );
-      final node = find.semantics.byLabel('B').evaluate().single;
+      final header = find.semantics.byLabel('B').evaluate().single;
+      final node = find.semantics
+          .byPredicate((n) => n.hint == 'Redimensionner B')
+          .evaluate()
+          .single;
+      expect(node.parent, same(header));
       expect(node.value, 'largeur <100>');
       expect(node.increasedValue, 'largeur <116>');
-      expect(node.hint, 'Redimensionner B');
       semantics.dispose();
     });
   });

@@ -9,6 +9,12 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+double? _optDouble(Object? value, double? current) =>
+    identical(value, _unset) ? current : (value as num?)?.toDouble();
+
 double? _lerpNonNegative(double? a, double? b, double t) {
   final v = lerpDouble(a, b, t);
   if (v == null || !v.isFinite) return null;
@@ -193,12 +199,15 @@ class MzTreeItemInfo with Diagnosticable {
   }
 
   /// Returns a copy of this info with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [ancestorLines] to clear it; omit it to
+  /// preserve the existing value.
   MzTreeItemInfo copyWith({
     int? depth,
     bool? hasChildren,
     bool? expanded,
     bool? isLastSibling,
-    List<bool>? ancestorLines,
+    Object? ancestorLines = _unset,
     bool? connectsToPrevious,
     bool? connectsToNext,
   }) => MzTreeItemInfo(
@@ -206,7 +215,7 @@ class MzTreeItemInfo with Diagnosticable {
     hasChildren: hasChildren ?? this.hasChildren,
     expanded: expanded ?? this.expanded,
     isLastSibling: isLastSibling ?? this.isLastSibling,
-    ancestorLines: ancestorLines ?? this.ancestorLines,
+    ancestorLines: _opt(ancestorLines, this.ancestorLines),
     connectsToPrevious: connectsToPrevious ?? this.connectsToPrevious,
     connectsToNext: connectsToNext ?? this.connectsToNext,
   );
@@ -465,42 +474,45 @@ class MzTreeGuideHighlight with Diagnosticable {
   }
 
   /// Returns a copy of this highlight config with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzTreeGuideHighlight copyWith({
     MzTreeGlowDirection? direction,
     MzTreeGlowEffect? effect,
-    MzTreeGlowEffectBuilder? effectBuilder,
+    Object? effectBuilder = _unset,
     double? pulseLength,
-    Color? color,
-    Gradient? gradient,
-    double? strokeWidth,
-    Color? glowColor,
-    Gradient? glowGradient,
-    double? glowWidth,
+    Object? color = _unset,
+    Object? gradient = _unset,
+    Object? strokeWidth = _unset,
+    Object? glowColor = _unset,
+    Object? glowGradient = _unset,
+    Object? glowWidth = _unset,
     double? blurRadius,
     Duration? duration,
     Curve? curve,
     bool? repeat,
     bool? traceOnHover,
     bool? traceOnActive,
-    MzTreeGuideGlowPredicate? alwaysGlowWhen,
+    Object? alwaysGlowWhen = _unset,
   }) => MzTreeGuideHighlight(
     direction: direction ?? this.direction,
     effect: effect ?? this.effect,
-    effectBuilder: effectBuilder ?? this.effectBuilder,
+    effectBuilder: _opt(effectBuilder, this.effectBuilder),
     pulseLength: pulseLength ?? this.pulseLength,
-    color: color ?? this.color,
-    gradient: gradient ?? this.gradient,
-    strokeWidth: strokeWidth ?? this.strokeWidth,
-    glowColor: glowColor ?? this.glowColor,
-    glowGradient: glowGradient ?? this.glowGradient,
-    glowWidth: glowWidth ?? this.glowWidth,
+    color: _opt(color, this.color),
+    gradient: _opt(gradient, this.gradient),
+    strokeWidth: _optDouble(strokeWidth, this.strokeWidth),
+    glowColor: _opt(glowColor, this.glowColor),
+    glowGradient: _opt(glowGradient, this.glowGradient),
+    glowWidth: _optDouble(glowWidth, this.glowWidth),
     blurRadius: blurRadius ?? this.blurRadius,
     duration: duration ?? this.duration,
     curve: curve ?? this.curve,
     repeat: repeat ?? this.repeat,
     traceOnHover: traceOnHover ?? this.traceOnHover,
     traceOnActive: traceOnActive ?? this.traceOnActive,
-    alwaysGlowWhen: alwaysGlowWhen ?? this.alwaysGlowWhen,
+    alwaysGlowWhen: _opt(alwaysGlowWhen, this.alwaysGlowWhen),
   );
 
   @override
@@ -3707,64 +3719,67 @@ class MzTreeGuides with Diagnosticable {
   }
 
   /// Returns a copy of this configuration with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzTreeGuides copyWith({
     MzTreeGuideStyle? style,
-    double? indent,
+    Object? indent = _unset,
     double? startIndent,
-    double? anchorX,
-    double? anchorY,
+    Object? anchorX = _unset,
+    Object? anchorY = _unset,
     double? anchorGap,
     Color? color,
-    Gradient? gradient,
-    Color? hoverColor,
-    Gradient? hoverGradient,
-    Color? activeColor,
-    Gradient? activeGradient,
+    Object? gradient = _unset,
+    Object? hoverColor = _unset,
+    Object? hoverGradient = _unset,
+    Object? activeColor = _unset,
+    Object? activeGradient = _unset,
     double? strokeWidth,
-    double? hoverStrokeWidth,
-    double? activeStrokeWidth,
+    Object? hoverStrokeWidth = _unset,
+    Object? activeStrokeWidth = _unset,
     double? dashLength,
     double? dashGap,
     double? cornerRadius,
-    double? connectorLength,
-    double? railWidth,
-    MzTreeGuideHighlight? highlight,
+    Object? connectorLength = _unset,
+    Object? railWidth = _unset,
+    Object? highlight = _unset,
     MzTreeGuidePaintOrder? paintOrder,
-    int? activeIndex,
-    int? activeLevel,
-    MzTreeGuideTapCallback? onGuideTap,
-    MzTreeGuideHoverCallback? onGuideHover,
-    MzTreeGuidePainter? painter,
-    Listenable? repaint,
+    Object? activeIndex = _unset,
+    Object? activeLevel = _unset,
+    Object? onGuideTap = _unset,
+    Object? onGuideHover = _unset,
+    Object? painter = _unset,
+    Object? repaint = _unset,
   }) => MzTreeGuides(
     style: style ?? this.style,
-    indent: indent ?? this.indent,
+    indent: _optDouble(indent, this.indent),
     startIndent: startIndent ?? this.startIndent,
-    anchorX: anchorX ?? this.anchorX,
-    anchorY: anchorY ?? this.anchorY,
+    anchorX: _optDouble(anchorX, this.anchorX),
+    anchorY: _optDouble(anchorY, this.anchorY),
     anchorGap: anchorGap ?? this.anchorGap,
     color: color ?? this.color,
-    gradient: gradient ?? this.gradient,
-    hoverColor: hoverColor ?? this.hoverColor,
-    hoverGradient: hoverGradient ?? this.hoverGradient,
-    activeColor: activeColor ?? this.activeColor,
-    activeGradient: activeGradient ?? this.activeGradient,
+    gradient: _opt(gradient, this.gradient),
+    hoverColor: _opt(hoverColor, this.hoverColor),
+    hoverGradient: _opt(hoverGradient, this.hoverGradient),
+    activeColor: _opt(activeColor, this.activeColor),
+    activeGradient: _opt(activeGradient, this.activeGradient),
     strokeWidth: strokeWidth ?? this.strokeWidth,
-    hoverStrokeWidth: hoverStrokeWidth ?? this.hoverStrokeWidth,
-    activeStrokeWidth: activeStrokeWidth ?? this.activeStrokeWidth,
+    hoverStrokeWidth: _optDouble(hoverStrokeWidth, this.hoverStrokeWidth),
+    activeStrokeWidth: _optDouble(activeStrokeWidth, this.activeStrokeWidth),
     dashLength: dashLength ?? this.dashLength,
     dashGap: dashGap ?? this.dashGap,
     cornerRadius: cornerRadius ?? this.cornerRadius,
-    connectorLength: connectorLength ?? this.connectorLength,
-    railWidth: railWidth ?? this.railWidth,
-    highlight: highlight ?? this.highlight,
+    connectorLength: _optDouble(connectorLength, this.connectorLength),
+    railWidth: _optDouble(railWidth, this.railWidth),
+    highlight: _opt(highlight, this.highlight),
     paintOrder: paintOrder ?? this.paintOrder,
-    activeIndex: activeIndex ?? this.activeIndex,
-    activeLevel: activeLevel ?? this.activeLevel,
-    onGuideTap: onGuideTap ?? this.onGuideTap,
-    onGuideHover: onGuideHover ?? this.onGuideHover,
-    painter: painter ?? this.painter,
-    repaint: repaint ?? this.repaint,
+    activeIndex: _opt(activeIndex, this.activeIndex),
+    activeLevel: _opt(activeLevel, this.activeLevel),
+    onGuideTap: _opt(onGuideTap, this.onGuideTap),
+    onGuideHover: _opt(onGuideHover, this.onGuideHover),
+    painter: _opt(painter, this.painter),
+    repaint: _opt(repaint, this.repaint),
   );
 
   @override

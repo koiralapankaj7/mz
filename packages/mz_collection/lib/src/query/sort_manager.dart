@@ -169,6 +169,8 @@ import '../core/query_string.dart';
 export '../core/core.dart'
     show ChangeListenable, ChangeListener, TransformSource;
 
+const Object _unset = Object();
+
 /// {@template mz_collection.sort_identifier}
 /// A function type that extracts a comparable value from an item.
 ///
@@ -604,9 +606,12 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   Object? sortKeyOf(T item) => null;
 
   /// Creates a copy of this option with optional overrides.
+  ///
+  /// Pass `null` explicitly for nullable fields such as [label] to clear them;
+  /// omit them to preserve the existing values.
   SortOption<T, SortBy> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
@@ -716,7 +721,7 @@ class ValueSortOption<T, SortBy> extends SortOption<T, SortBy> {
   @override
   SortOption<T, SortBy> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
@@ -724,7 +729,7 @@ class ValueSortOption<T, SortBy> extends SortOption<T, SortBy> {
   }) {
     return ValueSortOption<T, SortBy>(
       id: id ?? this.id,
-      label: label ?? this.label,
+      label: identical(label, _unset) ? this.label : label as String?,
       sortOrder: sortOrder ?? this.sortOrder,
       source: source ?? this.source,
       nullsLast: nullsLast,
@@ -827,7 +832,7 @@ class ComparableSortOption<T> extends SortOption<T, Never> {
   @override
   SortOption<T, Never> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
@@ -835,7 +840,7 @@ class ComparableSortOption<T> extends SortOption<T, Never> {
   }) {
     return ComparableSortOption<T>(
       id: id ?? this.id,
-      label: label ?? this.label,
+      label: identical(label, _unset) ? this.label : label as String?,
       sortOrder: sortOrder ?? this.sortOrder,
       source: source ?? this.source,
       nullsLast: nullsLast,
@@ -979,25 +984,27 @@ class ComparatorSortOption<T> extends SortOption<T, Never> {
   @override
   SortOption<T, Never> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
     SortComparator<T>? comparator,
     String? secondaryId,
     SortOrder? secondarySortOrder,
-    SortComparator<T>? secondaryComparator,
+    Object? secondaryComparator = _unset,
   }) {
     return ComparatorSortOption<T>(
       id: id ?? this.id,
-      label: label ?? this.label,
+      label: identical(label, _unset) ? this.label : label as String?,
       sortOrder: sortOrder ?? this.sortOrder,
       source: source ?? this.source,
       enabled: enabled ?? this.enabled,
       comparator: comparator ?? this.comparator,
       secondaryId: secondaryId ?? this.secondaryId,
       secondarySortOrder: secondarySortOrder ?? this.secondarySortOrder,
-      secondaryComparator: secondaryComparator ?? this.secondaryComparator,
+      secondaryComparator: identical(secondaryComparator, _unset)
+          ? this.secondaryComparator
+          : secondaryComparator as SortComparator<T>?,
     );
   }
 
@@ -1142,7 +1149,7 @@ class CustomSortOption<T> extends SortOption<T, Never> {
   @override
   SortOption<T, Never> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,
@@ -1151,7 +1158,7 @@ class CustomSortOption<T> extends SortOption<T, Never> {
   }) {
     return CustomSortOption<T>(
       id: id ?? this.id,
-      label: label ?? this.label,
+      label: identical(label, _unset) ? this.label : label as String?,
       sortOrder: sortOrder ?? this.sortOrder,
       source: source ?? this.source,
       nullsLast: nullsLast,
@@ -1207,7 +1214,7 @@ class _NoSort extends SortOption<Never, Never> {
   @override
   SortOption<Never, Never> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     SortOrder? sortOrder,
     TransformSource? source,
     bool? enabled,

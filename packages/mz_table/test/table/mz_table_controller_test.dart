@@ -1040,6 +1040,22 @@ void main() {
         expect(ctrl.madeFilterDraft('b'), isNull);
       },
     );
+
+    test('isDisposed reflects lifecycle across single and double dispose', () {
+      final ctrl = MzTableController();
+      expect(ctrl.isDisposed, isFalse);
+
+      ctrl.dispose();
+      expect(ctrl.isDisposed, isTrue);
+      expect(() => ctrl.range, throwsStateError);
+      expect(() => ctrl.draft, throwsStateError);
+      expect(() => ctrl.filterDraft('a'), throwsStateError);
+      expect(ctrl.endEdit(), isTrue);
+
+      // Second dispose is idempotent and keeps isDisposed true.
+      ctrl.dispose();
+      expect(ctrl.isDisposed, isTrue);
+    });
   });
 }
 

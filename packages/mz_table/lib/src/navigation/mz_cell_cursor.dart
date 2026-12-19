@@ -8,6 +8,8 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 
+const Object _unset = Object();
+
 /// How keyboard focus moves across cells and rows of a table.
 ///
 /// See also:
@@ -113,18 +115,20 @@ class MzCellPosition {
   /// pointer taps do not automatically request keyboard focus styling.
   final bool byKeyboard;
 
-  /// Creates a copy of this position with the given fields replaced by the
-  /// non-null parameter values.
+  /// Creates a copy of this position with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [rowKey] or [column] to clear them; omit them
+  /// to preserve the existing values.
   MzCellPosition copyWith({
     int? row,
-    Object? rowKey,
-    Object? column,
+    Object? rowKey = _unset,
+    Object? column = _unset,
     bool? active,
     bool? byKeyboard,
   }) => MzCellPosition(
     row: row ?? this.row,
-    rowKey: rowKey ?? this.rowKey,
-    column: column ?? this.column,
+    rowKey: identical(rowKey, _unset) ? this.rowKey : rowKey,
+    column: identical(column, _unset) ? this.column : column,
     active: active ?? this.active,
     byKeyboard: byKeyboard ?? this.byKeyboard,
   );

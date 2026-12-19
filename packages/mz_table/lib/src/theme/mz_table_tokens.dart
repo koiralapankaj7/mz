@@ -9,6 +9,10 @@ import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart' show MzTableTheme;
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 // ============================================================================
 // MzTableTokens — design tokens for mz_table
 // ============================================================================
@@ -175,8 +179,11 @@ class MzTableColors {
   /// Defaults to [primary] at 12% opacity when not explicitly provided.
   Color get focus => _focus ?? primary.withValues(alpha: 0.12);
 
-  /// Creates a copy of this color palette with the given fields replaced by the
-  /// non-null argument values.
+  /// Creates a copy of this color palette with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [selection], [hover], or [focus] to reset them
+  /// to their [primary]-derived defaults; omit them to preserve the existing
+  /// overrides.
   MzTableColors copyWith({
     Color? primary,
     Color? onPrimary,
@@ -188,9 +195,9 @@ class MzTableColors {
     Color? success,
     Color? warning,
     Color? shadow,
-    Color? selection,
-    Color? hover,
-    Color? focus,
+    Object? selection = _unset,
+    Object? hover = _unset,
+    Object? focus = _unset,
   }) => MzTableColors(
     primary: primary ?? this.primary,
     onPrimary: onPrimary ?? this.onPrimary,
@@ -202,9 +209,9 @@ class MzTableColors {
     success: success ?? this.success,
     warning: warning ?? this.warning,
     shadow: shadow ?? this.shadow,
-    selection: selection ?? _selection,
-    hover: hover ?? _hover,
-    focus: focus ?? _focus,
+    selection: _opt(selection, _selection),
+    hover: _opt(hover, _hover),
+    focus: _opt(focus, _focus),
   );
 
   @override
@@ -284,16 +291,18 @@ class MzTableTypography {
   /// bar labels, or `null` to use the ambient [DefaultTextStyle].
   final TextStyle? caption;
 
-  /// Creates a copy of this typography set with the given styles replaced by
-  /// the non-null argument values.
+  /// Creates a copy of this typography set with the given styles replaced.
+  ///
+  /// Pass `null` explicitly for any style to clear it; omit it to preserve the
+  /// existing value.
   MzTableTypography copyWith({
-    TextStyle? body,
-    TextStyle? label,
-    TextStyle? caption,
+    Object? body = _unset,
+    Object? label = _unset,
+    Object? caption = _unset,
   }) => MzTableTypography(
-    body: body ?? this.body,
-    label: label ?? this.label,
-    caption: caption ?? this.caption,
+    body: _opt(body, this.body),
+    label: _opt(label, this.label),
+    caption: _opt(caption, this.caption),
   );
 
   @override
@@ -706,8 +715,10 @@ class MzTableIcons {
         Icon(glyph, size: size, color: color);
   }
 
-  /// Creates a copy of this icon set with the given fields replaced by the
-  /// non-null argument values.
+  /// Creates a copy of this icon set with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [builder] to clear it; omit it to preserve the
+  /// existing builder.
   MzTableIcons copyWith({
     IconData? expand,
     IconData? collapse,
@@ -722,7 +733,7 @@ class MzTableIcons {
     IconData? lastPage,
     IconData? search,
     IconData? clear,
-    MzTableIconBuilder? builder,
+    Object? builder = _unset,
   }) => MzTableIcons(
     expand: expand ?? this.expand,
     collapse: collapse ?? this.collapse,
@@ -737,7 +748,7 @@ class MzTableIcons {
     lastPage: lastPage ?? this.lastPage,
     search: search ?? this.search,
     clear: clear ?? this.clear,
-    builder: builder ?? this.builder,
+    builder: _opt(builder, this.builder),
   );
 
   @override

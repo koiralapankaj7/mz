@@ -19,6 +19,10 @@ import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableColors, MzTableTokens;
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 /// Configuration for the built-in row-selection checkbox column of an
 /// [MzTable] or [MzSliverTable].
 ///
@@ -429,22 +433,24 @@ class MzCheckboxStyle with Diagnosticable {
           borderColor: borderColor ?? defaults.borderColor,
         );
 
-  /// Creates a copy of this style with the given fields replaced by the
-  /// non-null parameter values.
+  /// Creates a copy of this style with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [activeColor], [checkColor], or [borderColor]
+  /// to clear them; omit them to preserve the existing values.
   MzCheckboxStyle copyWith({
     double? size,
     double? radius,
     double? borderWidth,
-    Color? activeColor,
-    Color? checkColor,
-    Color? borderColor,
+    Object? activeColor = _unset,
+    Object? checkColor = _unset,
+    Object? borderColor = _unset,
   }) => MzCheckboxStyle(
     size: size ?? this.size,
     radius: radius ?? this.radius,
     borderWidth: borderWidth ?? this.borderWidth,
-    activeColor: activeColor ?? this.activeColor,
-    checkColor: checkColor ?? this.checkColor,
-    borderColor: borderColor ?? this.borderColor,
+    activeColor: _opt(activeColor, this.activeColor),
+    checkColor: _opt(checkColor, this.checkColor),
+    borderColor: _opt(borderColor, this.borderColor),
   );
 
   /// Linearly interpolates between two [MzCheckboxStyle] objects.

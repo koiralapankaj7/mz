@@ -18,6 +18,10 @@ import 'package:mz_slivers/src/widgets/mount_pacing.dart';
 import 'package:mz_slivers/src/widgets/mz_sliver_element.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 /// Configuration for pooling and reusing off-screen item rows in an [MzSliver],
 /// used by [MzSliver.itemReuse].
 ///
@@ -91,12 +95,15 @@ class MzSliverItemReuse with Diagnosticable {
   final int? maxPooled;
 
   /// Returns a copy of this [MzSliverItemReuse] with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [maxPooled] or [reuseKeyOf] to clear them;
+  /// omit them to preserve the existing values.
   MzSliverItemReuse copyWith({
-    int? maxPooled,
-    Object? Function(int index)? reuseKeyOf,
+    Object? maxPooled = _unset,
+    Object? reuseKeyOf = _unset,
   }) => MzSliverItemReuse(
-    maxPooled: maxPooled ?? this.maxPooled,
-    reuseKeyOf: reuseKeyOf ?? this.reuseKeyOf,
+    maxPooled: _opt(maxPooled, this.maxPooled),
+    reuseKeyOf: _opt(reuseKeyOf, this.reuseKeyOf),
   );
 
   @override

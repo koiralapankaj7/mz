@@ -2036,6 +2036,11 @@ final class MzReorderEngine {
     if (from == null) return false;
     final moved = _followDragSet(s, r, from, row, previousKeyAt);
     if (moved == null) return false;
+    // Read [from] before capturing [cur]: `readItems` replaces `r.index` and
+    // fires `_onIndexReplaced` reentrantly while `s.shownIndex` is still
+    // [previous], so capturing [cur] beforehand would leave `s.shownIndex`
+    // stale and falsely cancel the drag on the next update.
+    _ensureRead(r, from);
     final cur = r.index;
     final (oldIndex, oldSet) = (s.index, s.dragSet);
     int? gapOf(int gap) =>
@@ -2044,8 +2049,11 @@ final class MzReorderEngine {
     int? pendingInto;
     if (s.pendingDrop case final pending?) {
       if (pending.intoIndex case final into?) {
-        if ((pendingInto = row(into)) == null) return false;
-        pendingGap = pendingInto! + 1;
+        if ((pendingInto = row(into)) == null ||
+            MzDropGeometry.sortedContains(moved.set, pendingInto!)) {
+          return false;
+        }
+        pendingGap = pendingInto + 1;
       } else if ((pendingGap = gapOf(pending.insertIndex)) == null) {
         return false;
       }
@@ -2063,7 +2071,6 @@ final class MzReorderEngine {
       }
     }
     final (:set, :sectionEnd, :keys) = moved;
-    _ensureRead(r, from);
     final newKind = r.kindOf(from);
     s
       ..index = from
@@ -2089,10 +2096,6 @@ final class MzReorderEngine {
           : from;
     }
     if (pendingGap != null) {
-      if (pendingInto != null &&
-          MzDropGeometry.sortedContains(set, pendingInto)) {
-        return false;
-      }
       s.pendingDrop = _buildDrop(r, from, set, pendingGap, into: pendingInto);
     }
     paint

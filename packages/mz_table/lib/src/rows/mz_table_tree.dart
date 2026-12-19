@@ -25,6 +25,8 @@ import 'package:mz_table/src/theme/mz_table_theme_data.dart'
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableIcons, MzTableTokens;
 
+const Object _unset = Object();
+
 // ============================================================================
 // MzTableTree: the tree column of an MzSliverTable
 // ============================================================================
@@ -100,14 +102,16 @@ class MzTreeNode {
     connectsToNext: connectsToNext,
   );
 
-  /// Creates a copy of this node with the given fields replaced by the
-  /// non-null parameter values.
+  /// Creates a copy of this node with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [ancestorLines] to clear it; omit it to
+  /// preserve the existing value.
   MzTreeNode copyWith({
     int? depth,
     bool? hasChildren,
     bool? expanded,
     bool? isLastSibling,
-    List<bool>? ancestorLines,
+    Object? ancestorLines = _unset,
     bool? connectsToPrevious,
     bool? connectsToNext,
   }) => MzTreeNode(
@@ -115,7 +119,9 @@ class MzTreeNode {
     hasChildren: hasChildren ?? this.hasChildren,
     expanded: expanded ?? this.expanded,
     isLastSibling: isLastSibling ?? this.isLastSibling,
-    ancestorLines: ancestorLines ?? this.ancestorLines,
+    ancestorLines: identical(ancestorLines, _unset)
+        ? this.ancestorLines
+        : ancestorLines as List<bool>?,
     connectsToPrevious: connectsToPrevious ?? this.connectsToPrevious,
     connectsToNext: connectsToNext ?? this.connectsToNext,
   );

@@ -153,7 +153,10 @@ import 'package:meta/meta.dart';
 import '../core/core.dart';
 import '../core/query_string.dart';
 import '../utils/list_utils.dart';
+
 export '../core/core.dart' show ChangeListenable, ChangeListener, Tristate;
+
+const Object _unset = Object();
 
 /// Extracts a unique string key from an item.
 typedef KeyOf<T> = String Function(T item);
@@ -2225,8 +2228,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
   /// Creates a new node with optionally modified properties.
   ///
-  /// All unspecified properties are copied from this node.
-  /// Items and children can be optionally replaced.
+  /// All unspecified properties are copied from this node. Pass `null`
+  /// explicitly for [extra] to clear it; omit it to preserve the existing
+  /// value. Items and children can be optionally replaced.
   ///
   /// ```dart
   /// final modified = node.copyWith(
@@ -2237,7 +2241,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   Node<T> copyWith({
     String? id,
     KeyOf<T>? keyOf,
-    Object? extra,
+    Object? extra = _unset,
     Iterable<T>? items,
     Iterable<Node<T>>? children,
     bool? isCollapsed,
@@ -2245,7 +2249,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     return Node<T>(
       id: id ?? this.id,
       keyOf: keyOf ?? this.keyOf,
-      extra: extra ?? this.extra,
+      extra: identical(extra, _unset) ? this.extra : extra,
       sectionValue: sectionValue,
       items: items ?? _items,
       children:

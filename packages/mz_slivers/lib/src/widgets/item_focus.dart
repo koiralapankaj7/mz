@@ -14,6 +14,8 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart';
 
+const Object _unset = Object();
+
 // ============================================================================
 // Arrow keys → DirectionalFocusIntent inside a sliver
 // ============================================================================
@@ -1188,15 +1190,20 @@ class MzSliverFocus with Diagnosticable {
   final bool arrowKeyTraversal;
 
   /// Returns a copy of this [MzSliverFocus] with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for [tabStop] to clear it; omit it to preserve the
+  /// existing callback.
   MzSliverFocus copyWith({
     bool? addTraversalOrders,
     bool? moveFocusOnRemove,
-    MzTabStopCallback? tabStop,
+    Object? tabStop = _unset,
     bool? arrowKeyTraversal,
   }) => MzSliverFocus(
     addTraversalOrders: addTraversalOrders ?? this.addTraversalOrders,
     moveFocusOnRemove: moveFocusOnRemove ?? this.moveFocusOnRemove,
-    tabStop: tabStop ?? this.tabStop,
+    tabStop: identical(tabStop, _unset)
+        ? this.tabStop
+        : tabStop as MzTabStopCallback?,
     arrowKeyTraversal: arrowKeyTraversal ?? this.arrowKeyTraversal,
   );
 

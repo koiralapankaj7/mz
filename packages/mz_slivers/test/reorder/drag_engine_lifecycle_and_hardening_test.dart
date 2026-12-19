@@ -3868,6 +3868,87 @@ void _runSection7() {
       expect(drops.single.toIndex, 1);
     },
   );
+
+  testWidgets(
+    'mid-drag dataVersion bump on lazy-indexed delegate keeps drag alive '
+    'across reentrant readItems in _followRows',
+    (tester) async {
+      final sliverKey = GlobalKey<MzSliverState>();
+      final items = List.generate(100, (i) => i);
+      final drops = <MzReorderDrop>[];
+      final ends = <MzReorderEnd>[];
+      var version = 0;
+      late StateSetter setHost;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            setHost = setState;
+            return testHost([
+              MzSliver(
+                key: sliverKey,
+                delegate: MzSliverChildBuilderDelegate(
+                  childCount: items.length,
+                  dataVersion: version,
+                  itemKindBuilder: (_) => MzSliverItemKind.item,
+                  itemSectionBuilder: (_) => -1,
+                  findChildIndexCallback: (key) {
+                    if (key is ValueKey<int>) return items.indexOf(key.value);
+                    return null;
+                  },
+                  builder: (_, i) => SizedBox(
+                    key: ValueKey<int>(items[i]),
+                    height: 50,
+                    child: Row(
+                      children: [
+                        MzDragHandle(
+                          key: ValueKey('lazy-h-${items[i]}'),
+                          child: const SizedBox(width: 40, height: 50),
+                        ),
+                        Text('row ${items[i]}'),
+                      ],
+                    ),
+                  ),
+                ),
+                reorder: MzReorderConfig(
+                  longPressEnabled: false,
+                  onReorder: drops.add,
+                  onReorderEnd: ends.add,
+                ),
+              ),
+            ]);
+          },
+        ),
+      );
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('lazy-h-2'))),
+      );
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, 60));
+      await tester.pump();
+      expect(sliverKey.currentState!.isDragging, isTrue);
+
+      // Replacing dataVersion creates an unread lazy index; _followRows reads
+      // the dragged row via _ensureRead (triggering a reentrant
+      // _onIndexReplaced) and must still record the post-read index as
+      // session.shownIndex.
+      setHost(() => version++);
+      await tester.pump();
+      expect(sliverKey.currentState!.isDragging, isTrue);
+
+      await gesture.moveBy(const Offset(0, 60));
+      await tester.pump();
+      expect(sliverKey.currentState!.isDragging, isTrue);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(drops, hasLength(1));
+      expect(ends, hasLength(1));
+      expect(ends.single.cancelled, isFalse);
+      expect(ends.single.drop, isNotNull);
+    },
+  );
 }
 
 class _StatefulCounterRow extends StatefulWidget {

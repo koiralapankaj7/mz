@@ -10,6 +10,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/reorder/types.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 // Default opaque light surface fallback (light surface / white).
 const Color _kLightSurface = Color(0xFFFFFFFF);
 
@@ -379,54 +383,59 @@ class MzReorderConfig with Diagnosticable {
   final MzReorderMotion motion;
 
   /// Returns a copy of this configuration with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzReorderConfig copyWith({
     bool? enabled,
-    MzReorderDropCallback? onReorder,
-    ValueChanged<int>? onReorderStart,
-    MzReorderDropCallback? onReorderUpdate,
-    MzReorderEndCallback? onReorderEnd,
-    MzReorderDragPredicate? canDrag,
-    MzReorderDropPredicate? canDropTo,
-    MzReorderMovePredicate? canMoveTo,
+    Object? onReorder = _unset,
+    Object? onReorderStart = _unset,
+    Object? onReorderUpdate = _unset,
+    Object? onReorderEnd = _unset,
+    Object? canDrag = _unset,
+    Object? canDropTo = _unset,
+    Object? canMoveTo = _unset,
     bool? allowDropInto,
-    ValueChanged<int>? onDropIntoHover,
-    MzReorderRangeResolver? rangeOf,
-    MzReorderDragSetResolver? dragSetOf,
+    Object? onDropIntoHover = _unset,
+    Object? rangeOf = _unset,
+    Object? dragSetOf = _unset,
     bool? headerDragMovesSection,
-    bool? longPressEnabled,
-    ReorderItemProxyDecorator? proxyDecorator,
+    Object? longPressEnabled = _unset,
+    Object? proxyDecorator = _unset,
     MzDragSourceMode? dragSourceMode,
     double? dragSourceOpacity,
-    MzDropIndicator? dropIndicator,
-    MzSectionDropIndicatorResolver? sectionDropIndicator,
-    ReorderDragBoundaryProvider? dragBoundaryProvider,
-    MzReorderSemanticAnnouncer? semanticAnnouncementBuilder,
+    Object? dropIndicator = _unset,
+    Object? sectionDropIndicator = _unset,
+    Object? dragBoundaryProvider = _unset,
+    Object? semanticAnnouncementBuilder = _unset,
     bool? semanticActionsOnChild,
     MzReorderMotion? motion,
   }) => MzReorderConfig(
     enabled: enabled ?? this.enabled,
-    onReorder: onReorder ?? this.onReorder,
-    onReorderStart: onReorderStart ?? this.onReorderStart,
-    onReorderUpdate: onReorderUpdate ?? this.onReorderUpdate,
-    onReorderEnd: onReorderEnd ?? this.onReorderEnd,
-    canDrag: canDrag ?? this.canDrag,
-    canDropTo: canDropTo ?? this.canDropTo,
-    canMoveTo: canMoveTo ?? this.canMoveTo,
+    onReorder: _opt(onReorder, this.onReorder),
+    onReorderStart: _opt(onReorderStart, this.onReorderStart),
+    onReorderUpdate: _opt(onReorderUpdate, this.onReorderUpdate),
+    onReorderEnd: _opt(onReorderEnd, this.onReorderEnd),
+    canDrag: _opt(canDrag, this.canDrag),
+    canDropTo: _opt(canDropTo, this.canDropTo),
+    canMoveTo: _opt(canMoveTo, this.canMoveTo),
     allowDropInto: allowDropInto ?? this.allowDropInto,
-    onDropIntoHover: onDropIntoHover ?? this.onDropIntoHover,
-    rangeOf: rangeOf ?? this.rangeOf,
-    dragSetOf: dragSetOf ?? this.dragSetOf,
+    onDropIntoHover: _opt(onDropIntoHover, this.onDropIntoHover),
+    rangeOf: _opt(rangeOf, this.rangeOf),
+    dragSetOf: _opt(dragSetOf, this.dragSetOf),
     headerDragMovesSection:
         headerDragMovesSection ?? this.headerDragMovesSection,
-    longPressEnabled: longPressEnabled ?? this.longPressEnabled,
-    proxyDecorator: proxyDecorator ?? this.proxyDecorator,
+    longPressEnabled: _opt(longPressEnabled, this.longPressEnabled),
+    proxyDecorator: _opt(proxyDecorator, this.proxyDecorator),
     dragSourceMode: dragSourceMode ?? this.dragSourceMode,
     dragSourceOpacity: dragSourceOpacity ?? this.dragSourceOpacity,
-    dropIndicator: dropIndicator ?? this.dropIndicator,
-    sectionDropIndicator: sectionDropIndicator ?? this.sectionDropIndicator,
-    dragBoundaryProvider: dragBoundaryProvider ?? this.dragBoundaryProvider,
-    semanticAnnouncementBuilder:
-        semanticAnnouncementBuilder ?? this.semanticAnnouncementBuilder,
+    dropIndicator: _opt(dropIndicator, this.dropIndicator),
+    sectionDropIndicator: _opt(sectionDropIndicator, this.sectionDropIndicator),
+    dragBoundaryProvider: _opt(dragBoundaryProvider, this.dragBoundaryProvider),
+    semanticAnnouncementBuilder: _opt(
+      semanticAnnouncementBuilder,
+      this.semanticAnnouncementBuilder,
+    ),
     semanticActionsOnChild:
         semanticActionsOnChild ?? this.semanticActionsOnChild,
     motion: motion ?? this.motion,

@@ -10,6 +10,10 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+
 /// Visual appearance and content layout configuration for a table cell.
 ///
 /// State-dependent properties are [WidgetStateProperty] values resolved against
@@ -230,24 +234,27 @@ class MzCellStyle with Diagnosticable {
               p.resolve(MzTableStates.of(WidgetState.selected)));
 
   /// Returns a copy of this style with the provided fields replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve
+  /// the existing value.
   MzCellStyle copyWith({
-    WidgetStateProperty<Color?>? background,
-    Gradient? gradient,
-    WidgetStateProperty<BoxBorder?>? border,
-    BorderRadius? borderRadius,
-    WidgetStateProperty<TextStyle?>? textStyle,
-    WidgetStateProperty<MouseCursor?>? cursor,
-    EdgeInsetsGeometry? padding,
-    AlignmentGeometry? alignment,
+    Object? background = _unset,
+    Object? gradient = _unset,
+    Object? border = _unset,
+    Object? borderRadius = _unset,
+    Object? textStyle = _unset,
+    Object? cursor = _unset,
+    Object? padding = _unset,
+    Object? alignment = _unset,
   }) => MzCellStyle(
-    background: background ?? this.background,
-    gradient: gradient ?? this.gradient,
-    border: border ?? this.border,
-    borderRadius: borderRadius ?? this.borderRadius,
-    textStyle: textStyle ?? this.textStyle,
-    cursor: cursor ?? this.cursor,
-    padding: padding ?? this.padding,
-    alignment: alignment ?? this.alignment,
+    background: _opt(background, this.background),
+    gradient: _opt(gradient, this.gradient),
+    border: _opt(border, this.border),
+    borderRadius: _opt(borderRadius, this.borderRadius),
+    textStyle: _opt(textStyle, this.textStyle),
+    cursor: _opt(cursor, this.cursor),
+    padding: _opt(padding, this.padding),
+    alignment: _opt(alignment, this.alignment),
   );
 
   /// Returns a new [MzCellStyle] with [other] layered on top of this style.

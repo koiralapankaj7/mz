@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- **Nullable-clearing `copyWith`**: `PageError`, `SortOption` (and its subclasses, including `ComparatorSortOption.secondaryComparator`), `Filter`, `CollectionSnapshot`, `NodeLink` and `Node` now clear a nullable field when passed an explicit `null` (`copyWith(label: null)`), keep it when omitted, and throw a `TypeError` for a value of the wrong type. `PageRequest` and `EdgeState` keep their explicit `clear*` flags.
+
 ## 0.1.1
 
 - **Snapshot `fromJson` hardening against malformed, partial, or untyped persisted payloads**:

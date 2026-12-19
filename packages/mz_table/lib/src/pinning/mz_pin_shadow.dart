@@ -9,6 +9,8 @@ import 'package:flutter/painting.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 
+const Object _unset = Object();
+
 // ============================================================================
 // MzPinShadow — boundary shadow between pinned and body regions
 // ============================================================================
@@ -162,8 +164,8 @@ class MzPinShadow with Diagnosticable {
 
   /// Returns a copy of this [MzPinShadow] with the given fields replaced.
   ///
-  /// A non-null [painter] cannot be cleared through [copyWith]; constructing a
-  /// fresh [MzPinShadow.new] restores the default gradient.
+  /// Pass `null` explicitly for [painter] to clear it and restore the default
+  /// gradient; omit it to preserve the existing painter.
   MzPinShadow copyWith({
     Color? color,
     double? width,
@@ -172,7 +174,7 @@ class MzPinShadow with Diagnosticable {
     bool? leading,
     bool? trailing,
     bool? scrollArea,
-    MzPinShadowPainter? painter,
+    Object? painter = _unset,
   }) => MzPinShadow(
     color: color ?? this.color,
     width: width ?? this.width,
@@ -181,7 +183,9 @@ class MzPinShadow with Diagnosticable {
     leading: leading ?? this.leading,
     trailing: trailing ?? this.trailing,
     scrollArea: scrollArea ?? this.scrollArea,
-    painter: painter ?? this.painter,
+    painter: identical(painter, _unset)
+        ? this.painter
+        : painter as MzPinShadowPainter?,
   );
 
   /// Linearly interpolates between [a] and [b] at fraction [t].

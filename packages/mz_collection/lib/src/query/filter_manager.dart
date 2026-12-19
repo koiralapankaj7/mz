@@ -196,6 +196,8 @@ import 'value_filter.dart';
 export '../core/core.dart'
     show ChangeListenable, ChangeListener, TransformSource, ValueListener;
 
+const Object _unset = Object();
+
 /// {@template mz_collection.filter_predicate}
 /// A function type that tests if an item matches a filter value.
 ///
@@ -825,10 +827,11 @@ class Filter<T, V> with ChangeListenable {
 
   /// Creates a copy of this filter with optional overrides.
   ///
-  /// The new filter has its own value set and listeners.
+  /// The new filter has its own value set and listeners. Pass `null`
+  /// explicitly for [label] to clear it; omit it to keep the existing label.
   Filter<T, V> copyWith({
     String? id,
-    String? label,
+    Object? label = _unset,
     FilterPredicate<T, V>? test,
     FilterMode? mode,
     bool? singleSelect,
@@ -837,7 +840,7 @@ class Filter<T, V> with ChangeListenable {
   }) {
     return Filter<T, V>(
       id: id ?? this.id,
-      label: label ?? this.label,
+      label: identical(label, _unset) ? this.label : label as String?,
       test: test ?? this.test,
       mode: mode ?? this.mode,
       singleSelect: singleSelect ?? this.singleSelect,

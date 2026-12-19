@@ -50,6 +50,12 @@ import 'package:mz_table/src/theme/mz_table_tokens.dart'
         MzTableIcons,
         MzTableTokens;
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+double? _optDouble(Object? value, double? current) =>
+    identical(value, _unset) ? current : (value as num?)?.toDouble();
+
 // ============================================================================
 // MzTableTheme — table styling defaults
 // ============================================================================
@@ -508,59 +514,61 @@ class MzTableThemeData with Diagnosticable {
       MzTableTokens.of(context).icons
           .widget(context, role, data: data, size: size, color: color);
 
-  /// Creates a copy of this theme with the given fields replaced by the
-  /// non-null argument values.
+  /// Creates a copy of this theme with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for nullable fields to clear them; omit them to
+  /// preserve the existing values.
   MzTableThemeData copyWith({
-    MzTableTokens? tokens,
-    Color? color,
-    ShapeBorder? shape,
-    double? elevation,
-    Color? shadowColor,
-    double? dataRowHeight,
-    MzTableRowThemeData? headerTheme,
-    MzTableRowThemeData? footerTheme,
-    MzTableRowThemeData? bandTheme,
-    MzTableRowThemeData? groupTheme,
-    MzTableRowThemeData? filterRowTheme,
-    MzTableRowThemeData? groupPanelTheme,
-    WidgetStateProperty<MzRowDecoration?>? rowDecoration,
-    MzRowDecoration? stripeDecoration,
-    WidgetStateProperty<TextStyle?>? rowTextStyle,
+    Object? tokens = _unset,
+    Object? color = _unset,
+    Object? shape = _unset,
+    Object? elevation = _unset,
+    Object? shadowColor = _unset,
+    Object? dataRowHeight = _unset,
+    Object? headerTheme = _unset,
+    Object? footerTheme = _unset,
+    Object? bandTheme = _unset,
+    Object? groupTheme = _unset,
+    Object? filterRowTheme = _unset,
+    Object? groupPanelTheme = _unset,
+    Object? rowDecoration = _unset,
+    Object? stripeDecoration = _unset,
+    Object? rowTextStyle = _unset,
     MzTableCellThemeData? cellTheme,
     MzTableToggleThemeData? toggleTheme,
-    MzCheckboxStyle? selectionCheckbox,
-    MzSwipeActionThemeData? swipeActionTheme,
-    MzCellEditorThemeData? editorTheme,
-    MzCellStyle? cellStyle,
+    Object? selectionCheckbox = _unset,
+    Object? swipeActionTheme = _unset,
+    Object? editorTheme = _unset,
+    Object? cellStyle = _unset,
     MzTableHeaderCellThemeData? headerCellTheme,
-    MzTableBorder? border,
+    Object? border = _unset,
     MzTablePinThemeData? pinTheme,
-    MzTableScrollbars? scrollbars,
+    Object? scrollbars = _unset,
   }) => MzTableThemeData(
-    tokens: tokens ?? this.tokens,
-    color: color ?? this.color,
-    shape: shape ?? this.shape,
-    elevation: elevation ?? this.elevation,
-    shadowColor: shadowColor ?? this.shadowColor,
-    dataRowHeight: dataRowHeight ?? this.dataRowHeight,
-    headerTheme: headerTheme ?? this.headerTheme,
-    footerTheme: footerTheme ?? this.footerTheme,
-    bandTheme: bandTheme ?? this.bandTheme,
-    groupTheme: groupTheme ?? this.groupTheme,
-    filterRowTheme: filterRowTheme ?? this.filterRowTheme,
-    groupPanelTheme: groupPanelTheme ?? this.groupPanelTheme,
-    rowDecoration: rowDecoration ?? this.rowDecoration,
-    stripeDecoration: stripeDecoration ?? this.stripeDecoration,
-    rowTextStyle: rowTextStyle ?? this.rowTextStyle,
-    cellStyle: cellStyle ?? this.cellStyle,
-    border: border ?? this.border,
-    scrollbars: scrollbars ?? this.scrollbars,
+    tokens: _opt(tokens, this.tokens),
+    color: _opt(color, this.color),
+    shape: _opt(shape, this.shape),
+    elevation: _optDouble(elevation, this.elevation),
+    shadowColor: _opt(shadowColor, this.shadowColor),
+    dataRowHeight: _optDouble(dataRowHeight, this.dataRowHeight),
+    headerTheme: _opt(headerTheme, this.headerTheme),
+    footerTheme: _opt(footerTheme, this.footerTheme),
+    bandTheme: _opt(bandTheme, this.bandTheme),
+    groupTheme: _opt(groupTheme, this.groupTheme),
+    filterRowTheme: _opt(filterRowTheme, this.filterRowTheme),
+    groupPanelTheme: _opt(groupPanelTheme, this.groupPanelTheme),
+    rowDecoration: _opt(rowDecoration, this.rowDecoration),
+    stripeDecoration: _opt(stripeDecoration, this.stripeDecoration),
+    rowTextStyle: _opt(rowTextStyle, this.rowTextStyle),
+    cellStyle: _opt(cellStyle, this.cellStyle),
+    border: _opt(border, this.border),
+    scrollbars: _opt(scrollbars, this.scrollbars),
     cellTheme: cellTheme ?? this.cellTheme,
     headerCellTheme: headerCellTheme ?? this.headerCellTheme,
     toggleTheme: toggleTheme ?? this.toggleTheme,
-    selectionCheckbox: selectionCheckbox ?? this.selectionCheckbox,
-    swipeActionTheme: swipeActionTheme ?? this.swipeActionTheme,
-    editorTheme: editorTheme ?? this.editorTheme,
+    selectionCheckbox: _opt(selectionCheckbox, this.selectionCheckbox),
+    swipeActionTheme: _opt(swipeActionTheme, this.swipeActionTheme),
+    editorTheme: _opt(editorTheme, this.editorTheme),
     pinTheme: pinTheme ?? this.pinTheme,
   );
 
@@ -1056,18 +1064,20 @@ class MzTableRowThemeData with Diagnosticable {
   /// `null`.
   final MzCellStyle? cellStyle;
 
-  /// Creates a copy of this row theme with the given fields replaced by the
-  /// non-null argument values.
+  /// Creates a copy of this row theme with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve
+  /// the existing value.
   MzTableRowThemeData copyWith({
-    double? height,
-    MzRowDecoration? decoration,
-    TextStyle? textStyle,
-    MzCellStyle? cellStyle,
+    Object? height = _unset,
+    Object? decoration = _unset,
+    Object? textStyle = _unset,
+    Object? cellStyle = _unset,
   }) => MzTableRowThemeData(
-    height: height ?? this.height,
-    decoration: decoration ?? this.decoration,
-    textStyle: textStyle ?? this.textStyle,
-    cellStyle: cellStyle ?? this.cellStyle,
+    height: _optDouble(height, this.height),
+    decoration: _opt(decoration, this.decoration),
+    textStyle: _opt(textStyle, this.textStyle),
+    cellStyle: _opt(cellStyle, this.cellStyle),
   );
 
   /// Returns a new [MzTableRowThemeData] with the non-null fields of [other]
@@ -1246,30 +1256,32 @@ class MzTableToggleThemeData with Diagnosticable {
     );
   }
 
-  /// Creates a copy of this toggle theme with the given fields replaced by the
-  /// non-null argument values.
+  /// Creates a copy of this toggle theme with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve
+  /// the existing value.
   MzTableToggleThemeData copyWith({
-    double? indent,
-    EdgeInsetsGeometry? labelPadding,
-    Color? iconColor,
-    double? iconSize,
-    MzTreeGuides? guides,
-    Color? guideColor,
-    Color? guideHoverColor,
-    Color? guideActiveColor,
-    double? guideStrokeWidth,
-    MzTreeGuideHighlight? guideHighlight,
+    Object? indent = _unset,
+    Object? labelPadding = _unset,
+    Object? iconColor = _unset,
+    Object? iconSize = _unset,
+    Object? guides = _unset,
+    Object? guideColor = _unset,
+    Object? guideHoverColor = _unset,
+    Object? guideActiveColor = _unset,
+    Object? guideStrokeWidth = _unset,
+    Object? guideHighlight = _unset,
   }) => MzTableToggleThemeData(
-    indent: indent ?? this.indent,
-    labelPadding: labelPadding ?? this.labelPadding,
-    iconColor: iconColor ?? this.iconColor,
-    iconSize: iconSize ?? this.iconSize,
-    guides: guides ?? this.guides,
-    guideColor: guideColor ?? this.guideColor,
-    guideHoverColor: guideHoverColor ?? this.guideHoverColor,
-    guideActiveColor: guideActiveColor ?? this.guideActiveColor,
-    guideStrokeWidth: guideStrokeWidth ?? this.guideStrokeWidth,
-    guideHighlight: guideHighlight ?? this.guideHighlight,
+    indent: _optDouble(indent, this.indent),
+    labelPadding: _opt(labelPadding, this.labelPadding),
+    iconColor: _opt(iconColor, this.iconColor),
+    iconSize: _optDouble(iconSize, this.iconSize),
+    guides: _opt(guides, this.guides),
+    guideColor: _opt(guideColor, this.guideColor),
+    guideHoverColor: _opt(guideHoverColor, this.guideHoverColor),
+    guideActiveColor: _opt(guideActiveColor, this.guideActiveColor),
+    guideStrokeWidth: _optDouble(guideStrokeWidth, this.guideStrokeWidth),
+    guideHighlight: _opt(guideHighlight, this.guideHighlight),
   );
 
   /// Linearly interpolates between two [MzTableToggleThemeData] values [a] and
@@ -1503,34 +1515,36 @@ class MzTableHeaderCellThemeData with Diagnosticable {
     );
   }
 
-  /// Creates a copy of this header cell theme with the given fields replaced
-  /// by the non-null argument values.
+  /// Creates a copy of this header cell theme with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve
+  /// the existing value.
   MzTableHeaderCellThemeData copyWith({
-    MzCellStyle? style,
-    MzHeaderLabelStyle? labelStyle,
-    EdgeInsetsGeometry? labelPadding,
-    Color? focusColor,
-    bool? alignsWithCells,
-    MzBandLayout? bandLayout,
-    Color? sortIconColor,
-    double? sortIconSize,
-    MzSortIconPosition? sortIconPosition,
-    double? filterIconSize,
-    double? menuIconSize,
-    Color? reorderShadowColor,
+    Object? style = _unset,
+    Object? labelStyle = _unset,
+    Object? labelPadding = _unset,
+    Object? focusColor = _unset,
+    Object? alignsWithCells = _unset,
+    Object? bandLayout = _unset,
+    Object? sortIconColor = _unset,
+    Object? sortIconSize = _unset,
+    Object? sortIconPosition = _unset,
+    Object? filterIconSize = _unset,
+    Object? menuIconSize = _unset,
+    Object? reorderShadowColor = _unset,
   }) => MzTableHeaderCellThemeData(
-    style: style ?? this.style,
-    labelStyle: labelStyle ?? this.labelStyle,
-    labelPadding: labelPadding ?? this.labelPadding,
-    focusColor: focusColor ?? this.focusColor,
-    alignsWithCells: alignsWithCells ?? this.alignsWithCells,
-    bandLayout: bandLayout ?? this.bandLayout,
-    sortIconColor: sortIconColor ?? this.sortIconColor,
-    sortIconSize: sortIconSize ?? this.sortIconSize,
-    sortIconPosition: sortIconPosition ?? this.sortIconPosition,
-    filterIconSize: filterIconSize ?? this.filterIconSize,
-    menuIconSize: menuIconSize ?? this.menuIconSize,
-    reorderShadowColor: reorderShadowColor ?? this.reorderShadowColor,
+    style: _opt(style, this.style),
+    labelStyle: _opt(labelStyle, this.labelStyle),
+    labelPadding: _opt(labelPadding, this.labelPadding),
+    focusColor: _opt(focusColor, this.focusColor),
+    alignsWithCells: _opt(alignsWithCells, this.alignsWithCells),
+    bandLayout: _opt(bandLayout, this.bandLayout),
+    sortIconColor: _opt(sortIconColor, this.sortIconColor),
+    sortIconSize: _optDouble(sortIconSize, this.sortIconSize),
+    sortIconPosition: _opt(sortIconPosition, this.sortIconPosition),
+    filterIconSize: _optDouble(filterIconSize, this.filterIconSize),
+    menuIconSize: _optDouble(menuIconSize, this.menuIconSize),
+    reorderShadowColor: _opt(reorderShadowColor, this.reorderShadowColor),
   );
 
   /// Linearly interpolates between two [MzTableHeaderCellThemeData] values [a]
@@ -1912,59 +1926,63 @@ class MzTableCellThemeData with Diagnosticable {
     );
   }
 
-  /// Creates a copy of this cell theme with the given fields replaced by the
-  /// non-null argument values.
+  /// Creates a copy of this cell theme with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve
+  /// the existing value.
   MzTableCellThemeData copyWith({
-    WidgetStateProperty<Color?>? color,
-    BorderSide? focusedBorder,
-    BorderSide? rangeBorder,
-    Color? noteMarkerColor,
-    Color? errorColor,
-    TextStyle? errorTextStyle,
-    Color? warningColor,
-    Color? infoColor,
-    Color? fillHandleColor,
-    Color? placeholderColor,
-    Color? flashColor,
-    Duration? flashDuration,
-    Color? savingColor,
-    MzCellSavingStyle? savingStyle,
-    AlignmentGeometry? savingAlignment,
-    double? savingThickness,
-    double? savingSize,
-    Duration? savingPeriod,
-    MzCellSavingPainter? savingPainter,
-    Color? rowSpanColor,
-    MzRowSpanAlignment? rowSpanAlignment,
-    MzRowDecoration? highlightedColumnDecoration,
-    MzCellStyle? editableCellStyle,
-    EdgeInsetsGeometry? editableCellInset,
+    Object? color = _unset,
+    Object? focusedBorder = _unset,
+    Object? rangeBorder = _unset,
+    Object? noteMarkerColor = _unset,
+    Object? errorColor = _unset,
+    Object? errorTextStyle = _unset,
+    Object? warningColor = _unset,
+    Object? infoColor = _unset,
+    Object? fillHandleColor = _unset,
+    Object? placeholderColor = _unset,
+    Object? flashColor = _unset,
+    Object? flashDuration = _unset,
+    Object? savingColor = _unset,
+    Object? savingStyle = _unset,
+    Object? savingAlignment = _unset,
+    Object? savingThickness = _unset,
+    Object? savingSize = _unset,
+    Object? savingPeriod = _unset,
+    Object? savingPainter = _unset,
+    Object? rowSpanColor = _unset,
+    Object? rowSpanAlignment = _unset,
+    Object? highlightedColumnDecoration = _unset,
+    Object? editableCellStyle = _unset,
+    Object? editableCellInset = _unset,
   }) => MzTableCellThemeData(
-    color: color ?? this.color,
-    focusedBorder: focusedBorder ?? this.focusedBorder,
-    rangeBorder: rangeBorder ?? this.rangeBorder,
-    noteMarkerColor: noteMarkerColor ?? this.noteMarkerColor,
-    errorColor: errorColor ?? this.errorColor,
-    errorTextStyle: errorTextStyle ?? this.errorTextStyle,
-    warningColor: warningColor ?? this.warningColor,
-    infoColor: infoColor ?? this.infoColor,
-    fillHandleColor: fillHandleColor ?? this.fillHandleColor,
-    placeholderColor: placeholderColor ?? this.placeholderColor,
-    flashColor: flashColor ?? this.flashColor,
-    flashDuration: flashDuration ?? this.flashDuration,
-    savingColor: savingColor ?? this.savingColor,
-    savingStyle: savingStyle ?? this.savingStyle,
-    savingAlignment: savingAlignment ?? this.savingAlignment,
-    savingThickness: savingThickness ?? this.savingThickness,
-    savingSize: savingSize ?? this.savingSize,
-    savingPeriod: savingPeriod ?? this.savingPeriod,
-    savingPainter: savingPainter ?? this.savingPainter,
-    rowSpanColor: rowSpanColor ?? this.rowSpanColor,
-    rowSpanAlignment: rowSpanAlignment ?? this.rowSpanAlignment,
-    highlightedColumnDecoration:
-        highlightedColumnDecoration ?? this.highlightedColumnDecoration,
-    editableCellStyle: editableCellStyle ?? this.editableCellStyle,
-    editableCellInset: editableCellInset ?? this.editableCellInset,
+    color: _opt(color, this.color),
+    focusedBorder: _opt(focusedBorder, this.focusedBorder),
+    rangeBorder: _opt(rangeBorder, this.rangeBorder),
+    noteMarkerColor: _opt(noteMarkerColor, this.noteMarkerColor),
+    errorColor: _opt(errorColor, this.errorColor),
+    errorTextStyle: _opt(errorTextStyle, this.errorTextStyle),
+    warningColor: _opt(warningColor, this.warningColor),
+    infoColor: _opt(infoColor, this.infoColor),
+    fillHandleColor: _opt(fillHandleColor, this.fillHandleColor),
+    placeholderColor: _opt(placeholderColor, this.placeholderColor),
+    flashColor: _opt(flashColor, this.flashColor),
+    flashDuration: _opt(flashDuration, this.flashDuration),
+    savingColor: _opt(savingColor, this.savingColor),
+    savingStyle: _opt(savingStyle, this.savingStyle),
+    savingAlignment: _opt(savingAlignment, this.savingAlignment),
+    savingThickness: _optDouble(savingThickness, this.savingThickness),
+    savingSize: _optDouble(savingSize, this.savingSize),
+    savingPeriod: _opt(savingPeriod, this.savingPeriod),
+    savingPainter: _opt(savingPainter, this.savingPainter),
+    rowSpanColor: _opt(rowSpanColor, this.rowSpanColor),
+    rowSpanAlignment: _opt(rowSpanAlignment, this.rowSpanAlignment),
+    highlightedColumnDecoration: _opt(
+      highlightedColumnDecoration,
+      this.highlightedColumnDecoration,
+    ),
+    editableCellStyle: _opt(editableCellStyle, this.editableCellStyle),
+    editableCellInset: _opt(editableCellInset, this.editableCellInset),
   );
 
   /// Linearly interpolates between two [MzTableCellThemeData] values [a] and

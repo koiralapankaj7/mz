@@ -101,6 +101,14 @@ class MzTableController {
 
   bool _disposed = false;
 
+  /// Whether [dispose] has been called on this controller.
+  ///
+  /// Once `true`, accessing [range], [draft], or [filterDraft] throws a
+  /// [StateError], and imperative methods such as [revealCell] and [endEdit]
+  /// become no-ops. Calling [dispose] again after [isDisposed] is `true` is
+  /// idempotent.
+  bool get isDisposed => _disposed;
+
   void _ensureActive() {
     if (_disposed) throw StateError('MzTableController is disposed.');
   }

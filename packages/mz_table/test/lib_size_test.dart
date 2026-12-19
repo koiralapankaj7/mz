@@ -53,7 +53,8 @@ const _gates = <String, (List<String>, int)>{
   // +35: QA hardening: MzTableController post-dispose guards, sliver saving
   // visibility pause, programmatic edit tooltip dismissal, mounted guard on
   // deferred tooltip popover hover.
-  'table': (['table'], 2532),
+  // +1: API hardening: public MzTableController.isDisposed getter.
+  'table': (['table'], 2533),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -68,7 +69,9 @@ const _gates = <String, (List<String>, int)>{
   // MzRowGestureBuilder.
   // +21: QA hardening: MzRowSwiping disable cleanup & narrow-viewport clamp,
   // overlay scrollbar hit guard on row drag pickup.
-  'rows': (['rows'], 4578),
+  // +14: API hardening: sentinel nullable-clearing copyWith on
+  // MzRowDecoration, MzRowStyle, MzSwipeActionThemeData, MzTreeNode.
+  'rows': (['rows'], 4592),
   // +51: RTL glyph mirroring, multiline centered sticky band paint, active-edit
   // fill-handle suppression, spanRows autoHeight skip, disabled hitsDataRow,
   // MzTipSlot strip state; -18: Dart 3.13 private named initializing formals;
@@ -118,7 +121,9 @@ const _gates = <String, (List<String>, int)>{
   // rejectGesture reset, chain minimized-strip & settle reconciliation,
   // non-finite guards, menu capability/immutability, textCacheSize==0 discard,
   // mzHeaderMetricsOf collapsed parity.
-  'columns + pinning': (['columns', 'pinning'], 7880),
+  // +11: API hardening: sentinel nullable-clearing copyWith on
+  // MzColumnResizeThemeData, MzPinShadow, MzTablePinThemeData, MzTablePinning.
+  'columns + pinning': (['columns', 'pinning'], 7891),
   // +1: header horizontal reveal & commitOpenEdit on header taps; +6: Dart 3.13
   // formatter line wrapping after MzTableTokens rename.
   // +16: elevated rounded MzHeaderDragFeedback styling.
@@ -126,7 +131,11 @@ const _gates = <String, (List<String>, int)>{
   // Ctrl/Shift column header multi-selection.
   // +12: QA hardening: MzHeaderDraggable.canStart, split-group headerMove,
   // strip onExit, fold endEdit.
-  'header + footer': (['header', 'footer'], 1789),
+  // +3: API hardening: sentinel nullable-clearing copyWith on
+  // MzHeaderLabelStyle, MzHeaderCellParts.
+  // -6: the header cell node always says the table's own label beside its
+  // sort tap (labeledTapTargetGuideline with resize/reorder on).
+  'header + footer': (['header', 'footer'], 1786),
   // +15: expandedDetails breaking spanRows vertical merges.
   // +4: MzRowSpanAlignment enum; MzCellTooltips instant default waitDuration.
   // +13: break row spans at leading/trailing pinned row boundaries.
@@ -138,13 +147,15 @@ const _gates = <String, (List<String>, int)>{
   // +56: QA hardening: interactive tooltip _popoverHovered/dispose/deferred
   // exit-timer & forTip guards, cell saving rescan/pinned/activate sync,
   // mergesUp spanCols parity.
-  'cells': (['cells'], 1368),
+  // +3: API hardening: sentinel nullable-clearing MzCellStyle.copyWith.
+  'cells': (['cells'], 1371),
   // +41: _groupMove & leaveDetail merged-cell navigation, focusAfterRows &
   // group pastEnd, pressRow/pressCell row-mode commits, ancestry _cellControls.
   // +10: single-click checkbox toggle in row edit + MzRowEditors.all.
   // +11: 0.3.0 MzEditTrigger routing & tooltip dismissal on edit tap.
   // +4: QA hardening: mzMoveCell disabled-row guard & draftPicked propagation.
-  'navigation': (['navigation'], 2103),
+  // +1: API hardening: sentinel nullable-clearing MzCellPosition.copyWith.
+  'navigation': (['navigation'], 2104),
   // +78: merged-cell/pending-aware copy/paste, rangesSelectable Ctrl+A/paste,
   // fill-drag cancel, rows()-mode editing clicks; +2: formatter wrap.
   // +36: live fillPreview ValueNotifier & Escape-cancel drag guard.
@@ -155,7 +166,8 @@ const _gates = <String, (List<String>, int)>{
   // +1: 0.3.0 forward consecutiveTapCount to pressCell for MzEditTrigger.
   // +9: QA hardening: overlay scrollbar hit guard on rowPress, clipboard
   // disabled-only guard & merged paste bounds/rawWidth.
-  'selection + clipboard': (['selection', 'clipboard'], 2506),
+  // +3: API hardening: sentinel nullable-clearing MzCheckboxStyle.copyWith.
+  'selection + clipboard': (['selection', 'clipboard'], 2509),
   // +165: non-text editor validation error frame & outside-tap/focus-loss
   // commits, row-mode Enter+Tab commit, date sideways nav, disabled-fill guard;
   // +36: detachable _MzTextInputClient proxy & non-GlobalKey _requestKeyboard.
@@ -206,7 +218,9 @@ const _gates = <String, (List<String>, int)>{
   // +158: shrinkWrap edge/outside strip render boxes, safe drag dispose,
   // mounted notificationContext guard.
   // +2: QA hardening: context menu null-transition refcount cleanup.
-  'context_menu + scrolling': (['context_menu', 'scrolling'], 3228),
+  // +5: API hardening: sentinel nullable-clearing copyWith on
+  // MzTableScrollbars & MzScrollbarStyle.
+  'context_menu + scrolling': (['context_menu', 'scrolling'], 3233),
   // +42: MzTableState WidgetStatesConstraint operators (&, |, ~) for
   // Flutter 3.41/3.47 cross-SDK compatibility.
   // +12: MzTableSlots.filterInputBuilder slot.
@@ -225,7 +239,9 @@ const _gates = <String, (List<String>, int)>{
   // +40: 0.3.0 MzTableCellThemeData editableCellStyle & editableCellInset.
   // +7: QA hardening: overshoot t clamp in theme/style lerp & MzTableState
   // rowTextStyle layout-equality check.
-  'theme + localizations': (['theme', 'localizations'], 3175),
+  // +16: API hardening: sentinel nullable-clearing copyWith across theme,
+  // border, token & localization value types.
+  'theme + localizations': (['theme', 'localizations'], 3191),
   // +20: Material filterInput slot wiring, RTL hint alignment, active
   // column-panel primary icon highlight, dimmed disabled pager icons.
   // +33: narrow-column clipping on set/boolean filter inputs & vertical
@@ -318,7 +334,10 @@ const _knownOver = <String, (String, int)>{};
 // MzCellStyle.inputField underlined/disabled/padding/textStyle, and
 // mzCellStyleFromInputDecoration (+99).
 // 2026-12-19: Enterprise QA hardening across 21 P0/P1 subsystems (+296).
-const _libCap = 45552;
+// 2026-12-19: API hardening: MzTableController.isDisposed (+1) & sentinel
+// nullable-clearing copyWith across 25 immutable theme/config classes (+56).
+// 2026-12-19: header label on the sort-tap node with resize/reorder (-6).
+const _libCap = 45603;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

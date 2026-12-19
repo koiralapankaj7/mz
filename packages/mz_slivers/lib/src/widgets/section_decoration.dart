@@ -10,6 +10,8 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+const Object _unset = Object();
+
 /// Metadata describing a section passed to [MzSectionDecoration.builder] and
 /// [MzSectionSpacing.builder].
 ///
@@ -182,6 +184,9 @@ class MzSectionDecoration with Diagnosticable {
 
   /// Returns a copy of this [MzSectionDecoration] with the given fields
   /// replaced.
+  ///
+  /// Pass `null` explicitly for [clipBehavior] to clear it back to automatic
+  /// border-radius clipping; omit it to preserve the existing value.
   MzSectionDecoration copyWith({
     Decoration? decoration,
     EdgeInsetsGeometry? margin,
@@ -190,8 +195,11 @@ class MzSectionDecoration with Diagnosticable {
     bool? followsDrag,
     bool? followsPin,
     bool? borderOnTop,
-    Clip? clipBehavior,
+    Object? clipBehavior = _unset,
   }) {
+    final resolvedClip = identical(clipBehavior, _unset)
+        ? null
+        : clipBehavior as Clip?;
     MzSectionDecoration apply(MzSectionDecoration d) => MzSectionDecoration(
       decoration: decoration ?? d.decoration,
       margin: margin ?? d.margin,
@@ -200,7 +208,9 @@ class MzSectionDecoration with Diagnosticable {
       followsDrag: followsDrag ?? d.followsDrag,
       followsPin: followsPin ?? d.followsPin,
       borderOnTop: borderOnTop ?? d.borderOnTop,
-      clipBehavior: clipBehavior ?? d.clipBehavior,
+      clipBehavior: identical(clipBehavior, _unset)
+          ? d.clipBehavior
+          : resolvedClip,
     );
     if (this case _MzSectionDecorationBuilder(:final _resolver)) {
       return _MzSectionDecorationBuilder((s) {

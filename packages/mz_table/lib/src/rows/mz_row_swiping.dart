@@ -10,6 +10,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+const Object _unset = Object();
+T? _opt<T>(Object? value, T? current) =>
+    identical(value, _unset) ? current : value as T?;
+double? _optDouble(Object? value, double? current) =>
+    identical(value, _unset) ? current : (value as num?)?.toDouble();
+
 /// The horizontal edge of a table row on which swipe actions appear.
 ///
 /// See also:
@@ -305,20 +311,22 @@ class MzSwipeActionThemeData with Diagnosticable {
   /// [actionWidth] is `null`.
   static const double defaultActionWidth = 80;
 
-  /// Creates a copy of this theme with the given fields replaced by the
-  /// non-null parameter values.
+  /// Creates a copy of this theme with the given fields replaced.
+  ///
+  /// Pass `null` explicitly for any field to clear it; omit it to preserve
+  /// the existing value.
   MzSwipeActionThemeData copyWith({
-    Color? color,
-    Color? foregroundColor,
-    Color? destructiveColor,
-    double? actionWidth,
-    TextStyle? textStyle,
+    Object? color = _unset,
+    Object? foregroundColor = _unset,
+    Object? destructiveColor = _unset,
+    Object? actionWidth = _unset,
+    Object? textStyle = _unset,
   }) => MzSwipeActionThemeData(
-    color: color ?? this.color,
-    foregroundColor: foregroundColor ?? this.foregroundColor,
-    destructiveColor: destructiveColor ?? this.destructiveColor,
-    actionWidth: actionWidth ?? this.actionWidth,
-    textStyle: textStyle ?? this.textStyle,
+    color: _opt(color, this.color),
+    foregroundColor: _opt(foregroundColor, this.foregroundColor),
+    destructiveColor: _opt(destructiveColor, this.destructiveColor),
+    actionWidth: _optDouble(actionWidth, this.actionWidth),
+    textStyle: _opt(textStyle, this.textStyle),
   );
 
   /// Returns a new [MzSwipeActionThemeData] combining this theme with the

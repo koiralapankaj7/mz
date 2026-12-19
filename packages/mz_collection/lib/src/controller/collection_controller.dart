@@ -107,6 +107,8 @@ import '../structure/node.dart';
 import '../utils/list_utils.dart';
 import 'collection_stream.dart';
 
+const Object _unset = Object();
+
 // =============================================================================
 // Data Loader
 // =============================================================================
@@ -6887,21 +6889,32 @@ class CollectionSnapshot {
   }
 
   /// Creates a copy with modified components.
+  ///
+  /// Pass `null` explicitly for any component to clear it; omit it to preserve
+  /// the existing component.
   CollectionSnapshot copyWith({
-    FilterSnapshot? filter,
-    SortSnapshot? sort,
-    GroupSnapshot? group,
-    SelectionSnapshot? selection,
-    CollapseSnapshot? collapse,
-    PaginationSnapshot? pagination,
+    Object? filter = _unset,
+    Object? sort = _unset,
+    Object? group = _unset,
+    Object? selection = _unset,
+    Object? collapse = _unset,
+    Object? pagination = _unset,
   }) {
     return CollectionSnapshot(
-      filter: filter ?? this.filter,
-      sort: sort ?? this.sort,
-      group: group ?? this.group,
-      selection: selection ?? this.selection,
-      collapse: collapse ?? this.collapse,
-      pagination: pagination ?? this.pagination,
+      filter: identical(filter, _unset)
+          ? this.filter
+          : filter as FilterSnapshot?,
+      sort: identical(sort, _unset) ? this.sort : sort as SortSnapshot?,
+      group: identical(group, _unset) ? this.group : group as GroupSnapshot?,
+      selection: identical(selection, _unset)
+          ? this.selection
+          : selection as SelectionSnapshot?,
+      collapse: identical(collapse, _unset)
+          ? this.collapse
+          : collapse as CollapseSnapshot?,
+      pagination: identical(pagination, _unset)
+          ? this.pagination
+          : pagination as PaginationSnapshot?,
     );
   }
 

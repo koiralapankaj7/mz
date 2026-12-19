@@ -1,5 +1,7 @@
 part of '../../../pagination.dart';
 
+const Object _unset = Object();
+
 /// An error from a flat (edge-based) pagination attempt.
 ///
 /// Routed to [Paginator.onError] and keyed by the failed request's
@@ -41,19 +43,23 @@ class PageError extends Error {
 
   /// Returns a copy of this error with the supplied fields replaced.
   ///
-  /// Allows attaching a different [onRetry] callback or [debugKey] without
-  /// rebuilding [asyncError].
+  /// Allows attaching, replacing, or clearing (by passing `null`) [onRetry] or
+  /// [debugKey] without rebuilding [asyncError].
   PageError copyWith({
     PaginationRequest? request,
     AsyncError? asyncError,
-    PageRetryCallback? onRetry,
-    String? debugKey,
+    Object? onRetry = _unset,
+    Object? debugKey = _unset,
   }) {
     return PageError(
       asyncError: asyncError ?? this.asyncError,
       request: request ?? this.request,
-      onRetry: onRetry ?? this.onRetry,
-      debugKey: debugKey ?? this.debugKey,
+      onRetry: identical(onRetry, _unset)
+          ? this.onRetry
+          : onRetry as PageRetryCallback?,
+      debugKey: identical(debugKey, _unset)
+          ? this.debugKey
+          : debugKey as String?,
     );
   }
 
