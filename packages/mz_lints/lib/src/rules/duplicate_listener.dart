@@ -443,6 +443,148 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
   }
 
   @override
+  void visitFunctionExpression(FunctionExpression node) {
+    // Isolate nested closures so return/throw inside them never terminates the
+    // enclosing method or pollutes its _ReturnExits.
+    final nestedCounts = Map<String, int>.of(counts);
+    final nestedSim = _BranchAwareSimulator(
+      methodBodies: methodBodies,
+      opByNode: opByNode,
+      counts: nestedCounts,
+      visited: visited,
+      duplicates: duplicates,
+      returns: _ReturnExits(),
+      simulateMethod: simulateMethod,
+    );
+    node.body.accept(nestedSim);
+  }
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    visitFunctionExpression(node.functionExpression);
+  }
+
+  @override
+  void visitTryStatement(TryStatement node) {
+    final beforeCounts = Map<String, int>.of(counts);
+    final tryCounts = Map<String, int>.of(counts);
+    final trySim = _fork(tryCounts);
+    node.body.accept(trySim);
+
+    final merged = <String, int>{};
+    var hasAnyNonTerminating = false;
+    if (!trySim.terminated) {
+      hasAnyNonTerminating = true;
+      _mergeBranchMax(merged, tryCounts);
+    }
+
+    for (final clause in node.catchClauses) {
+      final catchCounts = Map<String, int>.of(beforeCounts);
+      final catchSim = _fork(catchCounts);
+      clause.body.accept(catchSim);
+      if (!catchSim.terminated) {
+        hasAnyNonTerminating = true;
+        _mergeBranchMax(merged, catchCounts);
+      }
+    }
+
+    final finallyBlock = node.finallyBlock;
+    if (finallyBlock != null) {
+      if (hasAnyNonTerminating) {
+        final finallySim = _fork(merged);
+        finallyBlock.accept(finallySim);
+        if (finallySim.terminated) {
+          hasAnyNonTerminating = false;
+        }
+      } else {
+        // Still inspect finally for duplicates even when try/catch terminated.
+        final finallyCounts = Map<String, int>.of(beforeCounts);
+        finallyBlock.accept(_fork(finallyCounts));
+      }
+    }
+
+    if (!hasAnyNonTerminating) {
+      terminated = true;
+      return;
+    }
+
+    counts
+      ..clear()
+      ..addAll(merged);
+  }
+
+  @override
+  void visitForStatement(ForStatement node) {
+    node.forLoopParts.accept(this);
+    if (terminated) return;
+    final bodyCounts = Map<String, int>.of(counts);
+    final bodySim = _fork(bodyCounts);
+    node.body.accept(bodySim);
+    if (!bodySim.terminated) {
+      _mergeBranchMax(counts, bodyCounts);
+    }
+  }
+
+  @override
+  void visitWhileStatement(WhileStatement node) {
+    node.condition.accept(this);
+    if (terminated) return;
+    final bodyCounts = Map<String, int>.of(counts);
+    final bodySim = _fork(bodyCounts);
+    node.body.accept(bodySim);
+    if (!bodySim.terminated) {
+      _mergeBranchMax(counts, bodyCounts);
+    }
+  }
+
+  @override
+  void visitDoStatement(DoStatement node) {
+    final bodyCounts = Map<String, int>.of(counts);
+    final bodySim = _fork(bodyCounts);
+    node.body.accept(bodySim);
+    if (!bodySim.terminated) {
+      node.condition.accept(bodySim);
+      if (!bodySim.terminated) {
+        _mergeBranchMax(counts, bodyCounts);
+      }
+    }
+  }
+
+  @override
+  void visitIfElement(IfElement node) {
+    node.expression.accept(this);
+    if (terminated) return;
+
+    final thenCounts = Map<String, int>.of(counts);
+    final thenSim = _fork(thenCounts);
+    node.thenElement.accept(thenSim);
+
+    final elseCounts = Map<String, int>.of(counts);
+    final elseSim = _fork(elseCounts);
+    node.elseElement?.accept(elseSim);
+
+    if (thenSim.terminated && elseSim.terminated) {
+      terminated = true;
+      return;
+    }
+    counts.clear();
+    if (!thenSim.terminated) _mergeBranchMax(counts, thenCounts);
+    if (!elseSim.terminated) _mergeBranchMax(counts, elseCounts);
+  }
+
+  @override
+  void visitForElement(ForElement node) {
+    node.forLoopParts.accept(this);
+    if (terminated) return;
+    final bodyCounts = Map<String, int>.of(counts);
+    final bodySim = _fork(bodyCounts);
+    node.body.accept(bodySim);
+    if (!bodySim.terminated) {
+      _mergeBranchMax(counts, bodyCounts);
+    }
+  }
+
+  @override
   void visitBinaryExpression(BinaryExpression node) {
     final op = node.operator.lexeme;
     if (op == '??' || op == '&&' || op == '||') {

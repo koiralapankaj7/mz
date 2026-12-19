@@ -980,6 +980,95 @@ class MyClass {
       [lint(139, 25)],
     );
   }
+
+  Future<void>
+  test_nested_closure_and_local_fn_return_still_catches_duplicate() async {
+    await assertDiagnostics(
+      r'''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+
+class MyWidget extends StatefulWidget {}
+
+class _S extends State<MyWidget> {
+  final _c = TextEditingController();
+  void _onChanged() {}
+
+  @override
+  void initState() {
+    super.initState();
+    final f = () {
+      return 1;
+    };
+    int localFn() {
+      return 2;
+    }
+    f();
+    localFn();
+    _c.addListener(_onChanged);
+    _c.addListener(_onChanged);
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+''',
+      [lint(421, 26)],
+    );
+  }
+
+  Future<void> test_try_catch_throw_still_catches_subsequent_duplicate() async {
+    await assertDiagnostics(
+      r'''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+
+class MyWidget extends StatefulWidget {}
+
+class _S extends State<MyWidget> {
+  final _c = TextEditingController();
+  void _onChanged() {}
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      throw 'boom';
+    } catch (_) {}
+    _c.addListener(_onChanged);
+    _c.addListener(_onChanged);
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+''',
+      [lint(362, 26)],
+    );
+  }
+
+  Future<void>
+  test_loop_early_return_still_catches_subsequent_duplicate() async {
+    await assertDiagnostics(
+      r'''
+import 'package:flutter/foundation.dart';
+
+class MyClass {
+  final _c = TextEditingController();
+  void _onChanged() {}
+
+  void setup(List<int> items) {
+    for (final _ in items) {
+      return;
+    }
+    _c.addListener(_onChanged);
+    _c.addListener(_onChanged);
+  }
+}
+''',
+      [lint(238, 26)],
+    );
+  }
 }
 
 @reflectiveTest
