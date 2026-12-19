@@ -635,6 +635,111 @@ void main() {
         }
       },
     );
+
+    test(
+      'applyDiff keeps projection synced when filter throws during '
+      '_patchUpdateMany after removals',
+      () {
+        var failOnUpdatedK1 = false;
+        final filter = FilterManager<_Row>(
+          filters: [
+            Filter<_Row, bool>(
+              id: 'check',
+              test: (r, _) {
+                if (failOnUpdatedK1 && r.id == 'k1' && r.score == -999) {
+                  throw StateError('update filter boom');
+                }
+                return true;
+              },
+              values: const [true],
+            ),
+          ],
+        );
+        final controller =
+            CollectionController<_Row>(
+              keyOf: (r) => r.id,
+              filter: filter,
+            )..addAll([
+              for (var i = 0; i < 10; i++)
+                (id: 'k$i', group: 'g', score: i.toDouble()),
+            ]);
+        final projection = CollectionProjection<_Row>(controller: controller);
+        addTearDown(() {
+          projection.dispose();
+          controller.dispose();
+          filter.close();
+        });
+
+        final versionBefore = projection.version;
+        failOnUpdatedK1 = true;
+        expect(
+          () => controller.applyDiff(
+            removals: const ['k0'],
+            upserts: const [(id: 'k1', group: 'g', score: -999)],
+          ),
+          throwsStateError,
+        );
+
+        expect(controller.containsKey('k0'), isFalse);
+        expect(projection.version, greaterThan(versionBefore));
+        expect(projection.totalSlots, controller.items.length);
+        expect(projection.indexOfKey('k0'), -1);
+      },
+    );
+
+    test(
+      'upsertAll and applyDiff do not double-commit or double-notify when '
+      'a controller listener throws',
+      () {
+        final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+          ..addAll([
+            for (var i = 0; i < 10; i++)
+              (id: 'k$i', group: 'g', score: i.toDouble()),
+          ]);
+        final projection = CollectionProjection<_Row>(controller: controller);
+        addTearDown(() {
+          projection.dispose();
+          controller.dispose();
+        });
+
+        var notifyCalls = 0;
+        var shouldThrow = false;
+        controller.addChangeListener(() {
+          notifyCalls++;
+          if (shouldThrow) throw StateError('listener boom');
+        });
+
+        final v1 = projection.version;
+        shouldThrow = true;
+        expect(
+          () => controller.upsertAll(const [
+            (id: 'k0', group: 'g', score: 100),
+            (id: 'fresh1', group: 'g', score: 101),
+          ]),
+          throwsStateError,
+        );
+        expect(notifyCalls, 1);
+        expect(projection.version, v1 + 1);
+        expect(controller.containsKey('fresh1'), isTrue);
+
+        notifyCalls = 0;
+        final v2 = projection.version;
+        expect(
+          () => controller.applyDiff(
+            removals: const ['k1'],
+            upserts: const [
+              (id: 'k2', group: 'g', score: 200),
+              (id: 'fresh2', group: 'g', score: 201),
+            ],
+          ),
+          throwsStateError,
+        );
+        expect(notifyCalls, 1);
+        expect(projection.version, v2 + 1);
+        expect(controller.containsKey('k1'), isFalse);
+        expect(controller.containsKey('fresh2'), isTrue);
+      },
+    );
   });
 
   group('P1: ChangeListenable, SlicedWork, PaginationAdapter', () {
@@ -704,6 +809,55 @@ void main() {
         final doneFuture = failing.done;
         expect(failing.finish, throwsStateError);
         await expectLater(doneFuture, throwsStateError);
+      },
+    );
+
+    test(
+      'SlicedWork.run() recovers after sync first-slice throw and deduplicates '
+      'sync reentrant run()',
+      () async {
+        // 1. Sync first-slice throw must NOT permanently brick retries.
+        var failFirst = true;
+        var calls = 0;
+        final retryable = SlicedWork((_) {
+          calls++;
+          if (failFirst) throw StateError('slice 1 boom');
+          return true;
+        });
+        await expectLater(retryable.run(), throwsStateError);
+        expect(calls, 1);
+        expect(retryable.isDone, isFalse);
+
+        failFirst = false;
+        await retryable.run();
+        expect(calls, 2);
+        expect(retryable.isDone, isTrue);
+        await retryable.done;
+
+        // 2. Sync reentrant run() on slice 1 must join the active run.
+        final gate = Completer<void>();
+        var reentrantCalls = 0;
+        Future<void>? reentrantFuture;
+        late SlicedWork reentrant;
+        reentrant = SlicedWork(
+          (_) {
+            reentrantCalls++;
+            if (reentrantCalls == 1) {
+              reentrantFuture = reentrant.run();
+              return false;
+            }
+            return true;
+          },
+          budget: const Duration(microseconds: -1),
+          yieldSlice: () => gate.future,
+        );
+        final outer = reentrant.run();
+        expect(reentrantCalls, 1);
+        expect(identical(reentrantFuture, outer), isTrue);
+        gate.complete();
+        await Future.wait([outer, reentrantFuture!]);
+        expect(reentrantCalls, 2);
+        expect(reentrant.isDone, isTrue);
       },
     );
 
@@ -903,6 +1057,64 @@ void main() {
           );
           addTearDown(reentrant.close);
           expect(reentrant.clear, returnsNormally);
+
+          // Throwing on filter 2 after filter 1 mutated must flush _batchDirty
+          // instead of stranding it for a later phantom notification.
+          var throwOnF2 = true;
+          final fA = Filter<String, String>(
+            id: 'a',
+            test: (s, v) => s == v,
+            values: const ['1'],
+          );
+          final fB = Filter<String, String>(
+            id: 'b',
+            test: (s, v) => s == v,
+            values: const ['2'],
+          );
+          final throwingMgr = FilterManager<String>(
+            filters: [fA, fB],
+            onChanged: (f) {
+              if (throwOnF2 && f.id == 'b') {
+                throw StateError('fB boom');
+              }
+            },
+          );
+          addTearDown(throwingMgr.close);
+
+          var mgrNotifies = 0;
+          throwingMgr.addChangeListener(() => mgrNotifies++);
+
+          expect(throwingMgr.clear, throwsStateError);
+          expect(fA.isEmpty, isTrue);
+          expect(mgrNotifies, 1);
+
+          // Subsequent no-op restore/clear must not fire a phantom notification
+          // from stranded _batchDirty.
+          throwOnF2 = false;
+          fB.clear();
+          mgrNotifies = 0;
+          throwingMgr.clear();
+          expect(mgrNotifies, 0);
+
+          // Same for restoreState when fA mutates and fB throws while clearing.
+          fA.add('x');
+          fB.add('y');
+          mgrNotifies = 0;
+          throwOnF2 = true;
+          expect(
+            () => throwingMgr.restoreState(const FilterSnapshot.empty()),
+            throwsStateError,
+          );
+          expect(fA.isEmpty, isTrue);
+          expect(fB.isEmpty, isTrue);
+          expect(mgrNotifies, 1);
+
+          // Subsequent no-op restoreState on already-empty filters must not
+          // fire a phantom notification from stranded _batchDirty.
+          throwOnF2 = false;
+          mgrNotifies = 0;
+          throwingMgr.restoreState(const FilterSnapshot.empty());
+          expect(mgrNotifies, 0);
         },
       );
 
@@ -1015,6 +1227,43 @@ void main() {
           );
           expect(withNestedExtra1, equals(withNestedExtra2));
           expect(withNestedExtra1.hashCode, equals(withNestedExtra2.hashCode));
+
+          // Deep Set equality with nested non-identical Lists/Maps matches
+          // _deepHash.
+          List<int> pair(int a, int b) => [a, b];
+          Map<String, Object?> wrap(String k, Object? v) => {k: v};
+          final setExtra1 = PageRequest(
+            extra: {
+              's': {
+                pair(1, 2),
+                wrap('k', [3]),
+              },
+            },
+          );
+          final setExtra2 = PageRequest(
+            extra: {
+              's': {
+                wrap('k', [3]),
+                pair(1, 2),
+              },
+            },
+          );
+          expect(setExtra1, equals(setExtra2));
+          expect(setExtra1.hashCode, equals(setExtra2.hashCode));
+
+          // Duplicate-value distinct-identity elements require 1-to-1 matching.
+          final dupSetA = PageRequest(
+            extra: {
+              's': {pair(1, 2), pair(1, 2)},
+            },
+          );
+          final dupSetB = PageRequest(
+            extra: {
+              's': {pair(1, 2), pair(3, 4)},
+            },
+          );
+          expect(dupSetA == dupSetB, isFalse);
+          expect(dupSetB == dupSetA, isFalse);
         },
       );
     },

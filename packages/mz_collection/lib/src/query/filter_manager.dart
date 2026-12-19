@@ -1775,11 +1775,12 @@ class FilterManager<T> with ChangeListenable {
 
   void _onFilterChanged(Filter<T, dynamic> filter) {
     _cachedDefaultExpression = null; // Invalidate cache
-    onChanged?.call(filter);
     if (_batchDepth > 0) {
       _batchDirty = true;
+      onChanged?.call(filter);
       return;
     }
+    onChanged?.call(filter);
     notifyChanged();
   }
 
@@ -1845,6 +1846,14 @@ class FilterManager<T> with ChangeListenable {
     return filter;
   }
 
+  void _endBatch() {
+    _batchDepth--;
+    if (_batchDepth == 0 && _batchDirty) {
+      _batchDirty = false;
+      if (!isDisposed) notifyChanged();
+    }
+  }
+
   /// {@template mz_collection.filter_manager_clear}
   /// Clears all selected values in all filters.
   ///
@@ -1861,11 +1870,7 @@ class FilterManager<T> with ChangeListenable {
         filter.clear();
       }
     } finally {
-      _batchDepth--;
-    }
-    if (_batchDepth == 0 && _batchDirty) {
-      _batchDirty = false;
-      notifyChanged();
+      _endBatch();
     }
   }
 
@@ -2095,6 +2100,7 @@ class FilterManager<T> with ChangeListenable {
     }
     _filters.clear();
     _filterListeners.clear();
+    _batchDirty = false;
     _cachedDefaultExpression = null;
     _customExpression = null;
     super.dispose();
@@ -2175,11 +2181,7 @@ class FilterManager<T> with ChangeListenable {
         }
       }
     } finally {
-      _batchDepth--;
-    }
-    if (_batchDepth == 0 && _batchDirty) {
-      _batchDirty = false;
-      notifyChanged();
+      _endBatch();
     }
   }
 }

@@ -2105,11 +2105,20 @@ class CollectionController<T> with ChangeListenable {
     if (removed.isNotEmpty && (fresh.isNotEmpty || updates.isNotEmpty)) {
       _droppedSections = {};
     }
+    final versionBefore = _dataVersion;
     try {
       if (removed.isNotEmpty && !_patchRemoveMany(removed, notify: false)) {
         return false;
       }
-      final updated = _patchUpdateMany(updates);
+      List<CollectionChange>? updated;
+      try {
+        updated = _patchUpdateMany(updates);
+      } catch (_) {
+        if (removed.isNotEmpty && _dataVersion == versionBefore) {
+          _commitPatch(const [_rebuiltRemoved]);
+        }
+        rethrow;
+      }
       if (updated == null) {
         // Removals already applied, unannounced: rebuild from here.
         try {
@@ -2122,7 +2131,9 @@ class CollectionController<T> with ChangeListenable {
                 : .updated,
           );
         } catch (_) {
-          if (removed.isNotEmpty) _commitPatch(const [_rebuiltRemoved]);
+          if (removed.isNotEmpty && _dataVersion == versionBefore) {
+            _commitPatch(const [_rebuiltRemoved]);
+          }
           rethrow;
         }
         return true;
@@ -2137,10 +2148,12 @@ class CollectionController<T> with ChangeListenable {
           }
         }
       } catch (_) {
-        if (removed.isNotEmpty) {
-          _commitPatch(const [_rebuiltRemoved]);
-        } else if (updates.isNotEmpty) {
-          _commitPatch(updated);
+        if (_dataVersion == versionBefore) {
+          if (removed.isNotEmpty) {
+            _commitPatch(const [_rebuiltRemoved]);
+          } else if (updates.isNotEmpty) {
+            _commitPatch(updated);
+          }
         }
         rethrow;
       }
@@ -3039,12 +3052,15 @@ class CollectionController<T> with ChangeListenable {
       if (fresh.isEmpty) {
         if (updates.isNotEmpty) _commitPatch(updated);
       } else {
+        final versionBefore = _dataVersion;
         try {
           if (!_patchAppend(fresh, alone: updated.isEmpty)) {
             _commitItems([..._items, ...fresh], .added);
           }
         } catch (_) {
-          if (updates.isNotEmpty) _commitPatch(updated);
+          if (updates.isNotEmpty && _dataVersion == versionBefore) {
+            _commitPatch(updated);
+          }
           rethrow;
         }
       }
@@ -7178,7 +7194,21 @@ class PageRequest implements paging.PaginationRequest {
     }
     if (a is Set && b is Set) {
       if (a.length != b.length) return false;
-      return a.containsAll(b);
+      if (a.isEmpty) return true;
+      final bList = b.toList(growable: false);
+      final matched = List<bool>.filled(bList.length, false);
+      for (final x in a) {
+        var found = false;
+        for (var i = 0; i < bList.length; i++) {
+          if (!matched[i] && _deepEquals(x, bList[i])) {
+            matched[i] = true;
+            found = true;
+            break;
+          }
+        }
+        if (!found) return false;
+      }
+      return true;
     }
     return a == b;
   }

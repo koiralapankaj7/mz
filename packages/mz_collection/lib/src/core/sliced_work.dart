@@ -79,7 +79,7 @@ class SlicedWork {
 
   Completer<void>? _completer;
   (Object, StackTrace)? _doneError;
-  Future<void>? _running;
+  Completer<void>? _running;
   bool _finished = false;
 
   /// A future that completes after [onDone] once the work finishes.
@@ -106,24 +106,29 @@ class SlicedWork {
   /// does not complete.
   Future<void> run() {
     if (_finished) return Future<void>.value();
-    if (_running case final active?) return active;
-    final future = _runLoop();
-    _running = future;
-    return future;
+    if (_running case final active?) return active.future;
+    final runCompleter = Completer<void>();
+    _running = runCompleter;
+    unawaited(_runLoop(runCompleter));
+    return runCompleter.future;
   }
 
-  Future<void> _runLoop() async {
+  Future<void> _runLoop(Completer<void> runCompleter) async {
     try {
       while (!_finished) {
         final watch = Stopwatch()..start();
         if (step(() => watch.elapsed > budget)) {
           _complete();
-          return;
+          break;
         }
+        if (_finished) break;
         await _yieldSlice();
       }
-    } finally {
-      _running = null;
+      if (identical(_running, runCompleter)) _running = null;
+      if (!runCompleter.isCompleted) runCompleter.complete();
+    } catch (error, stack) {
+      if (identical(_running, runCompleter)) _running = null;
+      if (!runCompleter.isCompleted) runCompleter.completeError(error, stack);
     }
   }
 

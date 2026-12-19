@@ -115,6 +115,67 @@ void main() {
     );
 
     test(
+      'onError retires active generation so late onComplete/onError are '
+      'dropped while invalidateGeneration still clears its error once',
+      () {
+        final store = PageStore<int>();
+        final paginator = Paginator<int>.manual(store: store);
+        addTearDown(() {
+          paginator.dispose();
+          store.dispose();
+        });
+
+        const req = BasicPaginationRequest();
+        final gen = paginator.onStart(req)!;
+        final err1 = PageError(
+          asyncError: AsyncError(StateError('err-1'), StackTrace.empty),
+          request: req,
+        );
+        final err2 = PageError(
+          asyncError: AsyncError(StateError('err-2'), StackTrace.empty),
+          request: req,
+        );
+        paginator.onError(err1, generation: gen);
+        expect(paginator.isLoading, isFalse);
+        expect(paginator.error(), equals(err1));
+
+        // Late onComplete for failed generation MUST be rejected.
+        paginator.onComplete(
+          req,
+          const PageResponse(items: [99], nextToken: OffsetToken(1)),
+          generation: gen,
+        );
+        expect(store.items, isEmpty);
+        expect(paginator.error(), equals(err1));
+
+        // Duplicate onError for failed generation MUST NOT overwrite err1.
+        paginator.onError(err2, generation: gen);
+        expect(paginator.error(), equals(err1));
+
+        // First invalidateGeneration clears err1; second returns false.
+        expect(paginator.invalidateGeneration(req, gen), isTrue);
+        expect(paginator.hasError(), isFalse);
+        expect(paginator.invalidateGeneration(req, gen), isFalse);
+
+        // Late callbacks AFTER invalidateGeneration MUST still be rejected.
+        paginator.onComplete(
+          req,
+          const PageResponse(items: [100], nextToken: OffsetToken(1)),
+          generation: gen,
+        );
+        paginator.onError(err2, generation: gen);
+        expect(store.items, isEmpty);
+        expect(paginator.hasError(), isFalse);
+
+        // cancel() also clears settled error generation.
+        final genCancel = paginator.onStart(req)!;
+        paginator.onError(err1, generation: genCancel);
+        paginator.cancel(key: req.edge);
+        expect(paginator.invalidateGeneration(req, genCancel), isFalse);
+      },
+    );
+
+    test(
       'duplicate onComplete or late onError after onComplete is rejected',
       () {
         final store = PageStore<int>();
