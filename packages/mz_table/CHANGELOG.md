@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **Declarative selection summary & active column plan helpers**:
+  - Added `MzCellRangeController.hasSelection` and `MzCellRangeController.cellCount({required int rowCount, required List<Object> columnOrder})` for exact, O(columns) de-duplicated selected-cell counts across whole columns, ranges, and individual cells.
+  - Added read-only `MzTableController.columnPlan` exposing the attached table's active `MzColumnPlan?` (or `null` when detached or disposed) so surrounding status bars, column panels, and aligned banners can bind cleanly without rebuilding column plans manually.
 * **Root-level, zero-overhead, inheritable `SemanticsProperties` injection**:
   - Added `MzTableSemantics` (`InheritedTheme` with `.merge`, `.of`, `.maybeOf`, and `.scopeIdOf`), `MzTableSemanticsResolver` (`typedef` to `mz_slivers`'s unified `MzSemanticsResolver<MzTableSemanticTarget>`, re-exported from `package:mz_table/mz_table.dart`, supporting optional `{Object? identity}` for inline-closure rebuild stability, `.identifiers(...)`, covariant `.disabled`, and `.merge(parent, child)`), `MzTableRowSemanticKind`, `MzTablePagerControl`, and the sealed `MzTableSemanticTarget` hierarchy with 18 target types (`MzTableRootTarget`, `MzTableHeaderRowTarget`, `MzTableHeaderBandTarget`, `MzTableHeaderCellTarget`, `MzTableHeaderResizeTarget`, `MzTableHeaderCheckboxTarget`, `MzTableFilterRowTarget`, `MzTableFilterFieldTarget`, `MzTableRowTarget`, `MzTableCellTarget`, `MzTableRowCheckboxTarget`, `MzTableRowDragHandleTarget`, `MzTableRowDetailsTarget`, `MzTableCellEditorTarget`, `MzTableColumnMenuTarget`, `MzTableColumnPanelTarget`, `MzTableContextMenuTarget`, and `MzTablePagerTarget`).
   - Reuses `mz_slivers`'s single-owner `MzSemanticsResolver`, `mzMergeSemanticsProperties`, `mzApplySemanticsProperties`, `MzLazySemanticsMixin`, and `MzSemanticsAnnotation` with zero duplicated engine boilerplate.

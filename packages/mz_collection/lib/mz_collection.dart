@@ -63,8 +63,8 @@
 ///
 /// * `package:mz_collection/pagination.dart` for standalone [Paginator],
 ///   [PageStore], [PaginationState], and generation-safe request engines.
-/// * `package:mz_collection/export.dart` for formula-safe CSV, TSV, HTML, and
-///   XLSX writers via [ExportGrid].
+/// * `package:mz_collection/export.dart` for formula-safe CSV, TSV, HTML, JSON,
+///   and XLSX writers via [ExportGrid].
 /// * `package:mz_collection/scheduling.dart` for pure-Dart timeline
 ///   dependency scheduling via [Schedule].
 ///

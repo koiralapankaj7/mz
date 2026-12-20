@@ -900,6 +900,10 @@ mixin MzColumnPlanning
   @override
   MzColumnPlan get columnPlan => _plan!;
 
+  /// The current [MzColumnPlan], or `null` before the first plan is computed
+  /// or after disposal.
+  MzColumnPlan? get activeColumnPlan => _plan;
+
   // Visual inputs affecting fit-width measurement (theme excluding border,
   // textStyle, textScaler, and TextDirection).
   (MzTableThemeData, TextStyle, TextScaler, TextDirection)? _planLook;

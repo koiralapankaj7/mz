@@ -1056,11 +1056,81 @@ void main() {
       ctrl.dispose();
       expect(ctrl.isDisposed, isTrue);
     });
+
+    test('columnPlan is null when detached or disposed, and prefers the most '
+        'recently attached client', () {
+      final ctrl = MzTableController();
+      expect(ctrl.columnPlan, isNull);
+
+      final planA = MzColumnPlan(const [MzColumn(id: 'a')]);
+      final planB = MzColumnPlan(const [MzColumn(id: 'b')]);
+      final clientA = _Client()..activeColumnPlan = planA;
+      final clientB = _Client()..activeColumnPlan = planB;
+
+      ctrl.attach(clientA);
+      expect(ctrl.columnPlan, same(planA));
+
+      ctrl.attach(clientB);
+      expect(ctrl.columnPlan, same(planB));
+
+      clientB.activeColumnPlan = null;
+      expect(ctrl.columnPlan, same(planA));
+
+      ctrl
+        ..detach(clientB)
+        ..detach(clientA);
+      expect(ctrl.columnPlan, isNull);
+
+      ctrl
+        ..attach(clientA)
+        ..dispose();
+      expect(ctrl.columnPlan, isNull);
+    });
+
+    testWidgets('columnPlan reflects the mounted table plan and updates with '
+        'column changes and unmount', (tester) async {
+      final ctrl = MzTableController();
+      addTearDown(ctrl.dispose);
+      expect(ctrl.columnPlan, isNull);
+
+      final hostKey = GlobalKey<_HostState>();
+      await pumpApp(tester, _Host(key: hostKey, controller: ctrl));
+
+      final initialPlan = ctrl.columnPlan;
+      expect(initialPlan, isNotNull);
+      expect(initialPlan!.leaves.map((c) => c.id).toList(), const [
+        'a',
+        'b',
+        'c',
+      ]);
+      expect(
+        initialPlan,
+        same(MzSliverTable.planOf(tester.element(dataRow(0)))),
+      );
+
+      // Updating columns updates the exposed columnPlan.
+      hostKey.currentState!.update(() {
+        hostKey.currentState!.columnIds = ['c', 'a'];
+      });
+      await tester.pump();
+
+      final updatedPlan = ctrl.columnPlan;
+      expect(updatedPlan, isNotNull);
+      expect(updatedPlan, isNot(same(initialPlan)));
+      expect(updatedPlan!.leaves.map((c) => c.id).toList(), const ['c', 'a']);
+
+      // Unmounting clears columnPlan back to null.
+      await pumpApp(tester, const SizedBox());
+      expect(ctrl.columnPlan, isNull);
+    });
   });
 }
 
 class _Client implements MzTableViewClient {
   final reveals = <(int, Object)>[];
+
+  @override
+  MzColumnPlan? activeColumnPlan;
 
   @override
   ({int first, int last})? get rowsInView => null;
@@ -1169,7 +1239,7 @@ Future<void> _type(WidgetTester tester) async {
 
 // --- Helpers from mz_table_controller_drafts_test.dart ---
 class _Host extends StatefulWidget {
-  const _Host({required this.controller, this.filters = false});
+  const _Host({required this.controller, this.filters = false, super.key});
   final MzTableController controller;
   final bool filters;
   @override

@@ -122,6 +122,83 @@ void main() {
         ranges.clear();
         expect(ranges.isEmpty, isTrue);
       });
+
+      test('hasSelection tracks ranges, columns, and cells', () {
+        expect(ranges.hasSelection, isFalse);
+
+        ranges.startRange(0, 'a');
+        expect(ranges.hasSelection, isTrue);
+        ranges.clearRanges();
+        expect(ranges.hasSelection, isFalse);
+
+        ranges.selectColumn('a');
+        expect(ranges.hasSelection, isTrue);
+        ranges.selectColumn('a', selected: false);
+        expect(ranges.hasSelection, isFalse);
+
+        ranges.selectCell(2, 'b');
+        expect(ranges.hasSelection, isTrue);
+        ranges.clear();
+        expect(ranges.hasSelection, isFalse);
+      });
+
+      test('cellCount returns exact de-duplicated count across columns, '
+          'ranges, and cells', () {
+        const order = ['a', 'b', 'c', 'd'];
+
+        // Empty selection or empty table/columns -> 0.
+        expect(ranges.cellCount(rowCount: 10, columnOrder: order), 0);
+        ranges.startRange(0, 'a');
+        expect(ranges.cellCount(rowCount: 0, columnOrder: order), 0);
+        expect(ranges.cellCount(rowCount: -5, columnOrder: order), 0);
+        expect(ranges.cellCount(rowCount: 10, columnOrder: const []), 0);
+
+        // Single rectangular range (reversed endpoints).
+        ranges.setRange(const MzCellRange(3, 'c', 1, 'a'));
+        expect(ranges.cellCount(rowCount: 10, columnOrder: order), 9);
+
+        // Overlapping multi-ranges are de-duplicated.
+        ranges
+          ..setRange(const MzCellRange(0, 'a', 3, 'b')) // 4x2 = 8
+          ..startRange(2, 'b', add: true)
+          ..extendRange(5, 'c'); // 4x2 = 8, overlap (2,b),(3,b) = 2 -> 14
+        expect(ranges.cellCount(rowCount: 10, columnOrder: order), 14);
+
+        // Whole column subsumes overlapping ranges and cells in that column.
+        ranges
+          ..selectColumn('b') // 10 rows in 'b'
+          ..selectCell(2, 'b') // covered by whole column 'b'
+          ..selectCell(1, 'a') // covered by range 0..3 in 'a'
+          ..selectCell(9, 'a') // disjoint +1
+          ..selectCell(4, 'a') // adjacent to 0..3 -> +1
+          ..selectCell(0, 'missing') // unknown column -> ignored
+          ..selectCell(-1, 'a') // negative row -> ignored
+          ..selectCell(10, 'a'); // past rowCount -> ignored
+        // 'a': 0..3 + 4 + 9 = 6; 'b': 10; 'c': 2..5 = 4 -> total 20.
+        expect(ranges.cellCount(rowCount: 10, columnOrder: order), 20);
+
+        // Unknown column in whole-column selection or range is ignored.
+        ranges
+          ..clear()
+          ..selectColumn('missing')
+          ..setRange(const MzCellRange(0, 'a', 2, 'missing'));
+        expect(ranges.cellCount(rowCount: 10, columnOrder: order), 0);
+
+        // Select-all sentinel clamps to large rowCount in O(columns).
+        ranges
+          ..clear()
+          ..setRange(const MzCellRange(0, 'a', MzCellRange.lastRow, 'd'));
+        expect(ranges.cellCount(rowCount: 100000, columnOrder: order), 400000);
+
+        // Duplicate column ids in columnOrder are counted once.
+        ranges
+          ..clear()
+          ..selectColumn('a');
+        expect(
+          ranges.cellCount(rowCount: 5, columnOrder: const ['a', 'a', 'b']),
+          5,
+        );
+      });
     });
 
     test('mzShownRanges clamps every range and drops none-row tables', () {

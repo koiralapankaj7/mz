@@ -9,6 +9,7 @@ import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_menu.dart'
     show MzColumnMenuDetails;
+import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/filtering/mz_typed_filter_box.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
@@ -63,6 +64,10 @@ abstract interface class MzTableViewClient {
   /// Returns the current [MzColumnMenuDetails] for column [id] anchored at
   /// global [position], or `null` if the column has no menu.
   MzColumnMenuDetails? columnMenuOf(Object id, Offset position);
+
+  /// The active [MzColumnPlan] resolved by this table, or `null` before the
+  /// first plan is computed or after disposal.
+  MzColumnPlan? get activeColumnPlan;
 }
 
 /// Controller for table-owned view state shared with surrounding widgets.
@@ -193,6 +198,20 @@ class MzTableController {
 
   /// Whether at least one table is currently attached to this controller.
   bool get hasClients => _clients.isNotEmpty;
+
+  /// The active [MzColumnPlan] of the attached table, or `null` when detached,
+  /// disposed, or before the table computes its first column plan.
+  ///
+  /// When multiple tables are briefly attached (for example during an
+  /// [AnimatedSwitcher] transition), returns the most recently attached
+  /// table's plan.
+  MzColumnPlan? get columnPlan {
+    if (_disposed) return null;
+    for (var i = _clients.length - 1; i >= 0; i--) {
+      if (_clients[i].activeColumnPlan case final plan?) return plan;
+    }
+    return null;
+  }
 
   /// The single attached [MzTableViewClient], or `null` when detached.
   ///

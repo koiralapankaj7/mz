@@ -199,6 +199,77 @@ class MzCellRangeController extends ChangeNotifier {
   /// Whether no ranges, columns, or individual cells are selected.
   bool get isEmpty => _ranges.isEmpty && _columns.isEmpty && _cells.isEmpty;
 
+  /// Whether at least one range, whole column, or individual cell is selected.
+  bool get hasSelection => !isEmpty;
+
+  /// Returns the exact de-duplicated count of selected cells across [columns],
+  /// [ranges], and [cells] within a table of [rowCount] rows and visible
+  /// [columnOrder].
+  ///
+  /// Whole columns in [columns] that appear in [columnOrder] contribute all
+  /// [rowCount] rows and subsume overlapping ranges or individual cells in
+  /// those columns. Ranges in [ranges] are clamped to `[0, rowCount - 1]` via
+  /// [MzCellRange.clampTo] and span columns between their anchor and focus in
+  /// [columnOrder]; ranges referencing columns outside [columnOrder] are
+  /// ignored. Individual entries in [cells] outside `[0, rowCount - 1]` or
+  /// outside [columnOrder] are ignored.
+  int cellCount({required int rowCount, required List<Object> columnOrder}) {
+    if (rowCount <= 0 || columnOrder.isEmpty || isEmpty) return 0;
+    final colIndex = <Object, int>{};
+    for (final id in columnOrder) {
+      colIndex.putIfAbsent(id, () => colIndex.length);
+    }
+    final wholeCols = <int>{};
+    for (final id in _columns) {
+      if (colIndex[id] case final c?) wholeCols.add(c);
+    }
+    var total = wholeCols.length * rowCount;
+    if (_ranges.isEmpty && _cells.isEmpty) return total;
+
+    final byCol = <int, List<(int, int)>>{};
+    for (final range in _ranges) {
+      final clamped = range.clampTo(rowCount);
+      if (clamped == null) continue;
+      final a = colIndex[clamped.anchorColumn];
+      final b = colIndex[clamped.focusColumn];
+      if (a == null || b == null) continue;
+      final (r0, r1) = clamped.rows;
+      final (c0, c1) = a <= b ? (a, b) : (b, a);
+      for (var c = c0; c <= c1; c++) {
+        if (!wholeCols.contains(c)) {
+          (byCol[c] ??= []).add((r0, r1));
+        }
+      }
+    }
+    for (final (row, col) in _cells) {
+      if (row < 0 || row >= rowCount) continue;
+      final c = colIndex[col];
+      if (c == null || wholeCols.contains(c)) continue;
+      (byCol[c] ??= []).add((row, row));
+    }
+    for (final intervals in byCol.values) {
+      if (intervals.length == 1) {
+        final (start, end) = intervals.first;
+        total += end - start + 1;
+        continue;
+      }
+      intervals.sort((a, b) => a.$1.compareTo(b.$1));
+      var (start, end) = intervals.first;
+      for (var i = 1; i < intervals.length; i++) {
+        final (s, e) = intervals[i];
+        if (s <= end + 1) {
+          if (e > end) end = e;
+        } else {
+          total += end - start + 1;
+          start = s;
+          end = e;
+        }
+      }
+      total += end - start + 1;
+    }
+    return total;
+  }
+
   /// Returns whether the whole column identified by [id] is selected.
   bool isColumnSelected(Object id) => _columns.contains(id);
 

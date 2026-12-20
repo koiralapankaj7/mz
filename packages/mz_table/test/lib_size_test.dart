@@ -62,7 +62,9 @@ const _gates = <String, (List<String>, int)>{
   // -575: unified semantics engine moved to mz_slivers (MzSemanticsResolver,
   // mzMergeSemanticsProperties, mzApplySemanticsProperties,
   // MzLazySemanticsMixin, MzSemanticsAnnotation).
-  'table': (['table'], 3044),
+  // +8: Wave H1 declarative MzTableController.columnPlan &
+  // MzTableViewClient.activeColumnPlan.
+  'table': (['table'], 3052),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -148,7 +150,8 @@ const _gates = <String, (List<String>, int)>{
   // +11: API hardening: sentinel nullable-clearing copyWith on
   // MzColumnResizeThemeData, MzPinShadow, MzTablePinThemeData, MzTablePinning.
   // +24: MzTableSemantics slots for resize handles and column panel.
-  'columns + pinning': (['columns', 'pinning'], 7915),
+  // +1: Wave H1 MzColumnPlanning.activeColumnPlan getter.
+  'columns + pinning': (['columns', 'pinning'], 7916),
   // +1: header horizontal reveal & commitOpenEdit on header taps; +6: Dart 3.13
   // formatter line wrapping after MzTableTokens rename.
   // +16: elevated rounded MzHeaderDragFeedback styling.
@@ -195,7 +198,8 @@ const _gates = <String, (List<String>, int)>{
   // disabled-only guard & merged paste bounds/rawWidth.
   // +3: API hardening: sentinel nullable-clearing MzCheckboxStyle.copyWith.
   // +13: MzTableSemantics slot for MzSelectAllCheckbox.
-  'selection + clipboard': (['selection', 'clipboard'], 2522),
+  // +56: Wave H1 MzCellRangeController.hasSelection & O(columns) cellCount.
+  'selection + clipboard': (['selection', 'clipboard'], 2578),
   // +165: non-text editor validation error frame & outside-tap/focus-loss
   // commits, row-mode Enter+Tab commit, date sideways nav, disabled-fill guard;
   // +36: detachable _MzTextInputClient proxy & non-GlobalKey _requestKeyboard.
@@ -393,7 +397,9 @@ const _knownOver = <String, (String, int)>{};
 // invalidation on RenderMzTableNode (+2 code lines).
 // 2026-12-20: Wave F1 wire RenderMzTableNode & MzRowSemantics to
 // MzSemanticsResolver.applyTo zero-allocation fast path (-12 code lines).
-const _libCap = 46766;
+// 2026-12-20: Wave H1 declarative MzCellRangeController.hasSelection/cellCount
+// and MzTableController.columnPlan (+65 code lines).
+const _libCap = 46831;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

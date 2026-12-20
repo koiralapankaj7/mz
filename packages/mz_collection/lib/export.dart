@@ -1,10 +1,10 @@
-/// Formula-safe tabular export writers for CSV, TSV, HTML, and Excel
+/// Formula-safe tabular export writers for CSV, TSV, HTML, JSON, and Excel
 /// (`.xlsx`) workbooks.
 ///
 /// Pure Dart with no dependency on the collection controller. Callers assemble
 /// an [ExportGrid] of [ExportCell] values and write it with
-/// [ExportGrid.toCsv], [ExportGrid.toTsv], [ExportGrid.toHtml], or
-/// [ExportGrid.toXlsx].
+/// [ExportGrid.toCsv], [ExportGrid.toTsv], [ExportGrid.toHtml],
+/// [ExportGrid.toMaps], [ExportGrid.toJson], or [ExportGrid.toXlsx].
 ///
 /// ```dart
 /// import 'package:mz_collection/export.dart';
@@ -16,11 +16,12 @@
 ///   ],
 /// );
 /// final csv = grid.toCsv();
+/// final json = grid.toJson(pretty: true);
 /// final xlsxBytes = grid.toXlsx();
 /// ```
 library;
 
-import 'dart:convert' show HtmlEscape, utf8;
+import 'dart:convert' show HtmlEscape, JsonEncoder, jsonEncode, utf8;
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';

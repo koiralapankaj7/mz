@@ -5,8 +5,8 @@ part of '../../export.dart';
 /// One exported cell with display [text] and an optional typed [value].
 ///
 /// Text formats such as CSV, TSV, and HTML write [text], whereas
-/// [ExportGrid.toXlsx] writes [value] as a native spreadsheet number, date,
-/// or boolean when supported.
+/// [ExportGrid.toXlsx], [ExportGrid.toMaps], and [ExportGrid.toJson] preserve
+/// typed [value]s (numbers, dates, or booleans) when supported.
 @immutable
 final class ExportCell {
   /// Creates an [ExportCell] showing [text] and holding an optional [value].
@@ -39,7 +39,7 @@ final class ExportCell {
   String toString() => 'ExportCell($text, $value)';
 }
 
-/// Tabular cell data that encodes to CSV, TSV, HTML, or Excel (`.xlsx`).
+/// Tabular cell data that encodes to CSV, TSV, HTML, JSON, or Excel (`.xlsx`).
 ///
 /// An [ExportGrid] consists of an optional [header] row, body [rows] (data,
 /// group, and total rows alike), and optional [columnWidths] for workbook
@@ -157,6 +157,98 @@ final class ExportGrid {
     }
     out.write('</tbody>\n</table>');
     return out.toString();
+  }
+
+  /// Converts each row of this grid into a JSON-safe `Map<String, Object?>`
+  /// keyed by column header label.
+  ///
+  /// When [header] is `null`, contains an empty title, or a row has more cells
+  /// than [header], missing header names fall back to `'column_1'`,
+  /// `'column_2'`, etc. Duplicate header labels are disambiguated with
+  /// `' (2)'`, `' (3)'`, etc.
+  ///
+  /// When [useDisplayText] is `false` (the default), each cell's
+  /// [ExportCell.value] is preserved when JSON-safe: finite [num], [bool],
+  /// [String], or [DateTime] (encoded with [DateTime.toIso8601String]). Any
+  /// other value (including `null` or non-finite numbers) falls back to
+  /// [ExportCell.text] when non-empty, or `null` when empty.
+  ///
+  /// When [useDisplayText] is `true`, every cell writes its [ExportCell.text]
+  /// string directly (and missing cells in shorter rows write `''`).
+  List<Map<String, Object?>> toMaps({bool useDisplayText = false}) {
+    if (rows.isEmpty) return <Map<String, Object?>>[];
+    var width = header?.length ?? 0;
+    for (final row in rows) {
+      if (row.length > width) width = row.length;
+    }
+    final keys = _columnKeys(width);
+    final headerCount = header?.length ?? 0;
+    return [
+      for (final row in rows)
+        <String, Object?>{
+          for (
+            var c = 0;
+            c < (row.length > headerCount ? row.length : headerCount);
+            c++
+          )
+            keys[c]: c < row.length
+                ? _jsonValue(row[c], useDisplayText: useDisplayText)
+                : (useDisplayText ? '' : null),
+        },
+    ];
+  }
+
+  /// Encodes this grid as a JSON array of row objects using [toMaps].
+  ///
+  /// When [pretty] is `true`, formats the JSON output with
+  /// [JsonEncoder.withIndent] using [indent] (defaults to two spaces `'  '`).
+  /// When [pretty] is `false` (the default), encodes compact JSON via
+  /// [jsonEncode].
+  ///
+  /// Pass [useDisplayText] as `true` to serialize formatted display text
+  /// instead of typed [ExportCell.value]s.
+  String toJson({
+    bool pretty = false,
+    String indent = '  ',
+    bool useDisplayText = false,
+  }) {
+    final data = toMaps(useDisplayText: useDisplayText);
+    return pretty
+        ? JsonEncoder.withIndent(indent).convert(data)
+        : jsonEncode(data);
+  }
+
+  List<String> _columnKeys(int width) {
+    final used = <String>{};
+    final keys = <String>[];
+    final titles = header;
+    for (var c = 0; c < width; c++) {
+      final base = titles != null && c < titles.length && titles[c].isNotEmpty
+          ? titles[c]
+          : 'column_${c + 1}';
+      var key = base;
+      if (!used.add(key)) {
+        var n = 2;
+        while (!used.add('$base ($n)')) {
+          n++;
+        }
+        key = '$base ($n)';
+      }
+      keys.add(key);
+    }
+    return keys;
+  }
+
+  static Object? _jsonValue(ExportCell cell, {required bool useDisplayText}) {
+    if (useDisplayText) return cell.text;
+    return switch (cell) {
+      ExportCell(value: final num n) when n.isFinite => n,
+      ExportCell(value: final bool b) => b,
+      ExportCell(value: final String s) => s,
+      ExportCell(value: final DateTime date) => date.toIso8601String(),
+      ExportCell(:final text) when text.isNotEmpty => text,
+      _ => null,
+    };
   }
 
   /// Encodes this grid as an Excel workbook (`.xlsx`) with one sheet named

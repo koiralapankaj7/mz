@@ -205,4 +205,229 @@ void main() {
     );
     expect(sheet, isNot(contains('state="frozen"')));
   });
+
+  group('toMaps and toJson', () {
+    test('empty grid produces empty list and empty JSON array', () {
+      const empty = ExportGrid(rows: []);
+      expect(empty.toMaps(), isEmpty);
+      expect(empty.toJson(), '[]');
+      expect(empty.toJson(pretty: true), '[]');
+
+      const headerOnly = ExportGrid(header: ['Name', 'Amount'], rows: []);
+      expect(headerOnly.toMaps(), isEmpty);
+      expect(headerOnly.toJson(), '[]');
+    });
+
+    test('serializes primitives, null, DateTime, non-finite nums, and custom '
+        'objects', () {
+      final date = DateTime.utc(2026, 3, 15, 9, 30);
+      const custom = _CustomValue('tag-42');
+      final grid = ExportGrid(
+        header: const [
+          'Int',
+          'Double',
+          'Bool',
+          'Text',
+          'ExplicitString',
+          'Empty',
+          'Date',
+          'Custom',
+          'NaN',
+        ],
+        rows: [
+          [
+            const ExportCell('42', 42),
+            const ExportCell('12.50', 12.5),
+            const ExportCell('Yes', true),
+            const ExportCell('Widget'),
+            const ExportCell('formatted', 'raw'),
+            ExportCell.empty,
+            ExportCell('2026-03-15', date),
+            const ExportCell('Tag 42', custom),
+            const ExportCell('N/A', double.nan),
+          ],
+          const [
+            ExportCell('0', 0),
+            ExportCell('-3.25', -3.25),
+            ExportCell('No', false),
+            ExportCell.empty,
+            ExportCell('', ''),
+            ExportCell.empty,
+            ExportCell.empty,
+            ExportCell('', Object()),
+            ExportCell('', double.infinity),
+          ],
+        ],
+      );
+
+      final maps = grid.toMaps();
+      expect(maps, [
+        <String, Object?>{
+          'Int': 42,
+          'Double': 12.5,
+          'Bool': true,
+          'Text': 'Widget',
+          'ExplicitString': 'raw',
+          'Empty': null,
+          'Date': date.toIso8601String(),
+          'Custom': 'Tag 42',
+          'NaN': 'N/A',
+        },
+        <String, Object?>{
+          'Int': 0,
+          'Double': -3.25,
+          'Bool': false,
+          'Text': null,
+          'ExplicitString': '',
+          'Empty': null,
+          'Date': null,
+          'Custom': null,
+          'NaN': null,
+        },
+      ]);
+
+      final decoded = jsonDecode(grid.toJson()) as List<Object?>;
+      expect(decoded, maps);
+    });
+
+    test('useDisplayText emits display strings for every cell', () {
+      final date = DateTime.utc(2026, 3, 15);
+      final grid = ExportGrid(
+        header: const ['Name', 'Amount', 'Active', 'Date', 'Notes'],
+        rows: [
+          [
+            const ExportCell('Widget'),
+            const ExportCell(r'$12.50', 12.5),
+            const ExportCell('Yes', true),
+            ExportCell('Mar 15, 2026', date),
+            ExportCell.empty,
+          ],
+        ],
+      );
+
+      expect(grid.toMaps(useDisplayText: true), [
+        <String, Object?>{
+          'Name': 'Widget',
+          'Amount': r'$12.50',
+          'Active': 'Yes',
+          'Date': 'Mar 15, 2026',
+          'Notes': '',
+        },
+      ]);
+
+      final decoded =
+          jsonDecode(grid.toJson(useDisplayText: true)) as List<Object?>;
+      expect(decoded, [
+        <String, Object?>{
+          'Name': 'Widget',
+          'Amount': r'$12.50',
+          'Active': 'Yes',
+          'Date': 'Mar 15, 2026',
+          'Notes': '',
+        },
+      ]);
+    });
+
+    test(
+      'pretty formatting uses indent and round-trips through jsonDecode',
+      () {
+        const grid = ExportGrid(
+          header: ['Name', 'Qty'],
+          rows: [
+            [ExportCell('Bolt'), ExportCell('5', 5)],
+          ],
+        );
+
+        final compact = grid.toJson();
+        expect(compact, '[{"Name":"Bolt","Qty":5}]');
+
+        final pretty = grid.toJson(pretty: true);
+        expect(
+          pretty,
+          '[\n'
+          '  {\n'
+          '    "Name": "Bolt",\n'
+          '    "Qty": 5\n'
+          '  }\n'
+          ']',
+        );
+        expect(jsonDecode(pretty), grid.toMaps());
+
+        final tabbed = grid.toJson(pretty: true, indent: '\t');
+        expect(
+          tabbed,
+          '[\n'
+          '\t{\n'
+          '\t\t"Name": "Bolt",\n'
+          '\t\t"Qty": 5\n'
+          '\t}\n'
+          ']',
+        );
+        expect(jsonDecode(tabbed), grid.toMaps());
+      },
+    );
+
+    test('disambiguates duplicate, empty, missing, and ragged headers', () {
+      const duplicate = ExportGrid(
+        header: ['Amount', 'Amount', 'Amount (2)', 'Amount'],
+        rows: [
+          [
+            ExportCell('1', 1),
+            ExportCell('2', 2),
+            ExportCell('3', 3),
+            ExportCell('4', 4),
+          ],
+        ],
+      );
+      expect(duplicate.toMaps(), [
+        <String, Object?>{
+          'Amount': 1,
+          'Amount (2)': 2,
+          'Amount (2) (2)': 3,
+          'Amount (3)': 4,
+        },
+      ]);
+
+      const headerless = ExportGrid(
+        rows: [
+          [ExportCell('A'), ExportCell('10', 10)],
+        ],
+      );
+      expect(headerless.toMaps(), [
+        <String, Object?>{'column_1': 'A', 'column_2': 10},
+      ]);
+
+      const ragged = ExportGrid(
+        header: ['Name', '', 'Extra'],
+        rows: [
+          [ExportCell('Short')],
+          [
+            ExportCell('Wide'),
+            ExportCell('Mid'),
+            ExportCell('Three'),
+            ExportCell('Four', 4),
+          ],
+        ],
+      );
+      expect(ragged.toMaps(), [
+        <String, Object?>{'Name': 'Short', 'column_2': null, 'Extra': null},
+        <String, Object?>{
+          'Name': 'Wide',
+          'column_2': 'Mid',
+          'Extra': 'Three',
+          'column_4': 4,
+        },
+      ]);
+      expect(ragged.toMaps(useDisplayText: true).first, <String, Object?>{
+        'Name': 'Short',
+        'column_2': '',
+        'Extra': '',
+      });
+    });
+  });
+}
+
+final class _CustomValue {
+  const _CustomValue(this.code);
+  final String code;
 }
