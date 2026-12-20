@@ -23,6 +23,7 @@ import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableIconRole, MzTableTokens;
@@ -607,8 +608,29 @@ class MzRowDragHandle extends StatelessWidget {
   final MouseCursor? cursor;
 
   @override
-  Widget build(BuildContext context) =>
-      MzDragHandle(cursor: cursor, child: child);
+  Widget build(BuildContext context) {
+    final handle = MzDragHandle(cursor: cursor, child: child);
+    final resolver = MzTableSemantics.maybeOf(context);
+    if (resolver == null || resolver.isDisabled) return handle;
+    final scopeId = MzTableSemantics.scopeIdOf(context);
+    return MzTableSemanticsSlot(
+      resolver: resolver,
+      baseSignature: scopeId,
+      targetBuilder: (renderObject) {
+        var p = renderObject.parent;
+        while (p != null && p is! RenderMzTableRow) {
+          p = p.parent;
+        }
+        if (p is! RenderMzTableRow) return null;
+        return MzTableRowDragHandleTarget(
+          scopeId: scopeId,
+          rowIndex: p.index,
+          rowKey: p.rowKey,
+        );
+      },
+      child: handle,
+    );
+  }
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {

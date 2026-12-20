@@ -35,6 +35,7 @@ import 'package:mz_table/src/scrolling/mz_table_scroll_context.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
 /// The parts the overlay sliver holds over the table's sliver.
@@ -208,7 +209,22 @@ class MzTableNode
     this.columnDropColor,
     this.displaceColumns = true,
     this.onVisibilityChanged,
+    this.semantics,
+    this.semanticsId,
+    this.rowSemanticsMeta,
   });
+
+  /// Active semantics resolver for this table and its rows, or `null` when
+  /// none or disabled.
+  final MzTableSemanticsResolver? semantics;
+
+  /// Optional scope identifier for [MzTableSemanticTarget.scopeId].
+  final String? semanticsId;
+
+  /// Lazy lookup returning `(groupKey, depth)` for a data row index, invoked
+  /// strictly inside `describeSemanticsConfiguration` when [semantics] is
+  /// active and semantics are enabled.
+  final ({Object? groupKey, int depth}) Function(int index)? rowSemanticsMeta;
 
   /// Callback called when the table sliver transitions between visible
   /// (`paintExtent > 0`) and offscreen (`paintExtent == 0` or detached).
@@ -387,7 +403,8 @@ abstract interface class MzTableForeground {
 class RenderMzTableNode extends RenderSliver
     with
         SlottedContainerRenderObjectMixin<MzTableNodeSlot, RenderObject>,
-        RenderSliverHelpers
+        RenderSliverHelpers,
+        MzTableLazySemanticsMixin
     implements MzTableForeground, MouseTrackerAnnotation {
   /// Creates a [RenderMzTableNode] representing the render object of [_w] in
   /// [_textDirection].
@@ -451,13 +468,22 @@ class RenderMzTableNode extends RenderSliver
         next.focused != old.focused &&
         (_lastFocused == null ||
             (next.focused?.call() ?? false) != _lastFocused);
+    final semanticsChanged =
+        next.semantics != old.semantics || next.semanticsId != old.semanticsId;
+    if (semanticsChanged &&
+        (next.semantics == null || next.semantics!.isDisabled)) {
+      stopWaitingForSemantics();
+    }
     if (dirChanged ||
         labelChanged ||
         focusChanged ||
+        semanticsChanged ||
         (next.onFocus != null) != (old.onFocus != null)) {
       markNeedsSemanticsUpdate();
     }
-    if (next.rowCount != old.rowCount ||
+    if (semanticsChanged) {
+      _rowsResemantics();
+    } else if (next.rowCount != old.rowCount ||
         next.rowWords != old.rowWords ||
         !identical(next.words, old.words)) {
       _rowsRelabel();
@@ -1235,6 +1261,20 @@ class RenderMzTableNode extends RenderSliver
     if (_scrollActions.contains(SemanticsAction.scrollRight)) {
       config.onScrollRight = () => _w.onScroll?.call(.scrollRight);
     }
+    if (_w.semantics case final resolver? when !resolver.isDisabled) {
+      if (shouldResolveSemantics) {
+        if (resolver.resolve(MzTableRootTarget(scopeId: _w.semanticsId))
+            case final props?) {
+          mzApplySemanticsProperties(
+            config,
+            props,
+            textDirection: _textDirection,
+            preserveRole: true,
+            preserveBoundary: true,
+          );
+        }
+      }
+    }
   }
 
   void _focus() => _w.onFocus?.call();
@@ -1381,6 +1421,39 @@ class RenderMzTableNode extends RenderSliver
 
   /// See [MzTableNode.words].
   MzTableLocalizations? get words => _w.words;
+
+  /// See [MzTableNode.semantics].
+  MzTableSemanticsResolver? get semantics => _w.semantics;
+
+  /// See [MzTableNode.semanticsId].
+  String? get semanticsId => _w.semanticsId;
+
+  /// See [MzTableNode.rowSemanticsMeta].
+  ({Object? groupKey, int depth}) Function(int index)? get rowSemanticsMeta =>
+      _w.rowSemanticsMeta;
+
+  @override
+  void onSemanticsActivated() {
+    super.onSemanticsActivated();
+    _rowsResemantics();
+  }
+
+  // Marks every laid-out row of this table dirty for semantics (all roles,
+  // excluding nested inner tables).
+  void _rowsResemantics() {
+    final sliver = _sliver;
+    if (sliver == null) return;
+    void visit(RenderObject child) {
+      if (child is RenderMzTableNode) return;
+      if (child is RenderMzTableRow) {
+        child.markNeedsSemanticsUpdate();
+        return;
+      }
+      child.visitChildren(visit);
+    }
+
+    visit(sliver);
+  }
 
   /// What the data or group row at [index] says of its place: "Row 1 of 20";
   /// null for nothing.
@@ -1540,6 +1613,9 @@ mixin MzTableNodeBuilder
     required MzTableSemanticsLabels rowWords,
     required int leadRows,
     Object? rowSpanStamp,
+    MzTableSemanticsResolver? semantics,
+    String? semanticsId,
+    ({Object? groupKey, int depth}) Function(int index)? rowSemanticsMeta,
   }) {
     final hasStrips = widget.pinning?.budget != null || columnPlan.hasMinimized;
     final hasTips =
@@ -1571,6 +1647,9 @@ mixin MzTableNodeBuilder
         displaceColumns: widget.columnReordering?.displaceColumns ?? true,
         onVisibilityChanged: (visible) =>
             onSliverVisibilityChanged(visible: visible),
+        semantics: semantics,
+        semanticsId: semanticsId,
+        rowSemanticsMeta: rowSemanticsMeta,
         label: () => rowWords.tableSummary!(
           widget.delegate.rowCount,
           columnPlan.leaves.length,

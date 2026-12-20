@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 
 // ============================================================================
 // MzRowDetails: an expandable area under data rows
@@ -234,16 +235,30 @@ Widget? mzDetailArea(
   required bool open,
   required FocusNode table,
   required void Function({required bool forward, required bool tab}) onLeave,
+  Object? rowKey,
   EdgeInsets? inset,
 }) {
   if (details == null || !open) return null;
+  final resolver = MzTableSemantics.maybeOf(context);
+  final scopeId = MzTableSemantics.scopeIdOf(context);
   return Semantics(
     role: SemanticsRole.row,
     container: true,
     explicitChildNodes: true,
-    child: Semantics(
-      role: SemanticsRole.cell,
-      container: true,
+    child: MzTableSemanticsSlot(
+      resolver: resolver,
+      target: MzTableRowDetailsTarget(
+        scopeId: scopeId,
+        rowIndex: index,
+        rowKey: rowKey,
+      ),
+      preserveRole: true,
+      preserveBoundary: true,
+      describeBase: (config) {
+        config
+          ..role = SemanticsRole.cell
+          ..isSemanticBoundary = true;
+      },
       child: MzDetailArea(
         table: table,
         index: index,

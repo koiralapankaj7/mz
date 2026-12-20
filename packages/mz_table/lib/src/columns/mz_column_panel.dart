@@ -13,6 +13,7 @@ import 'package:mz_table/src/grouping/mz_table_group_panel.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 
 // ============================================================================
@@ -291,7 +292,14 @@ class MzColumnPanel extends StatelessWidget {
     final builder =
         this.builder ?? MzTableSlots.maybeOf(context)?.columnPanelBuilder;
     if (builder == null) return const SizedBox.shrink();
-    return builder(context, _details(MzTableLocalizations.of(context).columns));
+    return mzWrapTableSemantics(
+      context,
+      target: (scopeId) => MzTableColumnPanelTarget(scopeId: scopeId),
+      child: builder(
+        context,
+        _details(MzTableLocalizations.of(context).columns),
+      ),
+    );
   }
 
   // Builds the snapshot of column state and callbacks passed to the builder.

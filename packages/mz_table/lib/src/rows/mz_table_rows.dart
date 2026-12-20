@@ -218,6 +218,7 @@ mixin MzTableRowSlots
         detail = mzDetailArea(
           context,
           index: index,
+          rowKey: key,
           details: widget.rowDetails,
           open: detailOpen(index, key),
           table: rowFocusNode,
@@ -463,6 +464,7 @@ mixin MzTableRowSlots
       if (footer != null)
         RawMzTableRow(
           role: MzTableRowRole.footer,
+          index: -1,
           extent: footer.height,
           cellText: footer.totalsText,
           cellBuilder: footer.cellBuilder,

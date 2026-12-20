@@ -40,6 +40,7 @@ import 'package:mz_table/src/selection/mz_table_selection.dart';
 import 'package:mz_table/src/sorting/mz_table_sorting.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
@@ -131,6 +132,8 @@ class MzTable extends StatelessWidget {
     this.columnReordering,
     this.columnHiding,
     this.rowReordering,
+    this.semantics,
+    this.semanticsId,
   });
 
   /// Creates an [MzTable] with [rowCount] index-addressed data rows backed by
@@ -198,6 +201,8 @@ class MzTable extends StatelessWidget {
     this.columnReordering,
     this.columnHiding,
     this.rowReordering,
+    this.semantics,
+    this.semanticsId,
   }) : delegate = MzTableBuilderDelegate(
          rowCount: rowCount,
          rowKey: rowKey,
@@ -396,6 +401,12 @@ class MzTable extends StatelessWidget {
   /// {@macro mz_table.MzSliverTable.rowReordering}
   final MzRowReordering? rowReordering;
 
+  /// {@macro mz_table.MzSliverTable.semantics}
+  final MzTableSemanticsResolver? semantics;
+
+  /// {@macro mz_table.MzSliverTable.semanticsId}
+  final String? semanticsId;
+
   /// The default keyboard shortcut bindings for a table on
   /// [defaultTargetPlatform].
   ///
@@ -536,6 +547,8 @@ class MzTable extends StatelessWidget {
     columnReordering: columnReordering,
     columnHiding: columnHiding,
     rowReordering: rowReordering,
+    semantics: semantics,
+    semanticsId: semanticsId,
   );
 
   @override

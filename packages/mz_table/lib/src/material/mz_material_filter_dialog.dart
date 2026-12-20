@@ -10,6 +10,7 @@ import 'package:mz_table/src/filtering/mz_value_checklist.dart';
 import 'package:mz_table/src/header/mz_header_cell.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 
 // ============================================================================
@@ -36,13 +37,26 @@ void mzPopMaterialDialog(BuildContext context, ModalRoute<dynamic>? route) {
 Future<void> mzShowMaterialFilterDialog(
   BuildContext context,
   MzColumnFilterDetails details,
-) => showDialog<void>(
-  context: context,
-  useRootNavigator: false,
-  builder: (_) => details.values == null || details.checklist == null
-      ? _MzFilterDialog(details: details)
-      : _MzValueFilterDialog(details: details),
-);
+) {
+  final semantics = MzTableSemantics.maybeOf(context);
+  final scopeId = MzTableSemantics.scopeIdOf(context);
+  return showDialog<void>(
+    context: context,
+    useRootNavigator: false,
+    builder: (_) {
+      final Widget dialog = details.values == null || details.checklist == null
+          ? _MzFilterDialog(details: details)
+          : _MzValueFilterDialog(details: details);
+      return semantics != null || scopeId != null
+          ? MzTableSemantics(
+              resolver: semantics ?? MzTableSemanticsResolver.disabled,
+              scopeId: scopeId,
+              child: dialog,
+            )
+          : dialog;
+    },
+  );
+}
 
 // A "contains" field and, when the details list them, a checklist of
 // the values; Clear reports an empty input, Apply the form's
@@ -88,15 +102,22 @@ class _MzFilterDialogState extends State<_MzFilterDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: _text,
-              autofocus: true,
-              autofillHints: null,
-              decoration: InputDecoration(
-                hintText: s.containsHint,
-                hintTextDirection: mzTextDirectionOf(s.containsHint),
+            mzWrapTableSemantics(
+              context,
+              target: (scopeId) => MzTableFilterFieldTarget(
+                scopeId: scopeId,
+                columnId: d.column.id,
               ),
-              onSubmitted: (t) => _apply(d.inputOf(t, _checked)),
+              child: TextField(
+                controller: _text,
+                autofocus: true,
+                autofillHints: null,
+                decoration: InputDecoration(
+                  hintText: s.containsHint,
+                  hintTextDirection: mzTextDirectionOf(s.containsHint),
+                ),
+                onSubmitted: (t) => _apply(d.inputOf(t, _checked)),
+              ),
             ),
             for (final v in d.values ?? const <Object?>[])
               CheckboxListTile(
@@ -285,18 +306,27 @@ class _MzValueFilterDialogState extends State<_MzValueFilterDialog> {
           entryExtent: extent,
           children: [
             DefaultTextStyle(style: titleStyle, child: Text(title)),
-            TextField(
-              controller: _search,
-              autofocus: true,
-              autofillHints: null,
-              onSubmitted: (_) {
-                if (_shown.isNotEmpty) _close(_kept);
-              },
-              decoration: InputDecoration(
-                hintText: strings.filterSearchHint,
-                hintTextDirection: mzTextDirectionOf(strings.filterSearchHint),
-                prefixIcon: const Icon(Icons.search, size: 18),
-                isDense: true,
+            mzWrapTableSemantics(
+              context,
+              target: (scopeId) => MzTableFilterFieldTarget(
+                scopeId: scopeId,
+                columnId: widget.details.column.id,
+              ),
+              child: TextField(
+                controller: _search,
+                autofocus: true,
+                autofillHints: null,
+                onSubmitted: (_) {
+                  if (_shown.isNotEmpty) _close(_kept);
+                },
+                decoration: InputDecoration(
+                  hintText: strings.filterSearchHint,
+                  hintTextDirection: mzTextDirectionOf(
+                    strings.filterSearchHint,
+                  ),
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  isDense: true,
+                ),
               ),
             ),
             SizedBox(
@@ -657,74 +687,97 @@ Future<void> mzShowMaterialFilterBox(
   final initial = field.input;
   var applied = false;
   var dirty = false;
+  final semantics = MzTableSemantics.maybeOf(context);
+  final scopeId = MzTableSemantics.scopeIdOf(context);
   await showDialog<void>(
     context: context,
     useRootNavigator: false,
     builder: (context) {
-      final strings = MzTableLocalizations.of(context);
-      var closed = false;
-      var current = field.input;
-      var invalid = field.invalid;
-      return StatefulBuilder(
-        builder: (context, setState) {
-          void finish([MzColumnFilterInput? cleared]) {
-            if (closed) return;
-            closed = true;
-            applied = true;
-            final route = ModalRoute.of(context);
-            if (cleared != null) {
-              setState(() {
-                current = cleared;
-                invalid = false;
-              });
-              field.onChanged(cleared);
-            }
-            mzPopMaterialDialog(context, route);
-          }
+      final Widget dialog = Builder(
+        builder: (context) {
+          final strings = MzTableLocalizations.of(context);
+          var closed = false;
+          var current = field.input;
+          var invalid = field.invalid;
+          return StatefulBuilder(
+            builder: (context, setState) {
+              void finish([MzColumnFilterInput? cleared]) {
+                if (closed) return;
+                closed = true;
+                applied = true;
+                final route = ModalRoute.of(context);
+                if (cleared != null) {
+                  setState(() {
+                    current = cleared;
+                    invalid = false;
+                  });
+                  field.onChanged(cleared);
+                }
+                mzPopMaterialDialog(context, route);
+              }
 
-          final live = MzColumnFilterField(
-            column: field.column,
-            kind: field.kind,
-            input: current,
-            onChanged: (next) {
-              dirty = true;
-              setState(() {
-                current = next;
-                invalid = false;
-              });
-              field.onChanged(next);
-            },
-            values: field.values,
-            label: field.label,
-            invalid: invalid,
-          );
-          return AlertDialog(
-            title: Text(field.column.labelOr(strings.untitledColumn)),
-            content: SizedBox(
-              width: 280,
-              child: switch (field.kind) {
-                MzFilterInputKind.text ||
-                MzFilterInputKind.number ||
-                MzFilterInputKind.date => MzTypedFilterBox(
-                  field: live,
-                  autofocus: true,
-                  delay: Duration.zero,
-                  onSubmitted: finish,
+              final live = MzColumnFilterField(
+                column: field.column,
+                kind: field.kind,
+                input: current,
+                onChanged: (next) {
+                  dirty = true;
+                  setState(() {
+                    current = next;
+                    invalid = false;
+                  });
+                  field.onChanged(next);
+                },
+                values: field.values,
+                label: field.label,
+                invalid: invalid,
+              );
+              return AlertDialog(
+                title: Text(field.column.labelOr(strings.untitledColumn)),
+                content: SizedBox(
+                  width: 280,
+                  child: switch (field.kind) {
+                    MzFilterInputKind.text ||
+                    MzFilterInputKind.number ||
+                    MzFilterInputKind.date => MzTypedFilterBox(
+                      field: live,
+                      autofocus: true,
+                      delay: Duration.zero,
+                      onSubmitted: finish,
+                    ),
+                    _ => switch (mzMaterialFilterInput(live)) {
+                      final input? => mzWrapTableSemantics(
+                        context,
+                        target: (s) => MzTableFilterFieldTarget(
+                          scopeId: s,
+                          columnId: field.column.id,
+                        ),
+                        child: input,
+                      ),
+                      null => const SizedBox.shrink(),
+                    },
+                  },
                 ),
-                _ => mzMaterialFilterInput(live) ?? const SizedBox.shrink(),
-              },
-            ),
-            actions: [
-              TextButton(
-                onPressed: () =>
-                    finish(MzColumnFilterInput(columnId: field.column.id)),
-                child: Text(strings.clear),
-              ),
-              TextButton(onPressed: finish, child: Text(strings.apply)),
-            ],
+                actions: [
+                  TextButton(
+                    onPressed: () =>
+                        finish(MzColumnFilterInput(columnId: field.column.id)),
+                    child: Text(strings.clear),
+                  ),
+                  TextButton(onPressed: finish, child: Text(strings.apply)),
+                ],
+              );
+            },
           );
         },
       );
+      return semantics != null || scopeId != null
+          ? MzTableSemantics(
+              resolver: semantics ?? MzTableSemanticsResolver.disabled,
+              scopeId: scopeId,
+              child: dialog,
+            )
+          : dialog;
     },
   );
   if (!applied && dirty && context.mounted) {

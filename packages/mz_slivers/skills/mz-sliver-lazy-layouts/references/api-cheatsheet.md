@@ -377,3 +377,25 @@ Topic guides:
 - `MzTreeGuideHoverCallback = void Function(int? index, int? level)`
 - `MzTreeGuideGlowPredicate = bool Function(int index, MzTreeItemInfo info)`
 - `MzTreeGlowEffectBuilder = Color? Function(double position, double progress)`
+
+---
+
+## Semantics Injection (5)
+
+### `MzSliverSemanticTarget` (`sealed class`)
+
+- Base target with `String? get scopeId`
+- `MzSliverViewTarget({String? scopeId})` — sliver viewport container target
+- `MzSliverDragHandleTarget({required int index, String? scopeId, Key? itemKey})` — drag handle target
+
+### `MzSliverSemanticsResolver` (`with Diagnosticable`)
+
+- Constructors: `MzSliverSemanticsResolver(SemanticsProperties? Function(MzSliverSemanticTarget) builder)`, `MzSliverSemanticsResolver.identifiers(String? Function(MzSliverSemanticTarget) builder)`
+- Static/const: `MzSliverSemanticsResolver.disabled`, `MzSliverSemanticsResolver.merge(MzSliverSemanticsResolver? parent, MzSliverSemanticsResolver? child)`
+- Members: `bool get isDisabled`, `SemanticsProperties? resolve(MzSliverSemanticTarget target)`
+
+### `MzSliverSemantics` (`extends InheritedTheme`)
+
+- Constructor: `MzSliverSemantics({required MzSliverSemanticsResolver resolver, required Widget child, String? scopeId, Key? key})`
+- Static helpers: `MzSliverSemantics.merge({required Widget child, MzSliverSemanticsResolver? resolver, String? scopeId, Key? key})`, `MzSliverSemantics.of(context)`, `MzSliverSemantics.maybeOf(context)`, `MzSliverSemantics.scopeIdOf(context)`
+- Wired into `MzSliver` (`semantics`, `semanticsId`) and `MzDragHandle` (`semantics`, `semanticsIdentifier`)

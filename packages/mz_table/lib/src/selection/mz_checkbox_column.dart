@@ -14,6 +14,7 @@ import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
@@ -282,13 +283,26 @@ class _MzSelectAllCheckboxState extends State<MzSelectAllCheckbox> {
     if (scope == null) return const SizedBox.shrink();
     final enabled = scope.enabled;
     final value = scope.value;
-    return Semantics(
-      container: true,
-      label: scope.label,
-      checked: value ?? false,
-      mixed: value == null,
-      enabled: enabled,
-      onTap: enabled ? _toggle : null,
+    final label = scope.label;
+    final dir = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final resolver = MzTableSemantics.maybeOf(context);
+    final scopeId = MzTableSemantics.scopeIdOf(context);
+    return MzTableSemanticsSlot(
+      resolver: resolver,
+      target: MzTableHeaderCheckboxTarget(scopeId: scopeId),
+      baseSignature: (label, value, enabled, dir),
+      preserveBoundary: true,
+      textDirection: dir,
+      describeBase: (config) {
+        config
+          ..isSemanticBoundary = true
+          ..label = label
+          ..textDirection = dir
+          ..isChecked = value ?? false
+          ..isCheckStateMixed = value == null
+          ..isEnabled = enabled;
+        if (enabled) config.onTap = _toggle;
+      },
       child: FocusableActionDetector(
         enabled: enabled,
         shortcuts: _kActivate,

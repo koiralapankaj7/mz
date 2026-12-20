@@ -82,7 +82,9 @@ const _gates = <String, int>{
   // tap/hover guard (+29).
   // 2026-12-19 disposal hardening: RenderMzSliver.dispose drops direct children
   // so externally retained child RenderObjects cannot retain the sliver (+6).
-  'render': 6569,
+  // 2026-12-19 root-level lazy semantics injection: RenderMzSliver
+  // describeSemanticsConfiguration & MzLazySemanticsMixin (+34).
+  'render': 6603,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -101,7 +103,9 @@ const _gates = <String, int>{
   // (+169).
   // 2026-12-19 API hardening: sentinel nullable-clearing MzReorderConfig
   // copyWith (+5) & _followRows reentrant readItems fix (-1).
-  'reorder': 4768,
+  // 2026-12-19 root-level lazy semantics injection: MzDragHandle /
+  // MzOverlayDragHandle semantics, itemKeyOf & live index listeners (+160).
+  'reorder': 4928,
   // Fix wave 2: MzSliver.visibleFirst and its next-frame fill deleted (20).
   // 2026-12-02: MzSliverPinning.clipRows defaults to true (+7) +
   // MzSectionDecoration.followsPin (+10) + clipBehavior (+10).
@@ -126,7 +130,10 @@ const _gates = <String, int>{
   // 2026-12-19 API hardening: sentinel nullable-clearing copyWith on
   // MzTreeItemInfo, MzTreeGuideHighlight, MzTreeGuides, MzSliverFocus,
   // MzMountPacing, MzSliverItemReuse, MzSectionDecoration (+20).
-  'widgets': 7522,
+  // 2026-12-19 root-level lazy semantics injection: MzSliverSemantics,
+  // MzSliverSemanticsResolver, MzSliverSemanticTarget, MzLazySemanticsMixin &
+  // MzSliver wiring (+651).
+  'widgets': 8173,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -156,7 +163,9 @@ const _gates = <String, int>{
 // 2026-12-19 API hardening: sentinel nullable-clearing copyWith across
 // reorder/ and widgets/ (+25) & _followRows reentrant readItems fix (-1).
 // 2026-12-19 disposal hardening: RenderMzSliver.dispose drops children (+6).
-const _libCap = 22151;
+// 2026-12-19 root-level lazy SemanticsProperties injection across render/,
+// reorder/, and widgets/ (+845).
+const _libCap = 22996;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

@@ -358,6 +358,31 @@ export 'src/table/mz_sliver_table.dart'
 export 'src/table/mz_table.dart' show MzTable;
 export 'src/table/mz_table_controller.dart'
     show MzDefaultTableController, MzTableController;
+export 'src/table/mz_table_semantics.dart'
+    show
+        MzTableCellEditorTarget,
+        MzTableCellTarget,
+        MzTableColumnMenuTarget,
+        MzTableColumnPanelTarget,
+        MzTableContextMenuTarget,
+        MzTableFilterFieldTarget,
+        MzTableFilterRowTarget,
+        MzTableHeaderBandTarget,
+        MzTableHeaderCellTarget,
+        MzTableHeaderCheckboxTarget,
+        MzTableHeaderResizeTarget,
+        MzTableHeaderRowTarget,
+        MzTablePagerControl,
+        MzTablePagerTarget,
+        MzTableRootTarget,
+        MzTableRowCheckboxTarget,
+        MzTableRowDetailsTarget,
+        MzTableRowDragHandleTarget,
+        MzTableRowSemanticKind,
+        MzTableRowTarget,
+        MzTableSemanticTarget,
+        MzTableSemantics,
+        MzTableSemanticsResolver;
 export 'src/theme/mz_animated_table_theme.dart'
     show MzAnimatedTableTheme, MzTableThemeDataTween;
 export 'src/theme/mz_table_border.dart' show MzTableBorder;

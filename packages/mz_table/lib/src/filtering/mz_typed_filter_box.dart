@@ -1,12 +1,14 @@
 import 'dart:async' show Timer;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart' show SemanticsValidationResult;
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column_type.dart' show MzColumnType;
 import 'package:mz_table/src/filtering/mz_plain_filter_inputs.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
 
@@ -100,15 +102,20 @@ class MzFilterDraft extends TextEditingController {
 /// date columns over [c]'s draft, and pure-widgets token-styled boxes for
 /// set and boolean columns.
 @internal
-Widget? mzPlainFilterField(MzColumnFilterField field, MzTableController c) =>
-    switch (field.kind) {
-      .text ||
-      .number ||
-      .date => MzTypedFilterBox(field: field, controller: c),
-      .set => MzPlainSetFilterBox(field: field),
-      .boolean => MzPlainBooleanFilterBox(field: field),
-      .none => null,
-    };
+Widget? mzPlainFilterField(
+  MzColumnFilterField field,
+  MzTableController c, {
+  bool applySemantics = true,
+}) => switch (field.kind) {
+  .text || .number || .date => MzTypedFilterBox(
+    field: field,
+    controller: c,
+    applySemantics: applySemantics,
+  ),
+  .set => MzPlainSetFilterBox(field: field),
+  .boolean => MzPlainBooleanFilterBox(field: field),
+  .none => null,
+};
 
 /// A typed filter box: reports its text [kMzFilterTypingDelay] after the
 /// last key (at once on Enter).
@@ -133,6 +140,7 @@ class MzTypedFilterBox extends StatefulWidget {
     this.delay = kMzFilterTypingDelay,
     this.autofocus = false,
     this.onSubmitted,
+    this.applySemantics = true,
   });
 
   /// The column's box.
@@ -151,6 +159,10 @@ class MzTypedFilterBox extends StatefulWidget {
 
   /// Callback called on Enter, after the box reported its text.
   final VoidCallback? onSubmitted;
+
+  /// Whether this box overlays [MzTableFilterFieldTarget] semantics itself
+  /// (`false` when already wrapped by `MzFilterRow`).
+  final bool applySemantics;
 
   @override
   State<MzTypedFilterBox> createState() => _MzTypedFilterBoxState();
@@ -319,10 +331,32 @@ class _MzTypedFilterBoxState extends State<MzTypedFilterBox> {
         ),
       );
     }
-    return Semantics(
-      label: field.label,
-      hint: field.invalid ? strings.invalidFilter : null,
-      validationResult: field.invalid ? .invalid : .none,
+    final dir = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final invalidHint = field.invalid ? strings.invalidFilter : null;
+    final validation = field.invalid
+        ? SemanticsValidationResult.invalid
+        : SemanticsValidationResult.none;
+    final resolver = widget.applySemantics
+        ? MzTableSemantics.maybeOf(context)
+        : null;
+    final scopeId = widget.applySemantics
+        ? MzTableSemantics.scopeIdOf(context)
+        : null;
+    return MzTableSemanticsSlot(
+      resolver: resolver,
+      target: MzTableFilterFieldTarget(
+        scopeId: scopeId,
+        columnId: field.column.id,
+      ),
+      baseSignature: (field.label, invalidHint, validation, dir),
+      textDirection: dir,
+      describeBase: (config) {
+        config
+          ..label = field.label
+          ..textDirection = dir
+          ..validationResult = validation;
+        if (invalidHint != null) config.hint = invalidHint;
+      },
       child: Container(
         alignment: .center,
         padding: .symmetric(horizontal: 8, vertical: slot == null ? 8 : 0),

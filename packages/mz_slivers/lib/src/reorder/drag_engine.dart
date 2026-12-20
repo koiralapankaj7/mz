@@ -72,6 +72,9 @@ final class MzReorderEngine {
   /// ([attach]).
   bool get isAttached => _config != null;
 
+  /// Returns the mounted widget key for item [index], or `null` when none.
+  Key? itemKeyOf(int index) => hostRenderer?.childManager.mountedKeyOf(index);
+
   /// The reorder paint of [renderer], the list's: its own while reorder is
   /// on (made on the first ask), null while it is off.
   MzSliverReorderPaint? paintOf(RenderMzSliver renderer) => isAttached

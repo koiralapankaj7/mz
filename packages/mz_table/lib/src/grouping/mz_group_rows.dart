@@ -327,6 +327,7 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
         : RawMzTableRow(
             role: .placeholder,
             index: index,
+            rowKey: delegate.rowKey(index),
             extent: widget.itemExtentBuilder?.call(index),
             label: MzTableLocalizations.of(context).loadingRow,
           );
@@ -355,6 +356,8 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
         role: MzTableRowRole.group,
         index: index,
         rowKey: widget.delegate.rowKey(index),
+        groupKey: group.key,
+        rowDepth: group.depth,
         extent: widget.itemExtentBuilder?.call(index),
         checkboxColumn: checkbox ? widget.selection?.checkboxColumn?.id : null,
         selected: checkbox ? group.selected : false,

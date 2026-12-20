@@ -13,6 +13,7 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_decoration.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableIconRole;
 
@@ -58,6 +59,8 @@ class RawMzTableRow extends RenderObjectWidget {
     super.key,
     this.index = 0,
     this.rowKey,
+    this.groupKey,
+    this.rowDepth = 0,
     this.extent,
     this.autoHeight = false,
     this.cellText,
@@ -130,6 +133,12 @@ class RawMzTableRow extends RenderObjectWidget {
 
   /// The data row's key.
   final Object? rowKey;
+
+  /// Optional group key for group rows or data rows belonging to a group.
+  final Object? groupKey;
+
+  /// Zero-based tree or group nesting depth for this row.
+  final int rowDepth;
 
   /// The row's fixed height; null for the theme's.
   final double? extent;
@@ -1124,6 +1133,17 @@ class _MzEditorCell extends StatelessWidget {
             MzTableEditScope.maybeOf(context)?.editing,
             column,
           );
-    return editor?.call(context, vicinity, draft!) ?? const SizedBox.shrink();
+    final built = editor?.call(context, vicinity, draft!);
+    if (built == null) return const SizedBox.shrink();
+    return mzWrapTableSemantics(
+      context,
+      target: (scopeId) => MzTableCellEditorTarget(
+        scopeId: scopeId,
+        rowIndex: vicinity.row,
+        rowKey: vicinity.rowKey,
+        columnId: vicinity.column,
+      ),
+      child: built,
+    );
   }
 }

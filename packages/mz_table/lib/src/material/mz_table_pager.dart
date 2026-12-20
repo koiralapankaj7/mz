@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
     show MzTableIconRole, MzTableTokens;
 
@@ -171,108 +172,143 @@ class _MzTablePagerState extends State<MzTablePager> {
     final last = pageCount - 1;
     final first = totalRows == 0 ? 0 : page * pageSize + 1;
     final end = math.min(totalRows, (page + 1) * pageSize);
+    final resolver = MzTableSemantics.maybeOf(context);
+    final scopeId = MzTableSemantics.scopeIdOf(context);
+    final hasSemantics = resolver != null && !resolver.isDisabled;
+    Widget wrap(MzTablePagerControl control, Widget child) => hasSemantics
+        ? MzTableSemanticsSlot(
+            resolver: resolver,
+            target: MzTablePagerTarget(scopeId: scopeId, control: control),
+            child: child,
+          )
+        : child;
     // The buttons that go back (0, 1) and on (2, 3).
-    Widget button(int at, MzTableIconRole role, String tooltip, int? target) =>
-        IconButton(
-          focusNode: _nodes[at],
-          tooltip: tooltip,
-          onPressed: target == null
-              ? null
-              : () {
-                  // At the end this way the button turns off: the focus
-                  // goes to the one beside it that pages the other way.
-                  final other = at < 2 ? 2 : 1;
-                  if (_nodes[at].hasFocus &&
-                      target == (at < 2 ? 0 : last) &&
-                      last > 0) {
-                    if (_nodes[other].canRequestFocus) {
-                      _nodes[other].requestFocus();
-                    } else {
-                      // On a 2-page table, the opposite button is disabled
-                      // until onPageChanged rebuilds with the new page.
-                      _pendingFocus = (from: at, to: other, target: target);
-                    }
+    Widget button(
+      int at,
+      MzTablePagerControl control,
+      MzTableIconRole role,
+      String tooltip,
+      int? target,
+    ) => wrap(
+      control,
+      IconButton(
+        focusNode: _nodes[at],
+        tooltip: tooltip,
+        onPressed: target == null
+            ? null
+            : () {
+                // At the end this way the button turns off: the focus
+                // goes to the one beside it that pages the other way.
+                final other = at < 2 ? 2 : 1;
+                if (_nodes[at].hasFocus &&
+                    target == (at < 2 ? 0 : last) &&
+                    last > 0) {
+                  if (_nodes[other].canRequestFocus) {
+                    _nodes[other].requestFocus();
+                  } else {
+                    // On a 2-page table, the opposite button is disabled
+                    // until onPageChanged rebuilds with the new page.
+                    _pendingFocus = (from: at, to: other, target: target);
                   }
-                  onPageChanged(target);
-                },
-          icon: tokens.icons.widget(
-            context,
-            role,
-            color: target == null ? color.withValues(alpha: 0.38) : color,
-          ),
-        );
-    return DefaultTextStyle(
-      style: style.copyWith(color: color),
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: tokens.spacing),
-        child: Wrap(
-          alignment: WrapAlignment.end,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: tokens.spacing * 2,
-          children: [
-            if (onPageSizeChanged != null)
-              if ([
-                    for (final s in pageSizes.toSet())
-                      if (s > 0) s,
-                  ]
-                  case final sizes when sizes.isNotEmpty)
-                MergeSemantics(
-                  child: Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: tokens.spacing,
-                    children: [
-                      Text(words.rowsPerPage),
-                      DropdownButton<int>(
-                        value: sizes.contains(pageSize) ? pageSize : null,
-                        underline: const SizedBox.shrink(),
-                        items: [
-                          for (final s in sizes)
-                            DropdownMenuItem(
-                              value: s,
-                              child: Text(words.formatCount(s)),
-                            ),
+                }
+                onPageChanged(target);
+              },
+        icon: tokens.icons.widget(
+          context,
+          role,
+          color: target == null ? color.withValues(alpha: 0.38) : color,
+        ),
+      ),
+    );
+    return wrap(
+      MzTablePagerControl.pager,
+      DefaultTextStyle(
+        style: style.copyWith(color: color),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: tokens.spacing),
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: tokens.spacing * 2,
+            children: [
+              if (onPageSizeChanged != null)
+                if ([
+                      for (final s in pageSizes.toSet())
+                        if (s > 0) s,
+                    ]
+                    case final sizes when sizes.isNotEmpty)
+                  wrap(
+                    MzTablePagerControl.pageSize,
+                    MergeSemantics(
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: tokens.spacing,
+                        children: [
+                          Text(words.rowsPerPage),
+                          DropdownButton<int>(
+                            value: sizes.contains(pageSize) ? pageSize : null,
+                            underline: const SizedBox.shrink(),
+                            items: [
+                              for (final s in sizes)
+                                DropdownMenuItem(
+                                  value: s,
+                                  child: Text(words.formatCount(s)),
+                                ),
+                            ],
+                            onChanged: (s) {
+                              if (s != null) onPageSizeChanged(s);
+                            },
+                          ),
                         ],
-                        onChanged: (s) {
-                          if (s != null) onPageSizeChanged(s);
-                        },
                       ),
-                    ],
+                    ),
                   ),
+              MzTableSemanticsSlot(
+                resolver: resolver,
+                target: MzTablePagerTarget(
+                  scopeId: scopeId,
+                  control: MzTablePagerControl.summary,
                 ),
-            Semantics(
-              liveRegion: true,
-              child: Text(words.pageRange(first, end, totalRows)),
-            ),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                button(
-                  0,
-                  MzTableIconRole.firstPage,
-                  words.firstPage,
-                  page > 0 ? 0 : null,
-                ),
-                button(
-                  1,
-                  MzTableIconRole.previousPage,
-                  words.previousPage,
-                  page > 0 ? page - 1 : null,
-                ),
-                button(
-                  2,
-                  MzTableIconRole.nextPage,
-                  words.nextPage,
-                  page < last ? page + 1 : null,
-                ),
-                button(
-                  3,
-                  MzTableIconRole.lastPage,
-                  words.lastPage,
-                  page < last ? last : null,
-                ),
-              ],
-            ),
-          ],
+                describeBase: (config) {
+                  config.liveRegion = true;
+                },
+                child: Text(words.pageRange(first, end, totalRows)),
+              ),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  button(
+                    0,
+                    MzTablePagerControl.first,
+                    MzTableIconRole.firstPage,
+                    words.firstPage,
+                    page > 0 ? 0 : null,
+                  ),
+                  button(
+                    1,
+                    MzTablePagerControl.previous,
+                    MzTableIconRole.previousPage,
+                    words.previousPage,
+                    page > 0 ? page - 1 : null,
+                  ),
+                  button(
+                    2,
+                    MzTablePagerControl.next,
+                    MzTableIconRole.nextPage,
+                    words.nextPage,
+                    page < last ? page + 1 : null,
+                  ),
+                  button(
+                    3,
+                    MzTablePagerControl.last,
+                    MzTableIconRole.lastPage,
+                    words.lastPage,
+                    page < last ? last : null,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

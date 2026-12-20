@@ -28,6 +28,7 @@ import 'package:mz_slivers/src/reorder/paint_state.dart';
 import 'package:mz_slivers/src/widgets/extent_easing.dart';
 import 'package:mz_slivers/src/widgets/section_decoration.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart';
+import 'package:mz_slivers/src/widgets/sliver_semantics.dart';
 
 /// The interface a [RenderMzSliver] uses to build and drop its item children,
 /// like [RenderSliverBoxChildManager] for [RenderSliverMultiBoxAdaptor].
@@ -555,7 +556,12 @@ abstract class RenderMzSliverBase extends RenderSliver
 /// [applyPaintTransform] and semantics use that painted position too.
 @internal
 class RenderMzSliver extends RenderMzSliverBase
-    with MzScrollAnchoring, MzPinChains, MzSliverReveal, MzSliverPainting
+    with
+        MzScrollAnchoring,
+        MzPinChains,
+        MzSliverReveal,
+        MzSliverPainting,
+        MzLazySemanticsMixin
     implements MzItemExtentSource {
   /// Creates the render object of an [MzSliver].
   RenderMzSliver({
@@ -632,7 +638,16 @@ class RenderMzSliver extends RenderMzSliverBase
         layoutDirty = true;
         markNeedsLayout();
       }
+      if (_semantics != null) markNeedsSemanticsUpdate();
       markNeedsPaint();
+    }
+    if (widget.semantics != _semantics || widget.semanticsId != _semanticsId) {
+      _semantics = widget.semantics;
+      _semanticsId = widget.semanticsId;
+      if (_semantics == null || _semantics!.isDisabled) {
+        stopWaitingForSemantics();
+      }
+      markNeedsSemanticsUpdate();
     }
     // Data before treeGuides and layout: treeGuides updates read itemCount and
     // treeInfoOf from the current delegate, and the layout setter no-ops when
@@ -3296,6 +3311,28 @@ class RenderMzSliver extends RenderMzSliverBase
     final extent = mainAxisExtentOf(child);
     return mainPosition + extent >= 0 &&
         mainPosition <= constraints.remainingPaintExtent;
+  }
+
+  MzSliverSemanticsResolver? _semantics;
+  String? _semanticsId;
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    final resolver = _semantics;
+    if (resolver == null || resolver.isDisabled) return;
+    if (!shouldResolveSemantics) return;
+    final props = resolver.resolve(MzSliverViewTarget(scopeId: _semanticsId));
+    if (props == null) return;
+    config
+      ..isSemanticBoundary = true
+      ..explicitChildNodes = true;
+    mzApplySliverSemanticsProperties(
+      config,
+      props,
+      textDirection: _textDirection,
+      preserveBoundary: true,
+    );
   }
 
   /// Visits every laid-out child in the cache area, plus the pinned ones, like

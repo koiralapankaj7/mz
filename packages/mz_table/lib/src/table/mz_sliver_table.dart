@@ -58,6 +58,7 @@ import 'package:mz_table/src/sorting/mz_table_sorting.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
@@ -153,6 +154,8 @@ class MzSliverTable extends StatefulWidget {
     this.columnReordering,
     this.columnHiding,
     this.rowReordering,
+    this.semantics,
+    this.semanticsId,
   }) : assert(
          itemExtent == null || itemExtentBuilder == null,
          'Give itemExtent or itemExtentBuilder, not both.',
@@ -218,6 +221,8 @@ class MzSliverTable extends StatefulWidget {
     this.columnReordering,
     this.columnHiding,
     this.rowReordering,
+    this.semantics,
+    this.semanticsId,
   }) : assert(
          itemExtent == null || itemExtentBuilder == null,
          'Give itemExtent or itemExtentBuilder, not both.',
@@ -552,6 +557,24 @@ class MzSliverTable extends StatefulWidget {
   /// {@endtemplate}
   final MzRowReordering? rowReordering;
 
+  /// {@template mz_table.MzSliverTable.semantics}
+  /// Optional widget-level semantics resolver layered over any enclosing
+  /// [MzTableSemantics] via [MzTableSemanticsResolver.merge].
+  ///
+  /// Pass [MzTableSemanticsResolver.disabled] to opt this table and its
+  /// overlays out of inherited resolvers. Defaults to `null`.
+  /// {@endtemplate}
+  final MzTableSemanticsResolver? semantics;
+
+  /// {@template mz_table.MzSliverTable.semanticsId}
+  /// Optional scope identifier forwarded to [MzTableSemanticTarget.scopeId]
+  /// for this table and its overlays, menus, and dialogs.
+  ///
+  /// When `null`, inherits [MzTableSemantics.scopeId] from an enclosing
+  /// [MzTableSemantics], if any.
+  /// {@endtemplate}
+  final String? semanticsId;
+
   /// Returns the current [MzColumnPlan] from the nearest enclosing table for
   /// [context].
   ///
@@ -648,6 +671,8 @@ class MzSliverTable extends StatefulWidget {
     opt('columnReordering', columnReordering);
     opt('columnHiding', columnHiding);
     opt('rowReordering', rowReordering);
+    opt('semantics', semantics);
+    a(StringProperty('semanticsId', semanticsId, defaultValue: null));
   }
 }
 
@@ -2025,6 +2050,9 @@ class _MzSliverTableState extends State<MzSliverTable>
       },
       // The rows' nodes are the table's children (MzTableNode).
       addSemanticIndexes: false,
+      // Prevent any ancestor MzSliverSemantics from injecting a node between
+      // RenderMzTableNode (role: table) and its RenderMzTableRow children.
+      semantics: MzSliverSemanticsResolver.disabled,
     );
     if (widget.emptyBuilder case final empty? when showsEmpty) {
       sliver = SliverMainAxisGroup(slivers: [sliver, _emptyView(empty)]);
@@ -2062,6 +2090,31 @@ class _MzSliverTableState extends State<MzSliverTable>
         widget.editing != null ||
         showsFilterRow;
     final rowStamp = generation;
+    final parentSemantics = MzTableSemantics.maybeOf(context);
+    final effectiveSemantics = MzTableSemanticsResolver.merge(
+      parentSemantics,
+      widget.semantics,
+    );
+    final effectiveScopeId =
+        widget.semanticsId ?? MzTableSemantics.scopeIdOf(context);
+    final activeSemantics =
+        effectiveSemantics == null || effectiveSemantics.isDisabled
+        ? null
+        : effectiveSemantics;
+    ({Object? groupKey, int depth}) Function(int index)? rowSemanticsMeta;
+    if (activeSemantics != null &&
+        (widget.grouping != null || widget.tree != null)) {
+      final delegate = widget.delegate;
+      final hasGrouping = widget.grouping != null;
+      final hasTree = widget.tree != null;
+      rowSemanticsMeta = (index) {
+        final groupRow = hasGrouping ? delegate.groupRowOf(index) : null;
+        return (
+          groupKey: groupRow == null ? null : delegate.groupAt(groupRow)?.key,
+          depth: hasTree ? (delegate.treeAt(index)?.depth ?? 0) : 0,
+        );
+      };
+    }
     Widget overlay(BuildContext context, Widget? keys) => tableNode(
       context,
       keys,
@@ -2069,6 +2122,9 @@ class _MzSliverTableState extends State<MzSliverTable>
       rowWords: rowWords,
       leadRows: slotShape.lead,
       rowSpanStamp: rowStamp,
+      semantics: activeSemantics,
+      semanticsId: effectiveScopeId,
+      rowSemanticsMeta: rowSemanticsMeta,
     );
     // The tokens, resolved once here and provided to every row and cell
     // (one inherited read each), as `Theme` provides `ThemeData.fallback`
@@ -2140,7 +2196,7 @@ class _MzSliverTableState extends State<MzSliverTable>
       treeGuides?.activeLevel,
     );
     syncCellSaving();
-    return MzTableTheme(
+    final Widget scopedTable = MzTableTheme(
       data: scopedTheme,
       child: MzTableLocalizations.scope(
         context,
@@ -2219,6 +2275,16 @@ class _MzSliverTableState extends State<MzSliverTable>
         ),
       ),
     );
+    // Keep MzTableSemantics fixed in the widget tree so toggling widget-level
+    // semantics never remounts rows, and routes opened from inside the table
+    // automatically capture the effective merged resolver and scopeId.
+    return effectiveSemantics != null || effectiveScopeId != null
+        ? MzTableSemantics(
+            resolver: effectiveSemantics ?? MzTableSemanticsResolver.disabled,
+            scopeId: effectiveScopeId,
+            child: scopedTable,
+          )
+        : MzTableSemantics.empty(child: scopedTable);
   }
 }
 

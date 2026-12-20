@@ -1742,12 +1742,14 @@ MzSliverTable: get MzTablePerformance get performance
 MzSliverTable: get MzTablePinning? get pinning
 MzSliverTable: get MzTablePlaceholder? get placeholder
 MzSliverTable: get MzTableSelection? get selection
+MzSliverTable: get MzTableSemanticsResolver? get semantics
 MzSliverTable: get MzTableSorting? get sorting
 MzSliverTable: get MzTableStyle? get style
 MzSliverTable: get MzTableTree? get tree
 MzSliverTable: get ScrollableDetails? get horizontalDetails
 MzSliverTable: get ScrollableDetails? get leadingAreaDetails
 MzSliverTable: get ScrollableDetails? get trailingAreaDetails
+MzSliverTable: get String? get semanticsId
 MzSliverTable: get Widget Function(BuildContext)? get emptyBuilder
 MzSliverTable: get Widget Function(BuildContext)? get foregroundBuilder
 MzSliverTable: get Widget Function(BuildContext, MzTableContextMenuDetails)? get contextMenuBuilder
@@ -1766,8 +1768,8 @@ MzSliverTable: method MzTableController? maybeControllerOf(BuildContext context)
 MzSliverTable: method ScrollPosition? horizontalPositionOf(BuildContext context)
 MzSliverTable: method State<MzSliverTable> createState()
 MzSliverTable: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
-MzSliverTable: new MzSliverTable({required MzTableDelegate delegate, required List<MzColumnNode> columns, Key? key, ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? _navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})
-MzSliverTable: new MzSliverTable.builder({required int rowCount, required List<MzColumnNode> columns, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, Iterable<int>? Function(Object)? fitRows, MzTreeNode? Function(int)? treeAt, Object? dataVersion, Key? key, ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? _navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})
+MzSliverTable: new MzSliverTable({required MzTableDelegate delegate, required List<MzColumnNode> columns, Key? key, ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? _navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering, MzTableSemanticsResolver? semantics, String? semanticsId})
+MzSliverTable: new MzSliverTable.builder({required int rowCount, required List<MzColumnNode> columns, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, Iterable<int>? Function(Object)? fitRows, MzTreeNode? Function(int)? treeAt, Object? dataVersion, Key? key, ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? _navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering, MzTableSemanticsResolver? semantics, String? semanticsId})
 MzSortChange: class MzSortChange
 MzSortChange: get List<MzSortKey> get keys
 MzSortChange: get MzSortOrder? get order
@@ -1878,6 +1880,7 @@ MzTable: get MzTablePerformance get performance
 MzTable: get MzTablePinning? get pinning
 MzTable: get MzTablePlaceholder? get placeholder
 MzTable: get MzTableSelection? get selection
+MzTable: get MzTableSemanticsResolver? get semantics
 MzTable: get MzTableSorting? get sorting
 MzTable: get MzTableStyle? get style
 MzTable: get MzTableTree? get tree
@@ -1888,6 +1891,7 @@ MzTable: get ScrollableDetails? get horizontalDetails
 MzTable: get ScrollableDetails? get leadingAreaDetails
 MzTable: get ScrollableDetails? get trailingAreaDetails
 MzTable: get String? get restorationId
+MzTable: get String? get semanticsId
 MzTable: get Widget Function(BuildContext)? get emptyBuilder
 MzTable: get Widget Function(BuildContext)? get foregroundBuilder
 MzTable: get Widget Function(BuildContext, MzTableContextMenuDetails)? get contextMenuBuilder
@@ -1904,8 +1908,8 @@ MzTable: get double? get itemExtent
 MzTable: method Map<ShortcutActivator, Intent> defaultShortcutsFor(TargetPlatform platform)
 MzTable: method Widget build(BuildContext context)
 MzTable: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
-MzTable: new MzTable({required MzTableDelegate delegate, required List<MzColumnNode> columns, Key? key, ScrollableDetails verticalDetails = const ScrollableDetails.vertical(), ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, bool? primary, bool shrinkWrap = false, double? cacheExtent, Clip clipBehavior = Clip.hardEdge, DragStartBehavior dragStartBehavior = DragStartBehavior.start, ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior, String? restorationId, ScrollBehavior? scrollBehavior, HitTestBehavior hitTestBehavior = HitTestBehavior.opaque, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})
-MzTable: new MzTable.builder({required int rowCount, required List<MzColumnNode> columns, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, Iterable<int>? Function(Object)? fitRows, MzTreeNode? Function(int)? treeAt, Object? dataVersion, Key? key, ScrollableDetails verticalDetails = const ScrollableDetails.vertical(), ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, bool? primary, bool shrinkWrap = false, double? cacheExtent, Clip clipBehavior = Clip.hardEdge, DragStartBehavior dragStartBehavior = DragStartBehavior.start, ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior, String? restorationId, ScrollBehavior? scrollBehavior, HitTestBehavior hitTestBehavior = HitTestBehavior.opaque, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering})
+MzTable: new MzTable({required MzTableDelegate delegate, required List<MzColumnNode> columns, Key? key, ScrollableDetails verticalDetails = const ScrollableDetails.vertical(), ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, bool? primary, bool shrinkWrap = false, double? cacheExtent, Clip clipBehavior = Clip.hardEdge, DragStartBehavior dragStartBehavior = DragStartBehavior.start, ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior, String? restorationId, ScrollBehavior? scrollBehavior, HitTestBehavior hitTestBehavior = HitTestBehavior.opaque, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering, MzTableSemanticsResolver? semantics, String? semanticsId})
+MzTable: new MzTable.builder({required int rowCount, required List<MzColumnNode> columns, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, Iterable<int>? Function(Object)? fitRows, MzTreeNode? Function(int)? treeAt, Object? dataVersion, Key? key, ScrollableDetails verticalDetails = const ScrollableDetails.vertical(), ScrollableDetails? horizontalDetails, ScrollableDetails? leadingAreaDetails, ScrollableDetails? trailingAreaDetails, MzTableHeader? header = const MzTableHeader(), MzTableFooter? footer, double? itemExtent, double? Function(int)? itemExtentBuilder, double? estimatedItemExtent, double? estimatedGroupRowExtent, MzTableStyle? style, MzTablePinning? pinning, MzTableGestures? gestures, MzTableSelection? selection, MzTableSorting? sorting, MzTableFiltering? filtering, MzCellMarks? cellMarks, MzRowSwiping? rowSwiping, MzCellTooltips? tooltips, MzMergedCells? mergedCells, Widget Function(BuildContext)? emptyBuilder, bool emptyHasScrollBody = false, Widget Function(BuildContext)? foregroundBuilder, MzTablePerformance performance = const MzTablePerformance(), bool mountOverFrames = false, bool? primary, bool shrinkWrap = false, double? cacheExtent, Clip clipBehavior = Clip.hardEdge, DragStartBehavior dragStartBehavior = DragStartBehavior.start, ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior, String? restorationId, ScrollBehavior? scrollBehavior, HitTestBehavior hitTestBehavior = HitTestBehavior.opaque, MzTableController? controller, FocusNode? focusNode, bool autofocus = false, MzTableNavigation? navigation, MzTableClipboard? clipboard, MzTableEditing? editing, MzTableGrouping? grouping, MzTableTree? tree, MzRowDetails? rowDetails, MzTablePlaceholder? placeholder, Widget Function(BuildContext, MzTableContextMenuDetails)? contextMenuBuilder, AnimationStyle? contextMenuAnimationStyle, MzColumnMenu? columnMenu, MzColumnResizing? columnResizing, MzColumnReordering? columnReordering, MzColumnHiding? columnHiding, MzRowReordering? rowReordering, MzTableSemanticsResolver? semantics, String? semanticsId})
 MzTableBorder: class MzTableBorder with Diagnosticable
 MzTableBorder: get BorderSide? get column
 MzTableBorder: get BorderSide? get footer
@@ -1946,6 +1950,23 @@ MzTableBuilderDelegate: method int? groupEndOf(int index)
 MzTableBuilderDelegate: method int? groupRowOf(int index)
 MzTableBuilderDelegate: method int? indexOfRowKey(Object key)
 MzTableBuilderDelegate: new MzTableBuilderDelegate({required int rowCount, Object? Function(int)? _rowKey, int? Function(Object)? _indexOfRowKey, MzTableRowKind Function(int)? _rowKindAt, int? Function(int)? _groupRowOf, int? Function(int)? _groupEndOf, MzTableGroup? Function(int)? _groupAt, MzTreeNode? Function(int)? _treeAt, Iterable<int>? Function(Object)? _fitRows, Widget? Function(BuildContext, int, MzTableRowKind)? _specialRowBuilder, int? itemRowCount, int Function(int)? _itemIndexOf, Object? dataVersion})
+MzTableCellEditorTarget: final class MzTableCellEditorTarget extends MzTableSemanticTarget
+MzTableCellEditorTarget: get Object get columnId
+MzTableCellEditorTarget: get Object? get rowKey
+MzTableCellEditorTarget: get int get hashCode
+MzTableCellEditorTarget: get int get rowIndex
+MzTableCellEditorTarget: method String toString()
+MzTableCellEditorTarget: method bool ==(Object other)
+MzTableCellEditorTarget: new MzTableCellEditorTarget({required int rowIndex, required Object columnId, String? scopeId, Object? rowKey})
+MzTableCellTarget: final class MzTableCellTarget extends MzTableSemanticTarget
+MzTableCellTarget: get Object get columnId
+MzTableCellTarget: get Object? get rowKey
+MzTableCellTarget: get int get columnIndex
+MzTableCellTarget: get int get hashCode
+MzTableCellTarget: get int get rowIndex
+MzTableCellTarget: method String toString()
+MzTableCellTarget: method bool ==(Object other)
+MzTableCellTarget: new MzTableCellTarget({required int rowIndex, required Object columnId, required int columnIndex, String? scopeId, Object? rowKey})
 MzTableCellThemeData: class MzTableCellThemeData with Diagnosticable
 MzTableCellThemeData: get BorderSide? get focusedBorder
 MzTableCellThemeData: get BorderSide? get rangeBorder
@@ -2000,6 +2021,17 @@ MzTableColors: method bool ==(Object other)
 MzTableColors: new MzTableColors({required Color primary, required Color onPrimary, required Color surface, required Color onSurface, required Color surfaceVariant, required Color outline, required Color error, required Color success, required Color warning, required Color shadow, Color? _selection, Color? _hover, Color? _focus})
 MzTableColors: new MzTableColors.fromColorScheme(ColorScheme scheme, {Color? success, Color? warning})
 MzTableColors: new MzTableColors.lerp(MzTableColors a, MzTableColors b, double t)
+MzTableColumnMenuTarget: final class MzTableColumnMenuTarget extends MzTableSemanticTarget
+MzTableColumnMenuTarget: get Object get columnId
+MzTableColumnMenuTarget: get int get hashCode
+MzTableColumnMenuTarget: method String toString()
+MzTableColumnMenuTarget: method bool ==(Object other)
+MzTableColumnMenuTarget: new MzTableColumnMenuTarget({required Object columnId, String? scopeId})
+MzTableColumnPanelTarget: final class MzTableColumnPanelTarget extends MzTableSemanticTarget
+MzTableColumnPanelTarget: get int get hashCode
+MzTableColumnPanelTarget: method String toString()
+MzTableColumnPanelTarget: method bool ==(Object other)
+MzTableColumnPanelTarget: new MzTableColumnPanelTarget({String? scopeId})
 MzTableContextMenu: class MzTableContextMenu extends StatelessWidget
 MzTableContextMenu: get List<List<ContextMenuButtonItem>> get sections
 MzTableContextMenu: get MzTableContextMenuDetails get details
@@ -2018,6 +2050,11 @@ MzTableContextMenuDetails: get void Function() get hide
 MzTableContextMenuDetails: get void Function()? get copy
 MzTableContextMenuDetails: method String toString()
 MzTableContextMenuDetails: new MzTableContextMenuDetails({required Offset anchor, required int index, required void Function() hide, Object? rowKey, MzTableVicinity? cell, void Function()? copy, List<MzSwipeAction> rowActions = const [], Animation<double> animation = kAlwaysCompleteAnimation})
+MzTableContextMenuTarget: final class MzTableContextMenuTarget extends MzTableSemanticTarget
+MzTableContextMenuTarget: get int get hashCode
+MzTableContextMenuTarget: method String toString()
+MzTableContextMenuTarget: method bool ==(Object other)
+MzTableContextMenuTarget: new MzTableContextMenuTarget({String? scopeId})
 MzTableController: class MzTableController
 MzTableController: get MzCellCursor get cursor
 MzTableController: get MzCellRangeController get range
@@ -2068,6 +2105,17 @@ MzTableEditing: get void Function(MzEditRedo)? get onRedo
 MzTableEditing: get void Function(MzEditUndo)? get onUndo
 MzTableEditing: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTableEditing: new MzTableEditing({Widget Function(BuildContext, MzTableVicinity, MzEditDraft)? Function(MzColumn)? editorFor, MzEditMode mode = MzEditMode.cell, MzRowEditors rowEditors = MzRowEditors.active, Object? Function(MzColumn, String)? parse, Object? Function(int, MzColumn, Object?)? validate, Object? Function(int, Map<Object, Object?>)? validateRow, void Function(MzCellEditEvent)? onEdit, Map<Object, Map<Object, Object?>> pending = const {}, Map<Object, Map<Object, MzValidation>> errors = const {}, void Function(MzCellFill)? onFill, void Function(MzEditUndo)? onUndo, void Function(MzEditRedo)? onRedo})
+MzTableFilterFieldTarget: final class MzTableFilterFieldTarget extends MzTableSemanticTarget
+MzTableFilterFieldTarget: get Object get columnId
+MzTableFilterFieldTarget: get int get hashCode
+MzTableFilterFieldTarget: method String toString()
+MzTableFilterFieldTarget: method bool ==(Object other)
+MzTableFilterFieldTarget: new MzTableFilterFieldTarget({required Object columnId, String? scopeId})
+MzTableFilterRowTarget: final class MzTableFilterRowTarget extends MzTableSemanticTarget
+MzTableFilterRowTarget: get int get hashCode
+MzTableFilterRowTarget: method String toString()
+MzTableFilterRowTarget: method bool ==(Object other)
+MzTableFilterRowTarget: new MzTableFilterRowTarget({String? scopeId})
 MzTableFiltering: class MzTableFiltering with Diagnosticable
 MzTableFiltering: get List<Object?>? Function(MzColumn)? get valuesFor
 MzTableFiltering: get Map<Object, MzColumnFilterInput> get inputs
@@ -2160,6 +2208,20 @@ MzTableHeader: get void Function(MzColumnFoldChange)? get onFoldChanged
 MzTableHeader: method bool ==(Object other)
 MzTableHeader: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTableHeader: new MzTableHeader({bool pinned = true, double? height, bool autoHeight = false, Widget? Function(BuildContext, MzColumn)? cellBuilder, Widget? Function(BuildContext, MzHeaderCellParts)? partsBuilder, Widget? Function(BuildContext, MzColumnGroup)? groupCellBuilder, MzTableSemanticsLabels? semanticsLabels, void Function(MzColumnFoldChange)? onFoldChanged, MzColumnIntent? Function(MzColumn)? onColumnTap, void Function(MzColumn)? onColumnDoubleTap, void Function(MzColumn)? onColumnLongPress, void Function(MzColumn, Offset)? onColumnSecondaryTap})
+MzTableHeaderBandTarget: final class MzTableHeaderBandTarget extends MzTableSemanticTarget
+MzTableHeaderBandTarget: get Object get groupId
+MzTableHeaderBandTarget: get int get depth
+MzTableHeaderBandTarget: get int get hashCode
+MzTableHeaderBandTarget: method String toString()
+MzTableHeaderBandTarget: method bool ==(Object other)
+MzTableHeaderBandTarget: new MzTableHeaderBandTarget({required Object groupId, required int depth, String? scopeId})
+MzTableHeaderCellTarget: final class MzTableHeaderCellTarget extends MzTableSemanticTarget
+MzTableHeaderCellTarget: get Object get columnId
+MzTableHeaderCellTarget: get int get columnIndex
+MzTableHeaderCellTarget: get int get hashCode
+MzTableHeaderCellTarget: method String toString()
+MzTableHeaderCellTarget: method bool ==(Object other)
+MzTableHeaderCellTarget: new MzTableHeaderCellTarget({required Object columnId, required int columnIndex, String? scopeId})
 MzTableHeaderCellThemeData: class MzTableHeaderCellThemeData with Diagnosticable
 MzTableHeaderCellThemeData: get Color? get focusColor
 MzTableHeaderCellThemeData: get Color? get reorderShadowColor
@@ -2180,6 +2242,22 @@ MzTableHeaderCellThemeData: method MzTableHeaderCellThemeData merge(MzTableHeade
 MzTableHeaderCellThemeData: method bool ==(Object other)
 MzTableHeaderCellThemeData: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTableHeaderCellThemeData: new MzTableHeaderCellThemeData({MzCellStyle? style, MzHeaderLabelStyle? labelStyle, EdgeInsetsGeometry? labelPadding, Color? focusColor, bool? alignsWithCells, MzBandLayout? bandLayout, Color? sortIconColor, double? sortIconSize, MzSortIconPosition? sortIconPosition, double? filterIconSize, double? menuIconSize, Color? reorderShadowColor})
+MzTableHeaderCheckboxTarget: final class MzTableHeaderCheckboxTarget extends MzTableSemanticTarget
+MzTableHeaderCheckboxTarget: get int get hashCode
+MzTableHeaderCheckboxTarget: method String toString()
+MzTableHeaderCheckboxTarget: method bool ==(Object other)
+MzTableHeaderCheckboxTarget: new MzTableHeaderCheckboxTarget({String? scopeId})
+MzTableHeaderResizeTarget: final class MzTableHeaderResizeTarget extends MzTableSemanticTarget
+MzTableHeaderResizeTarget: get Object get columnId
+MzTableHeaderResizeTarget: get int get hashCode
+MzTableHeaderResizeTarget: method String toString()
+MzTableHeaderResizeTarget: method bool ==(Object other)
+MzTableHeaderResizeTarget: new MzTableHeaderResizeTarget({required Object columnId, String? scopeId})
+MzTableHeaderRowTarget: final class MzTableHeaderRowTarget extends MzTableSemanticTarget
+MzTableHeaderRowTarget: get int get hashCode
+MzTableHeaderRowTarget: method String toString()
+MzTableHeaderRowTarget: method bool ==(Object other)
+MzTableHeaderRowTarget: new MzTableHeaderRowTarget({String? scopeId})
 MzTableHorizontalScroll: class MzTableHorizontalScroll extends StatelessWidget
 MzTableHorizontalScroll: get DragStartBehavior get dragStartBehavior
 MzTableHorizontalScroll: get List<MzColumnPlan>? get plans
@@ -2374,6 +2452,23 @@ MzTableNavigation: get void Function(MzCursorPastEnd)? get onCursorPastEnd
 MzTableNavigation: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTableNavigation: new MzTableNavigation.cells({bool Function(MzTableVicinity)? canActivate, MzCellFocusMode focusMode = MzCellFocusMode.cell, bool focusOnEntry = false, bool revealFocusedCells = true, bool handsFocusOn = true, bool header = true, bool Function()? focusAfterRows, void Function(MzCursorChange)? onCursorChanged, void Function(MzCursorPastEnd)? onCursorPastEnd, void Function(MzCellActivate)? onCellActivate, Map<ShortcutActivator, Intent>? shortcuts, Map<Type, Action<Intent>>? actions})
 MzTableNavigation: new MzTableNavigation.rows({bool Function()? focusAfterRows, void Function(MzCursorChange)? onCursorChanged, void Function(MzCursorPastEnd)? onCursorPastEnd, void Function(MzCellActivate)? onCellActivate, bool focusOnEntry = false, bool handsFocusOn = true, bool header = true, Map<ShortcutActivator, Intent>? shortcuts, Map<Type, Action<Intent>>? actions})
+MzTablePagerControl: enum MzTablePagerControl
+MzTablePagerControl: get List<MzTablePagerControl> get values
+MzTablePagerControl: get MzTablePagerControl get first
+MzTablePagerControl: get MzTablePagerControl get last
+MzTablePagerControl: get MzTablePagerControl get next
+MzTablePagerControl: get MzTablePagerControl get pageJump
+MzTablePagerControl: get MzTablePagerControl get pageSize
+MzTablePagerControl: get MzTablePagerControl get pager
+MzTablePagerControl: get MzTablePagerControl get previous
+MzTablePagerControl: get MzTablePagerControl get summary
+MzTablePagerControl: new MzTablePagerControl()
+MzTablePagerTarget: final class MzTablePagerTarget extends MzTableSemanticTarget
+MzTablePagerTarget: get MzTablePagerControl get control
+MzTablePagerTarget: get int get hashCode
+MzTablePagerTarget: method String toString()
+MzTablePagerTarget: method bool ==(Object other)
+MzTablePagerTarget: new MzTablePagerTarget({required MzTablePagerControl control, String? scopeId})
 MzTablePerformance: class MzTablePerformance with Diagnosticable
 MzTablePerformance: get MzMountPacing? get pacing
 MzTablePerformance: get double get columnCacheExtent
@@ -2423,6 +2518,11 @@ MzTableRadii: method MzTableRadii copyWith({double? small, double? medium, doubl
 MzTableRadii: method bool ==(Object other)
 MzTableRadii: new MzTableRadii({double small = 2, double medium = 4, double large = 8})
 MzTableRadii: new MzTableRadii.lerp(MzTableRadii a, MzTableRadii b, double t)
+MzTableRootTarget: final class MzTableRootTarget extends MzTableSemanticTarget
+MzTableRootTarget: get int get hashCode
+MzTableRootTarget: method String toString()
+MzTableRootTarget: method bool ==(Object other)
+MzTableRootTarget: new MzTableRootTarget({String? scopeId})
 MzTableRow: class MzTableRow extends StatefulWidget
 MzTableRow: get MzCellSemantics? Function(MzColumn)? get cellSemantics
 MzTableRow: get MzCellStyle? Function(MzColumn)? get cellFormat
@@ -2441,6 +2541,27 @@ MzTableRow: method void debugFillProperties(DiagnosticPropertiesBuilder properti
 MzTableRow: new MzTableRow({required MzColumnPlan plan, Key? key, int index = 0, Object? rowKey, double? height})
 MzTableRow: new MzTableRow.cells({required MzColumnPlan plan, Key? key, Widget? Function(BuildContext, MzColumn)? cellBuilder, String? Function(MzColumn)? cellText, MzCellStyle? Function(MzColumn)? cellFormat, int Function(MzColumn)? columnSpan, String? semanticsLabel, MzCellSemantics? Function(MzColumn)? cellSemantics, double? height, bool autoHeight = false, MzRowDecoration? decoration})
 MzTableRow: new MzTableRow.header({required MzColumnPlan plan, Key? key, double? height, MzRowDecoration? decoration})
+MzTableRowCheckboxTarget: final class MzTableRowCheckboxTarget extends MzTableSemanticTarget
+MzTableRowCheckboxTarget: get Object? get rowKey
+MzTableRowCheckboxTarget: get int get hashCode
+MzTableRowCheckboxTarget: get int get rowIndex
+MzTableRowCheckboxTarget: method String toString()
+MzTableRowCheckboxTarget: method bool ==(Object other)
+MzTableRowCheckboxTarget: new MzTableRowCheckboxTarget({required int rowIndex, String? scopeId, Object? rowKey})
+MzTableRowDetailsTarget: final class MzTableRowDetailsTarget extends MzTableSemanticTarget
+MzTableRowDetailsTarget: get Object? get rowKey
+MzTableRowDetailsTarget: get int get hashCode
+MzTableRowDetailsTarget: get int get rowIndex
+MzTableRowDetailsTarget: method String toString()
+MzTableRowDetailsTarget: method bool ==(Object other)
+MzTableRowDetailsTarget: new MzTableRowDetailsTarget({required int rowIndex, String? scopeId, Object? rowKey})
+MzTableRowDragHandleTarget: final class MzTableRowDragHandleTarget extends MzTableSemanticTarget
+MzTableRowDragHandleTarget: get Object? get rowKey
+MzTableRowDragHandleTarget: get int get hashCode
+MzTableRowDragHandleTarget: get int get rowIndex
+MzTableRowDragHandleTarget: method String toString()
+MzTableRowDragHandleTarget: method bool ==(Object other)
+MzTableRowDragHandleTarget: new MzTableRowDragHandleTarget({required int rowIndex, String? scopeId, Object? rowKey})
 MzTableRowKind: final class MzTableRowKind
 MzTableRowKind: get MzTableRowKind get custom
 MzTableRowKind: get MzTableRowKind get placeholder
@@ -2454,6 +2575,24 @@ MzTableRowKind: method String toString()
 MzTableRowKind: method bool ==(Object other)
 MzTableRowKind: new MzTableRowKind.group({required int level})
 MzTableRowKind: new MzTableRowKind.groupFooter({required int level})
+MzTableRowSemanticKind: enum MzTableRowSemanticKind
+MzTableRowSemanticKind: get List<MzTableRowSemanticKind> get values
+MzTableRowSemanticKind: get MzTableRowSemanticKind get custom
+MzTableRowSemanticKind: get MzTableRowSemanticKind get data
+MzTableRowSemanticKind: get MzTableRowSemanticKind get footer
+MzTableRowSemanticKind: get MzTableRowSemanticKind get group
+MzTableRowSemanticKind: get MzTableRowSemanticKind get placeholder
+MzTableRowSemanticKind: new MzTableRowSemanticKind()
+MzTableRowTarget: final class MzTableRowTarget extends MzTableSemanticTarget
+MzTableRowTarget: get MzTableRowSemanticKind get kind
+MzTableRowTarget: get Object? get groupKey
+MzTableRowTarget: get Object? get rowKey
+MzTableRowTarget: get int get depth
+MzTableRowTarget: get int get hashCode
+MzTableRowTarget: get int get rowIndex
+MzTableRowTarget: method String toString()
+MzTableRowTarget: method bool ==(Object other)
+MzTableRowTarget: new MzTableRowTarget({required MzTableRowSemanticKind kind, required int rowIndex, String? scopeId, Object? rowKey, Object? groupKey, int depth = 0})
 MzTableRowThemeData: class MzTableRowThemeData with Diagnosticable
 MzTableRowThemeData: get MzCellStyle? get cellStyle
 MzTableRowThemeData: get MzRowDecoration? get decoration
@@ -2512,6 +2651,20 @@ MzTableSelection: method void debugFillProperties(DiagnosticPropertiesBuilder pr
 MzTableSelection: new MzTableSelection.cells({bool range = true, bool columns = false, MzSelectionMode mode = MzSelectionMode.multiple, void Function(MzCellRangeChange)? onRangeChanged})
 MzTableSelection: new MzTableSelection.columns({MzSelectionMode mode = MzSelectionMode.multiple, void Function(MzCellRangeChange)? onRangeChanged})
 MzTableSelection: new MzTableSelection.rows({required MzSelectedRows selected, void Function(MzRowSelectionChange)? onChanged, MzCheckboxColumn? checkboxColumn, MzSelectionMode mode = MzSelectionMode.multiple, MzRowClickSelect? selectOnTap = MzRowClickSelect.desktop, MzSelectAllScope selectAll = MzSelectAllScope.loaded, bool checkboxShiftRange = false, int? selectableRowCount, MzTableSelection? cells})
+MzTableSemanticTarget: get String? get scopeId
+MzTableSemanticTarget: new MzTableSemanticTarget({String? scopeId})
+MzTableSemanticTarget: sealed class MzTableSemanticTarget
+MzTableSemantics: class MzTableSemantics extends InheritedTheme
+MzTableSemantics: get MzTableSemanticsResolver get resolver
+MzTableSemantics: get String? get scopeId
+MzTableSemantics: method MzTableSemanticsResolver of(BuildContext context)
+MzTableSemantics: method MzTableSemanticsResolver? maybeOf(BuildContext context)
+MzTableSemantics: method String? scopeIdOf(BuildContext context)
+MzTableSemantics: method Widget merge({required Widget child, MzTableSemanticsResolver? resolver, String? scopeId, Key? key})
+MzTableSemantics: method Widget wrap(BuildContext context, Widget child)
+MzTableSemantics: method bool updateShouldNotify(MzTableSemantics oldWidget)
+MzTableSemantics: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+MzTableSemantics: new MzTableSemantics({required MzTableSemanticsResolver resolver, required Widget child, String? scopeId, Key? key})
 MzTableSemanticsLabels: class MzTableSemanticsLabels with Diagnosticable
 MzTableSemanticsLabels: get String Function(int)? get sortPriority
 MzTableSemanticsLabels: get String Function(int, int)? get rowPosition
@@ -2527,6 +2680,16 @@ MzTableSemanticsLabels: method MzTableSemanticsLabels merge(MzTableSemanticsLabe
 MzTableSemanticsLabels: method bool ==(Object other)
 MzTableSemanticsLabels: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
 MzTableSemanticsLabels: new MzTableSemanticsLabels({String? sortedAscending, String? sortedDescending, String? filtered, String? sortHint, String Function(int)? sortPriority, String Function({required int column, required int columnCount, required String header, required int row, required int rowCount})? cellPosition, String Function(int, int)? rowPosition, String Function(int, int)? tableSummary})
+MzTableSemanticsResolver: class MzTableSemanticsResolver with Diagnosticable
+MzTableSemanticsResolver: get MzTableSemanticsResolver get disabled
+MzTableSemanticsResolver: get bool get isDisabled
+MzTableSemanticsResolver: get int get hashCode
+MzTableSemanticsResolver: method MzTableSemanticsResolver? merge(MzTableSemanticsResolver? parent, MzTableSemanticsResolver? child)
+MzTableSemanticsResolver: method SemanticsProperties? resolve(MzTableSemanticTarget target)
+MzTableSemanticsResolver: method bool ==(Object other)
+MzTableSemanticsResolver: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+MzTableSemanticsResolver: new MzTableSemanticsResolver(SemanticsProperties? Function(MzTableSemanticTarget) builder)
+MzTableSemanticsResolver: new MzTableSemanticsResolver.identifiers(String? Function(MzTableSemanticTarget) builder)
 MzTableSlots: class MzTableSlots extends InheritedTheme
 MzTableSlots: get Future<DateTime?> Function(BuildContext, MzDatePickerDetails)? get showDatePicker
 MzTableSlots: get Future<void> Function(BuildContext, MzColumnFilterDetails)? get showFilterDialog

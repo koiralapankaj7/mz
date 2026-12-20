@@ -54,7 +54,10 @@ const _gates = <String, (List<String>, int)>{
   // visibility pause, programmatic edit tooltip dismissal, mounted guard on
   // deferred tooltip popover hover.
   // +1: API hardening: public MzTableController.isDisposed getter.
-  'table': (['table'], 2533),
+  // +1063: root-level zero-overhead inheritable MzTableSemantics,
+  // MzTableSemanticsResolver, 18 MzTableSemanticTarget subtypes, and
+  // MzTable/MzSliverTable semantics/semanticsId wiring.
+  'table': (['table'], 3596),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -71,7 +74,9 @@ const _gates = <String, (List<String>, int)>{
   // overlay scrollbar hit guard on row drag pickup.
   // +14: API hardening: sentinel nullable-clearing copyWith on
   // MzRowDecoration, MzRowStyle, MzSwipeActionThemeData, MzTreeNode.
-  'rows': (['rows'], 4592),
+  // +52: MzTableSemantics wiring for editors, drag handles, details &
+  // row depth.
+  'rows': (['rows'], 4644),
   // +51: RTL glyph mirroring, multiline centered sticky band paint, active-edit
   // fill-handle suppression, spanRows autoHeight skip, disabled hitsDataRow,
   // MzTipSlot strip state; -18: Dart 3.13 private named initializing formals;
@@ -106,7 +111,9 @@ const _gates = <String, (List<String>, int)>{
   // note marker, single-line clip.
   // +26: Wave 3 QA: editor cells skip cellStyle.padding double-deflation &
   // narrow-cell 2.0x text-scale blank-ellipsis fallback.
-  'rendering': (['rendering'], 7811),
+  // +212: lazy MzTableSemantics overlays on RenderMzTableNode &
+  // RenderMzTableRow.
+  'rendering': (['rendering'], 8023),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -125,7 +132,8 @@ const _gates = <String, (List<String>, int)>{
   // mzHeaderMetricsOf collapsed parity.
   // +11: API hardening: sentinel nullable-clearing copyWith on
   // MzColumnResizeThemeData, MzPinShadow, MzTablePinThemeData, MzTablePinning.
-  'columns + pinning': (['columns', 'pinning'], 7891),
+  // +24: MzTableSemantics slots for resize handles and column panel.
+  'columns + pinning': (['columns', 'pinning'], 7915),
   // +1: header horizontal reveal & commitOpenEdit on header taps; +6: Dart 3.13
   // formatter line wrapping after MzTableTokens rename.
   // +16: elevated rounded MzHeaderDragFeedback styling.
@@ -169,7 +177,8 @@ const _gates = <String, (List<String>, int)>{
   // +9: QA hardening: overlay scrollbar hit guard on rowPress, clipboard
   // disabled-only guard & merged paste bounds/rawWidth.
   // +3: API hardening: sentinel nullable-clearing MzCheckboxStyle.copyWith.
-  'selection + clipboard': (['selection', 'clipboard'], 2509),
+  // +13: MzTableSemantics slot for MzSelectAllCheckbox.
+  'selection + clipboard': (['selection', 'clipboard'], 2522),
   // +165: non-text editor validation error frame & outside-tap/focus-loss
   // commits, row-mode Enter+Tab commit, date sideways nav, disabled-fill guard;
   // +36: detachable _MzTextInputClient proxy & non-GlobalKey _requestKeyboard.
@@ -202,12 +211,14 @@ const _gates = <String, (List<String>, int)>{
   // +7: outside pointer-down dismissal for plain filter popups.
   // +35: single-line vertical caret guard in MzTypedFilterBox (RTL safety).
   // +18: QA hardening: filter silent-follow IME sync & NaN-safe set filters.
-  'sorting + filtering': (['sorting', 'filtering'], 1713),
+  // +37: MzTableSemantics slots for filter row & typed filter box fields.
+  'sorting + filtering': (['sorting', 'filtering'], 1750),
   // +14: MzGroupDecoration.followsPin forwarding to MzSectionDecoration;
   // -26: removed data-layer loadMoreBuilder / MzTableGroup.loadMore;
   // +9: MzGroupDecoration.clipBehavior forwarding; +9: formatter wrap.
   // -2: tighten to exact code-line count.
-  'grouping': (['grouping'], 1022),
+  // +3: forward groupKey, rowDepth & rowKey for MzTableRowTarget semantics.
+  'grouping': (['grouping'], 1025),
   // +59: RTL keyboard menu fallback, live autoHeight header topInset &
   // PinBudget trailing-pin scrollbar gutter detection; +3: formatter wrap;
   // -3: drop obsolete MediaQuery.fromView fallback (View provides MediaQuery).
@@ -224,7 +235,8 @@ const _gates = <String, (List<String>, int)>{
   // +2: QA hardening: context menu null-transition refcount cleanup.
   // +5: API hardening: sentinel nullable-clearing copyWith on
   // MzTableScrollbars & MzScrollbarStyle.
-  'context_menu + scrolling': (['context_menu', 'scrolling'], 3233),
+  // +33: MzTableSemantics propagation & targets for column/context menus.
+  'context_menu + scrolling': (['context_menu', 'scrolling'], 3266),
   // +42: MzTableState WidgetStatesConstraint operators (&, |, ~) for
   // Flutter 3.41/3.47 cross-SDK compatibility.
   // +12: MzTableSlots.filterInputBuilder slot.
@@ -263,7 +275,8 @@ const _gates = <String, (List<String>, int)>{
   // +8: QA hardening: NaN-safe Material set-filter checkboxes & mounted guard.
   // +17: Wave 3 QA: strip vertical contentPadding in centered Material
   // InputDecorator editor boxes so tall/CJK text is never crushed.
-  'material': (['material'], 2073),
+  // +87: MzTableSemantics route propagation for filter dialogs & MzTablePager.
+  'material': (['material'], 2160),
 };
 
 /// Groups over their gate today, each with the decision it waits on and
@@ -346,7 +359,10 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-19: Wave 3 QA: outlined/Material editor vertical centering & no
 // cellStyle.padding double-deflation, plus narrow-cell 2.0x blank-ellipsis
 // fallback (+174).
-const _libCap = 45777;
+// 2026-12-19: Root-level zero-overhead inheritable MzTableSemantics &
+// MzTableSemanticsResolver with 18 target types and overlay propagation
+// (+1524).
+const _libCap = 47301;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

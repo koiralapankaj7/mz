@@ -18,6 +18,7 @@ import 'package:mz_slivers/src/widgets/mount_pacing.dart';
 import 'package:mz_slivers/src/widgets/mz_sliver_element.dart';
 import 'package:mz_slivers/src/widgets/row_keeper.dart';
 import 'package:mz_slivers/src/widgets/section_decoration.dart';
+import 'package:mz_slivers/src/widgets/sliver_semantics.dart';
 import 'package:mz_slivers/src/widgets/tree_guides.dart';
 
 // ============================================================================
@@ -106,6 +107,8 @@ class MzSliver extends StatefulWidget {
     this.itemReuse,
     this.extentEasing,
     this.treeGuides,
+    this.semantics,
+    this.semanticsId,
   }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0');
 
   /// Creates an [MzSliver] that builds [itemCount] items on demand via
@@ -159,6 +162,8 @@ class MzSliver extends StatefulWidget {
     this.itemReuse,
     this.extentEasing,
     this.treeGuides,
+    this.semantics,
+    this.semanticsId,
   }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0'),
        delegate = MzSliverChildBuilderDelegate(
          childCount: itemCount,
@@ -202,6 +207,8 @@ class MzSliver extends StatefulWidget {
     this.itemReuse,
     this.extentEasing,
     this.treeGuides,
+    this.semantics,
+    this.semanticsId,
   }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0'),
        delegate = MzSliverChildListDelegate(children);
 
@@ -416,6 +423,20 @@ class MzSliver extends StatefulWidget {
       context.findAncestorStateOfType<MzSliverState>() ??
       MzDragProxyScope.hostOf(context);
 
+  /// Optional widget-level semantics resolver layered over any enclosing
+  /// [MzSliverSemantics] via [MzSliverSemanticsResolver.merge].
+  ///
+  /// Pass [MzSliverSemanticsResolver.disabled] to opt this sliver and its
+  /// descendants out of inherited resolvers. Defaults to `null`.
+  final MzSliverSemanticsResolver? semantics;
+
+  /// Optional scope identifier forwarded to [MzSliverSemanticTarget.scopeId]
+  /// for this sliver and its descendant drag handles.
+  ///
+  /// When `null`, inherits [MzSliverSemantics.scopeId] from an enclosing
+  /// [MzSliverSemantics], if any.
+  final String? semanticsId;
+
   @override
   State<MzSliver> createState() => MzSliverState();
 
@@ -552,7 +573,15 @@ class MzSliver extends StatefulWidget {
           treeGuides,
           defaultValue: null,
         ),
-      );
+      )
+      ..add(
+        DiagnosticsProperty<MzSliverSemanticsResolver>(
+          'semantics',
+          semantics,
+          defaultValue: null,
+        ),
+      )
+      ..add(StringProperty('semanticsId', semanticsId, defaultValue: null));
   }
 }
 
@@ -901,6 +930,31 @@ class MzSliverState extends State<MzSliver>
 
   @override
   Widget build(BuildContext context) {
+    final parentSemantics = MzSliverSemantics.maybeOf(context);
+    final effectiveSemantics = MzSliverSemanticsResolver.merge(
+      parentSemantics,
+      widget.semantics,
+    );
+    final effectiveScopeId =
+        widget.semanticsId ?? MzSliverSemantics.scopeIdOf(context);
+    final raw = RawMzSliver(
+      list: widget,
+      vsync: this,
+      reorderEngine: _engine,
+      semantics: effectiveSemantics == null || effectiveSemantics.isDisabled
+          ? null
+          : effectiveSemantics,
+      semanticsId: effectiveScopeId,
+    );
+    // Keep MzSliverSemantics fixed in the tree so toggling semantics never
+    // remounts RawMzSliver or its stateful items.
+    final Widget sliver = effectiveSemantics != null || effectiveScopeId != null
+        ? MzSliverSemantics(
+            resolver: effectiveSemantics ?? MzSliverSemanticsResolver.disabled,
+            scopeId: effectiveScopeId,
+            child: raw,
+          )
+        : MzSliverSemantics.empty(child: raw);
     // The keys' focus and the scope stay fixed whether reorder or arrow-key
     // traversal is on or off, so toggling them never remounts the sliver.
     return FocusTraversalGroup(
@@ -910,10 +964,7 @@ class MzSliverState extends State<MzSliver>
         skipTraversal: true,
         includeSemantics: false,
         onKeyEvent: _onKeyEvent,
-        child: MzReorderScope(
-          engine: _activeEngine,
-          child: RawMzSliver(list: widget, vsync: this, reorderEngine: _engine),
-        ),
+        child: MzReorderScope(engine: _activeEngine, child: sliver),
       ),
     );
   }
@@ -928,6 +979,8 @@ class RawMzSliver extends SliverWithKeepAliveWidget {
     required this.list,
     required this.vsync,
     required this.reorderEngine,
+    this.semantics,
+    this.semanticsId,
   });
 
   /// The list this sliver lays out.
@@ -938,6 +991,12 @@ class RawMzSliver extends SliverWithKeepAliveWidget {
   /// [RenderAnimatedSize.vsync]) and the one that runs mount pacing's
   /// work at the start of the frames after the one that deferred it.
   final TickerProvider vsync;
+
+  /// Effective resolved semantics resolver, or `null` when none or disabled.
+  final MzSliverSemanticsResolver? semantics;
+
+  /// Effective semantics scope identifier for this sliver.
+  final String? semanticsId;
 
   MzSliverChildDelegate get data => list.delegate;
   MzSliverLayout get layout => list.layout;

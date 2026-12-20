@@ -22,6 +22,7 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/scrolling/mz_table_horizontal_scroll.dart';
 import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 
 const Object _unset = Object();
 T? _opt<T>(Object? value, T? current) =>
@@ -840,13 +841,30 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
         : strings.columnWidth((now + by).clamp(min, max).round());
     VoidCallback stepBy(double by) =>
         () => resizeByStep(column.id, by, reason: .semantics);
-    return Semantics(
-      value: say(0),
-      increasedValue: say(step),
-      decreasedValue: say(-step),
-      hint: strings.resizeColumn(column.labelOr(strings.untitledColumn)),
-      onIncrease: stepBy(step),
-      onDecrease: stepBy(-step),
+    final dir = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final val = say(0);
+    final inc = say(step);
+    final dec = say(-step);
+    final hint = strings.resizeColumn(column.labelOr(strings.untitledColumn));
+    final onInc = stepBy(step);
+    final onDec = stepBy(-step);
+    final resolver = MzTableSemantics.maybeOf(context);
+    final scopeId = MzTableSemantics.scopeIdOf(context);
+    return MzTableSemanticsSlot(
+      resolver: resolver,
+      target: MzTableHeaderResizeTarget(scopeId: scopeId, columnId: column.id),
+      baseSignature: (val, inc, dec, hint, dir),
+      textDirection: dir,
+      describeBase: (config) {
+        if (val != null) config.value = val;
+        if (inc != null) config.increasedValue = inc;
+        if (dec != null) config.decreasedValue = dec;
+        config
+          ..hint = hint
+          ..textDirection = dir
+          ..onIncrease = onInc
+          ..onDecrease = onDec;
+      },
       child: child,
     );
   }

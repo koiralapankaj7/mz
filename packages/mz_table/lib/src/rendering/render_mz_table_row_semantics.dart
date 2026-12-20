@@ -7,6 +7,7 @@ import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/rendering/mz_row_cell.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 
 /// The semantics of a [RenderMzTableRow]: its own node's words and
 /// actions, and the nodes of its cells, kept from one update to the next
@@ -62,6 +63,71 @@ final class MzRowSemantics {
         if (role == .group) config.onTap = _toggled;
       }
     }
+    final resolver = row.table?.semantics;
+    if (resolver != null &&
+        !resolver.isDisabled &&
+        row.owner?.semanticsOwner != null) {
+      final scopeId = row.table?.semanticsId;
+      final target = switch (role) {
+        .header => MzTableHeaderRowTarget(scopeId: scopeId),
+        .filter => MzTableFilterRowTarget(scopeId: scopeId),
+        .band => null,
+        .data => () {
+          final meta = row.table?.rowSemanticsMeta?.call(row.index);
+          return MzTableRowTarget(
+            scopeId: scopeId,
+            kind: MzTableRowSemanticKind.data,
+            rowIndex: row.index,
+            rowKey: row.rowKey,
+            groupKey: row.groupKey ?? meta?.groupKey,
+            depth: row.rowDepth != 0 ? row.rowDepth : (meta?.depth ?? 0),
+          );
+        }(),
+        .group => MzTableRowTarget(
+          scopeId: scopeId,
+          kind: MzTableRowSemanticKind.group,
+          rowIndex: row.index,
+          rowKey: row.rowKey,
+          groupKey: row.groupKey,
+          depth: row.rowDepth,
+        ),
+        .footer => MzTableRowTarget(
+          scopeId: scopeId,
+          kind: MzTableRowSemanticKind.footer,
+          rowIndex: row.index,
+          rowKey: row.rowKey,
+          groupKey: row.groupKey,
+          depth: row.rowDepth,
+        ),
+        .placeholder => MzTableRowTarget(
+          scopeId: scopeId,
+          kind: MzTableRowSemanticKind.placeholder,
+          rowIndex: row.index,
+          rowKey: row.rowKey,
+          groupKey: row.groupKey,
+          depth: row.rowDepth,
+        ),
+        .custom => MzTableRowTarget(
+          scopeId: scopeId,
+          kind: MzTableRowSemanticKind.custom,
+          rowIndex: row.index,
+          rowKey: row.rowKey,
+          groupKey: row.groupKey,
+          depth: row.rowDepth,
+        ),
+      };
+      if (target != null) {
+        if (resolver.resolve(target) case final props?) {
+          mzApplySemanticsProperties(
+            config,
+            props,
+            textDirection: row.textDirection,
+            preserveRole: true,
+            preserveBoundary: true,
+          );
+        }
+      }
+    }
   }
 
   void _toggled() => row.onToggle?.call();
@@ -112,10 +178,18 @@ final class MzRowSemantics {
     // node says the place.
     final table = row.role == .data || row.role == .group ? row.table : null;
     final cellPosition = table?.rowWords?.cellPosition;
+    final rawResolver = row.table?.semantics;
+    final resolver =
+        rawResolver != null &&
+            !rawResolver.isDisabled &&
+            row.owner?.semanticsOwner != null
+        ? rawResolver
+        : null;
+    final scopeId = resolver == null ? null : row.table?.semanticsId;
     // A column is named as its header shows it, never by an id the header
     // does not show (`MzColumn.labelOr`).
     final untitled = row.table?.words?.untitledColumn ?? '';
-    final shownLeaves = cellPosition == null
+    final shownLeaves = cellPosition == null && resolver == null
         ? null
         : row.plan.displayLeavesAt(row.size.width);
     final places = shownLeaves == null
@@ -191,7 +265,9 @@ final class MzRowSemantics {
         }
       }
       // Its place among the shown columns, as the 1.x table's cells said it.
-      if (places?[id] case final at?) cellConfig.indexInParent = at;
+      if (cellPosition != null) {
+        if (places?[id] case final at?) cellConfig.indexInParent = at;
+      }
       final cellEnabled = row.cellEnabled(cell);
       if (row.role == .data) {
         if (!rowEnabled || !cellEnabled) cellConfig.isEnabled = false;
@@ -226,6 +302,22 @@ final class MzRowSemantics {
           ..isCheckStateMixed = row.selected == null
           ..isEnabled = toggles;
         if (toggles) boxConfig.onTap = _checkboxTapped;
+        if (resolver != null) {
+          if (resolver.resolve(
+                MzTableRowCheckboxTarget(
+                  scopeId: scopeId,
+                  rowIndex: row.index,
+                  rowKey: row.rowKey,
+                ),
+              )
+              case final cbProps?) {
+            mzApplySemanticsProperties(
+              boxConfig,
+              cbProps,
+              textDirection: row.textDirection,
+            );
+          }
+        }
         box.updateWith(config: boxConfig);
         inner = [box];
       } else if (cell.child == null) {
@@ -295,15 +387,16 @@ final class MzRowSemantics {
                 ) ??
                 false);
         final hint = [
-          if (places?[id] case final at?
-              when row.role != .group || !row.isLabel(id))
-            cellPosition!(
-              header: cell.column.labelOr(untitled),
-              row: row.index + 1,
-              rowCount: table!.rowCount,
-              column: at + 1,
-              columnCount: shownLeaves!.length,
-            ),
+          if (cellPosition != null)
+            if (places?[id] case final at?
+                when row.role != .group || !row.isLabel(id))
+              cellPosition(
+                header: cell.column.labelOr(untitled),
+                row: row.index + 1,
+                rowCount: table!.rowCount,
+                column: at + 1,
+                columnCount: shownLeaves!.length,
+              ),
           if (row.tooltips != null) ...[
             if (cell.note case final note?)
               (table?.words ?? const DefaultMzTableLocalizations()).cellNote(
@@ -329,6 +422,47 @@ final class MzRowSemantics {
             CustomSemanticsAction(label: strings!.editCell): () =>
                 manager.editCell(id),
           };
+        }
+      }
+      if (resolver != null) {
+        final colIndex = places?[id] ?? 0;
+        final cellTarget = switch (row.role) {
+          .header => MzTableHeaderCellTarget(
+            scopeId: scopeId,
+            columnId: id,
+            columnIndex: colIndex,
+          ),
+          .band =>
+            cell.group == null
+                ? null
+                : MzTableHeaderBandTarget(
+                    scopeId: scopeId,
+                    groupId: cell.group!.id,
+                    depth: row.band?.index ?? 0,
+                  ),
+          .filter => null,
+          .footer when row.index < 0 => null,
+          .data ||
+          .group ||
+          .custom ||
+          .placeholder ||
+          .footer => MzTableCellTarget(
+            scopeId: scopeId,
+            rowIndex: row.index,
+            rowKey: row.rowKey,
+            columnId: id,
+            columnIndex: colIndex,
+          ),
+        };
+        if (cellTarget != null) {
+          if (resolver.resolve(cellTarget) case final props?) {
+            mzApplySemanticsProperties(
+              cellConfig,
+              props,
+              textDirection: row.textDirection,
+              preserveRole: true,
+            );
+          }
         }
       }
       cellNode.updateWith(

@@ -21,6 +21,7 @@ import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart'
     show mzTableMenuPresence;
 import 'package:mz_table/src/table/mz_table_scope.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_slots.dart';
 
 /// Signature for [MzTable.contextMenuBuilder] and
@@ -487,6 +488,9 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
   }
 
   Widget _menuOverlay(BuildContext context, RawMenuOverlayInfo info) {
+    final tableSemantics = MzTableSemantics.maybeOf(this.context);
+    final tableScopeId = MzTableSemantics.scopeIdOf(this.context);
+    final hasSemantics = tableSemantics != null || tableScopeId != null;
     final Widget menu;
     switch ((_menuAt?.at, _menuNow)) {
       case (final p?, final int now) when widget.contextMenuBuilder != null:
@@ -516,33 +520,56 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
               : const [],
         );
         final hiding = _hideMenu != null;
+        final builtMenu = Builder(
+          builder: (menuContext) {
+            final content = widget.contextMenuBuilder!(menuContext, details);
+            if (hiding) return content;
+            return mzWrapTableSemantics(
+              menuContext,
+              target: (scopeId) => MzTableContextMenuTarget(scopeId: scopeId),
+              child: content,
+            );
+          },
+        );
         menu = IgnorePointer(
           ignoring: hiding,
           child: ExcludeFocus(
             excluding: hiding,
-            child: FadeTransition(
-              opacity: _menuFade,
-              child: widget.contextMenuBuilder!(context, details),
-            ),
+            child: FadeTransition(opacity: _menuFade, child: builtMenu),
           ),
         );
       case (_, final MzColumnMenuDetails details):
         menu = mzPlaceMenu(
           info.anchorRect.topLeft + (info.position ?? Offset.zero),
-          MzTableSlots.maybeOf(context)?.columnMenuBuilder
-                  ?.call(context, details) ??
-              MzPlainColumnMenu(details: details),
+          Builder(
+            builder: (menuContext) => mzWrapTableSemantics(
+              menuContext,
+              target: (scopeId) => MzTableColumnMenuTarget(
+                scopeId: scopeId,
+                columnId: details.column.id,
+              ),
+              child:
+                  MzTableSlots.maybeOf(menuContext)?.columnMenuBuilder
+                      ?.call(menuContext, details) ??
+                  MzPlainColumnMenu(details: details),
+            ),
+          ),
         );
       case (_, final MzColumnDialog dialog) when widget.columnDialog != null:
         menu = FocusScope(
-          child: Center(child: widget.columnDialog!(context, dialog)),
+          child: Center(
+            child: Builder(
+              builder: (dialogContext) =>
+                  widget.columnDialog!(dialogContext, dialog),
+            ),
+          ),
         );
       default:
         return const SizedBox.shrink();
     }
     final dialog = (_menuAt?.at.isHeader ?? false) && _menuAt?.where == null;
     final close = _menu.close;
-    return Stack(
+    final Widget content = Stack(
       children: [
         Positioned.fill(
           child: Semantics(
@@ -566,6 +593,13 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
         ),
       ],
     );
+    return hasSemantics
+        ? MzTableSemantics(
+            resolver: tableSemantics ?? MzTableSemanticsResolver.disabled,
+            scopeId: tableScopeId,
+            child: content,
+          )
+        : content;
   }
 }
 

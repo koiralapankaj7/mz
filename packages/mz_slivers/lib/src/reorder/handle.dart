@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/reorder/config.dart';
 import 'package:mz_slivers/src/reorder/drag_engine.dart';
 import 'package:mz_slivers/src/reorder/reorderable_item.dart';
+import 'package:mz_slivers/src/widgets/sliver_semantics.dart';
 
 // ============================================================================
 // Drag-pickup handles — public widgets used inside an item's subtree.
@@ -58,6 +59,8 @@ class MzDragHandle extends StatefulWidget {
     this.cursor,
     this.enabled = true,
     this.supportedDevices,
+    this.semantics,
+    this.semanticsIdentifier,
   }) : longPress = false;
 
   /// Creates a long-press [MzDragHandle] wrapping [child].
@@ -72,6 +75,8 @@ class MzDragHandle extends StatefulWidget {
     this.cursor,
     this.enabled = true,
     this.supportedDevices,
+    this.semantics,
+    this.semanticsIdentifier,
   }) : longPress = true;
 
   /// Widget rendered as the drag handle.
@@ -105,6 +110,21 @@ class MzDragHandle extends StatefulWidget {
   /// immediately.
   final Set<PointerDeviceKind>? supportedDevices;
 
+  /// Optional widget-level semantics resolver layered over any enclosing
+  /// [MzSliverSemantics] via [MzSliverSemanticsResolver.merge].
+  ///
+  /// Pass [MzSliverSemanticsResolver.disabled] to opt this handle out of
+  /// inherited resolvers. Defaults to `null`.
+  final MzSliverSemanticsResolver? semantics;
+
+  /// Optional shorthand semantics identifier applied to this drag handle node
+  /// when semantics are enabled.
+  ///
+  /// Layered over [semantics] (unless [semantics] is
+  /// [MzSliverSemanticsResolver.disabled]) and any ancestor
+  /// [MzSliverSemantics] resolver. Defaults to `null`.
+  final String? semanticsIdentifier;
+
   @override
   State<MzDragHandle> createState() => _MzHandleState();
 
@@ -121,6 +141,20 @@ class MzDragHandle extends StatefulWidget {
         IterableProperty<PointerDeviceKind>(
           'supportedDevices',
           supportedDevices,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        DiagnosticsProperty<MzSliverSemanticsResolver>(
+          'semantics',
+          semantics,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        StringProperty(
+          'semanticsIdentifier',
+          semanticsIdentifier,
           defaultValue: null,
         ),
       );
@@ -149,6 +183,8 @@ class MzOverlayDragHandle extends StatelessWidget {
     this.start = 0,
     this.cursor,
     this.enabled = true,
+    this.semantics,
+    this.semanticsIdentifier,
   }) : assert(
          start >= 0 && start < double.infinity,
          'start must be finite and not negative',
@@ -173,6 +209,13 @@ class MzOverlayDragHandle extends StatelessWidget {
   /// Defaults to `true`.
   final bool enabled;
 
+  /// Optional semantics resolver forwarded to the inner [MzDragHandle].
+  final MzSliverSemanticsResolver? semantics;
+
+  /// Optional shorthand semantics identifier forwarded to the inner
+  /// [MzDragHandle].
+  final String? semanticsIdentifier;
+
   @override
   Widget build(BuildContext context) => Stack(
     children: [
@@ -181,7 +224,13 @@ class MzOverlayDragHandle extends StatelessWidget {
         top: 0,
         bottom: 0,
         start: start,
-        child: MzDragHandle(cursor: cursor, enabled: enabled, child: handle),
+        child: MzDragHandle(
+          cursor: cursor,
+          enabled: enabled,
+          semantics: semantics,
+          semanticsIdentifier: semanticsIdentifier,
+          child: handle,
+        ),
       ),
     ],
   );
@@ -194,7 +243,21 @@ class MzOverlayDragHandle extends StatelessWidget {
       ..add(
         DiagnosticsProperty<MouseCursor>('cursor', cursor, defaultValue: null),
       )
-      ..add(FlagProperty('enabled', value: enabled, ifFalse: 'disabled'));
+      ..add(FlagProperty('enabled', value: enabled, ifFalse: 'disabled'))
+      ..add(
+        DiagnosticsProperty<MzSliverSemanticsResolver>(
+          'semantics',
+          semantics,
+          defaultValue: null,
+        ),
+      )
+      ..add(
+        StringProperty(
+          'semanticsIdentifier',
+          semanticsIdentifier,
+          defaultValue: null,
+        ),
+      );
   }
 }
 
@@ -253,12 +316,27 @@ class _MzHandleState extends State<MzDragHandle> {
     final (item, engine) = (_item, _engine);
     final active = item != null && engine?.config != null;
     final (longPress, devices) = (widget.longPress, widget.supportedDevices);
+    final ambientSemantics = MzSliverSemantics.maybeOf(context);
+    final scopeId = MzSliverSemantics.scopeIdOf(context);
+    final mergedSemantics = MzSliverSemanticsResolver.merge(
+      ambientSemantics,
+      widget.semantics,
+    );
+    final semantics = mergedSemantics != null && mergedSemantics.isDisabled
+        ? null
+        : mergedSemantics;
     return _MzHandleBox(
       engine: active ? engine : null,
       item: active ? item : null,
       inProxy: _inProxy,
       explicitCursor: widget.cursor,
       longPress: longPress,
+      semantics: semantics,
+      semanticsScopeId: scopeId,
+      semanticsIdentifier: mergedSemantics != null && mergedSemantics.isDisabled
+          ? null
+          : widget.semanticsIdentifier,
+      textDirection: Directionality.maybeOf(context),
       onPointerDown: active
           ? (event) {
               if (devices != null && !devices.contains(event.kind)) return;
@@ -290,6 +368,10 @@ class _MzHandleBox extends SingleChildRenderObjectWidget {
     required this.inProxy,
     required this.explicitCursor,
     required this.longPress,
+    required this.semantics,
+    required this.semanticsScopeId,
+    required this.semanticsIdentifier,
+    required this.textDirection,
     required this.onPointerDown,
     super.child,
   });
@@ -299,6 +381,10 @@ class _MzHandleBox extends SingleChildRenderObjectWidget {
   final bool inProxy;
   final MouseCursor? explicitCursor;
   final bool longPress;
+  final MzSliverSemanticsResolver? semantics;
+  final String? semanticsScopeId;
+  final String? semanticsIdentifier;
+  final TextDirection? textDirection;
   final PointerDownEventListener? onPointerDown;
 
   @override
@@ -315,6 +401,7 @@ class _MzHandleBox extends SingleChildRenderObjectWidget {
 // A [Listener] and a [MouseRegion] in one box: a mouse annotation only
 // while it has an active cursor, and opaque to hits only while it listens.
 class _RenderMzHandleBox extends RenderProxyBoxWithHitTestBehavior
+    with MzLazySemanticsMixin
     implements MouseTrackerAnnotation {
   _RenderMzHandleBox() : super(behavior: HitTestBehavior.deferToChild);
 
@@ -323,6 +410,11 @@ class _RenderMzHandleBox extends RenderProxyBoxWithHitTestBehavior
   bool _inProxy = false;
   MouseCursor? _explicitCursor;
   bool _longPress = false;
+  MzSliverSemanticsResolver? _semantics;
+  String? _semanticsScopeId;
+  String? _semanticsIdentifier;
+  TextDirection? _textDirection;
+  int? _lastItemIndex;
   PointerDownEventListener? _onPointerDown;
 
   void _update(_MzHandleBox box) {
@@ -333,12 +425,38 @@ class _RenderMzHandleBox extends RenderProxyBoxWithHitTestBehavior
       _engine = box.engine;
       if (attached) _engine?.addHandleListener(_onHandleChanged);
     }
+    final itemChanged = !identical(_item, box.item);
+    if (itemChanged) {
+      if (attached) _item?.removeIndexListener(_onItemIndexChanged);
+      _item = box.item;
+      if (attached) _item?.addIndexListener(_onItemIndexChanged);
+    }
+    final nextIndex = box.item?.index;
+    final semanticsChanged =
+        itemChanged ||
+        engineChanged ||
+        _inProxy != box.inProxy ||
+        _semantics != box.semantics ||
+        _semanticsScopeId != box.semanticsScopeId ||
+        _semanticsIdentifier != box.semanticsIdentifier ||
+        _textDirection != box.textDirection ||
+        _lastItemIndex != nextIndex;
+    if (semanticsChanged) {
+      _semantics = box.semantics;
+      _semanticsScopeId = box.semanticsScopeId;
+      _semanticsIdentifier = box.semanticsIdentifier;
+      _textDirection = box.textDirection;
+      _lastItemIndex = nextIndex;
+      if (_semantics == null && _semanticsIdentifier == null) {
+        stopWaitingForSemantics();
+      }
+      markNeedsSemanticsUpdate();
+    }
     if (engineChanged ||
-        !identical(_item, box.item) ||
+        itemChanged ||
         _inProxy != box.inProxy ||
         _explicitCursor != box.explicitCursor ||
         _longPress != box.longPress) {
-      _item = box.item;
       _inProxy = box.inProxy;
       _explicitCursor = box.explicitCursor;
       _longPress = box.longPress;
@@ -350,16 +468,61 @@ class _RenderMzHandleBox extends RenderProxyBoxWithHitTestBehavior
 
   void _onHandleChanged() => markNeedsPaint();
 
+  void _onItemIndexChanged() {
+    _lastItemIndex = _item?.index;
+    markNeedsSemanticsUpdate();
+  }
+
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _engine?.addHandleListener(_onHandleChanged);
+    _item?.addIndexListener(_onItemIndexChanged);
   }
 
   @override
   void detach() {
     _engine?.removeHandleListener(_onHandleChanged);
+    _item?.removeIndexListener(_onItemIndexChanged);
     super.detach();
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    if (_inProxy) return;
+    final resolver = _semantics;
+    final idOverride = _semanticsIdentifier;
+    if (resolver == null && idOverride == null) return;
+    if (!shouldResolveSemantics) return;
+    final item = _item;
+    final engine = _engine;
+    if (item == null || engine == null || !item.mounted || item.widget.parked) {
+      if (idOverride != null) {
+        config
+          ..isSemanticBoundary = true
+          ..identifier = idOverride;
+      }
+      return;
+    }
+    final target = MzSliverDragHandleTarget(
+      scopeId: _semanticsScopeId,
+      index: item.index,
+      itemKey: engine.itemKeyOf(item.index),
+    );
+    var props = resolver?.resolve(target);
+    if (idOverride != null) {
+      final idProps = SemanticsProperties(identifier: idOverride);
+      props = props == null
+          ? idProps
+          : mzMergeSliverSemanticsProperties(props, idProps);
+    }
+    if (props == null) return;
+    mzApplySliverSemanticsProperties(
+      config,
+      props,
+      textDirection: _textDirection,
+    );
   }
 
   MouseCursor? get _resolvedCursor {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Root-level lazy `SemanticsProperties` injection (`MzSliverSemantics`)**:
+  - Added `MzSliverSemantics` (`InheritedTheme` with `.merge`, `.of`, `.maybeOf`, `.scopeIdOf`, and `wrap`), `MzSliverSemanticsResolver` (full `SemanticsProperties` builder, `.identifiers(...)` shorthand, `.disabled` opt-out sentinel, and `.merge(parent, child)` with target-level fallback and field-level `SemanticsProperties` merging), and `MzSliverSemanticTarget` (`MzSliverViewTarget`, `MzSliverDragHandleTarget`).
+  - Wired optional `semantics` and `semanticsId` onto `MzSliver` (`MzSliver.new`, `MzSliver.builder`, `MzSliver.list`) and `RenderMzSliver`, and optional `semantics` and `semanticsIdentifier` onto `MzDragHandle` and `MzOverlayDragHandle`.
+  - Evaluates resolvers strictly inside `RenderObject.describeSemanticsConfiguration` when `owner.semanticsOwner != null` (zero resolver calls while semantics are disabled), with live activation if semantics turn on after mount and live drag-handle index updates without rebuilding `const` handle widgets.
 - **Enterprise QA hardening**: hardened data/render lifecycle, pickup-throw null-session handling, pixel-less reveal completion, focus, and tree-guide edge cases.
 - **Disposal hardening (`RenderMzSliver.dispose`)**: drops direct children (`dropChild`) and clears child lists on dispose so an externally retained descendant `RenderObject` (such as Flutter 3.47+'s `TextInput._lastConnection` retaining a disposed `EditableTextState.renderEditable`) cannot walk `parent` back to retain `RenderMzSliver` or sibling rows.
 - **Reorder: drags survive a lazily indexed data change**: following the dragged rows into a new index read the picked row (`readItems`) after taking the index, so the session kept a stale index and the next pointer move cancelled the drag (seen in `mz_table` when a setting changed mid-drag). The index is now taken after the read.

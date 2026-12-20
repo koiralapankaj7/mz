@@ -33,6 +33,7 @@ import 'package:mz_table/src/rows/mz_row_style.dart';
 import 'package:mz_table/src/rows/mz_table_tree.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
+import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
@@ -533,6 +534,12 @@ class RenderMzTableRow extends RenderBox
   /// The row's key (`MzTableVicinity.rowKey` of its cells).
   Object? get rowKey => _w.rowKey;
 
+  /// Optional group key for group rows or rows inside a group.
+  Object? get groupKey => _w.groupKey;
+
+  /// Zero-based tree or group nesting depth for this row.
+  int get rowDepth => _w.rowDepth;
+
   /// The row's fixed height, or null for the theme's.
   double? get extent => _w.extent;
 
@@ -730,11 +737,20 @@ class RenderMzTableRow extends RenderBox
     if (next.role != oldW.role) {
       sigDirty = textLayout = checkHeight = semantics = true;
     }
+    var rowIdentityChanged = false;
     if (next.index != oldW.index) {
       _readHover();
-      sigDirty = textLayout = semantics = true;
+      sigDirty = textLayout = semantics = rowIdentityChanged = true;
     }
-    if (next.rowKey != oldW.rowKey) sigDirty = repaint = semantics = true;
+    if (next.rowKey != oldW.rowKey) {
+      sigDirty = repaint = semantics = rowIdentityChanged = true;
+    }
+    if (next.groupKey != oldW.groupKey || next.rowDepth != oldW.rowDepth) {
+      semantics = true;
+    }
+    if (rowIdentityChanged && owner?.semanticsOwner != null) {
+      _markDescendantSemanticsSlotsDirty();
+    }
     if (next.extent != oldW.extent || next.autoHeight != oldW.autoHeight) {
       layout = checkHeight = true;
     }
@@ -3503,6 +3519,18 @@ class RenderMzTableRow extends RenderBox
   }
 
   // ---- Semantics ------------------------------------------------------------
+
+  void _markDescendantSemanticsSlotsDirty() {
+    void visit(RenderObject child) {
+      if (child is RenderMzTableNode) return;
+      if (child is RenderMzTableSemanticsSlot) {
+        child.markNeedsSemanticsUpdate();
+      }
+      child.visitChildren(visit);
+    }
+
+    visitChildren(visit);
+  }
 
   MzRowSemantics? _semanticsField;
   MzRowSemantics get _semantics => _semanticsField ??= MzRowSemantics(this);

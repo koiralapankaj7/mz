@@ -1061,6 +1061,29 @@ class MzReorderableItemState extends State<MzReorderableItem> {
   Offset startOffset = Offset.zero;
   Offset targetOffset = Offset.zero;
 
+  // Optional listeners notified when [widget.index] changes so descendant
+  // drag-handle render objects can refresh their semantics even if the item's
+  // child subtree did not rebuild.
+  List<VoidCallback>? _indexListeners;
+
+  /// Registers [listener] to be notified when this item's [index] changes.
+  void addIndexListener(VoidCallback listener) {
+    (_indexListeners ??= <VoidCallback>[]).add(listener);
+  }
+
+  /// Unregisters a previously added index [listener].
+  void removeIndexListener(VoidCallback listener) {
+    _indexListeners?.remove(listener);
+  }
+
+  void _notifyIndexChanged() {
+    final listeners = _indexListeners;
+    if (listeners == null || listeners.isEmpty) return;
+    for (final listener in List<VoidCallback>.of(listeners)) {
+      listener();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1092,6 +1115,7 @@ class MzReorderableItemState extends State<MzReorderableItem> {
       engine
         ..unregisterItem(oldWidget.index, this)
         ..registerItem(this);
+      _notifyIndexChanged();
     }
   }
 
@@ -1112,6 +1136,8 @@ class MzReorderableItemState extends State<MzReorderableItem> {
 
   @override
   void dispose() {
+    _indexListeners?.clear();
+    _indexListeners = null;
     engine.unregisterItem(widget.index, this);
     _childActions?.dispose();
     super.dispose();
