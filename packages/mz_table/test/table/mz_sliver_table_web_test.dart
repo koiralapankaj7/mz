@@ -1200,6 +1200,115 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'resize sliders emit non-empty aria-label, collapsible group header is '
+      'not duplicated, and empty band fillers emit no columnheader in DOM',
+      (tester) async {
+        _enableWebSemanticsDom(tester);
+        final semantics = tester.ensureSemantics();
+        try {
+          await pumpApp(
+            tester,
+            MzTable.builder(
+              rowCount: 1,
+              columns: [
+                MzColumn(
+                  id: 'key',
+                  title: 'Key',
+                  width: const MzColumnWidth.resizable(120),
+                  text: (_) => 'K1',
+                ),
+                MzColumnGroup(
+                  id: 'sched',
+                  label: 'Schedule & Cost',
+                  collapsible: true,
+                  children: [
+                    MzColumn(
+                      id: 'due',
+                      title: 'Due',
+                      width: const MzColumnWidth.resizable(120),
+                      text: (_) => 'May 1',
+                    ),
+                    MzColumn(
+                      id: 'budget',
+                      title: 'Budget',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (_) => r'$10',
+                    ),
+                  ],
+                ),
+              ],
+              header: MzTableHeader(onFoldChanged: (_) {}),
+              columnResizing: MzColumnResizing(onResize: (_) {}),
+            ),
+            size: const Size(600, 300),
+          );
+
+          // Resize sliders' host <flt-semantics> must emit non-empty aria-label
+          // naming their column (Flutter Web's SemanticIncrementable places
+          // aria-label on the parent <flt-semantics> element wrapping the
+          // <input type="range" role="slider">).
+          final doc = globalContext['document']! as JSObject;
+          final sliders = doc.callMethod<JSObject>(
+            'querySelectorAll'.toJS,
+            'input[type="range"]'.toJS,
+          );
+          final sliderCount = (sliders['length']! as JSNumber).toDartInt;
+          expect(sliderCount, 2);
+          final sliderLabels = <String>[];
+          for (var i = 0; i < sliderCount; i++) {
+            final input = sliders.callMethod<JSObject>('item'.toJS, i.toJS);
+            final host = input['parentElement']! as JSObject;
+            final aria = host.callMethod<JSAny?>(
+              'getAttribute'.toJS,
+              'aria-label'.toJS,
+            );
+            final label = aria.isUndefinedOrNull
+                ? ''
+                : (aria! as JSString).toDart;
+            expect(label, isNotEmpty);
+            sliderLabels.add(label);
+          }
+          expect(
+            sliderLabels,
+            unorderedEquals([
+              'Alt+Left or Alt+Right resizes Key',
+              'Alt+Left or Alt+Right resizes Due',
+            ]),
+          );
+
+          // 1 band group header ('Schedule & Cost') + 3 leaf headers = 4;
+          // no silent empty band filler columnheader above 'Key'.
+          final headers = doc.callMethod<JSObject>(
+            'querySelectorAll'.toJS,
+            '[role="columnheader"]'.toJS,
+          );
+          final headerCount = (headers['length']! as JSNumber).toDartInt;
+          expect(headerCount, 4);
+
+          // Collapsible group header speaks 'Schedule & Cost' once, not twice.
+          final bandHeader = headers.callMethod<JSObject>('item'.toJS, 0.toJS);
+          final bandText = (bandHeader['textContent']! as JSString).toDart;
+          expect(bandText.trim(), 'Schedule & Cost');
+          final bandButtons = bandHeader.callMethod<JSObject>(
+            'querySelectorAll'.toJS,
+            '[role="button"]'.toJS,
+          );
+          expect((bandButtons['length']! as JSNumber).toDartInt, 1);
+          final bandButton = bandButtons.callMethod<JSObject>(
+            'item'.toJS,
+            0.toJS,
+          );
+          expect(
+            (bandButton['textContent']! as JSString).toDart.trim(),
+            'Schedule & Cost',
+          );
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
   });
 }
 

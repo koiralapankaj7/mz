@@ -118,7 +118,8 @@ const _gates = <String, (List<String>, int)>{
   // +17: editingColumn semantics dirty flag (+1), Flutter 3.47 identifier-only
   // semantics dirty workaround & web SizedSpanRepresentation cell recreate
   // (+16).
-  'rendering': (['rendering'], 8040),
+  // +6: skip silent empty band-row filler cells above ungrouped columns.
+  'rendering': (['rendering'], 8046),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -150,7 +151,9 @@ const _gates = <String, (List<String>, int)>{
   // MzHeaderLabelStyle, MzHeaderCellParts.
   // -6: the header cell node always says the table's own label beside its
   // sort tap (labeledTapTargetGuideline with resize/reorder on).
-  'header + footer': (['header', 'footer'], 1786),
+  // +8: single full-cell fold toggle button avoiding duplicate label & 24x16
+  // tap target failure.
+  'header + footer': (['header', 'footer'], 1794),
   // +15: expandedDetails breaking spanRows vertical merges.
   // +4: MzRowSpanAlignment enum; MzCellTooltips instant default waitDuration.
   // +13: break row spans at leading/trailing pinned row boundaries.
@@ -371,7 +374,9 @@ const _knownOver = <String, (String, int)>{};
 // web SizedSpanRepresentation cell recreate, Flutter 3.47 identifier-only
 // semantics dirty workaround, and web flushSemantics re-entrant _markChanged
 // deferral (+40).
-const _libCap = 47341;
+// 2026-12-19: Wave D a11y fixes: full-cell collapsible band fold toggle (+8)
+// and skipping silent empty band-row filler columnHeader nodes (+6) (+14).
+const _libCap = 47355;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

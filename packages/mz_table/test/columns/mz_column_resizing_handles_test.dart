@@ -178,15 +178,17 @@ void main() {
       final app = _App();
       await pumpTable(tester, app.build());
       // The column header node says the label; its resize node, inside
-      // it, the width, the steps and the keys (its hint names the column).
+      // it, carries the accessible label, width, and resize steps.
       final header = find.semantics.byLabel('B').evaluate().single;
       expect(header.getSemanticsData().role, SemanticsRole.columnHeader);
       final resize = find.semantics.byPredicate(
-        (n) => n.hint == 'Alt+Left or Alt+Right resizes B',
+        (n) => n.label == 'Alt+Left or Alt+Right resizes B',
       );
       var node = resize.evaluate().single;
       expect(node.parent, same(header));
-      expect(node.label, isEmpty);
+      expect(node.label, isNotEmpty);
+      expect(node.hint, isNot(node.label));
+      expect(node.hint, isEmpty);
       expect(node.value, '100 pixels wide');
       expect(node.increasedValue, '116 pixels wide');
       expect(node.decreasedValue, '84 pixels wide');
@@ -199,6 +201,32 @@ void main() {
       expect(find.semantics.byLabel(RegExp('^Resize')), findsNothing);
       semantics.dispose();
     });
+
+    testWidgets(
+      'every resize slider has a non-empty label distinct from hint',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          await pumpTable(tester, _App().build());
+          final sliders = find.semantics
+              .byPredicate((n) {
+                final data = n.getSemanticsData();
+                return data.hasAction(SemanticsAction.increase) ||
+                    data.hasAction(SemanticsAction.decrease);
+              })
+              .evaluate()
+              .toList();
+          expect(sliders, isNotEmpty);
+          for (final slider in sliders) {
+            final data = slider.getSemanticsData();
+            expect(data.label, isNotEmpty);
+            expect(data.hint, isNot(data.label));
+          }
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
 
     testWidgets('the strings come from MzTableLocalizations', (tester) async {
       final semantics = tester.ensureSemantics();
@@ -214,10 +242,11 @@ void main() {
       );
       final header = find.semantics.byLabel('B').evaluate().single;
       final node = find.semantics
-          .byPredicate((n) => n.hint == 'Redimensionner B')
+          .byPredicate((n) => n.label == 'Redimensionner B')
           .evaluate()
           .single;
       expect(node.parent, same(header));
+      expect(node.hint, isEmpty);
       expect(node.value, 'largeur <100>');
       expect(node.increasedValue, 'largeur <116>');
       semantics.dispose();

@@ -224,7 +224,8 @@ class MzTableHeader with Diagnosticable {
         MzTableLocalizations.of(context)
             .columnGroup(mzLeavesOf(group.children).length);
     final scope = MzTableScope.of(context);
-    Widget toggle = _MzFoldToggle(
+    final theme = scope.theme;
+    Widget cell = _MzFoldToggle(
       group: group,
       name: name,
       expanded: group.expanded,
@@ -240,17 +241,6 @@ class MzTableHeader with Diagnosticable {
           MzColumnFoldChange(group.id, expanded: !group.expanded),
         );
       },
-    );
-    final resizing = scope.table?.columnResizing;
-    final last = scope.plan.columnById(end);
-    if (resizing != null && last != null && resizing.resizes(last)) {
-      final t = resizing.theme;
-      toggle = Padding(
-        padding: .directional(end: math.max(t.handleWidth, t.touchHandleWidth)),
-        child: toggle,
-      );
-    }
-    return MzHeaderPartsClip(
       child: Row(
         children: [
           Expanded(
@@ -270,10 +260,28 @@ class MzTableHeader with Diagnosticable {
                   ),
             ),
           ),
-          toggle,
+          Padding(
+            padding: const .symmetric(horizontal: 4),
+            child: MzTableThemeData.icon(
+              context,
+              group.expanded ? .collapse : .expand,
+              size: theme.toggleTheme.iconSize ?? 16,
+              color: theme.toggleTheme.iconColor,
+            ),
+          ),
         ],
       ),
     );
+    final resizing = scope.table?.columnResizing;
+    final last = scope.plan.columnById(end);
+    if (resizing != null && last != null && resizing.resizes(last)) {
+      final t = resizing.theme;
+      cell = Padding(
+        padding: .directional(end: math.max(t.handleWidth, t.touchHandleWidth)),
+        child: cell,
+      );
+    }
+    return MzHeaderPartsClip(child: cell);
   }
 
   Object get _fields => (
@@ -396,21 +404,24 @@ class _MzFoldToggle extends StatelessWidget {
     required this.name,
     required this.expanded,
     required this.onToggle,
+    required this.child,
   });
 
   final MzColumnGroup group;
   final String name;
   final bool expanded;
   final VoidCallback onToggle;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final scope = MzTableScope.of(context);
     final marks = scope.cursorMarks;
-    if (marks == null) return _toggle(context, cursor: false);
+    if (marks == null) return _toggle(context, cursor: false, child: child);
     return ListenableBuilder(
       listenable: marks.listenable,
-      builder: (context, _) {
+      child: child,
+      builder: (context, child) {
         final at = marks.cursor.value;
         final col = at?.column;
         return _toggle(
@@ -426,12 +437,17 @@ class _MzFoldToggle extends StatelessWidget {
                     col,
                   ).elementAtOrNull(at.headerLevel - 1)?.id ==
                   group.id,
+          child: child!,
         );
       },
     );
   }
 
-  Widget _toggle(BuildContext context, {required bool cursor}) {
+  Widget _toggle(
+    BuildContext context, {
+    required bool cursor,
+    required Widget child,
+  }) {
     final theme = MzTableScope.of(context).theme;
     return Semantics(
       container: true,
@@ -464,15 +480,7 @@ class _MzFoldToggle extends StatelessWidget {
             child: GestureDetector(
               behavior: .opaque,
               onTap: onToggle,
-              child: Padding(
-                padding: const .symmetric(horizontal: 4),
-                child: MzTableThemeData.icon(
-                  context,
-                  expanded ? .collapse : .expand,
-                  size: theme.toggleTheme.iconSize ?? 16,
-                  color: theme.toggleTheme.iconColor,
-                ),
-              ),
+              child: child,
             ),
           ),
         ),

@@ -210,6 +210,12 @@ final class MzRowSemantics {
     for (final cell
         in solution == null ? const <MzRowCell>[] : row.windowCells) {
       final id = cell.column.id;
+      if (row.role == .band &&
+          cell.group == null &&
+          cell.child == null &&
+          !byColumn.containsKey(id)) {
+        continue;
+      }
       final natural = _naturalSpanOf(solution!, cell);
       if (natural == null || natural.$2 <= natural.$1) continue;
       final shown = _shownPartOf(solution, cell, natural);

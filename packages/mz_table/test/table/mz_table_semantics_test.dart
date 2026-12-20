@@ -1147,6 +1147,105 @@ void main() {
         }
       },
     );
+
+    for (final layout in MzBandLayout.values) {
+      testWidgets(
+        'empty band-row filler cells above ungrouped columns do not emit '
+        'silent columnHeader nodes (${layout.name})',
+        (tester) async {
+          final handle = tester.ensureSemantics();
+          try {
+            await pumpApp(
+              tester,
+              MzTableTheme.merge(
+                data: MzTableThemeData(
+                  headerCellTheme: MzTableHeaderCellThemeData(
+                    bandLayout: layout,
+                  ),
+                ),
+                child: MzTable.builder(
+                  rowCount: 1,
+                  columns: [
+                    MzColumn(
+                      id: 'key',
+                      title: 'Key',
+                      width: const MzColumnWidth.fixed(100),
+                      text: (_) => 'K1',
+                    ),
+                    MzColumn(
+                      id: 'title',
+                      title: 'Title',
+                      width: const MzColumnWidth.fixed(120),
+                      text: (_) => 'Task',
+                    ),
+                    MzColumnGroup(
+                      id: 'sched',
+                      label: 'Schedule & Cost',
+                      collapsible: true,
+                      children: [
+                        MzColumn(
+                          id: 'due',
+                          title: 'Due',
+                          width: const MzColumnWidth.fixed(100),
+                          text: (_) => 'May 1',
+                        ),
+                        MzColumn(
+                          id: 'budget',
+                          title: 'Budget',
+                          width: const MzColumnWidth.fixed(100),
+                          text: (_) => r'$10',
+                        ),
+                      ],
+                    ),
+                    MzColumn(
+                      id: 'status',
+                      title: 'Status',
+                      width: const MzColumnWidth.fixed(100),
+                      text: (_) => 'Open',
+                    ),
+                  ],
+                  header: MzTableHeader(onFoldChanged: (_) {}),
+                ),
+              ),
+              size: const Size(700, 300),
+            );
+
+            bool hasAccessibleName(SemanticsNode node) {
+              if (node.getSemanticsData().label.isNotEmpty) return true;
+              var named = false;
+              node.visitChildren((child) {
+                if (hasAccessibleName(child)) named = true;
+                return !named;
+              });
+              return named;
+            }
+
+            final headers = find.semantics
+                .byPredicate(
+                  (node) =>
+                      node.getSemanticsData().role ==
+                      SemanticsRole.columnHeader,
+                )
+                .evaluate()
+                .toList();
+            // 1 real band group header ('Schedule & Cost') + 5 leaf column
+            // headers ('Key', 'Title', 'Due', 'Budget', 'Status') = 6.
+            // None of the 3 ungrouped band filler slots may emit a silent
+            // columnHeader node.
+            expect(headers, hasLength(6));
+            for (final header in headers) {
+              expect(
+                hasAccessibleName(header),
+                isTrue,
+                reason: 'Found silent empty columnHeader node: $header',
+              );
+            }
+          } finally {
+            handle.dispose();
+          }
+        },
+      );
+    }
   });
 }
 

@@ -845,7 +845,7 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     final val = say(0);
     final inc = say(step);
     final dec = say(-step);
-    final hint = strings.resizeColumn(column.labelOr(strings.untitledColumn));
+    final label = strings.resizeColumn(column.labelOr(strings.untitledColumn));
     final onInc = stepBy(step);
     final onDec = stepBy(-step);
     final resolver = MzTableSemantics.maybeOf(context);
@@ -853,14 +853,14 @@ mixin MzColumnResizeSession on MzColumnStripSession, TickerProvider {
     return MzTableSemanticsSlot(
       resolver: resolver,
       target: MzTableHeaderResizeTarget(scopeId: scopeId, columnId: column.id),
-      baseSignature: (val, inc, dec, hint, dir),
+      baseSignature: (val, inc, dec, label, dir),
       textDirection: dir,
       describeBase: (config) {
         if (val != null) config.value = val;
         if (inc != null) config.increasedValue = inc;
         if (dec != null) config.decreasedValue = dec;
         config
-          ..hint = hint
+          ..label = label
           ..textDirection = dir
           ..onIncrease = onInc
           ..onDecrease = onDec;

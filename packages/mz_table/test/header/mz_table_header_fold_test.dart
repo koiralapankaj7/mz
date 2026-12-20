@@ -413,6 +413,40 @@ void _run0() {
     expect(data.label, 'Place');
   });
 
+  testWidgets(
+    'a collapsible band header announces its label once and meets tap target '
+    'guidelines',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        await pumpApp(tester, _App().build());
+        // The collapsible group header must announce 'Place' once (not twice
+        // across a sibling Text node and the toggle button).
+        final placeNodes = find.semantics
+            .byPredicate((node) => node.getSemanticsData().label == 'Place')
+            .evaluate()
+            .toList();
+        expect(placeNodes, hasLength(1));
+        final toggle = placeNodes.single;
+        final data = toggle.getSemanticsData();
+        expect(data.flagsCollection.isButton, isTrue);
+        expect(data.flagsCollection.isExpanded, Tristate.isTrue);
+        expect(
+          toggle.parent?.getSemanticsData().role,
+          SemanticsRole.columnHeader,
+        );
+        expect(toggle.parent?.getSemanticsData().label, isEmpty);
+
+        // The toggle tap target must satisfy both iOS (44x44) and Android
+        // (48x48) accessibility tap target guidelines.
+        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
   // The toggle is a stop of the keyboard. Under cell navigation Tab and
   // Shift+Tab move the cell cursor (stage 3) and the header takes no
   // focus, so there the toggle is reached by the pointer and screen
