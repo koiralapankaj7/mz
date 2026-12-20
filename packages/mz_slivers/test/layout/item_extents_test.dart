@@ -922,4 +922,139 @@ void main() {
       }
     });
   });
+
+  group('layout switch Grid -> List clears stale grid tiles', () {
+    test('MzItemPlaces reused from grouped grid to list has no stale _tiles '
+        'after applyChanges and splice', () {
+      final gridIdx = MzSliverIndex.compileKinds(
+        itemCount: 10,
+        kindAt: (i) => i == 0 || i == 4 || i == 7
+            ? const MzSliverItemKind.header(level: 0)
+            : MzSliverItemKind.item,
+      );
+      final sink = MzItemExtents()
+        ..index = gridIdx
+        ..resetRows(10);
+      const gridDelegate = SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+      );
+      final gridLayout = gridDelegate.getLayout(sliverConstraints());
+      final places = sink.placesFor(10)
+        ..layOut(
+          (_) => 48,
+          (i) => gridIdx.flagsAt(i) != 0,
+          pad: (lead: 0, trail: 0, start: 0, cross: 0),
+          crossExtent: 900,
+          grid: gridLayout,
+        );
+      // Grid creates multiple pieces with non-zero cumulative tile offsets.
+      expect(places.pieces, greaterThanOrEqualTo(5));
+      expect(places.offsetOf(4), greaterThan(100));
+
+      // Reuse the same MzItemPlaces for an ungrouped variable-height list.
+      final listIdx = MzSliverIndex.compileKinds(
+        itemCount: 6,
+        kindAt: (_) => MzSliverItemKind.item,
+      );
+      sink
+        ..index = listIdx
+        ..resetRows(6)
+        ..record(0, 48);
+      sink.estimates[0] = 48;
+      sink.placesFor(6)
+        ..clear()
+        ..layOut(
+          (i) => i == 0 ? 48 : 48,
+          (_) => false,
+          pad: (lead: 0, trail: 0, start: 0, cross: 0),
+          rigid: false,
+          cellCross: 900,
+          crossExtent: 900,
+        );
+      // Splitting the trailing run via applyChanges must not inherit stale
+      // grid tile heights from the previous grid layout.
+      expect(places.applyChanges({1: 40, 2: 40, 3: 48}), isTrue);
+      expect(places.offsetOf(0), 0);
+      expect(places.offsetOf(1), 48);
+      expect(places.offsetOf(2), 88);
+      expect(places.offsetOf(3), 128);
+      expect(places.offsetOf(4), 176);
+
+      // Splicing unread list ranges must also keep zero tile offsets.
+      places.splice(listIdx, 4, 6, const [0]);
+      expect(places.offsetOf(4), 176);
+      expect(places.offsetOf(5), 224);
+    });
+
+    testWidgets(
+      'switching grouped MzGridLayout to variable-height MzListLayout '
+      'produces contiguous item offsets with zero stale grid gap',
+      (tester) async {
+        var gridMode = true;
+        var version = 0;
+
+        Widget host() => MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 900,
+              height: 600,
+              child: CustomScrollView(
+                slivers: [
+                  MzSliver(
+                    layout: gridMode
+                        ? const MzGridLayout(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 3,
+                                  mainAxisSpacing: 8,
+                                  crossAxisSpacing: 8,
+                                ),
+                          )
+                        : const MzListLayout(),
+                    delegate: gridMode
+                        ? MzSliverChildBuilderDelegate(
+                            childCount: 10,
+                            dataVersion: ++version,
+                            itemKindBuilder: (i) => i == 0 || i == 4 || i == 7
+                                ? const MzSliverItemKind.header(level: 0)
+                                : MzSliverItemKind.item,
+                            builder: (_, i) => i == 0 || i == 4 || i == 7
+                                ? SizedBox(height: 48, child: Text('G$i'))
+                                : Card(child: Text('Cell $i')),
+                          )
+                        : MzSliverChildBuilderDelegate(
+                            childCount: 6,
+                            dataVersion: ++version,
+                            builder: (_, i) => SizedBox(
+                              height: i == 0 || i == 3 ? 48 : 40,
+                              child: Text('Row $i'),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(host());
+        await tester.pumpAndSettle();
+        // Verify grid laid out cells at ~294px height.
+        expect(tester.getSize(find.text('Cell 1')).height, greaterThan(200));
+
+        // Switch from grouped Grid to variable-height List.
+        gridMode = false;
+        await tester.pumpWidget(host());
+        await tester.pumpAndSettle();
+
+        expect(tester.getTopLeft(find.text('Row 0')).dy, 0);
+        expect(tester.getTopLeft(find.text('Row 1')).dy, 48);
+        expect(tester.getTopLeft(find.text('Row 2')).dy, 88);
+        expect(tester.getTopLeft(find.text('Row 3')).dy, 128);
+        expect(tester.getTopLeft(find.text('Row 4')).dy, 176);
+        expect(tester.getTopLeft(find.text('Row 5')).dy, 216);
+      },
+    );
+  });
 }

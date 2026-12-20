@@ -955,6 +955,198 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'painted cell semantics label is immediately populated after inline '
+      'edit commit and cancel',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          final rows = ['Initial Title', 'Second Row'];
+
+          await pumpApp(
+            tester,
+            StatefulBuilder(
+              builder: (context, setState) => MzTableSemantics(
+                scopeId: 'edit',
+                resolver: const MzTableSemanticsResolver.identifiers(
+                  _allTargetId,
+                ),
+                child: MzTable.builder(
+                  rowCount: rows.length,
+                  rowKey: (i) => 'r$i',
+                  navigation: const MzTableNavigation.cells(),
+                  editing: MzTableEditing(
+                    onEdit: (event) {
+                      if (event case MzCellEditEnd(
+                        cancelled: false,
+                        :final row,
+                        :final value,
+                      )) {
+                        setState(() => rows[row] = value! as String);
+                      }
+                    },
+                  ),
+                  columns: [
+                    MzColumn(
+                      id: 'title',
+                      title: 'Title',
+                      width: const MzColumnWidth.fixed(200),
+                      text: (i) => rows[i],
+                      editor: (ctx, cell, draft) =>
+                          MzCellTextEditor(cell: cell, draft: draft),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+          SemanticsNode cellNode() =>
+              _nodesById(tester, 'edit.cell.0.r0.title.0').single;
+          expect(cellNode().getSemanticsData().label, 'Initial Title');
+
+          // Double-tap painted cell to enter inline edit mode.
+          Future<void> openEditor() async {
+            final center = cellRect(tester, dataRow(0), 'title')!.center;
+            await tester.tapAt(center);
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.tapAt(center);
+            await tester.pumpAndSettle();
+          }
+
+          await openEditor();
+          expect(_nodesById(tester, 'edit.editor.0.r0.title'), hasLength(1));
+
+          // Commit a new value via Enter.
+          await tester.enterText(find.byType(EditableText), 'Committed Title');
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+          await tester.pumpAndSettle();
+
+          expect(cellNode().getSemanticsData().label, 'Committed Title');
+
+          // Enter edit mode again and cancel (same text unchanged) -> painted
+          // cell label must still be restored immediately, not empty!
+          await openEditor();
+          expect(_nodesById(tester, 'edit.editor.0.r0.title'), hasLength(1));
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+
+          expect(cellNode().getSemanticsData().label, 'Committed Title');
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'identifier-only updates on table root, row, painted cell, checkbox, '
+      'and MzTableSemanticsSlot flush SemanticsOwner updates without '
+      'remounting stateful children',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          var rootId = 'root.v1';
+          var rowId = 'row.v1';
+          var cellId = 'cell.v1';
+          var cbId = 'cb.v1';
+          var selectAllId = 'selectall.v1';
+          var widgetCellMounts = 0;
+
+          Widget buildTree() => MzTableSemantics(
+            resolver: MzTableSemanticsResolver.identifiers(
+              (t) => switch (t) {
+                MzTableRootTarget() => rootId,
+                MzTableRowTarget() => rowId,
+                MzTableCellTarget(:final columnId) =>
+                  columnId == 'name' ? cellId : null,
+                MzTableRowCheckboxTarget() => cbId,
+                MzTableHeaderCheckboxTarget() => selectAllId,
+                _ => null,
+              },
+            ),
+            child: MzTable.builder(
+              rowCount: 1,
+              rowKey: (_) => 'k0',
+              selection: MzTableSelection.rows(
+                selected: MzSelectedRows.none,
+                onChanged: (_) {},
+                checkboxColumn: const MzCheckboxColumn(),
+              ),
+              columns: [
+                MzColumn(id: 'name', title: 'Name', text: (_) => 'Alice'),
+                MzColumn(
+                  id: 'widget',
+                  title: 'Widget',
+                  cellBuilder: (_, _) => _StatefulCell(
+                    key: const ValueKey('stateful-cell'),
+                    onMount: () => widgetCellMounts++,
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          await pumpApp(tester, buildTree());
+          expect(_nodesById(tester, 'root.v1'), hasLength(1));
+          expect(_nodesById(tester, 'row.v1'), hasLength(1));
+          expect(_nodesById(tester, 'cell.v1'), hasLength(1));
+          expect(_nodesById(tester, 'cb.v1'), hasLength(1));
+          expect(_nodesById(tester, 'selectall.v1'), hasLength(1));
+          expect(widgetCellMounts, 1);
+
+          var semanticsUpdates = 0;
+          final owner = tester
+              .renderObject(find.byType(MzTable))
+              .owner!
+              .semanticsOwner!;
+          void onUpdate() => semanticsUpdates++;
+          owner.addListener(onUpdate);
+          addTearDown(() => owner.removeListener(onUpdate));
+
+          // 1. Table root (RenderMzTableNode).
+          rootId = 'root.v2';
+          await pumpApp(tester, buildTree());
+          expect(semanticsUpdates, greaterThan(0));
+          expect(_nodesById(tester, 'root.v2'), hasLength(1));
+          expect(widgetCellMounts, 1);
+
+          // 2. Row node (RenderMzTableRow).
+          semanticsUpdates = 0;
+          rowId = 'row.v2';
+          await pumpApp(tester, buildTree());
+          expect(semanticsUpdates, greaterThan(0));
+          expect(_nodesById(tester, 'row.v2'), hasLength(1));
+          expect(widgetCellMounts, 1);
+
+          // 3. Painted cell node (MzRowSemantics._cellNodes).
+          semanticsUpdates = 0;
+          cellId = 'cell.v2';
+          await pumpApp(tester, buildTree());
+          expect(semanticsUpdates, greaterThan(0));
+          expect(_nodesById(tester, 'cell.v2'), hasLength(1));
+          expect(widgetCellMounts, 1);
+
+          // 4. Painted checkbox node (MzRowSemantics._checkboxNode).
+          semanticsUpdates = 0;
+          cbId = 'cb.v2';
+          await pumpApp(tester, buildTree());
+          expect(semanticsUpdates, greaterThan(0));
+          expect(_nodesById(tester, 'cb.v2'), hasLength(1));
+          expect(widgetCellMounts, 1);
+
+          // 5. Slot node (RenderMzTableSemanticsSlot via header checkbox).
+          semanticsUpdates = 0;
+          selectAllId = 'selectall.v2';
+          await pumpApp(tester, buildTree());
+          expect(semanticsUpdates, greaterThan(0));
+          expect(_nodesById(tester, 'selectall.v2'), hasLength(1));
+          expect(widgetCellMounts, 1);
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
   });
 }
 

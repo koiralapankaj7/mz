@@ -729,6 +729,105 @@ void main() {
         }
       },
     );
+
+    testWidgets('identifier-only updates on MzSliver, MzDragHandle, and '
+        'MzSliverSemanticsSlot flush SemanticsOwner updates without remounting '
+        'child state', (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        var sliverId = 'view.v1';
+        var handleId = 'drag.v1';
+        var slotId = 'slot.v1';
+        var sliverChildMounts = 0;
+        var slotChildMounts = 0;
+
+        Widget buildTree() => _host(
+          Column(
+            children: [
+              MzSliverSemanticsSlot(
+                resolver: MzSliverSemanticsResolver.identifiers((_) => slotId),
+                target: const MzSliverViewTarget(),
+                child: _MountCounter(
+                  key: const ValueKey('slot-child'),
+                  onInit: () => slotChildMounts++,
+                ),
+              ),
+              Expanded(
+                child: MzSliverSemantics(
+                  resolver: MzSliverSemanticsResolver.identifiers(
+                    (t) => switch (t) {
+                      MzSliverViewTarget() => sliverId,
+                      MzSliverDragHandleTarget() => handleId,
+                    },
+                  ),
+                  child: CustomScrollView(
+                    slivers: [
+                      MzSliver.builder(
+                        itemCount: 1,
+                        itemExtent: 48,
+                        reorder: MzReorderConfig(onReorder: (_) {}),
+                        itemBuilder: (_, _) => Row(
+                          children: [
+                            const MzDragHandle(
+                              child: SizedBox(width: 24, height: 24),
+                            ),
+                            _MountCounter(
+                              key: const ValueKey('sliver-child'),
+                              onInit: () => sliverChildMounts++,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+        await tester.pumpWidget(buildTree());
+        expect(find.bySemanticsIdentifier('view.v1'), findsOneWidget);
+        expect(find.bySemanticsIdentifier('drag.v1'), findsOneWidget);
+        expect(find.bySemanticsIdentifier('slot.v1'), findsOneWidget);
+        expect(sliverChildMounts, 1);
+        expect(slotChildMounts, 1);
+
+        var semanticsUpdates = 0;
+        final owner = tester
+            .renderObject(find.byType(MzSliver))
+            .owner!
+            .semanticsOwner!;
+        void onUpdate() => semanticsUpdates++;
+        owner.addListener(onUpdate);
+        addTearDown(() => owner.removeListener(onUpdate));
+
+        // 1. Identifier-only update on RenderMzSliver.
+        sliverId = 'view.v2';
+        await tester.pumpWidget(buildTree());
+        expect(semanticsUpdates, greaterThan(0));
+        expect(find.bySemanticsIdentifier('view.v2'), findsOneWidget);
+        expect(sliverChildMounts, 1);
+
+        // 2. Identifier-only update on MzDragHandle.
+        semanticsUpdates = 0;
+        handleId = 'drag.v2';
+        await tester.pumpWidget(buildTree());
+        expect(semanticsUpdates, greaterThan(0));
+        expect(find.bySemanticsIdentifier('drag.v2'), findsOneWidget);
+        expect(sliverChildMounts, 1);
+
+        // 3. Identifier-only update on MzSliverSemanticsSlot.
+        semanticsUpdates = 0;
+        slotId = 'slot.v2';
+        await tester.pumpWidget(buildTree());
+        expect(semanticsUpdates, greaterThan(0));
+        expect(find.bySemanticsIdentifier('slot.v2'), findsOneWidget);
+        expect(slotChildMounts, 1);
+      } finally {
+        handle.dispose();
+      }
+    });
   });
 }
 

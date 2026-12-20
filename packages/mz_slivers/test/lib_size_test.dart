@@ -133,7 +133,8 @@ const _gates = <String, int>{
   // 2026-12-19 root-level lazy semantics injection: MzSliverSemantics,
   // MzSliverSemanticsResolver, MzSliverSemanticTarget, MzLazySemanticsMixin &
   // MzSliver wiring (+651).
-  'widgets': 8173,
+  // 2026-12-19 Flutter 3.47 identifier-only semantics dirty workaround (+11).
+  'widgets': 8184,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -165,7 +166,9 @@ const _gates = <String, int>{
 // 2026-12-19 disposal hardening: RenderMzSliver.dispose drops children (+6).
 // 2026-12-19 root-level lazy SemanticsProperties injection across render/,
 // reorder/, and widgets/ (+845).
-const _libCap = 22996;
+// 2026-12-19 live Chrome QA fixes: MzItemPlaces stale grid _tiles clear (+3)
+// and Flutter 3.47 identifier-only semantics dirty workaround (+11).
+const _libCap = 23010;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

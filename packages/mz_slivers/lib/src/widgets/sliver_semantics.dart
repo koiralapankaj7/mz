@@ -740,6 +740,21 @@ mixin MzLazySemanticsMixin on RenderObject {
   }
 
   @override
+  void assembleSemanticsNode(
+    SemanticsNode node,
+    SemanticsConfiguration config,
+    Iterable<SemanticsNode> children,
+  ) {
+    // Work around Flutter 3.47.x where SemanticsNode diffing omits identifier
+    // changes, causing identifier-only updates to skip
+    // SemanticsOwner.sendSemanticsUpdate().
+    if (node.identifier != config.identifier) {
+      node.areUserActionsBlocked = !node.areUserActionsBlocked;
+    }
+    super.assembleSemanticsNode(node, config, children);
+  }
+
+  @override
   void detach() {
     stopWaitingForSemantics();
     super.detach();

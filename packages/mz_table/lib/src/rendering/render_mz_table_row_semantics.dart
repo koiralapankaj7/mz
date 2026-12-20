@@ -221,9 +221,6 @@ final class MzRowSemantics {
           : Rect.fromLTRB(start, top, end, h);
       // Where a move's slide shows the cell.
       final slide = row.plan.slideOf(id);
-      final cellNode = kept[id] =
-          (_cellNodes[id] ?? SemanticsNode(showOnScreen: row.showOnScreen))
-            ..rect = slide == 0 ? rect : rect.shift(Offset(slide, 0));
       var inner = byColumn[id] ?? const <SemanticsNode>[];
       // Flutter 3.47 caches child semantics geometry across paint-only scrolls
       // when a semantic boundary is also a relayout boundary (this row), so
@@ -317,6 +314,9 @@ final class MzRowSemantics {
               textDirection: row.textDirection,
             );
           }
+        }
+        if (box.identifier != boxConfig.identifier) {
+          box.areUserActionsBlocked = !box.areUserActionsBlocked;
         }
         box.updateWith(config: boxConfig);
         inner = [box];
@@ -465,6 +465,22 @@ final class MzRowSemantics {
           }
         }
       }
+      final prev = _cellNodes[id];
+      // Work around Flutter 3.47.x web LabelAndValue cleanup detaching its
+      // sized span without clearing the cached representation, which leaves a
+      // cell's DOM text empty after clearing its label (e.g. inline edit).
+      final recreate =
+          prev != null &&
+          ((prev.label.isEmpty && cellConfig.label.isNotEmpty) ||
+              (prev.hasChildren && inner.isEmpty));
+      final cellNode = kept[id] =
+          (recreate || prev == null
+                ? SemanticsNode(showOnScreen: row.showOnScreen)
+                : prev)
+            ..rect = slide == 0 ? rect : rect.shift(Offset(slide, 0));
+      if (!recreate && cellNode.identifier != cellConfig.identifier) {
+        cellNode.areUserActionsBlocked = !cellNode.areUserActionsBlocked;
+      }
       cellNode.updateWith(
         config: cellConfig,
         childrenInInversePaintOrder: inner,
@@ -473,6 +489,9 @@ final class MzRowSemantics {
     }
     _cellNodes = kept;
     _childX = nextChildX;
+    if (node.identifier != config.identifier) {
+      node.areUserActionsBlocked = !node.areUserActionsBlocked;
+    }
     node.updateWith(config: config, childrenInInversePaintOrder: nodes);
   }
 

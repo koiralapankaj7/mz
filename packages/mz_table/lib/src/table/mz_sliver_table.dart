@@ -1103,7 +1103,20 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   Listenable get marksListenable => _marks;
 
-  void _markChanged() => _marks.value++;
+  bool _markDeferred = false;
+
+  void _markChanged() {
+    if (WidgetsBinding.instance.schedulerPhase == .persistentCallbacks) {
+      if (_markDeferred) return;
+      _markDeferred = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _markDeferred = false;
+        if (mounted) _marks.value++;
+      });
+      return;
+    }
+    _marks.value++;
+  }
 
   /// The row of [at] now ([MzScreenPointer.rowIn]), or with [standIn] the row
   /// that shows its focus while it is gone ([mzStandInRow]): every piece of

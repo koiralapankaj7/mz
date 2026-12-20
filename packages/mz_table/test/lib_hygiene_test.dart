@@ -158,6 +158,19 @@ const _allowed = <String, Map<String, Allowed>>{
           'page-global boolean toggle with no refcount; tracks mounted tables '
           'that disable it across sibling and nested subtrees',
     ),
+    'addPostFrameCallback': (
+      1,
+      'Flutter Web SemanticTextField calls DomElement.focusWithoutScroll '
+          'during PipelineOwner.flushSemantics(), synchronously notifying '
+          'FocusManager highlight-mode listeners; deferring _marks.value++ '
+          'out of persistentCallbacks avoids re-entrant '
+          'markNeedsSemanticsUpdate()',
+    ),
+    'schedulerPhase': (
+      1,
+      'detects persistentCallbacks before deferring _markChanged() out of '
+          'Flutter Web flushSemantics() re-entrancy',
+    ),
   },
   'lib/src/footer/mz_table_footer.dart': {
     'app data identity': (

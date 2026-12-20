@@ -221,6 +221,7 @@ final class MzItemPlaces {
   /// items out again.
   void clear() {
     _pieces = 0;
+    _tilesEnd = 0;
     _hasSpanning = false;
     _index = null;
     _cb = null;
@@ -439,6 +440,7 @@ final class MzItemPlaces {
     _extents.setRange(dst, d, _extents, s);
     _kinds.setRange(dst, d, _kinds, s);
     _runs.setRange(dst, d, _runs, s);
+    _tiles.setRange(dst, d, _tiles, s);
   }
 
   void _setMeta(int p, int start, double extent, int kind, int run) {
@@ -446,6 +448,7 @@ final class MzItemPlaces {
     _extents[p] = extent;
     _kinds[p] = kind;
     _runs[p] = run;
+    _tiles[p] = 0;
   }
 
   // Appends a piece at the end, at the lanes [top].
@@ -493,7 +496,7 @@ final class MzItemPlaces {
   double _lane(int p, int l) =>
       _tops[p * _lanes + l] + (p < _movedFrom[l] ? 0 : _moved[l]);
 
-  double _top(int p) => _sum(_tiles[p], p);
+  double _top(int p) => _sum(isList ? 0 : _tiles[p], p);
 
   // Writes the lanes of the top of list item [index] (of [piece], else
   // its own), or of its end ([after]), into [out]; [stored]: as [_tops]

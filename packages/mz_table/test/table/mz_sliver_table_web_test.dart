@@ -3,6 +3,7 @@ library;
 
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -16,6 +17,27 @@ import '../support/clipboard_harness.dart';
 import '../support/edit_harness.dart';
 import '../support/table_harness.dart';
 
+/// Temporarily enables real Chrome `<flt-semantics-host>` DOM emission for the
+/// duration of a `testWidgets` call (restoring `TestEnvironment.flutterTester`
+/// on tearDown).
+void _enableWebSemanticsDom(WidgetTester tester) {
+  final prev = ui_web.TestEnvironment.instance;
+  // Prevent SemanticsBinding from allocating a permanent process-lifetime
+  // SemanticsHandle when EngineSemantics flips
+  // platformDispatcher.semanticsEnabled to true; the test manages semantics
+  // lifetime explicitly via ensureSemantics.
+  tester.platformDispatcher.semanticsEnabledTestValue = false;
+  ui_web.TestEnvironment.setUp(
+    const ui_web.TestEnvironment(
+      ignorePlatformMessages: true,
+      forceTestFonts: true,
+      disableFontFallbacks: true,
+      defaultToTestUrlStrategy: true,
+    ),
+  );
+  addTearDown(() => ui_web.TestEnvironment.setUp(prev));
+}
+
 /// Queries DOM elements matching [selector] in the real browser document.
 int _domCount(String selector) {
   final doc = globalContext['document']! as JSObject;
@@ -24,6 +46,21 @@ int _domCount(String selector) {
     selector.toJS,
   );
   return (nodes['length']! as JSNumber).toDartInt;
+}
+
+/// Returns `(ariaLabel, textContent)` for the first DOM element matching
+/// [selector], or `null` when none exists.
+({String? ariaLabel, String text})? _domText(String selector) {
+  final doc = globalContext['document']! as JSObject;
+  final el = doc.callMethod<JSAny?>('querySelector'.toJS, selector.toJS);
+  if (el == null || el.isUndefinedOrNull) return null;
+  final obj = el as JSObject;
+  final aria = obj.callMethod<JSAny?>('getAttribute'.toJS, 'aria-label'.toJS);
+  final text = obj['textContent'];
+  return (
+    ariaLabel: aria.isUndefinedOrNull ? null : (aria! as JSString).toDart,
+    text: text.isUndefinedOrNull ? '' : (text! as JSString).toDart,
+  );
 }
 
 /// Installs a mock handler on `SystemChannels.contextMenu` so
@@ -978,4 +1015,209 @@ void main() {
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     );
   });
+
+  group('Chrome DOM semantics', () {
+    testWidgets('inline edit commit preserves painted cell text in DOM', (
+      tester,
+    ) async {
+      _enableWebSemanticsDom(tester);
+      final semantics = tester.ensureSemantics();
+      try {
+        final rows = ['Initial Title', 'Second Row'];
+
+        await pumpTable(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) => MzTableSemantics(
+              scopeId: 'web-edit',
+              resolver: MzTableSemanticsResolver.identifiers(
+                (t) => switch (t) {
+                  MzTableCellTarget(:final rowKey, :final columnId) =>
+                    'cell.$rowKey.$columnId',
+                  MzTableCellEditorTarget(:final rowKey, :final columnId) =>
+                    'editor.$rowKey.$columnId',
+                  _ => null,
+                },
+              ),
+              child: MzTable.builder(
+                rowCount: rows.length,
+                rowKey: (i) => 'r$i',
+                itemExtent: editRowHeight,
+                navigation: const MzTableNavigation.cells(),
+                editing: MzTableEditing(
+                  onEdit: (event) {
+                    if (event case MzCellEditEnd(
+                      cancelled: false,
+                      :final row,
+                      :final value,
+                    )) {
+                      setState(() => rows[row] = value! as String);
+                    }
+                  },
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'title',
+                    title: 'Title',
+                    width: const MzColumnWidth.fixed(220),
+                    text: (i) => rows[i],
+                    editor: textEditor,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        const cellSelector = '[flt-semantics-identifier="cell.r0.title"]';
+        final before = _domText(cellSelector);
+        expect(before, isNotNull);
+        expect(
+          '${before!.ariaLabel ?? ''} ${before.text}',
+          contains('Initial Title'),
+        );
+
+        // Open inline editor via cell tap + F2.
+        await tapCell(tester, 0, 'title');
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        final editorFinder = find.descendant(
+          of: find.byType(MzCellTextEditor),
+          matching: find.byType(EditableText),
+        );
+        expect(editorFinder, findsOneWidget);
+        expect(_domCount('[flt-semantics-identifier="editor.r0.title"]'), 1);
+
+        // Enter new text and commit via submitEditor (Enter).
+        await tester.enterText(editorFinder, 'Committed Title');
+        await tester.pump();
+        await submitEditor(tester);
+        await tester.pumpAndSettle();
+
+        final after = _domText(cellSelector);
+        expect(after, isNotNull);
+        expect(
+          '${after!.ariaLabel ?? ''} ${after.text}',
+          contains('Committed Title'),
+          reason:
+              'after commit: ariaLabel=${after.ariaLabel}, text=${after.text}',
+        );
+
+        // Open again and cancel via Escape -> DOM text must remain intact!
+        await tapCell(tester, 0, 'title');
+        await sendKey(tester, LogicalKeyboardKey.f2);
+        await sendKey(tester, LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        final afterCancel = _domText(cellSelector);
+        expect(afterCancel, isNotNull);
+        expect(
+          '${afterCancel!.ariaLabel ?? ''} ${afterCancel.text}',
+          contains('Committed Title'),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
+    testWidgets(
+      'identifier-only updates propagate to Chrome flt-semantics-identifier '
+      'DOM attributes without remounting stateful cells',
+      (tester) async {
+        _enableWebSemanticsDom(tester);
+        final semantics = tester.ensureSemantics();
+        try {
+          var rootId = 'dom.root.v1';
+          var rowId = 'dom.row.v1';
+          var cellId = 'dom.cell.v1';
+          var cbId = 'dom.cb.v1';
+          var selectAllId = 'dom.selectall.v1';
+          var mounts = 0;
+
+          Widget buildTree() => MzTableSemantics(
+            resolver: MzTableSemanticsResolver.identifiers(
+              (t) => switch (t) {
+                MzTableRootTarget() => rootId,
+                MzTableRowTarget() => rowId,
+                MzTableCellTarget(:final columnId) =>
+                  columnId == 'name' ? cellId : null,
+                MzTableRowCheckboxTarget() => cbId,
+                MzTableHeaderCheckboxTarget() => selectAllId,
+                _ => null,
+              },
+            ),
+            child: MzTable.builder(
+              rowCount: 1,
+              rowKey: (_) => 'r0',
+              itemExtent: editRowHeight,
+              selection: MzTableSelection.rows(
+                selected: MzSelectedRows.none,
+                onChanged: (_) {},
+                checkboxColumn: const MzCheckboxColumn(),
+              ),
+              columns: [
+                MzColumn(id: 'name', title: 'Name', text: (_) => 'Alice'),
+                MzColumn(
+                  id: 'stateful',
+                  title: 'Stateful',
+                  cellBuilder: (_, _) => _WebStatefulCell(
+                    key: const ValueKey('web-stateful'),
+                    onInit: () => mounts++,
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          await pumpTable(tester, buildTree());
+          expect(_domCount('[flt-semantics-identifier="dom.root.v1"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.row.v1"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.cell.v1"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.cb.v1"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.selectall.v1"]'), 1);
+          expect(mounts, 1);
+
+          // Update ONLY identifiers across all 5 node types.
+          rootId = 'dom.root.v2';
+          rowId = 'dom.row.v2';
+          cellId = 'dom.cell.v2';
+          cbId = 'dom.cb.v2';
+          selectAllId = 'dom.selectall.v2';
+          await pumpTable(tester, buildTree());
+
+          expect(_domCount('[flt-semantics-identifier="dom.root.v2"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.root.v1"]'), 0);
+          expect(_domCount('[flt-semantics-identifier="dom.row.v2"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.row.v1"]'), 0);
+          expect(_domCount('[flt-semantics-identifier="dom.cell.v2"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.cell.v1"]'), 0);
+          expect(_domCount('[flt-semantics-identifier="dom.cb.v2"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.cb.v1"]'), 0);
+          expect(_domCount('[flt-semantics-identifier="dom.selectall.v2"]'), 1);
+          expect(_domCount('[flt-semantics-identifier="dom.selectall.v1"]'), 0);
+          expect(mounts, 1);
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+  });
+}
+
+class _WebStatefulCell extends StatefulWidget {
+  const _WebStatefulCell({required this.onInit, super.key});
+  final VoidCallback onInit;
+
+  @override
+  State<_WebStatefulCell> createState() => _WebStatefulCellState();
+}
+
+class _WebStatefulCellState extends State<_WebStatefulCell> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('Keep');
 }

@@ -778,6 +778,7 @@ class RenderMzTableRow extends RenderBox
     if (next.disclosure != oldW.disclosure ||
         editingColumn != _editingColumn ||
         next.geometry != oldW.geometry) {
+      if (editingColumn != _editingColumn) semantics = true;
       _editingColumn = editingColumn;
       textLayout = true;
     }

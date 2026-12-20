@@ -57,7 +57,9 @@ const _gates = <String, (List<String>, int)>{
   // +1063: root-level zero-overhead inheritable MzTableSemantics,
   // MzTableSemanticsResolver, 18 MzTableSemanticTarget subtypes, and
   // MzTable/MzSliverTable semantics/semanticsId wiring.
-  'table': (['table'], 3596),
+  // +23: Flutter 3.47 identifier-only semantics dirty workaround (+11) and
+  // web flushSemantics re-entrant _markChanged deferral (+12).
+  'table': (['table'], 3619),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -113,7 +115,10 @@ const _gates = <String, (List<String>, int)>{
   // narrow-cell 2.0x text-scale blank-ellipsis fallback.
   // +212: lazy MzTableSemantics overlays on RenderMzTableNode &
   // RenderMzTableRow.
-  'rendering': (['rendering'], 8023),
+  // +17: editingColumn semantics dirty flag (+1), Flutter 3.47 identifier-only
+  // semantics dirty workaround & web SizedSpanRepresentation cell recreate
+  // (+16).
+  'rendering': (['rendering'], 8040),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -362,7 +367,11 @@ const _knownOver = <String, (String, int)>{};
 // 2026-12-19: Root-level zero-overhead inheritable MzTableSemantics &
 // MzTableSemanticsResolver with 18 target types and overlay propagation
 // (+1524).
-const _libCap = 47301;
+// 2026-12-19: Live Chrome QA semantics fixes: inline-edit semantics dirty &
+// web SizedSpanRepresentation cell recreate, Flutter 3.47 identifier-only
+// semantics dirty workaround, and web flushSemantics re-entrant _markChanged
+// deferral (+40).
+const _libCap = 47341;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

@@ -1518,7 +1518,7 @@ class RenderMzTableNode extends RenderSliver
       rows.add(row);
     }
     _wrappers.removeWhere((id, _) => !seen.contains(id));
-    node.updateWith(config: config, childrenInInversePaintOrder: rows);
+    super.assembleSemanticsNode(node, config, rows);
   }
 
   @override
