@@ -47,10 +47,10 @@
 /// @docImport 'src/reorder/handle.dart';
 /// @docImport 'src/reorder/reorderable_item.dart';
 /// @docImport 'src/reorder/types.dart';
-/// @docImport 'src/semantics/semantics_core.dart';
 /// @docImport 'src/widgets/extent_easing.dart';
 /// @docImport 'src/widgets/item_focus.dart';
 /// @docImport 'src/widgets/mount_pacing.dart';
+/// @docImport 'src/widgets/mz_semantics.dart';
 /// @docImport 'src/widgets/row_keeper.dart';
 /// @docImport 'src/widgets/section_decoration.dart';
 /// @docImport 'src/widgets/sliver.dart';
@@ -111,7 +111,10 @@ export 'src/reorder/types.dart'
         MzSectionDropArea,
         MzSectionDropIndicator,
         MzSectionDropIndicatorResolver;
-export 'src/semantics/semantics_core.dart'
+export 'src/widgets/extent_easing.dart' show MzExtentEasing;
+export 'src/widgets/item_focus.dart' show MzSliverFocus, MzTabStopCallback;
+export 'src/widgets/mount_pacing.dart' show MzMountPacing;
+export 'src/widgets/mz_semantics.dart'
     show
         MzLazySemanticsMixin,
         MzSemanticsAnnotation,
@@ -121,9 +124,6 @@ export 'src/semantics/semantics_core.dart'
         RenderMzSliverSemanticsAnnotation,
         mzApplySemanticsProperties,
         mzMergeSemanticsProperties;
-export 'src/widgets/extent_easing.dart' show MzExtentEasing;
-export 'src/widgets/item_focus.dart' show MzSliverFocus, MzTabStopCallback;
-export 'src/widgets/mount_pacing.dart' show MzMountPacing;
 export 'src/widgets/row_keeper.dart' show MzSliverItemReuse;
 export 'src/widgets/section_decoration.dart'
     show

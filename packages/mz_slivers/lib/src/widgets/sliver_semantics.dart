@@ -5,7 +5,7 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_slivers/src/semantics/semantics_core.dart';
+import 'package:mz_slivers/src/widgets/mz_semantics.dart';
 
 /// Identifies a semantic node inside an [MzSliver] so an
 /// [MzSliverSemanticsResolver] can attach [SemanticsProperties] lazily when

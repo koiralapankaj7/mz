@@ -112,18 +112,6 @@ const _gates = <String, int>{
   // 2026-12-20 Wave F1: wire MzDragHandle to MzSemanticsResolver.applyTo
   // (+1 actual, ratcheted to 4925).
   'reorder': 4925,
-  // 2026-12-20 Wave E1: single-owner shared semantics engine
-  // (MzSemanticsResolver<T> with {Object? identity},
-  // mzMergeSemanticsProperties, mzApplySemanticsProperties,
-  // MzLazySemanticsMixin, MzSemanticsAnnotation<T>,
-  // MzSliverSemanticsAnnotation<T>) extracted from widgets/sliver_semantics.dart
-  // and shared with mz_table & collection_view (+872 here, -511 in widgets/,
-  // -579 in mz_table).
-  // 2026-12-20 Wave E Defect #1: MzLazySemanticsMixin scroll-semantics child
-  // transform invalidation & RenderMzSliverSemanticsAnnotation hooks (+57).
-  // 2026-12-20 Wave F1: MzSemanticsResolver.isIdentifierOnly & zero-allocation
-  // applyTo fast path (+60).
-  'semantics': 989,
   // Fix wave 2: MzSliver.visibleFirst and its next-frame fill deleted (20).
   // 2026-12-02: MzSliverPinning.clipRows defaults to true (+7) +
   // MzSectionDecoration.followsPin (+10) + clipBehavior (+10).
@@ -152,8 +140,21 @@ const _gates = <String, int>{
   // MzSliverSemanticsResolver, MzSliverSemanticTarget, MzLazySemanticsMixin &
   // MzSliver wiring (+651).
   // 2026-12-19 Flutter 3.47 identifier-only semantics dirty workaround (+11).
-  // 2026-12-20 Wave E1: shared semantics engine moved to semantics/ (-511).
-  'widgets': 7673,
+  // 2026-12-20 Wave E1: single-owner shared semantics engine
+  // (MzSemanticsResolver<T> with {Object? identity},
+  // mzMergeSemanticsProperties, mzApplySemanticsProperties,
+  // MzLazySemanticsMixin, MzSemanticsAnnotation<T>,
+  // MzSliverSemanticsAnnotation<T>) extracted beside sliver_semantics.dart
+  // and shared with mz_table & collection_view (+361 net in widgets/, -579 in
+  // mz_table).
+  // 2026-12-20 Wave E Defect #1: MzLazySemanticsMixin scroll-semantics child
+  // transform invalidation & RenderMzSliverSemanticsAnnotation hooks (+57).
+  // 2026-12-20 Wave F1: MzSemanticsResolver.isIdentifierOnly & zero-allocation
+  // applyTo fast path (+60).
+  // 2026-12-20 tidy: folded single-file semantics/ bucket into widgets/ as
+  // widgets/mz_semantics.dart (+988 actual, ratcheted to 8661; 0 net across
+  // lib/).
+  'widgets': 8661,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -187,14 +188,14 @@ const _gates = <String, int>{
 // reorder/, and widgets/ (+845).
 // 2026-12-19 live Chrome QA fixes: MzItemPlaces stale grid _tiles clear (+3)
 // and Flutter 3.47 identifier-only semantics dirty workaround (+11).
-// 2026-12-20 Wave E1: unified shared semantics engine in semantics/
+// 2026-12-20 Wave E1: unified shared semantics engine in widgets/mz_semantics.dart
 // (MzSemanticsResolver<T> with {Object? identity}, MzSemanticsAnnotation<T>,
 // MzSliverSemanticsAnnotation<T>) (+361 in mz_slivers, -579 in mz_table).
 // 2026-12-20 Wave E Defect #1: Flutter 3.47 scroll-semantics child transform
 // invalidation across MzLazySemanticsMixin, RenderMzSliver, and
 // RenderMzSliverSemanticsAnnotation (+60 code lines, ratcheted to 23426).
 // 2026-12-20 Wave F1: zero-allocation MzSemanticsResolver.applyTo fast path
-// (+60 in semantics/, -2 in render/, +1 in reorder/; +59 net).
+// (+60 in widgets/, -2 in render/, +1 in reorder/; +59 net).
 const _libCap = 23485;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc

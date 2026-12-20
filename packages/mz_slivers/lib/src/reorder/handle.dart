@@ -14,7 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/reorder/config.dart';
 import 'package:mz_slivers/src/reorder/drag_engine.dart';
 import 'package:mz_slivers/src/reorder/reorderable_item.dart';
-import 'package:mz_slivers/src/semantics/semantics_core.dart';
+import 'package:mz_slivers/src/widgets/mz_semantics.dart';
 import 'package:mz_slivers/src/widgets/sliver_semantics.dart';
 
 // ============================================================================
