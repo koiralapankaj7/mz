@@ -3194,6 +3194,7 @@ class RenderMzSliver extends RenderMzSliverBase
       _treeGuides?.pauseForOffscreen();
       disposePaintLayers(clearSections: true);
     }
+    invalidateSliverChildSemanticsOnScroll(this);
     _transition?.start();
   }
 
@@ -3321,19 +3322,21 @@ class RenderMzSliver extends RenderMzSliverBase
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
     super.describeSemanticsConfiguration(config);
     final resolver = _semantics;
-    if (resolver == null || resolver.isDisabled) return;
-    if (!shouldResolveSemantics) return;
-    final props = resolver.resolve(MzSliverViewTarget(scopeId: _semanticsId));
-    if (props == null) return;
-    config
-      ..isSemanticBoundary = true
-      ..explicitChildNodes = true;
-    mzApplySemanticsProperties(
-      config,
-      props,
-      textDirection: _textDirection,
-      preserveBoundary: true,
-    );
+    if (resolver != null && !resolver.isDisabled && shouldResolveSemantics) {
+      if (resolver.resolve(MzSliverViewTarget(scopeId: _semanticsId))
+          case final props?) {
+        config
+          ..isSemanticBoundary = true
+          ..explicitChildNodes = true;
+        mzApplySemanticsProperties(
+          config,
+          props,
+          textDirection: _textDirection,
+          preserveBoundary: true,
+        );
+      }
+    }
+    recordSliverSemanticsBoundary(config);
   }
 
   /// Visits every laid-out child in the cache area, plus the pinned ones, like

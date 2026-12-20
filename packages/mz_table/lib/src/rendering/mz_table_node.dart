@@ -771,6 +771,7 @@ class RenderMzTableNode extends RenderSliver
         .up || .left => .zero,
       };
     }
+    invalidateSliverChildSemanticsOnScroll(this);
   }
 
   @override
@@ -1277,6 +1278,7 @@ class RenderMzTableNode extends RenderSliver
         }
       }
     }
+    recordSliverSemanticsBoundary(config);
   }
 
   void _focus() => _w.onFocus?.call();

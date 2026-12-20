@@ -1639,7 +1639,251 @@ void main() {
         handle.dispose();
       }
     });
+
+    testWidgets(
+      'small-delta (40px) vertical and horizontal scroll updates row and cell '
+      'SemanticsNode global rects with zero collisions',
+      (tester) async {
+        Rect globalSemanticsRect(SemanticsNode node) {
+          var rect = node.rect;
+          for (SemanticsNode? cur = node; cur != null; cur = cur.parent) {
+            final t = cur.transform;
+            if (t != null) {
+              rect = MatrixUtils.transformRect(t, rect);
+            }
+          }
+          final dpr = tester.view.devicePixelRatio;
+          return Rect.fromLTRB(
+            rect.left / dpr,
+            rect.top / dpr,
+            rect.right / dpr,
+            rect.bottom / dpr,
+          );
+        }
+
+        Map<String, Rect> collectByPrefix(String prefix) {
+          final root = tester
+              .binding
+              .renderViews
+              .single
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!;
+          final rects = <String, Rect>{};
+          void walk(SemanticsNode node) {
+            if (!node.isMergedIntoParent &&
+                !node.flagsCollection.isHidden &&
+                node.identifier.startsWith(prefix)) {
+              final r = globalSemanticsRect(node);
+              if (!r.isEmpty) {
+                rects[node.identifier] = r;
+              }
+            }
+            node.visitChildren((child) {
+              walk(child);
+              return true;
+            });
+          }
+
+          walk(root);
+          return rects;
+        }
+
+        void assertNoCollisions(Map<String, Rect> rects, String label) {
+          final entries = rects.entries.toList();
+          for (var i = 0; i < entries.length; i++) {
+            for (var j = i + 1; j < entries.length; j++) {
+              final inter = entries[i].value.intersect(entries[j].value);
+              expect(
+                inter.width > 0.5 && inter.height > 0.5,
+                isFalse,
+                reason:
+                    '$label: ${entries[i].key} (${entries[i].value}) overlaps '
+                    '${entries[j].key} (${entries[j].value})',
+              );
+            }
+          }
+        }
+
+        final vController = ScrollController();
+        final hController = ScrollController();
+        addTearDown(vController.dispose);
+        addTearDown(hController.dispose);
+
+        final columns = <MzColumnNode>[
+          for (var c = 0; c < 8; c++)
+            MzColumn(
+              id: 'c$c',
+              title: 'Col $c',
+              width: const MzColumnWidth.fixed(120),
+              text: c.isEven ? (r) => 'R${r}C$c' : null,
+              cellBuilder: c.isOdd
+                  ? (context, v) => Semantics(
+                      container: true,
+                      identifier: 'wcell.${v.row}.c$c',
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('W${v.row}C$c'),
+                      ),
+                    )
+                  : null,
+            ),
+        ];
+
+        final handle = tester.ensureSemantics();
+        try {
+          await pumpApp(
+            tester,
+            SizedBox(
+              width: 480,
+              height: 400,
+              child: MzTableSemantics(
+                scopeId: 'tbl',
+                resolver: const MzTableSemanticsResolver.identifiers(
+                  _allTargetId,
+                  identity: 'small-scroll',
+                ),
+                child: MzTable(
+                  delegate: const _PlainRowsDelegate(40),
+                  columns: columns,
+                  itemExtent: 80,
+                  header: const MzTableHeader(height: 40),
+                  verticalDetails: ScrollableDetails.vertical(
+                    controller: vController,
+                  ),
+                  horizontalDetails: ScrollableDetails.horizontal(
+                    controller: hController,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+
+          // 1. Vertical 40px steps (0 -> 40 -> 80).
+          var prevRows = collectByPrefix('tbl.row.data.');
+          var prevCells = collectByPrefix('tbl.cell.');
+          expect(prevRows, isNotEmpty);
+          expect(prevCells, isNotEmpty);
+          assertNoCollisions(prevRows, 'initial rows');
+          assertNoCollisions(prevCells, 'initial cells');
+
+          for (final step in const [40.0, 80.0]) {
+            vController.jumpTo(step);
+            await tester.pump();
+
+            final nextRows = collectByPrefix('tbl.row.data.');
+            final nextCells = collectByPrefix('tbl.cell.');
+            assertNoCollisions(nextRows, 'v=$step rows');
+            assertNoCollisions(nextCells, 'v=$step cells');
+
+            var checkedRows = 0;
+            for (final e in nextRows.entries) {
+              final prev = prevRows[e.key];
+              if (prev == null) continue;
+              if (prev.top < 100 || prev.bottom > 390 || e.value.top < 60) {
+                continue;
+              }
+              checkedRows++;
+              expect(
+                e.value.top,
+                closeTo(prev.top - 40.0, 0.01),
+                reason: 'v=$step ${e.key} top shifted -40',
+              );
+            }
+            expect(checkedRows, greaterThan(0), reason: 'v=$step rows checked');
+
+            var checkedCells = 0;
+            for (final e in nextCells.entries) {
+              final prev = prevCells[e.key];
+              if (prev == null) continue;
+              if (prev.top < 100 || prev.bottom > 390 || e.value.top < 60) {
+                continue;
+              }
+              checkedCells++;
+              expect(
+                e.value.top,
+                closeTo(prev.top - 40.0, 0.01),
+                reason: 'v=$step ${e.key} top shifted -40',
+              );
+            }
+            expect(
+              checkedCells,
+              greaterThan(0),
+              reason: 'v=$step cells checked',
+            );
+
+            prevRows = nextRows;
+            prevCells = nextCells;
+          }
+
+          // 2. Horizontal 40px steps (0 -> 40 -> 80).
+          var prevHCells = collectByPrefix('tbl.cell.');
+          var prevWCells = collectByPrefix('wcell.');
+          for (final step in const [40.0, 80.0]) {
+            hController.jumpTo(step);
+            await tester.pump();
+
+            final nextHCells = collectByPrefix('tbl.cell.');
+            final nextWCells = collectByPrefix('wcell.');
+            assertNoCollisions(nextHCells, 'h=$step cells');
+            assertNoCollisions(nextWCells, 'h=$step widget cells');
+
+            var checkedCells = 0;
+            for (final e in nextHCells.entries) {
+              final prev = prevHCells[e.key];
+              if (prev == null) continue;
+              if (prev.left < 40 || prev.right > 440) continue;
+              checkedCells++;
+              expect(
+                e.value.left,
+                closeTo(prev.left - 40.0, 0.01),
+                reason: 'h=$step ${e.key} left shifted -40',
+              );
+            }
+            expect(
+              checkedCells,
+              greaterThan(0),
+              reason: 'h=$step cells checked',
+            );
+
+            var checkedWCells = 0;
+            for (final e in nextWCells.entries) {
+              final prev = prevWCells[e.key];
+              if (prev == null) continue;
+              if (prev.left < 40 || prev.right > 440) continue;
+              checkedWCells++;
+              expect(
+                e.value.left,
+                closeTo(prev.left - 40.0, 0.01),
+                reason: 'h=$step ${e.key} widget left shifted -40',
+              );
+            }
+            expect(
+              checkedWCells,
+              greaterThan(0),
+              reason: 'h=$step widget cells checked',
+            );
+
+            prevHCells = nextHCells;
+            prevWCells = nextWCells;
+          }
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
   });
+}
+
+class _PlainRowsDelegate extends MzTableDelegate {
+  const _PlainRowsDelegate(this.rowCount);
+
+  @override
+  final int rowCount;
+
+  @override
+  Object? rowKey(int index) => 'r-$index';
 }
 
 /// 50 groups × (1 group header + 100 data rows) = 5,050 total rows (5,000 data

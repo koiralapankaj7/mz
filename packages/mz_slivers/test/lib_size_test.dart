@@ -84,7 +84,9 @@ const _gates = <String, int>{
   // so externally retained child RenderObjects cannot retain the sliver (+6).
   // 2026-12-19 root-level lazy semantics injection: RenderMzSliver
   // describeSemanticsConfiguration & MzLazySemanticsMixin (+34).
-  'render': 6603,
+  // 2026-12-20 Wave E Defect #1: Flutter 3.47 scroll-semantics child transform
+  // invalidation on RenderMzSliver (+3).
+  'render': 6606,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -113,7 +115,9 @@ const _gates = <String, int>{
   // MzSliverSemanticsAnnotation<T>) extracted from widgets/sliver_semantics.dart
   // and shared with mz_table & collection_view (+872 here, -511 in widgets/,
   // -579 in mz_table).
-  'semantics': 872,
+  // 2026-12-20 Wave E Defect #1: MzLazySemanticsMixin scroll-semantics child
+  // transform invalidation & RenderMzSliverSemanticsAnnotation hooks (+57).
+  'semantics': 929,
   // Fix wave 2: MzSliver.visibleFirst and its next-frame fill deleted (20).
   // 2026-12-02: MzSliverPinning.clipRows defaults to true (+7) +
   // MzSectionDecoration.followsPin (+10) + clipBehavior (+10).
@@ -180,7 +184,10 @@ const _gates = <String, int>{
 // 2026-12-20 Wave E1: unified shared semantics engine in semantics/
 // (MzSemanticsResolver<T> with {Object? identity}, MzSemanticsAnnotation<T>,
 // MzSliverSemanticsAnnotation<T>) (+361 in mz_slivers, -579 in mz_table).
-const _libCap = 23371;
+// 2026-12-20 Wave E Defect #1: Flutter 3.47 scroll-semantics child transform
+// invalidation across MzLazySemanticsMixin, RenderMzSliver, and
+// RenderMzSliverSemanticsAnnotation (+60 code lines, ratcheted to 23426).
+const _libCap = 23426;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

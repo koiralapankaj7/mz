@@ -927,5 +927,175 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'MzSliverSemanticsAnnotation updates child SemanticsNode global rects '
+      'on small-delta scroll (no child mount/park) for SliverList and MzSliver',
+      (tester) async {
+        Rect globalSemanticsRect(SemanticsNode node) {
+          var rect = node.rect;
+          for (SemanticsNode? cur = node; cur != null; cur = cur.parent) {
+            final t = cur.transform;
+            if (t != null) {
+              rect = MatrixUtils.transformRect(t, rect);
+            }
+          }
+          final dpr = tester.view.devicePixelRatio;
+          return Rect.fromLTRB(
+            rect.left / dpr,
+            rect.top / dpr,
+            rect.right / dpr,
+            rect.bottom / dpr,
+          );
+        }
+
+        Map<String, Rect> visibleItemRects(
+          WidgetTester tester,
+          String prefix,
+          Rect viewport,
+        ) {
+          final root = tester
+              .binding
+              .renderViews
+              .single
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!;
+          final rects = <String, Rect>{};
+          void walk(SemanticsNode node) {
+            if (!node.isMergedIntoParent &&
+                node.identifier.startsWith(prefix)) {
+              final r = globalSemanticsRect(node);
+              if (!r.isEmpty && r.overlaps(viewport)) {
+                rects[node.identifier] = r;
+              }
+            }
+            node.visitChildren((child) {
+              walk(child);
+              return true;
+            });
+          }
+
+          walk(root);
+          return rects;
+        }
+
+        final handle = tester.ensureSemantics();
+        try {
+          const viewport = Rect.fromLTWH(0, 0, 800, 600);
+          for (final mode in const ['std', 'mz', 'mz-both-boundaries']) {
+            final controller = ScrollController();
+            addTearDown(controller.dispose);
+            final prefix = 'ann.$mode.';
+
+            Widget buildItem(BuildContext context, int i) => Semantics(
+              container: true,
+              identifier: '$prefix$i',
+              child: SizedBox(height: 100, child: Text('Row $i')),
+            );
+
+            final innerSliver = switch (mode) {
+              'std' => SliverFixedExtentList.builder(
+                itemCount: 30,
+                itemExtent: 100,
+                itemBuilder: buildItem,
+              ),
+              'mz' => MzSliver.builder(
+                itemCount: 30,
+                itemExtent: 100,
+                itemBuilder: buildItem,
+              ),
+              _ => MzSliver.builder(
+                itemCount: 30,
+                itemExtent: 100,
+                semanticsId: 'inner',
+                semantics: MzSliverSemanticsResolver.identifiers(
+                  (t) => switch (t) {
+                    MzSliverViewTarget(:final scopeId) => 'inner.$scopeId',
+                    MzSliverDragHandleTarget() => null,
+                  },
+                  identity: 'inner-view',
+                ),
+                itemBuilder: buildItem,
+              ),
+            };
+
+            await tester.pumpWidget(
+              _host(
+                CustomScrollView(
+                  key: ValueKey(mode),
+                  controller: controller,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(300),
+                  slivers: [
+                    MzSliverSemanticsAnnotation<String>(
+                      resolver: MzSemanticsResolver<String>.identifiers(
+                        (t) => 'annotated.$mode.$t',
+                        identity: mode,
+                      ),
+                      target: 'view',
+                      explicitChildNodes: true,
+                      sliver: innerSliver,
+                    ),
+                  ],
+                ),
+              ),
+            );
+            await tester.pump();
+
+            var before = visibleItemRects(tester, prefix, viewport);
+            expect(before, isNotEmpty);
+
+            for (final step in const [40.0, 80.0]) {
+              controller.jumpTo(step);
+              await tester.pump();
+
+              final after = visibleItemRects(tester, prefix, viewport);
+              expect(after, isNotEmpty);
+
+              final entries = after.entries.toList();
+              for (var i = 0; i < entries.length; i++) {
+                for (var j = i + 1; j < entries.length; j++) {
+                  final inter = entries[i].value.intersect(entries[j].value);
+                  expect(
+                    inter.width > 0.5 && inter.height > 0.5,
+                    isFalse,
+                    reason:
+                        '$mode @ $step: ${entries[i].key} overlaps '
+                        '${entries[j].key}',
+                  );
+                }
+              }
+
+              var checked = 0;
+              for (final entry in after.entries) {
+                final prev = before[entry.key];
+                if (prev == null) continue;
+                if (prev.top < 40 ||
+                    prev.bottom >= viewport.bottom ||
+                    entry.value.top < 0 ||
+                    entry.value.bottom >= viewport.bottom) {
+                  continue;
+                }
+                checked++;
+                expect(
+                  entry.value.top,
+                  closeTo(prev.top - 40.0, 0.01),
+                  reason: '$mode @ $step: ${entry.key} top shifted -40',
+                );
+                expect(
+                  entry.value.bottom,
+                  closeTo(prev.bottom - 40.0, 0.01),
+                  reason: '$mode @ $step: ${entry.key} bottom shifted -40',
+                );
+              }
+              expect(checked, greaterThan(0));
+              before = after;
+            }
+          }
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
   });
 }

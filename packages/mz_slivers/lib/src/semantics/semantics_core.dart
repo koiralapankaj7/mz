@@ -561,7 +561,16 @@ void mzApplySemanticsProperties(
 /// identifier-only updates by toggling [SemanticsNode.rect] before
 /// [RenderObject.assembleSemanticsNode] updates the node.
 mixin MzLazySemanticsMixin on RenderObject {
+  static const SemanticsTag _kScrollSemanticsTag = SemanticsTag(
+    'mz.sliver.scroll',
+  );
+
   bool _waitingForSemantics = false;
+  bool _emittedSemanticBoundary = false;
+  bool _scrollSemanticsParity = false;
+  double _lastSemanticsScrollOffset = double.nan;
+  double _lastSemanticsOverlap = double.nan;
+  double _lastSemanticsPaintExtent = double.nan;
 
   /// Returns `true` when semantics are currently active and a resolver may
   /// run. Otherwise registers a one-shot listener (once attached) to invoke
@@ -620,19 +629,73 @@ mixin MzLazySemanticsMixin on RenderObject {
       ..rect = saved;
   }
 
+  /// Records whether this sliver emitted a semantic boundary in
+  /// [RenderObject.describeSemanticsConfiguration] and applies the alternating
+  /// scroll-invalidation tag when active.
+  @protected
+  void recordSliverSemanticsBoundary(SemanticsConfiguration config) {
+    _emittedSemanticBoundary = config.isSemanticBoundary;
+    if (_emittedSemanticBoundary && _scrollSemanticsParity) {
+      config.addTagForChildren(_kScrollSemanticsTag);
+    }
+  }
+
+  /// Invalidates child [SemanticsNode] transforms under [sliver] when semantics
+  /// are active, [sliver] emitted a semantic boundary, and its scroll offset,
+  /// overlap, or paint extent changed since the last semantics flush.
+  ///
+  /// Works around Flutter 3.47.x leaving unchanged child
+  /// [SemanticsNode.transform]s stale when a semantic-boundary sliver scrolls
+  /// without changing a child's size or visibility. Does zero work when
+  /// semantics are inactive.
+  @protected
+  void invalidateSliverChildSemanticsOnScroll(RenderSliver sliver) {
+    if (owner?.semanticsOwner == null || !_emittedSemanticBoundary) return;
+    final c = sliver.constraints;
+    final paintExtent = sliver.geometry?.paintExtent ?? 0;
+    if (c.scrollOffset == _lastSemanticsScrollOffset &&
+        c.overlap == _lastSemanticsOverlap &&
+        paintExtent == _lastSemanticsPaintExtent) {
+      return;
+    }
+    _lastSemanticsScrollOffset = c.scrollOffset;
+    _lastSemanticsOverlap = c.overlap;
+    _lastSemanticsPaintExtent = paintExtent;
+    _scrollSemanticsParity = !_scrollSemanticsParity;
+    markNeedsSemanticsUpdate();
+  }
+
+  void _resetScrollSemanticsGeometry() {
+    _lastSemanticsScrollOffset = double.nan;
+    _lastSemanticsOverlap = double.nan;
+    _lastSemanticsPaintExtent = double.nan;
+  }
+
   @override
   void assembleSemanticsNode(
     SemanticsNode node,
     SemanticsConfiguration config,
     Iterable<SemanticsNode> children,
   ) {
+    if (this case final RenderSliver sliver when sliver.geometry != null) {
+      _lastSemanticsScrollOffset = sliver.constraints.scrollOffset;
+      _lastSemanticsOverlap = sliver.constraints.overlap;
+      _lastSemanticsPaintExtent = sliver.geometry!.paintExtent;
+    }
     markDirtyIfIdentifierChanged(node, config);
     super.assembleSemanticsNode(node, config, children);
   }
 
   @override
+  void clearSemantics() {
+    _resetScrollSemanticsGeometry();
+    super.clearSemantics();
+  }
+
+  @override
   void detach() {
     stopWaitingForSemantics();
+    _resetScrollSemanticsGeometry();
     super.detach();
   }
 }
@@ -1077,5 +1140,17 @@ class RenderMzSliverSemanticsAnnotation<T extends Object>
       excludeSemantics: excludeSemantics,
       textDirection: textDirection,
     );
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    invalidateSliverChildSemanticsOnScroll(this);
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    recordSliverSemanticsBoundary(config);
   }
 }

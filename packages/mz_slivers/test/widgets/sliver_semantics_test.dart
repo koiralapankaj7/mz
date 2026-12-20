@@ -1087,6 +1087,293 @@ void main() {
         handle.dispose();
       }
     });
+
+    testWidgets(
+      'small-delta scroll updates child SemanticsNode global rects without '
+      'overlap across List, Grid, Masonry, and Horizontal List',
+      (tester) async {
+        Rect globalSemanticsRect(SemanticsNode node) {
+          var rect = node.rect;
+          for (SemanticsNode? cur = node; cur != null; cur = cur.parent) {
+            final t = cur.transform;
+            if (t != null) {
+              rect = MatrixUtils.transformRect(t, rect);
+            }
+          }
+          final dpr = tester.view.devicePixelRatio;
+          return Rect.fromLTRB(
+            rect.left / dpr,
+            rect.top / dpr,
+            rect.right / dpr,
+            rect.bottom / dpr,
+          );
+        }
+
+        Map<String, Rect> visibleItemRects(
+          WidgetTester tester,
+          String prefix, {
+          required Rect viewport,
+        }) {
+          final root = tester
+              .binding
+              .renderViews
+              .single
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!;
+          final rects = <String, Rect>{};
+          void walk(SemanticsNode node) {
+            if (!node.isMergedIntoParent &&
+                node.identifier.startsWith(prefix)) {
+              final r = globalSemanticsRect(node);
+              if (!r.isEmpty && r.overlaps(viewport)) {
+                rects[node.identifier] = r;
+              }
+            }
+            node.visitChildren((child) {
+              walk(child);
+              return true;
+            });
+          }
+
+          walk(root);
+          return rects;
+        }
+
+        void assertNoOverlaps(Map<String, Rect> rects, String scenario) {
+          final entries = rects.entries.toList();
+          for (var i = 0; i < entries.length; i++) {
+            for (var j = i + 1; j < entries.length; j++) {
+              final inter = entries[i].value.intersect(entries[j].value);
+              final overlaps = inter.width > 0.5 && inter.height > 0.5;
+              expect(
+                overlaps,
+                isFalse,
+                reason:
+                    '$scenario: ${entries[i].key} (${entries[i].value}) '
+                    'overlaps ${entries[j].key} (${entries[j].value})',
+              );
+            }
+          }
+        }
+
+        final cases =
+            <
+              ({
+                String name,
+                Axis axis,
+                MzSliverLayout layout,
+                double Function(int) heightOf,
+              })
+            >[
+              (
+                name: 'List',
+                axis: Axis.vertical,
+                layout: const MzListLayout(itemExtent: 100),
+                heightOf: (_) => 100,
+              ),
+              (
+                name: 'Grid',
+                axis: Axis.vertical,
+                layout: const MzGridLayout(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisExtent: 100,
+                  ),
+                ),
+                heightOf: (_) => 100,
+              ),
+              (
+                name: 'Masonry',
+                axis: Axis.vertical,
+                layout: const MzMasonryLayout(
+                  gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                  ),
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                ),
+                heightOf: (i) => 90.0 + (i % 3) * 30.0,
+              ),
+              (
+                name: 'Horizontal List',
+                axis: Axis.horizontal,
+                layout: const MzListLayout(itemExtent: 100),
+                heightOf: (_) => 100,
+              ),
+            ];
+
+        final handle = tester.ensureSemantics();
+        try {
+          for (final c in cases) {
+            for (final addSemanticIndexes in const [true, false]) {
+              if (!addSemanticIndexes && c.name != 'Masonry') continue;
+              final label = addSemanticIndexes
+                  ? c.name
+                  : '${c.name} (no semanticIndexes)';
+              final controller = ScrollController();
+              addTearDown(controller.dispose);
+              final prefix = 'item.$label.';
+              const viewport = Rect.fromLTWH(0, 0, 800, 600);
+
+              await tester.pumpWidget(
+                _host(
+                  MzSliverSemantics(
+                    scopeId: label,
+                    resolver: MzSliverSemanticsResolver.identifiers(
+                      (target) => switch (target) {
+                        MzSliverViewTarget(:final scopeId) => 'view.$scopeId',
+                        MzSliverDragHandleTarget() => null,
+                      },
+                      identity: label,
+                    ),
+                    child: CustomScrollView(
+                      key: ValueKey(label),
+                      controller: controller,
+                      scrollDirection: c.axis,
+                      scrollCacheExtent: const ScrollCacheExtent.pixels(300),
+                      slivers: [
+                        MzSliver(
+                          layout: c.layout,
+                          addSemanticIndexes: addSemanticIndexes,
+                          delegate: MzSliverChildBuilderDelegate(
+                            childCount: 40,
+                            builder: (context, i) => Semantics(
+                              container: true,
+                              identifier: '$prefix$i',
+                              child: SizedBox(
+                                width: c.axis == Axis.horizontal
+                                    ? c.heightOf(i)
+                                    : null,
+                                height: c.axis == Axis.vertical
+                                    ? c.heightOf(i)
+                                    : null,
+                                child: Text('Item $i'),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+              await tester.pump();
+
+              Map<String, int> visibleNodeIds() {
+                final root = tester
+                    .binding
+                    .renderViews
+                    .single
+                    .owner!
+                    .semanticsOwner!
+                    .rootSemanticsNode!;
+                final ids = <String, int>{};
+                void walk(SemanticsNode node) {
+                  if (!node.isMergedIntoParent &&
+                      node.identifier.startsWith(prefix)) {
+                    ids[node.identifier] = node.id;
+                  }
+                  node.visitChildren((child) {
+                    walk(child);
+                    return true;
+                  });
+                }
+
+                walk(root);
+                return ids;
+              }
+
+              // Perform two 40px scroll steps (0 -> 40 -> 80) so the second
+              // step has identical paintExtent/hasVisualOverflow and
+              // mounts/parks 0 children inside cacheExtent.
+              var before = visibleItemRects(tester, prefix, viewport: viewport);
+              var beforeIds = visibleNodeIds();
+              expect(before, isNotEmpty, reason: '$label: initial items');
+              assertNoOverlaps(before, '$label initial');
+
+              for (final step in const [40.0, 80.0]) {
+                controller.jumpTo(step);
+                await tester.pump();
+
+                final after = visibleItemRects(
+                  tester,
+                  prefix,
+                  viewport: viewport,
+                );
+                final afterIds = visibleNodeIds();
+                expect(
+                  after,
+                  isNotEmpty,
+                  reason: '$label @ $step: visible items',
+                );
+                assertNoOverlaps(after, '$label @ $step');
+
+                var checked = 0;
+                for (final entry in after.entries) {
+                  final prev = before[entry.key];
+                  if (prev == null) continue;
+                  // SemanticsNode IDs must stay stable across scroll steps so
+                  // VoiceOver/TalkBack accessibility focus never drops.
+                  expect(
+                    afterIds[entry.key],
+                    beforeIds[entry.key],
+                    reason:
+                        '$label @ $step: ${entry.key} kept SemanticsNode id',
+                  );
+                  // Only assert exact delta for items not clipped at either
+                  // viewport edge before or after the step.
+                  final unclipped = c.axis == Axis.vertical
+                      ? prev.top >= 40 &&
+                            prev.bottom < viewport.bottom &&
+                            entry.value.top >= 0 &&
+                            entry.value.bottom < viewport.bottom
+                      : prev.left >= 40 &&
+                            prev.right < viewport.right &&
+                            entry.value.left >= 0 &&
+                            entry.value.right < viewport.right;
+                  if (!unclipped) continue;
+                  checked++;
+                  if (c.axis == Axis.vertical) {
+                    expect(
+                      entry.value.top,
+                      closeTo(prev.top - 40.0, 0.01),
+                      reason: '$label @ $step: ${entry.key} top shifted -40',
+                    );
+                    expect(
+                      entry.value.bottom,
+                      closeTo(prev.bottom - 40.0, 0.01),
+                      reason: '$label @ $step: ${entry.key} bottom shifted -40',
+                    );
+                  } else {
+                    expect(
+                      entry.value.left,
+                      closeTo(prev.left - 40.0, 0.01),
+                      reason: '$label @ $step: ${entry.key} left shifted -40',
+                    );
+                    expect(
+                      entry.value.right,
+                      closeTo(prev.right - 40.0, 0.01),
+                      reason: '$label @ $step: ${entry.key} right shifted -40',
+                    );
+                  }
+                }
+                expect(
+                  checked,
+                  greaterThan(0),
+                  reason:
+                      '$label @ $step: must verify at least one unclipped item',
+                );
+                before = after;
+                beforeIds = afterIds;
+              }
+            }
+          }
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
   });
 }
 
