@@ -111,6 +111,20 @@ class MzSemanticsResolver<T> with Diagnosticable {
   /// Whether this resolver is the [disabled] opt-out sentinel.
   final bool isDisabled;
 
+  /// Whether this resolver only produces [SemanticsProperties.identifier]
+  /// values and can therefore take the zero-allocation [applyTo] fast path.
+  ///
+  /// Returns `true` for [MzSemanticsResolver.identifiers] and for merges whose
+  /// parent and child resolvers are both identifier-only, and `false` for
+  /// [disabled] and full-[SemanticsProperties] resolvers.
+  bool get isIdentifierOnly =>
+      !isDisabled &&
+      (_identifierBuilder != null ||
+          (_parent != null &&
+              _child != null &&
+              _parent.isIdentifierOnly &&
+              _child.isIdentifierOnly));
+
   /// Layers [child] over [parent] with target-level fallback and field-level
   /// [SemanticsProperties] merging.
   ///
@@ -147,6 +161,61 @@ class MzSemanticsResolver<T> with Diagnosticable {
     if (base == null) return override;
     if (override == null) return base;
     return mzMergeSemanticsProperties(base, override);
+  }
+
+  /// Resolves [target] and overlays any non-null properties onto [config].
+  ///
+  /// For identifier-only resolvers (and merges of identifier-only resolvers),
+  /// writes [SemanticsConfiguration.identifier] directly without allocating
+  /// a [SemanticsProperties] instance or scanning unused fields, and
+  /// short-circuits the parent resolver when the child returns a non-null
+  /// identifier.
+  ///
+  /// Returns `true` if any semantics property was applied to [config].
+  bool applyTo(
+    SemanticsConfiguration config,
+    T target, {
+    TextDirection? textDirection,
+    bool preserveRole = false,
+    bool preserveBoundary = false,
+  }) {
+    if (isDisabled) return false;
+    if (_identifierBuilder case final String? Function(T) idBuilder) {
+      final id = idBuilder(target);
+      if (id == null) return false;
+      config.identifier = id;
+      if (!preserveBoundary) config.isSemanticBoundary = true;
+      return true;
+    }
+    if (_parent != null &&
+        _child != null &&
+        _parent.isIdentifierOnly &&
+        _child.isIdentifierOnly) {
+      return _child.applyTo(
+            config,
+            target,
+            textDirection: textDirection,
+            preserveRole: preserveRole,
+            preserveBoundary: preserveBoundary,
+          ) ||
+          _parent.applyTo(
+            config,
+            target,
+            textDirection: textDirection,
+            preserveRole: preserveRole,
+            preserveBoundary: preserveBoundary,
+          );
+    }
+    final props = resolve(target);
+    if (props == null) return false;
+    mzApplySemanticsProperties(
+      config,
+      props,
+      textDirection: textDirection,
+      preserveRole: preserveRole,
+      preserveBoundary: preserveBoundary,
+    );
+    return true;
   }
 
   @override
@@ -212,7 +281,19 @@ final class _DisabledMzSemanticsResolver extends MzSemanticsResolver<Never> {
   const _DisabledMzSemanticsResolver() : super._disabled();
 
   @override
+  bool get isIdentifierOnly => false;
+
+  @override
   SemanticsProperties? resolve(covariant Object? target) => null;
+
+  @override
+  bool applyTo(
+    SemanticsConfiguration config,
+    covariant Object? target, {
+    TextDirection? textDirection,
+    bool preserveRole = false,
+    bool preserveBoundary = false,
+  }) => false;
 }
 
 /// Merges [override] over [base] field-by-field so non-null fields from
@@ -796,11 +877,9 @@ mixin _MzSemanticsAnnotationRenderMixin<T extends Object>
     if (!shouldResolveSemantics) return;
     final target = _target ?? _targetBuilder?.call(this);
     if (target == null) return;
-    final props = resolver.resolve(target);
-    if (props == null) return;
-    mzApplySemanticsProperties(
+    resolver.applyTo(
       config,
-      props,
+      target,
       textDirection: _textDirection,
       preserveRole: _preserveRole,
       preserveBoundary: _preserveBoundary,

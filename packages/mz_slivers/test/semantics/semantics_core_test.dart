@@ -207,6 +207,32 @@ SemanticsProperties _allPlainOverride() => SemanticsProperties(
   customSemanticsActions: {_actionB: _noop2, _actionC: _noop2},
 );
 
+final class _CustomIdentifierBridgeResolver
+    extends MzSemanticsResolver<String> {
+  _CustomIdentifierBridgeResolver(this._prefix, this._onApply)
+    : super.identifiers((t) => '$_prefix.$t');
+
+  final String _prefix;
+  final VoidCallback _onApply;
+
+  @override
+  bool get isIdentifierOnly => true;
+
+  @override
+  bool applyTo(
+    SemanticsConfiguration config,
+    String target, {
+    TextDirection? textDirection,
+    bool preserveRole = false,
+    bool preserveBoundary = false,
+  }) {
+    _onApply();
+    config.identifier = '$_prefix.$target';
+    if (!preserveBoundary) config.isSemanticBoundary = true;
+    return true;
+  }
+}
+
 void main() {
   group('mzMergeSemanticsProperties full 77-field coverage', () {
     test('empty override inherits every non-deprecated field from base', () {
@@ -1097,5 +1123,274 @@ void main() {
         }
       },
     );
+  });
+
+  group('MzSemanticsResolver.applyTo zero-allocation identifier fast path', () {
+    SemanticsConfiguration makeBaseline() => SemanticsConfiguration()
+      ..role = SemanticsRole.cell
+      ..isSemanticBoundary = false
+      ..explicitChildNodes = false
+      ..label = 'existing'
+      ..textDirection = TextDirection.ltr;
+
+    void expectSameConfig(
+      SemanticsConfiguration actual,
+      SemanticsConfiguration expected, {
+      required String reason,
+    }) {
+      expect(actual.identifier, expected.identifier, reason: '$reason: id');
+      expect(actual.label, expected.label, reason: '$reason: label');
+      expect(actual.hint, expected.hint, reason: '$reason: hint');
+      expect(actual.tooltip, expected.tooltip, reason: '$reason: tooltip');
+      expect(actual.role, expected.role, reason: '$reason: role');
+      expect(
+        actual.isSemanticBoundary,
+        expected.isSemanticBoundary,
+        reason: '$reason: isSemanticBoundary',
+      );
+      expect(
+        actual.explicitChildNodes,
+        expected.explicitChildNodes,
+        reason: '$reason: explicitChildNodes',
+      );
+      expect(
+        actual.scopesRoute,
+        expected.scopesRoute,
+        reason: '$reason: scopesRoute',
+      );
+      expect(actual.isButton, expected.isButton, reason: '$reason: isButton');
+      expect(
+        actual.isEnabled,
+        expected.isEnabled,
+        reason: '$reason: isEnabled',
+      );
+      expect(
+        actual.textDirection,
+        expected.textDirection,
+        reason: '$reason: textDirection',
+      );
+      expect(
+        actual.customSemanticsActions,
+        expected.customSemanticsActions,
+        reason: '$reason: customSemanticsActions',
+      );
+    }
+
+    test('isIdentifierOnly reports resolver kind accurately across merges '
+        'and subclasses', () {
+      const MzSemanticsResolver<String> disabled = MzSemanticsResolver.disabled;
+      final full = MzSemanticsResolver<String>(
+        (t) => SemanticsProperties(identifier: 'full.$t'),
+      );
+      final idA = MzSemanticsResolver<String>.identifiers((t) => 'a.$t');
+      final idB = MzSemanticsResolver<String>.identifiers((t) => 'b.$t');
+      final idC = MzSemanticsResolver<String>.identifiers((t) => 'c.$t');
+      var customApplyCalls = 0;
+      final custom = _CustomIdentifierBridgeResolver(
+        'bridge',
+        () => customApplyCalls++,
+      );
+
+      expect(disabled.isIdentifierOnly, isFalse);
+      expect(full.isIdentifierOnly, isFalse);
+      expect(idA.isIdentifierOnly, isTrue);
+      expect(MzSemanticsResolver.merge(idA, idB)!.isIdentifierOnly, isTrue);
+      expect(
+        MzSemanticsResolver.merge(
+          MzSemanticsResolver.merge(idA, idB),
+          idC,
+        )!.isIdentifierOnly,
+        isTrue,
+      );
+      expect(MzSemanticsResolver.merge(full, idB)!.isIdentifierOnly, isFalse);
+      expect(MzSemanticsResolver.merge(idA, full)!.isIdentifierOnly, isFalse);
+      expect(MzSemanticsResolver.merge(full, full)!.isIdentifierOnly, isFalse);
+
+      // Subclass overriding isIdentifierOnly & applyTo participates in fast
+      // merged dispatch.
+      final mergedWithCustom = MzSemanticsResolver.merge(idA, custom)!;
+      expect(mergedWithCustom.isIdentifierOnly, isTrue);
+      final config = makeBaseline();
+      expect(mergedWithCustom.applyTo(config, 'row1'), isTrue);
+      expect(customApplyCalls, 1);
+      expect(config.identifier, 'bridge.row1');
+      expect(config.isSemanticBoundary, isTrue);
+    });
+
+    test('applyTo matches resolve + mzApplySemanticsProperties across all '
+        'resolver kinds and preserveRole / preserveBoundary combinations', () {
+      const MzSemanticsResolver<String> disabled = MzSemanticsResolver.disabled;
+      final idOnly = MzSemanticsResolver<String>.identifiers(
+        (t) => t == 'miss' ? null : 'id.$t',
+      );
+      final idChild = MzSemanticsResolver<String>.identifiers(
+        (t) => t == 'hit' ? 'child.$t' : null,
+      );
+      final fullParent = MzSemanticsResolver<String>(
+        (t) => switch (t) {
+          'miss' => null,
+          'empty' => const SemanticsProperties(),
+          _ => SemanticsProperties(
+            identifier: 'parent.$t',
+            label: 'Parent $t',
+            hint: 'Parent hint',
+            role: SemanticsRole.dialog,
+            scopesRoute: true,
+            button: true,
+            customSemanticsActions: {_actionA: _noop},
+          ),
+        },
+      );
+      final fullChild = MzSemanticsResolver<String>(
+        (t) => switch (t) {
+          'hit' => SemanticsProperties(
+            identifier: 'fullchild.$t',
+            hint: 'Child hint',
+            role: SemanticsRole.status,
+            customSemanticsActions: {_actionB: _noop2},
+          ),
+          _ => null,
+        },
+      );
+
+      final resolvers = <String, MzSemanticsResolver<String>>{
+        'disabled': disabled,
+        'identifiers': idOnly,
+        'full': fullParent,
+        'identifiers+identifiers': MzSemanticsResolver.merge(idOnly, idChild)!,
+        'full+identifiers': MzSemanticsResolver.merge(fullParent, idChild)!,
+        'identifiers+full': MzSemanticsResolver.merge(idOnly, fullChild)!,
+        'full+full': MzSemanticsResolver.merge(fullParent, fullChild)!,
+      };
+
+      for (final entry in resolvers.entries) {
+        for (final target in const ['hit', 'fallback', 'miss', 'empty']) {
+          for (final preserveRole in const [false, true]) {
+            for (final preserveBoundary in const [false, true]) {
+              final expected = makeBaseline();
+              final props = entry.value.resolve(target);
+              final expectedApplied = props != null;
+              if (props != null) {
+                mzApplySemanticsProperties(
+                  expected,
+                  props,
+                  textDirection: TextDirection.rtl,
+                  preserveRole: preserveRole,
+                  preserveBoundary: preserveBoundary,
+                );
+              }
+
+              final actual = makeBaseline();
+              final actualApplied = entry.value.applyTo(
+                actual,
+                target,
+                textDirection: TextDirection.rtl,
+                preserveRole: preserveRole,
+                preserveBoundary: preserveBoundary,
+              );
+
+              final label =
+                  '${entry.key}($target, role=$preserveRole, '
+                  'boundary=$preserveBoundary)';
+              expect(actualApplied, expectedApplied, reason: '$label: applied');
+              expectSameConfig(actual, expected, reason: label);
+            }
+          }
+        }
+      }
+    });
+
+    test('disabled sentinel applyTo is covariant across arbitrary target '
+        'types', () {
+      const MzSemanticsResolver<String> strDisabled =
+          MzSemanticsResolver.disabled;
+      const MzSemanticsResolver<int> intDisabled = MzSemanticsResolver.disabled;
+      final strConfig = makeBaseline();
+      final intConfig = makeBaseline();
+
+      expect(strDisabled.applyTo(strConfig, 'any'), isFalse);
+      expect(intDisabled.applyTo(intConfig, 42), isFalse);
+      expect(strConfig.identifier, isEmpty);
+      expect(intConfig.identifier, isEmpty);
+      expect(strConfig.isSemanticBoundary, isFalse);
+      expect(intConfig.isSemanticBoundary, isFalse);
+    });
+
+    test('merged identifier-only resolvers short-circuit parent when child '
+        'returns non-null and fall back to parent on null', () {
+      var grandparentCalls = 0;
+      var parentCalls = 0;
+      var childCalls = 0;
+
+      final grandparent = MzSemanticsResolver<String>.identifiers((t) {
+        grandparentCalls++;
+        return t == 'none' ? null : 'gp.$t';
+      });
+      final parent = MzSemanticsResolver<String>.identifiers((t) {
+        parentCalls++;
+        return t == 'parent' || t == 'child' ? 'parent.$t' : null;
+      });
+      final child = MzSemanticsResolver<String>.identifiers((t) {
+        childCalls++;
+        return t == 'child' ? 'child.$t' : null;
+      });
+
+      final merged2 = MzSemanticsResolver.merge(parent, child)!;
+      final merged3 = MzSemanticsResolver.merge(
+        MzSemanticsResolver.merge(grandparent, parent),
+        child,
+      )!;
+
+      // 2-level merge: child hits -> parent invoked 0 times.
+      final c1 = makeBaseline();
+      expect(merged2.applyTo(c1, 'child'), isTrue);
+      expect(c1.identifier, 'child.child');
+      expect(c1.isSemanticBoundary, isTrue);
+      expect(childCalls, 1);
+      expect(parentCalls, 0);
+
+      // 2-level merge: child misses -> parent invoked and applied.
+      final c2 = makeBaseline();
+      expect(merged2.applyTo(c2, 'parent', preserveBoundary: true), isTrue);
+      expect(c2.identifier, 'parent.parent');
+      expect(c2.isSemanticBoundary, isFalse);
+      expect(childCalls, 2);
+      expect(parentCalls, 1);
+
+      // 2-level merge: both miss -> returns false, config untouched.
+      final c3 = makeBaseline();
+      expect(merged2.applyTo(c3, 'none'), isFalse);
+      expect(c3.identifier, isEmpty);
+      expect(c3.isSemanticBoundary, isFalse);
+      expect(childCalls, 3);
+      expect(parentCalls, 2);
+
+      // 3-level merge: child hits -> parent & grandparent untouched.
+      grandparentCalls = parentCalls = childCalls = 0;
+      final c4 = makeBaseline();
+      expect(merged3.applyTo(c4, 'child'), isTrue);
+      expect(c4.identifier, 'child.child');
+      expect(childCalls, 1);
+      expect(parentCalls, 0);
+      expect(grandparentCalls, 0);
+
+      // 3-level merge: child misses, parent hits -> grandparent untouched.
+      grandparentCalls = parentCalls = childCalls = 0;
+      final c5 = makeBaseline();
+      expect(merged3.applyTo(c5, 'parent'), isTrue);
+      expect(c5.identifier, 'parent.parent');
+      expect(childCalls, 1);
+      expect(parentCalls, 1);
+      expect(grandparentCalls, 0);
+
+      // 3-level merge: child & parent miss -> grandparent hits.
+      grandparentCalls = parentCalls = childCalls = 0;
+      final c6 = makeBaseline();
+      expect(merged3.applyTo(c6, 'gp'), isTrue);
+      expect(c6.identifier, 'gp.gp');
+      expect(childCalls, 1);
+      expect(parentCalls, 1);
+      expect(grandparentCalls, 1);
+    });
   });
 }

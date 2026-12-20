@@ -126,7 +126,9 @@ const _gates = <String, (List<String>, int)>{
   // semantics.
   // +2: Wave E Defect #1 Flutter 3.47 scroll-semantics child transform
   // invalidation on RenderMzTableNode.
-  'rendering': (['rendering'], 8044),
+  // -12: Wave F1 wire RenderMzTableNode & MzRowSemantics to
+  // MzSemanticsResolver.applyTo zero-allocation fast path.
+  'rendering': (['rendering'], 8032),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -389,7 +391,9 @@ const _knownOver = <String, (String, int)>{};
 // (-579 code lines).
 // 2026-12-20: Wave E Defect #1 Flutter 3.47 scroll-semantics child transform
 // invalidation on RenderMzTableNode (+2 code lines).
-const _libCap = 46778;
+// 2026-12-20: Wave F1 wire RenderMzTableNode & MzRowSemantics to
+// MzSemanticsResolver.applyTo zero-allocation fast path (-12 code lines).
+const _libCap = 46766;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

@@ -511,15 +511,16 @@ class _RenderMzHandleBox extends RenderProxyBoxWithHitTestBehavior
       index: item.index,
       itemKey: engine.itemKeyOf(item.index),
     );
-    var props = resolver?.resolve(target);
-    if (idOverride != null) {
-      final idProps = SemanticsProperties(identifier: idOverride);
-      props = props == null
-          ? idProps
-          : mzMergeSemanticsProperties(props, idProps);
+    if (resolver != null &&
+        !resolver.isDisabled &&
+        !(idOverride != null && resolver.isIdentifierOnly)) {
+      resolver.applyTo(config, target, textDirection: _textDirection);
     }
-    if (props == null) return;
-    mzApplySemanticsProperties(config, props, textDirection: _textDirection);
+    if (idOverride != null) {
+      config
+        ..identifier = idOverride
+        ..isSemanticBoundary = true;
+    }
   }
 
   MouseCursor? get _resolvedCursor {

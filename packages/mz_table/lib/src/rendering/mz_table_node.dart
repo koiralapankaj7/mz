@@ -15,8 +15,7 @@ import 'package:mz_slivers/mz_slivers.dart'
         MzDropIndicator,
         MzHighlightDropIndicator,
         MzLazySemanticsMixin,
-        MzLineDropIndicator,
-        mzApplySemanticsProperties;
+        MzLineDropIndicator;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart'
     show MzRowSpanAlignment;
 import 'package:mz_table/src/cells/mz_cell_tooltips.dart';
@@ -1266,16 +1265,13 @@ class RenderMzTableNode extends RenderSliver
     }
     if (_w.semantics case final resolver? when !resolver.isDisabled) {
       if (shouldResolveSemantics) {
-        if (resolver.resolve(MzTableRootTarget(scopeId: _w.semanticsId))
-            case final props?) {
-          mzApplySemanticsProperties(
-            config,
-            props,
-            textDirection: _textDirection,
-            preserveRole: true,
-            preserveBoundary: true,
-          );
-        }
+        resolver.applyTo(
+          config,
+          MzTableRootTarget(scopeId: _w.semanticsId),
+          textDirection: _textDirection,
+          preserveRole: true,
+          preserveBoundary: true,
+        );
       }
     }
     recordSliverSemanticsBoundary(config);

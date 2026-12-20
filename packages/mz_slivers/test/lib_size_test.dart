@@ -86,7 +86,9 @@ const _gates = <String, int>{
   // describeSemanticsConfiguration & MzLazySemanticsMixin (+34).
   // 2026-12-20 Wave E Defect #1: Flutter 3.47 scroll-semantics child transform
   // invalidation on RenderMzSliver (+3).
-  'render': 6606,
+  // 2026-12-20 Wave F1: wire RenderMzSliver to MzSemanticsResolver.applyTo
+  // (-2).
+  'render': 6604,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -107,7 +109,9 @@ const _gates = <String, int>{
   // copyWith (+5) & _followRows reentrant readItems fix (-1).
   // 2026-12-19 root-level lazy semantics injection: MzDragHandle /
   // MzOverlayDragHandle semantics, itemKeyOf & live index listeners (+160).
-  'reorder': 4928,
+  // 2026-12-20 Wave F1: wire MzDragHandle to MzSemanticsResolver.applyTo
+  // (+1 actual, ratcheted to 4925).
+  'reorder': 4925,
   // 2026-12-20 Wave E1: single-owner shared semantics engine
   // (MzSemanticsResolver<T> with {Object? identity},
   // mzMergeSemanticsProperties, mzApplySemanticsProperties,
@@ -117,7 +121,9 @@ const _gates = <String, int>{
   // -579 in mz_table).
   // 2026-12-20 Wave E Defect #1: MzLazySemanticsMixin scroll-semantics child
   // transform invalidation & RenderMzSliverSemanticsAnnotation hooks (+57).
-  'semantics': 929,
+  // 2026-12-20 Wave F1: MzSemanticsResolver.isIdentifierOnly & zero-allocation
+  // applyTo fast path (+60).
+  'semantics': 989,
   // Fix wave 2: MzSliver.visibleFirst and its next-frame fill deleted (20).
   // 2026-12-02: MzSliverPinning.clipRows defaults to true (+7) +
   // MzSectionDecoration.followsPin (+10) + clipBehavior (+10).
@@ -187,7 +193,9 @@ const _gates = <String, int>{
 // 2026-12-20 Wave E Defect #1: Flutter 3.47 scroll-semantics child transform
 // invalidation across MzLazySemanticsMixin, RenderMzSliver, and
 // RenderMzSliverSemanticsAnnotation (+60 code lines, ratcheted to 23426).
-const _libCap = 23426;
+// 2026-12-20 Wave F1: zero-allocation MzSemanticsResolver.applyTo fast path
+// (+60 in semantics/, -2 in render/, +1 in reorder/; +59 net).
+const _libCap = 23485;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

@@ -2,8 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
-import 'package:mz_slivers/mz_slivers.dart'
-    show MzLazySemanticsMixin, mzApplySemanticsProperties;
+import 'package:mz_slivers/mz_slivers.dart' show MzLazySemanticsMixin;
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
@@ -119,15 +118,13 @@ final class MzRowSemantics {
         ),
       };
       if (target != null) {
-        if (resolver.resolve(target) case final props?) {
-          mzApplySemanticsProperties(
-            config,
-            props,
-            textDirection: row.textDirection,
-            preserveRole: true,
-            preserveBoundary: true,
-          );
-        }
+        resolver.applyTo(
+          config,
+          target,
+          textDirection: row.textDirection,
+          preserveRole: true,
+          preserveBoundary: true,
+        );
       }
     }
   }
@@ -308,20 +305,15 @@ final class MzRowSemantics {
           ..isEnabled = toggles;
         if (toggles) boxConfig.onTap = _checkboxTapped;
         if (resolver != null) {
-          if (resolver.resolve(
-                MzTableRowCheckboxTarget(
-                  scopeId: scopeId,
-                  rowIndex: row.index,
-                  rowKey: row.rowKey,
-                ),
-              )
-              case final cbProps?) {
-            mzApplySemanticsProperties(
-              boxConfig,
-              cbProps,
-              textDirection: row.textDirection,
-            );
-          }
+          resolver.applyTo(
+            boxConfig,
+            MzTableRowCheckboxTarget(
+              scopeId: scopeId,
+              rowIndex: row.index,
+              rowKey: row.rowKey,
+            ),
+            textDirection: row.textDirection,
+          );
         }
         MzLazySemanticsMixin.markDirtyIfIdentifierChanged(box, boxConfig);
         box.updateWith(config: boxConfig);
@@ -461,14 +453,12 @@ final class MzRowSemantics {
           ),
         };
         if (cellTarget != null) {
-          if (resolver.resolve(cellTarget) case final props?) {
-            mzApplySemanticsProperties(
-              cellConfig,
-              props,
-              textDirection: row.textDirection,
-              preserveRole: true,
-            );
-          }
+          resolver.applyTo(
+            cellConfig,
+            cellTarget,
+            textDirection: row.textDirection,
+            preserveRole: true,
+          );
         }
       }
       final prev = _cellNodes[id];

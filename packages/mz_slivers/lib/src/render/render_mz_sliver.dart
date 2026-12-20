@@ -3323,17 +3323,15 @@ class RenderMzSliver extends RenderMzSliverBase
     super.describeSemanticsConfiguration(config);
     final resolver = _semantics;
     if (resolver != null && !resolver.isDisabled && shouldResolveSemantics) {
-      if (resolver.resolve(MzSliverViewTarget(scopeId: _semanticsId))
-          case final props?) {
+      if (resolver.applyTo(
+        config,
+        MzSliverViewTarget(scopeId: _semanticsId),
+        textDirection: _textDirection,
+        preserveBoundary: true,
+      )) {
         config
           ..isSemanticBoundary = true
           ..explicitChildNodes = true;
-        mzApplySemanticsProperties(
-          config,
-          props,
-          textDirection: _textDirection,
-          preserveBoundary: true,
-        );
       }
     }
     recordSliverSemanticsBoundary(config);
