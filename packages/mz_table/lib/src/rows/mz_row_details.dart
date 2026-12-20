@@ -8,6 +8,7 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSemanticsAnnotation;
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/table/mz_table_semantics.dart';
 
@@ -245,7 +246,7 @@ Widget? mzDetailArea(
     role: SemanticsRole.row,
     container: true,
     explicitChildNodes: true,
-    child: MzTableSemanticsSlot(
+    child: MzSemanticsAnnotation<MzTableSemanticTarget>(
       resolver: resolver,
       target: MzTableRowDetailsTarget(
         scopeId: scopeId,

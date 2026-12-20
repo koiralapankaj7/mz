@@ -14,6 +14,8 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart'
+    show MzSemanticsAnnotation, MzSemanticsResolver;
 
 /// Semantic classification of a row inside an [MzTable] or [MzSliverTable].
 ///
@@ -604,22 +606,25 @@ final class MzTablePagerTarget extends MzTableSemanticTarget {
 
 /// Resolves [SemanticsProperties] for [MzTableSemanticTarget] nodes on demand.
 ///
-/// Resolvers are invoked strictly inside
-/// [RenderObject.describeSemanticsConfiguration] and
-/// [RenderObject.assembleSemanticsNode] while semantics are active, so tables
-/// pay zero resolver overhead when accessibility and UI-automation semantics
-/// are off.
+/// Typedef alias for `MzSemanticsResolver<MzTableSemanticTarget>`. Resolvers
+/// are invoked strictly inside [RenderObject.describeSemanticsConfiguration]
+/// and [RenderObject.assembleSemanticsNode] while semantics are active, so
+/// tables pay zero resolver overhead when accessibility and UI-automation
+/// semantics are off.
 ///
 /// Use the default constructor for full [SemanticsProperties] control,
-/// [MzTableSemanticsResolver.identifiers] for identifier-only annotation,
-/// [MzTableSemanticsResolver.disabled] to opt a table or subtree out of
-/// inherited resolvers, and [MzTableSemanticsResolver.merge] to layer a child
-/// resolver over a parent resolver with target-level fallback and field-level
-/// property merging.
+/// [MzSemanticsResolver.identifiers] for identifier-only annotation,
+/// [MzSemanticsResolver.disabled] to opt a table or subtree out of inherited
+/// resolvers, and [MzSemanticsResolver.merge] to layer a child resolver over a
+/// parent resolver with target-level fallback and field-level property merging.
+///
+/// When passing an inline closure inside `build`, supply a stable
+/// [MzSemanticsResolver.identity] token so parent rebuilds do not trigger
+/// spurious semantics updates.
 ///
 /// ```dart
 /// MzTableSemantics(
-///   resolver: MzTableSemanticsResolver.identifiers(
+///   resolver: MzSemanticsResolver<MzTableSemanticTarget>.identifiers(
 ///     (target) => switch (target) {
 ///       MzTableRootTarget(:final scopeId) =>
 ///         scopeId == null ? null : 'table.$scopeId',
@@ -627,6 +632,7 @@ final class MzTablePagerTarget extends MzTableSemanticTarget {
 ///         '${scopeId ?? 'table'}.cell.$rowIndex.$columnId',
 ///       _ => null,
 ///     },
+///     identity: 'table-ids',
 ///   ),
 ///   child: table,
 /// )
@@ -634,137 +640,12 @@ final class MzTablePagerTarget extends MzTableSemanticTarget {
 ///
 /// See also:
 ///
+///  * [MzSemanticsResolver], the generic resolver engine.
 ///  * [MzTableSemantics], which provides a resolver to descendant tables and
 ///    overlays.
 ///  * [MzTable.semantics] and [MzSliverTable.semantics], which override
 ///    semantics for a single table.
-@immutable
-class MzTableSemanticsResolver with Diagnosticable {
-  /// Creates an [MzTableSemanticsResolver] that delegates to [builder].
-  const MzTableSemanticsResolver(
-    SemanticsProperties? Function(MzTableSemanticTarget target) builder,
-  ) : _builder = builder,
-      _identifierBuilder = null,
-      _parent = null,
-      _child = null,
-      isDisabled = false;
-
-  /// Creates an [MzTableSemanticsResolver] that wraps any non-null identifier
-  /// returned by [builder] into `SemanticsProperties(identifier: id)`.
-  const MzTableSemanticsResolver.identifiers(
-    String? Function(MzTableSemanticTarget target) builder,
-  ) : _builder = null,
-      _identifierBuilder = builder,
-      _parent = null,
-      _child = null,
-      isDisabled = false;
-
-  const MzTableSemanticsResolver._disabled()
-    : _builder = null,
-      _identifierBuilder = null,
-      _parent = null,
-      _child = null,
-      isDisabled = true;
-
-  const MzTableSemanticsResolver._merged(
-    MzTableSemanticsResolver parent,
-    MzTableSemanticsResolver child,
-  ) : _builder = null,
-      _identifierBuilder = null,
-      _parent = parent,
-      _child = child,
-      isDisabled = false;
-
-  /// Sentinel resolver that disables semantics injection and stops inheritance
-  /// from ancestor [MzTableSemantics] resolvers.
-  static const MzTableSemanticsResolver disabled =
-      MzTableSemanticsResolver._disabled();
-
-  final SemanticsProperties? Function(MzTableSemanticTarget target)? _builder;
-  final String? Function(MzTableSemanticTarget target)? _identifierBuilder;
-  final MzTableSemanticsResolver? _parent;
-  final MzTableSemanticsResolver? _child;
-
-  /// Whether this resolver is the [disabled] opt-out sentinel.
-  final bool isDisabled;
-
-  /// Layers [child] over [parent] with target-level fallback and field-level
-  /// [SemanticsProperties] merging.
-  ///
-  /// Returns [parent] when [child] is `null`, [disabled] when [child] is
-  /// [disabled] (without consulting [parent]), and [child] when [parent] is
-  /// `null` or [disabled]. When both [parent] and [child] return non-null
-  /// properties for the same target, non-null fields from [child] override
-  /// [parent] while omitted fields inherit from [parent] (merging
-  /// [SemanticsProperties.customSemanticsActions] maps).
-  static MzTableSemanticsResolver? merge(
-    MzTableSemanticsResolver? parent,
-    MzTableSemanticsResolver? child,
-  ) {
-    if (child == null) return parent;
-    if (child.isDisabled) return disabled;
-    if (parent == null || parent.isDisabled) return child;
-    return MzTableSemanticsResolver._merged(parent, child);
-  }
-
-  /// Resolves [SemanticsProperties] for [target], or returns `null` when this
-  /// resolver is [disabled] or leaves [target] unannotated.
-  SemanticsProperties? resolve(MzTableSemanticTarget target) {
-    if (isDisabled) return null;
-    if (_builder case final builder?) return builder(target);
-    if (_identifierBuilder case final idBuilder?) {
-      final id = idBuilder(target);
-      return id == null ? null : SemanticsProperties(identifier: id);
-    }
-    final base = _parent?.resolve(target);
-    final override = _child?.resolve(target);
-    if (base == null) return override;
-    if (override == null) return base;
-    return mzMergeTableSemanticsProperties(base, override);
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is MzTableSemanticsResolver &&
-          other.isDisabled == isDisabled &&
-          other._builder == _builder &&
-          other._identifierBuilder == _identifierBuilder &&
-          other._parent == _parent &&
-          other._child == _child);
-
-  @override
-  int get hashCode =>
-      Object.hash(isDisabled, _builder, _identifierBuilder, _parent, _child);
-
-  @override
-  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-    super.debugFillProperties(properties);
-    properties
-      ..add(FlagProperty('disabled', value: isDisabled, ifTrue: 'disabled'))
-      ..add(ObjectFlagProperty<Function>.has('builder', _builder))
-      ..add(
-        ObjectFlagProperty<Function>.has(
-          'identifierBuilder',
-          _identifierBuilder,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzTableSemanticsResolver>(
-          'parent',
-          _parent,
-          defaultValue: null,
-        ),
-      )
-      ..add(
-        DiagnosticsProperty<MzTableSemanticsResolver>(
-          'child',
-          _child,
-          defaultValue: null,
-        ),
-      );
-  }
-}
+typedef MzTableSemanticsResolver = MzSemanticsResolver<MzTableSemanticTarget>;
 
 /// Supplies an [MzTableSemanticsResolver] and optional [scopeId] to descendant
 /// [MzTable], [MzSliverTable], [MzTablePager], [MzColumnPanel], and table
@@ -798,14 +679,14 @@ class MzTableSemantics extends InheritedTheme {
   /// toggling widget-level semantics between `null` and non-null.
   @internal
   const MzTableSemantics.empty({required super.child, super.key})
-    : resolver = MzTableSemanticsResolver.disabled,
+    : resolver = MzSemanticsResolver.disabled,
       scopeId = null,
       _empty = true;
 
   final bool _empty;
 
   /// Layers [resolver] and/or [scopeId] over the nearest enclosing
-  /// [MzTableSemantics] via [MzTableSemanticsResolver.merge].
+  /// [MzTableSemantics] via [MzSemanticsResolver.merge].
   static Widget merge({
     required Widget child,
     MzTableSemanticsResolver? resolver,
@@ -822,9 +703,9 @@ class MzTableSemantics extends InheritedTheme {
       final parentScope = parent == null || parent._empty
           ? null
           : parent.scopeId;
-      final merged = MzTableSemanticsResolver.merge(parentResolver, resolver);
+      final merged = MzSemanticsResolver.merge(parentResolver, resolver);
       return MzTableSemantics(
-        resolver: merged ?? MzTableSemanticsResolver.disabled,
+        resolver: merged ?? MzSemanticsResolver.disabled,
         scopeId: scopeId ?? parentScope,
         child: child,
       );
@@ -839,10 +720,9 @@ class MzTableSemantics extends InheritedTheme {
   final String? scopeId;
 
   /// Returns the nearest [MzTableSemanticsResolver] from [context], or
-  /// [MzTableSemanticsResolver.disabled] if no [MzTableSemantics] ancestor
-  /// exists.
+  /// [MzSemanticsResolver.disabled] if no [MzTableSemantics] ancestor exists.
   static MzTableSemanticsResolver of(BuildContext context) =>
-      maybeOf(context) ?? MzTableSemanticsResolver.disabled;
+      maybeOf(context) ?? MzSemanticsResolver.disabled;
 
   /// Returns the nearest [MzTableSemanticsResolver] from [context], or `null`
   /// if no [MzTableSemantics] ancestor exists.
@@ -880,553 +760,7 @@ class MzTableSemantics extends InheritedTheme {
   }
 }
 
-/// Merges [child] over [parent] field-by-field so non-null fields from [child]
-/// override [parent] while omitted fields inherit from [parent].
-@internal
-SemanticsProperties mzMergeTableSemanticsProperties(
-  SemanticsProperties parent,
-  SemanticsProperties child,
-) {
-  final hasChildLabel = child.label != null || child.attributedLabel != null;
-  final hasChildValue = child.value != null || child.attributedValue != null;
-  final hasChildInc =
-      child.increasedValue != null || child.attributedIncreasedValue != null;
-  final hasChildDec =
-      child.decreasedValue != null || child.attributedDecreasedValue != null;
-  final hasChildHint = child.hint != null || child.attributedHint != null;
-  final link = child.link ?? parent.link;
-  final linkUrl = (link ?? false) ? (child.linkUrl ?? parent.linkUrl) : null;
-  final hintOverrides = switch ((parent.hintOverrides, child.hintOverrides)) {
-    (final p?, final c?) => SemanticsHintOverrides(
-      onTapHint: c.onTapHint ?? p.onTapHint,
-      onLongPressHint: c.onLongPressHint ?? p.onLongPressHint,
-    ),
-    (final p, final c) => c ?? p,
-  };
-  final customActions = switch ((
-    parent.customSemanticsActions,
-    child.customSemanticsActions,
-  )) {
-    (final p?, final c?) => <CustomSemanticsAction, VoidCallback>{...p, ...c},
-    (final p, final c) => c ?? p,
-  };
-  return SemanticsProperties(
-    enabled: child.enabled ?? parent.enabled,
-    checked: child.checked ?? parent.checked,
-    mixed: child.mixed ?? parent.mixed,
-    expanded: child.expanded ?? parent.expanded,
-    selected: child.selected ?? parent.selected,
-    toggled: child.toggled ?? parent.toggled,
-    button: child.button ?? parent.button,
-    link: link,
-    linkUrl: linkUrl,
-    header: child.header ?? parent.header,
-    headingLevel: child.headingLevel ?? parent.headingLevel,
-    textField: child.textField ?? parent.textField,
-    slider: child.slider ?? parent.slider,
-    keyboardKey: child.keyboardKey ?? parent.keyboardKey,
-    readOnly: child.readOnly ?? parent.readOnly,
-    focused: child.focused ?? parent.focused,
-    accessibilityFocusBlockType:
-        child.accessibilityFocusBlockType ?? parent.accessibilityFocusBlockType,
-    inMutuallyExclusiveGroup:
-        child.inMutuallyExclusiveGroup ?? parent.inMutuallyExclusiveGroup,
-    hidden: child.hidden ?? parent.hidden,
-    obscured: child.obscured ?? parent.obscured,
-    multiline: child.multiline ?? parent.multiline,
-    scopesRoute: child.scopesRoute ?? parent.scopesRoute,
-    namesRoute: child.namesRoute ?? parent.namesRoute,
-    image: child.image ?? parent.image,
-    liveRegion: child.liveRegion ?? parent.liveRegion,
-    isRequired: child.isRequired ?? parent.isRequired,
-    maxValueLength: child.maxValueLength ?? parent.maxValueLength,
-    currentValueLength: child.currentValueLength ?? parent.currentValueLength,
-    identifier: child.identifier ?? parent.identifier,
-    traversalParentIdentifier:
-        child.traversalParentIdentifier ?? parent.traversalParentIdentifier,
-    traversalChildIdentifier:
-        child.traversalChildIdentifier ?? parent.traversalChildIdentifier,
-    label: hasChildLabel ? child.label : parent.label,
-    attributedLabel: hasChildLabel
-        ? child.attributedLabel
-        : parent.attributedLabel,
-    value: hasChildValue ? child.value : parent.value,
-    attributedValue: hasChildValue
-        ? child.attributedValue
-        : parent.attributedValue,
-    increasedValue: hasChildInc ? child.increasedValue : parent.increasedValue,
-    attributedIncreasedValue: hasChildInc
-        ? child.attributedIncreasedValue
-        : parent.attributedIncreasedValue,
-    decreasedValue: hasChildDec ? child.decreasedValue : parent.decreasedValue,
-    attributedDecreasedValue: hasChildDec
-        ? child.attributedDecreasedValue
-        : parent.attributedDecreasedValue,
-    hint: hasChildHint ? child.hint : parent.hint,
-    attributedHint: hasChildHint ? child.attributedHint : parent.attributedHint,
-    tooltip: child.tooltip ?? parent.tooltip,
-    hintOverrides: hintOverrides,
-    textDirection: child.textDirection ?? parent.textDirection,
-    sortKey: child.sortKey ?? parent.sortKey,
-    tagForChildren: child.tagForChildren ?? parent.tagForChildren,
-    role: child.role ?? parent.role,
-    controlsNodes: child.controlsNodes ?? parent.controlsNodes,
-    inputType: child.inputType ?? parent.inputType,
-    validationResult: child.validationResult != SemanticsValidationResult.none
-        ? child.validationResult
-        : parent.validationResult,
-    hitTestBehavior: child.hitTestBehavior ?? parent.hitTestBehavior,
-    minValue: child.minValue ?? parent.minValue,
-    maxValue: child.maxValue ?? parent.maxValue,
-    onTap: child.onTap ?? parent.onTap,
-    onLongPress: child.onLongPress ?? parent.onLongPress,
-    onScrollLeft: child.onScrollLeft ?? parent.onScrollLeft,
-    onScrollRight: child.onScrollRight ?? parent.onScrollRight,
-    onScrollUp: child.onScrollUp ?? parent.onScrollUp,
-    onScrollDown: child.onScrollDown ?? parent.onScrollDown,
-    onIncrease: child.onIncrease ?? parent.onIncrease,
-    onDecrease: child.onDecrease ?? parent.onDecrease,
-    onCopy: child.onCopy ?? parent.onCopy,
-    onCut: child.onCut ?? parent.onCut,
-    onPaste: child.onPaste ?? parent.onPaste,
-    onMoveCursorForwardByCharacter:
-        child.onMoveCursorForwardByCharacter ??
-        parent.onMoveCursorForwardByCharacter,
-    onMoveCursorBackwardByCharacter:
-        child.onMoveCursorBackwardByCharacter ??
-        parent.onMoveCursorBackwardByCharacter,
-    onMoveCursorForwardByWord:
-        child.onMoveCursorForwardByWord ?? parent.onMoveCursorForwardByWord,
-    onMoveCursorBackwardByWord:
-        child.onMoveCursorBackwardByWord ?? parent.onMoveCursorBackwardByWord,
-    onSetSelection: child.onSetSelection ?? parent.onSetSelection,
-    onSetText: child.onSetText ?? parent.onSetText,
-    onDidGainAccessibilityFocus:
-        child.onDidGainAccessibilityFocus ?? parent.onDidGainAccessibilityFocus,
-    onDidLoseAccessibilityFocus:
-        child.onDidLoseAccessibilityFocus ?? parent.onDidLoseAccessibilityFocus,
-    onFocus: child.onFocus ?? parent.onFocus,
-    onDismiss: child.onDismiss ?? parent.onDismiss,
-    onExpand: child.onExpand ?? parent.onExpand,
-    onCollapse: child.onCollapse ?? parent.onCollapse,
-    customSemanticsActions: customActions,
-  );
-}
-
-/// Overlays non-null fields from [properties] onto [config] without wiping
-/// built-in annotations already configured on [config].
-///
-/// When [preserveRole] is `true`, keeps the existing
-/// [SemanticsConfiguration.role] intact so structural
-/// `table -> row -> columnHeader/cell` invariants cannot be broken. When
-/// [preserveBoundary] is `true`, keeps
-/// [SemanticsConfiguration.isSemanticBoundary] and
-/// [SemanticsConfiguration.explicitChildNodes] intact.
-@internal
-void mzApplySemanticsProperties(
-  SemanticsConfiguration config,
-  SemanticsProperties properties, {
-  TextDirection? textDirection,
-  bool preserveRole = false,
-  bool preserveBoundary = false,
-}) {
-  final savedRole = config.role;
-  final savedBoundary = config.isSemanticBoundary;
-  final savedExplicit = config.explicitChildNodes;
-  if (properties.enabled case final v?) config.isEnabled = v;
-  if (properties.checked case final v?) config.isChecked = v;
-  if (properties.mixed case final v?) config.isCheckStateMixed = v;
-  if (properties.expanded case final v?) config.isExpanded = v;
-  if (properties.selected case final v?) config.isSelected = v;
-  if (properties.toggled case final v?) config.isToggled = v;
-  if (properties.button case final v?) config.isButton = v;
-  if (properties.link case final v?) config.isLink = v;
-  if (properties.linkUrl case final v?) config.linkUrl = v;
-  if (properties.header case final v?) config.isHeader = v;
-  if (properties.headingLevel case final v?) config.headingLevel = v;
-  if (properties.textField case final v?) config.isTextField = v;
-  if (properties.slider case final v?) config.isSlider = v;
-  if (properties.keyboardKey case final v?) config.isKeyboardKey = v;
-  if (properties.readOnly case final v?) config.isReadOnly = v;
-  if (properties.focused case final v?) config.isFocused = v;
-  if (properties.accessibilityFocusBlockType case final v?) {
-    config.accessibilityFocusBlockType = v;
-  }
-  if (properties.inMutuallyExclusiveGroup case final v?) {
-    config.isInMutuallyExclusiveGroup = v;
-  }
-  if (properties.hidden case final v?) config.isHidden = v;
-  if (properties.obscured case final v?) config.isObscured = v;
-  if (properties.multiline case final v?) config.isMultiline = v;
-  if (properties.scopesRoute case final v?) {
-    config.scopesRoute = v;
-    if (v && !preserveBoundary) config.explicitChildNodes = true;
-  }
-  if (properties.namesRoute case final v?) config.namesRoute = v;
-  if (properties.image case final v?) config.isImage = v;
-  if (properties.liveRegion case final v?) config.liveRegion = v;
-  if (properties.isRequired case final v?) config.isRequired = v;
-  if (properties.maxValueLength case final v?) config.maxValueLength = v;
-  if (properties.currentValueLength case final v?) {
-    config.currentValueLength = v;
-  }
-  if (properties.identifier case final v?) {
-    config.identifier = v;
-    if (!preserveBoundary) config.isSemanticBoundary = true;
-  }
-  if (properties.traversalParentIdentifier case final v?) {
-    config.traversalParentIdentifier = v;
-  }
-  if (properties.traversalChildIdentifier case final v?) {
-    config.traversalChildIdentifier = v;
-  }
-  var needsDirection = false;
-  if (properties.attributedLabel case final v?) {
-    config.attributedLabel = v;
-    needsDirection = true;
-  } else if (properties.label case final v?) {
-    config.label = v;
-    needsDirection = true;
-  }
-  if (properties.attributedValue case final v?) {
-    config.attributedValue = v;
-    needsDirection = true;
-  } else if (properties.value case final v?) {
-    config.value = v;
-    needsDirection = true;
-  }
-  if (properties.attributedIncreasedValue case final v?) {
-    config.attributedIncreasedValue = v;
-    needsDirection = true;
-  } else if (properties.increasedValue case final v?) {
-    config.increasedValue = v;
-    needsDirection = true;
-  }
-  if (properties.attributedDecreasedValue case final v?) {
-    config.attributedDecreasedValue = v;
-    needsDirection = true;
-  } else if (properties.decreasedValue case final v?) {
-    config.decreasedValue = v;
-    needsDirection = true;
-  }
-  if (properties.attributedHint case final v?) {
-    config.attributedHint = v;
-    needsDirection = true;
-  } else if (properties.hint case final v?) {
-    config.hint = v;
-    needsDirection = true;
-  }
-  if (properties.tooltip case final v?) {
-    config.tooltip = v;
-    needsDirection = true;
-  }
-  if (properties.hintOverrides case final v? when v.isNotEmpty) {
-    config.hintOverrides = v;
-  }
-  if (properties.textDirection case final v?) {
-    config.textDirection = v;
-  } else if (needsDirection &&
-      config.textDirection == null &&
-      textDirection != null) {
-    config.textDirection = textDirection;
-  }
-  if (properties.sortKey case final v?) config.sortKey = v;
-  if (properties.tagForChildren case final v?) config.addTagForChildren(v);
-  if (!preserveRole) {
-    if (properties.role case final v?) config.role = v;
-  }
-  if (properties.controlsNodes case final v?) config.controlsNodes = v;
-  if (properties.inputType case final v?) config.inputType = v;
-  if (properties.validationResult != SemanticsValidationResult.none) {
-    config.validationResult = properties.validationResult;
-  }
-  if (properties.hitTestBehavior case final v?) config.hitTestBehavior = v;
-  if (properties.minValue case final v?) config.minValue = v;
-  if (properties.maxValue case final v?) config.maxValue = v;
-  if (properties.onTap case final v?) config.onTap = v;
-  if (properties.onLongPress case final v?) config.onLongPress = v;
-  if (properties.onScrollLeft case final v?) config.onScrollLeft = v;
-  if (properties.onScrollRight case final v?) config.onScrollRight = v;
-  if (properties.onScrollUp case final v?) config.onScrollUp = v;
-  if (properties.onScrollDown case final v?) config.onScrollDown = v;
-  if (properties.onIncrease case final v?) config.onIncrease = v;
-  if (properties.onDecrease case final v?) config.onDecrease = v;
-  if (properties.onCopy case final v?) config.onCopy = v;
-  if (properties.onCut case final v?) config.onCut = v;
-  if (properties.onPaste case final v?) config.onPaste = v;
-  if (properties.onMoveCursorForwardByCharacter case final v?) {
-    config.onMoveCursorForwardByCharacter = v;
-  }
-  if (properties.onMoveCursorBackwardByCharacter case final v?) {
-    config.onMoveCursorBackwardByCharacter = v;
-  }
-  if (properties.onMoveCursorForwardByWord case final v?) {
-    config.onMoveCursorForwardByWord = v;
-  }
-  if (properties.onMoveCursorBackwardByWord case final v?) {
-    config.onMoveCursorBackwardByWord = v;
-  }
-  if (properties.onSetSelection case final v?) config.onSetSelection = v;
-  if (properties.onSetText case final v?) config.onSetText = v;
-  if (properties.onDidGainAccessibilityFocus case final v?) {
-    config.onDidGainAccessibilityFocus = v;
-  }
-  if (properties.onDidLoseAccessibilityFocus case final v?) {
-    config.onDidLoseAccessibilityFocus = v;
-  }
-  if (properties.onFocus case final v?) config.onFocus = v;
-  if (properties.onDismiss case final v?) config.onDismiss = v;
-  if (properties.onExpand case final v?) config.onExpand = v;
-  if (properties.onCollapse case final v?) config.onCollapse = v;
-  if (properties.customSemanticsActions case final actions?
-      when actions.isNotEmpty) {
-    config.customSemanticsActions = config.customSemanticsActions.isEmpty
-        ? actions
-        : <CustomSemanticsAction, VoidCallback>{
-            ...config.customSemanticsActions,
-            ...actions,
-          };
-  }
-  if (preserveRole) config.role = savedRole;
-  if (preserveBoundary) {
-    config
-      ..isSemanticBoundary = savedBoundary
-      ..explicitChildNodes = savedExplicit;
-  }
-}
-
-/// Mixin for [RenderObject]s that defer [MzTableSemanticsResolver] calls until
-/// semantics are active (`owner?.semanticsOwner != null`), while still
-/// invalidating cached empty configurations when semantics turn on later.
-@internal
-mixin MzTableLazySemanticsMixin on RenderObject {
-  bool _waitingForSemantics = false;
-
-  /// Returns `true` when semantics are currently active and the resolver may
-  /// run. Otherwise registers a one-shot listener (once attached) to re-run
-  /// [describeSemanticsConfiguration] if semantics turn on later, and returns
-  /// `false`.
-  bool get shouldResolveSemantics {
-    if (owner?.semanticsOwner != null) {
-      stopWaitingForSemantics();
-      return true;
-    }
-    if (!_waitingForSemantics && attached) {
-      _waitingForSemantics = true;
-      SemanticsBinding.instance.addSemanticsEnabledListener(
-        _onSemanticsEnabledChanged,
-      );
-    }
-    return false;
-  }
-
-  /// Called when semantics flip from disabled to enabled while waiting.
-  ///
-  /// Subclasses may override to also dirty descendant render objects.
-  @protected
-  void onSemanticsActivated() {
-    if (attached) markNeedsSemanticsUpdate();
-  }
-
-  void _onSemanticsEnabledChanged() {
-    if (!SemanticsBinding.instance.semanticsEnabled) return;
-    stopWaitingForSemantics();
-    onSemanticsActivated();
-  }
-
-  /// Removes any pending semantics-enabled listener.
-  void stopWaitingForSemantics() {
-    if (!_waitingForSemantics) return;
-    _waitingForSemantics = false;
-    SemanticsBinding.instance.removeSemanticsEnabledListener(
-      _onSemanticsEnabledChanged,
-    );
-  }
-
-  @override
-  void assembleSemanticsNode(
-    SemanticsNode node,
-    SemanticsConfiguration config,
-    Iterable<SemanticsNode> children,
-  ) {
-    // Work around Flutter 3.47.x where SemanticsNode diffing omits identifier
-    // changes, causing identifier-only updates to skip
-    // SemanticsOwner.sendSemanticsUpdate().
-    if (node.identifier != config.identifier) {
-      node.areUserActionsBlocked = !node.areUserActionsBlocked;
-    }
-    super.assembleSemanticsNode(node, config, children);
-  }
-
-  @override
-  void detach() {
-    stopWaitingForSemantics();
-    super.detach();
-  }
-}
-
-/// Lazy single-child render widget that optionally populates a built-in
-/// [SemanticsConfiguration] via [describeBase] and then overlays resolved
-/// [SemanticsProperties] for [target] (or [targetBuilder]) strictly inside
-/// [RenderObject.describeSemanticsConfiguration] when semantics are active.
-@internal
-class MzTableSemanticsSlot extends SingleChildRenderObjectWidget {
-  /// Creates an [MzTableSemanticsSlot] wrapping [child].
-  const MzTableSemanticsSlot({
-    required this.resolver,
-    this.target,
-    this.targetBuilder,
-    this.describeBase,
-    this.baseSignature,
-    this.preserveRole = false,
-    this.preserveBoundary = false,
-    this.textDirection,
-    super.child,
-    super.key,
-  }) : assert(
-         target != null || targetBuilder != null,
-         'Either target or targetBuilder must be provided.',
-       );
-
-  /// Active resolver, or `null` / disabled when no overlay applies.
-  final MzTableSemanticsResolver? resolver;
-
-  /// Static target passed to [resolver].
-  final MzTableSemanticTarget? target;
-
-  /// Lazy target builder invoked only inside `describeSemanticsConfiguration`
-  /// (for targets that read render-tree state such as ancestor row indices).
-  final MzTableSemanticTarget? Function(RenderObject renderObject)?
-  targetBuilder;
-
-  /// Optional callback populating built-in semantics onto `config` before the
-  /// resolver overlay is applied.
-  final void Function(SemanticsConfiguration config)? describeBase;
-
-  /// Value compared with `==` to detect built-in config changes for
-  /// [describeBase].
-  final Object? baseSignature;
-
-  /// Whether [mzApplySemanticsProperties] preserves the built-in role.
-  final bool preserveRole;
-
-  /// Whether [mzApplySemanticsProperties] preserves built-in boundary flags.
-  final bool preserveBoundary;
-
-  /// Optional explicit text direction fallback.
-  final TextDirection? textDirection;
-
-  @override
-  RenderMzTableSemanticsSlot createRenderObject(BuildContext context) =>
-      RenderMzTableSemanticsSlot(
-        resolver: resolver,
-        target: target,
-        targetBuilder: targetBuilder,
-        describeBase: describeBase,
-        baseSignature: baseSignature,
-        preserveRole: preserveRole,
-        preserveBoundary: preserveBoundary,
-        textDirection: textDirection ?? Directionality.maybeOf(context),
-      );
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    RenderMzTableSemanticsSlot renderObject,
-  ) => renderObject.update(
-    resolver: resolver,
-    target: target,
-    targetBuilder: targetBuilder,
-    describeBase: describeBase,
-    baseSignature: baseSignature,
-    preserveRole: preserveRole,
-    preserveBoundary: preserveBoundary,
-    textDirection: textDirection ?? Directionality.maybeOf(context),
-  );
-}
-
-/// Render object backing [MzTableSemanticsSlot].
-@internal
-class RenderMzTableSemanticsSlot extends RenderProxyBox
-    with MzTableLazySemanticsMixin {
-  /// Creates a [RenderMzTableSemanticsSlot].
-  RenderMzTableSemanticsSlot({
-    required this._resolver,
-    required this._target,
-    required this._targetBuilder,
-    required this._describeBase,
-    required this._baseSignature,
-    required this._preserveRole,
-    required this._preserveBoundary,
-    required this._textDirection,
-  });
-
-  MzTableSemanticsResolver? _resolver;
-  MzTableSemanticTarget? _target;
-  MzTableSemanticTarget? Function(RenderObject renderObject)? _targetBuilder;
-  void Function(SemanticsConfiguration config)? _describeBase;
-  Object? _baseSignature;
-  bool _preserveRole;
-  bool _preserveBoundary;
-  TextDirection? _textDirection;
-
-  /// Updates the slot fields and calls [markNeedsSemanticsUpdate] only when a
-  /// semantics-affecting input changed.
-  void update({
-    required MzTableSemanticsResolver? resolver,
-    required MzTableSemanticTarget? target,
-    required MzTableSemanticTarget? Function(RenderObject renderObject)?
-    targetBuilder,
-    required void Function(SemanticsConfiguration config)? describeBase,
-    required Object? baseSignature,
-    required bool preserveRole,
-    required bool preserveBoundary,
-    required TextDirection? textDirection,
-  }) {
-    _describeBase = describeBase;
-    _targetBuilder = targetBuilder;
-    if (_resolver == resolver &&
-        _target == target &&
-        _baseSignature == baseSignature &&
-        _preserveRole == preserveRole &&
-        _preserveBoundary == preserveBoundary &&
-        _textDirection == textDirection) {
-      return;
-    }
-    _resolver = resolver;
-    _target = target;
-    _baseSignature = baseSignature;
-    _preserveRole = preserveRole;
-    _preserveBoundary = preserveBoundary;
-    _textDirection = textDirection;
-    if (resolver == null || resolver.isDisabled) {
-      stopWaitingForSemantics();
-    }
-    markNeedsSemanticsUpdate();
-  }
-
-  @override
-  void describeSemanticsConfiguration(SemanticsConfiguration config) {
-    super.describeSemanticsConfiguration(config);
-    _describeBase?.call(config);
-    final resolver = _resolver;
-    if (resolver == null || resolver.isDisabled) return;
-    if (!shouldResolveSemantics) return;
-    final target = _target ?? _targetBuilder?.call(this);
-    if (target == null) return;
-    final props = resolver.resolve(target);
-    if (props == null) return;
-    mzApplySemanticsProperties(
-      config,
-      props,
-      textDirection: _textDirection,
-      preserveRole: _preserveRole,
-      preserveBoundary: _preserveBoundary,
-    );
-  }
-}
-
-/// Convenience helper that wraps [child] in an [MzTableSemanticsSlot] reading
+/// Convenience helper that wraps [child] in an [MzSemanticsAnnotation] reading
 /// the ambient [MzTableSemantics] from [context], keeping the widget tree
 /// overhead minimal when no active resolver exists.
 @internal
@@ -1438,7 +772,7 @@ Widget mzWrapTableSemantics(
   final resolver = MzTableSemantics.maybeOf(context);
   if (resolver == null || resolver.isDisabled) return child;
   final scopeId = MzTableSemantics.scopeIdOf(context);
-  return MzTableSemanticsSlot(
+  return MzSemanticsAnnotation<MzTableSemanticTarget>(
     resolver: resolver,
     target: target(scopeId),
     child: child,

@@ -5,7 +5,12 @@ import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart'
-    show MzDragSourceMode, MzTreeGuidePaintOrder, MzTreeGuides, MzTreeItemInfo;
+    show
+        MzDragSourceMode,
+        MzTreeGuidePaintOrder,
+        MzTreeGuides,
+        MzTreeItemInfo,
+        RenderMzSemanticsAnnotation;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/cells/mz_cell_marks.dart';
 import 'package:mz_table/src/cells/mz_cell_style.dart';
@@ -33,7 +38,6 @@ import 'package:mz_table/src/rows/mz_row_style.dart';
 import 'package:mz_table/src/rows/mz_table_tree.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
-import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 import 'package:mz_table/src/theme/mz_table_theme_data.dart';
 
@@ -3524,7 +3528,7 @@ class RenderMzTableRow extends RenderBox
   void _markDescendantSemanticsSlotsDirty() {
     void visit(RenderObject child) {
       if (child is RenderMzTableNode) return;
-      if (child is RenderMzTableSemanticsSlot) {
+      if (child is RenderMzSemanticsAnnotation) {
         child.markNeedsSemanticsUpdate();
       }
       child.visitChildren(visit);

@@ -559,9 +559,9 @@ class MzSliverTable extends StatefulWidget {
 
   /// {@template mz_table.MzSliverTable.semantics}
   /// Optional widget-level semantics resolver layered over any enclosing
-  /// [MzTableSemantics] via [MzTableSemanticsResolver.merge].
+  /// [MzTableSemantics] via [MzSemanticsResolver.merge].
   ///
-  /// Pass [MzTableSemanticsResolver.disabled] to opt this table and its
+  /// Pass [MzSemanticsResolver.disabled] to opt this table and its
   /// overlays out of inherited resolvers. Defaults to `null`.
   /// {@endtemplate}
   final MzTableSemanticsResolver? semantics;

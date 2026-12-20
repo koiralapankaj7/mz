@@ -1,6 +1,6 @@
 # API Cheatsheet (`package:mz_slivers/mz_slivers.dart`)
 
-Complete alphabetized surface for all **78 exported symbols** of
+Complete alphabetized surface for all **86 exported symbols** of
 `package:mz_slivers/mz_slivers.dart` (exact constructors, parameters, defaults,
 methods, enums, typedefs, and debug hooks).
 
@@ -380,19 +380,33 @@ Topic guides:
 
 ---
 
-## Semantics Injection (5)
+## Semantics Injection (13)
+
+### `MzSemanticsResolver<T>` (`with Diagnosticable`)
+
+- Generic lazy resolver shared across `mz_slivers` and downstream packages (`MzSliverSemanticsResolver` is `typedef MzSliverSemanticsResolver = MzSemanticsResolver<MzSliverSemanticTarget>`).
+- Constructors: `MzSemanticsResolver(SemanticsProperties? Function(T) builder, {Object? identity})`, `MzSemanticsResolver.identifiers(String? Function(T) builder, {Object? identity})`
+- Static/const: `MzSemanticsResolver.disabled` (`MzSemanticsResolver<Never>`, assignable to any `MzSemanticsResolver<T>`), `MzSemanticsResolver.merge<R>(MzSemanticsResolver<R>? parent, MzSemanticsResolver<R>? child)`
+- Members: `Object? get identity`, `bool get isDisabled`, `SemanticsProperties? resolve(T target)`
+- **Inline-closure stability rule**: when constructing a resolver with an inline closure inside `build()`, pass a stable `identity` token (e.g., `'orders'` or `('orders', filter)`) so parent rebuilds compare `identity` + resolver kind instead of closure identity and avoid spurious `markNeedsSemanticsUpdate()` calls. Top-level or static tear-offs can omit `identity`.
+
+### Shared Semantics Primitives
+
+- `mzMergeSemanticsProperties(SemanticsProperties base, SemanticsProperties override)` — field-by-field merge across all 77 non-deprecated `SemanticsProperties` fields (handling mutually exclusive plain/attributed string pairs, `hintOverrides`, and `customSemanticsActions` map merges)
+- `mzApplySemanticsProperties(SemanticsConfiguration config, SemanticsProperties properties, {TextDirection? textDirection, bool preserveRole = false, bool preserveBoundary = false})` — non-destructive overlay onto `SemanticsConfiguration`
+- `MzLazySemanticsMixin` (`mixin on RenderObject`) — defers resolution until `owner?.semanticsOwner != null`, subscribes for live activation, and provides `markDirtyIfIdentifierChanged(node, config)` via `SemanticsNode.rect` toggle
+- `MzSemanticsAnnotation<T>` / `RenderMzSemanticsAnnotation<T>` — lazy box-protocol render widget supporting `resolver`, `target`, `targetBuilder`, `describeBase`, `baseSignature`, `preserveRole`, `preserveBoundary`, `explicitChildNodes`, `excludeSemantics`, `textDirection`
+- `MzSliverSemanticsAnnotation<T>` / `RenderMzSliverSemanticsAnnotation<T>` — lazy sliver-protocol counterpart wrapping a `sliver`
 
 ### `MzSliverSemanticTarget` (`sealed class`)
 
 - Base target with `String? get scopeId`
 - `MzSliverViewTarget({String? scopeId})` — sliver viewport container target
-- `MzSliverDragHandleTarget({required int index, String? scopeId, Key? itemKey})` — drag handle target
+- `MzSliverDragHandleTarget({required int index, String? scopeId, Object? itemKey})` — drag handle target
 
-### `MzSliverSemanticsResolver` (`with Diagnosticable`)
+### `MzSliverSemanticsResolver` (`typedef`)
 
-- Constructors: `MzSliverSemanticsResolver(SemanticsProperties? Function(MzSliverSemanticTarget) builder)`, `MzSliverSemanticsResolver.identifiers(String? Function(MzSliverSemanticTarget) builder)`
-- Static/const: `MzSliverSemanticsResolver.disabled`, `MzSliverSemanticsResolver.merge(MzSliverSemanticsResolver? parent, MzSliverSemanticsResolver? child)`
-- Members: `bool get isDisabled`, `SemanticsProperties? resolve(MzSliverSemanticTarget target)`
+- `typedef MzSliverSemanticsResolver = MzSemanticsResolver<MzSliverSemanticTarget>`
 
 ### `MzSliverSemantics` (`extends InheritedTheme`)
 

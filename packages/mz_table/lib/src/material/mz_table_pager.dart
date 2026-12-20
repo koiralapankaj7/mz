@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSemanticsAnnotation;
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/table/mz_table_semantics.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart'
@@ -176,7 +177,7 @@ class _MzTablePagerState extends State<MzTablePager> {
     final scopeId = MzTableSemantics.scopeIdOf(context);
     final hasSemantics = resolver != null && !resolver.isDisabled;
     Widget wrap(MzTablePagerControl control, Widget child) => hasSemantics
-        ? MzTableSemanticsSlot(
+        ? MzSemanticsAnnotation<MzTableSemanticTarget>(
             resolver: resolver,
             target: MzTablePagerTarget(scopeId: scopeId, control: control),
             child: child,
@@ -263,7 +264,7 @@ class _MzTablePagerState extends State<MzTablePager> {
                       ),
                     ),
                   ),
-              MzTableSemanticsSlot(
+              MzSemanticsAnnotation<MzTableSemanticTarget>(
                 resolver: resolver,
                 target: MzTablePagerTarget(
                   scopeId: scopeId,

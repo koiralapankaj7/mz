@@ -14,7 +14,9 @@ import 'package:mz_slivers/mz_slivers.dart'
         MzDropEdge,
         MzDropIndicator,
         MzHighlightDropIndicator,
-        MzLineDropIndicator;
+        MzLazySemanticsMixin,
+        MzLineDropIndicator,
+        mzApplySemanticsProperties;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart'
     show MzRowSpanAlignment;
 import 'package:mz_table/src/cells/mz_cell_tooltips.dart';
@@ -404,7 +406,7 @@ class RenderMzTableNode extends RenderSliver
     with
         SlottedContainerRenderObjectMixin<MzTableNodeSlot, RenderObject>,
         RenderSliverHelpers,
-        MzTableLazySemanticsMixin
+        MzLazySemanticsMixin
     implements MzTableForeground, MouseTrackerAnnotation {
   /// Creates a [RenderMzTableNode] representing the render object of [_w] in
   /// [_textDirection].

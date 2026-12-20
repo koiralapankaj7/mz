@@ -20,7 +20,9 @@
 ///   [MzPinRelease], [MzSliverFocus], [MzTabStopCallback],
 ///   [MzSectionDecoration], [MzSectionSpacing], [MzSectionInfo],
 ///   [MzSliverSkeleton], [MzSliverItemReuse], [MzExtentEasing],
-///   [MzMountPacing], [MzTreeGuides], [MzSliverSemantics],
+///   [MzMountPacing], [MzTreeGuides], [MzSemanticsResolver],
+///   [MzSemanticsAnnotation], [MzSliverSemanticsAnnotation],
+///   [MzLazySemanticsMixin], [MzSliverSemantics],
 ///   [MzSliverSemanticsResolver], and [MzSliverSemanticTarget]
 ///   ([MzSliverViewTarget], [MzSliverDragHandleTarget]).
 /// * **Reorder:** [MzReorderConfig], [MzReorderMotion],
@@ -45,6 +47,7 @@
 /// @docImport 'src/reorder/handle.dart';
 /// @docImport 'src/reorder/reorderable_item.dart';
 /// @docImport 'src/reorder/types.dart';
+/// @docImport 'src/semantics/semantics_core.dart';
 /// @docImport 'src/widgets/extent_easing.dart';
 /// @docImport 'src/widgets/item_focus.dart';
 /// @docImport 'src/widgets/mount_pacing.dart';
@@ -108,6 +111,16 @@ export 'src/reorder/types.dart'
         MzSectionDropArea,
         MzSectionDropIndicator,
         MzSectionDropIndicatorResolver;
+export 'src/semantics/semantics_core.dart'
+    show
+        MzLazySemanticsMixin,
+        MzSemanticsAnnotation,
+        MzSemanticsResolver,
+        MzSliverSemanticsAnnotation,
+        RenderMzSemanticsAnnotation,
+        RenderMzSliverSemanticsAnnotation,
+        mzApplySemanticsProperties,
+        mzMergeSemanticsProperties;
 export 'src/widgets/extent_easing.dart' show MzExtentEasing;
 export 'src/widgets/item_focus.dart' show MzSliverFocus, MzTabStopCallback;
 export 'src/widgets/mount_pacing.dart' show MzMountPacing;

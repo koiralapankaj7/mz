@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/reorder/config.dart';
 import 'package:mz_slivers/src/reorder/drag_engine.dart';
 import 'package:mz_slivers/src/reorder/reorderable_item.dart';
+import 'package:mz_slivers/src/semantics/semantics_core.dart';
 import 'package:mz_slivers/src/widgets/sliver_semantics.dart';
 
 // ============================================================================
@@ -111,9 +112,9 @@ class MzDragHandle extends StatefulWidget {
   final Set<PointerDeviceKind>? supportedDevices;
 
   /// Optional widget-level semantics resolver layered over any enclosing
-  /// [MzSliverSemantics] via [MzSliverSemanticsResolver.merge].
+  /// [MzSliverSemantics] via [MzSemanticsResolver.merge].
   ///
-  /// Pass [MzSliverSemanticsResolver.disabled] to opt this handle out of
+  /// Pass [MzSemanticsResolver.disabled] to opt this handle out of
   /// inherited resolvers. Defaults to `null`.
   final MzSliverSemanticsResolver? semantics;
 
@@ -121,7 +122,7 @@ class MzDragHandle extends StatefulWidget {
   /// when semantics are enabled.
   ///
   /// Layered over [semantics] (unless [semantics] is
-  /// [MzSliverSemanticsResolver.disabled]) and any ancestor
+  /// [MzSemanticsResolver.disabled]) and any ancestor
   /// [MzSliverSemantics] resolver. Defaults to `null`.
   final String? semanticsIdentifier;
 
@@ -515,14 +516,10 @@ class _RenderMzHandleBox extends RenderProxyBoxWithHitTestBehavior
       final idProps = SemanticsProperties(identifier: idOverride);
       props = props == null
           ? idProps
-          : mzMergeSliverSemanticsProperties(props, idProps);
+          : mzMergeSemanticsProperties(props, idProps);
     }
     if (props == null) return;
-    mzApplySliverSemanticsProperties(
-      config,
-      props,
-      textDirection: _textDirection,
-    );
+    mzApplySemanticsProperties(config, props, textDirection: _textDirection);
   }
 
   MouseCursor? get _resolvedCursor {

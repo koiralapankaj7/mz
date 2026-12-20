@@ -106,6 +106,14 @@ const _gates = <String, int>{
   // 2026-12-19 root-level lazy semantics injection: MzDragHandle /
   // MzOverlayDragHandle semantics, itemKeyOf & live index listeners (+160).
   'reorder': 4928,
+  // 2026-12-20 Wave E1: single-owner shared semantics engine
+  // (MzSemanticsResolver<T> with {Object? identity},
+  // mzMergeSemanticsProperties, mzApplySemanticsProperties,
+  // MzLazySemanticsMixin, MzSemanticsAnnotation<T>,
+  // MzSliverSemanticsAnnotation<T>) extracted from widgets/sliver_semantics.dart
+  // and shared with mz_table & collection_view (+872 here, -511 in widgets/,
+  // -579 in mz_table).
+  'semantics': 872,
   // Fix wave 2: MzSliver.visibleFirst and its next-frame fill deleted (20).
   // 2026-12-02: MzSliverPinning.clipRows defaults to true (+7) +
   // MzSectionDecoration.followsPin (+10) + clipBehavior (+10).
@@ -134,7 +142,8 @@ const _gates = <String, int>{
   // MzSliverSemanticsResolver, MzSliverSemanticTarget, MzLazySemanticsMixin &
   // MzSliver wiring (+651).
   // 2026-12-19 Flutter 3.47 identifier-only semantics dirty workaround (+11).
-  'widgets': 8184,
+  // 2026-12-20 Wave E1: shared semantics engine moved to semantics/ (-511).
+  'widgets': 7673,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -168,7 +177,10 @@ const _gates = <String, int>{
 // reorder/, and widgets/ (+845).
 // 2026-12-19 live Chrome QA fixes: MzItemPlaces stale grid _tiles clear (+3)
 // and Flutter 3.47 identifier-only semantics dirty workaround (+11).
-const _libCap = 23010;
+// 2026-12-20 Wave E1: unified shared semantics engine in semantics/
+// (MzSemanticsResolver<T> with {Object? identity}, MzSemanticsAnnotation<T>,
+// MzSliverSemanticsAnnotation<T>) (+361 in mz_slivers, -579 in mz_table).
+const _libCap = 23371;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

@@ -3,6 +3,7 @@ import 'dart:async' show Timer;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart' show SemanticsValidationResult;
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSemanticsAnnotation;
 import 'package:mz_table/src/columns/mz_column_type.dart' show MzColumnType;
 import 'package:mz_table/src/filtering/mz_plain_filter_inputs.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
@@ -342,7 +343,7 @@ class _MzTypedFilterBoxState extends State<MzTypedFilterBox> {
     final scopeId = widget.applySemantics
         ? MzTableSemantics.scopeIdOf(context)
         : null;
-    return MzTableSemanticsSlot(
+    return MzSemanticsAnnotation<MzTableSemanticTarget>(
       resolver: resolver,
       target: MzTableFilterFieldTarget(
         scopeId: scopeId,

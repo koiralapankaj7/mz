@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:mz_slivers/mz_slivers.dart'
+    show MzLazySemanticsMixin, mzApplySemanticsProperties;
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
@@ -321,9 +323,7 @@ final class MzRowSemantics {
             );
           }
         }
-        if (box.identifier != boxConfig.identifier) {
-          box.areUserActionsBlocked = !box.areUserActionsBlocked;
-        }
+        MzLazySemanticsMixin.markDirtyIfIdentifierChanged(box, boxConfig);
         box.updateWith(config: boxConfig);
         inner = [box];
       } else if (cell.child == null) {
@@ -484,8 +484,8 @@ final class MzRowSemantics {
                 ? SemanticsNode(showOnScreen: row.showOnScreen)
                 : prev)
             ..rect = slide == 0 ? rect : rect.shift(Offset(slide, 0));
-      if (!recreate && cellNode.identifier != cellConfig.identifier) {
-        cellNode.areUserActionsBlocked = !cellNode.areUserActionsBlocked;
+      if (!recreate) {
+        MzLazySemanticsMixin.markDirtyIfIdentifierChanged(cellNode, cellConfig);
       }
       cellNode.updateWith(
         config: cellConfig,
@@ -495,9 +495,7 @@ final class MzRowSemantics {
     }
     _cellNodes = kept;
     _childX = nextChildX;
-    if (node.identifier != config.identifier) {
-      node.areUserActionsBlocked = !node.areUserActionsBlocked;
-    }
+    MzLazySemanticsMixin.markDirtyIfIdentifierChanged(node, config);
     node.updateWith(config: config, childrenInInversePaintOrder: nodes);
   }
 

@@ -1,9 +1,9 @@
 # API Cheatsheet (`package:mz_table`)
 
-Complete symbol-by-symbol reference for all **355 exported top-level symbols**
+Complete symbol-by-symbol reference for all **356 exported top-level symbols**
 across all three public barrels of `package:mz_table`:
 
-- `package:mz_table/mz_table.dart` — **341 symbols** (core table engine, features, columns, pinning, semantics, theming, tokens, and re-exported `mz_slivers` types)
+- `package:mz_table/mz_table.dart` — **342 symbols** (core table engine, features, columns, pinning, semantics, theming, tokens, and re-exported `mz_slivers` types)
 - `package:mz_table/material.dart` — **10 symbols** (Material theme bridge, slots, `InputDecoration` style adapter, context menu, and pager)
 - `package:mz_table/extension.dart` — **4 symbols** (low-level text cache, foreground positioning, and cursor-row lookup)
 
@@ -901,16 +901,18 @@ Topic guides:
 
 ---
 
-## Semantics Injection (`package:mz_table/mz_table.dart`) (23)
+## Semantics Injection (`package:mz_table/mz_table.dart`) (24)
 
+- **`MzSemanticsResolver<T>`** (`class MzSemanticsResolver<T> with Diagnosticable`, re-exported from `mz_slivers`)
+  - Constructors: `MzSemanticsResolver(SemanticsProperties? Function(T) builder, {Object? identity})`; `MzSemanticsResolver.identifiers(String? Function(T) builder, {Object? identity})`
+  - Properties: `static const MzSemanticsResolver<Never> disabled`, `Object? get identity`, `bool get isDisabled`
+  - Methods: `static MzSemanticsResolver<R>? merge<R>(MzSemanticsResolver<R>? parent, MzSemanticsResolver<R>? child)`; `SemanticsProperties? resolve(T target)`
+  - **Inline-closure stability rule**: when constructing a resolver inline inside `build()`, pass a stable `identity` token (e.g., `'orders'` or `('orders', filter)`) so parent rebuilds do not compare fresh closures as unequal and trigger spurious semantics invalidations; static or top-level tear-offs can omit `identity`.
 - **`MzTableSemantics`** (`class MzTableSemantics extends InheritedTheme`)
   - Constructors: `MzTableSemantics({required MzTableSemanticsResolver resolver, required Widget child, String? scopeId, Key? key})`
   - Properties: `MzTableSemanticsResolver get resolver`, `String? get scopeId`
   - Methods: `MzTableSemanticsResolver of(BuildContext context)`; `MzTableSemanticsResolver? maybeOf(BuildContext context)`; `String? scopeIdOf(BuildContext context)`; `Widget merge({required Widget child, MzTableSemanticsResolver? resolver, String? scopeId, Key? key})`
-- **`MzTableSemanticsResolver`** (`class MzTableSemanticsResolver with Diagnosticable`)
-  - Constructors: `MzTableSemanticsResolver(SemanticsProperties? Function(MzTableSemanticTarget) builder)`; `MzTableSemanticsResolver.identifiers(String? Function(MzTableSemanticTarget) builder)`
-  - Properties: `MzTableSemanticsResolver get disabled`, `bool get isDisabled`
-  - Methods: `MzTableSemanticsResolver? merge(MzTableSemanticsResolver? parent, MzTableSemanticsResolver? child)`; `SemanticsProperties? resolve(MzTableSemanticTarget target)`
+- **`MzTableSemanticsResolver`** (`typedef MzTableSemanticsResolver = MzSemanticsResolver<MzTableSemanticTarget>`)
 - **`MzTableRowSemanticKind`** (`enum MzTableRowSemanticKind`): values `data, group, footer, placeholder, custom`
 - **`MzTablePagerControl`** (`enum MzTablePagerControl`): values `pager, first, previous, next, last, pageSize, pageJump, summary`
 - **`MzTableSemanticTarget`** (`sealed class MzTableSemanticTarget`): base target with `String? get scopeId`

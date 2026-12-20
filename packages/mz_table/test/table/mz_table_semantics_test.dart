@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart'
-    show MzSliverSemantics, MzSliverSemanticsResolver;
+    show
+        MzSliverSemantics,
+        MzSliverSemanticsResolver,
+        mzApplySemanticsProperties,
+        mzMergeSemanticsProperties;
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
-import 'package:mz_table/src/table/mz_table_semantics.dart'
-    show mzApplySemanticsProperties, mzMergeTableSemanticsProperties;
 
 import '../support/table_harness.dart';
 
@@ -211,7 +213,7 @@ void main() {
       expect(parentCalls, 0);
 
       // Field merge attributed vs plain + validationResult.
-      final pMerged = mzMergeTableSemanticsProperties(
+      final pMerged = mzMergeSemanticsProperties(
         const SemanticsProperties(
           label: 'Plain',
           hint: 'Base hint',
@@ -1041,7 +1043,7 @@ void main() {
 
     testWidgets(
       'identifier-only updates on table root, row, painted cell, checkbox, '
-      'and MzTableSemanticsSlot flush SemanticsOwner updates without '
+      'and MzSemanticsAnnotation flush SemanticsOwner updates without '
       'remounting stateful children',
       (tester) async {
         final handle = tester.ensureSemantics();
@@ -1135,7 +1137,8 @@ void main() {
           expect(_nodesById(tester, 'cb.v2'), hasLength(1));
           expect(widgetCellMounts, 1);
 
-          // 5. Slot node (RenderMzTableSemanticsSlot via header checkbox).
+          // 5. Annotation node (RenderMzSemanticsAnnotation via header
+          // checkbox).
           semanticsUpdates = 0;
           selectAllId = 'selectall.v2';
           await pumpApp(tester, buildTree());
@@ -1247,6 +1250,433 @@ void main() {
       );
     }
   });
+
+  group('Inline-closure {Object? identity} stability & 5,000-row virtualized '
+      'scroll stress', () {
+    testWidgets('inline-closure {Object? identity} prevents spurious resolve '
+        'calls across 10 parent rebuilds on MzTable, and updates on change', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      try {
+        var calls = 0;
+        var identity = 'orders-v1';
+        var tick = 0;
+        late StateSetter setHostState;
+        final columns = [
+          MzColumn(
+            id: 'id',
+            title: 'ID',
+            width: const MzColumnWidth.fixed(100),
+            text: (row) => 'R$row',
+          ),
+          MzColumn(
+            id: 'name',
+            title: 'Name',
+            width: const MzColumnWidth.fixed(140),
+            text: (row) => 'Item $row',
+          ),
+        ];
+        final delegate = MzTableBuilderDelegate(
+          rowCount: 4,
+          rowKey: (i) => 'k$i',
+        );
+        final tableWidget = MzTable(
+          delegate: delegate,
+          columns: columns,
+          itemExtent: 40,
+        );
+
+        await pumpApp(
+          tester,
+          StatefulBuilder(
+            builder: (context, setState) {
+              setHostState = setState;
+              return Column(
+                children: [
+                  Text('Tick $tick'),
+                  Expanded(
+                    child: MzTableSemantics(
+                      scopeId: 'orders',
+                      resolver: MzTableSemanticsResolver.identifiers((target) {
+                        calls++;
+                        return switch (target) {
+                          MzTableRootTarget(:final scopeId) =>
+                            '$identity.$scopeId.root',
+                          MzTableHeaderCellTarget(:final columnId) =>
+                            '$identity.hdr.$columnId',
+                          MzTableRowTarget(:final rowIndex) =>
+                            '$identity.row.$rowIndex',
+                          MzTableCellTarget(:final rowIndex, :final columnId) =>
+                            '$identity.cell.$rowIndex.$columnId',
+                          _ => null,
+                        };
+                      }, identity: identity),
+                      child: tableWidget,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+
+        final initialCalls = calls;
+        expect(initialCalls, greaterThan(0));
+        expect(_nodesById(tester, 'orders-v1.orders.root'), hasLength(1));
+        expect(_nodesById(tester, 'orders-v1.hdr.id'), hasLength(1));
+        expect(_nodesById(tester, 'orders-v1.cell.0.name'), hasLength(1));
+
+        // Rebuild parent 10x with fresh inline closures + SAME identity.
+        for (var i = 1; i <= 10; i++) {
+          setHostState(() => tick = i);
+          await tester.pump();
+        }
+        expect(
+          calls,
+          initialCalls,
+          reason: 'Same identity must trigger 0 extra resolve() calls',
+        );
+
+        // Change identity -> immediate update across root, header, row & cell.
+        setHostState(() => identity = 'orders-v2');
+        await tester.pump();
+        expect(calls, greaterThan(initialCalls));
+        expect(_nodesById(tester, 'orders-v2.orders.root'), hasLength(1));
+        expect(_nodesById(tester, 'orders-v2.hdr.id'), hasLength(1));
+        expect(_nodesById(tester, 'orders-v2.cell.0.name'), hasLength(1));
+        expect(_nodesById(tester, 'orders-v1.orders.root'), isEmpty);
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    testWidgets('5,000-row grouped table with left + right pinned columns and '
+        'sticky headers stays free of duplicate or stale identifiers across '
+        'vertical & horizontal scrolling', (tester) async {
+      final handle = tester.ensureSemantics();
+      final vController = ScrollController();
+      final hController = ScrollController();
+      addTearDown(() {
+        vController.dispose();
+        hController.dispose();
+      });
+      try {
+        final delegate = _LargeGroupedDelegate();
+        const rowExtent = 40.0;
+        final columns = <MzColumnNode>[
+          MzColumn(
+            id: 'id',
+            title: 'ID',
+            pin: MzColumnPin.leading,
+            width: const MzColumnWidth.fixed(90),
+            text: (r) => 'ID-$r',
+          ),
+          for (var c = 0; c < 8; c++)
+            MzColumn(
+              id: 'c$c',
+              title: 'Col $c',
+              width: const MzColumnWidth.fixed(120),
+              text: (r) => 'V-$r-$c',
+            ),
+          MzColumn(
+            id: 'actions',
+            title: 'Actions',
+            pin: MzColumnPin.trailing,
+            width: const MzColumnWidth.fixed(90),
+            text: (r) => 'Act-$r',
+          ),
+        ];
+
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 600,
+            height: 440,
+            child: MzTableSemantics(
+              scopeId: 'grid5k',
+              resolver: MzTableSemanticsResolver.identifiers(
+                (target) => switch (target) {
+                  MzTableRootTarget(:final scopeId) => '$scopeId.root',
+                  MzTableHeaderRowTarget(:final scopeId) => '$scopeId.hdr.row',
+                  MzTableHeaderCellTarget(:final scopeId, :final columnId) =>
+                    '$scopeId.hdr.$columnId',
+                  MzTableRowTarget(
+                    :final scopeId,
+                    :final kind,
+                    :final rowIndex,
+                    :final rowKey,
+                  ) =>
+                    '$scopeId.row.${kind.name}.$rowIndex.$rowKey',
+                  MzTableCellTarget(
+                    :final scopeId,
+                    :final rowIndex,
+                    :final rowKey,
+                    :final columnId,
+                  ) =>
+                    '$scopeId.cell.$rowIndex.$rowKey.$columnId',
+                  _ => null,
+                },
+                identity: 'grid5k',
+              ),
+              child: MzTable(
+                delegate: delegate,
+                columns: columns,
+                itemExtent: rowExtent,
+                header: const MzTableHeader(height: 40),
+                grouping: const MzTableGrouping(),
+                verticalDetails: ScrollableDetails.vertical(
+                  controller: vController,
+                ),
+                horizontalDetails: ScrollableDetails.horizontal(
+                  controller: hController,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        SemanticsNode? findNodeWithAction(SemanticsAction action) {
+          final root = tester
+              .binding
+              .renderViews
+              .single
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!;
+          SemanticsNode? found;
+          void walk(SemanticsNode node) {
+            if (found != null) return;
+            if (node.getSemanticsData().hasAction(action)) {
+              found = node;
+              return;
+            }
+            node.visitChildren((child) {
+              walk(child);
+              return found == null;
+            });
+          }
+
+          walk(root);
+          return found;
+        }
+
+        void assertCleanTableTree({
+          required int expectedDataRow,
+          required String expectedMiddleCol,
+        }) {
+          final root = tester
+              .binding
+              .renderViews
+              .single
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!;
+          final ids = <String>[];
+          final nodesById = <String, SemanticsNode>{};
+          void walk(SemanticsNode node) {
+            final id = node.identifier;
+            if (id.isNotEmpty) {
+              ids.add(id);
+              nodesById[id] = node;
+            }
+            node.visitChildren((child) {
+              walk(child);
+              return true;
+            });
+          }
+
+          walk(root);
+          final unique = ids.toSet();
+          final dups = ids
+              .where((id) => ids.indexOf(id) != ids.lastIndexOf(id))
+              .toSet();
+          expect(
+            ids.length,
+            unique.length,
+            reason:
+                'Duplicate identifiers at row $expectedDataRow / '
+                '$expectedMiddleCol: $dups',
+          );
+          // Sticky header & pinned header cells always present.
+          expect(unique, contains('grid5k.root'));
+          expect(unique, contains('grid5k.hdr.row'));
+          expect(unique, contains('grid5k.hdr.id'));
+          expect(unique, contains('grid5k.hdr.actions'));
+          expect(unique, contains('grid5k.hdr.$expectedMiddleCol'));
+
+          // Visible data row has distinct left-pinned, middle-scrollable, and
+          // right-pinned cells properly anchored horizontally.
+          final leftId = 'grid5k.cell.$expectedDataRow.r-$expectedDataRow.id';
+          final midId =
+              'grid5k.cell.$expectedDataRow.r-$expectedDataRow.'
+              '$expectedMiddleCol';
+          final rightId =
+              'grid5k.cell.$expectedDataRow.r-$expectedDataRow.actions';
+          expect(unique, contains(leftId));
+          expect(unique, contains(midId));
+          expect(unique, contains(rightId));
+
+          final leftRect = nodesById[leftId]!.rect;
+          final midRect = nodesById[midId]!.rect;
+          final rightRect = nodesById[rightId]!.rect;
+          expect(leftRect.left, lessThan(midRect.left));
+          expect(midRect.left, lessThan(rightRect.left));
+          expect(rightRect.right, closeTo(600, 1.0));
+          expect(leftRect.left, closeTo(0, 1.0));
+
+          // Zero stale recycled row/cell identifiers: every data row or cell
+          // node has matching index & rowKey, and lies near the active
+          // viewport (ignoring the single currently pinned group header).
+          for (final id in unique) {
+            if (id.startsWith('grid5k.row.data.')) {
+              final parts = id.split('.');
+              final rowIdx = int.parse(parts[3]);
+              final rowKey = parts[4];
+              expect(rowKey, 'r-$rowIdx');
+              expect(
+                (rowIdx - expectedDataRow).abs(),
+                lessThan(80),
+                reason:
+                    'Stale off-screen data row $id at visible row '
+                    '$expectedDataRow',
+              );
+            } else if (id.startsWith('grid5k.cell.')) {
+              final parts = id.split('.');
+              final rowIdx = int.parse(parts[2]);
+              final rowKey = parts[3];
+              if (rowKey.startsWith('r-')) {
+                expect(rowKey, 'r-$rowIdx');
+                expect(
+                  (rowIdx - expectedDataRow).abs(),
+                  lessThan(80),
+                  reason:
+                      'Stale off-screen cell $id at visible row '
+                      '$expectedDataRow',
+                );
+              }
+            }
+          }
+        }
+
+        // 1. Initial top-left (row 0 is group header g-0, row 1 is data r-1).
+        assertCleanTableTree(expectedDataRow: 1, expectedMiddleCol: 'c0');
+
+        // 2. Drive SemanticsAction.scrollUp (scroll down vertically) and
+        // SemanticsAction.scrollDown (back up).
+        final owner = tester.binding.renderViews.single.owner!.semanticsOwner!;
+        final vUpNode = findNodeWithAction(SemanticsAction.scrollUp)!;
+        owner.performAction(vUpNode.id, SemanticsAction.scrollUp);
+        await tester.pumpAndSettle();
+        expect(vController.offset, greaterThan(0));
+        final afterVUp = ((vController.offset / rowExtent).floor() + 2).clamp(
+          1,
+          delegate.rowCount - 1,
+        );
+        final vUpDataRow = delegate.rowKindAt(afterVUp) == MzTableRowKind.row
+            ? afterVUp
+            : afterVUp + 1;
+        assertCleanTableTree(
+          expectedDataRow: vUpDataRow,
+          expectedMiddleCol: 'c0',
+        );
+
+        final vDownNode = findNodeWithAction(SemanticsAction.scrollDown)!;
+        owner.performAction(vDownNode.id, SemanticsAction.scrollDown);
+        await tester.pumpAndSettle();
+        assertCleanTableTree(expectedDataRow: 1, expectedMiddleCol: 'c0');
+
+        // 3. Drive SemanticsAction.scrollLeft (scroll right horizontally) and
+        // SemanticsAction.scrollRight (back left).
+        final hLeftNode = findNodeWithAction(SemanticsAction.scrollLeft)!;
+        owner.performAction(hLeftNode.id, SemanticsAction.scrollLeft);
+        await tester.pumpAndSettle();
+        expect(hController.offset, greaterThan(0));
+        final visibleColAfterHLeft = ((hController.offset + 120) / 120)
+            .floor()
+            .clamp(0, 7);
+        assertCleanTableTree(
+          expectedDataRow: 1,
+          expectedMiddleCol: 'c$visibleColAfterHLeft',
+        );
+
+        final hRightNode = findNodeWithAction(SemanticsAction.scrollRight)!;
+        owner.performAction(hRightNode.id, SemanticsAction.scrollRight);
+        await tester.pumpAndSettle();
+        assertCleanTableTree(expectedDataRow: 1, expectedMiddleCol: 'c0');
+
+        // 4. Deep programmatic jumps across 5,000+ rows & far-right columns.
+        // Jump to middle (~row 2,550) + far right (c7).
+        vController.jumpTo(2550 * rowExtent);
+        hController.jumpTo(hController.position.maxScrollExtent);
+        await tester.pump();
+        final midDataRow = delegate.rowKindAt(2552) == MzTableRowKind.row
+            ? 2552
+            : 2553;
+        assertCleanTableTree(
+          expectedDataRow: midDataRow,
+          expectedMiddleCol: 'c7',
+        );
+
+        // Jump near end (~row 5,020 of 5,050 rows) + middle column.
+        vController.jumpTo(5020 * rowExtent);
+        hController.jumpTo(360);
+        await tester.pump();
+        final endDataRow = delegate.rowKindAt(5022) == MzTableRowKind.row
+            ? 5022
+            : 5023;
+        assertCleanTableTree(
+          expectedDataRow: endDataRow,
+          expectedMiddleCol: 'c4',
+        );
+
+        // Jump back to origin (0, 0).
+        vController.jumpTo(0);
+        hController.jumpTo(0);
+        await tester.pump();
+        assertCleanTableTree(expectedDataRow: 1, expectedMiddleCol: 'c0');
+      } finally {
+        handle.dispose();
+      }
+    });
+  });
+}
+
+/// 50 groups × (1 group header + 100 data rows) = 5,050 total rows (5,000 data
+/// rows + 50 sticky group headers).
+class _LargeGroupedDelegate extends MzTableDelegate {
+  static const int _groupStride = 101;
+  static const int _groupCount = 50;
+
+  @override
+  int get rowCount => _groupCount * _groupStride;
+
+  @override
+  Object? rowKey(int index) =>
+      index % _groupStride == 0 ? 'g-${index ~/ _groupStride}' : 'r-$index';
+
+  @override
+  MzTableRowKind rowKindAt(int index) => index % _groupStride == 0
+      ? const MzTableRowKind.group(level: 0)
+      : MzTableRowKind.row;
+
+  @override
+  MzTableGroup? groupAt(int index) {
+    if (index % _groupStride != 0) return null;
+    final g = index ~/ _groupStride;
+    return MzTableGroup(
+      key: 'g-$g',
+      columnId: 'id',
+      value: 'Group $g',
+      depth: 0,
+      count: 100,
+      collapsed: false,
+    );
+  }
+
+  @override
+  int? groupRowOf(int index) =>
+      index % _groupStride == 0 ? null : (index ~/ _groupStride) * _groupStride;
 }
 
 class _StatefulCell extends StatefulWidget {

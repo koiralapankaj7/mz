@@ -25,6 +25,7 @@ import 'package:mz_slivers/src/render/sliver_painter.dart';
 import 'package:mz_slivers/src/render/sliver_reveal.dart';
 import 'package:mz_slivers/src/render/tree_guides_painter.dart';
 import 'package:mz_slivers/src/reorder/paint_state.dart';
+import 'package:mz_slivers/src/semantics/semantics_core.dart';
 import 'package:mz_slivers/src/widgets/extent_easing.dart';
 import 'package:mz_slivers/src/widgets/section_decoration.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart';
@@ -3327,7 +3328,7 @@ class RenderMzSliver extends RenderMzSliverBase
     config
       ..isSemanticBoundary = true
       ..explicitChildNodes = true;
-    mzApplySliverSemanticsProperties(
+    mzApplySemanticsProperties(
       config,
       props,
       textDirection: _textDirection,

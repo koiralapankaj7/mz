@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSemanticsAnnotation;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
@@ -287,7 +288,7 @@ class _MzSelectAllCheckboxState extends State<MzSelectAllCheckbox> {
     final dir = Directionality.maybeOf(context) ?? TextDirection.ltr;
     final resolver = MzTableSemantics.maybeOf(context);
     final scopeId = MzTableSemantics.scopeIdOf(context);
-    return MzTableSemanticsSlot(
+    return MzSemanticsAnnotation<MzTableSemanticTarget>(
       resolver: resolver,
       target: MzTableHeaderCheckboxTarget(scopeId: scopeId),
       baseSignature: (label, value, enabled, dir),

@@ -59,7 +59,10 @@ const _gates = <String, (List<String>, int)>{
   // MzTable/MzSliverTable semantics/semanticsId wiring.
   // +23: Flutter 3.47 identifier-only semantics dirty workaround (+11) and
   // web flushSemantics re-entrant _markChanged deferral (+12).
-  'table': (['table'], 3619),
+  // -575: unified semantics engine moved to mz_slivers (MzSemanticsResolver,
+  // mzMergeSemanticsProperties, mzApplySemanticsProperties,
+  // MzLazySemanticsMixin, MzSemanticsAnnotation).
+  'table': (['table'], 3044),
   // +25: MzTableRowShape long-press pickup excluding detail panels/editors/
   // fill handles & group/footer-aware keyboard row reorder; -1: Dart 3.13
   // private named initializing formals.
@@ -119,7 +122,9 @@ const _gates = <String, (List<String>, int)>{
   // semantics dirty workaround & web SizedSpanRepresentation cell recreate
   // (+16).
   // +6: skip silent empty band-row filler cells above ungrouped columns.
-  'rendering': (['rendering'], 8046),
+  // -4: reuse MzLazySemanticsMixin.markDirtyIfIdentifierChanged in row
+  // semantics.
+  'rendering': (['rendering'], 8042),
   // +104: RTL menu placement, collapsed-group-safe reorder, resolved PinBudget
   // reorder region, Escape cancel, PointerCancel hold guard, live resize width;
   // -7: Dart 3.13 private named initializing formals.
@@ -376,7 +381,11 @@ const _knownOver = <String, (String, int)>{};
 // deferral (+40).
 // 2026-12-19: Wave D a11y fixes: full-cell collapsible band fold toggle (+8)
 // and skipping silent empty band-row filler columnHeader nodes (+6) (+14).
-const _libCap = 47355;
+// 2026-12-20: Wave E1 semantics unification: reuse mz_slivers single-owner
+// semantics engine (MzSemanticsResolver, mzMergeSemanticsProperties,
+// mzApplySemanticsProperties, MzLazySemanticsMixin, MzSemanticsAnnotation)
+// (-579 code lines).
+const _libCap = 46776;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

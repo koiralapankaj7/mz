@@ -2,11 +2,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
-import 'package:mz_slivers/src/widgets/sliver_semantics.dart'
-    show
-        MzSliverSemanticsSlot,
-        mzApplySliverSemanticsProperties,
-        mzMergeSliverSemanticsProperties;
 
 Widget _host(Widget child) => Directionality(
   textDirection: TextDirection.ltr,
@@ -72,8 +67,10 @@ void main() {
       expect(idProps?.label, isNull);
       expect(ids.resolve(const MzSliverViewTarget()), isNull);
 
-      expect(MzSliverSemanticsResolver.disabled.isDisabled, isTrue);
-      expect(MzSliverSemanticsResolver.disabled.resolve(view), isNull);
+      const MzSliverSemanticsResolver disabled =
+          MzSliverSemanticsResolver.disabled;
+      expect(disabled.isDisabled, isTrue);
+      expect(disabled.resolve(view), isNull);
     });
 
     test('merge handles target-level fallback and field-level precedence', () {
@@ -175,7 +172,7 @@ void main() {
           attributedLabel: AttributedString('Rich'),
           hintOverrides: const SemanticsHintOverrides(onTapHint: 'child tap'),
         );
-        final merged = mzMergeSliverSemanticsProperties(parent, child);
+        final merged = mzMergeSemanticsProperties(parent, child);
         expect(merged.label, isNull);
         expect(merged.attributedLabel?.string, 'Rich');
         expect(merged.value, '10');
@@ -186,48 +183,45 @@ void main() {
       },
     );
 
-    test(
-      'mzApplySliverSemanticsProperties overlays without wiping built-ins',
-      () {
-        const existingAction = CustomSemanticsAction(label: 'Move up');
-        const addedAction = CustomSemanticsAction(label: 'Inspect');
-        final config = SemanticsConfiguration()
-          ..isSemanticBoundary = true
-          ..explicitChildNodes = true
-          ..label = 'Built-in'
-          ..textDirection = TextDirection.ltr
-          ..customSemanticsActions = {existingAction: () {}};
+    test('mzApplySemanticsProperties overlays without wiping built-ins', () {
+      const existingAction = CustomSemanticsAction(label: 'Move up');
+      const addedAction = CustomSemanticsAction(label: 'Inspect');
+      final config = SemanticsConfiguration()
+        ..isSemanticBoundary = true
+        ..explicitChildNodes = true
+        ..label = 'Built-in'
+        ..textDirection = TextDirection.ltr
+        ..customSemanticsActions = {existingAction: () {}};
 
-        mzApplySliverSemanticsProperties(
-          config,
-          SemanticsProperties(
-            identifier: 'item.0',
-            hint: 'Extra hint',
-            tooltip: 'Tip',
-            liveRegion: true,
-            headingLevel: 2,
-            validationResult: SemanticsValidationResult.valid,
-            customSemanticsActions: {addedAction: () {}},
-          ),
-          textDirection: TextDirection.ltr,
-          preserveBoundary: true,
-        );
+      mzApplySemanticsProperties(
+        config,
+        SemanticsProperties(
+          identifier: 'item.0',
+          hint: 'Extra hint',
+          tooltip: 'Tip',
+          liveRegion: true,
+          headingLevel: 2,
+          validationResult: SemanticsValidationResult.valid,
+          customSemanticsActions: {addedAction: () {}},
+        ),
+        textDirection: TextDirection.ltr,
+        preserveBoundary: true,
+      );
 
-        expect(config.identifier, 'item.0');
-        expect(config.label, 'Built-in');
-        expect(config.hint, 'Extra hint');
-        expect(config.tooltip, 'Tip');
-        expect(config.liveRegion, isTrue);
-        expect(config.headingLevel, 2);
-        expect(config.validationResult, SemanticsValidationResult.valid);
-        expect(
-          config.customSemanticsActions.keys,
-          containsAll([existingAction, addedAction]),
-        );
-        expect(config.isSemanticBoundary, isTrue);
-        expect(config.explicitChildNodes, isTrue);
-      },
-    );
+      expect(config.identifier, 'item.0');
+      expect(config.label, 'Built-in');
+      expect(config.hint, 'Extra hint');
+      expect(config.tooltip, 'Tip');
+      expect(config.liveRegion, isTrue);
+      expect(config.headingLevel, 2);
+      expect(config.validationResult, SemanticsValidationResult.valid);
+      expect(
+        config.customSemanticsActions.keys,
+        containsAll([existingAction, addedAction]),
+      );
+      expect(config.isSemanticBoundary, isTrue);
+      expect(config.explicitChildNodes, isTrue);
+    });
 
     test('equality, hashCode, and debugFillProperties', () {
       const a = MzSliverSemanticsResolver(_sampleFullResolver);
@@ -673,7 +667,7 @@ void main() {
     );
 
     testWidgets(
-      'MzSliverSemantics.of, maybeOf, wrap, and MzSliverSemanticsSlot',
+      'MzSliverSemantics.of, maybeOf, wrap, and MzSemanticsAnnotation',
       (tester) async {
         final handle = tester.ensureSemantics();
         try {
@@ -685,7 +679,7 @@ void main() {
                 builder: (context) {
                   outsideMaybe = MzSliverSemantics.maybeOf(context);
                   outsideOf = MzSliverSemantics.of(context);
-                  return MzSliverSemanticsSlot(
+                  return MzSemanticsAnnotation<MzSliverSemanticTarget>(
                     resolver: MzSliverSemanticsResolver.identifiers(
                       (_) => 'slot.id',
                     ),
@@ -731,7 +725,7 @@ void main() {
     );
 
     testWidgets('identifier-only updates on MzSliver, MzDragHandle, and '
-        'MzSliverSemanticsSlot flush SemanticsOwner updates without remounting '
+        'MzSemanticsAnnotation flush SemanticsOwner updates without remounting '
         'child state', (tester) async {
       final handle = tester.ensureSemantics();
       try {
@@ -744,7 +738,7 @@ void main() {
         Widget buildTree() => _host(
           Column(
             children: [
-              MzSliverSemanticsSlot(
+              MzSemanticsAnnotation<MzSliverSemanticTarget>(
                 resolver: MzSliverSemanticsResolver.identifiers((_) => slotId),
                 target: const MzSliverViewTarget(),
                 child: _MountCounter(
@@ -817,13 +811,278 @@ void main() {
         expect(find.bySemanticsIdentifier('drag.v2'), findsOneWidget);
         expect(sliverChildMounts, 1);
 
-        // 3. Identifier-only update on MzSliverSemanticsSlot.
+        // 3. Identifier-only update on MzSemanticsAnnotation.
         semanticsUpdates = 0;
         slotId = 'slot.v2';
         await tester.pumpWidget(buildTree());
         expect(semanticsUpdates, greaterThan(0));
         expect(find.bySemanticsIdentifier('slot.v2'), findsOneWidget);
         expect(slotChildMounts, 1);
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    testWidgets('inline-closure {Object? identity} prevents spurious resolve '
+        'calls across 10 parent rebuilds on MzSliver + MzDragHandle', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      try {
+        var calls = 0;
+        var identity = 'feed-v1';
+        var tick = 0;
+        late StateSetter setHostState;
+        void onReorder(MzReorderDrop _) {}
+        final reorder = MzReorderConfig(onReorder: onReorder);
+        final delegate = MzSliverChildBuilderDelegate(
+          builder: (_, i) => Row(
+            key: ValueKey('r-$i'),
+            children: [
+              const MzDragHandle(child: SizedBox(width: 24, height: 24)),
+              Text('Row $i'),
+            ],
+          ),
+          childCount: 3,
+          itemExtent: 48,
+        );
+
+        await tester.pumpWidget(
+          _host(
+            StatefulBuilder(
+              builder: (context, setState) {
+                setHostState = setState;
+                return Column(
+                  children: [
+                    Text('Tick $tick'),
+                    Expanded(
+                      child: MzSliverSemantics(
+                        scopeId: 'feed',
+                        resolver: MzSliverSemanticsResolver.identifiers((
+                          target,
+                        ) {
+                          calls++;
+                          return switch (target) {
+                            MzSliverViewTarget(:final scopeId) =>
+                              '$identity.$scopeId.view',
+                            MzSliverDragHandleTarget(:final index) =>
+                              '$identity.drag.$index',
+                          };
+                        }, identity: identity),
+                        child: CustomScrollView(
+                          slivers: [
+                            MzSliver(
+                              delegate: delegate,
+                              reorder: reorder,
+                              semantics: MzSliverSemanticsResolver.identifiers(
+                                (target) => switch (target) {
+                                  MzSliverViewTarget(:final scopeId) =>
+                                    '$identity.$scopeId.view',
+                                  MzSliverDragHandleTarget() => null,
+                                },
+                                identity: ('widget', identity),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+
+        final initialCalls = calls;
+        expect(initialCalls, greaterThan(0));
+        expect(find.bySemanticsIdentifier('feed-v1.feed.view'), findsOneWidget);
+        expect(find.bySemanticsIdentifier('feed-v1.drag.0'), findsOneWidget);
+
+        // Rebuild parent 10x with fresh inline closures + same identity.
+        for (var i = 1; i <= 10; i++) {
+          setHostState(() => tick = i);
+          await tester.pump();
+        }
+        expect(
+          calls,
+          initialCalls,
+          reason: 'Same identity must trigger 0 extra resolve() calls',
+        );
+
+        // Change identity -> immediate update on view & drag handles.
+        setHostState(() => identity = 'feed-v2');
+        await tester.pump();
+        expect(calls, greaterThan(initialCalls));
+        expect(find.bySemanticsIdentifier('feed-v2.feed.view'), findsOneWidget);
+        expect(find.bySemanticsIdentifier('feed-v2.drag.0'), findsOneWidget);
+        expect(find.bySemanticsIdentifier('feed-v1.feed.view'), findsNothing);
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    testWidgets('5,000-item virtualized MzSliver scroll with semantics ON '
+        'keeps 0 duplicate and 0 stale recycled identifiers', (tester) async {
+      final handle = tester.ensureSemantics();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      try {
+        const itemCount = 5000;
+        const itemExtent = 50.0;
+
+        await tester.pumpWidget(
+          MzSliverSemantics(
+            scopeId: 'big',
+            resolver: MzSliverSemanticsResolver.identifiers(
+              (target) => switch (target) {
+                MzSliverViewTarget(:final scopeId) => '$scopeId.root',
+                MzSliverDragHandleTarget(
+                  :final scopeId,
+                  :final index,
+                  :final itemKey,
+                ) =>
+                  '$scopeId.drag.$index.${(itemKey as ValueKey<int>?)?.value}',
+              },
+              identity: 'big-5000',
+            ),
+            child: _host(
+              CustomScrollView(
+                controller: controller,
+                slivers: [
+                  MzSliver.builder(
+                    itemCount: itemCount,
+                    itemExtent: itemExtent,
+                    reorder: MzReorderConfig(onReorder: (_) {}),
+                    itemBuilder: (_, i) => Row(
+                      key: ValueKey<int>(i),
+                      children: [
+                        const MzDragHandle(
+                          child: SizedBox(width: 24, height: 24),
+                        ),
+                        Semantics(
+                          identifier: 'big.item.$i',
+                          child: Text('Item $i'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        List<String> assertCleanTree({required int expectedVisibleIndex}) {
+          final root = tester
+              .binding
+              .renderViews
+              .single
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!;
+          final ids = <String>[];
+          void walk(SemanticsNode node) {
+            final id = node.identifier;
+            if (id.isNotEmpty) ids.add(id);
+            node.visitChildren((child) {
+              walk(child);
+              return true;
+            });
+          }
+
+          walk(root);
+          final unique = ids.toSet();
+          expect(
+            ids.length,
+            unique.length,
+            reason:
+                'Duplicate semantics identifiers found at index '
+                '$expectedVisibleIndex: $ids',
+          );
+          expect(unique, contains('big.root'));
+          expect(unique, contains('big.item.$expectedVisibleIndex'));
+          expect(
+            unique,
+            contains('big.drag.$expectedVisibleIndex.$expectedVisibleIndex'),
+          );
+          // Every drag-handle identifier must have matching index & itemKey
+          // and lie within a reasonable window around expectedVisibleIndex.
+          for (final id in unique) {
+            if (id.startsWith('big.drag.')) {
+              final parts = id.split('.');
+              final idx = int.parse(parts[2]);
+              final keyVal = int.parse(parts[3]);
+              expect(
+                idx,
+                keyVal,
+                reason: 'Stale recycled drag handle key/index mismatch: $id',
+              );
+              expect(
+                (idx - expectedVisibleIndex).abs(),
+                lessThan(50),
+                reason:
+                    'Stale off-screen drag handle $id still in semantics tree '
+                    'at visible index $expectedVisibleIndex',
+              );
+            }
+          }
+          return ids;
+        }
+
+        // 1. Initial top of list.
+        assertCleanTree(expectedVisibleIndex: 0);
+
+        // 2. Drive accessibility scrollUp (scroll content downward) and
+        // scrollDown (back up).
+        SemanticsNode? findNodeWithAction(SemanticsAction action) {
+          final root = tester
+              .binding
+              .renderViews
+              .single
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!;
+          SemanticsNode? found;
+          void walk(SemanticsNode node) {
+            if (found != null) return;
+            if (node.getSemanticsData().hasAction(action)) {
+              found = node;
+              return;
+            }
+            node.visitChildren((child) {
+              walk(child);
+              return found == null;
+            });
+          }
+
+          walk(root);
+          return found;
+        }
+
+        final owner = tester.binding.renderViews.single.owner!.semanticsOwner!;
+        final scrollUpNode = findNodeWithAction(SemanticsAction.scrollUp)!;
+        owner.performAction(scrollUpNode.id, SemanticsAction.scrollUp);
+        await tester.pumpAndSettle();
+        final afterScrollUpIndex = (controller.offset / itemExtent).floor();
+        expect(afterScrollUpIndex, greaterThan(0));
+        assertCleanTree(expectedVisibleIndex: afterScrollUpIndex);
+
+        final scrollDownNode = findNodeWithAction(SemanticsAction.scrollDown)!;
+        owner.performAction(scrollDownNode.id, SemanticsAction.scrollDown);
+        await tester.pumpAndSettle();
+        expect(controller.offset, lessThan(afterScrollUpIndex * itemExtent));
+        assertCleanTree(
+          expectedVisibleIndex: (controller.offset / itemExtent).floor(),
+        );
+
+        // 3. Programmatic jumps across 5,000 items:
+        // middle -> end -> 1,000 -> 0.
+        for (final targetIdx in [2500, 4985, 1000, 0]) {
+          controller.jumpTo(targetIdx * itemExtent);
+          await tester.pump();
+          assertCleanTree(expectedVisibleIndex: targetIdx);
+        }
       } finally {
         handle.dispose();
       }

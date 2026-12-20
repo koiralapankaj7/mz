@@ -54,6 +54,7 @@ export 'package:mz_slivers/mz_slivers.dart'
         MzSectionDropArea,
         MzSectionDropIndicator,
         MzSectionSpacing,
+        MzSemanticsResolver,
         MzSliverPinning,
         MzTreeGlowDirection,
         MzTreeGlowEffect,

@@ -12,6 +12,7 @@ import 'package:mz_slivers/src/reorder/config.dart';
 import 'package:mz_slivers/src/reorder/drag_engine.dart';
 import 'package:mz_slivers/src/reorder/reorderable_item.dart';
 import 'package:mz_slivers/src/reorder/types.dart';
+import 'package:mz_slivers/src/semantics/semantics_core.dart';
 import 'package:mz_slivers/src/widgets/extent_easing.dart';
 import 'package:mz_slivers/src/widgets/item_focus.dart';
 import 'package:mz_slivers/src/widgets/mount_pacing.dart';
@@ -424,9 +425,9 @@ class MzSliver extends StatefulWidget {
       MzDragProxyScope.hostOf(context);
 
   /// Optional widget-level semantics resolver layered over any enclosing
-  /// [MzSliverSemantics] via [MzSliverSemanticsResolver.merge].
+  /// [MzSliverSemantics] via [MzSemanticsResolver.merge].
   ///
-  /// Pass [MzSliverSemanticsResolver.disabled] to opt this sliver and its
+  /// Pass [MzSemanticsResolver.disabled] to opt this sliver and its
   /// descendants out of inherited resolvers. Defaults to `null`.
   final MzSliverSemanticsResolver? semantics;
 

@@ -613,7 +613,7 @@ class MzRowDragHandle extends StatelessWidget {
     final resolver = MzTableSemantics.maybeOf(context);
     if (resolver == null || resolver.isDisabled) return handle;
     final scopeId = MzTableSemantics.scopeIdOf(context);
-    return MzTableSemanticsSlot(
+    return MzSemanticsAnnotation<MzTableSemanticTarget>(
       resolver: resolver,
       baseSignature: scopeId,
       targetBuilder: (renderObject) {
