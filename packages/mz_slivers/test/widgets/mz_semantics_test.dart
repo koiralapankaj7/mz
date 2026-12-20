@@ -1,5 +1,6 @@
 import 'dart:ui' show SemanticsHitTestBehavior, SemanticsInputType;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1392,5 +1393,80 @@ void main() {
       expect(parentCalls, 1);
       expect(grandparentCalls, 1);
     });
+  });
+
+  group('MzSemanticsAnnotation incrementable action-blocking transition', () {
+    testWidgets(
+      'preserves identifier, value, and increase/decrease actions after '
+      'IgnorePointer transitions from ignoring to interactive',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          var increased = 0;
+          var decreased = 0;
+          final resolver = MzSemanticsResolver<String>.identifiers(
+            (target) => 'slider.$target',
+            identity: 'slider',
+          );
+
+          Widget buildTree({required bool ignoring}) => Directionality(
+            textDirection: TextDirection.ltr,
+            child: IgnorePointer(
+              ignoring: ignoring,
+              child: MzSemanticsAnnotation<String>(
+                resolver: resolver,
+                target: 'col0',
+                baseSignature: '120px',
+                textDirection: TextDirection.ltr,
+                describeBase: (config) {
+                  config
+                    ..label = 'Resize column'
+                    ..value = '120 pixels'
+                    ..increasedValue = '136 pixels'
+                    ..decreasedValue = '104 pixels'
+                    ..textDirection = TextDirection.ltr
+                    ..onIncrease = () {
+                      increased++;
+                    }
+                    ..onDecrease = () {
+                      decreased++;
+                    };
+                },
+                child: const SizedBox(width: 120, height: 40),
+              ),
+            ),
+          );
+
+          await tester.pumpWidget(buildTree(ignoring: true));
+          final render = tester
+              .renderObject<RenderMzSemanticsAnnotation<String>>(
+                find.byType(MzSemanticsAnnotation<String>),
+              );
+          final blockedData = render.debugSemantics!.getSemanticsData();
+          expect(blockedData.hasAction(SemanticsAction.increase), isFalse);
+          expect(blockedData.hasAction(SemanticsAction.decrease), isFalse);
+          expect(blockedData.identifier, kIsWeb ? isEmpty : 'slider.col0');
+
+          await tester.pumpWidget(buildTree(ignoring: false));
+          final unblockedData = render.debugSemantics!.getSemanticsData();
+          expect(unblockedData.identifier, 'slider.col0');
+          expect(unblockedData.label, 'Resize column');
+          expect(unblockedData.value, '120 pixels');
+          expect(unblockedData.increasedValue, '136 pixels');
+          expect(unblockedData.decreasedValue, '104 pixels');
+          expect(unblockedData.hasAction(SemanticsAction.increase), isTrue);
+          expect(unblockedData.hasAction(SemanticsAction.decrease), isTrue);
+
+          final nodeId = render.debugSemantics!.id;
+          render.owner!.semanticsOwner!
+            ..performAction(nodeId, SemanticsAction.increase)
+            ..performAction(nodeId, SemanticsAction.decrease);
+          expect(increased, 1);
+          expect(decreased, 1);
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
   });
 }

@@ -156,7 +156,9 @@ const _gates = <String, int>{
   // 2026-12-20 tidy: folded single-file semantics/ bucket into widgets/ as
   // widgets/mz_semantics.dart (+988 actual, ratcheted to 8661; 0 net across
   // lib/).
-  'widgets': 8661,
+  // 2026-12-20 Flutter Web 3.47.x GenericRole -> SemanticIncrementable
+  // transition fix in MzLazySemanticsMixin (+25).
+  'widgets': 8686,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -200,7 +202,9 @@ const _gates = <String, int>{
 // (+60 in widgets/, -2 in render/, +1 in reorder/; +59 net).
 // 2026-12-20 Wave I1: sticky-header/footer semantics occlusion exclusion in
 // RenderMzSliver (+21 in render/).
-const _libCap = 23506;
+// 2026-12-20 Flutter Web 3.47.x GenericRole -> SemanticIncrementable
+// transition fix in MzLazySemanticsMixin (+25 in widgets/).
+const _libCap = 23531;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

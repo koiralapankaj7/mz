@@ -1309,6 +1309,154 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'resize handle flt-semantics-identifier, aria-label, and slider value '
+      'attributes survive TabBarView return warps',
+      (tester) async {
+        _enableWebSemanticsDom(tester);
+        final semantics = tester.ensureSemantics();
+        try {
+          final tabController = TabController(length: 3, vsync: tester);
+          addTearDown(tabController.dispose);
+
+          const columnIds = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5'];
+          Widget buildTable() => MzTableSemantics(
+            scopeId: 'warp',
+            resolver: MzTableSemanticsResolver.identifiers(
+              (target) => switch (target) {
+                MzTableHeaderResizeTarget(:final columnId) =>
+                  'resize.handle.$columnId',
+                _ => null,
+              },
+            ),
+            child: MzTable.builder(
+              rowCount: 2,
+              rowKey: (i) => 'r$i',
+              columns: [
+                for (final id in columnIds)
+                  MzColumn(
+                    id: id,
+                    title: 'Col $id',
+                    width: const MzColumnWidth.resizable(110),
+                    text: (row) => '$id-$row',
+                  ),
+              ],
+              columnResizing: MzColumnResizing(onResize: (_) {}),
+            ),
+          );
+
+          await pumpApp(
+            tester,
+            TabBarView(
+              controller: tabController,
+              children: [
+                buildTable(),
+                const Placeholder(),
+                const Placeholder(),
+              ],
+            ),
+            size: const Size(800, 400),
+          );
+
+          void expectAllResizeHandlesInDom(String phase) {
+            final doc = globalContext['document']! as JSObject;
+            final sliders = doc.callMethod<JSObject>(
+              'querySelectorAll'.toJS,
+              'input[type="range"][role="slider"]'.toJS,
+            );
+            expect(
+              (sliders['length']! as JSNumber).toDartInt,
+              columnIds.length,
+              reason: '$phase: expected ${columnIds.length} slider inputs',
+            );
+            final foundIds = <String>[];
+            for (var i = 0; i < columnIds.length; i++) {
+              final input = sliders.callMethod<JSObject>('item'.toJS, i.toJS);
+              final valueText = input.callMethod<JSAny?>(
+                'getAttribute'.toJS,
+                'aria-valuetext'.toJS,
+              );
+              expect(
+                valueText.isUndefinedOrNull
+                    ? ''
+                    : (valueText! as JSString).toDart,
+                isNotEmpty,
+                reason: '$phase: slider $i missing aria-valuetext',
+              );
+              final valueMin = input.callMethod<JSAny?>(
+                'getAttribute'.toJS,
+                'aria-valuemin'.toJS,
+              );
+              final valueMax = input.callMethod<JSAny?>(
+                'getAttribute'.toJS,
+                'aria-valuemax'.toJS,
+              );
+              expect(
+                valueMin.isUndefinedOrNull
+                    ? ''
+                    : (valueMin! as JSString).toDart,
+                isNotEmpty,
+                reason: '$phase: slider $i missing aria-valuemin',
+              );
+              expect(
+                valueMax.isUndefinedOrNull
+                    ? ''
+                    : (valueMax! as JSString).toDart,
+                isNotEmpty,
+                reason: '$phase: slider $i missing aria-valuemax',
+              );
+              final host = input['parentElement']! as JSObject;
+              final aria = host.callMethod<JSAny?>(
+                'getAttribute'.toJS,
+                'aria-label'.toJS,
+              );
+              expect(
+                aria.isUndefinedOrNull ? '' : (aria! as JSString).toDart,
+                isNotEmpty,
+                reason: '$phase: slider $i host missing aria-label',
+              );
+              final idAttr = host.callMethod<JSAny?>(
+                'getAttribute'.toJS,
+                'flt-semantics-identifier'.toJS,
+              );
+              if (!idAttr.isUndefinedOrNull) {
+                foundIds.add((idAttr! as JSString).toDart);
+              }
+            }
+            expect(
+              foundIds,
+              unorderedEquals([
+                for (final id in columnIds) 'resize.handle.$id',
+              ]),
+              reason: '$phase: all resize handle identifiers must survive',
+            );
+          }
+
+          expectAllResizeHandlesInDom('initial Tab 1');
+
+          // Tab 1 -> Tab 2 -> Tab 1.
+          tabController.animateTo(1);
+          await tester.pumpAndSettle();
+          expect(_domCount('[flt-semantics-identifier^="resize.handle."]'), 0);
+
+          tabController.animateTo(0);
+          await tester.pumpAndSettle();
+          expectAllResizeHandlesInDom('after Tab 1 -> Tab 2 -> Tab 1');
+
+          // Tab 1 -> Tab 3 -> Tab 1 (multi-tab jump warp).
+          tabController.animateTo(2);
+          await tester.pumpAndSettle();
+          expect(_domCount('[flt-semantics-identifier^="resize.handle."]'), 0);
+
+          tabController.animateTo(0);
+          await tester.pumpAndSettle();
+          expectAllResizeHandlesInDom('after Tab 1 -> Tab 3 -> Tab 1');
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
   });
 }
 

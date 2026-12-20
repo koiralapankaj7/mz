@@ -752,6 +752,33 @@ mixin MzLazySemanticsMixin on RenderObject {
     _lastSemanticsPaintExtent = double.nan;
   }
 
+  static bool _hasIncrementableAction(SemanticsConfiguration config) =>
+      config.getActionHandler(SemanticsAction.increase) != null ||
+      config.getActionHandler(SemanticsAction.decrease) != null;
+
+  // On Flutter Web, when an ancestor (such as a scrolling TabBarView's
+  // IgnorePointer) sets isBlockingUserActions, incrementable nodes temporarily
+  // lose increase/decrease actions and render as GenericRole. When actions
+  // return, SemanticObject replaces GenericRole with SemanticIncrementable and
+  // only copies identifier/value attributes if they became dirty on that frame.
+  // Deferring them while blocked makes them transition '' -> value on the exact
+  // frame SemanticIncrementable is created.
+  static SemanticsConfiguration _deferBlockedWebIncrementable(
+    SemanticsConfiguration config,
+  ) {
+    if (!kIsWeb ||
+        !config.isBlockingUserActions ||
+        !_hasIncrementableAction(config)) {
+      return config;
+    }
+    return config.copy()
+      ..locale = config.locale
+      ..identifier = ''
+      ..value = ''
+      ..increasedValue = ''
+      ..decreasedValue = '';
+  }
+
   @override
   void assembleSemanticsNode(
     SemanticsNode node,
@@ -763,8 +790,9 @@ mixin MzLazySemanticsMixin on RenderObject {
       _lastSemanticsOverlap = sliver.constraints.overlap;
       _lastSemanticsPaintExtent = sliver.geometry!.paintExtent;
     }
-    markDirtyIfIdentifierChanged(node, config);
-    super.assembleSemanticsNode(node, config, children);
+    final effectiveConfig = _deferBlockedWebIncrementable(config);
+    markDirtyIfIdentifierChanged(node, effectiveConfig);
+    super.assembleSemanticsNode(node, effectiveConfig, children);
   }
 
   @override
@@ -873,17 +901,23 @@ mixin _MzSemanticsAnnotationRenderMixin<T extends Object>
     }
     _describeBase?.call(config);
     final resolver = _resolver;
-    if (resolver == null || resolver.isDisabled) return;
-    if (!shouldResolveSemantics) return;
-    final target = _target ?? _targetBuilder?.call(this);
-    if (target == null) return;
-    resolver.applyTo(
-      config,
-      target,
-      textDirection: _textDirection,
-      preserveRole: _preserveRole,
-      preserveBoundary: _preserveBoundary,
-    );
+    if (resolver != null && !resolver.isDisabled && shouldResolveSemantics) {
+      final target = _target ?? _targetBuilder?.call(this);
+      if (target != null) {
+        resolver.applyTo(
+          config,
+          target,
+          textDirection: _textDirection,
+          preserveRole: _preserveRole,
+          preserveBoundary: _preserveBoundary,
+        );
+      }
+    }
+    if (kIsWeb &&
+        !config.isSemanticBoundary &&
+        MzLazySemanticsMixin._hasIncrementableAction(config)) {
+      config.isSemanticBoundary = true;
+    }
   }
 
   @override
