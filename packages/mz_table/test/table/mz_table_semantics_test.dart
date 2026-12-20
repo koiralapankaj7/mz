@@ -1873,6 +1873,198 @@ void main() {
         }
       },
     );
+
+    testWidgets('grouped sticky-header and sticky-footer table '
+        'excludes occluded data rows from semantics while keeping visible rows '
+        'and scroll actions intact', (tester) async {
+      Rect globalSemanticsRect(SemanticsNode node) {
+        var rect = node.rect;
+        for (SemanticsNode? cur = node; cur != null; cur = cur.parent) {
+          final t = cur.transform;
+          if (t != null) {
+            rect = MatrixUtils.transformRect(t, rect);
+          }
+        }
+        final dpr = tester.view.devicePixelRatio;
+        return Rect.fromLTRB(
+          rect.left / dpr,
+          rect.top / dpr,
+          rect.right / dpr,
+          rect.bottom / dpr,
+        );
+      }
+
+      final vController = ScrollController();
+      addTearDown(vController.dispose);
+      final columns = <MzColumnNode>[
+        MzColumn(
+          id: 'id',
+          title: 'ID',
+          width: const MzColumnWidth.fixed(160),
+          text: (r) => 'ID-$r',
+        ),
+        MzColumn(
+          id: 'name',
+          title: 'Name',
+          width: const MzColumnWidth.fixed(240),
+          text: (r) => 'Row $r',
+        ),
+      ];
+
+      final handle = tester.ensureSemantics();
+      try {
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 440,
+            height: 440,
+            child: MzTableSemantics(
+              scopeId: 'occ',
+              resolver: const MzTableSemanticsResolver.identifiers(
+                _allTargetId,
+                identity: 'occlusion',
+              ),
+              child: MzTable(
+                delegate: _LargeGroupedDelegate(),
+                columns: columns,
+                itemExtent: 40,
+                header: const MzTableHeader(height: 44),
+                grouping: const MzTableGrouping(),
+                footer: const MzTableFooter.totals(
+                  totals: {'id': 'Summary Footer', 'name': '5,000'},
+                  height: 40,
+                ),
+                verticalDetails: ScrollableDetails.vertical(
+                  controller: vController,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Scroll down across multiple rows within Group 0 (and again deep
+        // into Group 2) so several data rows sit directly underneath the
+        // sticky table header + sticky group header AND underneath the
+        // sticky footer.
+        for (final offset in const [120.0, 260.0, 8220.0]) {
+          vController.jumpTo(offset);
+          await tester.pump();
+
+          final root = tester
+              .binding
+              .renderViews
+              .single
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!;
+          Rect? headerRect;
+          final groupRects = <Rect>[];
+          final visibleDataRows = <String, Rect>{};
+          Rect? footerRect;
+
+          void walk(SemanticsNode node) {
+            if (!node.isMergedIntoParent && !node.flagsCollection.isHidden) {
+              final id = node.identifier;
+              final r = globalSemanticsRect(node);
+              if (!r.isEmpty) {
+                if (id == 'occ.header.row') {
+                  headerRect = r;
+                } else if (id.startsWith('occ.row.group.')) {
+                  groupRects.add(r);
+                } else if (id.startsWith('occ.row.data.')) {
+                  visibleDataRows[id] = r;
+                } else if (id.startsWith('occ.row.footer.')) {
+                  footerRect = r;
+                }
+              }
+            }
+            node.visitChildren((child) {
+              walk(child);
+              return true;
+            });
+          }
+
+          walk(root);
+
+          expect(headerRect, isNotNull, reason: 'offset=$offset header');
+          expect(groupRects, isNotEmpty, reason: 'offset=$offset group');
+          expect(footerRect, isNotNull, reason: 'offset=$offset footer');
+          expect(
+            visibleDataRows,
+            isNotEmpty,
+            reason: 'offset=$offset visible data rows',
+          );
+
+          // Pinned top band ends at the bottom of the sticky group header
+          // directly under the sticky table header.
+          final stickyGroup = groupRects.reduce(
+            (a, b) => a.top <= b.top ? a : b,
+          );
+          final stickyTopBottom = stickyGroup.bottom > headerRect!.bottom
+              ? stickyGroup.bottom
+              : headerRect!.bottom;
+          final stickyFooterTop = footerRect!.top;
+
+          // Zero non-hidden data rows may sit completely behind the sticky
+          // table header + sticky group header, or behind the sticky footer.
+          for (final entry in visibleDataRows.entries) {
+            expect(
+              entry.value.bottom,
+              greaterThan(stickyTopBottom + 0.5),
+              reason:
+                  'offset=$offset: ${entry.key} (${entry.value}) sits '
+                  'completely behind sticky headers (bottom=$stickyTopBottom)',
+            );
+            expect(
+              entry.value.top,
+              lessThan(stickyFooterTop - 0.5),
+              reason:
+                  'offset=$offset: ${entry.key} (${entry.value}) sits '
+                  'completely behind sticky footer (top=$stickyFooterTop)',
+            );
+          }
+        }
+
+        // Verify SemanticsAction.scrollUp and scrollDown still work cleanly.
+        final owner = tester.binding.renderViews.single.owner!.semanticsOwner!;
+        SemanticsNode? findActionNode(SemanticsAction action) {
+          SemanticsNode? found;
+          void walk(SemanticsNode node) {
+            if (node.getSemanticsData().hasAction(action)) {
+              found = node;
+              return;
+            }
+            node.visitChildren((c) {
+              walk(c);
+              return found == null;
+            });
+          }
+
+          walk(owner.rootSemanticsNode!);
+          return found;
+        }
+
+        vController.jumpTo(200);
+        await tester.pump();
+        owner.performAction(
+          findActionNode(SemanticsAction.scrollUp)!.id,
+          SemanticsAction.scrollUp,
+        );
+        await tester.pumpAndSettle();
+        expect(vController.offset, greaterThan(200));
+
+        final afterUp = vController.offset;
+        owner.performAction(
+          findActionNode(SemanticsAction.scrollDown)!.id,
+          SemanticsAction.scrollDown,
+        );
+        await tester.pumpAndSettle();
+        expect(vController.offset, lessThan(afterUp));
+      } finally {
+        handle.dispose();
+      }
+    });
   });
 }
 

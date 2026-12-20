@@ -157,7 +157,7 @@ void main() {
         );
 
         expect(filter.id, equals('test'));
-        expect(filter.label, isNull);
+        expect(filter.label, equals('test'));
         expect(filter.mode, equals(FilterMode.any));
         expect(filter.singleSelect, isFalse);
         expect(filter.isEmpty, isTrue);

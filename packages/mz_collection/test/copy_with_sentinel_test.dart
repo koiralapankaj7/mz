@@ -63,7 +63,7 @@ void main() {
       final cleared =
           opt.copyWith(label: null, secondaryComparator: null)
               as ComparatorSortOption<int>;
-      expect(cleared.label, isNull);
+      expect(cleared.label, 'p');
       expect(cleared.secondaryComparator, isNull);
       expect(cleared.hasSecondary, isFalse);
 
@@ -88,7 +88,7 @@ void main() {
       );
 
       expect(opt.copyWith().label, 'Val');
-      expect(opt.copyWith(label: null).label, isNull);
+      expect(opt.copyWith(label: null).label, 'v');
       expect(opt.copyWith(label: 'New').label, 'New');
       expect(() => opt.copyWith(label: 99), throwsA(isA<TypeError>()));
     });
@@ -101,7 +101,7 @@ void main() {
       );
 
       expect(opt.copyWith().label, 'Comp');
-      expect(opt.copyWith(label: null).label, isNull);
+      expect(opt.copyWith(label: null).label, 'c');
       expect(opt.copyWith(label: 'New').label, 'New');
       expect(() => opt.copyWith(label: true), throwsA(isA<TypeError>()));
     });
@@ -114,13 +114,13 @@ void main() {
       );
 
       expect(opt.copyWith().label, 'Custom');
-      expect(opt.copyWith(label: null).label, isNull);
+      expect(opt.copyWith(label: null).label, 'custom');
       expect(opt.copyWith(label: 'New').label, 'New');
       expect(() => opt.copyWith(label: 0), throwsA(isA<TypeError>()));
     });
 
     test('SortOption.none accepts null label cleanly', () {
-      expect(SortOption.none.copyWith(label: null).label, isNull);
+      expect(SortOption.none.copyWith(label: null).label, '');
     });
   });
 
@@ -131,9 +131,9 @@ void main() {
       test: (item, v) => item == v,
     );
 
-    test('preserves, clears, replaces, and validates label', () {
+    test('preserves, resets, replaces, and validates label', () {
       expect(filter.copyWith().label, 'Even');
-      expect(filter.copyWith(label: null).label, isNull);
+      expect(filter.copyWith(label: null).label, 'f');
       expect(filter.copyWith(label: 'Odd').label, 'Odd');
       expect(() => filter.copyWith(label: 123), throwsA(isA<TypeError>()));
     });

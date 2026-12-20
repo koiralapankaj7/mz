@@ -1317,6 +1317,199 @@ void _revealHitSemanticsTests() {
     semantics.dispose();
   });
 
+  testWidgets(
+    'semantics excludes non-pinned rows completely occluded behind stacked '
+    'sticky headers and footers while preserving emerging and cache rows',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        // Stacked sticky header chain: outer header (item 0, depth 0, 50px) +
+        // inner group header (item 1, depth 1, 50px) + data rows 2..48 (50px
+        // each) + pinned section footer (item 49, depth 0, 50px).
+        // Viewport height is 600px (from _host).
+        const count = 50;
+        const last = count - 1;
+        final delegate = MzSliverChildBuilderDelegate(
+          childCount: count,
+          itemKindBuilder: (i) => switch (i) {
+            0 => const MzSliverItemKind.header(level: 0),
+            1 => const MzSliverItemKind.header(level: 1),
+            last => const MzSliverItemKind.footer(level: 0),
+            _ => MzSliverItemKind.item,
+          },
+          itemExtent: _rowExtent,
+          builder: (_, i) {
+            final label = switch (i) {
+              0 => 'hdr0',
+              1 => 'hdr1',
+              last => 'ftr0',
+              _ => 'row$i',
+            };
+            return SizedBox(
+              height: _rowExtent,
+              child: Semantics(
+                container: true,
+                label: label,
+                child: Text(label),
+              ),
+            );
+          },
+        );
+
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _host(MzSliver(delegate: delegate), controller: controller),
+        );
+
+        // Scroll by 120px:
+        // - hdr0 pins at [0, 50], hdr1 pins at [50, 100] -> pinnedTopEnd = 100.
+        // - ftr0 pins at [550, 600] -> pinnedBottomStart = 550.
+        // - row2 (natural [100, 150]) -> [-20, 30]: straddles 0, completely
+        //   behind hdr0 (childEnd=30 <= 100) -> MUST be excluded!
+        // - row3 (natural [150, 200]) -> [30, 80]: completely behind hdr0+hdr1
+        //   (childEnd=80 <= 100) -> MUST be excluded!
+        // - row4 (natural [200, 250]) -> [80, 130]: partially emerging below
+        //   hdr1 (childEnd=130 > 100) -> MUST be visited!
+        // - row13 (natural [650, 700]) -> [530, 580]: partially visible above
+        //   ftr0 (mainPosition=530 < 550) -> MUST be visited!
+        // - row14 (natural [700, 750]) -> [580, 630]: straddles paintExtent=600,
+        //   completely behind ftr0 (mainPosition=580 >= 550) -> MUST be excluded!
+        // - row15 (natural [750, 800]) -> [630, 680]: offscreen trailing cache
+        //   (mainPosition=630 >= 600) -> MUST stay visited for scroll-into-view!
+        controller.jumpTo(120);
+        await tester.pump();
+
+        final render = _render(tester);
+        final visited = <int>[];
+        render.visitChildrenForSemantics((child) {
+          visited.add((child.parentData! as MzSliverParentData).itemIndex);
+        });
+
+        // Completely occluded rows behind sticky headers and footer are excluded.
+        expect(visited, isNot(contains(2)));
+        expect(visited, isNot(contains(3)));
+        expect(visited, isNot(contains(14)));
+
+        // Emerging rows, fully visible rows, pinned headers/footer, and offscreen
+        // trailing cache rows remain visited.
+        expect(visited, containsAll(<int>[0, 1, count - 1, 4, 5, 13, 15]));
+
+        // Scroll further to 300px so row2 (natural [100, 150] -> [-200, -150])
+        // is strictly in the offscreen leading cache area (childEnd <= 0):
+        // offscreen cache rows remain visited, while rows completely behind the
+        // sticky header [0, 100] (row6 [0, 50], row7 [50, 100]) are excluded!
+        controller.jumpTo(300);
+        await tester.pump();
+        visited.clear();
+        render.visitChildrenForSemantics((child) {
+          visited.add((child.parentData! as MzSliverParentData).itemIndex);
+        });
+        expect(visited, contains(2));
+        expect(visited, isNot(contains(6)));
+        expect(visited, isNot(contains(7)));
+        expect(visited, containsAll(<int>[0, 1, count - 1, 8]));
+
+        // SemanticsAction.scrollUp / scrollDown still scroll the viewport cleanly.
+        final owner = tester.binding.renderViews.single.owner!.semanticsOwner!;
+        SemanticsNode? findActionNode(SemanticsAction action) {
+          SemanticsNode? match;
+          void walk(SemanticsNode node) {
+            if (node.getSemanticsData().hasAction(action)) {
+              match = node;
+              return;
+            }
+            node.visitChildren((c) {
+              walk(c);
+              return match == null;
+            });
+          }
+
+          walk(owner.rootSemanticsNode!);
+          return match;
+        }
+
+        final beforeUp = controller.offset;
+        owner.performAction(
+          findActionNode(SemanticsAction.scrollUp)!.id,
+          SemanticsAction.scrollUp,
+        );
+        await tester.pumpAndSettle();
+        expect(controller.offset, greaterThan(beforeUp));
+
+        final beforeDown = controller.offset;
+        owner.performAction(
+          findActionNode(SemanticsAction.scrollDown)!.id,
+          SemanticsAction.scrollDown,
+        );
+        await tester.pumpAndSettle();
+        expect(controller.offset, lessThan(beforeDown));
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  testWidgets('semantics excludes non-pinned rows completely occluded behind a '
+      'preceding pinned sliver overlap', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            width: 400,
+            height: 600,
+            child: CustomScrollView(
+              controller: controller,
+              slivers: [
+                const SliverAppBar(
+                  pinned: true,
+                  toolbarHeight: 80,
+                  title: Text('Pinned Bar'),
+                ),
+                MzSliver(
+                  delegate: _rows(
+                    40,
+                    builder: (_, i) => SizedBox(
+                      height: _rowExtent,
+                      child: Semantics(
+                        container: true,
+                        label: 'item$i',
+                        child: Text('item$i'),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // Scroll 120px: SliverAppBar pins at [0, 80] -> constraints.overlap = 80.
+      // MzSliver scrollOffset = 40 + overlap = 80:
+      // item0 natural [0, 50] -> mainPosition = -40, childEnd = 10 <= 80 -> excluded!
+      // item1 natural [50, 100] -> mainPosition = 10, childEnd = 60 <= 80 -> excluded!
+      // item2 natural [100, 150] -> mainPosition = 60, childEnd = 110 > 80 -> visited!
+      controller.jumpTo(120);
+      await tester.pump();
+
+      final render = _render(tester);
+      expect(render.constraints.overlap, closeTo(80, 0.5));
+      final visited = <int>[];
+      render.visitChildrenForSemantics((child) {
+        visited.add((child.parentData! as MzSliverParentData).itemIndex);
+      });
+      expect(visited, isNot(contains(0)));
+      expect(visited, isNot(contains(1)));
+      expect(visited, containsAll(<int>[2, 3]));
+    } finally {
+      semantics.dispose();
+    }
+  });
+
   group('diagnostics', () {
     testWidgets('the render tree lists the items by index', (tester) async {
       await tester.pumpWidget(_host(MzSliver(delegate: _rows(100))));

@@ -92,7 +92,7 @@ void main() {
       );
 
       expect(value.id, equals('name'));
-      expect(value.label, isNull);
+      expect(value.label, equals('name'));
     });
 
     test('should create with optional label', () {
@@ -171,7 +171,7 @@ void main() {
         );
 
         expect(sort.id, equals('test'));
-        expect(sort.label, isNull);
+        expect(sort.label, equals('test'));
         expect(sort.sortOrder, equals(SortOrder.ascending));
         expect(sort.enabled, isTrue);
       });
@@ -3416,7 +3416,7 @@ void main() {
 
       // _NoSort.copyWith ignores all parameters
       expect(copy.id, equals(''));
-      expect(copy.label, isNull);
+      expect(copy.label, equals(''));
       expect(copy.sortOrder, equals(SortOrder.ascending));
       expect(copy.source, equals(TransformSource.local));
       expect(copy.enabled, isFalse);

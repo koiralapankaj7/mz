@@ -111,7 +111,7 @@ class _SortingPageState extends State<SortingPage>
 
   Widget _optionRow(SortOption<Employee, dynamic> option) {
     final position = _sort.activeSorts.indexWhere((o) => o.id == option.id);
-    return ControlGroup(option.label ?? option.id, [
+    return ControlGroup(option.label, [
       ActionButton(
         'primary ${option.id}',
         () => run(
@@ -183,7 +183,7 @@ class _SortingPageState extends State<SortingPage>
             label: 'custom field',
             value: _custom.values.indexOf(_custom.current!),
             values: const [0, 1, 2],
-            describe: (i) => _custom.values[i].label!,
+            describe: (i) => _custom.values[i].label,
             onChanged: (i) => run(
               'custom.setCurrentIndex($i)',
               () => _custom.setCurrentIndex(i),

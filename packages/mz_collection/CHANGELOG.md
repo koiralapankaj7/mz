@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- **Consistent non-nullable `label` on query options (`SortOption`, `SortValue`, `GroupOption`, `Filter`)**: `SortOption.label`, `SortValue.label`, `GroupOption.label`, and `Filter.label` are all non-nullable `String` fields defaulting to `id` when `label` is omitted or `null` (constructors and factories keep optional `String? label` for backward compatibility; `copyWith(label: null)` resets `label` to `id`).
 - **JSON / map export on `ExportGrid`**: added `ExportGrid.toMaps({bool useDisplayText = false})` and `ExportGrid.toJson({bool pretty = false, String indent = '  ', bool useDisplayText = false})` with duplicate/missing header disambiguation, ISO-8601 `DateTime` serialization, JSON-safe primitive handling, and non-primitive fallback to display text.
 - **Enterprise QA hardening**: hardened `SlicedWork` reentrancy/retry, `CollectionController` in-place patch double-commit prevention, `Paginator` error retirement, deep `Set` equality, `FilterManager` batch flush, and tree/projection/edits/export edge cases.
 - **Nullable-clearing `copyWith`**: `PageError`, `SortOption` (and its subclasses, including `ComparatorSortOption.secondaryComparator`), `Filter`, `CollectionSnapshot`, `NodeLink` and `Node` now clear a nullable field when passed an explicit `null` (`copyWith(label: null)`), keep it when omitted, and throw a `TypeError` for a value of the wrong type. `PageRequest` and `EdgeState` keep their explicit `clear*` flags.

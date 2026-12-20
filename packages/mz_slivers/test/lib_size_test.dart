@@ -88,7 +88,9 @@ const _gates = <String, int>{
   // invalidation on RenderMzSliver (+3).
   // 2026-12-20 Wave F1: wire RenderMzSliver to MzSemanticsResolver.applyTo
   // (-2).
-  'render': 6604,
+  // 2026-12-20 Wave I1: exclude non-pinned rows completely occluded behind
+  // active sticky headers/footers & overlap in visitChildrenForSemantics (+21).
+  'render': 6625,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -196,7 +198,9 @@ const _gates = <String, int>{
 // RenderMzSliverSemanticsAnnotation (+60 code lines, ratcheted to 23426).
 // 2026-12-20 Wave F1: zero-allocation MzSemanticsResolver.applyTo fast path
 // (+60 in widgets/, -2 in render/, +1 in reorder/; +59 net).
-const _libCap = 23485;
+// 2026-12-20 Wave I1: sticky-header/footer semantics occlusion exclusion in
+// RenderMzSliver (+21 in render/).
+const _libCap = 23506;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

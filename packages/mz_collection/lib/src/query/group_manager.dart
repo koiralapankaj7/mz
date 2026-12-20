@@ -481,7 +481,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   ///
   /// Optional parameters:
   ///
-  /// * [label]: Human-readable name for UI display (defaults to `''`).
+  /// * [label]: Human-readable name for UI display (defaults to [id]).
   /// * [keyBuilder]: Custom key generation (defaults to `toString()`).
   /// * [order]: Hierarchy level where lower values are outer (defaults to `0`).
   /// * [enabled]: Whether this grouping is active (defaults to `true`).
@@ -506,7 +506,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   GroupOption({
     required this.id,
     required GroupIdentifier<T, GroupBy> valueBuilder,
-    this.label = '',
+    String? label,
     this.extra,
     this.selectable = true,
     this.collapsible = true,
@@ -516,7 +516,8 @@ class GroupOption<T, GroupBy> with ChangeListenable {
     int? order,
     String? Function(GroupBy value)? keyBuilder,
     SortOption<GroupBy, dynamic>? sortOption,
-  }) : _valueBuilder = valueBuilder,
+  }) : label = label ?? id,
+       _valueBuilder = valueBuilder,
        _valuesBuilder = null,
        _sortOption = sortOption,
        _enabled = enabled ?? true,
@@ -554,7 +555,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   GroupOption.multi({
     required this.id,
     required MultiGroupIdentifier<T, GroupBy> valuesBuilder,
-    this.label = '',
+    String? label,
     this.extra,
     this.selectable = true,
     this.collapsible = true,
@@ -564,7 +565,8 @@ class GroupOption<T, GroupBy> with ChangeListenable {
     int? order,
     String? Function(GroupBy value)? keyBuilder,
     SortOption<GroupBy, dynamic>? sortOption,
-  }) : _valueBuilder = null,
+  }) : label = label ?? id,
+       _valueBuilder = null,
        _valuesBuilder = valuesBuilder,
        _sortOption = sortOption,
        _enabled = enabled ?? true,
@@ -585,7 +587,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
 
   /// Human-readable label for UI display.
   ///
-  /// Defaults to empty string if not specified.
+  /// Defaults to [id] when not specified or `null`.
   final String label;
 
   /// Additional metadata for custom use.
@@ -851,7 +853,7 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   String toString() {
     final parts = <String>[
       if (id.isNotEmpty) 'id: $id',
-      if (label.isNotEmpty) 'label: $label',
+      if (label.isNotEmpty && label != id) 'label: $label',
       'order: $_order',
       if (!_enabled) 'enabled: false',
       if (selectable) 'selectable',

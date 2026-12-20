@@ -66,7 +66,7 @@ void main() {
         );
 
         expect(option.id, equals('category'));
-        expect(option.label, isEmpty);
+        expect(option.label, equals('category'));
         expect(option.extra, isNull);
         expect(option.selectable, isTrue);
         expect(option.collapsible, isTrue);

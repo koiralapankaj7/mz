@@ -484,13 +484,14 @@ class Filter<T, V> with ChangeListenable {
   Filter({
     required this.id,
     required this.test,
-    this.label,
+    String? label,
     this.mode = FilterMode.any,
     this.singleSelect = false,
     this.source = TransformSource.local,
     Iterable<V>? values,
     this.onChanged,
-  }) : _values = _initialValues(values, singleSelect: singleSelect);
+  }) : label = label ?? id,
+       _values = _initialValues(values, singleSelect: singleSelect);
 
   static Set<V> _initialValues<V>(
     Iterable<V>? values, {
@@ -507,10 +508,10 @@ class Filter<T, V> with ChangeListenable {
   /// Used by [FilterManager] to store and retrieve filters.
   final String id;
 
-  /// Optional display label for UI presentation.
+  /// Display label for UI presentation.
   ///
-  /// If `null`, the [id] can be used as a fallback display name.
-  final String? label;
+  /// Defaults to [id] when not specified or `null`.
+  final String label;
 
   /// The predicate function to test items against values.
   ///
@@ -828,7 +829,8 @@ class Filter<T, V> with ChangeListenable {
   /// Creates a copy of this filter with optional overrides.
   ///
   /// The new filter has its own value set and listeners. Pass `null`
-  /// explicitly for [label] to clear it; omit it to keep the existing label.
+  /// explicitly for [label] to reset it to [id]; omit it to keep the
+  /// existing label.
   Filter<T, V> copyWith({
     String? id,
     Object? label = _unset,

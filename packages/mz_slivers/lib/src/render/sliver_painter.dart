@@ -601,8 +601,12 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     return end;
   }
 
-  double _heldFooterStartBefore(int limit, double scrollOffset) {
-    var start = _extent;
+  double _heldFooterStartBefore(
+    int limit,
+    double scrollOffset, [
+    double? paintExtent,
+  ]) {
+    var start = paintExtent ?? _extent;
     for (var i = 0; i < limit; i++) {
       final f = pinnedFooters[i];
       final pd = itemChildren[f]?.parentData as MzSliverParentData?;
@@ -611,6 +615,18 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     }
     return start;
   }
+
+  /// Trailing edge in sliver paint coordinates covered by active held pinned
+  /// headers and any preceding pinned sliver overlap.
+  @internal
+  double heldHeaderEnd(double scrollOffset) =>
+      _heldHeaderEndBefore(pinnedHeaders.length, scrollOffset);
+
+  /// Leading edge in sliver paint coordinates covered by active held pinned
+  /// footers, or [paintExtent] when none are held pinned.
+  @internal
+  double heldFooterStart(double scrollOffset, double paintExtent) =>
+      _heldFooterStartBefore(pinnedFooters.length, scrollOffset, paintExtent);
 
   void _paintRows(
     PaintingContext context,

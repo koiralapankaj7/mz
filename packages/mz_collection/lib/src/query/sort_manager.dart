@@ -301,14 +301,16 @@ class SortValue<T> {
   const SortValue({
     required this.id,
     required this.value,
-    this.label,
-  });
+    String? label,
+  }) : label = label ?? id;
 
   /// Unique identifier for this sort value.
   final String id;
 
-  /// Optional display label.
-  final String? label;
+  /// Display label for UI presentation.
+  ///
+  /// Defaults to [id] when not specified or `null`.
+  final String label;
 
   /// Function to extract the comparable value from an item.
   final Comparable<dynamic>? Function(T item) value;
@@ -489,13 +491,14 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
 
   SortOption._({
     required this.id,
-    this.label,
+    String? label,
     this.enabled = true,
     this.source = TransformSource.local,
     this.nullsLast = false,
     this.caseSensitive = false,
     SortOrder? sortOrder,
-  }) : _sortOrder = sortOrder ?? SortOrder.ascending;
+  }) : label = label ?? id,
+       _sortOrder = sortOrder ?? SortOrder.ascending;
 
   /// Whether `null` values sort after non-`null` values when ascending (and
   /// before them when descending).
@@ -520,10 +523,10 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
   /// Used in API sort strings and for option lookup.
   final String id;
 
-  /// Optional display label for UI presentation.
+  /// Display label for UI presentation.
   ///
-  /// If `null`, the [id] can be used as a fallback.
-  final String? label;
+  /// Defaults to [id] when not specified or `null`.
+  final String label;
 
   /// Whether this sort option is enabled.
   final bool enabled;
@@ -607,8 +610,8 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
 
   /// Creates a copy of this option with optional overrides.
   ///
-  /// Pass `null` explicitly for nullable fields such as [label] to clear them;
-  /// omit them to preserve the existing values.
+  /// Pass `null` explicitly for [label] to reset it to [id]; omit it to
+  /// preserve the existing value.
   SortOption<T, SortBy> copyWith({
     String? id,
     Object? label = _unset,

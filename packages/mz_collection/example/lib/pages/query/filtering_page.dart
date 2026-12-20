@@ -126,7 +126,7 @@ class _FilteringPageState extends State<FilteringPage>
   }
 
   Widget _chips<V>(Filter<Employee, V> filter, List<V> values) {
-    return ControlGroup(filter.label ?? filter.id, [
+    return ControlGroup(filter.label, [
       for (final value in values)
         ToggleChip(
           '$value',
@@ -163,7 +163,7 @@ class _FilteringPageState extends State<FilteringPage>
       controls: [
         _chips(_department, SampleData.departments),
         _chips(_tags, SampleData.tags),
-        ControlGroup(_role.label!, [
+        ControlGroup(_role.label, [
           for (final role in SampleData.roles)
             ToggleChip(
               role,

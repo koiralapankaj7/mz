@@ -3348,16 +3348,31 @@ class RenderMzSliver extends RenderMzSliverBase
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
     if (geometry == null) return;
     final scrollOffset = constraints.scrollOffset;
+    final paintExtent = geometry!.paintExtent;
     final cacheStart = constraints.cacheOrigin;
     final cacheEnd = cacheStart + constraints.remainingCacheExtent;
+    final pinnedTopEnd = heldHeaderEnd(scrollOffset);
+    final pinnedBottomStart = heldFooterStart(scrollOffset, paintExtent);
     for (final child in mountedChildren) {
       final pd = pdOf(child);
       // Like paint: a child this pass did not lay out may need layout, and
       // the held pinned items come last.
       if (!isLaidOut(child) || pd.isPinned) continue;
       final mainPosition = pd.mainAxisOffset - scrollOffset;
-      final extent = mainAxisExtentOf(child);
-      if (mainPosition + extent <= cacheStart || mainPosition >= cacheEnd) {
+      final childEnd = mainPosition + mainAxisExtentOf(child);
+      if (childEnd <= cacheStart || mainPosition >= cacheEnd) {
+        continue;
+      }
+      // Exclude non-pinned children whose visible slice inside the sliver is
+      // completely occluded behind active pinned headers (or preceding sliver
+      // overlap) or active pinned footers, while preserving offscreen
+      // cacheExtent children for assistive-technology scroll-into-view.
+      if (pinnedTopEnd > 0 && childEnd > 0 && childEnd <= pinnedTopEnd + kEps) {
+        continue;
+      }
+      if (pinnedBottomStart < paintExtent &&
+          mainPosition < paintExtent &&
+          mainPosition >= pinnedBottomStart - kEps) {
         continue;
       }
       visitor(child);
