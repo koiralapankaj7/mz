@@ -13,6 +13,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/hygiene_rules.dart';
@@ -186,6 +188,40 @@ const _allowed = <String, Map<String, Allowed>>{
           'retaining disposed themes',
     ),
   },
+  'lib/src/timeline/mz_timeline_cell.dart': {
+    'Timer': (
+      1,
+      "the hover card's wait (MzTimelineEditing.hoverCardWaitDuration): "
+          'a hover delay, as RawTooltip waits for its own with a Timer '
+          '(widgets/raw_tooltip.dart); the card follows a painted bar drag '
+          'preview, which no RawTooltip anchors to',
+    ),
+  },
+  'lib/src/timeline/mz_timeline.dart': {
+    'addPostFrameCallback': (
+      1,
+      'defers disposing a replaced owned MzTimelineController in '
+          'didUpdateWidget until descendant headers and cells finish '
+          'detaching in the current frame',
+    ),
+  },
+  'lib/src/timeline/mz_timeline_controller.dart': {
+    'addPostFrameCallback': (
+      1,
+      'coalesces scroll listener notifications triggered during build-phase '
+          'attachColumn/detachColumn and layout-phase openAttached so '
+          'ListenableBuilders on controller.scroll never throw setState during '
+          'build or layout',
+    ),
+  },
+  'lib/src/timeline/mz_timeline_links.dart': {
+    'rows stamp': (
+      6,
+      'forwards MzTableDelegate.dataVersion into _RenderMzTimelineLinks to '
+          'invalidate off-screen row-geometry and link-bucket caches when row '
+          'order or bar dates change without changing rowCount',
+    ),
+  },
 };
 
 // Reasons shared by several fields.
@@ -332,6 +368,30 @@ const _stored = <String, String>{
       'AnimatedWidgetBaseState.forEachTween',
   'lib/src/theme/mz_table_theme.dart MzTableThemeResolution._themeCache':
       _themeResolved,
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController.ambientLabels':
+      'ambient MzTimelineLocalizations propagated from MzTimeline / '
+      'MzTimelineHeader so MzTimeline.column formats title and dates in the '
+      'active locale without a BuildContext',
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController._painter':
+      "the controller's own painter of the bars (a CustomPainter it "
+      'repaints): no app value of its own',
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController._start':
+      "the app's controller value: the time range it shows, as a "
+      "ScrollController's offset",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController._end':
+      "the app's controller value: the time range it shows",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController._scale':
+      "the app's controller value: the zoom it shows",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController._attached':
+      'the timeline the controller is attached to now (as a '
+      "ScrollController's positions)",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController.linkDraft':
+      "a link drag's own draft, from its start to its end",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController.barDraft':
+      "a bar drag's own draft by row key (a pointer), with the times it shows",
+  'lib/src/timeline/mz_timeline_controller.dart MzTimelineController.linkFrom':
+      "the link drag's start cell (a vicinity: row key and column id) and its "
+      'label, shown while the drag runs',
 };
 
 void main() {
@@ -340,11 +400,18 @@ void main() {
       'lib/extension.dart',
       'lib/material.dart',
       'lib/mz_table.dart',
+      'lib/timeline.dart',
+      'lib/timeline_material.dart',
       for (final p in dartFiles('lib/src')) 'lib/src/$p',
     ],
     allowed: _allowed,
     stored: _stored,
-    material: const {'lib/material.dart', 'lib/src/material/'},
+    material: const {
+      'lib/material.dart',
+      'lib/src/material/',
+      'lib/timeline_material.dart',
+      'lib/src/timeline/material/',
+    },
     patterns: const {
       // The row that shows a gone cursor row's focus is the keys' one rule,
       // asked as the rows paint (MzCursorRangeMarks.standInRow) and kept by
@@ -436,4 +503,35 @@ class _MzMenuState extends State<MzMenu> {
 ''';
     expect(screenStateValues(source), isEmpty);
   });
+
+  test(
+    'core table barrels and non-timeline lib/src never import timeline code',
+    () {
+      final coreFiles = <String>[
+        'lib/mz_table.dart',
+        'lib/material.dart',
+        'lib/extension.dart',
+        for (final p in dartFiles('lib/src', skip: const {'timeline'}))
+          'lib/src/$p',
+      ];
+      final forbidden = RegExp(
+        r'''^\s*(?:import|export)\s+['"](?:package:mz_table/)?(?:timeline(?:_material)?\.dart|src/timeline/|(?:\.\./)*timeline/)''',
+        multiLine: true,
+      );
+      final breaches = <String>[];
+      for (final path in coreFiles) {
+        final content = File(path).readAsStringSync();
+        for (final m in forbidden.allMatches(content)) {
+          breaches.add('$path: ${m[0]!.trim()}');
+        }
+      }
+      expect(
+        breaches,
+        isEmpty,
+        reason:
+            'Timeline code must remain strictly isolated under '
+            'lib/timeline*.dart and lib/src/timeline/**',
+      );
+    },
+  );
 }

@@ -349,6 +349,51 @@ Pass an optional `MzTableController` to observe or drive table-owned UI state ou
 
 </details>
 
+## Opt-in Timeline & Gantt Column
+
+Import `package:mz_table/timeline.dart` (and optionally `package:mz_table/timeline_material.dart` for `MzMaterialTimelineTheme` / `MzTimelineThemeExtension`) beside `package:mz_table/mz_table.dart` to render a virtualized Gantt/timeline column inside any `MzTable` or `MzSliverTable`. Core `package:mz_table/mz_table.dart` never imports timeline code, so non-timeline tables pay zero overhead.
+
+- **Widgets & controller:** `MzTimeline`, `MzTimeline.column`, `MzTimelineController`, `MzTimelineHeader`, `MzTimelineWheelZoom`, `MzTimelineLinks`, `MzTimelineTheme`, `MzTimelineSemantics`
+- **Capabilities:** zoom presets (`MzTimeZoom`) and smooth wheel/pinch/keyboard zoom, milestone and progress bars (`MzTimelineBar`), header lanes (`MzTimelineLane`, `MzTimelineSpan`), drag/resize/create/keyboard editing (`MzTimelineEditing`), dependency lines with conflict & critical-path styling (`MzTimelineLink`), WCAG AA contrast, RTL support, and lazy `MzSemanticsResolver` injection.
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/timeline.dart';
+
+Widget timelineTable(
+  List<({int id, String title, DateTime start, DateTime end})> tasks,
+) => MzTimeline(
+  start: DateTime(2026),
+  end: DateTime(2026, 3, 31),
+  child: MzTimelineWheelZoom(
+    child: Builder(
+      builder: (context) => MzTable.builder(
+        rowCount: tasks.length,
+        rowKey: (row) => tasks[row].id,
+        itemExtent: 40,
+        columns: [
+          MzColumn(
+            id: 'title',
+            title: 'Task',
+            pin: MzColumnPin.leading,
+            text: (row) => tasks[row].title,
+          ),
+          MzTimeline.column(
+            controller: MzTimeline.of(context),
+            barOf: (row) => MzTimelineBar(
+              start: tasks[row].start,
+              end: tasks[row].end,
+              label: tasks[row].title,
+            ),
+          ),
+        ],
+      ),
+    ),
+  ),
+);
+```
+
 ## Theming & Material Slots
 
 - **Layered theme resolution:** Widget parameter (`MzTable.style`, `MzColumn.cellStyle`, `MzColumn.headerStyle`) → nearest `MzTableTheme` / `MzAnimatedTableTheme` (`MzTableTheme.merge`) → `MzTableThemeData.fromTokens(MzTableTokens)`.
@@ -367,12 +412,13 @@ See [`example/FEATURES.md`](https://github.com/koiralapankaj7/mz/blob/main/packa
 
 ## Bundled AI Skills
 
-`mz_table` ships two [Dart `skills` CLI](https://pub.dev/packages/skills) bundles under `skills/` for AI coding agents:
+`mz_table` ships three [Dart `skills` CLI](https://pub.dev/packages/skills) bundles under `skills/` for AI coding agents:
 
 | Skill | Covers |
 | --- | --- |
 | **`mz-table-tables`** | `MzTable`, `MzSliverTable`, columns, pinning, sorting, filtering, selection, editing, clipboard, grouping, trees, and performance |
 | **`mz-table-customization`** | `MzTableTokens`, `MzTableTheme`, `MzTableStyle`, `MzCellStyle`, `MzTableSlots`, custom cell painters, and localization |
+| **`mz-table-timeline`** | Opt-in `package:mz_table/timeline.dart` & `package:mz_table/timeline_material.dart`: `MzTimeline`, `MzTimelineController`, `MzTimelineEditing`, `MzTimelineLinks`, `MzTimelineWheelZoom`, `MzTimelineSemantics`, and `MzMaterialTimelineTheme` |
 
 ```sh
 dart pub global activate skills

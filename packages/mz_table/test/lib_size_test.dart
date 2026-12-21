@@ -298,6 +298,10 @@ const _gates = <String, (List<String>, int)>{
   // InputDecorator editor boxes so tall/CJK text is never crushed.
   // +87: MzTableSemantics route propagation for filter dialogs & MzTablePager.
   'material': (['material'], 2160),
+  // Opt-in timeline & Gantt column subsystem (package:mz_table/timeline.dart
+  // and package:mz_table/timeline_material.dart), strictly isolated under
+  // lib/src/timeline/.
+  'timeline': (['timeline'], 9625),
 };
 
 /// Groups over their gate today, each with the decision it waits on and
@@ -399,7 +403,10 @@ const _knownOver = <String, (String, int)>{};
 // MzSemanticsResolver.applyTo zero-allocation fast path (-12 code lines).
 // 2026-12-20: Wave H1 declarative MzCellRangeController.hasSelection/cellCount
 // and MzTableController.columnPlan (+65 code lines).
-const _libCap = 46831;
+// 2026-12-21: Opt-in timeline & Gantt barrels (package:mz_table/timeline.dart,
+// package:mz_table/timeline_material.dart) strictly isolated under
+// lib/src/timeline/ (+9625 code lines).
+const _libCap = 56456;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

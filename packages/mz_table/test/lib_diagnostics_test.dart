@@ -17,7 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 const _baseline = 'test/support/public_api_baseline.txt';
 
 /// Widgets with nothing to report but their child.
-const _childOnly = {'MzMaterialTableTheme'};
+const _childOnly = {'MzMaterialTableTheme', 'MzMaterialTimelineTheme'};
 
 /// The sources (lib/src), by path, in path order: the order a directory
 /// lists in differs between platforms.
@@ -72,8 +72,8 @@ void main() {
   test('every exported widget with a value reports it', () {
     final widgets = {
       for (final m in RegExp(
-        r'^(\w+): class \w+(?:<[^>]*>)? extends (?:\w*Widget|InheritedNotifier|'
-        r'InheritedTheme|InheritedModel)\b',
+        r'^(?:[\w.]+\s+)?(\w+): class \w+(?:<[^>]*>)? extends (?:\w*Widget|'
+        r'InheritedNotifier|InheritedTheme|InheritedModel)\b',
         multiLine: true,
       ).allMatches(File(_baseline).readAsStringSync()))
         m[1]!,
@@ -117,9 +117,10 @@ void main() {
       }
       settings.addAll(own);
     }
-    // The one that configures a feature's column (mz_timeline's
-    // lib_diagnostics_test checks MzTimelineEditing).
-    settings.add('MzCheckboxColumn');
+    // Feature columns that take their own settings object.
+    settings
+      ..add('MzCheckboxColumn')
+      ..add('MzTimelineEditing');
     final missing = [
       for (final name in settings)
         if (_classOf(name)! case final c

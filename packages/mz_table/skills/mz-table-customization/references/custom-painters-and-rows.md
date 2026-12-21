@@ -175,7 +175,8 @@ MzTableHeader buildCustomHeader() => MzTableHeader(
 ## 6. Low-Level Extensions (`package:mz_table/extension.dart`)
 
 Import `package:mz_table/extension.dart` when authoring a companion package or
-advanced overlay (such as Gantt dependency lines in `mz_timeline`):
+advanced overlay (such as Gantt dependency lines in
+`package:mz_table/timeline.dart`):
 
 - **`MzTextCache` & `MzCachedParagraph`**:
   - Obtain the table's shared LRU paragraph cache via `MzTextCache.maybeOf(context)`.

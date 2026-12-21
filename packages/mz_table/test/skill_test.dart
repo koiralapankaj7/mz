@@ -1,12 +1,13 @@
-// The bundled skills (skills/mz-table-tables/ and
-// skills/mz-table-customization/) teach mz_table with progressive disclosure:
+// The bundled skills (skills/mz-table-tables/,
+// skills/mz-table-customization/, and skills/mz-table-timeline/) teach
+// mz_table with progressive disclosure:
 // - each SKILL.md's single Dart block matches its test/support/ example
 //   byte for byte;
-// - both examples execute and render cleanly;
+// - all three examples execute and render cleanly;
 // - every Markdown file is lint-clean with valid relative links, zero
 //   "legacy" prose, and zero broken Mz* symbol references;
 // - 100% of exported top-level symbols across mz_table.dart, material.dart,
-//   and extension.dart are documented;
+//   extension.dart, timeline.dart, and timeline_material.dart are documented;
 // - every fenced Dart snippet across all SKILL.md and references/*.md files
 //   passes strict `dart analyze --fatal-infos --fatal-warnings`.
 
@@ -19,13 +20,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/timeline.dart';
 
 import 'support/feature_table.dart';
 import 'support/skill_customization_example.dart' as custom_example;
 import 'support/skill_example.dart' as example;
+import 'support/skill_timeline_example.dart' as timeline_example;
 
 const _tablesSkill = 'skills/mz-table-tables/SKILL.md';
 const _customSkill = 'skills/mz-table-customization/SKILL.md';
+const _timelineSkill = 'skills/mz-table-timeline/SKILL.md';
 
 const _expectedSkills = {
   'mz-table-customization': [
@@ -40,6 +44,7 @@ const _expectedSkills = {
     'references/features-and-interaction.md',
     'references/scrolling-performance-theming.md',
   ],
+  'mz-table-timeline': ['SKILL.md'],
 };
 
 /// All Markdown files under `skills/`, sorted by relative POSIX path.
@@ -64,13 +69,16 @@ List<String> _dartBlocks(String markdown) => [
 ];
 
 /// Exported top-level symbols from `lib/mz_table.dart`, `lib/material.dart`,
-/// and `lib/extension.dart` via explicit `export '...' show ...;` directives.
+/// `lib/extension.dart`, `lib/timeline.dart`, and `lib/timeline_material.dart`
+/// via explicit `export '...' show ...;` directives.
 Set<String> _exportedBarrelSymbols() {
   final symbols = <String>{};
   for (final barrel in [
     'lib/mz_table.dart',
     'lib/material.dart',
     'lib/extension.dart',
+    'lib/timeline.dart',
+    'lib/timeline_material.dart',
   ]) {
     final text = File(barrel).readAsStringSync();
     for (final m in RegExp(
@@ -179,11 +187,19 @@ void main() {
       customBlocks.single,
       File('test/support/skill_customization_example.dart').readAsStringSync(),
     );
+
+    final timelineBlocks = _dartBlocks(File(_timelineSkill).readAsStringSync());
+    expect(timelineBlocks, hasLength(1));
+    expect(
+      timelineBlocks.single,
+      File('test/support/skill_timeline_example.dart').readAsStringSync(),
+    );
   });
 
-  test('both skill examples execute cleanly', () {
+  test('all skill examples execute cleanly', () {
     example.main();
     custom_example.main();
+    timeline_example.main();
   });
 
   testWidgets('mz-table-tables example renders, sorts, selects, and groups', (
@@ -285,6 +301,45 @@ void main() {
     }
   });
 
+  testWidgets('mz-table-timeline example renders bars on one controller', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: timeline_example.taskTimeline(onChanged: (_) {}),
+        ),
+      );
+      final header = tester.element(find.byType(MzTimelineHeader));
+      expect(
+        MzSliverTable.maybeControllerOf(header),
+        same(MzTimeline.of(header)),
+        reason: "the timeline's controller is the table's own",
+      );
+      expect(find.semantics.byLabel(RegExp('^Design')), findsOne);
+
+      final timeline = MzTimelineController(
+        start: DateTime(2026),
+        end: DateTime(2026, 3, 31),
+      );
+      addTearDown(timeline.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: timeline_example.drivenTimeline(timeline),
+        ),
+      );
+      expect(timeline.hasColumn, isTrue);
+      expect(timeline.hasClients, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
   test(
     'all skill Markdown files pass lint, link, prose, and Mz* symbol checks',
     () {
@@ -315,7 +370,7 @@ void main() {
       }
 
       final mdFiles = _skillMarkdownFiles();
-      expect(mdFiles, hasLength(8));
+      expect(mdFiles, hasLength(9));
 
       for (final file in mdFiles) {
         final content = file.readAsStringSync();

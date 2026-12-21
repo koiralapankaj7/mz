@@ -27,6 +27,12 @@ void main() => mirrorTests(
   testRoot: 'test',
   rootFiles: _rootFiles,
   testedElsewhere: _testedElsewhere,
-  barrels: const {'extension.dart', 'material.dart', 'mz_table.dart'},
+  barrels: const {
+    'extension.dart',
+    'material.dart',
+    'mz_table.dart',
+    'timeline.dart',
+    'timeline_material.dart',
+  },
   ownFolders: const {'support', 'goldens', 'scenarios'},
 );

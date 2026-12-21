@@ -3013,3 +3013,540 @@ extension.dart MzTextCache: method void dispose()
 extension.dart MzTextCache: new MzTextCache({int capacity = 4096})
 extension.dart MzTextCache: set set capacity(int value)
 extension.dart mzTableCursorRowOf: int? mzTableCursorRowOf(BuildContext context)
+timeline.dart DefaultMzTimelineLocalizations: class DefaultMzTimelineLocalizations extends MzTimelineLocalizations
+timeline.dart DefaultMzTimelineLocalizations: get String get addBar
+timeline.dart DefaultMzTimelineLocalizations: get String get barMinimumLengthAnnouncement
+timeline.dart DefaultMzTimelineLocalizations: get String get cancelLink
+timeline.dart DefaultMzTimelineLocalizations: get String get columnTitle
+timeline.dart DefaultMzTimelineLocalizations: get String get conflictLink
+timeline.dart DefaultMzTimelineLocalizations: get String get criticalLink
+timeline.dart DefaultMzTimelineLocalizations: get String get editCancelledAnnouncement
+timeline.dart DefaultMzTimelineLocalizations: get String get emptyCell
+timeline.dart DefaultMzTimelineLocalizations: get String get estimatedBar
+timeline.dart DefaultMzTimelineLocalizations: get String get extendBar
+timeline.dart DefaultMzTimelineLocalizations: get String get jumpToToday
+timeline.dart DefaultMzTimelineLocalizations: get String get linkCancelledAnnouncement
+timeline.dart DefaultMzTimelineLocalizations: get String get linksOverlayLabel
+timeline.dart DefaultMzTimelineLocalizations: get String get milestoneLabel
+timeline.dart DefaultMzTimelineLocalizations: get String get moveBarEarlier
+timeline.dart DefaultMzTimelineLocalizations: get String get moveBarLater
+timeline.dart DefaultMzTimelineLocalizations: get String get resetZoom
+timeline.dart DefaultMzTimelineLocalizations: get String get shortenBar
+timeline.dart DefaultMzTimelineLocalizations: get String get showBar
+timeline.dart DefaultMzTimelineLocalizations: get String get startBarEarlier
+timeline.dart DefaultMzTimelineLocalizations: get String get startBarLater
+timeline.dart DefaultMzTimelineLocalizations: get String get startLink
+timeline.dart DefaultMzTimelineLocalizations: get String get today
+timeline.dart DefaultMzTimelineLocalizations: get String get zoomIn
+timeline.dart DefaultMzTimelineLocalizations: get String get zoomOut
+timeline.dart DefaultMzTimelineLocalizations: method String barCreatedAnnouncement(String dates)
+timeline.dart DefaultMzTimelineLocalizations: method String barDetailsSemantics(String? label, String dates, {required bool milestone, int? progressPercent, String? baselineDates, bool striped = false, bool? offscreenForward})
+timeline.dart DefaultMzTimelineLocalizations: method String barMovedAnnouncement(String? label, String dates)
+timeline.dart DefaultMzTimelineLocalizations: method String barResizedAnnouncement(String? label, String dates)
+timeline.dart DefaultMzTimelineLocalizations: method String barSemantics(String? label, String dates, {required bool milestone})
+timeline.dart DefaultMzTimelineLocalizations: method String barSummary(String dates, String? days)
+timeline.dart DefaultMzTimelineLocalizations: method String baselineLabel(String dates)
+timeline.dart DefaultMzTimelineLocalizations: method String date(DateTime date)
+timeline.dart DefaultMzTimelineLocalizations: method String dateRange(DateTime start, DateTime end)
+timeline.dart DefaultMzTimelineLocalizations: method String dayHeaderLabel(int day)
+timeline.dart DefaultMzTimelineLocalizations: method String daySubLabel(int day)
+timeline.dart DefaultMzTimelineLocalizations: method String days(int count)
+timeline.dart DefaultMzTimelineLocalizations: method String formatCount(int count)
+timeline.dart DefaultMzTimelineLocalizations: method String halfYearLabel(int half, int year)
+timeline.dart DefaultMzTimelineLocalizations: method String headerSemantics({required String title, required String zoom, String? visibleRange, String? todayDate})
+timeline.dart DefaultMzTimelineLocalizations: method String laneSemantics(String label)
+timeline.dart DefaultMzTimelineLocalizations: method String linkCreatedAnnouncement(String? from, String? to)
+timeline.dart DefaultMzTimelineLocalizations: method String linkFrom(String? label)
+timeline.dart DefaultMzTimelineLocalizations: method String linkSemantics({required String from, required String to, required MzTimelineLinkType type, bool critical = false, bool conflict = false})
+timeline.dart DefaultMzTimelineLocalizations: method String linkStartedAnnouncement(String? label)
+timeline.dart DefaultMzTimelineLocalizations: method String linkTypeName(MzTimelineLinkType type)
+timeline.dart DefaultMzTimelineLocalizations: method String monthName(int month)
+timeline.dart DefaultMzTimelineLocalizations: method String monthShort(int month)
+timeline.dart DefaultMzTimelineLocalizations: method String offscreenBar({required bool forward})
+timeline.dart DefaultMzTimelineLocalizations: method String progressLabel(int percent)
+timeline.dart DefaultMzTimelineLocalizations: method String quarterLabel(int quarter, int? year)
+timeline.dart DefaultMzTimelineLocalizations: method String scrollToBarDirection({required bool forward})
+timeline.dart DefaultMzTimelineLocalizations: method String scrolledToDateAnnouncement(String date)
+timeline.dart DefaultMzTimelineLocalizations: method String spanSemantics(String label, String dates, {required bool singleDay})
+timeline.dart DefaultMzTimelineLocalizations: method String unitLabel(MzTimeUnit unit, int start, double width)
+timeline.dart DefaultMzTimelineLocalizations: method String weekLabel(int weekNumber)
+timeline.dart DefaultMzTimelineLocalizations: method String weekShortLabel(int weekNumber)
+timeline.dart DefaultMzTimelineLocalizations: method String weekdayShort(int weekday)
+timeline.dart DefaultMzTimelineLocalizations: method String zoomChangedAnnouncement(String zoom)
+timeline.dart DefaultMzTimelineLocalizations: method String zoomName(MzTimeZoom zoom)
+timeline.dart DefaultMzTimelineLocalizations: new DefaultMzTimelineLocalizations()
+timeline.dart MzSemanticsResolver: class MzSemanticsResolver<T> with Diagnosticable
+timeline.dart MzSemanticsResolver: get MzSemanticsResolver<Never> get disabled
+timeline.dart MzSemanticsResolver: get Object? get identity
+timeline.dart MzSemanticsResolver: get bool get isDisabled
+timeline.dart MzSemanticsResolver: get bool get isIdentifierOnly
+timeline.dart MzSemanticsResolver: get int get hashCode
+timeline.dart MzSemanticsResolver: method MzSemanticsResolver<R>? merge<R>(MzSemanticsResolver<R>? parent, MzSemanticsResolver<R>? child)
+timeline.dart MzSemanticsResolver: method SemanticsProperties? resolve(T target)
+timeline.dart MzSemanticsResolver: method bool ==(Object other)
+timeline.dart MzSemanticsResolver: method bool applyTo(SemanticsConfiguration config, T target, {TextDirection? textDirection, bool preserveRole = false, bool preserveBoundary = false})
+timeline.dart MzSemanticsResolver: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzSemanticsResolver: new MzSemanticsResolver<T>(SemanticsProperties? Function(T) builder, {Object? identity})
+timeline.dart MzSemanticsResolver: new MzSemanticsResolver<T>.identifiers(String? Function(T) builder, {Object? identity})
+timeline.dart MzTimeScale: class MzTimeScale with Diagnosticable
+timeline.dart MzTimeScale: get List<MzTimeUnit> get tiers
+timeline.dart MzTimeScale: get MzTimeUnit? get gridUnit
+timeline.dart MzTimeScale: get MzTimeZoom? get zoom
+timeline.dart MzTimeScale: get Set<int> get mondayToFriday
+timeline.dart MzTimeScale: get Set<int> get workingDays
+timeline.dart MzTimeScale: get bool get shadesDays
+timeline.dart MzTimeScale: get double get dayExtent
+timeline.dart MzTimeScale: get int get hashCode
+timeline.dart MzTimeScale: get int get weekStart
+timeline.dart MzTimeScale: method MzTimeScale copyWith({double? dayExtent, List<MzTimeUnit>? tiers, Object? zoom = _unset, int? weekStart, Set<int>? workingDays})
+timeline.dart MzTimeScale: method String toString({DiagnosticLevel minLevel = DiagnosticLevel.info})
+timeline.dart MzTimeScale: method bool ==(Object other)
+timeline.dart MzTimeScale: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimeScale: new MzTimeScale({required double dayExtent, required List<MzTimeUnit> tiers, MzTimeZoom? zoom, int weekStart = DateTime.monday, Set<int> workingDays = mondayToFriday})
+timeline.dart MzTimeScale: new MzTimeScale.forZoom(MzTimeZoom zoom, {double? dayExtent, int weekStart = DateTime.monday, Set<int>? workingDays})
+timeline.dart MzTimeUnit: enum MzTimeUnit
+timeline.dart MzTimeUnit: get List<MzTimeUnit> get values
+timeline.dart MzTimeUnit: get MzTimeUnit get day
+timeline.dart MzTimeUnit: get MzTimeUnit get half
+timeline.dart MzTimeUnit: get MzTimeUnit get month
+timeline.dart MzTimeUnit: get MzTimeUnit get quarter
+timeline.dart MzTimeUnit: get MzTimeUnit get week
+timeline.dart MzTimeUnit: get MzTimeUnit get year
+timeline.dart MzTimeUnit: get double get typicalDays
+timeline.dart MzTimeUnit: method int nextStart(int start)
+timeline.dart MzTimeUnit: method int startOf(int day, {int weekStart = DateTime.monday})
+timeline.dart MzTimeUnit: new MzTimeUnit()
+timeline.dart MzTimeZoom: enum MzTimeZoom
+timeline.dart MzTimeZoom: get List<MzTimeZoom> get values
+timeline.dart MzTimeZoom: get MzTimeZoom get days
+timeline.dart MzTimeZoom: get MzTimeZoom get months
+timeline.dart MzTimeZoom: get MzTimeZoom get quarters
+timeline.dart MzTimeZoom: get MzTimeZoom get weeks
+timeline.dart MzTimeZoom: get MzTimeZoom get years
+timeline.dart MzTimeZoom: new MzTimeZoom()
+timeline.dart MzTimeline: class MzTimeline extends StatefulWidget
+timeline.dart MzTimeline: get DateTime? get end
+timeline.dart MzTimeline: get DateTime? get initialDate
+timeline.dart MzTimeline: get DateTime? get start
+timeline.dart MzTimeline: get DateTime? get today
+timeline.dart MzTimeline: get MzSemanticsResolver<MzTimelineSemanticTarget>? get semantics
+timeline.dart MzTimeline: get MzTimeZoom get initialZoom
+timeline.dart MzTimeline: get MzTimelineController? get controller
+timeline.dart MzTimeline: get Object get columnId
+timeline.dart MzTimeline: get Set<int>? get workingDays
+timeline.dart MzTimeline: get String? get semanticsId
+timeline.dart MzTimeline: get Widget get child
+timeline.dart MzTimeline: get double get headerRowExtent
+timeline.dart MzTimeline: get int get weekStart
+timeline.dart MzTimeline: method MzColumn column({required MzTimelineController controller, required MzTimelineBar? Function(int) barOf, Object id = columnId, String? title, MzTimelineThemeData? style, MzTimelineLocalizations? labels, List<MzTimelineLane> lanes = const [], Set<MzColumnAction> actions = const {}, MzColumnPin pin = MzColumnPin.none, bool hidden = false, bool minimized = false, MzTimelineEditing? editing, MzSemanticsResolver<MzTimelineSemanticTarget>? semantics, String? semanticsId})
+timeline.dart MzTimeline: method MzTimelineController of(BuildContext context)
+timeline.dart MzTimeline: method MzTimelineController? maybeOf(BuildContext context)
+timeline.dart MzTimeline: method State<MzTimeline> createState()
+timeline.dart MzTimeline: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimeline: new MzTimeline({required Widget child, Key? key, MzTimelineController? controller, Object _columnId = MzTimeline.columnId, DateTime? start, DateTime? end, MzTimeZoom initialZoom = MzTimeZoom.weeks, DateTime? today, DateTime? initialDate, int weekStart = DateTime.monday, Set<int>? workingDays, MzSemanticsResolver<MzTimelineSemanticTarget>? semantics, String? semanticsId})
+timeline.dart MzTimelineBar: class MzTimelineBar with Diagnosticable
+timeline.dart MzTimelineBar: get Color? get color
+timeline.dart MzTimelineBar: get DateTime get end
+timeline.dart MzTimelineBar: get DateTime get start
+timeline.dart MzTimelineBar: get DateTime? get baselineEnd
+timeline.dart MzTimelineBar: get DateTime? get baselineStart
+timeline.dart MzTimelineBar: get String? get label
+timeline.dart MzTimelineBar: get bool get milestone
+timeline.dart MzTimelineBar: get bool get striped
+timeline.dart MzTimelineBar: get double? get progress
+timeline.dart MzTimelineBar: get int get hashCode
+timeline.dart MzTimelineBar: method MzTimelineBar copyWith({DateTime? start, DateTime? end, Object? label = _unset, Object? color = _unset, Object? progress = _unset, bool? milestone, bool? striped, Object? baselineStart = _unset, Object? baselineEnd = _unset})
+timeline.dart MzTimelineBar: method bool ==(Object other)
+timeline.dart MzTimelineBar: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineBar: new MzTimelineBar({required DateTime start, required DateTime end, String? label, Color? color, double? progress, bool milestone = false, bool striped = false, DateTime? baselineStart, DateTime? baselineEnd})
+timeline.dart MzTimelineBar: new MzTimelineBar.milestone(DateTime date, {String? label, Color? color})
+timeline.dart MzTimelineBarChange: final class MzTimelineBarChange
+timeline.dart MzTimelineBarChange: get DateTime get end
+timeline.dart MzTimelineBarChange: get DateTime get start
+timeline.dart MzTimelineBarChange: get MzTableVicinity get cell
+timeline.dart MzTimelineBarChange: get int get hashCode
+timeline.dart MzTimelineBarChange: method String toString()
+timeline.dart MzTimelineBarChange: method bool ==(Object other)
+timeline.dart MzTimelineBarChange: new MzTimelineBarChange(MzTableVicinity cell, DateTime start, DateTime end)
+timeline.dart MzTimelineBarTarget: final class MzTimelineBarTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineBarTarget: get Object get columnId
+timeline.dart MzTimelineBarTarget: get Object? get rowKey
+timeline.dart MzTimelineBarTarget: get String? get scopeId
+timeline.dart MzTimelineBarTarget: get bool get milestone
+timeline.dart MzTimelineBarTarget: get int get hashCode
+timeline.dart MzTimelineBarTarget: get int get rowIndex
+timeline.dart MzTimelineBarTarget: method String toString()
+timeline.dart MzTimelineBarTarget: method bool ==(Object other)
+timeline.dart MzTimelineBarTarget: new MzTimelineBarTarget({required int rowIndex, required Object columnId, required bool milestone, String? scopeId, Object? rowKey})
+timeline.dart MzTimelineCellTarget: final class MzTimelineCellTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineCellTarget: get Object get columnId
+timeline.dart MzTimelineCellTarget: get Object? get rowKey
+timeline.dart MzTimelineCellTarget: get String? get scopeId
+timeline.dart MzTimelineCellTarget: get bool get hasBar
+timeline.dart MzTimelineCellTarget: get int get hashCode
+timeline.dart MzTimelineCellTarget: get int get rowIndex
+timeline.dart MzTimelineCellTarget: method String toString()
+timeline.dart MzTimelineCellTarget: method bool ==(Object other)
+timeline.dart MzTimelineCellTarget: new MzTimelineCellTarget({required int rowIndex, required Object columnId, required bool hasBar, String? scopeId, Object? rowKey})
+timeline.dart MzTimelineController: class MzTimelineController extends MzTableController implements Listenable
+timeline.dart MzTimelineController: get ({double end, double start})? get visibleExtent
+timeline.dart MzTimelineController: get DateTime get initialDate
+timeline.dart MzTimelineController: get DateTime get today
+timeline.dart MzTimelineController: get DateTime? get centerDate
+timeline.dart MzTimelineController: get DateTime? get end
+timeline.dart MzTimelineController: get DateTime? get start
+timeline.dart MzTimelineController: get Listenable get scroll
+timeline.dart MzTimelineController: get MzCellCursor get cursor
+timeline.dart MzTimelineController: get MzCellRangeController get range
+timeline.dart MzTimelineController: get MzColumnPlan? get columnPlan
+timeline.dart MzTimelineController: get MzEditDraft get draft
+timeline.dart MzTimelineController: get MzTimeScale get scale
+timeline.dart MzTimelineController: get MzTimeZoom? get zoom
+timeline.dart MzTimelineController: get Set<int> get workingDays
+timeline.dart MzTimelineController: get bool get hasClients
+timeline.dart MzTimelineController: get bool get hasColumn
+timeline.dart MzTimelineController: get bool get isDisposed
+timeline.dart MzTimelineController: get double get contentWidth
+timeline.dart MzTimelineController: get double get dayExtent
+timeline.dart MzTimelineController: get double get maxDayExtent
+timeline.dart MzTimelineController: get double get minContentWidth
+timeline.dart MzTimelineController: get double get minDayExtent
+timeline.dart MzTimelineController: get int get endDay
+timeline.dart MzTimelineController: get int get lastAxisDay
+timeline.dart MzTimelineController: get int get startDay
+timeline.dart MzTimelineController: get int get todayDay
+timeline.dart MzTimelineController: get int get weekStart
+timeline.dart MzTimelineController: method DateTime dateAtX(double x)
+timeline.dart MzTimelineController: method Future<void> page(int pages, {Duration? duration = const Duration(milliseconds: 250), Curve curve = Curves.easeOut})
+timeline.dart MzTimelineController: method Future<void> revealCell(int row, Object columnId, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})
+timeline.dart MzTimelineController: method Future<void> scrollToDate(DateTime date, {double alignment = 0.5, Duration? duration, Curve curve = Curves.easeOutCubic})
+timeline.dart MzTimelineController: method Future<void> scrollToDay(num day, {double alignment = 0.5, Duration? duration, Curve curve = Curves.easeOutCubic})
+timeline.dart MzTimelineController: method Future<void> scrollToToday({Duration? duration, Curve curve = Curves.easeOutCubic})
+timeline.dart MzTimelineController: method String toString()
+timeline.dart MzTimelineController: method TextEditingController filterDraft(Object columnId)
+timeline.dart MzTimelineController: method bool endEdit({bool cancel = false})
+timeline.dart MzTimelineController: method double dayAtX(double x)
+timeline.dart MzTimelineController: method double scrollBy(double pixels)
+timeline.dart MzTimelineController: method double xOfDate(DateTime date)
+timeline.dart MzTimelineController: method double xOfDay(num day)
+timeline.dart MzTimelineController: method double? anchorAtTableX(double x)
+timeline.dart MzTimelineController: method void addListener(void Function() listener)
+timeline.dart MzTimelineController: method void didChangeRows(bool Function(MzTableVicinity) rowGone)
+timeline.dart MzTimelineController: method void dispose()
+timeline.dart MzTimelineController: method void fit(int rowCount, MzTimelineBar? Function(int) barOf, {List<MzTimelineLane> lanes = const []})
+timeline.dart MzTimelineController: method void removeListener(void Function() listener)
+timeline.dart MzTimelineController: method void setDayExtentBounds(double min, double max)
+timeline.dart MzTimelineController: method void setRange(DateTime? start, DateTime? end)
+timeline.dart MzTimelineController: method void setScale(MzTimeScale scale, {double anchor = 0.5})
+timeline.dart MzTimelineController: method void setWeek({int? weekStart, Set<int>? workingDays})
+timeline.dart MzTimelineController: method void zoomBy(double factor, {double anchor = 0.5})
+timeline.dart MzTimelineController: new MzTimelineController({DateTime? start, DateTime? end, MzTimeZoom zoom = MzTimeZoom.weeks, int weekStart = DateTime.monday, Set<int>? workingDays, DateTime? today, DateTime? initialDate, double minContentWidth = 2560, double minDayExtent = 0.4, double maxDayExtent = 200, MzTableController? tableController})
+timeline.dart MzTimelineController: set set minContentWidth(double value)
+timeline.dart MzTimelineController: set set today(DateTime date)
+timeline.dart MzTimelineController: set set zoom(MzTimeZoom zoom)
+timeline.dart MzTimelineEditing: class MzTimelineEditing with Diagnosticable
+timeline.dart MzTimelineEditing: get Duration get hoverCardWaitDuration
+timeline.dart MzTimelineEditing: get MzTimelineTouchDrag get touchDrag
+timeline.dart MzTimelineEditing: get Widget Function(BuildContext, int, MzTimelineBar)? get hoverCardBuilder
+timeline.dart MzTimelineEditing: get bool Function(int)? get canEdit
+timeline.dart MzTimelineEditing: get bool get hoverCard
+timeline.dart MzTimelineEditing: get bool get offscreenArrows
+timeline.dart MzTimelineEditing: get double get handleWidth
+timeline.dart MzTimelineEditing: get int get hashCode
+timeline.dart MzTimelineEditing: get int get newBarDays
+timeline.dart MzTimelineEditing: get void Function(MzTableVicinity)? get onTap
+timeline.dart MzTimelineEditing: get void Function(MzTimelineBarChange)? get onChanged
+timeline.dart MzTimelineEditing: get void Function(MzTimelineBarChange)? get onCreated
+timeline.dart MzTimelineEditing: get void Function(MzTimelineLinkChange)? get onLinkCreated
+timeline.dart MzTimelineEditing: method bool ==(Object other)
+timeline.dart MzTimelineEditing: method bool editable(int row)
+timeline.dart MzTimelineEditing: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineEditing: new MzTimelineEditing({void Function(MzTimelineBarChange)? onChanged, void Function(MzTimelineBarChange)? onCreated, void Function(MzTableVicinity)? onTap, bool Function(int)? canEdit, int newBarDays = 14, bool hoverCard = true, Widget Function(BuildContext, int, MzTimelineBar)? hoverCardBuilder, Duration hoverCardWaitDuration = const Duration(milliseconds: 350), double handleWidth = 8, bool offscreenArrows = true, void Function(MzTimelineLinkChange)? onLinkCreated, MzTimelineTouchDrag touchDrag = MzTimelineTouchDrag.longPress})
+timeline.dart MzTimelineHeader: class MzTimelineHeader extends StatefulWidget
+timeline.dart MzTimelineHeader: get List<MzTimelineLane> get lanes
+timeline.dart MzTimelineHeader: get MzTimelineController get controller
+timeline.dart MzTimelineHeader: get MzTimelineEditing? get editing
+timeline.dart MzTimelineHeader: get MzTimelineLocalizations? get labels
+timeline.dart MzTimelineHeader: get MzTimelineThemeData? get style
+timeline.dart MzTimelineHeader: get Object get columnId
+timeline.dart MzTimelineHeader: get String? get title
+timeline.dart MzTimelineHeader: method State<MzTimelineHeader> createState()
+timeline.dart MzTimelineHeader: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineHeader: new MzTimelineHeader({required MzTimelineController controller, Object columnId = MzTimeline.columnId, String? title, MzTimelineThemeData? style, MzTimelineLocalizations? labels, List<MzTimelineLane> lanes = const [], MzTimelineEditing? editing, Key? key})
+timeline.dart MzTimelineHeaderTarget: final class MzTimelineHeaderTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineHeaderTarget: get Object get columnId
+timeline.dart MzTimelineHeaderTarget: get String? get scopeId
+timeline.dart MzTimelineHeaderTarget: get int get hashCode
+timeline.dart MzTimelineHeaderTarget: method String toString()
+timeline.dart MzTimelineHeaderTarget: method bool ==(Object other)
+timeline.dart MzTimelineHeaderTarget: new MzTimelineHeaderTarget({required Object columnId, String? scopeId})
+timeline.dart MzTimelineHoverCardBuilder: typedef MzTimelineHoverCardBuilder = Widget Function(BuildContext, int, MzTimelineBar)
+timeline.dart MzTimelineHoverCardTarget: final class MzTimelineHoverCardTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineHoverCardTarget: get Object get columnId
+timeline.dart MzTimelineHoverCardTarget: get Object? get rowKey
+timeline.dart MzTimelineHoverCardTarget: get String? get scopeId
+timeline.dart MzTimelineHoverCardTarget: get int get hashCode
+timeline.dart MzTimelineHoverCardTarget: get int get rowIndex
+timeline.dart MzTimelineHoverCardTarget: method String toString()
+timeline.dart MzTimelineHoverCardTarget: method bool ==(Object other)
+timeline.dart MzTimelineHoverCardTarget: new MzTimelineHoverCardTarget({required int rowIndex, required Object columnId, String? scopeId, Object? rowKey})
+timeline.dart MzTimelineLane: class MzTimelineLane with Diagnosticable
+timeline.dart MzTimelineLane: get List<MzTimelineSpan> get spans
+timeline.dart MzTimelineLane: get String get label
+timeline.dart MzTimelineLane: get int get hashCode
+timeline.dart MzTimelineLane: method MzTimelineLane copyWith({String? label, List<MzTimelineSpan>? spans})
+timeline.dart MzTimelineLane: method bool ==(Object other)
+timeline.dart MzTimelineLane: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineLane: new MzTimelineLane({required String label, required List<MzTimelineSpan> spans})
+timeline.dart MzTimelineLaneTarget: final class MzTimelineLaneTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineLaneTarget: get Object get columnId
+timeline.dart MzTimelineLaneTarget: get String get label
+timeline.dart MzTimelineLaneTarget: get String? get scopeId
+timeline.dart MzTimelineLaneTarget: get int get hashCode
+timeline.dart MzTimelineLaneTarget: get int get laneIndex
+timeline.dart MzTimelineLaneTarget: method String toString()
+timeline.dart MzTimelineLaneTarget: method bool ==(Object other)
+timeline.dart MzTimelineLaneTarget: new MzTimelineLaneTarget({required Object columnId, required int laneIndex, required String label, String? scopeId})
+timeline.dart MzTimelineLink: class MzTimelineLink with Diagnosticable
+timeline.dart MzTimelineLink: get Color? get color
+timeline.dart MzTimelineLink: get MzTimelineLinkType get type
+timeline.dart MzTimelineLink: get Object get from
+timeline.dart MzTimelineLink: get Object get to
+timeline.dart MzTimelineLink: get bool get critical
+timeline.dart MzTimelineLink: get int get hashCode
+timeline.dart MzTimelineLink: method bool ==(Object other)
+timeline.dart MzTimelineLink: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineLink: new MzTimelineLink({required Object from, required Object to, MzTimelineLinkType type = MzTimelineLinkType.finishToStart, bool critical = false, Color? color})
+timeline.dart MzTimelineLinkCallback: typedef MzTimelineLinkCallback = void Function(MzTimelineLink, Offset)
+timeline.dart MzTimelineLinkChange: final class MzTimelineLinkChange
+timeline.dart MzTimelineLinkChange: get Object get from
+timeline.dart MzTimelineLinkChange: get Object get to
+timeline.dart MzTimelineLinkChange: get int get hashCode
+timeline.dart MzTimelineLinkChange: method String toString()
+timeline.dart MzTimelineLinkChange: method bool ==(Object other)
+timeline.dart MzTimelineLinkChange: new MzTimelineLinkChange(Object from, Object to)
+timeline.dart MzTimelineLinkTarget: final class MzTimelineLinkTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineLinkTarget: get MzTimelineLinkType get type
+timeline.dart MzTimelineLinkTarget: get Object get columnId
+timeline.dart MzTimelineLinkTarget: get Object get from
+timeline.dart MzTimelineLinkTarget: get Object get to
+timeline.dart MzTimelineLinkTarget: get String? get scopeId
+timeline.dart MzTimelineLinkTarget: get bool get conflict
+timeline.dart MzTimelineLinkTarget: get bool get critical
+timeline.dart MzTimelineLinkTarget: get int get hashCode
+timeline.dart MzTimelineLinkTarget: get int get linkIndex
+timeline.dart MzTimelineLinkTarget: method String toString()
+timeline.dart MzTimelineLinkTarget: method bool ==(Object other)
+timeline.dart MzTimelineLinkTarget: new MzTimelineLinkTarget({required Object columnId, required int linkIndex, required Object from, required Object to, required MzTimelineLinkType type, required bool critical, required bool conflict, String? scopeId})
+timeline.dart MzTimelineLinkType: enum MzTimelineLinkType
+timeline.dart MzTimelineLinkType: get List<MzTimelineLinkType> get values
+timeline.dart MzTimelineLinkType: get MzTimelineLinkType get finishToFinish
+timeline.dart MzTimelineLinkType: get MzTimelineLinkType get finishToStart
+timeline.dart MzTimelineLinkType: get MzTimelineLinkType get startToFinish
+timeline.dart MzTimelineLinkType: get MzTimelineLinkType get startToStart
+timeline.dart MzTimelineLinkType: get bool get fromEnd
+timeline.dart MzTimelineLinkType: get bool get toEnd
+timeline.dart MzTimelineLinkType: new MzTimelineLinkType()
+timeline.dart MzTimelineLinks: class MzTimelineLinks extends LeafRenderObjectWidget
+timeline.dart MzTimelineLinks: get ({DateTime end, int index, DateTime start})? Function(Object)? get rowOf
+timeline.dart MzTimelineLinks: get List<MzTimelineLink> get links
+timeline.dart MzTimelineLinks: get MzTimelineController? get controller
+timeline.dart MzTimelineLinks: get MzTimelineThemeData? get style
+timeline.dart MzTimelineLinks: get Object get columnId
+timeline.dart MzTimelineLinks: get double get rowExtent
+timeline.dart MzTimelineLinks: get void Function(MzTimelineLink, Offset)? get onLinkTap
+timeline.dart MzTimelineLinks: method LeafRenderObjectElement createElement()
+timeline.dart MzTimelineLinks: method RenderObject createRenderObject(BuildContext context)
+timeline.dart MzTimelineLinks: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineLinks: method void updateRenderObject(BuildContext context, _RenderMzTimelineLinks renderObject)
+timeline.dart MzTimelineLinks: new MzTimelineLinks({required List<MzTimelineLink> links, required double rowExtent, ({DateTime end, int index, DateTime start})? Function(Object)? rowOf, MzTimelineController? controller, Object columnId = MzTimeline.columnId, MzTimelineThemeData? style, void Function(MzTimelineLink, Offset)? onLinkTap, Key? key})
+timeline.dart MzTimelineLinksOverlayTarget: final class MzTimelineLinksOverlayTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineLinksOverlayTarget: get Object get columnId
+timeline.dart MzTimelineLinksOverlayTarget: get String? get scopeId
+timeline.dart MzTimelineLinksOverlayTarget: get int get hashCode
+timeline.dart MzTimelineLinksOverlayTarget: method String toString()
+timeline.dart MzTimelineLinksOverlayTarget: method bool ==(Object other)
+timeline.dart MzTimelineLinksOverlayTarget: new MzTimelineLinksOverlayTarget({required Object columnId, String? scopeId})
+timeline.dart MzTimelineLocalizations: abstract class MzTimelineLocalizations
+timeline.dart MzTimelineLocalizations: get LocalizationsDelegate<MzTimelineLocalizations> get delegate
+timeline.dart MzTimelineLocalizations: get String get addBar
+timeline.dart MzTimelineLocalizations: get String get barMinimumLengthAnnouncement
+timeline.dart MzTimelineLocalizations: get String get cancelLink
+timeline.dart MzTimelineLocalizations: get String get columnTitle
+timeline.dart MzTimelineLocalizations: get String get conflictLink
+timeline.dart MzTimelineLocalizations: get String get criticalLink
+timeline.dart MzTimelineLocalizations: get String get editCancelledAnnouncement
+timeline.dart MzTimelineLocalizations: get String get emptyCell
+timeline.dart MzTimelineLocalizations: get String get estimatedBar
+timeline.dart MzTimelineLocalizations: get String get extendBar
+timeline.dart MzTimelineLocalizations: get String get jumpToToday
+timeline.dart MzTimelineLocalizations: get String get linkCancelledAnnouncement
+timeline.dart MzTimelineLocalizations: get String get linksOverlayLabel
+timeline.dart MzTimelineLocalizations: get String get milestoneLabel
+timeline.dart MzTimelineLocalizations: get String get moveBarEarlier
+timeline.dart MzTimelineLocalizations: get String get moveBarLater
+timeline.dart MzTimelineLocalizations: get String get resetZoom
+timeline.dart MzTimelineLocalizations: get String get shortenBar
+timeline.dart MzTimelineLocalizations: get String get showBar
+timeline.dart MzTimelineLocalizations: get String get startBarEarlier
+timeline.dart MzTimelineLocalizations: get String get startBarLater
+timeline.dart MzTimelineLocalizations: get String get startLink
+timeline.dart MzTimelineLocalizations: get String get today
+timeline.dart MzTimelineLocalizations: get String get zoomIn
+timeline.dart MzTimelineLocalizations: get String get zoomOut
+timeline.dart MzTimelineLocalizations: method MzTimelineLocalizations of(BuildContext context)
+timeline.dart MzTimelineLocalizations: method String barCreatedAnnouncement(String dates)
+timeline.dart MzTimelineLocalizations: method String barDetailsSemantics(String? label, String dates, {required bool milestone, int? progressPercent, String? baselineDates, bool striped = false, bool? offscreenForward})
+timeline.dart MzTimelineLocalizations: method String barMovedAnnouncement(String? label, String dates)
+timeline.dart MzTimelineLocalizations: method String barResizedAnnouncement(String? label, String dates)
+timeline.dart MzTimelineLocalizations: method String barSemantics(String? label, String dates, {required bool milestone})
+timeline.dart MzTimelineLocalizations: method String barSummary(String dates, String? days)
+timeline.dart MzTimelineLocalizations: method String baselineLabel(String dates)
+timeline.dart MzTimelineLocalizations: method String date(DateTime date)
+timeline.dart MzTimelineLocalizations: method String dateRange(DateTime start, DateTime end)
+timeline.dart MzTimelineLocalizations: method String dayHeaderLabel(int day)
+timeline.dart MzTimelineLocalizations: method String daySubLabel(int day)
+timeline.dart MzTimelineLocalizations: method String days(int count)
+timeline.dart MzTimelineLocalizations: method String formatCount(int count)
+timeline.dart MzTimelineLocalizations: method String halfYearLabel(int half, int year)
+timeline.dart MzTimelineLocalizations: method String headerSemantics({required String title, required String zoom, String? visibleRange, String? todayDate})
+timeline.dart MzTimelineLocalizations: method String laneSemantics(String label)
+timeline.dart MzTimelineLocalizations: method String linkCreatedAnnouncement(String? from, String? to)
+timeline.dart MzTimelineLocalizations: method String linkFrom(String? label)
+timeline.dart MzTimelineLocalizations: method String linkSemantics({required String from, required String to, required MzTimelineLinkType type, bool critical = false, bool conflict = false})
+timeline.dart MzTimelineLocalizations: method String linkStartedAnnouncement(String? label)
+timeline.dart MzTimelineLocalizations: method String linkTypeName(MzTimelineLinkType type)
+timeline.dart MzTimelineLocalizations: method String monthName(int month)
+timeline.dart MzTimelineLocalizations: method String monthShort(int month)
+timeline.dart MzTimelineLocalizations: method String offscreenBar({required bool forward})
+timeline.dart MzTimelineLocalizations: method String progressLabel(int percent)
+timeline.dart MzTimelineLocalizations: method String quarterLabel(int quarter, int? year)
+timeline.dart MzTimelineLocalizations: method String scrollToBarDirection({required bool forward})
+timeline.dart MzTimelineLocalizations: method String scrolledToDateAnnouncement(String date)
+timeline.dart MzTimelineLocalizations: method String spanSemantics(String label, String dates, {required bool singleDay})
+timeline.dart MzTimelineLocalizations: method String unitLabel(MzTimeUnit unit, int start, double width)
+timeline.dart MzTimelineLocalizations: method String weekLabel(int weekNumber)
+timeline.dart MzTimelineLocalizations: method String weekShortLabel(int weekNumber)
+timeline.dart MzTimelineLocalizations: method String weekdayShort(int weekday)
+timeline.dart MzTimelineLocalizations: method String zoomChangedAnnouncement(String zoom)
+timeline.dart MzTimelineLocalizations: method String zoomName(MzTimeZoom zoom)
+timeline.dart MzTimelineLocalizations: new MzTimelineLocalizations()
+timeline.dart MzTimelineOffscreenArrowTarget: final class MzTimelineOffscreenArrowTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineOffscreenArrowTarget: get Object get columnId
+timeline.dart MzTimelineOffscreenArrowTarget: get Object? get rowKey
+timeline.dart MzTimelineOffscreenArrowTarget: get String? get scopeId
+timeline.dart MzTimelineOffscreenArrowTarget: get bool get forward
+timeline.dart MzTimelineOffscreenArrowTarget: get int get hashCode
+timeline.dart MzTimelineOffscreenArrowTarget: get int get rowIndex
+timeline.dart MzTimelineOffscreenArrowTarget: method String toString()
+timeline.dart MzTimelineOffscreenArrowTarget: method bool ==(Object other)
+timeline.dart MzTimelineOffscreenArrowTarget: new MzTimelineOffscreenArrowTarget({required int rowIndex, required Object columnId, required bool forward, String? scopeId, Object? rowKey})
+timeline.dart MzTimelineRootTarget: final class MzTimelineRootTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineRootTarget: get String? get scopeId
+timeline.dart MzTimelineRootTarget: get int get hashCode
+timeline.dart MzTimelineRootTarget: method String toString()
+timeline.dart MzTimelineRootTarget: method bool ==(Object other)
+timeline.dart MzTimelineRootTarget: new MzTimelineRootTarget({String? scopeId})
+timeline.dart MzTimelineRowOf: typedef MzTimelineRowOf = ({DateTime end, int index, DateTime start})? Function(Object)
+timeline.dart MzTimelineSemanticTarget: get String? get scopeId
+timeline.dart MzTimelineSemanticTarget: new MzTimelineSemanticTarget({String? scopeId})
+timeline.dart MzTimelineSemanticTarget: sealed class MzTimelineSemanticTarget
+timeline.dart MzTimelineSemantics: class MzTimelineSemantics extends InheritedTheme
+timeline.dart MzTimelineSemantics: get MzSemanticsResolver<MzTimelineSemanticTarget> get resolver
+timeline.dart MzTimelineSemantics: get String? get scopeId
+timeline.dart MzTimelineSemantics: method MzSemanticsResolver<MzTimelineSemanticTarget> of(BuildContext context)
+timeline.dart MzTimelineSemantics: method MzSemanticsResolver<MzTimelineSemanticTarget>? maybeOf(BuildContext context)
+timeline.dart MzTimelineSemantics: method String? scopeIdOf(BuildContext context)
+timeline.dart MzTimelineSemantics: method Widget merge({required Widget child, MzSemanticsResolver<MzTimelineSemanticTarget>? resolver, String? scopeId, Key? key})
+timeline.dart MzTimelineSemantics: method Widget wrap(BuildContext context, Widget child)
+timeline.dart MzTimelineSemantics: method bool updateShouldNotify(MzTimelineSemantics oldWidget)
+timeline.dart MzTimelineSemantics: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineSemantics: new MzTimelineSemantics({required MzSemanticsResolver<MzTimelineSemanticTarget> resolver, required Widget child, String? scopeId, Key? key})
+timeline.dart MzTimelineSemanticsResolver: typedef MzTimelineSemanticsResolver = MzSemanticsResolver<MzTimelineSemanticTarget>
+timeline.dart MzTimelineSpan: class MzTimelineSpan with Diagnosticable
+timeline.dart MzTimelineSpan: get Color? get color
+timeline.dart MzTimelineSpan: get DateTime get end
+timeline.dart MzTimelineSpan: get DateTime get start
+timeline.dart MzTimelineSpan: get String get label
+timeline.dart MzTimelineSpan: get int get hashCode
+timeline.dart MzTimelineSpan: method MzTimelineSpan copyWith({DateTime? start, DateTime? end, String? label, Object? color = _unset})
+timeline.dart MzTimelineSpan: method bool ==(Object other)
+timeline.dart MzTimelineSpan: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineSpan: new MzTimelineSpan({required DateTime start, required DateTime end, required String label, Color? color})
+timeline.dart MzTimelineSpanTarget: final class MzTimelineSpanTarget extends MzTimelineSemanticTarget
+timeline.dart MzTimelineSpanTarget: get Object get columnId
+timeline.dart MzTimelineSpanTarget: get String get label
+timeline.dart MzTimelineSpanTarget: get String? get scopeId
+timeline.dart MzTimelineSpanTarget: get int get hashCode
+timeline.dart MzTimelineSpanTarget: get int get laneIndex
+timeline.dart MzTimelineSpanTarget: get int get spanIndex
+timeline.dart MzTimelineSpanTarget: method String toString()
+timeline.dart MzTimelineSpanTarget: method bool ==(Object other)
+timeline.dart MzTimelineSpanTarget: new MzTimelineSpanTarget({required Object columnId, required int laneIndex, required int spanIndex, required String label, String? scopeId})
+timeline.dart MzTimelineTheme: class MzTimelineTheme extends InheritedTheme
+timeline.dart MzTimelineTheme: get MzTimelineThemeData get data
+timeline.dart MzTimelineTheme: method Widget wrap(BuildContext context, Widget child)
+timeline.dart MzTimelineTheme: method bool updateShouldNotify(MzTimelineTheme oldWidget)
+timeline.dart MzTimelineTheme: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineTheme: new MzTimelineTheme({required MzTimelineThemeData data, required Widget child, Key? key})
+timeline.dart MzTimelineThemeData: class MzTimelineThemeData with Diagnosticable
+timeline.dart MzTimelineThemeData: get Color? get barColor
+timeline.dart MzTimelineThemeData: get Color? get baselineColor
+timeline.dart MzTimelineThemeData: get Color? get gridColor
+timeline.dart MzTimelineThemeData: get Color? get headerColor
+timeline.dart MzTimelineThemeData: get Color? get laneColor
+timeline.dart MzTimelineThemeData: get Color? get linkColor
+timeline.dart MzTimelineThemeData: get Color? get linkConflictColor
+timeline.dart MzTimelineThemeData: get Color? get linkCriticalColor
+timeline.dart MzTimelineThemeData: get Color? get majorGridColor
+timeline.dart MzTimelineThemeData: get Color? get progressColor
+timeline.dart MzTimelineThemeData: get Color? get progressTrackColor
+timeline.dart MzTimelineThemeData: get Color? get todayColor
+timeline.dart MzTimelineThemeData: get Color? get weekendColor
+timeline.dart MzTimelineThemeData: get TextStyle? get barTextStyle
+timeline.dart MzTimelineThemeData: get TextStyle? get headerMinorTextStyle
+timeline.dart MzTimelineThemeData: get TextStyle? get headerTextStyle
+timeline.dart MzTimelineThemeData: get TextStyle? get laneTextStyle
+timeline.dart MzTimelineThemeData: get bool get isComplete
+timeline.dart MzTimelineThemeData: get double? get barHeight
+timeline.dart MzTimelineThemeData: get double? get barRadius
+timeline.dart MzTimelineThemeData: get double? get linkWidth
+timeline.dart MzTimelineThemeData: get int get hashCode
+timeline.dart MzTimelineThemeData: method MzTimelineThemeData copyWith({Object? gridColor = _unset, Object? majorGridColor = _unset, Object? weekendColor = _unset, Object? todayColor = _unset, Object? barColor = _unset, Object? barHeight = _unset, Object? barRadius = _unset, Object? barTextStyle = _unset, Object? progressColor = _unset, Object? progressTrackColor = _unset, Object? baselineColor = _unset, Object? headerColor = _unset, Object? headerTextStyle = _unset, Object? headerMinorTextStyle = _unset, Object? laneColor = _unset, Object? laneTextStyle = _unset, Object? linkColor = _unset, Object? linkConflictColor = _unset, Object? linkCriticalColor = _unset, Object? linkWidth = _unset})
+timeline.dart MzTimelineThemeData: method MzTimelineThemeData lerp(MzTimelineThemeData? other, double t)
+timeline.dart MzTimelineThemeData: method MzTimelineThemeData merge(MzTimelineThemeData? other)
+timeline.dart MzTimelineThemeData: method MzTimelineThemeData of(BuildContext context)
+timeline.dart MzTimelineThemeData: method bool ==(Object other)
+timeline.dart MzTimelineThemeData: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineThemeData: new MzTimelineThemeData({Color? gridColor, Color? majorGridColor, Color? weekendColor, Color? todayColor, Color? barColor, double? barHeight, double? barRadius, TextStyle? barTextStyle, Color? progressColor, Color? progressTrackColor, Color? baselineColor, Color? headerColor, TextStyle? headerTextStyle, TextStyle? headerMinorTextStyle, Color? laneColor, TextStyle? laneTextStyle, Color? linkColor, Color? linkConflictColor, Color? linkCriticalColor, double? linkWidth})
+timeline.dart MzTimelineThemeData: new MzTimelineThemeData.fromTokens(MzTableTokens tokens, {bool highContrast = false})
+timeline.dart MzTimelineTouchDrag: enum MzTimelineTouchDrag
+timeline.dart MzTimelineTouchDrag: get List<MzTimelineTouchDrag> get values
+timeline.dart MzTimelineTouchDrag: get MzTimelineTouchDrag get immediate
+timeline.dart MzTimelineTouchDrag: get MzTimelineTouchDrag get longPress
+timeline.dart MzTimelineTouchDrag: new MzTimelineTouchDrag()
+timeline.dart MzTimelineWheelZoom: class MzTimelineWheelZoom extends StatefulWidget
+timeline.dart MzTimelineWheelZoom: get MzTimelineController? get controller
+timeline.dart MzTimelineWheelZoom: get MzTimelineLocalizations? get labels
+timeline.dart MzTimelineWheelZoom: get Widget get child
+timeline.dart MzTimelineWheelZoom: get double get step
+timeline.dart MzTimelineWheelZoom: method State<MzTimelineWheelZoom> createState()
+timeline.dart MzTimelineWheelZoom: method void debugFillProperties(DiagnosticPropertiesBuilder properties)
+timeline.dart MzTimelineWheelZoom: new MzTimelineWheelZoom({required Widget child, MzTimelineController? controller, double step = 1.15, MzTimelineLocalizations? labels, Key? key})
+timeline.dart mzDateOfDay: DateTime mzDateOfDay(int day)
+timeline.dart mzDayOf: int mzDayOf(DateTime date)
+timeline.dart mzIsoWeekOf: int mzIsoWeekOf(int day)
+timeline.dart mzWeekdayOf: int mzWeekdayOf(int day)
+timeline_material.dart MzMaterialTimelineTheme: class MzMaterialTimelineTheme extends StatelessWidget
+timeline_material.dart MzMaterialTimelineTheme: get Widget get child
+timeline_material.dart MzMaterialTimelineTheme: method MzTimelineThemeData fromTheme(ThemeData theme, {bool highContrast = false})
+timeline_material.dart MzMaterialTimelineTheme: method Widget build(BuildContext context)
+timeline_material.dart MzMaterialTimelineTheme: method Widget builder(BuildContext context, Widget? child)
+timeline_material.dart MzMaterialTimelineTheme: new MzMaterialTimelineTheme({required Widget child, Key? key})
+timeline_material.dart MzTimelineThemeExtension: class MzTimelineThemeExtension extends ThemeExtension<MzTimelineThemeExtension>
+timeline_material.dart MzTimelineThemeExtension: get MzTimelineThemeData get data
+timeline_material.dart MzTimelineThemeExtension: get int get hashCode
+timeline_material.dart MzTimelineThemeExtension: method MzTimelineThemeExtension copyWith({MzTimelineThemeData? data})
+timeline_material.dart MzTimelineThemeExtension: method MzTimelineThemeExtension lerp(MzTimelineThemeExtension? other, double t)
+timeline_material.dart MzTimelineThemeExtension: method bool ==(Object other)
+timeline_material.dart MzTimelineThemeExtension: new MzTimelineThemeExtension(MzTimelineThemeData data)

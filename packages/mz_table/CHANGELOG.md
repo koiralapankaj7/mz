@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* **Opt-in Timeline & Gantt Column (`package:mz_table/timeline.dart` & `package:mz_table/timeline_material.dart`)**:
+  - Added pure-widgets `package:mz_table/timeline.dart` barrel exporting `MzTimeline`, `MzTimelineController`, `MzTimelineHeader`, `MzTimelineWheelZoom`, `MzTimelineBar`, `MzTimelineSpan`, `MzTimelineLane`, `MzTimeScale`, `MzTimeUnit`, `MzTimeZoom`, `MzTimelineEditing`, `MzTimelineBarChange`, `MzTimelineLinkChange`, `MzTimelineHoverCardBuilder`, `MzTimelineTouchDrag`, `MzTimelineLinks`, `MzTimelineLink`, `MzTimelineLinkType`, `MzTimelineRowOf`, `MzTimelineLinkCallback`, `MzTimelineTheme`, `MzTimelineThemeData`, `MzTimelineLocalizations`, `DefaultMzTimelineLocalizations`, `MzTimelineSemantics`, `MzTimelineSemanticsResolver`, `MzTimelineSemanticTarget` (10 concrete targets), `MzSemanticsResolver`, and whole-day helpers (`mzDayOf`, `mzDateOfDay`, `mzWeekdayOf`, `mzIsoWeekOf`).
+  - Added opt-in Material adapter barrel `package:mz_table/timeline_material.dart` exporting `MzMaterialTimelineTheme` and `MzTimelineThemeExtension`.
+  - Strictly isolated under `lib/src/timeline/`: core `package:mz_table/mz_table.dart`, `package:mz_table/material.dart`, `package:mz_table/extension.dart`, and all non-timeline `lib/src/` libraries never import timeline code (enforced by `test/lib_hygiene_test.dart`).
+  - Added bundled `skills/mz-table-timeline/SKILL.md` with 100% exported timeline symbol coverage and strict analyzed example.
 * **Declarative selection summary & active column plan helpers**:
   - Added `MzCellRangeController.hasSelection` and `MzCellRangeController.cellCount({required int rowCount, required List<Object> columnOrder})` for exact, O(columns) de-duplicated selected-cell counts across whole columns, ranges, and individual cells.
   - Added read-only `MzTableController.columnPlan` exposing the attached table's active `MzColumnPlan?` (or `null` when detached or disposed) so surrounding status bars, column panels, and aligned banners can bind cleanly without rebuilding column plans manually.
