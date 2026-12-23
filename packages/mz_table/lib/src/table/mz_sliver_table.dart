@@ -472,6 +472,7 @@ class MzSliverTable extends StatefulWidget {
   /// {@template mz_table.MzSliverTable.focusNode}
   /// Optional [FocusNode] for table keyboard focus.
   ///
+  /// While a cell is edited, its editor takes the focus given to this node.
   /// When `null`, the table creates and disposes its own focus node.
   /// {@endtemplate}
   final FocusNode? focusNode;
@@ -1654,16 +1655,8 @@ class _MzSliverTableState extends State<MzSliverTable>
     }
   }
 
-  void _inDraftBuild(MzEditDraft? d, VoidCallback fn) {
-    if (d == null) return fn();
-    final prev = d.inBuild;
-    d.inBuild = true;
-    try {
-      fn();
-    } finally {
-      d.inBuild = prev;
-    }
-  }
+  void _inDraftBuild(MzEditDraft? d, VoidCallback fn) =>
+      d == null ? fn() : d.whileBuilding(fn);
 
   // The draft's one owner: the edit's draft goes whenever the cursor is
   // not active, whoever made it so (the user's Enter or Escape,
@@ -1675,6 +1668,12 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (!(controller.cursor.value?.active ?? false)) {
       controller.existingDraft?.clear();
     }
+  }
+
+  // The row that edits holds other values: rows merge by these
+  // (`MzColumn.spanRows`), as they do by those the app stages.
+  void _heldChanged() {
+    if (columnPlan.spansRows && !controller.draft.inBuild) setState(() {});
   }
 
   void _syncControllerListeners({bool active = true}) {
@@ -1692,10 +1691,14 @@ class _MzSliverTableState extends State<MzSliverTable>
       _editingBound = wantEdit;
       if (wantEdit) {
         ctrl.cursor.addListener(editMoved);
-        ctrl.draft.addListener(editMoved);
+        ctrl.draft
+          ..addListener(editMoved)
+          ..reported.addListener(_heldChanged);
       } else {
         ctrl.cursor.removeListener(editMoved);
-        ctrl.existingDraft?.removeListener(editMoved);
+        ctrl.existingDraft
+          ?..removeListener(editMoved)
+          ..reported.removeListener(_heldChanged);
       }
     }
   }
@@ -1856,7 +1859,8 @@ class _MzSliverTableState extends State<MzSliverTable>
     widget.mergedCells,
     widget.delegate,
     columnPlan,
-    pending: widget.editing?.pending,
+    editing: widget.editing,
+    draft: controller.existingDraft,
     expandedDetails: widget.rowDetails?.expanded,
   );
 

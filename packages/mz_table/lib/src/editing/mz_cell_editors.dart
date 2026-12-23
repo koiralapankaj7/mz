@@ -209,50 +209,15 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
 
   bool _wasEmpty = true;
 
-  // Preview text controller for an inactive sibling editor in MzRowEditors.all.
-  TextEditingController? _shown;
-
   @override
-  MzEditDraft _draftOf(MzCellTextEditor w) => w.draft;
+  _MzGiven _given(MzCellTextEditor w) =>
+      (cell: w.cell, draft: w.draft, kind: w.kind, style: w.editorStyle);
 
-  @override
-  MzTableVicinity get _cell => widget.cell;
-
-  @override
-  MzCellEditorKind get _kind => widget.kind;
-
-  @override
-  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
-
-  @override
-  String get _focusLabel => 'MzCellTextEditor';
-
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(_focusChanged);
-  }
-
-  // Keeps focus synced with the active draft and updates inactive sibling text.
   @override
   void _follow() {
     super._follow();
-    if (!_ownsDraft) {
-      final text = MzTableEditScope.startOfCell(context, widget.cell)?.$2;
-      final shown = _shown ??= TextEditingController();
-      if (shown.text != (text ?? '')) shown.text = text ?? '';
-    }
+    _followPreview(without: '');
   }
-
-  @override
-  void dispose() {
-    _shown?.dispose();
-    _focus.removeListener(_focusChanged);
-    super.dispose();
-  }
-
-  // The active TextEditingController: draft.text when active, else _shown.
-  TextEditingController? get _field => _ownsDraft ? _draft.text : _shown;
 
   // Overrides EditableText's vertical caret movement actions on single-line
   // fields to avoid a debug assertion on right-aligned/centered text.
@@ -268,47 +233,6 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
           () => _field,
         ),
   };
-
-  bool _active = true;
-
-  @override
-  void activate() {
-    super.activate();
-    _active = true;
-  }
-
-  @override
-  void deactivate() {
-    _active = false;
-    super.deactivate();
-  }
-
-  // Dispatches an intent to enclosing table Actions while mounted and active.
-  Object? _ask(Intent intent) =>
-      mounted && _active ? Actions.maybeInvoke(context, intent) : null;
-
-  void _focusChanged() {
-    if (!mounted || !_active) return;
-    // A style's box shows the focus.
-    setState(() {});
-    if (_focus.hasFocus || !_focusLeftToOther(_focus)) return;
-    // Another widget took it: the text is committed (a refused one keeps
-    // the editor with its message). An edit already ended takes nothing.
-    _commitAway(.focusLeft);
-  }
-
-  // Commits on outside pointer-up so external buttons (e.g. Cancel/Discard)
-  // process their tap handlers before a commit runs.
-  @override
-  void _onOutsideTapUp(Offset position) {
-    if (_hitsDataRow(context, position)) return;
-    if (_ownsDraft) return _commitOutsideTap(position);
-    if (!_inTable(context, position)) _unfocusOutside();
-  }
-
-  void _submit() {
-    _commitAway(.enter);
-  }
 
   void _requestKeyboard() {
     _focus.requestFocus();
@@ -328,7 +252,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
   Widget build(BuildContext context) {
     final draft = _draft;
     final owns = draft.holds(widget.cell);
-    final controller = owns ? draft.text : _shown;
+    final controller = _field;
     if (controller == null) return const SizedBox.shrink();
     _wasEmpty = controller.text.isEmpty;
     final scope = MzTableScope.of(context);
@@ -369,7 +293,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
             keyboardType: widget.keyboardType,
             inputFormatters: widget.inputFormatters,
             onChanged: _changed,
-            onEditingComplete: _submit,
+            onEditingComplete: () => _commitAway(.enter),
             onTapOutside: _watchOutsideTap,
           ),
         ),
@@ -581,19 +505,8 @@ class MzCellCheckboxEditor extends StatefulWidget {
 class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
     with _MzDraftEditorMixin<MzCellCheckboxEditor> {
   @override
-  MzEditDraft _draftOf(MzCellCheckboxEditor w) => w.draft;
-
-  @override
-  MzTableVicinity get _cell => widget.cell;
-
-  @override
-  MzCellEditorKind get _kind => MzCellEditorKind.checkbox;
-
-  @override
-  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
-
-  @override
-  String get _focusLabel => 'MzCellCheckboxEditor';
+  _MzGiven _given(MzCellCheckboxEditor w) =>
+      (cell: w.cell, draft: w.draft, kind: .checkbox, style: w.editorStyle);
 
   // Wraps the checkbox in the resolved editor style (centered by default, and
   // boxed only when a border or fillColor is configured).
@@ -633,13 +546,6 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
       );
 
   @override
-  void _onOutsideTapUp(Offset position) {
-    if (_hitsDataRow(context, position)) return;
-    if (_ownsDraft) return _commitOutsideTap(position);
-    if (!_inTable(context, position)) _unfocusOutside();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final cell = widget.cell;
     final draft = widget.draft;
@@ -656,10 +562,11 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
     }
     final value = mzCheckedOf(draft.value);
     final checked = value ?? false;
-    void toggle() => Actions.maybeInvoke(
-      context,
-      MzCommitEditIntent(cell, !checked, MzCellEditEndReason.tap, picked: true),
-    );
+    // Of the value then: a key can repeat before the next build.
+    void toggle() {
+      final checks = !(mzCheckedOf(draft.value) ?? false);
+      _ask(MzCommitEditIntent(cell, checks, .tap, picked: true));
+    }
 
     final column = MzTableScope.cellColumnOf(context, cell.column);
     final rowMode =
@@ -681,12 +588,6 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
             child: FocusableActionDetector(
               focusNode: _focus,
               mouseCursor: SystemMouseCursors.click,
-              onFocusChange: (focused) {
-                setState(() {});
-                if (!focused && _focusLeftToOther(_focus)) {
-                  _commitAway(.focusLeft);
-                }
-              },
               actions: {
                 ActivateIntent: CallbackAction<ActivateIntent>(
                   onInvoke: (_) => toggle(),
@@ -730,7 +631,10 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
 /// `true`), the menu stays closed until activated by tap, Enter, Space, F4, or
 /// Alt+ArrowDown. Selecting an option commits it; closing the menu without a
 /// selection cancels the cell edit (or returns focus to the cell in
-/// [MzEditMode.row]). Scrolling the table dismisses an open menu.
+/// [MzEditMode.row]). Scrolling the table dismisses an open menu. A press
+/// outside, or another control taking the focus, ends the edit as in a
+/// [MzCellTextEditor]; one in a dialog or a menu that the app opens from the
+/// menu does not.
 ///
 /// ```dart
 /// MzColumn(
@@ -804,116 +708,64 @@ class MzCellChoiceEditor<V> extends StatefulWidget {
 }
 
 class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
-    with _MzDraftEditorMixin<MzCellChoiceEditor<V>> {
+    with
+        _MzDraftEditorMixin<MzCellChoiceEditor<V>>,
+        _MzScrollWatch<MzCellChoiceEditor<V>> {
   final MenuController _menu = MenuController();
-  Map<ViewportOffset, double>? _scrollOffsets;
+  late final _list = FocusScopeNode(debugLabel: 'MzTable option list')
+    ..addListener(_focusMoved);
   bool _picked = false;
-  bool _scrollDismissed = false;
 
-  void _attachScrollListeners() =>
-      _watchTableScrolls(context, _scrollOffsets ??= {}, _onScroll);
-
-  void _detachScrollListeners() {
-    if (_scrollOffsets case final offsets?) {
-      _unwatchTableScrolls(offsets, _onScroll);
-    }
-  }
-
-  void _onScroll() {
-    final offsets = _scrollOffsets;
-    if (offsets == null) return;
-    for (final MapEntry(key: offset, value: initial) in offsets.entries) {
-      if (offset.hasPixels && offset.pixels != initial) {
-        _detachScrollListeners();
-        if (!mounted || !_menu.isOpen) return;
-        _scrollDismissed = true;
-        try {
-          _menu.close();
-        } finally {
-          _scrollDismissed = false;
-        }
-        return;
-      }
-    }
-  }
+  // The list is part of its editor, for the keyboard and for presses. What the
+  // app opens over the page from it (a dialog, a menu) is not.
+  @override
+  bool get _pickerOpen => _menu.isOpen && _isCovered(context);
 
   @override
-  void deactivate() {
-    _detachScrollListeners();
-    super.deactivate();
-  }
+  FocusNode? get _keyboard => _list.hasFocus ? _list : super._keyboard;
 
   @override
-  void activate() {
-    super.activate();
-    if (_menu.isOpen) _attachScrollListeners();
-  }
+  bool get _overCell => _menu.isOpen;
 
   @override
-  void dispose() {
-    _detachScrollListeners();
-    super.dispose();
-  }
+  void _scrolled() => _menu.close();
 
   @override
-  MzEditDraft _draftOf(MzCellChoiceEditor<V> w) => w.draft;
-
-  @override
-  MzTableVicinity get _cell => widget.cell;
-
-  @override
-  MzCellEditorKind get _kind => MzCellEditorKind.choice;
-
-  @override
-  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
-
-  @override
-  String get _focusLabel => 'MzCellChoiceEditor';
+  _MzGiven _given(MzCellChoiceEditor<V> w) =>
+      (cell: w.cell, draft: w.draft, kind: .choice, style: w.editorStyle);
 
   // The pick commits first: the draft then holds no cell, so the list
   // closing after it cancels nothing (in a row edit it still holds it,
   // waiting: see _closed). A refused pick keeps the list open.
   void _pick(V option) {
-    final refused = Actions.maybeInvoke(
-      context,
-      MzCommitEditIntent(
-        widget.cell,
-        option,
-        MzCellEditEndReason.enter,
-        picked: true,
-      ),
+    final refused = _ask(
+      MzCommitEditIntent(widget.cell, option, .enter, picked: true),
     );
-    if (refused == null) {
-      _picked = true;
-      try {
-        _menu.close();
-      } finally {
-        _picked = false;
-      }
-      if (mounted && _draft.holds(widget.cell)) _focus.requestFocus();
-    }
+    if (refused != null) return;
+    _picked = true;
+    _menu.close();
+    _picked = false;
   }
 
   void _closed() {
-    _detachScrollListeners();
-    // Closed without a pick (Escape, a tap outside, or scroll): the edit
-    // ends cancelled, once (the draft holds the cell until then). In a row
-    // edit the row's edit goes on in the cell, which takes the keyboard
-    // back, the list waiting (MzCancelEditIntent).
-    if (_picked) return;
-    if (mounted && _draft.holds(widget.cell)) {
-      Actions.maybeInvoke(context, MzCancelEditIntent(widget.cell));
-      if (!_scrollDismissed && mounted && _draft.holds(widget.cell)) {
-        _focus.requestFocus();
-      }
-    }
+    _watchScrolls();
+    // Closed without a pick (Escape or a scroll): the edit ends cancelled, once
+    // (the draft holds the cell until then). In a row edit the row's edit goes
+    // on in the cell, the list waiting (MzCancelEditIntent), and the keyboard
+    // goes from the list's scope back to the editor.
+    if (!_picked && _ownsDraft) _ask(MzCancelEditIntent(widget.cell));
   }
 
+  // Whether a text field in the app's list has the keyboard.
+  bool get _typesInList =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditableText>() !=
+      null;
+
   @override
-  void _onOutsideTapUp(Offset position) {
-    if (_hitsDataRow(context, position) || _menu.isOpen) return;
-    if (_ownsDraft) return _commitOutsideTap(position);
-    if (!_inTable(context, position)) _unfocusOutside();
+  void dispose() {
+    _list.dispose();
+    super.dispose();
   }
 
   @override
@@ -940,52 +792,60 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
     return RawMenuAnchor(
       controller: _menu,
       childFocusNode: _focus,
-      onOpen: _attachScrollListeners,
+      onOpen: _watchScrolls,
       onClose: _closed,
       overlayBuilder: (context, info) {
         final anchor = info.anchorRect;
         final current = options.indexWhere((o) => o == draft.value);
         final slot = MzTableSlots.maybeOf(context)?.choicePickerBuilder;
+        final list = slot != null
+            ? slot(
+                context,
+                MzChoicePickerDetails(
+                  labels: _MzChoiceLabels<V>(options, widget.labelOf),
+                  current: current < 0 ? null : current,
+                  onPicked: (i) => _pick(options[i]),
+                ),
+              )
+            : _MzPlainChoiceList<V>(
+                options: options,
+                labelOf: widget.labelOf,
+                current: current,
+                selectedValue: draft.value,
+                anchorWidth: anchor.width,
+                surface: colors.surface,
+                outline: colors.outline,
+                onPick: _pick,
+              );
         return Positioned.fill(
           child: CustomSingleChildLayout(
             delegate: _MzEditorErrorLayout(
               cell: anchor,
               direction: Directionality.of(context),
             ),
+            // A press here is outside of no menu around the table.
             child: TapRegion(
               groupId: info.tapRegionGroupId,
-              // The list's own keys, as a menu's: the arrows walk its
-              // options and Enter or Space picks one, before the table's
-              // keys (which move the cell) hear them.
-              child: Shortcuts(
-                shortcuts: _choiceKeys,
-                // Its own scope, so that the option it opens on takes the
-                // focus from the editor (autofocus), and its own Tab order
-                // (the table is one Tab stop; a list's options are many).
-                child: FocusScope(
-                  child: FocusTraversalGroup(
-                    child: slot != null
-                        ? slot(
-                            context,
-                            MzChoicePickerDetails(
-                              labels: _MzChoiceLabels<V>(
-                                options,
-                                widget.labelOf,
-                              ),
-                              current: current < 0 ? null : current,
-                              onPicked: (i) => _pick(options[i]),
-                            ),
-                          )
-                        : _MzPlainChoiceList<V>(
-                            options: options,
-                            labelOf: widget.labelOf,
-                            current: current,
-                            selectedValue: draft.value,
-                            anchorWidth: anchor.width,
-                            surface: colors.surface,
-                            outline: colors.outline,
-                            onPick: _pick,
-                          ),
+              // Nor of the editor, as one in a menu that the app opens here.
+              child: TapRegion(
+                groupId: _menu,
+                onTapInside: (_) => _stopOutsideTap(),
+                // Nor is one on what a text field here shows (its toolbar, its
+                // suggestions) while the user types in it.
+                child: TextFieldTapRegion(
+                  onTapInside: (_) => _typesInList ? _stopOutsideTap() : null,
+                  // The list's own keys, as a menu's: the arrows walk its
+                  // options and Enter or Space picks one, before the table's
+                  // keys (which move the cell) hear them.
+                  child: Shortcuts(
+                    shortcuts: _choiceKeys,
+                    // Its own scope, so that the option it opens on takes the
+                    // focus from the editor (autofocus), and its own Tab order
+                    // (the table is one Tab stop; a list's options are many).
+                    child: FocusScope(
+                      node: _list,
+                      child: FocusTraversalGroup(child: list),
+                    ),
                   ),
                 ),
               ),
@@ -993,34 +853,16 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
           ),
         );
       },
-      child: _mzPickerShell(
-        context,
-        draft: draft,
-        cell: widget.cell,
-        focus: _focus,
-        label: label,
-        showBorder: look?.errorBorder == null,
-        onActivate: _open,
-        onTap: _open,
-        onSubmit: () => _commitAway(.enter),
-        onTapOutside: (event) {
-          if (!_menu.isOpen) _watchOutsideTap(event);
-        },
-        onFocusChange: (focused) {
-          setState(() {});
-          if (focused && !_draft.moved) {
-            _open();
-          } else if (!focused && !_menu.isOpen && _focusLeftToOther(_focus)) {
-            _commitAway(.focusLeft);
-          }
-        },
-        child: _pickerLabel(label, look, error: draft.error != null),
-      ),
+      child: _pickerField(label, look),
     );
   }
 
+  @override
   void _open() {
-    if (!_menu.isOpen && _draft.holds(widget.cell)) _menu.open();
+    if (_menu.isOpen) return _list.requestFocus();
+    if (!_ownsDraft) return;
+    _draft.pickerOpened();
+    _menu.open();
   }
 }
 
@@ -1057,10 +899,7 @@ final Map<ShortcutActivator, Intent> mzPickerFieldKeys = {
 // Enter commits the row edit while Space, F4, and Alt+ArrowDown open the
 // picker.
 final Map<ShortcutActivator, Intent> _rowPickerFieldKeys = {
-  ..._sidewaysKeys,
-  const SingleActivator(.enter): const _MzSubmitRowIntent(),
-  const SingleActivator(.numpadEnter): const _MzSubmitRowIntent(),
-  const SingleActivator(.space): const ActivateIntent(),
+  ..._rowCheckboxKeys,
   const SingleActivator(.f4): const ActivateIntent(),
   const SingleActivator(.arrowDown, alt: true): const ActivateIntent(),
 };
@@ -1367,22 +1206,12 @@ class MzCellDateEditor extends StatefulWidget {
 
 class _MzCellDateEditorState extends State<MzCellDateEditor>
     with _MzDraftEditorMixin<MzCellDateEditor> {
-  bool _picking = false;
+  @override
+  bool get _pickerOpen => _ownsDraft && _draft.picker != null;
 
   @override
-  MzEditDraft _draftOf(MzCellDateEditor w) => w.draft;
-
-  @override
-  MzTableVicinity get _cell => widget.cell;
-
-  @override
-  MzCellEditorKind get _kind => MzCellEditorKind.date;
-
-  @override
-  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
-
-  @override
-  String get _focusLabel => 'MzCellDateEditor';
+  _MzGiven _given(MzCellDateEditor w) =>
+      (cell: w.cell, draft: w.draft, kind: .date, style: w.editorStyle);
 
   // Typed over the cell, or without a picker to choose from: the date is text.
   bool _typesDate(MzShowDatePicker? picker) =>
@@ -1394,30 +1223,51 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
     if (!_typesDate(slots?.showDatePicker)) super._follow();
   }
 
-  DateTime? _date() {
-    final text = _draft.text?.text ?? '';
-    final column = MzTableScope.cellColumnOf(context, widget.cell.column);
-    try {
-      final value = column?.parse?.call(text) ?? DateTime.tryParse(text);
-      return value is DateTime ? value : null;
-    } on FormatException {
-      return null;
+  @override
+  void _open() {
+    if (MzTableSlots.maybeOf(context)?.showDatePicker case final show?) {
+      unawaited(_pick(show));
     }
   }
 
   Future<void> _pick(MzShowDatePicker show) async {
-    if (_picking || !_draft.holds(widget.cell)) return;
+    if (_pickerOpen || !_ownsDraft) return;
     final now = DateTime.now();
     var first = widget.firstDate ?? DateTime(now.year - 100);
     var last = widget.lastDate ?? DateTime(now.year + 100);
     if (first.isAfter(last)) {
       widget.firstDate == null ? first = last : last = first;
     }
-    var initial = _date() ?? DateTime(now.year, now.month, now.day);
+    final (cell, draft) = (widget.cell, _draft);
+    final column = MzTableScope.cellColumnOf(context, cell.column)!;
+    // What the user picks is for the edit, through the table: this editor goes
+    // when a sort or a scroll takes its row away.
+    final table = context
+        .getElementForInheritedWidgetOfExactType<MzTableEditScope>()!;
+    MzTableEditScope scope() => table.widget as MzTableEditScope;
+    final shown =
+        scope().ofOpen((r, p) => MzTableEditScope.shownDayOf(column, r, p)) ??
+        mzDateIn(draft.text?.text ?? '', column.parse) ??
+        now;
+    var initial = DateTime(shown.year, shown.month, shown.day);
     if (initial.isBefore(first)) initial = first;
     if (initial.isAfter(last)) initial = last;
-    _picking = true;
+    DateTime dateFor(DateTime given, {bool isDay = false}) =>
+        (table.mounted ? scope() : null)?.ofOpen(
+          (row, pending) => MzTableEditScope.dateFor(
+            column,
+            row,
+            pending,
+            given,
+            isDay: isDay,
+          ),
+        ) ??
+        given;
+    // The dates given for a day: one of them is no day to look for again.
+    final moved = <DateTime>{};
+    final asked = draft.pickerAsked();
     final DateTime? picked;
+    final bool open;
     try {
       picked = await show(
         context,
@@ -1425,37 +1275,37 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
           initialDate: initial,
           firstDate: first,
           lastDate: last,
+          valueOn: (day) {
+            final date = dateFor(day, isDay: true);
+            moved.add(date);
+            return date;
+          },
         ),
       );
     } finally {
-      _picking = false;
+      open = identical(draft.picker, asked);
+      if (open) draft.picker = null;
     }
-    if (!mounted || !_draft.holds(widget.cell)) return;
+    if (!open || !table.mounted) return;
+    // Before the app hears of the day: it may give the focus elsewhere.
+    if (draft.holds(cell)) draft.editorFocus?.requestFocus();
     Actions.maybeInvoke(
-      context,
+      table,
       picked == null
-          ? MzCancelEditIntent(widget.cell)
+          ? MzCancelEditIntent(cell)
           : MzCommitEditIntent(
-              widget.cell,
-              mzHasTime(picked) ? picked : _draft.dayOf(picked),
+              cell,
+              moved.contains(picked) ? picked : dateFor(picked),
               .enter,
               picked: true,
             ),
     );
-    if (mounted && _draft.holds(widget.cell)) _focus.requestFocus();
-  }
-
-  @override
-  void _onOutsideTapUp(Offset position) {
-    if (_hitsDataRow(context, position) || _picking) return;
-    if (_ownsDraft) return _commitOutsideTap(position);
-    if (!_inTable(context, position)) _unfocusOutside();
   }
 
   @override
   Widget build(BuildContext context) {
     final show = MzTableSlots.maybeOf(context)?.showDatePicker;
-    if (show == null || (_ownsDraft && _draft.typing)) {
+    if (_typesDate(show)) {
       return MzCellTextEditor(
         cell: widget.cell,
         draft: widget.draft,
@@ -1474,54 +1324,46 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
       );
     }
     final label = draft.text?.text ?? '';
-    void open() => unawaited(_pick(show));
-    return _mzPickerShell(
-      context,
-      draft: draft,
-      cell: widget.cell,
-      focus: _focus,
-      label: label,
-      showBorder: look?.errorBorder == null,
-      onActivate: open,
-      onTap: open,
-      onSubmit: () => _commitAway(.enter),
-      onTapOutside: (event) {
-        if (!_picking) _watchOutsideTap(event);
-      },
-      onFocusChange: (focused) {
-        setState(() {});
-        if (focused && _opening && !_draft.moved) {
-          open();
-        } else if (!focused && !_picking && _focusLeftToOther(_focus)) {
-          _commitAway(.focusLeft);
-        }
-        _opening = false;
-      },
-      child: _pickerLabel(
-        label,
-        look,
-        error: draft.error != null,
-        empty: label.isEmpty,
-      ),
-    );
+    return _pickerField(label, look, empty: label.isEmpty);
   }
 }
+
+// What an editor was given of the cell it edits.
+typedef _MzGiven = ({
+  MzTableVicinity cell,
+  MzEditDraft draft,
+  MzCellEditorKind kind,
+  MzCellEditorStyle? style,
+});
 
 mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   FocusNode? _focusNode;
   int? _outsidePointer;
-  FocusNode get _focus => _focusNode ??= FocusNode(debugLabel: _focusLabel);
-  bool get _hasFocus => _focusNode?.hasFocus ?? false;
+  FocusNode get _focus => _focusNode ??= FocusNode(
+    debugLabel: objectRuntimeType(widget, 'cell editor'),
+  )..addListener(_focusMoved);
+  bool get _hasFocus => _keyboard?.hasFocus ?? false;
+  bool _active = true;
 
-  void _onOutsideTapUp(Offset position) {}
+  // What takes the keyboard for the editor: its field, or its open list.
+  FocusNode? get _keyboard => _focusNode;
+
+  // Whether the edit's picker is open: a press outside the editor is its own.
+  bool get _pickerOpen => false;
+
+  // Opens the edit's picker; an editor without one has nothing to open.
+  void _open() {}
+
+  // Whether going to another control commits the edit.
+  bool get _commitsOutside => true;
+
+  // Dispatches an intent to enclosing table Actions while mounted and active.
+  Object? _ask(Intent intent) =>
+      mounted && _active ? Actions.maybeInvoke(context, intent) : null;
 
   // The user leaves the editor: the draft knows what it leaves in the cell.
-  Object? _commitAway(MzCellEditEndReason reason) => _ownsDraft
-      ? Actions.maybeInvoke(
-          context,
-          MzCommitEditIntent.draft(_cell, _draft, reason),
-        )
-      : null;
+  Object? _commitAway(MzCellEditEndReason reason) =>
+      _ownsDraft ? _ask(MzCommitEditIntent.draft(_cell, _draft, reason)) : null;
 
   void _commitOutsideTap(Offset position) {
     final inTable = _inTable(context, position);
@@ -1530,13 +1372,14 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   }
 
   void _unfocusOutside() {
-    if (_focusNode case final node? when _isStillTargetFocus(node)) {
-      node.unfocus();
-    }
+    final target = mzFocusTarget();
+    if ([target, ...target.ancestors].contains(_keyboard)) _keyboard!.unfocus();
   }
 
+  // Commits as the pointer goes up, so that a button outside (Cancel, Discard)
+  // handles its tap before.
   void _watchOutsideTap(PointerDownEvent event) {
-    if (_hitsDataRow(context, event.position)) return;
+    if (_pickerOpen || _hitsDataRow(context, event.position)) return;
     _stopOutsideTap();
     _outsidePointer = event.pointer;
     GestureBinding.instance.pointerRouter.addGlobalRoute(_handleOutsidePointer);
@@ -1554,22 +1397,39 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     if (event.pointer != _outsidePointer) return;
     if (event is PointerUpEvent) {
       _stopOutsideTap();
-      if (mounted) _onOutsideTapUp(event.position);
+      if (!mounted || _pickerOpen) return;
+      final at = event.position;
+      if (_hitsDataRow(context, at)) return;
+      if (_ownsDraft && _commitsOutside) return _commitOutsideTap(at);
+      if (!_inTable(context, at)) _unfocusOutside();
     } else if (event is PointerCancelEvent) {
       _stopOutsideTap();
     }
   }
 
-  MzEditDraft _draftOf(W widget);
-  MzEditDraft get _draft => _draftOf(widget);
-  MzTableVicinity get _cell;
-  MzCellEditorKind get _kind;
-  MzCellEditorStyle? get _editorStyle;
-  String get _focusLabel;
+  _MzGiven _given(W widget);
+  MzEditDraft get _draft => _given(widget).draft;
+  MzTableVicinity get _cell => _given(widget).cell;
+  MzCellEditorKind get _kind => _given(widget).kind;
   bool get _ownsDraft => _draft.holds(_cell);
 
+  // The text of a row's other editor (`MzRowEditors.all`): its cell's.
+  TextEditingController? _preview;
+
+  // The text the editor shows.
+  TextEditingController? get _field => _ownsDraft ? _draft.text : _preview;
+
+  // Shows the text of the cell, or [without] one, in a row's other editor.
+  void _followPreview({String? without}) {
+    if (_ownsDraft) return;
+    final text = MzTableEditScope.startOfCell(context, _cell)?.$2 ?? without;
+    if (text == null) return;
+    final preview = _preview ??= TextEditingController();
+    if (preview.text != text) preview.text = text;
+  }
+
   MzCellEditorStyle? _look() =>
-      MzCellEditorStyle.of(context, _kind, _editorStyle);
+      MzCellEditorStyle.of(context, _kind, _given(widget).style);
 
   Widget _pickerLabel(
     String label,
@@ -1594,6 +1454,61 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     ),
   );
 
+  // The field of an editor with a picker: it shows [label], and opens the
+  // picker.
+  Widget _pickerField(
+    String label,
+    MzCellEditorStyle? look, {
+    bool empty = false,
+  }) {
+    final rowMode =
+        MzTableEditScope.maybeOf(context)?.editing?.mode == MzEditMode.row;
+    return TapRegion(
+      onTapOutside: _watchOutsideTap,
+      child: _MzErrorFrame(
+        draft: _draft,
+        cell: _cell,
+        showBorder: look?.errorBorder == null,
+        child: Shortcuts(
+          includeSemantics: false,
+          shortcuts: rowMode ? _rowPickerFieldKeys : mzPickerFieldKeys,
+          child: Actions(
+            actions: {
+              ActivateIntent: CallbackAction(onInvoke: (_) => _open()),
+              if (rowMode)
+                _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
+                  onInvoke: (_) => _commitAway(.enter),
+                ),
+            },
+            child: Focus(
+              focusNode: _focus,
+              child: Semantics(
+                button: true,
+                label: _editorName(
+                  context,
+                  MzTableScope.cellColumnOf(context, _cell.column),
+                  _cell.column,
+                ),
+                value: label,
+                onTap: _open,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _open,
+                  child: _pickerLabel(
+                    label,
+                    look,
+                    error: _draft.error != null,
+                    empty: empty,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1609,7 +1524,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   @override
   void didUpdateWidget(W oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldDraft = _draftOf(oldWidget);
+    final oldDraft = _given(oldWidget).draft;
     if (!identical(_draft, oldDraft)) {
       _leave(oldDraft);
       _draft.addListener(_draftChanged);
@@ -1618,10 +1533,17 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   }
 
   @override
+  void activate() {
+    super.activate();
+    _active = true;
+  }
+
+  @override
   void deactivate() {
+    _active = false;
     _stopOutsideTap();
     if (_ownsDraft && identical(_draft.editorFocus, _focusNode)) {
-      _draft.leftFocused = _hasFocus;
+      _draft.takesFocus = _hasFocus;
     }
     super.deactivate();
   }
@@ -1631,6 +1553,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     _stopOutsideTap();
     _leave(_draft);
     _focusNode?.dispose();
+    _preview?.dispose();
     super.dispose();
   }
 
@@ -1639,26 +1562,40 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     if (identical(draft.editorFocus, _focusNode)) draft.editorFocus = null;
   }
 
-  // Whether the focus this editor asked for is the one its edit opens with.
-  bool _opening = false;
-
-  // An edit gives its editor the focus once, as it opens. An editor that
-  // mounts later in the same edit (scrolled back, moved by a sort) takes the
-  // focus over from the editor before it, or back from the table that kept it,
-  // never from another control.
+  // An edit gives its editor the focus as that comes into the tree, also one
+  // that does so later (scrolled into sight, moved to the pinned rows), unless
+  // the user went to another control before.
   void _follow() {
     final draft = _draft;
-    final before = draft.editorFocus;
-    if (!_ownsDraft || identical(before, _focus)) return;
+    if (!_ownsDraft || identical(draft.editorFocus, _focus)) return;
     draft.editorFocus = _focus;
-    _opening = before == null && draft.leftFocused == null;
     final now = FocusManager.instance.primaryFocus;
-    if (!_hasFocus &&
-        (_opening ||
-            identical(now, before) ||
-            ((draft.leftFocused ?? false) && _aroundEditor(context, now)))) {
+    if (!_hasFocus && (draft.takesFocus || _aroundEditor(context, now))) {
       _focus.requestFocus();
     }
+  }
+
+  // The keyboard came to the editor, which opens its picker unless that waits,
+  // or went to another control, which commits the edit (a refused one stays
+  // with its message). A style's box shows it.
+  void _focusMoved() {
+    if (!mounted || !_active) return;
+    setState(() {});
+    if (_focus.hasFocus) {
+      if (!_draft.moved) _open();
+    } else if (_commitsOutside && !_hasFocus && !_pickerOpen && _lostFocus) {
+      _commitAway(.focusLeft);
+    }
+  }
+
+  // Whether another control has the focus: not the table, whose focus is the
+  // edit's, nor a scope around the editor (as when the app goes to the
+  // background).
+  bool get _lostFocus {
+    final now = FocusManager.instance.primaryFocus;
+    return now != null &&
+        !identical(now, MzTableEditScope.maybeOf(context)?.focusNode) &&
+        !(now is FocusScopeNode && _focus.ancestors.contains(now));
   }
 
   void _draftChanged() {
@@ -1666,114 +1603,70 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   }
 }
 
-Widget _mzPickerShell(
-  BuildContext context, {
-  required MzEditDraft draft,
-  required MzTableVicinity cell,
-  required FocusNode focus,
-  required String label,
-  required bool showBorder,
-  required VoidCallback onActivate,
-  required VoidCallback onTap,
-  required ValueChanged<PointerDownEvent> onTapOutside,
-  required ValueChanged<bool> onFocusChange,
-  required Widget child,
-  VoidCallback? onSubmit,
-}) {
-  final rowSubmit =
-      onSubmit != null &&
-      MzTableEditScope.maybeOf(context)?.editing?.mode == MzEditMode.row;
-  return TapRegion(
-    onTapOutside: onTapOutside,
-    child: _MzErrorFrame(
-      draft: draft,
-      cell: cell,
-      showBorder: showBorder,
-      child: Shortcuts(
-        includeSemantics: false,
-        shortcuts: rowSubmit ? _rowPickerFieldKeys : mzPickerFieldKeys,
-        child: Actions(
-          actions: {
-            ActivateIntent: CallbackAction(onInvoke: (_) => onActivate()),
-            if (rowSubmit)
-              _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
-                onInvoke: (_) => onSubmit(),
-              ),
-          },
-          child: Focus(
-            focusNode: focus,
-            onFocusChange: onFocusChange,
-            child: Semantics(
-              button: true,
-              label: _editorName(
-                context,
-                MzTableScope.cellColumnOf(context, cell.column),
-                cell.column,
-              ),
-              value: label,
-              onTap: onTap,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onTap,
-                child: child,
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
+RenderMzTableNode? _tableNodeOf(BuildContext context) =>
+    context.findAncestorRenderObjectOfType<RenderMzTableNode>();
 
-RenderMzTableNode? _tableNodeOf(BuildContext context) {
-  var node = context.findRenderObject();
-  while (node != null && node is! RenderMzTableNode) {
-    node = node.parent;
-  }
-  return node is RenderMzTableNode ? node : null;
-}
+// Watches what scrolls the table's cells while something shown in the overlay
+// belongs to one of them.
+mixin _MzScrollWatch<W extends StatefulWidget> on State<W> {
+  final _offsets = <ViewportOffset, double>{};
 
-RenderMzTableRow? _tableRowOf(BuildContext context) {
-  var node = context.findRenderObject();
-  while (node != null && node is! RenderMzTableRow) {
-    node = node.parent;
-  }
-  return node is RenderMzTableRow ? node : null;
-}
+  // Whether this shows something over its cell.
+  bool get _overCell;
 
-void _watchTableScrolls(
-  BuildContext context,
-  Map<ViewportOffset, double> offsets,
-  VoidCallback listener,
-) {
-  _unwatchTableScrolls(offsets, listener);
-  void watch(ViewportOffset? offset) {
-    if (offset == null || offsets.containsKey(offset)) return;
-    offsets[offset] = offset.hasPixels ? offset.pixels : 0;
-    offset.addListener(listener);
-  }
+  // The cell went from under it.
+  void _scrolled();
 
-  if (context.getInheritedWidgetOfExactType<MzTableScope>() case final scope?) {
-    watch(scope.horizontal.body);
-    watch(scope.horizontal.leading);
-    watch(scope.horizontal.trailing);
-  }
-  context.visitAncestorElements((element) {
-    if (element is StatefulElement && element.state is ScrollableState) {
-      watch((element.state as ScrollableState).position);
+  void _watchScrolls() {
+    _stopScrolls();
+    if (!_overCell) return;
+    void watch(ViewportOffset? offset) {
+      if (offset == null || _offsets.containsKey(offset)) return;
+      _offsets[offset] = offset.hasPixels ? offset.pixels : 0;
+      offset.addListener(_onScroll);
     }
-    return true;
-  });
-}
 
-void _unwatchTableScrolls(
-  Map<ViewportOffset, double> offsets,
-  VoidCallback listener,
-) {
-  for (final offset in offsets.keys) {
-    offset.removeListener(listener);
+    final scope = context.getInheritedWidgetOfExactType<MzTableScope>();
+    watch(scope?.horizontal.body);
+    watch(scope?.horizontal.leading);
+    watch(scope?.horizontal.trailing);
+    context.visitAncestorElements((element) {
+      if (element is StatefulElement && element.state is ScrollableState) {
+        watch((element.state as ScrollableState).position);
+      }
+      return true;
+    });
   }
-  offsets.clear();
+
+  void _stopScrolls() {
+    for (final offset in _offsets.keys) {
+      offset.removeListener(_onScroll);
+    }
+    _offsets.clear();
+  }
+
+  void _onScroll() {
+    var moved = false;
+    for (final MapEntry(key: offset, :value) in _offsets.entries) {
+      if (offset.hasPixels && offset.pixels != value) {
+        _offsets[offset] = offset.pixels;
+        moved = true;
+      }
+    }
+    if (moved && mounted) _scrolled();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _watchScrolls();
+  }
+
+  @override
+  void deactivate() {
+    _stopScrolls();
+    super.deactivate();
+  }
 }
 
 bool _inTable(BuildContext context, Offset position) {
@@ -1792,12 +1685,6 @@ bool _inTable(BuildContext context, Offset position) {
 bool _hitsDataRow(BuildContext context, Offset position) =>
     _tableNodeOf(context)?.hitsDataRow(position) ?? _inTable(context, position);
 
-bool _focusLeftToOther(FocusNode focus) {
-  final primary = FocusManager.instance.primaryFocus;
-  return primary != null &&
-      !(primary is FocusScopeNode && focus.ancestors.contains(primary));
-}
-
 // Whether [node] is one the editor at [context] sits in, or none has the focus.
 bool _aroundEditor(BuildContext context, FocusNode? node) {
   final parent = Focus.maybeOf(context, scopeOk: true, createDependency: false);
@@ -1806,13 +1693,22 @@ bool _aroundEditor(BuildContext context, FocusNode? node) {
       (parent?.ancestors.contains(node) ?? false);
 }
 
-bool _isStillTargetFocus(FocusNode focus) {
-  if (!focus.hasFocus) return false;
-  FocusNode? current = FocusManager.instance.rootScope;
-  while (current is FocusScopeNode) {
-    current = current.focusedChild;
+// Whether a route (a dialog, a menu) is over the page of [context], or over the
+// one that page's navigator is in.
+bool _isCovered(BuildContext context) {
+  if (!(ModalRoute.isCurrentOf(context) ?? true)) return true;
+  final outer = context.findAncestorStateOfType<NavigatorState>()?.context;
+  return outer != null && _isCovered(outer);
+}
+
+/// The node that has the focus once the changes asked for so far are made.
+@internal
+FocusNode mzFocusTarget() {
+  FocusNode node = FocusManager.instance.rootScope;
+  while (node is FocusScopeNode && node.focusedChild != null) {
+    node = node.focusedChild!;
   }
-  return current == focus;
+  return node;
 }
 
 // Displays a validation error border and overlay popover whenever draft holds
@@ -1836,48 +1732,28 @@ class _MzErrorFrame extends StatefulWidget {
   State<_MzErrorFrame> createState() => _MzErrorFrameState();
 }
 
-class _MzErrorFrameState extends State<_MzErrorFrame> {
+class _MzErrorFrameState extends State<_MzErrorFrame>
+    with _MzScrollWatch<_MzErrorFrame> {
   OverlayPortalController _portal = OverlayPortalController(
     debugLabel: 'mz_table editor error',
   );
-  Map<ViewportOffset, double>? _scrollOffsets;
 
   String? get _error =>
       widget.draft.holds(widget.cell) ? widget.draft.error : null;
 
-  void _attachScrollListeners() =>
-      _watchTableScrolls(context, _scrollOffsets ??= {}, _onScroll);
+  @override
+  bool get _overCell => _error != null;
 
-  void _detachScrollListeners() {
-    if (_scrollOffsets case final offsets?) {
-      _unwatchTableScrolls(offsets, _onScroll);
-    }
-  }
-
-  void _onScroll() {
-    final offsets = _scrollOffsets;
-    if (offsets == null) return;
-    var moved = false;
-    for (final entry in offsets.entries) {
-      final offset = entry.key;
-      if (offset.hasPixels && offset.pixels != entry.value) {
-        offsets[offset] = offset.pixels;
-        moved = true;
-      }
-    }
-    if (moved && mounted) setState(() {});
-  }
+  @override
+  void _scrolled() => setState(() {});
 
   void _sync() {
     if (!mounted || widget.draft.inBuild) return;
+    _watchScrolls();
     if (_error == null) {
-      _detachScrollListeners();
       if (_portal.isShowing) _portal.hide();
-    } else {
-      _attachScrollListeners();
-      if (Overlay.maybeOf(context) != null && !_portal.isShowing) {
-        _portal.show();
-      }
+    } else if (Overlay.maybeOf(context) != null && !_portal.isShowing) {
+      _portal.show();
     }
   }
 
@@ -1891,11 +1767,7 @@ class _MzErrorFrameState extends State<_MzErrorFrame> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_error != null) {
-      _attachScrollListeners();
-    } else {
-      _detachScrollListeners();
-    }
+    _watchScrolls();
   }
 
   @override
@@ -1905,27 +1777,11 @@ class _MzErrorFrameState extends State<_MzErrorFrame> {
       old.draft.removeListener(_onDraft);
       widget.draft.addListener(_onDraft);
     }
-    if (_error != null) {
-      _attachScrollListeners();
-    } else {
-      _detachScrollListeners();
-    }
+    _watchScrolls();
     if ((_error != null) != _portal.isShowing) {
       _portal = OverlayPortalController(debugLabel: 'mz_table editor error');
       if (_error != null) _portal.show();
     }
-  }
-
-  @override
-  void deactivate() {
-    _detachScrollListeners();
-    super.deactivate();
-  }
-
-  @override
-  void activate() {
-    super.activate();
-    if (_error != null) _attachScrollListeners();
   }
 
   void _onDraft() {
@@ -1935,7 +1791,6 @@ class _MzErrorFrameState extends State<_MzErrorFrame> {
 
   @override
   void dispose() {
-    _detachScrollListeners();
     widget.draft.removeListener(_onDraft);
     super.dispose();
   }
@@ -1957,7 +1812,8 @@ class _MzErrorFrameState extends State<_MzErrorFrame> {
     }
     var left = cell.left;
     var right = cell.right;
-    if (_tableRowOf(context) case final row? when row.attached && row.hasSize) {
+    if (context.findAncestorRenderObjectOfType<RenderMzTableRow>()
+        case final row? when row.attached && row.hasSize) {
       final rowVisible = row.cellRectOf(widget.cell.column);
       if (rowVisible == null || rowVisible.isEmpty) return null;
       final clipped = MatrixUtils.transformRect(
@@ -2100,7 +1956,7 @@ class MzCellEditorController {
   /// preview controller initialized to the cell's starting text when mounted as
   /// an inactive sibling in [MzRowEditors.all]. Returns `null` for non-text
   /// columns without text drafts.
-  TextEditingController? get textController => _state._activeTextController;
+  TextEditingController? get textController => _state._field;
 
   /// The [FocusNode] owned by [MzCellEditorHost] and focused automatically when
   /// [ownsDraft] becomes `true`.
@@ -2289,28 +2145,12 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   late final MzCellEditorController _controller = MzCellEditorController._(
     this,
   );
-  TextEditingController? _previewText;
   TextEditingController? _watchedText;
   TextEditingValue? _lastValue;
-  bool _active = true;
 
   @override
-  MzEditDraft _draftOf(MzCellEditorHost w) => w.draft;
-
-  @override
-  MzTableVicinity get _cell => widget.cell;
-
-  @override
-  MzCellEditorKind get _kind => widget.kind;
-
-  @override
-  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
-
-  @override
-  String get _focusLabel => 'MzCellEditorHost';
-
-  TextEditingController? get _activeTextController =>
-      _ownsDraft ? _draft.text : _previewText;
+  _MzGiven _given(MzCellEditorHost w) =>
+      (cell: w.cell, draft: w.draft, kind: w.kind, style: w.editorStyle);
 
   Object? get _currentValue => _ownsDraft
       ? _draft.value
@@ -2329,9 +2169,6 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
         ?.errors[identity]?[widget.cell.column];
   }
 
-  Object? _ask(Intent intent) =>
-      mounted && _active ? Actions.maybeInvoke(context, intent) : null;
-
   void _syncWatchedText() {
     final next = _ownsDraft ? _draft.text : null;
     if (identical(_watchedText, next)) {
@@ -2345,7 +2182,7 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   }
 
   void _onTextControllerChanged() {
-    if (!_ownsDraft || !mounted || !_active) return;
+    if (!_ownsDraft || !mounted || !_active || _draft.inBuild) return;
     final ctrl = _watchedText;
     if (ctrl == null || ctrl.text == _lastValue?.text) return;
     _lastValue = ctrl.value;
@@ -2382,61 +2219,18 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   }
 
   @override
-  void initState() {
-    super.initState();
-    _focus.addListener(_focusChanged);
-  }
-
-  @override
-  void activate() {
-    super.activate();
-    _active = true;
-  }
-
-  @override
-  void deactivate() {
-    _active = false;
-    super.deactivate();
-  }
-
-  @override
   void _follow() {
     _syncWatchedText();
     super._follow();
-    if (!_ownsDraft) {
-      final text = MzTableEditScope.startOfCell(context, widget.cell)?.$2;
-      if (text != null) {
-        final preview = _previewText ??= TextEditingController();
-        if (preview.text != text) preview.text = text;
-      }
-    }
-  }
-
-  void _focusChanged() {
-    if (!mounted || !_active) return;
-    setState(() {});
-    if (!widget.commitOnFocusLoss ||
-        _focus.hasFocus ||
-        !_focusLeftToOther(_focus)) {
-      return;
-    }
-    _commitAway(.focusLeft);
+    _followPreview();
   }
 
   @override
-  void _onOutsideTapUp(Offset position) {
-    if (_hitsDataRow(context, position)) return;
-    if (_ownsDraft && widget.commitOnFocusLoss) {
-      return _commitOutsideTap(position);
-    }
-    if (!_inTable(context, position)) _unfocusOutside();
-  }
+  bool get _commitsOutside => widget.commitOnFocusLoss;
 
   @override
   void dispose() {
     _watchedText?.removeListener(_onTextControllerChanged);
-    _previewText?.dispose();
-    _focus.removeListener(_focusChanged);
     super.dispose();
   }
 
@@ -2456,7 +2250,7 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
     final look = widget.editorStyle == null ? null : _look();
     var child = widget.builder(context, _controller);
     if (look != null) {
-      final text = _activeTextController?.text;
+      final text = _field?.text;
       child = _mzBoxedEditor(
         context,
         kind: widget.kind,

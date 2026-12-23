@@ -33,8 +33,20 @@
   value. A custom checkbox editor in row mode commits with `picked: true`.
 - **Breaking:** `MzEditDraft.initialText` is always the cell's own text; `typed`
   is the text that began the edit.
-- A date typed or picked where the editor shows only the day keeps the time of
-  day and the time zone.
+- A date typed or picked in a column that shows only the day is the day the cell
+  then shows, also when it stores UTC and shows local time. The cell keeps its
+  time of day and its time zone.
+- **Breaking:** in a column that shows times, the result of
+  `MzTableSlots.showDatePicker` is taken as it stands. A picker that asks for a
+  day alone returns the new `MzDatePickerDetails.valueOn(day)` to keep the time.
+- **Breaking:** a text its column cannot parse is reported as the value of its
+  cell instead of `null`, so clearing it is a change.
+- `MzRowEditEnd.values` has the checkboxes, options and dates picked in the row,
+  also when the app did not stage them.
+- An open option list stays open, and a picked date reaches its cell, while rows
+  sort.
+- An editor that code opened out of sight no longer takes the focus from the
+  field the user went to.
 - An open edit no longer takes the focus back after a scroll, a sort or a
   rebuild.
 - The number editor can hold NaN and infinity.

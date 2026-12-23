@@ -825,8 +825,8 @@ Topic guides:
   - Properties: `error`, `focus`, `hover`, `onPrimary`, `onSurface`, `outline`, `primary`, `selection`, `shadow`, `success`, `surface`, `surfaceVariant`, `warning`, `neutral`, `neutralDark`
   - Methods: `MzTableColors copyWith({Color? primary, Color? onPrimary, Color? surface, Color? onSurface, Color? surfaceVariant, Color? outline, Color? error, Color? success, Color? warning, Color? shadow, Color? selection, Color? hover, Color? focus})`
 - **`MzDatePickerDetails`** (`class MzDatePickerDetails`)
-  - Constructors: `MzDatePickerDetails({required DateTime initialDate, required DateTime firstDate, required DateTime lastDate})`
-  - Properties: `DateTime get firstDate`, `DateTime get initialDate`, `DateTime get lastDate`
+  - Constructors: `MzDatePickerDetails({required DateTime initialDate, required DateTime firstDate, required DateTime lastDate, DateTime Function(DateTime) valueOn})`
+  - Properties: `DateTime get firstDate`, `DateTime get initialDate`, `DateTime get lastDate`, `DateTime Function(DateTime) get valueOn`
 - **`MzTableDensity`** (`enum MzTableDensity`): values `comfortable, compact, standard`
 - **`MzFilterBoxBuilder`** (`typedef`): `typedef MzFilterBoxBuilder = Widget Function(BuildContext, MzFilterBoxDetails)`
 - **`MzFilterBoxDetails`** (`class MzFilterBoxDetails`)

@@ -358,16 +358,22 @@ abstract final class MzMaterialTableSlots {
   /// Shows Material's date picker dialog ([material.showDatePicker]) on the
   /// nearest [Navigator] (`useRootNavigator: false`) using the bounds in
   /// [details].
+  ///
+  /// It asks for a day alone: the cell keeps its time of day
+  /// ([MzDatePickerDetails.valueOn]).
   static Future<DateTime?> showDatePicker(
     BuildContext context,
     MzDatePickerDetails details,
-  ) => material.showDatePicker(
-    context: context,
-    useRootNavigator: false,
-    initialDate: details.initialDate,
-    firstDate: details.firstDate,
-    lastDate: details.lastDate,
-  );
+  ) async {
+    final day = await material.showDatePicker(
+      context: context,
+      useRootNavigator: false,
+      initialDate: details.initialDate,
+      firstDate: details.firstDate,
+      lastDate: details.lastDate,
+    );
+    return day == null ? null : details.valueOn(day);
+  }
 }
 
 /// Arrow-key focus traversal shortcuts installed inside Material menus so Up
@@ -423,9 +429,7 @@ class MzMaterialMenuPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final popup = PopupMenuTheme.of(context);
-    final m3 = theme.useMaterial3;
     final groups = [
       for (final s in sections)
         if (s.isNotEmpty) s,
@@ -446,64 +450,45 @@ class MzMaterialMenuPanel extends StatelessWidget {
     final unit = 1 / (children.length + 1.5);
     final width = Interval(0, unit);
     final height = Interval(0, unit * children.length);
-    return Shortcuts(
-      shortcuts: kMzMenuArrowShortcuts,
-      child: FocusScope(
-        child: Material(
-          type: MaterialType.card,
-          shape:
-              popup.shape ??
-              (m3
-                  ? const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(4)),
-                    )
-                  : null),
-          color:
-              popup.color ?? (m3 ? theme.colorScheme.surfaceContainer : null),
-          elevation: popup.elevation ?? (m3 ? 3 : 8),
-          shadowColor:
-              popup.shadowColor ?? (m3 ? theme.colorScheme.shadow : null),
-          surfaceTintColor:
-              popup.surfaceTintColor ?? (m3 ? Colors.transparent : null),
-          child: AnimatedBuilder(
-            animation: animation,
-            builder: (context, child) {
-              final t = animation.value.clamp(0.0, 1.0);
-              return Align(
-                alignment: AlignmentDirectional.topEnd,
-                widthFactor: width.transform(t),
-                heightFactor: height.transform(t),
-                child: child,
-              );
-            },
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 112, maxWidth: 280),
-              child: IntrinsicWidth(
-                stepWidth: 56,
-                child: Semantics(
-                  role: SemanticsRole.menu,
-                  explicitChildNodes: true,
-                  label: label,
-                  child: SingleChildScrollView(
-                    primary: false,
-                    padding:
-                        popup.menuPadding ??
-                        const EdgeInsets.symmetric(vertical: 8),
-                    child: ListBody(
-                      children: [
-                        for (final (i, child) in children.indexed)
-                          FadeTransition(
-                            opacity: animation.drive(
-                              _MzClampedInterval(
-                                (i + 1) * unit,
-                                math.min((i + 2.5) * unit, 1),
-                              ),
-                            ),
-                            child: child,
+    return _menuSurface(
+      context,
+      child: AnimatedBuilder(
+        animation: animation,
+        builder: (context, child) {
+          final t = animation.value.clamp(0.0, 1.0);
+          return Align(
+            alignment: AlignmentDirectional.topEnd,
+            widthFactor: width.transform(t),
+            heightFactor: height.transform(t),
+            child: child,
+          );
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 112, maxWidth: 280),
+          child: IntrinsicWidth(
+            stepWidth: 56,
+            child: Semantics(
+              role: SemanticsRole.menu,
+              explicitChildNodes: true,
+              label: label,
+              child: SingleChildScrollView(
+                primary: false,
+                padding:
+                    popup.menuPadding ??
+                    const EdgeInsets.symmetric(vertical: 8),
+                child: ListBody(
+                  children: [
+                    for (final (i, child) in children.indexed)
+                      FadeTransition(
+                        opacity: animation.drive(
+                          _MzClampedInterval(
+                            (i + 1) * unit,
+                            math.min((i + 2.5) * unit, 1),
                           ),
-                      ],
-                    ),
-                  ),
+                        ),
+                        child: child,
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -512,6 +497,36 @@ class MzMaterialMenuPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+// The surface of a Material menu, styled by PopupMenuTheme, whose entries the
+// arrow keys walk.
+Widget _menuSurface(BuildContext context, {required Widget child}) {
+  final theme = Theme.of(context);
+  final popup = PopupMenuTheme.of(context);
+  final m3 = theme.useMaterial3;
+  return Shortcuts(
+    shortcuts: kMzMenuArrowShortcuts,
+    child: FocusScope(
+      child: Material(
+        type: MaterialType.card,
+        shape:
+            popup.shape ??
+            (m3
+                ? const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(4)),
+                  )
+                : null),
+        color: popup.color ?? (m3 ? theme.colorScheme.surfaceContainer : null),
+        elevation: popup.elevation ?? (m3 ? 3 : 8),
+        shadowColor:
+            popup.shadowColor ?? (m3 ? theme.colorScheme.shadow : null),
+        surfaceTintColor:
+            popup.surfaceTintColor ?? (m3 ? Colors.transparent : null),
+        child: child,
+      ),
+    ),
+  );
 }
 
 // Virtualized Material choice list for large option lists (> 24 options) so
@@ -554,9 +569,7 @@ class _MzMaterialChoiceListState extends State<_MzMaterialChoiceList> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final popup = PopupMenuTheme.of(context);
-    final m3 = theme.useMaterial3;
     final details = widget.details;
     final count = details.labels.length;
     final first = switch (details.current) {
@@ -569,46 +582,27 @@ class _MzMaterialChoiceListState extends State<_MzMaterialChoiceList> {
       _MzMaterialChoiceList._maxHeight,
       count * _MzMaterialChoiceList._itemExtent + padding.vertical,
     );
-    return Shortcuts(
-      shortcuts: kMzMenuArrowShortcuts,
-      child: FocusScope(
-        child: Material(
-          type: MaterialType.card,
-          shape:
-              popup.shape ??
-              (m3
-                  ? const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(4)),
-                    )
-                  : null),
-          color:
-              popup.color ?? (m3 ? theme.colorScheme.surfaceContainer : null),
-          elevation: popup.elevation ?? (m3 ? 3 : 8),
-          shadowColor:
-              popup.shadowColor ?? (m3 ? theme.colorScheme.shadow : null),
-          surfaceTintColor:
-              popup.surfaceTintColor ?? (m3 ? Colors.transparent : null),
-          child: Semantics(
-            role: SemanticsRole.menu,
-            explicitChildNodes: true,
-            child: SizedBox(
-              width: _MzMaterialChoiceList._width,
-              height: height,
-              child: ListView.builder(
-                primary: false,
-                controller: _scroll,
-                padding: padding,
-                itemCount: count,
-                itemExtent: _MzMaterialChoiceList._itemExtent,
-                itemBuilder: (_, i) => _MzMaterialMenuEntry(
-                  item: (
-                    label: details.labels[i],
-                    enabled: true,
-                    onChosen: () => details.onPicked(i),
-                  ),
-                  autofocus: i == first,
-                ),
+    return _menuSurface(
+      context,
+      child: Semantics(
+        role: SemanticsRole.menu,
+        explicitChildNodes: true,
+        child: SizedBox(
+          width: _MzMaterialChoiceList._width,
+          height: height,
+          child: ListView.builder(
+            primary: false,
+            controller: _scroll,
+            padding: padding,
+            itemCount: count,
+            itemExtent: _MzMaterialChoiceList._itemExtent,
+            itemBuilder: (_, i) => _MzMaterialMenuEntry(
+              item: (
+                label: details.labels[i],
+                enabled: true,
+                onChosen: () => details.onPicked(i),
               ),
+              autofocus: i == first,
             ),
           ),
         ),

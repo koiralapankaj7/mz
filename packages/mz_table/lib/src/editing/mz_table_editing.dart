@@ -49,9 +49,11 @@ enum MzEditMode {
   ///
   /// Tab and Shift+Tab cycle within the row's editable cells. Each committed
   /// cell fires [MzCellEditEnd] so the application can stage it in
-  /// [MzTableEditing.pending]. Leaving the row or pressing Enter validates the
-  /// row via [MzTableEditing.validateRow] and fires [MzRowEditEnd]; pressing
-  /// Escape cancels the entire row with a canceled [MzRowEditEnd].
+  /// [MzTableEditing.pending]; the row holds what the application neither
+  /// stages nor stores until its edit ends. Leaving the row or pressing Enter
+  /// fires [MzRowEditEnd], with the result of [MzTableEditing.validateRow] when
+  /// a value of the row changed; pressing Escape cancels the entire row with a
+  /// canceled [MzRowEditEnd].
   row,
 
   /// Reports each committed cell as an [MzCellEditEnd] for application-managed
@@ -238,7 +240,8 @@ abstract class MzCellEditEvent {
 ///
 /// Triggered by a pointer gesture matching [MzTableEditing.trigger], pressing
 /// F2 or Enter, typing on a focused cell, or moving into the cell from another
-/// open editor via Tab or arrow keys.
+/// open editor via Tab or arrow keys. An editor that code opens
+/// ([MzTableController.cursor]) has none.
 class MzCellEditStart extends MzCellEditEvent {
   /// Creates an [MzCellEditStart] event.
   const MzCellEditStart({
@@ -283,11 +286,26 @@ class MzCellEditUpdate extends MzCellEditEvent {
 /// [MzEditMode.row] and [MzEditMode.batch], the application stages [value] and
 /// passes it back through [MzTableEditing.pending].
 ///
-/// Every [MzCellEditStart] has its end, also when the user changed nothing:
-/// [changed] tells the two apart, so an application writes or stages [value]
-/// only when it is `true`. Direct edits performed without opening an editor
-/// (such as toggling a checkbox via Space or a screen reader action) emit
-/// [MzCellEditEnd] without a preceding [MzCellEditStart].
+/// However the user leaves an editor, the edit has its end, also when nothing
+/// changed: [changed] tells the two apart, so an application writes or stages
+/// [value] only when it is `true`. Direct edits performed without opening an
+/// editor (such as toggling a checkbox via Space or a screen reader action)
+/// emit [MzCellEditEnd] without a preceding [MzCellEditStart].
+///
+/// An edit that the application itself ends has no end reported, nor has its
+/// row. The application does so when it
+///
+///  * takes away the row, the column or the whole table;
+///  * lets nobody edit the cell: it disables the row ([MzRowStyle.enabled]),
+///    refuses the cell ([MzTableNavigation.canActivate]), or takes away the
+///    column's editor or the table's [MzTableEditing];
+///  * gives the table another [MzTableController];
+///  * turns [MzTableController.cursor] elsewhere, or cancels with
+///    [MzTableController.endEdit].
+///
+/// But for the last, the edit stays in the [MzTableController.draft] of an
+/// application that gave the table its controller, and goes on once the cell
+/// is back.
 class MzCellEditEnd extends MzCellEditEvent {
   /// Creates an [MzCellEditEnd] event.
   const MzCellEditEnd({
@@ -301,7 +319,7 @@ class MzCellEditEnd extends MzCellEditEvent {
   });
 
   /// The value the cell held when the edit ended: the staged one, else the
-  /// stored one.
+  /// stored one (the text of a column that has only that and cannot parse it).
   final Object? oldValue;
 
   /// The parsed and validated value committed by the user, or [oldValue]
@@ -343,11 +361,12 @@ class MzCellEditEnd extends MzCellEditEvent {
 /// row, or focus leaving the table) or is canceled via Escape.
 ///
 /// The [values] map contains the row's changed values: those staged in
-/// [MzTableEditing.pending] combined with the newly committed cell, without
-/// the ones equal to what the row already stores. When [cancelled] is `true`,
-/// staged values for the row are discarded; otherwise the application writes
-/// [values] atomically according to [validation]. Unless that refuses them, the
-/// row's staged values are no longer needed, also when [values] is empty.
+/// [MzTableEditing.pending] and the ones that the user gave its cells and the
+/// application did not stage, without those equal to what the row already
+/// stores. When [cancelled] is `true`, staged values for the row are discarded;
+/// otherwise the application writes [values] atomically according to
+/// [validation]. Unless that refuses them, the row's staged values are no
+/// longer needed, also when [values] is empty.
 class MzRowEditEnd extends MzCellEditEvent {
   /// Creates an [MzRowEditEnd] event.
   const MzRowEditEnd({
@@ -361,6 +380,9 @@ class MzRowEditEnd extends MzCellEditEvent {
 
   /// The row's changed values keyed by column identifier, empty when the row
   /// is left as it was.
+  ///
+  /// A [cancelled] edit has them too, for the application to see what the user
+  /// gave up: do not save them then.
   final Map<Object, Object?> values;
 
   /// The user action that concluded the row edit.
@@ -368,7 +390,8 @@ class MzRowEditEnd extends MzCellEditEvent {
 
   /// Whether the row edit was canceled via [MzCellEditEndReason.escape].
   ///
-  /// When `true`, staged edits for the row should be discarded.
+  /// When `true`, staged edits for the row should be discarded and [values] not
+  /// saved.
   bool get cancelled => reason == MzCellEditEndReason.escape;
 
   /// Result returned by [MzTableEditing.validateRow] for [values], or `null`
@@ -586,8 +609,9 @@ class MzTableEditing with Diagnosticable {
   /// Function that validates all values of a row together.
   ///
   /// In [MzEditMode.cell], called as each cell commits so an error rejects the
-  /// cell. In [MzEditMode.row], called when the row edit ends and attached to
-  /// [MzRowEditEnd.validation]. Not called automatically in [MzEditMode.batch].
+  /// cell. In [MzEditMode.row], called when the row edit ends with a changed
+  /// value, and attached to [MzRowEditEnd.validation]. Not called automatically
+  /// in [MzEditMode.batch].
   final MzRowValidator? validateRow;
 
   /// Callback called for each user-driven editing event: [MzCellEditStart],
@@ -596,6 +620,11 @@ class MzTableEditing with Diagnosticable {
   ///
   /// Never called for edits ended programmatically or by incoming data updates.
   /// When `null`, editing events are discarded.
+  ///
+  /// An application may give the focus to another widget as it hears of an end.
+  /// It stays there: the cell that Enter, Tab, an arrow key or a press goes on
+  /// to does not edit, and a row's edit ends. The table's own `focusNode` is no
+  /// other widget: its focus is the open editor's.
   final ValueChanged<MzCellEditEvent>? onEdit;
 
   /// Staged edits owned by the application for [MzEditMode.row] or
@@ -605,6 +634,18 @@ class MzTableEditing with Diagnosticable {
   /// Defaults to an empty map. Each staged cell paints its pending value with a
   /// dirty mark, and opening its editor starts from the staged value. The table
   /// does not copy this map and reads only visible rows.
+  ///
+  /// While a row is edited ([MzEditMode.row]), it holds the value the user gave
+  /// a cell until the application's own value for that cell, staged or else
+  /// stored, is another one than it was as [onEdit] told of the user's. From
+  /// then on the application's counts, whatever it is: a rounded one, or the
+  /// stored one again once nothing is staged. The open editor shows it too.
+  /// Values are compared with `==`. An [MzColumn.value] that makes an object
+  /// without one at each read tells of no change, so the user's value holds.
+  ///
+  /// An application that leaves its value as it was looks the same as one that
+  /// stages nothing: the row holds the user's value until its edit ends. To
+  /// refuse a value, return an error from [validate].
   final Map<Object, Map<Object, Object?>> pending;
 
   /// Persisted validation results keyed by row identifier (`rowKey ?? row`) and
@@ -839,15 +880,79 @@ String mzValidationText(MzValidation result, MzTableLocalizations strings) =>
 bool mzSameValue(Object? a, Object? b) =>
     a is num && b is num ? a.compareTo(b) == 0 : a == b;
 
-/// The first moment of the calendar day of [date], in its zone.
-@internal
-DateTime mzStartOfDay(DateTime date) => date.isUtc
-    ? DateTime.utc(date.year, date.month, date.day)
-    : DateTime(date.year, date.month, date.day);
-
 /// Returns whether [date] says a time of day other than midnight.
 @internal
-bool mzHasTime(DateTime date) => mzStartOfDay(date) != date;
+bool mzHasTime(DateTime date) {
+  final make = date.isUtc ? DateTime.utc : DateTime.new;
+  return make(date.year, date.month, date.day) != date;
+}
+
+/// The calendar day of [date], as midnight in UTC: the same for a date of any
+/// zone, and always 24 hours from the next.
+@internal
+DateTime mzCalendarDay(DateTime date) =>
+    DateTime.utc(date.year, date.month, date.day);
+
+/// The date [parse], else the ISO 8601 format, reads in [text], or `null`.
+///
+/// [parse] was written for what users type: it may throw anything at a text of
+/// the cell.
+@internal
+DateTime? mzDateIn(String text, Object? Function(String text)? parse) {
+  try {
+    final value = parse?.call(text) ?? DateTime.tryParse(text);
+    return value is DateTime ? value : null;
+  } on Object {
+    return null;
+  }
+}
+
+/// Returns whether [date] shows as the calendar day [day] ([mzCalendarDay]) in
+/// a column that writes dates with [format] and reads them with [parse].
+///
+/// It does when it has the text that all of [day] has, from its first moment to
+/// its last, in the zone of [date] or else in the other of local time and UTC.
+/// When [day] has more texts than one in both (they say a time of day, or the
+/// column shows another zone), it does when its text reads as [day] and would
+/// not read so on any day (it says a month and a time).
+@internal
+bool mzShowsDay(
+  DateTime date,
+  DateTime day,
+  String Function(Object? value) format,
+  Object? Function(String text)? parse,
+) {
+  final text = format(date);
+  for (final make
+      in date.isUtc
+          ? const [DateTime.utc, DateTime.new]
+          : const [DateTime.new, DateTime.utc]) {
+    final first = format(make(day.year, day.month, day.day));
+    if (first == format(make(day.year, day.month, day.day, 23, 59))) {
+      return first == text;
+    }
+  }
+  final there = date.copyWith(year: day.year, month: day.month, day: day.day);
+  final read = mzDateIn(text, parse);
+  return read != null &&
+      mzCalendarDay(read) == day &&
+      (there == date || format(there) != text);
+}
+
+/// The calendar day a column shows for [date] ([mzShowsDay]), which is not the
+/// day [date] has when the column shows it in another zone; the day [date] has
+/// when its text tells no day.
+@internal
+DateTime mzShownDay(
+  DateTime date,
+  String Function(Object? value) format,
+  Object? Function(String text)? parse,
+) {
+  final day = mzCalendarDay(date);
+  return [
+    for (final days in const [0, -1, 1]) day.add(Duration(days: days)),
+  ].firstWhere((d) => mzShowsDay(date, d, format, parse), orElse: () => day);
+}
 
 /// The checkbox state of a cell's [value]: `null` (no value) is indeterminate.
 @internal
@@ -858,6 +963,13 @@ bool? mzCheckedOf(Object? value) =>
 /// is `null`) a chosen value taken as it is.
 @internal
 typedef MzEditInput = ({String? text, Object? value});
+
+/// The values of a row that the app was told, by column, each with what it had
+/// for the cell itself then: whether it had staged one, and its own value (the
+/// staged one, else the stored).
+@internal
+typedef MzReportedValues =
+    Map<Object, ({Object? value, bool staged, Object? own})>;
 
 /// Observable transient state for a table's currently open cell editor.
 ///
@@ -897,20 +1009,19 @@ class MzEditDraft extends ChangeNotifier {
   ///
   /// Created lazily on [begin] when a non-null `text` argument is passed, and
   /// disposed when [dispose] is called on this draft.
-  TextEditingController? get text => _initialText == null ? null : _text;
+  TextEditingController? get text => initialText == null ? null : _text;
   TextEditingController? _text;
 
   /// The value the cell held when [begin] was called.
-  Object? get initialValue => _initialValue;
-  Object? _initialValue;
+  Object? get initialValue => _start?.value;
+  MzEditInput? _start;
 
   /// The text the cell's editor starts from, or `null` when the open editor
   /// edits no text.
   ///
   /// Always the cell's own text, also when the edit began by typing over it
   /// ([typed]).
-  String? get initialText => _initialText;
-  String? _initialText;
+  String? get initialText => _start?.text;
 
   /// The text typed onto the focused cell that began this edit, or `null` when
   /// it began in another way.
@@ -922,12 +1033,9 @@ class MzEditDraft extends ChangeNotifier {
   /// Assigning a value makes it what the edit commits, in place of [text],
   /// until the text is edited again. Clears any active [error] and notifies
   /// listeners unless the same value was already chosen and [error] is `null`.
-  Object? get value => switch (_chosen) {
-    (:final value, text: _) => value,
-    null => _initialValue,
-  };
+  Object? get value => (_chosen ?? _start)?.value;
   // The chosen value, with the text it was chosen over.
-  ({Object? value, String? text})? _chosen;
+  MzEditInput? _chosen;
   set value(Object? value) {
     if (_chosen case final last? when _error == null && last.value == value) {
       return;
@@ -955,37 +1063,44 @@ class MzEditDraft extends ChangeNotifier {
     _ => (text: null, value: value),
   };
 
-  /// Returns whether [input] leaves the cell as this edit found it.
+  // What the cell held as the app last heard of this edit, which goes on
+  // ([resume]).
+  MzEditInput? _told;
+
+  /// Returns whether [input] leaves the cell as this edit found it, or as it
+  /// last reported it.
   @internal
-  bool keeps(MzEditInput input) => input.text != null
-      ? input.text == _initialText
-      : mzSameValue(input.value, _initialValue);
+  bool keeps(MzEditInput input) => _same(input, _told ?? _start);
+
+  /// The values of the row whose edit is open that the app was told, by column,
+  /// and did not answer yet: the row holds them over what the app staged of it
+  /// (`MzTableEditScope.stagedOf`).
+  @internal
+  final ValueNotifier<MzReportedValues> reported = ValueNotifier(const {});
+
+  static bool _same(MzEditInput input, MzEditInput? other) => input.text != null
+      ? input.text == other?.text
+      : mzSameValue(input.value, other?.value);
 
   /// Whether the user made the edit differ from what it started from: other
   /// text than [initialText], or another chosen [value] than [initialValue].
-  bool get changed => !keeps(input);
-
-  /// Returns the calendar day of [date] at the time of day, and in the zone, of
-  /// [initialValue]; [date] itself when the cell held no [DateTime].
-  @internal
-  DateTime dayOf(DateTime date) => switch (_initialValue) {
-    final DateTime start => start.copyWith(
-      year: date.year,
-      month: date.month,
-      day: date.day,
-    ),
-    _ => date,
-  };
+  bool get changed => !_same(input, _start);
 
   /// The focus node of the editor in the tree that has this edit, or `null`
   /// while none has.
   @internal
   FocusNode? editorFocus;
 
-  /// Whether the edit's editor held the focus as it last left the tree, or
-  /// `null` until it does.
+  /// Whether an editor that comes into the tree for this edit takes the focus:
+  /// the user went to no other control since the edit opened, or since its
+  /// editor, or the table in its place, had it last.
   @internal
-  bool? leftFocused;
+  bool takesFocus = true;
+
+  /// What tells the date picker open for this edit from any other, or `null`
+  /// while none is.
+  @internal
+  Key? picker;
 
   /// The active blocking validation error message for the open editor, or
   /// `null` when no error is present.
@@ -1052,11 +1167,13 @@ class MzEditDraft extends ChangeNotifier {
     String? typed,
     bool moved = false,
   }) {
-    if (!holds(cell)) editorFocus = leftFocused = null;
+    if (!holds(cell)) {
+      editorFocus = null;
+      takesFocus = true;
+    }
     _cell = cell;
-    _initialValue = value;
-    _chosen = null;
-    _initialText = text;
+    _start = (text: text, value: value);
+    _chosen = _told = picker = null;
     _typed = typed;
     _entering = _typing = typed != null && text != null;
     if (text != null) {
@@ -1073,23 +1190,72 @@ class MzEditDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Goes on with the edit after its picker closed without a choice: what the
-  /// user made of it so far stays, and the picker waits to be opened again.
+  /// Goes on with the edit after its picker closed, as the user made it so far:
+  /// the picker waits to be opened again.
+  ///
+  /// With the value [told] to the app, and the text that shows it: the user is
+  /// done with what the edit began by typing.
   @internal
-  void resume() {
+  void resume({MzEditInput? told}) {
+    if (told != null) {
+      _holds(told);
+      _typed = null;
+      _entering = false;
+    }
     _moved = true;
     _error = null;
     notifyListeners();
   }
 
-  /// Whether the table is updating this draft during a widget build phase where
-  /// synchronous listener notifications and overlay updates cannot run.
+  void _holds(MzEditInput told) {
+    if (told.text case final shown?) enterText(shown);
+    _chosen = _told = told;
+  }
+
+  /// Goes on from what the cell [held] when the table was built again, unless
+  /// the user changed the edit since the app heard of it. The editor builds
+  /// again with its row.
   @internal
-  bool inBuild = false;
+  void follow(MzEditInput held) {
+    if (_told case final told? when keeps(input) && !_same(held, told)) {
+      _holds(held);
+    }
+  }
+
+  /// The user opened the edit's option list, which belongs to its editor: it no
+  /// longer waits, and is open in the editor that a sort makes for the row.
+  @internal
+  void pickerOpened() => _moved = false;
+
+  /// The user opened a date picker for the edit, whose editor waits from now on
+  /// to be asked again. Returns the [picker].
+  @internal
+  Key pickerAsked() {
+    _moved = true;
+    return picker = UniqueKey();
+  }
+
+  /// Whether the table changes this draft as it builds ([whileBuilding]).
+  @internal
+  bool get inBuild => _inBuild;
+  bool _inBuild = false;
+
+  /// Makes [change] while widgets build, when no listener can be told and no
+  /// overlay shown.
+  @internal
+  void whileBuilding(VoidCallback change) {
+    final outer = _inBuild;
+    _inBuild = true;
+    try {
+      change();
+    } finally {
+      _inBuild = outer;
+    }
+  }
 
   @override
   void notifyListeners() {
-    if (!inBuild) super.notifyListeners();
+    if (!_inBuild) super.notifyListeners();
   }
 
   /// Clears the active draft state and notifies listeners.
@@ -1098,14 +1264,16 @@ class MzEditDraft extends ChangeNotifier {
   void clear() {
     if (_cell == null) return;
     _entering = _typing = _moved = false;
-    _cell = _initialValue = _initialText = _typed = _chosen = _error = null;
-    editorFocus = leftFocused = null;
+    _cell = _start = _typed = _error = null;
+    _chosen = _told = picker = editorFocus = null;
+    reported.value = const {};
     notifyListeners();
   }
 
   @override
   void dispose() {
     _text?.dispose();
+    reported.dispose();
     super.dispose();
   }
 

@@ -175,6 +175,23 @@ final editKinds = <EditKind>[
     other: ('1/2/27', DateTime(2027, 1, 2, 5, 6)),
   ),
   EditKind(
+    'date shown as a month',
+    DateTime(2026, 3, 2, 10, 30),
+    (read) => typedColumn(
+      MzColumnType.date(
+        value: (r) => read(r) as DateTime?,
+        format: (d) => '${d.year}-${d.month}',
+        parse: (text) {
+          final [year, month] = text.split('-').map(int.parse).toList();
+          return DateTime(year, month);
+        },
+        formatInEditor: true,
+        editable: true,
+      ),
+    ),
+    other: ('2026-5', DateTime(2026, 5, 1, 10, 30)),
+  ),
+  EditKind(
     'duration in minutes',
     const Duration(hours: 1, minutes: 2, seconds: 3),
     (read) => typedColumn(
@@ -242,6 +259,7 @@ enum WayOut {
   escape,
   tapOtherCell,
   tapOutside,
+  tapField,
   focusOutside,
   appSwitchThenTab,
   scrollAwayAndBackThenTab,
@@ -251,6 +269,22 @@ enum WayOut {
   arrowDown,
   tapHeader,
   unmount,
+}
+
+/// The ways out that give the field above the table the focus.
+const toField = {WayOut.tapField, WayOut.focusOutside};
+
+/// What the app does with the values a row or batch edit reports before its
+/// end.
+enum Staging {
+  /// Writes them in the map the table has.
+  inPlace,
+
+  /// Gives the table a new map as it builds again.
+  newMap,
+
+  /// Nothing: it waits for the end of the row's edit.
+  none,
 }
 
 /// Whether [a] and [b] are one value, to the last digit, zone and type.
@@ -268,8 +302,18 @@ class EditPage {
     this.stored,
     this.material = false,
     this.mode = MzEditMode.cell,
+    this.staging = Staging.inPlace,
+    this.late = false,
+    this.picker,
+    this.list,
     this.validate,
     this.validateRow,
+    this.enterMove = MzEnterMove.stay,
+    this.navigation = const MzTableNavigation.cells(),
+    this.pinning,
+    this.focusNode,
+    this.tooltips,
+    this.answer,
   }) : rows = [
          for (var i = 0; i < 60; i++)
            {'id': i, 'p': 'p$i', 'x': stored, 'z': 'z$i'},
@@ -282,18 +326,39 @@ class EditPage {
   final Object? stored;
   final bool material;
   final MzEditMode mode;
+  final Staging staging;
+
+  /// Whether the app writes or stages the value of a cell only as the test asks
+  /// for it ([answerLate]).
+  final bool late;
+  final MzShowDatePicker? picker;
+
+  /// The app's own option list.
+  final MzChoicePickerBuilder? list;
   final Object? Function(int row, MzColumn column, Object? value)? validate;
   final MzRowValidator? validateRow;
+  final MzEnterMove enterMove;
+  final MzTableNavigation navigation;
+  final MzTablePinning? pinning;
+  final FocusNode? focusNode;
+  final MzCellTooltips? tooltips;
+
+  /// What the app does as it hears of an event, once it wrote or staged that.
+  final void Function(EditPage page, MzCellEditEvent event)? answer;
 
   final List<Map<String, Object?>> rows;
   late List<Map<String, Object?>> order;
-  final pending = <Object, Map<Object, Object?>>{};
+  Map<Object, Map<Object, Object?>> pending = {};
   final events = <MzCellEditEvent>[];
+  final _unanswered = <VoidCallback>[];
   final controller = MzTableController();
   final _scroll = ScrollController();
   final _outside = FocusNode();
   var _trigger = MzEditTrigger.focusedTap;
+  var _edits = true;
+  var _hasX = true;
   late StateSetter _setState;
+  late BuildContext context;
 
   MzEditDraft get draft => controller.draft;
   Iterable<MzCellEditEnd> get ends => events.whereType<MzCellEditEnd>();
@@ -301,12 +366,18 @@ class EditPage {
   bool get outsideFocused => _outside.hasFocus;
   Object? valueAt(int id, [String column = 'x']) => rows[id][column];
 
+  /// What the cell of row [id] in column 'x' shows: its staged value, if any.
+  Object? heldAt(int id) => {...rows[id], ...?pending[id]}['x'];
+
+  /// The id of the row now at [index].
+  Object? idAt(int index) => order[index]['id'];
+
   /// Whether an option list or a date picker is open.
-  bool get picking =>
-      find.byType(Dialog).evaluate().isNotEmpty ||
-      tester
-          .widgetList<RawMenuAnchor>(find.byType(RawMenuAnchor))
-          .any((menu) => menu.controller.isOpen);
+  bool get picking => find.byType(Dialog).evaluate().isNotEmpty || _listOpen;
+
+  bool get _listOpen => tester
+      .widgetList<RawMenuAnchor>(find.byType(RawMenuAnchor))
+      .any((menu) => menu.controller.isOpen);
 
   /// The open editor's text field.
   Finder get field => find.descendant(
@@ -330,6 +401,7 @@ class EditPage {
     final page = StatefulBuilder(
       builder: (context, setState) {
         _setState = setState;
+        this.context = context;
         return Column(
           children: [
             SizedBox(
@@ -343,20 +415,40 @@ class EditPage {
                 verticalDetails: ScrollableDetails.vertical(
                   controller: _scroll,
                 ),
-                rowCount: rows.length,
+                rowCount: order.length,
                 rowKey: (r) => order[r]['id'],
                 dataVersion: order,
                 itemExtent: 40,
-                columns: [text('p'), column((r) => order[r]['x']), text('z')],
+                columns: [
+                  text('p'),
+                  if (_hasX) column((r) => order[r]['x']),
+                  text('z'),
+                ],
                 sorting: MzTableSorting(sortKeys: const [], onSort: (_) {}),
-                editing: MzTableEditing(
-                  mode: mode,
-                  pending: pending,
-                  trigger: _trigger,
-                  validate: validate,
-                  validateRow: validateRow,
-                  onEdit: (event) => setState(() => _onEdit(event)),
-                ),
+                navigation: navigation,
+                pinning: pinning,
+                focusNode: focusNode,
+                clipboard: const MzTableClipboard(),
+                tooltips: tooltips,
+                editing: !_edits
+                    ? null
+                    : MzTableEditing(
+                        mode: mode,
+                        enterMove: enterMove,
+                        pending: pending,
+                        trigger: _trigger,
+                        validate: validate,
+                        validateRow: validateRow,
+                        onEdit: (event) {
+                          _onEdit(event);
+                          // An app that does nothing about it builds no table.
+                          if (staging != Staging.none ||
+                              answer != null ||
+                              event is MzRowEditEnd && !event.cancelled) {
+                            setState(() {});
+                          }
+                        },
+                      ),
               ),
             ),
           ],
@@ -366,7 +458,15 @@ class EditPage {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: material ? MzMaterialTableTheme(child: page) : page,
+          body: material
+              ? MzMaterialTableTheme(child: page)
+              : picker == null && list == null
+              ? page
+              : MzTableSlots(
+                  showDatePicker: picker,
+                  choicePickerBuilder: list,
+                  child: page,
+                ),
         ),
       ),
     );
@@ -374,23 +474,69 @@ class EditPage {
 
   void _onEdit(MzCellEditEvent event) {
     events.add(event);
+    _write(event);
+    answer?.call(this, event);
+  }
+
+  void _write(MzCellEditEvent event) {
     void write(Object? column, Object? value) =>
         rows[event.rowKey! as int]['$column'] = value;
     switch (event) {
       case MzCellEditEnd(cancelled: false):
-        if (mode == MzEditMode.cell) {
-          write(event.columnId, event.value);
-        } else {
-          (pending[event.rowKey!] ??= {})[event.columnId] = event.value;
-        }
+        void keep() => mode == MzEditMode.cell
+            ? write(event.columnId, event.value)
+            : stage(event.rowKey!, event.columnId, event.value);
+        late ? _unanswered.add(keep) : keep();
       case MzRowEditEnd(cancelled: false, validation: null):
         event.values.forEach(write);
-        pending.remove(event.rowKey);
+        _unstage(event.rowKey);
       case MzRowEditEnd(cancelled: true):
-        pending.remove(event.rowKey);
+        _unstage(event.rowKey);
       default:
     }
   }
+
+  /// Stages [value] for the cell of [row] in [column], as the app does it
+  /// ([staging]).
+  void stage(Object row, Object column, Object? value) {
+    if (staging == Staging.inPlace) {
+      (pending[row] ??= {})[column] = value;
+    } else if (staging == Staging.newMap) {
+      pending = {
+        ...pending,
+        row: {...?pending[row], column: value},
+      };
+    }
+  }
+
+  void _unstage(Object? row) {
+    _unanswered.clear();
+    staging == Staging.inPlace
+        ? pending.remove(row)
+        : pending = {
+            for (final MapEntry(:key, :value) in pending.entries)
+              if (key != row) key: value,
+          };
+  }
+
+  /// Writes or stages what an app that is [late] heard of so far.
+  Future<void> answerLate() async {
+    for (final keep in _unanswered) {
+      keep();
+    }
+    _unanswered.clear();
+    await rebuild();
+  }
+
+  /// Writes what a batch edit staged, as the app's Save does.
+  void save() => _setState(() {
+    pending.forEach(
+      (row, values) => values.forEach(
+        (column, value) => rows[row as int]['$column'] = value,
+      ),
+    );
+    pending = {};
+  });
 
   /// Takes the page down, and what the tests made with it.
   Future<void> close() async {
@@ -449,6 +595,27 @@ class EditPage {
     await tester.pump();
   }
 
+  /// Leaves the row of [id] out, as a filter does.
+  Future<void> filterOut(int id) async {
+    _setState(() => order = [...rows.where((row) => row['id'] != id)]);
+    await tester.pumpAndSettle();
+  }
+
+  /// Puts all rows back in their order.
+  void unsort() => _setState(() => order = rows);
+
+  /// Turns the table's editing [on] or off.
+  Future<void> turnEditing({required bool on}) async {
+    _setState(() => _edits = on);
+    await tester.pump();
+  }
+
+  /// Takes column 'x' out of the table.
+  Future<void> removeColumn() async {
+    _setState(() => _hasX = false);
+    await tester.pump();
+  }
+
   Future<void> rebuild() async {
     _setState(() {});
     await tester.pump();
@@ -461,14 +628,18 @@ class EditPage {
   }
 
   Future<void> focusOutside() async {
-    _outside.requestFocus();
+    focusField();
     await settle();
   }
+
+  /// Gives the focus to the field above the table, as the app does.
+  void focusField() => _outside.requestFocus();
 
   bool isOpen([int row = 2]) =>
       draft.cell?.column == 'x' && draft.cell?.rowKey == row;
 
-  /// Ends the edit the page is in, and what it staged, as code does.
+  /// Ends the edit the page is in as code does, drops what a row edit staged,
+  /// and shows the first rows.
   Future<void> reset() async {
     if (picking) {
       await key(LogicalKeyboardKey.escape);
@@ -477,8 +648,9 @@ class EditPage {
     controller
       ..endEdit(cancel: true)
       ..cursor.value = null;
-    pending.clear();
+    if (mode != MzEditMode.batch) pending = {};
     events.clear();
+    await scrollTo(0);
     await settle();
   }
 
@@ -536,12 +708,13 @@ class EditPage {
   }
 
   /// Leaves the open cell. An open option list or date picker is closed with
-  /// Escape first, as a user does, which can end the edit.
+  /// Escape first, as a user does, which can end the edit; an option list is
+  /// left open on the way to the field above the table.
   Future<void> leave(WayOut how) async {
-    if (picking) {
+    if (picking && !(_listOpen && toField.contains(how))) {
       await key(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      if (draft.cell == null) return;
+      if (draft.cell == null && !toField.contains(how)) return;
     }
     switch (how) {
       case WayOut.tab:
@@ -556,8 +729,10 @@ class EditPage {
         await tap(4, 'z');
       case WayOut.tapOutside:
         await tester.tapAt(const Offset(500, 20));
+      case WayOut.tapField:
+        await tester.tap(find.byType(TextField).first);
       case WayOut.focusOutside:
-        _outside.requestFocus();
+        focusField();
       case WayOut.appSwitchThenTab:
         for (final state in [
           AppLifecycleState.inactive,
@@ -579,7 +754,7 @@ class EditPage {
         await sort();
         await key(LogicalKeyboardKey.tab);
         await settle();
-        _setState(() => order = rows);
+        unsort();
       case WayOut.codeEnd:
         controller.endEdit();
       case WayOut.arrowDown:

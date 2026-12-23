@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
+import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
@@ -454,7 +455,6 @@ typedef _MzTipInfo = ({
   MzValidation? validation,
   bool isSaving,
   bool isDirty,
-  bool isHeader,
 });
 
 // Resolves the tooltip metadata for the cell of column [id] in [row].
@@ -476,19 +476,17 @@ _MzTipInfo? _tipData(
         : column.headerTooltip;
     return msg == null
         ? null
-        : (
-            message: msg,
-            validation: null,
-            isSaving: false,
-            isDirty: false,
-            isHeader: true,
-          );
+        : (message: msg, validation: null, isSaving: false, isDirty: false);
   }
   if (tooltips == null || row >= delegate.rowCount) return null;
   final identity = delegate.rowKey(row) ?? row;
   final editing = table.editing;
   final marks = table.cellMarks;
-  final pending = editing?.pending[identity];
+  final pending = MzTableEditScope.stagedOf(
+    editing,
+    MzTableEditScope.maybeOf(context)?.draft,
+    identity,
+  );
   final validation = editing?.errors[identity]?[column.id];
   final markHit = marks != null && marks.markedColumns.contains(column.id);
   final isSaving =
@@ -517,7 +515,6 @@ _MzTipInfo? _tipData(
     validation: validation,
     isSaving: isSaving,
     isDirty: isDirty,
-    isHeader: false,
   );
 }
 
@@ -549,7 +546,7 @@ MzTipSlot? mzShownTip(
       if (data == null) return const SizedBox.shrink();
       final tooltips = host.widget.tooltips;
       Widget? content;
-      if (!data.isHeader && tooltips?.builder != null) {
+      if (row >= 0 && tooltips?.builder != null) {
         content = tooltips!.builder!(
           context,
           MzCellTooltipDetails(
@@ -568,7 +565,7 @@ MzTipSlot? mzShownTip(
         content = _bubbleOf(context, data.message!);
       }
       if (content == null) return const SizedBox.shrink();
-      if (!data.isHeader && (tooltips?.interactive ?? false)) {
+      if (row >= 0 && (tooltips?.interactive ?? false)) {
         return _MzInteractiveCellTip(
           key: ValueKey<MzCellTip>(tip!),
           visible: info.visible,

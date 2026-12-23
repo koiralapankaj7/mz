@@ -251,6 +251,7 @@ void main() {
     );
     expect(d1, d2);
     expect(d1.hashCode, d2.hashCode);
+    expect(d1.valueOn(DateTime(2026, 5, 9)), DateTime(2026, 5, 9));
     final choice = MzChoicePickerDetails(
       labels: const ['X', 'Y'],
       current: 0,

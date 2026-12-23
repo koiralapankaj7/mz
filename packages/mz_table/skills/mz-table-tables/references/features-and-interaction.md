@@ -160,7 +160,12 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
 - **Edit modes (`MzEditMode`)**:
   - `MzEditMode.cell` — each `MzCellEditEnd` commits immediately.
   - `MzEditMode.row` — Tab moves across the row; stage each `MzCellEditEnd` into
-    `pending`, commit all columns on `MzRowEditEnd` (with `validateRow: MzRowValidator`).
+    `pending`, commit `values` on `MzRowEditEnd` (with `validateRow: MzRowValidator`),
+    but do not save them when it is `cancelled`.
+    The row holds the value the user gave a cell until your own value for it
+    (staged, else stored) is another one than as `onEdit` told you; from then on
+    yours counts, whatever it is. An app that leaves its value as it was looks
+    like one that stages nothing, so refuse a value with `validate`.
     Set `rowEditors: MzRowEditors.all` (asserts `mode == MzEditMode.row`) to
     mount every editable cell in the row as a form, or `MzRowEditors.active`
     (default) for active-cell-only.
@@ -196,15 +201,28 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   `MzCellEditStart`, `MzCellEditUpdate`, `MzCellEditEnd` (`oldValue`, `value`,
   `changed`, `reason`: `MzCellEditEndReason.enter` / `.tab` / `.arrow` / `.tap` /
   `.focusLeft` / `.escape`, `cancelled`, `validation`), and `MzRowEditEnd`.
-  Every start has its end: write or stage `value` only when `changed` is `true`.
+  A focus the app moves to another widget as it hears of an end stays there: no
+  next editor opens, and a row's edit ends. The table's own `focusNode` is no
+  other widget: an open editor takes its focus.
+  However the user leaves an editor, an end is reported: write or stage `value`
+  only when `changed` is `true`. An edit the app itself ends reports none: it
+  removes the row, the column or the table; disables the row, refuses the cell in
+  `canActivate`, or drops its editor or `editing`; swaps the controller; moves
+  the cursor; or calls `endEdit(cancel: true)`.
   A cell left as it was found keeps its stored value, neither parsed nor
-  validated. `MzRowEditEnd.values` has the changed columns alone; drop the row's
-  `pending` also when it is empty.
-- **Dates**: a calendar date typed or picked replaces year, month and day and
-  keeps the time of day and UTC flag of the old value. A time other than
-  midnight typed with it is taken. To edit times (midnight too), give a `format`
-  that shows them with `formatInEditor: true`: a typed date then replaces the
-  whole value.
+  validated. `MzRowEditEnd.values` has the changed columns alone, those given up
+  with Escape too, also when you staged none: do not save them when `cancelled`.
+  Drop the row's `pending` then, and also when `values` is empty.
+- **Dates**: a calendar date typed or picked is the day the cell then shows,
+  also when `format` shows UTC values in local time; the time of day and UTC
+  flag of the old value stay. Give a `parse` that reads what `format` writes
+  when the text has a time of day in another zone than the value. A format of
+  months or years alone shows those of the day given. A time other than
+  midnight typed with the date is taken. To edit times (midnight too), give a
+  `format` that shows them with `formatInEditor: true`: a typed date then
+  replaces the whole value. A date picker's result stands as it is in a column
+  that shows times; a picker of days alone completes with
+  `details.valueOn(day)`, which keeps the time.
 - **Checkboxes**: `null` shows as indeterminate and stays `null` until toggled.
 - **Validation (`MzCellValidator` / `MzRowValidator`)**: return `null` (valid),
   a `String` (converted to error via `MzValidation.of`), or an `MzValidation`

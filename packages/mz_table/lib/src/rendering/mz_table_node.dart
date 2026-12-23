@@ -1237,10 +1237,9 @@ class RenderMzTableNode extends RenderSliver
   void _focus() => _w.onFocus?.call();
 
   /// Returns whether global [position] lands on an unoccluded laid-out data row
-  /// of this table (whose own tap handler commits or moves an open cell edit).
+  /// in the visible part of this table (whose own tap handler commits or moves
+  /// an open cell edit).
   bool hitsDataRow(Offset position) {
-    final sliver = _sliver;
-    if (sliver == null) return false;
     var (overNonData, overData) = (false, false);
     void visit(RenderObject child) {
       if (overNonData || child is RenderMzTableNode) return;
@@ -1254,7 +1253,9 @@ class RenderMzTableNode extends RenderSliver
       }
     }
 
-    visit(sliver);
+    if (globalViewport?.contains(position) ?? false) {
+      _sliver?.visitChildren(visit);
+    }
     return overData && !overNonData;
   }
 

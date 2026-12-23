@@ -256,10 +256,13 @@ class _EditorStylesPageState extends State<EditorStylesPage>
 Future<DateTime?> _typedDate(
   BuildContext context,
   MzDatePickerDetails details,
-) => showDatePicker(
-  context: context,
-  initialDate: details.initialDate,
-  firstDate: details.firstDate,
-  lastDate: details.lastDate,
-  initialEntryMode: DatePickerEntryMode.inputOnly,
-);
+) async {
+  final day = await showDatePicker(
+    context: context,
+    initialDate: details.initialDate,
+    firstDate: details.firstDate,
+    lastDate: details.lastDate,
+    initialEntryMode: DatePickerEntryMode.inputOnly,
+  );
+  return day == null ? null : details.valueOn(day);
+}

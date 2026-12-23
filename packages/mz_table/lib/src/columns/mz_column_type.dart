@@ -228,6 +228,19 @@ class MzColumnType {
   /// alone: for a column that edits times, give a [format] that shows them and
   /// set [formatInEditor]. A typed date then replaces the whole value.
   ///
+  /// The day given is the day the cell then shows, also with a [format] that
+  /// shows a UTC value in local time: the table finds out whether [format]
+  /// writes one text for all of that day in local time or in UTC. When it does
+  /// not (the text has a time of day, or shows a third zone), the cell shows
+  /// the day [parse] reads in its text, or when [parse] cannot read it the day
+  /// the value has in its own zone: such a [format] needs a [parse] that reads
+  /// what it writes, unless it shows values as they are.
+  ///
+  /// A [format] that names no day (a month, a year) shows the month or year of
+  /// the day given. That day is the one the value then has in its own zone,
+  /// unless the cell would show another month or year for it; the editor opens
+  /// on it again.
+  ///
   /// When [editable] is `true`, builds an [MzCellDateEditor] that opens
   /// [MzTableSlots.showDatePicker] bounded by [firstDate] and [lastDate] when a
   /// picker slot is in scope, or falls back to typed input. When both
@@ -267,7 +280,7 @@ class MzColumnType {
       editValue: formatInEditor
           ? show
           : (v) => v is DateTime
-                ? isoDate(v)
+                ? isoDate(mzShownDay(v, show, read))
                 : v == null
                 ? ''
                 : '$v',
@@ -429,19 +442,16 @@ class MzColumnType {
       text: (row) => label(value(row)),
       value: (row) => label(value(row)),
       rawEditValue: value,
-      // Checks read back the option an edit commits, not the label the
-      // column sorts and filters by; an unknown typed value is preserved
-      // until the user chooses another option.
+      // A value stands for itself, also when it is no option or reads as the
+      // label of another; a text among values of another type is a label.
       editValue: (v) {
-        if (v is V && options.contains(v)) return v;
-        if (v is String) {
-          try {
-            return parseChoice<V>(v, options, label);
-          } on FormatException {
-            return v is V ? v : null;
-          }
+        if (v is V) return v;
+        if (v is! String) return null;
+        try {
+          return parseChoice<V>(v, options, label);
+        } on FormatException {
+          return null;
         }
-        return v is V ? v : null;
       },
       format: label,
       parse: (text) => parseChoice<V>(text, options, label),
