@@ -302,6 +302,10 @@ final class MzSliverTreeGuidesController {
     if (_lastVisibleFirst >= 0 && _lastVisibleLast >= _lastVisibleFirst) {
       final end = math.min(_lastVisibleLast, count - 1);
       for (var i = _lastVisibleFirst; i <= end; i++) {
+        if (_sliver.skipEmpty(i) case final next when next > i) {
+          i = next - 1;
+          continue;
+        }
         final info = treeInfoAt(i);
         if (info != null && _canPaintRow(info) && pred(i, info)) return true;
       }
@@ -855,9 +859,9 @@ final class MzSliverTreeGuidesController {
       0,
       _sliver.firstItemIntersecting(scroll + clipStart) - 1,
     );
-    final last = _sliver.capZeroExtentEnd(
-      first,
-      math.min(itemCount - 1, _sliver.lastItemIntersecting(scroll + clipEnd)),
+    final last = math.min(
+      itemCount - 1,
+      _sliver.lastItemIntersecting(scroll + clipEnd),
     );
     if (last < first) {
       if (_sliver.pinnedCount == 0) pauseForOffscreen();
@@ -1038,6 +1042,10 @@ final class MzSliverTreeGuidesController {
       }
 
       for (var i = first; i <= last; i++) {
+        if (_sliver.skipEmpty(i) case final next when next > i) {
+          i = next - 1;
+          continue;
+        }
         final info = treeInfoAt(i);
         if (info == null) continue;
         if (!hasCustom &&

@@ -118,31 +118,6 @@ class _KeepAliveTileState extends State<_KeepAliveTile>
 
 void main() {
   group('0-extent freeze/OOM and extreme boundary guards', () {
-    testWidgets('10k measured zero-height items settle scrollExtent to 0', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: CustomScrollView(
-            slivers: [
-              MzSliver(
-                delegate: MzSliverChildBuilderDelegate(
-                  childCount: 10000,
-                  builder: (_, i) => const SizedBox.shrink(),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      final r = tester.renderObject<RenderMzSliver>(
-        find.byType(MzSliver, skipOffstage: false),
-      );
-      expect(r.itemChildren.length, lessThanOrEqualTo(300));
-      expect(r.geometry!.scrollExtent, 0);
-    });
-
     testWidgets('10 leading zero-height rows then 50px rows stay bounded', (
       tester,
     ) async {

@@ -71,46 +71,6 @@ void main() {
       expect(sink.lastIntersecting(1000, count), inInclusiveRange(10, 100));
     });
 
-    test('grouped 0-width grid caps 0-extent cell plateau', () {
-      const layout = MzGridLayout(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisExtent: 60,
-        ),
-      );
-      const count = 100001;
-      final index = MzSliverIndex.compileKinds(
-        itemCount: count,
-        kindAt: (i) => i == 0
-            ? const MzSliverItemKind.header(level: 0)
-            : MzSliverItemKind.item,
-        extentAt: (i) => i == 0 ? 40 : null,
-      );
-      final sink = MzItemExtents()..index = index;
-      layout.computeLayout(
-        constraints: sliverConstraints(crossAxisExtent: 0),
-        textDirection: TextDirection.ltr,
-        itemCount: count,
-        items: _IndexItems(index, const {0: 40}, fallback: 0),
-        sink: sink,
-      );
-      expect(sink.lastIntersecting(1000, count), lessThanOrEqualTo(64));
-    });
-
-    test('MzListLayout(itemExtent: 0) caps visible window instead of N', () {
-      const layout = MzListLayout(itemExtent: 0);
-      const count = 100000;
-      final sink = MzItemExtents();
-      layout.computeLayout(
-        constraints: sliverConstraints(),
-        textDirection: TextDirection.ltr,
-        itemCount: count,
-        items: FakeItems(defaultExtent: 0),
-        sink: sink,
-      );
-      expect(sink.lastIntersecting(1000, count), lessThan(100));
-    });
-
     test('wide grid with >64 positive-height columns is not capped', () {
       const layout = MzGridLayout(
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

@@ -68,14 +68,6 @@ abstract interface class MzSliverChildManager {
 // again with it as the estimate of the items not measured yet.
 const double _kEstimateDrift = 0.1;
 
-// Maximum consecutive zero-extent items built or filled in a single layout
-// pass, preventing an O(N) mount storm on 0-extent layouts or measured runs.
-const int _kMaxZeroExtentItems = 256;
-
-// Maximum consecutive zero-extent items probed before concluding the remaining
-// unmeasured/unread items also have zero extent.
-const int _kMaxZeroExtentProbe = 512;
-
 // The estimate of the items not measured yet while every measured one has no
 // extent and the layout gives no estimate.
 const double _kZeroExtentFallback = 48;
@@ -500,25 +492,13 @@ abstract class RenderMzSliverBase extends RenderSliver
   int lastItemIntersecting(double target) =>
       items.lastIntersecting(target, itemCount);
 
-  /// Caps [last] after at most [_kMaxZeroExtentItems] consecutive zero-extent
-  /// items from [first] when [last] itself sits in an unbounded zero-extent
-  /// tail; positive-extent items at [last] are preserved so callers can skip
-  /// interior zero plateaus without hiding trailing content.
-  int capZeroExtentEnd(int first, int last) {
-    if (last - first < _kMaxZeroExtentItems ||
-        (last >= 0 && last < itemCount && items.extentAt(last) > 0)) {
-      return last;
-    }
-    var zeros = 0;
-    for (var i = first; i <= last; i++) {
-      if (items.extentAt(i) > 0) {
-        zeros = 0;
-      } else if (++zeros > _kMaxZeroExtentItems) {
-        return i - 1;
-      }
-    }
-    return last;
-  }
+  /// Where the items with something to show go on from item [i]: [i], or past
+  /// the run of items the data or the layout gives no extent, which no pass
+  /// builds or paints. An item measured to have none stays built, as its
+  /// content may grow.
+  int skipEmpty(int i) => items.extentAt(i) == 0 && isItemRigid(i)
+      ? compiledIndex.stretchEndAfter(i)
+      : i;
 
   /// First position in [sorted] (items in ascending bottom order) whose bottom
   /// (`offset + extent`) is past [line] (`>= line` when [strict], else
@@ -2624,10 +2604,7 @@ class RenderMzSliver extends RenderMzSliverBase
     double viewportExtent,
   ) {
     final firstCacheIdx = firstItemIntersecting(cacheStart);
-    final lastCacheIdx = capZeroExtentEnd(
-      firstCacheIdx,
-      lastItemIntersecting(cacheEnd),
-    );
+    final lastCacheIdx = lastItemIntersecting(cacheEnd);
     final index = compiledIndex;
     final anyPins = index.hasHeaders || index.hasFooters;
     final alive = _scratchAlive..clear();
@@ -2659,12 +2636,9 @@ class RenderMzSliver extends RenderMzSliverBase
     final revealItem = pendingRevealItem ?? fillAnchor;
     for (var i = firstCacheIdx; i <= lastCacheIdx; i++) {
       if (anyPins && index.flagsAt(i) != 0) continue;
-      if (items.extentAt(i) == 0) {
-        final next = items.skipZeroPlateau(i, lastCacheIdx);
-        if (next > i) {
-          i = next - 1;
-          continue;
-        }
+      if (skipEmpty(i) case final next when next > i) {
+        i = next - 1;
+        continue;
       }
       if (!cm.isBuilt(i) || cm.isStale(i)) {
         _scratchBuilds.add(i);
@@ -2691,7 +2665,7 @@ class RenderMzSliver extends RenderMzSliverBase
       final i = pd.itemIndex;
       final drop = anyPins && index.flagsAt(i) != 0
           ? !alive.contains(i)
-          : (i < firstCacheIdx || i > lastCacheIdx) &&
+          : (i < firstCacheIdx || i > lastCacheIdx || skipEmpty(i) > i) &&
                 !(_transition?.holds(child) ?? false);
       if (drop) pd.keepAlive ? _scratchKept.add(child) : _scratchDrops.add(i);
     }
@@ -2807,24 +2781,24 @@ class RenderMzSliver extends RenderMzSliverBase
   }) {
     var correction = pending;
     var changed = false;
-    var zeroFilled = 0;
+    // The items known to be built, `[builtFrom, builtTo)`.
+    var builtFrom = 0;
+    var builtTo = 0;
     while (correction == 0 || keepFilling) {
       _scratchBuilds.clear();
       _scratchRest.clear();
       final endShift =
           endCorrection?.call() ?? (keepFilling ? revealRangeShift() : 0.0);
       final first = firstItemIntersecting(cacheStart + endShift);
-      final last = capZeroExtentEnd(
-        first,
-        lastItemIntersecting(cacheEnd + endShift),
-      );
+      final last = lastItemIntersecting(cacheEnd + endShift);
       for (var i = first; i <= last; i++) {
-        if (items.extentAt(i) == 0) {
-          final next = items.skipZeroPlateau(i, last);
-          if (next > i) {
-            i = next - 1;
-            continue;
-          }
+        if (i >= builtFrom && i < builtTo) {
+          i = builtTo - 1;
+          continue;
+        }
+        if (skipEmpty(i) case final next when next > i) {
+          i = next - 1;
+          continue;
         }
         if (!childManager.isBuilt(i) || childManager.isStale(i)) {
           _scratchBuilds.add(i);
@@ -2841,25 +2815,9 @@ class RenderMzSliver extends RenderMzSliverBase
       );
       if (moved == null) break;
       correction += moved;
-      if (_scratchBuilds.any((i) => items.extentAt(i) > 0)) {
-        zeroFilled = 0;
-      } else {
-        zeroFilled += _scratchBuilds.length;
-        // Unmount excess measured zero-extent rows while probing so long
-        // zero runs do not accumulate hundreds of empty child RenderObjects.
-        if (zeroFilled > 64) {
-          _scratchDrops.clear();
-          for (final i in _scratchBuilds) {
-            if (compiledIndex.flagsAt(i) != 0) continue;
-            final c = itemChildren[i];
-            if (c != null && !pdOf(c).keepAlive) _scratchDrops.add(i);
-          }
-          if (_scratchDrops.isNotEmpty) {
-            _inBuild(() => childManager.batchUpdate(drops: _scratchDrops));
-          }
-        }
-        if (zeroFilled >= _kMaxZeroExtentProbe) break;
-      }
+      final joined = first <= builtTo && last + 1 >= builtFrom;
+      builtFrom = joined ? math.min(first, builtFrom) : first;
+      builtTo = joined ? math.max(last + 1, builtTo) : last + 1;
     }
     return (correction: correction, changed: changed);
   }

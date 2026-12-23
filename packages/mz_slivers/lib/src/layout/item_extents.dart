@@ -673,27 +673,6 @@ final class MzItemExtents implements MzItemLayoutSink {
     return lo;
   }
 
-  /// Skips over a plateau of at least [_kMaxZeroExtentWindow] consecutive
-  /// zero-extent items starting at [index] (up through [limit]) in O(log N),
-  /// returning the first positive-extent item at or after the plateau (or
-  /// `limit + 1` when every remaining item through [limit] has zero extent).
-  int skipZeroPlateau(int index, int limit) {
-    final probe = index + _kMaxZeroExtentWindow - 1;
-    if (_offsetSlack > 0 ||
-        probe > limit ||
-        extentAt(index) != 0 ||
-        extentAt(probe) != 0 ||
-        offsetAt(probe) != offsetAt(index)) {
-      return index;
-    }
-    final at = offsetAt(index);
-    final pHi = _bsearch(limit + 1, (m) => offsetAt(m) <= at);
-    if (pHi > index && pHi - 1 <= limit && extentAt(pHi - 1) > 0) {
-      return pHi - 1;
-    }
-    return pHi;
-  }
-
   /// Smallest index of the first [count] items whose item ends past [target]
   /// (an item ending exactly at it is left out, as in [SliverFixedExtentList]),
   /// or the last item when none does.
@@ -702,13 +681,7 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// says item ends never decrease.
   int firstIntersecting(double target, int count, {required bool monotonic}) {
     if (count == 0) return 0;
-    if (target <= 0) {
-      if (totalExtent > 0 && extentAt(0) == 0 && offsetAt(0) == 0) {
-        final next = skipZeroPlateau(0, count - 1);
-        if (next < count) return next;
-      }
-      return 0;
-    }
+    if (target <= 0) return 0;
     if (!monotonic) {
       final bound = target + _offsetSlack;
       final n = _searchable(target);
@@ -726,10 +699,6 @@ final class MzItemExtents implements MzItemLayoutSink {
     ).clamp(0, count - 1);
   }
 
-  // Maximum consecutive 0-extent items allowed in a single visible range
-  // query so 0-extent lists or 0-width grids never mount all N items at once.
-  static const int _kMaxZeroExtentWindow = 64;
-
   /// Largest index of the first [count] items whose item top is `< target`.
   int lastIntersecting(double target, int count) {
     if (count == 0) return -1;
@@ -740,15 +709,6 @@ final class MzItemExtents implements MzItemLayoutSink {
     var last = _bsearch(_searchable(target), (m) => offsetAt(m) < bound) - 1;
     while (_offsetSlack > 0 && last >= 0 && offsetAt(last) >= target) {
       last--;
-    }
-    if (last >= _kMaxZeroExtentWindow &&
-        offsetAt(last) == offsetAt(last - _kMaxZeroExtentWindow) &&
-        extentAt(last) == 0 &&
-        extentAt(last - 1) == 0 &&
-        extentAt(last - _kMaxZeroExtentWindow) == 0) {
-      final atLast = offsetAt(last);
-      final pLo = _bsearch(last, (mid) => offsetAt(mid) < atLast);
-      last = math.min(last, pLo + _kMaxZeroExtentWindow - 1);
     }
     return last.clamp(-1, count - 1);
   }
