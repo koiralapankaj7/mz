@@ -2346,11 +2346,11 @@ Future<void> _runScenario8StructuredLogging(_QaContext qa) async {
       'sanitizeText masks password',
       ok: !sanitizedText.contains('secret123'),
     )
-    ..checkEq('sanitizeJson masks apiKey', sanitizedJson['apiKey'], '*********')
+    ..checkEq('sanitizeJson masks apiKey', sanitizedJson['apiKey'], '********')
     ..checkEq('sanitizeJson preserves user', sanitizedJson['user'], 'bob')
     ..check(
       'sanitizeEntry masks metadata',
-      ok: sanitizedEntry.metadata?['password'] == '**',
+      ok: sanitizedEntry.metadata?['password'] == '********',
     )
     ..check(
       'sanitizeGroup masks title',

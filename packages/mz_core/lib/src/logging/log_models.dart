@@ -11,6 +11,7 @@ import 'package:meta/meta.dart';
 import 'package:mz_core/src/logging/log_terminal_stub.dart'
     if (dart.library.io) 'log_terminal_io.dart'
     as terminal;
+import 'package:mz_core/src/logging/secret_masking.dart';
 
 /// Function signature for filtering log entries.
 typedef LogFilter = bool Function(LogEntry entry, LogGroup? group);
@@ -546,66 +547,19 @@ class LogSanitizer {
     this.maxNodes = 10000,
     this.maxStringCodeUnits = 65536,
     this.maxTotalCodeUnits = 1048576,
-    this.sensitiveFields = _defaultSensitiveFields,
+    this.sensitiveFields = defaultSensitiveFields,
   });
 
-  static const _defaultSensitiveFields = {
-    'password',
-    'passwd',
-    'token',
-    'apiKey',
-    'secret',
-    'authorization',
-    'cookie',
-    'session',
-    'credential',
-    'private',
-  };
-
-  static const _defaultExactOrWordFields = {
-    'password',
-    'passwd',
-    'secret',
-    'authorization',
-    'cookie',
-    'session',
-    'credential',
-    'private',
-    'apikey',
-    'privatekey',
-    'secretkey',
-    'accesskey',
-    'authkey',
-    'signingkey',
-    'encryptionkey',
-    'clientkey',
-    'masterkey',
-    'sessionkey',
-  };
-
-  static const _defaultKeyPrefixes = {
-    'api',
-    'private',
-    'secret',
-    'access',
-    'auth',
-    'signing',
-    'encryption',
-    'client',
-    'master',
-    'session',
-    'ssh',
-    'rsa',
-    'aes',
-    'hmac',
-    'jwt',
-  };
-
-  static const String _redactedMask = '********';
-
-  static final RegExp _inlineAssignPattern = RegExp(
-    r'''([A-Za-z_][A-Za-z0-9_.\-]*)(\s*=\s*)("[^"]*"|'[^']*'|[^\s,&;]+)''',
-  );
+  /// The names [sensitiveFields] holds unless configured otherwise.
+  ///
+  /// Spread this set to add names to it:
+  ///
+  /// ```dart
+  /// const sanitizer = LogSanitizer(
+  ///   sensitiveFields: {...LogSanitizer.defaultSensitiveFields, 'salary'},
+  /// );
+  /// ```
+  static const Set<String> defaultSensitiveFields = SecretKeys.defaultFields;
 
   /// Maximum value depth; the root map has depth zero.
   ///
@@ -636,11 +590,22 @@ class LogSanitizer {
   _SanitizationTextBudget _textBudget() =>
       _SanitizationTextBudget(maxStringCodeUnits, maxTotalCodeUnits);
 
-  /// Field names considered sensitive (case-insensitive word/segment match).
+  /// The names that make a key sensitive.
   ///
-  /// Defaults to common secret keys (`'password'`, `'passwd'`, `'token'`,
-  /// `'apiKey'`, `'secret'`, `'authorization'`, `'cookie'`, `'session'`,
-  /// `'credential'`, and `'private'`).
+  /// A key is sensitive when it contains one of these names anywhere, ignoring
+  /// casing and separators: `token` covers `refresh_token`, `TOKENS` and
+  /// `tokenValue`. The abbreviations `auth`, `cred`, `creds`, `cvc`, `cvv`,
+  /// `otp`, `pin`, `pw`, `sid`, `sig` and `ssn` occur inside ordinary words, so
+  /// they only match a whole word: `userPin`, but not `shipping`.
+  ///
+  /// Defaults to [defaultSensitiveFields]. A few harmless names that contain a
+  /// default name, such as `tokenCount`, `keyboardHeight` and `primaryKey`, are
+  /// not sensitive unless another name remains beside them
+  /// (`primaryKeyPassword`). That exception never applies to names you add.
+  ///
+  /// A custom set replaces the defaults; spread [defaultSensitiveFields] to
+  /// extend them. An empty set turns masking off. A name without a letter or
+  /// digit throws an [ArgumentError] when the sanitizer is used.
   final Set<String> sensitiveFields;
 
   /// Produces a sanitized log entry without modifying the caller's data.
@@ -650,22 +615,22 @@ class LogSanitizer {
   /// unchanged.
   LogEntry sanitizeEntry(LogEntry entry) {
     final budget = _textBudget();
-    final customLowerFields = _resolveCustomLowerFields();
+    final keys = SecretKeys(sensitiveFields);
     return LogEntry(
-      name: _sanitizeField('name', entry.name, budget, customLowerFields)!,
+      name: _sanitizeField('name', entry.name, budget, keys)!,
       level: entry.level,
       timestamp: entry.timestamp,
       message: _sanitizeField(
         'message',
         entry.message,
         budget,
-        customLowerFields,
+        keys,
       ),
-      id: _sanitizeField('eventId', entry.id, budget, customLowerFields),
+      id: _sanitizeField('eventId', entry.id, budget, keys),
       duration: entry.duration,
       color: entry.color,
       metadata: switch (entry.metadata) {
-        final metadata? => _sanitizeJson(metadata, budget, customLowerFields),
+        final metadata? => _sanitizeJson(metadata, budget, keys),
         null => null,
       },
     );
@@ -674,15 +639,15 @@ class LogSanitizer {
   /// Produces a sanitized display group without changing its caller-owned form.
   LogGroup sanitizeGroup(LogGroup group) {
     final budget = _textBudget();
-    final customLowerFields = _resolveCustomLowerFields();
+    final keys = SecretKeys(sensitiveFields);
     return LogGroup(
-      id: _sanitizeField('id', group.id, budget, customLowerFields)!,
-      title: _sanitizeField('title', group.title, budget, customLowerFields)!,
+      id: _sanitizeField('id', group.id, budget, keys)!,
+      title: _sanitizeField('title', group.title, budget, keys)!,
       description: _sanitizeField(
         'description',
         group.description,
         budget,
-        customLowerFields,
+        keys,
       )!,
     );
   }
@@ -691,28 +656,24 @@ class LogSanitizer {
     String key,
     String? value,
     _SanitizationTextBudget budget,
-    List<String>? customLowerFields,
+    SecretKeys keys,
   ) {
     if (value == null) return null;
     budget.consume(value);
-    return _matchesSensitive(key, customLowerFields)
-        ? _maskValue(value)
-        : _sanitizeText(value, customLowerFields);
+    return keys.matches(key) ? secretMask : maskSecrets(value, keys);
   }
 
   /// Copies JSON containers, masking sensitive fields and text string values.
   ///
-  /// Field matching uses case-insensitive word/segment matching, including
-  /// custom fields. String values follow [sanitizeText]. This is heuristic
-  /// masking, not a guarantee of removing arbitrary secrets without a
-  /// recognizable field.
+  /// Keys follow [sensitiveFields]; string values and the text of other keys
+  /// follow [sanitizeText].
   Map<String, dynamic> sanitizeJson(Map<String, dynamic> json) =>
-      _sanitizeJson(json, _textBudget(), _resolveCustomLowerFields());
+      _sanitizeJson(json, _textBudget(), SecretKeys(sensitiveFields));
 
   Map<String, dynamic> _sanitizeJson(
     Map<String, dynamic> json,
     _SanitizationTextBudget budget,
-    List<String>? lowerFields,
+    SecretKeys keys,
   ) {
     if (maxDepth < 0) throw ArgumentError.value(maxDepth, 'maxDepth');
     if (maxNodes < 1) throw ArgumentError.value(maxNodes, 'maxNodes');
@@ -754,7 +715,7 @@ class LogSanitizer {
       }
       if (value is String) {
         budget.consume(value);
-        return _sanitizeText(value, lowerFields);
+        return maskSecrets(value, keys);
       }
       if (value is num) {
         if (!value.isFinite) {
@@ -787,12 +748,13 @@ class LogSanitizer {
           );
         }
         budget.consume(key);
-        if (_matchesSensitive(key, lowerFields)) {
+        final safeKey = maskSecrets(key, keys);
+        if (keys.matches(key)) {
           consume(frame.depth + 1);
           if (value is String) budget.consume(value);
-          target[key] = _maskValue(value);
+          target[safeKey] = secretMask;
         } else {
-          target[key] = copy(value, frame.depth + 1);
+          target[safeKey] = copy(value, frame.depth + 1);
         }
       } else {
         (frame.target as List<Object?>).add(
@@ -803,150 +765,22 @@ class LogSanitizer {
     return result;
   }
 
-  List<String>? _resolveCustomLowerFields() {
-    if (identical(sensitiveFields, _defaultSensitiveFields)) {
-      return null;
-    }
-    final result = <String>[];
-    for (final field in sensitiveFields) {
-      if (field.isEmpty) {
-        throw ArgumentError.value(
-          sensitiveFields,
-          'sensitiveFields',
-          'Sensitive field names must not be empty.',
-        );
-      }
-      result.add(field.toLowerCase());
-    }
-    return result;
-  }
-
-  /// Sanitizes sensitive information in text output.
+  /// Masks the value of every sensitive key found in [text].
+  ///
+  /// Finds `key: value` and `key=value` pairs anywhere in the text, including
+  /// JSON and map text, headers, URL queries, `--key value` options, `Bearer`
+  /// tokens, `user:password@host` addresses and PEM blocks. All words before a
+  /// separator belong to its key, up to the previous pair or delimiter.
+  ///
+  /// A quoted or JSON value ends where its syntax ends and a query value at the
+  /// next parameter. Any other value has no certain end, so the rest of its
+  /// line is masked with it. The mask has a fixed length.
+  ///
+  /// This recognizes secrets by the names beside them. A secret without one is
+  /// not found.
   String sanitizeText(String text) {
     _textBudget().consume(text);
-    return _sanitizeText(text, _resolveCustomLowerFields());
-  }
-
-  String _sanitizeText(String text, List<String>? customLowerFields) {
-    final hasColon = text.contains(':');
-    final hasEquals = text.contains('=');
-    if (!hasColon && !hasEquals) return text;
-    if (customLowerFields != null && customLowerFields.isEmpty) return text;
-
-    final lines = text.split('\n');
-    final sanitizedLines = lines.map((line) {
-      final colonIndex = line.indexOf(':');
-      if (colonIndex != -1) {
-        final key = line.substring(0, colonIndex).trim();
-        final indent = line.substring(0, line.length - line.trimLeft().length);
-        if (_matchesSensitive(key, customLowerFields)) {
-          return '$indent$key: $_redactedMask';
-        }
-      }
-
-      if (line.contains('=')) {
-        return line.replaceAllMapped(_inlineAssignPattern, (match) {
-          final key = match[1]!;
-          final sep = match[2]!;
-          if (_matchesSensitive(key, customLowerFields)) {
-            return '$key$sep$_redactedMask';
-          }
-          return match[0]!;
-        });
-      }
-
-      return line;
-    });
-
-    return sanitizedLines.join('\n');
-  }
-
-  String _maskValue(Object? value) => _redactedMask;
-
-  static List<String> _splitWords(String input) {
-    final words = <String>[];
-    final len = input.length;
-    var start = -1;
-    for (var i = 0; i < len; i++) {
-      final c = input.codeUnitAt(i);
-      final isUpper = c >= 0x41 && c <= 0x5A;
-      final isLower = c >= 0x61 && c <= 0x7A;
-      final isDigit = c >= 0x30 && c <= 0x39;
-      final isAlphaNum = isUpper || isLower || isDigit;
-      if (!isAlphaNum) {
-        if (start != -1) {
-          words.add(input.substring(start, i).toLowerCase());
-          start = -1;
-        }
-      } else {
-        if (start == -1) {
-          start = i;
-        } else if (isUpper) {
-          final prev = input.codeUnitAt(i - 1);
-          final prevIsLowerOrDigit =
-              (prev >= 0x61 && prev <= 0x7A) || (prev >= 0x30 && prev <= 0x39);
-          final nextIsLower =
-              i + 1 < len &&
-              input.codeUnitAt(i + 1) >= 0x61 &&
-              input.codeUnitAt(i + 1) <= 0x7A;
-          if (prevIsLowerOrDigit || nextIsLower) {
-            words.add(input.substring(start, i).toLowerCase());
-            start = i;
-          }
-        }
-      }
-    }
-    if (start != -1) {
-      words.add(input.substring(start).toLowerCase());
-    }
-    return words;
-  }
-
-  static bool _matchesSensitive(String input, List<String>? customLowerFields) {
-    final trimmed = input.trim();
-    if (trimmed.isEmpty) return false;
-    final words = _splitWords(trimmed);
-    if (words.isEmpty) return false;
-
-    if (customLowerFields == null) {
-      final joined = words.join();
-      if (_defaultExactOrWordFields.contains(joined)) return true;
-      for (var i = 0; i < words.length; i++) {
-        final w = words[i];
-        if (_defaultExactOrWordFields.contains(w)) return true;
-        // Match standalone 'token' or trailing '...Token' (e.g. accessToken,
-        // api_token), avoiding non-secret counters/metadata like tokenCount.
-        if (w == 'token' && i == words.length - 1) return true;
-        // Match secret key combinations like apiKey / X-Api-Key / signing_key,
-        // avoiding harmless terms like keyboardHeight, monkey, primaryKey, or
-        // "Pressed key".
-        if (w == 'key' && i > 0 && _defaultKeyPrefixes.contains(words[i - 1])) {
-          return true;
-        }
-      }
-      return false;
-    }
-
-    if (customLowerFields.isEmpty) return false;
-    final lower = trimmed.toLowerCase();
-    final joined = words.join();
-    for (final field in customLowerFields) {
-      if (lower == field || joined == field) return true;
-      for (final w in words) {
-        if (w == field) return true;
-      }
-      final fieldWords = _splitWords(field);
-      if (fieldWords.length > 1) {
-        if (joined.contains(fieldWords.join())) return true;
-      } else if (fieldWords.length == 1 && lower.contains(field)) {
-        // For explicit custom fields, honor word-boundary or compound matches
-        // (e.g. 'apitoken' matching 'myApiToken').
-        if (words.contains(fieldWords[0]) || joined.contains(field)) {
-          return true;
-        }
-      }
-    }
-    return false;
+    return maskSecrets(text, SecretKeys(sensitiveFields));
   }
 }
 

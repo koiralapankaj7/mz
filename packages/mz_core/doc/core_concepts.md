@@ -243,12 +243,17 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
 - **`MZLoggerX`**: convenience methods (`logger.info(...)`, etc.) accepting
   `name:`, `groupId:`, `id:`, `duration:`, and `metadata:`.
 - **`LogSanitizer`**: iteratively sanitizes strings and structured metadata
-  maps without mutating caller data, matching sensitive field substrings
-  case-insensitively. Bounds `maxDepth` (64), `maxNodes` (10,000),
-  `maxStringCodeUnits` (65,536), and `maxTotalCodeUnits` (1,048,576), rejecting
-  cycles, opaque objects, non-string keys, non-finite numbers, or limit
-  violations with `LogSanitizationException` (reason code only, never leaking
-  rejected payloads).
+  maps without mutating caller data. A key is sensitive when it contains a
+  secret name (`token`, `password`, `key`, ...) in any casing and joining,
+  except a few harmless names (`tokenCount`, `keyboardHeight`, `primaryKey`);
+  where the end of a value in text is uncertain, the rest of its line is
+  masked. Extend the names with
+  `{...LogSanitizer.defaultSensitiveFields, 'salary'}`. Bounds `maxDepth`
+  (64), `maxNodes` (10,000), `maxStringCodeUnits` (65,536), and
+  `maxTotalCodeUnits` (1,048,576), rejecting cycles, opaque objects, non-string
+  keys, non-finite numbers, or limit violations with
+  `LogSanitizationException` (reason code only, never leaking rejected
+  payloads).
 - **Outputs**:
   - `ConsoleOutput` + `LogFormatter` (entry lines unwrapped; group frames
     wrapped cleanly to `frameLength >= 11`).
