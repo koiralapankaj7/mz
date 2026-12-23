@@ -18,6 +18,7 @@ void main() {
   group('active chain', _activeChainTests);
   group('pinning', _pinningTests);
   group('item span', _itemSpanTests);
+  group('coming into view', _enteringTests);
   group('footer pinning', _footerPinningTests);
   group('pin changes', _pinChangesTests);
   group('pin chain edge coverage', _pinChainEdgeCoverageTests);
@@ -846,6 +847,180 @@ void _activeChainTests() {
           expect(tester.getTopLeft(find.text('1')).dy, 24, reason: '$offset');
         }
       });
+    }
+  });
+}
+
+void _enteringTests() {
+  final taps = <int>[];
+  Widget view({
+    required ScrollController controller,
+    required double height,
+    required List<Widget> before,
+    required List<MzSliverItemKind> kinds,
+    required double Function(int index) extentOf,
+  }) => Directionality(
+    textDirection: TextDirection.ltr,
+    child: Align(
+      alignment: Alignment.topLeft,
+      child: SizedBox(
+        width: 300,
+        height: height,
+        child: CustomScrollView(
+          controller: controller,
+          slivers: [
+            ...before,
+            MzSliver.builder(
+              itemCount: kinds.length,
+              itemKindBuilder: (i) => kinds[i],
+              itemExtentBuilder: extentOf,
+              itemBuilder: (_, i) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => taps.add(i),
+                child: SizedBox.expand(key: ValueKey(i)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  // What stands before the list, and how much of it shows at an offset.
+  final fronts = <String, (List<Widget>, double Function(double offset))>{
+    'a box': (
+      const [SliverToBoxAdapter(child: SizedBox(height: 300))],
+      (offset) => math.max(0, 300 - offset),
+    ),
+    'a bar that shrinks': (
+      [const SliverPersistentHeader(pinned: true, delegate: _Bar(300))],
+      (offset) => math.max(56, 300 - offset),
+    ),
+  };
+  for (final MapEntry(key: name, value: (before, shownOf)) in fronts.entries) {
+    testWidgets('a pinned footer stays below the pinned headers while the list '
+        'comes into view under $name', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        view(
+          controller: controller,
+          height: 420,
+          before: before,
+          kinds: [
+            const .header(level: 0),
+            const .header(level: 1),
+            for (var i = 0; i < 40; i++) MzSliverItemKind.item,
+            const .footer(level: 0),
+          ],
+          extentOf: (_) => 48,
+        ),
+      );
+      final list = tester.state<MzSliverState>(find.byType(MzSliver));
+      final renderer = tester.renderObject<RenderMzSliver>(
+        find.byType(MzSliver),
+      );
+      for (var offset = 0.0; offset <= 320; offset++) {
+        controller.jumpTo(offset);
+        await tester.pump();
+        final front = shownOf(offset);
+        final footer = tester.getRect(find.byKey(const ValueKey(42)));
+        final headersEnd = front + 96;
+        expect(footer.top, math.max(headersEnd, 372), reason: '$offset');
+        final start = 420 - renderer.constraints.remainingPaintExtent;
+        expect(list.itemSpan(42)!.start + start, footer.top);
+        expect(
+          renderer.activeTrailingExtent,
+          420 - footer.top,
+          reason: '$offset',
+        );
+        taps.clear();
+        await tester.tapAt(Offset(150, headersEnd - 1));
+        expect(taps, [1], reason: '$offset');
+      }
+    });
+  }
+
+  testWidgets('pinned footers never cover a pinned header, nor jump '
+      'while the list comes into view', (tester) async {
+    for (final seed in fuzzSeeds(40)) {
+      final random = math.Random(seed);
+      final kinds = <MzSliverItemKind>[];
+      for (var group = 0; group < 3; group++) {
+        kinds.add(const .header(level: 0));
+        for (var inner = random.nextInt(3); inner >= 0; inner--) {
+          kinds.add(const .header(level: 1));
+          for (var i = random.nextInt(9); i >= 0; i--) {
+            kinds.add(MzSliverItemKind.item);
+          }
+          if (random.nextBool()) kinds.add(const .footer(level: 1));
+        }
+        if (random.nextBool()) kinds.add(const .footer(level: 0));
+      }
+      final extents = [for (final _ in kinds) 20.0 + random.nextInt(40)];
+      final front = 60.0 + random.nextInt(240);
+      final height = 160.0 + random.nextInt(260);
+      final controller = ScrollController();
+      await tester.pumpWidget(
+        view(
+          controller: controller,
+          height: height,
+          before: [
+            if (random.nextBool())
+              SliverPersistentHeader(pinned: true, delegate: _Bar(front))
+            else
+              SliverToBoxAdapter(child: SizedBox(height: front)),
+          ],
+          kinds: kinds,
+          extentOf: (i) => extents[i],
+        ),
+      );
+      final renderer = tester.renderObject<RenderMzSliver>(
+        find.byType(MzSliver, skipOffstage: false),
+      );
+      Rect at(int i) =>
+          tester.getRect(find.byKey(ValueKey(i), skipOffstage: false));
+      var last = <int, double>{};
+      final step = 1.0 + random.nextInt(6);
+      final end = controller.position.maxScrollExtent;
+      for (var offset = 0.0; offset <= math.min(end, 900); offset += step) {
+        controller.jumpTo(offset);
+        await tester.pump();
+        final reason = 'seed $seed at $offset';
+        // Where each footer shows: one out of the view, or behind the pinned
+        // footer around it, may be anywhere there.
+        final outer = [
+          height,
+          for (final f in renderer.pinnedFooters)
+            if (kinds[f].level == 0) at(f).top,
+        ].reduce(math.min);
+        final tops = {
+          for (final i in renderer.itemChildren.keys)
+            if (kinds[i].isFooter)
+              i: math.min(at(i).top, kinds[i].level == 0 ? height : outer),
+        };
+        for (final MapEntry(key: footer, value: top) in tops.entries) {
+          final pinned = renderer.pinnedFooters.contains(footer);
+          for (final header in renderer.pinnedHeaders) {
+            if (!pinned) break;
+            expect(
+              at(footer).top,
+              greaterThanOrEqualTo(at(header).bottom - 0.01),
+              reason: '$reason: footer $footer, header $header',
+            );
+          }
+          if (last[footer] case final was? when offset <= front) {
+            expect(
+              (top - was).abs(),
+              lessThanOrEqualTo(step + 0.01),
+              reason: '$reason: footer $footer',
+            );
+          }
+        }
+        last = tops;
+      }
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
     }
   });
 }
