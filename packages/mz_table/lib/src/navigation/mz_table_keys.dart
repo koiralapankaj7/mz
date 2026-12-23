@@ -1035,11 +1035,14 @@ class MzTableKeysState extends State<MzTableKeys>
         cellsSelectable &&
         (widget.selection?.cellSelection?.range ?? false);
     var focuses = true;
+    // The pressed cell, once the row's edit went on there.
+    MzTableVicinity? into;
     if (open != null) {
       if (open.row == row && open.column == column) return;
       if (keepsRowEdit) {
         final to = widget.leaves.indexWhere((c) => c.id == column);
         if (!pressInRow(open, to, moved: moved)) return;
+        into = openCell;
       } else {
         final ended = endForPress();
         if (ended == null) return;
@@ -1105,12 +1108,12 @@ class MzTableKeysState extends State<MzTableKeys>
     if (edits) {
       beginEdit(target, column, cause: SelectionChangedCause.tap, moved: moved);
     }
-    if (openCell case final cell?
-        when keepsRowEdit &&
-            cell.column == column &&
-            widget.editing?.rowEditors == MzRowEditors.all &&
-            leafOf(column)?.editorKind == MzCellEditorKind.checkbox) {
-      toggleOpen(cell);
+    // Of the pressed cell alone: the app may have opened another editor as it
+    // heard of the range.
+    if (into != null &&
+        widget.editing?.rowEditors == MzRowEditors.all &&
+        leafOf(column)?.editorKind == MzCellEditorKind.checkbox) {
+      toggleOpen(into);
     }
   }
 

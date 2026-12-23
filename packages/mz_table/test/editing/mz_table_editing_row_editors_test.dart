@@ -108,6 +108,7 @@ Future<(_EditingRows, MzTableController)> _pump(
   bool choice = false,
   bool checkbox = false,
   FocusNode? outside,
+  ValueChanged<MzTableController>? onRange,
 }) async {
   final rows = _EditingRows(_items());
   final controller = MzTableController();
@@ -132,6 +133,11 @@ Future<(_EditingRows, MzTableController)> _pump(
           columns: rows.columns(choice: choice, checkbox: checkbox),
           itemExtent: editRowHeight,
           controller: controller,
+          selection: onRange == null
+              ? null
+              : MzTableSelection.cells(
+                  onRangeChanged: (_) => onRange(controller),
+                ),
           editing: MzTableEditing(
             mode: MzEditMode.row,
             rowEditors: rowEditors,
@@ -2169,6 +2175,26 @@ void main() {
         expect(rows.app.rowEnds, isEmpty);
       },
     );
+
+    for (final (row, column) in [(0, 'name'), (1, 'done')]) {
+      testWidgets('a press on a shown checkbox toggles no other cell, when the '
+          'app opens $column of row $row as it hears of the press', (
+        tester,
+      ) async {
+        final (rows, controller) = await _pump(
+          tester,
+          checkbox: true,
+          onRange: (controller) => _activate(controller, row, row + 1, column),
+        );
+        _activate(controller, 0, 1, 'qty');
+        await _settle(tester);
+        await tester.tapAt(cellCenterOf(tester, 0, 'done'));
+        await _settle(tester);
+        expect(_isAt(controller, row + 1, column), isTrue);
+        expect(rows.app.ends.map((end) => end.columnId), ['qty']);
+        expect(rows.app.pending, isEmpty);
+      });
+    }
 
     testWidgets(
       'clicking an external Discard button calling endEdit(cancel: true) '
