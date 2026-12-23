@@ -146,10 +146,7 @@ class EditApp extends ChangeNotifier {
   void onEdit(MzCellEditEvent event) {
     events.add(event);
     switch (event) {
-      // An edit left without a change (value == oldValue) changes nothing.
-      case MzCellEditEnd(cancelled: false)
-          when event.value != event.oldValue ||
-              has(event.rowId, event.columnId):
+      case MzCellEditEnd(changed: true):
         final id = event.rowId;
         if (event.validation case final validation?) {
           (_errors[id] ??= {})[event.columnId] = validation;
@@ -171,10 +168,10 @@ class EditApp extends ChangeNotifier {
           for (final column in [...?_pending[id]?.keys]) {
             (_errors[id] ??= {})[column] = v;
           }
-        } else if (event.values.isNotEmpty) {
+        } else {
           _rowErrors.remove(id);
-          write?.call(id, event.values);
           _pending.remove(id);
+          if (event.values.isNotEmpty) write?.call(id, event.values);
         }
       default:
     }

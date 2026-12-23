@@ -1725,7 +1725,7 @@ class _StaleComposingDraft extends MzEditDraft {
     bool moved = false,
   }) {
     super.begin(cell, value: value, text: text, typed: typed, moved: moved);
-    if (text != null) _controller.value = TextEditingValue(text: text);
+    if (text != null) _controller.value = TextEditingValue(text: typed ?? text);
   }
 
   @override

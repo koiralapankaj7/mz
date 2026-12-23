@@ -957,12 +957,22 @@ void main() {
         await tapCell(tester, 0, 'when');
         await sendKey(tester, LogicalKeyboardKey.f2);
         await tester.pumpAndSettle();
-        // Picker returned null, editor remains open in row mode; tapping
-        // outside invokes commitAway, which validates/rejects 'not-a-date'.
+        // The picker closed without a choice, so the row edit goes on; left
+        // like that, the cell keeps its value and its text is not parsed.
+        await tester.tap(find.text('OutsideArea'));
+        await tester.pumpAndSettle();
+        expect(find.byType(MzCellDateEditor), findsNothing);
+        expect(events.whereType<MzCellEditEnd>().single.changed, isFalse);
+
+        // Typed text is parsed, and refused with the parser's message.
+        await tapCell(tester, 1, 'when');
+        await tester.sendKeyEvent(LogicalKeyboardKey.digit2, character: '2');
+        await tester.pump();
+        await typeInEditor(tester, '2x');
         await tester.tap(find.text('OutsideArea'));
         await tester.pumpAndSettle();
         expect(find.byType(MzCellDateEditor), findsOneWidget);
-        expect(controller.draft.error, isNotNull);
+        expect(controller.draft.error, 'bad date');
       },
     );
 

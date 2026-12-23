@@ -1320,10 +1320,7 @@ class IndexTableData<T> extends ChangeNotifier {
       case MzCellEditEnd(cancelled: false):
         final key = '${event.rowKey}';
         final column = _leaves[event.columnId];
-        final staged = _pending[key]?.containsKey(event.columnId) ?? false;
-        if (column == null || (event.value == event.oldValue && !staged)) {
-          return;
-        }
+        if (column == null || !event.changed) return;
         _setResult(key, column.id, event.validation);
         _checked[(key, column.id)] = event.value;
         if (_mode == MzEditMode.cell) {

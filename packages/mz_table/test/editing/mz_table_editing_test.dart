@@ -4888,6 +4888,7 @@ void main() {
         rebuild(() => reject = true);
         await tester.pump();
         await sendKey(tester, LogicalKeyboardKey.f2);
+        await typeInEditor(tester, 'refused');
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pump();
         expect(

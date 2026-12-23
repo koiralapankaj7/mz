@@ -1,0 +1,351 @@
+// What counts as a change of a cell, what a change keeps of the old value, and
+// who has the keyboard while an edit is refused.
+
+import 'dart:ui' show CheckedState;
+
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/mz_table.dart';
+
+import '../support/edit_harness.dart';
+import '../support/edit_routes.dart';
+
+void main() {
+  final local = DateTime(2026, 3, 4, 15, 30, 12, 345);
+  final utc = DateTime.utc(2026, 3, 4, 15, 30);
+
+  Future<EditPage> open(
+    WidgetTester tester,
+    EditColumn column, {
+    Object? stored,
+    bool material = false,
+    MzEditMode mode = MzEditMode.cell,
+    Object? Function(int, MzColumn, Object?)? validate,
+    MzRowValidator? validateRow,
+    WayIn into = WayIn.f2,
+  }) async {
+    final page = EditPage(
+      tester,
+      column,
+      stored: stored,
+      material: material,
+      mode: mode,
+      validate: validate,
+      validateRow: validateRow,
+    );
+    addTearDown(page.close);
+    await page.pump();
+    await page.open(into);
+    if (material) await tester.pumpAndSettle();
+    return page;
+  }
+
+  EditColumn dates({
+    String Function(DateTime)? format,
+    DateTime? Function(String)? parse,
+  }) =>
+      (read) => typedColumn(
+        MzColumnType.date(
+          value: (r) => read(r) as DateTime?,
+          format: format,
+          parse: parse,
+          formatInEditor: format != null,
+          editable: true,
+        ),
+      );
+
+  group('an edit end', () {
+    testWidgets('says that nothing changed, with the stored value itself', (
+      tester,
+    ) async {
+      final page = await open(tester, dateColumn, stored: local);
+      await page.leave(WayOut.tab);
+      final end = page.ends.first;
+      expect(end.changed, isFalse);
+      expect(end.value, same(end.oldValue));
+    });
+
+    testWidgets('says that a value changed', (tester) async {
+      final page = await open(tester, dateColumn, stored: local);
+      await page.type('2026-03-05');
+      await page.leave(WayOut.tab);
+      expect(page.ends.first.changed, isTrue);
+    });
+
+    test('takes NaN for NaN, and -0.0 not for 0.0', () {
+      MzCellEditEnd end(Object? from, Object? to) => MzCellEditEnd(
+        row: 0,
+        rowKey: 0,
+        columnId: 'x',
+        oldValue: from,
+        value: to,
+        reason: MzCellEditEndReason.enter,
+      );
+      expect(end(double.nan, double.nan).changed, isFalse);
+      expect(end(-0.0, 0.0).changed, isTrue);
+      expect(end(1, 1.0).changed, isFalse);
+      expect(end(null, '').changed, isTrue);
+      expect(end(local, local.toUtc()).changed, isTrue);
+    });
+
+    testWidgets('keeps a value that came in under an untouched edit', (
+      tester,
+    ) async {
+      final page = await open(tester, dateColumn, stored: local);
+      page.rows[2]['x'] = utc;
+      await page.rebuild();
+      await page.leave(WayOut.tab);
+      expect(page.valueAt(2), utc);
+      expect(page.ends.first.changed, isFalse);
+    });
+  });
+
+  group('the end of a row edit', () {
+    testWidgets('has the changed columns alone', (tester) async {
+      final page = await open(
+        tester,
+        checkboxColumn,
+        mode: MzEditMode.row,
+        into: WayIn.tabFromLeft,
+      );
+      await page.key(LogicalKeyboardKey.tab);
+      expect(page.draft.cell?.column, 'z');
+      await page.type('new');
+      await page.key(LogicalKeyboardKey.enter);
+      expect(page.rowEnds.single.values, {'z': 'new'});
+    });
+
+    testWidgets('has no column that was changed and changed back', (
+      tester,
+    ) async {
+      final page = await open(
+        tester,
+        checkboxColumn,
+        stored: true,
+        mode: MzEditMode.row,
+      );
+      await page.key(LogicalKeyboardKey.space);
+      expect(page.pending[2], {'x': false});
+      await page.key(LogicalKeyboardKey.space);
+      await page.key(LogicalKeyboardKey.enter);
+      expect(page.rowEnds.single.values, isEmpty);
+      expect(page.pending, isEmpty);
+    });
+  });
+
+  group('a calendar date', () {
+    for (final from in [local, utc]) {
+      final zone = from.isUtc ? 'UTC' : 'local';
+      testWidgets('typed keeps the time of day ($zone)', (tester) async {
+        final page = await open(tester, dateColumn, stored: from);
+        await page.type('2026-03-05');
+        await page.leave(WayOut.enter);
+        expect(page.valueAt(2), from.copyWith(day: 5));
+      });
+
+      testWidgets('picked keeps the time of day ($zone)', (tester) async {
+        final page = await open(
+          tester,
+          dateColumn,
+          stored: from,
+          material: true,
+        );
+        await tester.tap(find.text('5').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(page.valueAt(2), from.copyWith(day: 5));
+      });
+
+      testWidgets('picked again changes nothing ($zone)', (tester) async {
+        final page = await open(
+          tester,
+          dateColumn,
+          stored: from,
+          material: true,
+        );
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(page.ends.single.changed, isFalse);
+        expect(page.valueAt(2), from);
+      });
+    }
+
+    testWidgets('typed in an empty cell is that date', (tester) async {
+      final page = await open(tester, dateColumn);
+      await page.type('2026-03-05');
+      await page.leave(WayOut.enter);
+      expect(page.valueAt(2), DateTime(2026, 3, 5));
+    });
+
+    testWidgets('with a time typed is taken as typed', (tester) async {
+      final page = await open(tester, dateColumn, stored: local);
+      await page.type('2026-03-05 08:15');
+      await page.leave(WayOut.enter);
+      expect(page.valueAt(2), DateTime(2026, 3, 5, 8, 15));
+    });
+
+    testWidgets('with midnight typed is midnight', (tester) async {
+      final page = await open(tester, dateColumn, stored: local);
+      await page.type('2026-03-05T00:00');
+      await page.leave(WayOut.enter);
+      expect(page.valueAt(2), DateTime(2026, 3, 5));
+    });
+
+    testWidgets('typed in a column that shows the hour is taken as typed', (
+      tester,
+    ) async {
+      DateTime parse(String text) {
+        final [year, month, day, hour] = [
+          for (final part in text.split(RegExp('[- h]')))
+            if (part.isNotEmpty) int.parse(part),
+        ];
+        return DateTime(year, month, day, hour);
+      }
+
+      final page = await open(
+        tester,
+        dates(
+          format: (d) => '${d.year}-${d.month}-${d.day} ${d.hour}h',
+          parse: parse,
+        ),
+        stored: DateTime(2026, 3, 4, 15),
+      );
+      await page.type('2026-3-4 0h');
+      await page.leave(WayOut.enter);
+      expect(page.valueAt(2), DateTime(2026, 3, 4));
+    });
+  });
+
+  group('a checkbox', () {
+    testWidgets('without a value is mixed, and a toggle checks it', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final page = await open(tester, checkboxColumn);
+      SemanticsData data() => tester
+          .getSemantics(find.byType(MzCellCheckboxEditor))
+          .getSemanticsData();
+      expect(data().flagsCollection.isChecked, CheckedState.mixed);
+      await page.key(LogicalKeyboardKey.space);
+      expect(page.valueAt(2), isTrue);
+      expect(page.ends.single.oldValue, isNull);
+      handle.dispose();
+    });
+
+    testWidgets('without a value shows a dash in Material', (tester) async {
+      await open(tester, checkboxColumn, material: true);
+      final box = tester.widget<Checkbox>(find.byType(Checkbox));
+      expect((box.value, box.tristate), (null, true));
+    });
+  });
+
+  group('a rule the stored values break', () {
+    testWidgets('does not keep the user in an untouched cell', (tester) async {
+      final page = await open(
+        tester,
+        dateColumn,
+        stored: local,
+        validate: (_, column, _) => column.id == 'x' ? 'Not allowed' : null,
+      );
+      await page.leave(WayOut.tab);
+      expect(page.draft.error, isNull);
+      expect(page.draft.cell?.column, 'z');
+    });
+
+    testWidgets('of the row does not either', (tester) async {
+      final page = await open(
+        tester,
+        dateColumn,
+        stored: local,
+        validateRow: (_, values) => 'The row is not complete',
+      );
+      await page.leave(WayOut.tab);
+      expect(page.draft.error, isNull);
+      expect(page.draft.cell?.column, 'z');
+    });
+
+    testWidgets('refuses a change', (tester) async {
+      final page = await open(
+        tester,
+        dateColumn,
+        stored: local,
+        validate: (_, _, _) => 'Not allowed',
+      );
+      await page.type('2026-03-05');
+      await page.leave(WayOut.tab);
+      expect(page.draft.error, 'Not allowed');
+      expect(page.isOpen(), isTrue);
+    });
+  });
+
+  group('the keyboard', () {
+    MzColumn notes(Object? Function(int) read) => MzColumn(
+      id: 'x',
+      title: 'X',
+      width: const MzColumnWidth.fixed(150),
+      text: (r) => '${read(r)}',
+      editor: textEditor,
+    );
+
+    // An edit the rule refused as the user went to the field above the table.
+    Future<EditPage> refused(WidgetTester tester) async {
+      final page = await open(
+        tester,
+        notes,
+        stored: 'a',
+        validate: (_, _, value) => value == 'bad' ? 'Not allowed' : null,
+      );
+      await page.type('bad');
+      await page.focusOutside();
+      expect(page.outsideFocused, isTrue);
+      expect(page.draft.error, 'Not allowed');
+      return page;
+    }
+
+    bool editing(WidgetTester tester, EditPage page) =>
+        tester.widget<EditableText>(page.field).focusNode.hasFocus;
+
+    final moves = <String, Future<void> Function(EditPage)>{
+      'the cell scrolled away and back': (page) async {
+        await page.scrollTo(1500);
+        await page.scrollTo(0);
+      },
+      'a sort moved the row': (page) => page.sort(),
+      'the page built again': (page) => page.rebuild(),
+    };
+    for (final MapEntry(key: name, value: move) in moves.entries) {
+      testWidgets('stays in another field after $name', (tester) async {
+        final page = await refused(tester);
+        await move(page);
+        expect(page.outsideFocused, isTrue);
+        expect(page.draft.text?.text, 'bad');
+      });
+
+      testWidgets('stays in the open editor after $name', (tester) async {
+        final page = await open(tester, notes, stored: 'a');
+        await page.type('b');
+        await move(page);
+        expect(editing(tester, page), isTrue);
+        expect(page.draft.text?.text, 'b');
+      });
+    }
+
+    testWidgets(
+      'goes back to the refused editor with a press on another cell',
+      (tester) async {
+        final page = await refused(tester);
+        await page.tap(4, 'z');
+        expect(page.isOpen(), isTrue);
+        expect(editing(tester, page), isTrue);
+      },
+    );
+
+    testWidgets('is with the editor of an edit opened by code', (tester) async {
+      final page = await open(tester, notes, stored: 'a', into: WayIn.code);
+      expect(editing(tester, page), isTrue);
+    });
+  });
+}

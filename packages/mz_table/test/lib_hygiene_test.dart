@@ -245,6 +245,10 @@ const _resizeSession =
     "(pointers, the app's columns read through the plan's columnById at "
     'each step) and the pixels it started from, as the 1.x table resized '
     'from its start';
+const _editStart =
+    "the draft's start (what the edit began from), as EditableText's value "
+    'starts from its controller: compared only to know whether the user '
+    'changed it';
 const _filterFocus =
     "column ids (pointers): the box that holds the focus, and each box's "
     'focus node by column';
@@ -303,13 +307,14 @@ const _stored = <String, String>{
   'lib/src/context_menu/mz_table_context_menu.dart MzTableMenuAnchor._hideMenu':
       "the overlay's own hide callback (Flutter's, no app data), set while "
       "the menu's close animation runs",
-  'lib/src/editing/mz_table_editing.dart MzEditDraft._value':
-      "the draft's typed value (EditableText's value): screen state of the "
+  'lib/src/editing/mz_table_editing.dart MzEditDraft._chosen':
+      "the draft's chosen value (EditableText's value): screen state of the "
       "edit, not a row's",
-  'lib/src/editing/mz_table_editing.dart MzEditDraft._initialText':
-      "the draft's own seed (the text the edit started from), as "
-      "EditableText's value starts from its controller: compared only to "
-      'know there is nothing to commit',
+  'lib/src/editing/mz_table_editing.dart MzEditDraft._initialValue': _editStart,
+  'lib/src/editing/mz_table_editing.dart MzEditDraft._initialText': _editStart,
+  'lib/src/editing/mz_table_editing.dart MzEditDraft._typed':
+      'the keys typed on the cell that opened the editor: a choice list '
+      'filters its options by them',
   'lib/src/editing/mz_table_editing.dart MzEditDraft._error':
       "the check's message for the typed value it refused, as FormFieldState "
       "keeps its validator's errorText: about the draft, gone as the user "

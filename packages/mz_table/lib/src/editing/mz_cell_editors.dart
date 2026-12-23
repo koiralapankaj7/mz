@@ -236,9 +236,8 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
   // Keeps focus synced with the active draft and updates inactive sibling text.
   @override
   void _follow() {
-    if (_needsInitialFocus()) {
-      if (!_focus.hasFocus) _focus.requestFocus();
-    } else if (!_ownsDraft) {
+    super._follow();
+    if (!_ownsDraft) {
       final text = MzTableEditScope.startOfCell(context, widget.cell)?.$2;
       final shown = _shown ??= TextEditingController();
       if (shown.text != (text ?? '')) shown.text = text ?? '';
@@ -295,11 +294,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
     if (_focus.hasFocus || !_focusLeftToOther(_focus)) return;
     // Another widget took it: the text is committed (a refused one keeps
     // the editor with its message). An edit already ended takes nothing.
-    final text = _draft.text;
-    if (text == null || !_ownsDraft) return;
-    _ask(
-      MzCommitEditIntent(widget.cell, text.text, MzCellEditEndReason.focusLeft),
-    );
+    _commitAway(.focusLeft);
   }
 
   // Commits on outside pointer-up so external buttons (e.g. Cancel/Discard)
@@ -307,16 +302,12 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
   @override
   void _onOutsideTapUp(Offset position) {
     if (_hitsDataRow(context, position)) return;
-    if (_draft.text case final text? when _ownsDraft) {
-      return _commitOutsideTap(position, text.text);
-    }
+    if (_ownsDraft) return _commitOutsideTap(position);
     if (!_inTable(context, position)) _unfocusOutside();
   }
 
   void _submit() {
-    final text = _draft.text;
-    if (text == null || !_ownsDraft) return;
-    _ask(MzCommitEditIntent(widget.cell, text.text, MzCellEditEndReason.enter));
+    _commitAway(.enter);
   }
 
   void _requestKeyboard() {
@@ -523,11 +514,13 @@ class _MzEditorErrorLayout extends SingleChildLayoutDelegate {
 
 /// Inline boolean checkbox editor for an active cell in an [MzTable].
 ///
-/// Treats [MzEditDraft.value] equal to `true` or `1` as checked, and commits
-/// the inverted boolean when tapped or activated with Space (or Enter in
+/// Treats [MzEditDraft.value] equal to `true` or `1` as checked and `null` as
+/// indeterminate (no value yet), and commits the inverted boolean (`true` from
+/// `null`) when tapped or activated with Space (or Enter in
 /// [MzEditMode.cell] and [MzEditMode.batch]; in [MzEditMode.row], Enter commits
 /// the row edit). Pressing Space on a focused checkbox column cell toggles it
-/// directly without mounting the editor.
+/// directly without mounting the editor. Leaving the editor without toggling it
+/// keeps the cell's value.
 ///
 /// Renders via [MzTableSlots.checkboxBuilder] when provided in scope, falling
 /// back to the table's painted checkbox otherwise.
@@ -625,7 +618,7 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
   // Builds the checkbox visual from MzTableSlots.checkboxBuilder or the default
   // MzCheckboxPainter.
   Widget _check({
-    required bool value,
+    required bool? value,
     required MzTableThemeData theme,
     ValueChanged<bool?>? onChanged,
   }) =>
@@ -642,12 +635,7 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
   @override
   void _onOutsideTapUp(Offset position) {
     if (_hitsDataRow(context, position)) return;
-    if (_ownsDraft) {
-      return _commitOutsideTap(
-        position,
-        _draft.value == true || _draft.value == 1,
-      );
-    }
+    if (_ownsDraft) return _commitOutsideTap(position);
     if (!_inTable(context, position)) _unfocusOutside();
   }
 
@@ -663,28 +651,23 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
       // edit there.
       final start = MzTableEditScope.startOfCell(context, cell)?.$1;
       return IgnorePointer(
-        child: _styled(
-          _check(value: start == true || start == 1, theme: theme),
-          look,
-        ),
+        child: _styled(_check(value: mzCheckedOf(start), theme: theme), look),
       );
     }
-    final value = draft.value == true || draft.value == 1;
+    final value = mzCheckedOf(draft.value);
+    final checked = value ?? false;
     void toggle() => Actions.maybeInvoke(
       context,
-      MzCommitEditIntent(cell, !value, MzCellEditEndReason.tap),
+      MzCommitEditIntent(cell, !checked, MzCellEditEndReason.tap, picked: true),
     );
-    void commitAway(MzCellEditEndReason reason) {
-      if (!draft.holds(cell)) return;
-      Actions.maybeInvoke(context, MzCommitEditIntent(cell, value, reason));
-    }
 
     final column = MzTableScope.cellColumnOf(context, cell.column);
     final rowMode =
         MzTableEditScope.maybeOf(context)?.editing?.mode == MzEditMode.row;
     return Semantics(
       label: _editorName(context, column, cell.column),
-      checked: value,
+      checked: checked,
+      mixed: value == null ? true : null,
       onTap: toggle,
       child: TapRegion(
         onTapOutside: _watchOutsideTap,
@@ -701,7 +684,7 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
               onFocusChange: (focused) {
                 setState(() {});
                 if (!focused && _focusLeftToOther(_focus)) {
-                  commitAway(MzCellEditEndReason.focusLeft);
+                  _commitAway(.focusLeft);
                 }
               },
               actions: {
@@ -710,7 +693,7 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
                 ),
                 if (rowMode)
                   _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
-                    onInvoke: (_) => commitAway(MzCellEditEndReason.enter),
+                    onInvoke: (_) => _commitAway(.enter),
                   ),
               },
               child: GestureDetector(
@@ -926,18 +909,10 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
     }
   }
 
-  void _commitAway(MzCellEditEndReason reason) {
-    if (_menu.isOpen || !_draft.holds(widget.cell)) return;
-    Actions.maybeInvoke(
-      context,
-      MzCommitEditIntent(widget.cell, _draft.value, reason),
-    );
-  }
-
   @override
   void _onOutsideTapUp(Offset position) {
     if (_hitsDataRow(context, position) || _menu.isOpen) return;
-    if (_ownsDraft) return _commitOutsideTap(position, _draft.value);
+    if (_ownsDraft) return _commitOutsideTap(position);
     if (!_inTable(context, position)) _unfocusOutside();
   }
 
@@ -955,8 +930,7 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
     final label = widget.labelOf(draft.value);
     // A key typed on the cell lists the options whose label starts with
     // it (all when none does).
-    // (A text draft's start is its text, not a key typed.)
-    final typed = draft.text == null ? draft.initialText?.toLowerCase() : null;
+    final typed = draft.typed?.toLowerCase();
     final matching = [
       if (typed != null)
         for (final option in widget.options)
@@ -1028,7 +1002,7 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
         showBorder: look?.errorBorder == null,
         onActivate: _open,
         onTap: _open,
-        onSubmit: () => _commitAway(MzCellEditEndReason.enter),
+        onSubmit: () => _commitAway(.enter),
         onTapOutside: (event) {
           if (!_menu.isOpen) _watchOutsideTap(event);
         },
@@ -1037,7 +1011,7 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
           if (focused && !_draft.moved) {
             _open();
           } else if (!focused && !_menu.isOpen && _focusLeftToOther(_focus)) {
-            _commitAway(MzCellEditEndReason.focusLeft);
+            _commitAway(.focusLeft);
           }
         },
         child: _pickerLabel(label, look, error: draft.error != null),
@@ -1200,10 +1174,7 @@ class _MzPlainChoiceListState<V> extends State<_MzPlainChoiceList<V>> {
         280,
         math.max<double>(160, widget.anchorWidth),
       );
-      final height = math.min<double>(
-        _maxHeight,
-        options.length * _itemExtent,
-      );
+      final height = math.min<double>(_maxHeight, options.length * _itemExtent);
       body = SizedBox(
         width: width,
         height: height,
@@ -1397,26 +1368,6 @@ class MzCellDateEditor extends StatefulWidget {
 class _MzCellDateEditorState extends State<MzCellDateEditor>
     with _MzDraftEditorMixin<MzCellDateEditor> {
   bool _picking = false;
-  bool _autoOpened = false;
-  bool _typedSession = false;
-  int _sessionOpen = -1;
-
-  void _syncSession() {
-    if (_draft.holds(widget.cell)) {
-      final open = _draft.openCount;
-      if (_sessionOpen != open) {
-        _sessionOpen = open;
-        _typedSession = _draft.entering;
-        _autoOpened = false;
-      } else if (_draft.entering) {
-        _typedSession = true;
-      }
-    } else {
-      _sessionOpen = -1;
-      _typedSession = false;
-      _autoOpened = false;
-    }
-  }
 
   @override
   MzEditDraft _draftOf(MzCellDateEditor w) => w.draft;
@@ -1433,28 +1384,14 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   @override
   String get _focusLabel => 'MzCellDateEditor';
 
-  bool get _textMode {
-    _syncSession();
-    return context
-                .getInheritedWidgetOfExactType<MzTableSlots>()
-                ?.showDatePicker ==
-            null ||
-        (_typedSession && _draft.holds(widget.cell));
-  }
+  // Typed over the cell, or without a picker to choose from: the date is text.
+  bool _typesDate(MzShowDatePicker? picker) =>
+      picker == null || (_ownsDraft && _draft.typing);
 
   @override
   void _follow() {
-    if (!_textMode) super._follow();
-  }
-
-  @override
-  void didUpdateWidget(MzCellDateEditor oldWidget) {
-    if (widget.cell != oldWidget.cell || !widget.draft.holds(widget.cell)) {
-      _autoOpened = false;
-      _typedSession = false;
-      _sessionOpen = -1;
-    }
-    super.didUpdateWidget(oldWidget);
+    final slots = context.getInheritedWidgetOfExactType<MzTableSlots>();
+    if (!_typesDate(slots?.showDatePicker)) super._follow();
   }
 
   DateTime? _date() {
@@ -1498,7 +1435,12 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
       context,
       picked == null
           ? MzCancelEditIntent(widget.cell)
-          : MzCommitEditIntent(widget.cell, picked, .enter, picked: true),
+          : MzCommitEditIntent(
+              widget.cell,
+              mzHasTime(picked) ? picked : _draft.dayOf(picked),
+              .enter,
+              picked: true,
+            ),
     );
     if (mounted && _draft.holds(widget.cell)) _focus.requestFocus();
   }
@@ -1506,17 +1448,14 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   @override
   void _onOutsideTapUp(Offset position) {
     if (_hitsDataRow(context, position) || _picking) return;
-    if (_ownsDraft) {
-      return _commitOutsideTap(position, _draft.text?.text ?? '');
-    }
+    if (_ownsDraft) return _commitOutsideTap(position);
     if (!_inTable(context, position)) _unfocusOutside();
   }
 
   @override
   Widget build(BuildContext context) {
-    _syncSession();
     final show = MzTableSlots.maybeOf(context)?.showDatePicker;
-    if (show == null || (_typedSession && _draft.holds(widget.cell))) {
+    if (show == null || (_ownsDraft && _draft.typing)) {
       return MzCellTextEditor(
         cell: widget.cell,
         draft: widget.draft,
@@ -1535,14 +1474,6 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
       );
     }
     final label = draft.text?.text ?? '';
-    void commitAway(MzCellEditEndReason reason) {
-      if (_picking || !draft.holds(widget.cell)) return;
-      Actions.maybeInvoke(
-        context,
-        MzCommitEditIntent(widget.cell, label, reason),
-      );
-    }
-
     void open() => unawaited(_pick(show));
     return _mzPickerShell(
       context,
@@ -1553,18 +1484,18 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
       showBorder: look?.errorBorder == null,
       onActivate: open,
       onTap: open,
-      onSubmit: () => commitAway(.enter),
+      onSubmit: () => _commitAway(.enter),
       onTapOutside: (event) {
         if (!_picking) _watchOutsideTap(event);
       },
       onFocusChange: (focused) {
         setState(() {});
-        if (focused && !_draft.moved && !_autoOpened) {
-          _autoOpened = true;
+        if (focused && _opening && !_draft.moved) {
           open();
-        } else if (!focused && _focusLeftToOther(_focus)) {
-          commitAway(.focusLeft);
+        } else if (!focused && !_picking && _focusLeftToOther(_focus)) {
+          _commitAway(.focusLeft);
         }
+        _opening = false;
       },
       child: _pickerLabel(
         label,
@@ -1584,21 +1515,17 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
 
   void _onOutsideTapUp(Offset position) {}
 
-  void _commitOutsideTap(
-    Offset position,
-    Object? value, {
-    bool picked = false,
-  }) {
+  // The user leaves the editor: the draft knows what it leaves in the cell.
+  Object? _commitAway(MzCellEditEndReason reason) => _ownsDraft
+      ? Actions.maybeInvoke(
+          context,
+          MzCommitEditIntent.draft(_cell, _draft, reason),
+        )
+      : null;
+
+  void _commitOutsideTap(Offset position) {
     final inTable = _inTable(context, position);
-    final error = Actions.maybeInvoke(
-      context,
-      MzCommitEditIntent(
-        _cell,
-        value,
-        inTable ? MzCellEditEndReason.tap : MzCellEditEndReason.focusLeft,
-        picked: picked,
-      ),
-    );
+    final error = _commitAway(inTable ? .tap : .focusLeft);
     if (error == null && !inTable) _unfocusOutside();
   }
 
@@ -1684,7 +1611,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     super.didUpdateWidget(oldWidget);
     final oldDraft = _draftOf(oldWidget);
     if (!identical(_draft, oldDraft)) {
-      oldDraft.removeListener(_draftChanged);
+      _leave(oldDraft);
       _draft.addListener(_draftChanged);
     }
     _follow();
@@ -1693,32 +1620,45 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   @override
   void deactivate() {
     _stopOutsideTap();
+    if (_ownsDraft && identical(_draft.editorFocus, _focusNode)) {
+      _draft.leftFocused = _hasFocus;
+    }
     super.deactivate();
   }
 
   @override
   void dispose() {
     _stopOutsideTap();
-    _draft.removeListener(_draftChanged);
+    _leave(_draft);
     _focusNode?.dispose();
     super.dispose();
   }
 
-  int _focusedOpen = -1;
-
-  bool _needsInitialFocus() {
-    if (!_ownsDraft) {
-      _focusedOpen = -1;
-      return false;
-    }
-    final open = _draft.openCount;
-    if (_focusedOpen == open) return false;
-    _focusedOpen = open;
-    return true;
+  void _leave(MzEditDraft draft) {
+    draft.removeListener(_draftChanged);
+    if (identical(draft.editorFocus, _focusNode)) draft.editorFocus = null;
   }
 
+  // Whether the focus this editor asked for is the one its edit opens with.
+  bool _opening = false;
+
+  // An edit gives its editor the focus once, as it opens. An editor that
+  // mounts later in the same edit (scrolled back, moved by a sort) takes the
+  // focus over from the editor before it, or back from the table that kept it,
+  // never from another control.
   void _follow() {
-    if (_needsInitialFocus() && !_hasFocus) _focus.requestFocus();
+    final draft = _draft;
+    final before = draft.editorFocus;
+    if (!_ownsDraft || identical(before, _focus)) return;
+    draft.editorFocus = _focus;
+    _opening = before == null && draft.leftFocused == null;
+    final now = FocusManager.instance.primaryFocus;
+    if (!_hasFocus &&
+        (_opening ||
+            identical(now, before) ||
+            ((draft.leftFocused ?? false) && _aroundEditor(context, now)))) {
+      _focus.requestFocus();
+    }
   }
 
   void _draftChanged() {
@@ -1856,6 +1796,14 @@ bool _focusLeftToOther(FocusNode focus) {
   final primary = FocusManager.instance.primaryFocus;
   return primary != null &&
       !(primary is FocusScopeNode && focus.ancestors.contains(primary));
+}
+
+// Whether [node] is one the editor at [context] sits in, or none has the focus.
+bool _aroundEditor(BuildContext context, FocusNode? node) {
+  final parent = Focus.maybeOf(context, scopeOk: true, createDependency: false);
+  return node == null ||
+      parent == node ||
+      (parent?.ancestors.contains(node) ?? false);
 }
 
 bool _isStillTargetFocus(FocusNode focus) {
@@ -2181,7 +2129,8 @@ class MzCellEditorController {
   /// draft error is active; otherwise reads [MzTableEditing.errors] for [cell].
   MzValidation? get validation => _state._currentValidation;
 
-  /// Updates [MzEditDraft.text] to [text] and clears any custom value override.
+  /// Updates [MzEditDraft.text] to [text], which a commit then takes in place
+  /// of a value set before.
   ///
   /// Does nothing when [ownsDraft] is `false` or the draft has no text
   /// controller. Listeners on [textController] notify the table with
@@ -2380,12 +2329,6 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
         ?.errors[identity]?[widget.cell.column];
   }
 
-  Object? get _draftInput => _draft.hasCustomValue || _draft.text == null
-      ? _draft.value
-      : _draft.text!.text;
-
-  bool get _isPicked => _draft.hasCustomValue || _draft.text == null;
-
   Object? _ask(Intent intent) =>
       mounted && _active ? Actions.maybeInvoke(context, intent) : null;
 
@@ -2406,17 +2349,11 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
     final ctrl = _watchedText;
     if (ctrl == null || ctrl.text == _lastValue?.text) return;
     _lastValue = ctrl.value;
-    _draft.clearCustomValue();
     _ask(MzEditChangedIntent(widget.cell, ctrl.value));
   }
 
   void _setText(String text) {
-    if (!_ownsDraft) return;
-    _draft.clearCustomValue();
-    final ctrl = _draft.text;
-    if (ctrl != null && ctrl.text != text) {
-      ctrl.text = text;
-    }
+    if (_ownsDraft) _draft.enterText(text);
   }
 
   void _setValue(Object? value) {
@@ -2426,15 +2363,15 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
 
   void _commit([Object? value = _mzUseDraftInput]) {
     if (!_ownsDraft) return;
-    final explicit = !identical(value, _mzUseDraftInput);
-    final input = explicit ? value : _draftInput;
-    final picked = explicit ? value is! String : _isPicked;
+    final (:text, value: chosen) = identical(value, _mzUseDraftInput)
+        ? _draft.input
+        : (text: value is String ? value : null, value: value);
     _ask(
       MzCommitEditIntent(
         widget.cell,
-        input,
+        text ?? chosen,
         MzCellEditEndReason.enter,
-        picked: picked,
+        picked: text == null,
       ),
     );
   }
@@ -2465,9 +2402,8 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   @override
   void _follow() {
     _syncWatchedText();
-    if (_needsInitialFocus()) {
-      if (!_focus.hasFocus) _focus.requestFocus();
-    } else if (!_ownsDraft) {
+    super._follow();
+    if (!_ownsDraft) {
       final text = MzTableEditScope.startOfCell(context, widget.cell)?.$2;
       if (text != null) {
         final preview = _previewText ??= TextEditingController();
@@ -2481,25 +2417,17 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
     setState(() {});
     if (!widget.commitOnFocusLoss ||
         _focus.hasFocus ||
-        !_focusLeftToOther(_focus) ||
-        !_ownsDraft) {
+        !_focusLeftToOther(_focus)) {
       return;
     }
-    _ask(
-      MzCommitEditIntent(
-        widget.cell,
-        _draftInput,
-        MzCellEditEndReason.focusLeft,
-        picked: _isPicked,
-      ),
-    );
+    _commitAway(.focusLeft);
   }
 
   @override
   void _onOutsideTapUp(Offset position) {
     if (_hitsDataRow(context, position)) return;
     if (_ownsDraft && widget.commitOnFocusLoss) {
-      return _commitOutsideTap(position, _draftInput, picked: _isPicked);
+      return _commitOutsideTap(position);
     }
     if (!_inTable(context, position)) _unfocusOutside();
   }

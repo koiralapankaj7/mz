@@ -1313,6 +1313,7 @@ void main() {
         addTearDown(ctrl.dispose);
         final events = <MzCellEditEvent>[];
         var accepted = false;
+        var locked = true;
         late StateSetter rebuild;
         await pumpTable(
           tester,
@@ -1344,7 +1345,7 @@ void main() {
                     type: MzColumnType.boolean(
                       value: (_) => accepted,
                       editable: true,
-                      validate: (_, v) => v == true ? null : 'Must be checked',
+                      validate: (_, v) => v == true && locked ? 'Locked' : null,
                     ),
                   ),
                 ],
@@ -1361,19 +1362,20 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Attempting to commit the invalid false value shows the error popover.
-        await sendKey(tester, LogicalKeyboardKey.enter);
+        // A refused toggle shows the error popover.
+        await tester.tap(find.byType(MzCellCheckboxEditor));
         await tester.pumpAndSettle();
-        expect(ctrl.draft.error, 'Must be checked');
-        expect(find.text('Must be checked'), findsOneWidget);
+        expect(ctrl.draft.error, 'Locked');
+        expect(find.text('Locked'), findsOneWidget);
 
-        // Toggling the checkbox from invalid (false) -> valid (true) must
-        // clear the error state and dismiss the popover immediately.
+        // A toggle that is accepted clears the error state and dismisses the
+        // popover immediately.
+        locked = false;
         await tester.tap(find.byType(MzCellCheckboxEditor));
         await tester.pumpAndSettle();
         expect(ctrl.draft.value, isTrue);
         expect(ctrl.draft.error, isNull);
-        expect(find.text('Must be checked'), findsNothing);
+        expect(find.text('Locked'), findsNothing);
         expect(events.whereType<MzCellEditEnd>().last.value, isTrue);
       },
     );

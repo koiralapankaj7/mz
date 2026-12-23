@@ -135,7 +135,7 @@ class _ImmutableItemsPageState extends State<ImmutableItemsPage> {
   /// value; the old line stays as it was.
   void _logEdit(MzCellEditEvent event) {
     if (event case MzCellEditEnd(
-      cancelled: false,
+      changed: true,
       :final rowKey,
       :final columnId,
       :final value,

@@ -19,7 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart'
-    show MzCellEditEndReason;
+    show MzCellEditEndReason, MzEditDraft;
 
 /// Base class for built-in keyboard and editing [Intent]s handled by
 /// [MzTable] and [MzSliverTable].
@@ -167,11 +167,12 @@ final class MzCancelIntent extends MzTableIntent {
   const MzCancelIntent();
 }
 
-/// An [MzTableIntent] sent by an inline cell editor to commit [input] for
-/// [cell] with [reason].
+/// An [MzTableIntent] sent by an inline cell editor to commit [cell] with
+/// [reason]: a new [input], or with [MzCommitEditIntent.draft] what the edit's
+/// [MzEditDraft] holds.
 ///
-/// The table parses and validates [input], emitting [MzCellEditEnd] on success
-/// or keeping the editor open with the validation message in
+/// The table parses and validates the input, emitting [MzCellEditEnd] on
+/// success or keeping the editor open with the validation message in
 /// [MzEditDraft.error]. The action returns that error message, or `null` if
 /// the commit succeeded. Calling [Actions.invoke] when [cell] is no longer
 /// displayed commits nothing.
@@ -183,7 +184,16 @@ final class MzCommitEditIntent extends MzTableIntent {
     this.input,
     this.reason, {
     this.picked = false,
-  });
+  }) : fromDraft = false;
+
+  /// Creates an [MzCommitEditIntent] committing what the edit's [MzEditDraft]
+  /// holds for [cell], as an editor does when the user leaves it.
+  ///
+  /// An edit whose draft is not [MzEditDraft.changed] keeps the cell's value.
+  MzCommitEditIntent.draft(this.cell, MzEditDraft draft, this.reason)
+    : input = draft.input.text ?? draft.input.value,
+      picked = false,
+      fromDraft = true;
 
   /// The cell whose edit is committing.
   final MzTableVicinity cell;
@@ -194,8 +204,12 @@ final class MzCommitEditIntent extends MzTableIntent {
   /// The trigger that caused the edit to finish.
   final MzCellEditEndReason reason;
 
-  /// Whether [input] came from a picker overlay (such as a choice list or date
-  /// picker).
+  /// Whether [input] is what the edit's [MzEditDraft] holds
+  /// ([MzCommitEditIntent.draft]).
+  final bool fromDraft;
+
+  /// Whether [input] is a value the user chose (in a choice list, date picker
+  /// or checkbox) rather than text to parse.
   ///
   /// Defaults to `false`. In [MzEditMode.row], a picked value updates the row
   /// draft and keeps row editing open on the cell; otherwise the edit ends

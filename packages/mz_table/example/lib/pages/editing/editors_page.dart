@@ -316,7 +316,7 @@ class _EditorsPageState extends State<EditorsPage> with EmployeeTableData {
               : null,
           log: (event) {
             if (event is MzCellEditEnd) _cancelled = event.cancelled;
-            if (event case MzCellEditEnd(cancelled: false)) {
+            if (event case MzCellEditEnd(changed: true)) {
               final index = switch (event.rowKey) {
                 final key? => data.indexOfRowKey(key),
                 null => event.row,

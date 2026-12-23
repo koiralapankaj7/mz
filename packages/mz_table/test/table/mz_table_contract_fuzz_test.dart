@@ -713,6 +713,9 @@ class _Draft {
   int row;
   @override
   String toString() => 'draft(r$id/$column "$text")';
+
+  /// Whether the user typed [text]; else it is the cell's own.
+  bool typed = false;
 }
 
 class _Violation {
@@ -953,7 +956,7 @@ class _App {
       return;
     }
     if (d == null) {
-      if (event.value != event.oldValue) {
+      if (event.changed) {
         fail(
           'end-without-draft',
           'an edit end with a new value and no edit typed: $event',
@@ -965,15 +968,15 @@ class _App {
         'the user typed "${d.text}" into r${d.id}/${d.column}; the table '
             'reports $event, which is ${target ?? 'no record'}',
       );
-    } else if (event.value != d.text) {
+    } else if (d.typed ? event.value != d.text : event.changed) {
       fail(
         'saved-wrong-value',
-        'the user typed "${d.text}" into r${d.id}/${d.column}; the table '
-            'reports the value "${event.value}"',
+        'the user ${d.typed ? 'typed "${d.text}"' : 'typed nothing'} into '
+            'r${d.id}/${d.column}; the table reports $event',
       );
     }
     draft = null;
-    if (target == null || event.value == event.oldValue) return;
+    if (target == null || !event.changed) return;
     final value = '${event.value}';
     if (cfg.edit == _Edit.batch) {
       if (cfg.stagedInPlace) {
@@ -2101,7 +2104,9 @@ class _Run {
       case _Op.type when editorOpen && a.draft != null:
         final text = 't${s.n}';
         await tester.enterText(editorText, text);
-        a.draft!.text = text;
+        a.draft!
+          ..text = text
+          ..typed = true;
       case _Op.enter when editorOpen:
         await tester.showKeyboard(editorText);
         await tester.testTextInput.receiveAction(TextInputAction.done);

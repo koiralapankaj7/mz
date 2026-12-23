@@ -1036,12 +1036,11 @@ class MzTableKeysState extends State<MzTableKeys>
       if (open.row == row && open.column == column) return;
       final error = commitOpen(
         open,
-        draftInput,
         MzCellEditEndReason.tap,
-        picked: draftPicked,
         focusTable: false,
         endsRow: rowMode && !keepsRowEdit,
       );
+      if (error != null && mounted) focusEditor();
       if (error != null || !mounted) return;
       final resolved = _resolveDataRow(row, targetKey);
       if (resolved == null) return;
@@ -1118,10 +1117,7 @@ class MzTableKeysState extends State<MzTableKeys>
           widget.editing?.rowEditors == MzRowEditors.all &&
           leafOf(column)?.editorKind == MzCellEditorKind.checkbox) {
         final cell = openCell;
-        if (cell != null && cell.column == column) {
-          final value = draft.value == true || draft.value == 1;
-          commitEdit(cell, !value, MzCellEditEndReason.tap);
-        }
+        if (cell != null && cell.column == column) toggleOpen(cell);
       }
     }
   }
@@ -1436,13 +1432,7 @@ class MzTableKeysState extends State<MzTableKeys>
           if (i.cell case final cell?) {
             var targetRow = cell.row;
             if (openCell case final open? when !draft.holds(cell)) {
-              if (commitOpen(
-                        open,
-                        draftInput,
-                        MzCellEditEndReason.tap,
-                        picked: draftPicked,
-                      ) !=
-                      null ||
+              if (commitOpen(open, MzCellEditEndReason.tap) != null ||
                   !mounted) {
                 return;
               }
@@ -1515,9 +1505,7 @@ class MzTableKeysState extends State<MzTableKeys>
         (_) => widget.navigation != null,
         (i) => _leave(forward: i.forward),
       ),
-      MzCommitEditIntent: editAct<MzCommitEditIntent>(
-        (i) => commitEdit(i.cell, i.input, i.reason, picked: i.picked),
-      ),
+      MzCommitEditIntent: editAct<MzCommitEditIntent>(commitEdit),
       MzCancelEditIntent: editAct<MzCancelEditIntent>((i) {
         cancelEdit(i.cell);
         return null;
