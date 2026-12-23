@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:test/test.dart';
 
 /// Expects that work costs about as much [inOnePiece] as [inSmallPieces].
@@ -6,8 +8,9 @@ import 'package:test/test.dart';
 /// grows with its amount only. Work that grows with the square of its amount
 /// takes as many times longer in one piece as there are small pieces; use a few
 /// hundred of them. As the times are only compared with each other, the speed
-/// of the machine cancels out. A busy machine can interrupt a round, so only
-/// three rounds in a row with too large a difference count.
+/// of the machine cancels out. A busy machine can interrupt either of them, and
+/// a pause in the small pieces would hide a difference, so the shortest of
+/// three rounds counts for both.
 void expectLinear({
   required void Function() inOnePiece,
   required void Function() inSmallPieces,
@@ -20,9 +23,15 @@ void expectLinear({
   }
 
   inSmallPieces();
-  final ratios = <double>[];
-  do {
-    ratios.add(micros(inOnePiece) / micros(inSmallPieces));
-  } while (ratios.last > 10 && ratios.length < 3);
-  expect(ratios.last, lessThanOrEqualTo(10), reason: 'ratios $ratios');
+  final whole = <int>[];
+  final pieces = <int>[];
+  for (var round = 0; round < 3; round++) {
+    whole.add(micros(inOnePiece));
+    pieces.add(micros(inSmallPieces));
+  }
+  expect(
+    whole.reduce(min) / pieces.reduce(min),
+    lessThanOrEqualTo(10),
+    reason: 'microseconds in one piece $whole, in small pieces $pieces',
+  );
 }
