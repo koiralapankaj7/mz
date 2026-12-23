@@ -183,6 +183,20 @@ void main() {
       expect(filter.values, {'two'}, reason: 'never written, so not read');
     });
 
+    test('is not asked about null, which a nullable filter can hold', () {
+      final filter = Filter<_R, SortOrder?>(
+        id: 'order',
+        test: (_, _) => true,
+        valueFromJson: (value) => orders[value],
+      )..addAll([null, SortOrder.descending]);
+      final manager = FilterManager<_R>(filters: [filter]);
+      addTearDown(manager.close);
+      final json = manager.captureState().toJson();
+      filter.clear();
+      manager.restoreState(saved(json));
+      expect(filter.values, {null, SortOrder.descending});
+    });
+
     test('is asked for when it is missing, and all else is restored', () {
       final order = Filter<_R, SortOrder?>(id: 'order', test: (_, _) => true)
         ..add(SortOrder.ascending);

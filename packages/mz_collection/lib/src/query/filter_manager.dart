@@ -557,7 +557,8 @@ class Filter<T, V> with ChangeListenable {
   /// Receives what [FilterSnapshot.toJson] wrote: an enum value as its
   /// `toString()`, an object as its `toJson()`. From a query string, text that
   /// reads as a number or a boolean arrives as one. The values of a snapshot
-  /// that was not read from JSON or a URL are taken as they are.
+  /// that was not read from JSON or a URL are taken as they are, and so is
+  /// `null` when [V] allows it.
   ///
   /// Text, numbers, booleans and [DateTime]s restore without it. Restoring any
   /// other type without it throws a [StateError]. A filter whose [V] is
@@ -822,7 +823,9 @@ class Filter<T, V> with ChangeListenable {
     final decode = valueFromJson;
     return [
       for (final Object? value in saved)
-        if (value is V && (decode == null || !written))
+        // The null of a nullable filter needs no reader, and one that returns
+        // null says that a value is gone.
+        if (value is V && (value == null || decode == null || !written))
           value
         else if (decode != null)
           ?decode(value)
