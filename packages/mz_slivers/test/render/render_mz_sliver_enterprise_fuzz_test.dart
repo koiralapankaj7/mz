@@ -644,7 +644,7 @@ void main() {
         expect(r.keptAliveChildren.length, 1);
 
         // Shrink items 0..4 (1000px -> 100px) so tile 6 enters the 200px view
-        // during _fillUncovered: it must be unbucketed, laid out, and visible!
+        // during _settleRange: it must be unbucketed, laid out, and visible!
         setHostState(() => tall = false);
         await tester.pump();
         expect(r.keptAliveChildren, isEmpty);

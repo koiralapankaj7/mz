@@ -2177,20 +2177,20 @@ class RenderMzSliver extends RenderMzSliverBase
     _recordMeasured(index, child);
   }
 
-  // Builds [builds] in one build scope and lays out [builds] and any already
-  // built [extra] restored from the keep-alive bucket. Returns how far the
+  // Builds [builds] in one build scope and lays out [builds] and the already
+  // built [restored] from the keep-alive bucket. Returns how far the
   // measurements moved the row held at [line], or null for no change.
   double? _buildAndMeasure(
-    List<int> builds, {
+    List<int> builds,
+    List<int> restored, {
     required double line,
-    List<int>? extra,
   }) {
     if (builds.isNotEmpty) {
       _inBuild(() => childManager.batchUpdate(builds: builds));
     }
     _scratchPendingDeltas.clear();
     final isVertical = constraints.axis == .vertical;
-    for (final index in extra == null ? builds : builds.followedBy(extra)) {
+    for (final index in builds.followedBy(restored)) {
       final child = itemChildren[index];
       if (child == null) continue;
       if (compiledIndex.flagsAt(index) != 0) {
@@ -2206,11 +2206,10 @@ class RenderMzSliver extends RenderMzSliverBase
   }
 
   // Moves every mounted child to its item's offsets and clears its
-  // pinning mark; with [keepPinned], children pinned this pass stay.
-  void _placeMounted({bool keepPinned = false}) {
+  // pinning mark.
+  void _placeMounted() {
     for (final child in mountedChildren) {
       final pd = pdOf(child);
-      if (keepPinned && pd.isPinned) continue;
       final index = pd.itemIndex;
       pd
         ..mainAxisOffset = items.offsetAt(index)
@@ -2303,9 +2302,9 @@ class RenderMzSliver extends RenderMzSliverBase
       return _layOut();
     }
     if (!revealing) {
-      final bounded = correctionWithinRange(pending);
-      if (bounded.abs() > kEps && _correct(bounded)) {
-        easing?.corrected(bounded);
+      final correction = _correctionFor(pending);
+      if (_correct(correction)) {
+        easing?.corrected(correction);
         return;
       }
     }
@@ -2347,7 +2346,8 @@ class RenderMzSliver extends RenderMzSliverBase
   // offset, not the end ([MzExtentEasing]). So does a pass that starts
   // past the end of the range this layout's extent gives (fewer rows
   // while scrolled to the end): it lands at the new end once the rows
-  // there are measured.
+  // there are measured. Both land there by a correction, so neither does
+  // under a parent that takes none.
   ({double correction, bool pinEnd}) _correctionBeforeBuild(
     MzExtentEasingState? easing,
   ) {
@@ -2378,7 +2378,8 @@ class RenderMzSliver extends RenderMzSliverBase
               )
             : pastRangeEnd()) &&
         !revealPending &&
-        anchorHeld == null;
+        anchorHeld == null &&
+        acceptsScrollOffsetCorrection;
     if (correction == 0 && !pinEnd && !revealPending && anchorHeld == null) {
       correction =
           easing?.jumpCorrection(
@@ -2454,49 +2455,28 @@ class RenderMzSliver extends RenderMzSliverBase
         layoutDirty = false;
       });
     }
-    var offsetsChanged = respaced || _scratchPendingDeltas.isNotEmpty;
-    if (offsetsChanged || pinEnd) {
+    final moved = respaced || _scratchPendingDeltas.isNotEmpty;
+    if (moved || pinEnd) {
       if (_scratchPendingDeltas.isNotEmpty) {
         pending += _applyHeightDeltas(_scratchPendingDeltas, scrollOffset);
       }
-      if (heldCorrection(anchorHeld) case final held?) pending = held;
-      final filled = _fillUncovered(
-        pending,
+      pending = _settleRange(
+        heldCorrection(anchorHeld) ?? pending,
         cacheStart,
         cacheEnd,
+        measuredBefore: measuredItems,
         keepFilling: revealing || pinEnd,
         endCorrection: endCorrection,
       );
-      pending = filled.correction;
-      if (filled.changed) offsetsChanged = true;
     }
-    final heldAnchor = anchorHeld;
     anchorHeld = null;
-
-    final reestimated =
-        items.measuredCount != measuredItems && _estimatesDrifted;
-    if (reestimated) {
-      final moved = _reestimate(scrollOffset + pending);
-      pending = heldCorrection(heldAnchor) ?? pending + moved;
-    }
     if (endCorrection != null &&
         (items.totalExtent != totalBeforeMeasure ||
             (easing?.pinnedToReported ?? false))) {
       pending = endCorrection();
     }
     childManager.endLayout();
-
-    _placeChildren(moved: offsetsChanged || reestimated || offsetsRecomputed);
-    if (hasPinnedItems) {
-      if (offsetsChanged || reestimated) computeActiveChains(scrollOffset);
-      if (_recoverActivePins(scrollOffset + pending)) {
-        computeActiveChains(scrollOffset);
-        pending =
-            heldCorrection(heldAnchor) ??
-            endCorrection?.call() ??
-            pending + _recoveredCorrection;
-      }
-    }
+    _placeChildren(moved: moved || pinEnd || offsetsRecomputed);
     return (pending: pending, revealing: revealing);
   }
 
@@ -2519,6 +2499,14 @@ class RenderMzSliver extends RenderMzSliverBase
   // geometry, in debug builds.
   int _debugCorrections = 0;
 
+  // The scroll correction a pass that moved the row it holds by [moved] asks
+  // for; 0 when the row stays where that put it: at the end of the scroll
+  // range, under a parent that takes no correction, or for rounding noise.
+  double _correctionFor(double moved) {
+    final bounded = correctionWithinRange(moved);
+    return bounded.abs() > kEps && acceptsScrollOffsetCorrection ? bounded : 0;
+  }
+
   // Asks the viewport to apply [correction] and lay out again, unless it
   // is zero, as every sliver returns a
   // [SliverGeometry.scrollOffsetCorrection]: the viewport bounds the
@@ -2533,6 +2521,7 @@ class RenderMzSliver extends RenderMzSliverBase
       }
       return true;
     }(), 'tracks correction chains in debug builds');
+    correctedSinceReport = true;
     geometry = SliverGeometry(scrollOffsetCorrection: correction);
     return true;
   }
@@ -2565,7 +2554,6 @@ class RenderMzSliver extends RenderMzSliverBase
     _scratchBuilds.clear();
     _scratchDrops.clear();
     _scratchPendingDeltas.clear();
-    _scratchMissingActive.clear();
     items.keptRows.clear();
     pinnedHeaders.clear();
     pinnedFooters.clear();
@@ -2850,26 +2838,35 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  // Phase 3b: the cache range was chosen from estimates; when measurements
-  // shrank the items, later ones now reach into it. Builds and measures
-  // them until the range is covered, while no correction is [pending] (or
-  // [keepFilling]), and returns [pending] with their corrections. Headers
-  // and footers pulled into the range join too, as phase 1 would have
-  // picked them at these offsets. A pass laid out from the end moves the
-  // range by [endCorrection], the correction that pass makes.
-  ({double correction, bool changed}) _fillUncovered(
+  // Phase 3b: the rows of the cache range `[cacheStart, cacheEnd)` were chosen
+  // from estimates, and measuring them moved the items. Makes the other moves
+  // that follow from it (a new estimate, the headers and footers that pin now)
+  // and builds the rows each move brings into the range, until none is left
+  // out, as [RenderSliverList] adds children until its range is covered. A
+  // layout with columns needs this after every move: the row held in place
+  // tells nothing about the other columns.
+  //
+  // Returns how far the row held moved, [pending] included. Once that makes a
+  // scroll correction, the corrected pass builds the rows, unless told to
+  // [keepFilling]. A pass laid out from the end moves the range by
+  // [endCorrection], the correction that pass makes.
+  double _settleRange(
     double pending,
     double cacheStart,
     double cacheEnd, {
+    required int measuredBefore,
     required bool keepFilling,
     required double Function()? endCorrection,
   }) {
+    final scrollOffset = constraints.scrollOffset;
+    final held = anchorHeld;
     var correction = pending;
-    var changed = false;
+    var estimatedFrom = measuredBefore;
     // The items known to be built, `[builtFrom, builtTo)`.
     var builtFrom = 0;
     var builtTo = 0;
-    while (correction == 0 || keepFilling) {
+
+    double? fill() {
       _scratchBuilds.clear();
       _scratchRest.clear();
       final endShift =
@@ -2892,20 +2889,26 @@ class RenderMzSliver extends RenderMzSliverBase
           _scratchRest.add(i);
         }
       }
-      if (_scratchBuilds.isEmpty && _scratchRest.isEmpty) break;
-      changed = true;
-      final moved = _buildAndMeasure(
-        _scratchBuilds,
-        line: constraints.scrollOffset,
-        extra: _scratchRest.isEmpty ? null : _scratchRest,
-      );
-      if (moved == null) break;
-      correction += moved;
       final joined = first <= builtTo && last + 1 >= builtFrom;
       builtFrom = joined ? math.min(first, builtFrom) : first;
       builtTo = joined ? math.max(last + 1, builtTo) : last + 1;
+      return _buildAndMeasure(_scratchBuilds, _scratchRest, line: scrollOffset);
     }
-    return (correction: correction, changed: changed);
+
+    while (true) {
+      final double? moved;
+      if (items.measuredCount != estimatedFrom && _estimatesDrifted) {
+        estimatedFrom = items.measuredCount;
+        moved = _reestimate(scrollOffset + correction);
+      } else {
+        computeActiveChains(scrollOffset);
+        moved =
+            _recoverActivePins(scrollOffset + correction) ??
+            (keepFilling || _correctionFor(correction) == 0 ? fill() : null);
+      }
+      if (moved == null) return correction;
+      correction = heldCorrection(held) ?? correction + moved;
+    }
   }
 
   // Moves the mounted children to their items' offsets when they [moved]
@@ -2927,13 +2930,11 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  // The correction [_recoverActivePins] measured.
-  double _recoveredCorrection = 0;
-
-  // Phase 4: builds and lays out the active pinned items measurements made
-  // active after phase 1. Returns whether their measurements moved the
-  // row held at [line], by [_recoveredCorrection].
-  bool _recoverActivePins(double line) {
+  // Builds and lays out the active pinned items measurements made active
+  // after phase 1. Returns how far their measurements moved the row held at
+  // [line], or null for no change.
+  double? _recoverActivePins(double line) {
+    _scratchMissingActive.clear();
     _scratchRest.clear();
     void check(int i) {
       if (i < 0) return;
@@ -2950,16 +2951,7 @@ class RenderMzSliver extends RenderMzSliverBase
       check(activeHeaderByDepth[d]);
       check(activeFooterByDepth[d]);
     }
-    if (_scratchMissingActive.isEmpty && _scratchRest.isEmpty) return false;
-    final moved = _buildAndMeasure(
-      _scratchMissingActive,
-      line: line,
-      extra: _scratchRest.isEmpty ? null : _scratchRest,
-    );
-    if (moved == null) return false;
-    _recoveredCorrection = moved;
-    _placeMounted(keepPinned: true);
-    return true;
+    return _buildAndMeasure(_scratchMissingActive, _scratchRest, line: line);
   }
 
   // Phase 6: reports this pass's geometry.

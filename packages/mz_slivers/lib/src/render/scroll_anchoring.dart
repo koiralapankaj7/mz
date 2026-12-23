@@ -62,12 +62,8 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
   /// range's end moves with this list's extent and the content before it;
   /// the content after the list is taken as unchanged, so the bound is
   /// never below the true end.
-  double correctionWithinRange(double correction) {
-    if (correction == 0) return 0;
-    final bounded = _boundedCorrection(correction);
-    if (bounded != 0) correctedSinceReport = true;
-    return bounded;
-  }
+  double correctionWithinRange(double correction) =>
+      correction == 0 ? 0 : _boundedCorrection(correction);
 
   /// Returns whether the scroll position is past the end of the scroll range
   /// this layout's extent gives, as [correctionWithinRange] bounds it: the rows

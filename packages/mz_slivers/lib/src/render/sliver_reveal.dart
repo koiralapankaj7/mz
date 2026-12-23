@@ -679,7 +679,8 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   }
 
   /// How far the pending reveal's correction moves this list's scroll
-  /// offset, from this pass's positions; 0 without a pending reveal.
+  /// offset, from this pass's positions; 0 without a pending reveal, or when
+  /// the reveal moves after the frame ([acceptsScrollOffsetCorrection]).
   ///
   /// The layout measures the rows of the cache range that far away in the
   /// same pass, so the correction it then makes is final: the corrected
@@ -688,7 +689,9 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   /// (rendering/sliver_list.dart).
   double revealRangeShift() {
     final pending = _pendingReveal;
-    return pending == null ? 0 : _asCorrection(_revealMove(pending));
+    return pending == null || !acceptsScrollOffsetCorrection
+        ? 0
+        : _asCorrection(_revealMove(pending));
   }
 
   // [move] as this sliver's scroll offset correction: the viewport applies
