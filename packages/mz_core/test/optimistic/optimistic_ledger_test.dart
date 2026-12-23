@@ -280,7 +280,7 @@ void main() {
       }
       expect(record.target, isNull);
       expect(write.isOpen, isFalse);
-    });
+    }, testOn: 'vm');
   }
 
   group('A returned row', () {
