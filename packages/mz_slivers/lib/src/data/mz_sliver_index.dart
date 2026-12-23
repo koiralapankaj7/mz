@@ -45,9 +45,8 @@ class MzSliverIndex {
     _Tables t,
     this._gaps, {
     bool copied = false,
-    bool topFooterChecked = false,
+    this._topFooterChecked = false,
   }) : itemCount = c.itemCount,
-       _topFooterChecked = topFooterChecked,
        _segStart = t.segStart,
        _segFlags = t.segFlags,
        _segDepth = t.segDepth,

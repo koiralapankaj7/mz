@@ -145,14 +145,11 @@ abstract class RenderMzSliverBase extends RenderSliver
     with RenderSliverHelpers, RenderSliverWithKeepAliveMixin {
   RenderMzSliverBase({
     required this.childManager,
-    required TickerProvider vsync,
-    required MzSliverChildDelegate data,
-    required MzSliverLayout layout,
-    bool pinChainSlidesIntoSibling = false,
-  }) : _vsync = vsync,
-       _data = data,
-       _layout = layout,
-       _pinChainSlidesIntoSibling = pinChainSlidesIntoSibling;
+    required this._vsync,
+    required this._data,
+    required this._layout,
+    this._pinChainSlidesIntoSibling = false,
+  });
 
   /// Builds and drops the item children; see [MzSliverChildManager].
   final MzSliverChildManager childManager;

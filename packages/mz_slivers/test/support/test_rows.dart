@@ -247,7 +247,7 @@ TestRowsDelegate testIndexed({
 /// The delegate of the test rows; [itemAt] describes each row.
 class TestRowsDelegate extends MzSliverChildBuilderDelegate {
   const TestRowsDelegate._({
-    required TestRow Function(int index) itemAt,
+    required this._itemAt,
     required super.childCount,
     required super.builder,
     super.itemKindBuilder,
@@ -255,7 +255,7 @@ class TestRowsDelegate extends MzSliverChildBuilderDelegate {
     super.findChildIndexCallback,
     super.revisionBuilder,
     super.dataVersion,
-  }) : _itemAt = itemAt;
+  });
 
   final TestRow Function(int index) _itemAt;
 

@@ -386,7 +386,7 @@ void main() {
       final manager = FilterManager<_P>(filters: [saved]);
       addTearDown(manager.dispose);
       saved.replaceAll([
-        ValueFilterParser.date('2024-01-01..2024-02-01')!,
+        ValueFilterParser.date('2024-01-01..2024-02-01'),
         ValueFilter.where(oslo, name: 'oslo'),
       ]);
       final json = jsonDecode(jsonEncode(manager.captureState().toJson()));
