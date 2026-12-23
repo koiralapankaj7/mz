@@ -719,7 +719,6 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
         _MzScrollWatch<MzCellChoiceEditor<V>> {
   final MenuController _menu = MenuController();
   bool _picked = false;
-  bool _scrollDismissed = false;
 
   @override
   bool get _pickerOpen => _menu.isOpen;
@@ -728,14 +727,7 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
   bool get _overCell => _menu.isOpen;
 
   @override
-  void _scrolled() {
-    _scrollDismissed = true;
-    try {
-      _menu.close();
-    } finally {
-      _scrollDismissed = false;
-    }
-  }
+  void _scrolled() => _menu.close();
 
   @override
   _MzGiven _given(MzCellChoiceEditor<V> w) =>
@@ -772,14 +764,11 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
     _watchScrolls();
     // Closed without a pick (Escape, a tap outside, or scroll): the edit
     // ends cancelled, once (the draft holds the cell until then). In a row
-    // edit the row's edit goes on in the cell, which takes the keyboard
-    // back, the list waiting (MzCancelEditIntent).
-    if (_picked) return;
-    if (mounted && _draft.holds(widget.cell)) {
+    // edit the row's edit goes on in the cell, the list waiting
+    // (MzCancelEditIntent), and the keyboard goes from the list's scope back
+    // to the editor.
+    if (!_picked && mounted && _draft.holds(widget.cell)) {
       Actions.maybeInvoke(context, MzCancelEditIntent(widget.cell));
-      if (!_scrollDismissed && mounted && _draft.holds(widget.cell)) {
-        _focus.requestFocus();
-      }
     }
   }
 
