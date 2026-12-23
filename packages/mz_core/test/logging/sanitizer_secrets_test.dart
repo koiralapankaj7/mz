@@ -287,6 +287,8 @@ const _texts = {
       'token 2026-01-01T10:$_mask\n$_mask\n$_mask\nok',
   'session https://a.b:443:\n"SECRET"': 'session https://a.b:$_mask\n"$_mask"',
   'token.dart:12:5:\n  SECRET': 'token.dart:$_mask\n  $_mask',
+  'token 10:41:\n"password" for bob: SECRET':
+      'token 10:$_mask\n"$_mask" for bob: $_mask',
   'Authorization: Basic SECRET=\nHost: a.b': 'Authorization: $_mask\nHost: a.b',
   'password: |\n  a:\nuser: bob': 'password: $_mask\nuser: bob',
   'password = """\na "b" SECRET\nSECRET"""\nuser = 1':
