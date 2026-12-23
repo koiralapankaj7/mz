@@ -558,8 +558,8 @@ class CollectionEdits<T> with ChangeListenable {
     while (_sinceAccept < 0 && canRedo) {
       _move(forward: true);
     }
-    for (final step in List<_Edit<T>>.of(_toBaseline)) {
-      if (_disposed) return;
+    while (_toBaseline.isNotEmpty) {
+      final step = _toBaseline.first;
       // With steps missing from the history the rows are not at the branch
       // point, so rows and fields come from the tracked state below. Custom
       // steps are known to their own callbacks only.
@@ -568,6 +568,10 @@ class CollectionEdits<T> with ChangeListenable {
       } else {
         _customSteps(step).forEach(_applyForward);
       }
+      if (_disposed) return;
+      // A callback that accepts clears these steps. One that throws leaves its
+      // own for the next revert, but not those done before it.
+      if (_toBaseline.isNotEmpty) _toBaseline.removeAt(0);
     }
     if (_disposed) return;
     // The history holds the last `maxEntries` steps only.

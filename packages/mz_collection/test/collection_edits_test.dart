@@ -274,6 +274,34 @@ void main() {
       expect(ids(controller), ['1']);
     });
 
+    test('a revert that failed goes on where it stopped', () async {
+      final edits = CollectionEdits(mutable([_Item('1', 'a', 1)]));
+      addTearDown(edits.dispose);
+      final counts = [0, 0];
+      var fails = false;
+      for (final i in [0, 1]) {
+        edits.record(
+          undo: () => counts[i]--,
+          redo: () {
+            if (i == 1 && fails) throw StateError('no');
+            counts[i]++;
+          },
+        );
+        counts[i]++;
+      }
+      edits.accept();
+      await edits.undo();
+      await edits.undo();
+      edits.record(undo: () {}, redo: () {});
+      expect(counts, [0, 0]);
+      fails = true;
+      await expectLater(edits.revert(), throwsStateError);
+      fails = false;
+      await edits.revert();
+      expect(counts, [1, 1]);
+      expect(edits.isDirty, isFalse);
+    });
+
     test('revert notifies the controller once, and an edit a listener makes '
         'then is a new one', () async {
       final controller = mutable([_Item('1', 'a', 1), _Item('2', 'b', 2)]);
