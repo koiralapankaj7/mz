@@ -209,50 +209,15 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
 
   bool _wasEmpty = true;
 
-  // Preview text controller for an inactive sibling editor in MzRowEditors.all.
-  TextEditingController? _shown;
-
   @override
-  MzEditDraft _draftOf(MzCellTextEditor w) => w.draft;
+  _MzGiven _given(MzCellTextEditor w) =>
+      (cell: w.cell, draft: w.draft, kind: w.kind, style: w.editorStyle);
 
-  @override
-  MzTableVicinity get _cell => widget.cell;
-
-  @override
-  MzCellEditorKind get _kind => widget.kind;
-
-  @override
-  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
-
-  @override
-  String get _focusLabel => 'MzCellTextEditor';
-
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(_focusMoved);
-  }
-
-  // Keeps focus synced with the active draft and updates inactive sibling text.
   @override
   void _follow() {
     super._follow();
-    if (!_ownsDraft) {
-      final text = MzTableEditScope.startOfCell(context, widget.cell)?.$2;
-      final shown = _shown ??= TextEditingController();
-      if (shown.text != (text ?? '')) shown.text = text ?? '';
-    }
+    _followPreview(without: '');
   }
-
-  @override
-  void dispose() {
-    _shown?.dispose();
-    _focus.removeListener(_focusMoved);
-    super.dispose();
-  }
-
-  // The active TextEditingController: draft.text when active, else _shown.
-  TextEditingController? get _field => _ownsDraft ? _draft.text : _shown;
 
   // Overrides EditableText's vertical caret movement actions on single-line
   // fields to avoid a debug assertion on right-aligned/centered text.
@@ -291,7 +256,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
   Widget build(BuildContext context) {
     final draft = _draft;
     final owns = draft.holds(widget.cell);
-    final controller = owns ? draft.text : _shown;
+    final controller = _field;
     if (controller == null) return const SizedBox.shrink();
     _wasEmpty = controller.text.isEmpty;
     final scope = MzTableScope.of(context);
@@ -544,19 +509,8 @@ class MzCellCheckboxEditor extends StatefulWidget {
 class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
     with _MzDraftEditorMixin<MzCellCheckboxEditor> {
   @override
-  MzEditDraft _draftOf(MzCellCheckboxEditor w) => w.draft;
-
-  @override
-  MzTableVicinity get _cell => widget.cell;
-
-  @override
-  MzCellEditorKind get _kind => MzCellEditorKind.checkbox;
-
-  @override
-  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
-
-  @override
-  String get _focusLabel => 'MzCellCheckboxEditor';
+  _MzGiven _given(MzCellCheckboxEditor w) =>
+      (cell: w.cell, draft: w.draft, kind: .checkbox, style: w.editorStyle);
 
   // Wraps the checkbox in the resolved editor style (centered by default, and
   // boxed only when a border or fillColor is configured).
@@ -643,7 +597,6 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
             child: FocusableActionDetector(
               focusNode: _focus,
               mouseCursor: SystemMouseCursors.click,
-              onFocusChange: (_) => _focusMoved(),
               actions: {
                 ActivateIntent: CallbackAction<ActivateIntent>(
                   onInvoke: (_) => toggle(),
@@ -785,19 +738,8 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
   }
 
   @override
-  MzEditDraft _draftOf(MzCellChoiceEditor<V> w) => w.draft;
-
-  @override
-  MzTableVicinity get _cell => widget.cell;
-
-  @override
-  MzCellEditorKind get _kind => MzCellEditorKind.choice;
-
-  @override
-  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
-
-  @override
-  String get _focusLabel => 'MzCellChoiceEditor';
+  _MzGiven _given(MzCellChoiceEditor<V> w) =>
+      (cell: w.cell, draft: w.draft, kind: .choice, style: w.editorStyle);
 
   // An open list has the editor's focus.
   @override
@@ -918,20 +860,7 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
           ),
         );
       },
-      child: _mzPickerShell(
-        context,
-        draft: draft,
-        cell: widget.cell,
-        focus: _focus,
-        label: label,
-        showBorder: look?.errorBorder == null,
-        onActivate: _open,
-        onTap: _open,
-        onSubmit: () => _commitAway(.enter),
-        onTapOutside: _watchOutsideTap,
-        onFocusChange: (_) => _focusMoved(),
-        child: _pickerLabel(label, look, error: draft.error != null),
-      ),
+      child: _pickerField(label, look),
     );
   }
 
@@ -1290,19 +1219,8 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   bool get _pickerOpen => _ownsDraft && _draft.picker != null;
 
   @override
-  MzEditDraft _draftOf(MzCellDateEditor w) => w.draft;
-
-  @override
-  MzTableVicinity get _cell => widget.cell;
-
-  @override
-  MzCellEditorKind get _kind => MzCellEditorKind.date;
-
-  @override
-  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
-
-  @override
-  String get _focusLabel => 'MzCellDateEditor';
+  _MzGiven _given(MzCellDateEditor w) =>
+      (cell: w.cell, draft: w.draft, kind: .date, style: w.editorStyle);
 
   // Typed over the cell, or without a picker to choose from: the date is text.
   bool _typesDate(MzShowDatePicker? picker) =>
@@ -1403,32 +1321,24 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
       );
     }
     final label = draft.text?.text ?? '';
-    return _mzPickerShell(
-      context,
-      draft: draft,
-      cell: widget.cell,
-      focus: _focus,
-      label: label,
-      showBorder: look?.errorBorder == null,
-      onActivate: _open,
-      onTap: _open,
-      onSubmit: () => _commitAway(.enter),
-      onTapOutside: _watchOutsideTap,
-      onFocusChange: (_) => _focusMoved(),
-      child: _pickerLabel(
-        label,
-        look,
-        error: draft.error != null,
-        empty: label.isEmpty,
-      ),
-    );
+    return _pickerField(label, look, empty: label.isEmpty);
   }
 }
+
+// What an editor was given of the cell it edits.
+typedef _MzGiven = ({
+  MzTableVicinity cell,
+  MzEditDraft draft,
+  MzCellEditorKind kind,
+  MzCellEditorStyle? style,
+});
 
 mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   FocusNode? _focusNode;
   int? _outsidePointer;
-  FocusNode get _focus => _focusNode ??= FocusNode(debugLabel: _focusLabel);
+  FocusNode get _focus => _focusNode ??= FocusNode(
+    debugLabel: objectRuntimeType(widget, 'MzCellEditor'),
+  )..addListener(_focusMoved);
   bool get _hasFocus => _focusNode?.hasFocus ?? false;
   bool _active = true;
 
@@ -1496,16 +1406,29 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     }
   }
 
-  MzEditDraft _draftOf(W widget);
-  MzEditDraft get _draft => _draftOf(widget);
-  MzTableVicinity get _cell;
-  MzCellEditorKind get _kind;
-  MzCellEditorStyle? get _editorStyle;
-  String get _focusLabel;
+  _MzGiven _given(W widget);
+  MzEditDraft get _draft => _given(widget).draft;
+  MzTableVicinity get _cell => _given(widget).cell;
+  MzCellEditorKind get _kind => _given(widget).kind;
   bool get _ownsDraft => _draft.holds(_cell);
 
+  // The text of a row's other editor (`MzRowEditors.all`): its cell's.
+  TextEditingController? _preview;
+
+  // The text the editor shows.
+  TextEditingController? get _field => _ownsDraft ? _draft.text : _preview;
+
+  // Shows the text of the cell, or [without] one, in a row's other editor.
+  void _followPreview({String? without}) {
+    if (_ownsDraft) return;
+    final text = MzTableEditScope.startOfCell(context, _cell)?.$2 ?? without;
+    if (text == null) return;
+    final preview = _preview ??= TextEditingController();
+    if (preview.text != text) preview.text = text;
+  }
+
   MzCellEditorStyle? _look() =>
-      MzCellEditorStyle.of(context, _kind, _editorStyle);
+      MzCellEditorStyle.of(context, _kind, _given(widget).style);
 
   Widget _pickerLabel(
     String label,
@@ -1530,6 +1453,61 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     ),
   );
 
+  // The field of an editor with a picker: it shows [label], and opens the
+  // picker.
+  Widget _pickerField(
+    String label,
+    MzCellEditorStyle? look, {
+    bool empty = false,
+  }) {
+    final rowMode =
+        MzTableEditScope.maybeOf(context)?.editing?.mode == MzEditMode.row;
+    return TapRegion(
+      onTapOutside: _watchOutsideTap,
+      child: _MzErrorFrame(
+        draft: _draft,
+        cell: _cell,
+        showBorder: look?.errorBorder == null,
+        child: Shortcuts(
+          includeSemantics: false,
+          shortcuts: rowMode ? _rowPickerFieldKeys : mzPickerFieldKeys,
+          child: Actions(
+            actions: {
+              ActivateIntent: CallbackAction(onInvoke: (_) => _open()),
+              if (rowMode)
+                _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
+                  onInvoke: (_) => _commitAway(.enter),
+                ),
+            },
+            child: Focus(
+              focusNode: _focus,
+              child: Semantics(
+                button: true,
+                label: _editorName(
+                  context,
+                  MzTableScope.cellColumnOf(context, _cell.column),
+                  _cell.column,
+                ),
+                value: label,
+                onTap: _open,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _open,
+                  child: _pickerLabel(
+                    label,
+                    look,
+                    error: _draft.error != null,
+                    empty: empty,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1545,7 +1523,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   @override
   void didUpdateWidget(W oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldDraft = _draftOf(oldWidget);
+    final oldDraft = _given(oldWidget).draft;
     if (!identical(_draft, oldDraft)) {
       _leave(oldDraft);
       _draft.addListener(_draftChanged);
@@ -1574,6 +1552,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     _stopOutsideTap();
     _leave(_draft);
     _focusNode?.dispose();
+    _preview?.dispose();
     super.dispose();
   }
 
@@ -1611,65 +1590,6 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   void _draftChanged() {
     if (mounted) setState(() {});
   }
-}
-
-Widget _mzPickerShell(
-  BuildContext context, {
-  required MzEditDraft draft,
-  required MzTableVicinity cell,
-  required FocusNode focus,
-  required String label,
-  required bool showBorder,
-  required VoidCallback onActivate,
-  required VoidCallback onTap,
-  required ValueChanged<PointerDownEvent> onTapOutside,
-  required ValueChanged<bool> onFocusChange,
-  required Widget child,
-  VoidCallback? onSubmit,
-}) {
-  final rowSubmit =
-      onSubmit != null &&
-      MzTableEditScope.maybeOf(context)?.editing?.mode == MzEditMode.row;
-  return TapRegion(
-    onTapOutside: onTapOutside,
-    child: _MzErrorFrame(
-      draft: draft,
-      cell: cell,
-      showBorder: showBorder,
-      child: Shortcuts(
-        includeSemantics: false,
-        shortcuts: rowSubmit ? _rowPickerFieldKeys : mzPickerFieldKeys,
-        child: Actions(
-          actions: {
-            ActivateIntent: CallbackAction(onInvoke: (_) => onActivate()),
-            if (rowSubmit)
-              _MzSubmitRowIntent: CallbackAction<_MzSubmitRowIntent>(
-                onInvoke: (_) => onSubmit(),
-              ),
-          },
-          child: Focus(
-            focusNode: focus,
-            onFocusChange: onFocusChange,
-            child: Semantics(
-              button: true,
-              label: _editorName(
-                context,
-                MzTableScope.cellColumnOf(context, cell.column),
-                cell.column,
-              ),
-              value: label,
-              onTap: onTap,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onTap,
-                child: child,
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 RenderMzTableNode? _tableNodeOf(BuildContext context) =>
@@ -2029,7 +1949,7 @@ class MzCellEditorController {
   /// preview controller initialized to the cell's starting text when mounted as
   /// an inactive sibling in [MzRowEditors.all]. Returns `null` for non-text
   /// columns without text drafts.
-  TextEditingController? get textController => _state._activeTextController;
+  TextEditingController? get textController => _state._field;
 
   /// The [FocusNode] owned by [MzCellEditorHost] and focused automatically when
   /// [ownsDraft] becomes `true`.
@@ -2218,27 +2138,12 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   late final MzCellEditorController _controller = MzCellEditorController._(
     this,
   );
-  TextEditingController? _previewText;
   TextEditingController? _watchedText;
   TextEditingValue? _lastValue;
 
   @override
-  MzEditDraft _draftOf(MzCellEditorHost w) => w.draft;
-
-  @override
-  MzTableVicinity get _cell => widget.cell;
-
-  @override
-  MzCellEditorKind get _kind => widget.kind;
-
-  @override
-  MzCellEditorStyle? get _editorStyle => widget.editorStyle;
-
-  @override
-  String get _focusLabel => 'MzCellEditorHost';
-
-  TextEditingController? get _activeTextController =>
-      _ownsDraft ? _draft.text : _previewText;
+  _MzGiven _given(MzCellEditorHost w) =>
+      (cell: w.cell, draft: w.draft, kind: w.kind, style: w.editorStyle);
 
   Object? get _currentValue => _ownsDraft
       ? _draft.value
@@ -2307,22 +2212,10 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   }
 
   @override
-  void initState() {
-    super.initState();
-    _focus.addListener(_focusMoved);
-  }
-
-  @override
   void _follow() {
     _syncWatchedText();
     super._follow();
-    if (!_ownsDraft) {
-      final text = MzTableEditScope.startOfCell(context, widget.cell)?.$2;
-      if (text != null) {
-        final preview = _previewText ??= TextEditingController();
-        if (preview.text != text) preview.text = text;
-      }
-    }
+    _followPreview();
   }
 
   @override
@@ -2331,8 +2224,6 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   @override
   void dispose() {
     _watchedText?.removeListener(_onTextControllerChanged);
-    _previewText?.dispose();
-    _focus.removeListener(_focusMoved);
     super.dispose();
   }
 
@@ -2352,7 +2243,7 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
     final look = widget.editorStyle == null ? null : _look();
     var child = widget.builder(context, _controller);
     if (look != null) {
-      final text = _activeTextController?.text;
+      final text = _field?.text;
       child = _mzBoxedEditor(
         context,
         kind: widget.kind,
