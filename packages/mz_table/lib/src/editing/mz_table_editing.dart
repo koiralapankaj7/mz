@@ -654,6 +654,10 @@ class MzTableEditing with Diagnosticable {
   /// before until then, also in [MzRowEditEnd.values]. One that keeps the very
   /// value it stores already looks like one that does not answer: refuse a
   /// value with [validate].
+  ///
+  /// When Enter ends the row right in the cell the user typed in, the table has
+  /// not built with the answer yet. An application that stages corrected values
+  /// then corrects those of [MzRowEditEnd.values] as well.
   final Map<Object, Map<Object, Object?>> pending;
 
   /// Persisted validation results keyed by row identifier (`rowKey ?? row`) and
