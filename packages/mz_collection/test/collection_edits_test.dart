@@ -274,33 +274,58 @@ void main() {
       expect(ids(controller), ['1']);
     });
 
-    test('a revert that failed goes on where it stopped', () async {
-      final edits = CollectionEdits(mutable([_Item('1', 'a', 1)]));
-      addTearDown(edits.dispose);
-      final counts = [0, 0];
-      var fails = false;
-      for (final i in [0, 1]) {
-        edits.record(
-          undo: () => counts[i]--,
-          redo: () {
-            if (i == 1 && fails) throw StateError('no');
-            counts[i]++;
-          },
+    for (final (grouped, limit) in [(false, 100), (true, 100), (true, 1)]) {
+      test('a step that failed goes on where it stopped, in a transaction: '
+          '$grouped, history of $limit', () async {
+        final edits = CollectionEdits(
+          mutable([_Item('1', 'a', 1)]),
+          maxEntries: limit,
         );
-        counts[i]++;
-      }
-      edits.accept();
-      await edits.undo();
-      await edits.undo();
-      edits.record(undo: () {}, redo: () {});
-      expect(counts, [0, 0]);
-      fails = true;
-      await expectLater(edits.revert(), throwsStateError);
-      fails = false;
-      await edits.revert();
-      expect(counts, [1, 1]);
-      expect(edits.isDirty, isFalse);
-    });
+        addTearDown(edits.dispose);
+        final counts = [0, 0, 0];
+        int? failing;
+        void step(int i, int change) {
+          if (i == failing) throw StateError('no');
+          counts[i] += change;
+        }
+
+        void record() {
+          for (final i in [0, 1, 2]) {
+            edits.record(undo: () => step(i, -1), redo: () => step(i, 1));
+            step(i, 1);
+          }
+        }
+
+        Future<void> failOnce(Future<void> Function() move) async {
+          failing = 1;
+          await expectLater(move(), throwsStateError);
+          failing = null;
+          await move();
+        }
+
+        Future<void> undoAll() async {
+          while (edits.canUndo) {
+            await edits.undo();
+          }
+        }
+
+        grouped ? edits.transaction(record) : record();
+        edits.accept();
+        if (grouped) {
+          await failOnce(edits.undo);
+          expect(counts, [0, 0, 0]);
+          await failOnce(edits.redo);
+          expect(counts, [1, 1, 1]);
+        }
+        await undoAll();
+        expect(counts, [0, 0, 0]);
+        edits.record(undo: () {}, redo: () {});
+        if (limit == 1) edits.record(undo: () {}, redo: () {});
+        await failOnce(edits.revert);
+        expect(counts, [1, 1, 1]);
+        expect(edits.isDirty, isFalse);
+      });
+    }
 
     test('revert notifies the controller once, and an edit a listener makes '
         'then is a new one', () async {

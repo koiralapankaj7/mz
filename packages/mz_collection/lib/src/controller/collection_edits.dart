@@ -470,13 +470,13 @@ class CollectionEdits<T> with ChangeListenable {
   void _batched(void Function() body) =>
       controller.isDisposed ? body() : controller.batch(body);
 
+  // The custom steps in [edit] that a redo of it would do.
   static Iterable<_Edit<T>> _customSteps<T>(_Edit<T> edit) => switch (edit) {
     _CustomEdit<T>() => [edit],
-    _Group<T>(:final edits) => edits.expand(_customSteps<T>),
+    _Group<T>(:final edits, :final done) =>
+      edits.skip(done).expand(_customSteps<T>),
     _FieldEdit<T>() || _RowEdit<T>() => const [],
   };
-
-  void _applyForward(_Edit<T> edit) => _apply(edit, forward: true);
 
   void _apply(_Edit<T> edit, {required bool forward}) {
     final applying = _applying;
@@ -491,8 +491,9 @@ class CollectionEdits<T> with ChangeListenable {
   void _replay(_Edit<T> edit, {required bool forward}) {
     switch (edit) {
       case _Group(:final edits):
-        for (final step in forward ? edits : edits.reversed) {
-          _replay(step, forward: forward);
+        while (forward ? edit.done < edits.length : edit.done > 0) {
+          _replay(edits[forward ? edit.done : edit.done - 1], forward: forward);
+          edit.done += forward ? 1 : -1;
         }
       case _CustomEdit(:final undo, :final redo):
         forward ? redo() : undo();
@@ -558,16 +559,17 @@ class CollectionEdits<T> with ChangeListenable {
     while (_sinceAccept < 0 && canRedo) {
       _move(forward: true);
     }
+    // With steps missing from the history the rows are not at the branch
+    // point, so rows and fields come from the tracked state below. Custom
+    // steps are known to their own callbacks only.
+    if (_sinceAccept != 0) {
+      final custom = [..._toBaseline.expand(_customSteps<T>)];
+      _toBaseline
+        ..clear()
+        ..addAll(custom);
+    }
     while (_toBaseline.isNotEmpty) {
-      final step = _toBaseline.first;
-      // With steps missing from the history the rows are not at the branch
-      // point, so rows and fields come from the tracked state below. Custom
-      // steps are known to their own callbacks only.
-      if (_sinceAccept == 0) {
-        _apply(step, forward: true);
-      } else {
-        _customSteps(step).forEach(_applyForward);
-      }
+      _apply(_toBaseline.first, forward: true);
       if (_disposed) return;
       // A callback that accepts clears these steps. One that throws leaves its
       // own for the next revert, but not those done before it.
@@ -646,8 +648,12 @@ sealed class _Edit<T> {
 }
 
 final class _Group<T> extends _Edit<T> {
-  const _Group(this.edits);
+  _Group(this.edits) : done = edits.length;
   final List<_Edit<T>> edits;
+
+  // How many of them are done: some, after a callback threw. The next undo or
+  // redo goes on from there.
+  int done;
 }
 
 final class _CustomEdit<T> extends _Edit<T> {
