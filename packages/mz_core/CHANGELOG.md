@@ -18,13 +18,15 @@
 - **Breaking**: a canceled or timed out event no longer holds back the next
   event of its key or queue until its action ends, and `maxConcurrency` does not
   count it. Dart cannot abort the action, so it can run beside the next one;
-  `EventManager.physicalActionCount` counts it until it ends.
+  `EventManager.physicalActionCount` counts it until it ends. This was what
+  `releaseSlotOnTimeout` and `releaseSlotOnCancel` asked for: remove them.
 - **Breaking**: `UndoRedoManager.undo` and `redo` no longer fail while events
   run. They wait for the undoable events that were added before them and for the
   undos and redos before them, and undoable events that are added later wait for
   them, also in a batch. Other events go on, but in a `Sequential` queue, and
   for the same key of a `Keyed` one, what was added after a waiting event keeps
-  its place behind it. An undoable event must not await an undo.
+  its place behind it. An undoable event must not await an undo. This was what
+  `UndoRedoManager(queueOperations: true)` asked for: remove it.
 - **Breaking**: what a `BatchEvent` has done is one step to undo, also when it
   failed or was canceled half-way, not one step per event.
 - **Breaking**: the events of a `BatchEvent` run as they would on their own.
@@ -59,6 +61,8 @@
 - Added `OptimisticLedger`, the record of values shown before the server has
   stored them: what to show and what to mark as saving or failed, whatever order
   the replies arrive in.
+- Added `OperationTracker.checkFailure`, for an application that writes to the
+  ledger of its events by itself.
 - **Breaking:** `OptimisticEvent<T>` is now `OptimisticEvent<T, K, V>` and keeps
   its values in an `OptimisticLedger<K, V>`, which all events that write the
   same values share. What an event shows after a failure, a timeout or a cancel
