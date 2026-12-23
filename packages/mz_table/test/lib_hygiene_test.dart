@@ -279,8 +279,6 @@ const _stored = <String, String>{
       _columnPlan,
   'lib/src/columns/mz_column_plan.dart MzColumnPlanning._planCheckbox':
       _columnPlan,
-  'lib/src/columns/mz_column_plan.dart MzColumnPlanning._planSample':
-      _columnPlan,
   'lib/src/columns/mz_column_plan.dart MzColumnPlanning._planWidths':
       _columnPlan,
   'lib/src/columns/mz_column_plan.dart MzColumnPlanning._planLook': _columnPlan,
@@ -349,6 +347,9 @@ const _stored = <String, String>{
           '_MzFilterSetInputState._values':
       "the menu's offered values, read when it opens (a dialog's draft)",
   'lib/src/rows/mz_table_app_row.dart _MzTableRowState._themeCache': _rowTheme,
+  'lib/src/rows/mz_table_rows.dart MzTableRowSlots._openDetails':
+      'row keys (pointers): the open detail areas as the list last read the '
+      'extents, so a set the app changes in place counts as a change',
   'lib/src/scrolling/mz_table_scroll_context.dart '
           'MzTableScrollContext.scrollbarStrip':
       'the scrollbar strip widget, made with the positions and kept while '

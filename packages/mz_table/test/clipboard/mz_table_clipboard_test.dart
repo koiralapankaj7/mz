@@ -447,8 +447,13 @@ void main() {
                 ),
               ),
             );
-            // The first build reads the rows in view, not the 100k.
-            expect(calls.total, lessThan(1000), reason: '$calls');
+            // The first build reads the kinds of a grouped table's rows once,
+            // for its sections, and else the rows in view.
+            expect(
+              calls.total,
+              lessThan(1000 + (settings ? delegate.rowCount : 0)),
+              reason: '$calls',
+            );
             await tester.tapAt(cellRect(tester, dataRow(1 + at), 'c1')!.center);
             await tester.pump();
             calls.reset();

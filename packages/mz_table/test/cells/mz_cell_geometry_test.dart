@@ -1443,7 +1443,7 @@ void main() {
             theme: MzTableThemeData(
               cellTheme: MzTableCellThemeData(rowSpanAlignment: align),
             ),
-            size: const Size(240, 320),
+            size: const Size(240, 400),
           );
 
           final row0Bottom = tester.getBottomLeft(dataRow(0)).dy;
@@ -1516,12 +1516,12 @@ void main() {
             theme: MzTableThemeData(
               cellTheme: MzTableCellThemeData(rowSpanAlignment: align),
             ),
-            size: const Size(240, 260),
+            size: const Size(240, 320),
           );
           final trailingTop = tester.getTopLeft(dataRow(14)).dy;
           // Expanded MzRowDetails (80 px) pushes trailing row 14 well above
-          // the declared single-row bottom inset (260 - 36 = 224).
-          expect(trailingTop, lessThan(224));
+          // the declared single-row bottom inset (320 - 36 = 284).
+          expect(trailingTop, lessThan(284));
 
           void checkClipBottom() {
             final clips = <Rect>[];

@@ -511,7 +511,10 @@ void main() {
         for (final MapEntry(key: name, value: edit) in _edits.entries) {
           if (!grouped && name == 'collapse a group') continue;
           testWidgets('$name in a ${grouped ? 'grouped' : 'flat'} 100k table '
-              '(sliver $sliver) reads O(visible) row kinds', (tester) async {
+              '(sliver $sliver) reads '
+              '${grouped ? 'each row kind once' : 'O(visible) row kinds'}', (
+            tester,
+          ) async {
             final calls = DelegateCalls();
             var entries = grouped ? _m3Grouped() : List<Object>.of(bigRows);
             final grouping = grouped ? const MzTableGrouping() : null;
@@ -539,10 +542,11 @@ void main() {
               rows: tableRows,
             );
             await unmount(tester);
-            // Legacy measured rowKindAt=100993 before the fix.
+            // Grouped, the sections and the offsets come from one pass over
+            // the new rows.
             expect(
               calls.rowKindAt,
-              lessThan(visibleRows * 8),
+              lessThan(visibleRows * 8 + (grouped ? next.length : 0)),
               reason: '$calls',
             );
           });

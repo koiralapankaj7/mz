@@ -111,6 +111,7 @@ void main() {
       MatrixAction(
         'insert a row at the top, then arrow down',
         fires: ActionEvent.cursor,
+        newRows: true,
         setUp: (tester, table) async {
           await click(tester);
           await tester.pump();

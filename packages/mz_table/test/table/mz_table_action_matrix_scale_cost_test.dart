@@ -45,14 +45,32 @@ void main() {
               target: _large,
             );
             expect(shownHuge, shown);
+            const scale = rowCountHuge ~/ rowCountBig;
+            // One pass over new rows: the rest is as before.
             expect(
-              (large.reads, large.rowBuilds, large.layouts, large.paints),
-              (small.reads, small.rowBuilds, small.layouts, small.paints),
+              large.reads,
+              action.rowReads(actionCase) > 0
+                  ? lessThanOrEqualTo(small.reads * scale)
+                  : small.reads,
+              reason: '${action.name} @ $actionCase',
+            );
+            expect(
+              (large.rowBuilds, large.layouts, large.paints),
+              (small.rowBuilds, small.layouts, small.paints),
               reason:
                   '${action.name} @ $actionCase: $small at $rowCountBig '
                   'rows, $large at $rowCountHuge',
             );
             expect(large.elements, small.elements);
+            // A far jump moves the groups it passes, by one sum each.
+            final moved = smallList.remove('offsetsShifted')!;
+            expect(
+              _listWork.remove('offsetsShifted'),
+              actionCase.rows == ActionRows.grouped
+                  ? lessThanOrEqualTo((moved + 1) * scale)
+                  : moved,
+              reason: '${action.name} @ $actionCase',
+            );
             expect(
               _listWork,
               smallList,

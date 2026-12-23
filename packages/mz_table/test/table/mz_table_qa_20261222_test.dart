@@ -616,8 +616,7 @@ void main() {
       final p = b.pastes.single;
       expect(p.targetRows, [0, 2]);
       final written = {
-        for (final (i, line) in p.values.indexed)
-          p.targetRows![i]: line.single,
+        for (final (i, line) in p.values.indexed) p.targetRows![i]: line.single,
       };
       expect(written, {0: 'a0', 2: 'a2'});
 
@@ -755,45 +754,46 @@ void main() {
     testWidgets(
       'TIN-16: header select-all above 1000 rows ignores stale keys',
       (t) async {
-      const n = 1500;
-      final rows = _Rows(n);
-      final c = MzTableController();
-      addTearDown(c.dispose);
-      var selected = MzSelectedRows({for (var i = 0; i < n; i++) i});
-      await t.pumpWidget(
-        _app(
-          _Host(
-            (_, set) => MzTable.builder(
-              controller: c,
-              rowCount: rows.list.length,
-              rowKey: (r) => rows.list[r]['id'],
-              dataVersion: rows.list,
-              itemExtent: 40,
-              columns: _textColumns(rows),
-              selection: MzTableSelection.rows(
-                selected: selected,
-                onChanged: (e) => set(
-                  () => selected = e.applyTo(
-                    selected,
-                    keys: [for (final r in rows.list) r['id']!],
+        const n = 1500;
+        final rows = _Rows(n);
+        final c = MzTableController();
+        addTearDown(c.dispose);
+        var selected = MzSelectedRows({for (var i = 0; i < n; i++) i});
+        await t.pumpWidget(
+          _app(
+            _Host(
+              (_, set) => MzTable.builder(
+                controller: c,
+                rowCount: rows.list.length,
+                rowKey: (r) => rows.list[r]['id'],
+                dataVersion: rows.list,
+                itemExtent: 40,
+                columns: _textColumns(rows),
+                selection: MzTableSelection.rows(
+                  selected: selected,
+                  onChanged: (e) => set(
+                    () => selected = e.applyTo(
+                      selected,
+                      keys: [for (final r in rows.list) r['id']!],
+                    ),
                   ),
+                  checkboxColumn: const MzCheckboxColumn(),
                 ),
-                checkboxColumn: const MzCheckboxColumn(),
               ),
             ),
           ),
-        ),
-      );
-      rows.list = [
-        for (var i = 0; i < n; i++)
-          {'id': 'new$i', 'a': 'x', 'b': 'x', 'c': 'x'},
-      ];
-      _host(t).refresh();
-      await t.pump();
-      await t.tapAt(_headerAt(c, 'select'));
-      await t.pump(const Duration(milliseconds: 400));
-      expect(selected.contains('new0'), isTrue);
-    });
+        );
+        rows.list = [
+          for (var i = 0; i < n; i++)
+            {'id': 'new$i', 'a': 'x', 'b': 'x', 'c': 'x'},
+        ];
+        _host(t).refresh();
+        await t.pump();
+        await t.tapAt(_headerAt(c, 'select'));
+        await t.pump(const Duration(milliseconds: 400));
+        expect(selected.contains('new0'), isTrue);
+      },
+    );
 
     testWidgets('TIN-17: Shift+click after sort works without indexOfRowKey', (
       t,
@@ -1176,37 +1176,43 @@ void main() {
       expect(after, fresh);
     });
 
-    testWidgets('OLD-v: MzTable with itemExtentBuilder stays lazy on append', (
-      t,
-    ) async {
-      var n = 20000;
-      var reads = 0;
-      final c = MzTableController();
-      addTearDown(c.dispose);
-      await t.pumpWidget(
-        _app(
-          _Host(
-            (_, _) => MzTable.builder(
-              controller: c,
-              rowCount: n,
-              rowKey: (r) => r,
-              dataVersion: n,
-              itemExtentBuilder: (r) {
-                reads++;
-                return 30.0 + r % 5;
-              },
-              columns: [MzColumn(id: 'a', title: 'A', text: (r) => 'r$r')],
+    testWidgets(
+      'OLD-v: MzTable with itemExtentBuilder reads each extent once on '
+      'append, and none on a rebuild with the same rows',
+      (t) async {
+        var n = 20000;
+        var reads = 0;
+        final c = MzTableController();
+        addTearDown(c.dispose);
+        await t.pumpWidget(
+          _app(
+            _Host(
+              (_, _) => MzTable.builder(
+                controller: c,
+                rowCount: n,
+                rowKey: (r) => r,
+                dataVersion: n,
+                itemExtentBuilder: (r) {
+                  reads++;
+                  return 30.0 + r % 5;
+                },
+                columns: [MzColumn(id: 'a', title: 'A', text: (r) => 'r$r')],
+              ),
             ),
           ),
-        ),
-      );
-      await t.pumpAndSettle();
-      reads = 0;
-      n++;
-      _host(t).refresh();
-      await t.pumpAndSettle();
-      expect(reads, lessThan(200));
-    });
+        );
+        await t.pumpAndSettle();
+        reads = 0;
+        n++;
+        _host(t).refresh();
+        await t.pumpAndSettle();
+        expect(reads, inInclusiveRange(n, n + 200));
+        reads = 0;
+        _host(t).refresh();
+        await t.pumpAndSettle();
+        expect(reads, lessThan(200));
+      },
+    );
   });
 
   group('Table engine findings (TEN-1..TEN-14)', () {
@@ -1421,9 +1427,9 @@ void main() {
       v.jumpTo(48 + 100 * 36.0);
       await t.pump();
       final boundary = t.getTopLeft(find.byKey(_boundaryKey));
-      final top = _rowsOf(t).firstWhere(
-        (r) => r.localToGlobal(Offset.zero).dy >= boundary.dy - 0.5,
-      );
+      final top = _rowsOf(
+        t,
+      ).firstWhere((r) => r.localToGlobal(Offset.zero).dy >= boundary.dy - 0.5);
       expect(top.debugCellTexts['a'], '100');
     });
 
@@ -1654,133 +1660,139 @@ void main() {
     testWidgets(
       'TEN-11: narrow end-aligned number never reads as tail digits',
       (t) async {
-      const style = TextStyle(
-        fontSize: 14,
-        fontFamily: 'Roboto',
-        color: Color(0xFF000000),
-      );
-      Future<Uint8List> cell(String text, double width) async {
-        await t.pumpWidget(
-          _plainHost(
-            key: UniqueKey(),
-            MzTable.builder(
-              rowCount: 1,
-              header: null,
-              itemExtent: 60,
-              columns: [
-                MzColumn(
-                  id: 'amount',
-                  numeric: true,
-                  width: MzColumnWidth.fixed(width),
-                  text: (_) => text,
-                ),
-              ],
-            ),
-            style: style,
-            size: Size(width, 60),
-          ),
+        const style = TextStyle(
+          fontSize: 14,
+          fontFamily: 'Roboto',
+          color: Color(0xFF000000),
         );
-        return _shot(t);
-      }
+        Future<Uint8List> cell(String text, double width) async {
+          await t.pumpWidget(
+            _plainHost(
+              key: UniqueKey(),
+              MzTable.builder(
+                rowCount: 1,
+                header: null,
+                itemExtent: 60,
+                columns: [
+                  MzColumn(
+                    id: 'amount',
+                    numeric: true,
+                    width: MzColumnWidth.fixed(width),
+                    text: (_) => text,
+                  ),
+                ],
+              ),
+              style: style,
+              size: Size(width, 60),
+            ),
+          );
+          return _shot(t);
+        }
 
-      final cut = await cell('1234 567', 30);
-      for (final whole in ['567', '67', '7']) {
-        final other = await cell(whole, 30);
-        expect(_diffPixels(cut, other), greaterThan(0));
-      }
-    });
+        final cut = await cell('1234 567', 30);
+        for (final whole in ['567', '67', '7']) {
+          final other = await cell(whole, 30);
+          expect(_diffPixels(cut, other), greaterThan(0));
+        }
+      },
+    );
 
     testWidgets(
       'TEN-12: timeline links above viewport render when rows < est',
       (t) async {
-      DateTime day(int d) => DateTime(2026, 1, 1 + d);
-      final timeline = MzTimelineController(today: day(0), initialDate: day(0));
-      final vertical = ScrollController();
-      addTearDown(timeline.dispose);
-      addTearDown(vertical.dispose);
-      await t.pumpWidget(
-        _plainHost(
-          MzTimelineTheme(
-            data: const MzTimelineThemeData(
-              linkColor: Color(0xFFFF0000),
-              linkConflictColor: Color(0xFFFF0000),
-            ),
-            child: MzTimeline(
-              controller: timeline,
-              child: MzTable.builder(
+        DateTime day(int d) => DateTime(2026, 1, 1 + d);
+        final timeline = MzTimelineController(
+          today: day(0),
+          initialDate: day(0),
+        );
+        final vertical = ScrollController();
+        addTearDown(timeline.dispose);
+        addTearDown(vertical.dispose);
+        await t.pumpWidget(
+          _plainHost(
+            MzTimelineTheme(
+              data: const MzTimelineThemeData(
+                linkColor: Color(0xFFFF0000),
+                linkConflictColor: Color(0xFFFF0000),
+              ),
+              child: MzTimeline(
                 controller: timeline,
-                rowCount: 300,
-                itemExtentBuilder: (_) => 30,
-                verticalDetails: ScrollableDetails.vertical(
-                  controller: vertical,
-                ),
-                columns: [
-                  MzTimeline.column(
-                    controller: timeline,
-                    barOf: (i) =>
-                        MzTimelineBar(start: day(i % 5), end: day(i % 5 + 2)),
+                child: MzTable.builder(
+                  controller: timeline,
+                  rowCount: 300,
+                  itemExtentBuilder: (_) => 30,
+                  verticalDetails: ScrollableDetails.vertical(
+                    controller: vertical,
                   ),
-                ],
-                foregroundBuilder: (_) => const MzTimelineLinks(
-                  links: [MzTimelineLink(from: 0, to: 60)],
-                  rowExtent: 40,
+                  columns: [
+                    MzTimeline.column(
+                      controller: timeline,
+                      barOf: (i) =>
+                          MzTimelineBar(start: day(i % 5), end: day(i % 5 + 2)),
+                    ),
+                  ],
+                  foregroundBuilder: (_) => const MzTimelineLinks(
+                    links: [MzTimelineLink(from: 0, to: 60)],
+                    rowExtent: 40,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await t.pump();
-      vertical.jumpTo(60 * 30.0 - 100);
-      await t.pump();
-      await t.pump();
-      final px = await _shot(t);
-      var red = 0;
-      for (var i = 0; i < px.length; i += 4) {
-        if (px[i] > 200 && px[i + 1] < 60 && px[i + 2] < 60) red++;
-      }
-      expect(red, greaterThan(0));
-      await t.pumpWidget(const SizedBox());
-    });
+        );
+        await t.pump();
+        vertical.jumpTo(60 * 30.0 - 100);
+        await t.pump();
+        await t.pump();
+        final px = await _shot(t);
+        var red = 0;
+        for (var i = 0; i < px.length; i += 4) {
+          if (px[i] > 200 && px[i + 1] < 60 && px[i + 2] < 60) red++;
+        }
+        expect(red, greaterThan(0));
+        await t.pumpWidget(const SizedBox());
+      },
+    );
 
     testWidgets(
       'TEN-13: timeline table remounted in same frame does not assert',
       (t) async {
-      final c = MzTimelineController(
-        today: DateTime(2026),
-        initialDate: DateTime(2026),
-      );
-      addTearDown(c.dispose);
-      Widget build({required bool second}) => _plainHost(
-        MzTimeline(
-          controller: c,
-          child: MzTable.builder(
-            key: ValueKey(second),
+        final c = MzTimelineController(
+          today: DateTime(2026),
+          initialDate: DateTime(2026),
+        );
+        addTearDown(c.dispose);
+        Widget build({required bool second}) => _plainHost(
+          MzTimeline(
             controller: c,
-            rowCount: 20,
-            itemExtent: 40,
-            columns: [
-              MzTimeline.column(
-                controller: c,
-                barOf: (i) => MzTimelineBar(
-                  start: DateTime(2026, 1, 1 + i),
-                  end: DateTime(2026, 1, 3 + i),
+            child: MzTable.builder(
+              key: ValueKey(second),
+              controller: c,
+              rowCount: 20,
+              itemExtent: 40,
+              columns: [
+                MzTimeline.column(
+                  controller: c,
+                  barOf: (i) => MzTimelineBar(
+                    start: DateTime(2026, 1, 1 + i),
+                    end: DateTime(2026, 1, 3 + i),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      );
-      await t.pumpWidget(build(second: false));
-      await t.pump();
-      await t.pumpWidget(build(second: true));
-      await t.pump();
-      expect(t.takeException(), isNull);
-      expect(_rowsOf(t), isNotEmpty);
-      await t.pumpWidget(const SizedBox());
-    });
+        );
+        await t.pumpWidget(build(second: false));
+        await t.pump();
+        await t.pumpWidget(build(second: true));
+        await t.pump();
+        expect(t.takeException(), isNull);
+        expect(_rowsOf(t), isNotEmpty);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
 
-    testWidgets('TEN-14: itemExtentBuilder updates estimate beyond row 0', (
+    testWidgets('TEN-14: itemExtentBuilder gives the exact scroll extent', (
       t,
     ) async {
       double extent(int i) => 40.0 + i % 3 * 8;
@@ -1799,9 +1811,8 @@ void main() {
         ),
       );
       await t.pump();
-      // Row 0 is 40, but mean of 40, 48, 56 is 48 -> total 2880, max 2480.
-      // Frozen row-0 bug produced 60*40 - 400 = 2000; Wave 1C uses mean ~2480.
-      expect(v.position.maxScrollExtent, closeTo(2480, 64));
+      // 60 rows of 40, 48 and 56: 2880, less the view.
+      expect(v.position.maxScrollExtent, 2480);
     });
   });
 }

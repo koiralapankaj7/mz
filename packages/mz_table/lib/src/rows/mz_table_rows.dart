@@ -274,6 +274,10 @@ mixin MzTableRowSlots
     child: Column(mainAxisSize: MainAxisSize.min, children: rows),
   );
 
+  // The keys of the open detail areas as the rows' list last read them: the
+  // app may change its own set in place.
+  Set<Object> _openDetails = const {};
+
   MzSliverChildDelegate rowSlots(MzTableDelegate delegate) {
     final count = delegate.rowCount;
     final (:lead, :trail, :top, :body) = slotShape;
@@ -299,8 +303,11 @@ mixin MzTableRowSlots
     int rowOf(int slot) => slot - top + lead;
 
     MzSliverItemKind kindOf(int slot) {
+      // A header that scrolls away opens no section: it is a row above them.
       if (slot < top) {
-        return MzSliverItemKind.header(level: 0, pinned: slot == pinnedTopSlot);
+        return slot == pinnedTopSlot
+            ? const MzSliverItemKind.header(level: 0)
+            : MzSliverItemKind.item;
       }
       if (!isBody(slot)) return const MzSliverItemKind.footer(level: 0);
       // Without grouping or rowPin every row is an item: a table of data
@@ -336,26 +343,50 @@ mixin MzTableRowSlots
     }
 
     final extents = widget.itemExtentBuilder;
-    final hasExpanded = widget.rowDetails?.expanded.isNotEmpty ?? false;
+    final open = widget.rowDetails?.expanded ?? const {};
+    if (!setEquals(open, _openDetails)) _openDetails = {...open};
     final filtering = widget.filtering;
     final geometry = cellGeometry;
-    final knownHeader = !(header?.autoHeight ?? false);
-    final knownRows = !hasExpanded && (fixedExtent != null || extents != null);
-    final headerOnlyExtent = knownHeader ? topExtent() : null;
-    final fullTopExtent = knownHeader && (lead == 0 || knownRows)
-        ? topExtent(leadingRows: lead)
-        : null;
-    double? topSlotExtent(int slot) {
-      if (splitTop) {
-        if (slot == 0) return headerOnlyExtent;
-        return fullTopExtent != null && headerOnlyExtent != null
-            ? fullTopExtent - headerOnlyExtent
-            : null;
+    final itemExtent = widget.itemExtent;
+    // The extent of a row, unless it measures: one with an open detail area
+    // is taller, and a pinned group row is as tall as its content.
+    double? rowExtent(int row) {
+      if (_openDetails.isNotEmpty &&
+          detailOpen(row, delegate.rowKey(row)) &&
+          delegate.rowKindAt(row).isRow) {
+        return null;
       }
-      return fullTopExtent;
+      if (extents != null) return extents(row);
+      if (itemExtent == null || grouping == null) return itemExtent;
+      return delegate.rowKindAt(row).isRow ||
+              row < lead ||
+              row >= count - trail ||
+              !kindOf(row - lead + top).pinned
+          ? itemExtent
+          : null;
     }
 
-    final bottomSlotExtent = !strip && bottom > 0 && (trail == 0 || knownRows)
+    bool declared(int from, int to) {
+      for (var row = from; row < to; row++) {
+        if (rowExtent(row) == null) return false;
+      }
+      return true;
+    }
+
+    final headerExtent = header?.autoHeight ?? false ? null : topExtent();
+    final leadExtent = declared(0, lead)
+        ? topExtent(leadingRows: lead) - topExtent()
+        : null;
+    final topExtents = [
+      if (splitTop) headerExtent,
+      if (splitTop)
+        leadExtent
+      else if (headerExtent != null && leadExtent != null)
+        headerExtent + leadExtent
+      else
+        null,
+    ];
+    final bottomExtent = !strip && declared(count - trail, count)
         ? trailingPinnedExtent
         : null;
     // Every row on screen builds again with each table build (no revision),
@@ -365,8 +396,9 @@ mixin MzTableRowSlots
       childCount: top + body + bottom,
       dataVersion: (
         generation,
-        hasExpanded ? null : fixedExtent,
-        !hasExpanded && extents != null,
+        itemExtent,
+        extents != null,
+        _openDetails,
         top,
         lead,
         trail,
@@ -375,38 +407,16 @@ mixin MzTableRowSlots
         pinnedGroups,
         pinnedFooters,
         rowPin,
-        fullTopExtent,
-        bottomSlotExtent,
+        headerExtent,
+        leadExtent,
+        bottomExtent,
       ),
       itemKindBuilder: kindOf,
-      itemExtentBuilder: switch ((extents, fixedExtent)) {
-        _ when hasExpanded => null,
-        (final e?, _) =>
-          (s) => isBody(s)
-              ? e(rowOf(s))
-              : s < top
-              ? topSlotExtent(s)
-              : bottomSlotExtent,
-        (null, final e?) =>
-          (s) => isBody(s)
-              ? (grouping == null ||
-                        delegate.rowKindAt(rowOf(s)).isRow ||
-                        !kindOf(s).pinned
-                    ? e
-                    : null)
-              : s < top
-              ? topSlotExtent(s)
-              : bottomSlotExtent,
-        _ =>
-          (top > 0 && (headerOnlyExtent != null || fullTopExtent != null)) ||
-                  bottomSlotExtent != null
-              ? (s) => isBody(s)
-                    ? null
-                    : s < top
-                    ? topSlotExtent(s)
-                    : bottomSlotExtent
-              : null,
-      },
+      itemExtentBuilder: (slot) => slot < top
+          ? topExtents[slot]
+          : isBody(slot)
+          ? rowExtent(rowOf(slot))
+          : bottomExtent,
       findChildIndexCallback: (key) {
         if (key == _kTrailingSlotKey) return bottom == 0 ? null : top + body;
         if (key is! MzRowKey) return null;
@@ -487,10 +497,4 @@ mixin MzTableRowSlots
       if (inlineStrip && !beforeFooter) strip,
     ];
   }
-
-  /// The rows' one extent ([MzSliverTable.itemExtent]), while no open
-  /// detail area makes a row taller.
-  double? get fixedExtent => widget.rowDetails?.expanded.isNotEmpty ?? false
-      ? null
-      : widget.itemExtent;
 }

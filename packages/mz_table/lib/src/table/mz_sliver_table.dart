@@ -290,8 +290,12 @@ class MzSliverTable extends StatefulWidget {
   final MzTableFooter? footer;
 
   /// {@template mz_table.MzSliverTable.itemExtent}
-  /// The uniform logical pixel height applied to every data row, or `null` to
-  /// use the theme default or measured height.
+  /// The uniform logical pixel height of every row, or `null` to use the theme
+  /// default or measured height.
+  ///
+  /// A row with open [rowDetails] is as much taller as its detail area, and a
+  /// group row that pins is as tall as its content. Give group rows a height of
+  /// their own with [itemExtentBuilder].
   ///
   /// Mutually exclusive with [itemExtentBuilder].
   /// {@endtemplate}
@@ -300,10 +304,10 @@ class MzSliverTable extends StatefulWidget {
   /// {@template mz_table.MzSliverTable.itemExtentBuilder}
   /// Optional per-row height callback for variable-height data rows.
   ///
-  /// Queried lazily for rows near the viewport so large tables stay O(1) on
-  /// mount and append; unvisited rows use an approximate running average of
-  /// declared/measured heights (or [estimatedItemExtent] when provided) until
-  /// scrolled into view.
+  /// Asked once for every row when the rows change, so scrolling to an offset
+  /// or a row is exact, and never while scrolling or on a rebuild with the same
+  /// [MzTableDelegate.dataVersion]: answer from data at hand. A row it returns
+  /// `null` for, or one with open [rowDetails], is measured as it is laid out.
   ///
   /// Mutually exclusive with [itemExtent].
   /// {@endtemplate}

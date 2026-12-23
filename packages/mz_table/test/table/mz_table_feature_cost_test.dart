@@ -154,7 +154,8 @@ void main() {
       }
       await unmount(tester);
       int avg(Iterable<int> xs) => xs.reduce((a, b) => a + b) ~/ xs.length;
-      final first = avg(kinds.take(40));
+      // The very first jump, to where the table is, reads nothing.
+      final first = avg(kinds.skip(1).take(40));
       final last = avg(kinds.skip(360));
       expect(last, lessThanOrEqualTo(first), reason: '$first then $last');
       // O(visible): the rows a jump shows and its cache area, a few reads

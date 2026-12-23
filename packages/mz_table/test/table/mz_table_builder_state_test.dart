@@ -498,7 +498,7 @@ void main() {
         grouping: const MzTableGrouping(groupRowBuilder: _groupRow),
       );
 
-      testWidgets('removing 45 rows near the top reads O(visible) row kinds', (
+      testWidgets('removing 45 rows near the top reads each row kind once', (
         tester,
       ) async {
         calls = DelegateCalls();
@@ -516,9 +516,13 @@ void main() {
           rows: tableRows,
         );
         await unmount(tester);
-        // Legacy: the 56 rows of the first group and the rows the table
-        // builds, plus one build per removed mounted row.
-        expect(calls.rowKindAt, lessThan(visibleRows * 4), reason: '$calls');
+        // One pass over the new rows, the rows the table builds, and one build
+        // per removed mounted row.
+        expect(
+          calls.rowKindAt,
+          lessThan(fewer.length + visibleRows * 4),
+          reason: '$calls',
+        );
       });
 
       group('after a row count change', () {
