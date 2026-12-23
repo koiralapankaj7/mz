@@ -9,6 +9,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
@@ -250,11 +251,15 @@ class _Run {
               : (i) => _extentOf(shown[i]),
           findChildIndexCallback: (key) =>
               indexOf[(key as ValueKey<int>).value],
-          itemBuilder: (_, i) => SizedBox(
-            key: ValueKey(shown[i].id),
-            height: _seen[shown[i].id] = _heightOf(shown[i]),
-            child: Text('${shown[i].id}'),
-          ),
+          itemBuilder: (_, i) {
+            final id = shown[i].id;
+            final height = _heightOf(shown[i]);
+            return SizedBox(
+              key: ValueKey(id),
+              height: height,
+              child: _OnLayout(() => _seen[id] = height, child: Text('$id')),
+            );
+          },
         ),
       ],
       controller: at ?? controller,
@@ -341,7 +346,8 @@ class _Run {
   Map<int, double> _offsetsBefore = const {};
   Map<int, double> _measured = const {};
 
-  // The extent each row had when it was last built, by id.
+  // The extent each row had when it was last laid out, by id: a row built for
+  // new data and dropped before it lays out keeps the one measured before.
   final _seen = <int, double>{};
 
   String get _reason =>
@@ -452,5 +458,32 @@ class _Run {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(_host(key: UniqueKey(), at: fresh));
     expect(_shown(), before, reason: '$_reason: a fresh view');
+  }
+}
+
+class _OnLayout extends SingleChildRenderObjectWidget {
+  const _OnLayout(this.onLayout, {super.child});
+
+  final VoidCallback onLayout;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderOnLayout(onLayout);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderOnLayout render) {
+    render.onLayout = onLayout;
+  }
+}
+
+class _RenderOnLayout extends RenderProxyBox {
+  _RenderOnLayout(this.onLayout);
+
+  VoidCallback onLayout;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    onLayout();
   }
 }
