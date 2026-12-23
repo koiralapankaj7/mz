@@ -5543,10 +5543,15 @@ class EventManager<T> {
     try {
       try {
         _setFinalState(event, doneState);
-      } finally {
-        // Also when a listener of the state throws.
-        onDone?.call(event, action);
+      } on Object {
+        try {
+          onDone?.call(event, action);
+        } on Object {
+          // The exception of the listener came first.
+        }
+        rethrow;
       }
+      onDone?.call(event, action);
     } on Object {
       callbackFailed = true;
       rethrow;

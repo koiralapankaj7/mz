@@ -404,6 +404,27 @@ void main() {
         });
       }
 
+      test('onDone, $kind, which throws as well', () {
+        final received = <Object?>[];
+        late final _Work event;
+        event = _Work(() {
+          // Only now, as an event with a listener takes another way.
+          event.listen(onDone: broken);
+          return isAsync ? Future.value(1) : 1;
+        });
+        final thrown = run(
+          () => EventManager<int>().enqueue(
+            event,
+            onDone: (_, data) {
+              received.add(data);
+              throw StateError('handler');
+            },
+          ),
+        );
+        expect(received, [1]);
+        expect(thrown, [isArgumentError], reason: 'the first one');
+      });
+
       for (final (fails, calls) in [
         (true, ['apply', 'roll back']),
         (false, ['apply', 'confirm']),
