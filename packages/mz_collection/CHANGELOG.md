@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 - **One lasting record of open and closed groups** (breaking): `CollectionController` keeps what was opened and closed for groups and tree branches that are shown, hidden by a filter or not loaded yet, so the order of loading, sorting, filtering and rebuilding no longer matters.
-  - Group ids name their grouping option: `status:open/priority:high` instead of `open/high`. Build them with `CollectionController.groupIdFor([Status.open, 'high'])` and read their keys with `CollectionController.groupKeysOf(id)`. Saved states with the old ids are still read.
+  - Group ids name their grouping option: `status:open/priority:high` instead of `open/high`. Build them with `CollectionController.groupIdFor(['open', 'high'])` and read their keys with `CollectionController.groupKeysOf(id)`. Saved states with the old ids are still read. A loader of one group's items gets the same ids: send `groupKeysOf(id)` to a server, not the id.
   - `setAllExpanded` and `collapseToLevel` also hold for groups that load later.
   - A branch closed while a filter opens the branches of its matches stays closed when the filter ends.
   - `setExpanded` throws an `ArgumentError` for an id that cannot name anything in the collection.
