@@ -1300,6 +1300,22 @@ class RenderMzSliver extends RenderMzSliverBase
   /// offstage.
   bool isKeptAliveOffstage(RenderBox child) => pdOf(child).keptAlive;
 
+  /// Where item [index] is from the start of what this list paints. See
+  /// [MzSliverState.itemSpan].
+  ({double start, double end})? itemSpan(int index) {
+    if (index < 0 || index >= itemCount || items.length < itemCount) {
+      return null;
+    }
+    final pinned =
+        pinnedHeaders.contains(index) || pinnedFooters.contains(index);
+    final start =
+        (pinned
+            ? pdOf(itemChildren[index]!).mainAxisOffset
+            : items.offsetAt(index)) -
+        constraints.scrollOffset;
+    return (start: start, end: start + items.extentAt(index));
+  }
+
   /// The first and the last item that show between the pinned items, as last
   /// laid out (two binary searches); null before the first layout or with no
   /// items.

@@ -767,6 +767,15 @@ class MzSliverState extends State<MzSliver>
     bool underPinned = false,
   }) => _renderSliver?.visibleRange(whole: whole, underPinned: underPinned);
 
+  /// Returns where item [index] starts and ends from the leading edge of the
+  /// part of this list the viewport shows, as last laid out, or `null` if the
+  /// list has no such item or is not yet laid out.
+  ///
+  /// A pinned item is where it is pinned and any other where it scrolled to,
+  /// also outside the part that shows. Runs in `O(log n)`.
+  ({double start, double end})? itemSpan(int index) =>
+      _renderSliver?.itemSpan(index);
+
   /// Active reorder configuration ([MzSliver.reorder] while enabled), or
   /// `null` when reordering is disabled or unconfigured.
   MzReorderConfig? get reorderConfig => _engine?.config;

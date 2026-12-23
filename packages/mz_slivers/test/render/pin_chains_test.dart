@@ -17,9 +17,62 @@ void main() {
   group('footer without header', _footerWithoutHeaderTests);
   group('active chain', _activeChainTests);
   group('pinning', _pinningTests);
+  group('item span', _itemSpanTests);
   group('footer pinning', _footerPinningTests);
   group('pin changes', _pinChangesTests);
   group('pin chain edge coverage', _pinChainEdgeCoverageTests);
+}
+
+void _itemSpanTests() {
+  testWidgets('tells where each item is, pinned or scrolled', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 300,
+            height: 200,
+            child: CustomScrollView(
+              controller: controller,
+              slivers: [
+                MzSliver.builder(
+                  itemCount: 40,
+                  itemKindBuilder: (i) => switch (i % 10) {
+                    0 => const MzSliverItemKind.header(level: 0),
+                    9 => const MzSliverItemKind.footer(level: 0),
+                    _ => MzSliverItemKind.item,
+                  },
+                  itemExtentBuilder: (_) => 30,
+                  itemBuilder: (_, i) => SizedBox(key: ValueKey(i)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final list = tester.state<MzSliverState>(find.byType(MzSliver));
+    for (final offset in [0.0, 45.0, 250.0, 700.0]) {
+      controller.jumpTo(offset);
+      await tester.pump();
+      for (var i = 0; i < 40; i++) {
+        final row = find.byKey(ValueKey(i));
+        if (row.evaluate().isEmpty) continue;
+        final at = tester.getRect(row);
+        expect(list.itemSpan(i), (start: at.top, end: at.bottom), reason: '$i');
+      }
+      expect(
+        list.itemSpan(offset > 300 ? 1 : 39)?.start,
+        (offset > 300 ? 30 : 39 * 30) - offset,
+        reason: 'an item outside the part that shows',
+      );
+    }
+    expect(list.itemSpan(-1), isNull);
+    expect(list.itemSpan(40), isNull);
+  });
 }
 
 void _pinChainEdgeCoverageTests() {
