@@ -270,10 +270,10 @@ final class OptimisticLedger<K, V> {
     for (final part in _partsOf(write)) {
       final scope = part.scope;
       var changed = part.records;
-      if (scope.newestReply < write.sequence) {
+      final isNewest = scope.newestReply < write.sequence;
+      if (isNewest) {
         scope.newestReply = write.sequence;
         if (returned != null) {
-          newest.add(scope.id);
           changed = [...scope.records.values];
           for (final record in changed) {
             // The server may have read the state before it stored a value
@@ -297,6 +297,9 @@ final class OptimisticLedger<K, V> {
         scope.confirmations.add(record._confirmation);
       }
       part.close();
+      // [returned] is code of the application, which can remove the scope.
+      if (!identical(_scopes[scope.id], scope)) continue;
+      if (isNewest && returned != null) newest.add(scope.id);
       shown.addAll(_show(scope, changed));
     }
     return reply;

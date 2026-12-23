@@ -232,6 +232,26 @@ void main() {
       ledger.fail(write, 'no');
       expect(ledger[_title]!.shown, 'n0');
     });
+
+    test('is ignored when reading it replaces the row', () {
+      final ledger = _ledger();
+      final old = ledger.begin({_title: 'v1'}, before: {_title: 'v0'});
+      OptimisticWrite<_Cell, Object?>? added;
+      final reply = ledger.succeed(
+        old,
+        returned: (_) {
+          if (added == null) {
+            ledger.removeScope('a');
+            added = ledger.begin({_title: 'n1'}, before: {_title: 'n0'});
+          }
+          return 'v1';
+        },
+      );
+      expect(reply.shown, isEmpty);
+      expect(reply.newestScopes, isEmpty);
+      expect(ledger[_title]!.shown, 'n1');
+      expect(ledger.fail(added!, 'no'), {_title: 'n0'});
+    });
   });
 
   group('A returned row', () {
