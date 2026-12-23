@@ -16,7 +16,9 @@ import 'collection_controller.dart';
 ///
 /// An [undo], [redo], or [revert] is done when the call returns, and its future
 /// is complete. One asked for by a callback or a listener of a running one
-/// follows as soon as that one is done.
+/// follows as soon as that one is done. When a callback throws, the future has
+/// its error, and the steps of its [transaction] that were done before it are
+/// put back, so it can be tried again as a whole.
 ///
 /// Calling [dispose] is terminal and idempotent: it releases undo history and
 /// dirty tracking, and subsequent writes, [record], [transaction], [undo],
@@ -491,9 +493,28 @@ class CollectionEdits<T> with ChangeListenable {
   void _replay(_Edit<T> edit, {required bool forward}) {
     switch (edit) {
       case _Group(:final edits):
-        while (forward ? edit.done < edits.length : edit.done > 0) {
-          _replay(edits[forward ? edit.done : edit.done - 1], forward: forward);
-          edit.done += forward ? 1 : -1;
+        void moveTo(int end) {
+          while (edit.done != end) {
+            final forward = edit.done < end;
+            _replay(
+              edits[forward ? edit.done : edit.done - 1],
+              forward: forward,
+            );
+            edit.done += forward ? 1 : -1;
+          }
+        }
+
+        final start = edit.done;
+        try {
+          moveTo(forward ? edits.length : 0);
+        } on Object {
+          // Back to a whole step, so that the rows and the history agree.
+          try {
+            moveTo(start);
+          } on Object catch (error, stack) {
+            Zone.current.handleUncaughtError(error, stack);
+          }
+          rethrow;
         }
       case _CustomEdit(:final undo, :final redo):
         forward ? redo() : undo();
@@ -651,8 +672,8 @@ final class _Group<T> extends _Edit<T> {
   _Group(this.edits) : done = edits.length;
   final List<_Edit<T>> edits;
 
-  // How many of them are done: some, after a callback threw. The next undo or
-  // redo goes on from there.
+  // How many of them are done: all or none, but while a step runs or after a
+  // callback threw and those before it could not be put back either.
   int done;
 }
 

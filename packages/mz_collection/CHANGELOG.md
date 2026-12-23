@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An undo, redo or revert of `CollectionEdits` is done when the call returns, so
   an edit made right after it can no longer fall into the middle and get lost.
   `revert` notifies the controller once.
+- A transaction of `CollectionEdits` whose callback throws during an undo, redo
+  or revert is put back as it was, so it can be tried again as a whole. It used
+  to stay half undone, and `revert` could then leave it so and report no changes.
 - `CellSearch` accepts patterns with nested repeats again, such as
   `(\d{1,3}\.){3}\d{1,3}`, and `^(a|aa)+$` no longer freezes the app: patterns
   that `RegExp` could take very long for are matched without backtracking, with

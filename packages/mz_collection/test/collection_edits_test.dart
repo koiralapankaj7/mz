@@ -274,58 +274,163 @@ void main() {
       expect(ids(controller), ['1']);
     });
 
-    for (final (grouped, limit) in [(false, 100), (true, 100), (true, 1)]) {
-      test('a step that failed goes on where it stopped, in a transaction: '
-          '$grouped, history of $limit', () async {
-        final edits = CollectionEdits(
-          mutable([_Item('1', 'a', 1)]),
-          maxEntries: limit,
+    test('a revert that failed goes on where it stopped', () async {
+      final edits = CollectionEdits(mutable([_Item('1', 'a', 1)]));
+      addTearDown(edits.dispose);
+      final counts = [0, 0];
+      var fails = false;
+      for (final i in [0, 1]) {
+        edits.record(
+          undo: () => counts[i]--,
+          redo: () {
+            if (i == 1 && fails) throw StateError('no');
+            counts[i]++;
+          },
         );
-        addTearDown(edits.dispose);
-        final counts = [0, 0, 0];
-        int? failing;
-        void step(int i, int change) {
-          if (i == failing) throw StateError('no');
-          counts[i] += change;
-        }
+        counts[i]++;
+      }
+      edits.accept();
+      await edits.undo();
+      await edits.undo();
+      edits.record(undo: () {}, redo: () {});
+      expect(counts, [0, 0]);
+      fails = true;
+      await expectLater(edits.revert(), throwsStateError);
+      fails = false;
+      await edits.revert();
+      expect(counts, [1, 1]);
+      expect(edits.isDirty, isFalse);
+    });
 
-        void record() {
-          for (final i in [0, 1, 2]) {
-            edits.record(undo: () => step(i, -1), redo: () => step(i, 1));
-            step(i, 1);
+    group('a transaction whose callback throws', () {
+      late CollectionController<_Item> controller;
+      late CollectionEdits<_Item> edits;
+      late List<int> counts;
+      int? failing;
+
+      // Three custom steps around two edits of rows.
+      void record() => edits.transaction(() {
+        for (final i in [0, 1, 2]) {
+          void step(int change) {
+            if (i == failing) throw StateError('no');
+            counts[i] += change;
           }
-        }
 
-        Future<void> failOnce(Future<void> Function() move) async {
-          failing = 1;
-          await expectLater(move(), throwsStateError);
-          failing = null;
-          await move();
+          edits.record(undo: () => step(-1), redo: () => step(1));
+          step(1);
+          if (i == 0) setQty(edits, '1', 5);
+          if (i == 1) edits.add(_Item('2', 'b', 2));
         }
-
-        Future<void> undoAll() async {
-          while (edits.canUndo) {
-            await edits.undo();
-          }
-        }
-
-        grouped ? edits.transaction(record) : record();
-        edits.accept();
-        if (grouped) {
-          await failOnce(edits.undo);
-          expect(counts, [0, 0, 0]);
-          await failOnce(edits.redo);
-          expect(counts, [1, 1, 1]);
-        }
-        await undoAll();
-        expect(counts, [0, 0, 0]);
-        edits.record(undo: () {}, redo: () {});
-        if (limit == 1) edits.record(undo: () {}, redo: () {});
-        await failOnce(edits.revert);
-        expect(counts, [1, 1, 1]);
-        expect(edits.isDirty, isFalse);
       });
-    }
+
+      (List<int>, List<(String, int)>) state() =>
+          ([...counts], [for (final i in controller.items) (i.id, i.qty)]);
+      const before = ([0, 0, 0], [('1', 1)]);
+      const after = ([1, 1, 1], [('1', 5), ('2', 2)]);
+      final isBefore = equals(before.toString());
+      final isAfter = equals(after.toString());
+
+      Future<void> fail(Future<void> Function() move) async {
+        failing = 1;
+        await expectLater(move(), throwsStateError);
+        failing = null;
+      }
+
+      for (final limit in [1, 100]) {
+        void setUpEdits() {
+          controller = mutable([_Item('1', 'a', 1)]);
+          edits = CollectionEdits(controller, maxEntries: limit);
+          addTearDown(edits.dispose);
+          counts = [0, 0, 0];
+          record();
+          expect('${state()}', isAfter);
+        }
+
+        test('is undone and redone whole when tried again ($limit)', () async {
+          setUpEdits();
+          await fail(edits.undo);
+          expect('${state()}', isAfter);
+          await edits.undo();
+          expect('${state()}', isBefore);
+          await fail(edits.redo);
+          expect('${state()}', isBefore);
+          await edits.redo();
+          expect('${state()}', isAfter);
+        });
+
+        test('leaves revert and accept a whole step ($limit)', () async {
+          setUpEdits();
+          edits.accept();
+          await fail(edits.undo);
+          await edits.revert();
+          expect('${state()}', isAfter);
+          expect(edits.isDirty, isFalse);
+
+          setUpEdits();
+          await fail(edits.undo);
+          edits.accept();
+          await edits.revert();
+          expect('${state()}', isAfter);
+
+          setUpEdits();
+          await edits.undo();
+          edits.accept();
+          await fail(edits.redo);
+          await edits.revert();
+          expect('${state()}', isBefore);
+          expect(edits.isDirty, isFalse);
+        });
+
+        test('is reverted whole behind new edits ($limit)', () async {
+          setUpEdits();
+          edits.accept();
+          await edits.undo();
+          for (var i = 0; i <= limit % 100; i++) {
+            edits.record(undo: () {}, redo: () {});
+          }
+          await fail(edits.revert);
+          await edits.revert();
+          expect('${state()}', isAfter);
+          expect(edits.isDirty, isFalse);
+        });
+      }
+
+      test('goes on where it stopped when it cannot be put back', () async {
+        final uncaught = <Object>[];
+        await runZonedGuarded(() async {
+          counts = [0, 0];
+          edits = CollectionEdits(mutable([_Item('1', 'a', 1)]));
+          var broken = false;
+          edits.transaction(() {
+            for (final i in [0, 1]) {
+              edits.record(
+                undo: () {
+                  if (broken && i == 0) throw StateError('undo');
+                  counts[i]--;
+                },
+                redo: () {
+                  if (broken) throw StateError('redo');
+                  counts[i]++;
+                },
+              );
+              counts[i]++;
+            }
+          });
+          broken = true;
+          await expectLater(
+            edits.undo(),
+            throwsA(isA<StateError>().having((e) => e.message, 'it', 'undo')),
+          );
+          broken = false;
+          await edits.undo();
+          expect(counts, [0, 0]);
+          edits.dispose();
+        }, (error, _) => uncaught.add(error));
+        expect(uncaught, [
+          isA<StateError>().having((e) => e.message, 'it', 'redo'),
+        ]);
+      });
+    });
 
     test('revert notifies the controller once, and an edit a listener makes '
         'then is a new one', () async {
