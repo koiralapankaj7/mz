@@ -30,6 +30,7 @@ end.
 | `changes`: `CollectionRebuilt`, `CollectionItemInserted`, `CollectionItemRemoved`, `CollectionSectionMoved` (in-place patches) | crud (log) |
 | Dart records as items, all managers together, 100–100k rows | playground |
 | `CollectionEdits.setField` (read / write pairs, immutable items) | edits |
+| `CollectionEdits.setFields`, `ItemField`, `FieldChange` (several cells in one step) | edits |
 | `CollectionEdits.add` / `remove` rows | edits |
 | `transaction`, `record` (custom undoable step) | edits |
 | `undo`, `redo`, `canUndo`, `canRedo`, `maxEntries` | edits |

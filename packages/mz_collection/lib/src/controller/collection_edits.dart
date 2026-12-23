@@ -1,18 +1,83 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:meta/meta.dart';
+
 import '../core/core.dart';
 import 'collection_controller.dart';
+
+/// One field of the items of a collection: how to read it, and how to write it.
+///
+/// Fields with the same [id] are the same field.
+///
+/// ```dart
+/// final title = ItemField<Task>(
+///   id: 'title',
+///   read: (task) => task.title,
+///   write: (task, value) => task.copyWith(title: value! as String),
+/// );
+/// ```
+@immutable
+final class ItemField<T> {
+  /// Creates a field.
+  const ItemField({required this.id, required this.read, required this.write});
+
+  /// Names the field.
+  final Object id;
+
+  /// Returns the value of the field in an item.
+  final Object? Function(T item) read;
+
+  /// Returns the item with another value of the field: a copy, or the item
+  /// itself when it was changed in place.
+  final T Function(T item, Object? value) write;
+
+  @override
+  bool operator ==(Object other) => other is ItemField<T> && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+
+  @override
+  String toString() => 'ItemField($id)';
+}
+
+/// A value to put into one field of one item.
+@immutable
+final class FieldChange<T> {
+  /// Creates a change of [field] of the item keyed [key].
+  const FieldChange(this.key, this.field, this.value);
+
+  /// The key of the item.
+  final String key;
+
+  /// The field to write.
+  final ItemField<T> field;
+
+  /// The value to write.
+  final Object? value;
+
+  @override
+  String toString() => 'FieldChange($key, ${field.id}: $value)';
+}
+
+/// The change of a field from the value before it.
+typedef _Move<T> = ({FieldChange<T> change, Object? before});
 
 /// Undoable edits over a [CollectionController]'s items with dirty tracking
 /// against the last accepted baseline.
 ///
-/// Field edits flow through [setField] with a `read`/`write` pair (immutable
-/// items return a copy from `write`; mutable items may mutate in place and
-/// return themselves). Row additions and removals flow through [add],
-/// [insert], and [remove]. [transaction] groups multiple edits into one undo
-/// step, and [record] appends custom undoable steps. History is bounded by
-/// `maxEntries`.
+/// Field edits flow through [setFields], or [setField] for one of them
+/// (immutable items return a copy from [ItemField.write]; mutable items may
+/// mutate in place and return themselves). Row additions and removals flow
+/// through [add], [insert], and [remove]. [transaction] groups multiple edits
+/// into one undo step, and [record] appends custom undoable steps. History is
+/// bounded by `maxEntries`.
+///
+/// Edits, [undo], [redo] and [revert] put the values of fields into the rows
+/// through one function. An application that saves its edits passes its own, so
+/// that undoing an edit saves the value from before, and calls [forget] for a
+/// value that the server refused.
 ///
 /// An [undo], [redo], or [revert] is done when the call returns, and its future
 /// is complete. One asked for by a callback or a listener of a running one
@@ -26,13 +91,12 @@ import 'collection_controller.dart';
 ///
 /// ```dart
 /// final edits = CollectionEdits<Task>(controller);
-/// edits.setField(
-///   't1',
-///   'title',
-///   'Updated',
+/// final title = ItemField<Task>(
+///   id: 'title',
 ///   read: (t) => t.title,
 ///   write: (t, v) => (id: t.id, title: v! as String),
 /// );
+/// edits.setFields([FieldChange('t1', title, 'Updated')]);
 /// await edits.undo();
 /// edits.dispose();
 /// ```
@@ -44,30 +108,32 @@ class CollectionEdits<T> with ChangeListenable {
   /// Creates a [CollectionEdits] tracker bound to [controller], retaining up
   /// to [maxEntries] undo steps.
   ///
-  /// [maxEntries] must be positive and defaults to `100`.
-  CollectionEdits(this.controller, {int maxEntries = 100})
-    : _history = _UndoHistory<_Edit<T>>(maxEntries: maxEntries);
+  /// [maxEntries] must be positive and defaults to `100`. [write] puts the
+  /// values of fields into the rows, instead of this tracker doing so.
+  CollectionEdits(
+    this.controller, {
+    int maxEntries = 100,
+    void Function(List<FieldChange<T>> changes)? write,
+  }) : _writer = write,
+       _history = _UndoHistory<_Edit<T>>(maxEntries: maxEntries);
 
   /// The [CollectionController] mutated by this edit tracker.
   final CollectionController<T> controller;
 
+  final void Function(List<FieldChange<T>> changes)? _writer;
   final _UndoHistory<_Edit<T>> _history;
 
-  // Original field values by item key and field for edited fields.
-  final Map<String, Map<Object, Object?>> _originals = {};
-
-  // Field writer callbacks captured on setField so revert() can restore all
-  // dirty fields even after undo history evicts entries past maxEntries.
-  final Map<String, Map<Object, T Function(T item, Object? value)>> _writers =
-      {};
+  // What puts the accepted value back into each edited field, by item key and
+  // field.
+  final Map<String, Map<Object, FieldChange<T>>> _originals = {};
 
   // Keys added since the last accept (dirty as whole rows).
   final Set<String> _added = {};
 
   // Rows removed since the last accept, paired with their original items and
   // pre-removal original fields.
-  final Map<String, (T, Map<Object, Object?>?)> _removed = {};
-  final Map<String, (T, Map<Object, Object?>?)> _replaced = {};
+  final Map<String, (T, Map<Object, FieldChange<T>>?)> _removed = {};
+  final Map<String, (T, Map<Object, FieldChange<T>>?)> _replaced = {};
 
   // Accepted rows removed and put back since the last accept, perhaps in
   // another place.
@@ -83,7 +149,6 @@ class CollectionEdits<T> with ChangeListenable {
 
   void _clearTracking() {
     _originals.clear();
-    _writers.clear();
     _added.clear();
     _removed.clear();
     _replaced.clear();
@@ -92,6 +157,10 @@ class CollectionEdits<T> with ChangeListenable {
   }
 
   List<_Edit<T>>? _transaction;
+
+  // How many writes are being made now, and what was refused of them so far.
+  int _writing = 0;
+  final _refused = <({List<_StepChange<T>> steps, List<_Move<T>> moves})>[];
   bool _disposed = false;
   bool _applying = false;
 
@@ -131,21 +200,12 @@ class CollectionEdits<T> with ChangeListenable {
   /// Yields nothing for row-only steps ([add], [insert], [remove]), custom
   /// [record] steps, or when no step is available.
   Iterable<Object> nextStepFields({bool redo = false}) sync* {
-    final edit = redo ? _history.lastRedo : _history.lastUndo;
-    if (edit != null) yield* _fieldsOf(edit);
-  }
-
-  static Iterable<Object> _fieldsOf<T>(_Edit<T> edit) sync* {
-    switch (edit) {
-      case _FieldEdit<T>(:final field):
-        yield field;
-      case _Group<T>(:final edits):
-        for (final edit in edits) {
-          yield* _fieldsOf(edit);
-        }
-      case _CustomEdit<T>() || _RowEdit<T>():
-        break;
-    }
+    final edit = _history.last(redo: redo);
+    if (edit == null) return;
+    yield* {
+      for (final step in _fieldsEditsIn(edit))
+        for (final edit in step.fields.values) edit.field.id,
+    };
   }
 
   /// Whether anything changed since the last [accept].
@@ -192,76 +252,260 @@ class CollectionEdits<T> with ChangeListenable {
     Object? value, {
     required Object? Function(T item) read,
     required T Function(T item, Object? value) write,
-  }) {
+  }) => setFields([
+    FieldChange(key, ItemField(id: field, read: read, write: write), value),
+  ]);
+
+  /// Makes [changes] as one undoable step.
+  ///
+  /// Changes of absent items and changes to the value a field has already are
+  /// left out. Returns `false` when none is left.
+  bool setFields(Iterable<FieldChange<T>> changes) {
     ensureActive();
-    final found = controller[key];
-    final T item;
-    if (found != null) {
-      item = found;
-    } else if (null is T && controller.containsKey(key)) {
-      item = null as T; // A nullable T's null item.
-    } else {
-      return false;
+    final last = _transaction?.lastOrNull;
+    final step = last is _FieldsEdit<T> ? last : _FieldsEdit<T>();
+    final written = <_StepChange<T>>[];
+    final before = <Object?>[];
+    // The last change of a field is the one that counts.
+    final byField = {
+      for (final change in changes) (change.key, change.field.id): change,
+    };
+    for (final FieldChange(:key, :field, :value) in byField.values) {
+      if (_find(key) case (:final item)) {
+        final previous = field.read(item);
+        if (_sameValue(previous, value)) continue;
+        before.add(previous);
+        written.add(_StepChange(key, field, value, step));
+      }
     }
-    final previous = read(item);
-    if (_sameValue(previous, value)) return false;
-    _writeField(key, field, value, read: read, write: write);
+    if (written.isEmpty) return false;
+    _write(written);
     if (_disposed) return true;
-    _push(
-      _FieldEdit<T>(
-        key: key,
-        field: field,
-        before: previous,
-        after: value,
-        read: read,
-        write: write,
-      ),
-    );
+    if (!_applying) {
+      for (final (index, change) in written.indexed) {
+        step.add(change, before: before[index]);
+      }
+      if (!identical(step, last)) _push(step);
+    }
+    _forgetRefused();
     return true;
   }
 
-  void _writeField(
-    String key,
-    Object field,
-    Object? value, {
-    required Object? Function(T item) read,
-    required T Function(T item, Object? value) write,
-  }) {
-    final found = controller[key];
-    final T item;
-    if (found != null) {
-      item = found;
-    } else if (null is T && controller.containsKey(key)) {
-      item = null as T; // A nullable T's null item.
-    } else {
-      return;
+  // The row keyed [key], or `null` when there is none. A nullable T can hold a
+  // null item.
+  ({T item})? _find(String key) => switch (controller[key]) {
+    final item? => (item: item),
+    null when null is T && controller.containsKey(key) => (item: null as T),
+    null => null,
+  };
+
+  // Puts [changes] into the rows and tracks which fields differ from the
+  // accepted ones.
+  void _write(List<FieldChange<T>> changes) {
+    final before = _valuesOf(changes);
+    _writing++;
+    try {
+      if (_writer case final write?) {
+        _batched(() => write(changes));
+      } else {
+        _batched(() => _writeRows(changes, before));
+      }
+    } finally {
+      _writing--;
     }
-    final previous = read(item);
-    final next = write(item, value);
-    // In-place writes return the same instance; update re-positions it.
-    controller.update(key, (_) => next);
     if (_disposed) return;
-    _trackField(key, field, before: previous, after: value, write: write);
+    for (final (index, change) in changes.indexed) {
+      if (before[index] case (:final value)) {
+        _track((change: change, before: value));
+      }
+    }
   }
 
-  // Remembers the accepted value of [field]. An added or a replaced row has
-  // none: it is dirty as a whole.
-  void _trackField(
-    String key,
-    Object field, {
-    required Object? before,
-    required Object? after,
-    required T Function(T item, Object? value) write,
-  }) {
-    if (_added.contains(key) || _replaced.containsKey(key)) return;
-    final fields = _originals.putIfAbsent(key, () => {});
-    if (!fields.containsKey(field)) {
-      fields[field] = before;
-      (_writers[key] ??= {})[field] = write;
+  // What the fields of [changes] hold now, with `null` for an absent row.
+  List<({Object? value})?> _valuesOf(List<FieldChange<T>> changes) => [
+    for (final FieldChange(:key, :field) in changes)
+      if (_find(key) case (:final item)) (value: field.read(item)) else null,
+  ];
+
+  // How the fields of [changes] got from [before] to what they hold now.
+  List<_Move<T>> _movesOf(
+    List<FieldChange<T>> changes,
+    List<({Object? value})?> before,
+  ) => [
+    for (final (index, now) in _valuesOf(changes).indexed)
+      if ((before[index], now) case (final before?, final now?))
+        (
+          change: FieldChange(
+            changes[index].key,
+            changes[index].field,
+            now.value,
+          ),
+          before: before.value,
+        ),
+  ];
+
+  // Writes [changes], each row once. When a callback throws, the fields that
+  // were written get their values from [before] back.
+  void _writeRows(
+    List<FieldChange<T>> changes,
+    List<({Object? value})?> before,
+  ) {
+    final byRow = <String, List<int>>{};
+    for (final (index, change) in changes.indexed) {
+      (byRow[change.key] ??= []).add(index);
     }
-    if (_sameValue(fields[field], after)) {
-      fields.remove(field);
+    final written = <String, List<int>>{};
+    try {
+      for (final MapEntry(:key, value: fields) in byRow.entries) {
+        controller.update(
+          key,
+          (item) => fields.fold(item, (item, i) {
+            final result = changes[i].field.write(item, changes[i].value);
+            (written[key] ??= []).add(i);
+            return result;
+          }),
+        );
+      }
+    } on Object {
+      if (controller.isDisposed) rethrow;
+      for (final MapEntry(:key, value: fields) in [
+        ...written.entries,
+      ].reversed) {
+        try {
+          controller.update(
+            key,
+            (item) => fields.reversed.fold(
+              item,
+              (item, i) => changes[i].field.write(item, before[i]?.value),
+            ),
+          );
+        } on Object catch (error, stack) {
+          Zone.current.handleUncaughtError(error, stack);
+        }
+      }
+      rethrow;
+    }
+  }
+
+  // Remembers the accepted value of the field that [move] wrote. An added or a
+  // replaced row has none: it is dirty as a whole.
+  void _track(_Move<T> move) {
+    final (change: FieldChange(:key, :field, :value), :before) = move;
+    if (_added.contains(key) || _replaced.containsKey(key)) return;
+    final fields = _originals[key] ??= {};
+    final accepted = fields[field.id] ??= FieldChange(key, field, before);
+    if (_sameValue(accepted.value, value)) {
+      fields.remove(field.id);
       if (fields.isEmpty) _originals.remove(key);
+    }
+  }
+
+  /// Takes back [changes] that were refused. [restore] puts the values into
+  /// the rows that they show without them.
+  ///
+  /// They are changes that the function given to this tracker had to write. A
+  /// refused edit is no step any more. A refused [undo] or [redo] can be done
+  /// again, unless another step followed it.
+  void forget(
+    Iterable<FieldChange<T>> changes, {
+    required void Function() restore,
+  }) {
+    ensureActive();
+    final refused = [...changes];
+    final cells = {
+      for (final change in refused) (change.key, change.field.id): change,
+    }.values.toList();
+    final before = _valuesOf(cells);
+    _batched(restore);
+    if (_disposed || refused.isEmpty) return;
+    _refused.add((
+      steps: [...refused.whereType<_StepChange<T>>()],
+      moves: _movesOf(cells, before),
+    ));
+    // What is being written now is not a step yet.
+    if (_writing > 0) return;
+    _forgetRefused();
+    notifyChanged();
+  }
+
+  void _forgetRefused() {
+    final refused = [..._refused];
+    _refused.clear();
+    for (final (:steps, :moves) in refused) {
+      moves.forEach(_track);
+      steps.forEach(_forgetStep);
+    }
+  }
+
+  void _forgetStep(_StepChange<T> change) {
+    final _StepChange(:key, :field, :value, :step, :repeats) = change;
+    final cell = (key, field.id);
+    final edit = step.fields[cell];
+    if (edit == null) return;
+    final isUndo = repeats == false;
+    // A later edit of the same transaction took its place.
+    if (!_sameValue(isUndo ? edit.before : edit.after, value)) return;
+    if (repeats != null && identical(step, _history.last(redo: isUndo))) {
+      _giveBack(step, cell, forward: repeats);
+    } else if (!isUndo) {
+      _takeOut(step, cell);
+    }
+  }
+
+  // The edit of [cell] in [step] never happened: the next edit of the cell was
+  // made to the value from before it.
+  void _takeOut(_FieldsEdit<T> step, (String, Object) cell) {
+    final steps = _history.steps;
+    final at = steps.indexWhere((edit) => _fieldsEditsIn(edit).contains(step));
+    // Undone in the meantime: redoing it tries again.
+    if (at >= _history.undoCount) return;
+    final before = step.fields.remove(cell)!.before;
+    final next = at < 0
+        ? null
+        : steps
+              .skip(at + 1)
+              .expand(_fieldsEditsIn)
+              .where((edit) => edit.fields.containsKey(cell))
+              .firstOrNull;
+    if (next != null) {
+      final edit = next.fields[cell]!..before = before;
+      if (_sameValue(edit.before, edit.after)) next.fields.remove(cell);
+    }
+    for (final edit in [step, ?next]) {
+      if (edit.fields.isNotEmpty) continue;
+      final accepted = _history.undoCount - _sinceAccept;
+      final at = _history.remove(edit);
+      if (at < 0) continue;
+      _sinceAccept = _history.undoCount - accepted + (at < accepted ? 1 : 0);
+    }
+  }
+
+  static Iterable<_FieldsEdit<T>> _fieldsEditsIn<T>(_Edit<T> edit) =>
+      switch (edit) {
+        _FieldsEdit<T>() => [edit],
+        _Group<T>(:final edits) => edits.expand(_fieldsEditsIn<T>),
+        _CustomEdit<T>() || _RowEdit<T>() => const [],
+      };
+
+  // Undoing (or, with [forward], redoing) the edit of [cell] in [step] failed.
+  // It becomes a step of its own that can be undone (or redone) next.
+  void _giveBack(
+    _FieldsEdit<T> step,
+    (String, Object) cell, {
+    required bool forward,
+  }) {
+    final change = forward ? -1 : 1;
+    final isPastAccepted = _sinceAccept * change >= 0;
+    var refused = _history.last(redo: forward);
+    if (refused is! _FieldsEdit<T> || !identical(refused, step.refused)) {
+      refused = step.refused = _FieldsEdit<T>();
+      _history.put(refused, redo: forward);
+      if (isPastAccepted) _sinceAccept += change;
+    }
+    refused.fields[cell] = step.fields.remove(cell)!;
+    if (step.fields.isEmpty) {
+      _history.remove(step);
+      if (!isPastAccepted) _sinceAccept += change;
     }
   }
 
@@ -342,7 +586,7 @@ class CollectionEdits<T> with ChangeListenable {
   void _trackRemove(
     String key,
     T item, {
-    Map<Object, Object?>? fields,
+    Map<Object, FieldChange<T>>? fields,
   }) {
     _returned.remove(key);
     if (_replaced.containsKey(key)) {
@@ -380,6 +624,9 @@ class CollectionEdits<T> with ChangeListenable {
       if (finalized) return;
       finalized = true;
       _transaction = null;
+      edits.removeWhere(
+        (edit) => edit is _FieldsEdit<T> && edit.fields.isEmpty,
+      );
       if (edits.isNotEmpty && !isDisposed) {
         _record(
           edits.length == 1 ? edits.single : _Group<T>(edits, isDone: true),
@@ -421,7 +668,7 @@ class CollectionEdits<T> with ChangeListenable {
 
   void _captureBranchBaseline() {
     if (_sinceAccept < 0) {
-      final steps = _history.peekRedo(-_sinceAccept);
+      final steps = _history.peek(-_sinceAccept, redo: true);
       _toBaseline.insertAll(0, steps);
       _sinceAccept = 0;
     }
@@ -476,13 +723,14 @@ class CollectionEdits<T> with ChangeListenable {
     }
     if (_disposed) return;
     if (moved && _acceptEpoch == epoch) _sinceAccept += forward ? 1 : -1;
+    _forgetRefused();
     if (notify) notifyChanged();
   }
 
   // Makes two steps of one that threw and could not be put back either, so that
   // the history knows no half done ones.
   void _split({required bool forward, required bool accepted}) {
-    final edit = forward ? _history.lastRedo : _history.lastUndo;
+    final edit = _history.last(redo: forward);
     if (edit is! _Group<T> || edit.isWhole) return;
     final _Group(:edits, :done) = edit;
     _history.split(
@@ -504,7 +752,7 @@ class CollectionEdits<T> with ChangeListenable {
   static Iterable<_Edit<T>> _customSteps<T>(_Edit<T> edit) => switch (edit) {
     _CustomEdit<T>() => [edit],
     _Group<T>(:final edits) => edits.expand(_customSteps<T>),
-    _FieldEdit<T>() || _RowEdit<T>() => const [],
+    _FieldsEdit<T>() || _RowEdit<T>() => const [],
   };
 
   void _apply(_Edit<T> edit, {required bool forward}) {
@@ -545,14 +793,19 @@ class CollectionEdits<T> with ChangeListenable {
         }
       case _CustomEdit(:final undo, :final redo):
         forward ? redo() : undo();
-      case final _FieldEdit<T> field:
-        _writeField(
-          field.key,
-          field.field,
-          forward ? field.after : field.before,
-          read: field.read,
-          write: field.write,
-        );
+      case final _FieldsEdit<T> step:
+        final changes = [
+          for (final MapEntry(key: (key, _), value: edit)
+              in step.fields.entries)
+            _StepChange(
+              key,
+              edit.field,
+              forward ? edit.after : edit.before,
+              step,
+              repeats: forward,
+            ),
+        ];
+        _write(forward ? changes : [...changes.reversed]);
       case final _RowEdit<T> row:
         _keepAcceptedOrder();
         final insert = row.added == forward;
@@ -596,11 +849,42 @@ class CollectionEdits<T> with ChangeListenable {
           _applying = false;
         }
       });
-      if (!_disposed) notifyChanged();
+      if (_disposed) return;
+      _forgetRefused();
+      notifyChanged();
     });
   }
 
   void _restoreAccepted() {
+    if (_onlyFieldsChanged) {
+      _writeAcceptedFields();
+    } else {
+      _undoToAccepted();
+    }
+    if (_disposed) return;
+    _history.clear();
+    _sinceAccept = 0;
+    _toBaseline.clear();
+    _clearTracking();
+  }
+
+  // Whether the accepted values of the fields are all it takes to go back.
+  bool get _onlyFieldsChanged =>
+      _added.isEmpty &&
+      _removed.isEmpty &&
+      _replaced.isEmpty &&
+      _returned.isEmpty &&
+      _toBaseline.every((step) => step is _FieldsEdit<T>) &&
+      _history
+          .peek(_sinceAccept.abs(), redo: _sinceAccept < 0)
+          .every((step) => step is _FieldsEdit<T>);
+
+  // The field that was edited first is written last, as undoing would.
+  void _writeAcceptedFields() => _write([
+    for (final fields in _originals.values) ...fields.values.toList().reversed,
+  ]);
+
+  void _undoToAccepted() {
     while (_sinceAccept > 0 && canUndo) {
       _move(forward: false);
     }
@@ -637,19 +921,12 @@ class CollectionEdits<T> with ChangeListenable {
     if (_disposed) return;
     // The history holds the last `maxEntries` steps only.
     if (_sinceAccept != 0 && !controller.isDisposed) _restoreTracked();
-    _history.clear();
-    _sinceAccept = 0;
-    _toBaseline.clear();
-    _clearTracking();
   }
 
   void _restoreTracked() {
     _added.forEach(controller.remove);
     if (_acceptedOrder case final order?) _restoreRows(order);
-    for (final MapEntry(:key, value: fields) in _originals.entries) {
-      if (!controller.containsKey(key)) continue;
-      controller.update(key, (current) => _withFields(key, current, fields));
-    }
+    _writeAcceptedFields();
   }
 
   // Puts every removed, replaced or returned row back behind the row it
@@ -662,7 +939,7 @@ class CollectionEdits<T> with ChangeListenable {
         final current = controller.remove(key);
         final item = accepted == null
             ? current as T
-            : _withFields(key, accepted.$1, accepted.$2);
+            : _withFields(accepted.$1, accepted.$2);
         final at = previous == null
             ? 0
             : controller.sourceIndexOf(previous) + 1;
@@ -672,15 +949,11 @@ class CollectionEdits<T> with ChangeListenable {
     }
   }
 
-  T _withFields(String key, T item, Map<Object, Object?>? fields) {
-    var restored = item;
-    for (final MapEntry(key: field, :value) in (fields ?? const {}).entries) {
-      if (_writers[key]?[field] case final write?) {
-        restored = write(restored, value);
-      }
-    }
-    return restored;
-  }
+  T _withFields(T item, Map<Object, FieldChange<T>>? fields) =>
+      [...?fields?.values].reversed.fold(
+        item,
+        (item, change) => change.field.write(item, change.value),
+      );
 
   /// Permanently closes this edit buffer via [close], disposes its undo/redo
   /// history, clears pending transactions and dirty state, and removes all
@@ -694,6 +967,7 @@ class CollectionEdits<T> with ChangeListenable {
     _disposed = true;
     _history.dispose();
     _transaction = null;
+    _refused.clear();
     _clearTracking();
     _sinceAccept = 0;
     _toBaseline.clear();
@@ -723,21 +997,45 @@ final class _CustomEdit<T> extends _Edit<T> {
   final void Function() redo;
 }
 
-final class _FieldEdit<T> extends _Edit<T> {
-  const _FieldEdit({
-    required this.key,
-    required this.field,
-    required this.before,
-    required this.after,
-    required this.read,
-    required this.write,
+/// Edits of fields that are done and undone at once.
+final class _FieldsEdit<T> extends _Edit<T> {
+  final Map<(String, Object), _FieldEdit<T>> fields = {};
+
+  /// The step that took over the edits whose undo or redo was refused.
+  _FieldsEdit<T>? refused;
+
+  void add(FieldChange<T> change, {required Object? before}) {
+    final cell = (change.key, change.field.id);
+    final edit = fields[cell] ??= _FieldEdit(change.field, before);
+    edit.after = change.value;
+    if (CollectionEdits._sameValue(edit.before, edit.after)) {
+      fields.remove(cell);
+    }
+  }
+}
+
+final class _FieldEdit<T> {
+  _FieldEdit(this.field, this.before);
+
+  final ItemField<T> field;
+  Object? before;
+  Object? after;
+}
+
+/// A change that does, undoes or redoes what a [step] holds.
+final class _StepChange<T> extends FieldChange<T> {
+  const _StepChange(
+    super.key,
+    super.field,
+    super.value,
+    this.step, {
+    this.repeats,
   });
-  final String key;
-  final Object field;
-  final Object? before;
-  final Object? after;
-  final Object? Function(T item) read;
-  final T Function(T item, Object? value) write;
+
+  final _FieldsEdit<T> step;
+
+  /// `true` for a redo and `false` for an undo.
+  final bool? repeats;
 }
 
 final class _RowEdit<T> extends _Edit<T> {
@@ -753,8 +1051,9 @@ final class _RowEdit<T> extends _Edit<T> {
   final bool added;
   final int? index;
 
-  // Original values of the row's edited fields captured at removal time.
-  final Map<Object, Object?>? fields;
+  // What puts the accepted values of the row's edited fields back, captured at
+  // removal time.
+  final Map<Object, FieldChange<T>>? fields;
 }
 
 class _UndoHistory<E> {
@@ -771,18 +1070,28 @@ class _UndoHistory<E> {
 
   int get undoCount => _undo.length;
   int get redoCount => _redo.length;
-  E? get lastUndo => _undo.isEmpty ? null : _undo.last;
-  E? get lastRedo => _redo.isEmpty ? null : _redo.last;
 
-  /// Returns up to the next [count] redo entries in forward replay order
-  /// (top of redo stack first).
-  List<E> peekRedo(int count) {
-    if (count <= 0 || _redo.isEmpty) return const [];
-    final available = count < _redo.length ? count : _redo.length;
-    final list = _redo.toList(growable: false);
-    return [
-      for (var i = 0; i < available; i++) list[list.length - 1 - i],
-    ];
+  /// The next step to undo or, with [redo], to redo.
+  E? last({required bool redo}) => (redo ? _redo : _undo).lastOrNull;
+
+  /// All steps in the order they were made.
+  List<E> get steps => [..._undo, ..._redo.toList().reversed];
+
+  /// Up to the next [count] steps to undo or, with [redo], to redo, the next
+  /// one first.
+  List<E> peek(int count, {required bool redo}) => [
+    ...(redo ? _redo : _undo).toList().reversed.take(count),
+  ];
+
+  /// Makes [entry] the next step to undo or, with [redo], to redo.
+  void put(E entry, {required bool redo}) =>
+      (redo ? _redo : _undo).addLast(entry);
+
+  /// Removes [entry] and returns where it was in [steps], or `-1`.
+  int remove(E entry) {
+    final at = steps.indexOf(entry);
+    if (!_undo.remove(entry)) _redo.remove(entry);
+    return at;
   }
 
   void record(E entry) {
