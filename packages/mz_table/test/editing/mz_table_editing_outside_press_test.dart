@@ -31,8 +31,8 @@ final _editors = <String, EditColumn>{
 
 const _groups = {'a tap region': 'group', 'a text field': EditableText};
 
-/// Two tables side by side under a bar with a text field, a button, and a
-/// member of each of the [_groups].
+/// Two tables side by side, under a bar with a text field, a button, and a
+/// member of each of the [_groups], and over one with another button.
 class _Page {
   _Page(
     this.tester, {
@@ -177,6 +177,10 @@ class _Page {
               ],
             ),
           ),
+          TextButton(
+            onPressed: () => log.add('button'),
+            child: const Text('Save'),
+          ),
         ],
       ),
     );
@@ -240,13 +244,19 @@ final _outside = <String, _Place>{
     hears: ({required row}) => [..._ends('focusLeft', row: row), 'button'],
     done: (page) => !page.focusNode.hasFocus,
   ),
+  // There the table has laid out rows that it does not show.
+  'a button under the table': (
+    at: (page) => page.tester.getCenter(find.text('Save')),
+    hears: ({required row}) => [..._ends('focusLeft', row: row), 'button'],
+    done: (page) => !page.focusNode.hasFocus,
+  ),
   'the page': (
     at: (_) => const Offset(700, 20),
     hears: ({required row}) => _ends('focusLeft', row: row),
     done: (page) => !page.focusNode.hasFocus,
   ),
   'the room below the rows': (
-    at: (_) => const Offset(200, 420),
+    at: (_) => const Offset(200, 370),
     hears: ({required row}) => _ends('focusLeft', row: row),
     done: (page) => !page.focusNode.hasFocus,
   ),
