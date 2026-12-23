@@ -1026,10 +1026,15 @@ class MzEditDraft extends ChangeNotifier {
   @internal
   FocusNode? editorFocus;
 
-  /// Whether the edit's editor held the focus as it last left the tree, or
-  /// `null` until it does.
+  /// Whether the edit's editor held the focus as it left the tree and no other
+  /// took it over, or `null` until the edit had one.
   @internal
   bool? leftFocused;
+
+  /// What tells the date picker open for this edit from any other, or `null`
+  /// while none is.
+  @internal
+  Key? picker;
 
   /// The active blocking validation error message for the open editor, or
   /// `null` when no error is present.
@@ -1099,7 +1104,7 @@ class MzEditDraft extends ChangeNotifier {
     if (!holds(cell)) editorFocus = leftFocused = null;
     _cell = cell;
     _start = (text: text, value: value);
-    _chosen = _told = null;
+    _chosen = _told = picker = null;
     _typed = typed;
     _entering = _typing = typed != null && text != null;
     if (text != null) {
@@ -1134,6 +1139,10 @@ class MzEditDraft extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The user opened the edit's picker, which no longer waits.
+  @internal
+  void pickerOpened() => _moved = false;
+
   /// Whether the table is updating this draft during a widget build phase where
   /// synchronous listener notifications and overlay updates cannot run.
   @internal
@@ -1151,7 +1160,7 @@ class MzEditDraft extends ChangeNotifier {
     if (_cell == null) return;
     _entering = _typing = _moved = false;
     _cell = _start = _typed = _error = null;
-    _chosen = _told = editorFocus = leftFocused = null;
+    _chosen = _told = picker = editorFocus = leftFocused = null;
     notifyListeners();
   }
 

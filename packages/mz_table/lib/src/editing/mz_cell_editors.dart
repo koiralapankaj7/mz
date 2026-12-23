@@ -814,6 +814,10 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
   @override
   String get _focusLabel => 'MzCellChoiceEditor';
 
+  // An open list has the editor's focus.
+  @override
+  bool get _hasFocus => super._hasFocus || _menu.isOpen;
+
   // The pick commits first: the draft then holds no cell, so the list
   // closing after it cancels nothing (in a row edit it still holds it,
   // waiting: see _closed). A refused pick keeps the list open.
@@ -955,7 +959,9 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
   }
 
   void _open() {
-    if (!_menu.isOpen && _draft.holds(widget.cell)) _menu.open();
+    if (_menu.isOpen || !_ownsDraft) return;
+    _draft.pickerOpened();
+    _menu.open();
   }
 }
 
@@ -1302,10 +1308,8 @@ class MzCellDateEditor extends StatefulWidget {
 
 class _MzCellDateEditorState extends State<MzCellDateEditor>
     with _MzDraftEditorMixin<MzCellDateEditor> {
-  bool _picking = false;
-
   @override
-  bool get _pickerOpen => _picking;
+  bool get _pickerOpen => _ownsDraft && _draft.picker != null;
 
   @override
   MzEditDraft _draftOf(MzCellDateEditor w) => w.draft;
@@ -1333,7 +1337,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   }
 
   Future<void> _pick(MzShowDatePicker show) async {
-    if (_picking || !_draft.holds(widget.cell)) return;
+    if (_pickerOpen || !_ownsDraft) return;
     final now = DateTime.now();
     var first = widget.firstDate ?? DateTime(now.year - 100);
     var last = widget.lastDate ?? DateTime(now.year + 100);
@@ -1347,6 +1351,8 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
         DateTime(now.year, now.month, now.day);
     if (initial.isBefore(first)) initial = first;
     if (initial.isAfter(last)) initial = last;
+    // What the user picks is for the edit, through the table: this editor goes
+    // when a sort or a scroll takes its row away.
     final table = context
         .getElementForInheritedWidgetOfExactType<MzTableEditScope>()!;
     DateTime dateFor(DateTime given, {bool isDay = false}) => table.mounted
@@ -1357,8 +1363,9 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
           )
         : given;
     DateTime? moved;
-    _picking = true;
+    final asked = draft.picker = UniqueKey();
     final DateTime? picked;
+    final bool open;
     try {
       picked = await show(
         context,
@@ -1370,13 +1377,14 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
         ),
       );
     } finally {
-      _picking = false;
+      open = identical(draft.picker, asked);
+      if (open) draft.picker = null;
     }
-    if (!mounted || !_draft.holds(widget.cell)) return;
+    if (!open || !table.mounted) return;
     Actions.maybeInvoke(
-      context,
+      table,
       picked == null
-          ? MzCancelEditIntent(widget.cell)
+          ? MzCancelEditIntent(cell)
           : MzCommitEditIntent(
               cell,
               identical(picked, moved) ? picked : dateFor(picked),
@@ -1384,7 +1392,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
               picked: true,
             ),
     );
-    if (mounted && _draft.holds(widget.cell)) _focus.requestFocus();
+    if (draft.holds(cell)) draft.editorFocus?.requestFocus();
   }
 
   @override
@@ -1425,7 +1433,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
         setState(() {});
         if (focused && _opening && !_draft.moved) {
           open();
-        } else if (!focused && !_picking && _focusLeftToOther(_focus)) {
+        } else if (!focused && !_pickerOpen && _focusLeftToOther(_focus)) {
           _commitAway(.focusLeft);
         }
         _opening = false;
@@ -1603,15 +1611,20 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   // never from another control.
   void _follow() {
     final draft = _draft;
-    final before = draft.editorFocus;
-    if (!_ownsDraft || identical(before, _focus)) return;
+    if (!_ownsDraft) return;
+    final (before, left) = (draft.editorFocus, draft.leftFocused);
+    draft.leftFocused = false;
+    if (identical(before, _focus)) return;
     draft.editorFocus = _focus;
-    _opening = before == null && draft.leftFocused == null;
+    _opening = before == null && left == null;
     final now = FocusManager.instance.primaryFocus;
+    // The editor before it is still there while the frame it left in is built:
+    // the focus is in it, or in what it had open.
     if (!_hasFocus &&
         (_opening ||
             identical(now, before) ||
-            ((draft.leftFocused ?? false) && _aroundEditor(context, now)))) {
+            (left ?? false) &&
+                (before != null || _aroundEditor(context, now)))) {
       _focus.requestFocus();
     }
   }
