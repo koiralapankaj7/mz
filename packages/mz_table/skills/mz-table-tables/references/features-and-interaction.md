@@ -201,8 +201,10 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   (`.error`, `.warning`, `.info` -> `MzValidationSeverity`). Errors refuse commit
   and keep the editor open; warnings/info accept with a note you can display via
   `MzTableEditing.errors`.
-- **Fill & Undo/Redo**: `onFill: (MzCellFill)` (drag fill handle, Ctrl/Cmd+D;
-  `series` is false for Ctrl/Cmd+D, which copies the source as it is),
+- **Fill & Undo/Redo**: `onFill: (MzCellFill)` (drag fill handle, Ctrl/Cmd+D,
+  Alt+Shift+Down/Up), one report per action: read the values of `sourceRows`
+  and write them to `targetRows` (enabled data rows in fill order; `series` is
+  false for Ctrl/Cmd+D, which copies the source as it is),
   `onUndo: (MzEditUndo)`, `onRedo: (MzEditRedo)`.
 - **Clipboard (`MzTableClipboard`)**: enables copy automatically (`copyHeaders: false`),
   and reports `onPaste(MzCellPaste)`, `onCut(MzCellCut)`, `onClear(MzCellClear)`.

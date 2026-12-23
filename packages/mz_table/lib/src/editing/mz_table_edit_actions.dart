@@ -988,17 +988,31 @@ mixin MzTableEditActions on State<MzTableKeys> {
     return actedRange();
   }
 
-  // The next data row from [from] in the direction [step], or null.
-  int? _dataRowFrom(int from, int step) {
-    final rows = widget.delegate;
-    for (var at = from + step; at >= 0 && at < rows.rowCount; at += step) {
-      if (rows.rowKindAt(at).isRow) return at;
+  // Whether a fill reads and writes row [index]: an enabled data row, as a
+  // copy takes.
+  bool _fills(int index) =>
+      widget.delegate.rowKindAt(index).isRow && rowEnabled(index);
+
+  // The next row a fill takes from [from] in the direction [step], or null.
+  int? _fillRowFrom(int from, int step) {
+    final count = widget.delegate.rowCount;
+    for (var at = from + step; at >= 0 && at < count; at += step) {
+      if (_fills(at)) return at;
     }
     return null;
   }
 
+  // The rows a fill takes from [from] to [to], in that order.
+  List<int> _fillRows(int from, int to) {
+    final step = from <= to ? 1 : -1;
+    return List.unmodifiable([
+      for (var at = from; at != to + step; at += step)
+        if (_fills(at)) at,
+    ]);
+  }
+
   /// Ctrl/Cmd+D: the range's top row fills the rows below it; a range of one
-  /// row, as in a spreadsheet, fills from the data row above it.
+  /// row, as in a spreadsheet, fills from the row above it.
   ///
   /// The source and the row the fill goes to.
   @protected
@@ -1007,8 +1021,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
     if (range == null) return null;
     final (first, bottom) = range.rows;
     final top = first == bottom
-        ? _dataRowFrom(first, -1)
-        : _dataRowFrom(first - 1, 1);
+        ? _fillRowFrom(first, -1)
+        : _fillRowFrom(first - 1, 1);
     if (top == null || top > bottom) return null;
     return (
       MzCellRange(top, range.anchorColumn, top, range.focusColumn),
@@ -1022,14 +1036,14 @@ mixin MzTableEditActions on State<MzTableKeys> {
     if (plan != null) _fill(plan.$1, plan.$2, series: false);
   }
 
-  /// Alt+Shift+Down or Up: the range fills the data row below (or above)
-  /// it, as a drag of the fill handle over that row does.
+  /// Alt+Shift+Down or Up: the range fills the next enabled row below (or
+  /// above) it, as a drag of the fill handle to that row does.
   @protected
   (MzCellRange, int)? fillRowPlan({required bool up}) {
     final range = _fillRange();
     if (range == null) return null;
     final (top, bottom) = range.rows;
-    final next = up ? _dataRowFrom(top, -1) : _dataRowFrom(bottom, 1);
+    final next = up ? _fillRowFrom(top, -1) : _fillRowFrom(bottom, 1);
     return next == null ? null : (range, next);
   }
 
@@ -1062,59 +1076,33 @@ mixin MzTableEditActions on State<MzTableKeys> {
   }
 
   MzCellRange? _fill(MzCellRange source, int to, {bool series = true}) {
+    final onFill = _editing?.onFill;
     final rowCount = widget.delegate.rowCount;
-    final clamped = _editing?.onFill == null ? null : source.clampTo(rowCount);
+    final clamped = onFill == null ? null : source.clampTo(rowCount);
     if (clamped == null) return null;
-    final targetTo = to.clamp(0, rowCount - 1);
+    final far = to.clamp(0, rowCount - 1);
     final (top, bottom) = clamped.rows;
-    if (targetTo >= top && targetTo <= bottom) return null;
-    final down = targetTo > bottom;
-    final next = down ? bottom + 1 : top - 1;
-    MzCellRange range(int from, int far) =>
-        MzCellRange(from, clamped.anchorColumn, far, clamped.focusColumn);
-    final runs = down
-        ? _fillRuns(next, targetTo)
-        : _fillRuns(targetTo, next).reversed.toList();
-    if (runs.isEmpty) return null;
-    for (final (r0, r1) in runs) {
-      if (!mounted) return null;
-      final (near, far) = down ? (r0, r1) : (r1, r0);
-      final liveFill = _editing?.onFill;
-      if (liveFill == null ||
-          near >= widget.delegate.rowCount ||
-          far >= widget.delegate.rowCount) {
-        break;
-      }
-      liveFill(
-        MzCellFill(
-          source: clamped,
-          target: range(near == next ? (down ? top : bottom) : near, far),
-          series: series,
-        ),
-      );
-    }
-    return mounted ? range(down ? top : bottom, targetTo) : null;
-  }
-
-  // The runs of rows [first] to [last] a fill writes: split at each
-  // disabled data row, each holding a data row (group rows go with
-  // their run).
-  List<(int, int)> _fillRuns(int first, int last) {
-    final rows = widget.delegate;
-    final runs = <(int, int)>[];
-    int? start;
-    var data = false;
-    for (var i = first; i <= last; i++) {
-      final row = rows.rowKindAt(i).isRow;
-      if (row && !rowEnabled(i)) {
-        if (start != null && data) runs.add((start, i - 1));
-        (start, data) = (null, false);
-      } else {
-        start ??= i;
-        data |= row;
-      }
-    }
-    if (start != null && data) runs.add((start, last));
-    return runs;
+    if (far >= top && far <= bottom) return null;
+    final down = far > bottom;
+    final (first, last) = down ? (top, bottom) : (bottom, top);
+    final sourceRows = _fillRows(first, last);
+    final targetRows = _fillRows(down ? last + 1 : last - 1, far);
+    if (sourceRows.isEmpty || targetRows.isEmpty) return null;
+    final target = MzCellRange(
+      first,
+      clamped.anchorColumn,
+      far,
+      clamped.focusColumn,
+    );
+    onFill!(
+      MzCellFill(
+        source: clamped,
+        target: target,
+        sourceRows: sourceRows,
+        targetRows: targetRows,
+        series: series,
+      ),
+    );
+    return mounted ? target : null;
   }
 }

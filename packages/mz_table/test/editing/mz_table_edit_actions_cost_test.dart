@@ -496,54 +496,54 @@ void main() {
     });
 
     group('fill', () {
-      testWidgets('Ctrl+D over a disabled row reports one fill per run', (
-        tester,
-      ) async {
+      testWidgets('Ctrl+D over a disabled row reports one fill of the rows '
+          'around it', (tester) async {
         await pump(tester, disabled: const {4});
         await select(tester, const MzCellRange(2, 'a', 5, 'b'));
         await ctrl(tester, LogicalKeyboardKey.keyD);
-        const source = MzCellRange(2, 'a', 2, 'b');
-        expect(
-          [for (final f in fills) (f.source, f.target)],
-          const [
-            (source, MzCellRange(2, 'a', 3, 'b')),
-            (source, MzCellRange(5, 'a', 5, 'b')),
-          ],
-        );
+        expect(fills, const [
+          MzCellFill(
+            source: MzCellRange(2, 'a', 2, 'b'),
+            target: MzCellRange(2, 'a', 5, 'b'),
+            sourceRows: [2],
+            targetRows: [3, 5],
+            series: false,
+          ),
+        ]);
       }, variant: _s1Linux);
 
       testWidgets('dragging the fill handle down over disabled rows reports '
-          'one fill per run, then selects the whole fill', (tester) async {
+          'one fill, then selects the whole fill', (tester) async {
         await pump(tester, disabled: const {3, 6});
         await select(tester, const MzCellRange(1, 'a', 2, 'b'));
         await drag(tester, 2, 8);
-        const source = MzCellRange(1, 'a', 2, 'b');
-        expect(
-          [for (final f in fills) (f.source, f.target)],
-          const [
-            (source, MzCellRange(4, 'a', 5, 'b')),
-            (source, MzCellRange(7, 'a', 8, 'b')),
-          ],
-        );
+        expect(fills, const [
+          MzCellFill(
+            source: MzCellRange(1, 'a', 2, 'b'),
+            target: MzCellRange(1, 'a', 8, 'b'),
+            sourceRows: [1, 2],
+            targetRows: [4, 5, 7, 8],
+          ),
+        ]);
         expect(
           controller.range.ranges.single,
           const MzCellRange(1, 'a', 8, 'b'),
         );
       }, variant: _s1Linux);
 
-      testWidgets('a fill up over a disabled row reports each run from its end '
-          'nearer the source', (tester) async {
+      testWidgets('a fill up over a disabled row reports one fill, its rows '
+          'from the source outward', (tester) async {
         await pump(tester);
         await select(tester, const MzCellRange(5, 'a', 5, 'b'));
         await drag(tester, 5, 1);
-        const source = MzCellRange(5, 'a', 5, 'b');
-        expect(
-          [for (final f in fills) (f.source, f.target)],
-          const [
-            (source, MzCellRange(5, 'a', 4, 'b')),
-            (source, MzCellRange(2, 'a', 1, 'b')),
-          ],
-        );
+        expect(fills, const [
+          MzCellFill(
+            source: MzCellRange(5, 'a', 5, 'b'),
+            target: MzCellRange(5, 'a', 1, 'b'),
+            sourceRows: [5],
+            targetRows: [4, 2, 1],
+          ),
+        ]);
       }, variant: _s1Linux);
 
       testWidgets('a fill with no disabled row is one report whose target '

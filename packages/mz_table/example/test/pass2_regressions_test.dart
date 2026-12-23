@@ -195,6 +195,8 @@ void main() {
           MzCellFill(
             source: MzCellRange.cell(srcCityIdx, 'city'),
             target: MzCellRange.cell(dstCityIdx, 'city'),
+            sourceRows: [srcCityIdx],
+            targetRows: [dstCityIdx],
           ),
         );
         await tester.pump();
@@ -229,6 +231,8 @@ void main() {
           MzCellFill(
             source: MzCellRange.cell(srcRoleIdx, 'role'),
             target: MzCellRange.cell(dstRoleIdx, 'role'),
+            sourceRows: [srcRoleIdx],
+            targetRows: [dstRoleIdx],
           ),
         );
         await tester.pump();

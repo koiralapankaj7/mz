@@ -741,16 +741,29 @@ void main() {
 
     // Not const: two equal fills that are not one canonical object.
     // ignore_for_file: prefer_const_constructors
-    test('a fill is equal by source and target', () {
+    // ignore_for_file: prefer_const_literals_to_create_immutables
+    test('a fill is equal by source, target and rows', () {
       final a = MzCellFill(
         source: MzCellRange.cell(1, 'a'),
         target: MzCellRange(1, 'a', 4, 'a'),
+        sourceRows: [1],
+        targetRows: [2, 3, 4],
       );
       final b = MzCellFill(
         source: MzCellRange.cell(1, 'a'),
         target: MzCellRange(1, 'a', 4, 'a'),
+        sourceRows: [1],
+        targetRows: [2, 3, 4],
       );
       expect(a, b);
+      expect(a.hashCode, b.hashCode);
+      final skipping = MzCellFill(
+        source: a.source,
+        target: a.target,
+        sourceRows: a.sourceRows,
+        targetRows: [2, 4],
+      );
+      expect(a, isNot(skipping));
     });
 
     test('every editor of a row needs row mode', () {
@@ -2943,10 +2956,14 @@ void main() {
             MzCellFill(
               source: MzCellRange(1, 'a', 2, 'b'),
               target: MzCellRange(1, 'a', 3, 'b'),
+              sourceRows: [1, 2],
+              targetRows: [3],
             ),
             MzCellFill(
               source: MzCellRange(1, 'a', 3, 'b'),
               target: MzCellRange(1, 'a', 4, 'b'),
+              sourceRows: [1, 2, 3],
+              targetRows: [4],
             ),
           ]);
           expect(
@@ -2960,6 +2977,8 @@ void main() {
             const MzCellFill(
               source: MzCellRange(1, 'a', 4, 'b'),
               target: MzCellRange(4, 'a', 0, 'b'),
+              sourceRows: [4, 3, 2, 1],
+              targetRows: [0],
             ),
           );
         },
@@ -4051,6 +4070,8 @@ void main() {
       const fill1 = MzCellFill(
         source: MzCellRange(0, 'a', 0, 'a'),
         target: MzCellRange(0, 'a', 2, 'a'),
+        sourceRows: [0],
+        targetRows: [1, 2],
       );
       expect(fill1.hashCode, fill1.hashCode);
       expect(fill1.toString(), contains('MzCellFill('));

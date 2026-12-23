@@ -294,57 +294,24 @@ class _PlaygroundPageState extends State<PlaygroundPage>
   }
 
   void _fill(MzCellFill fill) {
-    final MzCellFill(:source, :target) = fill;
-    final rowCount = data.rows.rowCount;
-    final a = source.anchorRow;
-    final b = source.focusRow;
-    final to = target.focusRow;
     final leaves = data.shownColumns;
-    final c0 = leaves.indexWhere((c) => c.id == source.anchorColumn);
-    final c1 = leaves.indexWhere((c) => c.id == source.focusColumn);
-    if (a < 0 ||
-        b < 0 ||
-        to < 0 ||
-        a >= rowCount ||
-        b >= rowCount ||
-        to >= rowCount ||
-        c0 < 0 ||
-        c1 < 0) {
-      return;
-    }
-    final top = math.min(a, b);
-    final bottom = math.max(a, b);
-    final down = to > bottom;
-    final sourceItems = <Employee>[
-      for (var i = top; i <= bottom; i++)
-        if (itemAt(i) case final e?) e,
-    ];
-    final targetItems = <Employee>[];
-    if (down) {
-      for (var i = bottom + 1; i <= to; i++) {
-        if (itemAt(i) case final e?) targetItems.add(e);
-      }
-    } else {
-      for (var i = top - 1; i >= to; i--) {
-        if (itemAt(i) case final e?) targetItems.add(e);
-      }
-    }
-    if (sourceItems.isEmpty || targetItems.isEmpty) return;
-    final selectedColumns = leaves.sublist(
-      math.min(c0, c1),
-      math.max(c0, c1) + 1,
-    );
+    final c0 = leaves.indexWhere((c) => c.id == fill.source.anchorColumn);
+    final c1 = leaves.indexWhere((c) => c.id == fill.source.focusColumn);
+    if (c0 < 0 || c1 < 0) return;
+    final sourceItems = [for (final r in fill.sourceRows) ?itemAt(r)];
+    final targetItems = [for (final r in fill.targetRows) ?itemAt(r)];
+    if (sourceItems.isEmpty) return;
     data.batch(() {
-      for (final column in selectedColumns) {
+      for (final column in leaves.sublist(
+        math.min(c0, c1),
+        math.max(c0, c1) + 1,
+      )) {
         final reads = data.readsOf(column.id);
         if (reads?.write == null) continue;
         final read = reads!.value ?? reads.text!;
         final seeds = [for (final item in sourceItems) read(item)];
         final values = fill.series
-            ? fillSeries(
-                down ? seeds : seeds.reversed.toList(),
-                targetItems.length,
-              )
+            ? fillSeries(seeds, targetItems.length)
             : [
                 for (var k = 0; k < targetItems.length; k++)
                   seeds[k % seeds.length],
@@ -354,14 +321,7 @@ class _PlaygroundPageState extends State<PlaygroundPage>
         }
       }
     });
-    controller.range.setRange(
-      MzCellRange(
-        down ? top : bottom,
-        selectedColumns.first.id,
-        to,
-        selectedColumns.last.id,
-      ),
-    );
+    controller.range.setRange(fill.target);
   }
 
   int get _selectedRowCount =>

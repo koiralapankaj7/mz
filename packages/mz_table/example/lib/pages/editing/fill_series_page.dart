@@ -188,27 +188,12 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
   /// and are written by the rows, all in one batch (one undo step) unless
   /// switched off.
   void _fill(MzCellFill fill) {
-    final MzCellFill(:source, :target) = fill;
+    final MzCellFill(:source, :sourceRows, :targetRows) = fill;
     final shown = _data.shown;
-    // The ranges are by row index (the sheet shows no group rows).
-    int indexOf(int row) => row < shown.length ? row : -1;
-    final a = indexOf(source.anchorRow);
-    final b = indexOf(source.focusRow);
-    final to = indexOf(target.focusRow);
     final leaves = _data.shownColumns;
     final c0 = leaves.indexWhere((c) => c.id == source.anchorColumn);
     final c1 = leaves.indexWhere((c) => c.id == source.focusColumn);
-    if (a < 0 || b < 0 || to < 0 || c0 < 0 || c1 < 0) return;
-    final top = math.min(a, b);
-    final bottom = math.max(a, b);
-    final down = to > bottom;
-    final targets = [
-      if (down)
-        for (var i = bottom + 1; i <= to; i++) i
-      else
-        for (var i = top - 1; i >= to; i--) i,
-    ];
-    if (targets.isEmpty) return;
+    if (c0 < 0 || c1 < 0) return;
     final columns = leaves.sublist(math.min(c0, c1), math.max(c0, c1) + 1);
     var written = 0;
     void apply() {
@@ -216,15 +201,16 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
         final reads = _data.readsOf(column.id);
         if (reads?.write == null) continue;
         final read = reads!.value ?? reads.text!;
-        final seeds = [for (var i = top; i <= bottom; i++) read(shown[i])];
+        // The rows are by row index (the sheet shows no group rows).
+        final seeds = [for (final r in sourceRows) read(shown[r])];
         final values = fill.series
-            ? fillSeries(down ? seeds : seeds.reversed.toList(), targets.length)
+            ? fillSeries(seeds, targetRows.length)
             : [
-                for (var k = 0; k < targets.length; k++)
+                for (var k = 0; k < targetRows.length; k++)
                   seeds[k % seeds.length],
               ];
         for (final (k, value) in values.indexed) {
-          _data.write(shown[targets[k]], column.id, value);
+          _data.write(shown[targetRows[k]], column.id, value);
           written++;
         }
       }
@@ -235,13 +221,10 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
     } else {
       apply();
     }
-    final first = columns.first.id;
-    final last = columns.last.id;
-    _controller.range.setRange(
-      MzCellRange(down ? top : bottom, first, to, last),
-    );
+    _controller.range.setRange(fill.target);
+    final (top, bottom) = source.rows;
     _log.add(
-      'onFill rows ${top + 1}-${bottom + 1} → ${to + 1} '
+      'onFill rows ${top + 1}-${bottom + 1} → ${fill.target.focusRow + 1} '
       '(${columns.length} columns): $written cells'
       '${_oneStep ? ' in one batch' : ''}',
     );

@@ -522,8 +522,8 @@ Topic guides:
   - Constructors: `MzCellEditUpdate({required int row, required Object? rowKey, required Object columnId, required TextEditingValue text})`
   - Properties: `Object get columnId`, `Object get rowId`, `Object? get rowKey`, `TextEditingValue get text`, `int get row`
 - **`MzCellFill`** (`class MzCellFill`)
-  - Constructors: `MzCellFill({required MzCellRange source, required MzCellRange target, bool series = true})`
-  - Properties: `MzCellRange get source`, `MzCellRange get target`, `bool get series`
+  - Constructors: `MzCellFill({required MzCellRange source, required MzCellRange target, required List<int> sourceRows, required List<int> targetRows, bool series = true})`
+  - Properties: `List<int> get sourceRows`, `List<int> get targetRows`, `MzCellRange get source`, `MzCellRange get target`, `bool get series`
 - **`MzCellSavingPainter`** (`typedef`): `typedef MzCellSavingPainter = void Function(Canvas canvas, Rect cellRect, double progress, Color color, TextDirection textDirection)`
 - **`MzCellSavingStyle`** (`enum MzCellSavingStyle`): values `none, line, shimmer, spinner, dot`
 - **`MzCellTextEditor`** (`class MzCellTextEditor extends StatefulWidget`)
