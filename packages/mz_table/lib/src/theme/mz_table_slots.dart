@@ -492,6 +492,10 @@ class MzTableSlots extends InheritedTheme {
 
   /// Builder for the dropdown option list opened by choice cell editors.
   ///
+  /// A press outside the list closes it: wrap a popup that the list shows in an
+  /// overlay of its own in a `TapRegion` with the `groupId`
+  /// `MenuController.maybeOf(context)`, so that a press on it counts as inside.
+  ///
   /// Defaults to `null`, which renders the editor's plain option list.
   final MzChoicePickerBuilder? choicePickerBuilder;
 
