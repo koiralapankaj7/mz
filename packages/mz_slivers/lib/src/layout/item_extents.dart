@@ -198,12 +198,11 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// With [keepPlaces] (only the constraints changed since the last layout,
   /// over the same items and extents), computed [places] keep their pieces for
   /// the next layout to give new tiles.
-  void dropShift({bool keepPlaces = false, bool clearSlack = true}) {
+  void dropShift({bool keepPlaces = false}) {
     if (keepPlaces && _places != null) return;
     shiftFrom = noShift;
     shift = 0;
     deferred = null;
-    if (clearSlack) _offsetSlack = 0;
     _places?.clear();
     _places = null;
   }
@@ -228,7 +227,7 @@ final class MzItemExtents implements MzItemLayoutSink {
       'a placement is deferred over a pending move',
     );
     if (placement == null || from >= _length) {
-      dropShift(clearSlack: false);
+      dropShift();
       return;
     }
     deferred = placement;
@@ -251,11 +250,11 @@ final class MzItemExtents implements MzItemLayoutSink {
     final n = _length;
     final grow = math.max(1, from - _deferredFrom);
     final to = math.min(n, math.max(index + 1, from + grow));
-    ensureCapacity(to, preserve: from);
+    ensureCapacity(to);
     placement.place(from, to);
     noteMoved(to - from);
     if (to >= n) {
-      dropShift(clearSlack: false);
+      dropShift();
     } else {
       shiftFrom = to;
     }
@@ -281,7 +280,7 @@ final class MzItemExtents implements MzItemLayoutSink {
       placeThrough(_length - 1);
     } else {
       _addTo(shiftFrom, _length, shift);
-      dropShift(clearSlack: false);
+      dropShift();
     }
   }
 
@@ -344,6 +343,9 @@ final class MzItemExtents implements MzItemLayoutSink {
 
   MzItemPlaces placesFor(int itemCount) {
     deferred = null;
+    _placedFor = null;
+    _offsetSlack = 0;
+    preserved = 0;
     if (_offsets.isNotEmpty) {
       _offsets = _extents = _noItems;
       _dropCross();
@@ -374,6 +376,10 @@ final class MzItemExtents implements MzItemLayoutSink {
       ..clear();
     noteMoved(_length);
   }
+
+  /// The first item the arrays hold: a reorder preview that resumes from the
+  /// list's own layout leaves the items before out.
+  int heldFrom = 0;
 
   // Gives the cross-axis buffers the shape of the geometry buffers,
   // zeroed.
@@ -476,6 +482,10 @@ final class MzItemExtents implements MzItemLayoutSink {
     _dropCross();
   }
 
+  /// How many leading items kept their places when the store was last sized
+  /// ([ensureSized]).
+  int preserved = 0;
+
   /// Sizes the store to [itemCount] items, with buffers for [capacity] of them
   /// (all of them by default): [ensureCapacity] adds the rest as a deferred
   /// placement reaches them.
@@ -484,6 +494,7 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// unspecified until a layout writes it.
   @override
   void ensureSized(int itemCount, {int? capacity, int preserve = 0}) {
+    preserved = preserve;
     assert(preserve <= itemCount, 'preserves items that are gone');
     final len = _offsets.length;
     final needed = math.max(
@@ -493,33 +504,90 @@ final class MzItemExtents implements MzItemLayoutSink {
     final grow = len < needed;
     final shrink = len > 256 && itemCount * 4 < len;
     if (_length != itemCount || grow || shrink) {
-      dropShift(clearSlack: preserve == 0);
-      if (preserve == 0) {
-        _dropBounds();
-      } else {
-        invalidateRangeBounds(preserve);
-      }
+      dropShift();
       _length = itemCount;
     }
+    if (preserve == 0) {
+      _offsetSlack = 0;
+      _placedFor = null;
+      _dropBounds();
+    } else {
+      invalidateRangeBounds(preserve);
+    }
     if (grow || shrink) {
-      _reallocate(math.max(needed, grow ? len * 2 : 256), preserve);
+      _reallocate(math.max(needed, grow ? len * 2 : 256));
     }
     // Checked on their own: a uniform cross axis freed them.
     if (!_hasCross) _allocateCross();
   }
 
-  /// Ensures backing buffers hold at least [needed] items, copying
-  /// `[0, preserve)` when reallocating.
-  void ensureCapacity(int needed, {int preserve = 0}) {
+  /// Ensures backing buffers hold at least [needed] items.
+  void ensureCapacity(int needed) {
     final len = _offsets.length;
     if (needed <= len) return;
-    _reallocate(math.min(_length, math.max(needed, len * 2)), preserve);
+    _reallocate(math.min(_length, math.max(needed, len * 2)));
   }
 
-  void _reallocate(int capacity, int preserve) {
+  // What the arrays hold places for, and for how many items: the geometry
+  // the layout read, the index, the space and the estimates.
+  ({
+    Object spec,
+    MzSliverIndex? index,
+    MzSectionSpace? space,
+    Float64List estimates,
+    int count,
+  })?
+  _placedFor;
+
+  /// Notes that the arrays hold the places of the first [count] items, laid
+  /// out for [spec].
+  void notePlacement(Object spec, int count) => _placedFor = (
+    spec: spec,
+    index: index,
+    space: spaceForLayout,
+    estimates: Float64List.fromList(estimates),
+    count: count,
+  );
+
+  /// How many leading items of [itemCount] a layout for [spec] places where
+  /// the arrays have them: those before the first whose kind, space or known
+  /// extent ([extentOf]) differs.
+  int standingBefore(
+    Object spec,
+    int itemCount,
+    double Function(int index) extentOf,
+  ) {
+    final placed = _placedFor;
+    final (was, now) = (placed?.index, index);
+    if (placed == null || was == null || now == null) return 0;
+    if (placed.spec != spec || !listEquals(placed.estimates, estimates)) {
+      return 0;
+    }
+    final end = math.min(
+      math.min(placed.count, itemCount),
+      math.min(
+        now.sameKindsBefore(was),
+        MzSectionSpace.sameBefore(placed.space, spaceForLayout),
+      ),
+    );
+    var i = 0;
+    while (i < end && (estimatedAt(i) || _extents[i] == extentOf(i))) {
+      i++;
+    }
+    return i;
+  }
+
+  /// The first item from which on the items share the extent of their kind
+  /// (none measured, and [MzSliverIndex.uniformFrom]), or [itemCount] without
+  /// an [index] to tell.
+  int uniformFrom(int itemCount) => index == null
+      ? itemCount
+      : math.max(index!.uniformFrom, _measuredItems.fold(-1, math.max) + 1);
+
+  void _reallocate(int capacity) {
     Float64List moved(Float64List from) =>
         Float64List(capacity)
-          ..setRange(0, math.min(preserve, from.length), from);
+          ..setRange(0, math.min(capacity, from.length), from);
     _offsets = moved(_offsets);
     _extents = moved(_extents);
     assert((debugItemArraysAllocated += 2) >= 0, 'a debug count');
@@ -533,6 +601,7 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// Frees every array and releases cached references.
   void clear() {
     dropShift();
+    _placedFor = null;
     _offsets = _extents = _noItems;
     _dropBounds();
     resetRows(0);
@@ -621,7 +690,12 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// extents there moved.
   void invalidateRangeBounds([int from = 0]) {
     if (from < _boundsValidBefore) _boundsValidBefore = from;
+    if (from < unmovedBefore) unmovedBefore = from;
   }
+
+  /// The items before this one have the places and extents they had when its
+  /// reader (the reorder preview) last raised it.
+  int unmovedBefore = 0;
 
   // Extends the running bounds through item [index].
   void _boundsThrough(int index) {

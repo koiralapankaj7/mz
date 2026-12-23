@@ -300,7 +300,12 @@ void main() {
           mainAxisSpacing: random.nextInt(3) * 4.0,
           estimatedItemExtent: 80,
         );
-        final items = FakeItems(kinds: kindOf, defaultExtent: 80);
+        final measured = <int, double>{};
+        final items = FakeItems(
+          extents: measured,
+          kinds: kindOf,
+          defaultExtent: 80,
+        );
         final sink = MzItemExtents();
         sink
           ..totalExtent = layout.computeLayout(
@@ -327,6 +332,7 @@ void main() {
           for (var k = 0; k < random.nextInt(6); k++)
             last + random.nextInt(8): extent(),
         }..forEach(sink.record);
+        measured.addAll(changes);
         layout.applyExtentChanges(
           extents: changes,
           constraints: sliverConstraints(),

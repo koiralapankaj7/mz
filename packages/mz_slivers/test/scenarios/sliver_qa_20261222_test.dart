@@ -589,7 +589,8 @@ void main() {
     );
 
     testWidgets(
-      'SLV-10: masonry reorder preview 900k tiles away bounds preview visits',
+      'SLV-10: a masonry reorder preview 900k tiles away visits the tiles '
+      'between once',
       (t) async {
         final c = ScrollController();
         addTearDown(c.dispose);
@@ -609,10 +610,12 @@ void main() {
         final render = t.renderObject<RenderMzSliver>(find.byType(MzSliver));
         final paint = render.reorderPaint!;
         final visible = render.itemChildren.keys.toList();
+        paint.reflowShifts(1, 900000, visible);
         final before = paint.debugPreviewVisits;
-        final shifts = paint.reflowShifts(1, 900000, visible);
-        expect(shifts, isNotNull);
-        expect(paint.debugPreviewVisits - before, lessThan(2000));
+        for (final insert in [900001, 900010, 899990, 899000, 900000]) {
+          expect(paint.reflowShifts(1, insert, visible), isNotNull);
+        }
+        expect(paint.debugPreviewVisits - before, lessThan(5000));
       },
     );
 

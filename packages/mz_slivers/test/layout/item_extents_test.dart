@@ -671,7 +671,7 @@ void main() {
           store.ensureSized(count, capacity: capacity, preserve: preserve);
           final sized = math.max(preserve, capacity ?? count);
           final placed = math.min(count, sized + random.nextInt(50));
-          store.ensureCapacity(placed, preserve: sized);
+          store.ensureCapacity(placed);
           model = [
             ...model.take(preserve),
             for (var i = preserve; i < placed; i++) random.nextDouble(),

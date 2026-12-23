@@ -274,9 +274,78 @@ final class MzSliverReorderPaint {
   // [endPreview].
   MzItemExtents? _preview;
 
+  // The layout with the item at [_restFrom] dropped last, placed for the
+  // items before [_restEnd]: a drop further down leaves the items before it
+  // there, so each move of the drag places only the items after the drop.
+  MzItemExtents? _rest;
+  int _restFrom = -1;
+  int _restEnd = 0;
+
   /// Drops the scratch geometry of the reorder previews, at the end of a
   /// drag.
-  void endPreview() => _preview = null;
+  void endPreview() {
+    _preview = _rest = null;
+    _restFrom = -1;
+  }
+
+  // Lays out [count] items of the list with the item at [from] moved to
+  // [dropAt] into [sink], from item [start] on: the items before it stand in
+  // [laidOut].
+  void _layoutMoved(
+    int from,
+    int dropAt, {
+    required MzItemExtents sink,
+    required int start,
+    required int count,
+    required MzItemExtents laidOut,
+  }) {
+    sink.spaceForLayout = sliver.items.spaceForLayout == null
+        ? null
+        : _reorderedSpace(from, dropAt, count);
+    sliver.sliverLayout.layoutReorderPreview(
+      constraints: sliver.constraints,
+      textDirection: sliver.textDirection,
+      count: count,
+      items: _ReorderedItems(this, (p) => _itemAt(p, from, dropAt)),
+      sink: sink,
+      start: start,
+      laidOut: laidOut,
+    );
+  }
+
+  // [_rest] without the item at [from], placed for the items before [end].
+  MzItemExtents _restBefore(int from, int end) {
+    final items = sliver.items;
+    if (_restFrom != from) _restEnd = from;
+    _restFrom = from;
+    _restEnd = math.max(from, math.min(_restEnd, items.unmovedBefore - 1));
+    items.unmovedBefore = sliver.itemCount;
+    final rest = _rest ??= MzItemExtents();
+    if (end > _restEnd) {
+      _layoutMoved(
+        from,
+        sliver.itemCount - 1,
+        sink: rest,
+        start: _restEnd,
+        count: end,
+        laidOut: _restEnd == from ? items : rest,
+      );
+      _restEnd = end;
+    }
+    return rest;
+  }
+
+  // The item at place [p] once the item at [from] moved to [dropAt].
+  static int _itemAt(int p, int from, int dropAt) => p == dropAt
+      ? from
+      : p >= from && p < dropAt
+      ? p + 1
+      : p > dropAt && p <= from
+      ? p - 1
+      : p;
+
+  // The place of item [k] once the item at [from] moved to [dropAt].
+  static int _placeOf(int k, int from, int dropAt) => _itemAt(k, dropAt, from);
 
   /// For layouts that preview a reorder (masonry, grids): how far each item in
   /// [indices] (and the dragged one) moves on screen if the item at [from]
@@ -286,10 +355,9 @@ final class MzSliverReorderPaint {
   /// (lists).
   ///
   /// Items before the first place the move changes keep their places, and
-  /// flow only depends on earlier items, so only the items from that place
-  /// up to the last requested one lay out, resuming from this list's
-  /// layout: the cost follows the distance of the move and the requested
-  /// items, not their index.
+  /// flow only depends on earlier items, so only the items from the drop up
+  /// to the last requested one lay out, resuming from the layout without the
+  /// dragged item, which grows as the drag moves away.
   Map<int, Offset>? reflowShifts(int from, int insert, Iterable<int> indices) {
     final n = sliver.itemCount;
     if (!sliver.sliverLayout.previewsReorder ||
@@ -300,20 +368,7 @@ final class MzSliverReorderPaint {
     }
     final dropAt = (insert > from ? insert - 1 : insert).clamp(0, n - 1);
     final lo = math.min(from, dropAt);
-    int oldAt(int p) => p == dropAt
-        ? from
-        : from < dropAt && p >= from && p < dropAt
-        ? p + 1
-        : dropAt < from && p > dropAt && p <= from
-        ? p - 1
-        : p;
-    int newAt(int k) => k == from
-        ? dropAt
-        : from < dropAt && k > from && k <= dropAt
-        ? k - 1
-        : dropAt < from && k >= dropAt && k < from
-        ? k + 1
-        : k;
+    int newAt(int k) => _placeOf(k, from, dropAt);
 
     bool live(int k) {
       if (k < 0 || k >= n) return false;
@@ -326,37 +381,24 @@ final class MzSliverReorderPaint {
     // the two ends of the move, so every run keeps its items; otherwise a
     // preview of the reordered sequence from [lo] on.
     final MzItemExtents? preview;
-    var previewStart = lo;
-    if (sliver.sliverLayout.reflowsOnReorder ||
-        _spansWithin(lo, math.max(from, dropAt))) {
+    MzItemExtents? rest;
+    var start = lo;
+    final reflows = sliver.sliverLayout.reflowsOnReorder;
+    if (reflows || _spansWithin(lo, math.max(from, dropAt))) {
       var last = dropAt;
-      var firstLive = dropAt;
       for (final k in indices) {
-        if (live(k)) {
-          final p = newAt(k);
-          if (p > last) last = p;
-          if (p < firstLive) firstLive = p;
-        }
+        if (live(k)) last = math.max(last, newAt(k));
       }
-      const maxPreviewBacktrack = 512;
-      if (sliver.sliverLayout.reflowsOnReorder &&
-          firstLive - lo > maxPreviewBacktrack) {
-        previewStart = firstLive - maxPreviewBacktrack;
+      if (reflows && dropAt > from) {
+        rest = _restBefore(from, start = dropAt);
       }
-      // A layout of its own, over the last preview's storage.
-      preview = (_preview ??= MzItemExtents())
-        ..dropShift()
-        ..spaceForLayout = sliver.items.spaceForLayout == null
-            ? null
-            : _reorderedSpace(from, dropAt, last, newAt);
-      sliver.sliverLayout.layoutReorderPreview(
-        constraints: sliver.constraints,
-        textDirection: sliver.textDirection,
+      _layoutMoved(
+        from,
+        dropAt,
+        sink: preview = (_preview ??= MzItemExtents())..dropShift(),
+        start: start,
         count: last + 1,
-        items: _ReorderedItems(this, oldAt),
-        sink: preview,
-        start: previewStart,
-        laidOut: sliver.items,
+        laidOut: rest ?? sliver.items,
       );
     } else {
       preview = null;
@@ -367,8 +409,8 @@ final class MzSliverReorderPaint {
     // themselves, as the grid delegate does); only the main axis flips.
     Offset shiftOf(int k) {
       final p = newAt(k);
-      if (p < previewStart) return Offset.zero;
-      final at = preview ?? sliver.items;
+      if (p < lo) return Offset.zero;
+      final at = (p < start ? rest : preview) ?? sliver.items;
       final main = at.offsetAt(p) - sliver.items.offsetAt(k);
       final cross = at.crossOffsetOf(p) - sliver.items.crossOffsetOf(k);
       return mzAxisOffset(axis, mainReversed ? -main : main, cross);
@@ -401,20 +443,15 @@ final class MzSliverReorderPaint {
     return false;
   }
 
-  // Reordered [MzSectionSpace] for a preview moving [from] to [dropAt],
-  // covering sections that touch `[lo, last]`.
-  MzSectionSpace _reorderedSpace(
-    int from,
-    int dropAt,
-    int last,
-    int Function(int k) newAt,
-  ) {
+  // Reordered [MzSectionSpace] for a preview of [count] items moving [from]
+  // to [dropAt].
+  MzSectionSpace _reorderedSpace(int from, int dropAt, int count) {
+    int newAt(int k) => _placeOf(k, from, dropAt);
     final index = sliver.compiledIndex;
     final sections = index.sectionIndices;
     if (sections.isEmpty) return MzSectionSpace.empty;
     final n = sliver.itemCount;
     final lo = math.min(from, dropAt);
-    final limit = math.max(last, math.max(from, dropAt));
 
     int newBound(int old) => old >= n
         ? n
@@ -454,7 +491,7 @@ final class MzSliverReorderPaint {
     }
     var k = mzLowerBound(sections, anchor);
     if (k > 0) applySection(sections[k - 1]);
-    while (k < sections.length && sections[k] <= limit) {
+    while (k < sections.length && sections[k] <= count) {
       applySection(sections[k++]);
     }
     return MzSectionSpace.fromGaps(gaps);
@@ -607,7 +644,7 @@ final class _ReorderedItems extends MzItemExtentSource {
   final int Function(int place) oldAt;
 
   @override
-  double extentOf(int index) => paint.sliver.items.extentAt(oldAt(index));
+  double extentOf(int index) => paint.sliver.extentOf(oldAt(index));
 
   @override
   MzSliverItemKind kindOf(int index) {

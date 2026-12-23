@@ -976,6 +976,10 @@ class RenderMzSliver extends RenderMzSliverBase
     final old = _layout;
     if (value.runtimeType != old.runtimeType || value.shouldRelayout(old)) {
       _transition?.capture();
+      if (value.estimatedItemExtent != old.estimatedItemExtent ||
+          value.estimatedHeaderExtent != old.estimatedHeaderExtent) {
+        _estimatesInUse = false;
+      }
       _layout = value;
       layoutDirty = true;
       _notifyLayoutChanged = true;
@@ -1324,29 +1328,24 @@ class RenderMzSliver extends RenderMzSliverBase
     );
   }
 
-  // Whether the estimates of the items, and of the headers and footers, are
-  // averages of measured ones ([_setEstimates]).
-  bool _itemEstimateMeasured = false;
-  bool _pinnedEstimateMeasured = false;
+  // Whether rows were laid out by [MzItemExtents.estimates], which then stay
+  // until a re-estimate corrects the scroll by what it moves ([_reestimate]).
+  bool _estimatesInUse = false;
 
   // Sets the estimates of the items, headers and footers neither measured
-  // nor declared ([MzItemExtents.estimates]) from the rows measured; with
-  // [keep], only those that are no average of measured rows yet. The places
-  // read them as they place ([MzItemPlaces]).
+  // nor declared ([MzItemExtents.estimates]) from the rows measured, unless
+  // they [keep] those in use. The places read them as they place
+  // ([MzItemPlaces]).
   void _setEstimates({bool keep = false}) {
-    final estimates = items.estimates;
-    if (!(keep && _itemEstimateMeasured)) {
-      estimates[0] = _itemEstimateNow;
-      _itemEstimateMeasured = items.averageMeasuredItem != null;
-    }
-    if (!(keep && _pinnedEstimateMeasured)) {
-      estimates[1] = _pinnedEstimate(header: true);
-      estimates[2] = _pinnedEstimate(header: false);
-      _pinnedEstimateMeasured = items.averageMeasuredAnyPinned != null;
-    }
-    // A header that scrolls takes the app's header estimate, as one that
-    // pins does, else an item's.
-    estimates[3] = _layout.estimatedHeaderExtent ?? estimates[0];
+    if (keep && _estimatesInUse) return;
+    _estimatesInUse = itemCount > 0;
+    items.estimates
+      ..[0] = _itemEstimateNow
+      ..[1] = _pinnedEstimate(header: true)
+      ..[2] = _pinnedEstimate(header: false)
+      // A header that scrolls takes the app's header estimate, as one that
+      // pins does, else an item's.
+      ..[3] = _layout.estimatedHeaderExtent ?? _itemEstimateNow;
   }
 
   // Whether the averages of the measured rows moved more than
@@ -1544,7 +1543,7 @@ class RenderMzSliver extends RenderMzSliverBase
       items.placeThrough(items.keptRows.reduce(math.max));
     }
     items
-      ..dropShift(keepPlaces: keepPlaces, clearSlack: items.keptRows.isEmpty)
+      ..dropShift(keepPlaces: keepPlaces)
       ..totalExtent = layout.computeLayout(
         constraints: constraints,
         textDirection: _textDirection,
@@ -1552,10 +1551,11 @@ class RenderMzSliver extends RenderMzSliverBase
         items: this,
         sink: items,
       );
-    // Computed places ([MzItemPlaces]) lay out their pieces, unless kept.
+    // Computed places ([MzItemPlaces]) lay out their pieces, unless kept, and
+    // a masonry the tiles after those it keeps.
     final laidOut = kept != null
         ? 0
-        : items.places?.pieces ?? items.placedBefore;
+        : items.places?.pieces ?? items.placedBefore - items.preserved;
     assert((debugItemsLaidOut += laidOut) >= 0, 'a debug count');
     items.collapseUniformCrossAxis(
       uniform: layout.itemsHaveUniformCrossAxis,

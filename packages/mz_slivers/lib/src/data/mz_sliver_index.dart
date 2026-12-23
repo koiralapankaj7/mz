@@ -254,6 +254,32 @@ class MzSliverIndex {
     return k + 1 < _segStart.length ? _segStart[k + 1] : itemCount;
   }
 
+  /// The first item from which on every item declares one same extent, or none
+  /// declares any.
+  int get uniformFrom => _runStart.isEmpty ? 0 : _runStart.last;
+
+  /// How many leading items have the kind and the section they have in
+  /// [other].
+  ///
+  /// O(segments).
+  int sameKindsBefore(MzSliverIndex other) {
+    if (identical(this, other)) return itemCount;
+    for (var k = 0; ; k++) {
+      final start = k < _segStart.length ? _segStart[k] : itemCount;
+      final otherStart = k < other._segStart.length
+          ? other._segStart[k]
+          : other.itemCount;
+      if (start != otherStart ||
+          start == itemCount ||
+          start == other.itemCount ||
+          _segFlags[k] != other._segFlags[k] ||
+          _segSection[k] != other._segSection[k] ||
+          _segSectionDepth[k] != other._segSectionDepth[k]) {
+        return math.min(start, otherStart);
+      }
+    }
+  }
+
   /// The first item after [index] in another segment or extent run: the
   /// items between share [index]'s kind, section and declared extent.
   int stretchEndAfter(int index) {
@@ -885,6 +911,27 @@ final class MzSectionSpace {
     }
     _cursor = k;
     return k < n && at[k] == index ? _gaps[k] : 0;
+  }
+
+  /// The first item after [index] with space before it, or a number past any
+  /// item.
+  int after(int index) {
+    final k = mzLowerBound(_at, index + 1);
+    return k < _at.length ? _at[k] : 0x3fffffff;
+  }
+
+  /// The first item [a] and [b] (null for none) lay out other space before, or
+  /// a number past any item.
+  static int sameBefore(MzSectionSpace? a, MzSectionSpace? b) {
+    if (identical(a, b)) return 0x3fffffff;
+    final (x, y) = (a ?? empty, b ?? empty);
+    for (var i = -1; ;) {
+      final (at, other) = (x.after(i), y.after(i));
+      if (at != other || at == 0x3fffffff || x[at] != y[at]) {
+        return math.min(at, other);
+      }
+      i = at;
+    }
   }
 
   /// Returns whether [a] and [b] lay out the same space (null for none).
