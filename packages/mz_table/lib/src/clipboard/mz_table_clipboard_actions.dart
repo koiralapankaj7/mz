@@ -6,11 +6,34 @@ import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
+import 'package:mz_table/src/editing/mz_cell_editors.dart'
+    show MzCellEditorKind;
 import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
+import 'package:mz_table/src/table/mz_table_controller.dart';
+
+/// A copied line: the columns it was read from (id and kind) and its values,
+/// [_textOnly] where the text has none behind it.
+typedef _CopiedLine = (List<(Object, MzCellEditorKind?)>, List<Object?>);
+
+typedef _CopiedGrid = ({List<List<String>> texts, List<_CopiedLine> lines});
+
+const _textOnly = Object();
+
+/// The last copy of the app's tables, for a paste into any of them.
+///
+/// Flutter's clipboard carries plain text only, so the values a spreadsheet
+/// would put beside the text wait here. They stand for the clipboard as long
+/// as it holds that text; the first paste of another text drops them.
+({
+  String text,
+  List<_CopiedLine> lines,
+  WeakReference<MzTableController> table,
+})?
+_lastCopy;
 
 /// The clipboard of a table's keys (`MzTableClipboard`), mixed into the keys'
 /// State as `EditableTextState` mixes in its role parts: Ctrl/Cmd+C copies the
@@ -153,12 +176,8 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
 
   // The cells of [ranges] (one rect of shown columns each, the rows of
   // one after another's — or side-by-side when every range spans the same
-  // rows, as disjoint selected columns do), as text, without the feature
-  // columns.
-  List<List<String>>? _gridOf(
-    List<MzCellRange> ranges, {
-    required bool headers,
-  }) {
+  // rows, as disjoint selected columns do), without the feature columns.
+  _CopiedGrid? _gridOf(List<MzCellRange> ranges, {required bool headers}) {
     final leaves = widget.leaves;
     final rows = widget.delegate;
     List<MzColumn> colsOf(MzCellRange range) {
@@ -170,41 +189,33 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       ];
     }
 
-    List<int> rowsOf((int, int) span) => [
-      for (var r = span.$1; r <= span.$2 && r < rows.rowCount; r++)
-        if (rows.rowKindAt(r).isRow && rowEnabled(r)) r,
+    final aligned = ranges.every((r) => r.rows == ranges.first.rows);
+    final blocks = [
+      if (aligned)
+        (ranges.first.rows, [for (final r in ranges) ...colsOf(r)])
+      else
+        for (final r in ranges) (r.rows, colsOf(r)),
     ];
-
-    if (ranges.length > 1 && ranges.every((r) => r.rows == ranges.first.rows)) {
-      final columns = [for (final r in ranges) ...colsOf(r)];
-      if (columns.isEmpty) return null;
-      final dataRows = rowsOf(ranges.first.rows);
-      if (dataRows.isEmpty) return null;
-      final kept = _visibleCopyColumns(columns, dataRows);
-      return [
-        if (headers) [for (final c in kept) c.title ?? '${c.id}'],
-        for (final r in dataRows) [for (final c in kept) _cellCopyText(c, r)],
+    final (texts, lines) = (<List<String>>[], <_CopiedLine>[]);
+    for (final ((top, bottom), columns) in blocks) {
+      final dataRows = [
+        for (var r = top; r <= bottom && r < rows.rowCount; r++)
+          if (rows.rowKindAt(r).isRow && rowEnabled(r)) r,
       ];
-    }
-    List<MzColumn>? titles;
-    final grid = <List<String>>[];
-    for (final range in ranges) {
-      final columns = colsOf(range);
-      if (columns.isEmpty) continue;
-      final dataRows = rowsOf(range.rows);
-      if (dataRows.isEmpty) continue;
+      if (columns.isEmpty || dataRows.isEmpty) continue;
       final kept = _visibleCopyColumns(columns, dataRows);
-      titles ??= kept;
+      final sources = [for (final c in kept) (c.id, c.editorKind)];
+      if (headers && texts.isEmpty) {
+        texts.add([for (final c in kept) c.title ?? '${c.id}']);
+        lines.add((sources, List.filled(kept.length, _textOnly)));
+      }
       for (final r in dataRows) {
-        grid.add([for (final c in kept) _cellCopyText(c, r)]);
+        final cells = [for (final c in kept) _copiedCell(c, r)];
+        texts.add([for (final (text, _) in cells) text]);
+        lines.add((sources, [for (final (_, value) in cells) value]));
       }
     }
-    return titles == null || grid.isEmpty
-        ? null
-        : [
-            if (headers) [for (final c in titles) c.title ?? '${c.id}'],
-            ...grid,
-          ];
+    return texts.isEmpty ? null : (texts: texts, lines: lines);
   }
 
   // Drops columns covered by a `columnSpan > 1` on every copied row (so
@@ -227,23 +238,64 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     return kept.isEmpty ? columns : kept;
   }
 
-  String _cellCopyText(MzColumn column, int row) {
+  // What a copy takes of a cell: its text and the value behind it (the
+  // staged one while the cell waits for its save).
+  (String, Object?) _copiedCell(MzColumn column, int row) {
     final geometry = widget.geometry;
     if (geometry != null &&
         geometry.cellColumnOf(row, column.id, solution: widget.solvedColumns) !=
             column.id) {
-      return '';
+      return ('', _textOnly);
     }
     final pending = widget.editing?.pending;
     if (pending != null) {
       final key = MzTableEditScope.identityOf(row, widget.delegate.rowKey(row));
       if (pending[key] case final map? when map.containsKey(column.id)) {
         final staged = map[column.id];
-        return column.format?.call(staged) ?? '${staged ?? ''}';
+        return (column.format?.call(staged) ?? '${staged ?? ''}', staged);
       }
     }
-    return mzCellText(column, row, itemIndexOf: widget.delegate.itemIndexOf) ??
-        '';
+    final text =
+        mzCellText(column, row, itemIndexOf: widget.delegate.itemIndexOf) ?? '';
+    final value = column.rawEditValue ?? column.value;
+    return (text, value == null ? text : value(row));
+  }
+
+  // Writes [copied] to the clipboard as tab separated text and keeps its
+  // values for a paste. False when the clipboard refused the text (no
+  // permission).
+  Future<bool> _setClipboard(_CopiedGrid copied) async {
+    final text = mzToTsv(copied.texts);
+    final table = WeakReference(widget.controller);
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } on PlatformException {
+      return false;
+    }
+    _lastCopy = (text: text, lines: copied.lines, table: table);
+    return true;
+  }
+
+  // The cells copied with [text], the clipboard's now, for a paste into this
+  // table that tiles them by [width] columns; null when another text was
+  // copied since. A platform may hand line ends back as its own.
+  MzCopiedCell? Function(int line, int index)? _copiedCells(
+    String text,
+    int width,
+  ) {
+    String unix(String text) => text.replaceAll('\r\n', '\n');
+    final copy = _lastCopy;
+    if (copy == null || unix(copy.text) != unix(text)) {
+      return _lastCopy = null;
+    }
+    final here = identical(copy.table.target, widget.controller);
+    return (line, index) {
+      final (columns, values) = copy.lines[line % copy.lines.length];
+      final at = index % width;
+      if (at >= values.length || identical(values[at], _textOnly)) return null;
+      final (id, kind) = columns[at];
+      return MzCopiedCell(values[at], columnId: here ? id : null, kind: kind);
+    };
   }
 
   /// What a copy, cut or clear takes: the active cell/column ranges, else
@@ -418,14 +470,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       acted,
       headers: headers || (widget.clipboard?.copyHeaders ?? false),
     );
-    if (grid == null) return false;
-    try {
-      await Clipboard.setData(ClipboardData(text: mzToTsv(grid)));
-    } on PlatformException {
-      // The clipboard refused the text (no permission).
-      return false;
-    }
-    return true;
+    return grid != null && await _setClipboard(grid);
   }
 
   /// Copies what the keys act on, then reports it cut (else cleared).
@@ -459,13 +504,8 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
               ],
             ),
     ];
-    try {
-      await Clipboard.setData(ClipboardData(text: mzToTsv(grid)));
-    } on PlatformException {
-      // The clipboard refused the text (no permission): the cells keep it.
-      return;
-    }
-    if (!mounted) return;
+    // Refused, the cells keep their values.
+    if (!await _setClipboard(grid) || !mounted) return;
     final current = widget.clipboard;
     if (current == null) return;
     final live = widget.leaves;
@@ -480,7 +520,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     ];
     if (ranges.isEmpty) return;
     if (current.onCut case final onCut?) {
-      onCut(MzCellCut(ranges, grid));
+      onCut(MzCellCut(ranges, grid.texts));
     } else {
       current.onClear?.call(MzCellClear(ranges));
     }
@@ -573,6 +613,10 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
     final fillH = selectedEnabled?.length ?? rawSpan;
     final values = mzFillRange(parsed, height: fillH, width: fillW);
     if (values.isEmpty) return;
+    final sourceAt = _copiedCells(
+      text,
+      parsed.fold(0, (most, line) => math.max(most, line.length)),
+    );
     // Map each pasted line onto its target enabled data row (skipping
     // disabled and non-data rows consistently with copy) for bounded pastes.
     List<int>? targetRows;
@@ -621,6 +665,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
         column: columnId,
         values: values,
         targetRows: targetRows,
+        sourceAt: sourceAt,
       ),
     );
   }

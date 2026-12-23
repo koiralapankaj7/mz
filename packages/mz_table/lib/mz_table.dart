@@ -83,6 +83,7 @@ export 'src/clipboard/mz_table_clipboard.dart'
         MzCellClear,
         MzCellCut,
         MzCellPaste,
+        MzCopiedCell,
         MzTableClipboard,
         mzFillRange,
         mzParseTsv,

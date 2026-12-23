@@ -67,7 +67,7 @@ const _allowed = <String, Map<String, Allowed>>{
   // clipboard and menu anchor are each one mixin's, not the keys' State's.
   'lib/src/clipboard/mz_table_clipboard_actions.dart': {
     'keys role parts': (
-      3,
+      2,
       'the clipboard role: copy and cut write it, paste reads it',
     ),
   },

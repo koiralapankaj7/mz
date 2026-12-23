@@ -1,13 +1,15 @@
 /// @docImport 'package:flutter/services.dart';
 /// @docImport 'package:flutter/widgets.dart';
+/// @docImport 'package:mz_table/src/columns/mz_column.dart';
 /// @docImport 'package:mz_table/src/table/mz_sliver_table.dart';
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
 
-import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:mz_table/src/editing/mz_cell_editors.dart'
+    show MzCellEditorKind;
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 
 /// Clipboard shortcut configuration for an [MzTable] or [MzSliverTable].
@@ -18,11 +20,14 @@ import 'package:mz_table/src/selection/mz_cell_range.dart';
 /// selection.
 ///
 /// Copy writes selected cells to the system [Clipboard] as tab-separated
-/// values using each column's text representation. Because paste, cut, and
-/// clear mutate application data, each action is active only when its
-/// corresponding callback is non-null: without [onPaste] pasting is ignored,
-/// without [onClear] Delete and Backspace do nothing, and without [onCut]
-/// or [onClear] cutting performs a copy only.
+/// values using each column's text representation, the format for other
+/// applications. The values behind that text stay with the app, and a paste
+/// into any of its tables reports them in [MzCellPaste.sourceAt].
+///
+/// Because paste, cut, and clear mutate application data, each action is active
+/// only when its corresponding callback is non-null: without [onPaste] pasting
+/// is ignored, without [onClear] Delete and Backspace do nothing, and without
+/// [onCut] or [onClear] cutting performs a copy only.
 ///
 /// On web platforms, [Clipboard.getData] may prompt for browser clipboard
 /// permission when called outside a native paste event.
@@ -126,6 +131,7 @@ class MzCellPaste {
     required this.values,
     this.rowKey,
     this.targetRows,
+    this.sourceAt,
   });
 
   /// The index of the top-left target row.
@@ -149,8 +155,38 @@ class MzCellPaste {
   /// very large lazy-tiled pastes (over 100,000 rows).
   final List<int>? targetRows;
 
+  /// Returns the copied cell behind `values[line][index]`, or `null` when only
+  /// its text is known (a copied column title, or a cell covered by another).
+  ///
+  /// The callback itself is `null` unless the clipboard still holds the text
+  /// last copied from a table of this app. A value read here is the one the
+  /// cell had when it was copied. Text loses what a column's format leaves out,
+  /// so prefer the value when the target column can store it.
+  final MzCopiedCell? Function(int line, int index)? sourceAt;
+
   @override
   String toString() => 'MzCellPaste($row, $column, ${values.length} lines)';
+}
+
+/// A cell copied from a table of this app, reported to a paste by
+/// [MzCellPaste.sourceAt].
+@immutable
+class MzCopiedCell {
+  /// Creates an [MzCopiedCell] holding [value].
+  const MzCopiedCell(this.value, {this.columnId, this.kind});
+
+  /// The cell's value ([MzColumn.value]), or its text for a column without one.
+  final Object? value;
+
+  /// The column the cell was copied from, or `null` when that column is in
+  /// another table than the one pasted into.
+  final Object? columnId;
+
+  /// The [MzColumn.editorKind] of the column the cell was copied from.
+  final MzCellEditorKind? kind;
+
+  @override
+  String toString() => 'MzCopiedCell($value, $columnId, $kind)';
 }
 
 /// Clipboard payload reported to [MzTableClipboard.onCut] after selected cells
@@ -206,7 +242,8 @@ class MzCellClear {
 ///
 /// A single-cell grid fills every cell in the target area, and a rectangular
 /// grid whose dimensions divide [height] and [width] evenly repeats across the
-/// selection. Otherwise [grid] is returned unchanged.
+/// selection. Otherwise [grid] is returned unchanged. Repeated rows share one
+/// unmodifiable list.
 List<List<String>> mzFillRange(
   List<List<String>> grid, {
   required int height,
@@ -223,75 +260,14 @@ List<List<String>> mzFillRange(
       width % columns != 0) {
     return grid;
   }
-  if (height * width > 100000) {
-    final templateRows = List<List<String>>.generate(
-      rows,
-      (i) => width <= 10000
-          ? List<String>.unmodifiable([
-              for (var j = 0; j < width; j++)
-                if (j % columns < grid[i].length) grid[i][j % columns] else '',
-            ])
-          : _MzTiledRow(grid[i], columns, width),
-      growable: false,
-    );
-    return _MzTiledGrid(templateRows, height);
-  }
-  return [
-    for (var i = 0; i < height; i++)
-      [
+  final lines = [
+    for (final line in grid)
+      List<String>.unmodifiable([
         for (var j = 0; j < width; j++)
-          if (j % columns < grid[i % rows].length)
-            grid[i % rows][j % columns]
-          else
-            '',
-      ],
+          if (j % columns < line.length) line[j % columns] else '',
+      ]),
   ];
-}
-
-class _MzTiledGrid extends ListBase<List<String>> {
-  _MzTiledGrid(this._rows, this.length);
-
-  final List<List<String>> _rows;
-
-  @override
-  final int length;
-
-  @override
-  set length(int newLength) => throw UnsupportedError('read-only');
-
-  @override
-  List<String> operator [](int index) {
-    RangeError.checkValidIndex(index, this);
-    return _rows[index % _rows.length];
-  }
-
-  @override
-  void operator []=(int index, List<String> value) =>
-      throw UnsupportedError('read-only');
-}
-
-class _MzTiledRow extends ListBase<String> {
-  _MzTiledRow(this._source, this._columns, this.length);
-
-  final List<String> _source;
-  final int _columns;
-
-  @override
-  final int length;
-
-  @override
-  set length(int newLength) => throw UnsupportedError('read-only');
-
-  @override
-  String operator [](int index) {
-    RangeError.checkValidIndex(index, this);
-    final col = index % _columns;
-    return col < _source.length ? _source[col] : '';
-  }
-
-  @override
-  void operator []=(int index, String value) =>
-      throw UnsupportedError('read-only');
+  return [for (var i = 0; i < height; i++) lines[i % rows]];
 }
 
 /// Parses tab-separated clipboard text into a two-dimensional list of cell

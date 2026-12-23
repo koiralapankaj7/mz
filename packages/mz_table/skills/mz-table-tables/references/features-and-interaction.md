@@ -201,10 +201,15 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   (`.error`, `.warning`, `.info` -> `MzValidationSeverity`). Errors refuse commit
   and keep the editor open; warnings/info accept with a note you can display via
   `MzTableEditing.errors`.
-- **Fill & Undo/Redo**: `onFill: (MzCellFill)` (drag fill handle, Ctrl/Cmd+D),
+- **Fill & Undo/Redo**: `onFill: (MzCellFill)` (drag fill handle, Ctrl/Cmd+D;
+  `series` is false for Ctrl/Cmd+D, which copies the source as it is),
   `onUndo: (MzEditUndo)`, `onRedo: (MzEditRedo)`.
 - **Clipboard (`MzTableClipboard`)**: enables copy automatically (`copyHeaders: false`),
   and reports `onPaste(MzCellPaste)`, `onCut(MzCellCut)`, `onClear(MzCellClear)`.
+  A paste of cells this app copied also gives each cell's value:
+  `event.sourceAt?.call(line, index)` returns an `MzCopiedCell` (`value`,
+  `columnId`, `kind`). Write that where the column can hold it, and parse
+  `event.values` otherwise: the text is rounded and formatted.
   Note: `clipboard:` does **not** auto-enable `navigation` or keyboard
   shortcuts — pair it with `navigation:` (or `selection:` / `editing:`) so
   keyboard copy/cut/paste/clear work. Use `mzFillRange(grid, height:, width:)`

@@ -754,9 +754,11 @@ class MzColumn extends MzColumnNode {
   /// cell value ([MzTableEditing.pending]) into the initial editor value.
   Object? Function(Object? value)? get editValue => type?.editValue;
 
-  /// Raw per-row value accessor from [MzColumnType.rawEditValue], if any.
+  /// Raw per-row value accessor from [MzColumnType.rawEditValue], unless this
+  /// column's own [value] replaces the type's.
   @internal
-  Object? Function(int row)? get rawEditValue => type?.rawEditValue;
+  Object? Function(int row)? get rawEditValue =>
+      _value == null ? type?.rawEditValue : null;
 
   /// Callback that returns per-row conditional formatting for painted cells,
   /// or `null` for default styling.
@@ -1176,8 +1178,7 @@ String? mzCellText(
   int Function(int row)? itemIndexOf,
 }) => switch (mzCellContent(column, row, itemIndexOf: itemIndexOf)) {
   final InlineSpan span => span.toPlainText(),
-  final String text => text,
-  _ => null,
+  final text => text as String?,
 };
 
 // Default horizontal text padding (8 px each side) when no cellStyle padding

@@ -342,8 +342,8 @@ Topic guides:
   - Constructors: `MzCellCut(List<MzCellRange> ranges, List<List<String>> grid)`
   - Properties: `List<List<String>> get grid`, `List<MzCellRange> get ranges`
 - **`MzCellPaste`** (`class MzCellPaste`)
-  - Constructors: `MzCellPaste({required int row, required Object column, required List<List<String>> values, Object? rowKey, List<int>? targetRows})`
-  - Properties: `List<List<String>> get values`, `Object get column`, `Object? get rowKey`, `int get row`, `List<int>? get targetRows`
+  - Constructors: `MzCellPaste({required int row, required Object column, required List<List<String>> values, Object? rowKey, List<int>? targetRows, MzCopiedCell? Function(int, int)? sourceAt})`
+  - Properties: `List<List<String>> get values`, `MzCopiedCell? Function(int, int)? get sourceAt`, `Object get column`, `Object? get rowKey`, `int get row`, `List<int>? get targetRows`
 - **`MzCellRange`** (`class MzCellRange`)
   - Constructors: `MzCellRange(int anchorRow, Object anchorColumn, int focusRow, Object focusColumn)`; `MzCellRange.cell(int row, Object column)`
   - Properties: `(int, int) get rows`, `Object get anchorColumn`, `Object get focusColumn`, `int get anchorRow`, `int get focusRow`, `int get lastRow`
@@ -362,6 +362,9 @@ Topic guides:
   - Constructors: `MzCheckboxStyle({double size = 16, double radius = 3, double borderWidth = 1.5, Color? activeColor, Color? checkColor, Color? borderColor})`
   - Properties: `Color? get activeColor`, `Color? get borderColor`, `Color? get checkColor`, `double get borderWidth`, `double get radius`, `double get size`
   - Methods: `MzCheckboxStyle copyWith({double? size, double? radius, double? borderWidth, Color? activeColor, Color? checkColor, Color? borderColor})`; `MzCheckboxStyle resolveFrom(MzCheckboxStyle? defaults)`; `MzCheckboxStyle? lerp(MzCheckboxStyle? a, MzCheckboxStyle? b, double t)`; `void paint(Canvas canvas, Rect rect, {required bool? value})`
+- **`MzCopiedCell`** (`class MzCopiedCell`)
+  - Constructors: `MzCopiedCell(Object? value, {Object? columnId, MzCellEditorKind? kind})`
+  - Properties: `MzCellEditorKind? get kind`, `Object? get columnId`, `Object? get value`
 - **`mzFillRange`** (`function`): `List<List<String>> mzFillRange(List<List<String>> grid, {required int height, required int width})`
 - **`mzParseTsv`** (`function`): `List<List<String>> mzParseTsv(String text)`
 - **`mzToTsv`** (`function`): `String mzToTsv(List<List<String>> rows)`
@@ -519,8 +522,8 @@ Topic guides:
   - Constructors: `MzCellEditUpdate({required int row, required Object? rowKey, required Object columnId, required TextEditingValue text})`
   - Properties: `Object get columnId`, `Object get rowId`, `Object? get rowKey`, `TextEditingValue get text`, `int get row`
 - **`MzCellFill`** (`class MzCellFill`)
-  - Constructors: `MzCellFill({required MzCellRange source, required MzCellRange target})`
-  - Properties: `MzCellRange get source`, `MzCellRange get target`
+  - Constructors: `MzCellFill({required MzCellRange source, required MzCellRange target, bool series = true})`
+  - Properties: `MzCellRange get source`, `MzCellRange get target`, `bool get series`
 - **`MzCellSavingPainter`** (`typedef`): `typedef MzCellSavingPainter = void Function(Canvas canvas, Rect cellRect, double progress, Color color, TextDirection textDirection)`
 - **`MzCellSavingStyle`** (`enum MzCellSavingStyle`): values `none, line, shimmer, spinner, dot`
 - **`MzCellTextEditor`** (`class MzCellTextEditor extends StatefulWidget`)
