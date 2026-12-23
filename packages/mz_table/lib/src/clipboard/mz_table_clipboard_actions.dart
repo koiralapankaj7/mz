@@ -277,15 +277,17 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   bool get canPaste =>
       widget.clipboard?.onPaste != null && !_pasteTarget().isEmpty;
 
-  // The cells a paste goes to: what the other commands act on, but in a table
-  // that selects rows and no cells the focused cell, where typing goes too.
-  MzSelectionResolution _pasteTarget() => switch (cursorAt()) {
-    (final row, final column) when _cellFocus && !cellsSelectable => _opened(
-      row,
-      widget.leaves[column].id,
-    ),
-    _ => resolveSelection(),
-  };
+  // The cells a paste goes to: what the other commands act on, but not ticked
+  // rows in a table that selects no cells: there the focused cell, where typing
+  // goes too.
+  MzSelectionResolution _pasteTarget() {
+    final cells = resolveSelection();
+    if (!cells.ticked || cellsSelectable || !_cellFocus) return cells;
+    return switch (cursorAt()) {
+      (final row, final column) => _opened(row, widget.leaves[column].id),
+      null => cells,
+    };
+  }
 
   /// Copies [cells] (what the keys act on when null) as tab separated text
   /// ([headers]: with the column titles), as Ctrl/Cmd+C does.

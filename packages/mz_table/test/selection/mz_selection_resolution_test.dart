@@ -215,6 +215,13 @@ void main() {
       expect(b.ticked.keys, {3});
       expect(await b.copy(), 'a3|b3|c3');
       expect(await b.paste('v'), {'b3': 'v'});
+
+      // Cells selected in code are cells like any other.
+      b.range.setRange(const MzCellRange(0, 'a', 1, 'b'));
+      await tester.pump();
+      expect(b.shown, {'a0', 'b0', 'a1', 'b1'});
+      expect(await b.delete(), b.shown);
+      expect((await b.paste('v')).keys.toSet(), b.shown);
     });
 
     testWidgets('stays as the keys reach a group row', (tester) async {
