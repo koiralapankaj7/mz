@@ -659,7 +659,8 @@ class RenderMzSliver extends RenderMzSliverBase
     final index = compiledIndex;
     // A held version keeps the structure off screen; the rows on screen
     // are read again (kind and declared extent), as mz_table reads its
-    // rows on every build: one call each, O(rows shown).
+    // rows on every build: one call each, O(rows shown). Those that join them
+    // later are asked as they do ([_checkDeclared]).
     bool kindChanged(int i) {
       final next = value.kindOf(i);
       final prev = index.kindAt(i);
@@ -670,24 +671,21 @@ class RenderMzSliver extends RenderMzSliverBase
       return true;
     }
 
-    bool extentChanged(int i) {
-      final prev = index.runExtentAt(i);
-      return (value.extentOf(i) ?? -1) != (prev.isNaN ? -1 : prev);
-    }
-
+    final restructured = value.structureChanged(old);
     final changed =
-        value.structureChanged(old) ||
-        itemChildren.keys.any(
-          (i) =>
-              i < math.min(value.childCount, index.itemCount) &&
-              (kindChanged(i) || extentChanged(i)),
-        );
+        restructured ||
+        itemChildren.keys.any((i) => kindChanged(i) || _declaresAnew(value, i));
     final next = changed
         ? MzSliverIndex.of(value)
         : index.measuring(value.measuredItems);
     // Read from the previous layout, so before the data swap.
     if (changed || !identical(next, index)) _anchor?.record();
+    if (changed && !restructured && _anchor == null) {
+      _holdRowAt(constraints.scrollOffset);
+    }
     _data = value;
+    _askNewRows = !changed && value.itemRuns == null;
+    _anyDeclaredAnew = false;
     _treeGuides?.onDataChanged(value.childCount);
     if (!changed && identical(next, index)) {
       if (_treeGuides != null && _treeInfoChanged(old, value)) {
@@ -699,6 +697,66 @@ class RenderMzSliver extends RenderMzSliverBase
     if (changed) _clearSpacing();
     layoutDirty = true;
     markNeedsLayout();
+  }
+
+  // Whether [data] declares another extent for item [i] than [compiledIndex]
+  // holds.
+  bool _declaresAnew(MzSliverChildDelegate data, int i) {
+    final held = compiledIndex.runExtentAt(i);
+    return (data.extentOf(i) ?? -1) != (held.isNaN ? -1 : held);
+  }
+
+  // Whether [_data] took the place of data of its version, which
+  // [compiledIndex] was read from: a row that joins the mounted ones is then
+  // asked for its extent, and [_anyDeclaredAnew] tells whether one declared
+  // another. The layout then reads all of them ([_readAgain]).
+  bool _askNewRows = false;
+  bool _anyDeclaredAnew = false;
+
+  void _checkDeclared(int index) {
+    if (_askNewRows && !_anyDeclaredAnew) {
+      _anyDeclaredAnew = _declaresAnew(_data, index);
+    }
+  }
+
+  // Reads every item again, holding the first row on screen with the view at
+  // [line].
+  void _readAgain(double line) {
+    _askNewRows = _anyDeclaredAnew = false;
+    _holdRowAt(line);
+    final index = MzSliverIndex.of(_data);
+    // A drag that follows its rows into the index may rebuild some.
+    _inBuild(() => _adoptCompiledIndex(index, compiledIndex));
+    _clearSpacing();
+    layoutDirty = true;
+  }
+
+  // The first row that shows whole under the pinned ones as its items are read
+  // again, and where it was from the view's start.
+  ({int row, double top})? _heldRow;
+
+  void _holdRowAt(double line) {
+    if (layoutDirty || constraints.scrollOffset <= 0) return;
+    final start = line + math.max(constraints.overlap, activeLeadingExtent);
+    final last = lastItemIntersecting(line + constraints.remainingPaintExtent);
+    final first = firstItemIntersecting(start);
+    var row = first;
+    while (row < last && items.offsetAt(row) < start - kEps) {
+      row++;
+    }
+    if (items.offsetAt(row) < start - kEps) row = first;
+    _heldRow = (row: row, top: items.offsetAt(row) - line);
+  }
+
+  // How far reading the items again moved the [_heldRow], which the
+  // measurements after it keep in place too ([anchorHeld]).
+  double _heldRowMove() {
+    final held = _heldRow;
+    _heldRow = null;
+    if (held == null || constraints.scrollOffset <= 0) return 0;
+    final top = items.offsetAt(held.row);
+    anchorHeld = (held.row, top);
+    return top - constraints.scrollOffset - held.top;
   }
 
   static bool _treeInfoChanged(
@@ -1777,6 +1835,7 @@ class RenderMzSliver extends RenderMzSliverBase
       ..pinnedAwayFromNatural = false;
     _placeAt(pd, index);
     if (_reorderPaint != null) pd.resetDrag();
+    _checkDeclared(index);
   }
 
   void _releaseItemChild(int index, RenderBox child) {
@@ -1803,6 +1862,7 @@ class RenderMzSliver extends RenderMzSliverBase
       _parked.remove(child);
       _insertMounted(child, newIndex);
       markNeedsSemanticsUpdate();
+      _checkDeclared(newIndex);
     } else {
       _releaseItemChild(oldIndex, child);
       if (oldIndex != newIndex) _mountedSorted = false;
@@ -2182,7 +2242,8 @@ class RenderMzSliver extends RenderMzSliverBase
   // Where a correction comes from, by phase (first that applies wins):
   //
   //  * before building ([_correctionBeforeBuild]): the anchor a data
-  //    change recorded; a reveal's first move; extent easing's far jump;
+  //    change recorded, or the row held as its items were read again; a
+  //    reveal's first move; extent easing's far jump;
   //  * after measuring ([_measureAndPlace]): the anchor held across a
   //    data change; the list's end, for a pass laid out from it; else
   //    every move the rows measured in this pass made (above the view,
@@ -2216,6 +2277,10 @@ class RenderMzSliver extends RenderMzSliverBase
       easing: easing,
       offsetsRecomputed: offsetsRecomputed,
     );
+    if (_anyDeclaredAnew) {
+      _readAgain(scrollOffset + pending);
+      return _layOut();
+    }
     if (!revealing) {
       final bounded = correctionWithinRange(pending);
       if (bounded.abs() > kEps && _correct(bounded)) {
@@ -2266,7 +2331,7 @@ class RenderMzSliver extends RenderMzSliverBase
     MzExtentEasingState? easing,
   ) {
     // An anchor held across a data change counts the shift in.
-    final anchored = _anchor?.resolve() ?? 0;
+    final anchored = (_anchor?.resolve() ?? 0) + _heldRowMove();
     var correction = correctionWithinRange(
       anchorHeld != null ? anchored : anchored + _remeasureShift,
     );
