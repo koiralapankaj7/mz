@@ -247,6 +247,26 @@ class _RowState extends State<_Row> with AutomaticKeepAliveClientMixin {
   }
 }
 
+/// Keeps [child] alive wherever it is.
+class _Kept extends StatefulWidget {
+  const _Kept({required this.child, super.key});
+  final Widget child;
+
+  @override
+  State<_Kept> createState() => _KeptState();
+}
+
+class _KeptState extends State<_Kept> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
 RenderMzSliver _render(WidgetTester tester) =>
     tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
 
@@ -387,6 +407,45 @@ void _keepAliveTests() {
         if (s.mounted) s.widget.item,
     ];
     expect(items.toSet(), hasLength(items.length), reason: '$items');
+  });
+
+  testWidgets('a kept-alive row a data update moves past the cache area lays '
+      'out with the values of its own item', (tester) async {
+    var ids = [for (var i = 0; i < 100; i++) i];
+    final read = <(int, int)>[];
+    Widget list() => MaterialApp(
+      home: CustomScrollView(
+        slivers: [
+          MzSliver(
+            delegate: testIndexed(
+              itemCount: ids.length,
+              idAt: (i) => ids[i].toString(),
+              extentAt: (_) => 40,
+              itemBuilder: (_, i) {
+                final id = ids[i];
+                return _Kept(
+                  key: ValueKey(id),
+                  // As a table row's cells do, it reads its values by index as
+                  // it lays out.
+                  child: LayoutBuilder(
+                    builder: (_, _) {
+                      read.add((id, ids[i]));
+                      return Text('$id');
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(list());
+    ids = [for (var i = -60; i < 100; i++) i];
+    await tester.pumpWidget(list());
+    expect(find.text('-60'), findsOneWidget);
+    expect(find.text('5', skipOffstage: false), findsOneWidget);
+    expect(read.where((e) => e.$1 != e.$2), isEmpty);
   });
 }
 
