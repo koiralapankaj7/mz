@@ -123,11 +123,22 @@ void main() {
         continue;
       }
       final any = source.replaceAll(RegExp(r'(?<!\\)\.'), '[^]');
+      // A `^` in a class is none.
+      final lines = source.replaceAllMapped(
+        RegExp(r'\[(?:\\[^]|[^\]\\])*\]|[$^]'),
+        (part) => switch (part[0]!) {
+          '^' => r'(?<![^\n\r\u2028\u2029])',
+          r'$' => r'(?![^\n\r\u2028\u2029])',
+          final other => other,
+        },
+      );
       final pairs = [
         (compile('(?i:$source)'), insensitive),
         (compile('(?-i:$source)', caseSensitive: false), compile(source)),
         (compile('(?i:(?-i:$source))'), compile(source)),
         (compile('(?s:$source)'), compile(any)),
+        (compile('(?m:$source)'), compile(lines)),
+        (compile('(?m:(?-m:$source))'), compile(source)),
         (compile('(?i:k)(?:$source)'), compile('[kK](?:$source)')),
       ];
       for (var i = 0; i < 4; i++) {
@@ -160,6 +171,7 @@ void main() {
       '(?<=(?!(a+)+b)(a|aa)+);',
       r'(?i:(A|aa)+)$',
       r'(?i:(\w+ )*total)',
+      r'(?m:^(\w+ ?)+$)',
       'x*y',
       'a*b',
     ]) {
@@ -206,7 +218,8 @@ void main() {
     }
     for (final (source, text) in [
       ('tor.*ice', 'a' * 100),
-      (r'\w+ \w+ \w+', 'a' * 10),
+      (r'\w+ \w+ \w+', 'a' * 20),
+      (r'\w+\w+ \w+', 'a' * 10),
       ('(a+)+', 'a' * 10),
       ('(a|aa)*', 'a' * 10),
       (r'(?=(a+)+$)a', 'a' * 10),
@@ -284,7 +297,13 @@ void main() {
       r'(a)(\1|\1)*!',
       r'(\w)\1*\1*\1*\1*\1*\1*\1*\1*!',
       r'(?<=(\w+ ?)+)(x)\2',
-      r'(?m:^(\w+ ?)+$)',
+      r'(?m:^(\w+ ?)+$)(x)\2',
+      r'^Delivery address: (\w+ ?)+(;)\2$',
+      r'(.{5,}[ ,]?)+(;)\2',
+      r'^Delivery address: (.{1,9}){1,9}(;?)\2$',
+      r'.+.{2,}.{2,}(;?)\1',
+      r'(\w+)(\w+)(\w+)(\w+)\1',
+      '${'x' * 500}(a|aa)+(b)\\2',
     ]) {
       expect(() => SafePattern.compile(source), throwsFormatException);
     }
@@ -297,8 +316,13 @@ void main() {
       (r'(red|green|blue)+\1', 'redblueblue'),
       (r'(\w)\1{2,}', 'zaaa'),
       (r'(?=(\w+))\1!', 'ab!'),
+      (r'^(\w+) (\w+) (\w+) (\w+) (\w+) (\w+) \1', 'a b c d e f a'),
       (r'<(\w+)[^>]*>.*?</\1>', '<b class="x">bold</b>'),
-      (r'(?m:^total.*$)', 'a\ntotal 5\nb'),
+      (
+        r'^(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+) \1$',
+        '2026-12-23T10:41:07 2026',
+      ),
+      (r'(\w+)[ ,]+(\w+)[ ,]+(\w+)[ ,]+\1', 'a, b, c, a'),
       ('(?i:(ab|cd|ef)+)x', 'abCDx'),
       (r'(?i:[a-z0-9._-]+@[a-z0-9-]+(\.[a-z]{2,})+)', 'A.b@c-d.co.uk'),
       (r'^(\d+)-(\d+)T(\d+):(\d+):(\d+) \1$', '2026-12T10:41:07 2026'),

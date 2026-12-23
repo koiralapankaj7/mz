@@ -21,8 +21,7 @@ import 'dart:math' as math;
 ///
 /// [RegExp] still matches a text that it cannot take long for: one where it
 /// has few ways to try. It also matches the patterns this cannot: those that
-/// refer back to a group or have the flag `m`, and those that unfold to more
-/// than [maxSize] steps.
+/// refer back to a group, and those that unfold to more than [maxSize] steps.
 final class SafePattern {
   SafePattern._(
     this._plain,
@@ -45,7 +44,7 @@ final class SafePattern {
     int? plainLength,
   }) {
     final plain = RegExp(source, caseSensitive: caseSensitive);
-    final parser = _Parser(source);
+    final parser = _Parser(source, caseSensitive: caseSensitive);
     final root = parser.choice();
     final size = parser.looks.fold(
       root.size,
@@ -58,20 +57,25 @@ final class SafePattern {
       return !effort.isTooMuch;
     }
 
-    if (!linear &&
-        !(parser.needsPlain ? fits(30, 1000000) : fits(maxSize, 100000))) {
-      throw FormatException('Pattern can take too long to match', source);
-    }
     // Such a pattern is tried from one place, the others from every one.
     final isAnchored = switch (root) {
       _Sequence(parts: [_Leaf(op: _Edge(kind: .entry)), ...]) => true,
       _ => false,
     };
+    if (!linear &&
+        !(parser.needsPlain
+            ? fits(
+                math.min(root.minLength, maxSize).toInt() + _plainRoom,
+                _mostPlainSteps / (isAnchored ? 1 : _plainRoom),
+              )
+            : fits(maxSize, 100000))) {
+      throw FormatException('Pattern can take too long to match', source);
+    }
     _Machine machine(_Node root, {required bool backward}) {
       final program = <_Op>[];
       root.emit(program, backward: backward);
       program.add(const _Match());
-      return _Machine(program, caseSensitive: caseSensitive);
+      return _Machine(program);
     }
 
     return SafePattern._(
@@ -98,7 +102,7 @@ final class SafePattern {
                     ),
                   ),
                 )),
-      matchesEmpty: root.matchesEmpty,
+      matchesEmpty: root.minLength == 0,
     );
   }
 
@@ -116,6 +120,11 @@ final class SafePattern {
   }
 
   static const int _anyLength = 0x7fffffff;
+
+  // A pattern that only RegExp can match may take [_mostPlainSteps] for a text
+  // with so many characters more than its shortest match has.
+  static const int _plainRoom = 100;
+  static const double _mostPlainSteps = 100000000;
 
   // How many steps of RegExp take the time of one step of a pattern that is
   // followed in all ways at once.
@@ -273,6 +282,9 @@ bool _isWord(int unit) =>
     (unit >= 0x61 && unit <= 0x7a) ||
     unit == 0x5f;
 
+bool _isLineEnd(int unit) =>
+    unit == 0x0a || unit == 0x0d || unit == 0x2028 || unit == 0x2029;
+
 // Which matches a pass over a text is after.
 enum _Search {
   // The one from where it starts.
@@ -323,14 +335,9 @@ final class _Sights {
 // Follows all ways through a program at once, and remembers where each
 // character led.
 final class _Machine {
-  _Machine(this._program, {required bool caseSensitive})
-    : _tests = [
-        for (final op in _program)
-          if (op is _Unit) op.test(caseSensitive: caseSensitive) else null,
-      ];
+  _Machine(this._program);
 
   final List<_Op> _program;
-  final List<RegExp?> _tests;
   final _states = HashMap<String, _State>();
 
   void clear() => _states.clear();
@@ -383,10 +390,10 @@ final class _Machine {
           case _Match():
             if (state.search != _Search.every) return true;
             matched = true;
-          case _Unit():
+          case _Unit(:final test):
             if (unit != _end &&
                 !next.contains(at + 1) &&
-                _tests[at]!.hasMatch(String.fromCharCode(unit))) {
+                test.hasMatch(String.fromCharCode(unit))) {
               next.add(at + 1);
             }
           case _Split(:final first, :final second):
@@ -415,6 +422,8 @@ final class _Machine {
     return switch (kind) {
       _EdgeKind.entry => before == _Before.start,
       _EdgeKind.exit => unit == _end,
+      _EdgeKind.lineEntry => before == _Before.start || before == _Before.line,
+      _EdgeKind.lineExit => unit == _end || _isLineEnd(unit),
       _EdgeKind.word => atWordEdge,
       _EdgeKind.noWord => !atWordEdge,
     };
@@ -424,10 +433,15 @@ final class _Machine {
 // What stands before a place in the text.
 enum _Before {
   start,
+  line,
   word,
   other;
 
-  static _Before of(int unit) => _isWord(unit) ? word : other;
+  static _Before of(int unit) => _isWord(unit)
+      ? word
+      : _isLineEnd(unit)
+      ? line
+      : other;
 }
 
 // The places a search can be at, the preferred first.
@@ -459,21 +473,29 @@ final class _Match extends _Op {
 
 // One character.
 final class _Unit extends _Op {
-  const _Unit(this.source, {this.flags = ''});
+  _Unit(this.source, {required this.caseSensitive, this.flags = ''});
 
   final String source;
 
   // The beginnings of the groups around it that change the flags.
   final String flags;
+  final bool caseSensitive;
 
-  RegExp test({required bool caseSensitive}) => RegExp(
+  late final RegExp test = RegExp(
     '^(?:$flags$source${')' * '('.allMatches(flags).length})\$',
     caseSensitive: caseSensitive,
   );
+
+  // Those of the first 256 characters that it matches: enough to tell apart
+  // the parts of ordinary patterns.
+  late final Set<int> units = {
+    for (var unit = 0; unit < 256; unit++)
+      if (test.hasMatch(String.fromCharCode(unit))) unit,
+  };
 }
 
 // Which end of what is read, or of a word, a place must be at.
-enum _EdgeKind { entry, exit, word, noWord }
+enum _EdgeKind { entry, exit, lineEntry, lineExit, word, noWord }
 
 final class _Edge extends _Op {
   const _Edge(this.kind);
@@ -532,6 +554,9 @@ final class _Effort {
   }
 }
 
+Set<int>? _union(Set<int>? one, Set<int>? other) =>
+    one == null || other == null ? null : {...one, ...other};
+
 sealed class _Node {
   const _Node();
 
@@ -541,10 +566,15 @@ sealed class _Node {
   // With [backward] the text is read from its end, as a look behind does.
   _Ways follow(_Ways to, _Effort effort, {required bool backward});
 
-  bool get matchesEmpty;
+  // The fewest characters a match has.
+  double get minLength;
 
-  // The ASCII characters a match can begin with, in lower case, if known.
-  Set<String>? get firstChars => null;
+  // The characters a match can begin with if it has any; null if not known.
+  Set<int>? get firstUnits => null;
+
+  // The characters that any longer match from the same place goes on with, if
+  // these are known: those of `\\w` for `\\w+`.
+  Set<int>? get runUnits => null;
 
   // How many steps this unfolds to.
   double get size;
@@ -558,15 +588,14 @@ final class _Leaf extends _Node {
 
   final _Op op;
 
-  static final _literal = RegExp(r'^[\x00-\x7f]$');
+  @override
+  Set<int>? get firstUnits => switch (op) {
+    _Unit(:final units) => units,
+    _ => const {},
+  };
 
   @override
-  Set<String>? get firstChars => switch (op) {
-    _Unit(:final source) when source != '.' && _literal.hasMatch(source) => {
-      source.toLowerCase(),
-    },
-    _ => null,
-  };
+  Set<int>? get runUnits => const {};
 
   @override
   _Ways follow(_Ways to, _Effort effort, {required bool backward}) {
@@ -580,7 +609,7 @@ final class _Leaf extends _Node {
   }
 
   @override
-  bool get matchesEmpty => op is! _Unit;
+  double get minLength => op is _Unit ? 1 : 0;
 
   @override
   double get size => 1;
@@ -590,6 +619,12 @@ final class _Leaf extends _Node {
     switch (op) {
       _Edge(kind: _EdgeKind.entry) when backward => const _Edge(_EdgeKind.exit),
       _Edge(kind: _EdgeKind.exit) when backward => const _Edge(_EdgeKind.entry),
+      _Edge(kind: _EdgeKind.lineEntry) when backward => const _Edge(
+        _EdgeKind.lineExit,
+      ),
+      _Edge(kind: _EdgeKind.lineExit) when backward => const _Edge(
+        _EdgeKind.lineEntry,
+      ),
       final op => op,
     },
   );
@@ -630,7 +665,7 @@ final class _Reference extends _Node {
   }
 
   @override
-  bool get matchesEmpty => !isSure;
+  double get minLength => isSure ? 1 : 0;
 
   @override
   double get size => 1;
@@ -641,24 +676,64 @@ final class _Reference extends _Node {
 }
 
 final class _Sequence extends _Node {
-  const _Sequence(this.parts);
+  _Sequence(this.parts);
 
   final List<_Node> parts;
 
   @override
-  _Ways follow(_Ways to, _Effort effort, {required bool backward}) =>
-      (backward ? parts.reversed : parts).fold(
-        to,
-        (ways, part) => ways.isEmpty || effort.isTooMuch
-            ? ways
-            : part.follow(ways, effort, backward: backward),
-      );
+  _Ways follow(_Ways to, _Effort effort, {required bool backward}) {
+    var ways = to;
+    for (final (i, part) in (backward ? parts.reversed : parts).indexed) {
+      if (ways.isEmpty || effort.isTooMuch) return ways;
+      final through = part.follow(ways, effort, backward: backward);
+      ways = !backward && _endsOnce[i]
+          ? {
+              for (final MapEntry(key: read, value: count) in ways.entries)
+                if (read + part.minLength <= effort.length)
+                  read + part.minLength.toInt(): count,
+            }
+          : through;
+    }
+    return ways;
+  }
+
+  // Whether the rest can go on from only one of the places where a part can
+  // end, as in `\w+-`. The soonest leaves the rest the most to try.
+  late final List<bool> _endsOnce = [
+    for (final (i, part) in parts.indexed)
+      switch ((part.runUnits, _firstUnits(parts.skip(i + 1)))) {
+        (final run?, final next?) =>
+          run.isNotEmpty && run.intersection(next).isEmpty,
+        _ => false,
+      },
+  ];
+
+  // The characters that a match of [parts] begins with; null if not known, or
+  // if it can be empty.
+  static Set<int>? _firstUnits(Iterable<_Node> parts) {
+    final units = <int>{};
+    for (final part in parts) {
+      final first = part.firstUnits;
+      if (first == null) return null;
+      units.addAll(first);
+      if (part.minLength > 0) return units;
+    }
+    return null;
+  }
 
   @override
-  bool get matchesEmpty => parts.every((part) => part.matchesEmpty);
+  double get minLength => parts.fold(0, (sum, part) => sum + part.minLength);
 
   @override
-  Set<String>? get firstChars => parts.firstOrNull?.firstChars;
+  Set<int>? get firstUnits => minLength > 0
+      ? _firstUnits(parts)
+      : parts.fold({}, (units, part) => _union(units, part.firstUnits));
+
+  @override
+  Set<int>? get runUnits =>
+      parts.isEmpty || parts.take(parts.length - 1).every((e) => e is _Leaf)
+      ? parts.lastOrNull?.runUnits
+      : null;
 
   @override
   double get size => parts.fold(0, (sum, part) => sum + part.size);
@@ -678,17 +753,16 @@ final class _Choice extends _Node {
   final _Node second;
 
   @override
-  Set<String>? get firstChars =>
-      switch ((first.firstChars, second.firstChars)) {
-        (final one?, final other?) => {...one, ...other},
-        _ => null,
-      };
+  Set<int>? get firstUnits => _union(first.firstUnits, second.firstUnits);
 
   // Whether the next character tells which of the two can match.
-  late final bool _isDecided = switch ((first.firstChars, second.firstChars)) {
-    (final one?, final other?) => one.intersection(other).isEmpty,
-    _ => false,
-  };
+  late final bool _isDecided =
+      first.minLength > 0 &&
+      second.minLength > 0 &&
+      switch ((first.firstUnits, second.firstUnits)) {
+        (final one?, final other?) => one.intersection(other).isEmpty,
+        _ => false,
+      };
 
   @override
   _Ways follow(_Ways to, _Effort effort, {required bool backward}) {
@@ -707,7 +781,7 @@ final class _Choice extends _Node {
   }
 
   @override
-  bool get matchesEmpty => first.matchesEmpty || second.matchesEmpty;
+  double get minLength => math.min(first.minLength, second.minLength);
 
   @override
   double get size => 2 + first.size + second.size;
@@ -764,10 +838,16 @@ final class _Repeat extends _Node {
   }
 
   @override
-  bool get matchesEmpty => min == 0 || body.matchesEmpty;
+  double get minLength => min * body.minLength;
 
   @override
-  Set<String>? get firstChars => min == 0 ? null : body.firstChars;
+  Set<int>? get firstUnits => body.firstUnits;
+
+  @override
+  Set<int>? get runUnits => switch (body) {
+    _Leaf(op: _Unit(:final units)) => units,
+    _ => null,
+  };
 
   @override
   double get size {
@@ -804,22 +884,24 @@ final class _Repeat extends _Node {
 
 // Splits a pattern that [RegExp] accepts into its parts.
 final class _Parser {
-  _Parser(this.source);
+  _Parser(this.source, {required this.caseSensitive});
 
   final String source;
+  final bool caseSensitive;
   int _at = 0;
 
   // The parts that look around, those inside others first.
   final looks = <({_Node body, bool behind})>[];
 
   // Whether a part needs [RegExp]: one that must match the text of a group
-  // again, or that lets `^` and `$` match at every line.
+  // again.
   bool needsPlain = false;
 
   /// Whether a group changes the flags. [RegExp] misses matches of some.
   bool hasFlags = false;
 
   String _flags = '';
+  bool _isMultiline = false;
   int _groups = 0;
   final _names = <String, int>{};
 
@@ -878,18 +960,21 @@ final class _Parser {
     if (_take(_plainGroup) != null) return _inner();
     if (_take(_modified) case final modified?) {
       hasFlags = true;
-      needsPlain |= modified[0]!.contains('m');
-      final around = _flags;
+      final (around, wasMultiline) = (_flags, _isMultiline);
       _flags += modified[0]!;
+      final flags = modified[0]!.split('-');
+      if (flags.first.contains('m')) _isMultiline = true;
+      if (flags.length > 1 && flags.last.contains('m')) _isMultiline = false;
       final inner = _inner();
       _flags = around;
+      _isMultiline = wasMultiline;
       return inner;
     }
     if (_take(_group) case final group?) {
       final number = ++_groups;
       if (group[1] case final name?) _names[name] = number;
       final inner = _inner();
-      if (!inner.matchesEmpty) _sure = {..._sure, number};
+      if (inner.minLength > 0) _sure = {..._sure, number};
       return inner;
     }
     if (_take(_look) case final look?) {
@@ -910,8 +995,8 @@ final class _Parser {
     if (_take(_edge) case final edge?) {
       return _Leaf(
         _Edge(switch (edge[0]) {
-          '^' => _EdgeKind.entry,
-          r'$' => _EdgeKind.exit,
+          '^' => _isMultiline ? _EdgeKind.lineEntry : _EdgeKind.entry,
+          r'$' => _isMultiline ? _EdgeKind.lineExit : _EdgeKind.exit,
           r'\b' => _EdgeKind.word,
           _ => _EdgeKind.noWord,
         }),
@@ -924,9 +1009,13 @@ final class _Parser {
       return _Reference(isSure: !_isBehind && _sure.contains(number));
     }
     // Without a letter behind it, this is a backslash and a 'c'.
-    if (_take(_controlLetter) != null) return const _Leaf(_Unit(r'\\'));
+    if (_take(_controlLetter) != null) {
+      return _Leaf(_Unit(r'\\', caseSensitive: caseSensitive));
+    }
     if (_take(_unit) case final unit?) {
-      return _Leaf(_Unit(unit[0]!, flags: _flags));
+      return _Leaf(
+        _Unit(unit[0]!, caseSensitive: caseSensitive, flags: _flags),
+      );
     }
     throw FormatException('Pattern part not supported', source, _at);
   }
