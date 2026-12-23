@@ -507,45 +507,36 @@ class MzTableSlots extends InheritedTheme {
     child: child,
   );
 
+  // Every slot by its name.
+  Map<String, Function?> get _slots => {
+    'columnMenuBuilder': columnMenuBuilder,
+    'tooltipBuilder': tooltipBuilder,
+    'swipeActionsBuilder': swipeActionsBuilder,
+    'showDatePicker': showDatePicker,
+    'editorBoxBuilder': editorBoxBuilder,
+    'checkboxBuilder': checkboxBuilder,
+    'scrollbarBuilder': scrollbarBuilder,
+    'showFilterDialog': showFilterDialog,
+    'showFilterBox': showFilterBox,
+    'filterBoxBuilder': filterBoxBuilder,
+    'filterInputBuilder': filterInputBuilder,
+    'columnChooserBuilder': columnChooserBuilder,
+    'columnPanelBuilder': columnPanelBuilder,
+    'showSideSheet': showSideSheet,
+    'choicePickerBuilder': choicePickerBuilder,
+    'groupChipBuilder': groupChipBuilder,
+  };
+
   @override
   bool updateShouldNotify(MzTableSlots oldWidget) =>
-      columnMenuBuilder != oldWidget.columnMenuBuilder ||
-      tooltipBuilder != oldWidget.tooltipBuilder ||
-      swipeActionsBuilder != oldWidget.swipeActionsBuilder ||
-      showDatePicker != oldWidget.showDatePicker ||
-      editorBoxBuilder != oldWidget.editorBoxBuilder ||
-      checkboxBuilder != oldWidget.checkboxBuilder ||
-      scrollbarBuilder != oldWidget.scrollbarBuilder ||
-      showFilterDialog != oldWidget.showFilterDialog ||
-      showFilterBox != oldWidget.showFilterBox ||
-      filterBoxBuilder != oldWidget.filterBoxBuilder ||
-      filterInputBuilder != oldWidget.filterInputBuilder ||
-      columnChooserBuilder != oldWidget.columnChooserBuilder ||
-      columnPanelBuilder != oldWidget.columnPanelBuilder ||
-      showSideSheet != oldWidget.showSideSheet ||
-      choicePickerBuilder != oldWidget.choicePickerBuilder ||
-      groupChipBuilder != oldWidget.groupChipBuilder;
+      !mapEquals(_slots, oldWidget._slots);
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     super.debugFillProperties(properties);
-    void has(String name, Function? fn) =>
-        properties.add(ObjectFlagProperty<Function>.has(name, fn));
-    has('columnMenuBuilder', columnMenuBuilder);
-    has('tooltipBuilder', tooltipBuilder);
-    has('swipeActionsBuilder', swipeActionsBuilder);
-    has('showDatePicker', showDatePicker);
-    has('editorBoxBuilder', editorBoxBuilder);
-    has('checkboxBuilder', checkboxBuilder);
-    has('scrollbarBuilder', scrollbarBuilder);
-    has('showFilterDialog', showFilterDialog);
-    has('showFilterBox', showFilterBox);
-    has('filterBoxBuilder', filterBoxBuilder);
-    has('filterInputBuilder', filterInputBuilder);
-    has('columnChooserBuilder', columnChooserBuilder);
-    has('columnPanelBuilder', columnPanelBuilder);
-    has('showSideSheet', showSideSheet);
-    has('choicePickerBuilder', choicePickerBuilder);
-    has('groupChipBuilder', groupChipBuilder);
+    _slots.forEach(
+      (name, slot) =>
+          properties.add(ObjectFlagProperty<Function>.has(name, slot)),
+    );
   }
 }

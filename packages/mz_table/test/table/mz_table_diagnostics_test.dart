@@ -11,6 +11,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_table/mz_table.dart';
 
@@ -29,6 +30,7 @@ final _reportedLive = <String, Diagnosticable Function()>{
     rowCount: 1,
     columns: const [MzColumn(id: 'a', title: 'A')],
   ),
+  'MzTableSlots': () => const MzTableSlots(child: SizedBox.shrink()),
   'MzSliverTable': () => MzSliverTable.builder(
     rowCount: 1,
     columns: const [MzColumn(id: 'a', title: 'A')],
