@@ -439,10 +439,7 @@ void main() {
     // does.
     testWidgets('a right click on the merged cell names the merged cell and '
         'selects it whole', (tester) async {
-      await pump(
-        tester,
-        contextMenuBuilder: (_, _) => const SizedBox.shrink(),
-      );
+      await pump(tester, contextMenuBuilder: (_, _) => const SizedBox.shrink());
       await click(tester, cell(tester, 6, 'c'), buttons: kSecondaryButton);
       expect(secondaries.single.column, 'b');
       expect(shown(tester), [const MzCellRange(6, 'b', 6, 'c')]);
@@ -453,10 +450,7 @@ void main() {
 
     testWidgets('a right click inside the range keeps it; outside, the '
         'clicked cell becomes the range and the cursor first', (tester) async {
-      await pump(
-        tester,
-        contextMenuBuilder: (_, _) => const SizedBox.shrink(),
-      );
+      await pump(tester, contextMenuBuilder: (_, _) => const SizedBox.shrink());
       await drag(tester, cell(tester, 1, 'a'), cell(tester, 3, 'd'));
       expect(controller.range.ranges, [const MzCellRange(1, 'a', 3, 'd')]);
       final reported = changes.length;

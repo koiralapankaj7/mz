@@ -1059,9 +1059,7 @@ _VisibleTreeData _collectVisibleTree({
     var c = rawFirstChild[rawIdx];
     while (c >= 0) {
       final childHasVisibleKids = rawFirstChild[c] >= 0 && isNodeExpanded(c);
-      if (hasAnyAssistants &&
-          assistantFlags[c] != 0 &&
-          !childHasVisibleKids) {
+      if (hasAnyAssistants && assistantFlags[c] != 0 && !childHasVisibleKids) {
         (assistants ??= <int>[]).add(c);
       } else {
         (regulars ??= <int>[]).add(c);
@@ -1217,8 +1215,9 @@ _BwTreeData _buildBuchheimWalkerTree({
     if (total > levelMaxCross[d]) levelMaxCross[d] = total;
   }
 
-  final defaultCross =
-      isHorizontal ? config.defaultWidth : config.defaultHeight;
+  final defaultCross = isHorizontal
+      ? config.defaultWidth
+      : config.defaultHeight;
   final levelCrossStart = Float64List(maxRegularDepth + 2);
   for (var d = 1; d <= maxRegularDepth + 1; d++) {
     final prevCross = levelMaxCross[d - 1] > 0
@@ -1506,9 +1505,7 @@ Float64List _runBuchheimWalker(_BwTreeData bw, MzHierarchyLayoutConfig config) {
       ancestor[vor] = v;
 
       final shiftAmt =
-          (prelim[vil] + sil) -
-          (prelim[vir] + sir) +
-          distanceBetween(vil, vir);
+          (prelim[vil] + sil) - (prelim[vir] + sir) + distanceBetween(vil, vir);
       if (shiftAmt > 0) {
         final anc = ancestor[vil];
         final wl = bwParent[anc] == bwParent[v] ? anc : defaultAncestor;
@@ -1782,12 +1779,7 @@ MzHierarchyBounds _normalizeAndMirrorCoordinates({
     }
   }
 
-  return MzHierarchyBounds(
-    minX: 0,
-    minY: 0,
-    maxX: totalW,
-    maxY: maxY - minY,
-  );
+  return MzHierarchyBounds(minX: 0, minY: 0, maxX: totalW, maxY: maxY - minY);
 }
 
 _BuiltGraphOutput _buildNodesAndEdges<T>({
@@ -1898,9 +1890,7 @@ _BuiltGraphOutput _buildNodesAndEdges<T>({
       final secKeys = secondaryParentKeysOf(item);
       for (final secKey in secKeys) {
         final secRaw = raw.keyToRaw[secKey];
-        if (secRaw == null ||
-            secRaw == rawIdx ||
-            secRaw == primaryParentRaw) {
+        if (secRaw == null || secRaw == rawIdx || secRaw == primaryParentRaw) {
           continue;
         }
         final secOut = rawToOut[secRaw];
@@ -1916,9 +1906,7 @@ _BuiltGraphOutput _buildNodesAndEdges<T>({
     }
   }
 
-  final keyToIndex = visCount == raw.count
-      ? raw.keyToRaw
-      : <String, int>{};
+  final keyToIndex = visCount == raw.count ? raw.keyToRaw : <String, int>{};
 
   final nodes = List<MzHierarchyLayoutNode>.generate(visCount, (o) {
     final rawIdx = outToRaw[o];

@@ -699,16 +699,13 @@ void main() {
           final max = 20.0 + random.nextInt(300);
           final spacing = random.nextInt(4) * 6.0;
           final constraints = sliverConstraints(crossAxisExtent: width);
-          final flutter =
-              SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: max,
-                    crossAxisSpacing: spacing,
-                  ).getLayout(constraints)
-                  as SliverGridRegularTileLayout;
+          final flutter = SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: max,
+            crossAxisSpacing: spacing,
+          ).getLayout(constraints) as SliverGridRegularTileLayout;
           expect(
-            MzMasonryGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: max,
-            ).getCrossAxisCount(constraints, spacing),
+            MzMasonryGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: max)
+                .getCrossAxisCount(constraints, spacing),
             flutter.crossAxisCount,
             reason: 'width $width, max $max, spacing $spacing',
           );

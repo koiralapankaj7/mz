@@ -556,11 +556,7 @@ void main() {
         try {
           await tester.pumpWidget(
             _app(
-              _view(
-                _org(4),
-                controller: ctrl,
-                onTap: (e, _) => taps.add(e.id),
-              ),
+              _view(_org(4), controller: ctrl, onTap: (e, _) => taps.add(e.id)),
             ),
           );
           await tester.pumpAndSettle();

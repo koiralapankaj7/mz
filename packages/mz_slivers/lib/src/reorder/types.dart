@@ -326,8 +326,9 @@ typedef MzReorderDragSetResolver = List<int> Function(int index);
 /// Signature for [MzReorderConfig.sectionDropIndicator], returning the
 /// indicator painted over [section] while a drag hovers over it, or `null` for
 /// none.
-typedef MzSectionDropIndicatorResolver =
-    MzDropIndicator? Function(MzSectionInfo section);
+typedef MzSectionDropIndicatorResolver = MzDropIndicator? Function(
+  MzSectionInfo section,
+);
 
 /// Signature for [MzReorderConfig.canDrag], returning whether the item at
 /// [index] may be picked up.
@@ -739,9 +740,8 @@ enum MzReorderSemanticEvent {
 ///   },
 /// )
 /// ```
-typedef MzReorderSemanticAnnouncer =
-    String? Function(
-      MzReorderSemanticEvent event,
-      int sourceIndex,
-      int? destinationIndex,
-    );
+typedef MzReorderSemanticAnnouncer = String? Function(
+  MzReorderSemanticEvent event,
+  int sourceIndex,
+  int? destinationIndex,
+);

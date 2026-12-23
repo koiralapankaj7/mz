@@ -159,10 +159,8 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
         ? scope.traversalDescendants
         : _listNodes(scope, from);
     for (final node in nodes) {
-      if (_itemOf(node) case (
-        final at,
-        final s,
-      ) when at == item && identical(s, sliver)) {
+      if (_itemOf(node) case (final at, final s)
+          when at == item && identical(s, sliver)) {
         yield node;
       }
     }
@@ -228,10 +226,8 @@ class MzPinAwareTraversalPolicy extends OrderedTraversalPolicy {
       // When the nearest FocusScope lives inside an item of this sliver, keep
       // directional focus inside that scope instead of escaping to offscreen
       // items of the outer sliver.
-      if (_itemOf(scope) case (
-        _,
-        final scopeSliver,
-      ) when identical(scopeSliver, sliver)) {
+      if (_itemOf(scope) case (_, final scopeSliver)
+          when identical(scopeSliver, sliver)) {
         return _pastParked(
           scope,
           focusedChild,

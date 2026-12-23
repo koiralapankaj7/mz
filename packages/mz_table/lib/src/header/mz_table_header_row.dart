@@ -232,10 +232,9 @@ mixin MzHeaderRowBuilder
     final label = _labelsHeaderCell(column) ? column.label : null;
     final nav = widget.navigation;
     final focuses = (nav?.header ?? false) && nav!.focusMode != .none;
-    final moveActions =
-        widget.columnReordering != null && movesColumn(column)
-            ? columnMoveActions(context, column)
-            : null;
+    final moveActions = widget.columnReordering != null && movesColumn(column)
+        ? columnMoveActions(context, column)
+        : null;
     if (value.isEmpty &&
         !sorts &&
         !menu &&

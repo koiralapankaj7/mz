@@ -62,13 +62,15 @@ class MzSectionInfo {
 
 /// Signature for [MzSectionDecoration.builder], returning the decoration
 /// painted behind the section described by [section], or `null` for none.
-typedef MzSectionDecorationResolver =
-    MzSectionDecoration? Function(MzSectionInfo section);
+typedef MzSectionDecorationResolver = MzSectionDecoration? Function(
+  MzSectionInfo section,
+);
 
 /// Signature for [MzSectionSpacing.builder], returning the main-axis space
 /// laid out around the section described by [section], or `null` for none.
-typedef MzSectionSpacingResolver =
-    MzSectionSpacing? Function(MzSectionInfo section);
+typedef MzSectionSpacingResolver = MzSectionSpacing? Function(
+  MzSectionInfo section,
+);
 
 /// A [Decoration] painted behind a section of an [MzSliver], used by
 /// [MzSliver.sectionDecoration].

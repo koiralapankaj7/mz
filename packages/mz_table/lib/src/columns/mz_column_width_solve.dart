@@ -168,11 +168,7 @@ final class MzColumnWidthSolve {
     final all = <MzColumn>[..._pinnedFlexLeaves, ..._bodyFlexLeaves];
     final widths = Float64List(all.length)
       ..fillRange(0, all.length, double.nan);
-    mzResolveFlex(
-      widths,
-      (i) => all[i].width as MzFlexColumnWidth,
-      pool,
-    );
+    mzResolveFlex(widths, (i) => all[i].width as MzFlexColumnWidth, pool);
     for (var i = 0; i < _pinnedFlexLeaves.length; i++) {
       final c = _pinnedFlexLeaves[i];
       final resolved = widths[i];

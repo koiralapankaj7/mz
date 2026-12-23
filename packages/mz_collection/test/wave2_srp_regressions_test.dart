@@ -19,22 +19,23 @@ void main() {
     test(
       'FilterManager.dispose does not dispose caller-owned borrowed filters',
       () {
-      final filter = Filter<String, String>(
-        id: 'f',
-        test: (item, value) => item == value,
-      );
-      addTearDown(filter.close);
+        final filter = Filter<String, String>(
+          id: 'f',
+          test: (item, value) => item == value,
+        );
+        addTearDown(filter.close);
 
-      var externalNotifications = 0;
-      filter.addChangeListener(() => externalNotifications++);
+        var externalNotifications = 0;
+        filter.addChangeListener(() => externalNotifications++);
 
-      final manager = FilterManager<String>(filters: [filter])..dispose();
+        final manager = FilterManager<String>(filters: [filter])..dispose();
 
-      // Borrower disposal must leave external filter listeners intact.
-      filter.add('hello');
-      expect(externalNotifications, 1);
-      expect(manager.filters, isEmpty);
-    });
+        // Borrower disposal must leave external filter listeners intact.
+        filter.add('hello');
+        expect(externalNotifications, 1);
+        expect(manager.filters, isEmpty);
+      },
+    );
 
     test('SortOption factory forwards nullsLast and caseSensitive', () {
       final sort = SortOption<String?, String>(
@@ -54,21 +55,22 @@ void main() {
     test(
       'Paginator exposes store and items when using default internal store',
       () {
-      final paginator = Paginator<String>.manual();
-      addTearDown(paginator.dispose);
+        final paginator = Paginator<String>.manual();
+        addTearDown(paginator.dispose);
 
-      const request = BasicPaginationRequest(limit: 10);
-      final gen = paginator.onStart(request);
-      expect(gen, isNotNull);
-      paginator.onComplete(
-        request,
-        const PageResponse(items: ['x', 'y'], nextToken: EndToken()),
-        generation: gen,
-      );
+        const request = BasicPaginationRequest(limit: 10);
+        final gen = paginator.onStart(request);
+        expect(gen, isNotNull);
+        paginator.onComplete(
+          request,
+          const PageResponse(items: ['x', 'y'], nextToken: EndToken()),
+          generation: gen,
+        );
 
-      expect(paginator.items, ['x', 'y']);
-      expect(paginator.store.itemCount, 2);
-    });
+        expect(paginator.items, ['x', 'y']);
+        expect(paginator.store.itemCount, 2);
+      },
+    );
 
     test('EdgeState and AggregateResult implement value equality', () {
       const e1 = EdgeState(

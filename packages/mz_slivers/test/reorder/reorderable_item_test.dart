@@ -455,9 +455,8 @@ void _runSection0() {
         expect(find.text(id), findsOneWidget);
         nodes[id]!.requestFocus();
         await tester.pump();
-        final target = _actionableNodes(
-          tester,
-        ).firstWhere((n) => _subtreeContainsLabel(n, id));
+        final target = _actionableNodes(tester)
+            .firstWhere((n) => _subtreeContainsLabel(n, id));
         final action = target
             .getSemanticsData()
             .customSemanticsActionIds!
@@ -558,9 +557,8 @@ void _runSection0() {
       );
       await tester.pump();
       Set<String> labelsOf(String item) {
-        final node = _actionableNodes(
-          tester,
-        ).firstWhere((n) => _subtreeContainsLabel(n, item));
+        final node = _actionableNodes(tester)
+            .firstWhere((n) => _subtreeContainsLabel(n, item));
         return {
           for (final id
               in node.getSemanticsData().customSemanticsActionIds ??
@@ -650,9 +648,8 @@ void _runSection0() {
       );
       await tester.pump();
       return (String item, String label) {
-        final target = _actionableNodes(
-          tester,
-        ).firstWhere((n) => _subtreeContainsLabel(n, 'ITEM$item'));
+        final target = _actionableNodes(tester)
+            .firstWhere((n) => _subtreeContainsLabel(n, 'ITEM$item'));
         final action = target
             .getSemanticsData()
             .customSemanticsActionIds!
@@ -669,9 +666,8 @@ void _runSection0() {
     }
 
     Set<String> labelsOf(WidgetTester tester, String item) {
-      final node = _actionableNodes(
-        tester,
-      ).firstWhere((n) => _subtreeContainsLabel(n, 'ITEM$item'));
+      final node = _actionableNodes(tester)
+          .firstWhere((n) => _subtreeContainsLabel(n, 'ITEM$item'));
       return {
         for (final id
             in node.getSemanticsData().customSemanticsActionIds ??

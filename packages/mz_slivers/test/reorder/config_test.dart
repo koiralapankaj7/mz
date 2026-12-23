@@ -412,9 +412,9 @@ void main() {
         // At t=0 → elevation 0; at t=1 → 6 (post-easeInOut transform).
         expect(model.elevation, 0);
         // Opaque: resolves the surrounding Scaffold surface.
-        final surface = Theme.of(
-          tester.element(find.byKey(childKey)),
-        ).colorScheme.surface;
+        final surface = Theme.of(tester.element(find.byKey(childKey)))
+            .colorScheme
+            .surface;
         expect(model.color, surface);
         expect(model.shadowColor, const Color(0x8A000000));
 
@@ -706,9 +706,8 @@ void main() {
     const surface = Color(0xFF123456);
     Widget host(ReorderItemProxyDecorator? decorator) => MaterialApp(
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.green,
-        ).copyWith(surface: surface),
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green)
+            .copyWith(surface: surface),
       ),
       home: Scaffold(
         body: CustomScrollView(

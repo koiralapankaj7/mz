@@ -385,9 +385,7 @@ class MzCellRangeController extends ChangeNotifier {
       }
       final (oLo, oHi) = oa <= ob ? (oa, ob) : (ob, oa);
       final (nLo, nHi) = na <= nb ? (na, nb) : (nb, na);
-      final oldSpan = {
-        for (var i = oLo; i <= oHi; i++) previousOrder[i],
-      };
+      final oldSpan = {for (var i = oLo; i <= oHi; i++) previousOrder[i]};
       var expanded = false;
       for (var i = nLo; i <= nHi; i++) {
         if (!oldSpan.contains(currentOrder[i])) {

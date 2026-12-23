@@ -782,11 +782,11 @@ void main() {
             return _m1Table(
               // New closures with every build.
               gestures: MzTableGestures(
-            onCellTap: (d) {
-              taps.add(d.column);
-              return .forwarded;
-            },
-          ),
+                onCellTap: (d) {
+                  taps.add(d.column);
+                  return .forwarded;
+                },
+              ),
             );
           },
         ),
@@ -1309,8 +1309,7 @@ void main() {
                 },
               ),
               gestures: MzTableGestures(
-                onRowTap: (d) =>
-                    d.index == 0 ? .handled : .forwarded,
+                onRowTap: (d) => d.index == 0 ? .handled : .forwarded,
               ),
             ),
           ),

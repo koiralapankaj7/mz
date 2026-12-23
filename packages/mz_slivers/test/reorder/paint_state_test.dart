@@ -247,9 +247,8 @@ void _runSection0() {
       expect(render.items.spaceForLayout, isNotNull);
       // Item 79 is an item well inside the fourth section.
       expect(items[79], isA<TestRow>());
-      final shifts = MzSliverReorderPaint(
-        render,
-      ).reflowShifts(79, 77, [for (var k = 60; k < 77; k++) k])!;
+      final shifts = MzSliverReorderPaint(render)
+          .reflowShifts(79, 77, [for (var k = 60; k < 77; k++) k])!;
       for (var k = 60; k < 77; k++) {
         expect(shifts[k], Offset.zero, reason: 'item $k');
       }
@@ -269,9 +268,8 @@ void _runSection1() {
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.green,
-          ).copyWith(surface: _surface),
+          colorScheme: ColorScheme.fromSeed(seedColor: Colors.green)
+              .copyWith(surface: _surface),
         ),
         home: Scaffold(
           body: CustomScrollView(

@@ -557,9 +557,8 @@ void main() {
                   seenProgress.add(progress);
                   final dist = (pos - progress).abs();
                   if (dist > 0.25) return null;
-                  return const Color(
-                    0xFFEC4899,
-                  ).withValues(alpha: (1 - dist / 0.25).clamp(0.0, 1.0));
+                  return const Color(0xFFEC4899)
+                      .withValues(alpha: (1 - dist / 0.25).clamp(0.0, 1.0));
                 },
               ),
             ),

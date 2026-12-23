@@ -95,8 +95,11 @@ typedef MzTreeItemInfoBuilder = MzTreeItemInfo? Function(int index);
 
 /// Custom `Canvas` escape hatch for drawing arbitrary tree or thread guides
 /// directly on the sliver/table paint layer with zero extra widgets.
-typedef MzTreeGuidePainter =
-    void Function(Canvas canvas, Rect gutterRect, MzTreeGuideDetails details);
+typedef MzTreeGuidePainter = void Function(
+  Canvas canvas,
+  Rect gutterRect,
+  MzTreeGuideDetails details,
+);
 
 /// Signature for a callback called when a user taps a guide column on item
 /// [index].
@@ -115,8 +118,10 @@ typedef MzTreeGuideHoverCallback = void Function(int? index, int? level);
 /// Predicate deciding whether a tree item at [index] with [info] should glow
 /// continuously without pointer hover or active selection (for example,
 /// highlighting live or running branches).
-typedef MzTreeGuideGlowPredicate =
-    bool Function(int index, MzTreeItemInfo info);
+typedef MzTreeGuideGlowPredicate = bool Function(
+  int index,
+  MzTreeItemInfo info,
+);
 
 /// Signature for a pure color callback defining a custom traveling glow effect
 /// along a highlighted tree or thread guide path without touching [Canvas].
@@ -128,8 +133,10 @@ typedef MzTreeGuideGlowPredicate =
 /// animation value (`0.0..1.0`) driven by [MzTreeGuideHighlight.duration] and
 /// [MzTreeGuideHighlight.curve]. Returning `null` skips painting at that
 /// point.
-typedef MzTreeGlowEffectBuilder =
-    Color? Function(double position, double progress);
+typedef MzTreeGlowEffectBuilder = Color? Function(
+  double position,
+  double progress,
+);
 
 /// Data-agnostic tree or conversation-thread topology for a single item at a
 /// known index.

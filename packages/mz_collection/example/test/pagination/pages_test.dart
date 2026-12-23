@@ -246,21 +246,22 @@ void main() {
   testWidgets(
     'with caller-handled failure a superseded failure keeps the newer load',
     (tester) async {
-    await pumpDemo(tester, const ErrorsDemo());
-    await tap(tester, 'Caller handles failures (skip onError)');
-    // The first request fails (the page starts with "fail next" on) after
-    // a second one has replaced it.
-    await tap(tester, 'Load');
-    await tester.pump(const Duration(milliseconds: 100));
-    await tap(tester, 'Load');
-    await tester.pump(const Duration(milliseconds: 450));
-    expect(find.textContaining('manual error: handled'), findsOneWidget);
-    expect(find.text('Loading…'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('Loading…'), findsNothing);
-    expect(find.byType(TicketTile), findsWidgets);
-    await finish(tester);
-  });
+      await pumpDemo(tester, const ErrorsDemo());
+      await tap(tester, 'Caller handles failures (skip onError)');
+      // The first request fails (the page starts with "fail next" on) after
+      // a second one has replaced it.
+      await tap(tester, 'Load');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tap(tester, 'Load');
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.textContaining('manual error: handled'), findsOneWidget);
+      expect(find.text('Loading…'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Loading…'), findsNothing);
+      expect(find.byType(TicketTile), findsWidgets);
+      await finish(tester);
+    },
+  );
 
   testWidgets('each edge continues from its own offset on generations', (
     tester,

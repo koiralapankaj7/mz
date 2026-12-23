@@ -293,8 +293,7 @@ Widget _widgetCellLabelTable({
             text: (i) => '$i',
           ),
         ],
-        gestures:
-            gestures ?? MzTableGestures(onRowTap: (_) => .forwarded),
+        gestures: gestures ?? MzTableGestures(onRowTap: (_) => .forwarded),
       ),
     ),
   ),
