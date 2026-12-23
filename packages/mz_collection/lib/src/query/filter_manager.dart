@@ -486,15 +486,16 @@ class Filter<T, V> with ChangeListenable {
   /// {@endtemplate}
   Filter({
     required this.id,
-    required this.test,
+    required FilterPredicate<T, V> test,
     String? label,
     this.mode = FilterMode.any,
     this.singleSelect = false,
     this.source = TransformSource.local,
     Iterable<V>? values,
-    this.valueFromJson,
-    this.onChanged,
+    V? Function(Object? saved)? valueFromJson,
+    ValueListener<Filter<T, V>>? onChanged,
   }) : label = label ?? id,
+       _closures = _FilterClosures(test, valueFromJson, onChanged),
        _values = _initialValues(values, singleSelect: singleSelect);
 
   static Set<V> _initialValues<V>(
@@ -520,7 +521,7 @@ class Filter<T, V> with ChangeListenable {
   /// The predicate function to test items against values.
   ///
   /// Called once per selected value when [apply] is called.
-  final FilterPredicate<T, V> test;
+  FilterPredicate<T, V> get test => _closures.test;
 
   /// How to combine multiple selected values.
   ///
@@ -573,12 +574,31 @@ class Filter<T, V> with ChangeListenable {
   ///   valueFromJson: (saved) => statuses[saved],
   /// );
   /// ```
-  final V? Function(Object? saved)? valueFromJson;
+  V? Function(Object? saved)? get valueFromJson => _closures.valueFromJson;
 
   /// Optional callback called whenever selected values change.
   ///
   /// Receives this filter as its argument after any modification.
-  final ValueListener<Filter<T, V>>? onChanged;
+  ValueListener<Filter<T, V>>? get onChanged => _closures.onChanged;
+
+  final _FilterClosures<T, V> _closures;
+
+  /// Takes over [test], [valueFromJson] and [onChanged] of [other].
+  ///
+  /// For a filter that is declared again with new closures, as in the build of
+  /// a widget. This filter stays the one that listeners, expressions and its
+  /// manager know, with the values selected in it.
+  ///
+  /// Tells nobody: the items were tested with the old closure until they are
+  /// all tested again, so call this before items are replaced, or call
+  /// `CollectionController.reevaluate` after it.
+  void adoptClosuresOf(Filter<T, V> other) {
+    ensureActive();
+    _closures
+      ..test = other.test
+      ..valueFromJson = other.valueFromJson
+      ..onChanged = other.onChanged;
+  }
 
   final Set<V> _values;
 
@@ -629,6 +649,7 @@ class Filter<T, V> with ChangeListenable {
     // Runs per item on every filter pass: index a list, not the set.
     final values = _valueList.list ??= List<V>.of(_values, growable: false);
     final any = mode == FilterMode.any;
+    final test = this.test;
     for (var i = 0; i < values.length; i++) {
       if (test(item, values[i]) == any) return any;
     }
@@ -2662,6 +2683,16 @@ class FilterCriteria {
   // Unordered: == compares the values as a set.
   @override
   int get hashCode => Object.hash(id, Object.hashAllUnordered(values));
+}
+
+// What a filter asks the app. A holder, because a [Filter] is equal by its id
+// and so has only final fields.
+class _FilterClosures<T, V> {
+  _FilterClosures(this.test, this.valueFromJson, this.onChanged);
+
+  FilterPredicate<T, V> test;
+  V? Function(Object? saved)? valueFromJson;
+  ValueListener<Filter<T, V>>? onChanged;
 }
 
 // Mutable slot holding Filter's cached value list.
