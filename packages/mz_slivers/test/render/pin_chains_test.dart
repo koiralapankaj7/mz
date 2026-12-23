@@ -402,9 +402,9 @@ void _activeChainTests() {
     });
   }
 
-  group('a chain that leaves no room for a row gives way', () {
+  group('a header pins while it fits below the headers above it', () {
     // Two sections of 20 rows (40 tall) under a 60 tall outer header and a
-    // 50 tall inner one: 150 with a row.
+    // 50 tall inner one: 110 together.
     final items = <_Item>[
       (id: 'top', kind: TestRowKind.header, parent: null, h: 60),
       for (final s in ['a', 'b']) ...[
@@ -455,10 +455,8 @@ void _activeChainTests() {
       return (tester.renderObject<RenderMzSliver>(find.byKey(key)), controller);
     }
 
-    testWidgets('a viewport that fits the chain and a row pins it all', (
-      tester,
-    ) async {
-      final (renderer, controller) = await pump(tester, 150);
+    testWidgets('a viewport that fits the chain pins it all', (tester) async {
+      final (renderer, controller) = await pump(tester, 110);
       controller.jumpTo(400);
       await tester.pump();
       expect(renderer.debugActiveChains.$1, [itemOf('top'), itemOf('a')]);
@@ -468,7 +466,7 @@ void _activeChainTests() {
     testWidgets('a shorter one: the inner header scrolls with its rows', (
       tester,
     ) async {
-      final (renderer, controller) = await pump(tester, 140);
+      final (renderer, controller) = await pump(tester, 100);
       controller.jumpTo(400);
       await tester.pump();
       expect(renderer.debugActiveChains.$1, [itemOf('top'), -1]);
@@ -479,9 +477,8 @@ void _activeChainTests() {
 
       // A reveal and showOnScreen place a row under the header that pins.
       unawaited(
-        MzSliver.of(
-          tester.element(find.text('top')),
-        ).revealIndex(itemOf('b5'), alignment: 0),
+        MzSliver.of(tester.element(find.text('top')))
+            .revealIndex(itemOf('b5'), alignment: 0),
       );
       await tester.pump();
       expect(tester.getTopLeft(find.text('b5')).dy, 60);
@@ -489,19 +486,56 @@ void _activeChainTests() {
       await tester.pump();
       tester.renderObject(find.text('a2')).showOnScreen();
       await tester.pump();
-      expect(tester.getTopLeft(find.text('a2')).dy, lessThanOrEqualTo(100));
-      expect(tester.getBottomLeft(find.text('a2')).dy, lessThanOrEqualTo(140));
+      expect(tester.getTopLeft(find.text('a2')).dy, 60);
+      expect(tester.getBottomLeft(find.text('a2')).dy, 100);
     });
 
-    testWidgets('a viewport shorter than any header and a row pins none', (
-      tester,
-    ) async {
-      final (renderer, controller) = await pump(tester, 90);
+    testWidgets('a viewport shorter than any header pins none', (tester) async {
+      final (renderer, controller) = await pump(tester, 45);
       controller.jumpTo(400);
       await tester.pump();
       expect(renderer.debugActiveChains.$1, [-1, -1]);
       expect(find.text('top'), findsNothing);
     });
+
+    for (final (first, declared) in [
+      (573.0, true),
+      (573.0, false),
+      (2000.0, true),
+      (2000.0, false),
+    ]) {
+      testWidgets('a first row of $first px '
+          '(${declared ? 'declared' : 'measured'}) changes nothing', (
+        tester,
+      ) async {
+        final extents = [24.0, 18.0, first, for (var i = 0; i < 40; i++) 50.0];
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CustomScrollView(
+              controller: controller,
+              slivers: [
+                MzSliver.builder(
+                  itemCount: extents.length,
+                  itemKindBuilder: (i) =>
+                      i < 2 ? .header(level: i) : MzSliverItemKind.item,
+                  itemExtentBuilder: declared ? (i) => extents[i] : null,
+                  itemBuilder: (_, i) =>
+                      SizedBox(height: extents[i], child: Text('$i')),
+                ),
+              ],
+            ),
+          ),
+        );
+        for (var offset = 0.0; offset <= first + 200; offset += 50) {
+          controller.jumpTo(offset);
+          await tester.pump();
+          expect(tester.getTopLeft(find.text('0')).dy, 0, reason: '$offset');
+          expect(tester.getTopLeft(find.text('1')).dy, 24, reason: '$offset');
+        }
+      });
+    }
   });
 }
 

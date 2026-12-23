@@ -125,8 +125,8 @@ mixin MzPinChains on RenderMzSliverBase {
       }(), 'counts the walk in debug builds');
       // The chain gives way once a header's section closed by a non-header
       // (an `itemAt` row, a loose header, or rows after a footer) has slid
-      // completely behind its parent chain, or where it would leave no room
-      // for a row: that header and the deeper ones release / scroll with
+      // completely behind its parent chain, or once a header does not fit
+      // below it: that header and the deeper ones release / scroll with
       // their rows.
       var stackedTop = constraints.overlap;
       var coveredBottom = constraints.overlap;
@@ -279,16 +279,11 @@ mixin MzPinChains on RenderMzSliverBase {
   }
 
   // Whether [header] pins below the chain stacked to [stackedTop]: the
-  // viewport still fits the item after it (a row of its section, say)
-  // below it. A chain taller than that gives way, as a pinned header
-  // that hides every row is no use: on a short viewport (a phone on its
-  // side at large text) the deeper headers scroll with their rows.
-  bool _pinFits(int header, double stackedTop) {
-    final next = header + 1;
-    final room = next < itemCount ? items.extentAt(next) : 0.0;
-    return stackedTop + items.extentAt(header) + room <=
-        constraints.viewportMainAxisExtent + kEps;
-  }
+  // viewport holds all of it there. One that does not fit gives way, with
+  // the deeper ones: on a short viewport they scroll with their rows.
+  bool _pinFits(int header, double stackedTop) =>
+      stackedTop + items.extentAt(header) <=
+      constraints.viewportMainAxisExtent + kEps;
 
   /// Headers the last walk for the active leading chain looked at.
   @visibleForTesting
