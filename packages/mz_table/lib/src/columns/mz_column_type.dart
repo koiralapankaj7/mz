@@ -229,12 +229,17 @@ class MzColumnType {
   /// set [formatInEditor]. A typed date then replaces the whole value.
   ///
   /// The day given is the day the cell then shows, also with a [format] that
-  /// shows a UTC value in local time. Which day a text shows is what [parse]
-  /// reads in it. For a text it cannot read, the table finds out whether
-  /// [format] writes one text for a whole day of local time or of UTC. When it
-  /// does not, as with a time of day in the text, the table takes the day the
-  /// value has in its own zone: a [format] that shows such texts in another
-  /// zone needs a [parse] that reads them.
+  /// shows a UTC value in local time: the table finds out whether [format]
+  /// writes one text for all of that day in local time or in UTC. When it does
+  /// not (the text has a time of day, or shows a third zone), the cell shows
+  /// the day [parse] reads in its text, or when [parse] cannot read it the day
+  /// the value has in its own zone: such a [format] needs a [parse] that reads
+  /// what it writes, unless it shows values as they are.
+  ///
+  /// A [format] that names no day (a month, a year) shows the month or year of
+  /// the day given. That day is the one the value then has in its own zone,
+  /// unless the cell would show another month or year for it; the editor opens
+  /// on it again.
   ///
   /// When [editable] is `true`, builds an [MzCellDateEditor] that opens
   /// [MzTableSlots.showDatePicker] bounded by [firstDate] and [lastDate] when a

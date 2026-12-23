@@ -208,9 +208,10 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   validated. `MzRowEditEnd.values` has the changed columns alone; drop the row's
   `pending` also when it is empty.
 - **Dates**: a calendar date typed or picked is the day the cell then shows,
-  also when `format` shows UTC values in local time; the time of day and UTC flag
-  of the old value stay. Give a `parse` that reads what `format` writes when the
-  text has a time of day in another zone than the value. A time other than
+  also when `format` shows UTC values in local time; the time of day and UTC
+  flag of the old value stay. Give a `parse` that reads what `format` writes
+  when the text has a time of day in another zone than the value. A format of
+  months or years alone shows those of the day given. A time other than
   midnight typed with the date is taken. To edit times (midnight too), give a
   `format` that shows them with `formatInEditor: true`: a typed date then
   replaces the whole value. A date picker's result stands as it is in a column

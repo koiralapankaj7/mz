@@ -856,15 +856,12 @@ String mzValidationText(MzValidation result, MzTableLocalizations strings) =>
 bool mzSameValue(Object? a, Object? b) =>
     a is num && b is num ? a.compareTo(b) == 0 : a == b;
 
-/// The first moment of the calendar day of [date], in its zone.
-@internal
-DateTime mzStartOfDay(DateTime date) => date.isUtc
-    ? DateTime.utc(date.year, date.month, date.day)
-    : DateTime(date.year, date.month, date.day);
-
 /// Returns whether [date] says a time of day other than midnight.
 @internal
-bool mzHasTime(DateTime date) => mzStartOfDay(date) != date;
+bool mzHasTime(DateTime date) {
+  final make = date.isUtc ? DateTime.utc : DateTime.new;
+  return make(date.year, date.month, date.day) != date;
+}
 
 /// The calendar day of [date], as midnight in UTC: the same for a date of any
 /// zone, and always 24 hours from the next.
@@ -886,14 +883,41 @@ DateTime? mzDateIn(String text, Object? Function(String text)? parse) {
   }
 }
 
-/// The calendar day ([mzCalendarDay]) a column shows for [date], which is not
-/// the day [date] has when the column shows it in another zone.
+/// Returns whether [date] shows as the calendar day [day] ([mzCalendarDay]) in
+/// a column that writes dates with [format] and reads them with [parse].
 ///
-/// It is the day [parse] reads back from the text [format] writes. When it
-/// reads none, or one that no time zone explains (a year of two digits), it is
-/// the day, in the zone of [date] or in the other of local time and UTC, whose
-/// first and last moment have one text; the day [date] has when neither does
-/// (a text with a time of day that [parse] cannot read).
+/// It does when it has the text that all of [day] has, from its first moment to
+/// its last, in the zone of [date] or else in the other of local time and UTC.
+/// When [day] has more texts than one in both (they say a time of day, or the
+/// column shows another zone), it does when its text reads as [day] and would
+/// not read so on any day (it says a month and a time).
+@internal
+bool mzShowsDay(
+  DateTime date,
+  DateTime day,
+  String Function(Object? value) format,
+  Object? Function(String text)? parse,
+) {
+  final text = format(date);
+  for (final make
+      in date.isUtc
+          ? const [DateTime.utc, DateTime.new]
+          : const [DateTime.new, DateTime.utc]) {
+    final first = format(make(day.year, day.month, day.day));
+    if (first == format(make(day.year, day.month, day.day, 23, 59))) {
+      return first == text;
+    }
+  }
+  final there = date.copyWith(year: day.year, month: day.month, day: day.day);
+  final read = mzDateIn(text, parse);
+  return read != null &&
+      mzCalendarDay(read) == day &&
+      (there == date || format(there) != text);
+}
+
+/// The calendar day a column shows for [date] ([mzShowsDay]), which is not the
+/// day [date] has when the column shows it in another zone; the day [date] has
+/// when its text tells no day.
 @internal
 DateTime mzShownDay(
   DateTime date,
@@ -901,14 +925,9 @@ DateTime mzShownDay(
   Object? Function(String text)? parse,
 ) {
   final day = mzCalendarDay(date);
-  if (mzDateIn(format(date), parse) case final read?
-      when mzCalendarDay(read).difference(day).inDays.abs() <= 1) {
-    return mzCalendarDay(read);
-  }
-  bool showsDayOf(DateTime d) =>
-      format(mzStartOfDay(d)) == format(d.copyWith(hour: 23, minute: 59));
-  final other = date.isUtc ? date.toLocal() : date.toUtc();
-  return !showsDayOf(date) && showsDayOf(other) ? mzCalendarDay(other) : day;
+  return [
+    for (final days in const [0, -1, 1]) day.add(Duration(days: days)),
+  ].firstWhere((d) => mzShowsDay(date, d, format, parse), orElse: () => day);
 }
 
 /// The checkbox state of a cell's [value]: `null` (no value) is indeterminate.

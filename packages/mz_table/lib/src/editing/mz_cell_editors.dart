@@ -1249,22 +1249,29 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
     }
     final (cell, draft) = (widget.cell, _draft);
     final column = MzTableScope.cellColumnOf(context, cell.column)!;
-    var initial =
-        mzDateIn(draft.text?.text ?? '', column.parse) ??
-        DateTime(now.year, now.month, now.day);
-    if (initial.isBefore(first)) initial = first;
-    if (initial.isAfter(last)) initial = last;
     // What the user picks is for the edit, through the table: this editor goes
     // when a sort or a scroll takes its row away.
     final table = context
         .getElementForInheritedWidgetOfExactType<MzTableEditScope>()!;
-    DateTime dateFor(DateTime given, {bool isDay = false}) => table.mounted
-        ? (table.widget as MzTableEditScope).dateForOpen(
+    MzTableEditScope scope() => table.widget as MzTableEditScope;
+    final shown =
+        scope().ofOpen((r, p) => MzTableEditScope.shownDayOf(column, r, p)) ??
+        mzDateIn(draft.text?.text ?? '', column.parse) ??
+        now;
+    var initial = DateTime(shown.year, shown.month, shown.day);
+    if (initial.isBefore(first)) initial = first;
+    if (initial.isAfter(last)) initial = last;
+    DateTime dateFor(DateTime given, {bool isDay = false}) =>
+        (table.mounted ? scope() : null)?.ofOpen(
+          (row, pending) => MzTableEditScope.dateFor(
             column,
+            row,
+            pending,
             given,
             isDay: isDay,
-          )
-        : given;
+          ),
+        ) ??
+        given;
     DateTime? moved;
     final asked = draft.pickerAsked();
     final DateTime? picked;
