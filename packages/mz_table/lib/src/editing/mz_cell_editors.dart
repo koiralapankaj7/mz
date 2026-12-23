@@ -718,6 +718,7 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
         _MzDraftEditorMixin<MzCellChoiceEditor<V>>,
         _MzScrollWatch<MzCellChoiceEditor<V>> {
   final MenuController _menu = MenuController();
+  final _list = FocusScopeNode(debugLabel: 'MzTable option list');
   bool _picked = false;
 
   @override
@@ -733,9 +734,9 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
   _MzGiven _given(MzCellChoiceEditor<V> w) =>
       (cell: w.cell, draft: w.draft, kind: .choice, style: w.editorStyle);
 
-  // An open list has the editor's focus.
+  // The keyboard in its open list is the editor's.
   @override
-  bool get _hasFocus => super._hasFocus || _menu.isOpen;
+  bool get _hasFocus => super._hasFocus || _list.hasFocus;
 
   // The pick commits first: the draft then holds no cell, so the list
   // closing after it cancels nothing (in a row edit it still holds it,
@@ -770,6 +771,12 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
     if (!_picked && mounted && _draft.holds(widget.cell)) {
       Actions.maybeInvoke(context, MzCancelEditIntent(widget.cell));
     }
+  }
+
+  @override
+  void dispose() {
+    _list.dispose();
+    super.dispose();
   }
 
   @override
@@ -819,6 +826,7 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
                 // focus from the editor (autofocus), and its own Tab order
                 // (the table is one Tab stop; a list's options are many).
                 child: FocusScope(
+                  node: _list,
                   child: FocusTraversalGroup(
                     child: slot != null
                         ? slot(

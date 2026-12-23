@@ -497,6 +497,32 @@ void main() {
     });
   }
 
+  group('a field keeps the keyboard it took from an open option list, as the '
+      'row goes and comes back', () {
+    final ways = <String, Future<void> Function(EditPage)>{
+      'pressed': (page) => page.tester.tap(find.byType(TextField)),
+      'focused by the app': (page) => page.focusOutside(),
+    };
+    for (final MapEntry(key: name, value: go) in ways.entries) {
+      for (final mode in MzEditMode.values) {
+        testWidgets('$name (${mode.name} mode)', (tester) async {
+          final page = await show(tester, _options, stored: 'open', mode: mode);
+          await page.open(WayIn.f2);
+          expect(page.picking, isTrue);
+          await go(page);
+          await tester.pumpAndSettle();
+          expect(page.outsideFocused, isTrue);
+          await page.filterOut(2);
+          expect(page.outsideFocused, isTrue);
+          page.unsort();
+          await tester.pumpAndSettle();
+          expect(page.outsideFocused, isTrue);
+          expect(page.picking, isFalse);
+        });
+      }
+    }
+  });
+
   group('a date picker opens as its cell first has the keyboard', () {
     for (final mode in [MzEditMode.cell, MzEditMode.row]) {
       testWidgets('and not again as a refused day leaves it there '

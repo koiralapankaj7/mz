@@ -404,7 +404,7 @@ class EditPage {
                 verticalDetails: ScrollableDetails.vertical(
                   controller: _scroll,
                 ),
-                rowCount: rows.length,
+                rowCount: order.length,
                 rowKey: (r) => order[r]['id'],
                 dataVersion: order,
                 itemExtent: 40,
@@ -569,7 +569,13 @@ class EditPage {
     await tester.pump();
   }
 
-  /// Puts the rows back in their order.
+  /// Leaves the row of [id] out, as a filter does.
+  Future<void> filterOut(int id) async {
+    _setState(() => order = [...rows.where((row) => row['id'] != id)]);
+    await tester.pumpAndSettle();
+  }
+
+  /// Puts all rows back in their order.
   void unsort() => _setState(() => order = rows);
 
   /// Turns the table's editing [on] or off.
