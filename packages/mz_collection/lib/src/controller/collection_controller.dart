@@ -2307,10 +2307,10 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// In an item tree ([isTree]) [nodeId] is the key of an item. In a grouped
   /// collection it is a group id ([Node.id], [groupIdFor]), also of a grouping
-  /// that is not active now; in a grouped tree ([isGroupedTree]) either: every
-  /// id that is no group id of the grouping options is an item key. Throws an
-  /// [ArgumentError] for a [nodeId] that cannot name anything in this
-  /// collection.
+  /// that is not active now; in a grouped tree ([isGroupedTree]) either. Where
+  /// an item there has the id of a group as its key, [nodeId] names the group;
+  /// [setBranchExpanded] opens the item. Throws an [ArgumentError] for a
+  /// [nodeId] that cannot name anything in this collection.
   ///
   /// ```dart
   /// // Grouped by status, then by priority.
@@ -2321,18 +2321,13 @@ class CollectionController<T> with ChangeListenable {
   /// ```
   void setExpanded(String nodeId, {required bool expanded}) {
     _requireOpen();
-    final node = _nodeAt(nodeId);
-    if (node != null) {
+    if (nodeId == _root.id && !_itemIndex.containsKey(nodeId)) {
+      return; // The root is always open.
+    } else if (_namesBranch(nodeId)) {
+      setBranchExpanded(nodeId, expanded: expanded);
+    } else if (_groupAt(nodeId) case final node?) {
       if (_setNodeExpanded(node, expanded)) {
         _notify([CollectionExpansionChanged.inSection(node)]);
-      }
-    } else if (nodeId == _root.id && !_itemIndex.containsKey(nodeId)) {
-      return; // The root is always open.
-    } else if (_isBranchKey(nodeId)) {
-      final before = isExpanded(nodeId);
-      _expansion.setBranch(nodeId, expanded: expanded);
-      if (before != expanded && _itemIndex.containsKey(nodeId)) {
-        _notify(const [CollectionRebuilt(cause: .expansion)]);
       }
     } else if (isGroupId(nodeId)) {
       _expansion.setGroup(nodeId, expanded: expanded);
@@ -2345,19 +2340,56 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  // The group or tree branch with [id] in the structure shown.
+  /// Opens or closes the tree branch of the item [key], as [setExpanded] does
+  /// but never a group.
+  ///
+  /// For callers that know they hold an item: in a grouped tree
+  /// ([isGroupedTree]) its key can be the id of a group.
+  void setBranchExpanded(String key, {required bool expanded}) {
+    _requireOpen();
+    if (_parentKeyOf == null) throw StateError('Not an item tree');
+    if (_branchAt(key) case final node?) {
+      if (_setNodeExpanded(node, expanded)) {
+        _notify([CollectionExpansionChanged.inSection(node)]);
+      }
+      return;
+    }
+    final before = isBranchExpanded(key);
+    _expansion.setBranch(key, expanded: expanded);
+    if (before != expanded && _itemIndex.containsKey(key)) {
+      _notify(const [CollectionRebuilt(cause: .expansion)]);
+    }
+  }
+
+  // The group [id] in the structure shown, and the branch of the item [key].
+  Node<T>? _groupAt(String id) => structureIsTree ? null : _nodeAt(id);
+  Node<T>? _branchAt(String key) => structureIsTree ? _nodeAt(key) : null;
+
   Node<T>? _nodeAt(String id) {
     final node = _root.findNode(id);
     return node != null && node.hasParent ? node : null;
   }
 
-  // Whether [id], which no node shown has, is an item key and not the id of
-  // a group of the grouping options, active or not.
-  bool _isBranchKey(String id) =>
-      _parentKeyOf != null &&
-      !(_treeInGroups &&
-          isGroupId(id) &&
-          groupOptionsOf(id).every((option) => _group?[option] != null));
+  // Whether [id] is an item key and not the id of a group. It can only be a
+  // group's when it is made of grouping options, active or not; an item with
+  // that key is then meant unless the items are grouped and there is such a
+  // group: one shown, or one some item is in.
+  bool _namesBranch(String id) {
+    if (_parentKeyOf == null) return false;
+    if (!_treeInGroups || !isGroupId(id)) return true;
+    final keys = group_id.groupKeysOf(id);
+    final options = [for (final o in groupOptionsOf(id)) _group?[o]];
+    if (options.contains(null)) return true;
+    if (!_itemIndex.containsKey(id)) return false;
+    if (!isGroupedTree) return true;
+    return _groupAt(id) == null &&
+        !_items.any((item) {
+          for (var i = 0; i < keys.length; i++) {
+            if (!options[i]!.groupKeysFor(item).contains(keys[i])) return false;
+          }
+          return true;
+        });
+  }
 
   // Opens or closes [node] without a notification; returns whether that
   // changed what it shows.
@@ -2407,25 +2439,34 @@ class CollectionController<T> with ChangeListenable {
   /// Returns whether group or tree branch [nodeId] is expanded.
   ///
   /// For a [nodeId] that is not loaded, returns what [setExpanded] or
-  /// [restoreState] decided for it, else `false`.
+  /// [restoreState] decided for it, else `false`. Where an item has the id of
+  /// a group as its key, [nodeId] names the group, as in [setExpanded].
   bool isExpanded(String nodeId) {
-    if (_root.findNode(nodeId) case final node?) return node.isExpanded;
-    if (!_isBranchKey(nodeId)) return _expansion.groupChoice(nodeId) ?? false;
-    return structureIsGroupedTree && _itemIndex.containsKey(nodeId)
-        ? isBranchExpanded(nodeId)
-        : _expansion.branchChoice(nodeId) ?? false;
+    if (nodeId == _root.id && !_itemIndex.containsKey(nodeId)) return true;
+    if (_namesBranch(nodeId)) return isBranchExpanded(nodeId);
+    return _groupAt(nodeId)?.isExpanded ??
+        _expansion.groupChoice(nodeId) ??
+        false;
   }
 
-  /// Whether the item with [key] shows its children in the group [section]
-  /// of a grouped tree ([isGroupedTree]); without it, in the group that
-  /// holds the item.
-  @internal
-  bool isBranchExpanded(String key, {Node<T>? section}) =>
-      _expansion.isBranchExpanded(key, () {
-        final holder = section ?? _sectionHolding(key);
-        final ancestors = holder == null ? 0 : _parentsIn(holder, key).length;
-        return structureGrouping.length + ancestors + 1;
-      });
+  /// Whether the item [key] of an item tree or grouped tree shows its
+  /// children; in a grouped tree ([isGroupedTree]) those in the group
+  /// [section], by default the group that holds the item.
+  ///
+  /// For a [key] that is not loaded, returns what was decided for it, else
+  /// `false`.
+  bool isBranchExpanded(String key, {Node<T>? section}) {
+    if (!structureIsGroupedTree || !_itemIndex.containsKey(key)) {
+      return _branchAt(key)?.isExpanded ??
+          _expansion.branchChoice(key) ??
+          false;
+    }
+    return _expansion.isBranchExpanded(key, () {
+      final holder = section ?? _sectionHolding(key);
+      final ancestors = holder == null ? 0 : _parentsIn(holder, key).length;
+      return structureGrouping.length + ancestors + 1;
+    });
+  }
 
   // The section that shows the item with [key]: the first of several.
   Node<T>? _sectionHolding(String key) => hasMultiValueSections

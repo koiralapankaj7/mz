@@ -543,6 +543,72 @@ void main() {
       expect(controller.isExpanded('x'), isTrue);
     });
 
+    test('an item whose key reads like a group id is opened as the item', () {
+      final controller = make(tree: true)
+        ..addAll([
+          _row('g:7', g: 'x'),
+          _row('c1', g: 'x', parent: 'g:7'),
+          _row('h:1', g: 'x'),
+          _row('c2', g: 'x', parent: 'h:1'),
+        ]);
+      expect(shown(controller), ['[x]', 'g:7', 'h:1']);
+      for (final (id, open) in [
+        ('g:7', ['[x]', 'g:7', 'c1', 'h:1']),
+        ('h:1', ['[x]', 'g:7', 'h:1', 'c2']),
+      ]) {
+        controller.setExpanded(id, expanded: true);
+        expect(controller.isExpanded(id), isTrue);
+        expect(shown(controller), open);
+        controller.setExpanded(id, expanded: false);
+        expect(controller.isExpanded(id), isFalse);
+      }
+      final p = CollectionProjection<_R>(controller: controller);
+      addTearDown(p.dispose);
+      p.toggleCollapse('g:7');
+      expect(shown(controller), ['[x]', 'g:7', 'c1', 'h:1']);
+    });
+
+    test('an id that is both names the item while nothing is grouped', () {
+      final controller = make(groupBy: [], tree: true)
+        ..addAll([_row('h:1'), _row('c', parent: 'h:1'), _row('1', h: '1')]);
+      expect(shown(controller), ['h:1', '1']);
+      controller.setExpanded('h:1', expanded: true);
+      expect(controller.isExpanded('h:1'), isTrue);
+      expect(shown(controller), ['h:1', 'c', '1']);
+    });
+
+    test('an id that is both names the group, shown or not; the item is '
+        'opened by its key', () {
+      final controller = make(tree: true)
+        ..addAll([
+          _row('g:7', g: 'x', n: 5),
+          _row('c1', g: 'x', parent: 'g:7', n: 5),
+          _row('2', g: '7'),
+        ]);
+      expect(shown(controller), ['[x]', 'g:7', '[7]', '2']);
+      controller.setBranchExpanded('g:7', expanded: true);
+      expect(shown(controller), ['[x]', 'g:7', 'c1', '[7]', '2']);
+      filterBy(controller, 5);
+      controller.setExpanded('g:7', expanded: false);
+      expect(controller.isExpanded('g:7'), isFalse);
+      expect(controller.isBranchExpanded('g:7'), isTrue);
+      filterBy(controller, null);
+      expect(shown(controller), ['[x]', 'g:7', 'c1', '[7]']);
+    });
+
+    test('an item of a grouped tree can have the key of the root', () {
+      final controller = make(tree: true)
+        ..addAll([_row('root', g: 'x'), _row('r1', g: 'x', parent: 'root')]);
+      expect(controller.isExpanded('root'), isFalse);
+      controller.setExpanded('root', expanded: true);
+      expect(shown(controller), ['[x]', 'root', 'r1']);
+      expect(controller.isExpanded('root'), isTrue);
+      final p = CollectionProjection<_R>(controller: controller);
+      addTearDown(p.dispose);
+      p.toggleCollapse('root');
+      expect(shown(controller), ['[x]', 'root']);
+    });
+
     test('groupIdFor names a group before it loads', () {
       final controller = make(groupBy: ['g', 'h']);
       final id = controller.groupIdFor(['N/A', '50%']);
