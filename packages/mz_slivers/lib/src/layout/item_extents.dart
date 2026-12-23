@@ -178,9 +178,6 @@ final class MzItemExtents implements MzItemLayoutSink {
   static const int _kEstimateSlots = 4;
   static const int _kMeasureBins = 3;
 
-  // Marker stored in [_measured] when a previously listed item was forgotten.
-  static const double _kForgotten = 1;
-
   /// The number of items the arrays describe.
   int get length => _length;
 
@@ -540,7 +537,6 @@ final class MzItemExtents implements MzItemLayoutSink {
     _dropBounds();
     resetRows(0);
     _dropCross();
-    clearSums();
     keptRows.clear();
     _spare?.clear();
     _spare = null;
@@ -721,15 +717,15 @@ final class MzItemExtents implements MzItemLayoutSink {
   // header's estimate.
 
   // The measured extent of every item, negated (`-0.0` for a measured
-  // 0), for at least [rowLength] items; a non-negative entry (a new
-  // array's 0) is not measured, so a new array needs no fill. A positive
-  // entry is not measured but still in [_measuredItems] ([_forget]).
+  // 0), for at least [rowLength] items; a new array's 0 is not measured,
+  // so a new array needs no fill.
   Float64List _measured = _noItems;
   int _rowLength = 0;
 
-  // The items [_measured] holds an extent for (and those it forgot since
-  // [resetRows]), each once, so that [resetRows] clears them alone.
+  // The items [_measured] holds an extent for, each once, and the keys of
+  // those that have one: what [carry] follows them by.
   final List<int> _measuredItems = <int>[];
+  final Map<int, Key> _measuredKeys = <int, Key>{};
   bool _measuredSorted = true;
 
   /// The number of items the measured extents describe.
@@ -762,90 +758,36 @@ final class MzItemExtents implements MzItemLayoutSink {
     return idx.isBoundary(i) ? _kEstLooseHeader : _kEstItem;
   }
 
-  /// Sets the measured extent of item [index] to [value] without counting
-  /// it in the averages: an edit moved it there.
-  void moveMeasured(int index, double value) {
-    _list(index);
-    _measured[index] = -value;
-  }
-
-  // Lists item [index] in [_measuredItems] unless it is.
-  void _list(int index) {
-    final s = _measured[index];
-    if (s != 0 || s.isNegative) return;
-    if (_measuredItems.isNotEmpty && index < _measuredItems.last) {
-      _measuredSorted = false;
-    }
-    _measuredItems.add(index);
-  }
-
-  // Clears the measured extent of item [index] (it stays listed),
-  // taking it out of the averages of [flags]'s kind.
-  void _forget(int index, int flags) {
-    final stored = _measured[index];
-    if (!stored.isNegative) return;
-    unbin(flags, -stored);
-    _measured[index] = _kForgotten;
-  }
-
-  void _resizeMeasured(int n, {required bool copy}) {
+  void _resizeMeasured(int n) {
     final len = _measured.length;
     final nextLen = len < n
         ? math.max(n, len * 2)
         : (len > 256 && n * 4 < len ? (n == 0 ? 0 : math.max(n, 256)) : -1);
     if (nextLen >= 0) {
-      final old = _measured;
       _measured = nextLen == 0 ? _noItems : Float64List(nextLen);
-      if (copy && n > 0) _measured.setRange(0, math.min(n, len), old);
     }
     _rowLength = n;
   }
 
-  /// Keeps the measured extent of every item at its index for the [n] items of
-  /// the new [index] (those past the old count unmeasured), counted by the
-  /// kinds [index] gives them; [old] is the index they were measured under.
+  /// Moves the measured extents to the [n] items of the new [index]: each to
+  /// the item [moveTo] gives for the one measured and its key, and drops it
+  /// for null, and where [index] declares an extent.
   ///
-  /// A pinned item whose declared extent changed loses its measurement. Returns
-  /// whether a declared extent changed.
-  ///
-  /// Costs the measured items and the pinned items of both indexes, not
-  /// the item count: a plain item stays one unless [index] read it as a
-  /// pinned one.
-  bool keepRows(int n, MzSliverIndex old) {
-    final index = this.index!;
-    if (n < _rowLength) {
-      _measuredItems.removeWhere((i) {
-        if (i < n) return false;
-        _forget(i, i < old.itemCount ? old.flagsAt(i) : 0);
-        _measured[i] = 0;
-        return true;
-      });
-    }
-    _resizeMeasured(n, copy: true);
-    var changed = false;
-    // A pinned item of either index is counted by its kind now. Two-pointer
-    // merge over sorted lists avoids allocating a Set.
-    final a = old.pinnedIndicesSorted;
-    final b = index.pinnedIndicesSorted;
-    for (var ia = 0, ib = 0; ia < a.length || ib < b.length;) {
-      final i = ib >= b.length || (ia < a.length && a[ia] <= b[ib])
-          ? a[ia++]
-          : b[ib++];
-      if (ib < b.length && b[ib] == i) ib++;
-      final value = i < n && i < old.itemCount ? measuredAt(i) : double.nan;
-      if (value.isNaN) continue;
-      final was = old.flagsAt(i);
-      final flags = index.flagsAt(i);
-      final declared = index.declaredAt(i);
-      if (flags != 0 && !declared.isNaN && declared != old.declaredAt(i)) {
-        _forget(i, was);
-        changed = true;
-      } else if (flags != was) {
-        unbin(was, value);
-        bin(flags, value);
+  /// Rows with a key come first: one without is whatever stands at its index.
+  /// Costs the items measured.
+  void carry(int n, int? Function(int index, Key? key) moveTo) {
+    final rows = [
+      for (final i in _measuredItems) (i, -_measured[i], _measuredKeys[i]),
+    ];
+    resetRows(n);
+    for (final keyed in const [true, false]) {
+      for (final (i, extent, key) in rows) {
+        if ((key != null) != keyed) continue;
+        final to = moveTo(i, key);
+        if (to == null || to < 0 || to >= n || !estimatedAt(to)) continue;
+        record(to, extent, key: key);
       }
     }
-    return changed;
   }
 
   /// The measured items that do not pin (items and section starts), in
@@ -858,7 +800,7 @@ final class MzItemExtents implements MzItemLayoutSink {
     }
     return [
       for (final i in _measuredItems)
-        if (_measured[i].isNegative && _flagsAt(i) == 0) i,
+        if (_flagsAt(i) == 0) i,
     ];
   }
 
@@ -871,8 +813,11 @@ final class MzItemExtents implements MzItemLayoutSink {
       _measured[i] = 0;
     }
     _measuredItems.clear();
+    _measuredKeys.clear();
     _measuredSorted = true;
-    _resizeMeasured(n, copy: false);
+    _sums.fillRange(0, _kMeasureBins, 0);
+    _counts.fillRange(0, _kMeasureBins, 0);
+    _resizeMeasured(n);
   }
 
   final Float64List _sums = Float64List(_kMeasureBins);
@@ -902,31 +847,23 @@ final class MzItemExtents implements MzItemLayoutSink {
     return count > 0 ? (_sums[_kEstHeader] + _sums[_kEstFooter]) / count : null;
   }
 
-  /// Records [value] as the measured extent of item [index], under its
-  /// kind.
-  void record(int index, double value) {
-    final old = measuredAt(index);
-    _list(index);
+  /// Records [value] as the measured extent of item [index], whose row has
+  /// [key], under its kind.
+  void record(int index, double value, {Key? key}) {
+    final was = measuredAt(index);
+    final kind = _kind(_flagsAt(index));
+    if (was.isNaN) {
+      if (_measuredItems.isNotEmpty && index < _measuredItems.last) {
+        _measuredSorted = false;
+      }
+      _measuredItems.add(index);
+      _counts[kind]++;
+      _sums[kind] += value;
+    } else {
+      _sums[kind] += value - was;
+    }
+    if (key != null) _measuredKeys[index] = key;
     _measured[index] = -value;
-    final flags = _flagsAt(index);
-    old.isNaN ? bin(flags, value) : _sums[_kind(flags)] += value - old;
-  }
-
-  void _addBin(int flags, double value, int delta) {
-    final kind = _kind(flags);
-    _sums[kind] += value;
-    _counts[kind] += delta;
-  }
-
-  /// Adds a measured [value] to the sums of the kind [flags] says.
-  void bin(int flags, double value) => _addBin(flags, value, 1);
-
-  /// Removes a measured [value] from the sums of the kind [flags] says.
-  void unbin(int flags, double value) => _addBin(flags, -value, -1);
-
-  void clearSums() {
-    _sums.fillRange(0, _kMeasureBins, 0);
-    _counts.fillRange(0, _kMeasureBins, 0);
   }
 
   // ---- Debug counters -----------------------------------------------------

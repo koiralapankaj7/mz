@@ -53,7 +53,7 @@ CustomScrollView(
 | `itemCount`, `itemBuilder` (required) | The rows; only mounted rows are built |
 | `itemKindBuilder` | The row's `MzSliverItemKind` (default `item`) |
 | `itemExtent` / `itemExtentBuilder` | Declared main-axis extent; `null` measures the row |
-| `findChildIndexCallback` | Where a row's key went after the data changed (as in `SliverChildBuilderDelegate`) |
+| `findChildIndexCallback` | Where a row's key went after the data changed (as in `SliverChildBuilderDelegate`); asked once per row measured so far, so answer from a map |
 | `revisionBuilder` | Token compared on rebuild: a mounted row whose revision is unchanged keeps its widget (no rebuild) |
 | `dataVersion` | An equal non-null version means "same structure": rebuilds skip indexing. None (null) reads every new delegate again |
 

@@ -76,8 +76,9 @@ abstract class MzSliverChildDelegate {
   ///
   /// Mirrors [SliverChildBuilderDelegate.findChildIndexCallback]. Defaults to
   /// `null`, in which case items keep their index across updates. Called at
-  /// most once per mounted or parked keyed item after a data change so state
-  /// and measured extents follow moved items.
+  /// most once per mounted, parked or measured keyed item after a data change
+  /// so state and measured extents follow moved items: answer from a map, not
+  /// by a search.
   ChildIndexGetter? get findChildIndexCallback => null;
 
   /// Returns the index of the item whose built widget has [key], or `null` if

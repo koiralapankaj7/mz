@@ -1421,8 +1421,6 @@ Future<ScrollController> _measureAll(
 RenderMzSliver _renderer(WidgetTester tester) =>
     tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
 
-int _mounted(RenderMzSliver renderer) => renderer.itemChildren.length;
-
 int _measuredCount(RenderMzSliver renderer) {
   var count = 0;
   for (var i = 0; i < renderer.items.rowLength; i++) {
@@ -1435,7 +1433,7 @@ void _rowIdentityTests() {
   final forward = List<int>.generate(_n, (i) => i);
   final reversed = forward.reversed.toList(growable: false);
 
-  testWidgets('a new data version looks up the keys of mounted rows only', (
+  testWidgets('a new data version looks up each measured row once', (
     tester,
   ) async {
     final lookups = <int>[];
@@ -1445,51 +1443,34 @@ void _rowIdentityTests() {
     );
     final renderer = _renderer(tester);
     expect(_measuredCount(renderer), _n, reason: 'every row was measured');
-    final mounted = _mounted(renderer);
     lookups.clear();
     await tester.pumpWidget(
       _host(_data(reversed, version: 1, lookups: lookups), controller),
     );
-    // One lookup per mounted row in the renderer (their measurements) and
-    // one in the element (their elements), as SliverMultiBoxAdaptorElement
-    // looks up each mounted keyed child: not one per measured row.
-    debugPrint(
-      'row identity: ${lookups.length} lookups, $mounted mounted rows, '
-      '$_n measured',
-    );
-    expect(lookups.length, lessThanOrEqualTo(2 * mounted));
+    // The element takes the answers of the mounted rows from there.
+    expect(lookups.length, _n);
+    lookups.clear();
+    controller.jumpTo(600);
+    await tester.pump();
+    expect(lookups, isEmpty, reason: 'none to scroll');
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a new data version keeps the measured extents of mounted '
-      'rows, and estimates the others', (tester) async {
-    final lookups = <int>[];
+  testWidgets('a new data version keeps the measured extent of every row by '
+      'its key', (tester) async {
     final controller = await _measureAll(
       tester,
-      _data(forward, version: 0, lookups: lookups),
+      _data(forward, version: 0, lookups: []),
     );
     final renderer = _renderer(tester);
-    final before = _mounted(renderer);
+    final total = renderer.items.totalExtent;
     await tester.pumpWidget(
-      _host(_data(reversed, version: 1, lookups: lookups), controller),
+      _host(_data(reversed, version: 1, lookups: []), controller),
     );
-    // The rows mounted at the change kept theirs (they went to the end,
-    // where their keys are now), and the rows laid out since measured
-    // theirs; the rest wait to lay out, as a RenderSliverList forgets the
-    // sizes of children it no longer has.
-    expect(_measuredCount(renderer), before + _mounted(renderer));
-    for (var i = 0; i < before; i++) {
-      expect(
-        renderer.items.measuredAt(_n - 1 - i),
-        _heightOf(i),
-        reason: 'row-$i, now at ${_n - 1 - i}',
-      );
+    for (var i = 0; i < _n; i++) {
+      expect(renderer.items.measuredAt(_n - 1 - i), _heightOf(i));
     }
-    expect(renderer.items.measuredAt(_n ~/ 2).isNaN, isTrue);
-    for (final MapEntry(key: i, value: child)
-        in renderer.itemChildren.entries) {
-      expect(renderer.items.measuredAt(i), child.size.height, reason: 'row $i');
-    }
+    expect(renderer.items.totalExtent, total);
     // The rows on screen show their own heights, the new order's.
     for (var i = 0; i < 5; i++) {
       expect(
@@ -1497,32 +1478,15 @@ void _rowIdentityTests() {
         Size(800, _heightOf(reversed[i])),
       );
     }
-    // Scrolling measures the rest again, to the exact extent.
-    while (controller.offset < controller.position.maxScrollExtent) {
-      controller.jumpTo(
-        (controller.offset + 300).clamp(0, controller.position.maxScrollExtent),
-      );
-      await tester.pump();
-    }
-    expect(_measuredCount(renderer), _n);
-    var total = 0.0;
-    for (final id in forward) {
-      total += _heightOf(id);
-    }
-    expect(
-      controller.position.maxScrollExtent +
-          controller.position.viewportDimension,
-      moreOrLessEquals(total),
-    );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a new data version without a key lookup keeps the mounted '
-      "rows' extents by index, and estimates the others", (tester) async {
+  testWidgets('a new data version without a key lookup keeps the measured '
+      'extents by index', (tester) async {
     final controller = await _measureAll(tester, _data(forward, version: 0));
     final renderer = _renderer(tester);
     await tester.pumpWidget(_host(_data(forward, version: 1), controller));
-    expect(_measuredCount(renderer), _mounted(renderer));
+    expect(_measuredCount(renderer), _n);
     expect(tester.takeException(), isNull);
   });
 }

@@ -222,58 +222,6 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
       items.offsetAt(index) - offset,
     _ => null,
   };
-
-  // Same-index anchor recorded when a new dataVersion drops unmounted
-  // measurements while scrollAnchoring is off: keeps visible rows still if
-  // their indices did not shift.
-  (RenderBox, int, double, double)? _reestimateAnchor;
-
-  /// Records the first visible non-pinned row before a `dataVersion` change
-  /// discards unmounted measurements while `scrollAnchoring` is disabled.
-  void recordReestimateAnchor() {
-    if (layoutDirty || geometry == null) return;
-    _reestimateAnchor = null;
-    final scrollOffset = constraints.scrollOffset;
-    if (scrollOffset <= 0 || items.length != itemCount) return;
-    final visibleEnd = scrollOffset + constraints.remainingPaintExtent;
-    for (var i = firstItemIntersecting(scrollOffset); i < itemCount; i++) {
-      final top = items.offsetAt(i);
-      if (top >= visibleEnd) break;
-      if (compiledIndex.flagsAt(i) != 0 ||
-          top + items.extentAt(i) <= scrollOffset) {
-        continue;
-      }
-      if (itemChildren[i] case final box?) {
-        _reestimateAnchor = (box, i, top, scrollOffset);
-        return;
-      }
-    }
-  }
-
-  /// Resolves the same-index re-estimation anchor if the recorded row stayed
-  /// at its exact index and the viewport did not jump away.
-  double resolveReestimateAnchor() {
-    final anchor = _reestimateAnchor;
-    _reestimateAnchor = null;
-    if (anchor == null) return 0;
-    final (box, index, oldTop, recordedScroll) = anchor;
-    final scrollOffset = constraints.scrollOffset;
-    if (scrollOffset <= 0 ||
-        (scrollOffset - recordedScroll).abs() > kEps ||
-        !box.attached ||
-        index >= itemCount ||
-        pdOf(box).itemIndex != index ||
-        !identical(itemChildren[index], box)) {
-      return 0;
-    }
-    final top = items.offsetAt(index);
-    if ((top - oldTop).abs() <= kEps) return 0;
-    anchorHeld = (index, top);
-    return top - oldTop;
-  }
-
-  /// Drops any pending same-index re-estimation anchor.
-  void clearReestimateAnchor() => _reestimateAnchor = null;
 }
 
 /// The anchor a data change records for [MzSliver.scrollAnchoring], held

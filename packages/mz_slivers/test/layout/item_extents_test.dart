@@ -93,7 +93,7 @@ void main() {
   });
 
   group('MzItemExtents shrink, clear, and coverage', () {
-    test('keepRows is O(measured) on 1M -> 10 shrink and updates averages', () {
+    test('carry drops the rows past the new end and updates averages', () {
       final large = MzSliverIndex.compileKinds(itemCount: 1000000);
       final sink = MzItemExtents()
         ..index = large
@@ -105,22 +105,19 @@ void main() {
       expect(sink.measuredItemCount, 21);
 
       final small = MzSliverIndex.compileKinds(itemCount: 10);
-      sink.index = small;
-      final sw = Stopwatch()..start();
-      sink.keepRows(10, large);
-      sw.stop();
+      sink
+        ..index = small
+        ..carry(10, (i, _) => i);
       expect(sink.rowLength, 10);
       expect(sink.measuredItemCount, 10);
       expect(sink.measuredItems(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
       expect(sink.averageMeasuredItem, closeTo(34.5, 1e-9));
-      // O(measured) must be sub-millisecond even in debug mode (vs 1M loop).
-      expect(sw.elapsedMilliseconds, lessThan(200));
 
       // Shrink to 0 drops everything cleanly.
       final empty = MzSliverIndex.compileKinds(itemCount: 0);
       sink
         ..index = empty
-        ..keepRows(0, small);
+        ..carry(0, (i, _) => i);
       expect(sink.rowLength, 0);
       expect(sink.measuredCount, 0);
       expect(sink.measuredItems(), isEmpty);
@@ -138,7 +135,7 @@ void main() {
         ..spaceForLayout = MzSectionSpace.fromGaps({0: 8})
         ..resetRows(500)
         ..record(0, 44)
-        ..moveMeasured(1, 52);
+        ..record(1, 52);
       masonry.computeLayout(
         constraints: sliverConstraints(),
         textDirection: TextDirection.ltr,
@@ -534,8 +531,8 @@ void main() {
     });
   });
 
-  group('keepRows and MzItemPlaces shrink/capacity paths', () {
-    test('keepRows counts each measurement by the kind its item has now', () {
+  group('carry and MzItemPlaces shrink/capacity paths', () {
+    test('carry counts each measurement by the kind its item has now', () {
       final oldIdx = MzSliverIndex.compileKinds(
         itemCount: 4,
         kindAt: (i) => i == 0
@@ -558,33 +555,39 @@ void main() {
 
       sink
         ..index = newIdx
-        ..keepRows(4, oldIdx);
+        ..carry(4, (i, _) => i);
       // The header became an item and the item a header.
       expect(sink.averageMeasuredItem, 32);
       expect(sink.averageMeasuredHeader, 44);
 
-      // A pinned header whose declared extent changed forgets its measurement.
-      final dOld = MzSliverIndex.compileKinds(
-        itemCount: 3,
-        kindAt: (i) => i == 0
-            ? const MzSliverItemKind.header(level: 0)
-            : MzSliverItemKind.item,
-        extentAt: (i) => i == 0 ? 30 : null,
-      );
-      final dNew = MzSliverIndex.compileKinds(
-        itemCount: 3,
-        kindAt: (i) => i == 0
-            ? const MzSliverItemKind.header(level: 0)
-            : MzSliverItemKind.item,
+      // An item the new index declares an extent for loses its measurement.
+      final declared = MzSliverIndex.compileKinds(
+        itemCount: 4,
         extentAt: (i) => i == 0 ? 48 : null,
       );
-      final s2 = MzItemExtents()
-        ..index = dOld
-        ..resetRows(3)
-        ..record(0, 30)
-        ..index = dNew;
-      expect(s2.keepRows(3, dOld), isTrue);
-      expect(s2.measuredAt(0).isNaN, isTrue);
+      sink
+        ..index = declared
+        ..carry(4, (i, _) => i);
+      expect(sink.measuredItems(), [2]);
+      expect(sink.averageMeasuredItem, 44);
+    });
+
+    test('carry follows the keys, those without one last', () {
+      const a = ValueKey('a');
+      const b = ValueKey('b');
+      final sink = MzItemExtents()
+        ..index = MzSliverIndex.compileKinds(itemCount: 5)
+        ..resetRows(5)
+        ..record(0, 10, key: a)
+        ..record(1, 11)
+        ..record(3, 13, key: b)
+        ..record(4, 14)
+        ..carry(5, (i, key) => key == null ? i : (key == a ? 4 : null));
+      expect(sink.measuredItems(), [1, 4]);
+      expect(sink.measuredAt(4), 10);
+      sink.carry(5, (i, key) => key == a ? 2 : i);
+      expect(sink.measuredAt(2), 10);
+      expect(sink.averageMeasuredItem, 10.5);
     });
 
     test('MzItemPlaces shrinks >256 pieces and grows >2x', () {
