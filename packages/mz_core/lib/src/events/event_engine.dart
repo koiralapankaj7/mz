@@ -6487,9 +6487,9 @@ class BaseError extends Error {
   /// [EventManager.operations] for its key, or an [EventLogger] whose output
   /// has written it. What is written later can still be lost, so a failure that
   /// only reached a [LogOutput.isBuffered] output, or a logger with
-  /// [AsyncLogProcessing], is reported as well. Reading [BaseEvent.state] afterwards does not count. A canceled or
-  /// timed out event has not failed, and an event with a
-  /// [BaseEvent.retryPolicy] fails with its last attempt.
+  /// [AsyncLogProcessing], is reported as well. Reading [BaseEvent.state]
+  /// afterwards does not count. A canceled or timed out event has not failed,
+  /// and an event with a [BaseEvent.retryPolicy] fails with its last attempt.
   ///
   /// Defaults to [presentError]. Replace it to send these failures elsewhere,
   /// for example to a crash reporter; set it to `null` to ignore them. An
