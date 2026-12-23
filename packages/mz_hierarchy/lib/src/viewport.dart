@@ -1262,7 +1262,7 @@ final class RenderMzHierarchyViewport extends RenderBox
       cache: edgeCache,
       zoomScale: zoomScale,
       excludeLodRect: excludeLodRect,
-      lodColorAt: _lodColorAt,
+      lodColorAt: _textureLodColor,
     );
     final picture = recorder.endRecording();
     try {
@@ -1316,7 +1316,7 @@ final class RenderMzHierarchyViewport extends RenderBox
         paintLodNodes: true,
         cache: edgeCache,
         zoomScale: 0.25,
-        lodColorAt: _lodColorAt,
+        lodColorAt: _textureLodColor,
       );
       final picture = recorder.endRecording();
       try {
@@ -1397,7 +1397,14 @@ final class RenderMzHierarchyViewport extends RenderBox
   Rect _lodOverviewBounds = Rect.zero;
   static const double _kMaxLodOverviewPixels = 2048;
 
+  // What [lodColorAt] answered for the LOD cards in the textures kept so far.
+  final Map<int, Color?> _texturedLodColors = <int, Color?>{};
+
+  Color? _textureLodColor(int nodeIndex) =>
+      _texturedLodColors[nodeIndex] = _lodColorAt?.call(nodeIndex);
+
   void _clearLodOverview() {
+    _texturedLodColors.clear();
     _lodOverviewImage?.dispose();
     _lodOverviewImage = null;
     _lodOverviewBounds = Rect.zero;
@@ -1505,8 +1512,12 @@ final class RenderMzHierarchyViewport extends RenderBox
   /// Optional LOD color lookup.
   Color? Function(int nodeIndex)? get lodColorAt => _lodColorAt;
   set lodColorAt(Color? Function(int nodeIndex)? value) {
-    if (_lodColorAt == value) return;
     _lodColorAt = value;
+    if (_texturedLodColors.entries.every(
+      (entry) => value?.call(entry.key) == entry.value,
+    )) {
+      return;
+    }
     _clearLodOverview();
     markNeedsPaint();
   }

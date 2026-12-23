@@ -337,9 +337,11 @@ final class MzHierarchyLayoutResult {
     required this.rootIndices,
     required this.bounds,
     required this.config,
+    required _RawNodeData raw,
     required List<_SpatialBand> bands,
     required bool horizontalBands,
-  }) : _bands = bands,
+  }) : _raw = raw,
+       _bands = bands,
        _horizontalBands = horizontalBands;
 
   /// Empty layout result for zero items.
@@ -351,6 +353,7 @@ final class MzHierarchyLayoutResult {
         rootIndices: _kEmptyIntList,
         bounds: MzHierarchyBounds.zero,
         config: config,
+        raw: _RawNodeData(0),
         bands: const <_SpatialBand>[],
         horizontalBands: config.orientation != MzHierarchyOrientation.leftRight,
       );
@@ -373,6 +376,7 @@ final class MzHierarchyLayoutResult {
   /// Configuration that produced this layout.
   final MzHierarchyLayoutConfig config;
 
+  final _RawNodeData _raw;
   final List<_SpatialBand> _bands;
   final bool _horizontalBands;
 
@@ -529,6 +533,9 @@ abstract final class MzHierarchyLayoutEngine {
   /// * When both [expandedKeys] and [collapsedKeys] are `null`, all nodes are
   ///   expanded. In all cases [MzHierarchyLayoutNode.childCount] and
   ///   [MzHierarchyLayoutNode.descendantCount] reflect the full dataset.
+  /// * When [previous] is given, the callbacks are asked first, and [previous]
+  ///   itself is returned if every answer is the one it was laid out from.
+  ///   [keyOf] is asked only for items that [previous] did not hold.
   static MzHierarchyLayoutResult compute<T>({
     required int itemCount,
     required T Function(int index) itemAt,
@@ -540,11 +547,33 @@ abstract final class MzHierarchyLayoutEngine {
     bool Function(T item)? isAssistant,
     Iterable<String> Function(T item)? secondaryParentKeysOf,
     (double width, double height) Function(T item)? sizeOf,
+    MzHierarchyLayoutResult? previous,
   }) {
+    bool isExpanded(String key) =>
+        expandedKeys?.contains(key) ?? !(collapsedKeys?.contains(key) ?? false);
+
+    if (previous != null &&
+        previous.config == config &&
+        _hasSameItems<T>(
+          previous._raw,
+          itemCount: itemCount,
+          itemAt: itemAt,
+          keyOf: keyOf,
+          parentKeyOf: parentKeyOf,
+          config: config,
+          isAssistant: isAssistant,
+          sizeOf: sizeOf,
+        ) &&
+        previous.nodes.every((n) => n.isExpanded == isExpanded(n.key)) &&
+        _hasSameSecondaryEdges<T>(previous, itemAt, secondaryParentKeysOf)) {
+      return previous;
+    }
     if (itemCount <= 0) return MzHierarchyLayoutResult.empty(config);
 
     // 1. Deduplicate items and extract sizes/flags into flat typed arrays.
+    final keyToRaw = <String, int>{};
     final raw = _extractRawNodes<T>(
+      keyToRaw: keyToRaw,
       itemCount: itemCount,
       itemAt: itemAt,
       keyOf: keyOf,
@@ -553,20 +582,17 @@ abstract final class MzHierarchyLayoutEngine {
       isAssistant: isAssistant,
       sizeOf: sizeOf,
     );
-    if (raw.count == 0) return MzHierarchyLayoutResult.empty(config);
 
     // 2 & 3. Build linked-list adjacency, break cycles, and count descendants.
-    final tree = _buildAdjacencyAndCounts(raw);
+    final tree = _buildAdjacencyAndCounts(raw, keyToRaw);
 
     // 4. Filter visible nodes according to expandedKeys / collapsedKeys.
     final visible = _collectVisibleTree(
       raw: raw,
       tree: tree,
       config: config,
-      expandedKeys: expandedKeys,
-      collapsedKeys: collapsedKeys,
+      isExpanded: isExpanded,
     );
-    if (visible.visCount == 0) return MzHierarchyLayoutResult.empty(config);
 
     // 5. Compute depth bands and build Buchheim-Walker structural arrays.
     final bw = _buildBuchheimWalkerTree(
@@ -598,6 +624,7 @@ abstract final class MzHierarchyLayoutEngine {
 
     // 9. Build final immutable nodes, visual sibling lists, and edges.
     final output = _buildNodesAndEdges<T>(
+      keyToRaw: keyToRaw,
       raw: raw,
       tree: tree,
       visible: visible,
@@ -625,32 +652,39 @@ abstract final class MzHierarchyLayoutEngine {
       rootIndices: UnmodifiableListView<int>(output.rootIndices),
       bounds: bounds,
       config: config,
+      raw: raw,
       bands: bands,
       horizontalBands: horizontalBands,
     );
   }
 }
 
+/// What the callbacks answered for every item.
+///
+/// Items are addressed by their index in the caller's sequence, nodes (the
+/// first item of every key) by their position in [itemIndices].
 final class _RawNodeData {
-  _RawNodeData({
-    required this.count,
-    required this.keys,
-    required this.rawParentKeys,
-    required this.itemIndices,
-    required this.widths,
-    required this.heights,
-    required this.assistantFlags,
-    required this.keyToRaw,
-  });
+  _RawNodeData(int itemCount, {bool withAssistants = false})
+    : items = List<Object?>.filled(itemCount, null),
+      itemKeys = List<String>.filled(itemCount, ''),
+      parentKeys = List<String?>.filled(itemCount, null),
+      itemIndices = Int32List(itemCount),
+      widths = Float64List(itemCount),
+      heights = Float64List(itemCount),
+      assistantFlags = withAssistants ? Uint8List(itemCount) : null;
 
-  final int count;
-  final List<String> keys;
-  final List<String?> rawParentKeys;
+  final List<Object?> items;
+  final List<String> itemKeys;
+  final List<String?> parentKeys;
   final Int32List itemIndices;
   final Float64List widths;
   final Float64List heights;
   final Uint8List? assistantFlags;
-  final Map<String, int> keyToRaw;
+
+  /// Number of nodes.
+  int count = 0;
+
+  String keyAt(int rawIdx) => itemKeys[itemIndices[rawIdx]];
 }
 
 final class _RawTreeData {
@@ -765,7 +799,21 @@ final class _BuiltGraphOutput {
   final List<int> rootIndices;
 }
 
+(double, double) _resolvedSize<T>(
+  T item,
+  (double width, double height) Function(T item)? sizeOf,
+  MzHierarchyLayoutConfig config,
+) {
+  if (sizeOf == null) return (config.defaultWidth, config.defaultHeight);
+  final (w, h) = sizeOf(item);
+  return (
+    w.isFinite && w > 0 ? w : config.defaultWidth,
+    h.isFinite && h > 0 ? h : config.defaultHeight,
+  );
+}
+
 _RawNodeData _extractRawNodes<T>({
+  required Map<String, int> keyToRaw,
   required int itemCount,
   required T Function(int index) itemAt,
   required String Function(T item) keyOf,
@@ -774,72 +822,112 @@ _RawNodeData _extractRawNodes<T>({
   required bool Function(T item)? isAssistant,
   required (double width, double height) Function(T item)? sizeOf,
 }) {
-  final keys = List<String>.filled(itemCount, '');
-  final rawParentKeys = List<String?>.filled(itemCount, null);
-  final itemIndices = Int32List(itemCount);
-  final widths = Float64List(itemCount);
-  final heights = Float64List(itemCount);
-  final assistantFlags = isAssistant != null ? Uint8List(itemCount) : null;
-  final keyToRaw = <String, int>{};
-
-  var n = 0;
-  final defW = config.defaultWidth;
-  final defH = config.defaultHeight;
-  if (sizeOf == null && isAssistant == null) {
-    // Fast path for uniform node sizes without assistants.
-    for (var i = 0; i < itemCount; i++) {
-      final item = itemAt(i);
-      final key = keyOf(item);
-      if (keyToRaw.containsKey(key)) continue;
-      final rawIdx = n++;
-      keyToRaw[key] = rawIdx;
-      keys[rawIdx] = key;
-      rawParentKeys[rawIdx] = parentKeyOf(item);
-      itemIndices[rawIdx] = i;
-      widths[rawIdx] = defW;
-      heights[rawIdx] = defH;
-    }
-  } else {
-    for (var i = 0; i < itemCount; i++) {
-      final item = itemAt(i);
-      final key = keyOf(item);
-      if (keyToRaw.containsKey(key)) continue;
-      final rawIdx = n++;
-      keyToRaw[key] = rawIdx;
-      keys[rawIdx] = key;
-      rawParentKeys[rawIdx] = parentKeyOf(item);
-      itemIndices[rawIdx] = i;
-      if (sizeOf != null) {
-        final (w, h) = sizeOf(item);
-        widths[rawIdx] = w.isFinite && w > 0 ? w : defW;
-        heights[rawIdx] = h.isFinite && h > 0 ? h : defH;
-      } else {
-        widths[rawIdx] = defW;
-        heights[rawIdx] = defH;
-      }
-      if (assistantFlags != null && isAssistant!(item)) {
-        assistantFlags[rawIdx] = 1;
-      }
+  final raw = _RawNodeData(itemCount, withAssistants: isAssistant != null);
+  for (var i = 0; i < itemCount; i++) {
+    final item = itemAt(i);
+    final key = keyOf(item);
+    raw.items[i] = item;
+    raw.itemKeys[i] = key;
+    if (keyToRaw.containsKey(key)) continue;
+    final rawIdx = raw.count++;
+    keyToRaw[key] = rawIdx;
+    raw.itemIndices[rawIdx] = i;
+    raw.parentKeys[rawIdx] = parentKeyOf(item);
+    final (w, h) = _resolvedSize(item, sizeOf, config);
+    raw.widths[rawIdx] = w;
+    raw.heights[rawIdx] = h;
+    if (isAssistant != null && isAssistant(item)) {
+      raw.assistantFlags![rawIdx] = 1;
     }
   }
-
-  return _RawNodeData(
-    count: n,
-    keys: keys,
-    rawParentKeys: rawParentKeys,
-    itemIndices: itemIndices,
-    widths: widths,
-    heights: heights,
-    assistantFlags: assistantFlags,
-    keyToRaw: keyToRaw,
-  );
+  return raw;
 }
 
-_RawTreeData _buildAdjacencyAndCounts(_RawNodeData raw) {
+/// Whether the callbacks still answer what [raw] holds.
+bool _hasSameItems<T>(
+  _RawNodeData raw, {
+  required int itemCount,
+  required T Function(int index) itemAt,
+  required String Function(T item) keyOf,
+  required String? Function(T item) parentKeyOf,
+  required MzHierarchyLayoutConfig config,
+  required bool Function(T item)? isAssistant,
+  required (double width, double height) Function(T item)? sizeOf,
+}) {
+  if (itemCount != raw.items.length) return false;
+  var rawIdx = 0;
+  for (var i = 0; i < itemCount; i++) {
+    final item = itemAt(i);
+    if (!identical(item, raw.items[i])) {
+      if (keyOf(item) != raw.itemKeys[i]) return false;
+      raw.items[i] = item;
+    }
+    if (rawIdx == raw.count || raw.itemIndices[rawIdx] != i) continue;
+    final (w, h) = _resolvedSize(item, sizeOf, config);
+    final wasAssistant = (raw.assistantFlags?[rawIdx] ?? 0) != 0;
+    if (parentKeyOf(item) != raw.parentKeys[rawIdx] ||
+        w != raw.widths[rawIdx] ||
+        h != raw.heights[rawIdx] ||
+        (isAssistant?.call(item) ?? false) != wasAssistant) {
+      return false;
+    }
+    rawIdx++;
+  }
+  return true;
+}
+
+/// The links that [secondaryParentKeysOf] asks for between visible [nodes].
+Iterable<MzHierarchyEdge> _secondaryEdges<T>(
+  List<MzHierarchyLayoutNode> nodes,
+  Map<String, int> keyToIndex,
+  T Function(int index) itemAt,
+  Iterable<String> Function(T item)? secondaryParentKeysOf,
+) sync* {
+  if (secondaryParentKeysOf == null) return;
+  for (var o = 0; o < nodes.length; o++) {
+    final node = nodes[o];
+    for (final key in secondaryParentKeysOf(itemAt(node.itemIndex))) {
+      if (key == node.key || key == node.parentKey) continue;
+      final from = keyToIndex[key];
+      if (from == null) continue;
+      yield MzHierarchyEdge(
+        fromIndex: from,
+        toIndex: o,
+        kind: MzHierarchyEdgeKind.secondary,
+      );
+    }
+  }
+}
+
+bool _hasSameSecondaryEdges<T>(
+  MzHierarchyLayoutResult layout,
+  T Function(int index) itemAt,
+  Iterable<String> Function(T item)? secondaryParentKeysOf,
+) {
+  final drawn = layout.edges
+      .where((e) => e.kind == MzHierarchyEdgeKind.secondary)
+      .iterator;
+  final asked = _secondaryEdges(
+    layout.nodes,
+    layout.keyToIndex,
+    itemAt,
+    secondaryParentKeysOf,
+  );
+  for (final edge in asked) {
+    if (!drawn.moveNext() ||
+        drawn.current.fromIndex != edge.fromIndex ||
+        drawn.current.toIndex != edge.toIndex) {
+      return false;
+    }
+  }
+  return !drawn.moveNext();
+}
+
+_RawTreeData _buildAdjacencyAndCounts(
+  _RawNodeData raw,
+  Map<String, int> keyToRaw,
+) {
   final n = raw.count;
-  final keys = raw.keys;
-  final rawParentKeys = raw.rawParentKeys;
-  final keyToRaw = raw.keyToRaw;
 
   final rawParent = Int32List(n);
   final rawFirstChild = Int32List(n)..fillRange(0, n, -1);
@@ -849,9 +937,9 @@ _RawTreeData _buildAdjacencyAndCounts(_RawNodeData raw) {
   final rawRoots = <int>[];
 
   for (var i = 0; i < n; i++) {
-    final pk = rawParentKeys[i];
+    final pk = raw.parentKeys[i];
     var p = -1;
-    if (pk != null && pk != keys[i]) {
+    if (pk != null && pk != raw.keyAt(i)) {
       p = keyToRaw[pk] ?? -1;
     }
     rawParent[i] = p;
@@ -983,11 +1071,9 @@ _VisibleTreeData _collectVisibleTree({
   required _RawNodeData raw,
   required _RawTreeData tree,
   required MzHierarchyLayoutConfig config,
-  required Set<String>? expandedKeys,
-  required Set<String>? collapsedKeys,
+  required bool Function(String key) isExpanded,
 }) {
   final n = raw.count;
-  final keys = raw.keys;
   final assistantFlags = raw.assistantFlags;
   final rawParent = tree.rawParent;
   final rawFirstChild = tree.rawFirstChild;
@@ -1012,11 +1098,7 @@ _VisibleTreeData _collectVisibleTree({
   final isPlacedAsAssistant = hasAnyAssistants ? Uint8List(n) : null;
   final isPlacedAsCompact = isCompactMode ? Uint8List(n) : null;
 
-  bool isNodeExpanded(int rawIdx) {
-    if (expandedKeys != null) return expandedKeys.contains(keys[rawIdx]);
-    if (collapsedKeys != null) return !collapsedKeys.contains(keys[rawIdx]);
-    return true;
-  }
+  bool isNodeExpanded(int rawIdx) => isExpanded(raw.keyAt(rawIdx));
 
   final visStackRaw = Int32List(n);
   final visStackDepth = Int32List(n);
@@ -1783,6 +1865,7 @@ MzHierarchyBounds _normalizeAndMirrorCoordinates({
 }
 
 _BuiltGraphOutput _buildNodesAndEdges<T>({
+  required Map<String, int> keyToRaw,
   required _RawNodeData raw,
   required _RawTreeData tree,
   required _VisibleTreeData visible,
@@ -1882,41 +1965,17 @@ _BuiltGraphOutput _buildNodesAndEdges<T>({
     visibleChildrenOf[o] = UnmodifiableListView<int>(kids);
   }
 
-  if (secondaryParentKeysOf != null) {
-    for (var o = 0; o < visCount; o++) {
-      final rawIdx = outToRaw[o];
-      final item = itemAt(raw.itemIndices[rawIdx]);
-      final primaryParentRaw = tree.rawParent[rawIdx];
-      final secKeys = secondaryParentKeysOf(item);
-      for (final secKey in secKeys) {
-        final secRaw = raw.keyToRaw[secKey];
-        if (secRaw == null || secRaw == rawIdx || secRaw == primaryParentRaw) {
-          continue;
-        }
-        final secOut = rawToOut[secRaw];
-        if (secOut < 0) continue;
-        edges.add(
-          MzHierarchyEdge(
-            fromIndex: secOut,
-            toIndex: o,
-            kind: MzHierarchyEdgeKind.secondary,
-          ),
-        );
-      }
-    }
-  }
-
-  final keyToIndex = visCount == raw.count ? raw.keyToRaw : <String, int>{};
+  final keyToIndex = visCount == raw.count ? keyToRaw : <String, int>{};
 
   final nodes = List<MzHierarchyLayoutNode>.generate(visCount, (o) {
     final rawIdx = outToRaw[o];
-    final key = raw.keys[rawIdx];
+    final key = raw.keyAt(rawIdx);
     keyToIndex[key] = o;
     final pRaw = tree.rawParent[rawIdx];
     final pOut = pRaw < 0 ? -1 : rawToOut[pRaw];
     return MzHierarchyLayoutNode(
       key: key,
-      parentKey: pRaw < 0 ? null : raw.keys[pRaw],
+      parentKey: pRaw < 0 ? null : raw.keyAt(pRaw),
       itemIndex: raw.itemIndices[rawIdx],
       depth: visible.outDepth[o],
       x: outX[o],
@@ -1938,6 +1997,10 @@ _BuiltGraphOutput _buildNodesAndEdges<T>({
       visibleChildIndices: visibleChildrenOf[o],
     );
   }, growable: false);
+
+  edges.addAll(
+    _secondaryEdges(nodes, keyToIndex, itemAt, secondaryParentKeysOf),
+  );
 
   return _BuiltGraphOutput(
     nodes: nodes,

@@ -97,15 +97,14 @@ class MzHierarchyView<T> extends StatefulWidget {
          'compactColumns must be 1 or 2',
        ),
        itemCount = items.length,
-       itemAt = ((int i) => items[i]),
-       _itemsList = items;
+       itemAt = ((int i) => items[i]);
 
   /// Creates an [MzHierarchyView] backed by zero-copy indexed accessors.
   ///
   /// Ideal for integrating with external data stores without copying items
-  /// into an intermediate list. When mutating backing items in place without
-  /// changing [itemCount], pass an updated [dataVersion] token to trigger
-  /// relayout.
+  /// into an intermediate list. As with [MzHierarchyView.new], every rebuild
+  /// asks the callbacks again and lays the chart out only if an answer
+  /// changed, so a store that changed needs nothing but a rebuild.
   MzHierarchyView.indexed({
     super.key,
     required this.itemCount,
@@ -164,8 +163,7 @@ class MzHierarchyView<T> extends StatefulWidget {
        assert(
          compactColumns >= 1 && compactColumns <= 2,
          'compactColumns must be 1 or 2',
-       ),
-       _itemsList = null;
+       );
 
   /// Number of domain items.
   final int itemCount;
@@ -173,10 +171,10 @@ class MzHierarchyView<T> extends StatefulWidget {
   /// Zero-based item accessor returning the domain item at `index`.
   final T Function(int index) itemAt;
 
-  // Kept only for identity comparison when default constructor is used.
-  final List<T>? _itemsList;
-
   /// Extracts a unique string key for each domain item.
+  ///
+  /// Asked once for every item instance: see [dataVersion] for items that
+  /// change their own key.
   final MzHierarchyKeyExtractor<T> keyOf;
 
   /// Extracts the optional parent key for each domain item.
@@ -313,8 +311,10 @@ class MzHierarchyView<T> extends StatefulWidget {
   final FocusNode? focusNode;
 
   /// Optional version token that triggers a layout recomputation whenever its
-  /// value changes (useful with [MzHierarchyView.indexed] when backing items
-  /// are mutated in place without changing [itemCount]).
+  /// value changes.
+  ///
+  /// Needed only for items that change the key [keyOf] reads from them in
+  /// place. Every other change is noticed when the view is rebuilt.
   final Object? dataVersion;
 
   @override
@@ -327,7 +327,9 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
   MzHierarchyController? _internalController;
   FocusNode? _internalFocusNode;
 
-  late MzHierarchyLayoutResult _layout;
+  MzHierarchyLayoutResult _layout = MzHierarchyLayoutResult.empty(
+    const MzHierarchyLayoutConfig(),
+  );
   Set<String>? _uncontrolledExpandedKeys;
   Set<String>? _uncontrolledCollapsedKeys;
   bool _uncontrolledInitialized = false;
@@ -374,22 +376,13 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
     }
     _attachController();
     _initUncontrolledExpansionIfNeeded();
-    _layout = _computeLayout();
-    _controller.updateLayout(_layout);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final nextDir =
-        widget.textDirection ??
-        Directionality.maybeOf(context) ??
-        TextDirection.ltr;
-    if (nextDir != _resolvedTextDirection) {
-      _resolvedTextDirection = nextDir;
-      _layout = _computeLayout();
-      _controller.updateLayout(_layout);
-    }
+    _resolveTextDirection();
+    _updateLayout();
   }
 
   @override
@@ -434,84 +427,39 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
       }
     }
 
-    if (widget.textDirection != oldWidget.textDirection) {
-      _resolvedTextDirection =
-          widget.textDirection ??
-          Directionality.maybeOf(context) ??
-          TextDirection.ltr;
-    }
+    _resolveTextDirection();
 
-    var expansionModeChanged = false;
-    if (widget.expandedKeys == null && oldWidget.expandedKeys != null) {
+    if (widget.expandedKeys == null &&
+        (oldWidget.expandedKeys != null ||
+            widget.initialExpandDepth != oldWidget.initialExpandDepth)) {
       _uncontrolledInitialized = false;
       _uncontrolledExpandedKeys = null;
       _uncontrolledCollapsedKeys = null;
       _initUncontrolledExpansionIfNeeded();
-      expansionModeChanged = true;
-    } else if (widget.expandedKeys == null &&
-        widget.initialExpandDepth != oldWidget.initialExpandDepth) {
-      _uncontrolledInitialized = false;
-      _uncontrolledExpandedKeys = null;
-      _uncontrolledCollapsedKeys = null;
-      _initUncontrolledExpansionIfNeeded();
-      expansionModeChanged = true;
     }
 
-    final expandedKeysChanged = !setEquals(
-      widget.expandedKeys,
-      oldWidget.expandedKeys,
+    _updateLayout(
+      keysMayHaveChanged: widget.dataVersion != oldWidget.dataVersion,
     );
-
-    // Recompute layout only when data, layout parameters, or optional
-    // extractor presence actually changed (inline closures passed on parent
-    // rebuilds do not force redundant O(N) layout passes).
-    final layoutMightHaveChanged =
-        widget.itemCount != oldWidget.itemCount ||
-        (widget._itemsList == null) != (oldWidget._itemsList == null) ||
-        (widget._itemsList != null &&
-            !identical(widget._itemsList, oldWidget._itemsList)) ||
-        widget.dataVersion != oldWidget.dataVersion ||
-        widget.orientation != oldWidget.orientation ||
-        widget.nodeSize != oldWidget.nodeSize ||
-        (widget.nodeSizeBuilder == null) !=
-            (oldWidget.nodeSizeBuilder == null) ||
-        widget.siblingSpacing != oldWidget.siblingSpacing ||
-        widget.subtreeSpacing != oldWidget.subtreeSpacing ||
-        widget.levelSpacing != oldWidget.levelSpacing ||
-        widget.compactThreshold != oldWidget.compactThreshold ||
-        widget.compactColumns != oldWidget.compactColumns ||
-        expandedKeysChanged ||
-        expansionModeChanged ||
-        (widget.isAssistant == null) != (oldWidget.isAssistant == null) ||
-        (widget.secondaryParentKeysOf == null) !=
-            (oldWidget.secondaryParentKeysOf == null) ||
-        widget.textDirection != oldWidget.textDirection;
-
-    if (layoutMightHaveChanged) {
-      _layout = _computeLayout();
-      _controller.updateLayout(_layout);
-      if (expandedKeysChanged && _pendingAnchorKey != null) {
-        _applyPendingAnchorShift(notify: false);
-      } else {
-        _pendingAnchorKey = null;
-        _pendingAnchorWorldCenter = null;
-      }
-      if (widget.controller == null &&
-          (widget.orientation != oldWidget.orientation ||
-              widget.textDirection != oldWidget.textDirection)) {
-        _needsInitialFraming = true;
-      }
-      if (_internalFocusedKey != null &&
-          _layout.nodeForKey(_internalFocusedKey!) == null) {
-        _internalFocusedKey = null;
-      }
-      if (_draggingKey != null && _layout.nodeForKey(_draggingKey!) == null) {
-        _draggingKey = null;
-        _dropTargetKey = null;
-        _dropOverEmptyCanvas = false;
-      }
-    } else if (controllerChanged) {
-      _controller.updateLayout(_layout);
+    if (!setEquals(widget.expandedKeys, oldWidget.expandedKeys)) {
+      _applyPendingAnchorShift(notify: false);
+    } else {
+      _pendingAnchorKey = null;
+      _pendingAnchorWorldCenter = null;
+    }
+    if (widget.controller == null &&
+        (widget.orientation != oldWidget.orientation ||
+            widget.textDirection != oldWidget.textDirection)) {
+      _needsInitialFraming = true;
+    }
+    if (_internalFocusedKey != null &&
+        _layout.nodeForKey(_internalFocusedKey!) == null) {
+      _internalFocusedKey = null;
+    }
+    if (_draggingKey != null && _layout.nodeForKey(_draggingKey!) == null) {
+      _draggingKey = null;
+      _dropTargetKey = null;
+      _dropOverEmptyCanvas = false;
     }
 
     if (widget.onReparent == null && _draggingKey != null) {
@@ -540,6 +488,13 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
       lodThreshold: widget.lodThreshold,
       contentPadding: widget.contentPadding,
     );
+  }
+
+  void _resolveTextDirection() {
+    _resolvedTextDirection =
+        widget.textDirection ??
+        Directionality.maybeOf(context) ??
+        TextDirection.ltr;
   }
 
   void _initUncontrolledExpansionIfNeeded() {
@@ -596,9 +551,12 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
     );
   }
 
-  MzHierarchyLayoutResult _computeLayout() {
+  /// Asks the callbacks for the chart as it is now, and lays it out again if
+  /// one of them answers differently than for the layout shown so far.
+  void _updateLayout({bool keysMayHaveChanged = false}) {
     final sizeBuilder = widget.nodeSizeBuilder;
-    return MzHierarchyLayoutEngine.compute<T>(
+    _layout = MzHierarchyLayoutEngine.compute<T>(
+      previous: keysMayHaveChanged ? null : _layout,
       itemCount: widget.itemCount,
       itemAt: widget.itemAt,
       keyOf: widget.keyOf,
@@ -615,6 +573,7 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
               return (s.width, s.height);
             },
     );
+    _controller.updateLayout(_layout);
   }
 
   void _applyPendingAnchorShift({required bool notify}) {
@@ -662,8 +621,7 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
         }
       }
       setState(() {
-        _layout = _computeLayout();
-        _controller.updateLayout(_layout);
+        _updateLayout();
         _applyPendingAnchorShift(notify: true);
       });
     }
