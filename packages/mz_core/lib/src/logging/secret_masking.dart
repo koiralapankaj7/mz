@@ -818,14 +818,19 @@ final class _SecretMasker {
   }
 
   /// The end of the string that the quote at [opening] begins: the next one of
-  /// the same [level].
+  /// the same [level], or the next three of them when it begins with three.
   int _closingQuote(int opening, int level) {
     final quote = text[opening];
-    var from = opening + 1;
+    final two = text.substring(opening - level, opening + 1) * 2;
+    final more = text.startsWith(two, opening + 1) ? two : '';
+    var from = opening + 1 + more.length;
     while (true) {
       final index = text.indexOf(quote, from);
       if (index < 0) return text.length;
-      if (_level(_backslashesBefore(index, from)) == level) return index + 1;
+      if (_level(_backslashesBefore(index, from)) == level &&
+          text.startsWith(more, index + 1)) {
+        return index + 1 + more.length;
+      }
       from = index + 1;
     }
   }

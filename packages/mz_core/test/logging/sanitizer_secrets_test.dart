@@ -235,6 +235,15 @@ const _texts = {
   '- password:\n  - a\n  SECRET\n- user: bob':
       '- password:\n  $_mask\n- user: bob',
   'password:\nSECRET\n- user: bob': 'password:\n$_mask\n- user: bob',
+  'password = """\na "b" SECRET\nSECRET"""\nuser = 1':
+      'password = "$_mask"\nuser = 1',
+  "password = '''\nit's\nSECRET\n'''\nuser = 1":
+      "password = '$_mask'\nuser = 1",
+  r'"password = \"\"\"\"a\"\nSECRET\"\"\", user = 1"':
+      r'"password = \"'
+      '$_mask'
+      r'\", user = 1"',
+  'password: "", user: bob': 'password: "$_mask", user: bob',
   // A sensitive name before a position or address does not hide it, but what
   // follows is a value.
   'token.dart:12:5: SECRET': 'token.dart:$_mask',
@@ -549,6 +558,7 @@ void main() {
       '?a=1&key=b&c',
       'key: |\n  a\nb',
       'key: # a\n- b\n- c\nd',
+      'key="""a""" b',
       'key: -----BEGIN KEY-----\na\n-----END KEY-----\nb',
       'x://a:b@c:80/d',
       'key 10:41:07, a: b',
@@ -668,6 +678,8 @@ void main() {
         for (final list in ['\n- ', '\n  - ', '\n\n  '])
           '\n$key:${pick([' ', '', ' # a: b', ' |', ' >- # a'])}'
               '$list$word$list$raw',
+        for (final quotes in ['"""', "'''"])
+          '$key$sign$quotes${pick(['', '\n', "it's "])}$raw\n$raw$quotes',
         // A name that could be the value before it as well.
         for (final before in [
           'Bearer ', '--$option ', '--$option=', '?token=', 'token%3D', //
