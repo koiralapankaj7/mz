@@ -178,6 +178,8 @@ const _texts = {
       'private_key: $_mask\nok',
   '-----BEGIN NOTE password: SECRET': '-----BEGIN NOTE password: $_mask',
   '-----BEGIN KEY\nSECRET': '-----BEGIN KEY\n$_mask',
+  '-----BEGIN key=SECRET-----\na\n-----END KEY-----\nok':
+      '-----BEGIN $_mask-----END KEY-----\nok',
   'token:': 'token:$_mask',
   // An option in a printed list, whose value ends at the next comma.
   'run args: [login, --user, bob, --password, SECRET, --verbose]':
@@ -246,6 +248,9 @@ const _texts = {
   r'${password}: SECRET': '\${password}: $_mask',
   'password (bob, admin): SECRET': 'password (bob, admin): $_mask',
   'password ((a, b), {c}) = SECRET': 'password ((a, b), {c}) = $_mask',
+  // When only "user" names the value, that is itself a part of a name.
+  '(token, user)="password" for bob: SECRET':
+      '(token, user)="$_mask" for bob: $_mask',
   // Not the harmless "public key".
   '(public, key): SECRET': '(public, key): $_mask',
   // Values of several parts or lines.
