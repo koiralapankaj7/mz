@@ -381,6 +381,33 @@ void main() {
     });
   });
 
+  for (final mode in MzEditMode.values) {
+    testWidgets('an editor keeps the keyboard, and its edit goes on, as an '
+        'arrow finds no cell beside it (${mode.name} mode)', (tester) async {
+      final page = await show(
+        tester,
+        checkboxColumn,
+        stored: false,
+        mode: mode,
+        navigation: MzTableNavigation.cells(
+          canActivate: (cell) => cell.column == 'x',
+        ),
+      );
+      await page.open(WayIn.f2);
+      final events = page.events.length;
+      for (final arrow in [
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowLeft,
+      ]) {
+        await page.key(arrow);
+        await page.settle();
+        expect(page.isOpen(), isTrue);
+        expect(_editorHasFocus(page), isTrue);
+        expect(page.events, hasLength(events));
+      }
+    });
+  }
+
   testWidgets('an editor keeps the keyboard as the app pins its column', (
     tester,
   ) async {

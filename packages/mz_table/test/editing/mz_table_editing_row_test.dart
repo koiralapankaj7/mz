@@ -326,6 +326,19 @@ void main() {
     },
   );
 
+  testWidgets('a row ends with what the user made of it at a press on the '
+      'header, though its editor is scrolled away', (tester) async {
+    final page = await open(tester, checkboxColumn, stored: false);
+    await page.key(LogicalKeyboardKey.space);
+    final header = page.cellAt(0, 'z') - const Offset(0, 32);
+    await page.scrollTo(1500);
+    expect(find.byType(MzCellCheckboxEditor), findsNothing);
+    await tester.tapAt(header);
+    await page.settle();
+    expect(page.draft.cell, isNull);
+    expect(page.rowEnds.single.values, {'x': true});
+  });
+
   testWidgets('a row does not hold what the user made of another', (
     tester,
   ) async {
