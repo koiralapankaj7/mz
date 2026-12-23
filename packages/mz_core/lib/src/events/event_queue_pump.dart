@@ -209,6 +209,9 @@ class EventQueuePump<E extends EventQueueWork> {
   // The first waiting work of each lane that the current scan has passed.
   final _waitingInLane = <Object, int>{};
 
+  // Whether the last scan passed work that waits for other work.
+  bool _hasWaiting = false;
+
   int get _keylessQueuedCount => _keylessQueued?.length ?? 0;
   int _scanCursor = 0;
   bool _isProcessing = false;
@@ -261,7 +264,7 @@ class EventQueuePump<E extends EventQueueWork> {
     if (removed) {
       _onQueuedRemoved(work);
       _scanCursor = 0;
-      if (_waitingInLane.isNotEmpty) _scheduleNextBasedOnMode();
+      if (_hasWaiting) _scheduleNextBasedOnMode();
     }
     return removed;
   }
@@ -334,7 +337,7 @@ class EventQueuePump<E extends EventQueueWork> {
       work.setQueued(value: false);
     }
     _scanCursor = 0;
-    if (_waitingInLane.isNotEmpty) _scheduleNextBasedOnMode();
+    if (_hasWaiting) _scheduleNextBasedOnMode();
     return removed;
   }
 
@@ -348,6 +351,7 @@ class EventQueuePump<E extends EventQueueWork> {
         Keyed() => key ?? this,
         Concurrent() || RateLimited() => null,
       };
+      _hasWaiting |= isWaiting;
       if (lane == null) return isWaiting;
       final first = _waitingInLane[lane];
       if (first != null && first < order) return true;
@@ -658,6 +662,7 @@ class EventQueuePump<E extends EventQueueWork> {
     var cursor = _scanCursor < _queue.length ? _scanCursor : 0;
     _scanCursor = 0;
     _waitingInLane.clear();
+    _hasWaiting = false;
     var skippedInTurn = 0;
     var wrapped = false;
 
@@ -819,7 +824,7 @@ class EventQueuePump<E extends EventQueueWork> {
       if (skippedInTurn >= _queue.length) {
         allPaused = true;
       } else if (started == 0 && skippedInTurn > 0) {
-        final resumes = _waitingInLane.isEmpty;
+        final resumes = !_hasWaiting;
         allPaused = _areRemainingPaused(from: cursor);
         if (!allPaused && resumes) {
           _scanCursor = cursor < _queue.length ? cursor : 0;

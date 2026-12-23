@@ -191,7 +191,12 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
   and waits for owned streams (`addEventStream`) and in-flight physical actions.
 - **Batches**: `BatchEvent<T>` and standalone `EventBatchExecution<E, F>`
   support sequential and concurrent execution with `eagerError`, preserving
-  input result order and physical settlement of all started children.
+  input result order and physical settlement of all started children. The events
+  of a `BatchEvent` run beside the queue, each with its own `retryPolicy`,
+  `timeout`, token and listeners. They end with the batch: a batch that is
+  canceled or times out cancels them, and the ones it never started are canceled
+  when it fails. A batch that is tried again only runs what has not succeeded.
+  All its undoable events together are one step to undo.
 - **Optional logging**: `EventManager()` has `logger: null` by default. Attach
   an `EventLogger<T>()` (bounded to 256 retained admissions by default;
   caller-owned) when you want lifecycle history or output.

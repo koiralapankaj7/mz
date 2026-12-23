@@ -1725,6 +1725,14 @@ abstract class BaseEvent<T> with PropertyStore {
   // Internal non-generic flag avoiding parameterized `is OptimisticEvent<T>` checks.
   bool get _isOptimistic => false;
 
+  // Whether it can only run with what [_accept] returns.
+  bool get _needsAdmission => _isOptimistic;
+
+  _EventRun<T>? _accept(
+    _QueuedEvent<T, BaseEvent<T>> admission,
+    EventManager<T> manager,
+  ) => null;
+
   /// The state controller for testing purposes.
   @visibleForTesting
   EventController get stateController => _stateController;
@@ -2059,6 +2067,17 @@ final class RateLimited extends ExecutionMode {
 /// final collectAll = BatchEvent(events, eagerError: false);
 /// ```
 ///
+/// ## The Events of a Batch
+///
+/// They run beside the queue, each with its own [BaseEvent.retryPolicy],
+/// [BaseEvent.timeout], token and listeners. A canceled one gives the result
+/// `null`. They end with the batch: a batch that is canceled or times out
+/// cancels them, and a batch that fails cancels the ones it never started. When
+/// its own [BaseEvent.retryPolicy] runs it again, it leaves out the events that
+/// have succeeded.
+///
+/// What its [UndoableEvent]s have done is one step for the [UndoRedoManager].
+///
 /// ## Handling Batch Errors
 ///
 /// Access failed events from [BatchError]:
@@ -2122,27 +2141,38 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
   bool get _isUndoable => events.any((event) => event._isUndoable);
 
   @override
+  bool get _needsAdmission => true;
+
+  @override
+  _BatchRun<T, E> _accept(
+    _QueuedEvent<T, BaseEvent<T>> admission,
+    EventManager<T> manager,
+  ) => _BatchRun<T, E>(this, admission, manager);
+
+  @override
   FutureOr<List<Object?>> buildAction(EventManager<T> manager) {
-    final attempt = EventBatchExecution<E, BaseError>(
-      events: events,
+    final admission = _currentAdmissionOwner;
+    if (admission is! _QueuedEvent<T, BaseEvent<T>>) {
+      throw StateError('A batch only runs when it is added to a manager');
+    }
+    final run = admission._run! as _BatchRun<T, E>;
+    final attempt = EventBatchExecution<_BatchChild<T, E>, BaseError>(
+      events: run.children,
       eagerError: eagerError,
       concurrent: concurrent,
-      action: (event) => _runBatchChild(event, manager),
-      physicalCompletion: _physicalCompletionFor,
-      failure: (event, error, stackTrace) {
-        final baseError = error is BaseError
-            ? error
-            : event.buildError(error, stackTrace, manager);
-        if (error is! TimeoutException) {
-          _publishChildState(event, EventState.error(baseError));
-        }
-        return baseError;
-      },
+      action: (child) => child.run(manager),
+      physicalCompletion: (child, action) => child.physicalEnd ?? action,
+      failure: (child, error, stackTrace) => error is BaseError
+          ? error
+          : child.event.buildError(error, stackTrace, manager),
       batchFailure: (pending) => BatchError<T, E>(
-        pendingEvents: pending,
+        pendingEvents: List.unmodifiable([
+          for (final (:event, :error) in pending)
+            (event: event.event, error: error),
+        ]),
         onRetry: () => manager.addEventToQueue(
           BatchEvent<T, E>(
-            pending.map((item) => item.event),
+            pending.map((item) => item.event.event),
             eagerError: eagerError,
             concurrent: concurrent,
             token: token,
@@ -2157,151 +2187,209 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
   }
 
   final _settlement = EventBatchSettlement();
-  Expando<Future<Object?>>? _childPhysicalFutures;
-
-  Future<Object?> _physicalCompletionFor(E event, Future<Object?> action) {
-    final physical = _childPhysicalFutures?[action];
-    if (physical != null) return physical;
-    return event.physicalCompletion(action);
-  }
-
-  static void _publishChildState<T>(BaseEvent<T> event, EventState state) {
-    if (event._stateControllerField case final ctrl?) {
-      if (state.isTerminal && ctrl.isTerminal) return;
-      ctrl.value = state;
-    } else {
-      if (state.isTerminal && (event._inlineState?.isTerminal ?? false)) {
-        return;
-      }
-      event._inlineState = state;
-    }
-    if (EventManager._isDebug) event._recordState(state);
-  }
-
-  FutureOr<Object?> _runBatchChild(E event, EventManager<T> manager) {
-    final retryPolicy = event.retryPolicy;
-    final timeout = event.timeout;
-    final isUndoable = event is UndoableEvent<T>;
-    final hasListeners = event._stateControllerField != null;
-
-    // Fast path for plain children: preserves synchronous execution and exact
-    // physicalCompletion(action) hook semantics with zero extra Futures.
-    if (retryPolicy == null &&
-        timeout == null &&
-        !isUndoable &&
-        !hasListeners) {
-      return event.buildAction(manager);
-    }
-
-    _publishChildState(event, EventState.start());
-    if (event case final UndoableEvent<T> undoable
-        when !(manager.undoManager?._containsInUndo(undoable) ?? false)) {
-      undoable.captureState(manager);
-    }
-
-    if (retryPolicy == null && timeout == null) {
-      final result = event.buildAction(manager);
-      if (result is Future<Object?>) {
-        final wrapped = result.then<Object?>((value) {
-          if (event case final UndoableEvent<T> undoable) {
-            manager.undoManager?.record(undoable);
-          }
-          _publishChildState(event, EventState.complete(data: value));
-          return value;
-        });
-        (_childPhysicalFutures ??= Expando<Future<Object?>>())[wrapped] = event
-            .physicalCompletion(result);
-        return wrapped;
-      }
-      if (event case final UndoableEvent<T> undoable) {
-        manager.undoManager?.record(undoable);
-      }
-      _publishChildState(event, EventState.complete(data: result));
-      return result;
-    }
-
-    return _runBatchChildWithLifecycle(
-      event,
-      manager,
-      retryPolicy: retryPolicy,
-      timeout: timeout,
-    );
-  }
-
-  Future<Object?> _runBatchChildWithLifecycle(
-    E event,
-    EventManager<T> manager, {
-    required RetryPolicy? retryPolicy,
-    required Duration? timeout,
-  }) async {
-    var retryAttempt = 0;
-    while (true) {
-      try {
-        final raw = event.buildAction(manager);
-        final Object? value;
-        if (raw is Future<Object?>) {
-          if (timeout != null) {
-            final completer = Completer<Object?>();
-            final timer = Timer(timeout, () {
-              if (!completer.isCompleted) {
-                _publishChildState(
-                  event,
-                  EventState.cancel(reason: 'Event timed out'),
-                );
-                completer.completeError(
-                  TimeoutException('Event timed out', timeout),
-                );
-              }
-            });
-            unawaited(
-              raw.then<void>(
-                (v) {
-                  timer.cancel();
-                  if (!completer.isCompleted) completer.complete(v);
-                },
-                onError: (Object e, StackTrace st) {
-                  timer.cancel();
-                  if (!completer.isCompleted) completer.completeError(e, st);
-                },
-              ),
-            );
-            value = await completer.future;
-          } else {
-            value = await raw;
-          }
-        } else {
-          value = raw;
-        }
-        if (event case final UndoableEvent<T> undoable) {
-          manager.undoManager?.record(undoable);
-        }
-        _publishChildState(event, EventState.complete(data: value));
-        return value;
-      } on TimeoutException {
-        rethrow;
-      } on Object catch (error) {
-        if (retryPolicy != null &&
-            retryPolicy.shouldRetry(retryAttempt, error)) {
-          final delay = retryPolicy.getDelay(retryAttempt);
-          retryAttempt++;
-          _publishChildState(
-            event,
-            EventState.retry(attempt: retryAttempt, delay: delay),
-          );
-          await Future<void>.delayed(delay);
-          if (manager._closed || (token?.isCancelled ?? false)) {
-            rethrow;
-          }
-          continue;
-        }
-        rethrow;
-      }
-    }
-  }
 
   @override
   Future<Object?> physicalCompletion(Future<Object?> action) =>
       _settlement.completionFor(action);
+}
+
+/// What an event needs from being accepted by a manager to its end.
+abstract interface class _EventRun<T> {
+  /// Whether it must not start yet.
+  bool get isWaiting;
+
+  /// The admission ends, in [state] unless the event was canceled directly or
+  /// its lifecycle failed.
+  void end(EventState? state);
+}
+
+/// The events of one admission of a [BatchEvent].
+///
+/// They are accepted with the batch and run as part of it, each with its own
+/// retries, timeout and listeners.
+class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
+  _BatchRun(BatchEvent<T, E> batch, this._admission, this._manager) {
+    children = [for (final event in batch.events) _BatchChild(this, event)];
+    for (final child in children) {
+      child.accept(_manager);
+    }
+  }
+
+  final _QueuedEvent<T, BaseEvent<T>> _admission;
+  final EventManager<T> _manager;
+  late final List<_BatchChild<T, E>> children;
+
+  /// What to undo as one step, in the order it was done.
+  final _undoable = <UndoableEvent<T>>[];
+  bool _hasEnded = false;
+
+  /// Whether the batch and all its events have ended.
+  bool isSettled = false;
+
+  @override
+  bool get isWaiting => children.any((child) => child.isWaiting);
+
+  @override
+  void end(EventState? state) {
+    final errors = EventCallbackErrors();
+    for (final child in children) {
+      errors.invoke(() => child.endWith(_admission, state, _manager));
+    }
+    _hasEnded = true;
+    errors
+      ..invoke(settle)
+      ..rethrowIfPresent();
+  }
+
+  /// Makes one undo step of what was done, once nothing runs any more.
+  void settle() {
+    if (!_hasEnded || isSettled || !children.every((c) => c.isSettled)) return;
+    isSettled = true;
+    try {
+      if (_undoable.isNotEmpty) {
+        _admission._recordUndo(
+          _undoable.length == 1 ? _undoable.single : _UndoableBatch(_undoable),
+          _manager,
+        );
+      }
+    } finally {
+      _admission._leaveUndoTurn();
+    }
+  }
+}
+
+/// An event of a [_BatchRun], across the attempts of the batch.
+class _BatchChild<T, E extends BaseEvent<T>> {
+  _BatchChild(this._batch, this.event);
+
+  final _BatchRun<T, E> _batch;
+  final E event;
+  _QueuedEvent<T, BaseEvent<T>>? _admission;
+  bool _isStarted = false;
+
+  /// Completes when the last action of [event] has ended.
+  Future<Object?>? physicalEnd;
+
+  bool get isWaiting => _admission?.isRunWaiting ?? false;
+
+  bool get isSettled => _admission?.isSettled ?? true;
+
+  /// Readies [event], unless it is under way elsewhere.
+  void accept(EventManager<T> manager) {
+    _isStarted = false;
+    _admission = null;
+    if (event._currentAdmissionOwner != null) return;
+    _admission = _QueuedEvent<T, E>(
+      event: event,
+      batch: _batch,
+      onError: _ignore,
+    )..enqueue(manager);
+  }
+
+  // The batch reports it.
+  static void _ignore(BaseError error) {}
+
+  /// Runs [event], unless an earlier attempt of the batch has done so or it
+  /// runs already.
+  FutureOr<Object?> run(EventManager<T> manager) {
+    if (_admission == null || _admission!.failure != null) accept(manager);
+    final admission = _admission;
+    if (admission == null) return _outcomeElsewhere();
+    if (!admission.isTerminated) {
+      _isStarted = true;
+      final action = admission.execute();
+      physicalEnd = action is Future<Object?>
+          ? action.then<void>((_) {}, onError: admission.handleAsyncError)
+          : null;
+    }
+    Object? outcome(Object? data) => switch (admission.failure) {
+      final failure? => throw failure,
+      null => data,
+    };
+    final result = admission.result;
+    if (result is Future<Object?>) return result.then(outcome);
+    // The batch asks for the physical end of what returns a future.
+    return physicalEnd == null
+        ? outcome(result)
+        : Future.sync(() => outcome(result));
+  }
+
+  Future<Object?> _outcomeElsewhere() {
+    final owner = event._currentAdmissionOwner;
+    if (owner is _QueuedEvent && !owner.isRunning) {
+      throw StateError('$event is waiting in a queue');
+    }
+    final outcome = Completer<Object?>();
+    event.listen(
+      onDone: outcome.complete,
+      onError: outcome.completeError,
+      onCancel: (_) => switch (owner) {
+        _QueuedEvent(:final failure?) => outcome.completeError(failure),
+        _ => outcome.complete(),
+      },
+    );
+    return outcome.future;
+  }
+
+  /// Ends [event] when its batch ends, unless the batch only failed and the
+  /// event has started.
+  void endWith(
+    _QueuedEvent<T, BaseEvent<T>> batch,
+    EventState? state,
+    EventManager<T> manager,
+  ) {
+    final admission = _admission;
+    if (admission == null || admission.isTerminated) return;
+    switch (state ?? batch._event.state) {
+      case EventCancel() when batch.hasTimedOut && _isStarted:
+        admission.timeOut(manager);
+      case EventCancel(:final reason, :final retriable):
+        admission.cancel(reason, manager, retriable: retriable);
+      case _ when !_isStarted:
+        admission.cancel('Event batch failed', manager);
+      case _:
+        break;
+    }
+  }
+}
+
+/// The undoable events that one batch has done.
+class _UndoableBatch<T> extends UndoableEvent<T> {
+  _UndoableBatch(this.events) : _done = events.length;
+
+  final List<UndoableEvent<T>> events;
+
+  /// How many of [events] are in effect, so that an undo or redo that failed
+  /// goes on where it stopped.
+  int _done;
+
+  @override
+  void captureState(EventManager<T> manager) {}
+
+  @override
+  FutureOr<Object?> buildAction(EventManager<T> manager) => redo(manager);
+
+  @override
+  Future<void> undo(EventManager<T> manager) async {
+    while (_done > 0) {
+      final undone = events[_done - 1].undo(manager);
+      if (undone is Future<void>) await undone;
+      _done--;
+    }
+  }
+
+  @override
+  Future<void> redo(EventManager<T> manager) async {
+    while (_done < events.length) {
+      final redone = events[_done].redo(manager);
+      if (redone is Future<void>) await redone;
+      _done++;
+    }
+  }
+
+  @override
+  String get undoDescription =>
+      {for (final event in events) event.undoDescription}.join(', ');
 }
 
 /// {@template mz_core.UndoableEvent}
@@ -2932,8 +3020,9 @@ class UndoRedoManager<T> with Controller {
   int _waitingMoves = 0;
 
   bool _containsInUndo(UndoableEvent<T> event) {
-    for (final entry in _history.undoEntries) {
-      if (identical(entry.event, event)) return true;
+    for (final HistoryEntry(event: done) in _history.undoEntries) {
+      if (identical(done, event)) return true;
+      if (done is _UndoableBatch<T> && done.events.contains(event)) return true;
     }
     return false;
   }
@@ -3761,7 +3850,7 @@ class EventManager<T> {
       _pump.canRunFastSync &&
       isInitialized &&
       event.concurrencyKey == null &&
-      !event._isOptimistic &&
+      !event._needsAdmission &&
       _hasNoFastToken(event) &&
       event._stateControllerField == null &&
       (undoManager == null || !event._isUndoable) &&
@@ -5890,7 +5979,9 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     required E event,
     this.onDone,
     this.onError,
+    this.batch,
   }) : _event = event,
+       _attemptCount = 0,
        super(initiallyTerminated: !event.canRetry) {
     if (!isTerminated) {
       final ctrl = event._stateControllerField;
@@ -5920,6 +6011,8 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     required EventManager<T> manager,
     required bool alreadyTerminated,
   }) : _event = event,
+       batch = null,
+       _attemptCount = 1,
        super(initiallyTerminated: alreadyTerminated) {
     if (alreadyTerminated) {
       giveUpSlot();
@@ -5957,11 +6050,15 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   final E _event;
   final OnDone<T, E>? onDone;
   final OnError<T>? onError;
+
+  /// The batch it runs in, beside the queue.
+  final _BatchRun<T, BaseEvent<T>>? batch;
+  _EventRun<T>? _run;
   bool _observingState = false;
   EventManager<T>? _owningManager;
   _UndoableEvents<T>? _undoTurn;
   bool _superseded = false;
-  int _attemptCount = 0;
+  int _attemptCount;
   BaseError? _lastFailure;
   late EventError _errorState;
 
@@ -5979,7 +6076,31 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   @override
   final int order = _accepted++;
   @override
-  bool get isWaiting => !(_undoTurn?.isOpen ?? true);
+  bool get isWaiting => !(_undoTurn?.isOpen ?? true) || isRunWaiting;
+
+  /// Whether what the event needs is not there yet.
+  bool get isRunWaiting => _run?.isWaiting ?? false;
+
+  /// Whether its action has started and it has not ended.
+  bool get isRunning => _attemptCount > 0 && !isTerminated;
+
+  /// Whether it has ended, with everything it started.
+  bool get isSettled =>
+      isTerminated &&
+      switch (_run) {
+        _BatchRun(:final isSettled) => isSettled,
+        _ => true,
+      };
+
+  /// Why the event has failed or timed out for good, or `null`.
+  BaseError? get failure => _failure ??= hasTimedOut
+      ? _event.buildError(
+          TimeoutException('Event timed out', _event.timeout),
+          StackTrace.current,
+          _owningManager!,
+        )
+      : null;
+  BaseError? _failure;
   @override
   bool get isPaused => _event.isPaused;
   @override
@@ -6012,8 +6133,30 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   void attachToOwner(EventManager<T> manager) {
     _owningManager = manager;
     manager._ownership.attach(this, _event.token);
-    if (manager.undoManager case final history? when _event._isUndoable) {
-      _undoTurn = history._newest..add(this);
+    if (batch == null && _event._isUndoable) {
+      if (manager.undoManager case final history?) {
+        _undoTurn = history._newest..add(this);
+      }
+    }
+    _run = _event._accept(this, manager);
+  }
+
+  @override
+  void ending(EventState? state) {
+    if (state is EventError) _failure = state.error;
+    _run?.end(state);
+  }
+
+  void _leaveUndoTurn() {
+    _undoTurn?.remove(this);
+    batch?.settle();
+  }
+
+  void _recordUndo(UndoableEvent<T> event, EventManager<T> manager) {
+    if (batch case final batch?) {
+      batch._undoable.add(event);
+    } else {
+      manager.undoManager?.record(event);
     }
   }
 
@@ -6023,7 +6166,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       if (wasQueued) manager?._pump.remove(this);
       manager?._ownership.detach(this);
     } finally {
-      _undoTurn?.remove(this);
+      if (isSettled) _leaveUndoTurn();
       if (identical(_event._currentAdmissionOwner, this)) {
         _event._setAdmissionOwner(null);
       }
@@ -6152,8 +6295,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     final pausedBeforeAdmission = _event._stateControllerField != null
         ? _event._stateControllerField!.isPaused
         : (_event._inlineState?.isPaused ?? false);
-    final log = manager.logger;
-    log?.addEvent(_event);
+    if (batch == null) manager.logger?.addEvent(_event);
     publishState(EventState.queue());
     if (_event.concurrencyKey case final key?) {
       manager.operations._markQueued(key, this);
@@ -6162,7 +6304,9 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   }
 
   @override
-  void insertIntoQueue(EventManager<T> manager) => manager._pump.add(this);
+  void insertIntoQueue(EventManager<T> manager) {
+    if (batch == null) manager._pump.add(this);
+  }
 
   @override
   Future<Object?> physicalCompletion(Future<Object?> action) =>
@@ -6170,17 +6314,19 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 
   @override
   Future<void> trackAction(EventManager<T> manager, Future<Object?> action) =>
-      manager._actions.track(action);
+      batch == null
+      ? manager._actions.track(action)
+      : super.trackAction(manager, action);
 
   @override
   bool beginInlineAction(EventManager<T> manager) {
-    manager._actions.beginInline();
+    if (batch == null) manager._actions.beginInline();
     return true;
   }
 
   @override
   void endInlineAction(EventManager<T> manager) {
-    manager._actions.endInline();
+    if (batch == null) manager._actions.endInline();
   }
 
   @override
@@ -6203,7 +6349,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   @override
   void recordCompletion(EventManager<T> manager) {
     if (_event case final UndoableEvent<T> undoableEvent) {
-      manager.undoManager?.record(undoableEvent);
+      _recordUndo(undoableEvent, manager);
     }
   }
 

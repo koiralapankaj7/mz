@@ -25,6 +25,16 @@
   them, also in a batch. Other events go on, but in a `Sequential` queue, and
   for the same key of a `Keyed` one, what was added after a waiting event keeps
   its place behind it. An undoable event must not await an undo.
+- **Breaking**: what a `BatchEvent` has done is one step to undo, also when it
+  failed or was canceled half-way, not one step per event.
+- **Breaking**: the events of a `BatchEvent` run as they would on their own.
+  Canceling one of them, or its token, ends it with the result `null`, and one
+  that already runs in a manager is waited for, not run twice. They end with
+  their batch: canceled when it is canceled or times out, and when it fails
+  before they started. A batch that its `retryPolicy` runs again leaves out what
+  has succeeded. `BatchEvent.buildAction` throws outside of a manager.
+- Fixed `UndoableEvent.captureState` running again on the first retry of an event
+  in a manager without an undo history.
 - Fixed a resumed event of a `Concurrent` or `Keyed` manager that did not start
   before another running event ended.
 - `LogSanitizer` also masks the value of an option in a printed list of

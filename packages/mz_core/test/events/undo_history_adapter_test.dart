@@ -68,6 +68,31 @@ class _AsyncEdit extends UndoableEvent<void> {
   void undo(EventManager<void> manager) {}
 }
 
+class _RetriedEdit extends UndoableEvent<void> {
+  int attempts = 0;
+
+  /// The attempts made as the state was captured.
+  final captured = <int>[];
+
+  @override
+  RetryPolicy get retryPolicy => const RetryPolicy(
+    maxAttempts: 2,
+    backoff: RetryBackoff.constant(Duration.zero),
+  );
+
+  @override
+  void captureState(EventManager<void> manager) => captured.add(attempts);
+
+  @override
+  Future<void> buildAction(EventManager<void> manager) async {
+    attempts++;
+    if (attempts < 3) throw StateError('Attempt $attempts');
+  }
+
+  @override
+  void undo(EventManager<void> manager) {}
+}
+
 void main() {
   late UndoRedoManager<void> history;
   late _Manager manager;
@@ -82,6 +107,21 @@ void main() {
     history.dispose();
     logger.dispose();
   });
+
+  for (final hasHistory in [false, true]) {
+    test('a retried edit keeps the state from before its first attempt, '
+        '${hasHistory ? 'with' : 'without'} a history', () async {
+      final manager = _Manager(
+        logger: null,
+        undoManager: hasHistory ? history : null,
+      );
+      addTearDown(manager.dispose);
+      final edit = _RetriedEdit();
+      await manager.run(edit);
+      expect(edit.attempts, 3);
+      expect(edit.captured, [0]);
+    });
+  }
 
   test(
     'completed queue actions use bounded shared history and restore state',

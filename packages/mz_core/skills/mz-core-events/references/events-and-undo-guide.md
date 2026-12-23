@@ -73,6 +73,8 @@ Subclass `OptimisticEvent<T>` for 0ms optimistic local writes with sync or async
 ## `BatchEvent` & `EventBatchExecution`
 
 - `BatchEvent<T, E>(events, {bool eagerError = true, bool concurrent = false, super.debugKey, super.token})` executes a group of sub-events sequentially or concurrently and aggregates failures into `BatchError<T, E>` (with unmodifiable `pendingEvents` and `onRetry`).
+- Its events run beside the queue, each with its own `retryPolicy`, `timeout`, token and listeners, and end with the batch: canceled with it, or when it fails before they started. A retried batch only runs what has not succeeded.
+- All undoable events of a batch are one step in the undo history, also when the batch failed half-way.
 - `EventBatchExecution<E, F>` provides the same sequential/concurrent batch execution over plain caller objects `E` without creating `BaseEvent` subclasses.
 
 ## `UndoableEvent`, `UndoRedoManager` & `UndoHistoryStore`

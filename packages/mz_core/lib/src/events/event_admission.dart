@@ -118,8 +118,19 @@ abstract class EventAdmission<M, S, F extends Object>
   /// Automatic retry policy, if supplied.
   RetryPolicy? get retryPolicy;
 
+  /// Whether its own [timeout] ended this admission.
+  bool get hasTimedOut => _hasTimedOut;
+  bool _hasTimedOut = false;
+
   /// Registers admission and token ownership.
   void attachToOwner(M manager);
+
+  /// Called once when this ends, before its slot is free, [state] is published
+  /// and the callbacks run.
+  ///
+  /// [state] is `null` when the event was canceled directly or its lifecycle
+  /// failed.
+  void ending(S? state) {}
 
   /// Releases admission/token ownership and optional pending membership.
   void detachFromOwner(M? manager, {required bool wasQueued});
@@ -189,7 +200,7 @@ abstract class EventAdmission<M, S, F extends Object>
     _manager = manager;
     try {
       attachToOwner(manager);
-      return true;
+      return !isTerminated;
     } on Object catch (error, stackTrace) {
       _abort(manager, error, stackTrace, reason: 'Event attachment failed');
     }
@@ -313,6 +324,12 @@ abstract class EventAdmission<M, S, F extends Object>
         firstError ??= e;
         firstStack ??= s;
       }
+    }
+    try {
+      ending(state);
+    } on Object catch (e, s) {
+      firstError ??= e;
+      firstStack ??= s;
     }
     final wasQueued = _inQueue;
     _inQueue = false;
@@ -772,9 +789,7 @@ abstract class EventAdmission<M, S, F extends Object>
           data = await future;
         }
       } on _EventAttemptTimeout {
-        if (!isTerminated) {
-          cancel('Event timed out', manager);
-        }
+        if (!isTerminated) timeOut(manager);
         return null;
       } on Object catch (error, stackTrace) {
         try {
@@ -981,6 +996,12 @@ abstract class EventAdmission<M, S, F extends Object>
       }
       handleAsyncError(error, stackTrace);
     }
+  }
+
+  /// Cancels this because it took too long.
+  void timeOut(M manager) {
+    _hasTimedOut = true;
+    cancel('Event timed out', manager);
   }
 
   /// Cancels the logical admission through its typed state.
