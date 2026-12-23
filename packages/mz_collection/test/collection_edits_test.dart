@@ -395,6 +395,94 @@ void main() {
         });
       }
 
+      group('and cannot be put back', () {
+        // Three custom steps around two rows, left half done by a failed undo
+        // or redo: the first step stands, after the undo with its row.
+        Future<void> halfDone({required bool redo, bool accept = true}) async {
+          final uncaught = <Object>[];
+          Object? thrown;
+          await runZonedGuarded(() async {
+            controller = mutable([_Item('1', 'a', 1)]);
+            edits = CollectionEdits(controller);
+            addTearDown(edits.dispose);
+            counts = [0, 0, 0];
+            int? failingUndo;
+            int? failingRedo;
+            edits.transaction(() {
+              for (final i in [0, 1, 2]) {
+                edits.record(
+                  undo: () {
+                    if (i == failingUndo) throw StateError('undo');
+                    counts[i]--;
+                  },
+                  redo: () {
+                    if (i == failingRedo) throw StateError('redo');
+                    counts[i]++;
+                  },
+                );
+                counts[i]++;
+                if (i < 2) edits.add(_Item('${i + 2}', 'b', i + 2));
+              }
+            });
+            if (redo) await edits.undo();
+            if (accept) edits.accept();
+            failingUndo = 0;
+            failingRedo = 1;
+            try {
+              await (redo ? edits.redo() : edits.undo());
+            } on Object catch (error) {
+              thrown = error;
+            }
+            failingUndo = failingRedo = null;
+          }, (error, _) => uncaught.add(error));
+          expect(thrown, isStateError);
+          expect(uncaught, [isStateError]);
+          expect(
+            '${state()}',
+            redo ? '([1, 0, 0], [(1, 1)])' : '([1, 0, 0], [(1, 1), (2, 2)])',
+          );
+        }
+
+        const whole = '([1, 1, 1], [(1, 1), (2, 2), (3, 3)])';
+        const none = '([0, 0, 0], [(1, 1)])';
+        for (final redo in [false, true]) {
+          final name = redo ? 'redo' : 'undo';
+
+          test('can be undone and redone from there after $name', () async {
+            await halfDone(redo: redo, accept: false);
+            await edits.undo();
+            expect('${state()}', none);
+            await edits.redo();
+            await edits.redo();
+            expect('${state()}', whole);
+          });
+
+          test('is reverted to the accepted state after $name', () async {
+            await halfDone(redo: redo);
+            await edits.revert();
+            expect('${state()}', redo ? none : whole);
+            expect(edits.isDirty, isFalse);
+
+            // Also behind a new edit.
+            await halfDone(redo: redo);
+            setQty(edits, '1', 5);
+            await edits.revert();
+            expect('${state()}', redo ? none : whole);
+            expect(edits.isDirty, isFalse);
+          });
+
+          test('is what an accept keeps after $name', () async {
+            await halfDone(redo: redo);
+            final (kept, rows) = state();
+            edits.accept();
+            setQty(edits, '1', 7);
+            await edits.revert();
+            expect('${state()}', '${(kept, rows)}');
+            expect(edits.isDirty, isFalse);
+          });
+        }
+      });
+
       for (final revert in [false, true]) {
         test('is finished by the next ${revert ? 'revert' : 'undo'} when it '
             'cannot be put back', () async {

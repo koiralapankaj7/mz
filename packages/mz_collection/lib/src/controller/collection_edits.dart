@@ -381,7 +381,9 @@ class CollectionEdits<T> with ChangeListenable {
       finalized = true;
       _transaction = null;
       if (edits.isNotEmpty && !isDisposed) {
-        _record(edits.length == 1 ? edits.single : _Group<T>(edits));
+        _record(
+          edits.length == 1 ? edits.single : _Group<T>(edits, isDone: true),
+        );
         recorded = true;
       }
     }
@@ -459,24 +461,46 @@ class CollectionEdits<T> with ChangeListenable {
 
   void _move({required bool forward, bool notify = false}) {
     final epoch = _acceptEpoch;
-    final moved = _history.move(
-      (edit) => _apply(edit, forward: forward),
-      forward: forward,
-    );
+    final bool moved;
+    try {
+      moved = _history.move(
+        (edit) => _apply(edit, forward: forward),
+        forward: forward,
+      );
+    } on Object {
+      if (!_disposed) _split(forward: forward, accepted: _acceptEpoch != epoch);
+      rethrow;
+    }
     if (_disposed) return;
     if (moved && _acceptEpoch == epoch) _sinceAccept += forward ? 1 : -1;
     if (notify) notifyChanged();
+  }
+
+  // Makes two steps of one that threw and could not be put back either, so that
+  // the history knows no half done ones.
+  void _split({required bool forward, required bool accepted}) {
+    final edit = forward ? _history.lastRedo : _history.lastUndo;
+    if (edit is! _Group<T> || edit.isWhole) return;
+    final _Group(:edits, :done) = edit;
+    _history.split(
+      _Group(edits.sublist(0, done), isDone: true),
+      _Group(edits.sublist(done), isDone: false),
+      forward: forward,
+    );
+    if (accepted) return;
+    if (forward ? _sinceAccept >= 0 : _sinceAccept <= 0) {
+      _sinceAccept += forward ? 1 : -1;
+    }
   }
 
   // Runs body inside controller.batch while controller is active.
   void _batched(void Function() body) =>
       controller.isDisposed ? body() : controller.batch(body);
 
-  // The custom steps in [edit] that a redo of it would do.
+  // The custom steps in [edit].
   static Iterable<_Edit<T>> _customSteps<T>(_Edit<T> edit) => switch (edit) {
     _CustomEdit<T>() => [edit],
-    _Group<T>(:final edits, :final done) =>
-      edits.skip(done).expand(_customSteps<T>),
+    _Group<T>(:final edits) => edits.expand(_customSteps<T>),
     _FieldEdit<T>() || _RowEdit<T>() => const [],
   };
 
@@ -573,20 +597,7 @@ class CollectionEdits<T> with ChangeListenable {
     });
   }
 
-  // Finishes the step that an undo or redo left half done because putting it
-  // back failed too.
-  void _settle(_Edit<T>? edit, {required bool forward}) {
-    if (edit case _Group(
-      :final edits,
-      :final done,
-    ) when done != (forward ? edits.length : 0)) {
-      _apply(edit, forward: forward);
-    }
-  }
-
   void _restoreAccepted() {
-    _settle(_history.lastUndo, forward: true);
-    _settle(_history.lastRedo, forward: false);
     while (_sinceAccept > 0 && canUndo) {
       _move(forward: false);
     }
@@ -603,7 +614,18 @@ class CollectionEdits<T> with ChangeListenable {
         ..addAll(custom);
     }
     while (_toBaseline.isNotEmpty) {
-      _apply(_toBaseline.first, forward: true);
+      final next = _toBaseline.first;
+      try {
+        _apply(next, forward: true);
+      } on Object {
+        if (next is _Group<T> && !next.isWhole && _toBaseline.isNotEmpty) {
+          _toBaseline.first = _Group(
+            next.edits.sublist(next.done),
+            isDone: false,
+          );
+        }
+        rethrow;
+      }
       if (_disposed) return;
       // A callback that accepts clears these steps. One that throws leaves its
       // own for the next revert, but not those done before it.
@@ -682,12 +704,14 @@ sealed class _Edit<T> {
 }
 
 final class _Group<T> extends _Edit<T> {
-  _Group(this.edits) : done = edits.length;
+  _Group(this.edits, {required bool isDone}) : done = isDone ? edits.length : 0;
   final List<_Edit<T>> edits;
 
   // How many of them are done: all or none, but while a step runs or after a
   // callback threw and those before it could not be put back either.
   int done;
+
+  bool get isWhole => done == 0 || done == edits.length;
 }
 
 final class _CustomEdit<T> extends _Edit<T> {
@@ -761,7 +785,7 @@ class _UndoHistory<E> {
   void record(E entry) {
     if (_disposed) throw StateError('Undo history is disposed');
     _redo.clear();
-    if (_undo.length == maxEntries) {
+    if (_undo.length >= maxEntries) {
       _undo.removeFirst();
     }
     _undo.addLast(entry);
@@ -779,6 +803,14 @@ class _UndoHistory<E> {
     source.removeLast();
     destination.addLast(entry);
     return true;
+  }
+
+  /// Puts two steps in the place of the last undo step, or with [forward] of
+  /// the last redo step: [done], to undo, and [undone], to redo.
+  void split(E done, E undone, {required bool forward}) {
+    (forward ? _redo : _undo).removeLast();
+    _undo.addLast(done);
+    _redo.addLast(undone);
   }
 
   void clear() {
