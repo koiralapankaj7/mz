@@ -3996,7 +3996,7 @@ class CollectionController<T> with ChangeListenable {
       sort: _sort?.captureState(),
       group: _group?.captureState(),
       selection: _selection.captureState(),
-      collapse: _expansion.capture(),
+      collapse: _expansion.capture(filtered: _filter?.isNotEmpty ?? false),
       pagination: _pagination.captureState(),
     );
   }
@@ -4004,7 +4004,8 @@ class CollectionController<T> with ChangeListenable {
   /// Restores collection state from a [CollectionSnapshot].
   ///
   /// Components that are `null` in [snapshot] are left as they are (all of
-  /// them for [CollectionSnapshot.empty]).
+  /// them for [CollectionSnapshot.empty]). Under the filter it was captured
+  /// under, a snapshot shows the groups and branches open that were open then.
   ///
   /// Selected keys whose items are not in the collection are dropped, as
   /// removing an item drops its key; they are kept while the collection is
@@ -4036,6 +4037,7 @@ class CollectionController<T> with ChangeListenable {
         collapse,
         groups: _parentKeyOf == null || _treeInGroups,
         branches: _parentKeyOf != null,
+        filtered: _filter?.isNotEmpty ?? false,
       );
       _expansion.groupedBy(_groupedBy);
     }

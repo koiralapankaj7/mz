@@ -8,9 +8,12 @@ import 'node.dart';
 ///
 /// A snapshot a collection captured (`CollectionController.captureState`)
 /// records what was decided: for all groups at once ([base]) and for single
-/// groups and branches, also ones that are hidden or have not loaded. One
-/// made from ids ([CollapseSnapshot.fromIds], [Node.captureCollapseState])
-/// lists the closed nodes; every other node is open.
+/// groups and branches, also ones that are hidden or have not loaded. While a
+/// filter opens the branches of its matches, it also records which of them
+/// were opened or closed by hand ([decidedInFilter]), so that restoring it
+/// under that filter shows the same rows. One made from ids
+/// ([CollapseSnapshot.fromIds], [Node.captureCollapseState]) lists the closed
+/// nodes; every other node is open.
 ///
 /// ## JSON Serialization
 ///
@@ -57,6 +60,7 @@ class CollapseSnapshot {
     this.groups = const {},
     this.branches = const {},
     this.unversioned = const {},
+    this.decidedInFilter = const {},
     bool versioned = true,
     bool othersOpen = false,
   }) : _versioned = versioned,
@@ -72,11 +76,15 @@ class CollapseSnapshot {
     required Map<String, bool> groups,
     required Map<String, bool> branches,
     required Map<String, bool> unversioned,
+    required Set<String>? decidedInFilter,
   }) : this._(
          base: base,
          groups: Map.unmodifiable(groups),
          branches: Map.unmodifiable(branches),
          unversioned: Map.unmodifiable(unversioned),
+         decidedInFilter: decidedInFilter == null
+             ? null
+             : Set.unmodifiable(decidedInFilter),
        );
 
   /// Creates a collapse snapshot from node ids: [Node.id]s of groups or item
@@ -101,6 +109,7 @@ class CollapseSnapshot {
       CollapseSnapshot._read(
         versioned: json.containsKey('version'),
         base: json['base'],
+        matchesOpen: json['matchesOpen'],
         idsOf: (name) {
           final ids = json[name];
           return ids is List ? ids.whereType<String>() : null;
@@ -114,6 +123,7 @@ class CollapseSnapshot {
     return CollapseSnapshot._read(
       versioned: params.containsKey('expansion'),
       base: params['expandedLevels'],
+      matchesOpen: params['matchesOpen'],
       idsOf: (name) => switch (params[_parameters[name]]) {
         null => null,
         '' => const [],
@@ -125,6 +135,7 @@ class CollapseSnapshot {
   factory CollapseSnapshot._read({
     required bool versioned,
     required Object? base,
+    required Object? matchesOpen,
     required Iterable<String>? Function(String name) idsOf,
   }) {
     final collapsed = idsOf('collapsedIds');
@@ -142,6 +153,9 @@ class CollapseSnapshot {
       groups: _choices(idsOf('collapsedGroups'), idsOf('expandedGroups')),
       branches: _choices(idsOf('collapsedItems'), idsOf('expandedItems')),
       unversioned: _choices(collapsed, expanded),
+      decidedInFilter: '$matchesOpen' == 'false'
+          ? null
+          : {...?idsOf('itemsInFilter')},
     );
   }
 
@@ -157,6 +171,7 @@ class CollapseSnapshot {
     'expandedGroups': 'expandedGroups',
     'collapsedItems': 'collapsedItems',
     'expandedItems': 'expandedItems',
+    'itemsInFilter': 'itemsInFilter',
     'collapsedIds': 'collapsed',
     'expandedIds': 'expanded',
   };
@@ -188,6 +203,12 @@ class CollapseSnapshot {
   /// id the group had in 0.1, or an item key.
   @internal
   final Map<String, bool> unversioned;
+
+  /// The item keys of the tree branches opened or closed by themselves while
+  /// the filter opened the branches of its matches, which it does for all
+  /// but these; null when all were opened or closed at once.
+  @internal
+  final Set<String>? decidedInFilter;
 
   // Whether [groups] and [branches] were told apart.
   final bool _versioned;
@@ -248,6 +269,7 @@ class CollapseSnapshot {
       'expandedGroups': ids(groups, open: true),
       'collapsedItems': ids(branches, open: false),
       'expandedItems': ids(branches, open: true),
+      'itemsInFilter': [...?decidedInFilter],
       'collapsedIds': ids(unversioned, open: false),
       'expandedIds': ids(unversioned, open: true),
     }..removeWhere((_, ids) => ids.isEmpty);
@@ -264,6 +286,7 @@ class CollapseSnapshot {
   Map<String, dynamic> toJson() => {
     if (_versioned) 'version': _version,
     if (_versioned && base != null) 'base': base == allLevels ? _all : base,
+    if (decidedInFilter == null) 'matchesOpen': false,
     if (!_versioned) 'collapsedIds': <String>[],
     if (_listsExpanded) 'expandedIds': <String>[],
     ..._lists,
@@ -283,6 +306,7 @@ class CollapseSnapshot {
       if (_versioned) 'expansion=$_version',
       if (_versioned && base != null)
         'expandedLevels=${base == allLevels ? _all : base}',
+      if (decidedInFilter == null) 'matchesOpen=false',
       if (!_versioned && lists.isEmpty) 'collapsed=',
       if (_listsExpanded && !lists.containsKey('expandedIds')) 'expanded=',
       for (final MapEntry(key: name, value: ids) in lists.entries)
@@ -293,6 +317,11 @@ class CollapseSnapshot {
   static bool _same(Map<String, bool> a, Map<String, bool> b) =>
       a.length == b.length && a.keys.every((id) => a[id] == b[id]);
 
+  static bool _sameKeys(Set<String>? a, Set<String>? b) =>
+      a == null || b == null
+      ? a == b
+      : a.length == b.length && a.containsAll(b);
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -300,7 +329,8 @@ class CollapseSnapshot {
           base == other.base &&
           _same(groups, other.groups) &&
           _same(branches, other.branches) &&
-          _same(unversioned, other.unversioned);
+          _same(unversioned, other.unversioned) &&
+          _sameKeys(decidedInFilter, other.decidedInFilter);
 
   // Unordered: == compares the ids as sets.
   @override

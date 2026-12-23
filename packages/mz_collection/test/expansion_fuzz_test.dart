@@ -298,17 +298,7 @@ Future<void> _run(int seed) async {
       controller.restoreState(from.state);
       min = from.min;
       order = from.order;
-      // The filter opens the branches of its matches again; what the user
-      // chose under it is part of the state.
-      choices = [
-        (x) => x.filterBy(null),
-        for (final choice in from.choices)
-          (x) {
-            choice(x);
-            x.filterBy(null);
-          },
-        (x) => x.filterBy(from.min),
-      ];
+      choices = [...from.choices];
     }
   }
 

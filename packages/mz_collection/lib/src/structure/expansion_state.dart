@@ -110,8 +110,8 @@ final class ExpansionState {
   /// Decides for the tree branch [key], loaded or not.
   void setBranch(String key, {required bool expanded}) {
     _branches[key] = expanded;
-    _view?.decided.add(key);
-    _nextView?.decided.add(key);
+    _view?.decided?.add(key);
+    _nextView?.decided?.add(key);
   }
 
   /// Opens everything down to [depth] and closes the rest, whatever was
@@ -122,11 +122,11 @@ final class ExpansionState {
         _groups.isNotEmpty ||
         _branches.isNotEmpty ||
         _unversioned.isNotEmpty ||
-        (_opensMatches && !(_view?.ended ?? true));
+        (_opensMatches && _view?.decided != null);
     _clear();
     _base = depth;
-    _view?.ended = true;
-    _nextView?.ended = true;
+    _view?.decided = null;
+    _nextView?.decided = null;
     return changed;
   }
 
@@ -167,16 +167,21 @@ final class ExpansionState {
     _unversioned.clear();
   }
 
-  /// This record, for [restore].
-  CollapseSnapshot capture() => CollapseSnapshot.recorded(
-    base: _base,
-    groups: _groups,
-    branches: _branches,
-    unversioned: _unversioned,
-  );
+  /// This record, for [restore], with what was decided under the filter when
+  /// the collection is [filtered].
+  CollapseSnapshot capture({required bool filtered}) =>
+      CollapseSnapshot.recorded(
+        base: _base,
+        groups: _groups,
+        branches: _branches,
+        unversioned: _unversioned,
+        decidedInFilter: filtered
+            ? (_nextView ?? _view ?? _FilterView()).decided
+            : const {},
+      );
 
-  /// Replaces this record by [snapshot]. A filter opens the branches of its
-  /// matches again: a snapshot does not hold what the filter showed.
+  /// Replaces this record by [snapshot], with what was decided under its
+  /// filter when the collection is [filtered] too.
   ///
   /// Ids without a version can name [groups] and tree [branches]; the caller
   /// says which of them the collection can have.
@@ -184,6 +189,7 @@ final class ExpansionState {
     CollapseSnapshot snapshot, {
     required bool groups,
     required bool branches,
+    required bool filtered,
   }) {
     _clear();
     _base = snapshot.base;
@@ -195,16 +201,20 @@ final class ExpansionState {
         _branches.putIfAbsent(id, () => expanded);
       });
     }
-    if (_view != null) _view = _FilterView();
-    if (_nextView != null) _nextView = _FilterView();
+    if (!filtered) return;
+    _nextView = _FilterView(snapshot.decidedInFilter);
+    if (_view != null) _view = _nextView;
   }
 }
 
 // What a filter opens to show its matches: every branch until it, or all of
 // them, are opened or closed by hand.
 final class _FilterView {
-  final decided = <String>{};
-  bool ended = false;
+  _FilterView([Set<String>? decided = const {}])
+    : decided = decided == null ? null : {...decided};
 
-  bool opens(String key) => !ended && !decided.contains(key);
+  // The branches opened or closed by hand; null for all of them.
+  Set<String>? decided;
+
+  bool opens(String key) => !(decided?.contains(key) ?? true);
 }

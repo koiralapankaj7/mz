@@ -530,6 +530,91 @@ void main() {
     });
   });
 
+  group('a state restored under the filter it was captured under shows the '
+      'same rows', () {
+    final rows = [
+      _row('a'),
+      _row('a1', parent: 'a', n: 5),
+      _row('b'),
+      _row('b1', parent: 'b', n: 6),
+      _row('c'),
+      _row('c1', parent: 'c'),
+    ];
+    final changes = <String, void Function(CollectionController<_R>)>{
+      'nothing': (c) {},
+      'a branch closed': (c) => c.setExpanded('a', expanded: false),
+      'a branch closed and opened': (c) => c
+        ..setExpanded('a', expanded: false)
+        ..setExpanded('a', expanded: true),
+      'all closed': (c) => c.setAllExpanded(expanded: false),
+      'all closed and one opened': (c) => c
+        ..setAllExpanded(expanded: false)
+        ..setExpanded('b', expanded: true),
+    };
+    for (final startOpen in [false, true]) {
+      for (final MapEntry(key: name, value: change) in changes.entries) {
+        test('$name, start open: $startOpen', () {
+          final controller = makeTree(startOpen: startOpen)..addAll(rows);
+          filterBy(controller, 5);
+          change(controller);
+          final before = shown(controller);
+          final state = controller.captureState();
+          controller.restoreState(state);
+          expect(shown(controller), before, reason: 'at once');
+          controller
+            ..setAllExpanded(expanded: startOpen)
+            ..restoreState(CollectionSnapshot(collapse: state.collapse));
+          expect(shown(controller), before, reason: 'the expansion alone');
+          filterBy(controller, null);
+          controller.restoreState(state);
+          expect(shown(controller), before, reason: 'with the filter');
+
+          final collapse = state.collapse!;
+          for (final stored in [
+            decoded(state.toJson()).collapse!,
+            CollapseSnapshot.fromQueryString(collapse.toQueryString()),
+          ]) {
+            expect(stored, collapse);
+            final later = makeTree(startOpen: startOpen);
+            filterBy(later, 5);
+            later
+              ..restoreState(CollectionSnapshot(collapse: stored))
+              ..addAll(rows);
+            expect(shown(later), before, reason: 'before its rows load');
+          }
+        });
+      }
+    }
+
+    test('in slices', () async {
+      final controller = make(
+        groupBy: [],
+        tree: true,
+        startOpen: true,
+        sliceThreshold: 1,
+      )..addAll(rows);
+      filterBy(controller, 5);
+      await controller.whenSettled();
+      controller.setExpanded('a', expanded: false);
+      final state = controller.captureState();
+      filterBy(controller, null);
+      controller.restoreState(state);
+      await controller.whenSettled();
+      expect(shown(controller), ['a', 'b', 'b1']);
+    });
+
+    test('while another filter opens the branches of its matches', () {
+      final controller = makeTree()..addAll(rows);
+      filterBy(controller, 5);
+      controller.setAllExpanded(expanded: false);
+      final state = controller.captureState();
+      filterBy(controller, null);
+      controller.restoreState(state);
+      filterBy(controller, 6);
+      expect(shown(controller), ['b', 'b1']);
+    });
+  });
+
   group('ids', () {
     test('a group and an item with the same text have their own choice', () {
       final controller = make(tree: true, startOpen: true)
