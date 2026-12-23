@@ -172,9 +172,11 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
   cancelled; retry with a fresh token.
 - **Unhandled failures**: a failure is received by the event's `onError` (or
   else `EventManager.onUnhandledError`), a `listen(onError:)` listener, a
-  listener of `EventManager.operations` for its key, or an `EventLogger` that
-  writes it. A failure nobody received when it happened goes once to
-  `BaseError.onError`, which prints it to the console and can be replaced, like
+  listener of `EventManager.operations` for its key, or an `EventLogger` whose
+  output has written it. An output that writes later (`LogOutput.isBuffered`:
+  the queued and the file outputs) can still lose it and does not count. A
+  failure nobody received when it happened goes once to `BaseError.onError`,
+  which prints it to the console and can be replaced, like
   `FlutterError.onError`. It never reaches the zone, so it cannot end a
   program.
 - **Timeouts vs retries**: `BaseEvent.timeout` cancels the attempt
@@ -268,8 +270,9 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
   - `MultiOutput` (fans out to every destination, collecting multiple failures
     into `MultiOutputException`; destinations remain caller-owned).
   - `QueuedLogOutput` (bounded FIFO batching that yields an event-loop turn
-    between batches; pauses automatic flushing on destination failure until
-    explicit `flush()` or `close()`).
+    between batches; after a destination failure it keeps the batch and tries
+    again after `retryDelay`, or waits for `flush()` or `close()` when that is
+    `null`).
   - `logging_io.dart` (`FileOutput`, `BufferedFileOutput`,
     `RotatingFileOutput`) — Dart VM only, strictly separated from web bundles.
 

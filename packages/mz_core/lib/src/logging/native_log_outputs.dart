@@ -29,6 +29,9 @@ class FileOutput extends LogOutput {
   final LogFormatter formatter;
 
   @override
+  bool get isBuffered => true;
+
+  @override
   void writeEntry(LogEntry entry) {
     final sanitizedEntry = sanitizer?.sanitizeEntry(entry) ?? entry;
     _writeLine(file, formatter.formatEntry(sanitizedEntry));
@@ -127,6 +130,9 @@ class BufferedFileOutput extends LogOutput {
     _flushTimer?.cancel();
     _flushTimer = null;
   }
+
+  @override
+  bool get isBuffered => true;
 
   @override
   void writeEntry(LogEntry entry) {
@@ -281,6 +287,9 @@ class RotatingFileOutput extends LogOutput {
     _flushTimer?.cancel();
     _flushTimer = null;
   }
+
+  @override
+  bool get isBuffered => true;
 
   @override
   void writeEntry(LogEntry entry) {

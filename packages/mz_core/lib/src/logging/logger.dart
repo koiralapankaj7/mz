@@ -2139,6 +2139,10 @@ class MultiOutput extends LogOutput {
   /// separately. This output does not dispose or close its destinations.
   final List<LogOutput> outputs;
 
+  /// Whether no destination has written an entry for certain.
+  @override
+  bool get isBuffered => outputs.every((output) => output.isBuffered);
+
   @override
   void writeEntry(LogEntry entry) {
     final destinations = outputs.toList(growable: false);

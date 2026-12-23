@@ -32,8 +32,9 @@ final class LogQueueOverflow implements Exception {
 ///
 /// Capacity includes in-flight entries. Groups flatten into entries. The batch
 /// list is immutable; entries and their metadata remain caller-owned values.
-/// A failed batch is restored for explicit retry. Destinations should
-/// commit atomically or tolerate duplicate delivery after partial failures.
+/// A failed batch is restored and tried again, see [retryDelay]. Destinations
+/// should commit atomically or tolerate duplicate delivery after partial
+/// failures.
 /// Entry capacity does not bound message bytes or destination-owned work.
 /// Draining yields an event-loop turn between batches, including when the
 /// destination completes synchronously.
@@ -222,6 +223,9 @@ final class QueuedLogOutput extends LogOutput {
     if (_queue.isNotEmpty) _ensureFlushTimer();
     return true;
   }
+
+  @override
+  bool get isBuffered => true;
 
   @override
   void writeEntry(LogEntry entry) => tryWrite(entry);

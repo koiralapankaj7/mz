@@ -803,6 +803,13 @@ abstract class LogOutput {
   /// Optional sanitizer for sensitive data.
   final LogSanitizer? sanitizer;
 
+  /// Whether an entry can still be lost after [writeEntry] has returned.
+  ///
+  /// Override it with `true` in an output that keeps entries and writes them
+  /// later. An event failure that only reached such an output is also reported
+  /// to `BaseError.onError`.
+  bool get isBuffered => false;
+
   /// Writes a single log entry.
   void writeEntry(LogEntry entry);
 

@@ -43,6 +43,13 @@ class _QuietLogger extends EventLogger<int> {
   void handleLoggingError(Object error, StackTrace? stackTrace) {}
 }
 
+/// An output that takes every entry at once and never gets rid of one.
+QueuedLogOutput _stuckQueue() => QueuedLogOutput(
+  batchSize: 1,
+  writeBatch: (_) => throw StateError('no network'),
+  onError: (_, _) {},
+);
+
 class _Unprintable {
   @override
   String toString() => throw StateError('toString');
@@ -65,6 +72,8 @@ enum _Log {
   rejectsErrors,
   isDown,
   isDownQuietly,
+  queues,
+  writesAndQueues,
 }
 
 EventLogger<int>? _logger(_Log log) => switch (log) {
@@ -84,6 +93,10 @@ EventLogger<int>? _logger(_Log log) => switch (log) {
     onError: (_, _) {},
   ),
   _Log.isDownQuietly => _QuietLogger(output: _Output(isDown: true)),
+  _Log.queues => EventLogger(output: _stuckQueue()),
+  _Log.writesAndQueues => EventLogger(
+    output: MultiOutput([_Output(), _stuckQueue()]),
+  ),
 };
 
 /// Runs [body] to the end of all its work and returns what nobody received.
@@ -230,8 +243,10 @@ void main() {
   group('a logger', () {
     for (final (log, isWritten) in [
       (_Log.writes, true),
+      (_Log.writesAndQueues, true),
       (_Log.isDown, false),
       (_Log.isDownQuietly, false),
+      (_Log.queues, false),
     ]) {
       for (final isAsync in [false, true]) {
         test('that ${log.name} ${isWritten ? 'receives' : 'does not receive'} '
@@ -409,7 +424,11 @@ void main() {
 
           if (outcome == _Outcome.fails) {
             final error = 'Bad state: e$i';
-            final isLogged = log == _Log.writes || log == _Log.writesFiltered;
+            final isLogged = const {
+              _Log.writes,
+              _Log.writesFiltered,
+              _Log.writesAndQueues,
+            }.contains(log);
             final isHeard = listener == _Listener.onError;
             if (isHeard) expected.add('listen $error');
             if (hasOnError) {
