@@ -322,14 +322,25 @@ final class OptimisticLedger<K, V> {
   Iterable<OptimisticWrite<K, V>> pendingBefore(
     OptimisticWrite<K, V> write, {
     required Object? scope,
+  }) => openBefore(
+    write,
+    scope: scope,
+  ).where((earlier) => earlier._status == OptimisticWriteStatus.pending);
+
+  /// The writes of [scope] that were accepted before [write] and that the
+  /// server can still answer, the newest first.
+  ///
+  /// Besides those of [pendingBefore] these are the ones that timed out or were
+  /// given up after they were sent. The server may have stored them.
+  Iterable<OptimisticWrite<K, V>> openBefore(
+    OptimisticWrite<K, V> write, {
+    required Object? scope,
   }) sync* {
     final part = write._parts[scope];
     if (!identical(_scopes[scope], part?.scope)) return;
     for (var earlier = part?.previous; earlier != null;) {
       final before = earlier.previous;
-      if (earlier.write._status == OptimisticWriteStatus.pending) {
-        yield earlier.write;
-      }
+      yield earlier.write;
       earlier = before;
     }
   }
@@ -474,17 +485,20 @@ final class OptimisticLedger<K, V> {
   /// Replies to its writes are ignored, also when it is added again.
   void removeScope(Object? scope) => _scopes.remove(scope);
 
-  /// Writes the values of [write] again that still show it as failed, or
-  /// returns `null` when there are none.
+  /// The values of [write] that still show as failed.
+  Map<K, V> failedValuesOf(OptimisticWrite<K, V> write) => {
+    for (final MapEntry(:key, :value) in write.values.entries)
+      if (identical(this[key]?.failure, write)) key: value,
+  };
+
+  /// Writes the [failedValuesOf] [write] again, or returns `null` when there
+  /// are none.
   ///
   /// The new write lies on top of the failed one, so [write] is marked again
   /// when the new one is given up. [tag] is kept with it, else the one of
   /// [write].
   OptimisticWrite<K, V>? retry(OptimisticWrite<K, V> write, {Object? tag}) {
-    final values = <K, V>{
-      for (final MapEntry(:key, :value) in write.values.entries)
-        if (identical(this[key]?.failure, write)) key: value,
-    };
+    final values = failedValuesOf(write);
     if (values.isEmpty) return null;
     return begin(
       values,
@@ -495,12 +509,16 @@ final class OptimisticLedger<K, V> {
   }
 
   /// Drops the failed writes of [key], so its confirmed value is shown.
-  Map<K, V> revert(K key) {
+  ///
+  /// With [upTo] those that were accepted after that write stay.
+  Map<K, V> revert(K key, {OptimisticWrite<K, V>? upTo}) {
     final scope = _scopes[_scopeOf(key)];
     final record = scope?.records[key];
     if (record == null) return const {};
     record._writes.removeWhere(
-      (write) => write._status == OptimisticWriteStatus.failed,
+      (write) =>
+          write._status == OptimisticWriteStatus.failed &&
+          (upTo == null || write.sequence <= upTo.sequence),
     );
     return _show(scope!, [record]);
   }

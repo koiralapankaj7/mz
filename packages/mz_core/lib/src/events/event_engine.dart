@@ -2755,13 +2755,57 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
 
   /// Whether a value that the server refused stays on screen, marked, instead
   /// of going back to the confirmed one.
+  ///
+  /// [OperationTracker.dismissKey] and [OptimisticLedger.revert] show the
+  /// confirmed one after all.
   bool get keepsFailure => false;
 
-  /// Whether this event decides about the value of [key].
+  // Whether one of its keys is marked for a refused value: its own, or that of
+  // an earlier write.
+  bool get _isMarked => _write?.values.keys.any(_marks) ?? false;
+
+  bool _marks(K key) => switch (ledger[key]?.failure) {
+    final failure? => failure.sequence <= _write!.sequence,
+    null => false,
+  };
+
+  // Whether a refused value of it is marked, or will be when a later write of
+  // the same key is given up.
+  bool get _hasRefused {
+    final write = _write;
+    return write != null &&
+        write.values.keys.any(
+          (key) => ledger[key]?.failedWrites.contains(write) ?? false,
+        );
+  }
+
+  // Shows the confirmed values instead of the refused ones.
+  void _takeBack() {
+    final write = _write;
+    if (write == null) return;
+    final marked = {...write.values.keys.where(_marks)};
+    final values = {
+      for (final key in write.values.keys) ...ledger.revert(key, upTo: write),
+    }..removeWhere((key, _) => !marked.contains(key));
+    if (values.isNotEmpty) showRefused(values);
+  }
+
+  /// What to save when this event is added again after its save failed.
+  ///
+  /// [failed] holds its values that still show as failed. Override this when
+  /// one of them has others in it that may have changed since, such as a row
+  /// that has its cells.
+  @protected
+  Map<K, V> valuesForRetry(Map<K, V> failed) => failed;
+
+  /// Whether [write], which is what this event saves now, decides about the
+  /// value of [key].
   ///
   /// With [KeyConflictPolicy.supersede] it takes the place of an earlier write
-  /// that has not been stored when that is so for every key of the write.
-  bool replaces(K key) => values.containsKey(key);
+  /// that has not been stored when that is so for every key of that write.
+  @protected
+  bool replaces(OptimisticWrite<K, V> write, K key) =>
+      write.values.containsKey(key);
 
   /// Called when the values were stored, unless a newer event took the place of
   /// this one. After a timeout or a cancel that can be later than [onFailed].
@@ -2821,6 +2865,9 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
 
   /// `null` when there was nothing to write.
   OptimisticWrite<K, V>? _write;
+
+  /// The failed write that [_write] is to make good.
+  OptimisticWrite<K, V>? _failed;
   bool _isCalling = false;
   bool _hasEnded = false;
   Object? _result;
@@ -2858,31 +2905,31 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     _manager._supersede([
       for (final scope in write.scopes)
         for (final earlier in _ledger.pendingBefore(write, scope: scope))
-          if (earlier.values.keys.every(_event.replaces))
+          if (earlier.values.keys.every((key) => _event.replaces(write, key)))
             ?_admissionOf(earlier),
     ], incomingToken: _event.token);
   }
 
   /// Records what to save and shows it. Returns whether there is anything.
   bool _show() {
-    final failed = _event._write;
-    final write = failed?.status == OptimisticWriteStatus.failed
-        ? _ledger.retry(failed!, tag: _event)
-        : _begin(_event.values);
-    if (write == null) return false;
-    _write = _event._write = write;
+    if (_event._write case final write?
+        when write.status == OptimisticWriteStatus.failed) {
+      _failed = write;
+    }
+    final values = switch (_failed) {
+      final failed? => _event.valuesForRetry(_ledger.failedValuesOf(failed)),
+      null => _event.values,
+    };
+    if (values.isEmpty) return false;
+    final write = _write = _event._write = _ledger.begin(
+      values,
+      before: {for (final key in values.keys) key: _event.read(key)},
+      keepsFailure: _event.keepsFailure,
+      tag: _event,
+    );
     _event.show(write.values);
     return true;
   }
-
-  OptimisticWrite<K, V>? _begin(Map<K, V> values) => values.isEmpty
-      ? null
-      : _ledger.begin(
-          values,
-          before: {for (final key in values.keys) key: _event.read(key)},
-          keepsFailure: _event.keepsFailure,
-          tag: _event,
-        );
 
   void _giveUp(String reason) => _admission.terminate(
     _manager,
@@ -3018,6 +3065,8 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     final values = failure != null
         ? _ledger.fail(write, failure, isOpen: _isCalling)
         : _ledger.abandon(write, isOpen: _isCalling);
+    // The one from before is marked again.
+    if (failure == null) _event._write = _failed ?? write;
     _admission._superseded ? _event.show(values) : _event.showRefused(values);
   }
 
@@ -6582,12 +6631,12 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     if (isTerminated) return;
     if (state is EventCancel) {
       EventCallbackErrors()
+        ..invoke(() => terminate(attachedManager))
         ..invoke(() {
           if (_event.concurrencyKey case final key?) {
             _owningManager?._operations?._markCancelled(key, this);
           }
         })
-        ..invoke(() => terminate(attachedManager))
         ..invoke(giveUpSlot)
         ..invoke(() => _run?.ended())
         ..rethrowIfPresent();

@@ -21,9 +21,13 @@ class _Save extends OptimisticEvent<void, _Cell, String> {
     this.keepsFailure = false,
     this.readsRow,
     this.breaks = false,
+    this.concurrencyKey,
+    this.savesAgain,
   });
 
   final _Page page;
+  @override
+  final Object? concurrencyKey;
   @override
   final Map<_Cell, String> values;
   @override
@@ -35,6 +39,9 @@ class _Save extends OptimisticEvent<void, _Cell, String> {
   @override
   final bool keepsFailure;
   final String Function(_Cell cell)? readsRow;
+
+  /// What it saves instead of the values that failed.
+  final Map<_Cell, String> Function(Map<_Cell, String> failed)? savesAgain;
 
   /// Whether its values cannot be put on screen.
   bool breaks;
@@ -76,6 +83,10 @@ class _Save extends OptimisticEvent<void, _Cell, String> {
   }
 
   @override
+  Map<_Cell, String> valuesForRetry(Map<_Cell, String> failed) =>
+      savesAgain?.call(failed) ?? super.valuesForRetry(failed);
+
+  @override
   Map<Object?, String Function(_Cell key)> returned(Object? result) =>
       readsRow == null ? const {} : {values.keys.first.$1: readsRow!};
 
@@ -86,6 +97,16 @@ class _Save extends OptimisticEvent<void, _Cell, String> {
   @override
   void onFailed(EventManager<void> manager, BaseError error) =>
       told.add('failed');
+}
+
+/// A save of an operation, which can be tried again after it was canceled.
+class _Operation extends _Save {
+  _Operation(super.page, super.values, String key)
+    : super(concurrencyKey: key, keepsFailure: true);
+
+  @override
+  _Operation cloneForRetry() =>
+      _Operation(page, values, concurrencyKey! as String);
 }
 
 /// What is on screen, and the calls that went out.
@@ -179,6 +200,28 @@ void main() {
       expect(page.sent.last, {_title: 't1'});
       expect(page.ledger.isEmpty, isTrue);
     });
+
+    _test('that failed goes back when its operation is dismissed', (page) {
+      final save = _Save(
+        page,
+        {_title: 't1', _hours: 'h1'},
+        keepsFailure: true,
+        concurrencyKey: 'a',
+      );
+      page
+        ..add(save)
+        ..refuse(0)
+        ..add(_Save(page, {_hours: 'h2'}));
+
+      expect(page.screen, containsPair(_title, 't1'));
+      expect(page.manager.operations.dismissKey('a'), isTrue);
+
+      expect(page.screen, containsPair(_title, 't0'));
+      expect(page.screen, containsPair(_hours, 'h2'));
+      expect(save.wentBackTo.last, {_title: 't0'});
+      expect(page.ledger[_title], isNull);
+      expect(page.manager.operations.dismissKey('a'), isFalse);
+    }, mode: const Keyed());
 
     _test('is stored though the state that came back cannot be read', (page) {
       final errors = <Object>[];
@@ -381,6 +424,101 @@ void main() {
       expect(save.state, isA<EventCancel>());
       expect(save.canRetry, isFalse);
     });
+
+    _test('leaves a newer save on its way that it does not replace', (page) {
+      final title = _Save(page, {_title: 't2'});
+      page
+        ..add(
+          _Save(
+            page,
+            {_title: 't1', _hours: 'h1'},
+            conflictPolicy: KeyConflictPolicy.supersede,
+          ),
+        )
+        ..refuse(0)
+        ..add(title)
+        ..retry();
+      expect(title.state, isA<EventStart>());
+      page
+        ..store(1)
+        ..store(2);
+      expect(page.sent.last, {_hours: 'h1'});
+      expect(page.screen, {_title: 't2', _hours: 'h1', _other: 'o0'});
+    });
+
+    _test('saves what the event says', (page) {
+      page
+        ..add(
+          _Save(
+            page,
+            {_title: 't1', _hours: 'h1'},
+            savesAgain: (failed) => {...failed, _hours: 'h2'},
+          ),
+        )
+        ..refuse(0)
+        ..retry();
+      expect(page.sent.last, {_title: 't1', _hours: 'h2'});
+      expect(page.screen, containsPair(_hours, 'h2'));
+    });
+  });
+
+  group('an operation', () {
+    _test('is failed again when its retry is canceled', (page) {
+      final operations = page.manager.operations;
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..refuse(0);
+      for (var i = 0; i < 3; i++) {
+        unawaited(Future<Object?>.value(operations.retryKey('a')));
+        page.clock.elapse(Duration.zero);
+        expect(operations.isKeyBusy('a'), isTrue);
+        operations.cancelKey('a');
+        expect(operations.failedOperations.single.key, 'a');
+        expect(page.screen, containsPair(_title, 't1'));
+      }
+      expect(operations.dismissKey('a'), isTrue);
+      expect(page.screen, containsPair(_title, 't0'));
+      expect(operations.hasFailed, isFalse);
+    }, mode: const Keyed());
+
+    _test('is failed while its refused value shows', (page) {
+      final operations = page.manager.operations;
+      final newer = _Operation(page, {_title: 't2', _hours: 'h2'}, 'b');
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..refuse(0)
+        ..add(newer);
+      operations.checkFailure('a');
+      expect(operations.statusOf('a').status, OperationStatus.idle);
+      newer.cancel();
+      page.clock.elapse(Duration.zero);
+      operations.checkFailure('a');
+      expect(operations.hasErrorFor('a'), isTrue);
+      expect(page.screen, containsPair(_title, 't1'));
+    }, mode: const Keyed());
+
+    _test('takes back the values of all its failed saves', (page) {
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..refuse(0)
+        ..add(_Save(page, {_hours: 'h1', _title: 't2'}, concurrencyKey: 'a'))
+        ..refuse(1);
+      expect(page.screen, containsPair(_title, 't1'));
+      expect(page.manager.operations.dismissKey('a'), isTrue);
+      expect(page.screen, containsPair(_title, 't0'));
+      expect(page.ledger.isEmpty, isTrue);
+    }, mode: const Keyed());
+
+    _test('leaves the refused value of a later one', (page) {
+      page
+        ..add(_Operation(page, {_title: 't1', _hours: 'h1'}, 'a'))
+        ..refuse(0)
+        ..add(_Operation(page, {_title: 't2'}, 'b'))
+        ..refuse(1);
+      expect(page.manager.operations.dismissKey('a'), isTrue);
+      expect(page.screen, {_title: 't2', _hours: 'h0', _other: 'o0'});
+      expect(page.manager.operations.hasErrorFor('b'), isTrue);
+    }, mode: const Keyed());
   });
 
   group('KeyConflictPolicy', () {

@@ -547,11 +547,36 @@ void main() {
     // A write that timed out or was given up is not waited for.
     ledger.fail(title, 'timeout', isOpen: true);
     expect(ledger.pendingBefore(hours, scope: 'a'), isEmpty);
+    expect(ledger.openBefore(hours, scope: 'a'), [title]);
     ledger
       ..abandon(other, isOpen: true)
       ..succeed(hours);
     expect(ledger.pendingBefore(both, scope: 'a'), isEmpty);
     expect(ledger.pendingBefore(both, scope: 'b'), isEmpty);
+    expect(ledger.openBefore(both, scope: 'a'), [title]);
+    expect(ledger.openBefore(both, scope: 'b'), [other]);
+  });
+
+  test('a failed write can be dropped without the ones after it', () {
+    final ledger = _ledger();
+    OptimisticWrite<_Cell, Object?> refused(Object? value) {
+      final write = ledger.begin(
+        {_title: value},
+        before: {_title: 't0'},
+        keepsFailure: true,
+      );
+      ledger.fail(write, 'refused');
+      return write;
+    }
+
+    final first = refused('t1');
+    final second = refused('t2');
+    expect(ledger.failedValuesOf(first), isEmpty);
+    expect(ledger.failedValuesOf(second), {_title: 't2'});
+    expect(ledger.revert(_title, upTo: first), {_title: 't2'});
+    expect(ledger[_title]!.failedWrites, [second]);
+    expect(ledger.revert(_title, upTo: second), {_title: 't0'});
+    expect(ledger.isEmpty, isTrue);
   });
 
   test('a write and its retry keep their tag', () {

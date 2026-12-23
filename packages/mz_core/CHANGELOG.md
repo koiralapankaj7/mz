@@ -67,7 +67,10 @@
   one `scopeOf`, such as the cells of a row, go out one after the other, in
   every `ExecutionMode` and whatever their priority. A reply that arrives after
   a timeout or a cancel still counts. When `show` throws for the values of an
-  event, nothing is sent and the event fails as when its call does. To migrate:
+  event, nothing is sent and the event fails as when its call does. Refused
+  values that an event keeps on screen go back when its operation is dismissed
+  (`OperationTracker.dismissKey`), and the operation is failed again when its
+  retry is canceled. To migrate:
 
   | Before | Now |
   |---|---|
