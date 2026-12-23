@@ -85,11 +85,12 @@ Cupertino — import `package:mz_table/material.dart` for Material defaults
    without a budget (`MzTablePinning(budget: MzPinBudget(...))`), wide leading
    and trailing pinned columns can squeeze the scrollable body to near zero on
    phones or split-screen layouts.
-10. **Grouped delegates MUST provide `groupRowOf` and `groupAt`**: whenever
-    `MzTableDelegate.rowKindAt` returns `MzTableRowKind.group(level:)`, supply
-    `groupRowOf(index)` (returning the enclosing group header's row index, or
-    `null` for top-level group headers) and `groupAt(index)` (returning
-    `MzTableGroup`). For group footers, also provide `groupEndOf`.
+10. **Grouped delegates MUST provide `rowRuns` and `groupAt`**: hand the groups
+    over as `MzTableRowRuns` (a group row, its rows, a footer), made with the
+    data and kept with it, and `groupAt(index)` (returning `MzTableGroup`).
+    `rowKindAt` and `groupRowOf` follow from the runs: leave them out. Only a
+    source that cannot tell its groups gives those two instead; the table then
+    asks for every row on new data.
 11. **`MzTableTheme` holds values; `MzMaterialTableTheme` supplies Material
     UI**: wrap `MaterialApp(builder: MzMaterialTableTheme.builder)` (from
     `package:mz_table/material.dart`) to install Material column menus, filter
@@ -197,6 +198,15 @@ final teamRows = <Object>[
   ],
 ];
 
+/// Which of [teamRows] are group rows, and how many rows each group has: made
+/// with them and kept.
+final teamRuns = MzTableRowRuns.build((add) {
+  for (final team in {for (final p in people) p.team}) {
+    add(1, kind: const MzTableRowKind.group(level: 0));
+    add(people.where((p) => p.team == team).length);
+  }
+});
+
 /// Group rows come from the delegate: a group row, then its rows.
 MzTableDelegate groupedByTeam() => MzTableBuilderDelegate(
   rowCount: teamRows.length,
@@ -204,18 +214,7 @@ MzTableDelegate groupedByTeam() => MzTableBuilderDelegate(
     final Person p => p.id,
     final team => 'team:$team',
   },
-  rowKindAt: (i) => teamRows[i] is String
-      ? const MzTableRowKind.group(level: 0)
-      : MzTableRowKind.row,
-  // Where each row's group starts (null for a group row).
-  groupRowOf: (i) {
-    if (teamRows[i] is String) return null;
-    var at = i;
-    while (teamRows[at] is! String) {
-      at--;
-    }
-    return at;
-  },
+  rowRuns: teamRuns,
   groupAt: (i) => switch (teamRows[i]) {
     final String team => MzTableGroup(
       key: 'team:$team',

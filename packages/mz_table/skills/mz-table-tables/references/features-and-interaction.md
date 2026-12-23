@@ -300,8 +300,8 @@ class _EditableTasksTableState extends State<EditableTasksTable> {
 ## 6. Grouping, Tree, Row Details, Reordering, Swiping & Chrome
 
 - **Grouping (`MzTableGrouping`)**:
-  - Delegate supplies `rowKindAt` (`MzTableRowKind.group(level:)`,
-    `MzTableRowKind.groupFooter(level:)`), `groupRowOf`, `groupEndOf`, and
+  - Delegate supplies `rowRuns` (`MzTableRowRuns.build((add) => ...)`: runs of
+    `MzTableRowKind.group(level:)`, `.row`, `.groupFooter(level:)`) and
     `groupAt` (`MzTableGroup`: `key`, `columnId`, `value`, `depth`, `count`,
     `collapsed`, `aggregates`, `selected`).
   - `MzTableGrouping` configures `pinned: true`, `pinFooters: false`,
