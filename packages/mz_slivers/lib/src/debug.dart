@@ -72,7 +72,9 @@ final class MzSliverCounters {
   /// The number of items whose kind and declared extent were read.
   ///
   /// Every item is read once when the structure is new
-  /// ([MzSliverChildDelegate.structureChanged]), none as the list scrolls.
+  /// ([MzSliverChildDelegate.structureChanged]) or an item laid out declares
+  /// another extent than before, none as the list scrolls. Items that come as
+  /// runs ([MzSliverChildDelegate.itemRuns]) are not read one by one.
   int indexItemsRead = 0;
 
   /// Resets every counter back to `0`.

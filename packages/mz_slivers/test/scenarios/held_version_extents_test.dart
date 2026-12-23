@@ -173,7 +173,7 @@ void main() {
         final random = math.Random(seed);
         final extents = [
           for (var i = 0; i < _count; i++)
-            isHeader(i) ? 30.0 : 20.0 + random.nextInt(60),
+            if (isHeader(i)) 30.0 else 20.0 + random.nextInt(60),
         ];
         double? Function(int) builder() {
           final now = [...extents];
