@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math';
 
 /// Where an [OptimisticWrite] stands for the person who made it.
 enum OptimisticWriteStatus {
@@ -17,7 +18,12 @@ enum OptimisticWriteStatus {
 
 /// One save request of an [OptimisticLedger], for one or more keys.
 final class OptimisticWrite<K, V> {
-  OptimisticWrite._(this.sequence, this.values, {required this.keepsFailure});
+  OptimisticWrite._(
+    this.sequence,
+    this.values, {
+    required this.keepsFailure,
+    required this.tag,
+  });
 
   /// The order in which the writes were accepted.
   final int sequence;
@@ -28,6 +34,10 @@ final class OptimisticWrite<K, V> {
   /// Whether a failed write stays on screen, marked, instead of going back to
   /// the confirmed value.
   final bool keepsFailure;
+
+  /// What [OptimisticLedger.begin] was given to find with this write, such as
+  /// the event that sends it.
+  final Object? tag;
 
   /// Where this write stands.
   OptimisticWriteStatus get status => _status;
@@ -121,6 +131,14 @@ typedef OptimisticReply<K, V> = ({
   Set<Object?> newestScopes,
 });
 
+/// A load that was started and has not ended, from
+/// [OptimisticLedger.startRead].
+final class OptimisticRead extends LinkedListEntry<OptimisticRead> {
+  OptimisticRead._(this._sequence);
+
+  final int _sequence;
+}
+
 final class _Scope<K, V> {
   _Scope(this.id);
 
@@ -130,8 +148,8 @@ final class _Scope<K, V> {
   // The writes that can still be answered, oldest first.
   final open = LinkedList<_Part<K, V>>();
 
-  // The confirmations that an open write is older than, oldest first. The
-  // reply to that write can hold the value from before.
+  // The confirmations that an open write or read is older than, oldest first.
+  // The reply to it can hold the value from before.
   final confirmations = LinkedList<_Confirmation<K, V>>();
 
   int newestReply = 0;
@@ -139,14 +157,14 @@ final class _Scope<K, V> {
 
 /// What a write says about one scope.
 final class _Part<K, V> extends LinkedListEntry<_Part<K, V>> {
-  _Part(this.scope, this.sequence);
+  _Part(this.scope, this.write);
 
   final _Scope<K, V> scope;
-  final int sequence;
+  final OptimisticWrite<K, V> write;
   final records = <OptimisticRecord<K, V>>[];
 
   /// Whether no reply to a later write has come for the scope.
-  bool get isNewestReply => scope.newestReply < sequence;
+  bool get isNewestReply => scope.newestReply < write.sequence;
 
   /// No further reply is to come.
   void close() {
@@ -202,6 +220,7 @@ final class OptimisticLedger<K, V> {
   final Object? Function(K key) _scopeOf;
   final bool Function(V a, V b) _equals;
   final _scopes = <Object?, _Scope<K, V>>{};
+  final _reads = LinkedList<OptimisticRead>();
   int _clock = 0;
 
   static Object? _ownScope(Object? key) => key;
@@ -212,6 +231,13 @@ final class OptimisticLedger<K, V> {
   /// The record of [key], or `null` when nothing is under way for it.
   OptimisticRecord<K, V>? operator [](K key) =>
       _scopes[_scopeOf(key)]?.records[key];
+
+  /// All records at this moment.
+  Iterable<OptimisticRecord<K, V>> get records sync* {
+    for (final scope in _scopes.values) {
+      yield* scope.records.values;
+    }
+  }
 
   /// The records of the keys in [scope] at this moment.
   List<OptimisticRecord<K, V>> recordsIn(Object? scope) => [
@@ -225,11 +251,12 @@ final class OptimisticLedger<K, V> {
   ///
   /// [before] holds the value the application has for each key; it counts as
   /// confirmed for the keys without a record. [keepsFailure] keeps the values
-  /// on screen, marked, when the write fails.
+  /// on screen, marked, when the write fails. [tag] is kept with the write.
   OptimisticWrite<K, V> begin(
     Map<K, V> values, {
     required Map<K, V> before,
     bool keepsFailure = false,
+    Object? tag,
   }) {
     assert(
       values.keys.every(before.containsKey),
@@ -243,6 +270,7 @@ final class OptimisticLedger<K, V> {
       ++_clock,
       Map.unmodifiable(values),
       keepsFailure: keepsFailure,
+      tag: tag,
     );
     for (final MapEntry(:key, value: id) in scopes.entries) {
       final part = write._parts[id] ??= _partFor(write, id);
@@ -258,27 +286,46 @@ final class OptimisticLedger<K, V> {
     return write;
   }
 
+  /// The writes that were accepted before [write], are still pending and share
+  /// a scope with it.
+  ///
+  /// Send [write] when there are none, so that the server gets the writes of a
+  /// scope in the order they were accepted.
+  Iterable<OptimisticWrite<K, V>> pendingBefore(
+    OptimisticWrite<K, V> write,
+  ) sync* {
+    for (final part in _partsOf(write)) {
+      for (final earlier in part.scope.open) {
+        if (identical(earlier, part)) break;
+        if (earlier.write._status == OptimisticWriteStatus.pending) {
+          yield earlier.write;
+        }
+      }
+    }
+  }
+
   /// The server has stored [write].
   ///
-  /// When the reply carries the state of whole scopes, [returned] reads the
-  /// value of a key from it. When it throws, nothing has changed and the reply
-  /// is still to be given.
+  /// When the reply carries the state of whole scopes, [returned] holds, for
+  /// each of them, what reads the value of a key from it. When that throws,
+  /// nothing has changed and the reply is still to be given.
   OptimisticReply<K, V> succeed(
     OptimisticWrite<K, V> write, {
-    V Function(K key)? returned,
+    Map<Object?, V Function(K key)> returned = const {},
   }) {
     // [returned] is code of the application: it can throw, or change this
     // ledger. So everything is read before anything changes.
     final stored = <OptimisticRecord<K, V>, V>{
       for (final part in [..._partsOf(write)])
         for (final record in [
-          ...returned != null && part.isNewestReply
+          ...returned.containsKey(part.scope.id) && part.isNewestReply
               ? part.scope.records.values
               : part.records,
         ])
-          record: returned == null
-              ? write.values[record.key] as V
-              : returned(record.key),
+          record: switch (returned[part.scope.id]) {
+            final read? => read(record.key),
+            null => write.values[record.key] as V,
+          },
     };
     final shown = <K, V>{};
     final newest = <Object?>{};
@@ -293,7 +340,7 @@ final class OptimisticLedger<K, V> {
       var changed = part.records;
       if (part.isNewestReply) {
         scope.newestReply = write.sequence;
-        if (returned != null) {
+        if (returned.containsKey(scope.id)) {
           newest.add(scope.id);
           changed = [...scope.records.values];
           for (final record in changed) {
@@ -357,15 +404,37 @@ final class OptimisticLedger<K, V> {
     return _settle(write, isOpen: isOpen);
   }
 
+  /// A load of values from the server is sent now.
+  ///
+  /// What it brings can be older than a value that is confirmed before it ends.
+  /// Pass the result to [rebase] with the values, and then to [endRead].
+  OptimisticRead startRead() {
+    final read = OptimisticRead._(++_clock);
+    _reads.add(read);
+    return read;
+  }
+
+  /// The values that [read] brought were passed to [rebase], or it failed.
+  void endRead(OptimisticRead read) {
+    if (read.list == null) return;
+    read.unlink();
+    for (final scope in [..._scopes.values]) {
+      _show(scope, const []);
+    }
+  }
+
   /// The application got [value] for [key] from elsewhere, such as a poll.
   ///
-  /// Writes under way stay on top of it, and their replies still count.
-  /// Returns the value to show.
-  V rebase(K key, V value) {
+  /// Writes under way stay on top of it, and their replies still count. When it
+  /// comes [from] a load that was sent before the value of [key] was confirmed,
+  /// it says nothing. Returns the value to show.
+  V rebase(K key, V value, {OptimisticRead? from}) {
     final scope = _scopes[_scopeOf(key)];
     final record = scope?.records[key];
     if (record == null) return value;
-    record._confirmed = value;
+    if (from == null || from._sequence > record._confirmedAt) {
+      record._confirmed = value;
+    }
     _show(scope!, [record]);
     return record.shown;
   }
@@ -390,6 +459,7 @@ final class OptimisticLedger<K, V> {
       values,
       before: {for (final key in values.keys) key: this[key]!.confirmed},
       keepsFailure: write.keepsFailure,
+      tag: write.tag,
     );
   }
 
@@ -407,7 +477,7 @@ final class OptimisticLedger<K, V> {
   /// Makes the scope [id] wait for the reply to [write].
   _Part<K, V> _partFor(OptimisticWrite<K, V> write, Object? id) {
     final scope = _scopes[id] ??= _Scope<K, V>(id);
-    scope.open.add(_Part<K, V>(scope, write.sequence));
+    scope.open.add(_Part<K, V>(scope, write));
     return scope.open.last;
   }
 
@@ -435,12 +505,13 @@ final class OptimisticLedger<K, V> {
     List<OptimisticRecord<K, V>> changed,
   ) {
     final confirmations = scope.confirmations;
+    final oldest = min(
+      scope.open.isEmpty ? _clock + 1 : scope.open.first.write.sequence,
+      _reads.isEmpty ? _clock + 1 : _reads.first._sequence,
+    );
     while (confirmations.isNotEmpty) {
       final record = confirmations.first.record;
-      if (scope.open.isNotEmpty &&
-          scope.open.first.sequence < record._confirmedAt) {
-        break;
-      }
+      if (oldest < record._confirmedAt) break;
       record._confirmation.unlink();
       _tidy(scope, record);
     }

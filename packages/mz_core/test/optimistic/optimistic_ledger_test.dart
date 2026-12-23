@@ -245,7 +245,7 @@ void main() {
       ledger.rebase(_title, 'v0');
 
       expect(ledger[_title], isNotNull, reason: 'the reply is still to come');
-      final reply = ledger.succeed(write, returned: (_) => 'v1');
+      final reply = ledger.succeed(write, returned: {'a': (_) => 'v1'});
       expect(reply.newestScopes, {'a'});
       expect(reply.shown, {_title: 'v1'});
       expect(ledger.isEmpty, isTrue);
@@ -274,7 +274,7 @@ void main() {
         (cell) => cell == _title ? 'v2' : broken(cell),
       ]) {
         expect(
-          () => ledger.succeed(write, returned: read),
+          () => ledger.succeed(write, returned: {'a': read}),
           throwsFormatException,
         );
         expect(write.isOpen, isTrue);
@@ -297,9 +297,11 @@ void main() {
       final write = ledger.begin({_title: 'v1'}, before: {_title: 'v0'});
       final reply = ledger.succeed(
         write,
-        returned: (_) {
-          ledger.fail(write, 'no');
-          return 'v1';
+        returned: {
+          'a': (_) {
+            ledger.fail(write, 'no');
+            return 'v1';
+          },
         },
       );
       expect(reply.shown, isEmpty);
@@ -313,12 +315,14 @@ void main() {
       OptimisticWrite<_Cell, Object?>? added;
       final reply = ledger.succeed(
         old,
-        returned: (_) {
-          if (added == null) {
-            ledger.removeScope('a');
-            added = ledger.begin({_title: 'n1'}, before: {_title: 'n0'});
-          }
-          return 'v1';
+        returned: {
+          'a': (_) {
+            if (added == null) {
+              ledger.removeScope('a');
+              added = ledger.begin({_title: 'n1'}, before: {_title: 'n0'});
+            }
+            return 'v1';
+          },
         },
       );
       expect(reply.shown, isEmpty);
@@ -332,9 +336,11 @@ void main() {
       final write = ledger.begin({_title: 'v1'}, before: {_title: 'v0'});
       final reply = ledger.succeed(
         write,
-        returned: (cell) {
-          ledger.begin({_hours: 9}, before: {_hours: 8});
-          return 'v1';
+        returned: {
+          'a': (cell) {
+            ledger.begin({_hours: 9}, before: {_hours: 8});
+            return 'v1';
+          },
         },
       );
       expect(reply.newestScopes, {'a'});
@@ -380,7 +386,7 @@ void main() {
       ledger.succeed(hours);
       final reply = ledger.succeed(
         title,
-        returned: (cell) => cell == _title ? 't1' : 0,
+        returned: {'a': (cell) => cell == _title ? 't1' : 0},
       );
       expect(reply.newestScopes, isEmpty);
       expect(reply.shown, {_title: 't1'});
@@ -394,7 +400,7 @@ void main() {
       ledger.succeed(hours);
       final reply = ledger.succeed(
         title,
-        returned: (cell) => cell == _title ? 't1' : 0,
+        returned: {'a': (cell) => cell == _title ? 't1' : 0},
       );
       expect(reply.newestScopes, {'a'});
       expect(reply.shown, {_title: 't1', _hours: 8});
@@ -405,11 +411,98 @@ void main() {
       final ledger = _ledger();
       final hours = ledger.begin({_hours: 8}, before: {_hours: 0});
       final title = ledger.begin({_title: 't1'}, before: {_title: 't0'});
-      ledger.succeed(title, returned: (cell) => cell == _title ? 't1' : 4);
+      ledger.succeed(
+        title,
+        returned: {'a': (cell) => cell == _title ? 't1' : 4},
+      );
       expect(ledger[_hours]!.shown, 8);
       ledger.fail(hours, 'no');
       expect(ledger[_hours]!.shown, 4);
     });
+  });
+
+  test('a reply counts as the state of the rows that it carries only', () {
+    final ledger = _ledger();
+    const other = ('b', 'title');
+    final hours = ledger.begin({_hours: 8}, before: {_hours: 0});
+    final write = ledger.begin(
+      {_title: 't1', other: 'u1'},
+      before: {_title: 't0', other: 'u0'},
+    );
+    final reply = ledger.succeed(
+      write,
+      returned: {'a': (cell) => cell == _title ? 'T1' : 4},
+    );
+    expect(reply.newestScopes, {'a'});
+    expect(reply.shown, {_title: 'T1', _hours: 8, other: 'u1'});
+    expect(ledger.fail(hours, 'no'), {_hours: 4});
+  });
+
+  group('A load', () {
+    test('that was sent before a value was stored does not take it back', () {
+      final ledger = _ledger();
+      final write = ledger.begin({_title: 'v1'}, before: {_title: 'v0'});
+      final read = ledger.startRead();
+      ledger.succeed(write);
+      expect(ledger[_title]!.shown, 'v1');
+      expect(ledger.rebase(_title, 'v0', from: read), 'v1');
+      ledger.endRead(read);
+      expect(ledger.isEmpty, isTrue);
+
+      final next = ledger.startRead();
+      expect(ledger.rebase(_title, 'v2', from: next), 'v2');
+    });
+
+    test('says what a write under way goes back to', () {
+      final ledger = _ledger();
+      final read = ledger.startRead();
+      final write = ledger.begin({_title: 'v1'}, before: {_title: 'v0'});
+      expect(ledger.rebase(_title, 'polled', from: read), 'v1');
+      ledger.endRead(read);
+      expect(ledger.fail(write, 'no'), {_title: 'polled'});
+    });
+
+    test('that is ended twice changes nothing', () {
+      final ledger = _ledger();
+      final first = ledger.startRead();
+      final second = ledger.startRead();
+      ledger
+        ..succeed(ledger.begin({_title: 'v1'}, before: {_title: 'v0'}))
+        ..endRead(first)
+        ..endRead(first);
+      expect(ledger.rebase(_title, 'v0', from: second), 'v1');
+    });
+  });
+
+  test('writes of a scope wait for the pending ones from before', () {
+    final ledger = _ledger();
+    final title = ledger.begin({_title: 't1'}, before: {_title: 't0'});
+    final other = ledger.begin({('b', 'x'): 1}, before: {('b', 'x'): 0});
+    final hours = ledger.begin({_hours: 8}, before: {_hours: 0});
+    final both = ledger.begin(
+      {_title: 't2', ('b', 'x'): 2},
+      before: {_title: 't1', ('b', 'x'): 1},
+    );
+    expect(ledger.pendingBefore(title), isEmpty);
+    expect(ledger.pendingBefore(other), isEmpty);
+    expect(ledger.pendingBefore(hours), [title]);
+    expect(ledger.pendingBefore(both), [title, hours, other]);
+    // A write that timed out or was given up is not waited for.
+    ledger.fail(title, 'timeout', isOpen: true);
+    expect(ledger.pendingBefore(hours), isEmpty);
+    ledger
+      ..abandon(other, isOpen: true)
+      ..succeed(hours);
+    expect(ledger.pendingBefore(both), isEmpty);
+  });
+
+  test('a write and its retry keep their tag', () {
+    final ledger = _ledger();
+    final tag = Object();
+    final write = ledger.begin({_title: 1}, before: {_title: 0}, tag: tag);
+    ledger.fail(write, 'no');
+    expect(ledger.records.single.failure!.tag, tag);
+    expect(ledger.retry(write)!.tag, tag);
   });
 
   test('a replaced write that is stored last does not say what to show', () {
@@ -535,6 +628,7 @@ class _Rules {
   final confirmedAt = <_Cell, int>{};
   final newestReply = <String, int>{};
   final writes = <_RuleWrite>[];
+  final reads = <int>[];
   int clock = 0;
 
   /// "A write counts only while its sequence is higher than that of confirmed."
@@ -580,10 +674,12 @@ class _Rules {
   );
 
   /// "Only while a write of it failed or a reply that concerns it is to come",
-  /// which a reply does that can carry the row from before the confirmation.
+  /// which a reply does that can carry the row from before the confirmation, as
+  /// a load can.
   bool hasRecord(_Cell cell) =>
       awaitsReply(cell) ||
       mark(cell) != null ||
+      reads.any((read) => read < (confirmedAt[cell] ?? 0)) ||
       writes.any(
         (write) =>
             write.isOpen &&
@@ -605,6 +701,18 @@ class _Rules {
     }
   }
 
+  /// "Pending, accepted before, and in one of its rows."
+  Set<OptimisticWrite<_Cell, Object?>> pendingBefore(_RuleWrite write) => {
+    for (final earlier in writes)
+      if (earlier.isPending &&
+          write.isOpen &&
+          earlier.sequence < write.sequence &&
+          _cellsOf(earlier).any(
+            (cell) => _cellsOf(write).any((other) => other.$1 == cell.$1),
+          ))
+        earlier.write,
+  };
+
   Map<_Cell, Object?> _result(Iterable<_Cell> cells) {
     _forget();
     return {for (final cell in cells) cell: shown(cell)};
@@ -625,7 +733,7 @@ class _Rules {
 
   (Map<_Cell, Object?>, Set<String>) succeed(
     _RuleWrite write,
-    Map<_Cell, Object?>? row,
+    Map<_Cell, Object?> returned,
   ) {
     final own = _cellsOf(write).toSet();
     final changed = {...own};
@@ -636,18 +744,18 @@ class _Rules {
     for (final id in {for (final cell in own) cell.$1}) {
       if ((newestReply[id] ?? 0) > write.sequence) continue;
       newestReply[id] = write.sequence;
-      if (row == null) continue;
+      if (!returned.keys.any((cell) => cell.$1 == id)) continue;
       newest.add(id);
       for (final cell in confirmed.keys.where((cell) => cell.$1 == id)) {
         if (hasRecord(cell)) changed.add(cell);
         if ((confirmedAt[cell] ?? 0) < write.sequence || !hasRecord(cell)) {
-          confirmed[cell] = row[cell];
+          confirmed[cell] = returned[cell];
         }
       }
     }
     for (final cell in own) {
       if ((confirmedBy[cell] ?? 0) > write.sequence) continue;
-      confirmed[cell] = (row ?? write.values)[cell];
+      confirmed[cell] = {...write.values, ...returned}[cell];
       confirmedBy[cell] = write.sequence;
       confirmedAt[cell] = ++clock;
     }
@@ -673,9 +781,16 @@ class _Rules {
     return _result(_cellsOf(write));
   }
 
-  Object? rebase(_Cell cell, Object? value) {
-    confirmed[cell] = value;
+  Object? rebase(_Cell cell, Object? value, {int? from}) {
+    if (from == null || from > (confirmedAt[cell] ?? 0)) {
+      confirmed[cell] = value;
+    }
     return _result([cell])[cell];
+  }
+
+  int startRead() {
+    reads.add(++clock);
+    return clock;
   }
 
   Map<_Cell, Object?> revert(_Cell cell) {
@@ -688,6 +803,7 @@ class _Rules {
 
   void removeRow(String id) {
     for (final cell in confirmed.keys.where((cell) => cell.$1 == id)) {
+      confirmedAt.remove(cell);
       for (final write in writes) {
         write.silent.add(cell);
         write.removed.add(cell);
@@ -706,6 +822,18 @@ class _Request {
 
   bool concerns(_Cell cell) =>
       write.values.containsKey(cell) && !write.removed.contains(cell);
+}
+
+/// A load of all cells, and what the server put into it.
+class _Load {
+  _Load(this.read, this.sequence);
+
+  final OptimisticRead read;
+  final int sequence;
+  Map<_Cell, Object?>? values;
+
+  /// The rows that were replaced since: it brings the old ones.
+  final replaced = <String>{};
 }
 
 /// A client that keeps its screen from a ledger only, and a server that
@@ -734,6 +862,7 @@ class _Session {
   final screen = <_Cell, Object?>{};
   late final _Rules rules = _Rules(Map.of(server));
   final requests = <_Request>[];
+  final loads = <_Load>[];
   final steps = <String>[];
   late final int _values = 2 + random.nextInt(3);
   int _nested = 0;
@@ -747,6 +876,9 @@ class _Session {
     while (requests.isNotEmpty) {
       _handle(requests.first);
       _answer(requests[random.nextInt(requests.length)]);
+    }
+    while (loads.isNotEmpty) {
+      _load();
     }
     for (final cell in server.keys) {
       final record = ledger[cell];
@@ -797,7 +929,17 @@ class _Session {
       _expectSame(write.status, expected.status, 'status of $write');
       _expectSame(write.error, expected.error, 'error of $write');
       _expectSame(write.isOpen, expected.isOpen, 'isOpen of $write');
+      _expectSame(
+        ledger.pendingBefore(write).toSet(),
+        rules.pendingBefore(expected),
+        'what $write waits for',
+      );
     }
+    _expectSame(
+      {for (final record in ledger.records) record.key},
+      {...screen.keys.where(rules.hasRecord)},
+      'records',
+    );
   }
 
   /// Compares what a call returned and puts it on screen, where a listener can
@@ -823,7 +965,7 @@ class _Session {
     final request = requests.isEmpty
         ? null
         : requests[random.nextInt(requests.length)];
-    switch (random.nextInt(12)) {
+    switch (random.nextInt(14)) {
       case 0 || 1 || 2:
         _edit();
       case 3 || 4 when request != null:
@@ -850,6 +992,8 @@ class _Session {
         _retryOrRevert();
       case 11 when random.nextInt(4) == 0:
         _replaceRow(rows[random.nextInt(2)]);
+      case 12 || 13:
+        _load();
     }
   }
 
@@ -910,11 +1054,17 @@ class _Session {
     if (!isStored) return;
     // It can store another value than it was sent, and says so.
     final isReturned = random.nextBool();
+    final left = random.nextInt(4) == 0 ? rows[random.nextInt(2)] : null;
     final change = isReturned ? random.nextInt(2) : 0;
     request.write.values.forEach((cell, value) {
-      if (request.concerns(cell)) server[cell] = (value! as int) + change;
+      if (!request.concerns(cell)) return;
+      server[cell] = (value! as int) + (cell.$1 == left ? 0 : change);
     });
-    if (isReturned) request.row = Map.of(server);
+    if (!isReturned) return;
+    request.row = {
+      for (final MapEntry(key: cell, :value) in server.entries)
+        if (cell.$1 != left) cell: value,
+    };
   }
 
   void _answer(_Request request) {
@@ -933,15 +1083,20 @@ class _Session {
     }
     final reply = ledger.succeed(
       write.write,
-      returned: row == null ? null : (cell) => row[cell],
+      returned: _readers(row, (cell) => row![cell]),
     );
-    final (shown, newest) = rules.succeed(write, row);
+    final (shown, newest) = rules.succeed(write, row ?? const {});
     _expectSame(reply.newestScopes, newest, 'newest rows');
     row?.forEach((cell, value) {
       if (newest.contains(cell.$1)) screen[cell] = value;
     });
     _show(step, reply.shown, shown);
   }
+
+  Map<Object?, Object? Function(_Cell)> _readers(
+    Map<_Cell, Object?>? row,
+    Object? Function(_Cell cell) read,
+  ) => {for (final cell in row?.keys ?? const <_Cell>[]) cell.$1: read};
 
   /// The reply to [request] lacks a cell, which changes nothing.
   void _answerUnreadably(_Request request) {
@@ -953,7 +1108,10 @@ class _Session {
     expect(
       () => ledger.succeed(
         write.write,
-        returned: (cell) => cell == missing ? throw StateError('') : row![cell],
+        returned: _readers(
+          row,
+          (cell) => cell == missing ? throw StateError('') : row![cell],
+        ),
       ),
       throwsStateError,
       reason: _reason('reply'),
@@ -971,6 +1129,33 @@ class _Session {
         {cell: rules.rebase(cell, value)},
       );
     }
+  }
+
+  /// Sends a load, lets the server fill it or brings its values.
+  void _load() {
+    if (loads.isEmpty || _nested < 9 && random.nextInt(3) == 0) {
+      steps.add('send a load');
+      loads.add(_Load(ledger.startRead(), rules.startRead()));
+      return _check();
+    }
+    final load = loads[random.nextInt(loads.length)];
+    if (load.values case final values?) {
+      loads.remove(load);
+      for (final MapEntry(key: cell, :value) in values.entries) {
+        if (load.replaced.contains(cell.$1)) continue;
+        _show(
+          'load $cell, sent at ${load.sequence}',
+          {cell: ledger.rebase(cell, value, from: load.read)},
+          {cell: rules.rebase(cell, value, from: load.sequence)},
+        );
+      }
+      steps.add('end the load sent at ${load.sequence}');
+      ledger.endRead(load.read);
+      rules.reads.remove(load.sequence);
+      return _check();
+    }
+    steps.add('server fills the load sent at ${load.sequence}');
+    load.values = Map.of(server);
   }
 
   void _revert(_Cell cell) =>
@@ -1001,6 +1186,9 @@ class _Session {
     steps.add('replace row $row');
     ledger.removeScope(row);
     rules.removeRow(row);
+    for (final load in loads) {
+      load.replaced.add(row);
+    }
     for (final column in columns) {
       screen[(row, column)] = server[(row, column)] = 0;
       rules.confirmed[(row, column)] = 0;
