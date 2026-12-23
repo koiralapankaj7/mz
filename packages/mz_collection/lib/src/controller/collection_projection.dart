@@ -227,9 +227,11 @@ final class GroupInfo<T> {
   /// Stable group identity.
   String get groupId => node.id;
 
-  /// The section's own group key, used as display label: the last of
-  /// [CollectionController.groupKeysOf] for [groupId].
-  String get label => isGroupId(groupId) ? groupKeyOf(groupId) : groupId;
+  /// The display label: the section's own group key, the last of
+  /// [CollectionController.groupKeysOf] for [groupId], or the item key of a
+  /// tree branch.
+  String get label =>
+      node.expansion?.role == .group ? groupKeyOf(groupId) : groupId;
 
   /// Whether the section is collapsed ([Node.isCollapsed]).
   bool get isCollapsed => node.isCollapsed;

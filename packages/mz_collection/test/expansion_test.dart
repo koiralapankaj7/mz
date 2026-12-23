@@ -615,6 +615,29 @@ void main() {
     });
   });
 
+  test('a header is labelled by its group key, a branch by its whole key', () {
+    final controller = makeTree()
+      ..addAll([
+        for (final key in ['PROJ:12', 'a:b/c:d']) ...[
+          _row(key),
+          _row('$key 1', parent: key),
+        ],
+      ]);
+    final p = CollectionProjection<_R>(controller: controller);
+    addTearDown(p.dispose);
+    final labels = <String>[];
+    p.expandWhere((info) {
+      labels.add(info.label);
+      return info.label == 'PROJ:12';
+    });
+    expect(labels, ['PROJ:12', 'a:b/c:d']);
+    expect(shown(controller), ['PROJ:12', 'PROJ:12 1', 'a:b/c:d']);
+    expect(
+      shown(make()..addAll([_row('1', g: 'PROJ:12'), _row('2', g: 'a/b')])),
+      ['[PROJ:12]', '1', '[a/b]', '2'],
+    );
+  });
+
   group('ids', () {
     test('a group and an item with the same text have their own choice', () {
       final controller = make(tree: true, startOpen: true)
