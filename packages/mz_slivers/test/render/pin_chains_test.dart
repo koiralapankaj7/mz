@@ -48,7 +48,6 @@ void _pinChainEdgeCoverageTests() {
                     2 => const MzSliverItemKind.header(level: 1),
                     _ => MzSliverItemKind.item,
                   },
-                  itemSectionBuilder: (i) => i == 2 ? 0 : null,
                   itemExtentBuilder: (_) => 40,
                   builder: (_, i) => SizedBox(height: 40, child: Text('m$i')),
                 ),
@@ -396,7 +395,7 @@ void _activeChainTests() {
         itemBuilder: (_, i) =>
             SizedBox(height: items[i].h, child: Text(items[i].id)),
       );
-      final index = MzSliverIndex.compileDelegate(data);
+      final index = MzSliverIndex.of(data);
       final controller = ScrollController();
       addTearDown(controller.dispose);
       final key = GlobalKey();

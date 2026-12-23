@@ -413,64 +413,53 @@ void main() {
     );
   });
 
-  group('MzSectionSpacing.builder with lazy itemSectionBuilder', () {
-    testWidgets(
-      'reading child section later invalidates cached parent spacing',
-      (tester) async {
-        final controller = ScrollController();
-        addTearDown(controller.dispose);
-        // Header 0 starts at 0; a nested sub-header sits at index 30 (unread
-        // initially until scrolled into view).
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SizedBox(
-              width: 400,
-              height: 300,
-              child: CustomScrollView(
-                controller: controller,
-                slivers: [
-                  MzSliver(
-                    layout: const MzListLayout(itemExtent: 40),
-                    sectionSpacing: MzSectionSpacing.builder(
-                      (info) => MzSectionSpacing(
-                        afterHeader: info.isInnermost ? 10 : 40,
-                      ),
-                    ),
-                    delegate: MzSliverChildBuilderDelegate(
-                      childCount: 60,
-                      itemKindBuilder: (i) {
-                        if (i == 0) {
-                          return const MzSliverItemKind.header(level: 0);
-                        }
-                        if (i == 30) {
-                          return const MzSliverItemKind.header(level: 1);
-                        }
-                        return MzSliverItemKind.item;
-                      },
-                      itemSectionBuilder: (i) {
-                        if (i == 0) return null;
-                        if (i <= 30) return 0;
-                        return 30;
-                      },
-                      builder: (_, i) =>
-                          SizedBox(height: 40, child: Text('$i')),
+  group('MzSectionSpacing.builder', () {
+    testWidgets('spaces a section by its subsections far below the view', (
+      tester,
+    ) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      // Header 0 starts at 0; a nested sub-header sits at index 30.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            width: 400,
+            height: 300,
+            child: CustomScrollView(
+              controller: controller,
+              slivers: [
+                MzSliver(
+                  layout: const MzListLayout(itemExtent: 40),
+                  sectionSpacing: MzSectionSpacing.builder(
+                    (info) => MzSectionSpacing(
+                      afterHeader: info.isInnermost ? 10 : 40,
                     ),
                   ),
-                ],
-              ),
+                  delegate: MzSliverChildBuilderDelegate(
+                    childCount: 60,
+                    itemKindBuilder: (i) {
+                      if (i == 0) {
+                        return const MzSliverItemKind.header(level: 0);
+                      }
+                      if (i == 30) {
+                        return const MzSliverItemKind.header(level: 1);
+                      }
+                      return MzSliverItemKind.item;
+                    },
+                    builder: (_, i) => SizedBox(height: 40, child: Text('$i')),
+                  ),
+                ),
+              ],
             ),
           ),
-        );
-        final r = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
-        // Before reading 30, header 0 appears innermost -> afterHeader 10.
-        expect(r.spacingForSection(0)?.afterHeader, 10);
-
-        // Scroll to read index 30 (sub-header inside section 0).
-        controller.jumpTo(1200);
-        await tester.pump();
-        expect(r.spacingForSection(0)?.afterHeader, 40);
-      },
-    );
+        ),
+      );
+      final r = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+      expect(r.spacingForSection(0)?.afterHeader, 40);
+      controller.jumpTo(1200);
+      await tester.pump();
+      expect(r.spacingForSection(0)?.afterHeader, 40);
+    });
   });
 
   group('Pinned footer collision clamping and visibleRange', () {

@@ -1,7 +1,6 @@
 // The drop geometry's sorted-set helpers, on an explicit list and on an
 // MzIndexRange (a run read in O(1)).
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/data/mz_sliver_index.dart';
@@ -54,38 +53,6 @@ void main() {
           : MzSliverItemKind.item,
     );
     expect(MzDropGeometry.sectionOfGap(idx, 2, 0), isNull);
-  });
-
-  test('findSectionEndByDelegate handles empty nested section and cycle', () {
-    // Nested empty section at index 1 inside level-0 section 0:
-    // index 2 belongs to section 0 (not 1), so end of section 1 is 2.
-    final nested = MzSliverChildBuilderDelegate(
-      builder: (_, _) => const SizedBox(),
-      childCount: 4,
-      itemExtent: 40,
-      itemKindBuilder: (i) => switch (i) {
-        0 => const MzSliverItemKind.header(level: 0),
-        1 => const MzSliverItemKind.header(level: 1),
-        _ => MzSliverItemKind.item,
-      },
-      itemSectionBuilder: (i) => switch (i) {
-        0 => null,
-        _ => 0,
-      },
-    );
-    expect(MzDropGeometry.findSectionEndByDelegate(nested, 1, 4), 2);
-
-    // Malformed self-cycle in sectionOf returns null (falls back safely).
-    final cyclic = MzSliverChildBuilderDelegate(
-      builder: (_, _) => const SizedBox(),
-      childCount: 4,
-      itemExtent: 40,
-      itemKindBuilder: (i) => i == 0
-          ? const MzSliverItemKind.header(level: 0)
-          : MzSliverItemKind.item,
-      itemSectionBuilder: (i) => i == 0 ? null : i,
-    );
-    expect(MzDropGeometry.findSectionEndByDelegate(cyclic, 0, 4), isNull);
   });
 
   test(

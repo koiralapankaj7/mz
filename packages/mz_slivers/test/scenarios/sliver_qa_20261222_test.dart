@@ -636,11 +636,6 @@ void main() {
                     : i == 44
                     ? const MzSliverItemKind.header(level: 1)
                     : MzSliverItemKind.item,
-                itemSectionBuilder: (i) => i == 0
-                    ? -1
-                    : i <= 44
-                    ? 0
-                    : 44,
                 itemBuilder: (_, i) => SizedBox(height: 40, child: Text('r$i')),
               ),
             ], controller: c),
@@ -674,7 +669,6 @@ void main() {
             MzSliver.builder(
               itemCount: 10000,
               itemExtentBuilder: extent,
-              itemSectionBuilder: (_) => -1,
               itemBuilder: (_, i) =>
                   SizedBox(height: extent(i), child: Text('$i')),
             ),
@@ -688,8 +682,7 @@ void main() {
     );
 
     testWidgets(
-      'OLD-v: itemExtentBuilder without itemSectionBuilder reads O(visible) '
-      'on mount and append',
+      'itemExtentBuilder is read once per item for new data, never to scroll',
       (t) async {
         var reads = 0;
         var count = 20000;
@@ -711,8 +704,13 @@ void main() {
         count++;
         await t.pumpWidget(build());
         final appendReads = reads;
-        expect(firstReads, lessThan(500));
-        expect(appendReads, lessThan(500));
+        reads = 0;
+        await t.drag(find.byType(CustomScrollView), const Offset(0, -900));
+        await t.pump();
+        // Read again for the mounted rows, to find a changed extent.
+        expect(firstReads, count - 1);
+        expect(appendReads, inInclusiveRange(count, count + 100));
+        expect(reads, 0);
       },
     );
   });

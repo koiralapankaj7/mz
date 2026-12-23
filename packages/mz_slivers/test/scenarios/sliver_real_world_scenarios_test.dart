@@ -2066,14 +2066,6 @@ void main() {
                       }
                       return MzSliverItemKind.item;
                     },
-                    itemSectionBuilder: (i) => i % sectionLen == 0
-                        ? null
-                        : (i ~/ sectionLen) * sectionLen,
-                    itemSectionEndBuilder: (i) {
-                      final end =
-                          (i ~/ sectionLen) * sectionLen + sectionLen - 1;
-                      return end < lazyCount ? end : null;
-                    },
                     itemBuilder: (context, i) =>
                         SizedBox(height: 40, child: Text('Lazy #$i')),
                   ),

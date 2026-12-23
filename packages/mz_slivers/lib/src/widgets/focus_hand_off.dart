@@ -171,7 +171,6 @@ final class MzFocusHandOff {
                         : items.firstKeyAfter(start))
                   : items.lastKeyBefore(start));
         while (index != null && index >= 0 && index < count) {
-          host.ensureItemRead(index);
           if (render.kindOf(index).isItem == itemsOnly) {
             final child = items[index];
             if (child != null && !host.isPlaceholder(index)) {

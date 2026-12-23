@@ -297,22 +297,7 @@ mixin MzTableRowSlots
     final bands = columnPlan.bandDepth;
     bool isBody(int slot) => slot >= top && slot < top + body;
     int rowOf(int slot) => slot - top + lead;
-    // The slot of the group row the body row at [slot] is in, or null.
-    // A group starts before its rows: a row named its own group (a
-    // delegate's groupRowOf that answers a group row with itself) is in
-    // none, as MzTableKeys reads it.
-    int? groupSlotOf(int slot) {
-      if (grouping == null || !isBody(slot)) return null;
-      final row = rowOf(slot);
-      final group = delegate.groupRowOf(row);
-      return group == null || group < lead || group >= row
-          ? null
-          : group - lead + top;
-    }
 
-    // The list reads the slots it shows (mz_slivers wave 3): their kinds,
-    // extents, section start (the header) and the footer that closes
-    // it, as `SliverChildBuilderDelegate` reads its children.
     MzSliverItemKind kindOf(int slot) {
       if (slot < top) {
         return MzSliverItemKind.header(level: 0, pinned: slot == pinnedTopSlot);
@@ -370,8 +355,7 @@ mixin MzTableRowSlots
       return fullTopExtent;
     }
 
-    final bottomSlotExtent =
-        !strip && bottom > 0 && (trail == 0 || knownRows)
+    final bottomSlotExtent = !strip && bottom > 0 && (trail == 0 || knownRows)
         ? trailingPinnedExtent
         : null;
     // Every row on screen builds again with each table build (no revision),
@@ -397,20 +381,22 @@ mixin MzTableRowSlots
       itemKindBuilder: kindOf,
       itemExtentBuilder: switch ((extents, fixedExtent)) {
         _ when hasExpanded => null,
-        (final e?, _) => (s) => isBody(s)
-            ? e(rowOf(s))
-            : s < top
-            ? topSlotExtent(s)
-            : bottomSlotExtent,
-        (null, final e?) => (s) => isBody(s)
-            ? (grouping == null ||
-                      delegate.rowKindAt(rowOf(s)).isRow ||
-                      !kindOf(s).pinned
-                  ? e
-                  : null)
-            : s < top
-            ? topSlotExtent(s)
-            : bottomSlotExtent,
+        (final e?, _) =>
+          (s) => isBody(s)
+              ? e(rowOf(s))
+              : s < top
+              ? topSlotExtent(s)
+              : bottomSlotExtent,
+        (null, final e?) =>
+          (s) => isBody(s)
+              ? (grouping == null ||
+                        delegate.rowKindAt(rowOf(s)).isRow ||
+                        !kindOf(s).pinned
+                    ? e
+                    : null)
+              : s < top
+              ? topSlotExtent(s)
+              : bottomSlotExtent,
         _ =>
           (top > 0 && (headerOnlyExtent != null || fullTopExtent != null)) ||
                   bottomSlotExtent != null
@@ -421,23 +407,6 @@ mixin MzTableRowSlots
                     : bottomSlotExtent
               : null,
       },
-      itemSectionBuilder: hasRowPin
-          ? null
-          : (slot) =>
-                groupSlotOf(slot) ??
-                (pinnedTopSlot >= 0 && slot >= top ? pinnedTopSlot : -1),
-      itemSectionEndBuilder: hasRowPin
-          ? null
-          : (slot) {
-              if (groupSlotOf(slot) != null) {
-                if (!pinnedFooters) return -1;
-                final end = delegate.groupEndOf(rowOf(slot));
-                return end == null || end < lead || end >= lead + body
-                    ? -1
-                    : end - lead + top;
-              }
-              return bottom > 0 && (top == 0 || slot >= top) ? top + body : -1;
-            },
       findChildIndexCallback: (key) {
         if (key == _kTrailingSlotKey) return bottom == 0 ? null : top + body;
         if (key is! MzRowKey) return null;

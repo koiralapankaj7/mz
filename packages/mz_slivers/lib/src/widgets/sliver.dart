@@ -126,10 +126,7 @@ class MzSliver extends StatefulWidget {
   ///
   /// [itemExtent] declares a uniform extent for non-header, non-footer items,
   /// while [itemExtentBuilder] declares per-item extents; both cannot be
-  /// provided together. [itemSectionBuilder] and [itemSectionEndBuilder] enable
-  /// lazy section indexing without scanning every item up front (see
-  /// [MzSliverChildDelegate.sectionOf] and
-  /// [MzSliverChildDelegate.sectionEndOf]).
+  /// provided together.
   ///
   /// Providing a [dataVersion] that changes only when structural data changes
   /// ensures parent rebuilds with fresh builder closures rebuild only mounted
@@ -142,8 +139,6 @@ class MzSliver extends StatefulWidget {
     MzItemKindBuilder? itemKindBuilder,
     double? itemExtent,
     MzItemExtentBuilder? itemExtentBuilder,
-    int? Function(int index)? itemSectionBuilder,
-    int? Function(int index)? itemSectionEndBuilder,
     ChildIndexGetter? findChildIndexCallback,
     Object? Function(int index)? revisionBuilder,
     MzTreeItemInfoBuilder? treeInfoBuilder,
@@ -180,8 +175,6 @@ class MzSliver extends StatefulWidget {
          itemKindBuilder: itemKindBuilder,
          itemExtent: itemExtent,
          itemExtentBuilder: itemExtentBuilder,
-         itemSectionBuilder: itemSectionBuilder,
-         itemSectionEndBuilder: itemSectionEndBuilder,
          findChildIndexCallback: findChildIndexCallback,
          revisionBuilder: revisionBuilder,
          treeInfoBuilder: treeInfoBuilder,

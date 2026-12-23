@@ -845,8 +845,8 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// the new [index] (those past the old count unmeasured), counted by the
   /// kinds [index] gives them; [old] is the index they were measured under.
   ///
-  /// A pinned item [index] has not read, or whose declared extent changed,
-  /// loses its measurement. Returns whether a declared extent changed.
+  /// A pinned item whose declared extent changed loses its measurement. Returns
+  /// whether a declared extent changed.
   ///
   /// Costs the measured items and the pinned items of both indexes, not
   /// the item count: a plain item stays one unless [index] read it as a
@@ -863,10 +863,8 @@ final class MzItemExtents implements MzItemLayoutSink {
     }
     _resizeMeasured(n, copy: true);
     var changed = false;
-    // A pinned item of either index is counted by its kind now. One not
-    // read yet would count as a plain item, and a header's or a footer's
-    // extent is no plain item's estimate. Two-pointer merge over sorted lists
-    // avoids allocating a Set.
+    // A pinned item of either index is counted by its kind now. Two-pointer
+    // merge over sorted lists avoids allocating a Set.
     final a = old.pinnedIndicesSorted;
     final b = index.pinnedIndicesSorted;
     for (var ia = 0, ib = 0; ia < a.length || ib < b.length;) {
@@ -877,10 +875,6 @@ final class MzItemExtents implements MzItemLayoutSink {
       final value = i < n && i < old.itemCount ? measuredAt(i) : double.nan;
       if (value.isNaN) continue;
       final was = old.flagsAt(i);
-      if (was != 0 && !index.isRead(i)) {
-        _forget(i, was);
-        continue;
-      }
       final flags = index.flagsAt(i);
       final declared = index.declaredAt(i);
       if (flags != 0 && !declared.isNaN && declared != old.declaredAt(i)) {

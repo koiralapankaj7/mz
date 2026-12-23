@@ -670,8 +670,6 @@ void _regressionsTests() {
                   itemKindBuilder: (i) => (i == 0 || i == 100)
                       ? const MzSliverItemKind.header(level: 0)
                       : MzSliverItemKind.item,
-                  itemSectionBuilder: (i) =>
-                      (i == 0 || i == 100) ? null : (i < 100 ? 0 : 100),
                   reorder: MzReorderConfig(onReorder: (_) {}),
                   itemBuilder: (context, i) => MzDragHandle(
                     child: SizedBox(height: 50, child: Text('R $i')),
@@ -870,58 +868,6 @@ void _regressionsTests() {
       },
     );
 
-    test(
-      'P0-4: readItems keeps enclosing section across orphan level>0 footer',
-      () {
-        final kinds = <MzSliverItemKind>[
-          for (var i = 0; i < 30; i++)
-            if (i == 9)
-              const MzSliverItemKind.header(level: 1)
-            else if (i == 13)
-              const MzSliverItemKind.footer(level: 2, pinned: false)
-            else if (i == 15)
-              const MzSliverItemKind.footer(level: 2)
-            else
-              MzSliverItemKind.item,
-        ];
-        final base = MzSliverIndex.unread(kinds.length);
-        final r1 = base.readItems(
-          9,
-          16,
-          kindOf: (i) => kinds[i],
-          extentOf: (_) => 40,
-        )!;
-        expect(r1.index.sectionOf(14), 9);
-        expect(r1.index.sectionOf(16), 9);
-        final r2 = r1.index.readItems(
-          29,
-          29,
-          kindOf: (i) => kinds[i],
-          extentOf: (_) => 40,
-        )!;
-        expect(r2.index.sectionOf(14), 9);
-        expect(r2.index.sectionOf(16), 9);
-      },
-    );
-
-    test(
-      'P0-5: readItems handles header at max level 32767 without assert',
-      () {
-        final unread = MzSliverIndex.unread(3);
-        final read = unread.readItems(
-          1,
-          2,
-          kindOf: (i) => i == 0
-              ? const MzSliverItemKind.header(level: 32767)
-              : MzSliverItemKind.item,
-          extentOf: (_) => 40,
-          sectionOf: (i) => i == 0 ? -1 : 0,
-        )!;
-        expect(read.index.sectionOf(1), 0);
-        expect(read.index.sectionOf(2), 0);
-      },
-    );
-
     testWidgets(
       'P0-6: mid-drag data change on lazy header drag keeps section bounded',
       (tester) async {
@@ -952,8 +898,6 @@ void _regressionsTests() {
                         itemKindBuilder: (i) => items[i].startsWith('H')
                             ? const MzSliverItemKind.header(level: 0)
                             : MzSliverItemKind.item,
-                        itemSectionBuilder: (i) =>
-                            items[i].startsWith('H') ? -1 : (i < 30 ? 0 : 30),
                         findChildIndexCallback: (k) {
                           final idx = items.indexOf(
                             (k as ValueKey<String>).value,
@@ -1352,8 +1296,6 @@ void _regressionsTests() {
                     itemKindBuilder: (i) => i == 50
                         ? const MzSliverItemKind.footer(level: 0)
                         : MzSliverItemKind.item,
-                    itemSectionBuilder: (_) => -1,
-                    itemSectionEndBuilder: (_) => -1,
                     itemBuilder: (_, i) =>
                         Text(i == 50 ? 'top-footer' : 'row-$i'),
                   ),
@@ -1530,7 +1472,6 @@ void _regressionsTests() {
                   itemKindBuilder: (i) => i % 4 == 0
                       ? const MzSliverItemKind.header(level: 0)
                       : MzSliverItemKind.item,
-                  itemSectionBuilder: (i) => i % 4 == 0 ? -1 : (i ~/ 4) * 4,
                   reorder: MzReorderConfig(onReorder: (d) => committed = d),
                   itemBuilder: (_, i) =>
                       SizedBox(height: 40, child: Text('$i')),
@@ -1585,13 +1526,6 @@ void _regressionsTests() {
                         itemKindBuilder: (i) => items[i].$2
                             ? const MzSliverItemKind.header(level: 0)
                             : MzSliverItemKind.item,
-                        itemSectionBuilder: (i) {
-                          if (items[i].$2) return -1;
-                          for (var j = i - 1; j >= 0; j--) {
-                            if (items[j].$2) return j;
-                          }
-                          return -1;
-                        },
                         reorder: MzReorderConfig(onReorder: (_) {}),
                         itemBuilder: (_, i) => MzDragHandle(
                           key: ValueKey(items[i].$1),
@@ -2354,8 +2288,6 @@ void _regressionsTests() {
         99 => const MzSliverItemKind.footer(level: 0),
         _ => MzSliverItemKind.item,
       };
-      int? sectionOf(int i) => (i > 0 && i < 80) ? 0 : null;
-      int? sectionEndOf(int i) => i == 0 ? 80 : null;
       final controller = ScrollController(initialScrollOffset: 1500);
       addTearDown(controller.dispose);
       await tester.pumpWidget(
@@ -2372,8 +2304,6 @@ void _regressionsTests() {
                     itemCount: 100,
                     itemExtent: 50,
                     itemKindBuilder: kindOf,
-                    itemSectionBuilder: sectionOf,
-                    itemSectionEndBuilder: sectionEndOf,
                     itemBuilder: (_, i) => SizedBox(
                       height: 50,
                       child: Text(i == 99 ? 'TopFooter' : 'Row $i'),
@@ -2450,15 +2380,6 @@ void _regressionsTests() {
         var headers = {0, 100, 200};
         late StateSetter setOuterState;
 
-        int sectionOf(int i) {
-          if (headers.contains(i)) return -1;
-          var best = -1;
-          for (final h in headers) {
-            if (h < i && h > best) best = h;
-          }
-          return best;
-        }
-
         await tester.pumpWidget(
           MaterialApp(
             home: StatefulBuilder(
@@ -2476,8 +2397,6 @@ void _regressionsTests() {
                         itemKindBuilder: (i) => headers.contains(i)
                             ? const MzSliverItemKind.header(level: 0)
                             : MzSliverItemKind.item,
-                        itemSectionBuilder: sectionOf,
-                        itemSectionEndBuilder: (_) => -1,
                         findChildIndexCallback: (k) => k is ValueKey<String>
                             ? switch (ids.indexOf(k.value)) {
                                 final idx when idx >= 0 => idx,
@@ -2583,9 +2502,6 @@ void _regressionsTests() {
                     itemKindBuilder: (i) => i % 100 == 0
                         ? const MzSliverItemKind.header(level: 0)
                         : MzSliverItemKind.item,
-                    itemSectionBuilder: (i) =>
-                        i % 100 == 0 ? -1 : (i ~/ 100) * 100,
-                    itemSectionEndBuilder: (_) => -1,
                     reorder: MzReorderConfig(onReorder: drops.add),
                     itemBuilder: (_, i) => Focus(
                       key: ValueKey(i),
@@ -3090,8 +3006,6 @@ void _regressionsTests() {
                       itemKindBuilder: (i) => (i == 0 || i == 50)
                           ? const MzSliverItemKind.header(level: 0)
                           : MzSliverItemKind.item,
-                      itemSectionBuilder: (i) =>
-                          (i == 0 || i == 50) ? -1 : (i < 50 ? 0 : 50),
                       itemBuilder: (context, i) => MzDragHandle(
                         key: ValueKey('m_$i'),
                         child: SizedBox(height: 50, child: Text('M$i')),
@@ -3459,8 +3373,6 @@ void _regressionsTests() {
                     itemKindBuilder: (i) => i % 50 == 0
                         ? const MzSliverItemKind.header(level: 0)
                         : MzSliverItemKind.item,
-                    itemSectionBuilder: (i) =>
-                        i % 50 == 0 ? -1 : (i ~/ 50) * 50,
                     reorder: MzReorderConfig(
                       canDropTo: (d) =>
                           d.sectionIndex == (d.fromIndex ~/ 50) * 50,
@@ -3512,8 +3424,6 @@ void _regressionsTests() {
                     itemKindBuilder: (i) => i % 50 == 0
                         ? const MzSliverItemKind.header(level: 0)
                         : MzSliverItemKind.item,
-                    itemSectionBuilder: (i) =>
-                        i % 50 == 0 ? -1 : (i ~/ 50) * 50,
                     reorder: MzReorderConfig(onReorder: (d) => drop = d),
                     itemBuilder: (context, i) =>
                         SizedBox(height: 40, child: Text('H$i')),
@@ -4659,8 +4569,6 @@ void _regressionsTests() {
                         > 6 => const MzSliverItemKind.itemAt(0),
                         _ => MzSliverItemKind.item,
                       },
-                      itemSectionBuilder: (i) => (i >= 1 && i <= 6) ? 0 : -1,
-                      itemSectionEndBuilder: (i) => i == 0 ? 6 : -1,
                       itemBuilder: (_, i) => SizedBox(
                         height: 50,
                         child: Text(i == 0 ? 'HEADER 0' : 'Item $i'),
@@ -4810,13 +4718,6 @@ void _regressionsTests() {
                           (i == 0 || i == 5 || i == 75 || i == 150)
                           ? const MzSliverItemKind.header(level: 0)
                           : MzSliverItemKind.item,
-                      itemSectionBuilder: (i) {
-                        if (i == 0 || i == 5 || i == 75 || i == 150) return -1;
-                        if (i < 5) return 0;
-                        if (i < 75) return 5;
-                        if (i < 150) return 75;
-                        return 150;
-                      },
                       reorder: MzReorderConfig(
                         canDrag: (i) => i == 0 || i == 5 || i == 75 || i == 150,
                         onReorder: drops.add,

@@ -3454,9 +3454,8 @@ void _runSection8() {
       ];
       return MaterialApp(
         theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.blue,
-          ).copyWith(surface: _surface),
+          colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue)
+              .copyWith(surface: _surface),
         ),
         home: Scaffold(
           body: CustomScrollView(
@@ -3890,66 +3889,4 @@ void _runSection9() {
       expect(tester.takeException(), isNull);
     },
   );
-
-  testWidgets('lazy sectionEndOf resolves unread header in O(log S) with '
-      'itemSectionBuilder including empty top-level section', (tester) async {
-    final key = GlobalKey<MzSliverState>();
-    final drops = <MzReorderDrop>[];
-    await tester.pumpWidget(
-      testHost([
-        MzSliver(
-          key: key,
-          delegate: MzSliverChildBuilderDelegate(
-            builder: (_, i) => SizedBox(
-              key: ValueKey('lz$i'),
-              height: 40,
-              child: Row(
-                children: [
-                  MzDragHandle(
-                    key: ValueKey('lzh$i'),
-                    child: const SizedBox(width: 30, height: 40),
-                  ),
-                  Text('lz$i'),
-                ],
-              ),
-            ),
-            childCount: 2000,
-            itemExtent: 40,
-            itemKindBuilder: (i) => i == 0 || i == 1 || i == 150
-                ? const MzSliverItemKind.header(level: 0)
-                : MzSliverItemKind.item,
-            itemSectionBuilder: (i) => switch (i) {
-              0 || 1 || 150 => null,
-              < 150 => 1,
-              _ => 150,
-            },
-          ),
-          reorder: MzReorderConfig(
-            longPressEnabled: false,
-            onReorder: drops.add,
-          ),
-        ),
-      ]),
-    );
-    final render = tester.renderObject<RenderMzSliver>(find.byKey(key));
-    expect(render.compiledIndex.hasUnread, isTrue);
-    // Pick up empty top-level header 0 and full lazy header 1.
-    final g = await tester.startGesture(
-      tester.getCenter(find.byKey(const ValueKey('lzh0'))),
-    );
-    await g.moveBy(const Offset(0, 25));
-    await tester.pump();
-    expect(key.currentState!.isDragging, isTrue);
-    await g.up();
-    await tester.pumpAndSettle();
-
-    final g2 = await tester.startGesture(
-      tester.getCenter(find.byKey(const ValueKey('lzh1'))),
-    );
-    await g2.moveBy(const Offset(0, 25));
-    await tester.pump();
-    expect(key.currentState!.isDragging, isTrue);
-    await g2.up();
-    await tester.pumpAndSettle();
-  });
 }

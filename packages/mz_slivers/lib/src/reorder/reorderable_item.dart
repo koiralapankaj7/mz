@@ -975,7 +975,7 @@ class MzReorderableItemState extends State<MzReorderableItem> {
           end = engine.draggableIn(
             host,
             i + 1,
-            MzReorderEngine.sectionEndOf(host, sec),
+            host.compiledIndex.sectionEndOf(sec),
             last: true,
           );
         }

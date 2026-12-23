@@ -188,23 +188,11 @@ class MzSliverElement extends RenderObjectElement
       return false;
     }
     if (inputs.reuseKey != (hasPool ? reuseKeyAt(index) : null)) return false;
-    ensureItemRead(index);
     // The same row at the same index: its wrappers read only its kind and
     // declared extent.
     return renderObject.kindOf(index) == inputs.itemKind &&
         renderObject.index.declaredExtentAt(index) == inputs.extent &&
         _reorderKeeps(index);
-  }
-
-  /// Reads [index] into `renderObject.compiledIndex` if still unread.
-  void ensureItemRead(int index) {
-    final compiled = renderObject.compiledIndex;
-    if (compiled.hasUnread &&
-        index >= 0 &&
-        index < renderObject.itemCount &&
-        !compiled.isRead(index)) {
-      renderObject.readItems(index, index);
-    }
   }
 
   // Whether the reorder wrapper of the item at [index], which a data
@@ -431,20 +419,6 @@ class MzSliverElement extends RenderObjectElement
     _reusingContent = true;
     try {
       final keys = _childElements.keys.toList(growable: false);
-      if (renderObject.compiledIndex.hasUnread && keys.isNotEmpty) {
-        final count = widget.data.childCount;
-        var start = -1;
-        var end = -1;
-        for (final i in keys) {
-          if (i >= count || (lazy && _moved(i))) continue;
-          if (start < 0 || i > end + 1) {
-            if (start >= 0) renderObject.readItems(start, end);
-            start = i;
-          }
-          end = i;
-        }
-        if (start >= 0) renderObject.readItems(start, end);
-      }
       final freshlyMounted = _focusMounted;
       for (final index in keys) {
         if (freshlyMounted?.contains(index) ?? false) continue;
@@ -807,7 +781,6 @@ class MzSliverElement extends RenderObjectElement
         ? current.content?.widget ?? const SizedBox.shrink()
         : _buildContent(context, index, current);
 
-    ensureItemRead(index);
     final itemKind = renderObject.kindOf(index);
     final Widget Function({required bool parked})? rowOf;
     final Widget rowWidget;

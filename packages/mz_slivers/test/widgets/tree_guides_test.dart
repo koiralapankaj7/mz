@@ -1578,9 +1578,5 @@ class _TreeTestDelegate extends MzSliverChildDelegate {
   @override
   double? extentOf(int index) => inner.extentOf(index);
   @override
-  int? sectionOf(int index) => inner.sectionOf(index);
-  @override
-  int? sectionEndOf(int index) => inner.sectionEndOf(index);
-  @override
   MzTreeItemInfo? treeInfoOf(int index) => treeAt(index);
 }

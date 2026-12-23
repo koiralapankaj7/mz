@@ -6,7 +6,6 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart';
 import 'package:mz_slivers/src/widgets/tree_guides.dart';
@@ -55,9 +54,9 @@ abstract class MzSliverChildDelegate {
 
   /// Returns the [MzSliverItemKind] of the item at [index].
   ///
-  /// Defaults to [MzSliverItemKind.item]. Called lazily as items enter view
-  /// and while resolving enclosing section starts (see [sectionOf]), so
-  /// implementations should be inexpensive.
+  /// Defaults to [MzSliverItemKind.item]. Called once per item when
+  /// structure changes ([structureChanged]), and for the mounted items on every
+  /// rebuild, so implementations should be inexpensive.
   MzSliverItemKind kindOf(int index) => MzSliverItemKind.item;
 
   /// Returns the declared main-axis extent of the item at [index], or `null`
@@ -67,31 +66,10 @@ abstract class MzSliverChildDelegate {
   /// footers are laid out at this exact extent (similar to
   /// [SliverVariedExtentList]). In grid layouts, the grid delegate sizes
   /// regular cells while full-width headers and footers honor this extent.
+  ///
+  /// Called as often as [kindOf] is, so that the offset of each item is exactly
+  /// the sum of the declared extents before it.
   double? extentOf(int index) => null;
-
-  /// Returns the index of the section header enclosing the item at [index],
-  /// `-1` when outside every section, or `null` when unknown.
-  ///
-  /// For a header, returns the enclosing parent section header; for a footer,
-  /// returns the section header it closes. Defaults to `null`.
-  ///
-  /// When non-null, jumping into the middle of a large section reads only the
-  /// visible items and their ancestor headers rather than scanning backward
-  /// to the outermost section start. Implementations should answer
-  /// consistently for every index or return `null` for all indices.
-  int? sectionOf(int index) => null;
-
-  /// Returns the index of the footer closing the section that contains
-  /// [index], `-1` when that section has no footer or [index] is outside every
-  /// section, or `null` when unknown.
-  ///
-  /// For a header, returns the footer closing its enclosing parent section;
-  /// for a footer, returns its own index. Defaults to `null`.
-  ///
-  /// Only needed alongside pinned footers (`MzSliverItemKind.footer(pinned:
-  /// true)`): supplying both [sectionOf] and [sectionEndOf] avoids an eager
-  /// full-list scan to locate pinned footers.
-  int? sectionEndOf(int index) => null;
 
   /// The callback that resolves a child widget's [Key] to its current index,
   /// or `null` if key lookups are unsupported.
@@ -170,14 +148,6 @@ abstract class MzSliverChildDelegate {
   /// [extentOf] entirely regardless of [childCount].
   bool get uniformItems => false;
 
-  /// Whether [sectionOf] and [sectionEndOf] provide lazy per-item section
-  /// boundaries.
-  ///
-  /// Defaults to `false`, causing the sliver to scan kinds once upfront when
-  /// structure changes. When `true`, section boundaries are read lazily only
-  /// for visible items and their ancestor headers.
-  bool get tellsSections => false;
-
   @override
   String toString() =>
       '${describeIdentity(this)}(childCount: $childCount'
@@ -228,8 +198,6 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
     this.itemKindBuilder,
     this.itemExtent,
     this.itemExtentBuilder,
-    this.itemSectionBuilder,
-    this.itemSectionEndBuilder,
     this.findChildIndexCallback,
     this.revisionBuilder,
     this.treeInfoBuilder,
@@ -267,15 +235,10 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
   ///
   /// Must be `null` when [itemExtent] is non-`null`. Returning a non-`null`
   /// value must yield a finite, non-negative extent.
+  ///
+  /// Called as [extentOf] is: once per item when structure changes, so keep it
+  /// a lookup, not a text measurement.
   final MzItemExtentBuilder? itemExtentBuilder;
-
-  /// The callback returning the enclosing section header index for each item;
-  /// see [sectionOf].
-  final int? Function(int index)? itemSectionBuilder;
-
-  /// The callback returning the closing section footer index for each item;
-  /// see [sectionEndOf].
-  final int? Function(int index)? itemSectionEndBuilder;
 
   @override
   final ChildIndexGetter? findChildIndexCallback;
@@ -312,24 +275,6 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
     return itemExtent != null && kindOf(index).isItem ? itemExtent : null;
   }
 
-  /// Returns the [itemSectionBuilder] result, or `-1` when both
-  /// [itemSectionBuilder] and [itemKindBuilder] are `null` (because every item
-  /// is a top-level plain item).
-  @override
-  int? sectionOf(int index) =>
-      itemSectionBuilder?.call(index) ?? (itemKindBuilder == null ? -1 : null);
-
-  /// Whether [itemSectionBuilder] is non-`null`.
-  @override
-  bool get tellsSections => itemSectionBuilder != null;
-
-  /// Returns the [itemSectionEndBuilder] result, or `-1` when both
-  /// [itemSectionEndBuilder] and [itemKindBuilder] are `null`.
-  @override
-  int? sectionEndOf(int index) =>
-      itemSectionEndBuilder?.call(index) ??
-      (itemKindBuilder == null ? -1 : null);
-
   /// Whether both [itemKindBuilder] and [itemExtentBuilder] are `null`.
   @override
   bool get uniformItems => itemKindBuilder == null && itemExtentBuilder == null;
@@ -357,12 +302,7 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
     }
     return itemExtent != oldDelegate.itemExtent ||
         (itemKindBuilder == null) != (oldDelegate.itemKindBuilder == null) ||
-        (itemExtentBuilder == null) !=
-            (oldDelegate.itemExtentBuilder == null) ||
-        (itemSectionBuilder == null) !=
-            (oldDelegate.itemSectionBuilder == null) ||
-        (itemSectionEndBuilder == null) !=
-            (oldDelegate.itemSectionEndBuilder == null);
+        (itemExtentBuilder == null) != (oldDelegate.itemExtentBuilder == null);
   }
 }
 
@@ -433,16 +373,6 @@ class MzSliverChildListDelegate extends MzSliverChildDelegate {
     _kinds.add(kind);
   }
 
-  // Compiled section boundaries and section footers, initialized lazily.
-  late final MzSliverIndex _sections = MzSliverIndex.compileKinds(
-    itemCount: _kinds.length,
-    kindAt: kindOf,
-  );
-  late final Map<int, int> _footerOf = {
-    for (var i = 0; i < _kinds.length; i++)
-      if (_kinds[i].isFooter && sectionOf(i) >= 0) sectionOf(i): i,
-  };
-
   @override
   int get childCount => _rows.length;
 
@@ -451,13 +381,6 @@ class MzSliverChildListDelegate extends MzSliverChildDelegate {
 
   @override
   MzSliverItemKind kindOf(int index) => _kinds[index];
-
-  @override
-  int sectionOf(int index) => _sections.sectionParentAt(index);
-
-  @override
-  int sectionEndOf(int index) =>
-      _kinds[index].isFooter ? index : (_footerOf[sectionOf(index)] ?? -1);
 
   @override
   ChildIndexGetter get findChildIndexCallback => _indexOfKey;

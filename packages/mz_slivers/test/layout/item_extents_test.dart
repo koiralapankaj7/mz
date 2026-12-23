@@ -134,7 +134,7 @@ void main() {
 
   group('MzItemExtents shrink, clear, and coverage', () {
     test('keepRows is O(measured) on 1M -> 10 shrink and updates averages', () {
-      final large = MzSliverIndex.unread(1000000);
+      final large = MzSliverIndex.compileKinds(itemCount: 1000000);
       final sink = MzItemExtents()
         ..index = large
         ..resetRows(1000000);
@@ -144,7 +144,7 @@ void main() {
       sink.record(999990, 500);
       expect(sink.measuredItemCount, 21);
 
-      final small = MzSliverIndex.unread(10);
+      final small = MzSliverIndex.compileKinds(itemCount: 10);
       sink.index = small;
       final sw = Stopwatch()..start();
       sink.keepRows(10, large);
@@ -157,7 +157,7 @@ void main() {
       expect(sw.elapsedMilliseconds, lessThan(200));
 
       // Shrink to 0 drops everything cleanly.
-      final empty = MzSliverIndex.unread(0);
+      final empty = MzSliverIndex.compileKinds(itemCount: 0);
       sink
         ..index = empty
         ..keepRows(0, small);
@@ -172,7 +172,7 @@ void main() {
           crossAxisCount: 2,
         ),
       );
-      final index = MzSliverIndex.unread(500);
+      final index = MzSliverIndex.compileKinds(itemCount: 500);
       final sink = MzItemExtents()
         ..index = index
         ..spaceForLayout = MzSectionSpace.fromGaps({0: 8})
@@ -371,7 +371,7 @@ void main() {
         }
 
         // Shrinking to 5 items also compacts backing arrays cleanly.
-        final tiny = MzSliverIndex.unread(5);
+        final tiny = MzSliverIndex.compileKinds(itemCount: 5);
         sink.index = tiny;
         sink.placesFor(5)
           ..clear()
@@ -574,24 +574,20 @@ void main() {
     });
   });
 
-  group('keepRows and MzItemPlaces shrink/splice/capacity paths', () {
-    test('keepRows re-bins newly pinned items and forgets unread pins', () {
+  group('keepRows and MzItemPlaces shrink/capacity paths', () {
+    test('keepRows counts each measurement by the kind its item has now', () {
       final oldIdx = MzSliverIndex.compileKinds(
         itemCount: 4,
         kindAt: (i) => i == 0
             ? const MzSliverItemKind.header(level: 0)
             : MzSliverItemKind.item,
       );
-      final newIdx = MzSliverIndex.unread(4)
-          .readItems(
-            2,
-            2,
-            kindOf: (i) => i == 2
-                ? const MzSliverItemKind.header(level: 0)
-                : MzSliverItemKind.item,
-            extentOf: (_) => null,
-          )!
-          .index;
+      final newIdx = MzSliverIndex.compileKinds(
+        itemCount: 4,
+        kindAt: (i) => i == 2
+            ? const MzSliverItemKind.header(level: 0)
+            : MzSliverItemKind.item,
+      );
       final sink = MzItemExtents()
         ..index = oldIdx
         ..resetRows(4)
@@ -603,10 +599,8 @@ void main() {
       sink
         ..index = newIdx
         ..keepRows(4, oldIdx);
-      // Item 0 was pinned in oldIdx and is unread in newIdx -> forgotten.
-      expect(sink.measuredAt(0).isNaN, isTrue);
-      // Item 2 became a pinned header in newIdx -> re-binned to header.
-      expect(sink.averageMeasuredItem, isNull);
+      // The header became an item and the item a header.
+      expect(sink.averageMeasuredItem, 32);
       expect(sink.averageMeasuredHeader, 44);
 
       // A pinned header whose declared extent changed forgets its measurement.
@@ -633,7 +627,7 @@ void main() {
       expect(s2.measuredAt(0).isNaN, isTrue);
     });
 
-    test('MzItemPlaces shrinks >256 pieces, splices tails, and grows >2x', () {
+    test('MzItemPlaces shrinks >256 pieces and grows >2x', () {
       // Build >256 pieces, then shrink to 6 items to exercise _resize shrink.
       const big = 300;
       final bigIdx = MzSliverIndex.compileKinds(
@@ -681,10 +675,6 @@ void main() {
           crossExtent: 400,
         );
       expect(places.itemCount, 6);
-      // Splice ending at a pinned header (index 4) and at the tail (index 6).
-      places
-        ..splice(smallIdx, 0, 4, [0, 2])
-        ..splice(smallIdx, 5, 6, const []);
       expect(places.totalExtent, greaterThan(0));
 
       // Single batch applyChanges adding >32 cuts from capacity 16 triggers
@@ -955,68 +945,6 @@ void main() {
   });
 
   group('layout switch Grid -> List clears stale grid tiles', () {
-    test('MzItemPlaces reused from grouped grid to list has no stale _tiles '
-        'after applyChanges and splice', () {
-      final gridIdx = MzSliverIndex.compileKinds(
-        itemCount: 10,
-        kindAt: (i) => i == 0 || i == 4 || i == 7
-            ? const MzSliverItemKind.header(level: 0)
-            : MzSliverItemKind.item,
-      );
-      final sink = MzItemExtents()
-        ..index = gridIdx
-        ..resetRows(10);
-      const gridDelegate = SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-      );
-      final gridLayout = gridDelegate.getLayout(sliverConstraints());
-      final places = sink.placesFor(10)
-        ..layOut(
-          (_) => 48,
-          (i) => gridIdx.flagsAt(i) != 0,
-          pad: (lead: 0, trail: 0, start: 0, cross: 0),
-          crossExtent: 900,
-          grid: gridLayout,
-        );
-      // Grid creates multiple pieces with non-zero cumulative tile offsets.
-      expect(places.pieces, greaterThanOrEqualTo(5));
-      expect(places.offsetOf(4), greaterThan(100));
-
-      // Reuse the same MzItemPlaces for an ungrouped variable-height list.
-      final listIdx = MzSliverIndex.compileKinds(
-        itemCount: 6,
-        kindAt: (_) => MzSliverItemKind.item,
-      );
-      sink
-        ..index = listIdx
-        ..resetRows(6)
-        ..record(0, 48);
-      sink.estimates[0] = 48;
-      sink.placesFor(6)
-        ..clear()
-        ..layOut(
-          (i) => i == 0 ? 48 : 48,
-          (_) => false,
-          pad: (lead: 0, trail: 0, start: 0, cross: 0),
-          rigid: false,
-          cellCross: 900,
-          crossExtent: 900,
-        );
-      // Splitting the trailing run via applyChanges must not inherit stale
-      // grid tile heights from the previous grid layout.
-      expect(places.applyChanges({1: 40, 2: 40, 3: 48}), isTrue);
-      expect(places.offsetOf(0), 0);
-      expect(places.offsetOf(1), 48);
-      expect(places.offsetOf(2), 88);
-      expect(places.offsetOf(3), 128);
-      expect(places.offsetOf(4), 176);
-
-      // Splicing unread list ranges must also keep zero tile offsets.
-      places.splice(listIdx, 4, 6, const [0]);
-      expect(places.offsetOf(4), 176);
-      expect(places.offsetOf(5), 224);
-    });
-
     testWidgets(
       'switching grouped MzGridLayout to variable-height MzListLayout '
       'produces contiguous item offsets with zero stale grid gap',

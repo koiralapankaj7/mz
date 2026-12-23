@@ -466,16 +466,6 @@ void _sectionToggleAnchoringTests() {
         var collapsed = false;
         int itemAt(int i) =>
             collapsed && i > section ? i + _sectionRows - 1 : i;
-        int indexOf(int item) =>
-            collapsed && item > section ? item - (_sectionRows - 1) : item;
-        int sectionOf(int i) {
-          final item = itemAt(i);
-          final kind = _kind(item);
-          if (kind.isHeader && kind.level == 0) return -1;
-          return indexOf(
-            kind.isHeader ? item - item % 1000 : item - item % _sectionRows,
-          );
-        }
 
         int? indexOfKey(Key key) {
           final item = (key as ValueKey<int>).value;
@@ -507,7 +497,6 @@ void _sectionToggleAnchoringTests() {
                             : rows,
                         itemKindBuilder: (i) => _kind(itemAt(i)),
                         itemExtentBuilder: (_) => _extent,
-                        itemSectionBuilder: sectionOf,
                         dataVersion: v,
                         findChildIndexCallback: indexOfKey,
                         revisionBuilder: itemAt,

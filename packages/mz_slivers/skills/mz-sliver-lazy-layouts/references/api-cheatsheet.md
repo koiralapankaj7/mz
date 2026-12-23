@@ -18,7 +18,7 @@ Topic guides:
 ### `MzSliver` (`StatefulWidget`)
 
 - `const MzSliver({Key? key, required MzSliverChildDelegate delegate, MzSliverLayout layout = const MzListLayout(), bool addRepaintBoundaries = true, bool addAutomaticKeepAlives = true, bool addSemanticIndexes = true, bool addTickerModes = false, int semanticIndexOffset = 0, int? Function(Widget, int)? semanticIndexCallback, MzSliverFocus focus = const MzSliverFocus(), MzSliverPinning pinning = const MzSliverPinning(), bool scrollAnchoring = false, AnimationStyle? layoutTransition, MzSectionDecoration? sectionDecoration, MzSectionSpacing? sectionSpacing, MzTreeGuides? treeGuides, MzSliverSkeleton? skeleton, MzReorderConfig? reorder, MzMountPacing? pacing, MzSliverItemReuse? itemReuse, MzExtentEasing? extentEasing})`
-- `MzSliver.builder({Key? key, required int itemCount, required Widget Function(BuildContext, int) itemBuilder, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, int? Function(int)? itemSectionBuilder, int? Function(int)? itemSectionEndBuilder, MzTreeItemInfo? Function(int)? treeInfoBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion, ...same layout/option params as default constructor})`
+- `MzSliver.builder({Key? key, required int itemCount, required Widget Function(BuildContext, int) itemBuilder, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, MzTreeItemInfo? Function(int)? treeInfoBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion, ...same layout/option params as default constructor})`
 - `MzSliver.list({Key? key, required List<Widget> children, ...same layout/option params as default constructor})`
 - Static lookups (work inside row subtrees and lifted drag overlay proxies):
   - `static MzSliverState of(BuildContext context)`
@@ -62,11 +62,11 @@ Topic guides:
 
 - `const MzSliverChildDelegate()`
 - Required overrides: `int get childCount`, `Widget build(BuildContext context, int index)`
-- Optional overrides: `MzSliverItemKind kindOf(int index)`, `double? get itemExtent`, `double? extentOf(int index)`, `int? sectionOf(int index)`, `int? sectionEndOf(int index)`, `MzTreeItemInfo? treeInfoOf(int index)`, `bool get tellsSections`, `bool get uniformItems`, `int? Function(Key)? get findChildIndexCallback`, `int? findIndexByKey(Key key)`, `Object? revisionOf(int index)`, `Object? get dataVersion`, `bool structureChanged(MzSliverChildDelegate oldDelegate)`
+- Optional overrides: `MzSliverItemKind kindOf(int index)`, `double? get itemExtent`, `double? extentOf(int index)`, `MzTreeItemInfo? treeInfoOf(int index)`, `bool get uniformItems`, `int? Function(Key)? get findChildIndexCallback`, `int? findIndexByKey(Key key)`, `Object? revisionOf(int index)`, `Object? get dataVersion`, `bool structureChanged(MzSliverChildDelegate oldDelegate)`
 
 ### `MzSliverChildBuilderDelegate` (`extends MzSliverChildDelegate`)
 
-- `const MzSliverChildBuilderDelegate({required Widget Function(BuildContext, int) builder, required int childCount, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, int? Function(int)? itemSectionBuilder, int? Function(int)? itemSectionEndBuilder, MzTreeItemInfo? Function(int)? treeInfoBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion})`
+- `const MzSliverChildBuilderDelegate({required Widget Function(BuildContext, int) builder, required int childCount, MzSliverItemKind Function(int)? itemKindBuilder, double? itemExtent, double? Function(int)? itemExtentBuilder, MzTreeItemInfo? Function(int)? treeInfoBuilder, int? Function(Key)? findChildIndexCallback, Object? Function(int)? revisionBuilder, Object? dataVersion})`
 
 ### `MzSliverChildListDelegate` (`extends MzSliverChildDelegate`)
 
@@ -320,7 +320,7 @@ Topic guides:
 ### `MzSliverCounters` (`final class`)
 
 - `MzSliverCounters()`
-- Fields (get/set): `int rowsBuilt`, `int rowsMounted`, `int rowsUnmounted`, `int rowsReused`, `int rowsParked`, `int layouts`, `int indexItemsCopied`
+- Fields (get/set): `int rowsBuilt`, `int rowsMounted`, `int rowsUnmounted`, `int rowsReused`, `int rowsParked`, `int layouts`, `int indexItemsRead`
 - Methods: `void reset()`, `Map<String, int> toMap()`
 
 ### Debug Globals (3)

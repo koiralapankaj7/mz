@@ -1833,9 +1833,6 @@ void _findChildNullTests() {
                       ? const MzSliverItemKind.header(level: 0)
                       : MzSliverItemKind.item
                 : null,
-            itemSectionBuilder: grouped
-                ? (i) => i % 10 == 0 ? -1 : i - i % 10
-                : null,
             findChildIndexCallback: lookup
                 ? (key) {
                     onLookup?.call();

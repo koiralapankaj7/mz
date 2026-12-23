@@ -462,8 +462,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
 
   // Whether the item geometry waits for a layout: new data, an edit, or
   // the list's first layout.
-  bool get _geometryStale =>
-      layoutDirty || spliceStart >= 0 || items.length != itemCount;
+  bool get _geometryStale => layoutDirty || items.length != itemCount;
 
   // Whether [reveal]'s item sits where it asked by the last layout's
   // positions, measured: its first move moves nothing in this list.
@@ -510,9 +509,6 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     // move, from the positions it computes, so the item shows in its
     // frame; an animated reveal starts there, with that frame as its start
     // ([revealFirstMove]).
-    // The item and the headers above it are read first
-    // ([MzSliverIndex.unread]); the layout that lays them out moves.
-    if (readItems(itemIndex, itemIndex)) markNeedsLayout();
     if (_geometryStale) {
       _awaitRevealLayout(reveal..moved = false);
       return;

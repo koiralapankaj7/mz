@@ -5,7 +5,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
-import 'package:mz_slivers/src/data/mz_sliver_child_delegate.dart';
 import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/reorder/config.dart';
 import 'package:mz_slivers/src/reorder/types.dart';
@@ -325,50 +324,6 @@ abstract final class MzDropGeometry {
     return section >= 0 ? section : null;
   }
 
-  static int? findSectionEndByDelegate(
-    MzSliverChildDelegate data,
-    int header,
-    int n,
-  ) {
-    if (!data.tellsSections) return null;
-    if (header + 1 >= n) return n;
-    bool? inSec(int i) {
-      var s = data.sectionOf(i);
-      while (s != null && s > header) {
-        final next = data.sectionOf(s);
-        if (next == null) return false;
-        if (next >= s) return null;
-        s = next;
-      }
-      return s == header;
-    }
-
-    if (inSec(header + 1) case final first when first != true) {
-      return first == null ? null : header + 1;
-    }
-    if (data.sectionEndOf(header + 1) case final f?
-        when f > header &&
-            f < n &&
-            data.sectionOf(f) == header &&
-            data.kindOf(f).isFooter) {
-      return f + 1;
-    }
-    var (lo, step) = (header + 1, 1);
-    for (; lo + step < n; lo += step, step <<= 1) {
-      if (inSec(lo + step) case final p) {
-        if (p == null) return null;
-        if (!p) break;
-      }
-    }
-    for (var hi = math.min(n, lo + step); lo + 1 < hi;) {
-      final mid = (lo + hi) >>> 1;
-      final p = inSec(mid);
-      if (p == null) return null;
-      p ? lo = mid : hi = mid;
-    }
-    return lo + 1;
-  }
-
   static bool _boundary(MzSliverIndex index, int gap, int depth) {
     if (gap == index.itemCount) return true;
     if (isHeader(index, gap)) return index.sectionDepthAt(gap) <= depth;
@@ -405,73 +360,39 @@ abstract final class MzDropGeometry {
     int to,
     int depth,
     bool Function(int) accepts,
-    MzSliverChildDelegate? data,
   ) {
     final n = index.itemCount;
     final fwd = from <= to;
     final step = fwd ? 1 : -1;
-    if (!index.hasUnread) {
-      bool hit(int g) => _boundary(index, g, depth) && accepts(g);
-      if (!fwd && from == n && hit(n)) return n;
-      final table = depth == 0
-          ? index.sectionIndices
-          : !index.hasLooseSections
-          ? index.pinnedIndicesSorted
-          : null;
-      if (table != null) {
-        final k0 = fwd
-            ? mzLowerBound(table, from)
-            : mzLowerBound(table, math.min(from, n - 1) + 1) - 1;
-        for (var k = k0; fwd ? k < table.length : k >= 0; k += step) {
-          final g = table[k];
-          if (fwd ? g > to : g < to) break;
-          if (hit(g)) return g;
-        }
-        return fwd && to == n && hit(n) ? n : null;
+    bool hit(int g) => _boundary(index, g, depth) && accepts(g);
+    if (!fwd && from == n && hit(n)) return n;
+    final table = depth == 0
+        ? index.sectionIndices
+        : !index.hasLooseSections
+        ? index.pinnedIndicesSorted
+        : null;
+    if (table != null) {
+      final k0 = fwd
+          ? mzLowerBound(table, from)
+          : mzLowerBound(table, math.min(from, n - 1) + 1) - 1;
+      for (var k = k0; fwd ? k < table.length : k >= 0; k += step) {
+        final g = table[k];
+        if (fwd ? g > to : g < to) break;
+        if (hit(g)) return g;
       }
-      if (fwd) return _scanSegments(index, from, to, hit, last: false);
-      var hi = math.min(from, n - 1);
-      final secs = index.sectionIndices;
-      for (var k = mzLowerBound(secs, hi + 1) - 1; hi >= to; k--) {
-        final sec = k >= 0 ? secs[k] : -1;
-        if (_scanSegments(index, math.max(to, sec + 1), hi, hit, last: true)
-            case final h?) {
-          return h;
-        }
-        if (sec >= to && hit(sec)) return sec;
-        hi = sec - 1;
-      }
-      return null;
+      return fwd && to == n && hit(n) ? n : null;
     }
-    if (data == null) return null;
-    for (var g = from; fwd ? g <= to : g >= to;) {
-      if (g == n) {
-        if (accepts(n)) return n;
-        g += step;
-        continue;
+    if (fwd) return _scanSegments(index, from, to, hit, last: false);
+    var hi = math.min(from, n - 1);
+    final secs = index.sectionIndices;
+    for (var k = mzLowerBound(secs, hi + 1) - 1; hi >= to; k--) {
+      final sec = k >= 0 ? secs[k] : -1;
+      if (_scanSegments(index, math.max(to, sec + 1), hi, hit, last: true)
+          case final h?) {
+        return h;
       }
-      final k = data.kindOf(g);
-      if ((k.isHeader ? k.level! <= depth : k.isFooter && k.level! < depth) &&
-          accepts(g)) {
-        return g;
-      }
-      var s = data.sectionOf(g);
-      if (!fwd) {
-        final sk = s != null && s >= 0 && s < g ? data.kindOf(s) : null;
-        g = sk != null && sk.isHeader && sk.level! >= depth ? s! : g - 1;
-      } else {
-        var skip = k.isHeader && k.level! >= depth ? g : -1;
-        while (s != null && s >= 0) {
-          final sk = data.kindOf(s);
-          if (!sk.isHeader || sk.level! < depth) break;
-          skip = s;
-          final p = data.sectionOf(s);
-          if (p == null || p >= s) break;
-          s = p;
-        }
-        final end = skip >= 0 ? findSectionEndByDelegate(data, skip, n) : null;
-        g = end != null && end > g ? end : g + 1;
-      }
+      if (sec >= to && hit(sec)) return sec;
+      hi = sec - 1;
     }
     return null;
   }
@@ -488,7 +409,6 @@ abstract final class MzDropGeometry {
     int header, {
     int? knownEnd,
     bool Function(int to, int count)? accepts,
-    MzSliverChildDelegate? delegate,
   }) {
     if (header < 0 || header >= index.itemCount || !isHeader(index, header)) {
       return null;
@@ -500,7 +420,7 @@ abstract final class MzDropGeometry {
     bool target(int gap) =>
         accepts?.call(gap < header ? gap : gap - count, count) ?? true;
     int? scan(int from, int to) =>
-        _scanBoundary(index, from, to, depth, target, delegate);
+        _scanBoundary(index, from, to, depth, target);
     final up = header > 0 ? scan(header - 1, 0) : null;
     final down = end < n ? scan(end + 1, n) : null;
     final last = down == null ? null : scan(n, end + 1);
@@ -526,7 +446,6 @@ abstract final class MzDropGeometry {
     int insert, {
     required int? sectionEnd,
     required bool strict,
-    MzSliverChildDelegate? delegate,
   }) {
     if (sectionEnd != null && insert > from && insert <= sectionEnd) {
       return from;
@@ -544,7 +463,6 @@ abstract final class MzDropGeometry {
       insert < from ? from : index.itemCount,
       index.sectionDepthAt(from),
       (_) => true,
-      delegate,
     );
   }
 }

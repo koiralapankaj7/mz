@@ -9,11 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
-import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
 import 'package:mz_slivers/src/reorder/drag_engine.dart';
-import 'package:mz_slivers/src/reorder/drop_geometry.dart';
 import 'package:mz_slivers/src/reorder/paint_state.dart';
 import 'package:mz_slivers/src/reorder/reorderable_item.dart';
 
@@ -2541,133 +2539,6 @@ void _runSection5() {
   });
 
   group(
-    'P0 #6 — O(log N) sectionMoveTargets, sectionBoundaryGap, sectionEndOf',
-    () {
-      test('lazy 50k-row list with itemSectionBuilder avoids O(N) scan', () {
-        const sectionCount = 100;
-        const sectionSize = 500;
-        const total = sectionCount * sectionSize; // 50,000 items
-        var kindCalls = 0;
-        var sectionOfCalls = 0;
-        var sectionEndOfCalls = 0;
-
-        final delegate = MzSliverChildBuilderDelegate(
-          builder: (_, i) => SizedBox(key: ValueKey(i), height: 40),
-          childCount: total,
-          itemExtent: 40,
-          itemKindBuilder: (i) {
-            kindCalls++;
-            if (i % sectionSize == 0) {
-              return const MzSliverItemKind.header(level: 0);
-            }
-            if (i % sectionSize == sectionSize - 1) {
-              return const MzSliverItemKind.footer(level: 0);
-            }
-            return MzSliverItemKind.item;
-          },
-          itemSectionBuilder: (i) {
-            sectionOfCalls++;
-            return i % sectionSize == 0
-                ? null
-                : (i ~/ sectionSize) * sectionSize;
-          },
-          itemSectionEndBuilder: (i) {
-            sectionEndOfCalls++;
-            return (i ~/ sectionSize) * sectionSize + sectionSize - 1;
-          },
-        );
-
-        var index = MzSliverIndex.of(delegate);
-        expect(index.hasUnread, isTrue);
-
-        // Reset counters after lazy shell creation.
-        kindCalls = sectionOfCalls = sectionEndOfCalls = 0;
-
-        // 1. O(1) section end via itemSectionEndBuilder.
-        final end = MzDropGeometry.findSectionEndByDelegate(
-          delegate,
-          25000,
-          total,
-        );
-        expect(end, 25500);
-        expect(sectionOfCalls + kindCalls + sectionEndOfCalls, lessThan(20));
-
-        // 2. O(1)/O(log S) sectionMoveTargets on middle section (index 25000).
-        kindCalls = sectionOfCalls = sectionEndOfCalls = 0;
-        index =
-            index
-                .readItems(
-                  25000,
-                  25000,
-                  kindOf: delegate.kindOf,
-                  extentOf: delegate.extentOf,
-                  sectionOf: delegate.sectionOf,
-                  sectionEndOf: delegate.sectionEndOf,
-                )
-                ?.index ??
-            index;
-        final targets = MzDropGeometry.sectionMoveTargets(
-          index,
-          25000,
-          knownEnd: 25500,
-          delegate: delegate,
-        );
-        expect(targets, isNotNull);
-        expect(targets!.up, 24500);
-        expect(targets.start, 0);
-        expect(targets.down, 25500);
-        expect(targets.end, total - sectionSize);
-        // Must NOT scan all 50,000 items.
-        expect(kindCalls + sectionOfCalls + sectionEndOfCalls, lessThan(120));
-
-        // 3. sectionBoundaryGap jumps from mid-section 51 directly to 26000.
-        kindCalls = sectionOfCalls = sectionEndOfCalls = 0;
-        final gap = MzDropGeometry.sectionBoundaryGap(
-          index,
-          25000,
-          25650,
-          sectionEnd: 25500,
-          strict: true,
-          delegate: delegate,
-        );
-        expect(gap, 26000);
-        expect(kindCalls + sectionOfCalls + sectionEndOfCalls, lessThan(40));
-      });
-
-      test('lazy 50k-row list WITHOUT itemSectionEndBuilder uses O(log S) '
-          'exponential+binary search', () {
-        const sectionSize = 5000;
-        const total = 50000;
-        var sectionOfCalls = 0;
-
-        final delegate = MzSliverChildBuilderDelegate(
-          builder: (_, i) => SizedBox(key: ValueKey(i), height: 40),
-          childCount: total,
-          itemExtent: 40,
-          itemKindBuilder: (i) => i % sectionSize == 0
-              ? const MzSliverItemKind.header(level: 0)
-              : MzSliverItemKind.item,
-          itemSectionBuilder: (i) {
-            sectionOfCalls++;
-            return i % sectionSize == 0
-                ? null
-                : (i ~/ sectionSize) * sectionSize;
-          },
-        );
-
-        final end = MzDropGeometry.findSectionEndByDelegate(
-          delegate,
-          10000,
-          total,
-        );
-        expect(end, 15000);
-        // Exponential + binary search over 5000 items takes ~25 probes.
-        expect(sectionOfCalls, lessThan(60));
-      });
-    },
-  );
-
-  group(
     'P1 #7 — Spring-loaded onDropIntoHover timer survives _followRows shift',
     () {
       testWidgets(
@@ -3891,7 +3762,6 @@ void _runSection7() {
                   childCount: items.length,
                   dataVersion: version,
                   itemKindBuilder: (_) => MzSliverItemKind.item,
-                  itemSectionBuilder: (_) => -1,
                   findChildIndexCallback: (key) {
                     if (key is ValueKey<int>) return items.indexOf(key.value);
                     return null;

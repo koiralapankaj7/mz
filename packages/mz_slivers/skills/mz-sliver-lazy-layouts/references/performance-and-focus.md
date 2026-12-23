@@ -6,54 +6,26 @@
    headers/footers still measure dynamically) or `itemExtentBuilder` (all item
    kinds; returning `null` for an index falls back to measurement). Never pass
    both `itemExtent` and `itemExtentBuilder` (asserts).
-2. **Enable lazy section indexing for large grouped lists**: provide
-   `itemSectionBuilder` (and `itemSectionEndBuilder` when using pinned footers)
-   so `MzSliver` reads only visible rows + surrounding headers/footers instead
-   of scanning all N items per `dataVersion`:
-   - `itemSectionBuilder(int index)` returns the **enclosing** section header
-     index: `-1` (or `null`) for top-level items **and top-level headers**, or
-     the parent header index for nested headers/items. **Never return `index`
-     itself for a header** (throws an `AssertionError`).
-   - `itemSectionEndBuilder(int index)` accepts **any item index** and returns
-     the footer index closing `index`'s section (for a header, its enclosing
-     section's footer; for a footer, `index` itself), or **`-1`** when that
-     section has no footer or `index` is top-level. **Never return `null` for
-     "no footer"** — `null` means "unknown" and triggers an O(N) full scan on
-     the first pinned footer!
+2. **Give a `dataVersion`**: `MzSliver` reads every item's kind and declared
+   extent once per new version (so every offset is exact) and none while it
+   scrolls. Without one, each parent rebuild reads them all again.
 3. **Skip unnecessary keep-alives**: pass `addAutomaticKeepAlives: false` for
    read-only rows.
-4. **Keep `dataVersion` stable** when only `layout` or non-structural state
+4. **Keep it stable** when only `layout` or non-structural state
    changes; bump `dataVersion` whenever items are inserted, removed, or moved.
 
 ```dart
 import 'package:mz_slivers/mz_slivers.dart';
 
-// Flat layout: [0: H0, 1: subH1, 2: itemA, 3: subF1, 4: itemB, 5: F0]
-int? enclosingHeaderOf(int index) => switch (index) {
-  0 => -1,      // top-level header -> -1 (NEVER 0!)
-  1 => 0,       // nested header -> parent header 0 (NEVER 1!)
-  2 || 3 => 1,  // item & closing footer inside subH1
-  4 || 5 => 0,  // item & closing footer inside H0
-  _ => -1,
-};
-
-int? closingFooterOf(int index) => switch (index) {
-  0 => -1,      // top-level header has no enclosing section -> -1 (NOT null!)
-  1 => 5,       // subH1 lives inside H0, whose footer is 5
-  2 || 3 => 3,  // item inside subH1 + footer 3 itself -> 3
-  4 || 5 => 5,  // item inside H0 + footer 5 itself -> 5
-  _ => -1,
-};
-
-MzSliverChildBuilderDelegate buildLazyGroupedDelegate(
+MzSliverChildBuilderDelegate buildGroupedDelegate(
   int count,
+  Object version,
   MzSliverItemKind Function(int) kindOf,
 ) => MzSliverChildBuilderDelegate(
   childCount: count,
   itemKindBuilder: kindOf,
   itemExtentBuilder: (i) => kindOf(i).isItem ? 48.0 : 40.0,
-  itemSectionBuilder: enclosingHeaderOf,
-  itemSectionEndBuilder: closingFooterOf,
+  dataVersion: version,
   builder: (context, index) => throw UnimplementedError(),
 );
 ```
@@ -198,7 +170,7 @@ Map<String, int> measureCounters(void Function() action) {
 ```
 
 - **`MzSliverCounters` fields**: `rowsBuilt`, `rowsMounted`, `rowsReused`,
-  `rowsParked`, `rowsUnmounted`, `layouts`, `indexItemsCopied`; methods
+  `rowsParked`, `rowsUnmounted`, `layouts`, `indexItemsRead`; methods
   `toMap()`, `reset()`, `toString()`.
 - **`debugMzSliverMountClock`**: `int Function()?` — injectable microsecond clock
   for deterministic `MzMountPacing` unit tests.

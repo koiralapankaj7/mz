@@ -215,8 +215,7 @@ _Item _h(String id, double h, [String? parent]) =>
 _Item _s(String id, [String? parent]) => (id, TestRowKind.section, parent, 30);
 _Item _i(String id, String? section) => (id, TestRowKind.item, section, 40);
 
-MzSliverIndex _compile(List<_Item> items) =>
-    MzSliverIndex.compileDelegate(_data(items));
+MzSliverIndex _compile(List<_Item> items) => MzSliverIndex.of(_data(items));
 
 MzSliverChildDelegate _data(List<_Item> items) => testIndexed(
   itemCount: items.length,
@@ -1247,41 +1246,6 @@ void main() {
       expect(tester.getTopLeft(find.text('i0')), rtl);
     });
 
-    // MzSliver.builder takes the delegate's section builders: a grouped 1M-row
-    // list reads the kinds of the rows it shows and their section starts, on
-    // the first frame and on a dataVersion bump, not every row.
-    testWidgets('MzSliver.builder with itemSectionBuilder reads the rows it '
-        'shows', (tester) async {
-      var kindCalls = 0;
-      var version = 0;
-      Widget build() => MaterialApp(
-        home: CustomScrollView(
-          slivers: [
-            MzSliver.builder(
-              itemCount: 1000000,
-              itemKindBuilder: (i) {
-                kindCalls++;
-                return i % 50 == 0
-                    ? const MzSliverItemKind.header(level: 0)
-                    : MzSliverItemKind.item;
-              },
-              itemSectionBuilder: (i) => i % 50 == 0 ? -1 : i - i % 50,
-              itemExtent: 40,
-              dataVersion: version,
-              itemBuilder: (_, i) => Text('$i'),
-            ),
-          ],
-        ),
-      );
-      await tester.pumpWidget(build());
-      expect(kindCalls, lessThan(1000));
-      kindCalls = 0;
-      version++;
-      await tester.pumpWidget(build());
-      expect(kindCalls, lessThan(1000));
-      expect(find.text('1'), findsOneWidget);
-    });
-
     // A new itemExtentBuilder that declares another extent for the rows on
     // screen (a density switch, same count, no dataVersion) is read again, as
     // SliverVariedExtentList lays out for a new builder.
@@ -1727,7 +1691,7 @@ void main() {
 
     test('a pinned footer still needs a pinned header', () {
       expect(
-        () => MzSliverIndex.compileDelegate(
+        () => MzSliverIndex.of(
           MzSliverChildListDelegate([
             _group('a', pinHeader: false, pinFooter: true),
           ]),

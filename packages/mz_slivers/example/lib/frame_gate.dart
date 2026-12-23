@@ -141,21 +141,6 @@ var _collapsed = false;
 int _itemAt(int index) =>
     _collapsed && index > _section ? index + _sectionRows - 1 : index;
 
-/// The index of [item], shown.
-int _indexOf(int item) =>
-    _collapsed && item > _section ? item - (_sectionRows - 1) : item;
-
-/// The section start of the row at [index]: its header's index, -1 for a
-/// top header.
-int _sectionOf(int index) {
-  final item = _itemAt(index);
-  final kind = _groupedKind(item);
-  if (kind.isHeader && kind.level == 0) return -1;
-  return _indexOf(
-    kind.isHeader ? item - item % 1000 : item - item % _sectionRows,
-  );
-}
-
 /// Where [key]'s item is now, or null while it is collapsed.
 int? _indexOfKey(Key key) {
   final item = (key as ValueKey<int>).value;
@@ -470,7 +455,6 @@ Widget _scene(
           childCount: _collapsed ? rows - (_sectionRows - 1) : rows,
           itemKindBuilder: (i) => _groupedKind(_itemAt(i)),
           itemExtentBuilder: (_) => _rowExtent,
-          itemSectionBuilder: _sectionOf,
           dataVersion: version,
           findChildIndexCallback: _indexOfKey,
           revisionBuilder: _itemAt,
@@ -491,9 +475,6 @@ Widget _scene(
       itemExtent: masonry ? null : _rowExtent,
       itemExtentBuilder: masonry ? _masonryExtent : null,
       itemKindBuilder: grouped ? _groupedKind : null,
-      // The README's grouped shape: the list reads the rows it shows and
-      // their section starts, not every row up front.
-      itemSectionBuilder: grouped ? _sectionOf : null,
       treeInfoBuilder: hasTreeGuides ? _treeGuideInfoOf : null,
       // The scene's rows never change: a rebuild reads only those shown.
       dataVersion: (scene, rows),
