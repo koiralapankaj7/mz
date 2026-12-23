@@ -603,9 +603,10 @@ Map<String, Rect> _rects(WidgetTester tester) {
   final view = tester.getRect(find.byType(CustomScrollView));
   return {
     for (final e in find.byType(Text).evaluate())
-      if (tester.getRect(find.byWidget(e.widget)) case final r
-          when r.overlaps(view))
-        (e.widget as Text).data!: r,
+      if (e.renderObject case final RenderBox box)
+        if (box.localToGlobal(Offset.zero) & box.size case final r
+            when r.overlaps(view))
+          (e.widget as Text).data!: r,
   };
 }
 
@@ -618,8 +619,8 @@ Future<List<String>> _scroll(
   int steps,
 ) async {
   final moved = <String>[];
+  var before = _rects(tester);
   for (var k = 0; k < steps; k++) {
-    final before = _rects(tester);
     c.jumpTo(c.offset + step);
     await tester.pump();
     final after = _rects(tester);
@@ -630,6 +631,7 @@ Future<List<String>> _scroll(
         moved.add('step $k: tile $id ${r.topLeft} -> ${now.topLeft}');
       }
     }
+    before = after;
   }
   return moved;
 }
