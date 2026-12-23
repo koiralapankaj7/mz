@@ -149,12 +149,16 @@
 library;
 
 import 'dart:collection' show Queue;
+import 'dart:math' as math;
+
 import 'package:meta/meta.dart';
 import '../core/core.dart';
-import '../core/query_string.dart';
 import '../utils/list_utils.dart';
+import 'collapse_snapshot.dart';
+import 'expansion_state.dart';
 
 export '../core/core.dart' show ChangeListenable, ChangeListener, Tristate;
+export 'collapse_snapshot.dart';
 
 const Object _unset = Object();
 
@@ -205,6 +209,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     this.sectionValue,
     Iterable<T>? items,
     Iterable<Node<T>>? children,
+    @internal this.expansion,
   }) {
     if (items != null) addAll(items, notify: false);
     if (children != null) {
@@ -227,6 +232,11 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// (a declared section, `CollectionController.declareSection`); `null`
   /// otherwise.
   final Object? sectionValue;
+
+  /// How this node reads whether it is open from its collection's record;
+  /// null for a node made outside a collection, which keeps that itself.
+  @internal
+  final NodeExpansion? expansion;
 
   // ===========================================================================
   // Storage
@@ -1639,10 +1649,13 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// Whether this node is collapsed.
   ///
   /// Collapsed nodes hide their children in tree views.
-  bool get isCollapsed => _isCollapsed;
+  bool get isCollapsed => switch (expansion) {
+    null => _isCollapsed,
+    final expansion => !expansion.isExpanded(id, _depth),
+  };
 
   /// Whether this node is expanded (not collapsed).
-  bool get isExpanded => !_isCollapsed;
+  bool get isExpanded => !isCollapsed;
 
   /// Toggles the collapse state.
   ///
@@ -1661,19 +1674,27 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// Returns the new collapse state.
   bool collapse({Tristate state = Tristate.toggle, bool notify = true}) {
     ensureActive();
-    final shouldCollapse = switch (state) {
+    final changed = _setCollapsed(switch (state) {
       Tristate.yes => true,
       Tristate.no => false,
-      Tristate.toggle => !_isCollapsed,
-    };
+      Tristate.toggle => !isCollapsed,
+    });
+    if (notify && changed) notifyChanged();
+    return isCollapsed;
+  }
 
-    if (shouldCollapse == _isCollapsed) return _isCollapsed;
-
-    _isCollapsed = shouldCollapse;
+  // Closes or opens this node, in the record of its collection when it has
+  // one; returns whether that changed [isCollapsed].
+  bool _setCollapsed(bool value) {
+    final before = isCollapsed;
+    if (expansion case final expansion?) {
+      expansion.setExpanded(id, expanded: !value);
+    } else {
+      _isCollapsed = value;
+    }
+    if (isCollapsed == before) return false;
     _version++;
-
-    if (notify) notifyChanged();
-    return _isCollapsed;
+    return true;
   }
 
   /// Expands all ancestors so this node becomes visible.
@@ -1681,19 +1702,14 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// Useful for "reveal in tree" functionality.
   void expandToThis({bool notify = true}) {
     ensureActive();
-    var changed = false;
-    for (final ancestor in parents) {
-      if (ancestor._isCollapsed) {
-        ancestor._isCollapsed = false;
-        ancestor._version++;
-        changed = true;
-      }
-    }
-    if (notify && changed) {
-      // Notify from root down (reverse iteration without extra allocation)
-      final ancestorList = parents.toList();
-      for (var i = ancestorList.length - 1; i >= 0; i--) {
-        ancestorList[i].notifyChanged();
+    final changed = [
+      for (final ancestor in parents)
+        if (ancestor._setCollapsed(false)) ancestor,
+    ];
+    // Notify from root down.
+    if (notify && changed.isNotEmpty) {
+      for (final ancestor in parents.toList().reversed) {
+        ancestor.notifyChanged();
       }
     }
   }
@@ -1704,6 +1720,10 @@ class Node<T> with ChangeListenable, Iterable<T> {
   /// - Level 1: This node expanded, children collapsed
   /// - Level 2: This + children expanded, grandchildren collapsed
   ///
+  /// On the root of a collection this also decides for groups that load
+  /// later, as `CollectionController.collapseToLevel` does (the root itself
+  /// stays open).
+  ///
   /// ```dart
   /// // Expand first 2 levels, collapse everything deeper
   /// root.collapseToLevel(2);
@@ -1711,23 +1731,28 @@ class Node<T> with ChangeListenable, Iterable<T> {
   void collapseToLevel(int level, {bool notify = true}) {
     ensureActive();
     final changed = <Node<T>>[];
-    final stack = <(Node<T>, int)>[(this, 0)];
-    while (stack.isNotEmpty) {
-      final (node, currentLevel) = stack.removeLast();
-      final shouldCollapse = currentLevel >= level;
-      if (node._isCollapsed != shouldCollapse) {
-        node._isCollapsed = shouldCollapse;
-        node._version++;
-        changed.add(node);
+    if (expansion case NodeExpansion(role: .root, :final state)) {
+      final open = {
+        for (final node in descendants())
+          if (node.isExpanded) node,
+      };
+      state.setAll(
+        level == CollapseSnapshot.allLevels ? level : math.max(level - 1, 0),
+      );
+      for (final node in descendants()) {
+        if (node.isExpanded != open.contains(node)) {
+          node._version++;
+          changed.add(node);
+        }
       }
-      final children = node._children.values.toList(growable: false);
-      final nextLevel = currentLevel + 1;
-      for (var i = children.length - 1; i >= 0; i--) {
-        stack.add((children[i], nextLevel));
+    } else {
+      for (final node in descendants()) {
+        if (node._setCollapsed(node._depth - _depth >= level)) {
+          changed.add(node);
+        }
       }
     }
-
-    if (notify && changed.isNotEmpty) {
+    if (notify) {
       for (final node in changed) {
         node.notifyChanged();
       }
@@ -1735,44 +1760,11 @@ class Node<T> with ChangeListenable, Iterable<T> {
   }
 
   /// Expands all nodes in the subtree.
-  void expandAll({bool notify = true}) {
-    ensureActive();
-    final changed = <Node<T>>[];
-
-    for (final node in descendants()) {
-      if (node._isCollapsed) {
-        node._isCollapsed = false;
-        node._version++;
-        changed.add(node);
-      }
-    }
-
-    if (notify && changed.isNotEmpty) {
-      for (final node in changed) {
-        node.notifyChanged();
-      }
-    }
-  }
+  void expandAll({bool notify = true}) =>
+      collapseToLevel(CollapseSnapshot.allLevels, notify: notify);
 
   /// Collapses all nodes in the subtree.
-  void collapseAll({bool notify = true}) {
-    ensureActive();
-    final changed = <Node<T>>[];
-
-    for (final node in descendants()) {
-      if (!node._isCollapsed) {
-        node._isCollapsed = true;
-        node._version++;
-        changed.add(node);
-      }
-    }
-
-    if (notify && changed.isNotEmpty) {
-      for (final node in changed) {
-        node.notifyChanged();
-      }
-    }
-  }
+  void collapseAll({bool notify = true}) => collapseToLevel(0, notify: notify);
 
   // ===========================================================================
   // Tree Iteration
@@ -1826,7 +1818,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       while (stack.isNotEmpty) {
         final node = stack.removeLast();
         yield node;
-        if (!node._isCollapsed) {
+        if (!node.isCollapsed) {
           final children = node._children.values.toList();
           for (var i = children.length - 1; i >= 0; i--) {
             stack.add(children[i]);
@@ -1840,7 +1832,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     while (queue.isNotEmpty) {
       final node = queue.removeFirst();
       yield node;
-      if (!node._isCollapsed) {
+      if (!node.isCollapsed) {
         queue.addAll(node._children.values);
       }
     }
@@ -2326,7 +2318,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       extra: extra,
       sectionValue: sectionValue,
       items: _items,
-    ).._isCollapsed = _isCollapsed;
+    ).._isCollapsed = isCollapsed;
   }
 
   Node<T> _cloneDeep(String? newId, int depth) {
@@ -2398,7 +2390,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       items: items ?? _items,
       children:
           children ?? [for (final child in _children.values) child.clone()],
-    ).._isCollapsed = isCollapsed ?? _isCollapsed;
+    ).._isCollapsed = isCollapsed ?? this.isCollapsed;
   }
 
   // ===========================================================================
@@ -2433,7 +2425,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   bool _deepEquals(Node<T> other, int depth) {
     if (id != other.id) return false;
     if (!shallowEquals(other)) return false;
-    if (_isCollapsed != other._isCollapsed) return false;
+    if (isCollapsed != other.isCollapsed) return false;
     if (childCount != other.childCount) return false;
 
     // Switch to iterative if we're too deep (prevents stack overflow)
@@ -2458,7 +2450,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
       if (a.id != b.id) return false;
       if (!a.shallowEquals(b)) return false;
-      if (a._isCollapsed != b._isCollapsed) return false;
+      if (a.isCollapsed != b.isCollapsed) return false;
       if (a.childCount != b.childCount) return false;
 
       for (final child in a._children.values) {
@@ -2501,12 +2493,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
     final collapsedIds = <String>{};
 
     for (final node in descendants()) {
-      if (node._isCollapsed) {
+      if (node.isCollapsed) {
         collapsedIds.add(node.id);
       }
     }
 
-    return CollapseSnapshot._(Set.unmodifiable(collapsedIds));
+    return CollapseSnapshot.fromIds(collapsedIds);
   }
 
   /// Restores collapse state from a [CollapseSnapshot].
@@ -2532,10 +2524,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     final changed = <Node<T>>[];
 
     for (final node in descendants()) {
-      final shouldCollapse = snapshot._collapsedIds.contains(node.id);
-      if (node._isCollapsed != shouldCollapse) {
-        node._isCollapsed = shouldCollapse;
-        node._version++;
+      if (node._setCollapsed(snapshot.closes(node.id, node._depth - _depth))) {
         changed.add(node);
       }
     }
@@ -2592,217 +2581,4 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
   @override
   String toString() => 'Node($id, items: $length, children: $childCount)';
-}
-
-// =============================================================================
-// Collapse Snapshot (Serialization)
-// =============================================================================
-
-/// {@template mz_collection.collapse_snapshot}
-/// Serializable snapshot of tree collapse/expand state.
-///
-/// Supports JSON and URL query-string serialization for persisting and
-/// restoring tree expansion configurations.
-///
-/// ## JSON Serialization
-///
-/// Serialize collapse state to JSON:
-///
-/// ```dart
-/// final snapshot = root.captureCollapseState();
-///
-/// // To JSON
-/// final json = snapshot.toJson();
-/// // Result: {'collapsedIds': ['folder-1', 'folder-2']}
-///
-/// // From JSON
-/// final restored = CollapseSnapshot.fromJson(json);
-/// ```
-///
-/// ## URL Query String
-///
-/// Serialize collapse state to URL query string:
-///
-/// ```dart
-/// final snapshot = root.captureCollapseState();
-///
-/// // To query string
-/// final query = snapshot.toQueryString();
-/// // Result: 'collapsed=folder-1,folder-2'
-///
-/// // Build URL
-/// final url = '/tree?$query';
-///
-/// // From query string
-/// final restored = CollapseSnapshot.fromQueryString(query);
-/// ```
-///
-/// See also:
-///
-/// * [Node.captureCollapseState], which creates a snapshot from live state.
-/// * [Node.restoreCollapseState], which restores state from a snapshot.
-/// {@endtemplate}
-@immutable
-class CollapseSnapshot {
-  const CollapseSnapshot._(this._collapsedIds, [this._expandedIds]);
-
-  /// Creates an empty collapse snapshot (all nodes at default expansion).
-  const CollapseSnapshot.empty()
-    : _collapsedIds = const {},
-      _expandedIds = null;
-
-  /// Creates a collapse snapshot from a set of collapsed node IDs and optional
-  /// explicitly expanded node IDs (used by trees with
-  /// `initiallyExpanded: false` and grouped trees).
-  factory CollapseSnapshot.fromIds(
-    Set<String> collapsedIds, {
-    Set<String>? expandedIds,
-  }) {
-    if (collapsedIds.isEmpty && expandedIds == null) {
-      return const CollapseSnapshot.empty();
-    }
-    return CollapseSnapshot._(
-      collapsedIds.isEmpty ? const {} : Set.unmodifiable(collapsedIds),
-      expandedIds == null
-          ? null
-          : (expandedIds.isEmpty ? const {} : Set.unmodifiable(expandedIds)),
-    );
-  }
-
-  /// Creates a snapshot from a JSON map.
-  ///
-  /// Reads `'collapsedIds'` and optional `'expandedIds'`. Malformed values are
-  /// skipped instead of throwing.
-  factory CollapseSnapshot.fromJson(Map<String, dynamic> json) {
-    final idsList = json['collapsedIds'];
-    final collapsed = idsList is List
-        ? idsList.whereType<String>().toSet()
-        : const <String>{};
-    final hasExpanded = json.containsKey('expandedIds');
-    final expList = json['expandedIds'];
-    final expanded = hasExpanded && expList is List
-        ? expList.whereType<String>().toSet()
-        : null;
-    if (collapsed.isEmpty && expanded == null) {
-      return const CollapseSnapshot.empty();
-    }
-    return CollapseSnapshot._(
-      collapsed.isEmpty ? const {} : Set.unmodifiable(collapsed),
-      expanded == null
-          ? null
-          : (expanded.isEmpty ? const {} : Set.unmodifiable(expanded)),
-    );
-  }
-
-  /// Creates a snapshot from a URL query string.
-  ///
-  /// Parses the `collapsed` and optional `expanded` parameters with
-  /// comma-separated node IDs.
-  factory CollapseSnapshot.fromQueryString(String queryString) {
-    if (queryString.isEmpty) return const CollapseSnapshot.empty();
-
-    final params = rawQueryParameters(queryString);
-    final collapsedValue = params['collapsed'];
-    final collapsed = (collapsedValue == null || collapsedValue.isEmpty)
-        ? const <String>{}
-        : decodeQueryList(collapsedValue).toSet();
-    final hasExpanded = params.containsKey('expanded');
-    final expandedValue = params['expanded'];
-    final expanded = !hasExpanded
-        ? null
-        : (expandedValue == null || expandedValue.isEmpty)
-        ? const <String>{}
-        : decodeQueryList(expandedValue).toSet();
-    if (collapsed.isEmpty && expanded == null) {
-      return const CollapseSnapshot.empty();
-    }
-    return CollapseSnapshot._(
-      collapsed.isEmpty ? const {} : Set.unmodifiable(collapsed),
-      expanded == null
-          ? null
-          : (expanded.isEmpty ? const {} : Set.unmodifiable(expanded)),
-    );
-  }
-
-  final Set<String> _collapsedIds;
-  final Set<String>? _expandedIds;
-
-  /// All collapsed node IDs recorded in this snapshot.
-  Set<String> get collapsedIds => _collapsedIds;
-
-  /// Whether this snapshot explicitly carries branch expansion state (e.g.
-  /// from an item tree or grouped tree controller).
-  bool get hasExpandedIds => _expandedIds != null;
-
-  /// Node IDs explicitly recorded as expanded in this snapshot (for example
-  /// opened branches in a tree whose default is collapsed).
-  Set<String> get expandedIds => _expandedIds ?? const {};
-
-  /// Whether this snapshot records neither collapsed nor expanded node IDs.
-  bool get isEmpty => _collapsedIds.isEmpty && (_expandedIds?.isEmpty ?? true);
-
-  /// Whether this snapshot records at least one node ID.
-  bool get isNotEmpty => !isEmpty;
-
-  /// Number of collapsed node IDs in this snapshot.
-  int get length => _collapsedIds.length;
-
-  /// Returns whether [nodeId] is collapsed in this snapshot.
-  bool isCollapsed(String nodeId) => _collapsedIds.contains(nodeId);
-
-  /// Returns whether [nodeId] is explicitly recorded as expanded in this
-  /// snapshot.
-  bool isExpanded(String nodeId) => _expandedIds?.contains(nodeId) ?? false;
-
-  /// Converts this snapshot to a JSON-serializable map.
-  ///
-  /// The resulting map can be encoded with `jsonEncode` and stored or
-  /// transmitted.
-  Map<String, dynamic> toJson() {
-    return {
-      'collapsedIds': _collapsedIds.toList(),
-      if (_expandedIds case final expanded?) 'expandedIds': expanded.toList(),
-    };
-  }
-
-  /// Converts this snapshot to a URL query string.
-  ///
-  /// Format: `collapsed={id1},{id2}` (and `&expanded={id3}` when expanded IDs
-  /// are present). IDs are URL-encoded. Empty snapshots produce an empty
-  /// string.
-  String toQueryString() {
-    if (isEmpty) return '';
-    final parts = <String>[
-      if (_collapsedIds.isNotEmpty)
-        'collapsed=${_collapsedIds.map(Uri.encodeComponent).join(',')}',
-      if (_expandedIds case final expanded? when expanded.isNotEmpty)
-        'expanded=${expanded.map(Uri.encodeComponent).join(',')}',
-    ];
-    return parts.join('&');
-  }
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) return true;
-    if (other is! CollapseSnapshot) return false;
-    if (_collapsedIds.length != other._collapsedIds.length) return false;
-    final a = expandedIds;
-    final b = other.expandedIds;
-    if (a.length != b.length) return false;
-    return _collapsedIds.containsAll(other._collapsedIds) && a.containsAll(b);
-  }
-
-  // Unordered: == compares the ids as sets.
-  @override
-  int get hashCode => expandedIds.isEmpty
-      ? Object.hashAllUnordered(_collapsedIds)
-      : Object.hash(
-          Object.hashAllUnordered(_collapsedIds),
-          Object.hashAllUnordered(expandedIds),
-        );
-
-  @override
-  String toString() => expandedIds.isEmpty
-      ? 'CollapseSnapshot($_collapsedIds)'
-      : 'CollapseSnapshot(collapsed: $_collapsedIds, expanded: $expandedIds)';
 }

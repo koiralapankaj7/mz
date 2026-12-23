@@ -82,7 +82,8 @@ class PageResponse<T> {
   /// unknown.
   final int? totalCount;
 
-  /// Hints indicating which items have unloaded children, keyed by item ID.
+  /// Hints indicating which items have unloaded children, keyed by item ID,
+  /// or which groups have, keyed by group ID (`'status:open'`).
   final Map<String, bool>? childHints;
 
   /// The number of server results consumed, independent of deduplication or

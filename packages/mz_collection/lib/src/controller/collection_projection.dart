@@ -11,6 +11,7 @@ import 'package:meta/meta.dart';
 
 import '../query/aggregation.dart';
 import '../query/group_manager.dart';
+import '../structure/group_id.dart';
 import '../structure/node.dart';
 import '../utils/list_utils.dart';
 import 'collection_controller.dart';
@@ -226,25 +227,11 @@ final class GroupInfo<T> {
   /// Stable group identity.
   String get groupId => node.id;
 
-  /// The section's own group key, used as display label: [groupId] without
-  /// its parent section's id (unescaping `%2F` / `%25` so keys containing `/`
-  /// or `%` display verbatim).
-  String get label {
-    final id = node.id;
-    final parent = node.parent;
-    final String raw;
-    if (parent != null && parent.hasParent) {
-      final prefix = '${parent.id}/';
-      raw = id.startsWith(prefix) ? id.substring(prefix.length) : id;
-    } else if (parent != null) {
-      raw = id;
-    } else {
-      raw = id.substring(id.lastIndexOf('/') + 1);
-    }
-    return raw.contains('%')
-        ? raw.replaceAll('%2F', '/').replaceAll('%25', '%')
-        : raw;
-  }
+  /// The display label: the section's own group key, the last of
+  /// [CollectionController.groupKeysOf] for [groupId], or the item key of a
+  /// tree branch.
+  String get label =>
+      node.expansion?.role == .group ? groupKeyOf(groupId) : groupId;
 
   /// Whether the section is collapsed ([Node.isCollapsed]).
   bool get isCollapsed => node.isCollapsed;
@@ -357,7 +344,7 @@ class CollectionProjection<T> with ChangeListenable {
   List<ProjectionChange> _changes = const [ProjectionReset()];
 
   // The sections and branches with a visible header, by identity: ids
-  // can repeat (a section keyed `'root'`, a key with a `/`).
+  // can repeat (a tree branch keyed `'root'`).
   final _nodes = Set<Node<T>>.identity();
   final _keyIndices = <String, int>{};
   final _sectionKeyIndices = <Node<T>, Map<String, int>>{};
@@ -1263,6 +1250,8 @@ class CollectionProjection<T> with ChangeListenable {
   T? _itemAt(int slot) => slot < 0 ? null : getItem(slot);
 
   /// Toggles a section's expansion; hidden sections retain their logical state.
+  /// An item in several groups of a grouped tree gets the opposite of its state
+  /// in the first one ([CollectionController.setBranchExpanded] sets either).
   ///
   /// Expansion lives in the controller's sections: this and the other
   /// expansion methods go through [controller]
@@ -1287,15 +1276,6 @@ class CollectionProjection<T> with ChangeListenable {
     // The controller reports the change to every listener, this projection
     // included (see _changed).
     controller.setExpanded(groupId, expanded: !value);
-  }
-
-  // Announces expansion changes made to the controller's sections through
-  // the controller, so every projection and listener re-reads them.
-  void _expansionChanged() {
-    if (controller.isDisposed) return;
-    controller.restoreState(
-      CollectionSnapshot(collapse: controller.root.captureCollapseState()),
-    );
   }
 
   // Splices [node]'s descendants out (collapsed) or in (expanded) to match
@@ -1862,11 +1842,7 @@ class CollectionProjection<T> with ChangeListenable {
   /// top-level sections) and expands the shallower ones.
   void collapseToLevel(int level) {
     if (_closed || controller.isDisposed) return;
-    // The root is node level 0, so section depth d is node level d + 1.
-    // Clamp below 0 so the root node itself is never collapsed.
-    final nodeLevel = level < 0 ? 1 : level + 1;
-    controller.root.collapseToLevel(nodeLevel);
-    _expansionChanged();
+    controller.collapseToLevel(level);
   }
 
   /// Expands any collapsed ancestor sections or tree branches enclosing [key]
@@ -1901,22 +1877,15 @@ class CollectionProjection<T> with ChangeListenable {
     required bool collapse,
   }) {
     if (_closed || controller.isDisposed) return;
-    final stack = <({Node<T> node, int depth})>[
-      for (final child in controller.root.children.toList().reversed)
-        (node: child, depth: 0),
+    final matching = [
+      for (final node in controller.root.descendants())
+        if (node.hasParent && predicate(_infoOf(node, node.depth - 1))) node.id,
     ];
-    final state = collapse ? Tristate.yes : Tristate.no;
-    while (stack.isNotEmpty) {
-      final frame = stack.removeLast();
-      if (predicate(_infoOf(frame.node, frame.depth))) {
-        frame.node.collapse(state: state, notify: false);
+    controller.batch(() {
+      for (final id in matching) {
+        controller.setExpanded(id, expanded: !collapse);
       }
-      stack.addAll([
-        for (final child in frame.node.children.toList().reversed)
-          (node: child, depth: frame.depth + 1),
-      ]);
-    }
-    _expansionChanged();
+    });
   }
 
   /// Refreshes after caller-owned tree changes without copying domain objects.
@@ -2175,74 +2144,17 @@ class CollectionProjection<T> with ChangeListenable {
   // Appends the rows of [section]'s items in a grouped tree
   // ([CollectionController.isGroupedTree]) at position [start], with
   // depth [depth]; returns the position after them.
-  //
-  // An item whose parent is in [section] shows under it, while the
-  // parent is expanded; the others are the section's roots. Siblings keep
-  // the section's order. Items whose parents in [section] form a cycle
-  // show as roots. O(items of [section]).
   int _appendSectionTree(
     List<_Range<T>> out,
     Node<T> section,
     int depth,
     int start,
   ) {
-    final count = section.length;
-    if (count == 0) return start;
-    final local = <String, int>{};
-    for (var i = 0; i < count; i++) {
-      local[section.keyOf(section.at(i))] = i;
-    }
-    final children = <int, List<int>>{};
-    final parents = List<int>.filled(count, -1);
-    for (var i = 0; i < count; i++) {
-      final parentKey = controller.parentKeyOf(section.at(i));
-      final parent = parentKey == null ? null : local[parentKey];
-      if (parent == null || parent == i) continue;
-      parents[i] = parent;
-      (children[parent] ??= <int>[]).add(i);
-    }
-    // The items reached from a root; the rest sit on parent cycles: the
-    // first of each cycle shows as a root.
-    final reached = List<bool>.filled(count, false);
-    void reach(int from) {
-      final stack = [from];
-      while (stack.isNotEmpty) {
-        final i = stack.removeLast();
-        if (reached[i]) continue;
-        reached[i] = true;
-        stack.addAll(children[i] ?? const <int>[]);
-      }
-    }
-
-    final roots = <int>[];
-    for (var i = 0; i < count; i++) {
-      if (parents[i] < 0) {
-        roots.add(i);
-        reach(i);
-      }
-    }
-    for (var i = 0; i < count; i++) {
-      if (reached[i]) continue;
-      // Not a child of its parent any more: the cycle ends above it.
-      final siblings = children[parents[i]]!..remove(i);
-      if (siblings.isEmpty) children.remove(parents[i]);
-      roots.add(i);
-      reach(i);
-    }
-    roots.sort();
     var position = start;
     _Range<T>? last;
-    final shown = List<bool>.filled(count, false);
-    final stack = [for (final i in roots.reversed) (i, 0)];
-    while (stack.isNotEmpty) {
-      final (i, tree) = stack.removeLast();
-      if (shown[i]) continue;
-      shown[i] = true;
-      final kids = children[i];
-      final open =
-          kids != null && controller.isExpanded(section.keyOf(section.at(i)));
+    controller.visitSectionTree(section, (i, tree, {isOpen}) {
       final run = last;
-      if (kids == null &&
+      if (isOpen == null &&
           run != null &&
           !run.treeBranch &&
           run.tree == tree &&
@@ -2258,18 +2170,13 @@ class CollectionProjection<T> with ChangeListenable {
             header: false,
             offset: i,
             tree: tree,
-            treeBranch: kids != null,
-            treeOpen: open,
+            treeBranch: isOpen != null,
+            treeOpen: isOpen ?? false,
           ),
         );
       }
       position++;
-      if (open) {
-        for (final child in kids.reversed) {
-          if (!shown[child]) stack.add((child, tree + 1));
-        }
-      }
-    }
+    });
     return position;
   }
 

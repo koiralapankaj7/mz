@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 import '_fuzz/fuzz_seeds.dart';
@@ -13,7 +14,8 @@ List<String> _shape(CollectionController<_R> controller) {
   final rows = [
     for (var i = 0; i < projection.totalSlots; i++)
       if (projection.isHeader(i))
-        'H${projection.headerAt(i)!.groupId}@${projection.depthAt(i)}'
+        'H${groupKeysOf(projection.headerAt(i)!.groupId).join('/')}'
+            '@${projection.depthAt(i)}'
       else
         '${projection.getItem(i)!.id}@${projection.depthAt(i)}',
   ];
@@ -309,7 +311,7 @@ void main() {
           group.close();
         });
         final root = controller.root;
-        controller.setExpanded('2', expanded: false);
+        controller.setExpanded('a:2', expanded: false);
         // Group 2's only item leaves; another (moved or new) takes its place.
         controller.applyDiff(
           removals: ['9'],
@@ -329,12 +331,12 @@ void main() {
           );
         }
         expect(
-          controller.root.findNode('2')!.isCollapsed,
+          controller.root.findNode('a:2')!.isCollapsed,
           isTrue,
           reason: reason,
         );
         expect(
-          controller.root.findNode('0')!.isCollapsed,
+          controller.root.findNode('a:0')!.isCollapsed,
           isFalse,
           reason: reason,
         );
@@ -372,10 +374,13 @@ void main() {
     ]);
     expect(identical(controller.root, root), isTrue, reason: 'patched');
     expect(controller.root.children.first.isCollapsed, isTrue);
-    expect(controller.root.children.last.id, '3', reason: 'new group last');
+    expect(controller.root.children.last.id, 'a:3', reason: 'new group last');
     controller.removeWhere((r) => r.id.startsWith('10') && r.id.length == 3);
     expect(identical(controller.root, root), isTrue, reason: 'patched');
-    expect([for (final n in controller.root.children) n.id], ['0', '1', '2']);
+    expect(
+      [for (final n in controller.root.children) n.id],
+      ['a:0', 'a:1', 'a:2'],
+    );
     expect(controller.length, 100);
     // Updates that keep their groups re-sort in place.
     controller.upsertAll([

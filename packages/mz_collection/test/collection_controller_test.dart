@@ -1061,21 +1061,24 @@ void main() {
       linkManager.add(
         const NodeLink(
           id: 'link1',
-          sourceId: 'A',
-          targetId: 'B',
+          sourceId: 'category:A',
+          targetId: 'category:B',
           type: 'related',
         ),
       );
       linkManager.add(
         const NodeLink(
           id: 'link2',
-          sourceId: 'A',
-          targetId: 'C',
+          sourceId: 'category:A',
+          targetId: 'category:C',
           type: 'related',
         ),
       );
 
-      final linkedNodes = linkManager.getLinkedNodes('A', controller.root);
+      final linkedNodes = linkManager.getLinkedNodes(
+        'category:A',
+        controller.root,
+      );
 
       expect(linkedNodes.length, equals(2));
     });
@@ -1090,27 +1093,27 @@ void main() {
       linkManager.add(
         const NodeLink(
           id: 'link1',
-          sourceId: 'A',
-          targetId: 'B',
+          sourceId: 'category:A',
+          targetId: 'category:B',
           type: 'blocks',
         ),
       );
       linkManager.add(
         const NodeLink(
           id: 'link2',
-          sourceId: 'A',
-          targetId: 'C',
+          sourceId: 'category:A',
+          targetId: 'category:C',
           type: 'related',
         ),
       );
 
       final blocksNodes = linkManager.getLinkedNodes(
-        'A',
+        'category:A',
         controller.root,
         type: 'blocks',
       );
       final relatedNodes = linkManager.getLinkedNodes(
-        'A',
+        'category:A',
         controller.root,
         type: 'related',
       );
@@ -1138,21 +1141,24 @@ void main() {
       linkManager.add(
         const NodeLink(
           id: 'link1',
-          sourceId: 'A',
-          targetId: 'B',
+          sourceId: 'category:A',
+          targetId: 'category:B',
           type: 'related',
         ),
       );
       linkManager.add(
         const NodeLink(
           id: 'link2',
-          sourceId: 'A',
-          targetId: 'C',
+          sourceId: 'category:A',
+          targetId: 'category:C',
           type: 'related',
         ),
       );
 
-      final linkedItems = linkManager.getLinkedItems('A', controller.root);
+      final linkedItems = linkManager.getLinkedItems(
+        'category:A',
+        controller.root,
+      );
 
       expect(linkedItems.length, equals(2));
       expect(linkedItems.any((item) => item.id == '2'), isTrue);
@@ -1169,22 +1175,22 @@ void main() {
       linkManager.add(
         const NodeLink(
           id: 'link1',
-          sourceId: 'A',
-          targetId: 'B',
+          sourceId: 'category:A',
+          targetId: 'category:B',
           type: 'dependency',
         ),
       );
       linkManager.add(
         const NodeLink(
           id: 'link2',
-          sourceId: 'A',
-          targetId: 'C',
+          sourceId: 'category:A',
+          targetId: 'category:C',
           type: 'related',
         ),
       );
 
       final dependencies = linkManager.getLinkedItems<TestItem>(
-        'A',
+        'category:A',
         controller.root,
         type: 'dependency',
       );
@@ -1904,9 +1910,9 @@ void main() {
       final groupNodes = controller.root.children.toList();
 
       // Groups should be sorted alphabetically (A, B, C)
-      expect(groupNodes[0].id, equals('A'));
-      expect(groupNodes[1].id, equals('B'));
-      expect(groupNodes[2].id, equals('C'));
+      expect(groupNodes[0].id, equals('category:A'));
+      expect(groupNodes[1].id, equals('category:B'));
+      expect(groupNodes[2].id, equals('category:C'));
     });
 
     test('should sort items within groups', () async {
@@ -2212,13 +2218,19 @@ void main() {
       expect(firstLevel.length, equals(2)); // Work, Home
 
       // Second level groups have hierarchical IDs
-      final workGroup = firstLevel.firstWhere((n) => n.id == 'Work');
+      final workGroup = firstLevel.firstWhere((n) => n.id == 'category:Work');
       final workChildren = workGroup.children.toList();
       expect(workChildren.length, equals(2)); // P1, P2
 
       // Verify hierarchical IDs
-      expect(workChildren.any((n) => n.id == 'Work/P1'), isTrue);
-      expect(workChildren.any((n) => n.id == 'Work/P2'), isTrue);
+      expect(
+        workChildren.any((n) => n.id == 'category:Work/priority-group:P1'),
+        isTrue,
+      );
+      expect(
+        workChildren.any((n) => n.id == 'category:Work/priority-group:P2'),
+        isTrue,
+      );
 
       controller.dispose();
     });
@@ -2399,7 +2411,11 @@ void main() {
         // Children are grouped with the existing item, each stored once:
         // 'default' (parent), A and B.
         final rootChildren = controller.root.children.toList();
-        expect(rootChildren.map((node) => node.id), ['default', 'A', 'B']);
+        expect(rootChildren.map((node) => node.id), [
+          'category:default',
+          'category:A',
+          'category:B',
+        ]);
         expect(controller.length, 4);
 
         controller.dispose();
@@ -2849,7 +2865,9 @@ void main() {
         ]);
 
         // All groups are expanded by default
-        final groupA = controller.root.children.firstWhere((n) => n.id == 'A');
+        final groupA = controller.root.children.firstWhere(
+          (n) => n.id == 'category:A',
+        );
         expect(groupA.isCollapsed, isFalse);
 
         // Create snapshot with collapse state
@@ -2861,7 +2879,7 @@ void main() {
 
         // Group A should be collapsed
         final groupAAfter = controller.root.children.firstWhere(
-          (n) => n.id == 'A',
+          (n) => n.id == 'category:A',
         );
         expect(groupAAfter.isCollapsed, isTrue);
 

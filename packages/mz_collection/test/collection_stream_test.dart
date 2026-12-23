@@ -45,7 +45,7 @@ void main() {
         expect(notifications, 1);
 
         // Collapse group A, then re-emit identical snapshot -> 0 notifications.
-        controller.setExpanded('A', expanded: false);
+        controller.setExpanded('group:A', expanded: false);
         final beforeNoop = notifications;
         dbWatch.add([
           (id: '1', group: 'A', title: 'One', version: 1),
@@ -63,7 +63,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         expect(controller.length, 3);
         expect(controller['2']?.title, 'Two Updated');
-        expect(controller.root.findNode('A')?.isCollapsed, isTrue);
+        expect(controller.root.findNode('group:A')?.isCollapsed, isTrue);
 
         // Remove 1 row.
         dbWatch.add([

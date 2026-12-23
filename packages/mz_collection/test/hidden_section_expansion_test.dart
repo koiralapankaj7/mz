@@ -143,17 +143,17 @@ void main() {
     expect(section('Sales')!.isCollapsed, isTrue);
   });
 
-  test('a section removed without a filter starts afresh, as before', () {
+  test('a section whose items all went comes back as it was left', () {
     make();
     controller.setExpanded(idOf('Sales'), expanded: false);
     controller.removeAll(['1', '2']);
     expect(section('Sales'), isNull);
     controller.add((id: '5', dept: 'Sales', amount: 1));
-    expect(section('Sales')!.isCollapsed, isFalse);
+    expect(section('Sales')!.isCollapsed, isTrue);
   });
 
-  test('sections the data drops while filtered are forgotten once the '
-      'filter clears', () {
+  test('sections the data drops while filtered come back as they were '
+      'left', () {
     make();
     controller.setExpanded(idOf('Sales'), expanded: false);
     filter['dept']!.add('Engineering');
@@ -161,6 +161,6 @@ void main() {
     filter['dept']!.clear();
     expect(section('Sales'), isNull);
     controller.add((id: '5', dept: 'Sales', amount: 1));
-    expect(section('Sales')!.isCollapsed, isFalse);
+    expect(section('Sales')!.isCollapsed, isTrue);
   });
 }

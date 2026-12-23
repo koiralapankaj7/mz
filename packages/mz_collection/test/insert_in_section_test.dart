@@ -5,6 +5,7 @@
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 typedef _R = ({String id, String team});
@@ -26,7 +27,7 @@ GroupOption<_R, String> _byTeam({bool sorted = true}) =>
 String _shape(Node<_R> node) {
   final items = [for (final r in node) r.id].join(',');
   final children = [for (final child in node.children) _shape(child)];
-  final id = node.hasParent ? node.id : 'root';
+  final id = node.hasParent ? groupKeysOf(node.id).join('/') : 'root';
   return '$id[$items]${children.isEmpty ? '' : '(${children.join(' ')})'}';
 }
 
@@ -97,9 +98,9 @@ void main() {
     final options = [_byTeam()];
     final controller = _controller(options: options)
       ..addAll([_r('1', 'a'), _r('2', 'b'), _r('3', 'a'), _r('4', 'b')]);
-    controller.insertInSection('b', 1, _r('5', 'b'));
+    controller.insertInSection('team:b', 1, _r('5', 'b'));
     expect(_shape(controller.root), 'root[](a[1,3] b[2,5,4])');
-    controller.insertInSection('a', 0, _r('6', 'a'));
+    controller.insertInSection('team:a', 0, _r('6', 'a'));
     expect(_shape(controller.root), 'root[](a[6,1,3] b[2,5,4])');
     expect(_rebuilt(controller, options: options), _shape(controller.root));
   });
@@ -108,10 +109,10 @@ void main() {
     final controller = _controller(options: [_byTeam()])
       ..addAll([_r('1', 'a')]);
     expect(
-      () => controller.insertInSection('c', 1, _r('2', 'c')),
+      () => controller.insertInSection('team:c', 1, _r('2', 'c')),
       throwsRangeError,
     );
-    controller.insertInSection('c', 0, _r('2', 'c'));
+    controller.insertInSection('team:c', 0, _r('2', 'c'));
     expect(_shape(controller.root), 'root[](a[1] c[2])');
   });
 
@@ -120,7 +121,7 @@ void main() {
     final controller = _controller(options: options)
       ..addAll([_r('1', 'a'), _r('2', 'b'), _r('3', 'b')]);
     // 4 becomes b's first item, still after a's (source order).
-    controller.insertInSection('b', 0, _r('4', 'b'));
+    controller.insertInSection('team:b', 0, _r('4', 'b'));
     expect(_rebuilt(controller, options: options), _shape(controller.root));
     expect(_shape(controller.root), 'root[](a[1] b[4,2,3])');
   });
@@ -170,7 +171,7 @@ void main() {
     };
     for (var i = 0; i < 40; i++) {
       final team = i % 3 == 0 ? 'b' : 'a';
-      controller.insertInSection(team, 1, _r('n$i', team));
+      controller.insertInSection('team:$team', 1, _r('n$i', team));
       expected[team]!.insert(1, 'n$i');
       expect(_rebuilt(controller, options: options), _shape(controller.root));
     }
@@ -189,9 +190,12 @@ void main() {
     controller
       ..add(_r('last', 'a'))
       ..prependAll([_r('first', 'a')]);
-    expect(controller.root.child('a')!.at(0).id, 'first');
+    expect(controller.root.child('team:a')!.at(0).id, 'first');
     expect(
-      controller.root.child('a')!.at(controller.root.child('a')!.length - 1).id,
+      controller.root
+          .child('team:a')!
+          .at(controller.root.child('team:a')!.length - 1)
+          .id,
       'last',
     );
     expect(_rebuilt(controller, options: options), _shape(controller.root));
@@ -204,10 +208,10 @@ void main() {
     const teams = ['a', 'b', 'c'];
     for (var i = 0; i < 300; i++) {
       final team = teams[random.nextInt(teams.length)];
-      final section = controller.root.child(team);
+      final section = controller.root.child('team:$team');
       final length = section?.length ?? 0;
       controller.insertInSection(
-        team,
+        'team:$team',
         random.nextInt(length + 1),
         _r('$i', team),
       );

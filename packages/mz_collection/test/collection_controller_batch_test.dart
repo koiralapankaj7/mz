@@ -84,7 +84,7 @@ void main() {
           ..addAll(_rows(5, 100));
         // Reads inside the batch see every edit.
         expect(controller.sourceItems.length, 65);
-        expect(controller.sectionIdOf('7'), startsWith('4'));
+        expect(controller.sectionIdOf('7'), startsWith('a:4/'));
         expect(controller.isBatching, isTrue);
         expect(controller.hasPendingChanges, isTrue);
         expect(seen, isEmpty);

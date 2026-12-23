@@ -39,14 +39,14 @@ void main() {
       addTearDown(controller.dispose);
       final projection = CollectionProjection<_F>(controller: controller);
       addTearDown(projection.dispose);
-      controller.setExpanded('root', expanded: false);
+      controller.setExpanded('owner:root', expanded: false);
       expect(controller.root.isCollapsed, isFalse);
-      expect(_slots(projection), ['H:root', 'H:alice', '2']);
-      projection.toggleCollapse('root');
-      expect(_slots(projection), ['H:root', '1', 'H:alice', '2']);
+      expect(_slots(projection), ['H:owner:root', 'H:owner:alice', '2']);
+      projection.toggleCollapse('owner:root');
+      expect(_slots(projection), ['H:owner:root', '1', 'H:owner:alice', '2']);
     });
 
-    test('has sections under it whose ids start with root/', () {
+    test('has sections under it whose ids start with its own', () {
       final controller = _controller(byKind: true)
         ..addAll([
           (id: '1', owner: 'root', kind: 'log'),
@@ -56,16 +56,16 @@ void main() {
       final projection = CollectionProjection<_F>(controller: controller);
       addTearDown(projection.dispose);
       expect(_slots(projection), [
-        'H:root',
-        'H:root/log',
+        'H:owner:root',
+        'H:owner:root/kind:log',
         '1',
-        'H:log',
-        'H:log/log',
+        'H:owner:log',
+        'H:owner:log/kind:log',
         '2',
       ]);
       expect(controller.groupPathOf((id: '3', owner: 'root', kind: 'log')), [
-        'root',
-        'root/log',
+        'owner:root',
+        'owner:root/kind:log',
       ]);
     });
 
@@ -79,11 +79,11 @@ void main() {
       addTearDown(controller.dispose);
       final projection = CollectionProjection<_F>(controller: controller);
       addTearDown(projection.dispose);
-      expect(_slots(projection), ['H:root', '1', '2']);
+      expect(_slots(projection), ['H:owner:root', '1', '2']);
       controller.add((id: '3', owner: 'root', kind: null));
-      expect(_slots(projection), ['H:root', '1', '3', '2']);
+      expect(_slots(projection), ['H:owner:root', '1', '3', '2']);
       controller.remove('1');
-      expect(_slots(projection), ['H:root', '3', '2']);
+      expect(_slots(projection), ['H:owner:root', '3', '2']);
     });
   });
 
@@ -98,17 +98,32 @@ void main() {
     addTearDown(controller.dispose);
     final projection = CollectionProjection<_F>(controller: controller);
     addTearDown(projection.dispose);
-    expect(_slots(projection), ['H:a', 'H:a/b', '1', '3', 'H:a%2Fb', '2']);
+    expect(_slots(projection), [
+      'H:owner:a',
+      'H:owner:a/kind:b',
+      '1',
+      '3',
+      'H:owner:a%2Fb',
+      '2',
+    ]);
     controller.add((id: '4', owner: 'a/b', kind: null));
-    expect(_slots(projection), ['H:a', 'H:a/b', '1', '3', 'H:a%2Fb', '2', '4']);
+    expect(_slots(projection), [
+      'H:owner:a',
+      'H:owner:a/kind:b',
+      '1',
+      '3',
+      'H:owner:a%2Fb',
+      '2',
+      '4',
+    ]);
     controller.add((id: '5', owner: 'a', kind: 'b'));
     expect(_slots(projection), [
-      'H:a',
-      'H:a/b',
+      'H:owner:a',
+      'H:owner:a/kind:b',
       '1',
       '3',
       '5',
-      'H:a%2Fb',
+      'H:owner:a%2Fb',
       '2',
       '4',
     ]);

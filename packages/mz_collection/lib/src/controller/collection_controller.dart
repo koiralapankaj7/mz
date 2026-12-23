@@ -103,6 +103,9 @@ import '../query/filter_manager.dart';
 import '../query/group_manager.dart';
 import '../query/sort_manager.dart';
 import '../selection/selection_manager.dart';
+import '../structure/expansion_state.dart';
+import '../structure/group_id.dart';
+import '../structure/group_id.dart' as group_id show groupKeysOf;
 import '../structure/node.dart';
 import '../utils/list_utils.dart';
 import 'collection_stream.dart';
@@ -192,7 +195,8 @@ enum CollectionRebuildCause {
   replaced,
 
   /// Groups or tree branches were expanded or collapsed together
-  /// ([CollectionController.setAllExpanded], or with other changes in one
+  /// ([CollectionController.setAllExpanded],
+  /// [CollectionController.collapseToLevel], or with other changes in one
   /// [CollectionController.batch]).
   expansion,
 
@@ -266,8 +270,7 @@ final class CollectionItemInserted extends CollectionChange {
   final String nodeId;
 
   /// The section itself, when the controller reported the change: ids can
-  /// repeat (a section keyed `'root'` has the root's id; a key with a `/`
-  /// can spell a nested section's id), sections cannot.
+  /// repeat (a tree branch keyed `'root'` has the root's id), sections cannot.
   @internal
   final Node<Object?>? section;
 
@@ -301,8 +304,7 @@ final class CollectionItemRemoved extends CollectionChange {
   final String nodeId;
 
   /// The section itself, when the controller reported the change: ids can
-  /// repeat (a section keyed `'root'` has the root's id; a key with a `/`
-  /// can spell a nested section's id), sections cannot.
+  /// repeat (a tree branch keyed `'root'` has the root's id), sections cannot.
   @internal
   final Node<Object?>? section;
 
@@ -344,8 +346,7 @@ final class CollectionItemUpdated extends CollectionChange {
   final String nodeId;
 
   /// The section itself, when the controller reported the change: ids can
-  /// repeat (a section keyed `'root'` has the root's id; a key with a `/`
-  /// can spell a nested section's id), sections cannot.
+  /// repeat (a tree branch keyed `'root'` has the root's id), sections cannot.
   @internal
   final Node<Object?>? section;
 
@@ -375,8 +376,7 @@ final class CollectionSectionMoved extends CollectionChange {
   final String nodeId;
 
   /// The section itself, when the controller reported the change: ids can
-  /// repeat (a section keyed `'root'` has the root's id; a key with a `/`
-  /// can spell a nested section's id), sections cannot.
+  /// repeat (a tree branch keyed `'root'` has the root's id), sections cannot.
   @internal
   final Node<Object?>? section;
 
@@ -407,8 +407,7 @@ final class CollectionExpansionChanged extends CollectionChange {
   final String nodeId;
 
   /// The section itself, when the controller reported the change: ids can
-  /// repeat (a section keyed `'root'` has the root's id; a key with a `/`
-  /// can spell a nested section's id), sections cannot.
+  /// repeat (a tree branch keyed `'root'` has the root's id), sections cannot.
   @internal
   final Node<Object?>? section;
 }
@@ -433,6 +432,10 @@ class CollectionController<T> with ChangeListenable {
   ///   an item its own ancestor (a parent cycle) throws an [ArgumentError]
   ///   named `parentKeyOf` and leaves the collection unchanged.
   /// - [initiallyExpanded] - Whether tree branches start expanded.
+  /// - [initialExpandDepth] - How many levels of tree branches start expanded
+  ///   instead: 0 none, 1 the roots, and so on. Like [initiallyExpanded] it
+  ///   is what a branch is, whenever it loads, until it or everything is
+  ///   opened or closed; levels are those of the items, not of their groups.
   /// - [treeInGroups] - With [parentKeyOf], an active grouping groups the
   ///   items instead of being ignored, and each section shows its items
   ///   as a tree: an item whose parent is in the same section shows under
@@ -456,6 +459,7 @@ class CollectionController<T> with ChangeListenable {
     int defaultPageSize = 20,
     String? Function(T item)? parentKeyOf,
     bool initiallyExpanded = false,
+    int? initialExpandDepth,
     bool treeInGroups = false,
     this.sliceThreshold,
     this.sliceBudget = const Duration(milliseconds: 4),
@@ -464,7 +468,11 @@ class CollectionController<T> with ChangeListenable {
   }) : _keyOf = keyOf,
        _yieldSlice = yieldSlice ?? _nextTurn,
        _parentKeyOf = parentKeyOf,
-       _initiallyExpanded = initiallyExpanded,
+       _expansion = ExpansionState(
+         branchesStartOpenTo:
+             initialExpandDepth ??
+             (initiallyExpanded ? CollapseSnapshot.allLevels : 0),
+       ),
        _treeInGroups = treeInGroups,
        _dataLoader = dataLoader,
        _filter = filter,
@@ -475,6 +483,9 @@ class CollectionController<T> with ChangeListenable {
        _ownsSelection = selection == null {
     if (defaultPageSize <= 0) {
       throw ArgumentError.value(defaultPageSize, 'defaultPageSize');
+    }
+    if (initialExpandDepth != null && initialExpandDepth < 0) {
+      throw ArgumentError.value(initialExpandDepth, 'initialExpandDepth');
     }
     _setupListeners();
     _initRoot();
@@ -581,9 +592,8 @@ class CollectionController<T> with ChangeListenable {
         }
         _cachedFilteredItems = job.kept;
         final previous = _root;
-        final collapse = _captureExpansion();
         _root = job.root;
-        _applyExpansion(_root, collapse);
+        _structureBuilt();
         previous.dispose();
         _sliceDone();
         return;
@@ -636,6 +646,7 @@ class CollectionController<T> with ChangeListenable {
           source: (_sort?.isNotEmpty ?? false) ? _items : null,
           include: _localFilterTest,
           declared: [..._declared],
+          expansion: _expansion,
         );
         var abandoned = false;
         try {
@@ -658,9 +669,8 @@ class CollectionController<T> with ChangeListenable {
       }
       _cachedFilteredItems = filtered;
       final previous = _root;
-      final collapse = _captureExpansion();
       _root = built ?? _buildWithRanks(filtered);
-      _applyExpansion(_root, collapse);
+      _structureBuilt();
       previous.dispose();
       _sliceDone();
       return;
@@ -669,91 +679,6 @@ class CollectionController<T> with ChangeListenable {
 
   // Version of the sliced rebuild in progress, if any.
   int? _slicedVersion;
-
-  // Collapse snapshot deferred from [restoreState] while a sliced rebuild
-  // is in flight, applied once the new [_root] is installed.
-  CollapseSnapshot? _pendingCollapse;
-
-  void _applyExpansion(Node<T> target, CollapseSnapshot captured) {
-    final pending = _pendingCollapse;
-    if (pending != null) {
-      if (_items.isEmpty && !target.hasChildren) {
-        // Items have not arrived yet: keep the pending collapse snapshot until
-        // sections or tree branches are created.
-        _builtAsTree = isTree;
-        return;
-      }
-      _builtAsTree = isTree;
-      _sectionsBefore = null;
-      _hiddenSections = null;
-      _expansionBefore = null;
-      _filterChanged = false;
-      _treeFiltered = isTree && (_filter != null && _filter!.isNotEmpty);
-      _applyCollapseSnapshot(target, pending);
-      if (_dataLoader == null) {
-        _pendingCollapse = null;
-      } else {
-        // Retain only IDs whose nodes have not appeared yet (lazy paging).
-        final remainingCollapsed = <String>{
-          for (final id in pending.collapsedIds)
-            if (target.findNode(id) == null) id,
-        };
-        final remainingExpanded = <String>{
-          for (final id in pending.expandedIds)
-            if (target.findNode(id) == null) id,
-        };
-        _pendingCollapse =
-            remainingCollapsed.isEmpty && remainingExpanded.isEmpty
-            ? null
-            : CollapseSnapshot.fromIds(
-                remainingCollapsed,
-                expandedIds: remainingExpanded,
-              );
-      }
-    } else {
-      _restoreExpansion(target, captured);
-    }
-  }
-
-  void _applyCollapseSnapshot(Node<T> target, CollapseSnapshot snapshot) {
-    if (isTree && !_initiallyExpanded) {
-      _treeToggled.clear();
-      if (snapshot.hasExpandedIds) {
-        _treeToggled.addAll(snapshot.expandedIds);
-        for (final node in target.descendants()) {
-          if (!node.hasParent) continue;
-          final shouldCollapse =
-              snapshot.collapsedIds.contains(node.id) ||
-              !snapshot.expandedIds.contains(node.id);
-          node.collapse(
-            state: shouldCollapse ? Tristate.yes : Tristate.no,
-            notify: false,
-          );
-        }
-      } else {
-        target.restoreCollapseState(snapshot, notify: false);
-        for (final node in target.descendants()) {
-          if (node.hasParent && node.isExpanded) {
-            _treeToggled.add(node.id);
-          }
-        }
-      }
-      return;
-    }
-    target.restoreCollapseState(snapshot, notify: false);
-    if (isTree && _initiallyExpanded) {
-      _treeToggled
-        ..clear()
-        ..addAll(snapshot.collapsedIds);
-    } else if (isGroupedTree && snapshot.hasExpandedIds) {
-      _treeToggled.clear();
-      if (_initiallyExpanded) {
-        _treeToggled.addAll(snapshot.collapsedIds);
-      } else {
-        _treeToggled.addAll(snapshot.expandedIds);
-      }
-    }
-  }
 
   // The causes of the sliced rebuilds started since the structure was
   // last rebuilt: the rebuild that ends them reports them.
@@ -872,30 +797,33 @@ class CollectionController<T> with ChangeListenable {
   // ===========================================================================
 
   String? Function(T item)? _parentKeyOf;
-  final bool _initiallyExpanded;
   final bool _treeInGroups;
 
-  // Whether the current structure was built as an item tree: the branch
-  // states [_captureExpansion] reads are its nodes'.
+  // The one record of which groups and tree branches are open: nodes read
+  // it, and it outlives them.
+  final ExpansionState _expansion;
+
+  late final _rootExpansion = NodeExpansion(_expansion, .root);
+  late final _branchExpansion = NodeExpansion(_expansion, .branch);
+
+  static NodeExpansion _groupExpansion(
+    ExpansionState state,
+    GroupOption<Object?, dynamic> option,
+  ) => NodeExpansion(
+    state,
+    .group,
+    startsExpanded: !(option.collapsed && option.collapsible),
+  );
+
+  // Whether the current structure was built as an item tree.
   bool _builtAsTree = false;
+
+  // Whether the current structure was built with an active filter.
+  bool _builtFiltered = false;
 
   // Parents recorded for children loaded through [loadChildren] whose
   // [parentKeyOf] is null.
   final Map<String, String> _loadedParents = {};
-
-  // Branch keys whose expansion differs from [initiallyExpanded], as of the
-  // last structure built without an active filter. In a grouped tree
-  // ([isGroupedTree]) the branches have no nodes: this is their state.
-  final Set<String> _treeToggled = {};
-
-  // Whether the current structure was built with an active filter (its
-  // branches are expanded to show matches, not by [_treeToggled]).
-  bool _treeFiltered = false;
-
-  // Whether the filter changed since the last tree build: the next build
-  // expands every branch to show the matches. Other builds of a filtered
-  // tree (edits, a new sort) keep the branches collapsed meanwhile.
-  bool _filterChanged = false;
 
   /// Whether this controller holds an item tree ([parentKeyOf] was given).
   ///
@@ -939,8 +867,21 @@ class CollectionController<T> with ChangeListenable {
       !_builtAsTree &&
       _root is _GroupedRoot<T>;
 
-  /// Whether tree branches start expanded.
-  bool get initiallyExpanded => _initiallyExpanded;
+  /// Whether all tree branches start expanded.
+  bool get initiallyExpanded =>
+      initialExpandDepth == CollapseSnapshot.allLevels;
+
+  /// How many levels of tree branches start expanded:
+  /// [CollapseSnapshot.allLevels] for all of them.
+  ///
+  /// A new value holds for every branch that was not opened or closed, by
+  /// itself or with all others.
+  int get initialExpandDepth => _expansion.branchesStartOpenTo;
+  set initialExpandDepth(int value) {
+    if (value < 0) throw ArgumentError.value(value, 'initialExpandDepth');
+    if (value == initialExpandDepth) return;
+    _changeAll(() => _expansion.branchesStartOpenTo = value);
+  }
 
   /// The parent key of [item] in a tree, or `null` for a root (or when this is
   /// not a tree).
@@ -990,7 +931,7 @@ class CollectionController<T> with ChangeListenable {
   ///   ]),
   /// )..addAll(tasks);
   ///
-  /// controller.sectionIdOf(task.id); // e.g. 'open'
+  /// controller.sectionIdOf(task.id); // 'status:open'
   /// ```
   String? sectionIdOf(String key) {
     if (_isDisposed) return null;
@@ -1140,7 +1081,7 @@ class CollectionController<T> with ChangeListenable {
       if (option.isMultiValue) return null;
       final key = option.groupKeyFor(item);
       if (key == null) break;
-      final child = node.child(_childId(node, key));
+      final child = node.child(_childId(node, option, key));
       if (child == null) return null;
       node = child;
     }
@@ -1488,6 +1429,7 @@ class CollectionController<T> with ChangeListenable {
       return edits();
     } finally {
       if (--_batchDepth == 0) {
+        _grouped(settled: true);
         _flushBatch();
         _checkRemoteQuery();
       }
@@ -1751,7 +1693,11 @@ class CollectionController<T> with ChangeListenable {
       final node = frame.node;
       if (frame.items) {
         if (structureIsGroupedTree) {
-          _collectSectionTreeItems(node, out, visibleOnly: visibleOnly);
+          visitSectionTree(
+            node,
+            (i, _, {isOpen}) => out.add(node.at(i)),
+            all: !visibleOnly,
+          );
         } else {
           out.addAll(node);
         }
@@ -1768,13 +1714,50 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  void _collectSectionTreeItems(
+  /// Visits the items of [section] of a grouped tree ([isGroupedTree]) as the
+  /// tree they form there, those under a closed branch only with [all]: the
+  /// index in [section], the level (0 for a root) and, for an item with
+  /// children there, whether it is open.
+  ///
+  /// Siblings keep the section's order. Items whose parents in [section] form a
+  /// cycle show as roots. O(items of [section]).
+  @internal
+  void visitSectionTree(
     Node<T> section,
-    List<T> out, {
-    required bool visibleOnly,
+    void Function(int index, int level, {bool? isOpen}) visit, {
+    bool all = false,
   }) {
     final count = section.length;
     if (count == 0) return;
+    final (:parents, :children) = _sectionTree(section);
+    final groups = section.depth;
+    final stack = [
+      for (var i = count - 1; i >= 0; i--)
+        if (parents[i] < 0) (i, 0),
+    ];
+    while (stack.isNotEmpty) {
+      final (i, level) = stack.removeLast();
+      final kids = children[i];
+      final isOpen = kids == null
+          ? null
+          : _expansion.isBranchExpanded(
+              section.keyOf(section.at(i)),
+              () => (groups: groups, branches: level + 1),
+            );
+      visit(i, level, isOpen: isOpen);
+      if (kids == null || !(all || isOpen!)) continue;
+      for (final child in kids.reversed) {
+        stack.add((child, level + 1));
+      }
+    }
+  }
+
+  // The item tree that [section] of a grouped tree shows, by index in it: the
+  // parent of each item, -1 for a root, and the children of those with any.
+  ({List<int> parents, Map<int, List<int>> children}) _sectionTree(
+    Node<T> section,
+  ) {
+    final count = section.length;
     final local = <String, int>{};
     for (var i = 0; i < count; i++) {
       local[section.keyOf(section.at(i))] = i;
@@ -1788,6 +1771,8 @@ class CollectionController<T> with ChangeListenable {
       parents[i] = parent;
       (children[parent] ??= <int>[]).add(i);
     }
+    // The items reached from a root; the rest sit on parent cycles: the
+    // first of each cycle shows as a root.
     final reached = List<bool>.filled(count, false);
     void reach(int from) {
       final stack = [from];
@@ -1799,36 +1784,18 @@ class CollectionController<T> with ChangeListenable {
       }
     }
 
-    final roots = <int>[];
     for (var i = 0; i < count; i++) {
-      if (parents[i] < 0) {
-        roots.add(i);
-        reach(i);
-      }
+      if (parents[i] < 0) reach(i);
     }
     for (var i = 0; i < count; i++) {
       if (reached[i]) continue;
+      // Not a child of its parent any more: the cycle ends above it.
       final siblings = children[parents[i]]!..remove(i);
       if (siblings.isEmpty) children.remove(parents[i]);
-      roots.add(i);
+      parents[i] = -1;
       reach(i);
     }
-    roots.sort();
-    final shown = List<bool>.filled(count, false);
-    final stack = [for (final i in roots.reversed) i];
-    while (stack.isNotEmpty) {
-      final i = stack.removeLast();
-      if (shown[i]) continue;
-      shown[i] = true;
-      final item = section.at(i);
-      out.add(item);
-      final kids = children[i];
-      if (kids != null && (!visibleOnly || isExpanded(section.keyOf(item)))) {
-        for (final child in kids.reversed) {
-          if (!shown[child]) stack.add(child);
-        }
-      }
-    }
+    return (parents: parents, children: children);
   }
 
   /// Whether this owner has permanently released its resources.
@@ -1881,7 +1848,6 @@ class CollectionController<T> with ChangeListenable {
       keys[key] = item;
       ranks[key] = index;
     }
-    final collapse = _captureExpansion();
     _lastSorted = null;
     _buildKeys = keys;
     final Node<T> root;
@@ -1897,7 +1863,6 @@ class CollectionController<T> with ChangeListenable {
       _buildSource = null;
       _buildKeys = null;
     }
-    _applyExpansion(root, collapse);
     _requireOpen();
     if (revision != _dataVersion) {
       root.dispose();
@@ -1923,6 +1888,7 @@ class CollectionController<T> with ChangeListenable {
     _positionsReady = false;
     _cachedFilteredItems = filtered;
     _root = root;
+    _structureBuilt();
     _dataVersion++;
     final superseded = _slicedVersion != null;
     if (superseded) {
@@ -1979,7 +1945,7 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// ```dart
   /// // Sections by status; insert a task second among the open ones.
-  /// controller.insertInSection('open', 1, task);
+  /// controller.insertInSection(controller.groupIdFor(['open']), 1, task);
   /// ```
   bool insertInSection(String nodeId, int index, T item) {
     _requireOpen();
@@ -1993,9 +1959,7 @@ class CollectionController<T> with ChangeListenable {
     if (_itemIndex.containsKey(key)) return false;
     final path = _groupPath(item);
     final node = _sectionFor(path, create: false);
-    final id = path.isEmpty
-        ? _root.id
-        : [for (final (_, segment) in path) segment].join('/');
+    final id = path.isEmpty ? _root.id : _pathId(path);
     if (id != nodeId) {
       throw ArgumentError.value(nodeId, 'nodeId', 'the item belongs in $id');
     }
@@ -2330,159 +2294,304 @@ class CollectionController<T> with ChangeListenable {
       }
     }
     if (removed.isEmpty && fresh.isEmpty && updates.isEmpty) return true;
-    // A section the removals empty and the upserts fill again keeps its
-    // expansion, as in a rebuild of the whole diff.
-    if (removed.isNotEmpty && (fresh.isNotEmpty || updates.isNotEmpty)) {
-      _droppedSections = {};
-    }
     final versionBefore = _dataVersion;
+    if (removed.isNotEmpty && !_patchRemoveMany(removed, notify: false)) {
+      return false;
+    }
+    List<CollectionChange>? updated;
     try {
-      if (removed.isNotEmpty && !_patchRemoveMany(removed, notify: false)) {
-        return false;
+      updated = _patchUpdateMany(updates);
+    } catch (_) {
+      if (removed.isNotEmpty && _dataVersion == versionBefore) {
+        _commitPatch(const [_rebuiltRemoved]);
       }
-      List<CollectionChange>? updated;
+      rethrow;
+    }
+    if (updated == null) {
+      // Removals already applied, unannounced: rebuild from here.
       try {
-        updated = _patchUpdateMany(updates);
+        _commitItems(
+          [for (final item in _items) _replaced(prepared, item), ...fresh],
+          fresh.isNotEmpty
+              ? .added
+              : removed.isNotEmpty
+              ? .removed
+              : .updated,
+        );
       } catch (_) {
         if (removed.isNotEmpty && _dataVersion == versionBefore) {
           _commitPatch(const [_rebuiltRemoved]);
         }
         rethrow;
       }
-      if (updated == null) {
-        // Removals already applied, unannounced: rebuild from here.
-        try {
-          _commitItems(
-            [for (final item in _items) _replaced(prepared, item), ...fresh],
-            fresh.isNotEmpty
-                ? .added
-                : removed.isNotEmpty
-                ? .removed
-                : .updated,
-          );
-        } catch (_) {
-          if (removed.isNotEmpty && _dataVersion == versionBefore) {
-            _commitPatch(const [_rebuiltRemoved]);
-          }
-          rethrow;
-        }
-        return true;
-      }
-      try {
-        if (fresh.isEmpty ||
-            !_patchAppend(fresh, alone: removed.isEmpty && updated.isEmpty)) {
-          if (fresh.isEmpty) {
-            _commitPatch(removed.isEmpty ? updated : const [_rebuiltRemoved]);
-          } else {
-            _commitItems([..._items, ...fresh], .added);
-          }
-        }
-      } catch (_) {
-        if (_dataVersion == versionBefore) {
-          if (removed.isNotEmpty) {
-            _commitPatch(const [_rebuiltRemoved]);
-          } else if (updates.isNotEmpty) {
-            _commitPatch(updated);
-          }
-        }
-        rethrow;
-      }
       return true;
-    } finally {
-      _droppedSections = null;
+    }
+    try {
+      if (fresh.isEmpty ||
+          !_patchAppend(fresh, alone: removed.isEmpty && updated.isEmpty)) {
+        if (fresh.isEmpty) {
+          _commitPatch(removed.isEmpty ? updated : const [_rebuiltRemoved]);
+        } else {
+          _commitItems([..._items, ...fresh], .added);
+        }
+      }
+    } catch (_) {
+      if (_dataVersion == versionBefore) {
+        if (removed.isNotEmpty) {
+          _commitPatch(const [_rebuiltRemoved]);
+        } else if (updates.isNotEmpty) {
+          _commitPatch(updated);
+        }
+      }
+      rethrow;
+    }
+    return true;
+  }
+
+  /// Opens or closes the group or tree branch [nodeId], whether it is shown,
+  /// hidden by a filter or not loaded yet; it keeps that until this, another
+  /// expansion call or [restoreState] changes it.
+  ///
+  /// In an item tree ([isTree]) [nodeId] is the key of an item. In a grouped
+  /// collection it is a group id ([Node.id], [groupIdFor]), also of a grouping
+  /// that is not active now; in a grouped tree ([isGroupedTree]) either. Where
+  /// an item there has the id of a group as its key, [nodeId] names the group;
+  /// [setBranchExpanded] opens the item. Throws an [ArgumentError] for a
+  /// [nodeId] that cannot name anything in this collection.
+  ///
+  /// ```dart
+  /// // Grouped by status, then by priority.
+  /// controller.setExpanded(
+  ///   controller.groupIdFor([Status.open, 'high']),
+  ///   expanded: false,
+  /// );
+  /// ```
+  void setExpanded(String nodeId, {required bool expanded}) {
+    _requireOpen();
+    if (nodeId == _root.id && !_itemIndex.containsKey(nodeId)) {
+      return; // The root is always open.
+    } else if (_namesBranch(nodeId)) {
+      setBranchExpanded(nodeId, expanded: expanded);
+    } else if (_groupAt(nodeId) case final node?) {
+      if (_setNodeExpanded(node, expanded)) {
+        _notify([CollectionExpansionChanged.inSection(node)]);
+      }
+    } else if (isGroupId(nodeId)) {
+      _expansion.setGroup(nodeId, expanded: expanded);
+    } else {
+      throw ArgumentError.value(
+        nodeId,
+        'nodeId',
+        'is not a group id (see groupIdFor)',
+      );
     }
   }
 
-  // Whether each section the removals of the [applyDiff] in progress
-  // dropped was collapsed, by id (while it also adds or updates items),
-  // else null: a section it creates again keeps that state.
-  Map<String, bool>? _droppedSections;
-
-  /// Sets group expansion without changing domain objects or logical selection.
+  /// Opens or closes the tree branch of the item [key], as [setExpanded] does
+  /// but never a group.
   ///
-  /// In a grouped tree ([isGroupedTree]) [nodeId] can also be the key of
-  /// an item: it opens or closes that item's children in its section.
-  void setExpanded(String nodeId, {required bool expanded}) {
+  /// For callers that know they hold an item: in a grouped tree
+  /// ([isGroupedTree]) its key can be the id of a group.
+  void setBranchExpanded(String key, {required bool expanded}) {
     _requireOpen();
-    if (structureIsGroupedTree &&
-        _itemIndex.containsKey(nodeId) &&
-        _root.findNode(nodeId) == null) {
-      if (isExpanded(nodeId) == expanded) return;
-      if (!_treeToggled.remove(nodeId)) _treeToggled.add(nodeId);
+    if (_parentKeyOf == null) throw StateError('Not an item tree');
+    if (_branchAt(key) case final node?) {
+      if (_setNodeExpanded(node, expanded)) {
+        _notify([CollectionExpansionChanged.inSection(node)]);
+      }
+      return;
+    }
+    // It can be open in one group and closed in another.
+    final isChange = _sectionsHolding(key).any(
+      (section) => isBranchExpanded(key, section: section) != expanded,
+    );
+    _expansion.setBranch(key, expanded: expanded);
+    if (isChange) {
+      _notify(const [CollectionRebuilt(cause: .expansion)]);
+    }
+  }
+
+  // The group [id] in the structure shown, and the branch of the item [key].
+  Node<T>? _groupAt(String id) => structureIsTree ? null : _nodeAt(id);
+  Node<T>? _branchAt(String key) => structureIsTree ? _nodeAt(key) : null;
+
+  Node<T>? _nodeAt(String id) {
+    final node = _root.findNode(id);
+    return node != null && node.hasParent ? node : null;
+  }
+
+  // Whether [id] is an item key and not the id of a group. It can only be a
+  // group's when it is made of grouping options, active or not; an item with
+  // that key is then meant unless the items are grouped and there is such a
+  // group: one shown, or one some item is in.
+  bool _namesBranch(String id) {
+    if (_parentKeyOf == null) return false;
+    if (!_treeInGroups || !isGroupId(id)) return true;
+    final keys = group_id.groupKeysOf(id);
+    final options = [for (final o in groupOptionsOf(id)) _group?[o]];
+    if (options.contains(null)) return true;
+    if (!_itemIndex.containsKey(id)) return false;
+    if (!isGroupedTree) return true;
+    return _groupAt(id) == null &&
+        !_items.any((item) {
+          for (var i = 0; i < keys.length; i++) {
+            if (!options[i]!.groupKeysFor(item).contains(keys[i])) return false;
+          }
+          return true;
+        });
+  }
+
+  // Opens or closes [node] without a notification; returns whether that
+  // changed what it shows.
+  bool _setNodeExpanded(Node<T> node, bool expanded) {
+    final before = node.isExpanded;
+    node.collapse(state: expanded ? Tristate.no : Tristate.yes, notify: false);
+    return node.isExpanded != before;
+  }
+
+  /// The id of the group for the group [values] (one per grouping level,
+  /// outermost first, as [declareSection] takes them) under the current
+  /// grouping, whether or not it is loaded.
+  ///
+  /// ```dart
+  /// controller.groupIdFor([Status.open]); // 'status:Status.open'
+  /// ```
+  String groupIdFor(List<Object?> values) {
+    final options = _group?.options.toList() ?? const [];
+    if (values.isEmpty || values.length > options.length) {
+      throw ArgumentError.value(
+        values,
+        'values',
+        'must have one value for each of 1 to ${options.length} levels',
+      );
+    }
+    String? id;
+    for (var i = 0; i < values.length; i++) {
+      final key = options[i].groupKeyForValue(values[i]);
+      if (key == null) {
+        throw ArgumentError.value(values, 'values', 'must not hold null');
+      }
+      id = groupIdOf(id, options[i].id, key);
+    }
+    return id!;
+  }
+
+  /// The group keys the group id [groupId] is made of, outermost first: what
+  /// a loader for the rows of one section sends to its server.
+  ///
+  /// ```dart
+  /// CollectionController.groupKeysOf('status:open/priority:high');
+  /// // ['open', 'high']
+  /// ```
+  static List<String> groupKeysOf(String groupId) =>
+      group_id.groupKeysOf(groupId);
+
+  /// Returns whether group or tree branch [nodeId] is expanded.
+  ///
+  /// For a [nodeId] that is not loaded, returns what [setExpanded] or
+  /// [restoreState] decided for it, else `false`. Where an item has the id of
+  /// a group as its key, [nodeId] names the group, as in [setExpanded].
+  bool isExpanded(String nodeId) {
+    if (nodeId == _root.id && !_itemIndex.containsKey(nodeId)) return true;
+    if (_namesBranch(nodeId)) return isBranchExpanded(nodeId);
+    return _groupAt(nodeId)?.isExpanded ??
+        _expansion.groupChoice(nodeId) ??
+        false;
+  }
+
+  /// Whether the item [key] of an item tree or grouped tree shows its
+  /// children; in a grouped tree ([isGroupedTree]) those in the group
+  /// [section], by default the first group that holds the item. An item in
+  /// several groups can start open in one and closed in another, where it has
+  /// another level.
+  ///
+  /// For a [key] that is not loaded, returns what was decided for it, else
+  /// `false`.
+  bool isBranchExpanded(String key, {Node<T>? section}) {
+    if (!structureIsGroupedTree || !_itemIndex.containsKey(key)) {
+      return _branchAt(key)?.isExpanded ??
+          _expansion.branchChoice(key) ??
+          false;
+    }
+    return _expansion.isBranchExpanded(key, () {
+      final holder = section ?? _sectionHolding(key);
+      return holder == null
+          ? (groups: structureGrouping.length, branches: 1)
+          : (
+              groups: holder.depth,
+              branches: _parentsIn(holder, key).length + 1,
+            );
+    });
+  }
+
+  // The section that shows the item with [key]: the first of several.
+  Node<T>? _sectionHolding(String key) => _sectionsHolding(key).firstOrNull;
+
+  Iterable<Node<T>> _sectionsHolding(String key) => hasMultiValueSections
+      ? _root.descendants().where((node) => node.containsKey(key))
+      : [?sectionOf(key)];
+
+  // The keys of the items above the one with [key] in the item tree that
+  // [section] of a grouped tree shows, nearest first.
+  List<String> _parentsIn(Node<T> section, String key) {
+    if (!section.containsKey(key)) return const [];
+    final above = <String>{};
+    var child = key;
+    while (true) {
+      final parent = parentKeyOf(section[child] as T);
+      if (parent == null || parent == child || !section.containsKey(parent)) {
+        return [...above];
+      }
+      if (parent == key || !above.add(parent)) break;
+      child = parent;
+    }
+    // On or below a parent cycle, which the tree cuts somewhere.
+    final (:parents, children: _) = _sectionTree(section);
+    final keys = [for (final item in section) section.keyOf(item)];
+    return [
+      for (var i = parents[keys.indexOf(key)]; i >= 0; i = parents[i]) keys[i],
+    ];
+  }
+
+  /// Expands or collapses every group and branch, as one change: the ones
+  /// shown, the ones a filter hides and the ones that load later.
+  ///
+  /// Listeners hear of it when one that is shown opens or closes.
+  void setAllExpanded({required bool expanded}) =>
+      collapseToLevel(expanded ? CollapseSnapshot.allLevels : 0);
+
+  /// Expands the outermost [level] levels of groups and branches and
+  /// collapses the deeper ones, as one change; 0 collapses everything.
+  ///
+  /// Like [setAllExpanded] it holds for groups that load later too.
+  void collapseToLevel(int level) =>
+      _changeAll(() => _expansion.setAll(math.max(level, 0)));
+
+  void _changeAll(void Function() change) {
+    _requireOpen();
+    final before = _openNow();
+    change();
+    final after = _openNow();
+    for (var i = 0; i < before.length; i++) {
+      if (before[i] == after[i]) continue;
       _notify(const [CollectionRebuilt(cause: .expansion)]);
       return;
     }
-    final node = _root.findNode(nodeId);
-    if (node == null || node.isCollapsed == !expanded) return;
-    node.collapse(state: expanded ? Tristate.no : Tristate.yes, notify: false);
-    _notify([CollectionExpansionChanged.inSection(node)]);
   }
 
-  /// Returns whether section or tree branch [nodeId] is currently expanded.
-  ///
-  /// Checks the section node's collapse state, or in a grouped tree
-  /// ([isGroupedTree]) the item branch's expansion state. Returns `false` when
-  /// [nodeId] is absent.
-  bool isExpanded(String nodeId) {
-    if (_root.findNode(nodeId) case final node?) return !node.isCollapsed;
-    if (structureIsGroupedTree && _itemIndex.containsKey(nodeId)) {
-      return _initiallyExpanded != _treeToggled.contains(nodeId);
+  // Whether each group and branch of the structure shown is open, in its
+  // order.
+  List<bool> _openNow() {
+    final open = <bool>[];
+    final isGroupedTree = structureIsGroupedTree;
+    for (final node in _root.descendants()) {
+      open.add(node.isExpanded);
+      if (!isGroupedTree) continue;
+      visitSectionTree(node, (_, _, {isOpen}) {
+        if (isOpen != null) open.add(isOpen);
+      }, all: true);
     }
-    return false;
-  }
-
-  /// Sets the expansion of every group and branch, as one change.
-  ///
-  /// Like [setExpanded] on each of them inside one [batch] (it reports the
-  /// same changes), in one walk of the tree. Under a filter it also reaches
-  /// the groups the filter hides and, in a tree, the branches as they show
-  /// once the filter goes.
-  void setAllExpanded({required bool expanded}) {
-    _requireOpen();
-    // The sections a filter hides take the state too, for when they come
-    // back.
-    _hiddenSections?.updateAll((_, _) => !expanded);
-    _pendingCollapse = null;
-    // A filtered tree shows its matches expanded and goes back to
-    // [_treeToggled] when the filter goes: every branch takes the state.
-    final before = structureIsGroupedTree ? {..._treeToggled} : null;
-    if (before != null || (structureIsTree && _treeFiltered)) {
-      _treeToggled.clear();
-      if (expanded != _initiallyExpanded) {
-        for (final item in _items) {
-          if (_parentKeyOf!(item) case final parent?) _treeToggled.add(parent);
-        }
-        _treeToggled.addAll(_loadedParents.values);
-      }
-    }
-    final state = expanded ? Tristate.no : Tristate.yes;
-    CollectionExpansionChanged? first;
-    var count = 0;
-    if (_root.hasChildren) {
-      final stack = <Node<T>>[..._root.children];
-      while (stack.isNotEmpty) {
-        final node = stack.removeLast();
-        if (node.isCollapsed != !expanded) {
-          node.collapse(state: state, notify: false);
-          first ??= CollectionExpansionChanged.inSection(node);
-          count++;
-        }
-        if (node.hasChildren) {
-          node.children.forEach(stack.add);
-        }
-      }
-    }
-    // A grouped tree's branches changed when its toggled keys did.
-    final branches =
-        before != null &&
-        (before.length != _treeToggled.length ||
-            !before.containsAll(_treeToggled));
-    if (count == 0 && !branches) return;
-    _notify(
-      count == 1 && !branches
-          ? [first!]
-          : const [CollectionRebuilt(cause: .expansion)],
-    );
+    return open;
   }
 
   /// Expands every collapsed ancestor section or tree branch enclosing [key]
@@ -2493,60 +2602,33 @@ class CollectionController<T> with ChangeListenable {
   bool expandToKey(String key) {
     _requireOpen();
     if (!_itemIndex.containsKey(key)) return false;
-    Node<T>? node;
-    if (hasMultiValueSections) {
-      for (final candidate in _root.descendants()) {
-        if (candidate.containsKey(key)) {
-          node = candidate;
-          break;
-        }
-      }
-    } else {
-      node = sectionOf(key);
-    }
+    final node = _sectionHolding(key);
     if (node == null) return false;
 
-    final collapsedSections = <Node<T>>[];
+    final opened = <Node<T>>[];
     for (
       Node<T>? ancestor = node;
       ancestor != null && ancestor.hasParent;
       ancestor = ancestor.parent
     ) {
-      if (ancestor.isCollapsed) collapsedSections.add(ancestor);
-    }
-
-    var treeExpanded = false;
-    if (structureIsGroupedTree) {
-      final seen = <String>{key};
-      var currentKey = key;
-      while (true) {
-        final found = _itemIndex[currentKey];
-        final T currentItem;
-        if (found != null) {
-          currentItem = found;
-        } else if (_storesNullAt(currentKey)) {
-          currentItem = null as T;
-        } else {
-          break;
-        }
-        final parentKey = parentKeyOf(currentItem);
-        if (parentKey == null || !seen.add(parentKey)) break;
-        if (!node.containsKey(parentKey)) break;
-        if (!isExpanded(parentKey)) {
-          if (!_treeToggled.remove(parentKey)) _treeToggled.add(parentKey);
-          treeExpanded = true;
-        }
-        currentKey = parentKey;
+      if (ancestor.isCollapsed && _setNodeExpanded(ancestor, true)) {
+        opened.add(ancestor);
       }
     }
 
-    if (collapsedSections.isEmpty && !treeExpanded) return false;
-    for (final section in collapsedSections) {
-      section.collapse(state: Tristate.no, notify: false);
+    var branchOpened = false;
+    if (structureIsGroupedTree) {
+      for (final parent in _parentsIn(node, key)) {
+        if (isBranchExpanded(parent, section: node)) continue;
+        _expansion.setBranch(parent, expanded: true);
+        branchOpened = true;
+      }
     }
+
+    if (opened.isEmpty && !branchOpened) return false;
     _notify(
-      !treeExpanded && collapsedSections.length == 1
-          ? [CollectionExpansionChanged.inSection(collapsedSections.single)]
+      !branchOpened && opened.length == 1
+          ? [CollectionExpansionChanged.inSection(opened.single)]
           : const [CollectionRebuilt(cause: .expansion)],
     );
     return true;
@@ -2739,7 +2821,7 @@ class CollectionController<T> with ChangeListenable {
   // ===========================================================================
 
   void _initRoot() {
-    _root = Node<T>(id: 'root', keyOf: keyOf);
+    _root = Node<T>(id: 'root', keyOf: keyOf, expansion: _rootExpansion);
     _rebuildRoot();
   }
 
@@ -2789,7 +2871,7 @@ class CollectionController<T> with ChangeListenable {
   void _onQueryChanged() {
     if (_isDisposed) return;
     _invalidateFilteredCache();
-    _filterChanged = true;
+    _expansion.filterChanged();
     if (_slices) {
       unawaited(_rebuildSliced(.filter));
     } else {
@@ -3022,6 +3104,7 @@ class CollectionController<T> with ChangeListenable {
 
   void _onGroupChanged() {
     if (_isDisposed) return;
+    _grouped(settled: _batchDepth == 0);
     if (_builtAsTree != isTree) _invalidateFilteredCache();
     if (_slices) {
       unawaited(_rebuildSliced(.group));
@@ -3130,7 +3213,7 @@ class CollectionController<T> with ChangeListenable {
     for (var i = 0; i < levels; i++) {
       final key = options[i].groupKeyForValue(values[i]);
       if (key == null) break;
-      final child = node.child(_childId(node, key));
+      final child = node.child(_childId(node, options[i], key));
       if (child == null) return null;
       node = child;
     }
@@ -3518,50 +3601,44 @@ class CollectionController<T> with ChangeListenable {
       // cannot place (remote queries, a section order only a rebuild
       // finds) go in one rebuild together, not one each.
       Map<String, T>? replaced;
-      final previousDropped = _droppedSections;
-      _droppedSections ??= {};
-      try {
-        batch(() {
-          for (final MapEntry(:key, value: item) in queued.entries) {
-            final found = _itemIndex[key];
-            final T stored;
-            if (found != null) {
-              stored = found;
-            } else if (_storesNullAt(key)) {
-              stored = null as T;
-            } else {
-              continue;
-            }
-            if (identical(stored, item)) continue;
-            if (revision != null &&
-                revision(item).compareTo(revision(stored)) < 0) {
-              continue;
-            }
-            if (isTree) {
-              update(key, (_) => item);
-              applied++;
-              continue;
-            }
+      batch(() {
+        for (final MapEntry(:key, value: item) in queued.entries) {
+          final found = _itemIndex[key];
+          final T stored;
+          if (found != null) {
+            stored = found;
+          } else if (_storesNullAt(key)) {
+            stored = null as T;
+          } else {
+            continue;
+          }
+          if (identical(stored, item)) continue;
+          if (revision != null &&
+              revision(item).compareTo(revision(stored)) < 0) {
+            continue;
+          }
+          if (isTree) {
+            update(key, (_) => item);
             applied++;
-            if (replaced == null) {
-              final index = _positionOf(key);
-              if (index != null &&
-                  (_canPatch || _canPatchMultiValue) &&
-                  _patchReplace(key, stored, item, index)) {
-                continue;
-              }
+            continue;
+          }
+          applied++;
+          if (replaced == null) {
+            final index = _positionOf(key);
+            if (index != null &&
+                (_canPatch || _canPatchMultiValue) &&
+                _patchReplace(key, stored, item, index)) {
+              continue;
             }
-            (replaced ??= <String, T>{})[key] = item;
           }
-          if (replaced case final replaced? when replaced.isNotEmpty) {
-            _commitItems([
-              for (final item in _items) _replaced(replaced, item),
-            ], .updated);
-          }
-        });
-      } finally {
-        _droppedSections = previousDropped;
-      }
+          (replaced ??= <String, T>{})[key] = item;
+        }
+        if (replaced case final replaced? when replaced.isNotEmpty) {
+          _commitItems([
+            for (final item in _items) _replaced(replaced, item),
+          ], .updated);
+        }
+      });
     } finally {
       queued.clear();
       if (!_isDisposed) _spareQueue = queued;
@@ -3908,6 +3985,7 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// The request's `extra` always includes `{'nodeId': nodeId}`, merged with
   /// any [extra] given here. [edge] defaults to [PaginationEdge.trailing].
+  /// For a group, a loader reads the group's keys with [groupKeysOf].
   Future<void> loadChildren(
     String nodeId, {
     PaginationEdge edge = PaginationEdge.trailing,
@@ -4003,34 +4081,12 @@ class CollectionController<T> with ChangeListenable {
 
   /// Returns a [CollectionSnapshot] containing all serializable state.
   CollectionSnapshot captureState() {
-    final collapsedIds = <String>{};
-    final trackExpanded =
-        structureIsGroupedTree || (structureIsTree && !_initiallyExpanded);
-    final expandedIds = trackExpanded ? <String>{} : null;
-    for (final node in _root.descendants()) {
-      if (!node.hasParent) continue;
-      if (node.isCollapsed) {
-        collapsedIds.add(node.id);
-      } else if (structureIsTree && !_initiallyExpanded) {
-        expandedIds!.add(node.id);
-      }
-    }
-    if (structureIsGroupedTree) {
-      if (_initiallyExpanded) {
-        collapsedIds.addAll(_treeToggled);
-      } else {
-        expandedIds!.addAll(_treeToggled);
-      }
-    }
     return CollectionSnapshot(
       filter: _filter?.captureState(),
       sort: _sort?.captureState(),
       group: _group?.captureState(),
       selection: _selection.captureState(),
-      collapse: CollapseSnapshot.fromIds(
-        collapsedIds,
-        expandedIds: expandedIds,
-      ),
+      collapse: _expansion.capture(filtered: _filter?.isNotEmpty ?? false),
       pagination: _pagination.captureState(),
     );
   }
@@ -4038,7 +4094,8 @@ class CollectionController<T> with ChangeListenable {
   /// Restores collection state from a [CollectionSnapshot].
   ///
   /// Components that are `null` in [snapshot] are left as they are (all of
-  /// them for [CollectionSnapshot.empty]).
+  /// them for [CollectionSnapshot.empty]). Under the filter it was captured
+  /// under, a snapshot shows the groups and branches open that were open then.
   ///
   /// Selected keys whose items are not in the collection are dropped, as
   /// removing an item drops its key; they are kept while the collection is
@@ -4074,42 +4131,13 @@ class CollectionController<T> with ChangeListenable {
       _selection.restoreState(_knownSelection(selection));
     }
     if (snapshot.collapse case final collapse?) {
-      if (isRebuilding || _items.isEmpty) {
-        _pendingCollapse = collapse;
-        if (isGroupedTree && collapse.hasExpandedIds) {
-          _treeToggled.clear();
-          if (_initiallyExpanded) {
-            _treeToggled.addAll(collapse.collapsedIds);
-          } else {
-            _treeToggled.addAll(collapse.expandedIds);
-          }
-        } else if (isTree && !_initiallyExpanded && collapse.hasExpandedIds) {
-          _treeToggled
-            ..clear()
-            ..addAll(collapse.expandedIds);
-        }
-      } else {
-        _applyCollapseSnapshot(_root, collapse);
-        if (_dataLoader != null) {
-          final remainingCollapsed = <String>{
-            for (final id in collapse.collapsedIds)
-              if (_root.findNode(id) == null) id,
-          };
-          final remainingExpanded = <String>{
-            for (final id in collapse.expandedIds)
-              if (_root.findNode(id) == null) id,
-          };
-          _pendingCollapse =
-              remainingCollapsed.isEmpty && remainingExpanded.isEmpty
-              ? null
-              : CollapseSnapshot.fromIds(
-                  remainingCollapsed,
-                  expandedIds: remainingExpanded,
-                );
-        } else {
-          _pendingCollapse = null;
-        }
-      }
+      _expansion.restore(
+        collapse,
+        groups: _parentKeyOf == null || _treeInGroups,
+        branches: _parentKeyOf != null,
+        filtered: _filter?.isNotEmpty ?? false,
+      );
+      _grouped(settled: true);
     }
     if (snapshot.pagination case final pagination?) {
       final loaded = {
@@ -4215,8 +4243,8 @@ class CollectionController<T> with ChangeListenable {
   List<String> groupPathOf(T item) {
     if (isTree) return const [];
     final ids = <String>[];
-    for (final (_, key) in _groupPath(item)) {
-      ids.add(ids.isEmpty ? key : '${ids.last}/$key');
+    for (final (option, key) in _groupPath(item)) {
+      ids.add(groupIdOf(ids.lastOrNull, option.id, key));
     }
     return ids;
   }
@@ -4247,22 +4275,19 @@ class CollectionController<T> with ChangeListenable {
     var node = _root;
     for (var level = 0; level < path.length; level++) {
       final (option, key) = path[level];
-      final id = _childId(node, key);
+      final id = _childId(node, option, key);
       var child = node.child(id);
       if (child == null) {
         if (!create) return null;
         final slot = option.sortOption == null
             ? node.childCount
             : _sortedSlot(node, option, item as T);
-        child = Node<T>(id: id, keyOf: keyOf, extra: option);
-        final collapsed =
-            _droppedSections?[id] ??
-            _hiddenSections?.remove(id) ??
-            (_pendingCollapse?.isCollapsed(id) ?? false ? true : null) ??
-            _startsCollapsed(option);
-        if (collapsed) {
-          child.collapse(state: Tristate.yes, notify: false);
-        }
+        child = Node<T>(
+          id: id,
+          keyOf: keyOf,
+          extra: option,
+          expansion: _groupExpansion(_expansion, option),
+        );
         if (slot == node.childCount) {
           node.addChild(child, notify: false);
         } else {
@@ -4696,7 +4721,7 @@ class CollectionController<T> with ChangeListenable {
     var node = _root;
     for (var level = 0; level < path.length; level++) {
       final (option, key) = path[level];
-      final child = node.child(_childId(node, key));
+      final child = node.child(_childId(node, option, key));
       if (child == null) {
         // A new section goes before the empty declared ones: rebuild.
         if (_hasDeclared) return false;
@@ -4714,21 +4739,12 @@ class CollectionController<T> with ChangeListenable {
     return !_hasDeclared || path.isEmpty || _holdsItems(node);
   }
 
-  // Escapes `/` and `%` in a group key segment so composite section IDs
-  // (`parent/child`) never collide with single keys containing `/` (e.g.
-  // top-level `'N/A'` becomes `'N%2FA'`, distinct from `'N'` -> `'A'`).
-  static String _escapeSectionKey(String key) =>
-      key.contains('%') || key.contains('/')
-      ? key.replaceAll('%', '%25').replaceAll('/', '%2F')
-      : key;
-
-  // The id of [parent]'s section for group [key]: the escaped key at the top
-  // level (the root has no parent: a group keyed `'root'` is not the
-  // root), else the parent's id, `/` and the escaped key.
-  static String _childId(Node<Object?> parent, String key) {
-    final escaped = _escapeSectionKey(key);
-    return parent.hasParent ? '${parent.id}/$escaped' : escaped;
-  }
+  // The id of [parent]'s section for the group [key] of [option].
+  static String _childId(
+    Node<Object?> parent,
+    GroupOption<Object?, dynamic> option,
+    String key,
+  ) => groupIdOf(parent.hasParent ? parent.id : null, option.id, key);
 
   // Appends [fresh] (new keys, in order) in place: each visible item is
   // merged into its section at its sorted position, with new unsorted
@@ -4916,16 +4932,26 @@ class CollectionController<T> with ChangeListenable {
     return changes;
   }
 
+  // The id of the section [path] leads to; empty for the root.
+  static String _pathId<T>(List<(GroupOption<T, dynamic>, String)> path) {
+    String? id;
+    for (final (option, key) in path) {
+      id = groupIdOf(id, option.id, key);
+    }
+    return id ?? '';
+  }
+
   // The id of the section [path] leads to when it creates sections and
   // one of them is sorted; null otherwise.
   String? _newSortedSection(List<(GroupOption<T, dynamic>, String)> path) {
     var node = _root;
     for (var level = 0; level < path.length; level++) {
-      final child = node.child(_childId(node, path[level].$2));
+      final (option, key) = path[level];
+      final child = node.child(_childId(node, option, key));
       if (child == null) {
         for (var i = level; i < path.length; i++) {
           if (path[i].$1.sortOption != null) {
-            return [for (final (_, key) in path) key].join('/');
+            return _pathId(path);
           }
         }
         return null;
@@ -5161,8 +5187,6 @@ class CollectionController<T> with ChangeListenable {
       var level = node;
       while (level.hasParent && level.isEmpty && !level.hasChildren) {
         final parent = level.parent!;
-        _droppedSections?[level.id] = level.isCollapsed;
-        _hideSection(level);
         parent.removeChild(level.id, notify: false);
         level.dispose();
         level = parent;
@@ -5532,8 +5556,6 @@ class CollectionController<T> with ChangeListenable {
     var level = node;
     while (level.hasParent && level.isEmpty && !level.hasChildren) {
       final parent = level.parent!;
-      _droppedSections?[level.id] = level.isCollapsed;
-      _hideSection(level);
       parent.removeChild(level.id, notify: false);
       level.dispose();
       level = parent;
@@ -5736,10 +5758,6 @@ class CollectionController<T> with ChangeListenable {
     }
     return paths;
   }
-
-  static String _pathId<T>(List<(GroupOption<T, dynamic>, String)> path) => [
-    for (final (_, key) in path) key,
-  ].join('\u0000');
 
   // [_patchReplace] under a multi-value grouping: in each section the item
   // stays in, it is replaced or moved to its sorted place; it leaves the
@@ -5988,13 +6006,13 @@ class CollectionController<T> with ChangeListenable {
 
   bool get _canPatchTree =>
       !isRebuilding &&
-      !_treeFiltered &&
+      !_builtFiltered &&
       !(_filter?.isNotEmpty ?? false) &&
       !(_sort?.remoteSorts.isNotEmpty ?? false);
 
   // The node holding [item]'s siblings: the root, or its parent's branch.
   // With [create], a missing branch of an existing parent item is created
-  // (expanded per [initiallyExpanded]). Null when the tree is out of step.
+  // Null when the tree is out of step.
   Node<T>? _treeHolder(T item, {required bool create}) {
     final chain = <String>[];
     var current = item;
@@ -6024,11 +6042,11 @@ class CollectionController<T> with ChangeListenable {
         continue;
       }
       if (i != 0 || !create) return null;
-      final branch = Node<T>(id: chain[i], keyOf: keyOf)
-        ..collapse(
-          state: _initiallyExpanded ? Tristate.no : Tristate.yes,
-          notify: false,
-        );
+      final branch = Node<T>(
+        id: chain[i],
+        keyOf: keyOf,
+        expansion: _branchExpansion,
+      );
       node.addChild(branch, notify: false);
       node = branch;
     }
@@ -6077,10 +6095,7 @@ class CollectionController<T> with ChangeListenable {
     final hinted = _pagination.hasHint(key);
     if (hinted) {
       holder.addChild(
-        Node<T>(id: key, keyOf: keyOf)..collapse(
-          state: _initiallyExpanded ? Tristate.no : Tristate.yes,
-          notify: false,
-        ),
+        Node<T>(id: key, keyOf: keyOf, expansion: _branchExpansion),
         notify: false,
       );
     }
@@ -6111,6 +6126,7 @@ class CollectionController<T> with ChangeListenable {
       branch.dispose();
     }
     final pruned = _pruneBranch(holder);
+    _patchSorted(removed: (item,));
     _items.removeAt(index);
     _itemIndex.remove(key);
     _loadedParents.remove(key);
@@ -6118,7 +6134,6 @@ class CollectionController<T> with ChangeListenable {
     _sequence.remove(key);
     _positions.clear();
     _positionsReady = false;
-    _patchSorted(removed: (item,));
     if (_selection.isNotEmpty) _selection.removeKey(key, notify: false);
     _commitPatch([
       if (branch != null || pruned)
@@ -6311,11 +6326,10 @@ class CollectionController<T> with ChangeListenable {
 
   void _rebuildRoot() {
     if (_isDisposed) return;
-    final collapse = _captureExpansion();
     final previous = _root;
     if (_cachedFilteredItems != null) {
       _root = _buildWithRanks(_cachedFilteredItems!);
-      _applyExpansion(_root, collapse);
+      _structureBuilt();
       previous.dispose();
       return;
     }
@@ -6327,7 +6341,7 @@ class CollectionController<T> with ChangeListenable {
     _cachedFilteredItems = filteredList;
 
     _root = _buildWithRanks(filteredList);
-    _applyExpansion(_root, collapse);
+    _structureBuilt();
     previous.dispose();
   }
 
@@ -6381,145 +6395,23 @@ class CollectionController<T> with ChangeListenable {
     return _applyLocalFilter(sorted);
   }
 
-  CollapseSnapshot _captureExpansion() {
-    // The branch nodes of the tree shown now (built before a grouping
-    // came, perhaps); a grouped tree keeps its branches in [_treeToggled].
-    if (_builtAsTree && !_treeFiltered) {
-      _treeToggled.clear();
-      for (final node in _root.descendants()) {
-        if (node.hasParent && node.isExpanded != _initiallyExpanded) {
-          _treeToggled.add(node.id);
-        }
-      }
-    }
-    final dropped = _droppedSections;
-    // New sections of an option with GroupOption.collapsed start collapsed:
-    // the sections that exist now keep their state.
-    _sectionsBefore =
-        !isTree && (_group?.options.any(_startsCollapsed) ?? false)
-        ? {for (final node in _root.descendants()) node.id, ...?dropped?.keys}
-        : null;
-    // Under a filter (or with sections it hid), remember every section's
-    // state: one the rebuild hides keeps it for when it comes back.
-    _expansionBefore = !isTree && (_hiddenSections != null || _filtering)
-        ? {for (final node in _root.descendants()) node.id: node.isCollapsed}
-        : null;
-    final snapshot = _root.captureCollapseState();
-    if (dropped == null || !dropped.containsValue(true)) return snapshot;
-    return CollapseSnapshot.fromIds({
-      ...snapshot.collapsedIds,
-      for (final MapEntry(:key, :value) in dropped.entries)
-        if (value) key,
-    });
-  }
-
-  // Ids of the sections before the rebuild in progress, when an option
-  // starts its new sections collapsed ([_startsCollapsed]); else null.
-  Set<String>? _sectionsBefore;
-
-  // Each section's collapse state before the rebuild in progress, by id,
-  // while a filter is on or [_hiddenSections] holds any; else null.
-  Map<String, bool>? _expansionBefore;
-
-  // Whether each section that went while a filter was on was collapsed,
-  // by id; null when there is none. A section that comes back takes its
-  // state from here; the memory goes with the first structure built
-  // without a filter.
-  Map<String, bool>? _hiddenSections;
-
-  // Whether any filter (local or remote) is on.
-  bool get _filtering => _filter?.isNotEmpty ?? false;
-
-  // Remembers the state of [section], which a patch drops, while a filter
-  // is on.
-  void _hideSection(Node<T> section) {
-    if (_filtering) (_hiddenSections ??= {})[section.id] = section.isCollapsed;
-  }
-
-  // Gives the sections of [root] that a filter hid their remembered
-  // state, and remembers the sections of [_expansionBefore] it hides.
-  void _restoreHidden(Node<T> root) {
-    final before = _expansionBefore;
-    if (before == null) return;
-    _expansionBefore = null;
-    final hidden = _hiddenSections;
-    final shown = <String>{};
-    for (final node in root.descendants()) {
-      shown.add(node.id);
-      if (hidden == null || before.containsKey(node.id)) continue;
-      final collapsed = hidden.remove(node.id);
-      if (collapsed == null || collapsed == node.isCollapsed) continue;
-      node.collapse(
-        state: collapsed ? Tristate.yes : Tristate.no,
-        notify: false,
-      );
-    }
-    if (!_filtering) {
-      _hiddenSections = null;
-      return;
-    }
-    for (final MapEntry(key: id, value: collapsed) in before.entries) {
-      if (!shown.contains(id)) (_hiddenSections ??= {})[id] = collapsed;
-    }
-    if (_hiddenSections?.isEmpty ?? false) _hiddenSections = null;
-  }
-
-  // Whether new sections of [option] start collapsed.
-  static bool _startsCollapsed(GroupOption<Object?, dynamic> option) =>
-      option.collapsed && option.collapsible;
-
-  void _restoreExpansion(Node<T> root, CollapseSnapshot snapshot) {
+  // [_root] was built anew for the items and queries of now.
+  void _structureBuilt() {
     _builtAsTree = isTree;
-    if (!isTree) {
-      // A grouped tree's branches follow [_treeToggled]; a tree built
-      // from it later expands to the matches of its filter.
-      if (isGroupedTree) _treeFiltered = false;
-      final before = _sectionsBefore;
-      if (before == null) {
-        root.restoreCollapseState(snapshot, notify: false);
-        _restoreHidden(root);
-        return;
-      }
-      _sectionsBefore = null;
-      final collapsed = snapshot.collapsedIds;
-      for (final node in root.descendants()) {
-        final option = node.extra;
-        final collapse = before.contains(node.id)
-            ? collapsed.contains(node.id)
-            : option is GroupOption<T, dynamic> && _startsCollapsed(option);
-        node.collapse(
-          state: collapse ? Tristate.yes : Tristate.no,
-          notify: false,
-        );
-      }
-      _restoreHidden(root);
-      return;
-    }
-    final filterMgr = _filter;
-    final wasFiltered = _treeFiltered;
-    _treeFiltered = filterMgr != null && filterMgr.isNotEmpty;
-    // Under the same filter, a branch the user collapsed stays collapsed.
-    final collapsed = _treeFiltered && wasFiltered && !_filterChanged
-        ? snapshot.collapsedIds
-        : const <String>{};
-    _filterChanged = false;
-    // Fresh tree nodes default to expanded (Tristate.no). Skip the full
-    // descendant walk when every branch should stay expanded.
-    if (_treeFiltered
-        ? collapsed.isEmpty
-        : (_initiallyExpanded && _treeToggled.isEmpty)) {
-      return;
-    }
-    for (final node in root.descendants()) {
-      if (!node.hasParent) continue;
-      final expanded = _treeFiltered
-          ? !collapsed.contains(node.id)
-          : _initiallyExpanded != _treeToggled.contains(node.id);
-      node.collapse(
-        state: expanded ? Tristate.no : Tristate.yes,
-        notify: false,
-      );
-    }
+    _builtFiltered = _filter?.isNotEmpty ?? false;
+    _expansion.structureBuilt(
+      filtered: _builtFiltered,
+      opensMatches: isTree && _builtFiltered,
+    );
+  }
+
+  // Tells [_expansion] what the collection is grouped by.
+  void _grouped({required bool settled}) {
+    if (_isDisposed) return;
+    _expansion.groupedBy(
+      _group?.options.map((option) => option.id) ?? const [],
+      settled: settled,
+    );
   }
 
   // A tree built by [_treeKept] for the [_buildTreeNodes] call that follows.
@@ -6539,6 +6431,8 @@ class CollectionController<T> with ChangeListenable {
       filter: filtered && filter != null && filter.isNotEmpty ? filter : null,
       sortItems: _sortItems,
       hasHint: _pagination.hasHint,
+      rootExpansion: _rootExpansion,
+      branchExpansion: _branchExpansion,
     );
   }
 
@@ -6578,7 +6472,11 @@ class CollectionController<T> with ChangeListenable {
     // Items arrive in local sort order (see _structureItems).
     if (groupMgr == null || !groupMgr.isNotEmpty) {
       final itemList = items is List<T> ? items : items.toList();
-      return Node<T>(id: 'root', keyOf: keyOf)..adoptUnique(itemList);
+      return Node<T>(
+        id: 'root',
+        keyOf: keyOf,
+        expansion: _rootExpansion,
+      )..adoptUnique(itemList);
     }
 
     return _buildGroupedNodes(items, groupMgr);
@@ -6592,6 +6490,7 @@ class CollectionController<T> with ChangeListenable {
       source: (_sort?.isNotEmpty ?? false) ? _buildSource : null,
       include: _localFilterTest,
       declared: [..._declared],
+      expansion: _expansion,
     );
     while (!job.step(1 << 30)) {}
     return job.root;
@@ -6752,7 +6651,6 @@ class CollectionController<T> with ChangeListenable {
     }
     _settledWaiters.clear();
     _slicedVersion = null;
-    _pendingCollapse = null;
     _slicedCauses.clear();
     _configuredLog.clear();
     if (_isDisposed) return;
@@ -6792,9 +6690,6 @@ class CollectionController<T> with ChangeListenable {
     _parentKeyOf = null;
     _builtAsTree = false;
     _loadedParents.clear();
-    _treeToggled.clear();
-    _hiddenSections = null;
-    _expansionBefore = null;
     _declared.clear();
 
     _items.clear();
@@ -7995,8 +7890,17 @@ final class _GroupBuild<T> {
     required this.keyOf,
     required this.source,
     required this.include,
+    required this.expansion,
     this.declared = const [],
-  }) : root = _GroupedRoot<T>(keyOf: keyOf, levels: options) {
+  }) : root = _GroupedRoot<T>(
+         keyOf: keyOf,
+         levels: options,
+         expansion: NodeExpansion(expansion, .root),
+       ),
+       _expansions = [
+         for (final option in options)
+           CollectionController._groupExpansion(expansion, option),
+       ] {
     final n = items.length;
     _indices = List<int>.generate(n, (i) => i);
     _at = List<Node<T>>.filled(n, root);
@@ -8021,6 +7925,12 @@ final class _GroupBuild<T> {
 
   // Declared sections' group values, in declaration order.
   final List<List<Object?>> declared;
+
+  // The collection's record of open groups.
+  final ExpansionState expansion;
+
+  // How the groups of each level read [expansion].
+  final List<NodeExpansion> _expansions;
 
   // The structure being built.
   final Node<T> root;
@@ -8113,7 +8023,12 @@ final class _GroupBuild<T> {
     var entry = children[key];
     if (entry == null) {
       entry = _Bucket(
-        Node<T>(id: _idFor(parent, key), keyOf: keyOf, extra: option),
+        Node<T>(
+          id: _idFor(parent, option, key),
+          keyOf: keyOf,
+          extra: option,
+          expansion: _expansions[_level],
+        ),
         item,
         hasValue: hasValue,
         value: value,
@@ -8129,8 +8044,11 @@ final class _GroupBuild<T> {
     }
   }
 
-  static String _idFor(Node<Object?> parent, String key) =>
-      CollectionController._childId(parent, key);
+  static String _idFor(
+    Node<Object?> parent,
+    GroupOption<Object?, dynamic> option,
+    String key,
+  ) => CollectionController._childId(parent, option, key);
 
   // Sets each bucket's [_Bucket.first] to the source position of its first
   // item, scanning [source] only until every bucket is seen (instead of a
@@ -8163,7 +8081,7 @@ final class _GroupBuild<T> {
         return;
       }
       void descend(String key) {
-        final child = node.child(_idFor(node, key));
+        final child = node.child(_idFor(node, option, key));
         if (child != null) visit(item, position, child, depth + 1);
       }
 
@@ -8200,7 +8118,9 @@ final class _GroupBuild<T> {
       var parent = root;
       for (var i = 0; i < _level; i++) {
         final key = options[i].groupKeyForValue(values[i]);
-        final child = key == null ? null : parent.child(_idFor(parent, key));
+        final child = key == null
+            ? null
+            : parent.child(_idFor(parent, options[i], key));
         if (child == null) break;
         parent = child;
       }
@@ -8212,9 +8132,10 @@ final class _GroupBuild<T> {
         key,
         () => _Bucket<T>.seeded(
           Node<T>(
-            id: _idFor(parent, key),
+            id: _idFor(parent, option, key),
             keyOf: keyOf,
             extra: option,
+            expansion: _expansions[_level],
             sectionValue: values[_level],
           ),
           values[_level],
@@ -8292,6 +8213,7 @@ final class _GroupBuild<T> {
 final class _GroupedRoot<T> extends Node<T> {
   _GroupedRoot({
     required super.keyOf,
+    required super.expansion,
     required List<GroupOption<T, dynamic>> levels,
   }) : levels = List.unmodifiable(levels),
        multiValue = levels.any((option) => option.isMultiValue),
@@ -8358,8 +8280,10 @@ final class _TreeBuild<T> {
     required this.filter,
     required this.sortItems,
     required this.hasHint,
+    required this.branchExpansion,
+    required NodeExpansion rootExpansion,
     Map<String, T>? prebuiltIndex,
-  }) : root = Node<T>(id: 'root', keyOf: keyOf),
+  }) : root = Node<T>(id: 'root', keyOf: keyOf, expansion: rootExpansion),
        _byKey = prebuiltIndex ?? <String, T>{},
        _hasPrebuiltIndex = prebuiltIndex != null;
 
@@ -8369,6 +8293,7 @@ final class _TreeBuild<T> {
   final FilterManager<T>? filter;
   final List<T> Function(List<T> items) sortItems;
   final bool Function(String key) hasHint;
+  final NodeExpansion branchExpansion;
 
   // The tree.
   final Node<T> root;
@@ -8473,7 +8398,11 @@ final class _TreeBuild<T> {
             final key = keyOf(item);
             final grandchildren = _childrenOf[key];
             if (grandchildren == null && !hasHint(key)) continue;
-            final branch = Node<T>(id: key, keyOf: keyOf);
+            final branch = Node<T>(
+              id: key,
+              keyOf: keyOf,
+              expansion: branchExpansion,
+            );
             node.attachFreshChild(branch);
             if (grandchildren != null) _pending.add((branch, grandchildren));
           }

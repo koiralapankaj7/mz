@@ -17,6 +17,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 import '_fuzz/fuzz_seeds.dart';
@@ -492,7 +493,7 @@ class _Harness {
       for (final section in controller.root.children) {
         expect(
           section.flattenedItems.map((r) => '${r.cat}').toSet(),
-          anyOf(isEmpty, {section.id.split('/').last}),
+          anyOf(isEmpty, {groupKeyOf(section.id)}),
           reason: 'section ${section.id}',
         );
       }

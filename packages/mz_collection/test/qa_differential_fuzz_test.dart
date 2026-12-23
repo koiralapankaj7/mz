@@ -236,14 +236,14 @@ void _compareWithOracle({
   }
   if (live.isGroupedTree) {
     for (final item in live.sourceItems) {
-      if (oracle.isExpanded(item.id) != live.isExpanded(item.id)) {
-        oracle.setExpanded(item.id, expanded: live.isExpanded(item.id));
-      }
+      oracle.setExpanded(item.id, expanded: live.isExpanded(item.id));
     }
   }
-  oracle.restoreState(
-    CollectionSnapshot(collapse: live.root.captureCollapseState()),
-  );
+  for (final node in live.root.descendants()) {
+    if (node.hasParent) {
+      oracle.setExpanded(node.id, expanded: !node.isCollapsed);
+    }
+  }
   final oracleProj = CollectionProjection<_Item>(
     controller: oracle,
     aggregations: oAggs,

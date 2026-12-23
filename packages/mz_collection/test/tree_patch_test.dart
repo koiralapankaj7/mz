@@ -306,4 +306,30 @@ void main() {
       }
     });
   });
+
+  test('an item that ties with others leaves a sorted tree that was grouped '
+      'before', () {
+    final group = GroupManager<_N>(
+      options: [GroupOption<_N, int>(id: 'v', valueBuilder: (n) => n.value)],
+    );
+    final controller =
+        CollectionController<_N>(
+          keyOf: (n) => n.id,
+          parentKeyOf: (n) => n.parent,
+          treeInGroups: true,
+          group: group,
+          sort: SortManager<_N>(
+            options: [
+              ValueSortOption<_N, int>(id: 'v', sortIdentifier: (n) => n.value),
+            ],
+          ),
+        )..addAll([
+          for (var i = 0; i < 4; i++) (id: '$i', parent: null, value: 1),
+        ]);
+    addTearDown(controller.dispose);
+    addTearDown(group.close);
+    group['v']!.enabled = false;
+    controller.remove('1');
+    expect([for (final n in controller.root) n.id], ['0', '2', '3']);
+  });
 }

@@ -41,7 +41,10 @@ class EmployeeServer extends FakeBackend {
       '${request.token} limit ${request.limit}',
     );
     final data = _query(request);
-    if (nodeId != null) return _groupPage(request, data, nodeId);
+    if (nodeId != null) {
+      final [department] = CollectionController.groupKeysOf(nodeId);
+      return _groupPage(request, data, department);
+    }
     if (initialPerGroup case final perGroup? when request.token.isEmpty) {
       return _initialGroups(data, perGroup);
     }
@@ -91,7 +94,7 @@ class EmployeeServer extends FakeBackend {
       next: null,
       hints: {
         for (final MapEntry(:key, :value) in byGroup.entries)
-          key: value.length > perGroup,
+          'department:$key': value.length > perGroup,
       },
     );
   }

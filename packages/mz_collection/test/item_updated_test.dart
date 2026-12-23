@@ -94,10 +94,10 @@ void main() {
     // In display order: section 0 before section 1.
     expect(seen, [
       isA<CollectionItemInserted>()
-          .having((c) => c.nodeId, 'nodeId', '0')
+          .having((c) => c.nodeId, 'nodeId', 'a:0')
           .having((c) => c.index, 'index', 10),
       isA<CollectionItemInserted>()
-          .having((c) => c.nodeId, 'nodeId', '1')
+          .having((c) => c.nodeId, 'nodeId', 'a:1')
           .having((c) => c.index, 'index', 1),
     ]);
     expect(edits, everyElement(isA<ProjectionInsert>()));
