@@ -24,6 +24,25 @@ class _Work extends BaseEvent<int> {
   FutureOr<Object?> buildAction(EventManager<int> manager) => action();
 }
 
+class _Rename extends OptimisticEvent<int> {
+  _Rename(this.save);
+
+  final FutureOr<Object?> Function() save;
+  final calls = <String>[];
+  @override
+  String get concurrencyKey => 'k';
+  @override
+  void applyOptimistic(EventManager<int> manager) => calls.add('apply');
+  @override
+  FutureOr<Object?> commit(EventManager<int> manager) => save();
+  @override
+  void onConfirmed(EventManager<int> manager, Object? result) =>
+      calls.add('confirm');
+  @override
+  void rollback(EventManager<int> manager, Object? snapshot, BaseError error) =>
+      calls.add('roll back');
+}
+
 class _Output extends LogOutput {
   _Output({this.isDown = false});
   final bool isDown;
@@ -35,6 +54,29 @@ class _Output extends LogOutput {
   @override
   Future<void> flush() async {}
 }
+
+/// A logger that keeps its own failures to itself.
+class _QuietLogger extends EventLogger<int> {
+  _QuietLogger({super.output});
+  @override
+  void handleLoggingError(Object error, StackTrace? stackTrace) {}
+}
+
+/// A logger that writes in a later turn.
+class _LaterLogger extends EventLogger<int> with AsyncLogProcessing {
+  _LaterLogger({super.output, super.onError});
+  @override
+  int? get maxPendingTasks => null;
+  @override
+  int get batchSize => 8;
+}
+
+/// An output that takes every entry at once and never gets rid of one.
+QueuedLogOutput _stuckQueue() => QueuedLogOutput(
+  batchSize: 1,
+  writeBatch: (_) => throw StateError('no network'),
+  onError: (_, _) {},
+);
 
 class _Unprintable {
   @override
@@ -50,7 +92,20 @@ enum _Outcome { succeeds, fails, failsOnce, isCancelled }
 
 enum _Listener { none, onError, onDoneOnly, unsubscribed }
 
-enum _Log { none, writes, writesFiltered, disabled, rejectsErrors, isDown }
+enum _Log {
+  none,
+  writes,
+  writesFiltered,
+  disabled,
+  rejectsErrors,
+  isDown,
+  isDownQuietly,
+  isDownLoudly,
+  queues,
+  writesAndQueues,
+  writesLater,
+  isDownLater,
+}
 
 EventLogger<int>? _logger(_Log log) => switch (log) {
   _Log.none => null,
@@ -65,6 +120,20 @@ EventLogger<int>? _logger(_Log log) => switch (log) {
     filter: (entry, _) => entry.level == LogLevel.error,
   ),
   _Log.isDown => EventLogger(
+    output: _Output(isDown: true),
+    onError: (_, _) {},
+  ),
+  _Log.isDownQuietly => _QuietLogger(output: _Output(isDown: true)),
+  _Log.isDownLoudly => EventLogger(
+    output: _Output(isDown: true),
+    onError: (_, _) => throw ArgumentError('handler of the logger'),
+  ),
+  _Log.queues => EventLogger(output: _stuckQueue()),
+  _Log.writesAndQueues => EventLogger(
+    output: MultiOutput([_Output(), _stuckQueue()]),
+  ),
+  _Log.writesLater => _LaterLogger(output: _Output(), onError: (_, _) {}),
+  _Log.isDownLater => _LaterLogger(
     output: _Output(isDown: true),
     onError: (_, _) {},
   ),
@@ -211,6 +280,37 @@ void main() {
     }
   });
 
+  group('a logger', () {
+    for (final (log, isWritten) in [
+      (_Log.writes, true),
+      (_Log.writesAndQueues, true),
+      (_Log.isDown, false),
+      (_Log.isDownQuietly, false),
+      (_Log.queues, false),
+      // What is written later can still be lost.
+      (_Log.writesLater, false),
+      (_Log.isDownLater, false),
+    ]) {
+      for (final (kind, action) in <(String, FutureOr<Object?> Function())>[
+        ('a sync', _fail),
+        ('an async', () async => _fail()),
+        (
+          'a late',
+          () => Future.delayed(const Duration(milliseconds: 3), _fail),
+        ),
+      ]) {
+        test('that ${log.name} ${isWritten ? 'receives' : 'does not receive'} '
+            '$kind failure', () {
+          final seen = _observe((_) {
+            EventManager<int>(logger: _logger(log)).enqueue(_Work(action));
+          });
+          expect(seen.reports, hasLength(isWritten ? 0 : 1));
+          expect(seen.zone, isEmpty);
+        });
+      }
+    }
+  });
+
   group('a handler that throws has received the failure', () {
     Never broken(BaseError _) => throw ArgumentError('handler');
 
@@ -252,6 +352,121 @@ void main() {
       }
     }
   });
+
+  group('a listener that throws does not keep the result from', () {
+    Never broken(Object? _) => throw ArgumentError('listener');
+
+    /// Enqueues [event] and returns what was thrown.
+    List<Object> run(void Function() enqueue) {
+      final thrown = <Object>[];
+      final seen = _observe((_) {
+        try {
+          enqueue();
+        } on Object catch (error) {
+          thrown.add(error);
+        }
+      });
+      expect(seen.reports, isEmpty);
+      return [...seen.zone, ...thrown];
+    }
+
+    for (final isAsync in [false, true]) {
+      final kind = isAsync ? 'async' : 'sync';
+      for (final key in [null, 'k']) {
+        test('onError, $kind, key $key', () {
+          final received = <BaseError>[];
+          final event = _Work(
+            isAsync ? () async => _fail() : _fail,
+            concurrencyKey: key,
+          )..listen(onError: broken);
+          final thrown = run(
+            () => EventManager<int>(
+              mode: const Keyed(),
+            ).enqueue(event, onError: received.add),
+          );
+          expect(received.single.error, isStateError);
+          expect(thrown, [isArgumentError]);
+        });
+
+        test('onDone, $kind, key $key', () {
+          final received = <Object?>[];
+          final event = _Work(
+            isAsync ? () async => 1 : () => 1,
+            concurrencyKey: key,
+          )..listen(onDone: broken);
+          final thrown = run(
+            () => EventManager<int>(
+              mode: const Keyed(),
+            ).enqueue(event, onDone: (_, data) => received.add(data)),
+          );
+          expect(received, [1]);
+          expect(thrown, [isArgumentError]);
+        });
+      }
+
+      test('onDone, $kind, which throws as well', () {
+        final received = <Object?>[];
+        late final _Work event;
+        event = _Work(() {
+          // Only now, as an event with a listener takes another way.
+          event.listen(onDone: broken);
+          return isAsync ? Future.value(1) : 1;
+        });
+        final thrown = run(
+          () => EventManager<int>().enqueue(
+            event,
+            onDone: (_, data) {
+              received.add(data);
+              throw StateError('handler');
+            },
+          ),
+        );
+        expect(received, [1]);
+        expect(thrown, [isArgumentError], reason: 'the first one');
+      });
+
+      for (final (fails, calls) in [
+        (true, ['apply', 'roll back']),
+        (false, ['apply', 'confirm']),
+      ]) {
+        test('an optimistic event that ${fails ? 'fails' : 'succeeds'}, '
+            '$kind', () {
+          FutureOr<Object?> save() => fails ? _fail() : 1;
+          final event = _Rename(isAsync ? () async => save() : save)
+            ..listen(onDone: broken, onError: broken);
+          final thrown = run(
+            () => EventManager<int>(mode: const Keyed()).enqueue(event),
+          );
+          expect(event.calls, calls);
+          expect(thrown, [isArgumentError]);
+        });
+      }
+    }
+  });
+
+  for (final isAsync in [false, true]) {
+    for (final hasToken in [false, true]) {
+      test(
+        'a logger whose handler throws does not keep a failure from onError, '
+        '${isAsync ? 'async' : 'sync'}, token $hasToken',
+        () {
+          final received = <BaseError>[];
+          final seen = _observe((_) {
+            final event = _Work(
+              isAsync ? () async => _fail() : _fail,
+              token: hasToken ? EventToken() : null,
+            );
+            EventManager<int>(
+              logger: _logger(_Log.isDownLoudly),
+            ).enqueue(event, onError: received.add);
+          });
+          expect(received.single.error, isStateError);
+          expect(seen.reports, isEmpty);
+          expect(seen.zone, everyElement(isArgumentError));
+        },
+      );
+    }
+  }
 
   group('BaseError.presentError', () {
     test(
@@ -325,13 +540,26 @@ void main() {
         );
         BaseError.onError = (_, error) => received.add('report $error');
 
+        // Only the handler of a logger throws, into what the event was doing.
+        void tolerate(void Function() action) {
+          try {
+            action();
+          } on Object catch (error) {
+            expect(log, _Log.isDownLoudly);
+            expect(error, isArgumentError);
+          }
+        }
+
         for (var i = 0; i < 1 + random.nextInt(4); i++) {
           final outcome = pick(_Outcome.values);
           final listener = pick(_Listener.values);
           final hasOnError = random.nextInt(4) == 0;
           final isAsync = random.nextBool() || outcome == _Outcome.isCancelled;
           final isBatch = random.nextInt(4) == 0;
-          final token = EventToken();
+          // An event without a token takes the shortest way.
+          final token = outcome == _Outcome.isCancelled || random.nextBool()
+              ? EventToken()
+              : null;
           var runs = 0;
           Object? result() {
             runs++;
@@ -357,7 +585,8 @@ void main() {
           steps.add(
             '$mode $log fallback $hasFallback: $outcome $listener '
             'onError $hasOnError async $isAsync batch $isBatch '
-            'key ${work.concurrencyKey} retry ${work.retryPolicy != null}',
+            'key ${work.concurrencyKey} retry ${work.retryPolicy != null} '
+            'token ${token != null}',
           );
           switch (listener) {
             case _Listener.none:
@@ -372,7 +601,11 @@ void main() {
 
           if (outcome == _Outcome.fails) {
             final error = 'Bad state: e$i';
-            final isLogged = log == _Log.writes || log == _Log.writesFiltered;
+            final isLogged = const {
+              _Log.writes,
+              _Log.writesFiltered,
+              _Log.writesAndQueues,
+            }.contains(log);
             final isHeard = listener == _Listener.onError;
             if (isHeard) expected.add('listen $error');
             if (hasOnError) {
@@ -383,11 +616,15 @@ void main() {
               expected.add('report $error');
             }
           }
-          manager.enqueue(
-            event,
-            onError: hasOnError ? (error) => received.add('own $error') : null,
+          tolerate(
+            () => manager.enqueue(
+              event,
+              onError: hasOnError
+                  ? (error) => received.add('own $error')
+                  : null,
+            ),
           );
-          if (outcome == _Outcome.isCancelled) token.cancel();
+          if (outcome == _Outcome.isCancelled) tolerate(token!.cancel);
           if (random.nextBool()) {
             clock.elapse(Duration(milliseconds: random.nextInt(4)));
           }
@@ -395,7 +632,7 @@ void main() {
       });
       final reason = 'seed $seed\n${steps.join('\n')}';
       expect(received, unorderedEquals(expected), reason: reason);
-      expect(seen.zone, isEmpty, reason: reason);
+      expect(seen.zone, everyElement(isArgumentError), reason: reason);
     }
   });
 }

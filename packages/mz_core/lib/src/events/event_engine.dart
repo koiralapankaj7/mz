@@ -2305,7 +2305,8 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
       } on TimeoutException {
         rethrow;
       } on Object catch (error) {
-        if (retryPolicy != null && retryPolicy.shouldRetry(retryAttempt, error)) {
+        if (retryPolicy != null &&
+            retryPolicy.shouldRetry(retryAttempt, error)) {
           final delay = retryPolicy.getDelay(retryAttempt);
           retryAttempt++;
           _publishChildState(
@@ -3368,6 +3369,29 @@ class EventManager<T> {
     } else if (!state._wasReceived) {
       BaseError.onError?.call(event, state.error);
     }
+  }
+
+  /// Publishes [state] and hands it to its handler, also when a listener of the
+  /// state throws. Rethrows the first exception.
+  void _publishFailure(
+    BaseEvent<T> event,
+    EventError state,
+    OnError<T>? onError, {
+    void Function()? publish,
+  }) {
+    EventCallbackErrors()
+      ..invoke(publish ?? () => _setFinalState(event, state))
+      ..invoke(() => _deliverFailure(event, state, onError))
+      ..rethrowIfPresent();
+  }
+
+  void _setFinalState(BaseEvent<T> event, EventState state) {
+    if (event._stateControllerField case final ctrl?) {
+      ctrl.value = state;
+    } else {
+      event._inlineState = state;
+    }
+    if (_isDebug) event._recordState(state);
   }
 
   static bool get _isDebug {
@@ -4517,44 +4541,35 @@ class EventManager<T> {
       }
       final errState = EventError(baseError);
       if (_isDebug) event._recordState(errState);
-      if (event._stateControllerField case final ctrl?) {
-        if (emitGroup) {
-          ctrl._setWithLeadingObserver(
-            errState,
-            () => log._logFastSyncError(
-              event,
-              logGen,
-              errState,
-              qTs: qTs,
-              sTs: sTs,
-              durationMicros: elapsedMicros,
-              eventId: eventId,
-              eventLabel: eventLabel,
-              eventName: eventName,
-              eventDescription: eventDescription,
-            ),
-          );
-        } else {
-          ctrl.value = errState;
-        }
-      } else {
-        event._inlineState = errState;
-        if (emitGroup) {
-          log._logFastSyncError(
-            event,
-            logGen,
-            errState,
-            qTs: qTs,
-            sTs: sTs,
-            durationMicros: elapsedMicros,
-            eventId: eventId,
-            eventLabel: eventLabel,
-            eventName: eventName,
-            eventDescription: eventDescription,
-          );
-        }
-      }
-      _deliverFailure(event, errState, onError);
+      void logError() => log._logFastSyncError(
+        event,
+        logGen,
+        errState,
+        qTs: qTs,
+        sTs: sTs,
+        durationMicros: elapsedMicros,
+        eventId: eventId,
+        eventLabel: eventLabel,
+        eventName: eventName,
+        eventDescription: eventDescription,
+      );
+      _publishFailure(
+        event,
+        errState,
+        onError,
+        publish: () {
+          if (event._stateControllerField case final ctrl?) {
+            if (emitGroup) {
+              ctrl._setWithLeadingObserver(errState, logError);
+            } else {
+              ctrl.value = errState;
+            }
+          } else {
+            event._inlineState = errState;
+            if (emitGroup) logError();
+          }
+        },
+      );
     } on Object catch (e, s) {
       hookError = e;
       hookStack = s;
@@ -4697,13 +4712,7 @@ class EventManager<T> {
         event._setAdmissionOwner(null);
       }
       final errState = EventError(baseError);
-      if (event._stateControllerField case final ctrl?) {
-        ctrl.value = errState;
-      } else {
-        event._inlineState = errState;
-      }
-      if (_isDebug) event._recordState(errState);
-      _deliverFailure(event, errState, onError);
+      _publishFailure(event, errState, onError);
     } on Object catch (e, s) {
       hookError = e;
       hookStack = s;
@@ -5137,7 +5146,6 @@ class EventManager<T> {
     if (!completer.isCompleted) completer.complete(null);
     if (listenerError != null) {
       Zone.current.handleUncaughtError(listenerError, listenerStack!);
-      return;
     }
     try {
       _deliverFailure(event, errState, onError);
@@ -5466,13 +5474,7 @@ class EventManager<T> {
           event._setAdmissionOwner(null);
         }
         final errState = EventError(baseError);
-        if (event._stateControllerField case final ctrl?) {
-          ctrl.value = errState;
-        } else {
-          event._inlineState = errState;
-        }
-        if (_isDebug) event._recordState(errState);
-        _deliverFailure(event, errState, onError);
+        _publishFailure(event, errState, onError);
       } on Object catch (e, s) {
         hookError = e;
         hookStack = s;
@@ -5539,12 +5541,16 @@ class EventManager<T> {
     final doneState = EventComplete(data: action);
     var callbackFailed = false;
     try {
-      if (event._stateControllerField case final ctrl?) {
-        ctrl.value = doneState;
-      } else {
-        event._inlineState = doneState;
+      try {
+        _setFinalState(event, doneState);
+      } on Object {
+        try {
+          onDone?.call(event, action);
+        } on Object {
+          // The exception of the listener came first.
+        }
+        rethrow;
       }
-      if (_isDebug) event._recordState(doneState);
       onDone?.call(event, action);
     } on Object {
       callbackFailed = true;
@@ -5560,13 +5566,10 @@ class EventManager<T> {
     Object reason, {
     required bool retriable,
   }) {
-    final cancel = EventState.cancel(reason: reason, retriable: retriable);
-    if (event._stateControllerField case final ctrl?) {
-      ctrl.value = cancel;
-    } else {
-      event._inlineState = cancel;
-    }
-    if (_isDebug) event._recordState(cancel);
+    _setFinalState(
+      event,
+      EventState.cancel(reason: reason, retriable: retriable),
+    );
   }
 
   void _cancelFastEventSafe(
@@ -6272,7 +6275,8 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   void validateBeforeStart(EventManager<T> manager) {
     if (manager.undoManager case final history?
         when _event is UndoableEvent<T> &&
-            (history.isDisposed || (!history.queueOperations && history.isBusy))) {
+            (history.isDisposed ||
+                (!history.queueOperations && history.isBusy))) {
       throw StateError('Undo history must be idle and open');
     }
   }
@@ -6480,10 +6484,12 @@ class BaseError extends Error {
   /// A failure is received when, at the moment it happens, it reaches the
   /// `onError` given with the event, [EventManager.onUnhandledError], a
   /// [BaseEvent.listen] listener with an `onError`, a listener of
-  /// [EventManager.operations] for its key, or an [EventLogger] that writes it
-  /// to its output. Reading [BaseEvent.state] afterwards does not count. A
-  /// canceled or timed out event has not failed, and an event with a
-  /// [BaseEvent.retryPolicy] fails with its last attempt.
+  /// [EventManager.operations] for its key, or an [EventLogger] whose output
+  /// has written it. What is written later can still be lost, so a failure that
+  /// only reached a [LogOutput.isBuffered] output, or a logger with
+  /// [AsyncLogProcessing], is reported as well. Reading [BaseEvent.state]
+  /// afterwards does not count. A canceled or timed out event has not failed,
+  /// and an event with a [BaseEvent.retryPolicy] fails with its last attempt.
   ///
   /// Defaults to [presentError]. Replace it to send these failures elsewhere,
   /// for example to a crash reporter; set it to `null` to ignore them. An
@@ -7443,12 +7449,9 @@ class EventLogger<T> extends MZLogger
     );
     final group = _groupFor(event);
     if (group == null) return;
-    final failures = _loggingFailures;
-    final accepted = logEntry(entry, groupId: group.id);
-    final completed = completeTrackedEventGroup(event, group);
-    if (accepted && completed && failures == _loggingFailures) {
-      state._markReceived();
-    }
+    final isLogged = logEntry(entry, groupId: group.id);
+    final isWritten = completeTrackedEventGroup(event, group);
+    if (isLogged && isWritten && !isBuffered) state._markReceived();
   }
 
   void _logCancel(BaseEvent<T> event, Object? reason) {
@@ -7469,14 +7472,6 @@ class EventLogger<T> extends MZLogger
     completeTrackedEventGroup(event, group);
   }
 
-  int _loggingFailures = 0;
-
-  @override
-  void handleLoggingError(Object error, StackTrace? stackTrace) {
-    _loggingFailures++;
-    super.handleLoggingError(error, stackTrace);
-  }
-
   @override
   bool logEntry(LogEntry entry, {String? groupId}) {
     final isLogged = super.logEntry(entry, groupId: groupId);
@@ -7486,9 +7481,10 @@ class EventLogger<T> extends MZLogger
 
   @override
   bool completeGroup(String groupId) {
-    final isCompleted = super.completeGroup(groupId);
-    if (isCompleted) notifyListeners(key: groupId);
-    return isCompleted;
+    if (!isEnabled || super.isDisposed) return false;
+    final isWritten = super.completeGroup(groupId);
+    notifyListeners(key: groupId);
+    return isWritten;
   }
 
   /// Clears all logged events and notifies listeners.
@@ -7750,7 +7746,7 @@ class EventLogger<T> extends MZLogger
       if (entries.isNotEmpty) {
         try {
           output.writeGroup(group, entries);
-          if (errorEntry != null) state._markReceived();
+          if (errorEntry != null && !isBuffered) state._markReceived();
         } on Object catch (e, st) {
           handleLoggingError(e, st);
         }

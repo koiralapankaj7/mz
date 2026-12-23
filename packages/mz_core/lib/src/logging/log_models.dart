@@ -4,6 +4,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -666,7 +667,8 @@ class LogSanitizer {
   /// Copies JSON containers, masking sensitive fields and text string values.
   ///
   /// Keys follow [sensitiveFields]; string values and the text of other keys
-  /// follow [sanitizeText].
+  /// follow [sanitizeText]. No entry is lost: a key that is the same as an
+  /// earlier one once masked gets its position in the map, as in `pin=... (2)`.
   Map<String, dynamic> sanitizeJson(Map<String, dynamic> json) =>
       _sanitizeJson(json, _textBudget(), SecretKeys(sensitiveFields));
 
@@ -679,6 +681,8 @@ class LogSanitizer {
     if (maxNodes < 1) throw ArgumentError.value(maxNodes, 'maxNodes');
     final active = HashSet<Object>.identity();
     final frames = <_SanitizerFrame>[];
+    // The last position added to a key of a map, so none is tried twice.
+    final positions = <(Object, String), int>{};
     var visited = 0;
 
     void consume(int depth) {
@@ -748,7 +752,17 @@ class LogSanitizer {
           );
         }
         budget.consume(key);
-        final safeKey = maskSecrets(key, keys);
+        final masked = maskSecrets(key, keys);
+        var safeKey = masked;
+        // Keys can be the same once masked: the later one gets its position.
+        while (target.containsKey(safeKey)) {
+          final position = positions.update(
+            (target, masked),
+            (last) => max(last, target.length) + 1,
+            ifAbsent: () => target.length + 1,
+          );
+          safeKey = '$masked ($position)';
+        }
         if (keys.matches(key)) {
           consume(frame.depth + 1);
           if (value is String) budget.consume(value);
@@ -768,16 +782,26 @@ class LogSanitizer {
   /// Masks the value of every sensitive key found in [text].
   ///
   /// Finds `key: value` and `key=value` pairs anywhere in the text, including
-  /// JSON and map text, headers, URL queries, `--key value` options, `Bearer`
-  /// tokens, `user:password@host` addresses and PEM blocks. All words before a
-  /// separator belong to its key, up to the previous pair or delimiter.
+  /// JSON (also inside a JSON string) and map text, headers, URL queries,
+  /// `Bearer` tokens, `user:password@host` addresses and PEM blocks, and
+  /// `--key value` options, also in a printed list of arguments. All words
+  /// before a separator belong to its key, up to the previous pair, line break
+  /// or delimiter, and so does all that stands in quotes or brackets directly
+  /// before the separator, as in `(session 5, user bob): x`.
   ///
-  /// A quoted or JSON value ends where its syntax ends and a query value at the
-  /// next parameter. Any other value has no certain end, so the rest of its
-  /// line is masked with it. The mask has a fixed length.
+  /// A quoted or JSON value ends where its syntax ends, a YAML block or list
+  /// with its last line, a query value at the next parameter, and the value of
+  /// an option or `Bearer` with its word or argument. Any other value has no
+  /// certain end, so the rest of its line is masked with it, and when that ends
+  /// with a colon also what stands below it. The mask has a fixed length.
   ///
-  /// This recognizes secrets by the names beside them. A secret without one is
-  /// not found.
+  /// Beside a sensitive name these colons are no separators: those in the host
+  /// of a URL, those of a timestamp or of a complete time such as `10:41:07`
+  /// that a word separates from the name (`Token refreshed at 10:41:07`), and
+  /// those of a position in a source file (`token.dart:12:5`).
+  ///
+  /// This recognizes secrets by the names before them. A secret without one is
+  /// not found, such as `password hunter2` or `<password>hunter2</password>`.
   String sanitizeText(String text) {
     _textBudget().consume(text);
     return maskSecrets(text, SecretKeys(sensitiveFields));
@@ -791,6 +815,13 @@ abstract class LogOutput {
 
   /// Optional sanitizer for sensitive data.
   final LogSanitizer? sanitizer;
+
+  /// Whether an entry can still be lost after [writeEntry] has returned.
+  ///
+  /// Override it with `true` in an output that keeps entries and writes them
+  /// later. An event failure that only reached such an output is also reported
+  /// to `BaseError.onError`.
+  bool get isBuffered => false;
 
   /// Writes a single log entry.
   void writeEntry(LogEntry entry);

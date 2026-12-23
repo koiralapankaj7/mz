@@ -24,6 +24,14 @@ class _Output extends LogOutput {
   void dispose() => disposed = true;
 }
 
+class _DownOutput extends LogOutput {
+  @override
+  void writeEntry(LogEntry entry) => throw StateError('disk full');
+
+  @override
+  Future<void> flush() async {}
+}
+
 class _Event extends BaseEvent<void> {
   @override
   void buildAction(EventManager<void> manager) {}
@@ -54,6 +62,27 @@ class _FailingDetachLogger extends EventLogger<void> {
 }
 
 void main() {
+  test('listeners hear of every group that ends, written or not', () {
+    final logger = EventLogger<void>(
+      output: MultiOutput([_Output(), _DownOutput()]),
+      onError: (_, _) {},
+    );
+    addTearDown(logger.dispose);
+    final ended = <Object?>[];
+    logger
+      ..addPayloadListener((key, _) => ended.add(key))
+      ..startGroup(const LogGroup(id: 'g', title: 'g', description: 'g'))
+      ..logEntry(
+        LogEntry(name: 'a', level: LogLevel.info, timestamp: DateTime.utc(1)),
+        groupId: 'g',
+      );
+    expect(logger.completeGroup('g'), isFalse);
+    expect(ended, ['a', 'g']);
+    logger.isEnabled = false;
+    expect(logger.completeGroup('g'), isFalse);
+    expect(ended, ['a', 'g']);
+  });
+
   test('history validates positive capacity at runtime', () {
     expect(() => EventLogger<void>(maxHistorySize: 0), throwsArgumentError);
     expect(() => EventLogger<void>(maxHistorySize: -1), throwsArgumentError);

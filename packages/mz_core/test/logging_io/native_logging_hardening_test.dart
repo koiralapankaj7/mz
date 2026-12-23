@@ -121,7 +121,9 @@ void main() {
           RotatingFileOutput(
             dir.path,
             bufferSize: 1,
-            onError: (e, _) => reported.complete(e),
+            onError: (e, _) {
+              if (!reported.isCompleted) reported.complete(e);
+            },
           )..writeEntry(
             LogEntry(
               name: 'err',

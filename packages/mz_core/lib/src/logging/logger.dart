@@ -269,6 +269,7 @@ class MZLogger {
       _expiredGroupIds.remove(_expiredGroupIds.first);
     }
   }
+
   final _groupTimers = <String, Timer>{};
   List<LogGroup>? _unarmedGroups;
   Zone? _unarmedZone;
@@ -530,7 +531,8 @@ class MZLogger {
   /// called. If not provided, the entry is output immediately.
   ///
   /// Returns `false` if the entry was filtered out (by level, sampling, or
-  /// custom filter), `true` if it was logged.
+  /// custom filter) or [output] failed to write it, `true` if it was written
+  /// or added to its group.
   ///
   /// Log entries at different levels:
   ///
@@ -576,16 +578,12 @@ class MZLogger {
     }
     if (sampleRate != 1.0 && !_shouldSample()) return false;
     if (groupId == null) {
-      if (filter == null && observer == null) {
-        _safeWriteEntry(entry);
-        return true;
-      }
+      if (filter == null && observer == null) return _safeWriteEntry(entry);
       if (_safeRunFilter(entry, null)) return false;
       if (_isDisposed) return false;
       if (!_safeRunObserver(entry, null)) return false;
       if (_isDisposed) return false;
-      _safeWriteEntry(entry);
-      return true;
+      return _safeWriteEntry(entry);
     }
     return _deliverEntry(entry, groupId);
   }
@@ -625,8 +623,7 @@ class MZLogger {
       if (_isDisposed) return false;
       if (!_safeRunObserver(entry, null)) return false;
       if (_isDisposed) return false;
-      _safeWriteEntry(entry);
-      return true;
+      return _safeWriteEntry(entry);
     }
     final group = _activeGroups[groupId];
     final entries = _groupEntries[groupId];
@@ -638,8 +635,7 @@ class MZLogger {
       if (_isDisposed) return false;
       if (!_safeRunObserver(entry, null)) return false;
       if (_isDisposed) return false;
-      _safeWriteEntry(entry);
-      return true;
+      return _safeWriteEntry(entry);
     }
     if (_safeRunFilter(entry, group)) return false;
     if (!_ownsDelivery(groupId, entries)) return false;
@@ -674,9 +670,9 @@ class MZLogger {
   /// This method finalizes a log group identified by [groupId], cancels its
   /// timeout timer, and writes all buffered entries to the output.
   ///
-  /// Returns `false` if logging is disabled or the group is not found
-  /// (throws [Exception] in that case), `true` if the group was completed
-  /// successfully.
+  /// Returns `false` if logging is disabled, so the group stays, or if the
+  /// group ended but [output] failed to write it. Returns `true` if its entries
+  /// were written.
   ///
   /// If the group has no entries, nothing is written to the output.
   ///
@@ -705,9 +701,13 @@ class MZLogger {
   /// * [group], which automatically completes the group.
   bool completeGroup(String groupId) {
     if (!isEnabled || _isDisposed) return false;
-    _finishGroup(groupId);
-    return true;
+    return _finishGroup(groupId);
   }
+
+  /// Whether an entry that [logEntry] accepted can still be lost, because this
+  /// logger or its [output] writes it later. See [LogOutput.isBuffered].
+  @protected
+  bool get isBuffered => output.isBuffered;
 
   /// Returns whether a group remains registered with this logger.
   @protected
@@ -730,7 +730,7 @@ class MZLogger {
     _bufferedEntryCount -= _groupEntries.remove(groupId)?.length ?? 0;
   }
 
-  void _finishGroup(String groupId) {
+  bool _finishGroup(String groupId) {
     if (_groupTimers.isNotEmpty) {
       _groupTimers.remove(groupId)?.cancel();
     }
@@ -746,9 +746,9 @@ class MZLogger {
     }
     _bufferedEntryCount -= entries?.length ?? 0;
     if (group == null) throw Exception('Log group not found: $groupId');
-    if (entries != null && entries.isNotEmpty) {
-      _safeWriteGroup(group, List<LogEntry>.unmodifiable(entries));
-    }
+    return entries == null ||
+        entries.isEmpty ||
+        _safeWriteGroup(group, List<LogEntry>.unmodifiable(entries));
   }
 
   /// Disposes logger resources and cancels all pending group timers.
@@ -794,19 +794,23 @@ class MZLogger {
     _bufferedEntryCount = 0;
   }
 
-  void _safeWriteEntry(LogEntry entry) {
+  bool _safeWriteEntry(LogEntry entry) {
     try {
       output.writeEntry(entry);
+      return true;
     } on Object catch (e, st) {
       handleLoggingError(e, st);
+      return false;
     }
   }
 
-  void _safeWriteGroup(LogGroup group, List<LogEntry> entries) {
+  bool _safeWriteGroup(LogGroup group, List<LogEntry> entries) {
     try {
       output.writeGroup(group, entries);
+      return true;
     } on Object catch (e, st) {
       handleLoggingError(e, st);
+      return false;
     }
   }
 
@@ -967,6 +971,9 @@ mixin AsyncLogProcessing on MZLogger {
     }
   }
 
+  @override
+  bool get isBuffered => true;
+
   /// Number of queued commands, excluding the current synchronous callback.
   ///
   /// Deferred owned cleanup waits separately until a command slot is free.
@@ -998,6 +1005,7 @@ mixin AsyncLogProcessing on MZLogger {
     if (_canSubmit) _submit(_StartGroupTask(group));
   }
 
+  /// Returns whether [entry] was accepted; it is written in a later turn.
   @override
   bool logEntry(LogEntry entry, {String? groupId}) {
     if (!_canSubmit || !_accepts(entry)) return false;
@@ -1005,6 +1013,8 @@ mixin AsyncLogProcessing on MZLogger {
     return true;
   }
 
+  /// Returns whether the command was accepted; the group is written in a later
+  /// turn.
   @override
   bool completeGroup(String groupId) {
     if (!_canSubmit) return false;
@@ -2137,6 +2147,10 @@ class MultiOutput extends LogOutput {
   /// Caller changes apply to subsequent operations. Duplicate slots are called
   /// separately. This output does not dispose or close its destinations.
   final List<LogOutput> outputs;
+
+  /// Whether no destination has written an entry for certain.
+  @override
+  bool get isBuffered => outputs.every((output) => output.isBuffered);
 
   @override
   void writeEntry(LogEntry entry) {

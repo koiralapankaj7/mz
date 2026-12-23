@@ -148,68 +148,74 @@ enum _SampleEnum { alpha }
 
 void main() {
   group('CLH-1: OptimisticEvent retry after rollback', () {
-    test('operations.retryKey re-applies optimistic change after rollback',
-        () async {
-      final items = <String, String?>{'id': 'old'};
-      var attempts = 0;
-      final manager = EventManager<int>(mode: const Keyed());
-      addTearDown(manager.disposeAsync);
-      BaseError? err;
-      await manager.enqueue(
-        _RenameEvent(items, 'new', () async {
-          if (attempts++ == 0) throw StateError('offline');
-        }),
-        onError: (e) => err = e,
-      );
-      expect(items['id'], 'old');
-      expect(err, isNotNull);
+    test(
+      'operations.retryKey re-applies optimistic change after rollback',
+      () async {
+        final items = <String, String?>{'id': 'old'};
+        var attempts = 0;
+        final manager = EventManager<int>(mode: const Keyed());
+        addTearDown(manager.disposeAsync);
+        BaseError? err;
+        await manager.enqueue(
+          _RenameEvent(items, 'new', () async {
+            if (attempts++ == 0) throw StateError('offline');
+          }),
+          onError: (e) => err = e,
+        );
+        expect(items['id'], 'old');
+        expect(err, isNotNull);
 
-      await manager.operations.retryKey('id');
-      expect(attempts, 2);
-      expect(manager.operations.hasErrorFor('id'), isFalse);
-      expect(items['id'], 'new');
-    });
+        await manager.operations.retryKey('id');
+        expect(attempts, 2);
+        expect(manager.operations.hasErrorFor('id'), isFalse);
+        expect(items['id'], 'new');
+      },
+    );
 
-    test('BaseError.onRetry re-applies optimistic change after rollback',
-        () async {
-      final items = <String, String?>{'id': 'old'};
-      var attempts = 0;
-      BaseError? err;
-      final manager = EventManager<int>();
-      addTearDown(manager.disposeAsync);
-      await manager.enqueue(
-        _RenameEvent(items, 'new', () async {
-          if (attempts++ == 0) throw StateError('offline');
-        }),
-        onError: (e) => err = e,
-      );
-      expect(items['id'], 'old');
-      expect(err?.onRetry, isNotNull);
+    test(
+      'BaseError.onRetry re-applies optimistic change after rollback',
+      () async {
+        final items = <String, String?>{'id': 'old'};
+        var attempts = 0;
+        BaseError? err;
+        final manager = EventManager<int>();
+        addTearDown(manager.disposeAsync);
+        await manager.enqueue(
+          _RenameEvent(items, 'new', () async {
+            if (attempts++ == 0) throw StateError('offline');
+          }),
+          onError: (e) => err = e,
+        );
+        expect(items['id'], 'old');
+        expect(err?.onRetry, isNotNull);
 
-      await err!.onRetry!();
-      expect(attempts, 2);
-      expect(items['id'], 'new');
-    });
+        await err!.onRetry!();
+        expect(attempts, 2);
+        expect(items['id'], 'new');
+      },
+    );
   });
 
   group('CLH-2: OptimisticEvent rollback on cancel and timeout', () {
-    test('cancelling an applied optimistic event rolls back local state',
-        () async {
-      final items = <String, String?>{'id': 'old'};
-      final manager = EventManager<int>(mode: const Keyed());
-      addTearDown(manager.dispose);
-      final completer = Completer<void>();
-      final event = _RenameEvent(items, 'new', () => completer.future);
-      unawaited(Future<Object?>.value(manager.enqueue(event)));
-      await Future<void>.delayed(Duration.zero);
-      expect(items['id'], 'new');
+    test(
+      'cancelling an applied optimistic event rolls back local state',
+      () async {
+        final items = <String, String?>{'id': 'old'};
+        final manager = EventManager<int>(mode: const Keyed());
+        addTearDown(manager.dispose);
+        final completer = Completer<void>();
+        final event = _RenameEvent(items, 'new', () => completer.future);
+        unawaited(Future<Object?>.value(manager.enqueue(event)));
+        await Future<void>.delayed(Duration.zero);
+        expect(items['id'], 'new');
 
-      event.cancel(reason: 'user');
-      await Future<void>.delayed(Duration.zero);
-      expect(items['id'], 'old');
-      expect(event.isOptimisticApplied, isFalse);
-      completer.complete();
-    });
+        event.cancel(reason: 'user');
+        await Future<void>.delayed(Duration.zero);
+        expect(items['id'], 'old');
+        expect(event.isOptimisticApplied, isFalse);
+        completer.complete();
+      },
+    );
 
     test('cancelling via EventToken rolls back optimistic state', () async {
       final items = <String, String?>{'id': 'old'};
@@ -217,8 +223,12 @@ void main() {
       addTearDown(manager.dispose);
       final token = EventToken();
       final completer = Completer<void>();
-      final event =
-          _RenameEvent(items, 'new', () => completer.future, token: token);
+      final event = _RenameEvent(
+        items,
+        'new',
+        () => completer.future,
+        token: token,
+      );
       unawaited(Future<Object?>.value(manager.enqueue(event)));
       await Future<void>.delayed(Duration.zero);
       expect(items['id'], 'new');
@@ -249,73 +259,80 @@ void main() {
     });
   });
 
-  group('CLH-3 / CV-4: Keyed supersede + OptimisticEvent baseline snapshot',
-      () {
-    test('two overlapping failed edits roll back to confirmed baseline v0',
+  group(
+    'CLH-3 / CV-4: Keyed supersede + OptimisticEvent baseline snapshot',
+    () {
+      test(
+        'two overlapping failed edits roll back to confirmed baseline v0',
         () async {
-      final items = <String, String?>{'id': 'v0'};
-      final c1 = Completer<void>();
-      final c2 = Completer<void>();
-      final manager = EventManager<int>(
-        mode: const Keyed(defaultConflict: KeyConflictPolicy.supersede),
-      );
-      addTearDown(manager.disposeAsync);
+          final items = <String, String?>{'id': 'v0'};
+          final c1 = Completer<void>();
+          final c2 = Completer<void>();
+          final manager = EventManager<int>(
+            mode: const Keyed(defaultConflict: KeyConflictPolicy.supersede),
+          );
+          addTearDown(manager.disposeAsync);
 
-      final f1 = Future<Object?>.value(
-        manager.enqueue(
-          _RenameEvent(items, 'v1', () => c1.future),
-          onError: (_) {},
-        ),
-      );
-      await Future<void>.delayed(Duration.zero);
-      final f2 = Future<Object?>.value(
-        manager.enqueue(
-          _RenameEvent(items, 'v2', () => c2.future),
-          onError: (_) {},
-        ),
-      );
-      await Future<void>.delayed(Duration.zero);
-      expect(items['id'], 'v2');
+          final f1 = Future<Object?>.value(
+            manager.enqueue(
+              _RenameEvent(items, 'v1', () => c1.future),
+              onError: (_) {},
+            ),
+          );
+          await Future<void>.delayed(Duration.zero);
+          final f2 = Future<Object?>.value(
+            manager.enqueue(
+              _RenameEvent(items, 'v2', () => c2.future),
+              onError: (_) {},
+            ),
+          );
+          await Future<void>.delayed(Duration.zero);
+          expect(items['id'], 'v2');
 
-      c1.completeError(StateError('x'));
-      await f1;
-      expect(items['id'], 'v2');
+          c1.completeError(StateError('x'));
+          await f1;
+          expect(items['id'], 'v2');
 
-      c2.completeError(StateError('y'));
-      await f2;
-      expect(items['id'], 'v0');
-    });
+          c2.completeError(StateError('y'));
+          await f2;
+          expect(items['id'], 'v0');
+        },
+      );
 
-    test('three chained supersedes preserve null baseline snapshot', () async {
-      final items = <String, String?>{'id': null};
-      final c1 = Completer<void>();
-      final c2 = Completer<void>();
-      final c3 = Completer<void>();
-      final manager = EventManager<int>(
-        mode: const Keyed(defaultConflict: KeyConflictPolicy.supersede),
-      );
-      addTearDown(manager.disposeAsync);
+      test(
+        'three chained supersedes preserve null baseline snapshot',
+        () async {
+          final items = <String, String?>{'id': null};
+          final c1 = Completer<void>();
+          final c2 = Completer<void>();
+          final c3 = Completer<void>();
+          final manager = EventManager<int>(
+            mode: const Keyed(defaultConflict: KeyConflictPolicy.supersede),
+          );
+          addTearDown(manager.disposeAsync);
 
-      final f1 = Future<Object?>.value(
-        manager.enqueue(_RenameEvent(items, 'v1', () => c1.future)),
+          final f1 = Future<Object?>.value(
+            manager.enqueue(_RenameEvent(items, 'v1', () => c1.future)),
+          );
+          final f2 = Future<Object?>.value(
+            manager.enqueue(_RenameEvent(items, 'v2', () => c2.future)),
+          );
+          final f3 = Future<Object?>.value(
+            manager.enqueue(
+              _RenameEvent(items, 'v3', () => c3.future),
+              onError: (_) {},
+            ),
+          );
+          expect(items['id'], 'v3');
+          c1.completeError(StateError('e1'));
+          c2.completeError(StateError('e2'));
+          c3.completeError(StateError('e3'));
+          await Future.wait([f1, f2, f3]);
+          expect(items['id'], isNull);
+        },
       );
-      final f2 = Future<Object?>.value(
-        manager.enqueue(_RenameEvent(items, 'v2', () => c2.future)),
-      );
-      final f3 = Future<Object?>.value(
-        manager.enqueue(
-          _RenameEvent(items, 'v3', () => c3.future),
-          onError: (_) {},
-        ),
-      );
-      expect(items['id'], 'v3');
-      c1.completeError(StateError('e1'));
-      c2.completeError(StateError('e2'));
-      c3.completeError(StateError('e3'));
-      await Future.wait([f1, f2, f3]);
-      expect(items['id'], isNull);
-    });
-  });
+    },
+  );
 
   group('CLH-4: UndoableEvent captureState runs only on attempt 1', () {
     test('undo after an automatic retry restores the original value', () async {
@@ -346,33 +363,35 @@ void main() {
   });
 
   group('CLH-5: JsonOutput resilient metadata & EventLogger + JsonOutput', () {
-    test('EventLogger + JsonOutput logs failed event without dropping',
-        () async {
-      final out = <String>[];
-      await runZoned(
-        () async {
-          final logger = EventLogger<int>(output: const JsonOutput());
-          final manager = EventManager<int>(logger: logger);
-          await manager.enqueue(
-            _FnEvent(
-              (_) async => throw StateError('payment declined'),
-              debugKey: 'pay',
-            ),
-            onError: (_) {},
-          );
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-          manager.dispose();
-          logger.dispose();
-        },
-        zoneSpecification: ZoneSpecification(
-          print: (_, _, _, s) => out.add(s),
-        ),
-      );
-      final joined = out.join('\n');
-      expect(joined, contains('payment declined'));
-      expect(joined, isNot(contains('[MZLogger] Error')));
-      expect(() => out.map(jsonDecode).toList(), returnsNormally);
-    });
+    test(
+      'EventLogger + JsonOutput logs failed event without dropping',
+      () async {
+        final out = <String>[];
+        await runZoned(
+          () async {
+            final logger = EventLogger<int>(output: const JsonOutput());
+            final manager = EventManager<int>(logger: logger);
+            await manager.enqueue(
+              _FnEvent(
+                (_) async => throw StateError('payment declined'),
+                debugKey: 'pay',
+              ),
+              onError: (_) {},
+            );
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            manager.dispose();
+            logger.dispose();
+          },
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, s) => out.add(s),
+          ),
+        );
+        final joined = out.join('\n');
+        expect(joined, contains('payment declined'));
+        expect(joined, isNot(contains('[MZLogger] Error')));
+        expect(() => out.map(jsonDecode).toList(), returnsNormally);
+      },
+    );
 
     test('EventLogger + JsonOutput logs custom non-JSON result', () async {
       final out = <String>[];
@@ -424,10 +443,8 @@ void main() {
   });
 
   group('API-4: MzListenable aliases & no nonexistent mz_core_flutter', () {
-    test(
-      'Controller implements MzListenable and ValueController '
-      'MzValueListenable',
-      () {
+    test('Controller implements MzListenable and ValueController '
+        'MzValueListenable', () {
       final vc = ValueController<int>(42);
       addTearDown(vc.dispose);
       final MzListenable l = vc;
@@ -662,157 +679,161 @@ void main() {
     test(
       'releaseSlotOnCancel unblocks sequential queue on cancelled hung action',
       () {
-      fakeAsync((clock) {
-        final manager = EventManager<int>();
-        final hung = _FnEvent(
-          (_) => Completer<void>().future,
-          releaseOnCancel: true,
-        );
-        var ran = false;
-        unawaited(Future<Object?>.value(manager.enqueue(hung)));
-        unawaited(
-          Future<Object?>.value(manager.enqueue(_FnEvent((_) => ran = true))),
-        );
-        clock.elapse(const Duration(seconds: 1));
-        hung.cancel();
-        clock.elapse(const Duration(seconds: 1));
-        expect(ran, isTrue);
-        manager.dispose();
-      });
-    });
+        fakeAsync((clock) {
+          final manager = EventManager<int>();
+          final hung = _FnEvent(
+            (_) => Completer<void>().future,
+            releaseOnCancel: true,
+          );
+          var ran = false;
+          unawaited(Future<Object?>.value(manager.enqueue(hung)));
+          unawaited(
+            Future<Object?>.value(manager.enqueue(_FnEvent((_) => ran = true))),
+          );
+          clock.elapse(const Duration(seconds: 1));
+          hung.cancel();
+          clock.elapse(const Duration(seconds: 1));
+          expect(ran, isTrue);
+          manager.dispose();
+        });
+      },
+    );
 
-    test('manager-level releaseSlotOnTimeout/Cancel unblocks default events',
-        () {
-      fakeAsync((clock) {
-        final manager = EventManager<int>(
-          releaseSlotOnTimeout: true,
-          releaseSlotOnCancel: true,
-        );
-        final hung = _FnEvent(
-          (_) => Completer<void>().future,
-          eventTimeout: const Duration(seconds: 1),
-        );
-        var ran = false;
-        unawaited(Future<Object?>.value(manager.enqueue(hung)));
-        unawaited(
-          Future<Object?>.value(manager.enqueue(_FnEvent((_) => ran = true))),
-        );
-        clock.elapse(const Duration(seconds: 5));
-        expect(ran, isTrue);
-        manager.dispose();
-      });
-    });
+    test(
+      'manager-level releaseSlotOnTimeout/Cancel unblocks default events',
+      () {
+        fakeAsync((clock) {
+          final manager = EventManager<int>(
+            releaseSlotOnTimeout: true,
+            releaseSlotOnCancel: true,
+          );
+          final hung = _FnEvent(
+            (_) => Completer<void>().future,
+            eventTimeout: const Duration(seconds: 1),
+          );
+          var ran = false;
+          unawaited(Future<Object?>.value(manager.enqueue(hung)));
+          unawaited(
+            Future<Object?>.value(manager.enqueue(_FnEvent((_) => ran = true))),
+          );
+          clock.elapse(const Duration(seconds: 5));
+          expect(ran, isTrue);
+          manager.dispose();
+        });
+      },
+    );
   });
 
   group(
     'CLH-11: BatchEvent honors child retry, timeout, undo, listeners, token',
     () {
-    test('batch honours child retry policy', () async {
-      final manager = EventManager<int>();
-      addTearDown(manager.disposeAsync);
-      var attempts = 0;
-      BaseError? err;
-      await manager.enqueue(
-        BatchEvent<int, _FnEvent>([
-          _FnEvent(
-            (_) {
-              if (attempts++ == 0) throw StateError('transient');
-              return 1;
-            },
-            eventRetry: const RetryPolicy(
-              maxAttempts: 3,
-              backoff: RetryBackoff.constant(Duration(milliseconds: 1)),
-            ),
-          ),
-        ]),
-        onError: (e) => err = e,
-      );
-      expect(attempts, 2);
-      expect(err, isNull);
-    });
-
-    test('batch honours child timeout', () {
-      fakeAsync((clock) {
+      test('batch honours child retry policy', () async {
         final manager = EventManager<int>();
-        final batch = BatchEvent<int, _FnEvent>([
-          _FnEvent(
-            (_) => Completer<void>().future,
-            eventTimeout: const Duration(seconds: 1),
-          ),
-        ]);
+        addTearDown(manager.disposeAsync);
+        var attempts = 0;
         BaseError? err;
-        unawaited(
-          Future<Object?>.value(
-            manager.enqueue(batch, onError: (e) => err = e),
-          ),
+        await manager.enqueue(
+          BatchEvent<int, _FnEvent>([
+            _FnEvent(
+              (_) {
+                if (attempts++ == 0) throw StateError('transient');
+                return 1;
+              },
+              eventRetry: const RetryPolicy(
+                maxAttempts: 3,
+                backoff: RetryBackoff.constant(Duration(milliseconds: 1)),
+              ),
+            ),
+          ]),
+          onError: (e) => err = e,
         );
-        clock.elapse(const Duration(seconds: 5));
-        expect(batch.state, anyOf(isA<EventCancel>(), isA<EventError>()));
-        expect(err, isNotNull);
-        manager.dispose();
-      });
-    });
-
-    test('batch of undoable events can be undone', () async {
-      final doc = {'t': 'original'};
-      final undo = UndoRedoManager<int>();
-      final manager = EventManager<int>(undoManager: undo);
-      addTearDown(() async {
-        await manager.disposeAsync();
-        undo.dispose();
+        expect(attempts, 2);
+        expect(err, isNull);
       });
 
-      await manager.enqueue(
-        BatchEvent<int, _SetTitleEvent>([
-          _SetTitleEvent(doc, 'a'),
-          _SetTitleEvent(doc, 'b'),
-        ]),
-      );
-      await Future<void>.delayed(Duration.zero);
-      expect(doc['t'], 'b');
-      expect(undo.canUndo, isTrue);
-      await undo.undo(manager, count: 2);
-      expect(doc['t'], 'original');
-    });
+      test('batch honours child timeout', () {
+        fakeAsync((clock) {
+          final manager = EventManager<int>();
+          final batch = BatchEvent<int, _FnEvent>([
+            _FnEvent(
+              (_) => Completer<void>().future,
+              eventTimeout: const Duration(seconds: 1),
+            ),
+          ]);
+          BaseError? err;
+          unawaited(
+            Future<Object?>.value(
+              manager.enqueue(batch, onError: (e) => err = e),
+            ),
+          );
+          clock.elapse(const Duration(seconds: 5));
+          expect(batch.state, anyOf(isA<EventCancel>(), isA<EventError>()));
+          expect(err, isNotNull);
+          manager.dispose();
+        });
+      });
 
-    test('batch child listeners fire', () async {
-      final manager = EventManager<int>();
-      addTearDown(manager.disposeAsync);
-      final child = _FnEvent((_) async => 3);
-      Object? got;
-      child.listen(onDone: (d) => got = d);
-      await manager.enqueue(BatchEvent<int, _FnEvent>([child]));
-      await Future<void>.delayed(Duration.zero);
-      expect(got, 3);
-    });
+      test('batch of undoable events can be undone', () async {
+        final doc = {'t': 'original'};
+        final undo = UndoRedoManager<int>();
+        final manager = EventManager<int>(undoManager: undo);
+        addTearDown(() async {
+          await manager.disposeAsync();
+          undo.dispose();
+        });
 
-    test('BatchError.onRetry preserves token and debugKey', () async {
-      final token = EventToken();
-      var attempts = 0;
-      BaseError? err;
-      final manager = EventManager<int>();
-      addTearDown(manager.disposeAsync);
-      await manager.enqueue(
-        BatchEvent<int, _FnEvent>(
-          [
-            _FnEvent((_) async {
-              attempts++;
-              if (attempts == 1) throw StateError('fail once');
-              return 'ok';
-            }),
-          ],
-          token: token,
-          debugKey: 'batch-key',
-        ),
-        onError: (e) => err = e,
-      );
-      expect(attempts, 1);
-      token.cancel();
-      await err!.onRetry!();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(attempts, 1);
-    });
-  });
+        await manager.enqueue(
+          BatchEvent<int, _SetTitleEvent>([
+            _SetTitleEvent(doc, 'a'),
+            _SetTitleEvent(doc, 'b'),
+          ]),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(doc['t'], 'b');
+        expect(undo.canUndo, isTrue);
+        await undo.undo(manager, count: 2);
+        expect(doc['t'], 'original');
+      });
+
+      test('batch child listeners fire', () async {
+        final manager = EventManager<int>();
+        addTearDown(manager.disposeAsync);
+        final child = _FnEvent((_) async => 3);
+        Object? got;
+        child.listen(onDone: (d) => got = d);
+        await manager.enqueue(BatchEvent<int, _FnEvent>([child]));
+        await Future<void>.delayed(Duration.zero);
+        expect(got, 3);
+      });
+
+      test('BatchError.onRetry preserves token and debugKey', () async {
+        final token = EventToken();
+        var attempts = 0;
+        BaseError? err;
+        final manager = EventManager<int>();
+        addTearDown(manager.disposeAsync);
+        await manager.enqueue(
+          BatchEvent<int, _FnEvent>(
+            [
+              _FnEvent((_) async {
+                attempts++;
+                if (attempts == 1) throw StateError('fail once');
+                return 'ok';
+              }),
+            ],
+            token: token,
+            debugKey: 'batch-key',
+          ),
+          onError: (e) => err = e,
+        );
+        expect(attempts, 1);
+        token.cancel();
+        await err!.onRetry!();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(attempts, 1);
+      });
+    },
+  );
 
   group('CLH-12: Re-entrant non-awaited enqueue works on Sequential', () {
     test('non-awaited re-entrant enqueue runs after parent finishes', () async {
@@ -845,20 +866,24 @@ void main() {
         clock.elapse(const Duration(milliseconds: 100));
         unawaited(
           Future<Object?>.value(
-            manager.enqueue(_FnEvent((_) {
-              starts.add(clock.elapsed);
-              return null;
-            })),
+            manager.enqueue(
+              _FnEvent((_) {
+                starts.add(clock.elapsed);
+                return null;
+              }),
+            ),
           ),
         );
         clock.elapse(const Duration(milliseconds: 850));
         for (var i = 0; i < 20; i++) {
           unawaited(
             Future<Object?>.value(
-              manager.enqueue(_FnEvent((_) {
-                starts.add(clock.elapsed);
-                return null;
-              })),
+              manager.enqueue(
+                _FnEvent((_) {
+                  starts.add(clock.elapsed);
+                  return null;
+                }),
+              ),
             ),
           );
         }
@@ -880,46 +905,54 @@ void main() {
   group(
     'CLH-14: MZLogger guards filter, observer, and group buffer limits',
     () {
-    test('throwing filter and observer route to onError without throwing', () {
-      final errors = <Object>[];
-      final l1 = MZLogger(
-        output: JsonOutput(writer: (_) {}),
-        filter: (_, _) => throw StateError('filter boom'),
-        onError: (e, _) => errors.add(e),
-      );
-      addTearDown(l1.dispose);
-      expect(() => l1.info('x'), returnsNormally);
-      expect(errors, hasLength(1));
-
-      final l2 = MZLogger(
-        output: JsonOutput(writer: (_) {}),
-        observer: (_, _) => throw StateError('observer boom'),
-        onError: (e, _) => errors.add(e),
-      );
-      addTearDown(l2.dispose);
-      expect(() => l2.info('y'), returnsNormally);
-      expect(errors, hasLength(2));
-    });
-
-    test('exceeding group buffer limits routes to onError without throwing',
+      test(
+        'throwing filter and observer route to onError without throwing',
         () {
-      final errors = <Object>[];
-      final logger = MZLogger(
-        output: JsonOutput(writer: (_) {}),
-        maxEntriesPerGroup: 2,
-        onError: (e, _) => errors.add(e),
+          final errors = <Object>[];
+          final l1 = MZLogger(
+            output: JsonOutput(writer: (_) {}),
+            filter: (_, _) => throw StateError('filter boom'),
+            onError: (e, _) => errors.add(e),
+          );
+          addTearDown(l1.dispose);
+          expect(() => l1.info('x'), returnsNormally);
+          expect(errors, hasLength(1));
+
+          final l2 = MZLogger(
+            output: JsonOutput(writer: (_) {}),
+            observer: (_, _) => throw StateError('observer boom'),
+            onError: (e, _) => errors.add(e),
+          );
+          addTearDown(l2.dispose);
+          expect(() => l2.info('y'), returnsNormally);
+          expect(errors, hasLength(2));
+        },
       );
-      addTearDown(logger.dispose);
-      logger.startGroup(const LogGroup(id: 'g', title: 'g', description: ''));
-      expect(() {
-        for (var i = 0; i < 5; i++) {
-          logger.info('m$i', groupId: 'g');
-        }
-      }, returnsNormally);
-      expect(errors, hasLength(3));
-      expect(errors.every((e) => e is StateError), isTrue);
-    });
-  });
+
+      test(
+        'exceeding group buffer limits routes to onError without throwing',
+        () {
+          final errors = <Object>[];
+          final logger = MZLogger(
+            output: JsonOutput(writer: (_) {}),
+            maxEntriesPerGroup: 2,
+            onError: (e, _) => errors.add(e),
+          );
+          addTearDown(logger.dispose);
+          logger.startGroup(
+            const LogGroup(id: 'g', title: 'g', description: ''),
+          );
+          expect(() {
+            for (var i = 0; i < 5; i++) {
+              logger.info('m$i', groupId: 'g');
+            }
+          }, returnsNormally);
+          expect(errors, hasLength(3));
+          expect(errors.every((e) => e is StateError), isTrue);
+        },
+      );
+    },
+  );
 
   group('CLH-15: QueuedLogOutput flush timer & transient recovery', () {
     test('recovers automatically after a transient failure', () async {
@@ -969,14 +1002,20 @@ void main() {
     test('fatal entry reaches disk promptly without explicit flush', () async {
       final dir = Directory.systemTemp.createTempSync('clh16_');
       addTearDown(() => dir.deleteSync(recursive: true));
-      final output = RotatingFileOutput('${dir.path}/app.log');
-      final logger = MZLogger(output: output)..fatal('about to crash');
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      final file = File('${dir.path}/app.log');
-      expect(
-        file.existsSync() && file.readAsStringSync().contains('about to crash'),
-        isTrue,
+      final output = RotatingFileOutput(
+        '${dir.path}/app.log',
+        flushInterval: const Duration(hours: 1),
       );
+      final logger = MZLogger(output: output)..fatal('about to crash');
+      final file = File('${dir.path}/app.log');
+      bool isWritten() =>
+          file.existsSync() &&
+          file.readAsStringSync().contains('about to crash');
+      final waited = Stopwatch()..start();
+      while (!isWritten() && waited.elapsed < const Duration(seconds: 10)) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(isWritten(), isTrue);
       await output.dispose();
       logger.dispose();
     });
@@ -1017,59 +1056,64 @@ void main() {
   });
 
   group('CLH-18: LogSanitizer = form, false positives, fixed-length mask', () {
-    test('masks password= and token= in text without leaking secret length',
-        () {
-      const sanitizer = LogSanitizer();
-      final out1 = sanitizer.sanitizeText(
-        'login password=hunter2 token=abc ok',
-      );
-      final out2 = sanitizer.sanitizeText(
-        'login password=superlongsecretvalue ok',
-      );
-      expect(out1, isNot(contains('hunter2')));
-      expect(out1, isNot(contains('abc')));
-      expect(out2, isNot(contains('superlongsecretvalue')));
-      // Fixed-length mask does not reveal secret length.
-      expect(
-        sanitizer.sanitizeJson({'password': 'a'})['password'],
-        equals(
-          sanitizer.sanitizeJson({'password': 'abcdefghijklmnop'})['password'],
-        ),
-      );
-    });
+    test(
+      'masks password= and token= in text without leaking secret length',
+      () {
+        const sanitizer = LogSanitizer();
+        final out1 = sanitizer.sanitizeText(
+          'login password=hunter2 token=abc ok',
+        );
+        final out2 = sanitizer.sanitizeText(
+          'login password=superlongsecretvalue ok',
+        );
+        expect(out1, isNot(contains('hunter2')));
+        expect(out1, isNot(contains('abc')));
+        expect(out2, isNot(contains('superlongsecretvalue')));
+        // Fixed-length mask does not reveal secret length.
+        expect(
+          sanitizer.sanitizeJson({'password': 'a'})['password'],
+          equals(
+            sanitizer.sanitizeJson({
+              'password': 'abcdefghijklmnop',
+            })['password'],
+          ),
+        );
+      },
+    );
 
     test(
       'does not mask harmless fields like keyboardHeight, monkey, tokenCount',
       () {
-      final lines = <String>[];
-      final logger = MZLogger(
-        output: JsonOutput(
-          prettyPrint: false,
-          writer: lines.add,
-          sanitizer: const LogSanitizer(),
-        ),
-      );
-      addTearDown(logger.dispose);
-      logger.info(
-        'Pressed key: Enter',
-        metadata: const {
-          'keyboardHeight': 200,
-          'monkey': 'banana',
-          'primaryKey': 'row-1',
-          'tokenCount': 5,
-          'apiKey': 'sk-live-secret',
-          'access_token': 'tok-secret',
-        },
-      );
-      final text = lines.single;
-      expect(text, contains('200'));
-      expect(text, contains('banana'));
-      expect(text, contains('row-1'));
-      expect(text, contains('5'));
-      expect(text, contains('Enter'));
-      expect(text, isNot(contains('sk-live-secret')));
-      expect(text, isNot(contains('tok-secret')));
-    });
+        final lines = <String>[];
+        final logger = MZLogger(
+          output: JsonOutput(
+            prettyPrint: false,
+            writer: lines.add,
+            sanitizer: const LogSanitizer(),
+          ),
+        );
+        addTearDown(logger.dispose);
+        logger.info(
+          'Pressed key: Enter',
+          metadata: const {
+            'keyboardHeight': 200,
+            'monkey': 'banana',
+            'primaryKey': 'row-1',
+            'tokenCount': 5,
+            'apiKey': 'sk-live-secret',
+            'access_token': 'tok-secret',
+          },
+        );
+        final text = lines.single;
+        expect(text, contains('200'));
+        expect(text, contains('banana'));
+        expect(text, contains('row-1'));
+        expect(text, contains('5'));
+        expect(text, contains('Enter'));
+        expect(text, isNot(contains('sk-live-secret')));
+        expect(text, isNot(contains('tok-secret')));
+      },
+    );
   });
 
   group('CLH-19: Throwing onChanged does not fail completed undo/redo', () {
@@ -1100,27 +1144,29 @@ void main() {
   });
 
   group('CLH-20: Failed forceRefresh restores last good cached value', () {
-    test('failed forceRefresh retains previous value when cacheErrors is false',
-        () async {
-      final cache = MemoizationCache<String, int>(maxEntries: 10);
-      addTearDown(cache.dispose);
-      expect(await cache.run('k', () async => 1), 1);
-      await expectLater(
-        cache.run(
-          'k',
-          () async => throw StateError('offline'),
-          forceRefresh: true,
-        ),
-        throwsStateError,
-      );
-      var ran = 0;
-      final value = await cache.run('k', () async {
-        ran++;
-        return 2;
-      });
-      expect(value, 1);
-      expect(ran, 0);
-    });
+    test(
+      'failed forceRefresh retains previous value when cacheErrors is false',
+      () async {
+        final cache = MemoizationCache<String, int>(maxEntries: 10);
+        addTearDown(cache.dispose);
+        expect(await cache.run('k', () async => 1), 1);
+        await expectLater(
+          cache.run(
+            'k',
+            () async => throw StateError('offline'),
+            forceRefresh: true,
+          ),
+          throwsStateError,
+        );
+        var ran = 0;
+        final value = await cache.run('k', () async {
+          ran++;
+          return 2;
+        });
+        expect(value, 1);
+        expect(ran, 0);
+      },
+    );
   });
 
   group('CLH-21: JsonOutput defaults produce valid JSON', () {
@@ -1142,21 +1188,23 @@ void main() {
   });
 
   group('CLH-22: Re-enqueuing same UndoableEvent instance preserves undo', () {
-    test('same UndoableEvent enqueued twice still restores original state',
-        () async {
-      final doc = {'t': 'original'};
-      final undo = UndoRedoManager<int>();
-      final manager = EventManager<int>(undoManager: undo);
-      addTearDown(() async {
-        await manager.disposeAsync();
-        undo.dispose();
-      });
+    test(
+      'same UndoableEvent enqueued twice still restores original state',
+      () async {
+        final doc = {'t': 'original'};
+        final undo = UndoRedoManager<int>();
+        final manager = EventManager<int>(undoManager: undo);
+        addTearDown(() async {
+          await manager.disposeAsync();
+          undo.dispose();
+        });
 
-      final event = _SetTitleEvent(doc, 'new');
-      await manager.enqueue(event);
-      await manager.enqueue(event);
-      await undo.undo(manager, count: 2);
-      expect(doc['t'], 'original');
-    });
+        final event = _SetTitleEvent(doc, 'new');
+        await manager.enqueue(event);
+        await manager.enqueue(event);
+        await undo.undo(manager, count: 2);
+        expect(doc['t'], 'original');
+      },
+    );
   });
 }

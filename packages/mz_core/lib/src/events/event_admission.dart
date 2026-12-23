@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:mz_core/src/events/event_engine.dart'
     show EventToken, RetryPolicy;
+import 'package:mz_core/src/events/event_ownership.dart'
+    show EventCallbackErrors;
 import 'package:mz_core/src/events/event_queue_pump.dart';
 
 // Private sentinel distinguishing an event's own timeout from a
@@ -866,8 +868,16 @@ abstract class EventAdmission<M, S, F extends Object>
     if (checkCancellation(manager)) return;
 
     _result = data;
-    terminate(manager, state: completeState(data));
-    completed(data);
+    _finish(manager, completeState(data), () => completed(data));
+  }
+
+  /// Ends in [state] and calls [deliver], also when a listener of the state
+  /// throws. Rethrows the first exception.
+  void _finish(M manager, S state, void Function() deliver) {
+    EventCallbackErrors()
+      ..invoke(() => terminate(manager, state: state))
+      ..invoke(deliver)
+      ..rethrowIfPresent();
   }
 
   void _completeError(
@@ -898,8 +908,7 @@ abstract class EventAdmission<M, S, F extends Object>
       }
 
       if (checkCancellation(manager)) return;
-      terminate(manager, state: errorState(baseError));
-      failed(baseError);
+      _finish(manager, errorState(baseError), () => failed(baseError));
     } on Object catch (hookError, hookStack) {
       _abort(manager, hookError, hookStack);
     }

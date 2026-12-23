@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// Replaces every masked value; its length says nothing about the secret.
 const String secretMask = '********';
 
@@ -115,7 +117,7 @@ final class SecretKeys {
   }
 
   static String _join(String name) =>
-      name.replaceAll(_separators, '').toLowerCase();
+      String.fromCharCodes(name.codeUnits.where(_isWord)).toLowerCase();
 }
 
 /// Masks the value of every sensitive key in [text], in one pass.
@@ -126,27 +128,153 @@ String maskSecrets(String text, SecretKeys keys) =>
 
 final RegExp _mayHoldPair = RegExp('[:=]|%3|--|[Bb][Ee][Aa][Rr][Ee][Rr]');
 final RegExp _space = RegExp(r'\s*');
+final RegExp _nextSeparator = RegExp(r'[^\S\r\n]*[:=]');
+final RegExp _letter = RegExp('[A-Za-z]');
+
+/// A line break or tab in a JSON string, and what can divide a name: that or a
+/// delimiter.
+final RegExp _escapedBlank = RegExp(r'\\[nrt]');
+final RegExp _divider = RegExp(r'[,;&?{}]|\\[nrt]');
+
+/// Where a value can end. A blank or line break behind a backslash is found as
+/// well, but goes on, see [_SecretMasker._endOf].
 final RegExp _lineEnd = RegExp(r'[\r\n]');
-final RegExp _wordEnd = RegExp(r'[\s"]');
+final RegExp _wordEnd = RegExp(r'\\\s+|[\s"]');
+final RegExp _argumentEnd = RegExp(r',\s|[\r\n"]');
 final RegExp _urlValueEnd = RegExp(r'[\s"&#<>]');
 final RegExp _addressEnd = RegExp(r'[\s"<>]');
-final RegExp _jsonLiteral = RegExp(r'(?:-?\d[\d.eE+-]*|true|false|null)');
-final RegExp _afterValue = RegExp(r'[\s,;}\])]|$');
-final RegExp _nameBeforeEnd = RegExp(r'[\w.\-]');
+final RegExp _pemLabel = RegExp(r'[A-Z\d ]*-----');
+final RegExp _pemClose = RegExp('-----END');
 
-/// Text before an `@` that a URL grammar allows to be a user and password,
-/// rather than a host, port and path.
-final RegExp _userInfo = RegExp(r'[^/?#:]*(?:$|:(?!\d*[/?#]))');
+/// The start of an option.
+final RegExp _option = RegExp(r'[^\w\s",;&?{}\-]*--');
+
+/// What separates an option from its value besides `:` and `=`: a blank, also
+/// one of a JSON string, or in a printed list of arguments a quote and a comma.
+final RegExp _optionGap = RegExp(
+  r'\\[nrt]\s*|"?[,;&?})\]]*\s*(?:,(?=[\s"'
+  "'"
+  r'`\\])\s*)?',
+);
+
+/// What sets words of a value apart from the ones before them.
+final RegExp _clauseEnd = RegExp(
+  r'(?:[,;&?{}]|\\\s)(?=(?:[^,;&?{}:=\\]|\\(?!\s))*[A-Za-z\d\x80-\uffff])',
+);
+
+/// The blanks of JSON, also when it is the content of a JSON string.
+const String _jsonBlanks = r'(?:\s|\\+[nrt])*';
+final RegExp _onlyJsonBlanks = RegExp('^$_jsonBlanks\$');
+
+/// A JSON value without quotes, when what follows is JSON as well.
+final RegExp _jsonLiteral = RegExp(
+  r'(?:-?\d[\d.eE+-]*|true|false|null)(?=[^\S\r\n]*(?:[\r\n]|$)|'
+  '$_jsonBlanks'
+  r'(?:[}\]](?!\w)|,'
+  '$_jsonBlanks'
+  r'(?:$|\}|\\*["'
+  "'"
+  '`])))',
+);
+
+/// What says for certain that a JSON string or container is over.
+final RegExp _afterJson = RegExp(
+  r'[^\S\r\n]*(?:[\r\n]|$)|'
+  '$_jsonBlanks'
+  r'(?:[;}\])]|,(?!'
+  '$_jsonBlanks'
+  r'\\*(["'
+  "'"
+  '`])[^"'
+  "'"
+  r'`\r\n]*\1(?!'
+  '$_jsonBlanks'
+  ':)))',
+);
+
+/// All blanks that follow, never fewer: two of these runs next to each other
+/// would otherwise try every way to share a long one.
+const String _allBlanks = r'[^\S\r\n]*(?![^\S\r\n])';
+
+/// What says for certain that a quoted value in other text is over: a further
+/// quoted text that only punctuation separates from it could still be a part.
+final RegExp _afterQuoted = RegExp(
+  '(?=[\\s,;}\\])]|\$)$_allBlanks(?:[}\\])]|[,;]?$_allBlanks(?:[\\r\\n]|\$|'
+  r'(?![^\w\r\n}\])]*["'
+  "'"
+  r'`\\+])[^\s,;:=]))',
+);
+
+/// What says for certain that a quoted argument is over.
+final RegExp _afterArgument = RegExp(r'[\s,;}\])]|$');
+
+/// The sign for a block of lines in YAML, and the way to the next line that is
+/// not empty, with its blanks and the dash of a list.
+final RegExp _blockSign = RegExp(r'[^\S\r\n]*(?:[|>][\d+-]*[^\S\r\n]*)?');
+final RegExp _nextLine = RegExp(
+  r'(?:[^\S\r\n]*[\r\n])+([^\S\r\n]*)(?=\S)(-(?=\s|$))?[^\r\n]*',
+);
+
+/// The blanks before a line, and the way to the name in it behind the dashes of
+/// a list.
+final RegExp _indent = RegExp(r'([^\S\r\n]*)(-[^\S\r\n]+)*');
+
+/// How deep a line stands, in half blanks: an item of a list is deeper than a
+/// name in the column of its dash, and as deep as the other items.
+int _depth(Match line) => 2 * line[1]!.length + (line[2] == null ? 0 : 1);
+
+const String _port =
+    r':(?:[0-5]?\d{1,4}|6[0-4]\d{3}|65[0-4]\d\d|655[0-2]\d|6553[0-5])';
+
+/// The end of a word, or of the sentence or the quoted text it is in.
+const String _over =
+    r'(?=\.?(?:\s|$)|[,;"'
+    "'"
+    r'`)\]}>\\])';
+
+/// The host of a URL, when it is certain that no colon in it is a separator:
+/// one with a port, or an IPv6 address.
+final RegExp _host = RegExp(
+  '(?:(?:[\\w.\\-]+|\\[[\\da-fA-F:.]+\\])$_port|'
+  r'\[(?=[\da-fA-F:]*::|(?:[\da-fA-F]+:){6})[\da-fA-F:.]+\])'
+  '(?:(?=[/?#])|$_over)',
+);
+
+/// The start of a URL address that its grammar allows to be a user, with or
+/// without a password, rather than a host, port and path.
+final RegExp _userInfo = RegExp('[^/?#:@]*(?!$_port[/?#])[:@]');
+
+/// A date with a time, or a complete time or duration such as `10:41:07`.
+final RegExp _timestamp = RegExp(
+  r'(?:(\d{4}-\d\d-\d\d[T ]\d\d:[0-5]\d(?::[0-5]\d)?)|'
+  r'\d{1,2}:[0-5]\d:[0-5]\d)'
+  r'(?:\.\d{3}(?:\d{3})?)?(?:Z|[+-]\d\d:?\d\d)?'
+  '$_over',
+);
+
+/// The end of a source file name and a position in it, as in a stack trace.
+const String _sourceEnd = '\\.(?:dart|js):\\d+:\\d+$_over';
+final RegExp _sourcePosition = RegExp(_sourceEnd);
+
+/// The same with the path before it, from the colon of `package:` on.
+const Set<String> _libraries = {'package', 'dart'};
+final RegExp _libraryPosition = RegExp(':[\\w./\\-]+$_sourceEnd');
 
 const int _tab = 0x09;
 const int _newline = 0x0a;
 const int _return = 0x0d;
 const int _blank = 0x20;
 const int _doubleQuote = 0x22;
+const int _percent = 0x25;
 const int _ampersand = 0x26;
 const int _singleQuote = 0x27;
+const int _openParenthesis = 0x28;
+const int _closeParenthesis = 0x29;
 const int _comma = 0x2c;
 const int _dash = 0x2d;
+const int _dot = 0x2e;
+const int _zero = 0x30;
+const int _nine = 0x39;
 const int _colon = 0x3a;
 const int _semicolon = 0x3b;
 const int _equals = 0x3d;
@@ -155,6 +283,7 @@ const int _at = 0x40;
 const int _openBracket = 0x5b;
 const int _backslash = 0x5c;
 const int _closeBracket = 0x5d;
+const int _underscore = 0x5f;
 const int _backtick = 0x60;
 const int _openBrace = 0x7b;
 const int _closeBrace = 0x7d;
@@ -162,13 +291,76 @@ const int _closeBrace = 0x7d;
 bool _isQuote(int char) =>
     char == _doubleQuote || char == _singleQuote || char == _backtick;
 
-bool _isDigit(int char) => char >= 0x30 && char <= 0x39;
+bool _isOpening(int char) =>
+    char == _openParenthesis || char == _openBracket || char == _openBrace;
 
-/// Scans left to right and never looks again at text it has passed, so the
-/// work grows with the length of the text only.
+bool _isClosing(int char) =>
+    char == _closeParenthesis || char == _closeBracket || char == _closeBrace;
+
+bool _isDelimiter(int char) => switch (char) {
+  _comma || _semicolon || _ampersand || _question => true,
+  _openBrace || _closeBrace => true,
+  _ => false,
+};
+
+bool _holdsDelimiter(String name) => name.codeUnits.any(_isDelimiter);
+
+bool _isLetterOrDigit(int char) =>
+    char >= _zero && char <= _nine ||
+    (char | 0x20) >= 0x61 && (char | 0x20) <= 0x7a;
+
+bool _isWord(int char) => char > 0x7f || _isLetterOrDigit(char);
+
+bool _isInScheme(int char) =>
+    _isLetterOrDigit(char) ||
+    char == _underscore ||
+    char == _dot ||
+    char == _dash;
+
+/// How many of the [backslashes] before a quote escape the quote itself, as in
+/// JSON inside a JSON string: 0, 1, 3, 7 and so on. The ones before them are
+/// escaped backslashes.
+int _level(int backslashes) => ((backslashes + 1) & -(backslashes + 1)) - 1;
+
+bool _isInWord(int char) => char > _blank && !_isDelimiter(char);
+
+/// Finds secrets by the names before them, from left to right.
 ///
-/// Where a value has no certain end the rest of its line is masked: hiding too
-/// much is a nuisance, hiding too little is a leak.
+/// A separator (`:`, `=` or one of them percent-encoded) gives a value to the
+/// words before it, back to the last pair, line break or delimiter that has a
+/// word behind it. Quotes and brackets directly before the separator belong to
+/// the name with all that is in them, because `(session 5, bob): x` looks like
+/// `(password, bob): x`. An option (`--password`) and the word `Bearer` need no
+/// separator. The `\n` of a JSON string begins a word as a line break does, but
+/// ends no name, because in `C:\new\token: x` it is none.
+///
+/// A value ends
+///  * with its quotes, brackets or PEM block, unless what follows could still
+///    be a part of it;
+///  * with its parameter in a URL;
+///  * with its word behind an option or `Bearer`, or at the next comma in a
+///    printed list of arguments;
+///  * with the last line that is indented deeper than its name, or the last
+///    item of its list, when it begins below its name or with the sign or a
+///    comment of a YAML block;
+///  * with its line in all other cases: hiding too much is a nuisance, hiding
+///    too little is a leak. A line that ends with a colon, as in
+///    `token at 10:41:07:`, names what stands below it as well.
+///
+/// The user and password of an address and the body of a private PEM block are
+/// masked without a name.
+///
+/// Not masked is what no such name stands before: `password hunter2`,
+/// `-p hunter2`, `<password>hunter2</password>` or
+/// `{"name": "password", "value": "hunter2"}`. Nor is what follows a colon that
+/// is no separator for certain: in the host of a URL, in a date or complete
+/// time, and in a position in a source file.
+///
+/// The work grows with the length of the text only. The scan never goes back:
+/// it reads the words of a name once more, at their separator, and looks for an
+/// end only when it has passed the last one it found. A value that is not over
+/// for certain can hold further names, so the scan goes on inside it, and
+/// [_replace] writes one mask for all that overlap.
 final class _SecretMasker {
   _SecretMasker(this.text, this.keys);
 
@@ -176,21 +368,47 @@ final class _SecretMasker {
   final SecretKeys keys;
   final _out = StringBuffer();
 
+  // The end of the text that is written, which is the end of the last mask.
   int _written = 0;
 
-  // Start of the text after the last separator, and after the last delimiter
-  // within it: where the next key can begin.
+  // Where the next name can begin: after the last separator or line break, and
+  // behind a value also after the words of that value.
   int _pairStart = 0;
-  int _clauseStart = 0;
+  int _valueStop = 0;
+  int _valueWords = 0;
 
-  // The current run without blanks or double quotes, for addresses and options.
+  // The current run without blanks or double quotes, for addresses, and the
+  // word within it that no delimiter or separator divides, for options.
   int _runStart = 0;
   int _firstColon = -1;
-  int _addressStart = -1;
+  int _wordStart = 0;
+
+  // The end of the last time that was stepped over.
+  int _timeEnd = 0;
+
+  // Where each end that was looked for comes next, and from where on.
+  final _ends = <RegExp, (int, int)>{};
+
+  // The results of [_lastOf]. Many values can stop at the same place, and what
+  // is behind it can be long.
+  final _lasts = <(int, RegExp, RegExp?), ({int last, bool isOver})>{};
+
+  // The end of the last block of indented lines and of the last container. What
+  // begins in one ends with it or before.
+  int _blockStop = 0;
+  int _containerStop = 0;
+
+  // The end of the last line that was asked whether it names what is below.
+  int _titleStop = 0;
+
+  // The end of the text that was searched for the last `@` of an address.
+  int _searched = 0;
+  int _lastAt = -1;
 
   String mask() {
     var index = 0;
     while (index < text.length) {
+      if (index >= _valueStop) _startPair(_valueWords);
       index = _step(index);
     }
     if (_written == 0) return text;
@@ -199,59 +417,94 @@ final class _SecretMasker {
   }
 
   int _step(int index) {
-    switch (text.codeUnitAt(index)) {
+    final char = text.codeUnitAt(index);
+    switch (char) {
       case _newline || _return:
-        _pairStart = _clauseStart = index + 1;
-        return _endRun(index);
-      case _blank || _tab:
-        return _endRun(index);
-      case _doubleQuote:
-        _startRun(index + 1);
+        _pairStart = index + 1;
+        return _endWord(index);
+      case _blank || _tab || _doubleQuote:
+        return _endWord(index);
       // Inside a run these can be part of a URL.
       case _singleQuote || _backtick when index == _runStart:
         _startRun(index + 1);
-      case _comma ||
-          _semicolon ||
-          _ampersand ||
-          _question ||
-          _openBrace ||
-          _closeBrace:
-        _clauseStart = index + 1;
       case _colon || _equals:
         return _separator(index, index + 1);
-      case 0x25 when _isEncodedSeparator(index):
+      case _percent when _isEncodedSeparator(index):
         return _separator(index, index + 3);
       case _dash when text.startsWith('-----BEGIN ', index):
         return _pemBlock(index);
+      case _backslash when text.startsWith(_escapedBlank, index):
+        return _endWord(index);
+      case _dot:
+        return _sourcePosition.matchAsPrefix(text, index)?.end ?? index + 1;
       case _at:
         return _address(index);
+      case >= _zero && <= _nine when index == _runStart:
+        return _time(index);
+      case _ when _isDelimiter(char):
+        return _endWord(index);
     }
     return index + 1;
   }
 
   void _startRun(int index) {
-    _runStart = index;
-    _firstColon = _addressStart = -1;
+    _runStart = _wordStart = index;
+    _firstColon = -1;
   }
 
-  /// `--password value` and `Bearer value` separate their value by a blank.
-  int _endRun(int index) {
-    final start = _runStart;
-    _startRun(index + 1);
-    final isOption = text.startsWith('--', start);
-    final word = isOption ? start : index - 6;
-    if (word < start || (!isOption && !_isBearer(word, index))) {
+  /// Lets no name begin before [index].
+  void _startPair(int index) => _pairStart = max(_pairStart, index);
+
+  /// Goes on at [index], in or behind a value.
+  int _goOn(int index) {
+    _startRun(index);
+    return index;
+  }
+
+  /// Ends a word at the blank, quote or delimiter at [index]. An option and
+  /// `Bearer` name what follows without a separator.
+  int _endWord(int index) {
+    final start = _wordStart;
+    final isRun = start == _runStart;
+    final char = text.codeUnitAt(index);
+    final isDelimiter = _isDelimiter(char);
+    if (char == _backslash) {
+      _wordStart = index + 2;
+    } else if (isDelimiter) {
+      _wordStart = index + 1;
+    } else {
+      _startRun(index + 1);
+    }
+    if (start == index) return index + 1;
+    final isOption =
+        !_isLetterOrDigit(text.codeUnitAt(start)) &&
+        _option.matchAsPrefix(text, start) != null;
+    if (!isOption && (isDelimiter || !_isBearer(start, index))) {
       return index + 1;
     }
-    final value = _space.matchAsPrefix(text, index)!.end;
-    if (value == text.length || !keys.matches(text.substring(word, index))) {
+    final gap = _optionGap.matchAsPrefix(text, index)![0]!;
+    final value = index + gap.length;
+    if (value == text.length ||
+        _isSeparator(value) && !gap.contains(_lineEnd) ||
+        !keys.matches(text.substring(start, index))) {
       return index + 1;
     }
-    return _maskValue(value, end: _wordEnd);
+    // An option with something before it can also be a part of a longer name.
+    final isWhole = !isOption || isRun && text.startsWith('--', start);
+    return _maskValue(
+      value,
+      end: gap.contains(',') ? _argumentEnd : _wordEnd,
+      isSure: isWhole && start >= _written && gap.trim().isEmpty,
+    );
   }
 
   bool _isBearer(int start, int end) =>
-      text.substring(start, end).toLowerCase() == 'bearer';
+      end - 6 >= start &&
+      text.substring(end - 6, end).toLowerCase() == 'bearer' &&
+      text.codeUnitAt(end) != _doubleQuote;
+
+  bool _isSeparator(int index) =>
+      text.codeUnitAt(index) == _colon || text.codeUnitAt(index) == _equals;
 
   bool _isEncodedSeparator(int index) {
     if (index + 2 >= text.length || text.codeUnitAt(index + 1) != 0x33) {
@@ -264,88 +517,178 @@ final class _SecretMasker {
   int _separator(int index, int next) {
     final isColon = text.codeUnitAt(index) == _colon;
     if (isColon) {
-      if (text.startsWith('://', index) && !keys.matches(_schemeAt(index))) {
-        _addressStart = index + 3;
-        return index + 3;
+      final scheme = _schemeAt(index);
+      if (scheme.startsWith(_letter) &&
+          text.startsWith('://', index) &&
+          !keys.matches(scheme)) {
+        return _urlAddress(index + 3);
+      }
+      if (_libraries.contains(scheme)) {
+        final library = _libraryPosition.matchAsPrefix(text, index);
+        if (library != null) return library.end;
       }
       if (_firstColon < 0) _firstColon = index;
-      if (_isClockOrPort(index)) return next;
     }
-    final (:key, :quote) = _keyBefore(index);
-    if (!keys.matches(key)) {
-      _pairStart = _clauseStart = next;
-      return next;
-    }
-    final isUrlValue =
-        next - index == 3 ||
-        !isColon &&
-            _clauseStart > _runStart &&
-            (text.codeUnitAt(_clauseStart - 1) == _question ||
-                text.codeUnitAt(_clauseStart - 1) == _ampersand);
-    return isUrlValue
-        ? _maskValue(next, end: _urlValueEnd)
-        : _maskValue(
-            _space.matchAsPrefix(text, next)!.end,
-            end: _lineEnd,
-            keyQuote: quote,
-          );
+    final (:name, :quote, :isParameter) = _nameBefore(index);
+    _startPair(next);
+    _wordStart = next;
+    if (!_isSecret(name)) return next;
+    // Outside of quotes the name can also have ended at a delimiter in it.
+    final isSure =
+        index >= _written && (quote != null || !_holdsDelimiter(name));
+    return next - index == 3 || !isColon && isParameter
+        ? _maskValue(next, end: _urlValueEnd, isSure: isSure)
+        : _maskValue(next, end: _lineEnd, keyQuote: quote, isSure: isSure);
   }
 
-  /// Whether the colon at [index] stands in a time such as `10:41` or before
-  /// the port of a URL.
-  bool _isClockOrPort(int index) {
-    if (index + 1 >= text.length || !_isDigit(text.codeUnitAt(index + 1))) {
-      return false;
+  /// What divides a name must not join the words on both sides of it into a
+  /// harmless one, as in `public, key`, or into another one, as in `ok\npin`.
+  /// The name as a whole counts as well, because `C:\token` holds no tab.
+  bool _isSecret(String name) =>
+      keys.matches(name) ||
+      (_holdsDelimiter(name) || name.contains(r'\')) &&
+          name.split(_divider).any(keys.matches);
+
+  /// The name before the separator at [index].
+  ///
+  /// All words since the last delimiter count, because "password for bob: x"
+  /// and "api key: x" name a secret as much as "password: x" does. Delimiters
+  /// without a word behind them do not: `password?: x`, `{{password}}: x`.
+  ///
+  /// The `quote` is the one around a JSON key.
+  ({String name, String? quote, bool isParameter}) _nameBefore(int index) {
+    // The last word or quote, and the start of the quotes or brackets that end
+    // the name with it.
+    var last = -1;
+    var start = -1;
+    var depth = 0;
+    for (var i = index - 1; i >= _pairStart; i--) {
+      final char = text.codeUnitAt(i);
+      if (_isClosing(char)) {
+        depth++;
+      } else if (depth > 0 && _isOpening(char)) {
+        depth--;
+        if (depth == 0 && last >= 0) {
+          start = i;
+          break;
+        }
+      } else if (last < 0 && (_isWord(char) || _isQuote(char))) {
+        last = start = i;
+        if (depth == 0) break;
+      }
     }
-    if (_addressStart >= 0) return true;
-    var start = index;
-    while (start > _runStart && _isDigit(text.codeUnitAt(start - 1))) {
-      start--;
+    if (last < 0) return (name: '', quote: null, isParameter: false);
+    String? quote;
+    if (start == last && _isQuote(text.codeUnitAt(last))) {
+      final level = _backslashesBefore(last, _pairStart);
+      quote = text.substring(last - level, last + 1);
+      final open = text
+          .substring(_pairStart, last - level)
+          .lastIndexOf(text[last]);
+      start = _pairStart + (open < level ? 0 : open - level);
     }
-    if (start == index) return false;
-    if (start == _runStart) return true;
-    final before = text.codeUnitAt(start - 1);
-    return before == _colon ||
-        before == 0x54 /* T */ &&
-            start - 2 >= _runStart &&
-            _isDigit(text.codeUnitAt(start - 2));
+    var first = start;
+    while (first > _pairStart && !_isDelimiter(text.codeUnitAt(first - 1))) {
+      first--;
+    }
+    final before = first == 0 ? 0 : text.codeUnitAt(first - 1);
+    final name = text.substring(first, index);
+    return (
+      name: name,
+      quote:
+          quote != null &&
+              text.substring(last + 1, index).trim().isEmpty &&
+              _onlyJsonBlanks.hasMatch(text.substring(first, start))
+          ? quote
+          : null,
+      isParameter:
+          first > _runStart &&
+          first > _written &&
+          (before == _question || before == _ampersand) &&
+          !_holdsDelimiter(name),
+    );
   }
 
-  String _schemeAt(int end) {
+  /// Masks the user and password of `scheme://user:password@host`, and steps
+  /// over a host that holds a colon, which a secret name before it must not
+  /// turn into a separator.
+  int _urlAddress(int start) {
+    _firstColon = -1;
+    var host = start;
+    if (_userInfo.matchAsPrefix(text, start) != null) {
+      final at = _atOfAddress(start);
+      if (at > start) {
+        final next = _maskAddress(start, at, from: start);
+        if (next < at) return next;
+        host = at + 1;
+      }
+    }
+    return _host.matchAsPrefix(text, host)?.end ?? host;
+  }
+
+  /// Masks the password of `user:password@host`.
+  int _address(int index) {
+    final start = _firstColon + 1;
+    _firstColon = -1;
+    if (start == 0 || text.startsWith('mailto', start < 7 ? 0 : start - 7)) {
+      return index + 1;
+    }
+    final at = _atOfAddress(index);
+    return at > start ? _maskAddress(start, at, from: index) : index + 1;
+  }
+
+  /// The last `@` of the address that goes on at [index], because a password
+  /// can hold one as well. Less than [index] when there is none.
+  int _atOfAddress(int index) {
+    if (index >= _searched) {
+      _searched = _endOf(_addressEnd, index);
+      _lastAt = index + text.substring(index, _searched).lastIndexOf('@');
+    }
+    return _lastAt;
+  }
+
+  /// Masks an address from [start] to [stop], and goes on [from] where a
+  /// further pair can begin in it, as in `https://a.b,pin:1@2 3`.
+  int _maskAddress(int start, int stop, {required int from}) {
+    final isSure = start >= _written;
+    _replace(start, stop);
+    if (isSure) _endWords(start, stop);
+    return _goOn(min(stop, _endOf(_divider, from)));
+  }
+
+  /// Steps over the time that begins at [index].
+  ///
+  /// Directly after a secret name `10:41:07` can as well be a value, so there
+  /// only a date makes certain that it is a time.
+  int _time(int index) {
+    final time = _timestamp.matchAsPrefix(text, index);
+    if (time == null || time[1] == null && keys.matches(_wordBefore(index))) {
+      return index + 1;
+    }
+    return _timeEnd = time.end;
+  }
+
+  /// The word before [index], when neither a delimiter nor another time stands
+  /// in between.
+  String _wordBefore(int index) {
+    final first = max(_pairStart, _timeEnd);
+    var end = index;
+    while (end > first && !_isWord(text.codeUnitAt(end - 1))) {
+      if (_isDelimiter(text.codeUnitAt(--end))) return '';
+    }
     var start = end;
-    while (start > _pairStart &&
-        _nameBeforeEnd.matchAsPrefix(text, start - 1) != null) {
+    while (start > first && _isInWord(text.codeUnitAt(start - 1))) {
       start--;
     }
     return text.substring(start, end);
   }
 
-  /// The words before the separator at [index], and the quote around them.
-  ///
-  /// All words since the last delimiter count, because "password for bob: x"
-  /// and "api key: x" name a secret as much as "password: x" does.
-  ({String key, String? quote}) _keyBefore(int index) {
-    var end = index;
-    while (end > _pairStart && text.codeUnitAt(end - 1) <= _blank) {
-      end--;
+  String _schemeAt(int end) {
+    var start = end;
+    while (start > _pairStart && _isInScheme(text.codeUnitAt(start - 1))) {
+      start--;
     }
-    if (end - 1 > _pairStart && _isQuote(text.codeUnitAt(end - 1))) {
-      final quote = text[end - 1];
-      final level = _backslashesBefore(end - 1, _pairStart);
-      final open = text.lastIndexOf(quote, end - 2) - level;
-      final start = open < _pairStart ? _pairStart : open;
-      final isWholeKey =
-          start < _clauseStart ||
-          text.substring(_clauseStart, start).trim().isEmpty;
-      return (
-        key: text.substring(start < _clauseStart ? start : _clauseStart, end),
-        quote: isWholeKey ? '${r'\' * level}$quote' : null,
-      );
-    }
-    return (
-      key: _clauseStart < end ? text.substring(_clauseStart, end) : '',
-      quote: null,
-    );
+    return text.substring(start, end);
   }
 
   int _backslashesBefore(int index, int from) {
@@ -356,77 +699,194 @@ final class _SecretMasker {
     return index - start;
   }
 
-  /// Masks the value that begins at [start] and returns where it ends.
+  /// Masks the value that begins at or after [from], and returns where the scan
+  /// goes on.
   ///
-  /// A quoted value ends at its closing quote. Every other value runs to
-  /// [end], except that a [keyQuote] means JSON, where literals and
-  /// containers have an end of their own.
-  int _maskValue(int start, {required RegExp end, String? keyQuote}) {
-    var opening = start;
-    while (opening < text.length && text.codeUnitAt(opening) == _backslash) {
-      opening++;
-    }
+  /// A value whose syntax says that it is over ends there, any other one at
+  /// [end]. A [keyQuote] means JSON, where literals and containers have an end
+  /// of their own.
+  ///
+  /// What is not over for certain can hold the name of a further value, as in
+  /// `Bearer token for bob: x`, so the scan goes on inside it. It is not
+  /// [isSure] either that the value itself is no name when its own name is a
+  /// part of another value, or stands in quotes or a list.
+  int _maskValue(
+    int from, {
+    required RegExp end,
+    required bool isSure,
+    String? keyQuote,
+  }) {
+    final isLine = end == _lineEnd;
+    final start = isLine ? _space.matchAsPrefix(text, from)!.end : from;
+    final opening = _afterBackslashes(start);
+    final first = opening < text.length ? text.codeUnitAt(opening) : 0;
     var stop = start;
-    String? quote;
-    if (opening < text.length && _isQuote(text.codeUnitAt(opening))) {
-      quote = text.substring(start, opening + 1);
-      stop = _closingQuote(opening, opening - start);
-    } else if (start < text.length &&
-        (text.codeUnitAt(start) == _openBrace ||
-            text.codeUnitAt(start) == _openBracket)) {
+    var quote = keyQuote;
+    var rest = end;
+    RegExp? after = keyQuote != null
+        ? _afterJson
+        : end == _argumentEnd
+        ? _afterArgument
+        : _afterQuoted;
+    if (_isQuote(first)) {
+      final level = _level(opening - start);
+      quote = text.substring(opening - level, opening + 1);
+      stop = _closingQuote(opening, level);
+    } else if (opening == start &&
+        (first == _openBrace || first == _openBracket)) {
       stop = _closingBracket(start);
-      if (keyQuote == null) stop = _find(end, stop);
-      quote = keyQuote;
-    } else if (keyQuote != null) {
-      stop = _jsonLiteral.matchAsPrefix(text, start)?.end ?? start;
-      quote = keyQuote;
+      if (keyQuote == null) after = null;
     } else if (text.startsWith('-----BEGIN ', start)) {
-      stop = _pemEnd(start);
+      stop = _endOf(_pemClose, start);
+      rest = _lineEnd;
+      after = null;
+    } else if (isLine) {
+      final literal = keyQuote == null
+          ? null
+          : _jsonLiteral.matchAsPrefix(text, start);
+      stop = literal?.end ?? _blockEnd(from, start) ?? start;
+      if (literal == null) after = null;
     }
-    if (stop == start || _afterValue.matchAsPrefix(text, stop) == null) {
-      stop = _find(end, stop);
-      if (keyQuote == null) quote = null;
+    final (:last, :isOver) = stop == start
+        ? (last: _endOf(rest, start), isOver: false)
+        : _lasts[(stop, rest, after)] ??= _lastOf(stop, rest, after);
+    if (last > stop) quote = keyQuote;
+    _replace(start, last, quote ?? '');
+    if (isLine && last > _titleStop && last == _endOf(_lineEnd, from)) {
+      _titleStop = last;
+      if (text.substring(start, last).trimRight().endsWith(':')) {
+        _maskValue(last, end: end, isSure: false);
+      }
     }
-    return _replace(start, stop, '${quote ?? ''}$secretMask${quote ?? ''}');
+    if (isSure && isOver) {
+      _startPair(last);
+      return _goOn(last);
+    }
+    if (isSure &&
+        !isLine &&
+        !_isBeforeSeparator(last) &&
+        !keys.matches(text.substring(start, last))) {
+      _endWords(start, last);
+    }
+    return _goOn(from);
   }
 
-  int _find(RegExp pattern, int from) {
-    final found = text.indexOf(pattern, from);
-    return found < 0 ? text.length : found;
+  /// Where a value ends whose syntax ends at [stop]: there when [after] says
+  /// that it is over, or else at [end].
+  ({int last, bool isOver}) _lastOf(int stop, RegExp end, RegExp? after) {
+    final isOver = after?.matchAsPrefix(text, stop) != null;
+    return (last: isOver ? stop : _endOf(end, stop), isOver: isOver);
   }
 
-  int _replace(int start, int stop, String replacement) {
-    _out
-      ..write(text.substring(_written, start))
-      ..write(replacement);
-    _written = _pairStart = _clauseStart = stop;
-    _startRun(stop);
+  int _afterBackslashes(int index) {
+    var end = index;
+    while (end < text.length && text.codeUnitAt(end) == _backslash) {
+      end++;
+    }
+    return end;
+  }
+
+  /// Lets no word of the value from [start] to [stop] be part of a name behind
+  /// it, unless a delimiter sets it apart as in `?token=a;password: b`.
+  void _endWords(int start, int stop) {
+    final delimiter = text.substring(start, stop).lastIndexOf(_clauseEnd);
+    _valueStop = stop;
+    _valueWords = delimiter < 0 ? stop : start + delimiter + 1;
+  }
+
+  /// Whether the value that ends at [index] is the name of the next one, as in
+  /// `Bearer token: x` and `Bearer token = x`.
+  bool _isBeforeSeparator(int index) =>
+      _isSeparator(index - 1) ||
+      _nextSeparator.matchAsPrefix(text, index) != null;
+
+  /// Where the next match of [end] from [index] on begins, or the end of the
+  /// text.
+  ///
+  /// It is kept until the scan has passed it, so no text is searched again.
+  int _endOf(RegExp end, int index) {
+    if (_ends[end] case (
+      final from,
+      final stop,
+    ) when from <= index && index <= stop) {
+      return stop;
+    }
+    final match = end
+        .allMatches(text, index)
+        .where((match) => text.codeUnitAt(match.start) != _backslash)
+        .firstOrNull;
+    final stop = match?.start ?? text.length;
+    _ends[end] = (index, stop);
     return stop;
   }
 
-  /// The end of the string whose opening quote at [opening] is escaped by
-  /// [level] backslashes, as in JSON inside a JSON string.
+  /// The end of a value that begins at [start], below its name at [index] or
+  /// with the sign or the comment of a YAML block.
+  ///
+  /// All its lines are deeper than the line of the name. A name behind the dash
+  /// of a list can be deeper than its line; then they are deeper than the name
+  /// as well, unless already the first one is not.
+  int? _blockEnd(int index, int start) {
+    if (start < _blockStop) return _blockStop;
+    final sign = _blockSign.matchAsPrefix(text, index)!.end;
+    final below = text.startsWith('#', sign) ? _endOf(_lineEnd, sign) : sign;
+    // What else begins in the comment ends with it.
+    _blockStop = below;
+    var line = _nextLine.matchAsPrefix(text, below);
+    if (line == null) return null;
+    final nameLine = text.lastIndexOf(_lineEnd, index - 1) + 1;
+    final name = _indent.matchAsPrefix(text, nameLine)!;
+    final depth = max(
+      _depth(name),
+      2 * min(name[0]!.length, line[1]!.length - 1),
+    );
+    while (line != null && _depth(line) > depth) {
+      _blockStop = line.end;
+      line = _nextLine.matchAsPrefix(text, _blockStop);
+    }
+    return _blockStop == below ? null : _blockStop;
+  }
+
+  /// Writes the mask, between a [quote] on each side, instead of the text from
+  /// [start] to [stop]. What begins in the last mask only makes it longer.
+  void _replace(int start, int stop, [String quote = '']) {
+    if (start >= _written && stop > _written) {
+      _out
+        ..write(text.substring(_written, start))
+        ..write(quote)
+        ..write(secretMask)
+        ..write(quote);
+    }
+    if (stop > _written) _written = stop;
+  }
+
+  /// The end of the string that the quote at [opening] begins: the next one of
+  /// the same [level], or the next three of them when it begins with three.
   int _closingQuote(int opening, int level) {
     final quote = text[opening];
-    var from = opening + 1;
+    final two = text.substring(opening - level, opening + 1) * 2;
+    final more = text.startsWith(two, opening + 1) ? two : '';
+    var from = opening + 1 + more.length;
     while (true) {
       final index = text.indexOf(quote, from);
       if (index < 0) return text.length;
-      if (_backslashesBefore(index, from) % (2 * (level + 1)) == level) {
-        return index + 1;
+      if (_level(_backslashesBefore(index, from)) == level &&
+          text.startsWith(more, index + 1)) {
+        return index + 1 + more.length;
       }
       from = index + 1;
     }
   }
 
   int _closingBracket(int opening) {
+    if (opening < _containerStop) return _containerStop;
     var depth = 0;
     var escapes = 0;
     var index = opening;
     while (index < text.length) {
       final char = text.codeUnitAt(index);
       if (_isQuote(char)) {
-        index = _closingQuote(index, escapes);
+        index = _closingQuote(index, _level(escapes));
         escapes = 0;
         continue;
       }
@@ -434,39 +894,24 @@ final class _SecretMasker {
       if (char == _openBrace || char == _openBracket) depth++;
       if (char == _closeBrace || char == _closeBracket) depth--;
       index++;
-      if (depth == 0) return index;
+      if (depth == 0) return _containerStop = index;
     }
-    return text.length;
+    return _containerStop = text.length;
   }
 
-  /// A PEM block holds its secret between its two marker lines.
+  /// A PEM block holds its secret between its two marker lines. A label that is
+  /// none can hold one as well.
+  ///
+  /// A marker that begins no such block makes one word with the next one, which
+  /// can be the rest of a label that was cut: `-----BEGIN KEY`.
   int _pemBlock(int index) {
     final label = index + 11;
     final close = text.indexOf('-----', label);
     if (close < 0 || !keys.matches(text.substring(label, close))) return label;
-    final body = close + 5;
-    final end = text.indexOf('-----END', body);
-    return _replace(body, end < 0 ? text.length : end, secretMask);
-  }
-
-  int _pemEnd(int start) {
-    final end = text.indexOf('-----END', start);
-    return end < 0 ? text.length : _find(_lineEnd, end);
-  }
-
-  /// Masks the user and password of `scheme://user:password@host` and the
-  /// password of `user:password@host`.
-  int _address(int index) {
-    final last = text
-        .substring(index, _find(_addressEnd, index))
-        .lastIndexOf('@');
-    final at = index + last;
-    final isUrl = _addressStart >= 0;
-    final start = isUrl ? _addressStart : _firstColon + 1;
-    if (start == 0 || start >= at) return at + 1;
-    final isSecret = isUrl
-        ? _userInfo.matchAsPrefix(text.substring(start, at)) != null
-        : !text.startsWith('mailto', _firstColon < 6 ? 0 : _firstColon - 6);
-    return isSecret ? _replace(start, at, secretMask) + 1 : at + 1;
+    final body = _pemLabel.matchAsPrefix(text, label)?.end ?? label;
+    final stop = _endOf(_pemClose, body);
+    _replace(body, stop);
+    _startPair(stop);
+    return _goOn(stop);
   }
 }
