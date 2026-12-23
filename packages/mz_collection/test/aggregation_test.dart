@@ -1,6 +1,8 @@
 // Copyright (c) 2025, the MZ Collection project authors.
 // Use of this source code is governed by a BSD-style license.
 
+import 'dart:math';
+
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
@@ -681,6 +683,43 @@ void main() {
       expect(manager.toString(), contains('AggregationManager'));
       expect(manager.toString(), contains('3'));
     });
+  });
+
+  test('running sums equal a fresh sum, infinite values included', () {
+    final random = Random(3);
+    const special = [double.infinity, double.negativeInfinity, double.nan];
+    double number() => random.nextInt(60) == 0
+        ? special[random.nextInt(3)]
+        : (random.nextDouble() - 0.5) * pow(10, random.nextInt(12));
+    final sum = Aggregation.sum<double>(id: 's', valueGetter: (v) => v);
+    final average = Aggregation.average<double>(id: 'a', valueGetter: (v) => v);
+    for (final aggregation in <Aggregation<double, double?>>[sum, average]) {
+      final items = <double>[];
+      var running = aggregation.accumulator!();
+      for (var step = 0; step < 20000; step++) {
+        if (items.length < 20 || random.nextInt(items.length + 60) > 60) {
+          final item = number();
+          items.add(item);
+          running.add(item);
+        }
+        if (items.length > 40) {
+          final item = items.removeAt(random.nextInt(items.length));
+          if (!running.remove(item)) {
+            running = aggregation.accumulator!();
+            items.forEach(running.add);
+          }
+        }
+        final plain = items.fold<double>(0, (a, b) => a + b);
+        final expected = identical(aggregation, sum)
+            ? plain
+            : plain / items.length;
+        if (expected.isFinite) {
+          expect(running.value, closeTo(expected, 1));
+        } else {
+          expect('${running.value}', '$expected');
+        }
+      }
+    }
   });
 }
 

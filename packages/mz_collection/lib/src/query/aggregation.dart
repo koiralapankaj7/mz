@@ -463,69 +463,65 @@ final class _CountAccumulator<T> extends AggregateAccumulator<T, int> {
   }
 }
 
+// A running sum that carries the rounding error of every addition (Neumaier).
+final class _RunningSum {
+  double _sum = 0;
+  double _error = 0;
+
+  // An infinite or NaN sum has no rounding error to correct.
+  double get value => _sum.isFinite ? _sum + _error : _sum;
+
+  void add(double delta) {
+    final next = _sum + delta;
+    if (_sum.abs() >= delta.abs()) {
+      _error += (_sum - next) + delta;
+    } else {
+      _error += (delta - next) + _sum;
+    }
+    _sum = next;
+  }
+
+  // Takes [delta] out again; false when only a fresh sum is exact.
+  bool remove(double delta) {
+    if (!delta.isFinite || !_sum.isFinite) return false;
+    add(-delta);
+    final current = value;
+    return current.isFinite && delta.abs() <= 1e8 * (current.abs() + 1.0);
+  }
+}
+
 final class _SumAccumulator<T> extends AggregateAccumulator<T, double> {
   _SumAccumulator(this._valueOf);
 
   final NumericValueGetter<T> _valueOf;
 
-  double _sum = 0;
-  double _comp = 0;
+  final _sum = _RunningSum();
 
   @override
-  double get value => _sum + _comp;
-
-  void _addDelta(double delta) {
-    final next = _sum + delta;
-    if (_sum.abs() >= delta.abs()) {
-      _comp += (_sum - next) + delta;
-    } else {
-      _comp += (delta - next) + _sum;
-    }
-    _sum = next;
-  }
+  double get value => _sum.value;
 
   @override
-  void add(T item) => _addDelta((_valueOf(item) ?? 0).toDouble());
+  void add(T item) => _sum.add((_valueOf(item) ?? 0).toDouble());
 
   @override
-  bool remove(T item) {
-    final delta = (_valueOf(item) ?? 0).toDouble();
-    if (!delta.isFinite || !_sum.isFinite || !_comp.isFinite) return false;
-    _addDelta(-delta);
-    final current = value;
-    if (!current.isFinite) return false;
-    // Recover exact sum on extreme multi-scale cancellation.
-    if (delta.abs() > 1e8 * (current.abs() + 1.0)) return false;
-    return true;
-  }
+  bool remove(T item) => _sum.remove((_valueOf(item) ?? 0).toDouble());
 }
 
 final class _AverageAccumulator<T> extends AggregateAccumulator<T, double?> {
   _AverageAccumulator(this._valueOf);
 
   final NumericValueGetter<T> _valueOf;
-  double _sum = 0;
-  double _comp = 0;
+  final _sum = _RunningSum();
   int _count = 0;
 
   @override
-  double? get value => _count > 0 ? (_sum + _comp) / _count : null;
-
-  void _addDelta(double delta) {
-    final next = _sum + delta;
-    if (_sum.abs() >= delta.abs()) {
-      _comp += (_sum - next) + delta;
-    } else {
-      _comp += (delta - next) + _sum;
-    }
-    _sum = next;
-  }
+  double? get value => _count > 0 ? _sum.value / _count : null;
 
   @override
   void add(T item) {
     final value = _valueOf(item);
     if (value == null) return;
-    _addDelta(value.toDouble());
+    _sum.add(value.toDouble());
     _count++;
   }
 
@@ -533,14 +529,8 @@ final class _AverageAccumulator<T> extends AggregateAccumulator<T, double?> {
   bool remove(T item) {
     final value = _valueOf(item);
     if (value == null) return true;
-    final delta = value.toDouble();
-    if (!delta.isFinite || !_sum.isFinite || !_comp.isFinite) return false;
-    _addDelta(-delta);
     _count--;
-    final total = _sum + _comp;
-    if (!total.isFinite) return false;
-    if (delta.abs() > 1e8 * (total.abs() + 1.0)) return false;
-    return true;
+    return _sum.remove(value.toDouble());
   }
 }
 
