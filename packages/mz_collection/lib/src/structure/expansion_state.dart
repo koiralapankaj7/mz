@@ -41,7 +41,7 @@ final class NodeExpansion {
       depth,
       startsExpanded: startsExpanded,
     ),
-    .branch => state.isBranchExpanded(id, () => depth),
+    .branch => state.isBranchExpanded(id, () => (groups: 0, branches: depth)),
   };
 
   /// Records that the node [id] was opened or closed.
@@ -58,11 +58,13 @@ final class NodeExpansion {
 /// Nodes come and go with the data and read it; nothing copies it.
 @internal
 final class ExpansionState {
-  /// The record of a collection whose tree branches start open or closed.
-  ExpansionState({required this.branchesStartExpanded});
+  /// The record of a collection whose tree branches start open down to a
+  /// level.
+  ExpansionState({required this.branchesStartOpenTo});
 
-  /// Whether a tree branch nobody decided about is open.
-  final bool branchesStartExpanded;
+  /// How many levels of tree branches nobody decided about are open:
+  /// [CollapseSnapshot.allLevels] for all of them.
+  final int branchesStartOpenTo;
 
   // The depth down to which everything was last opened (and closed below),
   // or null when nothing was decided for all of them.
@@ -84,12 +86,25 @@ final class ExpansionState {
 
   /// Whether the group [id] at [depth] is open.
   bool isGroupExpanded(String id, int depth, {required bool startsExpanded}) =>
-      _groups[id] ?? _baseAt(() => depth) ?? startsExpanded;
+      _groups[id] ??
+      (_base == null ? startsExpanded : _opens(_base!, () => depth));
 
-  /// Whether the tree branch [key] is open.
-  bool isBranchExpanded(String key, int Function() depth) =>
-      (_opensMatches && (_view?.opens(key) ?? false)) ||
-      (_branches[key] ?? _baseAt(depth) ?? branchesStartExpanded);
+  /// Whether the tree branch [key] is open; [levels] says how many groups it
+  /// is in, and the level it has among the branches there (1 for a root).
+  bool isBranchExpanded(
+    String key,
+    ({int groups, int branches}) Function() levels,
+  ) {
+    if (_opensMatches && (_view?.opens(key) ?? false)) return true;
+    if (_branches[key] case final choice?) return choice;
+    return switch (_base) {
+      null => _opens(branchesStartOpenTo, () => levels().branches),
+      final base => _opens(base, () {
+        final (:groups, :branches) = levels();
+        return groups + branches;
+      }),
+    };
+  }
 
   /// What was decided for the group [id] itself, if anything.
   bool? groupChoice(String id) => _groups[id];
@@ -97,11 +112,11 @@ final class ExpansionState {
   /// What was decided for the tree branch [key] itself, if anything.
   bool? branchChoice(String key) => _branches[key];
 
-  bool? _baseAt(int Function() depth) => switch (_base) {
-    null => null,
+  // Whether opening everything down to [level] opens what is at [depth].
+  static bool _opens(int level, int Function() depth) => switch (level) {
     0 => false,
     CollapseSnapshot.allLevels => true,
-    final base => depth() <= base,
+    _ => depth() <= level,
   };
 
   /// Decides for the group [id], loaded or not.

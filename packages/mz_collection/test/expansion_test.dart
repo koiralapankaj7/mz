@@ -18,6 +18,7 @@ void main() {
     bool? startOpen,
     DataLoader<_R>? loader,
     int? sliceThreshold,
+    int? depth,
   }) {
     final group = GroupManager<_R>(
       options: [
@@ -42,6 +43,7 @@ void main() {
       filter: filter,
       dataLoader: loader,
       sliceThreshold: sliceThreshold,
+      initialExpandDepth: depth,
     );
     addTearDown(() {
       controller.dispose();
@@ -545,6 +547,61 @@ void main() {
       );
       controller.setAllExpanded(expanded: false);
       expect(heard, hasLength(1));
+    });
+  });
+
+  group('initialExpandDepth', () {
+    final rows = [
+      _row('a', g: 'x'),
+      _row('a1', g: 'x', parent: 'a'),
+      _row('a11', g: 'x', parent: 'a1'),
+      _row('a111', g: 'x', parent: 'a11'),
+    ];
+
+    test('is how many levels of branches start open, however they load', () {
+      for (final groupBy in [
+        <String>[],
+        ['g'],
+      ]) {
+        for (var depth = 0; depth < 4; depth++) {
+          final controller = make(groupBy: groupBy, tree: true, depth: depth);
+          rows.reversed.forEach(controller.add);
+          expect(shown(controller), [
+            if (groupBy.isNotEmpty) '[x]',
+            for (final row in rows.take(depth + 1)) row.id,
+          ]);
+        }
+      }
+    });
+
+    test('gives way to every decision', () {
+      final controller = make(groupBy: [], tree: true, depth: 1)..addAll(rows);
+      controller
+        ..setExpanded('a', expanded: false)
+        ..setExpanded('a1', expanded: true);
+      expect(shown(controller), ['a']);
+      controller.setExpanded('a', expanded: true);
+      expect(shown(controller), ['a', 'a1', 'a11']);
+      controller.setAllExpanded(expanded: true);
+      expect(shown(controller), ['a', 'a1', 'a11', 'a111']);
+      controller.restoreState(
+        const CollectionSnapshot(collapse: CollapseSnapshot.empty()),
+      );
+      expect(shown(controller), ['a', 'a1']);
+    });
+
+    test('goes before initiallyExpanded and is not negative', () {
+      final controller = make(
+        groupBy: [],
+        tree: true,
+        depth: 1,
+        startOpen: true,
+      )..addAll(rows);
+      expect(shown(controller), ['a', 'a1']);
+      expect(
+        () => make(tree: true, depth: -1),
+        throwsA(isA<ArgumentError>()),
+      );
     });
   });
 

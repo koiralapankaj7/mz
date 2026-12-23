@@ -432,6 +432,10 @@ class CollectionController<T> with ChangeListenable {
   ///   an item its own ancestor (a parent cycle) throws an [ArgumentError]
   ///   named `parentKeyOf` and leaves the collection unchanged.
   /// - [initiallyExpanded] - Whether tree branches start expanded.
+  /// - [initialExpandDepth] - How many levels of tree branches start expanded
+  ///   instead: 0 none, 1 the roots, and so on. Like [initiallyExpanded] it
+  ///   is what a branch is, whenever it loads, until it or everything is
+  ///   opened or closed; levels are those of the items, not of their groups.
   /// - [treeInGroups] - With [parentKeyOf], an active grouping groups the
   ///   items instead of being ignored, and each section shows its items
   ///   as a tree: an item whose parent is in the same section shows under
@@ -455,6 +459,7 @@ class CollectionController<T> with ChangeListenable {
     int defaultPageSize = 20,
     String? Function(T item)? parentKeyOf,
     bool initiallyExpanded = false,
+    int? initialExpandDepth,
     bool treeInGroups = false,
     this.sliceThreshold,
     this.sliceBudget = const Duration(milliseconds: 4),
@@ -464,7 +469,9 @@ class CollectionController<T> with ChangeListenable {
        _yieldSlice = yieldSlice ?? _nextTurn,
        _parentKeyOf = parentKeyOf,
        _expansion = ExpansionState(
-         branchesStartExpanded: initiallyExpanded,
+         branchesStartOpenTo:
+             initialExpandDepth ??
+             (initiallyExpanded ? CollapseSnapshot.allLevels : 0),
        ),
        _treeInGroups = treeInGroups,
        _dataLoader = dataLoader,
@@ -476,6 +483,9 @@ class CollectionController<T> with ChangeListenable {
        _ownsSelection = selection == null {
     if (defaultPageSize <= 0) {
       throw ArgumentError.value(defaultPageSize, 'defaultPageSize');
+    }
+    if (initialExpandDepth != null && initialExpandDepth < 0) {
+      throw ArgumentError.value(initialExpandDepth, 'initialExpandDepth');
     }
     _setupListeners();
     _initRoot();
@@ -857,8 +867,9 @@ class CollectionController<T> with ChangeListenable {
       !_builtAsTree &&
       _root is _GroupedRoot<T>;
 
-  /// Whether tree branches start expanded.
-  bool get initiallyExpanded => _expansion.branchesStartExpanded;
+  /// Whether all tree branches start expanded.
+  bool get initiallyExpanded =>
+      _expansion.branchesStartOpenTo == CollapseSnapshot.allLevels;
 
   /// The parent key of [item] in a tree, or `null` for a root (or when this is
   /// not a tree).
@@ -2463,8 +2474,12 @@ class CollectionController<T> with ChangeListenable {
     }
     return _expansion.isBranchExpanded(key, () {
       final holder = section ?? _sectionHolding(key);
-      if (holder == null) return structureGrouping.length + 1;
-      return holder.depth + _parentsIn(holder, key).length + 1;
+      return holder == null
+          ? (groups: structureGrouping.length, branches: 1)
+          : (
+              groups: holder.depth,
+              branches: _parentsIn(holder, key).length + 1,
+            );
     });
   }
 
