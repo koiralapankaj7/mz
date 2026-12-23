@@ -942,20 +942,19 @@ class MzEditDraft extends ChangeNotifier {
   ///
   /// Created lazily on [begin] when a non-null `text` argument is passed, and
   /// disposed when [dispose] is called on this draft.
-  TextEditingController? get text => _initialText == null ? null : _text;
+  TextEditingController? get text => initialText == null ? null : _text;
   TextEditingController? _text;
 
   /// The value the cell held when [begin] was called.
-  Object? get initialValue => _initialValue;
-  Object? _initialValue;
+  Object? get initialValue => _start?.value;
+  MzEditInput? _start;
 
   /// The text the cell's editor starts from, or `null` when the open editor
   /// edits no text.
   ///
   /// Always the cell's own text, also when the edit began by typing over it
   /// ([typed]).
-  String? get initialText => _initialText;
-  String? _initialText;
+  String? get initialText => _start?.text;
 
   /// The text typed onto the focused cell that began this edit, or `null` when
   /// it began in another way.
@@ -967,12 +966,9 @@ class MzEditDraft extends ChangeNotifier {
   /// Assigning a value makes it what the edit commits, in place of [text],
   /// until the text is edited again. Clears any active [error] and notifies
   /// listeners unless the same value was already chosen and [error] is `null`.
-  Object? get value => switch (_chosen) {
-    (:final value, text: _) => value,
-    null => _initialValue,
-  };
+  Object? get value => (_chosen ?? _start)?.value;
   // The chosen value, with the text it was chosen over.
-  ({Object? value, String? text})? _chosen;
+  MzEditInput? _chosen;
   set value(Object? value) {
     if (_chosen case final last? when _error == null && last.value == value) {
       return;
@@ -1000,15 +996,30 @@ class MzEditDraft extends ChangeNotifier {
     _ => (text: null, value: value),
   };
 
-  /// Returns whether [input] leaves the cell as this edit found it.
+  // The value last reported of this edit that goes on ([resume]), and what the
+  // table had for the cell then.
+  ({MzEditInput input, Object? held})? _told;
+
+  /// Returns what the cell holds, given what the table has for it, [held]: the
+  /// value reported of this edit, until the app makes something of that.
   @internal
-  bool keeps(MzEditInput input) => input.text != null
-      ? input.text == _initialText
-      : mzSameValue(input.value, _initialValue);
+  Object? standing(Object? held) => switch (_told) {
+    final told? when mzSameValue(held, told.held) => told.input.value,
+    _ => held,
+  };
+
+  /// Returns whether [input] leaves the cell as this edit found it, or as it
+  /// last reported it.
+  @internal
+  bool keeps(MzEditInput input) => _same(input, _told?.input ?? _start);
+
+  static bool _same(MzEditInput input, MzEditInput? other) => input.text != null
+      ? input.text == other?.text
+      : mzSameValue(input.value, other?.value);
 
   /// Whether the user made the edit differ from what it started from: other
   /// text than [initialText], or another chosen [value] than [initialValue].
-  bool get changed => !keeps(input);
+  bool get changed => !_same(input, _start);
 
   /// The focus node of the editor in the tree that has this edit, or `null`
   /// while none has.
@@ -1087,9 +1098,8 @@ class MzEditDraft extends ChangeNotifier {
   }) {
     if (!holds(cell)) editorFocus = leftFocused = null;
     _cell = cell;
-    _initialValue = value;
-    _chosen = null;
-    _initialText = text;
+    _start = (text: text, value: value);
+    _chosen = _told = null;
     _typed = typed;
     _entering = _typing = typed != null && text != null;
     if (text != null) {
@@ -1106,10 +1116,19 @@ class MzEditDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Goes on with the edit after its picker closed without a choice: what the
-  /// user made of it so far stays, and the picker waits to be opened again.
+  /// Goes on with the edit after its picker closed, as the user made it so far:
+  /// the picker waits to be opened again.
+  ///
+  /// With the value [told] to the app, and the text that shows it, while the
+  /// table had [held] for the cell.
   @internal
-  void resume() {
+  void resume({MzEditInput? told, Object? held}) {
+    if (told != null) {
+      if (told.text case final shown?) enterText(shown);
+      _chosen = told;
+      _told = (input: told, held: held);
+      _typed = null;
+    }
     _moved = true;
     _error = null;
     notifyListeners();
@@ -1131,8 +1150,8 @@ class MzEditDraft extends ChangeNotifier {
   void clear() {
     if (_cell == null) return;
     _entering = _typing = _moved = false;
-    _cell = _initialValue = _initialText = _typed = _chosen = _error = null;
-    editorFocus = leftFocused = null;
+    _cell = _start = _typed = _error = null;
+    _chosen = _told = editorFocus = leftFocused = null;
     notifyListeners();
   }
 

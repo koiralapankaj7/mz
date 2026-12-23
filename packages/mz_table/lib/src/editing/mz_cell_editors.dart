@@ -622,9 +622,15 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
     }
     final value = mzCheckedOf(draft.value);
     final checked = value ?? false;
+    // Of the value then: a key can repeat before the next build.
     void toggle() => Actions.maybeInvoke(
       context,
-      MzCommitEditIntent(cell, !checked, MzCellEditEndReason.tap, picked: true),
+      MzCommitEditIntent(
+        cell,
+        !(mzCheckedOf(draft.value) ?? false),
+        MzCellEditEndReason.tap,
+        picked: true,
+      ),
     );
 
     final column = MzTableScope.cellColumnOf(context, cell.column);

@@ -133,6 +133,111 @@ void main() {
       expect(page.rowEnds.single.values, {'z': 'new'});
     });
 
+    for (final staging in Staging.values) {
+      final app = 'an app that stages ${staging.name}';
+
+      testWidgets('has a checkbox toggled in its last cell ($app)', (
+        tester,
+      ) async {
+        final page = await open(
+          tester,
+          checkboxColumn,
+          stored: false,
+          mode: MzEditMode.row,
+          staging: staging,
+        );
+        await page.key(LogicalKeyboardKey.space);
+        await page.key(LogicalKeyboardKey.enter);
+        expect(page.rowEnds.single.values, {'x': true});
+        expect(page.valueAt(2), isTrue);
+      });
+
+      testWidgets('has a checkbox toggled in the frame of its end ($app)', (
+        tester,
+      ) async {
+        final page = await open(
+          tester,
+          checkboxColumn,
+          stored: false,
+          mode: MzEditMode.row,
+          staging: staging,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(page.rowEnds.single.values, {'x': true});
+        expect(page.valueAt(2), isTrue);
+      });
+
+      testWidgets('has no checkbox toggled there and back ($app)', (
+        tester,
+      ) async {
+        final page = await open(
+          tester,
+          checkboxColumn,
+          stored: true,
+          mode: MzEditMode.row,
+          staging: staging,
+        );
+        await page.key(LogicalKeyboardKey.space);
+        await page.key(LogicalKeyboardKey.space);
+        await page.key(LogicalKeyboardKey.enter);
+        expect(page.ends.take(2).map((end) => end.value), [false, true]);
+        expect(page.rowEnds.single.values, isEmpty);
+        expect(page.valueAt(2), isTrue);
+      });
+
+      testWidgets('has no checkbox toggled back in the frame of its end '
+          '($app)', (tester) async {
+        final page = await open(
+          tester,
+          checkboxColumn,
+          stored: true,
+          mode: MzEditMode.row,
+          staging: staging,
+        );
+        await page.key(LogicalKeyboardKey.space);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(page.ends.map((end) => end.value), [
+          false,
+          true,
+          false,
+          true,
+          true,
+        ]);
+        expect(page.rowEnds.single.values, isEmpty);
+        expect(page.valueAt(2), isTrue);
+      });
+
+      testWidgets('has a date picked in its last cell ($app)', (tester) async {
+        final page = await open(
+          tester,
+          dateColumn,
+          stored: utc,
+          mode: MzEditMode.row,
+          staging: staging,
+          pick: (_) => DateTime(2026, 3, 9),
+        );
+        await tester.pump();
+        await page.key(LogicalKeyboardKey.enter);
+        expect(page.rowEnds.single.values, {'x': utc.copyWith(day: 9)});
+      });
+    }
+
+    testWidgets('has what the app made of a picked value', (tester) async {
+      final page = await open(tester, checkboxColumn, mode: MzEditMode.row);
+      await page.key(LogicalKeyboardKey.space);
+      expect(page.pending[2], {'x': true});
+      page.pending[2] = {'x': false};
+      await page.rebuild();
+      await page.key(LogicalKeyboardKey.enter);
+      expect(page.rowEnds.single.values, {'x': false});
+    });
+
     testWidgets('has no column that was changed and changed back', (
       tester,
     ) async {
@@ -148,6 +253,40 @@ void main() {
       await page.key(LogicalKeyboardKey.enter);
       expect(page.rowEnds.single.values, isEmpty);
       expect(page.pending, isEmpty);
+    });
+  });
+
+  group('a text the column cannot read', () {
+    MzColumn quantity(Object? Function(int) read) => MzColumn(
+      id: 'x',
+      title: 'X',
+      width: const MzColumnWidth.fixed(150),
+      text: (r) => '${read(r) ?? ''}',
+      parse: (text) => text.isEmpty ? null : num.parse(text),
+      editor: textEditor,
+    );
+
+    for (final mode in [MzEditMode.cell, MzEditMode.row]) {
+      testWidgets('is replaced by nothing as the user clears it '
+          '(${mode.name} mode)', (tester) async {
+        final page = await open(tester, quantity, stored: 'n/a', mode: mode);
+        await page.type('');
+        await page.leave(WayOut.enter);
+        final end = page.ends.single;
+        expect((end.oldValue, end.value), ('n/a', null));
+        expect(end.changed, isTrue);
+        if (mode == MzEditMode.row) {
+          expect(page.rowEnds.single.values, {'x': null});
+        }
+        expect(page.valueAt(2), isNull);
+      });
+    }
+
+    testWidgets('stays in a cell left untouched', (tester) async {
+      final page = await open(tester, quantity, stored: 'n/a');
+      await page.leave(WayOut.tab);
+      expect(page.ends.first.changed, isFalse);
+      expect(page.valueAt(2), 'n/a');
     });
   });
 

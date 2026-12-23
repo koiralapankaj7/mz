@@ -559,13 +559,13 @@ void main() {
       expect(identical(row0!.editors, row1!.editors), isTrue);
       expect(row0!.hashCode, row1!.hashCode);
       expect(uncached!.editors, {'a'});
-      // valueOf returns null when parse throws FormatException.
+      // The value of a text that does not parse is the text.
       final badParseCol = MzColumn(
         id: 'n',
         text: (_) => 'nope',
         parse: (_) => throw const FormatException('bad'),
       );
-      expect(MzTableEditScope.valueOf(badParseCol, 0), isNull);
+      expect(MzTableEditScope.valueOf(badParseCol, 0), 'nope');
       expect(scope.toString(), contains('open:'));
       expect(
         scope.isOpen(const MzTableVicinity(row: 0, column: 'a', rowKey: 0)),

@@ -310,8 +310,10 @@ const _stored = <String, String>{
   'lib/src/editing/mz_table_editing.dart MzEditDraft._chosen':
       "the draft's chosen value (EditableText's value): screen state of the "
       "edit, not a row's",
-  'lib/src/editing/mz_table_editing.dart MzEditDraft._initialValue': _editStart,
-  'lib/src/editing/mz_table_editing.dart MzEditDraft._initialText': _editStart,
+  'lib/src/editing/mz_table_editing.dart MzEditDraft._start': _editStart,
+  'lib/src/editing/mz_table_editing.dart MzEditDraft._told':
+      "the value last reported of a row's edit that goes on in its cell, until "
+      'the app stages something for the cell: gone with the edit',
   'lib/src/editing/mz_table_editing.dart MzEditDraft._typed':
       'the keys typed on the cell that opened the editor: a choice list '
       'filters its options by them',

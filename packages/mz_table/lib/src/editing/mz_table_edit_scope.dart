@@ -79,8 +79,8 @@ class MzTableEditScope extends InheritedModel<Object> {
   final MzTableVicinity? open;
 
   /// The value [column] has in [row] as its editor commits it unchanged: its
-  /// [MzColumn.value], else its text parsed ([MzColumn.parse]), else its text;
-  /// null when that text does not parse (as the 1.x table did).
+  /// [MzColumn.value], else its text parsed ([MzColumn.parse]), else its text,
+  /// also when that does not parse.
   ///
   /// A cell left as it was then reports no change.
   static Object? valueOf(MzColumn column, int row) {
@@ -91,7 +91,7 @@ class MzTableEditScope extends InheritedModel<Object> {
     try {
       return parse(text);
     } on FormatException {
-      return null;
+      return text;
     }
   }
 

@@ -196,27 +196,26 @@ mixin MzTableEditActions on State<MzTableKeys> {
         widget.delegate.rowKey(row),
       )];
 
-  /// The value [cell]'s editor starts from (`MzTableEditScope.startOf`).
+  // What the table has for [cell]: what its editor starts from.
+  (Object?, String?) _startOf(MzTableVicinity cell) => MzTableEditScope.startOf(
+    leafOf(cell.column)!,
+    cell.row,
+    _pendingOf(cell.row),
+  );
+
+  /// The value [cell] holds: the open edit's last reported one, else the one
+  /// its editor starts from (`MzTableEditScope.startOf`).
   Object? editValueOf(MzTableVicinity cell) {
-    final column = leafOf(cell.column);
-    if (column == null) return null;
-    return MzTableEditScope.startOf(column, cell.row, _pendingOf(cell.row)).$1;
+    if (leafOf(cell.column) == null) return null;
+    final value = _startOf(cell).$1;
+    return draft.holds(cell) ? draft.standing(value) : value;
   }
 
   // Starts the draft of [cell] (its value, and a text editor's text:
   // [typed], else the cell's), reporting nothing; [moved] when the edit
   // moved on to it by Tab or an arrow key.
-  void _seed(
-    MzTableVicinity cell, {
-    String? typed,
-    bool moved = false,
-    Map<Object, Object?> staged = const {},
-  }) {
-    final column = leafOf(cell.column)!;
-    final (value, text) = MzTableEditScope.startOf(column, cell.row, {
-      ...?_pendingOf(cell.row),
-      ...staged,
-    });
+  void _seed(MzTableVicinity cell, {String? typed, bool moved = false}) {
+    final (value, text) = _startOf(cell);
     draft.begin(cell, value: value, text: text, typed: typed, moved: moved);
     if (draft.text case final field?
         when typed == null && (_editing?.selectAllOnEdit ?? false)) {
@@ -408,9 +407,9 @@ mixin MzTableEditActions on State<MzTableKeys> {
 
   // What the open edit of [cell] leaves in it with [input], and the check's
   // result (an error refuses it). An input that changes nothing leaves [held],
-  // the value the cell holds: nothing is parsed, which could lose what its
-  // text does not show, and nothing is checked, so a cell or row that was
-  // invalid before can be left.
+  // the value the table has for the cell: nothing is parsed, which could lose
+  // what its text does not show, and nothing is checked, so a cell or row that
+  // was invalid before can be left.
   (Object?, MzValidation?) _accept(
     MzTableVicinity cell,
     MzEditInput input,
@@ -496,14 +495,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
         ? (text: input, value: null)
         : (text: null, value: input);
     if (rowMode && picked) {
-      final held = editValueOf(open);
-      final (value, result) = _accept(open, given, held);
-      if (result != null && result.isError) {
-        return draft.error = result.message;
-      }
-      _seed(open, moved: true, staged: {open.column: value});
-      _reportEnd(open, held, value, reason, validation: result);
-      return null;
+      return commitOpen(open, reason, input: given, goesOn: true);
     }
     final target = switch (_editing!.enterMove) {
       _ when rowMode || reason != MzCellEditEndReason.enter => null,
@@ -572,6 +564,9 @@ mixin MzTableEditActions on State<MzTableKeys> {
   /// back with [focusTable]; in row mode the row's edit ends too with [endsRow]
   /// ([MzRowEditEnd]).
   ///
+  /// A row's edit [goesOn] in the cell after a pick (a toggled checkbox, an
+  /// option, a date): the draft keeps the value.
+  ///
   /// A refused value stays in the draft with its message; returns it.
   @protected
   String? commitOpen(
@@ -580,6 +575,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     MzEditInput? input,
     bool focusTable = true,
     bool close = true,
+    bool goesOn = false,
     bool? endsRow,
   }) {
     if (_committing) return null;
@@ -590,10 +586,20 @@ mixin MzTableEditActions on State<MzTableKeys> {
     }
     final onEdit = _editing?.onEdit;
     final shouldEndRow =
-        rowMode && (endsRow ?? reason != MzCellEditEndReason.tab);
-    _committing = true;
+        rowMode && !goesOn && (endsRow ?? reason != MzCellEditEndReason.tab);
+    _committing = !goesOn;
     try {
-      if (close) _close(focusTable: focusTable);
+      if (goesOn) {
+        final staged = {open.column: value};
+        final column = leafOf(open.column)!;
+        final (chosen, text) = MzTableEditScope.startOf(column, 0, staged);
+        draft.resume(
+          told: (text: text, value: chosen),
+          held: _startOf(open).$1,
+        );
+      } else if (close) {
+        _close(focusTable: focusTable);
+      }
       if (!mounted) return null;
       _reportEnd(
         open,
