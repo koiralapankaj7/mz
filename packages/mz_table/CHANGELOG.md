@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `MzCellPaste.sourceAt` returns the value behind a pasted text
+  (`MzCopiedCell`) when the cells were copied from a table of the same app, so a
+  paste loses nothing that a column's format leaves out.
+- `MzCellFill.series` tells whether a fill may continue a series. Ctrl/Cmd+D now
+  copies the cells as they are, as spreadsheets do.
+
 * **QA Audit 2026-12-22 hardening across editing, selection, clipboard, rendering, layout, timeline, and accessibility (40 findings + PERF-7/PERF-11)**:
   - **Editing (`TIN-1`–`TIN-6`, `TIN-22`, `TIN-25`)**: Tabbing through unchanged date, duplicate-label choice, out-of-option choice, nullable boolean, or `NaN`/`Infinity` numeric cells preserves the original value without silent corruption or trapping; refused edits no longer hijack focus from outside text fields on unrelated rebuilds; clicking into a typed date or pressing F2 keeps `MzCellTextEditor` mounted; `validateRow` now receives all row column values merged with pending/edited values; large choice lists virtualize with `ListView.builder` in both plain and Material pickers.
   - **Selection & Clipboard (`TIN-7`–`TIN-17`)**: Whole-column selection (header tap or Ctrl+Space) clears stale cell ranges and focuses the table for immediate Ctrl+C/Delete; ticking row checkboxes prioritizes rows over earlier clicked cells; Copy/Cut/Delete operate on all Ctrl-selected ranges; individual `selectCell` grids format as 2D TSV; >100k-cell paste tiling uses lazy O(1)-memory grids instead of silently falling back to 1 cell; `MzCellPaste.targetRows` maps pasted lines onto enabled data rows (skipping disabled/group rows) and expands selection accurately; column reordering splits affected ranges instead of expanding across never-selected columns; header select-all above 1,000 rows samples real rows in O(1) instead of trusting stale key counts; Shift+click range selection falls back to bounded row scan when `indexOfRowKey` is omitted; exported `mzParseTsv` / `mzToTsv` and updated `README.md`.

@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Breaking**: `LogSanitizer` masks every key that contains the name of a
+  secret (`userPassword`, `x-api-key`), also in `key=value`, `key: value` and
+  JSON text inside messages, with a mask of a fixed length. Pass
+  `sensitiveFields` to replace the names; `LogSanitizer.defaultSensitiveFields`
+  holds the default ones.
+- **Breaking**: an event failure that nobody received is reported once to the
+  new `BaseError.onError`, which prints it (`BaseError.presentError`) unless you
+  replace it, as `FlutterError.onError` does. It no longer surfaces as an
+  uncaught zone error. The dartdoc of `BaseError.onError` lists what counts as
+  receiving a failure.
+- **Breaking**: `EventLogTracking.completeTrackedEventGroup` returns whether the
+  entry was written.
+- Fixed event failures that were lost when the logger was disabled, filtered
+  them out or failed itself, when the event had a key, or when the log was
+  sanitized.
+- Added `OptimisticLedger`, the record of values shown before the server has
+  stored them: what to show and what to mark as saving or failed, whatever order
+  the replies arrive in.
+
 - **QA audit fixes (CLH-1..22, API-4)**:
   - **Optimistic & Keyed events (`CLH-1`, `CLH-2`, `CLH-3` / `CV-4`)**:
     - Reset `OptimisticEvent.isOptimisticApplied` and rollback snapshot when `rollback` runs so manual retries (`OperationTracker.retryKey` / `BaseError.onRetry`) re-apply `applyOptimistic`.
@@ -9,7 +28,7 @@
     - Preserve the oldest confirmed baseline snapshot per key across `KeyConflictPolicy.supersede` chains so failing superseded edits roll back to the confirmed value instead of an unaccepted intermediate write.
   - **Undo/Redo & Event lifecycle (`CLH-4`, `CLH-7`, `CLH-8`, `CLH-10`, `CLH-11`, `CLH-12`, `CLH-19`, `CLH-22`)**:
     - Guard `UndoableEvent.captureState` to run only on attempt 1 (preventing retry overwrite) and avoid overwriting the prior snapshot if the same `UndoableEvent` instance is re-enqueued while already on the undo stack.
-    - Surface genuinely unobserved event failures via `EventManager.onUnhandledError` or deferred `Zone.handleUncaughtError` (without disrupting callers inspecting `event.state` / `event.listen` / `logger` / `operations`), and documented failure-to-`null` resolution and `Sequential` re-entrant `await enqueue` deadlock semantics.
+    - Documented failure-to-`null` resolution and `Sequential` re-entrant `await enqueue` deadlock semantics.
     - Added opt-in `UndoRedoManager(queueOperations: true)` for serialized async undo/redo and queued edits during async undo, and updated `UndoRedoManager` dartdocs.
     - Added opt-in `releaseSlotOnTimeout` / `releaseSlotOnCancel` on `BaseEvent` and `EventManager` plus explicit physical-settlement dartdoc warnings on `BaseEvent.timeout` and `BaseEvent.cancel`.
     - Updated `BatchEvent` to honor child `retryPolicy`, `timeout`, `UndoableEvent`, and `BaseEvent.listen` transitions, and forward `token`/`debugKey` in `BatchError.onRetry`.
@@ -23,7 +42,6 @@
     - Guarded `MZLogger` `filter`, `observer`, and group buffer limits via `onError` / `handleLoggingError` instead of throwing into caller code, exposed `onError` on `EventLogger`, and emitted late entries for expired groups ungrouped instead of discarding them.
     - Added configurable `flushInterval` timer, immediate `fatal` flush, and transient failure exponential backoff recovery to `QueuedLogOutput`.
     - Added recursive parent directory creation, immediate `fatal` flush, and periodic `flushInterval` timer to `RotatingFileOutput`.
-    - Upgraded `LogSanitizer` to mask inline `key=value` assignments, use word/segment matching to prevent false positives on harmless fields (`keyboardHeight`, `monkey`, `primaryKey`, `tokenCount`, `"Pressed key: Enter"`), and emit a fixed-length `'********'` mask so secret length is not leaked.
   - **Memoization & API ergonomics (`CLH-20`, `API-4`)**:
     - Restored prior non-expired completed values when `MemoizationCache.run(..., forceRefresh: true)` fails with `cacheErrors: false`.
     - Replaced bare `Listenable`/`ValueListenable` re-exports in `lib/mz_core.dart` with `MzListenable` / `MzValueListenable` typedefs to prevent `flutter/widgets.dart` import collisions, and removed references to nonexistent `mz_core_flutter` in docs.

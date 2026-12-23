@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- **Breaking**: `fillSeries<T>` continues the values of any type and returns the
+  same type: numbers step in decimals (`[0.1, 0.2]` -> `[0.3]`), dates keep their
+  time of day and UTC and step across daylight saving changes. Texts continue as
+  before.
+
 - **QA Audit 2026-12-22 fixes & 120 FPS performance improvements**:
   - **Stream snapshot order (`COL-1`)**: `CollectionController.bindStream` (`diff: true`) now preserves exact snapshot order on pure reorders and non-tail insertions while keeping zero-notification no-ops and incremental diffing when order matches.
   - **Unbounded `CollectionEdits.revert` (`COL-2`)**: `revert()` now restores all dirty fields, added rows, removed rows, and replaced rows from accepted baselines even after more than `maxEntries` undo steps (while preserving concurrent deferred edits).

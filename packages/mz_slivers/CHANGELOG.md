@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed a masonry that turned blank, or lost most of its scroll extent, when its
+  data changed after a long scroll, for example through a filter.
+
 - **QA audit hardening (SLV-1..SLV-10, LEAD-2, LEAD-10, TIN-23, TEN-14, OLD-v, PERF-5, PERF-8)**:
   - **Deferred scroll-end relayout (`SLV-1`)**: `MzScrollAnchoring._scrollEnded` now defers `markNeedsLayout()` to a coalesced post-frame callback when `isScrollingNotifier` flips during an active layout pass (`RenderViewport.performLayout`), eliminating `"A RenderMzSliver was mutated in RenderViewport.performLayout"` errors.
   - **Overscroll bounce-back placement (`SLV-2`)**: `_fillUncovered` now reports whether any child was built, restored, or shifted (including re-measured retained items), ensuring `_placeChildren` repositions all mounted rows without overlaps or blanks.
