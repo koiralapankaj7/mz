@@ -1846,6 +1846,7 @@ class CollectionController<T> with ChangeListenable {
 
   String _prepareSingle(T item) {
     _requireOpen();
+    if (_items.isEmpty) onReplacing?.call();
     final revision = _dataVersion;
     final key = keyOf(item);
     _requireOpen();
@@ -1857,6 +1858,7 @@ class CollectionController<T> with ChangeListenable {
 
   Map<String, T> _prepare(Iterable<T> input, {bool replaceDuplicates = true}) {
     _requireOpen();
+    if (_items.isEmpty) onReplacing?.call();
     final revision = _dataVersion;
     final prepared = <String, T>{};
     for (final item in input) {
@@ -1875,6 +1877,16 @@ class CollectionController<T> with ChangeListenable {
   /// Another one is asked about what comes from then on. What is stored stays
   /// as it is.
   CollectionOverlay<T>? overlay;
+
+  /// Called before the first items are read, or others that take the place of
+  /// all: a list for [replaceAll], a page that replaces the rows, a snapshot of
+  /// a stream.
+  ///
+  /// An owner that gets other closures all the time, as a widget does with
+  /// every build, puts the last ones to use here. So no two items are ever read
+  /// by different ones. Returns whether they may answer differently for the
+  /// same items. Must not change the items.
+  bool Function()? onReplacing;
 
   // What to store for [items], a map of the caller's.
   Map<String, T> _lay(Map<String, T> items, {bool replaces = false}) {
@@ -2315,10 +2327,14 @@ class CollectionController<T> with ChangeListenable {
   ) => _placeIn((i) => at(i < index ? i : i + 1), length - 1, item);
 
   /// Atomically replaces source order; last duplicate identity wins.
-  void replaceAll(Iterable<T> items) => _commitItems(
-    _lay(_prepare(items), replaces: true).values.toList(),
-    .replaced,
-  );
+  void replaceAll(Iterable<T> items) {
+    _requireOpen();
+    onReplacing?.call();
+    _commitItems(
+      _lay(_prepare(items), replaces: true).values.toList(),
+      .replaced,
+    );
+  }
 
   /// Applies removals and keyed upserts in one coherent notification.
   void applyDiff({
@@ -6903,7 +6919,12 @@ class CollectionController<T> with ChangeListenable {
     bool Function(T previous, T next)? equals,
   }) {
     if (_isDisposed) return;
+    final readsAnew = onReplacing?.call() ?? false;
     final deduped = _lay(_prepare(items), replaces: true);
+    if (readsAnew) {
+      _commitItems(deduped.values.toList(), .replaced);
+      return;
+    }
     final upsertsByKey = <String, T>{};
     for (final MapEntry(:key, value: item) in deduped.entries) {
       if (_itemIndex.containsKey(key)) {
