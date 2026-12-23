@@ -41,8 +41,20 @@ class SizedBox extends Widget {
 }
 ''')
       ..addFile('lib/src/change_notifier.dart', r'''
-class ChangeNotifier {
+abstract class Listenable {
+  const Listenable();
+  void addListener(void Function() listener);
+  void removeListener(void Function() listener);
+}
+abstract class Animation<T> extends Listenable {
+  const Animation();
+  void addStatusListener(void Function() listener);
+  void removeStatusListener(void Function() listener);
+}
+class ChangeNotifier implements Listenable {
+  @override
   void addListener(void Function() listener) {}
+  @override
   void removeListener(void Function() listener) {}
   void dispose() {}
   void notifyListeners() {}
@@ -55,9 +67,16 @@ class ValueNotifier<T> extends ChangeNotifier {
   ValueNotifier(this.value);
   T value;
 }
-class AnimationController extends ChangeNotifier {
+class AnimationController extends Animation<double> {
+  @override
+  void addListener(void Function() listener) {}
+  @override
+  void removeListener(void Function() listener) {}
+  @override
   void addStatusListener(void Function() listener) {}
+  @override
   void removeStatusListener(void Function() listener) {}
+  void dispose() {}
 }
 ''');
 

@@ -277,7 +277,12 @@ void main() {
             delegate: const MzTableBuilderDelegate(rowCount: 10),
             columns: _columns(),
             mergedCells: const MzMergedCells(columnSpan: _span),
-            gestures: MzTableGestures(onCellTap: (tap) => taps.add(tap.column)),
+            gestures: MzTableGestures(
+              onCellTap: (tap) {
+                taps.add(tap.column);
+                return .forwarded;
+              },
+            ),
           ),
           direction: direction,
         );
@@ -717,7 +722,10 @@ void main() {
             mergesDown: (index, column) => column.id == 'a' && index < 3,
           ),
           gestures: MzTableGestures(
-            onCellTap: (tap) => taps.add('${tap.index}:${tap.column}'),
+            onCellTap: (tap) {
+              taps.add('${tap.index}:${tap.column}');
+              return .forwarded;
+            },
           ),
         ),
       );

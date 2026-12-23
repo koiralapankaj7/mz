@@ -1,6 +1,6 @@
 name: mz_slivers
 description: One lazy sliver for lists, grids and masonry with nested pinned headers and footers, drag reorder and scroll anchoring.
-version: 0.2.3
+version: 0.3.0
 repository: https://github.com/koiralapankaj7/mz/tree/main/packages/mz_slivers
 issue_tracker: https://github.com/koiralapankaj7/mz/issues
 topics:
@@ -25,8 +25,8 @@ screenshots:
     path: doc/screenshots/horizontal_rtl_dark.png
 
 environment:
-  sdk: ">=3.11.5 <4.0.0"
-  flutter: ">=3.41.7"
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.0"
 
 dependencies:
   flutter:

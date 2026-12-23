@@ -326,11 +326,22 @@ final class MzSliverReorderPaint {
     // the two ends of the move, so every run keeps its items; otherwise a
     // preview of the reordered sequence from [lo] on.
     final MzItemExtents? preview;
+    var previewStart = lo;
     if (sliver.sliverLayout.reflowsOnReorder ||
         _spansWithin(lo, math.max(from, dropAt))) {
       var last = dropAt;
+      var firstLive = dropAt;
       for (final k in indices) {
-        if (live(k) && newAt(k) > last) last = newAt(k);
+        if (live(k)) {
+          final p = newAt(k);
+          if (p > last) last = p;
+          if (p < firstLive) firstLive = p;
+        }
+      }
+      const maxPreviewBacktrack = 512;
+      if (sliver.sliverLayout.reflowsOnReorder &&
+          firstLive - lo > maxPreviewBacktrack) {
+        previewStart = firstLive - maxPreviewBacktrack;
       }
       // A layout of its own, over the last preview's storage.
       preview = (_preview ??= MzItemExtents())
@@ -344,7 +355,7 @@ final class MzSliverReorderPaint {
         count: last + 1,
         items: _ReorderedItems(this, oldAt),
         sink: preview,
-        start: lo,
+        start: previewStart,
         laidOut: sliver.items,
       );
     } else {
@@ -356,7 +367,7 @@ final class MzSliverReorderPaint {
     // themselves, as the grid delegate does); only the main axis flips.
     Offset shiftOf(int k) {
       final p = newAt(k);
-      if (p < lo) return Offset.zero;
+      if (p < previewStart) return Offset.zero;
       final at = preview ?? sliver.items;
       final main = at.offsetAt(p) - sliver.items.offsetAt(k);
       final cross = at.crossOffsetOf(p) - sliver.items.crossOffsetOf(k);

@@ -348,9 +348,7 @@ class RenderMzResizeHandles extends RenderBox
     final prev = _lastTapId;
     _lastTapId = details.consecutiveTapCount == 1 ? id : null;
     if (id == null) return;
-    if (details.consecutiveTapCount == 1 &&
-        _w.resizing.resolvedBehavior == .chain &&
-        _isStrip(id)) {
+    if (_w.resizing.resolvedBehavior == .chain && _isStrip(id)) {
       _lastTapId = null;
       _w.onOpenStrip?.call(id);
       return;

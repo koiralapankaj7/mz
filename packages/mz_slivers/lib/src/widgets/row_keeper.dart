@@ -13,14 +13,11 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/debug.dart';
 import 'package:mz_slivers/src/reorder/reorderable_item.dart';
+import 'package:mz_slivers/src/sentinel.dart';
 import 'package:mz_slivers/src/widgets/item_focus.dart';
 import 'package:mz_slivers/src/widgets/mount_pacing.dart';
 import 'package:mz_slivers/src/widgets/mz_sliver_element.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart';
-
-const Object _unset = Object();
-T? _opt<T>(Object? value, T? current) =>
-    identical(value, _unset) ? current : value as T?;
 
 /// Configuration for pooling and reusing off-screen item rows in an [MzSliver],
 /// used by [MzSliver.itemReuse].
@@ -99,11 +96,11 @@ class MzSliverItemReuse with Diagnosticable {
   /// Pass `null` explicitly for [maxPooled] or [reuseKeyOf] to clear them;
   /// omit them to preserve the existing values.
   MzSliverItemReuse copyWith({
-    Object? maxPooled = _unset,
-    Object? reuseKeyOf = _unset,
+    Object? maxPooled = mzUnset,
+    Object? reuseKeyOf = mzUnset,
   }) => MzSliverItemReuse(
-    maxPooled: _opt(maxPooled, this.maxPooled),
-    reuseKeyOf: _opt(reuseKeyOf, this.reuseKeyOf),
+    maxPooled: mzOpt(maxPooled, this.maxPooled),
+    reuseKeyOf: mzOpt(reuseKeyOf, this.reuseKeyOf),
   );
 
   @override

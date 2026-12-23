@@ -7,26 +7,30 @@ import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
-import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/error/error.dart';
 
+import 'package:mz_lints/src/utils/disposable_utils.dart';
 import 'package:mz_lints/src/utils/ignore_info.dart';
 
-/// A lint rule that verifies used `ChangeNotifier` fields created in
-/// `StatefulWidget` `State` classes are disposed in `dispose()`.
+/// A lint rule that verifies used disposable notifier and controller fields
+/// created in `StatefulWidget` `State` classes are disposed in `dispose()`.
 ///
 /// Reports a warning when all three conditions hold:
 ///
-/// 1. A `ChangeNotifier` subclass is instantiated as a field in a `State`
-///    class.
+/// 1. A disposable notifier/controller (such as `ChangeNotifier`,
+///    `AnimationController`, `TextEditingController`, `ScrollController`,
+///    `TabController`, `PageController`, `FocusNode`, `ValueNotifier`, or
+///    `mz_*`/`collection_view` controllers) is instantiated and owned by a
+///    `State` class (either via a field initializer, `initState` assignment, or
+///    `??=` lazy getter).
 /// 2. That field is referenced elsewhere in the class (excluding `dispose()`).
 /// 3. The field is not disposed in `dispose()`.
 ///
 /// Unused notifiers do not trigger a warning because they are eligible for
-/// garbage collection without leaking listener registrations. Detects any type
-/// extending, mixing in, or implementing Flutter's `ChangeNotifier` (including
-/// `TextEditingController`, `ScrollController`, `AnimationController`,
-/// `TabController`, `PageController`, `FocusNode`, and `ValueNotifier`).
+/// garbage collection without leaking listener registrations. Static lookups
+/// such as `PrimaryScrollController.of(context)` and
+/// `DefaultTabController.of(context)` are not owned allocations and are never
+/// reported.
 ///
 /// **BAD:**
 /// ```dart
@@ -54,16 +58,6 @@ import 'package:mz_lints/src/utils/ignore_info.dart';
 /// }
 /// ```
 ///
-/// **OK (unused, no warning):**
-/// ```dart
-/// class _MyWidgetState extends State<MyWidget> {
-///   final _controller = TextEditingController(); // OK: unused
-///
-///   @override
-///   Widget build(BuildContext context) => const Text('Hello');
-/// }
-/// ```
-///
 /// See also:
 ///
 /// * [AddDisposeMethod], which generates a `dispose()` method for this rule.
@@ -83,8 +77,8 @@ class DisposeNotifier extends AnalysisRule {
     : super(
         name: 'dispose_notifier',
         description:
-            'ChangeNotifier subclasses created in StatefulWidget State '
-            'classes must be disposed to prevent memory leaks.',
+            'Disposable notifiers and controllers created in StatefulWidget '
+            'State classes must be disposed to prevent memory leaks.',
       );
 
   @override
@@ -109,7 +103,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitClassDeclaration(ClassDeclaration node) {
-    if (!_isStateClass(node)) return;
+    if (!isStateClass(node)) return;
     final classBody = node.body;
     if (classBody is! BlockClassBody) return;
     _analyzeStateDeclaration(
@@ -121,7 +115,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitMixinDeclaration(MixinDeclaration node) {
-    if (!_isStateMixin(node)) return;
+    if (!isStateMixin(node)) return;
     _analyzeStateDeclaration(
       node,
       node.body,
@@ -140,184 +134,32 @@ class _Visitor extends SimpleAstVisitor<void> {
 
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;
 
-    final notifierFields = <FieldDeclaration, List<VariableDeclaration>>{};
+    final ownedFields = findOwnedDisposableFields(classBody, enclosingElement);
+    if (ownedFields.isEmpty) return;
 
-    for (final member in classBody.members) {
-      if (member is FieldDeclaration) {
-        final notifiers = <VariableDeclaration>[];
-        for (final variable in member.fields.variables) {
-          if (_isNotifierCreation(variable)) {
-            notifiers.add(variable);
-          }
-        }
-        if (notifiers.isNotEmpty) {
-          notifierFields[member] = notifiers;
-        }
-      }
-    }
-
-    if (notifierFields.isEmpty) return;
-
-    final disposedNames = _getDisposedNames(classBody);
+    final disposedNames = collectDisposedFieldNames(
+      classBody,
+      enclosingElement,
+    );
     final referencedNames = _getReferencedNames(classBody, enclosingElement);
 
-    for (final entry in notifierFields.entries) {
-      for (final variable in entry.value) {
-        final name = variable.name.lexeme;
-        if (referencedNames.contains(name) && !disposedNames.contains(name)) {
-          if (!ignoreInfo.isIgnoredAtNode(ruleName, variable, unit)) {
-            rule.reportAtNode(variable, arguments: [name]);
-          }
+    for (final field in ownedFields.values) {
+      final name = field.name;
+      if (referencedNames.contains(name) && !disposedNames.contains(name)) {
+        final isIgnored =
+            ignoreInfo.isIgnoredAtNode(ruleName, field.declaration, unit) ||
+            field.creationNodes.any(
+              (n) => ignoreInfo.isIgnoredAtNode(ruleName, n, unit),
+            );
+        if (!isIgnored) {
+          rule.reportAtNode(field.declaration, arguments: [name]);
         }
       }
     }
   }
 
-  // Returns true if this class extends State<T>.
-  bool _isStateClass(ClassDeclaration node) {
-    final extendsClause = node.extendsClause;
-    final superclass = extendsClause?.superclass;
-    final element = superclass?.element;
-    return element != null && _extendsState(element);
-  }
-
-  // Returns true if this mixin constrains on State<T>.
-  bool _isStateMixin(MixinDeclaration node) {
-    final constraints = node.onClause?.superclassConstraints;
-    if (constraints == null) return false;
-    for (final constraint in constraints) {
-      final element = constraint.element;
-      if (element != null && _extendsState(element)) return true;
-    }
-    return false;
-  }
-
-  // Recursively checks if the element extends Flutter's State class.
-  bool _extendsState(Element element) {
-    if (element is! InterfaceElement) return false;
-
-    if (element.name == 'State') {
-      final library = element.library;
-      final libraryName = library.name;
-      if (libraryName != null && libraryName.startsWith('flutter.')) {
-        return true;
-      }
-      final libraryId = library.identifier;
-      if (libraryId.contains('flutter')) {
-        return true;
-      }
-    }
-
-    final supertype = element.supertype;
-    if (supertype != null) {
-      final superElement = supertype.element;
-      if (_extendsState(superElement)) return true;
-    }
-
-    return false;
-  }
-
-  // Checks if the variable is initialized with a ChangeNotifier creation.
-  bool _isNotifierCreation(VariableDeclaration variable) {
-    final initializer = variable.initializer;
-    if (initializer == null) return false;
-
-    var expr = initializer;
-    while (true) {
-      if (expr is ParenthesizedExpression) {
-        expr = expr.expression;
-      } else if (expr is CascadeExpression) {
-        expr = expr.target;
-      } else {
-        break;
-      }
-    }
-
-    DartType? type;
-    if (expr is InstanceCreationExpression ||
-        expr is MethodInvocation ||
-        expr is DotShorthandConstructorInvocation ||
-        expr is DotShorthandInvocation) {
-      type = expr.staticType;
-    }
-    return type != null && _isChangeNotifierType(type);
-  }
-
-  // Checks if the type extends ChangeNotifier (covering Flutter controllers
-  // and notifiers such as TextEditingController and ValueNotifier).
-  bool _isChangeNotifierType(DartType type) {
-    if (type is! InterfaceType) return false;
-    return _extendsChangeNotifier(type.element);
-  }
-
-  // Recursively checks if the element extends ChangeNotifier.
-  bool _extendsChangeNotifier(InterfaceElement element) {
-    final name = element.name;
-
-    if (name == 'ChangeNotifier') {
-      final library = element.library;
-      final libraryId = library.identifier;
-      if (libraryId.contains('flutter') || libraryId.contains('foundation')) {
-        return true;
-      }
-    }
-
-    final supertype = element.supertype;
-    if (supertype != null) {
-      if (_extendsChangeNotifier(supertype.element)) return true;
-    }
-
-    for (final mixin in element.mixins) {
-      if (_extendsChangeNotifier(mixin.element)) return true;
-    }
-
-    for (final interface in element.interfaces) {
-      if (_extendsChangeNotifier(interface.element)) return true;
-    }
-
-    return false;
-  }
-
-  // Returns names of notifiers disposed in dispose() (directly, via cascades,
-  // expression bodies, helper methods, or DisposalScope).
-  Set<String> _getDisposedNames(BlockClassBody classBody) {
-    final methodsByName = <String, MethodDeclaration>{};
-    for (final member in classBody.members) {
-      if (member is MethodDeclaration) {
-        methodsByName[member.name.lexeme] = member;
-      }
-    }
-
-    final disposed = <String>{};
-    final disposedScopes = <String>{};
-    final visitedMethods = <String>{};
-
-    void visitMethod(String name) {
-      if (!visitedMethods.add(name)) return;
-      final method = methodsByName[name];
-      if (method == null) return;
-      final visitor = _DisposeVisitor(disposed, disposedScopes);
-      method.body.accept(visitor);
-      visitor.calledHelpers.forEach(visitMethod);
-    }
-
-    if (methodsByName.containsKey('dispose')) {
-      visitMethod('dispose');
-    }
-
-    // If any DisposalScope field is disposed in dispose(), collect targets
-    // registered with it across all members (e.g. `_scope.add(_c.dispose)`).
-    if (disposedScopes.isNotEmpty) {
-      final scopeVisitor = _ScopeRegistrationVisitor(disposedScopes, disposed);
-      for (final member in classBody.members) {
-        member.accept(scopeVisitor);
-      }
-    }
-
-    return disposed;
-  }
-
-  // Returns names of fields referenced in methods/constructors (excluding dispose).
+  // Returns names of fields referenced in methods, constructors, or other
+  // field initializers (excluding dispose).
   Set<String> _getReferencedNames(
     BlockClassBody classBody,
     InterfaceElement? enclosingElement,
@@ -330,11 +172,13 @@ class _Visitor extends SimpleAstVisitor<void> {
         continue;
       }
 
-      if (member is MethodDeclaration) {
+      if (member is FieldDeclaration) {
+        for (final variable in member.fields.variables) {
+          variable.initializer?.accept(visitor);
+        }
+      } else if (member is MethodDeclaration) {
         member.body.accept(visitor);
-      }
-
-      if (member is ConstructorDeclaration) {
+      } else if (member is ConstructorDeclaration) {
         for (final initializer in member.initializers) {
           initializer.accept(visitor);
         }
@@ -343,78 +187,6 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
 
     return referenced;
-  }
-}
-
-String? _extractReceiverFieldName(Expression? target) {
-  if (target is SimpleIdentifier) return target.name;
-  if (target is PrefixedIdentifier) return target.identifier.name;
-  if (target is PropertyAccess) return target.propertyName.name;
-  return null;
-}
-
-// Visitor that finds dispose() / disposeSync() calls and local helper calls.
-class _DisposeVisitor extends RecursiveAstVisitor<void> {
-  final Set<String> disposedNames;
-  final Set<String> disposedScopes;
-  final Set<String> calledHelpers = <String>{};
-
-  _DisposeVisitor(this.disposedNames, this.disposedScopes);
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    final methodName = node.methodName.name;
-    if (methodName == 'dispose' || methodName == 'disposeSync') {
-      final targetName = _extractReceiverFieldName(node.realTarget);
-      if (targetName != null) {
-        disposedNames.add(targetName);
-        disposedScopes.add(targetName);
-      }
-    }
-    if (node.realTarget == null || node.realTarget is ThisExpression) {
-      calledHelpers.add(methodName);
-    }
-    super.visitMethodInvocation(node);
-  }
-}
-
-// Visitor that finds fields whose disposal is registered on a disposed scope
-// (e.g. `_scope.add(_c.dispose)`, `_scope.add(() => _c.dispose())`).
-class _ScopeRegistrationVisitor extends RecursiveAstVisitor<void> {
-  final Set<String> disposedScopes;
-  final Set<String> disposedNames;
-
-  _ScopeRegistrationVisitor(this.disposedScopes, this.disposedNames);
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    final methodName = node.methodName.name;
-    final receiverName = _extractReceiverFieldName(node.realTarget);
-
-    if (methodName == 'add' &&
-        receiverName != null &&
-        disposedScopes.contains(receiverName)) {
-      final args = node.argumentList.arguments;
-      if (args.isNotEmpty) {
-        final cleanup = args.first;
-        // Tear-off: _scope.add(_c.dispose) or _scope.add(this._c.dispose)
-        if (cleanup is PrefixedIdentifier &&
-            (cleanup.identifier.name == 'dispose' ||
-                cleanup.identifier.name == 'disposeSync')) {
-          disposedNames.add(cleanup.prefix.name);
-        } else if (cleanup is PropertyAccess &&
-            (cleanup.propertyName.name == 'dispose' ||
-                cleanup.propertyName.name == 'disposeSync')) {
-          final name = _extractReceiverFieldName(cleanup.realTarget);
-          if (name != null) disposedNames.add(name);
-        } else {
-          // Closure: _scope.add(() => _c.dispose())
-          cleanup.accept(_DisposeVisitor(disposedNames, <String>{}));
-        }
-      }
-    }
-
-    super.visitMethodInvocation(node);
   }
 }
 

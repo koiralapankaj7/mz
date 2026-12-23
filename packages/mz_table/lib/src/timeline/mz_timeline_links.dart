@@ -995,6 +995,14 @@ class _RenderMzTimelineLinks extends RenderBox
   Uint8List _count = Uint8List(0);
   Uint8List _conflict = Uint8List(0);
   Float64List _bounds = Float64List(0);
+  // Distinct Int32List sentinels that cannot collide with valid negative
+  // bucket indices (e.g. estimated rows above the viewport when actual row
+  // heights are smaller than rowExtent).
+  static const int _kUnfiled = -0x3fffffff;
+  static const int _kLong = -0x3ffffffe;
+  static const int _kMinBucket = _kLong + 1;
+  static const int _kMaxBucket = 0x3fffffff;
+
   Int32List _bucketFrom = Int32List(0);
   Int32List _bucketTo = Int32List(0);
   final Map<int, List<int>> _buckets = {};
@@ -1167,8 +1175,8 @@ class _RenderMzTimelineLinks extends RenderBox
     _count = Uint8List(n);
     _conflict = Uint8List(n);
     _bounds = Float64List(n * 4);
-    _bucketFrom = Int32List(n)..fillRange(0, n, -1);
-    _bucketTo = Int32List(n)..fillRange(0, n, -1);
+    _bucketFrom = Int32List(n)..fillRange(0, n, _kUnfiled);
+    _bucketTo = Int32List(n)..fillRange(0, n, _kUnfiled);
     _stamp = Int32List(n);
     if (_shown.isEmpty) _shown = Int32List(64);
     _routedDayExtent = _controller.dayExtent;
@@ -1226,8 +1234,8 @@ class _RenderMzTimelineLinks extends RenderBox
     }
     final n = _links.length;
     for (var i = 0; i < n; i++) {
-      _bucketFrom[i] = -1;
-      _bucketTo[i] = -1;
+      _bucketFrom[i] = _kUnfiled;
+      _bucketTo[i] = _kUnfiled;
       final rowA = _endRow[_linkFromKey[i]];
       final rowB = _endRow[_linkToKey[i]];
       if (rowA < 0 || rowB < 0) continue;
@@ -1235,7 +1243,11 @@ class _RenderMzTimelineLinks extends RenderBox
       final (topB, botB) = _verticalSpanOf(rowB);
       final top = math.min(topA, topB);
       final bot = math.max(botA, botB) + 8;
-      _fileFresh(i, (top / _kBucket).floor(), (bot / _kBucket).floor());
+      _fileFresh(
+        i,
+        (top / _kBucket).floor().clamp(_kMinBucket, _kMaxBucket),
+        (bot / _kBucket).floor().clamp(_kMinBucket, _kMaxBucket),
+      );
     }
     _bucketsDataVersion = _dataVersion;
     _bucketsRowCount = _rowCount;
@@ -1245,15 +1257,15 @@ class _RenderMzTimelineLinks extends RenderBox
 
   void _fileFresh(int i, int first, int last) {
     final (from, to) = last < first
-        ? (-1, -1)
+        ? (_kUnfiled, _kUnfiled)
         : last - first > _kMaxBuckets
-        ? (-2, -2)
+        ? (_kLong, _kLong)
         : (first, last);
     _bucketFrom[i] = from;
     _bucketTo[i] = to;
-    if (from == -2) {
+    if (from == _kLong) {
       _long.add(i);
-    } else if (from != -1) {
+    } else if (from != _kUnfiled) {
       for (var k = from; k <= to; k++) {
         (_buckets[k] ??= []).add(i);
       }
@@ -1270,16 +1282,18 @@ class _RenderMzTimelineLinks extends RenderBox
   /// Updates the bucket membership of one link [i] with O(1) swap-remove
   /// and empty bucket cleanup.
   void _file(int i, int first, int last) {
-    final (from, to) = last < first
-        ? (-1, -1)
-        : last - first > _kMaxBuckets
-        ? (-2, -2)
-        : (first, last);
+    final clampedFirst = first.clamp(_kMinBucket, _kMaxBucket);
+    final clampedLast = last.clamp(_kMinBucket, _kMaxBucket);
+    final (from, to) = clampedLast < clampedFirst
+        ? (_kUnfiled, _kUnfiled)
+        : clampedLast - clampedFirst > _kMaxBuckets
+        ? (_kLong, _kLong)
+        : (clampedFirst, clampedLast);
     if (_bucketFrom[i] == from && _bucketTo[i] == to) return;
     final oldFrom = _bucketFrom[i];
-    if (oldFrom == -2) {
+    if (oldFrom == _kLong) {
       _long.remove(i);
-    } else if (oldFrom != -1) {
+    } else if (oldFrom != _kUnfiled) {
       for (var k = oldFrom; k <= _bucketTo[i]; k++) {
         final bucket = _buckets[k];
         if (bucket != null) {
@@ -1290,9 +1304,9 @@ class _RenderMzTimelineLinks extends RenderBox
     }
     _bucketFrom[i] = from;
     _bucketTo[i] = to;
-    if (from == -2) {
+    if (from == _kLong) {
       _long.add(i);
-    } else if (from != -1) {
+    } else if (from != _kUnfiled) {
       for (var k = from; k <= to; k++) {
         (_buckets[k] ??= []).add(i);
       }

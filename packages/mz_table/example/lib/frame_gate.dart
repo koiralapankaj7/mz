@@ -1096,6 +1096,20 @@ final _columns = <MzColumnNode>[
     ),
 ];
 
+/// The painted columns with unique per-row strings ([_freshText]) for jump
+/// scenes ([TableScene.jump], [TableScene.jumpUnpaced]) so scrollbar thumb
+/// jumps exercise real text layout rather than cache hits on small pools.
+final _freshColumns = <MzColumnNode>[
+  for (var c = 0; c < _columnCount; c++)
+    MzColumn(
+      id: c,
+      title: 'Column $c',
+      width: MzColumnWidth.fixed(c % 5 == 1 ? 160 : 120),
+      pin: c < 2 ? MzColumnPin.leading : MzColumnPin.none,
+      text: (row) => _freshText(row, c),
+    ),
+];
+
 /// The columns of [TableScene.editSideways]:
 /// [_columns] with a text editor on every body column.
 final _editableColumns = <MzColumnNode>[
@@ -1177,7 +1191,7 @@ Widget _table(
   ),
   TableScene.jump || TableScene.jumpUnpaced => MzTable.builder(
     rowCount: rows,
-    columns: _columns,
+    columns: _freshColumns,
     itemExtent: _rowHeight,
     verticalDetails: ScrollableDetails.vertical(controller: vertical),
     horizontalDetails: horizontalDetails,

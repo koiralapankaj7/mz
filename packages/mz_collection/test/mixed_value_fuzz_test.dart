@@ -257,7 +257,8 @@ List<String> _model(List<_M> source, _Setup s, _Query q) {
       keys = keys..sort((a, b) => first(a) - first(b));
     }
     for (final key in keys) {
-      final id = parentId == null ? key : '$parentId/$key';
+      final escaped = key.replaceAll('%', '%25').replaceAll('/', '%2F');
+      final id = parentId == null ? escaped : '$parentId/$escaped';
       out.add('H:$id');
       level(buckets[key]!, depth + 1, id);
     }

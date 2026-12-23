@@ -2,7 +2,7 @@
 
 # mz_lints
 
-**Custom Dart analyzer lint rules & quick fixes for Flutter apps — catch `ChangeNotifier` disposal leaks, forgotten listeners, and unsafe `Controller` lookups at edit time.**
+**Custom Dart analyzer lint rules & quick fixes for Flutter apps — catch `ChangeNotifier` / `AnimationController` disposal leaks, forgotten listeners, and unsafe inherited controller lookups at edit time.**
 
 [![pub package](https://img.shields.io/pub/v/mz_lints.svg)](https://pub.dev/packages/mz_lints)
 [![CI](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml/badge.svg)](https://github.com/koiralapankaj7/mz/actions/workflows/ci.yml)
@@ -22,10 +22,10 @@
 
 | Rule | Description | Quick Fixes |
 | ---- | ----------- | ----------- |
-| `dispose_notifier` | ChangeNotifier subclasses created in State must be disposed | Add dispose method, Add dispose call |
-| `remove_listener` | Listeners added to Listenables must be removed in dispose | Add removeListener call, Use `addAutoDisposeListener` |
-| `duplicate_listener` | Listeners should not be added multiple times without intervening removal | Remove duplicate addListener call, Add removeListener before addListener |
-| `controller_listen_in_callback` | `Controller.ofType`/`maybeOfType` in callbacks should use `listen: false` | Add 'listen: false' |
+| `dispose_notifier` | Disposable notifiers and controllers created in `State` (inline, `initState`, or `??=`) must be disposed | Add dispose method, Add dispose call |
+| `remove_listener` | Listeners added to `Listenable`s must be removed in `dispose` (unless the target is owned and disposed by the same `State`) | Add `removeListener` call, Use `addAutoDisposeListener` (when defined in scope) |
+| `duplicate_listener` | Listeners should not be added multiple times without intervening removal | Remove duplicate `addListener` call, Add `removeListener` before `addListener` |
+| `controller_listen_in_callback` | Inherited lookups accepting `bool listen` (e.g. `ControllerProvider.of`/`maybeOf`, `CVController.of`/`maybeOf`, `CollectionView.of`/`maybeOf`) in callbacks should use `listen: false` | Add `'listen: false'` |
 
 ## Installation
 
@@ -48,21 +48,34 @@ plugins:
 
 ### dispose_notifier
 
-Ensures `ChangeNotifier` subclasses created in StatefulWidget State classes are disposed:
+Ensures disposable notifiers and controllers created and owned by `StatefulWidget` `State` classes (inline, via `late final` assigned in `initState()`, via `??=` lazy getters, in conditional `?:` expressions, or in list literals) are disposed:
 
-- `TextEditingController`, `ScrollController`, `AnimationController`
-- `TabController`, `PageController`, `FocusNode`
-- `ValueNotifier`, and any custom `ChangeNotifier` subclass
+- `AnimationController`, `TextEditingController`, `ScrollController`
+- `TabController`, `PageController`, `FocusNode`, `ValueNotifier`, and any custom `ChangeNotifier` subclass
+- `Controller` (`mz_core`), `CollectionController` (`mz_collection`), `MzTableController` (`mz_table`), `MzHierarchyController` (`mz_hierarchy`), and `CVController` (`collection_view`)
+
+Static lookups such as `PrimaryScrollController.of(context)` and `DefaultTabController.of(context)` are not owned allocations and are never flagged.
 
 **BAD:**
 
 ```dart
-class _MyWidgetState extends State<MyWidget> {
+class _MyWidgetState extends State<MyWidget>
+    with SingleTickerProviderStateMixin {
   final _controller = TextEditingController(); // LINT: not disposed
-  
+  late final AnimationController _anim; // LINT: not disposed
+
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(vsync: this);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return TextField(controller: _controller);
+    return FadeTransition(
+      opacity: _anim,
+      child: TextField(controller: _controller),
+    );
   }
 }
 ```
@@ -70,25 +83,37 @@ class _MyWidgetState extends State<MyWidget> {
 **GOOD:**
 
 ```dart
-class _MyWidgetState extends State<MyWidget> {
+class _MyWidgetState extends State<MyWidget>
+    with SingleTickerProviderStateMixin {
   final _controller = TextEditingController();
+  late final AnimationController _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(vsync: this);
+  }
 
   @override
   void dispose() {
+    _anim.dispose();
     _controller.dispose();
     super.dispose();
   }
-  
+
   @override
   Widget build(BuildContext context) {
-    return TextField(controller: _controller);
+    return FadeTransition(
+      opacity: _anim,
+      child: TextField(controller: _controller),
+    );
   }
 }
 ```
 
 ### remove_listener
 
-Ensures listeners added in `initState`, `didChangeDependencies`, or `didUpdateWidget` are removed in `dispose`:
+Ensures listeners added in `initState`, `didChangeDependencies`, `didUpdateWidget`, or `build` (including inline closures and calls through parameterized helpers) are removed in `dispose()`, unless the target notifier is owned and disposed by the same `State`:
 
 **BAD:**
 
@@ -99,7 +124,7 @@ class _MyWidgetState extends State<MyWidget> {
     super.initState();
     widget.controller.addListener(_onChanged); // LINT: never removed
   }
-  
+
   void _onChanged() {}
 }
 ```
@@ -119,14 +144,14 @@ class _MyWidgetState extends State<MyWidget> {
     widget.controller.removeListener(_onChanged);
     super.dispose();
   }
-  
+
   void _onChanged() {}
 }
 ```
 
 ### duplicate_listener
 
-Warns when the same listener callback is added multiple times on the same target without an intervening removal (respecting mutually exclusive `if`/`switch` branches, `addListener` vs `addStatusListener`, and `mz_core`'s distinct `key:`/`predicate:` scopes):
+Warns when the same listener callback is added multiple times on the same target without an intervening removal (respecting mutually exclusive `if`/`switch` branches, custom `didUpdateWidget` parameter names, parameterized helpers, independent public methods on non-`State` classes, `addListener` vs `addStatusListener`, and `mz_core`'s distinct `key:`/`predicate:` scopes):
 
 **BAD:**
 
@@ -150,14 +175,22 @@ class _MyWidgetState extends State<MyWidget> {
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_onChanged);
+    widget.controller.addListener(_onChanged);
   }
 
   @override
-  void didUpdateWidget(MyWidget oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    oldWidget.controller.removeListener(_onChanged);
-    widget.controller.addListener(_onChanged);
+  void didUpdateWidget(MyWidget old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller.removeListener(_onChanged);
+      widget.controller.addListener(_onChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onChanged);
+    super.dispose();
   }
 
   void _onChanged() {}
@@ -166,25 +199,36 @@ class _MyWidgetState extends State<MyWidget> {
 
 ### controller_listen_in_callback
 
-Warns when calling `Controller.ofType()` or `Controller.maybeOfType()` (e.g., Flutter-layer inherited-widget controller lookups) inside non-widget-returning callbacks without `listen: false`:
+Warns when calling inherited-widget lookups that accept a `bool listen` parameter (such as `ControllerProvider.of` / `ControllerProvider.maybeOf`, `CVController.of` / `maybeOf`, `CollectionView.of` / `maybeOf`, `CVDefaultController.of`, `CVScope.of`, `CVTheme.of`, or custom `of` / `maybeOf` / `Controller.ofType` APIs with `{bool listen = true}`) inside event/async callbacks, `initState`, or `dispose` without `listen: false`.
+
+Listening lookups inside `build`, `didChangeDependencies`, getters, non-`void` build helpers, widget-returning builders, and synchronous `.map(...)` transforms inside `build` are not flagged.
 
 **BAD:**
 
 ```dart
-void _onButtonPressed() {
-  // Will cause unnecessary rebuilds
-  final controller = Controller.ofType<MyController>(context);
-  controller.doSomething();
-}
+ElevatedButton(
+  onPressed: () {
+    // Registers an unnecessary rebuild dependency from a callback
+    final controller = ControllerProvider.of<MyController>(context);
+    controller.doSomething();
+  },
+  child: const Text('Run'),
+)
 ```
 
 **GOOD:**
 
 ```dart
-void _onButtonPressed() {
-  final controller = Controller.ofType<MyController>(context, listen: false);
-  controller.doSomething();
-}
+ElevatedButton(
+  onPressed: () {
+    final controller = ControllerProvider.of<MyController>(
+      context,
+      listen: false,
+    );
+    controller.doSomething();
+  },
+  child: const Text('Run'),
+)
 ```
 
 ## Suppressing Rules

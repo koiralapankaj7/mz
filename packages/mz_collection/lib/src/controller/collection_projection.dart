@@ -227,17 +227,23 @@ final class GroupInfo<T> {
   String get groupId => node.id;
 
   /// The section's own group key, used as display label: [groupId] without
-  /// its parent section's id (a key that contains `/` is kept whole).
+  /// its parent section's id (unescaping `%2F` / `%25` so keys containing `/`
+  /// or `%` display verbatim).
   String get label {
     final id = node.id;
     final parent = node.parent;
+    final String raw;
     if (parent != null && parent.hasParent) {
       final prefix = '${parent.id}/';
-      if (id.startsWith(prefix)) return id.substring(prefix.length);
+      raw = id.startsWith(prefix) ? id.substring(prefix.length) : id;
     } else if (parent != null) {
-      return id;
+      raw = id;
+    } else {
+      raw = id.substring(id.lastIndexOf('/') + 1);
     }
-    return id.substring(id.lastIndexOf('/') + 1);
+    return raw.contains('%')
+        ? raw.replaceAll('%2F', '/').replaceAll('%25', '%')
+        : raw;
   }
 
   /// Whether the section is collapsed ([Node.isCollapsed]).
@@ -273,6 +279,12 @@ final class GroupInfo<T> {
 /// splicing individual collapse/expand changes and in-place item mutations
 /// without copying domain objects. Calling [dispose] detaches listeners from
 /// [controller] and [aggregations].
+///
+/// **Selection notifications:** Selection-only mutations on
+/// [CollectionController.selection] do not alter slot layout and therefore do
+/// **not** increment [version] or notify [CollectionProjection] listeners.
+/// Consumers that need to react to selection changes must subscribe directly to
+/// `controller.selection`.
 ///
 /// ```dart
 /// final projection = CollectionProjection<Task>(controller: controller);
@@ -1009,6 +1021,15 @@ class CollectionProjection<T> with ChangeListenable {
   void _followTallies(List<CollectionChange> changes) {
     if (_tallies.isEmpty) return;
     if (_multiValueSections) {
+      if (changes.every(
+        (c) =>
+            c is CollectionExpansionChanged ||
+            c is CollectionPagingChanged ||
+            (c is CollectionRebuilt &&
+                c.cause == CollectionRebuildCause.expansion),
+      )) {
+        return;
+      }
       // An item counts once in sections that show it several times.
       _tallies.clear();
       return;
@@ -1043,9 +1064,12 @@ class CollectionProjection<T> with ChangeListenable {
         ):
           lastRemoved = item;
           _eachTally(section, (t) => t.remove(item as T));
-        case CollectionSectionMoved() ||
-            CollectionExpansionChanged() ||
-            CollectionPagingChanged():
+        case CollectionSectionMoved(:final Node<T> section):
+          lastRemoved = null;
+          if (section.parent case final parent?) {
+            _eachTally(parent, (t) => t.markOrderStale());
+          }
+        case CollectionExpansionChanged() || CollectionPagingChanged():
           lastRemoved = null;
         default:
           _tallies.clear();
@@ -1140,6 +1164,10 @@ class CollectionProjection<T> with ChangeListenable {
     final node = controller.sectionCandidate(key);
     _checkLookupRevision(revision);
     if (node == null) return -1;
+    // A collapsed or hidden section/branch shows none of its own items.
+    if (node.hasParent && (node.isCollapsed || !_nodes.contains(node))) {
+      return -1;
+    }
     // By the section's local index by key, else found in the section's
     // order, else by a local index built once per section per revision.
     var locals = _sectionLocals[node];
@@ -1993,7 +2021,16 @@ class CollectionProjection<T> with ChangeListenable {
     }
     final edits = _applyControllerChanges(changes);
     if (edits == null) {
-      _rebuild();
+      final expansionOnly =
+          changes.isNotEmpty &&
+          changes.every(
+            (c) =>
+                c is CollectionExpansionChanged ||
+                c is CollectionPagingChanged ||
+                (c is CollectionRebuilt &&
+                    c.cause == CollectionRebuildCause.expansion),
+          );
+      _rebuild(keepTallies: expansionOnly);
     } else {
       // A section the changes added or removed may group the rows or
       // stop grouping them.
@@ -2026,14 +2063,14 @@ class CollectionProjection<T> with ChangeListenable {
     if (_version != before) notifyChanged();
   }
 
-  void _rebuild() {
+  void _rebuild({bool keepTallies = false}) {
     _stepFrom = _version;
     // The structure read now holds every change made so far.
     _handledSerial = controller.changeSerial;
     _ranges.clear();
     _treeRuns = null;
     _nodes.clear();
-    _tallies.clear();
+    if (!keepTallies) _tallies.clear();
     _resetKeyIndices();
     _rebuildPending = false;
     if (controller.structureIsTree) {
@@ -2094,9 +2131,13 @@ class CollectionProjection<T> with ChangeListenable {
       final items = current.node;
       var index = current.index;
       Node<T>? branch;
-      for (; index < items.length; index++) {
-        branch = items.child(items.keyOf(items.at(index)));
-        if (branch != null) break;
+      if (!items.hasChildren) {
+        index = items.length;
+      } else {
+        for (; index < items.length; index++) {
+          branch = items.child(items.keyOf(items.at(index)));
+          if (branch != null) break;
+        }
       }
       flush(index);
       if (branch == null) {
@@ -2243,8 +2284,9 @@ class CollectionProjection<T> with ChangeListenable {
   ) => _appendFrames(out, [
     if (_wantsMore(node)) (node: node, depth: depth, kind: 2),
     (node: node, depth: depth, kind: 1),
-    for (final child in node.children.toList(growable: false).reversed)
-      (node: child, depth: depth, kind: 0),
+    if (node.hasChildren)
+      for (final child in node.children.toList(growable: false).reversed)
+        (node: child, depth: depth, kind: 0),
   ], start);
 
   // Appends the runs of [stack]'s frames (popped from the end) starting
@@ -2307,12 +2349,13 @@ class CollectionProjection<T> with ChangeListenable {
       if (_wantsMore(current)) {
         stack.add((node: current, depth: childDepth, kind: 2));
       }
-      stack
-        ..add((node: current, depth: childDepth, kind: 1))
-        ..addAll([
-          for (final child in current.children.toList(growable: false).reversed)
-            (node: child, depth: childDepth, kind: 0),
-        ]);
+      stack.add((node: current, depth: childDepth, kind: 1));
+      if (current.hasChildren) {
+        final kids = current.children.toList(growable: false);
+        for (var i = kids.length - 1; i >= 0; i--) {
+          stack.add((node: kids[i], depth: childDepth, kind: 0));
+        }
+      }
     }
   }
 

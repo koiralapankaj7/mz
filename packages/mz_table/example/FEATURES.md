@@ -52,6 +52,8 @@ sample row count.
 - [x] `MzCellPaste`: clipboard/clipboard_page, editing/immutable_items_page
 - [x] `MzTableClipboard`: basics/playground_page, clipboard/clipboard_page, editing/immutable_items_page (+4)
 - [ ] `mzFillRange`: no page
+- [ ] `mzParseTsv`: no page
+- [ ] `mzToTsv`: no page
 
 ### columns
 
@@ -225,6 +227,7 @@ sample row count.
 - [x] `MzSectionDropArea`: rows/group_drag_page
 - [x] `MzSectionDropIndicator`: rows/group_drag_page
 - [x] `MzSectionSpacing`: rows/custom_rows_page
+- [ ] `MzSemanticsResolver`: no page
 - [ ] `MzSliverPinning`: no page
 - [x] `MzTreeGlowDirection`: tree/tree_rows_page
 - [x] `MzTreeGlowEffect`: tree/tree_rows_page
@@ -297,12 +300,14 @@ sample row count.
 
 ### rows
 
+- [ ] `MzGestureResult`: no page
 - [x] `MzRowDecoration`: basics/quick_start_page, basics/row_states_page, columns/header_hooks_page (+16)
 - [ ] `MzRowDecorationScope`: no page
 - [x] `MzRowDetails`: basics/playground_page, i18n/rtl_page, tree/detail_rows_page
 - [ ] `MzRowDetailsBuilder`: no page
 - [x] `MzRowDragDetails`: rows/group_drag_page, showcase/meeting_agenda_page
 - [x] `MzRowDragHandle`: composition/app_rows_page, rows/row_reorder_page, showcase/meeting_agenda_page (+1)
+- [ ] `MzRowGestureCallback`: no page
 - [x] `MzRowMove`: rows/group_drag_page, rows/row_reorder_page
 - [ ] `MzRowNeighbour`: no page
 - [x] `MzRowPickup`: composition/app_rows_page, showcase/meeting_agenda_page, showcase/requisitions_page
@@ -369,9 +374,32 @@ sample row count.
 - [ ] `MzDefaultTableController`: no page
 - [x] `MzSliverTable`: composition/app_rows_page, composition/frame_page, rows/custom_rows_page (+4)
 - [x] `MzTable`: basics/gestures_page, basics/painted_cells_page, basics/playground_page (+83)
+- [ ] `MzTableCellEditorTarget`: no page
+- [ ] `MzTableCellTarget`: no page
+- [ ] `MzTableColumnMenuTarget`: no page
+- [ ] `MzTableColumnPanelTarget`: no page
+- [ ] `MzTableContextMenuTarget`: no page
 - [x] `MzTableController`: composition/linked_tables_page, editing/fill_series_page, grouping/budget_statement_page (+3)
+- [ ] `MzTableFilterFieldTarget`: no page
+- [ ] `MzTableFilterRowTarget`: no page
+- [ ] `MzTableHeaderBandTarget`: no page
+- [ ] `MzTableHeaderCellTarget`: no page
+- [ ] `MzTableHeaderCheckboxTarget`: no page
+- [ ] `MzTableHeaderResizeTarget`: no page
+- [ ] `MzTableHeaderRowTarget`: no page
 - [ ] `MzTableItemExtentBuilder`: no page
+- [ ] `MzTablePagerControl`: no page
+- [ ] `MzTablePagerTarget`: no page
 - [x] `MzTablePerformance`: basics/painted_cells_page, basics/quick_start_page, performance/stress_page (+1)
+- [ ] `MzTableRootTarget`: no page
+- [ ] `MzTableRowCheckboxTarget`: no page
+- [ ] `MzTableRowDetailsTarget`: no page
+- [ ] `MzTableRowDragHandleTarget`: no page
+- [ ] `MzTableRowSemanticKind`: no page
+- [ ] `MzTableRowTarget`: no page
+- [ ] `MzTableSemanticTarget`: no page
+- [ ] `MzTableSemantics`: no page
+- [ ] `MzTableSemanticsResolver`: no page
 
 ### theme
 

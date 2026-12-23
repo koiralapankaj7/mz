@@ -43,7 +43,7 @@ enum MzSelectionMode {
   single,
 
   /// Allows any number of rows, ranges, cells, or columns to be selected.
-  multiple,
+  multi,
 }
 
 /// Which rows a select-all gesture (Control/Command+A or the checkbox column's
@@ -290,7 +290,7 @@ class MzTableSelection with Diagnosticable {
     required MzSelectedRows this.selected,
     this.onChanged,
     this.checkboxColumn,
-    this.mode = MzSelectionMode.multiple,
+    this.mode = MzSelectionMode.multi,
     this.selectOnTap = MzRowClickSelect.desktop,
     this.selectAll = MzSelectAllScope.loaded,
     this.checkboxShiftRange = false,
@@ -306,11 +306,11 @@ class MzTableSelection with Diagnosticable {
   ///
   /// Changes are stored in [MzTableController.range] and reported through
   /// [onRangeChanged]. Defaults to `range: true`, `columns: false`, and
-  /// `mode: MzSelectionMode.multiple`.
+  /// `mode: MzSelectionMode.multi`.
   const MzTableSelection.cells({
     this.range = true,
     this.columns = false,
-    this.mode = MzSelectionMode.multiple,
+    this.mode = MzSelectionMode.multi,
     this.onRangeChanged,
   }) : columnsOnly = false,
        selected = null,
@@ -325,10 +325,10 @@ class MzTableSelection with Diagnosticable {
   /// Creates an [MzTableSelection] that selects whole columns only via column
   /// header taps and Control/Command+Space.
   ///
-  /// Defaults to `mode: MzSelectionMode.multiple`. Changes are reported
+  /// Defaults to `mode: MzSelectionMode.multi`. Changes are reported
   /// through [onRangeChanged].
   const MzTableSelection.columns({
-    this.mode = MzSelectionMode.multiple,
+    this.mode = MzSelectionMode.multi,
     this.onRangeChanged,
   }) : range = false,
        columns = true,
@@ -370,9 +370,9 @@ class MzTableSelection with Diagnosticable {
   final bool checkboxShiftRange;
 
   /// The selection cardinality limit ([MzSelectionMode.none],
-  /// [MzSelectionMode.single], or [MzSelectionMode.multiple]).
+  /// [MzSelectionMode.single], or [MzSelectionMode.multi]).
   ///
-  /// Defaults to [MzSelectionMode.multiple].
+  /// Defaults to [MzSelectionMode.multi].
   final MzSelectionMode mode;
 
   /// How tapping a data row updates row selection.
@@ -527,7 +527,7 @@ abstract final class MzRowSelect {
     final next = switch (s.mode) {
       MzSelectionMode.none => const <Object>{},
       MzSelectionMode.single => {if (keys.isNotEmpty) keys.last},
-      MzSelectionMode.multiple => keys.toSet(),
+      MzSelectionMode.multi => keys.toSet(),
     };
     final current = s.selected!;
     if (!current.all &&
@@ -549,7 +549,7 @@ abstract final class MzRowSelect {
     return switch (s.mode) {
       MzSelectionMode.none => null,
       MzSelectionMode.single => replace(s, [if (on) key], cause: cause),
-      MzSelectionMode.multiple =>
+      MzSelectionMode.multi =>
         on
             ? flip(s, [key], const [], cause: cause)
             : flip(s, const [], [key], cause: cause),
@@ -563,7 +563,7 @@ abstract final class MzRowSelect {
     Iterable<Object> keys, {
     required bool selected,
   }) => switch (s.mode) {
-    MzSelectionMode.multiple =>
+    MzSelectionMode.multi =>
       selected ? flip(s, keys, const []) : flip(s, const [], keys),
     MzSelectionMode.single when selected =>
       keys.isEmpty ? null : replace(s, [keys.last]),
@@ -601,7 +601,7 @@ abstract final class MzRowSelect {
     final key = rows.keyAt(index);
     if (checkbox) {
       if (s.checkboxShiftRange &&
-          s.mode == MzSelectionMode.multiple &&
+          s.mode == MzSelectionMode.multi &&
           shift &&
           anchor != null) {
         return setRows(
@@ -678,14 +678,54 @@ abstract final class MzRowSelect {
       // Every row but the keys: all with none left out, none with every
       // row left out.
       if (count == 0) return true;
-      return count >= selectable ? false : null;
+      if (count < selectable) return null;
+      if (s.selectAll == MzSelectAllScope.loaded && rows.rowCount > 0) {
+        final (hits, misses) = _sampleSelected(rows, selected.keys);
+        if (hits > 0 && misses > 0) return null;
+        if (hits == 0 && misses > 0) return true;
+        if (misses == 0 && hits > 0) return false;
+      }
+      return false;
     }
-    return count >= selectable ? true : null;
+    if (count < selectable) return null;
+    if (s.selectAll == MzSelectAllScope.loaded && rows.rowCount > 0) {
+      final (hits, misses) = _sampleSelected(rows, selected.keys);
+      if (hits > 0 && misses > 0) return null;
+      if (hits == 0 && misses > 0) return false;
+      if (misses == 0 && hits > 0) return true;
+    }
+    return true;
+  }
+
+  // O(1) bounded sample (at most 16 rows across front, back, and stride)
+  // verifying that `count >= selectable` is not composed purely of stale keys,
+  // with immediate early exit once both a hit and a miss are observed.
+  static const int _sampleCap = 16;
+
+  static (int hits, int misses) _sampleSelected(
+    MzSelectionRows rows,
+    Set<Object> keys,
+  ) {
+    var hits = 0;
+    var misses = 0;
+    final n = rows.rowCount;
+    final step = math.max(1, n ~/ _sampleCap);
+    for (var k = 0; k < _sampleCap; k++) {
+      final idx = k == _sampleCap - 1 ? n - 1 : math.min(n - 1, k * step);
+      if (!rows.isDataRow(idx) || !rows.enabled(idx)) continue;
+      if (keys.contains(rows.keyAt(idx))) {
+        hits++;
+      } else {
+        misses++;
+      }
+      if (hits > 0 && misses > 0) return (hits, misses);
+    }
+    return (hits, misses);
   }
 
   /// Returns whether select-all is enabled for [s] and [rows].
   static bool canSelectAll(MzTableSelection s, MzSelectionRows rows) =>
-      s.mode == MzSelectionMode.multiple &&
+      s.mode == MzSelectionMode.multi &&
       (s.selectableRowCount != null
           ? s.selectableRowCount! > 0
           : s.selectAll == MzSelectAllScope.all ||
@@ -742,9 +782,15 @@ class MzRowSelectionInput {
     _restart();
   }
 
-  /// Returns whether the data row at [index] is enabled according to [style].
-  static bool enabledAt(MzTableStyle? style, int index) =>
-      style?.row?.call(index)?.enabled ?? true;
+  /// Returns whether the data row at [index] is enabled according to [delegate]
+  /// and [style].
+  static bool enabledAt(
+    MzTableDelegate? delegate,
+    MzTableStyle? style,
+    int index,
+  ) =>
+      (delegate?.isRowEnabled(index) ?? true) &&
+      (style?.row?.call(index)?.enabled ?? true);
 
   /// Paints the selection checkbox for [row] inside [rect] on [canvas].
   void paintCheckbox(
@@ -772,7 +818,7 @@ class MzRowSelectionInput {
     final selection = table.selection;
     return selection != null &&
         selection.selectsRows &&
-        selection.mode == MzSelectionMode.multiple &&
+        selection.mode == MzSelectionMode.multi &&
         selection.checkboxColumn != null;
   }
 
@@ -789,7 +835,7 @@ class MzRowSelectionInput {
       for (var i = index + 1; i < rows.rowCount; i++) {
         final kind = rows.rowKindAt(i);
         if ((kind.isGroup || kind.isGroupFooter) && kind.level <= level) break;
-        if (kind.isRow && MzRowSelectionInput.enabledAt(style, i)) {
+        if (kind.isRow && MzRowSelectionInput.enabledAt(rows, style, i)) {
           yield rows.rowKey(i) ?? i;
         }
       }
@@ -812,7 +858,7 @@ class MzRowSelectionInput {
     return (
       rowCount: delegate.rowCount,
       isDataRow: (i) => delegate.rowKindAt(i).isRow,
-      enabled: (i) => enabledAt(style, i),
+      enabled: (i) => enabledAt(delegate, style, i),
       keyAt: keyAt,
       indexOf: (key) {
         if (delegate.indexOfRowKey(key) case final i?) return i;
@@ -828,6 +874,11 @@ class MzRowSelectionInput {
             at < delegate.rowCount &&
             keyAt(at) == key) {
           return at;
+        }
+        if (delegate.rowCount <= MzRowSelect._exactScanLimit) {
+          for (var i = 0; i < delegate.rowCount; i++) {
+            if (keyAt(i) == key) return i;
+          }
         }
         return null;
       },
@@ -857,7 +908,7 @@ class MzRowSelectionInput {
     required bool shift,
     required bool command,
   }) {
-    if (s == null || !s.selectsRows || !enabledAt(style, index)) return;
+    if (s == null || !s.selectsRows || !enabledAt(d, style, index)) return;
     final anchor = _anchor;
     final change = MzRowSelect.tap(
       s,
@@ -913,7 +964,7 @@ class MzRowSelectionInput {
         when anchor == null || rows.indexOf(anchor) == null) {
       _anchorAt(delegate, start);
     }
-    if (selection.mode != MzSelectionMode.multiple) return null;
+    if (selection.mode != MzSelectionMode.multi) return null;
     final from = rows.indexOf(_anchor!)!;
     final current = selection.selected!;
     final (on, off, added) = (<Object>{}, <Object>{}, _added);

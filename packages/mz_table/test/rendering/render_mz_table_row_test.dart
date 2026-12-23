@@ -726,7 +726,12 @@ void main() {
       await _table(
         tester,
         direction: TextDirection.rtl,
-        gestures: MzTableGestures(onCellTap: (d) => taps.add(d.column)),
+        gestures: MzTableGestures(
+          onCellTap: (d) {
+            taps.add(d.column);
+            return .forwarded;
+          },
+        ),
       );
       final row = rowsOf(tester, role: MzTableRowRole.data).first;
       await tester.tapAt(row.localToGlobal(const Offset(760, 10)));

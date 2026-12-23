@@ -240,12 +240,7 @@ class UndoHistoryStore<E> {
       }
       _busy = false;
       if (changed && !_disposed && _onChanged != null) {
-        try {
-          _onChanged!();
-        } on Object catch (error, stack) {
-          failure ??= error;
-          failureStack ??= stack;
-        }
+        _notifyChangedIsolated(hasActionFailure: failure != null);
       }
       if (failure case final error?) {
         return Future<int>.error(error, failureStack);
@@ -327,12 +322,7 @@ class UndoHistoryStore<E> {
     turnClock?.stop();
     _busy = false;
     if (changed && !_disposed) {
-      try {
-        _onChanged?.call();
-      } on Object catch (error, stack) {
-        failure ??= error;
-        failureStack ??= stack;
-      }
+      _notifyChangedIsolated(hasActionFailure: failure != null);
     }
     if (failure case final error?) {
       return Future<int>.error(error, failureStack);
@@ -443,12 +433,7 @@ class UndoHistoryStore<E> {
       clock?.stop();
       _busy = false;
       if (didChange && !_disposed) {
-        try {
-          _onChanged?.call();
-        } on Object catch (error, stack) {
-          failure ??= error;
-          failureStack ??= stack;
-        }
+        _notifyChangedIsolated(hasActionFailure: failure != null);
       }
     }
     if (failure case final error?) {
@@ -519,18 +504,25 @@ class UndoHistoryStore<E> {
       clock?.stop();
       _busy = false;
       if (didChange && !_disposed) {
-        try {
-          _onChanged?.call();
-        } on Object catch (error, stack) {
-          failure ??= error;
-          failureStack ??= stack;
-        }
+        _notifyChangedIsolated(hasActionFailure: failure != null);
       }
     }
     if (failure case final error?) {
       Error.throwWithStackTrace(error, failureStack!);
     }
     return done;
+  }
+
+  void _notifyChangedIsolated({required bool hasActionFailure}) {
+    final onChanged = _onChanged;
+    if (onChanged == null || _disposed) return;
+    try {
+      onChanged();
+    } on Object catch (error, stack) {
+      if (!hasActionFailure) {
+        Zone.current.handleUncaughtError(error, stack);
+      }
+    }
   }
 
   Future<void> _yieldTurn() {

@@ -76,9 +76,24 @@ List<String>? _numbers(List<String> source, int count) {
     final gaps = BigInt.from(texts.length - 1);
     if (span.remainder(gaps) == BigInt.zero) {
       final step = span ~/ gaps;
+      // Preserve leading-zero padding when ungrouped inputs carry a shared
+      // zero-padded width (e.g. ['007', '008'] -> ['009', '010']).
+      var padWidth = 0;
+      if (!grouped) {
+        final digitLengths = [
+          for (final t in texts)
+            if (t.startsWith('+') || t.startsWith('-')) t.substring(1) else t,
+        ];
+        final anyLeadingZero = digitLengths.any(
+          (d) => d.length > 1 && d.startsWith('0'),
+        );
+        if (anyLeadingZero) {
+          padWidth = digitLengths.last.length;
+        }
+      }
       return [
         for (var i = 1; i <= count; i++)
-          group('${last + step * BigInt.from(i)}'),
+          group(_suffix(last + step * BigInt.from(i), padWidth, padWidth > 0)),
       ];
     }
   }

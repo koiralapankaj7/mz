@@ -184,6 +184,21 @@ class MzTableController {
     });
   }
 
+  /// Drops unreported debounced filter drafts when the filter row hides on a
+  /// live table so reopening the filter row reflects the active filter values.
+  @internal
+  void dropPendingFilterDrafts() {
+    final drafts = _filterDrafts;
+    if (drafts == null) return;
+    for (final draft in drafts.values) {
+      if (draft.waiting) {
+        draft
+          ..stopWaiting()
+          ..dropUnreported();
+      }
+    }
+  }
+
   /// Called by an attached table whenever its row set is rebuilt so subclasses
   /// can reconcile row-keyed transient view state.
   ///
@@ -340,11 +355,11 @@ class MzTableController {
 ///    can be supplied directly.
 class MzDefaultTableController extends InheritedWidget {
   /// Creates an [MzDefaultTableController] that supplies [controller] to
-  /// descendant tables containing [columnId].
+  /// descendant tables (optionally restricted to tables containing [columnId]).
   const MzDefaultTableController({
     required this.controller,
-    required this.columnId,
     required super.child,
+    this.columnId,
     super.key,
   });
 
@@ -352,13 +367,15 @@ class MzDefaultTableController extends InheritedWidget {
   /// to let descendants create their own controllers.
   final MzTableController? controller;
 
-  /// The [MzColumn.id] that a descendant table must contain in order to inherit
-  /// [controller].
-  final Object columnId;
+  /// Optional [MzColumn.id] that a descendant table must contain in order to
+  /// inherit [controller].
+  ///
+  /// When `null`, every descendant table inherits [controller].
+  final Object? columnId;
 
   /// Returns the [MzTableController] from the nearest enclosing
-  /// [MzDefaultTableController] whose [columnId] appears in [columns], or
-  /// `null` if none matches.
+  /// [MzDefaultTableController] whose [columnId] is `null` or appears in
+  /// [columns], or `null` if none matches.
   ///
   /// Registers [context] as a dependent of the enclosing
   /// [MzDefaultTableController] so it rebuilds when [controller] or [columnId]
@@ -369,7 +386,8 @@ class MzDefaultTableController extends InheritedWidget {
   ) {
     final scope = context
         .dependOnInheritedWidgetOfExactType<MzDefaultTableController>();
-    return scope != null &&
+    if (scope == null) return null;
+    return scope.columnId == null ||
             mzLeavesOf(columns).any((c) => c.id == scope.columnId)
         ? scope.controller
         : null;

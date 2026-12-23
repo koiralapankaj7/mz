@@ -522,9 +522,40 @@ class _MyWidgetState extends State<MyWidget> {
     );
   }
 
-  Future<void> test_state_class_field_without_initializer_no_lint() async {
-    // Tests that fields without initializers are not flagged
+  Future<void> test_state_class_field_assigned_from_widget_no_lint() async {
+    // Fields without initializers assigned an external controller (not owned)
+    // must not be flagged.
     await assertNoDiagnostics(r'''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+
+class MyWidget extends StatefulWidget {
+  final external = TextEditingController();
+}
+
+class _MyWidgetState extends State<MyWidget> {
+  late TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = Holder.controller;
+  }
+
+  @override
+  Widget build(Object context) {
+    print(_controller.text);
+    return const SizedBox();
+  }
+}
+''');
+  }
+
+  Future<void>
+  test_state_class_late_field_created_in_initState_reports_lint() async {
+    // Late fields assigned a newly created controller in initState MUST be flagged.
+    await assertDiagnostics(
+      r'''
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 
@@ -545,7 +576,9 @@ class _MyWidgetState extends State<MyWidget> {
     return const SizedBox();
   }
 }
-''');
+''',
+      [lint(200, 11)],
+    );
   }
 
   Future<void> test_state_subclass_detection() async {

@@ -495,7 +495,7 @@ Future<void> _runScenario1Controllers(_QaContext qa) async {
       );
 
     // Notify single key 'alpha' with payload.
-    controller.notifyListeners(debugKey: 'k1', key: 'alpha', value: 42);
+    controller.notifyListeners(key: 'alpha', value: 42);
     qa
       ..checkEq('global notified on alpha', globalCalls, 1)
       ..checkEq('singleKey notified on alpha', singleKeyCalls, 1)
@@ -604,10 +604,10 @@ Future<void> _runScenario1Controllers(_QaContext qa) async {
     controller.dispose();
   }
 
-  // ValueController<T> (implements ValueListenable<T>).
+  // ValueController<T> (implements MzValueListenable<T>).
   final vc = ValueController<int>(10);
   try {
-    final listenable = vc as ValueListenable<int>;
+    final listenable = vc as MzValueListenable<int>;
     final seenValues = <int>[];
     final cancelValueListener = vc.addValueListener(seenValues.add);
     qa

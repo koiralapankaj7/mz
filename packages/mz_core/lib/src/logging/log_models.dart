@@ -551,6 +551,7 @@ class LogSanitizer {
 
   static const _defaultSensitiveFields = {
     'password',
+    'passwd',
     'token',
     'apiKey',
     'secret',
@@ -558,22 +559,53 @@ class LogSanitizer {
     'cookie',
     'session',
     'credential',
-    'key',
     'private',
   };
 
-  static const _defaultLowerFields = [
+  static const _defaultExactOrWordFields = {
     'password',
-    'token',
-    'apikey',
+    'passwd',
     'secret',
     'authorization',
     'cookie',
     'session',
     'credential',
-    'key',
     'private',
-  ];
+    'apikey',
+    'privatekey',
+    'secretkey',
+    'accesskey',
+    'authkey',
+    'signingkey',
+    'encryptionkey',
+    'clientkey',
+    'masterkey',
+    'sessionkey',
+  };
+
+  static const _defaultKeyPrefixes = {
+    'api',
+    'private',
+    'secret',
+    'access',
+    'auth',
+    'signing',
+    'encryption',
+    'client',
+    'master',
+    'session',
+    'ssh',
+    'rsa',
+    'aes',
+    'hmac',
+    'jwt',
+  };
+
+  static const String _redactedMask = '********';
+
+  static final RegExp _inlineAssignPattern = RegExp(
+    r'''([A-Za-z_][A-Za-z0-9_.\-]*)(\s*=\s*)("[^"]*"|'[^']*'|[^\s,&;]+)''',
+  );
 
   /// Maximum value depth; the root map has depth zero.
   ///
@@ -604,11 +636,11 @@ class LogSanitizer {
   _SanitizationTextBudget _textBudget() =>
       _SanitizationTextBudget(maxStringCodeUnits, maxTotalCodeUnits);
 
-  /// Case-insensitive substrings of field names considered sensitive.
+  /// Field names considered sensitive (case-insensitive word/segment match).
   ///
-  /// Defaults to common secret keys (`'password'`, `'token'`, `'apiKey'`,
-  /// `'secret'`, `'authorization'`, `'cookie'`, `'session'`, `'credential'`,
-  /// `'key'`, and `'private'`).
+  /// Defaults to common secret keys (`'password'`, `'passwd'`, `'token'`,
+  /// `'apiKey'`, `'secret'`, `'authorization'`, `'cookie'`, `'session'`,
+  /// `'credential'`, and `'private'`).
   final Set<String> sensitiveFields;
 
   /// Produces a sanitized log entry without modifying the caller's data.
@@ -618,17 +650,22 @@ class LogSanitizer {
   /// unchanged.
   LogEntry sanitizeEntry(LogEntry entry) {
     final budget = _textBudget();
-    final lowerFields = _resolveLowerFields();
+    final customLowerFields = _resolveCustomLowerFields();
     return LogEntry(
-      name: _sanitizeField('name', entry.name, budget, lowerFields)!,
+      name: _sanitizeField('name', entry.name, budget, customLowerFields)!,
       level: entry.level,
       timestamp: entry.timestamp,
-      message: _sanitizeField('message', entry.message, budget, lowerFields),
-      id: _sanitizeField('eventId', entry.id, budget, lowerFields),
+      message: _sanitizeField(
+        'message',
+        entry.message,
+        budget,
+        customLowerFields,
+      ),
+      id: _sanitizeField('eventId', entry.id, budget, customLowerFields),
       duration: entry.duration,
       color: entry.color,
       metadata: switch (entry.metadata) {
-        final metadata? => _sanitizeJson(metadata, budget, lowerFields),
+        final metadata? => _sanitizeJson(metadata, budget, customLowerFields),
         null => null,
       },
     );
@@ -637,15 +674,15 @@ class LogSanitizer {
   /// Produces a sanitized display group without changing its caller-owned form.
   LogGroup sanitizeGroup(LogGroup group) {
     final budget = _textBudget();
-    final lowerFields = _resolveLowerFields();
+    final customLowerFields = _resolveCustomLowerFields();
     return LogGroup(
-      id: _sanitizeField('id', group.id, budget, lowerFields)!,
-      title: _sanitizeField('title', group.title, budget, lowerFields)!,
+      id: _sanitizeField('id', group.id, budget, customLowerFields)!,
+      title: _sanitizeField('title', group.title, budget, customLowerFields)!,
       description: _sanitizeField(
         'description',
         group.description,
         budget,
-        lowerFields,
+        customLowerFields,
       )!,
     );
   }
@@ -654,27 +691,28 @@ class LogSanitizer {
     String key,
     String? value,
     _SanitizationTextBudget budget,
-    List<String> lowerFields,
+    List<String>? customLowerFields,
   ) {
     if (value == null) return null;
     budget.consume(value);
-    return _matchesSensitive(key, lowerFields)
+    return _matchesSensitive(key, customLowerFields)
         ? _maskValue(value)
-        : _sanitizeText(value, lowerFields);
+        : _sanitizeText(value, customLowerFields);
   }
 
   /// Copies JSON containers, masking sensitive fields and text string values.
   ///
-  /// Field matching uses case-insensitive substrings, including custom fields.
-  /// String values follow [sanitizeText]. This is heuristic masking, not a
-  /// guarantee of removing arbitrary secrets without a recognizable field.
+  /// Field matching uses case-insensitive word/segment matching, including
+  /// custom fields. String values follow [sanitizeText]. This is heuristic
+  /// masking, not a guarantee of removing arbitrary secrets without a
+  /// recognizable field.
   Map<String, dynamic> sanitizeJson(Map<String, dynamic> json) =>
-      _sanitizeJson(json, _textBudget(), _resolveLowerFields());
+      _sanitizeJson(json, _textBudget(), _resolveCustomLowerFields());
 
   Map<String, dynamic> _sanitizeJson(
     Map<String, dynamic> json,
     _SanitizationTextBudget budget,
-    List<String> lowerFields,
+    List<String>? lowerFields,
   ) {
     if (maxDepth < 0) throw ArgumentError.value(maxDepth, 'maxDepth');
     if (maxNodes < 1) throw ArgumentError.value(maxNodes, 'maxNodes');
@@ -765,9 +803,9 @@ class LogSanitizer {
     return result;
   }
 
-  List<String> _resolveLowerFields() {
+  List<String>? _resolveCustomLowerFields() {
     if (identical(sensitiveFields, _defaultSensitiveFields)) {
-      return _defaultLowerFields;
+      return null;
     }
     final result = <String>[];
     for (final field in sensitiveFields) {
@@ -786,29 +824,35 @@ class LogSanitizer {
   /// Sanitizes sensitive information in text output.
   String sanitizeText(String text) {
     _textBudget().consume(text);
-    return _sanitizeText(text, _resolveLowerFields());
+    return _sanitizeText(text, _resolveCustomLowerFields());
   }
 
-  String _sanitizeText(String text, List<String> lowerFields) {
-    if (!text.contains(':')) return text;
-    // Split text into lines to handle multiline content
+  String _sanitizeText(String text, List<String>? customLowerFields) {
+    final hasColon = text.contains(':');
+    final hasEquals = text.contains('=');
+    if (!hasColon && !hasEquals) return text;
+    if (customLowerFields != null && customLowerFields.isEmpty) return text;
+
     final lines = text.split('\n');
     final sanitizedLines = lines.map((line) {
-      // Look for key-value pairs in the line
       final colonIndex = line.indexOf(':');
-      if (colonIndex == -1) return line;
-
-      final key = line.substring(0, colonIndex).trim();
-      final indent = line.substring(0, line.length - line.trimLeft().length);
-      if (_matchesSensitive(key, lowerFields)) {
-        final value = line.substring(colonIndex + 1).trim();
-        return '$indent$key: ${_maskValue(value)}';
+      if (colonIndex != -1) {
+        final key = line.substring(0, colonIndex).trim();
+        final indent = line.substring(0, line.length - line.trimLeft().length);
+        if (_matchesSensitive(key, customLowerFields)) {
+          return '$indent$key: $_redactedMask';
+        }
       }
 
-      // Check for sensitive information in the value
-      final value = line.substring(colonIndex + 1).trim();
-      if (_matchesSensitive(value, lowerFields)) {
-        return '$indent$key: ${_maskValue(value)}';
+      if (line.contains('=')) {
+        return line.replaceAllMapped(_inlineAssignPattern, (match) {
+          final key = match[1]!;
+          final sep = match[2]!;
+          if (_matchesSensitive(key, customLowerFields)) {
+            return '$key$sep$_redactedMask';
+          }
+          return match[0]!;
+        });
       }
 
       return line;
@@ -817,17 +861,90 @@ class LogSanitizer {
     return sanitizedLines.join('\n');
   }
 
-  String _maskValue(Object? value) => switch (value) {
-    null => '********',
-    String() => '*' * value.length,
-    num() || bool() => '*' * value.toString().length,
-    _ => '********',
-  };
+  String _maskValue(Object? value) => _redactedMask;
 
-  static bool _matchesSensitive(String input, List<String> lowerFields) {
-    final lower = input.toLowerCase();
-    for (final field in lowerFields) {
-      if (lower.contains(field)) return true;
+  static List<String> _splitWords(String input) {
+    final words = <String>[];
+    final len = input.length;
+    var start = -1;
+    for (var i = 0; i < len; i++) {
+      final c = input.codeUnitAt(i);
+      final isUpper = c >= 0x41 && c <= 0x5A;
+      final isLower = c >= 0x61 && c <= 0x7A;
+      final isDigit = c >= 0x30 && c <= 0x39;
+      final isAlphaNum = isUpper || isLower || isDigit;
+      if (!isAlphaNum) {
+        if (start != -1) {
+          words.add(input.substring(start, i).toLowerCase());
+          start = -1;
+        }
+      } else {
+        if (start == -1) {
+          start = i;
+        } else if (isUpper) {
+          final prev = input.codeUnitAt(i - 1);
+          final prevIsLowerOrDigit =
+              (prev >= 0x61 && prev <= 0x7A) || (prev >= 0x30 && prev <= 0x39);
+          final nextIsLower =
+              i + 1 < len &&
+              input.codeUnitAt(i + 1) >= 0x61 &&
+              input.codeUnitAt(i + 1) <= 0x7A;
+          if (prevIsLowerOrDigit || nextIsLower) {
+            words.add(input.substring(start, i).toLowerCase());
+            start = i;
+          }
+        }
+      }
+    }
+    if (start != -1) {
+      words.add(input.substring(start).toLowerCase());
+    }
+    return words;
+  }
+
+  static bool _matchesSensitive(String input, List<String>? customLowerFields) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return false;
+    final words = _splitWords(trimmed);
+    if (words.isEmpty) return false;
+
+    if (customLowerFields == null) {
+      final joined = words.join();
+      if (_defaultExactOrWordFields.contains(joined)) return true;
+      for (var i = 0; i < words.length; i++) {
+        final w = words[i];
+        if (_defaultExactOrWordFields.contains(w)) return true;
+        // Match standalone 'token' or trailing '...Token' (e.g. accessToken,
+        // api_token), avoiding non-secret counters/metadata like tokenCount.
+        if (w == 'token' && i == words.length - 1) return true;
+        // Match secret key combinations like apiKey / X-Api-Key / signing_key,
+        // avoiding harmless terms like keyboardHeight, monkey, primaryKey, or
+        // "Pressed key".
+        if (w == 'key' && i > 0 && _defaultKeyPrefixes.contains(words[i - 1])) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (customLowerFields.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    final joined = words.join();
+    for (final field in customLowerFields) {
+      if (lower == field || joined == field) return true;
+      for (final w in words) {
+        if (w == field) return true;
+      }
+      final fieldWords = _splitWords(field);
+      if (fieldWords.length > 1) {
+        if (joined.contains(fieldWords.join())) return true;
+      } else if (fieldWords.length == 1 && lower.contains(field)) {
+        // For explicit custom fields, honor word-boundary or compound matches
+        // (e.g. 'apitoken' matching 'myApiToken').
+        if (words.contains(fieldWords[0]) || joined.contains(field)) {
+          return true;
+        }
+      }
     }
     return false;
   }
@@ -1266,22 +1383,53 @@ class LogFormatter {
     final prefix = duration != null ? _endPrefix : _nodePrefix;
     final ts = _formatTimestamp(entry.timestamp);
     final level = entry.level;
+    final name = entry.name;
+    final id = entry.id;
     final message = entry.message ?? '';
+    final metadata = entry.metadata;
+
+    final body = StringBuffer();
+    if (name.isNotEmpty) {
+      body
+        ..write('[')
+        ..write(name);
+      if (id != null && id.isNotEmpty) {
+        body
+          ..write('#')
+          ..write(id);
+      }
+      body.write(']');
+      if (message.isNotEmpty) body.write(' ');
+    } else if (id != null && id.isNotEmpty) {
+      body
+        ..write('[#')
+        ..write(id)
+        ..write(']');
+      if (message.isNotEmpty) body.write(' ');
+    }
+    if (message.isNotEmpty) {
+      body.write(message);
+    }
+    if (duration != null) {
+      final dur = _formatDurationMs(duration.inMicroseconds);
+      if (body.isNotEmpty) body.write(' ');
+      body
+        ..write('(')
+        ..write(dur)
+        ..write(' ms)');
+    }
+    if (metadata != null && metadata.isNotEmpty) {
+      if (body.isNotEmpty) body.write(' ');
+      body.write(metadata);
+    }
+
     if (_enableColors) {
       final levelPart = _coloredLevelSuffix[level.index];
       final color = entry.color ?? level.color;
-      if (duration == null) {
-        return '$prefix$ts$levelPart$color$message\x1B[0m\n';
-      }
-      final dur = _formatDurationMs(duration.inMicroseconds);
-      return '$prefix$ts$levelPart$color$message ($dur ms)\x1B[0m\n';
+      return '$prefix$ts$levelPart$color$body\x1B[0m\n';
     }
     final levelPart = _plainLevelSuffix[level.index];
-    if (duration == null) {
-      return '$prefix$ts$levelPart$message\n';
-    }
-    final dur = _formatDurationMs(duration.inMicroseconds);
-    return '$prefix$ts$levelPart$message ($dur ms)\n';
+    return '$prefix$ts$levelPart$body\n';
   }
 
   static String _formatDurationMs(int us) {

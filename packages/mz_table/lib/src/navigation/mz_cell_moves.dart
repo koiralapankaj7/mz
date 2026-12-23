@@ -83,11 +83,20 @@ class MzCellGrid {
   bool groupAt(int index) =>
       index >= 0 && index < rowCount && (isGroup?.call(index) ?? false);
 
+  /// Upper bound on rows scanned in one keyboard navigation step when skipping
+  /// unfocusable rows, preventing O(N) UI-thread stalls on huge tables.
+  static const int _maxRowScan = 8192;
+
   /// The next stop from [from] (itself included) in [step]: a data row
   /// whose cell in [column] may take the focus, or a group row; -1 for
   /// none.
   int rowWith(int from, int step, int column) {
-    for (var i = from; i >= 0 && i < rowCount; i += step) {
+    var scanned = 0;
+    for (
+      var i = from;
+      i >= 0 && i < rowCount && scanned < _maxRowScan;
+      i += step, scanned++
+    ) {
       if (groupAt(i) || (isRow(i) && canFocus(i, startOf(i, column)))) {
         return i;
       }
@@ -120,7 +129,9 @@ class MzCellGrid {
   (int, int)? from(int row, int column, int step) {
     var r = row;
     var c = column;
-    while (r >= 0 && r < rowCount) {
+    var scanned = 0;
+    while (r >= 0 && r < rowCount && scanned < _maxRowScan) {
+      scanned++;
       if (isRow(r)) {
         if (inRow(r, c, step) case final cell?) return cell;
       }

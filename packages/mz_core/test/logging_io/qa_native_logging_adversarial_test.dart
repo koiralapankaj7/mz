@@ -27,6 +27,7 @@ void main() {
         addTearDown(() async {
           if (dir.existsSync()) await dir.delete(recursive: true);
         });
+        final blocker = File('${dir.path}/sub')..createSync();
         final subDir = Directory('${dir.path}/sub');
         final basePath = '${subDir.path}/app.log';
         final output = RotatingFileOutput(
@@ -43,7 +44,7 @@ void main() {
           }
         });
 
-        // 1. Write while parent directory does not exist -> flush fails.
+        // 1. Write while parent path is obstructed by a file -> flush fails.
         output.writeEntry(
           LogEntry(
             name: 'a',
@@ -54,8 +55,8 @@ void main() {
         );
         await expectLater(output.flush(), throwsA(isA<FileSystemException>()));
 
-        // 2. Repair parent directory and retry flush -> app.log is created.
-        await subDir.create(recursive: true);
+        // 2. Remove blocker and retry flush -> parent dir & app.log created.
+        await blocker.delete();
         await output.flush();
 
         // 3. Trigger rotation to app.log.1 (both app.log and app.log.1 should

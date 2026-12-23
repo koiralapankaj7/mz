@@ -619,7 +619,7 @@ void main() {
   );
 }
 
-class _ClosingSource implements Listenable {
+class _ClosingSource implements MzListenable {
   _ClosingSource(this.scope);
 
   final DisposalScope scope;
@@ -635,7 +635,7 @@ class _ClosingSource implements Listenable {
   void removeListener(void Function() listener) => listeners.remove(listener);
 }
 
-class _FailingSource implements Listenable {
+class _FailingSource implements MzListenable {
   _FailingSource(this.error, {required this.addBeforeError});
 
   final StateError error;
@@ -656,7 +656,7 @@ class _FailingSource implements Listenable {
   }
 }
 
-class _StubbornSource implements Listenable {
+class _StubbornSource implements MzListenable {
   final listeners = <void Function()>[];
 
   void notify() {

@@ -97,6 +97,12 @@ abstract class Paginator<T> with ChangeListenable {
   int _generation = 0;
   int _retirementEpoch = 0;
 
+  /// The [PageStore] holding accumulated paginated items for this paginator.
+  PageStore<T> get store => _store;
+
+  /// The accumulated items currently held in [store].
+  Iterable<T> get items => _store.items;
+
   @override
   void addListener(ChangeListener listener) {
     if (isDisposed) return;
@@ -108,13 +114,6 @@ abstract class Paginator<T> with ChangeListenable {
   /// Useful after mutating with `isDirty: false` to deliver a single
   /// notification when bulk updates finish. Ignored after [dispose].
   void notifyListeners() => notifyChanged();
-
-  /// Whether pagination errors bypass this [Paginator]'s internal error state.
-  ///
-  /// When `true`, the caller is responsible for catching failures and calling
-  /// [onError] after processing them. Defaults to `false`, routing errors
-  /// through [error] and [hasError].
-  bool ignoreError = false;
 
   // Keys with a request in flight; isLoading is true while any remains.
   final _loadingKeys = <Object?>{};
@@ -338,7 +337,7 @@ abstract class Paginator<T> with ChangeListenable {
   /// [generation] is still current.
   ///
   /// Unlike [invalidate], this method leaves a newer request for the same key
-  /// untouched when a caller handles its own failure (see [ignoreError]).
+  /// untouched when a caller handles its own failure without calling [onError].
   /// Returns `true` if [generation] was current and state was cleared, or
   /// `false` once a newer [onStart], [cancel], [reset], or [dispose] retired
   /// it.

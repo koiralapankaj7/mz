@@ -44,6 +44,12 @@ void main() {
       expect(getTargetName(invocation.target), equals('controller'));
     });
 
+    test('unwraps null-assertion PostfixExpression', () {
+      final expr = _parseExpression('_s!.addListener(_onChange)');
+      final invocation = expr as MethodInvocation;
+      expect(getTargetName(invocation.target), equals('_s'));
+    });
+
     test('returns null for unhandled expression types', () {
       final expr = _parseExpression('getController().dispose()');
       final invocation = expr as MethodInvocation;

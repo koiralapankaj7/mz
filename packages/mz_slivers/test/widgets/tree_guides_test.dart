@@ -1539,6 +1539,28 @@ void main() {
       expect(span, (0, 1));
       expect(outBits, [0, 0]);
     });
+
+    test('MzTreeGuides.rail honors strokeWidth without railWidth override', () {
+      const defaults = MzTreeGuides.rail();
+      expect(defaults.strokeWidth, 2.5);
+      expect(defaults.railWidth, isNull);
+
+      const explicitStroke = MzTreeGuides.rail(strokeWidth: 4);
+      expect(explicitStroke.strokeWidth, 4);
+      expect(explicitStroke.railWidth, isNull);
+
+      const explicitRail = MzTreeGuides.rail(railWidth: 3.5);
+      expect(explicitRail.railWidth, 3.5);
+
+      expect(
+        const MzTreeGuides.solid().toString(),
+        isNot(contains('cornerRadius: 0.0')),
+      );
+      expect(
+        const MzTreeGuides.rounded().toString(),
+        isNot(contains('cornerRadius: 6.0')),
+      );
+    });
   });
 }
 

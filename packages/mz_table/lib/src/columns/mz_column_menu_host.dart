@@ -257,7 +257,9 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
   // Reports column [id]'s chosen [item] through the feature that owns it,
   // as the features are when it is chosen.
   void _choose(Object id, MzColumnMenuItem item) {
-    final plan = mounted ? menuKeys?.widget.plan : null;
+    final plan = mounted && widget.columnMenu != null
+        ? menuKeys?.widget.plan
+        : null;
     if (plan == null) return;
     final shown = shownColumnPins(plan, columnsWidth ?? 0);
     void pin(MzColumnPinChange? change) {

@@ -208,6 +208,8 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   Note: `clipboard:` does **not** auto-enable `navigation` or keyboard
   shortcuts — pair it with `navigation:` (or `selection:` / `editing:`) so
   keyboard copy/cut/paste/clear work. Use `mzFillRange(grid, height:, width:)`
+  to tile blocks across a selection, and `mzToTsv` / `mzParseTsv` to serialize
+  or parse tab-separated cell grids directly.
   to tile/expand a copied range.
 
 ```dart
@@ -354,6 +356,9 @@ class _EditableTasksTableState extends State<EditableTasksTable> {
     strip via `MzSwipeActionsBuilder` / `MzSwipeActionsDetails`).
 - **Gestures & Context Menu**:
   - `gestures: MzTableGestures(onRowTap:, onRowDoubleTap:, onRowSecondaryTap:, onRowLongPress:, onCellTap:, onCellHover:)`:
+    `MzRowGestureCallback` handlers return `MzGestureResult.forwarded` to let
+    default table selection/context-menu handling run or
+    `MzGestureResult.handled` to suppress it.
     tap callbacks deliver `MzRowTapDetails` (`index`, `rowKey`, `column`,
     `cell`, `globalPosition`, `localPosition`, `kind`, `count`), while
     `onCellHover` delivers `MzTableVicinity?`.

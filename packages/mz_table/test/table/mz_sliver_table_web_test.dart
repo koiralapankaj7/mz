@@ -232,7 +232,7 @@ void main() {
             rowCount: 5,
             columns: testColumns(more: 1),
             itemExtent: 36,
-            gestures: MzTableGestures(onRowSecondaryTap: (_) {}),
+            gestures: MzTableGestures(onRowSecondaryTap: (_) => .forwarded),
           ),
         );
         await _settleContextMenu(tester);
@@ -270,7 +270,7 @@ void main() {
           contextMenuBuilder: hasContextMenu ? _contextMenuBuilder : null,
           columnMenu: hasColumnMenu ? const MzColumnMenu() : null,
           gestures: hasSecondaryTap
-              ? MzTableGestures(onRowSecondaryTap: (_) {})
+              ? MzTableGestures(onRowSecondaryTap: (_) => .forwarded)
               : null,
         );
 

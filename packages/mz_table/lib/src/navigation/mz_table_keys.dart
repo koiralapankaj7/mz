@@ -40,6 +40,7 @@ import 'package:mz_table/src/selection/mz_table_selection_keys.dart';
 import 'package:mz_table/src/sorting/mz_table_sorting.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_table_controller.dart';
+import 'package:mz_table/src/table/mz_table_scope.dart';
 import 'package:mz_table/src/theme/mz_table_style.dart';
 
 /// The keys of a table: its [Shortcuts] and one [Action] per intent over
@@ -79,6 +80,7 @@ class MzTableKeys extends StatefulWidget {
     this.contextMenuBuilder,
     this.contextMenuAnimationStyle,
     this.columnMenu = false,
+    this.columnResizing = false,
     this.onColumnMenuKey,
     this.columnDialog,
     this.swiping,
@@ -99,6 +101,10 @@ class MzTableKeys extends StatefulWidget {
     this.focusOutline,
     this.onDismissTip,
   });
+
+  /// Whether column resizing is active so keyboard resize shortcuts work
+  /// even without [navigation].
+  final bool columnResizing;
 
   /// The table's columns.
   final MzColumnPlan plan;
@@ -340,7 +346,9 @@ class MzTableKeysState extends State<MzTableKeys>
 
   /// Returns whether row [index] takes the focus (an enabled data row).
   @override
-  bool rowEnabled(int index) => widget.style?.row?.call(index)?.enabled ?? true;
+  bool rowEnabled(int index) =>
+      widget.delegate.isRowEnabled(index) &&
+      (widget.style?.row?.call(index)?.enabled ?? true);
 
   // The rows a page key moves by: the rows that show between the pinned
   // rows (the first one whole, the last perhaps in part), as the 1.x table's
@@ -589,6 +597,18 @@ class MzTableKeysState extends State<MzTableKeys>
     focusCell(resolved, at?.$2 ?? 0, cause: SelectionChangedCause.tap);
   }
 
+  // Caches the most recent [_target] lookup across `isEnabled` -> `invoke` for
+  // a single key event so boundary arrow scans do not run twice per keypress.
+  MzTableMove? _hitMove;
+  bool _hitGroups = false;
+  int _hitRow = -1;
+  int _hitCol = -1;
+  int _hitCount = -1;
+  int _hitLeaves = -1;
+  int _hitOutRow = -1;
+  int _hitOutCol = -1;
+  bool _hitOutPast = false;
+
   MzCellMove? _target(MzTableMove move, {bool groups = true}) {
     // In row focus Tab and Shift+Tab leave the table.
     if (widget.navigation?.focusMode == MzCellFocusMode.row &&
@@ -596,6 +616,33 @@ class MzTableKeysState extends State<MzTableKeys>
       return null;
     }
     final at = _cursorPlace();
+    final rowCount = widget.delegate.rowCount;
+    final leavesCount = widget.leaves.length;
+    final r0 = at?.$1 ?? -1;
+    final c0 = at?.$2 ?? -1;
+    if (_hitMove == move &&
+        _hitGroups == groups &&
+        _hitRow == r0 &&
+        _hitCol == c0 &&
+        _hitCount == rowCount &&
+        _hitLeaves == leavesCount) {
+      return _hitOutRow < 0
+          ? null
+          : (row: _hitOutRow, column: _hitOutCol, pastEnd: _hitOutPast);
+    }
+    MzCellMove? save(MzCellMove? result) {
+      _hitMove = move;
+      _hitGroups = groups;
+      _hitRow = r0;
+      _hitCol = c0;
+      _hitCount = rowCount;
+      _hitLeaves = leavesCount;
+      _hitOutRow = result?.row ?? -1;
+      _hitOutCol = result?.column ?? -1;
+      _hitOutPast = result?.pastEnd ?? false;
+      return result;
+    }
+
     if (at == null) {
       // Row focus: the first key moves as from before the first row, as a
       // list's keys do: End, Ctrl+End and Page Down go on from the first
@@ -607,19 +654,25 @@ class MzTableKeysState extends State<MzTableKeys>
               move == MzTableMove.pageDown)) {
         final grid = cellGrid(groups: groups);
         final first = grid.from(grid.itemRow(0, 1), 0, 1);
-        if (first != null) return mzMoveCell(grid, first.$1, first.$2, move);
+        if (first != null) {
+          return save(mzMoveCell(grid, first.$1, first.$2, move));
+        }
       }
       final entry = _entry();
-      return entry == null
-          ? null
-          : (row: entry.$1, column: entry.$2, pastEnd: false);
+      return save(
+        entry == null
+            ? null
+            : (row: entry.$1, column: entry.$2, pastEnd: false),
+      );
     }
-    return mzMoveCell(
-      cellGrid(groups: groups),
-      at.$1,
-      at.$2,
-      move,
-      between: at.between,
+    return save(
+      mzMoveCell(
+        cellGrid(groups: groups),
+        at.$1,
+        at.$2,
+        move,
+        between: at.between,
+      ),
     );
   }
 
@@ -800,7 +853,9 @@ class MzTableKeysState extends State<MzTableKeys>
     // its row, Up (Shift+Tab from the first cell) from the row after it.
     if (!extend && _entersDetail(move, run: true)) return;
     if (extend) toRangeEnd();
-    if (_target(move, groups: !extend) case final target?) {
+    final target = _target(move, groups: !extend);
+    _hitMove = null;
+    if (target != null) {
       _moveTo(target, extend: extend, down: move == MzTableMove.down);
     }
   }
@@ -901,14 +956,26 @@ class MzTableKeysState extends State<MzTableKeys>
     );
   }
 
-  // Up on the first row: the node of the cursor's column's filter box,
-  // when the filter row shows one (the keys go up into it, as the 1.x table's
-  // did); null for any other move.
+  FocusNode? _firstFilterBox() {
+    final boxOf = widget.filterBoxOf;
+    if (boxOf == null) return null;
+    for (final col in widget.leaves) {
+      if (boxOf(col.id) case final box?) return box;
+    }
+    return null;
+  }
+
+  // Up on the first row (or on an empty table): the node of the cursor's
+  // column's filter box (or the first filter box when 0 rows match), when the
+  // filter row shows one; null for any other move.
   FocusNode? _boxAbove(MzMoveIntent intent) {
     if (intent.move != MzTableMove.up || intent.extendsRange) return null;
     final at = cursorAt();
+    if (at == null) {
+      return widget.delegate.rowCount == 0 ? _firstFilterBox() : null;
+    }
     // Only from the first row: a move up that stays in the row.
-    if (at == null || (_target(intent.move)?.row ?? at.$1) != at.$1) {
+    if ((_target(intent.move)?.row ?? at.$1) != at.$1) {
       return null;
     }
     return widget.filterBoxOf?.call(widget.leaves[at.$2].id);
@@ -1212,8 +1279,10 @@ class MzTableKeysState extends State<MzTableKeys>
           '';
       if (text.isNotEmpty || !rowFocus) break;
     }
-    // The position in the table's words, with the header's set ones.
-    final labels = words.semanticsLabels.merge(widget.header?.semanticsLabels);
+    // The position in the table's words, with table and header overrides.
+    final labels = words.semanticsLabels
+        .merge(MzTableScope.eventOf(context).table?.semanticsLabels)
+        .merge(widget.header?.semanticsLabels);
     final on =
         selected ??
         ((selection?.selectsRows ?? false) &&
@@ -1492,7 +1561,8 @@ class MzTableKeysState extends State<MzTableKeys>
     var box = menuAnchor(
       SizedBox.expand(key: menuAnchorKey, child: widget.focusOutline),
     );
-    if (navigation != null) {
+    final hasColumnResizeKeys = navigation == null && widget.columnResizing;
+    if (navigation != null || hasColumnResizeKeys) {
       box = Focus(
         focusNode: widget.focusNode,
         autofocus: widget.autofocus,
@@ -1500,20 +1570,33 @@ class MzTableKeysState extends State<MzTableKeys>
         onFocusChange: _focusChanged,
         child: box,
       );
-      final base = mzTableShortcutsFor(defaultTargetPlatform);
-      final custom = navigation.shortcuts;
-      final col = widget.selection?.cellSelection?.columns ?? false;
-      box = Shortcuts(
-        // The table's node holds its focus (MzTableNode.onFocus): the
-        // shortcuts' focus node adds no node of its own.
-        includeSemantics: false,
-        // The first binding that accepts a key wins (ShortcutManager), and
-        // activators are not equal by value: the app's come first.
-        shortcuts: (custom?.isEmpty ?? true) && !col
-            ? base
-            : {...?custom, if (col) ...mzColumnSelectKeys, ...base},
-        child: box,
-      );
+      if (navigation != null) {
+        final base = mzTableShortcutsFor(defaultTargetPlatform);
+        final custom = navigation.shortcuts;
+        final col = widget.selection?.cellSelection?.columns ?? false;
+        box = Shortcuts(
+          // The table's node holds its focus (MzTableNode.onFocus): the
+          // shortcuts' focus node adds no node of its own.
+          includeSemantics: false,
+          // The first binding that accepts a key wins (ShortcutManager), and
+          // activators are not equal by value: the app's come first.
+          shortcuts: (custom?.isEmpty ?? true) && !col
+              ? base
+              : {...?custom, if (col) ...mzColumnSelectKeys, ...base},
+          child: box,
+        );
+      } else {
+        box = Shortcuts(
+          includeSemantics: false,
+          shortcuts: const {
+            SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true):
+                MzResizeColumnIntent(left: true),
+            SingleActivator(LogicalKeyboardKey.arrowRight, alt: true):
+                MzResizeColumnIntent(left: false),
+          },
+          child: box,
+        );
+      }
     }
     // Typing on the focused cell edits it, once no shortcut took the key
     // (it is above the table's Shortcuts). Always the box's root, with no

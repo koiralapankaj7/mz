@@ -293,7 +293,8 @@ Widget _widgetCellLabelTable({
             text: (i) => '$i',
           ),
         ],
-        gestures: gestures ?? MzTableGestures(onRowTap: (_) {}),
+        gestures:
+            gestures ?? MzTableGestures(onRowTap: (_) => .forwarded),
       ),
     ),
   ),
@@ -1095,7 +1096,10 @@ void main() {
         await tester.pumpWidget(
           _widgetCellLabelTable(
             gestures: MzTableGestures(
-              onCellTap: (details) => taps.add(details.column),
+              onCellTap: (details) {
+                taps.add(details.column);
+                return .forwarded;
+              },
             ),
           ),
         );

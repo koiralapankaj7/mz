@@ -636,9 +636,10 @@ class HighlightRules<T, S> with ChangeListenable {
         final number = _number(value);
         if (number == null || field == null) return false;
         final stats = _statsOf(field);
-        if (stats.sorted.isEmpty) return false;
+        if (stats.sorted.isEmpty || stats.min == stats.max) return false;
         final average = stats.average;
-        return above ? number > average : number < average;
+        final tol = math.max(average.abs(), number.abs()) * 1e-12;
+        return above ? number > average + tol : number < average - tol;
     }
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart'
@@ -274,6 +275,7 @@ void main() {
       int? onlyRow,
       TextDirection direction = TextDirection.ltr,
       bool fresh = true,
+      MzTableContextMenuBuilder? contextMenuBuilder,
     }) async {
       if (fresh) {
         controller = MzTableController();
@@ -302,7 +304,13 @@ void main() {
           ),
           clipboard: MzTableClipboard(onClear: clears.add),
           selection: MzTableSelection.cells(onRangeChanged: changes.add),
-          gestures: MzTableGestures(onRowSecondaryTap: secondaries.add),
+          gestures: MzTableGestures(
+            onRowSecondaryTap: (d) {
+              secondaries.add(d);
+              return .forwarded;
+            },
+          ),
+          contextMenuBuilder: contextMenuBuilder,
         ),
         size: const Size(400, 400),
         direction: direction,
@@ -372,7 +380,8 @@ void main() {
       await pump(tester);
       await click(tester, cell(tester, 1, 'c'));
       expect(shown(tester), [const MzCellRange(1, 'b', 1, 'c')]);
-      expect(changes.last.ranges, [const MzCellRange(1, 'b', 1, 'c')]);
+      expect(changes.last.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
+      expect(changes.last.widened, [const MzCellRange(1, 'b', 1, 'c')]);
     });
 
     testWidgets('Shift+Right onto the merged cell takes it whole, and a '
@@ -382,7 +391,8 @@ void main() {
       expect(shown(tester), [const MzCellRange(1, 'a', 1, 'a')]);
       await shiftKey(tester, LogicalKeyboardKey.arrowRight);
       expect(shown(tester), [const MzCellRange(1, 'a', 1, 'c')]);
-      expect(changes.last.ranges, [const MzCellRange(1, 'a', 1, 'c')]);
+      expect(changes.last.ranges, [const MzCellRange(1, 'a', 1, 'b')]);
+      expect(changes.last.widened, [const MzCellRange(1, 'a', 1, 'c')]);
       await shiftKey(tester, LogicalKeyboardKey.arrowRight);
       expect(shown(tester), [const MzCellRange(1, 'a', 1, 'd')]);
     });
@@ -429,7 +439,10 @@ void main() {
     // does.
     testWidgets('a right click on the merged cell names the merged cell and '
         'selects it whole', (tester) async {
-      await pump(tester);
+      await pump(
+        tester,
+        contextMenuBuilder: (_, _) => const SizedBox.shrink(),
+      );
       await click(tester, cell(tester, 6, 'c'), buttons: kSecondaryButton);
       expect(secondaries.single.column, 'b');
       expect(shown(tester), [const MzCellRange(6, 'b', 6, 'c')]);
@@ -440,7 +453,10 @@ void main() {
 
     testWidgets('a right click inside the range keeps it; outside, the '
         'clicked cell becomes the range and the cursor first', (tester) async {
-      await pump(tester);
+      await pump(
+        tester,
+        contextMenuBuilder: (_, _) => const SizedBox.shrink(),
+      );
       await drag(tester, cell(tester, 1, 'a'), cell(tester, 3, 'd'));
       expect(controller.range.ranges, [const MzCellRange(1, 'a', 3, 'd')]);
       final reported = changes.length;

@@ -241,6 +241,7 @@ enum LoadingStatus {
 ///
 /// Tracks the next [token], current [status], last [error], and [retryCount].
 /// {@endtemplate}
+@immutable
 class EdgeState {
   /// Creates an [EdgeState].
   ///
@@ -303,6 +304,18 @@ class EdgeState {
       retryCount: retryCount ?? this.retryCount,
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EdgeState &&
+          token == other.token &&
+          status == other.status &&
+          error == other.error &&
+          retryCount == other.retryCount;
+
+  @override
+  int get hashCode => Object.hash(EdgeState, token, status, error, retryCount);
 
   @override
   String toString() {

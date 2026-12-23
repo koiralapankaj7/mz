@@ -414,6 +414,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
   void editTyped(MzTableVicinity cell, TextEditingValue value) {
     final open = openCell;
     if (open == null || !draft.holds(cell)) return;
+    if (value.text != draft.initialText) draft.markModified();
     _editing!.onEdit?.call(
       MzCellEditUpdate(
         row: open.row,
@@ -424,18 +425,42 @@ mixin MzTableEditActions on State<MzTableKeys> {
     );
   }
 
+  Map<Object, Object?> _rowValues(int row, Map<Object, Object?> overrides) {
+    final pending = _pendingOf(row);
+    final out = <Object, Object?>{};
+    for (final col in widget.plan.allLeaves) {
+      if (isFeatureColumn(col)) continue;
+      if (overrides.containsKey(col.id)) {
+        out[col.id] = overrides[col.id];
+      } else {
+        out[col.id] = MzTableEditScope.startOf(col, row, pending).$1;
+      }
+    }
+    return Map<Object, Object?>.unmodifiable(out);
+  }
+
   // Parses and validates [input] for [cell]: the value and its result
   // (an error refuses it). When [picked] is true, [input] is already a
   // chosen option value (e.g. from a choice or date picker) rather than raw
-  // typed text, so string parsing is skipped.
+  // typed text, so string parsing is skipped. When [unchanged] is true and the
+  // column has a typed value accessor, [oldValue] is preserved directly so
+  // lossy display/editor formatting (e.g. dates with time-of-day, non-finite
+  // numbers, unknown choices, or null booleans) is not corrupted on traversal.
   (Object?, MzValidation?) _accept(
     MzTableVicinity cell,
     Object? input, {
     bool picked = false,
+    bool unchanged = false,
+    Object? oldValue,
   }) {
     final (editing, column) = (_editing!, leafOf(cell.column)!);
     var value = input;
-    if (!picked && input is String) {
+    if (unchanged &&
+        (column.value != null ||
+            column.rawEditValue != null ||
+            draft.text == null)) {
+      value = oldValue;
+    } else if (!picked && input is String) {
       try {
         value = editing.parse != null
             ? editing.parse!(column, input)
@@ -453,7 +478,10 @@ mixin MzTableEditActions on State<MzTableKeys> {
         editing.mode == MzEditMode.cell &&
         editing.validateRow != null) {
       final row = MzValidation.of(
-        editing.validateRow!(cell.row, {column.id: value}),
+        editing.validateRow!(
+          cell.row,
+          _rowValues(cell.row, {column.id: value}),
+        ),
       );
       if (row != null && row.isError) return (value, row);
       result ??= row;
@@ -563,11 +591,24 @@ mixin MzTableEditActions on State<MzTableKeys> {
     bool picked = false,
   }) {
     if (_committing) return null;
-    final (value, result) = _accept(open, input, picked: picked);
+    final oldValue = editValueOf(open);
+    final unchanged =
+        !picked &&
+        !draft.hasCustomValue &&
+        !draft.modified &&
+        (draft.text == null
+            ? input == draft.value
+            : input == draft.initialText);
+    final (value, result) = _accept(
+      open,
+      input,
+      picked: picked,
+      unchanged: unchanged,
+      oldValue: oldValue,
+    );
     if (result != null && result.isError) {
       return draft.error = result.message;
     }
-    final oldValue = editValueOf(open);
     final onEdit = _editing?.onEdit;
     final shouldEndRow =
         rowMode && (endsRow ?? reason != MzCellEditEndReason.tab);
@@ -706,7 +747,9 @@ mixin MzTableEditActions on State<MzTableKeys> {
         reason: reason,
         validation: cancelled || validateRow == null || values.isEmpty
             ? null
-            : MzValidation.of(validateRow(resolved, values)),
+            : MzValidation.of(
+                validateRow(resolved, _rowValues(resolved, values)),
+              ),
       ),
     );
   }

@@ -368,7 +368,10 @@ void main() {
                 ],
                 navigation: const MzTableNavigation.cells(),
                 gestures: MzTableGestures(
-                  onRowSecondaryTap: (_) => rebuild(() => mounted = false),
+                  onRowSecondaryTap: (_) {
+                    rebuild(() => mounted = false);
+                    return .forwarded;
+                  },
                 ),
                 contextMenuBuilder: (_, _) => const Text('ShouldNotOpen'),
               );

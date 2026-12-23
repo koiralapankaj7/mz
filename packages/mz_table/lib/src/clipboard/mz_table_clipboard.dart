@@ -4,6 +4,7 @@
 /// @docImport 'package:mz_table/src/table/mz_table.dart';
 library;
 
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -105,9 +106,11 @@ class MzTableClipboard with Diagnosticable {
 /// into a table.
 ///
 /// [values] represents a rectangular grid of cell strings anchored at [row] and
-/// [column], continuing rightward in display column order. Before
-/// [MzTableClipboard.onPaste] is called, the table expands its selection range
-/// to match the pasted block.
+/// [column], continuing rightward in display column order. When [targetRows] is
+/// non-null, `targetRows![i]` gives the target data row index for `values[i]`,
+/// skipping disabled and non-data (group, header, footer) rows consistently
+/// with copy. Before [MzTableClipboard.onPaste] is called, the table expands
+/// its selection range to match the pasted block.
 ///
 /// See also:
 ///
@@ -122,6 +125,7 @@ class MzCellPaste {
     required this.column,
     required this.values,
     this.rowKey,
+    this.targetRows,
   });
 
   /// The index of the top-left target row.
@@ -136,6 +140,14 @@ class MzCellPaste {
 
   /// The parsed grid of pasted cell strings, one inner list per row.
   final List<List<String>> values;
+
+  /// The target data row index for each line in [values], skipping disabled and
+  /// non-data (group, header, footer) rows from [row] onward.
+  ///
+  /// Lines extending past the last enabled data row continue sequentially after
+  /// the last row. `null` when constructed without explicit row mapping or for
+  /// very large lazy-tiled pastes (over 100,000 rows).
+  final List<int>? targetRows;
 
   @override
   String toString() => 'MzCellPaste($row, $column, ${values.length} lines)';
@@ -211,6 +223,19 @@ List<List<String>> mzFillRange(
       width % columns != 0) {
     return grid;
   }
+  if (height * width > 100000) {
+    final templateRows = List<List<String>>.generate(
+      rows,
+      (i) => width <= 10000
+          ? List<String>.unmodifiable([
+              for (var j = 0; j < width; j++)
+                if (j % columns < grid[i].length) grid[i][j % columns] else '',
+            ])
+          : _MzTiledRow(grid[i], columns, width),
+      growable: false,
+    );
+    return _MzTiledGrid(templateRows, height);
+  }
   return [
     for (var i = 0; i < height; i++)
       [
@@ -221,6 +246,52 @@ List<List<String>> mzFillRange(
             '',
       ],
   ];
+}
+
+class _MzTiledGrid extends ListBase<List<String>> {
+  _MzTiledGrid(this._rows, this.length);
+
+  final List<List<String>> _rows;
+
+  @override
+  final int length;
+
+  @override
+  set length(int newLength) => throw UnsupportedError('read-only');
+
+  @override
+  List<String> operator [](int index) {
+    RangeError.checkValidIndex(index, this);
+    return _rows[index % _rows.length];
+  }
+
+  @override
+  void operator []=(int index, List<String> value) =>
+      throw UnsupportedError('read-only');
+}
+
+class _MzTiledRow extends ListBase<String> {
+  _MzTiledRow(this._source, this._columns, this.length);
+
+  final List<String> _source;
+  final int _columns;
+
+  @override
+  final int length;
+
+  @override
+  set length(int newLength) => throw UnsupportedError('read-only');
+
+  @override
+  String operator [](int index) {
+    RangeError.checkValidIndex(index, this);
+    final col = index % _columns;
+    return col < _source.length ? _source[col] : '';
+  }
+
+  @override
+  void operator []=(int index, String value) =>
+      throw UnsupportedError('read-only');
 }
 
 /// Parses tab-separated clipboard text into a two-dimensional list of cell

@@ -61,9 +61,19 @@ class MzFilterDraft extends TextEditingController {
     });
   }
 
+  /// Whether a debounced filter update is currently pending.
+  bool get waiting => _wait != null;
+
   void stopWaiting() {
     _wait?.cancel();
     _wait = null;
+  }
+
+  /// Drops an unreported debounced draft so reopening the filter box reflects
+  /// the filter currently in force rather than stale unapplied text.
+  void dropUnreported() {
+    typed = false;
+    _seen = null;
   }
 
   bool _silent = false;

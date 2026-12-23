@@ -997,7 +997,12 @@ Future<void> _m1Pump(
           ? const MzTableSelection.cells(columns: true)
           : null,
       gestures: MzTableGestures(
-        onRowTap: onRowTap == null ? null : (d) => onRowTap(d.index),
+        onRowTap: onRowTap == null
+            ? null
+            : (d) {
+                onRowTap(d.index);
+                return .forwarded;
+              },
       ),
     ),
   ),

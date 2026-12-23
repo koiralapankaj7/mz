@@ -54,7 +54,7 @@
     </td>
     <td width="50%" valign="top">
       <strong>📋 Spreadsheet Selection &amp; Clipboard</strong><br />
-      Row, cell-range, and column selection, <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> / <kbd>Tab</kbd> keyboard cursor navigation, multi-cell copy/paste/cut/clear, and TSV/CSV export.
+      Row, cell-range, and column selection, <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> / <kbd>Tab</kbd> keyboard cursor navigation, multi-cell copy/paste/cut/clear, and TSV serialization (<code>mzToTsv</code> / <code>mzParseTsv</code>).
     </td>
   </tr>
   <tr>

@@ -244,7 +244,14 @@ class MzCellGeometry {
   /// [MzColumn.text]s).
   ///
   /// Group, special, and pinned row boundaries end a run.
-  bool mergesUp(int row, MzColumn column) {
+  bool mergesUp(
+    int row,
+    MzColumn column, {
+    List<int>? Function()? aboveStarts,
+    List<int>? Function()? rowStarts,
+    List<MzColumn>? resolvedLeaves,
+    Map<Object, int>? leafIndex,
+  }) {
     if (row <= 0 || row >= delegate.rowCount) return false;
     // Never merge a scrolling body row with an adjacent pinned leading or
     // trailing row so pinned rows always keep their own label and divider.
@@ -255,10 +262,12 @@ class MzCellGeometry {
       return false;
     }
     if (spansColumns) {
-      final cols = leavesFor(solution);
-      final at = cols.indexWhere((c) => c.id == column.id);
+      final cols = resolvedLeaves ?? leavesFor(solution);
+      final at =
+          leafIndex?[column.id] ?? cols.indexWhere((c) => c.id == column.id);
       if (at >= 0) {
-        final (a, b) = (startsOf(row - 1), startsOf(row));
+        final a = aboveStarts != null ? aboveStarts() : startsOf(row - 1);
+        final b = rowStarts != null ? rowStarts() : startsOf(row);
         if (a != null || b != null) {
           if ((a?[at] ?? at) != at || (b?[at] ?? at) != at) return false;
           for (var i = at + 1; i < cols.length; i++) {

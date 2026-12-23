@@ -62,7 +62,12 @@ Future<_Log> _pump(
       itemExtent: 30,
       navigation: const MzTableNavigation.cells(),
       clipboard: clipboard ? const MzTableClipboard() : null,
-      gestures: MzTableGestures(onRowTap: (tap) => log.taps.add(tap.index)),
+      gestures: MzTableGestures(
+        onRowTap: (tap) {
+          log.taps.add(tap.index);
+          return .forwarded;
+        },
+      ),
       rowSwiping: swiping
           ? MzRowSwiping(
               start: [

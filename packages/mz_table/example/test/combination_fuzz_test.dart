@@ -9,10 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
-// The table's own TSV (what a copy writes), and its rows, as mz_table's
-// own tests read them.
-// ignore: implementation_imports
-import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 // A gone row's focus shows on the row in its place, read as mz_table's
 // own fuzz reads it.
 // ignore: implementation_imports

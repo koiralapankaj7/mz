@@ -1167,6 +1167,9 @@ class GroupManager<T> with ChangeListenable {
       allOptions.where((e) => e.enabled);
 
   /// Returns the option with the given [id], or `null` if not found.
+  GroupOption<T, dynamic>? operator [](String id) => _options[id];
+
+  /// Returns the option with the given [id], or `null` if not found.
   ///
   /// Example:
   /// ```dart
@@ -1393,6 +1396,7 @@ class GroupManager<T> with ChangeListenable {
 /// * [GroupManager.captureState], which creates a snapshot from live state.
 /// * [GroupManager.restoreState], which restores state from a snapshot.
 /// {@endtemplate}
+@immutable
 class GroupSnapshot {
   const GroupSnapshot._(
     this._activeIds,

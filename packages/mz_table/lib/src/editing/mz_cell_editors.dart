@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async' show unawaited;
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -235,9 +236,9 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
   // Keeps focus synced with the active draft and updates inactive sibling text.
   @override
   void _follow() {
-    if (_ownsDraft) {
+    if (_needsInitialFocus()) {
       if (!_focus.hasFocus) _focus.requestFocus();
-    } else {
+    } else if (!_ownsDraft) {
       final text = MzTableEditScope.startOfCell(context, widget.cell)?.$2;
       final shown = _shown ??= TextEditingController();
       if (shown.text != (text ?? '')) shown.text = text ?? '';
@@ -993,40 +994,23 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
                         ? slot(
                             context,
                             MzChoicePickerDetails(
-                              labels: [
-                                for (final option in options)
-                                  widget.labelOf(option),
-                              ],
+                              labels: _MzChoiceLabels<V>(
+                                options,
+                                widget.labelOf,
+                              ),
                               current: current < 0 ? null : current,
                               onPicked: (i) => _pick(options[i]),
                             ),
                           )
-                        : DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: colors.surface,
-                              border: Border.all(color: colors.outline),
-                            ),
-                            child: SingleChildScrollView(
-                              primary: false,
-                              child: IntrinsicWidth(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (final (i, option) in options.indexed)
-                                      _MzChoiceOption(
-                                        label: widget.labelOf(option),
-                                        selected: option == draft.value,
-                                        // The current option, else the first.
-                                        focused:
-                                            i == (current < 0 ? 0 : current),
-                                        onPick: () => _pick(option),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
+                        : _MzPlainChoiceList<V>(
+                            options: options,
+                            labelOf: widget.labelOf,
+                            current: current,
+                            selectedValue: draft.value,
+                            anchorWidth: anchor.width,
+                            surface: colors.surface,
+                            outline: colors.outline,
+                            onPick: _pick,
                           ),
                   ),
                 ),
@@ -1114,6 +1098,141 @@ const Map<ShortcutActivator, Intent> _choiceKeys = {
   SingleActivator(.numpadEnter): ActivateIntent(),
   SingleActivator(.space): ActivateIntent(),
 };
+
+class _MzChoiceLabels<V> extends ListBase<String> {
+  _MzChoiceLabels(this._options, this._labelOf);
+
+  final List<V> _options;
+  final String Function(V value) _labelOf;
+
+  @override
+  int get length => _options.length;
+
+  @override
+  set length(int newLength) => throw UnsupportedError('read-only');
+
+  @override
+  String operator [](int index) => _labelOf(_options[index]);
+
+  @override
+  void operator []=(int index, String value) =>
+      throw UnsupportedError('read-only');
+}
+
+class _MzPlainChoiceList<V> extends StatefulWidget {
+  const _MzPlainChoiceList({
+    required this.options,
+    required this.labelOf,
+    required this.current,
+    required this.selectedValue,
+    required this.anchorWidth,
+    required this.surface,
+    required this.outline,
+    required this.onPick,
+  });
+
+  final List<V> options;
+  final String Function(V value) labelOf;
+  final int current;
+  final Object? selectedValue;
+  final double anchorWidth;
+  final Color surface;
+  final Color outline;
+  final ValueChanged<V> onPick;
+
+  @override
+  State<_MzPlainChoiceList<V>> createState() => _MzPlainChoiceListState<V>();
+}
+
+class _MzPlainChoiceListState<V> extends State<_MzPlainChoiceList<V>> {
+  static const double _itemExtent = 36;
+  static const double _maxHeight = 320;
+  static const int _virtualizeThreshold = 24;
+
+  ScrollController? _scroll;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.options.length > _virtualizeThreshold) {
+      final focusIndex = widget.current < 0 ? 0 : widget.current;
+      _scroll = ScrollController(
+        initialScrollOffset: math.max(
+          0,
+          focusIndex * _itemExtent - _itemExtent,
+        ),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final options = widget.options;
+    final focusIndex = widget.current < 0 ? 0 : widget.current;
+    final Widget body;
+    if (options.length <= _virtualizeThreshold) {
+      body = SingleChildScrollView(
+        primary: false,
+        child: IntrinsicWidth(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, option) in options.indexed)
+                _MzChoiceOption(
+                  label: widget.labelOf(option),
+                  selected: option == widget.selectedValue,
+                  focused: i == focusIndex,
+                  onPick: () => widget.onPick(option),
+                ),
+            ],
+          ),
+        ),
+      );
+    } else {
+      final width = math.min<double>(
+        280,
+        math.max<double>(160, widget.anchorWidth),
+      );
+      final height = math.min<double>(
+        _maxHeight,
+        options.length * _itemExtent,
+      );
+      body = SizedBox(
+        width: width,
+        height: height,
+        child: ListView.builder(
+          primary: false,
+          controller: _scroll,
+          itemCount: options.length,
+          itemExtent: _itemExtent,
+          itemBuilder: (_, i) {
+            final option = options[i];
+            return _MzChoiceOption(
+              label: widget.labelOf(option),
+              selected: option == widget.selectedValue,
+              focused: i == focusIndex,
+              onPick: () => widget.onPick(option),
+            );
+          },
+        ),
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: widget.surface,
+        border: Border.all(color: widget.outline),
+      ),
+      child: body,
+    );
+  }
+}
 
 class _MzChoiceOption extends StatelessWidget {
   const _MzChoiceOption({
@@ -1279,6 +1398,25 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
     with _MzDraftEditorMixin<MzCellDateEditor> {
   bool _picking = false;
   bool _autoOpened = false;
+  bool _typedSession = false;
+  int _sessionOpen = -1;
+
+  void _syncSession() {
+    if (_draft.holds(widget.cell)) {
+      final open = _draft.openCount;
+      if (_sessionOpen != open) {
+        _sessionOpen = open;
+        _typedSession = _draft.entering;
+        _autoOpened = false;
+      } else if (_draft.entering) {
+        _typedSession = true;
+      }
+    } else {
+      _sessionOpen = -1;
+      _typedSession = false;
+      _autoOpened = false;
+    }
+  }
 
   @override
   MzEditDraft _draftOf(MzCellDateEditor w) => w.draft;
@@ -1295,10 +1433,14 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   @override
   String get _focusLabel => 'MzCellDateEditor';
 
-  bool get _textMode =>
-      context.getInheritedWidgetOfExactType<MzTableSlots>()?.showDatePicker ==
-          null ||
-      (_draft.entering && _draft.holds(widget.cell));
+  bool get _textMode {
+    _syncSession();
+    return context
+                .getInheritedWidgetOfExactType<MzTableSlots>()
+                ?.showDatePicker ==
+            null ||
+        (_typedSession && _draft.holds(widget.cell));
+  }
 
   @override
   void _follow() {
@@ -1309,6 +1451,8 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   void didUpdateWidget(MzCellDateEditor oldWidget) {
     if (widget.cell != oldWidget.cell || !widget.draft.holds(widget.cell)) {
       _autoOpened = false;
+      _typedSession = false;
+      _sessionOpen = -1;
     }
     super.didUpdateWidget(oldWidget);
   }
@@ -1370,8 +1514,9 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
 
   @override
   Widget build(BuildContext context) {
+    _syncSession();
     final show = MzTableSlots.maybeOf(context)?.showDatePicker;
-    if (show == null || (_draft.entering && _draft.holds(widget.cell))) {
+    if (show == null || (_typedSession && _draft.holds(widget.cell))) {
       return MzCellTextEditor(
         cell: widget.cell,
         draft: widget.draft,
@@ -1559,8 +1704,21 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     super.dispose();
   }
 
+  int _focusedOpen = -1;
+
+  bool _needsInitialFocus() {
+    if (!_ownsDraft) {
+      _focusedOpen = -1;
+      return false;
+    }
+    final open = _draft.openCount;
+    if (_focusedOpen == open) return false;
+    _focusedOpen = open;
+    return true;
+  }
+
   void _follow() {
-    if (_ownsDraft && !_hasFocus) _focus.requestFocus();
+    if (_needsInitialFocus() && !_hasFocus) _focus.requestFocus();
   }
 
   void _draftChanged() {
@@ -2307,9 +2465,9 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   @override
   void _follow() {
     _syncWatchedText();
-    if (_ownsDraft) {
+    if (_needsInitialFocus()) {
       if (!_focus.hasFocus) _focus.requestFocus();
-    } else {
+    } else if (!_ownsDraft) {
       final text = MzTableEditScope.startOfCell(context, widget.cell)?.$2;
       if (text != null) {
         final preview = _previewText ??= TextEditingController();

@@ -258,6 +258,17 @@ class MZLogger {
 
   final _activeGroups = <String, LogGroup>{};
   final _groupEntries = <String, List<LogEntry>>{};
+  final _expiredGroupIds = <String>{};
+  static const int _maxExpiredGroupIds = 512;
+
+  void _markGroupExpired(String id) {
+    _expiredGroupIds
+      ..remove(id)
+      ..add(id);
+    if (_expiredGroupIds.length > _maxExpiredGroupIds) {
+      _expiredGroupIds.remove(_expiredGroupIds.first);
+    }
+  }
   final _groupTimers = <String, Timer>{};
   List<LogGroup>? _unarmedGroups;
   Zone? _unarmedZone;
@@ -359,8 +370,13 @@ class MZLogger {
     if (maxActiveGroups case final limit?
         when !_activeGroups.containsKey(group.id) &&
             _activeGroups.length >= limit) {
-      throw StateError('MZLogger active group limit reached: $limit');
+      handleLoggingError(
+        StateError('MZLogger active group limit reached: $limit'),
+        StackTrace.current,
+      );
+      return;
     }
+    _expiredGroupIds.remove(group.id);
     _bufferedEntryCount -= _groupEntries[group.id]?.length ?? 0;
     _groupTimers.remove(group.id)?.cancel();
 
@@ -435,6 +451,7 @@ class MZLogger {
   @protected
   void expireGroup(LogGroup group) {
     if (!identical(_activeGroups[group.id], group)) return;
+    _markGroupExpired(group.id);
     if (isEnabled) {
       completeGroup(group.id);
     } else {
@@ -563,16 +580,37 @@ class MZLogger {
         _safeWriteEntry(entry);
         return true;
       }
-      if (filter case final f? when f(entry, null)) return false;
+      if (_safeRunFilter(entry, null)) return false;
       if (_isDisposed) return false;
-      if (observer case final obs?) {
-        obs(entry, null);
-        if (_isDisposed) return false;
-      }
+      if (!_safeRunObserver(entry, null)) return false;
+      if (_isDisposed) return false;
       _safeWriteEntry(entry);
       return true;
     }
     return _deliverEntry(entry, groupId);
+  }
+
+  bool _safeRunFilter(LogEntry entry, LogGroup? group) {
+    final f = filter;
+    if (f == null) return false;
+    try {
+      return f(entry, group);
+    } on Object catch (e, st) {
+      handleLoggingError(e, st);
+      return true;
+    }
+  }
+
+  bool _safeRunObserver(LogEntry entry, LogGroup? group) {
+    final obs = observer;
+    if (obs == null) return true;
+    try {
+      obs(entry, group);
+      return true;
+    } on Object catch (e, st) {
+      handleLoggingError(e, st);
+      return false;
+    }
   }
 
   bool _accepts(LogEntry entry) =>
@@ -583,28 +621,44 @@ class MZLogger {
 
   bool _deliverEntry(LogEntry entry, String? groupId) {
     if (groupId == null) {
-      if (filter case final f? when f(entry, null)) return false;
+      if (_safeRunFilter(entry, null)) return false;
       if (_isDisposed) return false;
-      if (observer case final obs?) {
-        obs(entry, null);
-        if (_isDisposed) return false;
-      }
+      if (!_safeRunObserver(entry, null)) return false;
+      if (_isDisposed) return false;
       _safeWriteEntry(entry);
       return true;
     }
     final group = _activeGroups[groupId];
     final entries = _groupEntries[groupId];
-    if (entries == null) return false;
-    if (filter?.call(entry, group) ?? false) return false;
+    if (entries == null) {
+      if (!_expiredGroupIds.contains(groupId)) return false;
+      // Late entry for a group that already timed out: emit ungrouped so
+      // critical logs (e.g. error/fatal) are never silently lost.
+      if (_safeRunFilter(entry, null)) return false;
+      if (_isDisposed) return false;
+      if (!_safeRunObserver(entry, null)) return false;
+      if (_isDisposed) return false;
+      _safeWriteEntry(entry);
+      return true;
+    }
+    if (_safeRunFilter(entry, group)) return false;
     if (!_ownsDelivery(groupId, entries)) return false;
-    observer?.call(entry, group);
+    if (!_safeRunObserver(entry, group)) return false;
     if (!_ownsDelivery(groupId, entries)) return false;
     if (maxBufferedEntries case final limit?
         when _bufferedEntryCount >= limit) {
-      throw StateError('MZLogger buffered entry limit reached: $limit');
+      handleLoggingError(
+        StateError('MZLogger buffered entry limit reached: $limit'),
+        StackTrace.current,
+      );
+      return false;
     }
     if (maxEntriesPerGroup case final limit? when entries.length >= limit) {
-      throw StateError('MZLogger per-group entry limit reached: $limit');
+      handleLoggingError(
+        StateError('MZLogger per-group entry limit reached: $limit'),
+        StackTrace.current,
+      );
+      return false;
     }
     entries.add(entry);
     _bufferedEntryCount++;
@@ -736,6 +790,7 @@ class MZLogger {
     _unarmedZone = null;
     _activeGroups.clear();
     _groupEntries.clear();
+    _expiredGroupIds.clear();
     _bufferedEntryCount = 0;
   }
 
@@ -1034,6 +1089,7 @@ mixin AsyncLogProcessing on MZLogger {
   @override
   void expireGroup(LogGroup group) {
     if (_isDisposed || !identical(_activeGroups[group.id], group)) return;
+    _markGroupExpired(group.id);
     _requestOwnedCompletion(group);
   }
 
@@ -1137,7 +1193,7 @@ class JsonOutput extends LogOutput {
     this.prettyPrint = true,
     this.frameLength = 80,
     this.writer,
-    this.colorize = true,
+    this.colorize = false,
   });
 
   /// Whether to format JSON with indentation and newlines.
@@ -1164,20 +1220,93 @@ class JsonOutput extends LogOutput {
 
   /// Whether pretty-printed JSON includes ANSI syntax colors.
   ///
-  /// Defaults to `true`. Setting this to `false` disables ANSI escape
-  /// sequences for destinations that do not render them, such as files,
-  /// browser consoles, or log collectors. Passing
-  /// `colorize: LogFormatter.detectColorSupport()` follows terminal support
-  /// and honors `NO_COLOR`. Compact output (`prettyPrint: false`) is never
-  /// colorized.
+  /// Defaults to `false` so default output is always valid JSON parseable by
+  /// `jsonDecode` and safe for files, browser consoles, and log collectors.
+  /// Set to `true` (or pass `colorize: LogFormatter.detectColorSupport()`) to
+  /// enable ANSI syntax highlighting in terminals. Compact output
+  /// (`prettyPrint: false`) is never colorized.
   final bool colorize;
 
   /// Console port overridden by platform adapters.
   @protected
   void Function(String) get writeMessage => print;
 
-  static const _compactEncoder = JsonEncoder();
-  static const _prettyEncoder = JsonEncoder.withIndent('  ');
+  static const _compactEncoder = JsonEncoder(_safeToEncodable);
+  static const _prettyEncoder = JsonEncoder.withIndent('  ', _safeToEncodable);
+
+  static Object? _safeToEncodable(Object? object) {
+    if (object is DateTime) return object.toIso8601String();
+    if (object is Duration) return object.toString();
+    if (object is Uri) return object.toString();
+    if (object is Enum) return object.name;
+    if (object is Iterable) return object.toList(growable: false);
+    if (object is Map) {
+      return <String, Object?>{
+        for (final entry in object.entries) entry.key.toString(): entry.value,
+      };
+    }
+    try {
+      return (object as dynamic).toJson();
+    } on Object {
+      return object.toString();
+    }
+  }
+
+  static String _encodeSafe(JsonEncoder encoder, Object? value) {
+    try {
+      return encoder.convert(value);
+      // JsonEncoder throws JsonUnsupportedObjectError (an Error) for
+      // non-finite doubles and cycles before invoking toEncodable.
+      // ignore: avoid_catching_errors
+    } on JsonUnsupportedObjectError {
+      final normalized = _normalizeForJson(
+        value,
+        HashSet<Object>.identity(),
+      );
+      return encoder.convert(normalized);
+    }
+  }
+
+  static Object? _normalizeForJson(Object? value, HashSet<Object> active) {
+    if (value == null || value is String || value is bool) return value;
+    if (value is num) {
+      return value.isFinite ? value : value.toString();
+    }
+    if (value is DateTime) return value.toIso8601String();
+    if (value is Duration) return value.toString();
+    if (value is Uri) return value.toString();
+    if (value is Enum) return value.name;
+    if (value is Map) {
+      if (!active.add(value)) return '[Circular]';
+      try {
+        return <String, Object?>{
+          for (final entry in value.entries)
+            entry.key.toString(): _normalizeForJson(entry.value, active),
+        };
+      } finally {
+        active.remove(value);
+      }
+    }
+    if (value is Iterable) {
+      if (!active.add(value)) return '[Circular]';
+      try {
+        return <Object?>[
+          for (final item in value) _normalizeForJson(item, active),
+        ];
+      } finally {
+        active.remove(value);
+      }
+    }
+    try {
+      final dynamic encoded = (value as dynamic).toJson();
+      if (!identical(encoded, value)) {
+        return _normalizeForJson(encoded, active);
+      }
+    } on Object {
+      // Fallback to string representation below.
+    }
+    return value.toString();
+  }
 
   // ANSI color codes for JSON syntax highlighting
   static const _syntaxColors = {
@@ -1221,7 +1350,8 @@ class JsonOutput extends LogOutput {
       }
     }
     final json = sanitizer?.sanitizeJson(entry.toJson()) ?? entry.toJson();
-    final jsonString = (prettyPrint ? _prettyEncoder : _compactEncoder).convert(
+    final jsonString = _encodeSafe(
+      prettyPrint ? _prettyEncoder : _compactEncoder,
       json,
     );
     if (!prettyPrint) {
@@ -1262,7 +1392,8 @@ class JsonOutput extends LogOutput {
       'entries': entries.map((entry) => entry.toJson()).toList(),
     };
     final sanitized = sanitizer?.sanitizeJson(json) ?? json;
-    final jsonString = (prettyPrint ? _prettyEncoder : _compactEncoder).convert(
+    final jsonString = _encodeSafe(
+      prettyPrint ? _prettyEncoder : _compactEncoder,
       sanitized,
     );
 
@@ -1359,9 +1490,8 @@ class JsonOutput extends LogOutput {
       _writeJsonString(out, value);
     } else if (value is int) {
       if (!value.isFinite) {
-        throw JsonUnsupportedObjectError(value);
-      }
-      if (_isWeb && value == 0 && value.isNegative) {
+        _writeJsonString(out, value.toString());
+      } else if (_isWeb && value == 0 && value.isNegative) {
         out.write('-0.0');
       } else {
         out.write(value);
@@ -1370,15 +1500,14 @@ class JsonOutput extends LogOutput {
       out.write(value ? 'true' : 'false');
     } else if (value is double) {
       if (!value.isFinite) {
-        throw JsonUnsupportedObjectError(value);
-      }
-      if (value == 0 && value.isNegative) {
+        _writeJsonString(out, value.toString());
+      } else if (value == 0 && value.isNegative) {
         out.write('-0.0');
       } else {
         out.write(value);
       }
     } else {
-      out.write(_compactEncoder.convert(value));
+      out.write(_encodeSafe(_compactEncoder, value));
     }
   }
 
@@ -1696,9 +1825,7 @@ final class _AsciiJsonWriter {
 
   bool _writeInt(int value) {
     if (_isWeb) {
-      if (!value.isFinite) {
-        throw JsonUnsupportedObjectError(value);
-      }
+      if (!value.isFinite) return false;
       if (value == 0 && value.isNegative) {
         _writeAsciiLiteral('-0.0');
         return true;
@@ -1880,9 +2007,8 @@ final class _AsciiJsonWriter {
           if (!_writeJsonString(value)) ok = false;
         } else if (value is int) {
           if (!value.isFinite) {
-            throw JsonUnsupportedObjectError(value);
-          }
-          if (_isWeb && value == 0 && value.isNegative) {
+            ok = false;
+          } else if (_isWeb && value == 0 && value.isNegative) {
             _writeAsciiLiteral('-0.0');
           } else if (!_writeInt(value)) {
             ok = false;
@@ -1891,9 +2017,8 @@ final class _AsciiJsonWriter {
           _writeAsciiLiteral(value ? 'true' : 'false');
         } else if (value is double) {
           if (!value.isFinite) {
-            throw JsonUnsupportedObjectError(value);
-          }
-          if (value == 0 && value.isNegative) {
+            ok = false;
+          } else if (value == 0 && value.isNegative) {
             _writeAsciiLiteral('-0.0');
           } else {
             _writeAsciiLiteral(value.toString());

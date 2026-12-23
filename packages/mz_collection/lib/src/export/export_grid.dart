@@ -90,16 +90,20 @@ final class ExportGrid {
   /// Excel detects UTF-8 encoding.
   ///
   /// When [escapeFormulas] is `true` (the default), any non-numeric text cell
-  /// starting with `=`, `+`, `-`, `@`, a tab, or a carriage return receives a
-  /// leading `'` to prevent spreadsheet formula injection. A cell whose
-  /// [ExportCell.value] is a [num] keeps its leading minus sign.
+  /// starting with `=`, `+`, `-`, `@`, a tab, a carriage return, a line feed,
+  /// or a full-width equals sign (`＝`) receives a leading `'` to prevent
+  /// spreadsheet formula injection. A cell whose [ExportCell.value] is a [num]
+  /// keeps its leading minus sign.
   String toCsv({bool bom = false, bool escapeFormulas = true}) {
     String quote(String cell) =>
         cell.contains(_csvSpecial) ? '"${cell.replaceAll('"', '""')}"' : cell;
-    final text = _texts(
-      escapeFormulas,
-    ).map((row) => row.map(quote).join(',')).join('\r\n');
-    return bom ? '$byteOrderMark$text' : text;
+    final grid = _texts(escapeFormulas);
+    final text = grid.map((row) => row.map(quote).join(',')).join('\r\n');
+    // A last row of one empty cell would vanish without its line break.
+    final blankEnd =
+        grid.isNotEmpty && grid.last.length == 1 && grid.last[0] == '';
+    final body = blankEnd ? '$text\r\n' : text;
+    return bom ? '$byteOrderMark$body' : body;
   }
 
   /// Encodes this grid as tab-separated text suitable for pasting into
@@ -262,10 +266,70 @@ final class ExportGrid {
   ///
   /// Numbers are written in the General format rather than as display text: a
   /// value shown as `12.50` opens as `12.5` and still sums and sorts
-  /// numerically. Dates are written by their calendar date and clock time.
-  /// The ZIP archive is stored uncompressed (so it works identically on the
-  /// web without `dart:io` compression), which standard spreadsheet apps read.
+  /// numerically. Dates from 1900 onward are written as native Excel serial
+  /// dates; earlier dates are written as text so Excel never receives an
+  /// invalid negative serial. The ZIP archive is stored uncompressed (so it
+  /// works identically on the web without `dart:io` compression), which
+  /// standard spreadsheet apps read.
+  ///
+  /// For very large grids on the Dart VM, this immutable [ExportGrid] can be
+  /// encoded off the UI thread with `Isolate.run(grid.toXlsx)`. On the web (or
+  /// single-isolate runtimes), prefer [toXlsxAsync] to yield between slices.
   Uint8List toXlsx({String sheetName = 'Sheet1'}) {
+    final sheet = _xlsxSheetPrefix();
+    var r = 0;
+    if (header case final titles?) {
+      r = _writeXlsxRow(
+        sheet,
+        r,
+        [for (final title in titles) ExportCell(title)],
+        bold: true,
+      );
+    }
+    for (final cells in rows) {
+      r = _writeXlsxRow(sheet, r, cells);
+    }
+    return _finishXlsx(sheet, sheetName);
+  }
+
+  /// Asynchronous sliced variant of [toXlsx] that yields to the event loop
+  /// every [rowsPerSlice] rows (default `5000`) so animations and progress
+  /// indicators stay responsive while exporting large workbooks.
+  ///
+  /// On the Dart VM, encoding in a background isolate with
+  /// `Isolate.run(grid.toXlsx)` is also supported because [ExportGrid] is
+  /// immutable.
+  Future<Uint8List> toXlsxAsync({
+    String sheetName = 'Sheet1',
+    int rowsPerSlice = 5000,
+  }) async {
+    if (rowsPerSlice <= 0) {
+      throw ArgumentError.value(
+        rowsPerSlice,
+        'rowsPerSlice',
+        'Must be positive',
+      );
+    }
+    final sheet = _xlsxSheetPrefix();
+    var r = 0;
+    if (header case final titles?) {
+      r = _writeXlsxRow(
+        sheet,
+        r,
+        [for (final title in titles) ExportCell(title)],
+        bold: true,
+      );
+    }
+    for (var i = 0; i < rows.length; i++) {
+      r = _writeXlsxRow(sheet, r, rows[i]);
+      if ((i + 1) % rowsPerSlice == 0 && i + 1 < rows.length) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+    return _finishXlsx(sheet, sheetName);
+  }
+
+  StringBuffer _xlsxSheetPrefix() {
     final sheet = StringBuffer(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
@@ -300,53 +364,73 @@ final class ExportGrid {
       sheet.write('</cols>');
     }
     sheet.write('<sheetData>');
-    var r = 0;
-    void row(List<ExportCell> cells, {bool bold = false}) {
-      r++;
-      sheet.write('<row r="$r">');
-      for (var c = 0; c < cells.length; c++) {
-        final ref = '${_xlsxColumn(c)}$r';
-        final style = bold ? ' s="1"' : '';
-        switch (cells[c]) {
-          case ExportCell(value: final num n) when n.isFinite:
-            sheet.write('<c r="$ref"$style><v>$n</v></c>');
-          case ExportCell(value: final DateTime date):
+    return sheet;
+  }
+
+  int _writeXlsxRow(
+    StringBuffer sheet,
+    int rowIndex,
+    List<ExportCell> cells, {
+    bool bold = false,
+  }) {
+    final r = rowIndex + 1;
+    sheet.write('<row r="$r">');
+    for (var c = 0; c < cells.length; c++) {
+      final ref = '${_xlsxColumn(c)}$r';
+      final style = bold ? ' s="1"' : '';
+      switch (cells[c]) {
+        case ExportCell(value: final num n) when n.isFinite:
+          sheet.write('<c r="$ref"$style><v>$n</v></c>');
+        case ExportCell(:final text, value: final DateTime date):
+          final serial = _serial(date);
+          if (date.year < 1900 || serial < 1) {
+            final fallback = text.isNotEmpty ? text : date.toIso8601String();
+            _writeXlsxInlineString(sheet, ref, style, fallback);
+          } else {
             final timed =
                 date.hour != 0 ||
                 date.minute != 0 ||
                 date.second != 0 ||
                 date.millisecond != 0;
             sheet.write(
-              '<c r="$ref" s="${timed ? 3 : 2}"><v>${_serial(date)}</v></c>',
+              '<c r="$ref" s="${timed ? 3 : 2}"><v>$serial</v></c>',
             );
-          case ExportCell(value: final bool b):
-            sheet.write('<c r="$ref" t="b"$style><v>${b ? 1 : 0}</v></c>');
-          case ExportCell(:final text) when text.isNotEmpty:
-            final String cut;
-            if (text.length > maxXlsxText) {
-              final last = text.codeUnitAt(maxXlsxText - 1);
-              final end = last >= 0xD800 && last <= 0xDBFF
-                  ? maxXlsxText - 1
-                  : maxXlsxText;
-              cut = text.substring(0, end);
-            } else {
-              cut = text;
-            }
-            sheet.write(
-              '<c r="$ref" t="inlineStr"$style><is><t xml:space="preserve">'
-              '${_xmlEscape(cut)}</t></is></c>',
-            );
-          case _:
-            break;
-        }
+          }
+        case ExportCell(value: final bool b):
+          sheet.write('<c r="$ref" t="b"$style><v>${b ? 1 : 0}</v></c>');
+        case ExportCell(:final text) when text.isNotEmpty:
+          _writeXlsxInlineString(sheet, ref, style, text);
+        case _:
+          break;
       }
-      sheet.write('</row>');
     }
+    sheet.write('</row>');
+    return r;
+  }
 
-    if (header case final titles?) {
-      row([for (final title in titles) ExportCell(title)], bold: true);
+  static void _writeXlsxInlineString(
+    StringBuffer sheet,
+    String ref,
+    String style,
+    String text,
+  ) {
+    final String cut;
+    if (text.length > maxXlsxText) {
+      final last = text.codeUnitAt(maxXlsxText - 1);
+      final end = last >= 0xD800 && last <= 0xDBFF
+          ? maxXlsxText - 1
+          : maxXlsxText;
+      cut = text.substring(0, end);
+    } else {
+      cut = text;
     }
-    rows.forEach(row);
+    sheet.write(
+      '<c r="$ref" t="inlineStr"$style><is><t xml:space="preserve">'
+      '${_xmlEscape(cut)}</t></is></c>',
+    );
+  }
+
+  Uint8List _finishXlsx(StringBuffer sheet, String sheetName) {
     sheet.write('</sheetData></worksheet>');
 
     final workbook =
@@ -384,7 +468,7 @@ final class ExportGrid {
   static final _tsvSpecial = RegExp('[\t"\n\r]');
 
   // The first characters that make a spreadsheet read a cell as a formula.
-  static final _formulaStart = RegExp('^[=+\\-@\t\r]');
+  static final _formulaStart = RegExp('^[=+\\-@\t\r\n\uFF1D]');
 
   // date's spreadsheet serial: days since 1899-12-30, with the time of
   // day as a fraction, by its calendar fields (the date it shows).

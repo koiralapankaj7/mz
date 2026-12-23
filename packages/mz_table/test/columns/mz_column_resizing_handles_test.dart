@@ -79,7 +79,12 @@ class _App {
       navigation: navigation,
       selection: selection,
       editing: editing,
-      gestures: MzTableGestures(onRowTap: (d) => taps.add(d.index)),
+      gestures: MzTableGestures(
+        onRowTap: (d) {
+          taps.add(d.index);
+          return .forwarded;
+        },
+      ),
       columnResizing: MzColumnResizing(
         vicinity: vicinity,
         theme: theme,

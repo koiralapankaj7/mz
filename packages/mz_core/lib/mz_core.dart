@@ -5,8 +5,8 @@
 /// Flutter or `dart:io` dependencies:
 ///
 /// * [Controller], [ValueController], and [ValueState] for lightweight keyed
-///   and payload-aware notifications implementing [Listenable] and
-///   [ValueListenable].
+///   and payload-aware notifications implementing [MzListenable] and
+///   [MzValueListenable].
 /// * [DisposalScope], [ListenerSubscription], and [DisposalRegistration] for
 ///   deterministic reverse-order cleanup.
 /// * [EventManager], [BaseEvent], [OptimisticEvent], [ExecutionMode], and
@@ -49,7 +49,7 @@
 /// @docImport 'src/undo_history.dart';
 library;
 
-export 'package:listen/listen.dart' show Listenable, ValueListenable;
+import 'package:listen/listen.dart' as listen;
 
 export 'src/controllers/controllers.dart';
 export 'src/controllers/value_state.dart';
@@ -66,3 +66,13 @@ export 'src/scheduling/debouncer.dart';
 export 'src/scheduling/event_turn.dart';
 export 'src/scheduling/throttler.dart';
 export 'src/undo_history.dart';
+
+/// Pure-Dart listenable contract from `package:listen`, aliased to avoid
+/// name collisions when importing both `package:mz_core/mz_core.dart` and
+/// `package:flutter/widgets.dart`.
+typedef MzListenable = listen.Listenable;
+
+/// Pure-Dart value-listenable contract from `package:listen`, aliased to avoid
+/// name collisions when importing both `package:mz_core/mz_core.dart` and
+/// `package:flutter/widgets.dart`.
+typedef MzValueListenable<T> = listen.ValueListenable<T>;

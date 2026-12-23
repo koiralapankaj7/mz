@@ -6,7 +6,6 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
-import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 
 import '../support/edit_harness.dart';
 import '../support/fuzz_seeds.dart';

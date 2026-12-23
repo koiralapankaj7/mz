@@ -41,8 +41,20 @@ class SizedBox extends Widget {
 }
 ''')
       ..addFile('lib/src/change_notifier.dart', r'''
-class ChangeNotifier {
+abstract class Listenable {
+  const Listenable();
+  void addListener(void Function() listener);
+  void removeListener(void Function() listener);
+}
+abstract class Animation<T> extends Listenable {
+  const Animation();
+  void addStatusListener(void Function() listener);
+  void removeStatusListener(void Function() listener);
+}
+class ChangeNotifier implements Listenable {
+  @override
   void addListener(void Function() listener) {}
+  @override
   void removeListener(void Function() listener) {}
   void dispose() {}
   void notifyListeners() {}
@@ -55,9 +67,16 @@ class ValueNotifier<T> extends ChangeNotifier {
   ValueNotifier(this.value);
   T value;
 }
-class AnimationController extends ChangeNotifier {
+class AnimationController extends Animation<double> {
+  @override
+  void addListener(void Function() listener) {}
+  @override
+  void removeListener(void Function() listener) {}
+  @override
   void addStatusListener(void Function() listener) {}
+  @override
   void removeStatusListener(void Function() listener) {}
+  void dispose() {}
 }
 ''');
 
@@ -320,27 +339,26 @@ class _MyWidgetState extends State<MyWidget> {
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 
-class MyWidget extends StatefulWidget {}
+class MyWidget extends StatefulWidget {
+  final controller = TextEditingController();
+}
 
 class _MyWidgetState extends State<MyWidget> {
-  final _controller = TextEditingController();
-
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_onChange);
+    widget.controller.addListener(_onChange);
   }
 
   @override
   void dispose() {
-    _controller.dispose();
     super.dispose();
   }
 
   void _onChange() {}
 }
 ''',
-      [lint(279, 34)],
+      [lint(278, 40)],
     );
   }
 
@@ -570,9 +588,11 @@ class _MyWidgetState extends State<MyWidget> {
     );
   }
 
-  Future<void> test_state_class_target_last_part_match() async {
-    // Tests that widget.controller matches parent.controller based on last part
-    await assertNoDiagnostics(r'''
+  Future<void>
+  test_state_class_wrong_receiver_same_suffix_reports_lint() async {
+    // widget.controller vs parent.controller must NOT match by last segment.
+    await assertDiagnostics(
+      r'''
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 
@@ -590,20 +610,20 @@ class _MyWidgetState extends State<MyWidget> {
   @override
   void initState() {
     super.initState();
-    // Uses widget.controller
     widget.controller.addListener(_onChange);
   }
 
   @override
   void dispose() {
-    // Uses parent.controller - should match because last part is 'controller'
     parent.controller.removeListener(_onChange);
     super.dispose();
   }
 
   void _onChange() {}
 }
-''');
+''',
+      [lint(370, 40)],
+    );
   }
 
   Future<void> test_state_subclass_detection() async {
@@ -766,27 +786,26 @@ class _MyWidgetState extends State<MyWidget> {
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 
-class MyWidget extends StatefulWidget {}
+class MyWidget extends StatefulWidget {
+  final controller = TextEditingController();
+}
 
 class _MyWidgetState extends State<MyWidget> {
-  final _controller = TextEditingController();
-
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_onChange);
+    widget.controller.addListener(_onChange);
   }
 
   @override
   void dispose() {
-    _controller.dispose();
     super.dispose();
   }
 
   void _onChange() {}
 }
 ''',
-      [lint(316, 34)],
+      [lint(315, 40)],
     );
   }
 
@@ -797,11 +816,11 @@ class _MyWidgetState extends State<MyWidget> {
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 
-class MyWidget extends StatefulWidget {}
+class MyWidget extends StatefulWidget {
+  final controller = TextEditingController();
+}
 
 class _MyWidgetState extends State<MyWidget> {
-  final _controller = TextEditingController();
-
   @override
   void initState() {
     super.initState();
@@ -809,19 +828,18 @@ class _MyWidgetState extends State<MyWidget> {
   }
 
   void _setupListeners() {
-    _controller.addListener(_onChange);
+    widget.controller.addListener(_onChange);
   }
 
   @override
   void dispose() {
-    _controller.dispose();
     super.dispose();
   }
 
   void _onChange() {}
 }
 ''',
-      [lint(334, 34)],
+      [lint(333, 40)],
     );
   }
 
@@ -869,11 +887,11 @@ class _MyWidgetState extends State<MyWidget> {
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart';
 
-class MyWidget extends StatefulWidget {}
+class MyWidget extends StatefulWidget {
+  final controller = TextEditingController();
+}
 
 class _MyWidgetState extends State<MyWidget> {
-  final _controller = TextEditingController();
-
   @override
   void initState() {
     super.initState();
@@ -885,19 +903,18 @@ class _MyWidgetState extends State<MyWidget> {
   }
 
   void _setupListeners() {
-    _controller.addListener(_onChange);
+    widget.controller.addListener(_onChange);
   }
 
   @override
   void dispose() {
-    _controller.dispose();
     super.dispose();
   }
 
   void _onChange() {}
 }
 ''',
-      [lint(371, 34)],
+      [lint(370, 40)],
     );
   }
 

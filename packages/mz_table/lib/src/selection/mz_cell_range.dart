@@ -277,11 +277,17 @@ class MzCellRangeController extends ChangeNotifier {
   /// [cells].
   bool isCellSelected(int row, Object column) => _cells.contains((row, column));
 
+  /// Whether a row-checkbox selection was made more recently than any cell
+  /// range/column/cell selection, so clipboard actions prefer selected rows.
+  @internal
+  bool preferRows = false;
+
   /// Starts a single-cell range at [row] in [column].
   ///
   /// When [add] is `true`, appends the new range alongside existing [ranges];
   /// otherwise replaces all existing [ranges].
   void startRange(int row, Object column, {bool add = false}) {
+    preferRows = false;
     if (!add) return setRange(MzCellRange.cell(row, column));
     _ranges.add(MzCellRange.cell(row, column));
     notifyListeners();
@@ -290,6 +296,7 @@ class MzCellRangeController extends ChangeNotifier {
   /// Extends the active [range] to [row] in [column], or starts a new
   /// single-cell range there if [ranges] is empty.
   void extendRange(int row, Object column) {
+    preferRows = false;
     if (_ranges.isEmpty) return startRange(row, column);
     final next = _ranges.last.withFocus(row, column);
     if (next == _ranges.last) return;
@@ -299,11 +306,124 @@ class MzCellRangeController extends ChangeNotifier {
 
   /// Replaces all stored [ranges] with [range] as the sole active range.
   void setRange(MzCellRange range) {
+    preferRows = false;
     if (_ranges.length == 1 && _ranges.first == range) return;
     _ranges
       ..clear()
       ..add(range);
     notifyListeners();
+  }
+
+  // Replaces ranges and clears column/individual cell selections in one
+  // notification (used by plain user cell-selection gestures).
+  void _replaceWithRange(MzCellRange range) {
+    preferRows = false;
+    if (_ranges.length == 1 &&
+        _ranges.first == range &&
+        _columns.isEmpty &&
+        _cells.isEmpty) {
+      return;
+    }
+    _ranges
+      ..clear()
+      ..add(range);
+    if (_columns.isNotEmpty) {
+      _columns = _columns.length > 64 ? <Object>{} : (_columns..clear());
+      _columnAnchor = null;
+    }
+    if (_cells.isNotEmpty) {
+      _cells = _cells.length > 64 ? <(int, Object)>{} : (_cells..clear());
+    }
+    notifyListeners();
+  }
+
+  /// Adjusts stored ranges after a column reorder from [previousOrder] to
+  /// [currentOrder] so moving a column never expands a range over columns that
+  /// were never selected.
+  @internal
+  void reconcileColumnOrder(
+    List<Object> previousOrder,
+    List<Object> currentOrder,
+  ) {
+    if (_ranges.isEmpty || listEquals(previousOrder, currentOrder)) return;
+    final oldIdx = {
+      for (var i = 0; i < previousOrder.length; i++) previousOrder[i]: i,
+    };
+    final newIdx = {
+      for (var i = 0; i < currentOrder.length; i++) currentOrder[i]: i,
+    };
+    var changed = false;
+    final updated = <MzCellRange>[];
+    for (final r in _ranges) {
+      if (r.anchorColumn == r.focusColumn) {
+        updated.add(r);
+        continue;
+      }
+      final oa = oldIdx[r.anchorColumn];
+      final ob = oldIdx[r.focusColumn];
+      final na = newIdx[r.anchorColumn];
+      final nb = newIdx[r.focusColumn];
+      if (oa == null || ob == null || na == null || nb == null) {
+        updated.add(r);
+        continue;
+      }
+      // Keep full-table select-all intact.
+      if (r.focusRow == MzCellRange.lastRow &&
+          r.anchorRow == 0 &&
+          ((oa == 0 && ob == previousOrder.length - 1) ||
+              (ob == 0 && oa == previousOrder.length - 1))) {
+        updated.add(
+          MzCellRange(
+            0,
+            currentOrder.first,
+            MzCellRange.lastRow,
+            currentOrder.last,
+          ),
+        );
+        changed = true;
+        continue;
+      }
+      final (oLo, oHi) = oa <= ob ? (oa, ob) : (ob, oa);
+      final (nLo, nHi) = na <= nb ? (na, nb) : (nb, na);
+      final oldSpan = {
+        for (var i = oLo; i <= oHi; i++) previousOrder[i],
+      };
+      var expanded = false;
+      for (var i = nLo; i <= nHi; i++) {
+        if (!oldSpan.contains(currentOrder[i])) {
+          expanded = true;
+          break;
+        }
+      }
+      if (!expanded) {
+        updated.add(r);
+        continue;
+      }
+      changed = true;
+      // Split into contiguous runs of only the originally selected columns.
+      var runStart = -1;
+      for (var i = 0; i <= currentOrder.length; i++) {
+        final inOld =
+            i < currentOrder.length && oldSpan.contains(currentOrder[i]);
+        if (inOld) {
+          if (runStart < 0) runStart = i;
+        } else if (runStart >= 0) {
+          updated.add(
+            MzCellRange(
+              r.anchorRow,
+              currentOrder[runStart],
+              r.focusRow,
+              currentOrder[i - 1],
+            ),
+          );
+          runStart = -1;
+        }
+      }
+    }
+    if (!changed) return;
+    _ranges
+      ..clear()
+      ..addAll(updated);
   }
 
   /// Removes all stored [ranges] while preserving [columns] and [cells].
@@ -317,25 +437,29 @@ class MzCellRangeController extends ChangeNotifier {
   /// according to [mode], returning whether the selection changed.
   ///
   /// Passing `true` for [selected] selects the cell, `false` deselects it, and
-  /// `null` toggles its current state. Defaults to [MzSelectionMode.multiple].
+  /// `null` toggles its current state. Defaults to [MzSelectionMode.multi].
   bool selectCell(
     int row,
     Object column, {
     bool? selected,
-    MzSelectionMode mode = MzSelectionMode.multiple,
-  }) => _apply(_cells, mode, (row, column), selected);
+    MzSelectionMode mode = MzSelectionMode.multi,
+  }) {
+    preferRows = false;
+    return _apply(_cells, mode, (row, column), selected);
+  }
 
   /// Selects, deselects, or toggles the whole column identified by [id] in
   /// [columns] according to [mode], returning whether the selection changed.
   ///
   /// Passing `true` for [selected] selects the column, `false` deselects it,
   /// and `null` toggles its current state. Defaults to
-  /// [MzSelectionMode.multiple].
+  /// [MzSelectionMode.multi].
   bool selectColumn(
     Object id, {
     bool? selected,
-    MzSelectionMode mode = MzSelectionMode.multiple,
+    MzSelectionMode mode = MzSelectionMode.multi,
   }) {
+    preferRows = false;
     final changed = _apply(_columns, mode, id, selected);
     if (changed) {
       if (_columns.contains(id)) {
@@ -359,7 +483,8 @@ class MzCellRangeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Replaces, toggles, or Shift-extends selected columns in one notification.
+  // Replaces, toggles, or Shift-extends selected columns in one notification,
+  // clearing cell ranges/individual cells so column selection takes effect.
   bool _tapColumn(
     Object id, {
     required bool add,
@@ -368,7 +493,18 @@ class MzCellRangeController extends ChangeNotifier {
     List<Object>? columnOrder,
   }) {
     if (mode == MzSelectionMode.none) return false;
-    if (extend && mode == MzSelectionMode.multiple && columnOrder != null) {
+    preferRows = false;
+    final hadOther = _ranges.isNotEmpty || _cells.isNotEmpty;
+    void dropOther() {
+      if (_ranges.isNotEmpty) {
+        _ranges = _ranges.length > 64 ? <MzCellRange>[] : (_ranges..clear());
+      }
+      if (_cells.isNotEmpty) {
+        _cells = _cells.length > 64 ? <(int, Object)>{} : (_cells..clear());
+      }
+    }
+
+    if (extend && mode == MzSelectionMode.multi && columnOrder != null) {
       final anchorId = _columnAnchor?.column ?? _columns.lastOrNull;
       final from = anchorId == null ? -1 : columnOrder.indexOf(anchorId);
       final to = columnOrder.indexOf(id);
@@ -376,16 +512,19 @@ class MzCellRangeController extends ChangeNotifier {
         final (lo, hi) = from <= to ? (from, to) : (to, from);
         final range = columnOrder.sublist(lo, hi + 1);
         if (!add) {
-          if (_columns.length == range.length &&
+          if (!hadOther &&
+              _columns.length == range.length &&
               range.every(_columns.contains)) {
             return false;
           }
+          dropOther();
           _columns = _columns.length > 64 ? <Object>{} : (_columns..clear());
           _columns.addAll(range);
         } else {
           final before = _columns.length;
+          dropOther();
           _columns.addAll(range);
-          if (_columns.length == before) return false;
+          if (!hadOther && _columns.length == before) return false;
         }
         _columnAnchor ??= MzTableVicinity(row: 0, column: anchorId!);
         notifyListeners();
@@ -393,6 +532,7 @@ class MzCellRangeController extends ChangeNotifier {
       }
     }
     if (add) {
+      dropOther();
       final changed = _apply(_columns, mode, id, null);
       if (changed) {
         _columnAnchor = _columns.contains(id)
@@ -400,9 +540,12 @@ class MzCellRangeController extends ChangeNotifier {
             : (_columns.isEmpty
                   ? null
                   : MzTableVicinity(row: 0, column: _columns.last));
+      } else if (hadOther) {
+        notifyListeners();
       }
-      return changed;
+      return changed || hadOther;
     }
+    dropOther();
     final had = _columns.contains(id);
     _columns = _columns.length > 64 ? <Object>{} : (_columns..clear());
     if (!had) {
@@ -422,10 +565,10 @@ class MzCellRangeController extends ChangeNotifier {
     final select = selected ?? !set.contains(entry);
     if (select && mode == MzSelectionMode.none) return false;
     if (select == set.contains(entry) &&
-        (!select || mode == MzSelectionMode.multiple || set.length == 1)) {
+        (!select || mode == MzSelectionMode.multi || set.length == 1)) {
       return false;
     }
-    if (mode != MzSelectionMode.multiple) set.clear();
+    if (mode != MzSelectionMode.multi) set.clear();
     select ? set.add(entry) : set.remove(entry);
     notifyListeners();
     return true;
@@ -592,11 +735,14 @@ abstract final class MzRangeSelect {
     if (!columns && listEquals(before, after)) return;
     final callback = selection?.cellSelection?.onRangeChanged;
     if (callback == null) return;
-    final shown = mzShownRanges(after, rowCount, geometry, solution);
+    final clamped = mzShownRanges(after, rowCount);
+    final widened = geometry == null || !geometry.spansColumns
+        ? clamped
+        : mzShownRanges(after, rowCount, geometry, solution);
     callback(
       MzCellRangeChange(
-        ranges: shown,
-        widened: shown,
+        ranges: clamped,
+        widened: widened,
         columns: Set<Object>.unmodifiable(ranges.columns),
         cause: cause,
       ),
@@ -623,12 +769,10 @@ abstract final class MzRangeSelect {
     final cells = selection.cellSelection ?? selection;
     if (extend && cells.range && ranges.range != null) {
       ranges.extendRange(row, column);
+    } else if (add && cells.mode == MzSelectionMode.multi) {
+      ranges.startRange(row, column, add: true);
     } else {
-      ranges.startRange(
-        row,
-        column,
-        add: add && cells.mode == MzSelectionMode.multiple,
-      );
+      ranges._replaceWithRange(MzCellRange.cell(row, column));
     }
   }
 
@@ -656,14 +800,14 @@ abstract final class MzRangeSelect {
       if (goesOn) {
         ranges.extendRange(row, column);
       } else {
-        ranges.setRange(
+        ranges._replaceWithRange(
           from != null
               ? MzCellRange(from.$1, from.$2, row, column)
               : MzCellRange.cell(row, column),
         );
       }
-    } else if (ranges.ranges.isNotEmpty) {
-      ranges.setRange(MzCellRange.cell(row, column));
+    } else if (ranges.ranges.isNotEmpty || ranges.columns.isNotEmpty) {
+      ranges._replaceWithRange(MzCellRange.cell(row, column));
     }
   }
 }

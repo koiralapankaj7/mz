@@ -56,5 +56,7 @@ exits non-zero if an invariant fails.
 | `sanitizer_payload.dart` | Bounded structured sanitization and typed rejection |
 | `native_file_playground.dart` | Native file outputs from `logging_io.dart` |
 
-The Flutter playground that combines these utilities with widget bindings is
-in `../../mz_core_flutter/example`.
+All examples in this directory are pure Dart with zero Flutter dependencies.
+To bind `mz_core` controllers to Flutter widgets, subscribe via `addListener` /
+`DisposalScope` or adapt `MzListenable` to Flutter's `Listenable` (for example
+using `FlutterListenableAdapter` in `collection_view`).

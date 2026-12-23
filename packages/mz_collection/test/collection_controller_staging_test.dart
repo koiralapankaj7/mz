@@ -35,8 +35,7 @@ void main() {
         }
         reads = 0;
         changedAt = switch (operation) {
-          'diff' => 4,
-          'upsert' => 2,
+          'diff' || 'upsert' => 2,
           _ => 4,
         };
         switch (operation) {
@@ -54,7 +53,7 @@ void main() {
         expect(controller.sourceItems, ['a', 'b', 'c']);
         // Section key indexes are built lazily, so the structure build reads
         // no keys.
-        expect(reads, operation == 'upsert' ? 4 : 6);
+        expect(reads, (operation == 'upsert' || operation == 'diff') ? 4 : 6);
         controller.close();
       },
     );

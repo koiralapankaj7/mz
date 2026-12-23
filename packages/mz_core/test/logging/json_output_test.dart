@@ -73,9 +73,9 @@ void main() {
           ? (decoded['entries'] as List<dynamic>).single as Map<String, dynamic>
           : decoded;
       expect(record['nested'], {
-        'password': '******',
+        'password': '********',
         'values': [
-          {'token': '***', 'visible': 42},
+          {'token': '********', 'visible': 42},
         ],
       });
       expect(writes.single, isNot(contains('\n')));
@@ -112,23 +112,21 @@ void main() {
     expect(calls, 1);
   });
 
-  test('unsupported metadata fails before calling the writer', () {
+  test('non-JSON metadata encodes safely as valid JSON', () {
     final writes = <String>[];
     final output = JsonOutput(prettyPrint: false, writer: writes.add);
-    final invalid = LogEntry(
-      name: 'invalid',
+    final custom = LogEntry(
+      name: 'custom',
       level: LogLevel.info,
       timestamp: DateTime.utc(2026),
       metadata: const {'value': Object()},
     );
-    expect(
-      () => output.writeEntry(invalid),
-      throwsA(isA<JsonUnsupportedObjectError>()),
-    );
-    expect(
-      () => output.writeGroup(group, [invalid]),
-      throwsA(isA<JsonUnsupportedObjectError>()),
-    );
-    expect(writes, isEmpty);
+    output
+      ..writeEntry(custom)
+      ..writeGroup(group, [custom]);
+    expect(writes, hasLength(2));
+    for (final line in writes) {
+      expect(() => jsonDecode(line), returnsNormally);
+    }
   });
 }

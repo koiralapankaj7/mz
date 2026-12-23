@@ -981,7 +981,7 @@ Widget _detail(BuildContext context, int index) => Text('detail $index');
 
 void _ignore(Object _) {}
 
-void _tap(MzRowTapDetails _) {}
+MzGestureResult _tap(MzRowTapDetails _) => .forwarded;
 
 class _Field extends StatefulWidget {
   const _Field();

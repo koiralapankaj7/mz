@@ -107,10 +107,14 @@ class MzTableEditScope extends InheritedModel<Object> {
     Map<Object, Object?>? pending,
   ) {
     final staged = pending != null && pending.containsKey(column.id);
-    final value = staged ? pending[column.id] : valueOf(column, row);
+    final rawAt = !staged ? column.rawEditValue : null;
+    final value = staged
+        ? pending[column.id]
+        : (rawAt != null ? rawAt(row) : valueOf(column, row));
     final start = column.editValue;
     final kind = column.editorKind;
     if (kind == MzCellEditorKind.checkbox || kind == MzCellEditorKind.choice) {
+      if (rawAt != null) return (value, null);
       return (start != null ? start(value) : value, null);
     }
     if (start == null && !staged) return (value, mzCellText(column, row) ?? '');

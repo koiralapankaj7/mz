@@ -98,12 +98,9 @@ mixin MzHeaderRowBuilder
     final drags = moves || (widget.grouping != null && _isGroupDrag(column));
     final resizes = widget.columnResizing?.resizes(column) ?? false;
     if (!drags && !resizes) return cell;
-    final core = Semantics(
-      customSemanticsActions: drags ? columnMoveActions(context, column) : null,
-      // The cell's node says the label beside its sort tap: the label
-      // widget under the drag and resize semantics says nothing again.
-      child: cell ?? ExcludeSemantics(child: MzHeaderLabel(column: column)),
-    );
+    // The cell's node says the label beside its sort tap and move actions:
+    // the label widget under the drag and resize sources says nothing again.
+    final core = cell ?? ExcludeSemantics(child: MzHeaderLabel(column: column));
     final result = resizes ? resizeSemantics(context, column, core) : core;
     return drags ? columnMoveSources(column, result, moves: moves) : result;
   }
@@ -190,7 +187,9 @@ mixin MzHeaderRowBuilder
   /// [MzHeaderBands].
   Widget headerRow(MzTableHeader header, int bands) {
     final strings = MzTableLocalizations.of(context);
-    final labels = strings.semanticsLabels.merge(header.semanticsLabels);
+    final labels = strings.semanticsLabels
+        .merge(widget.semanticsLabels)
+        .merge(header.semanticsLabels);
     final row = RawMzTableRow(
       role: .header,
       extent: header.height,
@@ -233,7 +232,16 @@ mixin MzHeaderRowBuilder
     final label = _labelsHeaderCell(column) ? column.label : null;
     final nav = widget.navigation;
     final focuses = (nav?.header ?? false) && nav!.focusMode != .none;
-    if (value.isEmpty && !sorts && !menu && label == null && !focuses) {
+    final moveActions =
+        widget.columnReordering != null && movesColumn(column)
+            ? columnMoveActions(context, column)
+            : null;
+    if (value.isEmpty &&
+        !sorts &&
+        !menu &&
+        label == null &&
+        !focuses &&
+        (moveActions == null || moveActions.isEmpty)) {
       return null;
     }
     return (
@@ -246,6 +254,9 @@ mixin MzHeaderRowBuilder
       onFocus: focuses
           ? () => keys.currentState?.focusHeaderCell(column.id)
           : null,
+      moveActions: moveActions == null || moveActions.isEmpty
+          ? null
+          : moveActions,
     );
   }
 
@@ -320,7 +331,8 @@ mixin MzHeaderGestures {
           table.sorting == null &&
               !strips &&
               settings?.onColumnTap == null &&
-              !(table.selection?.cellSelection?.columns ?? false)
+              !(table.selection?.cellSelection?.columns ?? false) &&
+              table.columnResizing == null
           ? null
           : _headerTap,
       onDoubleTap: settings?.onColumnDoubleTap == null
@@ -480,6 +492,10 @@ mixin MzHeaderGestures {
             extend: shift,
             columnOrder: order,
           );
+          delegate.keys.currentState?.widget.focusNode.requestFocus();
+        } else if (table.columnResizing != null && table.navigation == null) {
+          delegate.selectResizeColumn(column.id);
+          delegate.keys.currentState?.widget.focusNode.requestFocus();
         }
     }
   }

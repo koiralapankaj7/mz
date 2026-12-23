@@ -2912,7 +2912,7 @@ void main() {
         },
       );
 
-      await manager.addEventToQueue(event);
+      await manager.addEventToQueue(event, onError: (_) {});
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       // Initial + 2 retries = 3 attempts total
@@ -2937,7 +2937,7 @@ void main() {
         },
       );
 
-      await manager.addEventToQueue(event);
+      await manager.addEventToQueue(event, onError: (_) {});
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       // First attempt fails with "transient", second with "permanent"
@@ -3184,12 +3184,12 @@ void main() {
     });
 
     test('EventProgress.key is correct', () {
-      expect(EventProgress.key, 'CVEProgress');
+      expect(EventProgress.key, 'Progress');
     });
 
     test('EventProgress name returns correct key', () {
       final progress = EventState.progress(value: 0.5);
-      expect(progress.name, 'CVEProgress');
+      expect(progress.name, 'Progress');
     });
 
     test('progress assertion validates range', () {
@@ -3240,7 +3240,7 @@ void main() {
     });
 
     test('EventRetry.key is correct', () {
-      expect(EventRetry.key, 'CVERetry');
+      expect(EventRetry.key, 'Retry');
     });
 
     fakeTest('map() handles onRetry callback', () {
@@ -3552,12 +3552,12 @@ void main() {
     });
 
     test('EventPause.key is correct', () {
-      expect(EventPause.key, 'CVEPause');
+      expect(EventPause.key, 'Pause');
     });
 
     test('EventPause name returns correct key', () {
       final pause = EventState.pause();
-      expect(pause.name, 'CVEPause');
+      expect(pause.name, 'Pause');
     });
 
     test('map() handles onPause callback', () {
@@ -7310,6 +7310,7 @@ void main() {
           debugKey: 'SaveA1:second',
           onExecute: () => saveCell('A1', 'second'),
         ),
+        onError: (_) {},
       );
 
       await Future<void>.delayed(const Duration(milliseconds: 200));

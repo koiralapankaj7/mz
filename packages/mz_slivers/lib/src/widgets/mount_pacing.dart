@@ -12,10 +12,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/debug.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
-
-const Object _unset = Object();
-T? _opt<T>(Object? value, T? current) =>
-    identical(value, _unset) ? current : value as T?;
+import 'package:mz_slivers/src/sentinel.dart';
+import 'package:mz_slivers/src/widgets/section_decoration.dart';
 
 /// Configuration that spreads the mounting and unmounting of an [MzSliver]'s
 /// rows across frames, used by [MzSliver.pacing].
@@ -78,8 +76,13 @@ class MzMountPacing with Diagnosticable {
     this.progressiveJumps = false,
     this.mountBudgetIncludesLayout = false,
     this.placeholderBuilder,
+    this.skeleton,
     this.firstLayoutFrames,
   }) : assert(
+         skeleton == null || placeholderBuilder == null,
+         'Cannot specify both skeleton and placeholderBuilder on MzMountPacing',
+       ),
+       assert(
          (chunkedMountBudget ?? 1) > 0 && (firstLayoutFrames ?? 1) > 0,
          'chunkedMountBudget and firstLayoutFrames must be positive: with 0 '
          'no item would ever mount its real content',
@@ -177,6 +180,12 @@ class MzMountPacing with Diagnosticable {
   /// `null`).
   final IndexedWidgetBuilder? placeholderBuilder;
 
+  /// Style for zero-widget placeholder bars painted inside visible items whose
+  /// content is deferred by pacing when [placeholderBuilder] is `null`.
+  ///
+  /// Cannot be combined with [placeholderBuilder]. Defaults to `null`.
+  final MzSliverSkeleton? skeleton;
+
   /// Number of frames over which a full screen of newly visible items mounts.
   ///
   /// When non-null, no layout pass mounts more than
@@ -196,22 +205,24 @@ class MzMountPacing with Diagnosticable {
   /// Pass `null` explicitly for nullable fields to clear them; omit them to
   /// preserve the existing values.
   MzMountPacing copyWith({
-    Object? chunkedMountBudget = _unset,
-    Object? mountTimeBudget = _unset,
+    Object? chunkedMountBudget = mzUnset,
+    Object? mountTimeBudget = mzUnset,
     bool? progressiveMounting,
     bool? progressiveJumps,
     bool? mountBudgetIncludesLayout,
-    Object? placeholderBuilder = _unset,
-    Object? firstLayoutFrames = _unset,
+    Object? placeholderBuilder = mzUnset,
+    Object? skeleton = mzUnset,
+    Object? firstLayoutFrames = mzUnset,
   }) => MzMountPacing(
-    chunkedMountBudget: _opt(chunkedMountBudget, this.chunkedMountBudget),
-    mountTimeBudget: _opt(mountTimeBudget, this.mountTimeBudget),
+    chunkedMountBudget: mzOpt(chunkedMountBudget, this.chunkedMountBudget),
+    mountTimeBudget: mzOpt(mountTimeBudget, this.mountTimeBudget),
     progressiveMounting: progressiveMounting ?? this.progressiveMounting,
     progressiveJumps: progressiveJumps ?? this.progressiveJumps,
     mountBudgetIncludesLayout:
         mountBudgetIncludesLayout ?? this.mountBudgetIncludesLayout,
-    placeholderBuilder: _opt(placeholderBuilder, this.placeholderBuilder),
-    firstLayoutFrames: _opt(firstLayoutFrames, this.firstLayoutFrames),
+    placeholderBuilder: mzOpt(placeholderBuilder, this.placeholderBuilder),
+    skeleton: mzOpt(skeleton, this.skeleton),
+    firstLayoutFrames: mzOpt(firstLayoutFrames, this.firstLayoutFrames),
   );
 
   @override
@@ -225,6 +236,7 @@ class MzMountPacing with Diagnosticable {
           other.progressiveJumps == progressiveJumps &&
           other.mountBudgetIncludesLayout == mountBudgetIncludesLayout &&
           other.placeholderBuilder == placeholderBuilder &&
+          other.skeleton == skeleton &&
           other.firstLayoutFrames == firstLayoutFrames);
 
   @override
@@ -235,6 +247,7 @@ class MzMountPacing with Diagnosticable {
     progressiveJumps,
     mountBudgetIncludesLayout,
     placeholderBuilder,
+    skeleton,
     firstLayoutFrames,
   );
 
@@ -263,6 +276,13 @@ class MzMountPacing with Diagnosticable {
         ObjectFlagProperty<IndexedWidgetBuilder>.has(
           'placeholderBuilder',
           placeholderBuilder,
+        ),
+      )
+      ..add(
+        DiagnosticsProperty<MzSliverSkeleton>(
+          'skeleton',
+          skeleton,
+          defaultValue: null,
         ),
       )
       ..add(

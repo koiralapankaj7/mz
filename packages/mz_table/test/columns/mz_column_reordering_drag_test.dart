@@ -446,8 +446,10 @@ void main() {
     // header cell's moves).
     List<String> moves(WidgetTester tester, String label) => [
       for (final id
-          in tester
-                  .getSemantics(find.text(label))
+          in find.semantics
+                  .byLabel(label)
+                  .evaluate()
+                  .single
                   .getSemanticsData()
                   .customSemanticsActionIds ??
               const <int>[])
@@ -479,7 +481,7 @@ void main() {
         _column('b'),
         _column('c', pin: MzColumnPin.leading),
       ]);
-      final node = tester.getSemantics(find.text('Ha'));
+      final node = find.semantics.byLabel('Ha').evaluate().single;
       final left = node.getSemanticsData().customSemanticsActionIds!.firstWhere(
         (id) => CustomSemanticsAction.getAction(id)?.label == 'Move left',
       );

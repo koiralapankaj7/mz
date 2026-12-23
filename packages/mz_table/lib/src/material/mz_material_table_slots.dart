@@ -140,15 +140,20 @@ abstract final class MzMaterialTableSlots {
   static Widget choicePicker(
     BuildContext context,
     MzChoicePickerDetails details,
-  ) => MzMaterialMenuPanel(
-    focused: details.current ?? 0,
-    sections: [
-      [
-        for (final (i, label) in details.labels.indexed)
-          (label: label, enabled: true, onChosen: () => details.onPicked(i)),
+  ) {
+    if (details.labels.length > _MzMaterialChoiceList.virtualizeThreshold) {
+      return _MzMaterialChoiceList(details: details);
+    }
+    return MzMaterialMenuPanel(
+      focused: details.current ?? 0,
+      sections: [
+        [
+          for (final (i, label) in details.labels.indexed)
+            (label: label, enabled: true, onChosen: () => details.onPicked(i)),
+        ],
       ],
-    ],
-  );
+    );
+  }
 
   /// Builds a group panel chip ([MzGroupChip]) as a Material [InputChip] with
   /// a delete action.
@@ -490,6 +495,109 @@ class MzMaterialMenuPanel extends StatelessWidget {
                       ],
                     ),
                   ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Virtualized Material choice list for large option lists (> 24 options) so
+// opening a choice editor with thousands of options builds only visible rows.
+class _MzMaterialChoiceList extends StatefulWidget {
+  const _MzMaterialChoiceList({required this.details});
+
+  final MzChoicePickerDetails details;
+
+  static const int virtualizeThreshold = 24;
+  static const double _itemExtent = 36;
+  static const double _maxHeight = 320;
+  static const double _width = 224;
+
+  @override
+  State<_MzMaterialChoiceList> createState() => _MzMaterialChoiceListState();
+}
+
+class _MzMaterialChoiceListState extends State<_MzMaterialChoiceList> {
+  late final ScrollController _scroll;
+
+  @override
+  void initState() {
+    super.initState();
+    final current = widget.details.current ?? 0;
+    _scroll = ScrollController(
+      initialScrollOffset: math.max(
+        0,
+        current * _MzMaterialChoiceList._itemExtent -
+            _MzMaterialChoiceList._itemExtent,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final popup = PopupMenuTheme.of(context);
+    final m3 = theme.useMaterial3;
+    final details = widget.details;
+    final count = details.labels.length;
+    final first = switch (details.current) {
+      final i? when i >= 0 && i < count => i,
+      _ => 0,
+    };
+    final padding =
+        popup.menuPadding ?? const EdgeInsets.symmetric(vertical: 8);
+    final height = math.min<double>(
+      _MzMaterialChoiceList._maxHeight,
+      count * _MzMaterialChoiceList._itemExtent + padding.vertical,
+    );
+    return Shortcuts(
+      shortcuts: kMzMenuArrowShortcuts,
+      child: FocusScope(
+        child: Material(
+          type: MaterialType.card,
+          shape:
+              popup.shape ??
+              (m3
+                  ? const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(4)),
+                    )
+                  : null),
+          color:
+              popup.color ?? (m3 ? theme.colorScheme.surfaceContainer : null),
+          elevation: popup.elevation ?? (m3 ? 3 : 8),
+          shadowColor:
+              popup.shadowColor ?? (m3 ? theme.colorScheme.shadow : null),
+          surfaceTintColor:
+              popup.surfaceTintColor ?? (m3 ? Colors.transparent : null),
+          child: Semantics(
+            role: SemanticsRole.menu,
+            explicitChildNodes: true,
+            child: SizedBox(
+              width: _MzMaterialChoiceList._width,
+              height: height,
+              child: ListView.builder(
+                primary: false,
+                controller: _scroll,
+                padding: padding,
+                itemCount: count,
+                itemExtent: _MzMaterialChoiceList._itemExtent,
+                itemBuilder: (_, i) => _MzMaterialMenuEntry(
+                  item: (
+                    label: details.labels[i],
+                    enabled: true,
+                    onChosen: () => details.onPicked(i),
+                  ),
+                  autofocus: i == first,
                 ),
               ),
             ),

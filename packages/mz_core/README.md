@@ -423,7 +423,7 @@ dart pub global activate skills
 dart pub global run skills get
 ```
 
-> **Flutter Integration:** `mz_core` stays 100% pure Dart. Controllers implement `package:listen`'s `Listenable` and `ValueListenable` interfaces; Flutter widget bindings live separately in `mz_core_flutter`.
+> **Flutter Integration:** `mz_core` stays 100% pure Dart. Controllers implement `package:listen`'s `Listenable` and `ValueListenable` contracts (re-exported as `MzListenable` / `MzValueListenable` to avoid colliding with Flutter's `Listenable`). In Flutter widgets, subscribe with `addListener` / `DisposalScope` or wrap a controller in a thin Flutter `ChangeNotifier` adapter (such as `FlutterListenableAdapter` in `collection_view`).
 
 ## MZ Ecosystem
 

@@ -88,6 +88,15 @@ const _allowed = <String, Map<String, Allowed>>{
           'do not throw',
     ),
   },
+  'lib/src/rows/mz_row_reordering.dart': {
+    'addPostFrameCallback': (
+      1,
+      'row mutations during an active drag cancel the drag inside MzSliver '
+          'without firing onReorderEnd; reconciling after the frame emits '
+          'MzRowReorderEnd(move: null, cancelled: true) after the widget tree '
+          'unlocks so parents calling setState in onReorder do not throw',
+    ),
+  },
   'lib/src/filtering/mz_typed_filter_box.dart': {
     'Timer': (
       1,

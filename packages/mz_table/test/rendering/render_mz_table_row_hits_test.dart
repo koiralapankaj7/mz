@@ -55,7 +55,10 @@ Future<(ScrollController, MzTableController, List<Object>, List<Object>)> _pump(
                 controller: scroll,
               ),
               gestures: MzTableGestures(
-                onCellTap: (details) => cellTaps.add(details.column!),
+                onCellTap: (details) {
+                  cellTaps.add(details.column!);
+                  return .forwarded;
+                },
               ),
               columns: [
                 column(

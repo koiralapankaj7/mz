@@ -145,22 +145,37 @@ class _GesturesPageState extends State<GesturesPage> with EmployeeTableData {
       ),
       gestures: MzTableGestures(
         onRowTap: _rowTap
-            ? (d) => _log.add('onRowTap row ${d.index}: ${_name(d)}')
+            ? (d) {
+                _log.add('onRowTap row ${d.index}: ${_name(d)}');
+                return .forwarded;
+              }
             : null,
         onRowDoubleTap: _rowDoubleTap
-            ? (d) => _log.add('onRowDoubleTap row ${d.index}: ${_name(d)}')
+            ? (d) {
+                _log.add('onRowDoubleTap row ${d.index}: ${_name(d)}');
+                return .forwarded;
+              }
             : null,
         onRowLongPress: _rowLongPress
-            ? (d) => _log.add('onRowLongPress row ${d.index}: ${_name(d)}')
+            ? (d) {
+                _log.add('onRowLongPress row ${d.index}: ${_name(d)}');
+                return .forwarded;
+              }
             : null,
         onRowSecondaryTap: _rowSecondaryTap
-            ? (d) => _log.add(
-                'onRowSecondaryTap row ${d.index}: ${_name(d)} at '
-                '${_at(d.globalPosition)}',
-              )
+            ? (d) {
+                _log.add(
+                  'onRowSecondaryTap row ${d.index}: ${_name(d)} at '
+                  '${_at(d.globalPosition)}',
+                );
+                return .forwarded;
+              }
             : null,
         onCellTap: _cellTap
-            ? (d) => _log.add('onCellTap row ${d.index}, column ${d.column}')
+            ? (d) {
+                _log.add('onCellTap row ${d.index}, column ${d.column}');
+                return .forwarded;
+              }
             : null,
       ),
     ),

@@ -935,23 +935,59 @@ mixin MzColumnPlanning
     ];
   }
 
+  double? _fitScrollOffset;
+
+  double _currentVerticalOffset() {
+    final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
+    if (scrollable == null) return 0;
+    return scrollable.position.hasPixels
+        ? scrollable.position.pixels
+        : (scrollable.widget.controller?.initialScrollOffset ?? 0.0);
+  }
+
+  ({int first, int last})? _effectiveFitView() {
+    final offset = _currentVerticalOffset();
+    final anchor = _fitScrollOffset ??= offset;
+    if ((offset - anchor).abs() > 1.0) return null;
+    if (rowsInView case final view?) return view;
+    final count = widget.delegate.rowCount;
+    if (count <= 0 || !offset.isFinite || offset <= 0) return null;
+    final extent = widget.itemExtent ?? theme.rowHeight;
+    if (!extent.isFinite || extent <= 0) return null;
+    final first = (offset / extent).floor().clamp(0, count - 1);
+    final last = math.min(count - 1, first + 24);
+    return (first: first, last: last);
+  }
+
   // Computes current fit widths as the max of sampled and visible row widths.
   Map<Object, double> _fitWidths(
     List<MzColumnNode> nodes,
     Map<Object, double> sample,
-  ) => {
-    for (final node in nodes)
-      if (node case MzColumn(width: final MzFitColumnWidth width)
-          when !node.hidden)
-        node.id: math.max(
-          sample[node.id] ?? 0,
-          width.padding +
-              _measurer(
-                node,
-                mzUserFitRows(widget.delegate, node.id, rowsInView),
-              ),
-        ),
-  };
+  ) {
+    final view = _effectiveFitView();
+    return {
+      for (final node in nodes)
+        if (node case MzColumn(width: final MzFitColumnWidth width)
+            when !node.hidden)
+          node.id: math.max(
+            sample[node.id] ?? 0,
+            width.padding +
+                _measurer(
+                  node,
+                  mzUserFitRows(widget.delegate, node.id, view),
+                ),
+          ),
+    };
+  }
+
+  /// Invalidates cached `MzColumnWidth.fit` measurements (e.g. after system
+  /// fonts finish loading), returning whether this table has any `fit` columns.
+  @protected
+  bool invalidateFitWidths() {
+    _planSample = null;
+    _planLook = null;
+    return _planFit != null;
+  }
 
   static bool _sameNodes(List<MzColumnNode> a, List<MzColumnNode> b) {
     if (a.length != b.length) return false;
@@ -995,21 +1031,23 @@ mixin MzColumnPlanning
     final scaler = textScaler;
     final direction = Directionality.of(context);
     final look = _planLook;
-    final kept =
-        plan != null &&
+    final fitKept =
         look != null &&
         theme.equalsButBorder(look.$1) &&
         textStyle == look.$2 &&
         scaler == look.$3 &&
         direction == look.$4 &&
+        listEquals(fit, _planFit);
+    final kept =
+        plan != null &&
+        fitKept &&
         plan.editedColumn == edited &&
         _sameNodes(_planNodes, nodes) &&
         checkbox == _planCheckbox &&
         handle == _planHandle &&
         plan.pinning == pinning &&
         identical(plan.slide, columnSlide) &&
-        identical(plan.budgetOpened, budgetOpened) &&
-        listEquals(fit, _planFit);
+        identical(plan.budgetOpened, budgetOpened);
     // The new columns plan before their fit widths are measured, so the
     // measure reads them (the first data column takes the tree's indent
     // and marker, `MzRowExpansion.disclosureRoom`); the plan solves its
@@ -1035,7 +1073,7 @@ mixin MzColumnPlanning
         _planSample = null;
       } else {
         final sampled = switch (_planSample) {
-          (final at, final sample) when kept && at == generation => sample,
+          (final at, final sample) when fitKept && at == generation => sample,
           _ => {
             for (final m in [mzFitWidthOf(widget.delegate, _measurer)])
               for (final n in nodes)

@@ -711,29 +711,33 @@ void main() {
 
         final v1 = projection.version;
         shouldThrow = true;
-        expect(
-          () => controller.upsertAll(const [
+        final upsertErrors = <Object>[];
+        runZonedGuarded(() {
+          controller.upsertAll(const [
             (id: 'k0', group: 'g', score: 100),
             (id: 'fresh1', group: 'g', score: 101),
-          ]),
-          throwsStateError,
-        );
+          ]);
+        }, (e, _) => upsertErrors.add(e));
+        expect(upsertErrors, hasLength(1));
+        expect(upsertErrors.single, isStateError);
         expect(notifyCalls, 1);
         expect(projection.version, v1 + 1);
         expect(controller.containsKey('fresh1'), isTrue);
 
         notifyCalls = 0;
         final v2 = projection.version;
-        expect(
-          () => controller.applyDiff(
+        final diffErrors = <Object>[];
+        runZonedGuarded(() {
+          controller.applyDiff(
             removals: const ['k1'],
             upserts: const [
               (id: 'k2', group: 'g', score: 200),
               (id: 'fresh2', group: 'g', score: 201),
             ],
-          ),
-          throwsStateError,
-        );
+          );
+        }, (e, _) => diffErrors.add(e));
+        expect(diffErrors, hasLength(1));
+        expect(diffErrors.single, isStateError);
         expect(notifyCalls, 1);
         expect(projection.version, v2 + 1);
         expect(controller.containsKey('k1'), isFalse);
@@ -1084,7 +1088,10 @@ void main() {
           var mgrNotifies = 0;
           throwingMgr.addChangeListener(() => mgrNotifies++);
 
-          expect(throwingMgr.clear, throwsStateError);
+          final clearErrors = <Object>[];
+          runZonedGuarded(throwingMgr.clear, (e, _) => clearErrors.add(e));
+          expect(clearErrors, hasLength(1));
+          expect(clearErrors.single, isStateError);
           expect(fA.isEmpty, isTrue);
           expect(mgrNotifies, 1);
 
@@ -1101,10 +1108,13 @@ void main() {
           fB.add('y');
           mgrNotifies = 0;
           throwOnF2 = true;
-          expect(
+          final restoreErrors = <Object>[];
+          runZonedGuarded(
             () => throwingMgr.restoreState(const FilterSnapshot.empty()),
-            throwsStateError,
+            (e, _) => restoreErrors.add(e),
           );
+          expect(restoreErrors, hasLength(1));
+          expect(restoreErrors.single, isStateError);
           expect(fA.isEmpty, isTrue);
           expect(fB.isEmpty, isTrue);
           expect(mgrNotifies, 1);

@@ -54,7 +54,9 @@ void main() {
   });
   test('masked strings count their original input length', () {
     const sanitizer = LogSanitizer(maxTotalCodeUnits: 12);
-    expect(sanitizer.sanitizeJson({'password': 'abcd'}), {'password': '****'});
+    expect(sanitizer.sanitizeJson({'password': 'abcd'}), {
+      'password': '********',
+    });
     expect(
       () => const LogSanitizer(
         maxTotalCodeUnits: 11,

@@ -195,7 +195,7 @@ class MzTableTree with Diagnosticable {
   /// Creates an [MzTableTree] configuration for rendering hierarchical rows.
   const MzTableTree({
     this.column,
-    this.indent = kMzTreeIndent,
+    this.indent,
     this.onExpansionChanged,
     this.guides,
   });
@@ -209,10 +209,9 @@ class MzTableTree with Diagnosticable {
 
   /// The horizontal indentation per nesting level in logical pixels.
   ///
-  /// Defaults to `16.0`. Overridden by [MzTreeGuides.indent] when [guides] (or
-  /// [MzTableToggleThemeData.guides]) specifies a positive finite indent, or
-  /// by [MzTableToggleThemeData.indent] when [indent] is left at its default.
-  final double indent;
+  /// When `null` (the default), inherits [MzTreeGuides.indent], then
+  /// [MzTableToggleThemeData.indent], falling back to `16.0` ([kMzTreeIndent]).
+  final double? indent;
 
   /// Callback called when the user expands or collapses a tree branch.
   ///
@@ -244,7 +243,7 @@ class MzTableTree with Diagnosticable {
     super.debugFillProperties(properties);
     properties
       ..add(DiagnosticsProperty('column', column, defaultValue: null))
-      ..add(DoubleProperty('indent', indent, defaultValue: kMzTreeIndent))
+      ..add(DoubleProperty('indent', indent, defaultValue: null))
       ..add(
         ObjectFlagProperty<Function>.has(
           'onExpansionChanged',
@@ -266,14 +265,15 @@ double mzResolvedTreeIndent(MzTableTree tree, MzTableThemeData theme) {
   if (guideIndent != null && guideIndent.isFinite && guideIndent > 0) {
     return guideIndent;
   }
-  if (tree.indent != kMzTreeIndent && tree.indent.isFinite && tree.indent > 0) {
-    return tree.indent;
+  final explicitIndent = tree.indent;
+  if (explicitIndent != null && explicitIndent.isFinite && explicitIndent > 0) {
+    return explicitIndent;
   }
   final themeIndent = theme.toggleTheme.indent;
   if (themeIndent != null && themeIndent.isFinite && themeIndent > 0) {
     return themeIndent;
   }
-  return tree.indent.isFinite && tree.indent > 0 ? tree.indent : kMzTreeIndent;
+  return kMzTreeIndent;
 }
 
 /// Screen-only hover target state for tree guide rails shared through

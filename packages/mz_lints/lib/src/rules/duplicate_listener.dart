@@ -33,39 +33,22 @@ import 'package:mz_lints/src/utils/ignore_info.dart';
 /// }
 /// ```
 ///
-/// **BAD:**
-/// ```dart
-/// class _MyWidgetState extends State<MyWidget> {
-///   @override
-///   void initState() {
-///     super.initState();
-///     _controller.addListener(_onChanged);
-///     _doSomething();
-///   }
-///
-///   void _doSomething() {
-///     _controller.addListener(_onChanged); // LINT: count would be 2
-///   }
-/// }
-/// ```
-///
 /// **GOOD:**
 /// ```dart
 /// class _MyWidgetState extends State<MyWidget> {
 ///   @override
 ///   void initState() {
 ///     super.initState();
-///     _controller.addListener(_onChanged);
-///     _remove();
-///     _add();
+///     widget.controller.addListener(_onChanged);
 ///   }
 ///
-///   void _remove() {
-///     _controller.removeListener(_onChanged); // count becomes 0
-///   }
-///
-///   void _add() {
-///     _controller.addListener(_onChanged); // OK: count was 0, now 1
+///   @override
+///   void didUpdateWidget(MyWidget old) {
+///     super.didUpdateWidget(old);
+///     if (old.controller != widget.controller) {
+///       old.controller.removeListener(_onChanged);
+///       widget.controller.addListener(_onChanged);
+///     }
 ///   }
 /// }
 /// ```
@@ -153,6 +136,13 @@ class _Visitor extends SimpleAstVisitor<void> {
 
     if (operationsByMethod.isEmpty) return;
 
+    final didUpdateWidgetParam = methodBodies['didUpdateWidget']
+        ?.parameters
+        ?.parameters
+        .firstOrNull
+        ?.name
+        ?.lexeme;
+
     final allOperations = operationsByMethod.values
         .expand((ops) => ops)
         .toList();
@@ -162,7 +152,10 @@ class _Visitor extends SimpleAstVisitor<void> {
     final addCounts = <String, int>{};
     for (final op in allOperations) {
       if (op.isAdd) {
-        final key = _normalizeKey(op);
+        final key = _normalizeKey(
+          op,
+          didUpdateWidgetParam: didUpdateWidgetParam,
+        );
         addCounts[key] = (addCounts[key] ?? 0) + 1;
       }
     }
@@ -184,28 +177,29 @@ class _Visitor extends SimpleAstVisitor<void> {
       }
     }
 
-    final entryPoints = <String>[];
+    final lifecycleEntryPoints = <String>[];
     for (final lifecycle in _lifecycleOrder) {
       if (methodBodies.containsKey(lifecycle)) {
-        entryPoints.add(lifecycle);
+        lifecycleEntryPoints.add(lifecycle);
       }
     }
 
-    if (entryPoints.isNotEmpty) {
+    final additionalEntryPoints = <String>[];
+    if (lifecycleEntryPoints.isNotEmpty) {
       final reachable = <String>{};
-      for (final entry in entryPoints) {
+      for (final entry in lifecycleEntryPoints) {
         _collectReachableMethods(entry, methodCalls, reachable);
       }
 
-      // Include non-reachable methods that directly perform operations or call
-      // helpers performing operations (skipping dead uncalled private methods).
+      // Include non-reachable public methods that directly perform operations
+      // or call helpers performing operations (skipping dead private methods).
       final candidateMethods = <String>{
         ...operationsByMethod.keys,
         ...methodCalls.keys,
       };
       for (final methodName in candidateMethods) {
         if (reachable.contains(methodName) ||
-            entryPoints.contains(methodName)) {
+            lifecycleEntryPoints.contains(methodName)) {
           continue;
         }
         final isCalledAnywhere =
@@ -213,11 +207,10 @@ class _Visitor extends SimpleAstVisitor<void> {
             calledBy[methodName]!.isNotEmpty;
         if (isCalledAnywhere) continue;
         if (methodName.startsWith('_')) continue;
-        // Only add as entry point if it can reach at least one operation.
         final subReachable = <String>{};
         _collectReachableMethods(methodName, methodCalls, subReachable);
         if (subReachable.any(operationsByMethod.containsKey)) {
-          entryPoints.add(methodName);
+          additionalEntryPoints.add(methodName);
           reachable.addAll(subReachable);
         }
       }
@@ -225,13 +218,14 @@ class _Visitor extends SimpleAstVisitor<void> {
       for (final op in allOperations) {
         final methodName = op.methodName;
         if (!reachable.contains(methodName) &&
-            !entryPoints.contains(methodName)) {
+            !lifecycleEntryPoints.contains(methodName) &&
+            !additionalEntryPoints.contains(methodName)) {
           final isPrivate = methodName.startsWith('_');
           final isCalledAnywhere =
               calledBy.containsKey(methodName) &&
               calledBy[methodName]!.isNotEmpty;
           if (isPrivate && !isCalledAnywhere) continue;
-          entryPoints.add(methodName);
+          additionalEntryPoints.add(methodName);
         }
       }
     } else {
@@ -247,8 +241,8 @@ class _Visitor extends SimpleAstVisitor<void> {
           final subReachable = <String>{};
           _collectReachableMethods(methodName, methodCalls, subReachable);
           if (subReachable.any(operationsByMethod.containsKey) &&
-              !entryPoints.contains(methodName)) {
-            entryPoints.add(methodName);
+              !additionalEntryPoints.contains(methodName)) {
+            additionalEntryPoints.add(methodName);
           }
         }
       }
@@ -259,20 +253,53 @@ class _Visitor extends SimpleAstVisitor<void> {
       for (final op in allOperations) op.node: op,
     };
 
-    // Simulate execution from entry points with branch-aware AST traversal.
     final duplicates = <_ListenerOperation>{};
-    final counts = <String, int>{};
 
-    for (final entryPoint in entryPoints) {
-      final visited = <String>{};
-      _simulateMethod(
-        entryPoint,
-        methodBodies,
-        opByNode,
-        counts,
-        visited,
-        duplicates,
-      );
+    if (lifecycleEntryPoints.isNotEmpty) {
+      // Simulate State lifecycle methods sequentially in execution order.
+      final lifecycleCounts = <String, int>{};
+      for (final entryPoint in lifecycleEntryPoints) {
+        _simulateMethod(
+          entryPoint,
+          methodBodies,
+          opByNode,
+          lifecycleCounts,
+          <String>{},
+          duplicates,
+          const <String, String>{},
+          didUpdateWidgetParam,
+        );
+      }
+      // Simulate each additional public method independently starting from
+      // the post-lifecycle state so independent public methods don't pollute
+      // one another.
+      for (final entryPoint in additionalEntryPoints) {
+        _simulateMethod(
+          entryPoint,
+          methodBodies,
+          opByNode,
+          Map<String, int>.of(lifecycleCounts),
+          <String>{},
+          duplicates,
+          const <String, String>{},
+          didUpdateWidgetParam,
+        );
+      }
+    } else {
+      // Non-State class: analyze each independent public entry-point method
+      // with its own fresh count map (G11).
+      for (final entryPoint in additionalEntryPoints) {
+        _simulateMethod(
+          entryPoint,
+          methodBodies,
+          opByNode,
+          <String, int>{},
+          <String>{},
+          duplicates,
+          const <String, String>{},
+          didUpdateWidgetParam,
+        );
+      }
     }
 
     for (final op in duplicates) {
@@ -289,6 +316,8 @@ class _Visitor extends SimpleAstVisitor<void> {
     Map<String, int> counts,
     Set<String> visited,
     Set<_ListenerOperation> duplicates,
+    Map<String, String> paramBindings,
+    String? didUpdateWidgetParam,
   ) {
     if (methodName == 'dispose') return;
     final method = methodBodies[methodName];
@@ -303,6 +332,8 @@ class _Visitor extends SimpleAstVisitor<void> {
       visited: visited,
       duplicates: duplicates,
       returns: returns,
+      paramBindings: paramBindings,
+      didUpdateWidgetParam: didUpdateWidgetParam,
       simulateMethod: _simulateMethod,
     );
     method.body.accept(simulator);
@@ -334,9 +365,19 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 }
 
-String _normalizeKey(_ListenerOperation op) {
-  var normalizedTarget = op.targetName ?? '';
-  if (normalizedTarget.startsWith('oldWidget.')) {
+String _normalizeKey(
+  _ListenerOperation op, {
+  String? didUpdateWidgetParam,
+  Map<String, String> paramBindings = const <String, String>{},
+}) {
+  var normalizedTarget =
+      substituteTargetBindings(op.targetName, paramBindings) ?? '';
+  if (didUpdateWidgetParam != null &&
+      didUpdateWidgetParam.isNotEmpty &&
+      normalizedTarget.startsWith('$didUpdateWidgetParam.')) {
+    normalizedTarget =
+        'widget.${normalizedTarget.substring(didUpdateWidgetParam.length + 1)}';
+  } else if (normalizedTarget.startsWith('oldWidget.')) {
     normalizedTarget = 'widget.${normalizedTarget.substring(10)}';
   }
   final kind = op.isStatusListener ? 'status' : 'listener';
@@ -382,6 +423,8 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
   final Set<String> visited;
   final Set<_ListenerOperation> duplicates;
   final _ReturnExits returns;
+  final Map<String, String> paramBindings;
+  final String? didUpdateWidgetParam;
   final void Function(
     String methodName,
     Map<String, MethodDeclaration> methodBodies,
@@ -389,6 +432,8 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
     Map<String, int> counts,
     Set<String> visited,
     Set<_ListenerOperation> duplicates,
+    Map<String, String> paramBindings,
+    String? didUpdateWidgetParam,
   )
   simulateMethod;
   bool terminated = false;
@@ -400,6 +445,8 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
     required this.visited,
     required this.duplicates,
     required this.returns,
+    required this.paramBindings,
+    required this.didUpdateWidgetParam,
     required this.simulateMethod,
   });
 
@@ -411,6 +458,8 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
         visited: visited,
         duplicates: duplicates,
         returns: returns,
+        paramBindings: paramBindings,
+        didUpdateWidgetParam: didUpdateWidgetParam,
         simulateMethod: simulateMethod,
       );
 
@@ -454,6 +503,8 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
       visited: visited,
       duplicates: duplicates,
       returns: _ReturnExits(),
+      paramBindings: paramBindings,
+      didUpdateWidgetParam: didUpdateWidgetParam,
       simulateMethod: simulateMethod,
     );
     node.body.accept(nestedSim);
@@ -733,7 +784,11 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
 
     final op = opByNode[node];
     if (op != null) {
-      final key = _normalizeKey(op);
+      final key = _normalizeKey(
+        op,
+        didUpdateWidgetParam: didUpdateWidgetParam,
+        paramBindings: paramBindings,
+      );
       if (op.isAdd) {
         final currentCount = counts[key] ?? 0;
         if (currentCount > 0) {
@@ -750,15 +805,58 @@ class _BranchAwareSimulator extends RecursiveAstVisitor<void> {
 
     final realTarget = node.realTarget;
     if (realTarget == null || realTarget is ThisExpression) {
+      final calleeName = node.methodName.name;
+      final calleeBindings = _buildCalleeBindings(calleeName, node);
       simulateMethod(
-        node.methodName.name,
+        calleeName,
         methodBodies,
         opByNode,
         counts,
         visited,
         duplicates,
+        calleeBindings,
+        didUpdateWidgetParam,
       );
     }
+  }
+
+  Map<String, String> _buildCalleeBindings(
+    String calleeName,
+    MethodInvocation call,
+  ) {
+    final callee = methodBodies[calleeName];
+    final params = callee?.parameters?.parameters;
+    if (params == null || params.isEmpty) return const <String, String>{};
+
+    final args = call.argumentList.arguments;
+    if (args.isEmpty) return const <String, String>{};
+
+    final bindings = <String, String>{};
+    var positionalIdx = 0;
+    for (final arg in args) {
+      if (arg is NamedExpression) {
+        final bound = substituteTargetBindings(
+          getTargetName(arg.expression),
+          paramBindings,
+        );
+        if (bound != null) {
+          bindings[arg.name.label.name] = bound;
+        }
+      } else {
+        if (positionalIdx < params.length) {
+          final paramName = params[positionalIdx].name?.lexeme;
+          final bound = substituteTargetBindings(
+            getTargetName(arg),
+            paramBindings,
+          );
+          if (paramName != null && bound != null) {
+            bindings[paramName] = bound;
+          }
+        }
+        positionalIdx++;
+      }
+    }
+    return bindings;
   }
 }
 
@@ -855,7 +953,7 @@ class _CombinedCollector extends RecursiveAstVisitor<void> {
               .putIfAbsent(currentMethod, () => <_ListenerOperation>[])
               .add(
                 _ListenerOperation(
-                  targetName: getTargetName(realTarget),
+                  targetName: resolveInvocationTargetName(node),
                   callbackName: callbackName,
                   isStatusListener:
                       invocationName == 'addStatusListener' ||

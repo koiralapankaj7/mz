@@ -1,7 +1,3 @@
-// coverage:ignore-file
-// Fixes require an analysis server context to test, which is not available
-// in unit tests. These are tested through integration tests with the IDE.
-
 /// @docImport 'package:mz_lints/src/rules/controller_listen_in_callback.dart';
 library;
 
@@ -11,17 +7,19 @@ import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
-/// A quick fix producer that adds `listen: false` to `Controller` lookup
-/// calls inside callbacks.
+/// A quick fix producer that adds `listen: false` to inherited controller
+/// lookup calls inside callbacks.
 ///
-/// Triggered by [ControllerListenInCallback] when `Controller.ofType` or
-/// `Controller.maybeOfType` is called from a callback without `listen: false`.
+/// Triggered by [ControllerListenInCallback] when a lookup with a `bool listen`
+/// parameter (such as `ControllerProvider.of`, `CVController.of`,
+/// `CollectionView.of`, or `Controller.ofType`) is called from a callback
+/// without `listen: false`.
 ///
 /// Before fix:
 ///
 /// ```dart
 /// onPressed: () {
-///   final ctrl = Controller.ofType<MyController>(context);
+///   final ctrl = ControllerProvider.of<MyController>(context);
 /// }
 /// ```
 ///
@@ -29,7 +27,7 @@ import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 ///
 /// ```dart
 /// onPressed: () {
-///   final ctrl = Controller.ofType<MyController>(context, listen: false);
+///   final ctrl = ControllerProvider.of<MyController>(context, listen: false);
 /// }
 /// ```
 ///
@@ -65,7 +63,6 @@ class AddListenFalse extends ResolvedCorrectionProducer {
 
   @override
   Future<void> compute(ChangeBuilder builder) async {
-    // Find the MethodInvocation node
     final node = this.node;
     final MethodInvocation invocation;
     if (node is MethodInvocation) {

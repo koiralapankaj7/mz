@@ -293,7 +293,7 @@ mixin class Controller implements Listenable {
   /// Inside [applyConfigured] only [changeVersion] advances. Each matching
   /// listener runs at most once per call.
   @mustCallSuper
-  void notifyListeners({String? debugKey, Object? key, Object? value}) {
+  void notifyListeners({Object? key, Object? value}) {
     if (_disposed) return;
     _changeVersion++;
     if (_configuring > 0) return;
@@ -309,12 +309,8 @@ mixin class Controller implements Listenable {
         if (keyed == null || _tryNotifyPlainListKeys(key, keyed)) return;
       }
       final keys = _uniqueKeys(key);
-      if (_disposed) return;
-      if (keys.isEmpty) {
-        _notifySlot(_global, _globalComplex, null, value);
-      } else {
-        _notifyMultipleKeys(keys, value);
-      }
+      if (_disposed || keys.isEmpty) return;
+      _notifyMultipleKeys(keys, value);
     } else {
       _notifySingleKey(key, value);
     }
@@ -583,11 +579,18 @@ mixin class Controller implements Listenable {
       if (seen == null || seen.add(slot)) _invokeSimple(slot);
       return;
     }
-    if (slot is! List<NotificationCallback?>) return;
-    final limit = end < slot.length ? end : slot.length;
+    final List<NotificationCallback?> list;
+    if (slot is List<NotificationCallback?>) {
+      list = slot;
+    } else if (slot is _IndexedPlainListeners) {
+      list = slot.list;
+    } else {
+      return;
+    }
+    final limit = end < list.length ? end : list.length;
     for (var i = 0; i < limit; i++) {
       if (_disposed) return;
-      final cb = slot[i];
+      final cb = list[i];
       if (cb != null && (seen == null || seen.add(cb))) _invokeSimple(cb);
     }
   }
@@ -612,10 +615,14 @@ mixin class Controller implements Listenable {
 
   bool _isKeyedSingleAlive(Object key, NotificationCallback single) {
     final current = _keyed?[key];
-    return identical(current, single) ||
-        (current is List<NotificationCallback?> &&
-            current.isNotEmpty &&
-            identical(current[0], single));
+    if (identical(current, single)) return true;
+    if (current is List<NotificationCallback?>) {
+      return current.isNotEmpty && identical(current[0], single);
+    }
+    if (current is _IndexedPlainListeners) {
+      return current.contains(single);
+    }
+    return false;
   }
 
   @pragma('vm:prefer-inline')
@@ -679,17 +686,29 @@ mixin class Controller implements Listenable {
     }
   }
 
-  Object _addToPlainSlot(Object? slot, NotificationCallback listener) =>
-      switch (slot) {
-        null => listener,
-        final NotificationCallback existing =>
-          existing == listener
-              ? existing
-              : <NotificationCallback?>[existing, listener],
-        final List<NotificationCallback?> list =>
-          list.contains(listener) ? list : (list..add(listener)),
-        _ => listener,
-      };
+  static const int _indexedPlainThreshold = 8;
+
+  Object _addToPlainSlot(Object? slot, NotificationCallback listener) {
+    switch (slot) {
+      case null:
+        return listener;
+      case final NotificationCallback existing:
+        return existing == listener
+            ? existing
+            : <NotificationCallback?>[existing, listener];
+      case final List<NotificationCallback?> list:
+        if (list.contains(listener)) return list;
+        if (list.length >= _indexedPlainThreshold) {
+          return _IndexedPlainListeners.fromList(list)..add(listener);
+        }
+        return list..add(listener);
+      case final _IndexedPlainListeners indexed:
+        indexed.add(listener);
+        return indexed;
+      default:
+        return listener;
+    }
+  }
 
   (bool, Object?) _removeFromPlainSlot(
     Object? slot,
@@ -703,6 +722,19 @@ mixin class Controller implements Listenable {
         return (true, <NotificationCallback?>[null]);
       }
       return (true, null);
+    }
+    if (slot is _IndexedPlainListeners) {
+      final removed = slot.remove(listener, notifying: _notifyingDepth > 0);
+      if (!removed) return (false, slot);
+      if (_notifyingDepth > 0) {
+        _hasTombstones = true;
+        return (true, slot);
+      }
+      if (slot.liveCount == 0) return (true, null);
+      if (slot.liveCount == 1) {
+        return (true, slot.index.keys.first);
+      }
+      return (true, slot);
     }
     if (slot is! List<NotificationCallback?>) return (false, slot);
     final index = slot.indexOf(listener);
@@ -720,9 +752,17 @@ mixin class Controller implements Listenable {
   void _addKeyedVoid(Object key, NotificationCallback listener) {
     final prev = _keyed?[key];
     if (prev is NotificationCallback && prev == listener) return;
+    if (prev is _IndexedPlainListeners) {
+      if (prev.add(listener)) _keyedMutationVersion++;
+      return;
+    }
     if (prev is List<NotificationCallback?>) {
       if (prev.contains(listener)) return;
-      prev.add(listener);
+      if (prev.length >= _indexedPlainThreshold) {
+        _keyed![key] = _IndexedPlainListeners.fromList(prev)..add(listener);
+      } else {
+        prev.add(listener);
+      }
       _keyedMutationVersion++;
       return;
     }
@@ -898,20 +938,30 @@ mixin class Controller implements Listenable {
   }
 
   static Object? _compactPlainSlot(Object? slot) {
+    if (slot is _IndexedPlainListeners) {
+      slot.compact();
+      if (slot.liveCount == 0) return null;
+      if (slot.liveCount == 1) return slot.index.keys.first;
+      return slot;
+    }
     if (slot is! List<NotificationCallback?>) return slot;
     slot.removeWhere((e) => e == null);
     if (slot.isEmpty) return null;
     return slot.length == 1 ? slot[0] : slot;
   }
 
-  static int _plainEnd(Object? slot) =>
-      slot is List<NotificationCallback?> ? slot.length : 0;
+  static int _plainEnd(Object? slot) => switch (slot) {
+    final List<NotificationCallback?> list => list.length,
+    final _IndexedPlainListeners indexed => indexed.list.length,
+    _ => 0,
+  };
 
   int _plainCount(Object? slot) => switch (slot) {
     null => 0,
     NotificationCallback() => 1,
     final List<NotificationCallback?> list =>
       _hasTombstones ? list.where((e) => e != null).length : list.length,
+    final _IndexedPlainListeners indexed => indexed.liveCount,
     _ => 0,
   };
 
@@ -1052,9 +1102,8 @@ class ValueController<T> extends Controller implements ValueListenable<T> {
   /// On a nullable `ValueController<T?>`, assigning `value = null` or calling
   /// [update] broadcasts an explicit `null` value change.
   @override
-  void notifyListeners({String? debugKey, Object? key, Object? value}) {
+  void notifyListeners({Object? key, Object? value}) {
     super.notifyListeners(
-      debugKey: debugKey,
       key: key,
       value: value ?? _state.value,
     );
@@ -1079,4 +1128,62 @@ final class _ComplexEntry {
   final NotificationCallback? voidCallback;
   final KeyValueCallback? payloadCallback;
   bool active = true;
+}
+
+final class _IndexedPlainListeners {
+  _IndexedPlainListeners.fromList(List<NotificationCallback?> initial)
+    : list = initial,
+      index = HashMap<NotificationCallback, int>() {
+    for (var i = 0; i < initial.length; i++) {
+      final cb = initial[i];
+      if (cb != null) {
+        index[cb] = i;
+      } else {
+        deadCount++;
+      }
+    }
+  }
+
+  final List<NotificationCallback?> list;
+  final HashMap<NotificationCallback, int> index;
+  int deadCount = 0;
+
+  int get liveCount => index.length;
+
+  bool contains(NotificationCallback listener) => index.containsKey(listener);
+
+  bool add(NotificationCallback listener) {
+    if (index.containsKey(listener)) return false;
+    index[listener] = list.length;
+    list.add(listener);
+    return true;
+  }
+
+  bool remove(NotificationCallback listener, {required bool notifying}) {
+    final i = index.remove(listener);
+    if (i == null) return false;
+    list[i] = null;
+    deadCount++;
+    if (!notifying && deadCount * 2 >= list.length) {
+      compact();
+    }
+    return true;
+  }
+
+  void compact() {
+    if (deadCount == 0) return;
+    var write = 0;
+    for (var read = 0; read < list.length; read++) {
+      final cb = list[read];
+      if (cb != null) {
+        if (write != read) {
+          list[write] = cb;
+          index[cb] = write;
+        }
+        write++;
+      }
+    }
+    list.length = write;
+    deadCount = 0;
+  }
 }

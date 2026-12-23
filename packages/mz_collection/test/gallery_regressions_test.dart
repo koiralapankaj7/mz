@@ -536,9 +536,9 @@ void main() {
       controller.dispose();
       group.close();
     });
-    expect(slots.headerAt(0)!.groupId, 'R&D/QA');
+    expect(slots.headerAt(0)!.groupId, 'R&D%2FQA');
     expect(slots.headerAt(0)!.label, 'R&D/QA');
-    expect(slots.headerAt(1)!.groupId, 'R&D/QA/2024/01');
+    expect(slots.headerAt(1)!.groupId, 'R&D%2FQA/2024%2F01');
     expect(slots.headerAt(1)!.label, '2024/01');
   });
 }

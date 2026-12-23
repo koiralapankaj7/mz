@@ -1367,7 +1367,10 @@ void main() {
           tester,
           table(
             gestures: MzTableGestures(
-              onRowTap: (tap) => tapped.add(sale(tap.index).id),
+              onRowTap: (tap) {
+                tapped.add(sale(tap.index).id);
+                return .forwarded;
+              },
             ),
           ),
         );
@@ -1453,11 +1456,17 @@ void main() {
         tester,
         table(
           gestures: MzTableGestures(
-            onRowTap: (tap) => taps.add('row ${sale(tap.index).id}'),
-            onCellTap: (tap) => taps.add(
-              'cell ${sale(tap.index).id} '
-              '${tap.column}',
-            ),
+            onRowTap: (tap) {
+              taps.add('row ${sale(tap.index).id}');
+              return .forwarded;
+            },
+            onCellTap: (tap) {
+              taps.add(
+                'cell ${sale(tap.index).id} '
+                '${tap.column}',
+              );
+              return .forwarded;
+            },
           ),
         ),
       );

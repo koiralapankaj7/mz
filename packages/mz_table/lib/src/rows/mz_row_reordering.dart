@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
@@ -1010,7 +1011,8 @@ mixin MzRowReorderSession on State<MzSliverTable> {
           !(after.kind.isGroup && after.depth <= group.depth)) {
         return false;
       }
-    } else if (widget.grouping != null) {
+    } else if (widget.grouping != null &&
+        move.fromGroups.any((g) => g != null)) {
       // Grouped rows always sit in a group (the group rows are the list's
       // only with grouping: without it they are inert items).
       if (move.toGroup == null) return false;
@@ -1086,6 +1088,37 @@ mixin MzRowReorderSession on State<MzSliverTable> {
         cancelled: end.cancelled,
       ),
     );
+  }
+
+  bool _checkingDrag = false;
+
+  /// Checks after the current frame whether an active row drag was silently
+  /// invalidated by underlying row mutations, emitting [MzRowReorderEnd] with
+  /// `move: null` when so.
+  @protected
+  void reconcileRowDrag() {
+    if (_drag == null || _checkingDrag) return;
+    _checkingDrag = true;
+    final onReorder = widget.rowReordering?.onReorder;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _checkingDrag = false;
+      if (!mounted) return;
+      final drag = _drag;
+      if (drag == null || (rowList?.isDragging ?? false)) return;
+      _drag = null;
+      _picked = null;
+      if (!drag.pointer) return;
+      final from = drag.at.row;
+      (widget.rowReordering?.onReorder ?? onReorder)?.call(
+        MzRowReorderEnd(
+          rowKey: drag.at.rowKey ?? from,
+          from: from,
+          to: from,
+          group: from >= 0 && from < _rows.rowCount ? _groupIn(from) : null,
+          cancelled: true,
+        ),
+      );
+    });
   }
 
   // ---- Keys -----------------------------------------------------------------

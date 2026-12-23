@@ -32,17 +32,17 @@ void main() {
   test('custom sensitive fields are case insensitive', () {
     const sanitizer = LogSanitizer(sensitiveFields: {'ApiToken'});
     expect(sanitizer.sanitizeJson({'APITOKEN': 'hidden'}), {
-      'APITOKEN': '******',
+      'APITOKEN': '********',
     });
-    expect(sanitizer.sanitizeText('apitoken: hidden'), 'apitoken: ******');
+    expect(sanitizer.sanitizeText('apitoken: hidden'), 'apitoken: ********');
   });
   test('text masking keeps the indentation of a masked line', () {
     const sanitizer = LogSanitizer();
     expect(
       sanitizer.sanitizeText('{\n  password: abc\n  user: ada\n}'),
-      '{\n  password: ***\n  user: ada\n}',
+      '{\n  password: ********\n  user: ada\n}',
     );
-    expect(sanitizer.sanitizeText('\tnote: token=1'), '\tnote: *******');
+    expect(sanitizer.sanitizeText('\tnote: token=1'), '\tnote: token=********');
   });
   test('JSON sanitizes sensitive text inside nested string values', () {
     const sanitizer = LogSanitizer();
@@ -55,8 +55,8 @@ void main() {
       }),
       {
         'nested': [
-          'password: ******',
-          {'message': 'token: ***'},
+          'password: ********',
+          {'message': 'token: ********'},
         ],
       },
     );
@@ -75,7 +75,10 @@ void main() {
         message: 'password: hidden',
       ),
     );
-    expect((jsonDecode(writes.single) as Map)['message'], 'password: ******');
+    expect(
+      (jsonDecode(writes.single) as Map)['message'],
+      'password: ********',
+    );
   });
   test('JSON group fields follow configured field sanitization', () {
     final writes = <String>[];
@@ -87,7 +90,7 @@ void main() {
       const LogGroup(id: 'g', title: 'hidden', description: ''),
       [],
     );
-    expect((jsonDecode(writes.single) as Map)['title'], '******');
+    expect((jsonDecode(writes.single) as Map)['title'], '********');
   });
   test('entry sanitization preserves optional fields and caller state', () {
     final metadata = {
@@ -102,14 +105,14 @@ void main() {
       metadata: metadata,
     );
     final result = const LogSanitizer().sanitizeEntry(original);
-    expect(result.name, 'password: ******');
+    expect(result.name, 'password: ********');
     expect((result.message, result.id), (null, null));
     expect(
       (result.level, result.timestamp, result.duration, result.color),
       (original.level, original.timestamp, original.duration, original.color),
     );
     expect(result.metadata, {
-      'nested': {'password': '******', 'visible': 2},
+      'nested': {'password': '********', 'visible': 2},
     });
     expect((metadata['nested']! as Map)['password'], 'hidden');
     expect(original.name, 'password: hidden');
@@ -121,11 +124,14 @@ void main() {
       'b': [shared],
     };
     final result = const LogSanitizer().sanitizeJson(source);
-    expect(result['a'], {'token': '***', 'message': 'password: ******'});
+    expect(result['a'], {
+      'token': '********',
+      'message': 'password: ********',
+    });
     expect((result['b'] as List).single, result['a']);
     (result['a'] as Map)['token'] = 'changed';
     expect(shared['token'], 'abc');
-    expect(((result['b'] as List).single as Map)['token'], '***');
+    expect(((result['b'] as List).single as Map)['token'], '********');
   });
   test('configured entry and group field names mask display values', () {
     const sanitizer = LogSanitizer(
@@ -142,7 +148,10 @@ void main() {
     final group = sanitizer.sanitizeGroup(
       const LogGroup(id: 'g', title: 'hidden', description: 'visible'),
     );
-    expect((entry.name, entry.id, group.title), ('******', '***', '******'));
+    expect(
+      (entry.name, entry.id, group.title),
+      ('********', '********', '********'),
+    );
     expect((group.id, group.description), ('g', 'visible'));
   });
   test(
@@ -156,7 +165,7 @@ void main() {
       final sanitized = const LogSanitizer().sanitizeGroup(original);
       expect(
         (sanitized.id, sanitized.title, sanitized.description),
-        ('g', 'token: ***', 'password: ******'),
+        ('g', 'token: ********', 'password: ********'),
       );
       expect(original.title, 'token: abc');
     },
@@ -181,8 +190,8 @@ void main() {
             metadata: const {'password': 'hidden'},
           ),
         );
-    expect(formatter.entry!.name, 'token: ***');
-    expect(formatter.entry!.metadata, {'password': '******'});
+    expect(formatter.entry!.name, 'token: ********');
+    expect(formatter.entry!.metadata, {'password': '********'});
     expect(output.messages.single, isNot(contains('hidden')));
   });
   test('console group formatter receives sanitized title and entries', () {
@@ -203,7 +212,7 @@ void main() {
           ],
         );
     expect(output.messages, hasLength(1));
-    expect(formatter.group!.title, 'token: ***');
-    expect(formatter.entries!.single.metadata, {'password': '******'});
+    expect(formatter.group!.title, 'token: ********');
+    expect(formatter.entries!.single.metadata, {'password': '********'});
   });
 }

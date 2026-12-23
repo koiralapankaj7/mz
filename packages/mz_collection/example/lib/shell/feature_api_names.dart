@@ -400,7 +400,6 @@ const Map<String, List<String>> featureApiNames = {
     'debugKey',
     'error',
     'hasError',
-    'ignoreError',
     'invalidate',
     'invalidateGeneration',
     'isEnabled',

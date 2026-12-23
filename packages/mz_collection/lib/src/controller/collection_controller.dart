@@ -676,17 +676,82 @@ class CollectionController<T> with ChangeListenable {
 
   void _applyExpansion(Node<T> target, CollapseSnapshot captured) {
     final pending = _pendingCollapse;
-    _pendingCollapse = null;
     if (pending != null) {
+      if (_items.isEmpty && !target.hasChildren) {
+        // Items have not arrived yet: keep the pending collapse snapshot until
+        // sections or tree branches are created.
+        _builtAsTree = isTree;
+        return;
+      }
       _builtAsTree = isTree;
       _sectionsBefore = null;
       _hiddenSections = null;
       _expansionBefore = null;
       _filterChanged = false;
       _treeFiltered = isTree && (_filter != null && _filter!.isNotEmpty);
-      target.restoreCollapseState(pending, notify: false);
+      _applyCollapseSnapshot(target, pending);
+      if (_dataLoader == null) {
+        _pendingCollapse = null;
+      } else {
+        // Retain only IDs whose nodes have not appeared yet (lazy paging).
+        final remainingCollapsed = <String>{
+          for (final id in pending.collapsedIds)
+            if (target.findNode(id) == null) id,
+        };
+        final remainingExpanded = <String>{
+          for (final id in pending.expandedIds)
+            if (target.findNode(id) == null) id,
+        };
+        _pendingCollapse =
+            remainingCollapsed.isEmpty && remainingExpanded.isEmpty
+            ? null
+            : CollapseSnapshot.fromIds(
+                remainingCollapsed,
+                expandedIds: remainingExpanded,
+              );
+      }
     } else {
       _restoreExpansion(target, captured);
+    }
+  }
+
+  void _applyCollapseSnapshot(Node<T> target, CollapseSnapshot snapshot) {
+    if (isTree && !_initiallyExpanded) {
+      _treeToggled.clear();
+      if (snapshot.hasExpandedIds) {
+        _treeToggled.addAll(snapshot.expandedIds);
+        for (final node in target.descendants()) {
+          if (!node.hasParent) continue;
+          final shouldCollapse =
+              snapshot.collapsedIds.contains(node.id) ||
+              !snapshot.expandedIds.contains(node.id);
+          node.collapse(
+            state: shouldCollapse ? Tristate.yes : Tristate.no,
+            notify: false,
+          );
+        }
+      } else {
+        target.restoreCollapseState(snapshot, notify: false);
+        for (final node in target.descendants()) {
+          if (node.hasParent && node.isExpanded) {
+            _treeToggled.add(node.id);
+          }
+        }
+      }
+      return;
+    }
+    target.restoreCollapseState(snapshot, notify: false);
+    if (isTree && _initiallyExpanded) {
+      _treeToggled
+        ..clear()
+        ..addAll(snapshot.collapsedIds);
+    } else if (isGroupedTree && snapshot.hasExpandedIds) {
+      _treeToggled.clear();
+      if (_initiallyExpanded) {
+        _treeToggled.addAll(snapshot.collapsedIds);
+      } else {
+        _treeToggled.addAll(snapshot.expandedIds);
+      }
     }
   }
 
@@ -1624,18 +1689,146 @@ class CollectionController<T> with ChangeListenable {
   /// Read-only live source order, independent of filtering/grouping.
   List<T> get sourceItems => UnmodifiableListView(_items);
 
-  /// Visible direct objects, excluding collapsed branches.
+  /// Visible direct objects in on-screen display order, excluding collapsed
+  /// sections and branches.
   List<T> get visibleItems {
     if (_isDisposed) return const [];
+    if (!_root.hasChildren) return List.unmodifiable(_root);
     final result = <T>[];
-    final stack = <Node<T>>[_root];
-    while (stack.isNotEmpty) {
-      final node = stack.removeLast();
-      if (node.hasParent && node.isCollapsed) continue;
-      result.addAll(node);
-      stack.addAll(node.children.toList().reversed);
+    if (structureIsTree) {
+      _collectTreeItems(_root, result, visibleOnly: true);
+    } else {
+      _collectGroupedItems(_root, result, visibleOnly: true);
     }
     return List.unmodifiable(result);
+  }
+
+  void _collectTreeItems(
+    Node<T> root,
+    List<T> out, {
+    required bool visibleOnly,
+  }) {
+    final stack = <({Node<T> node, int index})>[(node: root, index: 0)];
+    while (stack.isNotEmpty) {
+      final frame = stack.removeLast();
+      final node = frame.node;
+      var i = frame.index;
+      if (!node.hasChildren) {
+        for (; i < node.length; i++) {
+          out.add(node.at(i));
+        }
+        continue;
+      }
+      while (i < node.length) {
+        final item = node.at(i);
+        out.add(item);
+        i++;
+        final branch = node.child(keyOf(item));
+        if (branch != null && (!visibleOnly || !branch.isCollapsed)) {
+          if (i < node.length) stack.add((node: node, index: i));
+          stack.add((node: branch, index: 0));
+          break;
+        }
+      }
+    }
+  }
+
+  void _collectGroupedItems(
+    Node<T> root,
+    List<T> out, {
+    required bool visibleOnly,
+  }) {
+    // Match CollectionProjection._appendChildren: child sections first, then
+    // own ungrouped items last.
+    final stack = <({Node<T> node, bool items})>[
+      (node: root, items: true),
+      if (root.hasChildren)
+        for (final child in root.children.toList(growable: false).reversed)
+          (node: child, items: false),
+    ];
+    while (stack.isNotEmpty) {
+      final frame = stack.removeLast();
+      final node = frame.node;
+      if (frame.items) {
+        if (structureIsGroupedTree) {
+          _collectSectionTreeItems(node, out, visibleOnly: visibleOnly);
+        } else {
+          out.addAll(node);
+        }
+        continue;
+      }
+      if (visibleOnly && node.isCollapsed) continue;
+      stack.add((node: node, items: true));
+      if (node.hasChildren) {
+        final children = node.children.toList(growable: false);
+        for (var i = children.length - 1; i >= 0; i--) {
+          stack.add((node: children[i], items: false));
+        }
+      }
+    }
+  }
+
+  void _collectSectionTreeItems(
+    Node<T> section,
+    List<T> out, {
+    required bool visibleOnly,
+  }) {
+    final count = section.length;
+    if (count == 0) return;
+    final local = <String, int>{};
+    for (var i = 0; i < count; i++) {
+      local[section.keyOf(section.at(i))] = i;
+    }
+    final children = <int, List<int>>{};
+    final parents = List<int>.filled(count, -1);
+    for (var i = 0; i < count; i++) {
+      final parentKey = parentKeyOf(section.at(i));
+      final parent = parentKey == null ? null : local[parentKey];
+      if (parent == null || parent == i) continue;
+      parents[i] = parent;
+      (children[parent] ??= <int>[]).add(i);
+    }
+    final reached = List<bool>.filled(count, false);
+    void reach(int from) {
+      final stack = [from];
+      while (stack.isNotEmpty) {
+        final i = stack.removeLast();
+        if (reached[i]) continue;
+        reached[i] = true;
+        stack.addAll(children[i] ?? const <int>[]);
+      }
+    }
+
+    final roots = <int>[];
+    for (var i = 0; i < count; i++) {
+      if (parents[i] < 0) {
+        roots.add(i);
+        reach(i);
+      }
+    }
+    for (var i = 0; i < count; i++) {
+      if (reached[i]) continue;
+      final siblings = children[parents[i]]!..remove(i);
+      if (siblings.isEmpty) children.remove(parents[i]);
+      roots.add(i);
+      reach(i);
+    }
+    roots.sort();
+    final shown = List<bool>.filled(count, false);
+    final stack = [for (final i in roots.reversed) i];
+    while (stack.isNotEmpty) {
+      final i = stack.removeLast();
+      if (shown[i]) continue;
+      shown[i] = true;
+      final item = section.at(i);
+      out.add(item);
+      final kids = children[i];
+      if (kids != null && (!visibleOnly || isExpanded(section.keyOf(item)))) {
+        for (final child in kids.reversed) {
+          if (!shown[child]) stack.add(child);
+        }
+      }
+    }
   }
 
   /// Whether this owner has permanently released its resources.
@@ -1918,32 +2111,55 @@ class CollectionController<T> with ChangeListenable {
       }
       targets.add(node);
     }
-    var rank = _firstSequence - fresh.length;
-    _firstSequence = rank;
-    for (final item in fresh) {
-      final key = keyOf(item);
-      _sequence[key] = rank++;
-      _itemIndex[key] = item;
+    final startRank = _firstSequence - fresh.length;
+    final freshKeys = [for (final item in fresh) keyOf(item)];
+    // Assign temporary ranks and validate sort comparisons before mutating
+    // _items, _itemIndex, _firstSequence, or _root so a throwing sortIdentifier
+    // leaves the controller intact.
+    final List<T>? nextSorted;
+    final bySection = LinkedHashMap<Node<T>, List<T>>.identity();
+    final sortedBySection = LinkedHashMap<Node<T>, List<T>>.identity();
+    for (var i = 0; i < fresh.length; i++) {
+      _sequence[freshKeys[i]] = startRank + i;
+    }
+    try {
+      final sorted = _sortedItems;
+      if (sorted != null) {
+        nextSorted = _mergeSorted(sorted, _sortBySection([...fresh]));
+      } else {
+        nextSorted = null;
+      }
+      for (var i = 0; i < fresh.length; i++) {
+        if (targets[i] case final node?) {
+          (bySection[node] ??= <T>[]).add(fresh[i]);
+        }
+      }
+      for (final MapEntry(key: node, value: items) in bySection.entries) {
+        final ordered = _sortBySection(items);
+        if (node.isNotEmpty && ordered.isNotEmpty) {
+          // Validate comparison between new items and existing section items.
+          _sectionCompare(ordered.first, node.first);
+        }
+        sortedBySection[node] = ordered;
+      }
+    } catch (_) {
+      freshKeys.forEach(_sequence.remove);
+      rethrow;
+    }
+    _firstSequence = startRank;
+    for (var i = 0; i < fresh.length; i++) {
+      _itemIndex[freshKeys[i]] = fresh[i];
     }
     _items.insertAll(0, fresh);
     _positions.clear();
     _positionsReady = false;
-    final sorted = _sortedItems;
-    if (sorted != null) {
-      _sortedItems = _mergeSorted(sorted, _sortBySection([...fresh]));
-    }
-    final bySection = LinkedHashMap<Node<T>, List<T>>.identity();
-    for (var i = 0; i < fresh.length; i++) {
-      if (targets[i] case final node?) {
-        (bySection[node] ??= <T>[]).add(fresh[i]);
-      }
-    }
-    for (final MapEntry(key: node, value: items) in bySection.entries) {
-      node.mergeUnique(_sortBySection(items), _sectionCompare);
+    if (nextSorted != null) _sortedItems = nextSorted;
+    for (final MapEntry(key: node, value: items) in sortedBySection.entries) {
+      node.mergeUnique(items, _sectionCompare);
     }
     // A prepended item may now be a section's first: it moves among the
     // sections it ties with.
-    _commitPatch(_insertions(bySection, settle: true, report: true));
+    _commitPatch(_insertions(sortedBySection, settle: true, report: true));
     return true;
   }
 
@@ -1973,6 +2189,8 @@ class CollectionController<T> with ChangeListenable {
   // sections' moves. Returns false, changing nothing, when a rebuild is
   // needed.
   bool _patchMove(int from, int to) {
+    if (isTree) return _patchTreeMove(from, to);
+    if (_canPatchMultiValue) return _patchMultiMove(from, to);
     if (!_canPatch) return false;
     final item = _items[from];
     final key = keyOf(item);
@@ -2085,10 +2303,20 @@ class CollectionController<T> with ChangeListenable {
   bool _applyDiffInPlace(Map<String, T> prepared, Set<String> removeKeys) {
     // A key both removed and upserted re-enters last: leave it to a rebuild.
     if (removeKeys.any(prepared.containsKey)) return false;
-    final removed = [
-      for (final item in _items)
-        if (removeKeys.contains(keyOf(item))) item,
-    ];
+    final List<T> removed;
+    if (removeKeys.isEmpty) {
+      removed = const [];
+    } else {
+      removed = [
+        for (final key in removeKeys)
+          if (_itemIndex.containsKey(key)) _itemIndex[key] as T,
+      ];
+      if (removed.length > 1) {
+        removed.sort(
+          (a, b) => _sequence[keyOf(a)]!.compareTo(_sequence[keyOf(b)]!),
+        );
+      }
+    }
     final fresh = <T>[];
     final updates = <(T, T)>[];
     for (final MapEntry(:key, value: item) in prepared.entries) {
@@ -2214,6 +2442,7 @@ class CollectionController<T> with ChangeListenable {
     // The sections a filter hides take the state too, for when they come
     // back.
     _hiddenSections?.updateAll((_, _) => !expanded);
+    _pendingCollapse = null;
     // A filtered tree shows its matches expanded and goes back to
     // [_treeToggled] when the filter goes: every branch takes the state.
     final before = structureIsGroupedTree ? {..._treeToggled} : null;
@@ -2229,12 +2458,19 @@ class CollectionController<T> with ChangeListenable {
     final state = expanded ? Tristate.no : Tristate.yes;
     CollectionExpansionChanged? first;
     var count = 0;
-    for (final node in _root.descendants()) {
-      if (!node.hasParent) continue;
-      if (node.isCollapsed == !expanded) continue;
-      node.collapse(state: state, notify: false);
-      first ??= CollectionExpansionChanged.inSection(node);
-      count++;
+    if (_root.hasChildren) {
+      final stack = <Node<T>>[..._root.children];
+      while (stack.isNotEmpty) {
+        final node = stack.removeLast();
+        if (node.isCollapsed != !expanded) {
+          node.collapse(state: state, notify: false);
+          first ??= CollectionExpansionChanged.inSection(node);
+          count++;
+        }
+        if (node.hasChildren) {
+          node.children.forEach(stack.add);
+        }
+      }
     }
     // A grouped tree's branches changed when its toggled keys did.
     final branches =
@@ -2445,7 +2681,12 @@ class CollectionController<T> with ChangeListenable {
   List<T>? _buildSource;
   int _rebuildVersion = 0;
 
-  /// The root node containing all data.
+  /// The root node containing the controller-managed structure.
+  ///
+  /// Treat this node and its descendants as a read-only view owned by this
+  /// controller. Mutating [root] directly (`add`, `remove`, `detach`,
+  /// `dispose`, etc.) bypasses controller indices, sequence ranks, and change
+  /// notifications; use [CollectionController] mutation methods instead.
   Node<T> get root => _root;
 
   // ===========================================================================
@@ -2455,9 +2696,20 @@ class CollectionController<T> with ChangeListenable {
   /// Convenience getter for flat iteration over root items.
   ///
   /// Grouped collections and item trees list the items of every section in
-  /// structure order; with a multi-value group option an item shown in
-  /// several sections is listed once per section (so is [length]).
-  Iterable<T> get items => _root.hasChildren ? _root.flattenedItems : _root;
+  /// on-screen pre-order (child sections before ungrouped own items; tree
+  /// parents immediately followed by their descendants); with a multi-value
+  /// group option an item shown in several sections is listed once per section
+  /// (so is [length]).
+  Iterable<T> get items {
+    if (!_root.hasChildren) return _root;
+    final result = <T>[];
+    if (structureIsTree) {
+      _collectTreeItems(_root, result, visibleOnly: false);
+    } else {
+      _collectGroupedItems(_root, result, visibleOnly: false);
+    }
+    return result;
+  }
 
   /// Total number of items (after filtering); see [items] for multi-value
   /// grouping.
@@ -3266,44 +3518,50 @@ class CollectionController<T> with ChangeListenable {
       // cannot place (remote queries, a section order only a rebuild
       // finds) go in one rebuild together, not one each.
       Map<String, T>? replaced;
-      batch(() {
-        for (final MapEntry(:key, value: item) in queued.entries) {
-          final found = _itemIndex[key];
-          final T stored;
-          if (found != null) {
-            stored = found;
-          } else if (_storesNullAt(key)) {
-            stored = null as T;
-          } else {
-            continue;
-          }
-          if (identical(stored, item)) continue;
-          if (revision != null &&
-              revision(item).compareTo(revision(stored)) < 0) {
-            continue;
-          }
-          if (isTree) {
-            update(key, (_) => item);
-            applied++;
-            continue;
-          }
-          applied++;
-          if (replaced == null) {
-            final index = _positionOf(key);
-            if (index != null &&
-                (_canPatch || _canPatchMultiValue) &&
-                _patchReplace(key, stored, item, index)) {
+      final previousDropped = _droppedSections;
+      _droppedSections ??= {};
+      try {
+        batch(() {
+          for (final MapEntry(:key, value: item) in queued.entries) {
+            final found = _itemIndex[key];
+            final T stored;
+            if (found != null) {
+              stored = found;
+            } else if (_storesNullAt(key)) {
+              stored = null as T;
+            } else {
               continue;
             }
+            if (identical(stored, item)) continue;
+            if (revision != null &&
+                revision(item).compareTo(revision(stored)) < 0) {
+              continue;
+            }
+            if (isTree) {
+              update(key, (_) => item);
+              applied++;
+              continue;
+            }
+            applied++;
+            if (replaced == null) {
+              final index = _positionOf(key);
+              if (index != null &&
+                  (_canPatch || _canPatchMultiValue) &&
+                  _patchReplace(key, stored, item, index)) {
+                continue;
+              }
+            }
+            (replaced ??= <String, T>{})[key] = item;
           }
-          (replaced ??= <String, T>{})[key] = item;
-        }
-        if (replaced case final replaced? when replaced.isNotEmpty) {
-          _commitItems([
-            for (final item in _items) _replaced(replaced, item),
-          ], .updated);
-        }
-      });
+          if (replaced case final replaced? when replaced.isNotEmpty) {
+            _commitItems([
+              for (final item in _items) _replaced(replaced, item),
+            ], .updated);
+          }
+        });
+      } finally {
+        _droppedSections = previousDropped;
+      }
     } finally {
       queued.clear();
       if (!_isDisposed) _spareQueue = queued;
@@ -3458,11 +3716,13 @@ class CollectionController<T> with ChangeListenable {
   // Resets the paging of every edge: once one edge's rows are stale, the
   // rows the others loaded go with them.
   void _resetEdges() {
-    for (final MapEntry(key: id, value: adapter) in _pageAdapters.entries) {
-      if (_nodeAdapterIds.contains(id)) continue;
+    for (final MapEntry(key: adapterKey, value: adapter)
+        in _pageAdapters.entries) {
+      if (_isNodeAdapterKey(adapterKey)) continue;
+      final stateId = adapter.id;
       adapter.reset();
-      _pagination.reset(id);
-      _staleIds.add(id);
+      _pagination.reset(stateId);
+      _staleIds.add(stateId);
     }
   }
 
@@ -3528,16 +3788,34 @@ class CollectionController<T> with ChangeListenable {
   // Public API - Lazy Loading Children
   // ===========================================================================
 
+  static const _edgeKeyPrefix = 'edge:';
+  static const _nodeKeyPrefix = 'node:';
+
+  static String _edgeAdapterKey(String edgeId) => '$_edgeKeyPrefix$edgeId';
+  static String _nodeAdapterKey(String nodeId) => '$_nodeKeyPrefix$nodeId';
+  static bool _isNodeAdapterKey(String key) => key.startsWith(_nodeKeyPrefix);
+
+  // PaginationState ID for a node's child paging: uses [nodeId] directly unless
+  // an edge adapter with the same ID is registered in this controller.
+  String _nodePaginationId(String nodeId) =>
+      _pageAdapters.containsKey(_edgeAdapterKey(nodeId))
+      ? _nodeAdapterKey(nodeId)
+      : nodeId;
+
   CollectionPaginationAdapter<T> _adapter(
     String id,
     PaginationEdge edge, {
     String? nodeId,
   }) {
-    if (nodeId != null) _nodeAdapterIds.add(id);
+    final adapterKey = nodeId != null
+        ? _nodeAdapterKey(nodeId)
+        : _edgeAdapterKey(id);
+    final stateId = nodeId != null ? _nodePaginationId(nodeId) : id;
+    if (nodeId != null) _nodeAdapterIds.add(stateId);
     return _pageAdapters.putIfAbsent(
-      id,
+      adapterKey,
       () => CollectionPaginationAdapter<T>(
-        id: id,
+        id: stateId,
         state: _pagination,
         pageSize: _defaultPageSize,
         loader: _loadWithCurrent,
@@ -3554,8 +3832,8 @@ class CollectionController<T> with ChangeListenable {
               !_itemIndex.containsKey(nodeId)) {
             // The node left the collection while its page was loading:
             // drop the page and its hints, and start its paging again.
-            _pageAdapters[nodeId]?.reset();
-            _pagination.reset(nodeId);
+            _pageAdapters[_nodeAdapterKey(nodeId)]?.reset();
+            _pagination.reset(stateId);
             return;
           }
           // Hints first, so a tree's structure shows hinted branches.
@@ -3568,7 +3846,7 @@ class CollectionController<T> with ChangeListenable {
                 mode == PageApplication.replace;
             final dropped = replace ? _keysBelow(nodeId) : const <String>{};
             if (replace) {
-              _staleIds.remove(nodeId);
+              _staleIds.remove(stateId);
               _replacing(dropped);
             }
             _applyChildPage(nodeId, response.items, dropped: dropped);
@@ -3636,9 +3914,13 @@ class CollectionController<T> with ChangeListenable {
     Map<String, dynamic>? extra,
   }) async {
     _requireOpen();
-    if (_dataLoader == null || !_pagination.canLoad(nodeId)) return;
+    final stateId = _nodePaginationId(nodeId);
+    final canLoad =
+        _pagination.getState(stateId)?.canLoad ??
+        (_pagination.hasHint(nodeId) || _pagination.hasHint(stateId));
+    if (_dataLoader == null || !canLoad) return;
     await _adapter(nodeId, edge, nodeId: nodeId).load(
-      replace: _staleIds.contains(nodeId),
+      replace: _staleIds.contains(stateId),
       extra: extra == null ? null : {...extra, 'nodeId': nodeId},
     );
   }
@@ -3656,13 +3938,18 @@ class CollectionController<T> with ChangeListenable {
   // in flight is kept: it lands after the replacement.
   void _replacing(Iterable<String> ids) {
     for (final id in [...ids]) {
-      _staleIds.remove(id);
-      if (!_nodeAdapterIds.contains(id)) continue;
-      if (_pagination.isLoading(id) && _pagination.getToken(id).isEmpty) {
+      final stateId = _nodeAdapterIds.contains(id) ? id : _nodePaginationId(id);
+      _staleIds.remove(stateId);
+      if (!_nodeAdapterIds.contains(stateId)) continue;
+      if (_pagination.isLoading(stateId) &&
+          _pagination.getToken(stateId).isEmpty) {
         continue;
       }
-      _pageAdapters[id]?.reset();
-      _pagination.reset(id);
+      final nodeKey = stateId.startsWith(_nodeKeyPrefix)
+          ? stateId
+          : _nodeAdapterKey(stateId);
+      _pageAdapters[nodeKey]?.reset();
+      _pagination.reset(stateId);
     }
   }
 
@@ -3687,16 +3974,21 @@ class CollectionController<T> with ChangeListenable {
     // its descendants reset with the node's first page loading.
     final load = _pagination.batch(() {
       for (final nested in node.descendants()) {
-        if (_pageAdapters[nested.id]?.handOver() case final completer?) {
+        final nestedStateId = _nodePaginationId(nested.id);
+        if (_pageAdapters[_nodeAdapterKey(nested.id)]?.handOver()
+            case final completer?) {
           waiting.add(completer);
         }
-        _pagination.reset(nested.id);
-        if (_nodeAdapterIds.contains(nested.id)) _staleIds.add(nested.id);
+        _pagination.reset(nestedStateId);
+        if (_nodeAdapterIds.contains(nestedStateId)) {
+          _staleIds.add(nestedStateId);
+        }
       }
       final adapter = _adapter(nodeId, edge, nodeId: nodeId);
       if (adapter.handOver() case final completer?) waiting.add(completer);
-      _pagination.reset(nodeId);
-      _staleIds.add(nodeId);
+      final stateId = _nodePaginationId(nodeId);
+      _pagination.reset(stateId);
+      _staleIds.add(stateId);
       return adapter.load(
         replace: true,
         extra: extra == null ? null : {...extra, 'nodeId': nodeId},
@@ -3711,12 +4003,34 @@ class CollectionController<T> with ChangeListenable {
 
   /// Returns a [CollectionSnapshot] containing all serializable state.
   CollectionSnapshot captureState() {
+    final collapsedIds = <String>{};
+    final trackExpanded =
+        structureIsGroupedTree || (structureIsTree && !_initiallyExpanded);
+    final expandedIds = trackExpanded ? <String>{} : null;
+    for (final node in _root.descendants()) {
+      if (!node.hasParent) continue;
+      if (node.isCollapsed) {
+        collapsedIds.add(node.id);
+      } else if (structureIsTree && !_initiallyExpanded) {
+        expandedIds!.add(node.id);
+      }
+    }
+    if (structureIsGroupedTree) {
+      if (_initiallyExpanded) {
+        collapsedIds.addAll(_treeToggled);
+      } else {
+        expandedIds!.addAll(_treeToggled);
+      }
+    }
     return CollectionSnapshot(
       filter: _filter?.captureState(),
       sort: _sort?.captureState(),
       group: _group?.captureState(),
       selection: _selection.captureState(),
-      collapse: _root.captureCollapseState(),
+      collapse: CollapseSnapshot.fromIds(
+        collapsedIds,
+        expandedIds: expandedIds,
+      ),
       pagination: _pagination.captureState(),
     );
   }
@@ -3752,11 +4066,41 @@ class CollectionController<T> with ChangeListenable {
       _selection.restoreState(_knownSelection(selection));
     }
     if (snapshot.collapse case final collapse?) {
-      if (isRebuilding) {
+      if (isRebuilding || _items.isEmpty) {
         _pendingCollapse = collapse;
+        if (isGroupedTree && collapse.hasExpandedIds) {
+          _treeToggled.clear();
+          if (_initiallyExpanded) {
+            _treeToggled.addAll(collapse.collapsedIds);
+          } else {
+            _treeToggled.addAll(collapse.expandedIds);
+          }
+        } else if (isTree && !_initiallyExpanded && collapse.hasExpandedIds) {
+          _treeToggled
+            ..clear()
+            ..addAll(collapse.expandedIds);
+        }
       } else {
-        _pendingCollapse = null;
-        _root.restoreCollapseState(collapse, notify: false);
+        _applyCollapseSnapshot(_root, collapse);
+        if (_dataLoader != null) {
+          final remainingCollapsed = <String>{
+            for (final id in collapse.collapsedIds)
+              if (_root.findNode(id) == null) id,
+          };
+          final remainingExpanded = <String>{
+            for (final id in collapse.expandedIds)
+              if (_root.findNode(id) == null) id,
+          };
+          _pendingCollapse =
+              remainingCollapsed.isEmpty && remainingExpanded.isEmpty
+              ? null
+              : CollapseSnapshot.fromIds(
+                  remainingCollapsed,
+                  expandedIds: remainingExpanded,
+                );
+        } else {
+          _pendingCollapse = null;
+        }
       }
     }
     if (snapshot.pagination case final pagination?) {
@@ -3799,9 +4143,10 @@ class CollectionController<T> with ChangeListenable {
 
   // Whether single-item patches are supported in the current state.
   bool get _canPatch {
-    // An item tree, also one shown in groups (whose rows a projection
-    // nests by parent): rebuilds.
-    if (_parentKeyOf != null || isRebuilding) return false;
+    // Ungrouped item trees use dedicated tree patch methods; grouped trees
+    // store flat sorted sections in `_root` (projection renders per-section
+    // trees) and can patch in place like ordinary grouped collections.
+    if (isTree || isRebuilding) return false;
     if (_filter?.remoteFilters.isNotEmpty ?? false) return false;
     if (_sort?.remoteSorts.isNotEmpty ?? false) return false;
     final group = _group;
@@ -3902,6 +4247,7 @@ class CollectionController<T> with ChangeListenable {
         final collapsed =
             _droppedSections?[id] ??
             _hiddenSections?.remove(id) ??
+            (_pendingCollapse?.isCollapsed(id) ?? false ? true : null) ??
             _startsCollapsed(option);
         if (collapsed) {
           child.collapse(state: Tristate.yes, notify: false);
@@ -4357,11 +4703,21 @@ class CollectionController<T> with ChangeListenable {
     return !_hasDeclared || path.isEmpty || _holdsItems(node);
   }
 
-  // The id of [parent]'s section for group [key]: the key at the top
+  // Escapes `/` and `%` in a group key segment so composite section IDs
+  // (`parent/child`) never collide with single keys containing `/` (e.g.
+  // top-level `'N/A'` becomes `'N%2FA'`, distinct from `'N'` -> `'A'`).
+  static String _escapeSectionKey(String key) =>
+      key.contains('%') || key.contains('/')
+      ? key.replaceAll('%', '%25').replaceAll('/', '%2F')
+      : key;
+
+  // The id of [parent]'s section for group [key]: the escaped key at the top
   // level (the root has no parent: a group keyed `'root'` is not the
-  // root), else the parent's id, `/` and the key.
-  static String _childId(Node<Object?> parent, String key) =>
-      parent.hasParent ? '${parent.id}/$key' : key;
+  // root), else the parent's id, `/` and the escaped key.
+  static String _childId(Node<Object?> parent, String key) {
+    final escaped = _escapeSectionKey(key);
+    return parent.hasParent ? '${parent.id}/$escaped' : escaped;
+  }
 
   // Appends [fresh] (new keys, in order) in place: each visible item is
   // merged into its section at its sorted position, with new unsorted
@@ -4387,20 +4743,42 @@ class CollectionController<T> with ChangeListenable {
         if ((created ??= id) != id) return false;
       }
     }
-    final start = _items.length;
+    final freshKeys = [for (final item in fresh) keyOf(item)];
+    final baseRank = _nextSequence;
     for (var i = 0; i < fresh.length; i++) {
-      final item = fresh[i];
-      final key = keyOf(item);
-      _sequence[key] = _nextSequence++;
-      _itemIndex[key] = item;
+      _sequence[freshKeys[i]] = baseRank + i;
+    }
+    final List<T>? nextSorted;
+    final sortedPerItem = <T>[];
+    try {
+      final sorted = _sortedItems;
+      if (sorted != null) {
+        final added = _sortBySection([...fresh]);
+        nextSorted = _mergeSorted(sorted, added);
+      } else {
+        nextSorted = null;
+      }
+      // Validate sort keys before mutating _items, _itemIndex, or _root.
+      final hasLocalSort = !(_sort?.isEmpty ?? true);
+      if (hasLocalSort) {
+        sortedPerItem.addAll(_sortBySection([...fresh]));
+        if (sortedPerItem.isNotEmpty && _items.isNotEmpty) {
+          _sectionCompare(sortedPerItem.first, _items.first);
+        }
+      }
+    } catch (_) {
+      freshKeys.forEach(_sequence.remove);
+      rethrow;
+    }
+    final start = _items.length;
+    _nextSequence = baseRank + fresh.length;
+    for (var i = 0; i < fresh.length; i++) {
+      final key = freshKeys[i];
+      _itemIndex[key] = fresh[i];
       if (_positionsReady) _positions[key] = start + i;
     }
     _items.addAll(fresh);
-    final sorted = _sortedItems;
-    if (sorted != null) {
-      final added = _sortBySection([...fresh]);
-      _sortedItems = _mergeSorted(sorted, added);
-    }
+    if (nextSorted != null) _sortedItems = nextSorted;
     final bySection = LinkedHashMap<Node<T>, List<T>>.identity();
     var sectionsCreated = false;
     for (var i = 0; i < fresh.length; i++) {
@@ -4612,6 +4990,8 @@ class CollectionController<T> with ChangeListenable {
   // index in its section, otherwise [CollectionRebuilt].
   List<CollectionChange>? _patchUpdateMany(List<(T, T)> updates) {
     if (updates.isEmpty) return const [];
+    if (isTree) return _patchTreeUpdateMany(updates);
+    if (_canPatchMultiValue) return _patchMultiUpdateMany(updates);
     if (!_canPatch || updates.length * 4 > _items.length) return null;
     final bySection = LinkedHashMap<Node<T>, List<(int, T)>>.identity();
     final sourceIndices = <int>[];
@@ -5049,6 +5429,26 @@ class CollectionController<T> with ChangeListenable {
       return false;
     }
     _sequence[key] = rank;
+    // Validate sort keys and compute insertion points BEFORE mutating _items,
+    // _itemIndex, _nextSequence, or _root so a throwing sortIdentifier leaves
+    // the collection completely unchanged.
+    try {
+      final sorted = _sortedItems;
+      if (sorted != null) {
+        _placeIn((i) => sorted[i], sorted.length, item);
+      }
+      if (visible) {
+        final existing = _sectionFor(path, create: false);
+        if (existing != null) {
+          _insertionIndex(existing, item);
+        } else if (!(_sort?.isEmpty ?? true)) {
+          _sort!.compareLocal(item, item);
+        }
+      }
+    } catch (_) {
+      _sequence.remove(key);
+      rethrow;
+    }
     if (last) {
       _nextSequence++;
       _items.add(item);
@@ -5121,6 +5521,7 @@ class CollectionController<T> with ChangeListenable {
     var level = node;
     while (level.hasParent && level.isEmpty && !level.hasChildren) {
       final parent = level.parent!;
+      _droppedSections?[level.id] = level.isCollapsed;
       _hideSection(level);
       parent.removeChild(level.id, notify: false);
       level.dispose();
@@ -5284,7 +5685,7 @@ class CollectionController<T> with ChangeListenable {
   // option: local queries only, and the structure built with the group
   // manager's grouping (no sliced rebuild toward another one).
   bool get _canPatchMultiValue {
-    if (_parentKeyOf != null || isRebuilding) return false;
+    if (isTree || isRebuilding) return false;
     if (_filter?.remoteFilters.isNotEmpty ?? false) return false;
     if (_sort?.remoteSorts.isNotEmpty ?? false) return false;
     final root = _root;
@@ -5425,6 +5826,150 @@ class CollectionController<T> with ChangeListenable {
     return true;
   }
 
+  // Batch update patch for multi-value grouped collections: patches each item
+  // in place when it stays in the same multi-value sections (re-sorted within
+  // each) without triggering a full O(N) rebuild.
+  List<CollectionChange>? _patchMultiUpdateMany(List<(T, T)> updates) {
+    if (!_canPatchMultiValue || updates.length * 4 > _items.length) return null;
+    final planned = <(String, T, T, int)>[];
+    for (final (previous, item) in updates) {
+      final key = keyOf(item);
+      final source = _sourceIndexOf(previous);
+      if (source >= _items.length || !identical(_items[source], previous)) {
+        return null;
+      }
+      final visible = _passesLocalFilter(previous);
+      if (visible != _passesLocalFilter(item)) return null;
+      if (visible) {
+        final oldIds = {
+          for (final path in _groupPaths(previous)) _pathId(path),
+        };
+        final newIds = {
+          for (final path in _groupPaths(item)) _pathId(path),
+        };
+        if (oldIds.length != newIds.length || !oldIds.containsAll(newIds)) {
+          return null;
+        }
+      }
+      planned.add((key, previous, item, source));
+    }
+    final changes = <CollectionChange>[];
+    for (final (key, previous, item, source) in planned) {
+      final paths = _passesLocalFilter(previous)
+          ? _groupPaths(previous)
+          : <List<(GroupOption<T, dynamic>, String)>>[];
+      final stays = <(Node<T>, int)>[];
+      for (final path in paths) {
+        final node = _sectionFor(path, create: false);
+        if (node == null) return null;
+        final from = _sectionIndexOf(node, previous);
+        if (from < 0) return null;
+        stays.add((node, from));
+      }
+      _items[source] = item;
+      _itemIndex[key] = item;
+      _replaceSorted(previous, item);
+      for (final (node, from) in stays) {
+        final firstRank = _firstRankBefore(node);
+        if (_fitsAt(node.at, node.length, from, item)) {
+          node.replaceAtUnique(from, item);
+          _keepFirstRank(node, firstRank);
+          changes.add(
+            CollectionItemUpdated.inSection(node, from, previous, item),
+          );
+          if (from == 0) changes.addAll(_settleUp(node));
+        } else {
+          final to = _movedIndex(node.at, node.length, from, item);
+          node.moveUnique(from, to, item);
+          _keepFirstRank(node, firstRank);
+          changes.addAll([
+            CollectionItemRemoved.inSection(node, from, key, previous),
+            CollectionItemInserted.inSection(node, to, item, isNew: false),
+            if (from == 0 || to == 0) ..._settleUp(node),
+          ]);
+        }
+      }
+    }
+    return changes;
+  }
+
+  // In-place source-order move for multi-value grouped collections.
+  bool _patchMultiMove(int from, int to) {
+    if (!_canPatchMultiValue || _hasDeclared) return false;
+    final item = _items[from];
+    final key = keyOf(item);
+    final rank = _sequence[key]!;
+    final visible = _passesLocalFilter(item);
+    final sections = <(Node<T>, int)>[];
+    final unsorted = <(Node<T>, int)>[];
+    final seenUnsorted = <Node<T>>{};
+    if (visible) {
+      final seen = <Node<T>>{};
+      for (final path in _groupPaths(item)) {
+        final node = _sectionFor(path, create: false);
+        if (node == null) return false;
+        if (!seen.add(node)) continue;
+        final index = _sectionIndexOf(node, item);
+        if (index < 0) return false;
+        for (var level = node; level.hasParent; level = level.parent!) {
+          final option = level.extra;
+          if (option is GroupOption<T, dynamic> &&
+              option.sortOption == null &&
+              seenUnsorted.add(level)) {
+            unsorted.add((level, _firstRank(level)));
+          }
+        }
+        sections.add((node, index));
+      }
+    }
+    final sorted = _sortedItems;
+    final sortedIndex = sorted == null
+        ? -1
+        : _sortedIndexOf((i) => sorted[i], sorted.length, item);
+    moveWithin(_items, from, to, item);
+    final nextRank = to == _items.length - 1
+        ? _nextSequence++
+        : _rankBefore(to, skip: to);
+    _sequence[key] = nextRank;
+    _rankEpoch++;
+    if (_positionsReady) {
+      for (var i = math.min(from, to); i <= math.max(from, to); i++) {
+        _positions[keyOf(_items[i])] = i;
+      }
+    }
+    if (sorted != null) {
+      if (sortedIndex < 0) {
+        _sortedItems = null;
+      } else {
+        moveWithin(
+          sorted,
+          sortedIndex,
+          _placeAmongOthers((i) => sorted[i], sorted.length, sortedIndex, item),
+          item,
+        );
+      }
+    }
+    final changes = <CollectionChange>[];
+    for (final (node, index) in sections) {
+      final at = _placeAmongOthers(node.at, node.length, index, item);
+      if (at != index) {
+        node.moveUnique(index, at, item);
+        changes
+          ..add(CollectionItemRemoved.inSection(node, index, key, item))
+          ..add(CollectionItemInserted.inSection(node, at, item, isNew: false));
+        if (index == 0 || at == 0) changes.addAll(_settleUp(node));
+      }
+    }
+    // Deepest first: reorder any unsorted sections whose first rank changed.
+    for (final (level, first) in unsorted) {
+      if (first == rank || nextRank < first) {
+        if (_moveByFirstRank(level) case final move?) changes.add(move);
+      }
+    }
+    _commitPatch(changes);
+    return true;
+  }
+
   // ---------------------------------------------------------------------------
   // Item-tree patches: the same contract as above for trees without an
   // active filter (a filter keeps ancestors of matches, which a rebuild
@@ -5498,12 +6043,25 @@ class CollectionController<T> with ChangeListenable {
     final existing = _treeHolder(item, create: false);
     final holder = existing ?? _treeHolder(item, create: true);
     if (holder == null) return false;
-    _sequence[key] = _nextSequence++;
+    final rank = _nextSequence;
+    _sequence[key] = rank;
+    final int index;
+    try {
+      final sorted = _sortedItems;
+      if (sorted != null) {
+        _placeIn((i) => sorted[i], sorted.length, item);
+      }
+      index = _insertionIndex(holder, item);
+    } catch (_) {
+      _sequence.remove(key);
+      if (existing == null) _pruneBranch(holder);
+      rethrow;
+    }
+    _nextSequence++;
     _items.add(item);
     _itemIndex[key] = item;
     if (_positionsReady) _positions[key] = _items.length - 1;
     _patchSorted(added: (item,));
-    final index = _insertionIndex(holder, item);
     holder.insertUnique(index, item);
     final hinted = _pagination.hasHint(key);
     if (hinted) {
@@ -5623,6 +6181,101 @@ class CollectionController<T> with ChangeListenable {
     _pruneBranch(from);
     // Another parent re-reads the tree.
     _commitPatch(const [_rebuiltUpdated]);
+    return true;
+  }
+
+  // Batch update patch for ungrouped item trees: patches items staying under
+  // the same parent without triggering a full O(N) rebuild.
+  List<CollectionChange>? _patchTreeUpdateMany(List<(T, T)> updates) {
+    if (!_canPatchTree || updates.length * 4 > _items.length) return null;
+    final planned = <(String, T, T, int, Node<T>)>[];
+    for (final (previous, item) in updates) {
+      if (parentKeyOf(previous) != parentKeyOf(item)) return null;
+      final key = keyOf(item);
+      final source = _sourceIndexOf(previous);
+      if (source >= _items.length || !identical(_items[source], previous)) {
+        return null;
+      }
+      final from = _treeHolder(previous, create: false);
+      if (from == null) return null;
+      planned.add((key, previous, item, source, from));
+    }
+    final changes = <CollectionChange>[];
+    for (final (key, previous, item, source, from) in planned) {
+      final at = _sectionIndexOf(from, previous);
+      if (at < 0) return null;
+      if (_fitsAt(from.at, from.length, at, item)) {
+        from.replaceAtUnique(at, item);
+        _items[source] = item;
+        _itemIndex[key] = item;
+        _replaceSorted(previous, item);
+        changes.add(CollectionItemUpdated.inSection(from, at, previous, item));
+      } else {
+        final position = _movedIndex(from.at, from.length, at, item);
+        from.moveUnique(at, position, item);
+        _items[source] = item;
+        _itemIndex[key] = item;
+        _moveSorted(previous, item);
+        changes
+          ..add(CollectionItemRemoved.inSection(from, at, key, previous))
+          ..add(
+            CollectionItemInserted.inSection(
+              from,
+              position,
+              item,
+              isNew: false,
+            ),
+          );
+      }
+    }
+    return changes;
+  }
+
+  // In-place source-order move for ungrouped item trees.
+  bool _patchTreeMove(int from, int to) {
+    if (!_canPatchTree) return false;
+    final item = _items[from];
+    final key = keyOf(item);
+    final holder = _treeHolder(item, create: false);
+    if (holder == null) return false;
+    final index = _sectionIndexOf(holder, item);
+    if (index < 0) return false;
+    final sorted = _sortedItems;
+    final sortedIndex = sorted == null
+        ? -1
+        : _sortedIndexOf((i) => sorted[i], sorted.length, item);
+    moveWithin(_items, from, to, item);
+    final moved = to == _items.length - 1
+        ? _nextSequence++
+        : _rankBefore(to, skip: to);
+    _sequence[key] = moved;
+    _rankEpoch++;
+    if (_positionsReady) {
+      for (var i = math.min(from, to); i <= math.max(from, to); i++) {
+        _positions[keyOf(_items[i])] = i;
+      }
+    }
+    if (sorted != null) {
+      if (sortedIndex < 0) {
+        _sortedItems = null;
+      } else {
+        moveWithin(
+          sorted,
+          sortedIndex,
+          _placeAmongOthers((i) => sorted[i], sorted.length, sortedIndex, item),
+          item,
+        );
+      }
+    }
+    final at = _placeAmongOthers(holder.at, holder.length, index, item);
+    final changes = <CollectionChange>[];
+    if (at != index) {
+      holder.moveUnique(index, at, item);
+      changes
+        ..add(CollectionItemRemoved.inSection(holder, index, key, item))
+        ..add(CollectionItemInserted.inSection(holder, at, item, isNew: false));
+    }
+    _commitPatch(changes);
     return true;
   }
 
@@ -5975,7 +6628,7 @@ class CollectionController<T> with ChangeListenable {
     Map<String, String?>? priorParents;
     if (isTree && nodeId != 'root') {
       for (final MapEntry(:key, :value) in additions.entries) {
-        if (_parentKeyOf!(value) == null) {
+        if (key != nodeId && _parentKeyOf!(value) == null) {
           (priorParents ??= <String, String?>{})[key] = _loadedParents[key];
           _loadedParents[key] = nodeId;
         }
@@ -6197,11 +6850,11 @@ class CollectionController<T> with ChangeListenable {
     bool Function(T previous, T next)? equals,
   }) {
     if (_isDisposed) return;
-    final seen = <String>{};
+    final deduped = <String, T>{};
     final upsertsByKey = <String, T>{};
     for (final item in items) {
       final key = keyOf(item);
-      seen.add(key);
+      deduped[key] = item;
       if (_itemIndex.containsKey(key)) {
         final previous = _itemIndex[key] as T;
         final same = equals != null ? equals(previous, item) : previous == item;
@@ -6216,8 +6869,43 @@ class CollectionController<T> with ChangeListenable {
     }
     final toRemove = <String>[
       for (final key in _itemIndex.keys)
-        if (!seen.contains(key)) key,
+        if (!deduped.containsKey(key)) key,
     ];
+    // Check whether the snapshot's key order matches what applyDiff produces
+    // (surviving existing items in their current relative order, followed by
+    // brand-new items at the tail). If not (e.g. a query with ORDER BY moved a
+    // row or inserted a new row ahead of existing rows), replace in exact
+    // snapshot order.
+    var orderMatches = true;
+    var existingIdx = 0;
+    final existingCount = _items.length;
+    for (final key in deduped.keys) {
+      while (existingIdx < existingCount &&
+          !deduped.containsKey(keyOf(_items[existingIdx]))) {
+        existingIdx++;
+      }
+      if (existingIdx < existingCount) {
+        if (key != keyOf(_items[existingIdx])) {
+          orderMatches = false;
+          break;
+        }
+        existingIdx++;
+      } else if (_itemIndex.containsKey(key)) {
+        orderMatches = false;
+        break;
+      }
+    }
+    if (!orderMatches) {
+      _commitItems(
+        deduped.values.toList(growable: false),
+        upsertsByKey.keys.any((k) => !_itemIndex.containsKey(k))
+            ? .added
+            : toRemove.isNotEmpty
+            ? .removed
+            : .moved,
+      );
+      return;
+    }
     if (upsertsByKey.isEmpty && toRemove.isEmpty) return;
     if (toRemove.isEmpty && upsertsByKey.length == 1) {
       upsert(upsertsByKey.values.first);

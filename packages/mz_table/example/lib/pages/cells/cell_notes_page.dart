@@ -196,6 +196,7 @@ class _CellNotesPageState extends State<CellNotesPage> with EmployeeTableData {
           gestures: MzTableGestures(
             onRowTap: (tap) {
               if (itemAt(tap.index) case final e?) _select(e);
+              return .forwarded;
             },
           ),
         ),

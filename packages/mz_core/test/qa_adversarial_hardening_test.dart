@@ -1268,10 +1268,7 @@ void main() {
           prettyPrint: false,
           writer: compactLines.add,
         );
-        final pretty = JsonOutput(
-          colorize: false,
-          writer: prettyLines.add,
-        );
+        final pretty = JsonOutput(writer: prettyLines.add);
 
         final negZeroEntry = LogEntry(
           name: 'nz',

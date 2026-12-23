@@ -161,6 +161,11 @@ mixin MzTableRowSlots
   @protected
   MzRowSelectionInput? get rowSelection;
 
+  /// The declared height of the pinned top band (header, filter row, and
+  /// [leadingRows] leading pinned data rows).
+  @protected
+  double topExtent({bool filterRow = true, int leadingRows = 0});
+
   Widget _dataRow(
     BuildContext context,
     int index, {
@@ -310,9 +315,7 @@ mixin MzTableRowSlots
     // it, as `SliverChildBuilderDelegate` reads its children.
     MzSliverItemKind kindOf(int slot) {
       if (slot < top) {
-        return slot == pinnedTopSlot
-            ? const MzSliverItemKind.header(level: 0)
-            : MzSliverItemKind.item;
+        return MzSliverItemKind.header(level: 0, pinned: slot == pinnedTopSlot);
       }
       if (!isBody(slot)) return const MzSliverItemKind.footer(level: 0);
       // Without grouping or rowPin every row is an item: a table of data
@@ -351,6 +354,26 @@ mixin MzTableRowSlots
     final hasExpanded = widget.rowDetails?.expanded.isNotEmpty ?? false;
     final filtering = widget.filtering;
     final geometry = cellGeometry;
+    final knownHeader = !(header?.autoHeight ?? false);
+    final knownRows = !hasExpanded && (fixedExtent != null || extents != null);
+    final headerOnlyExtent = knownHeader ? topExtent() : null;
+    final fullTopExtent = knownHeader && (lead == 0 || knownRows)
+        ? topExtent(leadingRows: lead)
+        : null;
+    double? topSlotExtent(int slot) {
+      if (splitTop) {
+        if (slot == 0) return headerOnlyExtent;
+        return fullTopExtent != null && headerOnlyExtent != null
+            ? fullTopExtent - headerOnlyExtent
+            : null;
+      }
+      return fullTopExtent;
+    }
+
+    final bottomSlotExtent =
+        !strip && bottom > 0 && (trail == 0 || knownRows)
+        ? trailingPinnedExtent
+        : null;
     // Every row on screen builds again with each table build (no revision),
     // as a `ListView.builder`'s visible children do; their render objects'
     // setters compare what they are given (contract A5).
@@ -368,13 +391,35 @@ mixin MzTableRowSlots
         pinnedGroups,
         pinnedFooters,
         rowPin,
+        fullTopExtent,
+        bottomSlotExtent,
       ),
       itemKindBuilder: kindOf,
       itemExtentBuilder: switch ((extents, fixedExtent)) {
         _ when hasExpanded => null,
-        (final e?, _) => (s) => isBody(s) ? e(rowOf(s)) : null,
-        (null, final e?) => (s) => isBody(s) && !kindOf(s).pinned ? e : null,
-        _ => null,
+        (final e?, _) => (s) => isBody(s)
+            ? e(rowOf(s))
+            : s < top
+            ? topSlotExtent(s)
+            : bottomSlotExtent,
+        (null, final e?) => (s) => isBody(s)
+            ? (grouping == null ||
+                      delegate.rowKindAt(rowOf(s)).isRow ||
+                      !kindOf(s).pinned
+                  ? e
+                  : null)
+            : s < top
+            ? topSlotExtent(s)
+            : bottomSlotExtent,
+        _ =>
+          (top > 0 && (headerOnlyExtent != null || fullTopExtent != null)) ||
+                  bottomSlotExtent != null
+              ? (s) => isBody(s)
+                    ? null
+                    : s < top
+                    ? topSlotExtent(s)
+                    : bottomSlotExtent
+              : null,
       },
       itemSectionBuilder: hasRowPin
           ? null

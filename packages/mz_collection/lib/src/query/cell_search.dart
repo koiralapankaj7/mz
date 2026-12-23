@@ -91,8 +91,8 @@ class CellSearch<T> with ChangeListenable {
   }) : _rows = rows,
        _collection = null;
 
-  /// Creates a [CellSearch] subscribed to [collection]'s visible items in
-  /// their current order.
+  /// Creates a [CellSearch] subscribed to [collection]'s filtered items in
+  /// their current display order.
   ///
   /// Tracks collection mutations incrementally. Calling [dispose] detaches
   /// from [collection] and releases cached text.
@@ -211,6 +211,7 @@ class CellSearch<T> with ChangeListenable {
   /// Total number of currently matched cells.
   int get count {
     _catchUpIfBehind();
+    if (_stale && (_collection?.hasMultiValueSections ?? false)) _reorder();
     return _count;
   }
 
@@ -257,6 +258,12 @@ class CellSearch<T> with ChangeListenable {
   /// as a [RegExp] (recording any [FormatException] in [patternError] and
   /// matching nothing). Always resets [current] to `null`. [limit] defaults to
   /// `10000`.
+  ///
+  /// **ReDoS caution:** Dart's [RegExp] uses a backtracking engine with no
+  /// built-in per-match timeout. Patterns with nested quantifiers (such as
+  /// `(a+)+$`) are rejected up front with a [FormatException] in
+  /// [patternError] to avoid freezing the isolate; when accepting untrusted
+  /// regular expressions, also consider bounding query complexity or length.
   void search(
     String query, {
     required Iterable<Object> fields,
@@ -717,6 +724,7 @@ class CellSearch<T> with ChangeListenable {
     final cells = <int>[];
     final keys = <String>[];
     var index = 0;
+    final limit = _limit;
     for (final item in _rows()) {
       var row = index < previous.length ? previous[index] : -1;
       if (row < 0 || _keys[row] == null || !identical(_items[row], item)) {
@@ -732,12 +740,18 @@ class CellSearch<T> with ChangeListenable {
       final first = row * width;
       for (var f = 0; f < width; f++) {
         if (!_hit(first + f)) continue;
+        if (cells.length == limit) {
+          _truncated = true;
+          break;
+        }
         cells.add(index * width + f);
         keys.add(_keys[row]!);
       }
+      if (_truncated) break;
       index++;
     }
     _shown = shown;
+    _count = cells.length;
     _matches = _MatchList(_fields, shown, cells, keys);
   }
 
@@ -792,9 +806,48 @@ class CellSearch<T> with ChangeListenable {
     final changes = collection.changesSince(_serial);
     _serial = collection.changeSerial;
     if (_matcher == null) return false;
-    if (changes == null || _truncated || collection.hasMultiValueSections) {
+    if (changes == null) {
       _scan();
       return true;
+    }
+    final multiValue = collection.hasMultiValueSections;
+    if (_truncated) {
+      // When truncated at [_limit], handle in-place updates without rescanning
+      // unless a match inside the truncated prefix was lost or gained, or
+      // structural ordering/membership changed.
+      var full = false;
+      var changed = false;
+      for (final change in changes) {
+        switch (change) {
+          case CollectionPagingChanged():
+            break;
+          case CollectionItemUpdated(replacement: (_, final Object? item))
+              when item is T:
+            final key = keyOf(item);
+            final row = _rowOf[key];
+            if (row == null) {
+              // Row is past the truncated prefix: cannot alter the first
+              // [_limit] matches.
+              break;
+            }
+            if (_retest(item, reread: true)) {
+              changed = true;
+              if (_count != _limit) full = true;
+            }
+          default:
+            full = true;
+        }
+        if (full) break;
+      }
+      if (full) {
+        _scan();
+        return true;
+      }
+      if (changed) {
+        _stale = true;
+        _currentIndex = _unknownIndex;
+      }
+      return changed;
     }
     var moved = false;
     var changed = false;
@@ -812,6 +865,10 @@ class CellSearch<T> with ChangeListenable {
         case CollectionRebuilt():
           full = true;
         case CollectionItemRemoved(:final key?):
+          if (multiValue) {
+            full = true;
+            break;
+          }
           moved = true;
           removed.add(key);
           if (_rowOf[key] case final row?) {
@@ -828,12 +885,20 @@ class CellSearch<T> with ChangeListenable {
               :final isNew,
             )
             when item is T:
+          if (multiValue) {
+            full = true;
+            break;
+          }
           moved = true;
           removed.remove(keyOf(item));
           changed = _retest(item, reread: !isNew) || changed;
         case CollectionItemUpdated(replacement: (_, final Object? item))
             when item is T:
-          changed = _retest(item, reread: true) || changed;
+          final itemChanged = _retest(item, reread: true);
+          if (itemChanged) {
+            changed = true;
+            if (multiValue) full = true;
+          }
         case CollectionItemRemoved() ||
             CollectionItemInserted() ||
             CollectionItemUpdated():
@@ -904,7 +969,117 @@ final class _Matcher {
     required bool regex,
   }) : _needle = regex || caseSensitive ? query : query.toLowerCase(),
        _lowers = !regex && !caseSensitive && _hasCase(query),
-       _pattern = regex ? RegExp(query, caseSensitive: caseSensitive) : null;
+       _pattern = regex
+           ? _compileSafeRegex(query, caseSensitive: caseSensitive)
+           : null;
+
+  static RegExp _compileSafeRegex(String query, {required bool caseSensitive}) {
+    _rejectNestedQuantifiers(query);
+    return RegExp(query, caseSensitive: caseSensitive);
+  }
+
+  // Rejects patterns with nested unbounded/repeated quantifiers (such as
+  // `(a+)+`, `(a*)*`, `([a-z]+)+`, `(.*a){5}`) that cause exponential
+  // backtracking in Dart's RegExp engine.
+  static void _rejectNestedQuantifiers(String pattern) {
+    final groupHasQuantifier = <bool>[];
+    var inCharClass = false;
+    var i = 0;
+    while (i < pattern.length) {
+      final ch = pattern.codeUnitAt(i);
+      if (ch == 0x5C /* \ */ ) {
+        i += 2;
+        continue;
+      }
+      if (inCharClass) {
+        if (ch == 0x5D /* ] */ ) inCharClass = false;
+        i++;
+        continue;
+      }
+      if (ch == 0x5B /* [ */ ) {
+        inCharClass = true;
+        i++;
+        continue;
+      }
+      if (ch == 0x28 /* ( */ ) {
+        groupHasQuantifier.add(false);
+        i++;
+        continue;
+      }
+      if (ch == 0x29 /* ) */ ) {
+        final innerQuantified =
+            groupHasQuantifier.isNotEmpty && groupHasQuantifier.removeLast();
+        i++;
+        final (quantified, nextIndex) = _readQuantifier(pattern, i);
+        if (quantified) {
+          if (innerQuantified) {
+            throw FormatException(
+              'Nested quantifiers may cause catastrophic backtracking',
+              pattern,
+              i,
+            );
+          }
+          if (groupHasQuantifier.isNotEmpty) {
+            groupHasQuantifier[groupHasQuantifier.length - 1] = true;
+          }
+          i = nextIndex;
+        } else if (innerQuantified && groupHasQuantifier.isNotEmpty) {
+          groupHasQuantifier[groupHasQuantifier.length - 1] = true;
+        }
+        continue;
+      }
+      final (quantified, nextIndex) = _readQuantifier(pattern, i);
+      if (quantified) {
+        if (groupHasQuantifier.isNotEmpty) {
+          groupHasQuantifier[groupHasQuantifier.length - 1] = true;
+        }
+        i = nextIndex;
+        continue;
+      }
+      i++;
+    }
+  }
+
+  // Returns whether a repeating quantifier (`+`, `*`, or `{n,}` / `{n,m}` with
+  // upper bound > 1) starts at [index], along with the index after it.
+  static (bool, int) _readQuantifier(String pattern, int index) {
+    if (index >= pattern.length) return (false, index);
+    final ch = pattern.codeUnitAt(index);
+    if (ch == 0x2B /* + */ || ch == 0x2A /* * */ ) {
+      var next = index + 1;
+      if (next < pattern.length && pattern.codeUnitAt(next) == 0x3F /* ? */ ) {
+        next++;
+      }
+      return (true, next);
+    }
+    if (ch == 0x7B /* { */ ) {
+      final close = pattern.indexOf('}', index + 1);
+      if (close > index + 1) {
+        final body = pattern.substring(index + 1, close);
+        final comma = body.indexOf(',');
+        if (comma >= 0) {
+          final minStr = body.substring(0, comma);
+          final maxStr = body.substring(comma + 1);
+          final min = int.tryParse(minStr);
+          final max = maxStr.isEmpty ? null : int.tryParse(maxStr);
+          if (min != null && (max == null || max > 1)) {
+            var next = close + 1;
+            if (next < pattern.length &&
+                pattern.codeUnitAt(next) == 0x3F /* ? */ ) {
+              next++;
+            }
+            return (true, next);
+          }
+        } else {
+          final exact = int.tryParse(body);
+          if (exact != null && exact > 1) {
+            return (true, close + 1);
+          }
+        }
+      }
+    }
+    return (false, index);
+  }
 
   final bool wholeWord;
   final String _needle;

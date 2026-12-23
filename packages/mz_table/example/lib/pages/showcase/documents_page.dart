@@ -382,6 +382,7 @@ class _ShowcaseDocumentsPageState extends State<DocumentsPage> {
               onRowTap: (tap) {
                 final d = _itemAt(tap.index);
                 if (d != null && d.isFolder) _open(_path.length - 1, d);
+                return .forwarded;
               },
             ),
           ),

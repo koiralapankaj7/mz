@@ -22,7 +22,7 @@ enum _CellLook { tokens, primary, warning, success }
 class _CellColumnSelectionPageState extends State<CellColumnSelectionPage>
     with EmployeeTableData {
   final _log = EventLog();
-  MzSelectionMode _cellMode = MzSelectionMode.multiple;
+  MzSelectionMode _cellMode = MzSelectionMode.multi;
   bool _columns = true;
   bool _headerSelects = true;
   _CellLook _look = _CellLook.tokens;
@@ -30,7 +30,7 @@ class _CellColumnSelectionPageState extends State<CellColumnSelectionPage>
   static const _modes = {
     MzSelectionMode.none: 'none',
     MzSelectionMode.single: 'single',
-    MzSelectionMode.multiple: 'multiple',
+    MzSelectionMode.multi: 'multiple',
   };
 
   @override
@@ -130,9 +130,12 @@ class _CellColumnSelectionPageState extends State<CellColumnSelectionPage>
           ),
           selection: _cellSelection,
           gestures: MzTableGestures(
-            onCellTap: (d) => _log.add(
-              'onCellTap #${d.index} ${d.column}: ${itemAt(d.index)?.name}',
-            ),
+            onCellTap: (d) {
+              _log.add(
+                'onCellTap #${d.index} ${d.column}: ${itemAt(d.index)?.name}',
+              );
+              return .forwarded;
+            },
           ),
         ),
       ),

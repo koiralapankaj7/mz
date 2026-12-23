@@ -654,5 +654,60 @@ void main() {
       await tester.pumpWidget(buildHost(MzGridLayout.count(crossAxisCount: 3)));
       expect(pacer.parksDrops, isFalse); // Cleared at endLayout after layout.
     });
+
+    test(
+      'skeleton participates in copyWith, equality, and mutual exclusion',
+      () {
+      const skeleton = MzSliverSkeleton(color: Color(0xFF112233));
+      const a = MzMountPacing(firstLayoutFrames: 2, skeleton: skeleton);
+      const b = MzMountPacing(firstLayoutFrames: 2, skeleton: skeleton);
+      const c = MzMountPacing(firstLayoutFrames: 2);
+
+      expect(a, equals(b));
+      expect(a.hashCode, equals(b.hashCode));
+      expect(a, isNot(equals(c)));
+      expect(a.copyWith(skeleton: null), equals(c));
+      expect(c.copyWith(skeleton: skeleton), equals(a));
+
+      expect(
+        () => MzMountPacing(
+          placeholderBuilder: (_, _) => const SizedBox.shrink(),
+          skeleton: skeleton,
+        ),
+        throwsAssertionError,
+      );
+    });
+
+    _testWidgets('MzSliver accepts MzMountPacing.skeleton and rejects dual', (
+      tester,
+    ) async {
+      const skeleton = MzSliverSkeleton(color: Color(0xFF00FF00));
+      expect(
+        () => MzSliver.builder(
+          itemCount: 4,
+          itemExtent: 40,
+          itemBuilder: (_, i) => SizedBox(height: 40, child: Text('$i')),
+          skeleton: skeleton,
+          pacing: const MzMountPacing(firstLayoutFrames: 2, skeleton: skeleton),
+        ),
+        throwsAssertionError,
+      );
+
+      await tester.pumpWidget(
+        testHost([
+          MzSliver.builder(
+            itemCount: 20,
+            itemExtent: 40,
+            itemBuilder: (_, i) => SizedBox(height: 40, child: Text('$i')),
+            pacing: const MzMountPacing(
+              firstLayoutFrames: 2,
+              skeleton: skeleton,
+            ),
+          ),
+        ], height: 400),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('0'), findsOneWidget);
+    });
   });
 }

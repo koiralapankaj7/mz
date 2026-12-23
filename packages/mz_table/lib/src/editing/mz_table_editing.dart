@@ -850,6 +850,21 @@ class MzEditDraft extends ChangeNotifier {
   @internal
   bool get hasCustomValue => _customValue;
 
+  /// Monotonically incremented each time [begin] starts a draft session.
+  @internal
+  int get openCount => _openCount;
+  int _openCount = 0;
+
+  /// Whether the user started this draft by typing or explicitly modified its
+  /// text or value since [begin].
+  @internal
+  bool get modified => _modified;
+  bool _modified = false;
+
+  /// Marks this draft as modified by user input.
+  @internal
+  void markModified() => _modified = true;
+
   /// Clears [hasCustomValue] when [text] takes precedence again.
   @internal
   void clearCustomValue() => _customValue = false;
@@ -916,9 +931,11 @@ class MzEditDraft extends ChangeNotifier {
     String? typed,
     bool moved = false,
   }) {
+    _openCount++;
     _cell = cell;
     _value = value;
     _customValue = false;
+    _modified = typed != null;
     _initialText = text ?? typed;
     _texts = text != null;
     if (text != null) {
@@ -934,6 +951,7 @@ class MzEditDraft extends ChangeNotifier {
     if (value == _value && _error == null && _customValue) return;
     _value = value;
     _customValue = true;
+    _modified = true;
     _error = null;
     notifyListeners();
   }
@@ -953,7 +971,7 @@ class MzEditDraft extends ChangeNotifier {
   /// Does nothing when [cell] is already `null`.
   void clear() {
     if (_cell == null) return;
-    _texts = _entering = _moved = _customValue = false;
+    _texts = _entering = _moved = _customValue = _modified = false;
     _cell = _value = _initialText = _error = null;
     notifyListeners();
   }

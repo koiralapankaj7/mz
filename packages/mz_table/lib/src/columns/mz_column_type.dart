@@ -2,6 +2,7 @@
 /// @docImport 'package:mz_table/src/theme/mz_table_theme_data.dart';
 library;
 
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
@@ -67,6 +68,22 @@ class MzColumnType {
     this.editValue,
     this.validate,
     this.filterKind,
+  }) : rawEditValue = null;
+
+  const MzColumnType._({
+    this.width,
+    this.textAlignment,
+    this.text,
+    this.value,
+    this.format,
+    this.parse,
+    this.semanticsText,
+    this.editor,
+    this.editorKind,
+    this.editValue,
+    this.validate,
+    this.filterKind,
+    this.rawEditValue,
   });
 
   /// Creates an [MzColumnType] configured for numeric values.
@@ -285,7 +302,7 @@ class MzColumnType {
     // The (row, value) shape of every validate.
     // ignore: avoid_positional_boolean_parameters
     Object? Function(int row, bool value)? validate,
-  }) => MzColumnType(
+  }) => MzColumnType._(
     width: const .fixed(80),
     textAlignment: AlignmentDirectional.center,
     text: (row) => (value(row) ?? false) ? checked : unchecked,
@@ -294,9 +311,10 @@ class MzColumnType {
       return (value(row) ?? false) ? s.cellChecked : s.cellNotChecked;
     },
     value: (row) => (value(row) ?? false) ? 1 : 0,
+    rawEditValue: value,
     // Checks read back the bool an edit commits, not the 1 or 0 the
-    // column sorts and adds up by.
-    editValue: (v) => v == 1 || v == true,
+    // column sorts and adds up by; null stays null until toggled.
+    editValue: (v) => v == null ? null : (v == 1 || v == true),
     format: (v) => v == 1 || v == true ? checked : unchecked,
     parse: (text) => parseBoolean(text, checked: checked, unchecked: unchecked),
     editorKind: .checkbox,
@@ -370,6 +388,12 @@ class MzColumnType {
   /// [MzValidation] rejects it.
   final MzCellValidator? validate;
 
+  /// Raw per-row value accessor used by inline editors when [value] performs a
+  /// lossy conversion for sorting/filtering (e.g. boolean `1`/`0` or choice
+  /// display labels).
+  @internal
+  final Object? Function(int row)? rawEditValue;
+
   /// Returns an [MzColumnType] configured for selecting from a finite list of
   /// [options].
   ///
@@ -392,20 +416,24 @@ class MzColumnType {
       final V option => labelOf?.call(option) ?? '$option',
       _ => '$v',
     };
-    return MzColumnType(
+    return MzColumnType._(
       width: const .fixed(140),
       text: (row) => label(value(row)),
       value: (row) => label(value(row)),
+      rawEditValue: value,
       // Checks read back the option an edit commits, not the label the
-      // column sorts and filters by; a value that is no option starts
-      // from none.
+      // column sorts and filters by; an unknown typed value is preserved
+      // until the user chooses another option.
       editValue: (v) {
         if (v is V && options.contains(v)) return v;
-        try {
-          return parseChoice<V>('${v ?? ''}', options, label);
-        } on FormatException {
-          return null;
+        if (v is String) {
+          try {
+            return parseChoice<V>(v, options, label);
+          } on FormatException {
+            return v is V ? v : null;
+          }
         }
+        return v is V ? v : null;
       },
       format: label,
       parse: (text) => parseChoice<V>(text, options, label),

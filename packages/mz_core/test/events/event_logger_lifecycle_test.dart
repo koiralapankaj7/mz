@@ -28,7 +28,8 @@ class _Event extends BaseEvent<void> {
 }
 
 class _FailingDetachLogger extends EventLogger<void> {
-  _FailingDetachLogger({super.observer}) : super(output: _Output());
+  _FailingDetachLogger({super.observer, super.onError})
+    : super(output: _Output());
   final failure = StateError('detach');
 
   @override
@@ -287,6 +288,10 @@ void main() {
     final observerFailure = StateError('observer');
     final logger = _FailingDetachLogger(
       observer: (_, _) => throw observerFailure,
+      onError: (error, stack) => Error.throwWithStackTrace(
+        error,
+        stack ?? StackTrace.current,
+      ),
     );
     final event = _Event();
     logger.addEvent(event);

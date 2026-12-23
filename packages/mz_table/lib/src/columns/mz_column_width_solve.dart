@@ -154,13 +154,10 @@ final class MzColumnWidthSolve {
   }
 
   // Distributes remaining space after fixed widths across pinned and body flex
-  // columns by flex weight within their min/max extents.
+  // columns iteratively (freezing any column that hits its min/max extent and
+  // redistributing the remaining pool, matching body flex columns).
   void _sharePinnedFlex() {
     if (_pinnedFlexLeaves.isEmpty) return;
-    var units = _bodyFlexUnits;
-    for (final c in _pinnedFlexLeaves) {
-      units += (c.width as MzFlexColumnWidth).flex;
-    }
     final rawPool = viewportWidth.isFinite
         ? viewportWidth -
               _leadingPinnedTotal -
@@ -168,10 +165,17 @@ final class MzColumnWidthSolve {
               _bodyFixedTotal
         : 0.0;
     final pool = rawPool.isFinite ? math.max<double>(0, rawPool) : 0.0;
-    for (final c in _pinnedFlexLeaves) {
-      final w = c.width as MzFlexColumnWidth;
-      final share = units > 0 ? pool * w.flex / units : 0.0;
-      final resolved = share.clamp(w.minExtent, w.maxExtent);
+    final all = <MzColumn>[..._pinnedFlexLeaves, ..._bodyFlexLeaves];
+    final widths = Float64List(all.length)
+      ..fillRange(0, all.length, double.nan);
+    mzResolveFlex(
+      widths,
+      (i) => all[i].width as MzFlexColumnWidth,
+      pool,
+    );
+    for (var i = 0; i < _pinnedFlexLeaves.length; i++) {
+      final c = _pinnedFlexLeaves[i];
+      final resolved = widths[i];
       _widthById[c.id] = resolved;
       if (_pinById[c.id] == .leading) {
         _leadingPinnedTotal += resolved;

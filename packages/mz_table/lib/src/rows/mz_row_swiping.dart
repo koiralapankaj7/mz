@@ -143,6 +143,7 @@ class MzRowSwiping with Diagnosticable {
     this.start = const [],
     this.end = const [],
     this.canSwipe,
+    this.supportedDevices,
   });
 
   /// The actions revealed on the leading edge, ordered from the start edge
@@ -163,6 +164,16 @@ class MzRowSwiping with Diagnosticable {
   /// When `null`, every data row exposes the configured [start] and [end]
   /// actions.
   final bool Function(int index)? canSwipe;
+
+  /// Pointer device kinds permitted to trigger horizontal row swiping.
+  ///
+  /// When `null`, defaults to touch and stylus devices
+  /// (`{PointerDeviceKind.touch, PointerDeviceKind.stylus,
+  /// PointerDeviceKind.invertedStylus}`) so desktop mouse drags do not conflict
+  /// with horizontal scrolling or cell-range selection. Include
+  /// [ui.PointerDeviceKind.mouse] to allow mouse-driven swiping on web and
+  /// desktop when columns fit within the viewport.
+  final Set<ui.PointerDeviceKind>? supportedDevices;
 
   /// All configured swipe actions in a newly created list, with [start]
   /// actions followed by [end] actions.
@@ -196,11 +207,18 @@ class MzRowSwiping with Diagnosticable {
       other is MzRowSwiping &&
           listEquals(other.start, start) &&
           listEquals(other.end, end) &&
-          other.canSwipe == canSwipe;
+          other.canSwipe == canSwipe &&
+          setEquals(other.supportedDevices, supportedDevices);
 
   @override
-  int get hashCode =>
-      Object.hash(Object.hashAll(start), Object.hashAll(end), canSwipe);
+  int get hashCode => Object.hash(
+    Object.hashAll(start),
+    Object.hashAll(end),
+    canSwipe,
+    supportedDevices == null
+        ? null
+        : Object.hashAllUnordered(supportedDevices!),
+  );
 
   @override
   void debugFillProperties(DiagnosticPropertiesBuilder properties) {

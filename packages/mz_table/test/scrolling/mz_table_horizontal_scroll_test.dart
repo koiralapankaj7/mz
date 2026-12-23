@@ -716,8 +716,10 @@ void main() {
           columns: columns,
           itemExtent: 30,
           gestures: MzTableGestures(
-            onRowTap: (d) =>
-                tapped = MzTableVicinity(row: d.index, column: d.column!),
+            onRowTap: (d) {
+              tapped = MzTableVicinity(row: d.index, column: d.column!);
+              return .forwarded;
+            },
           ),
         );
         await pump(tester, table());
@@ -787,8 +789,10 @@ void main() {
             controller: horizontal,
           ),
           gestures: MzTableGestures(
-            onRowTap: (d) =>
-                tapped = MzTableVicinity(row: d.index, column: d.column!),
+            onRowTap: (d) {
+              tapped = MzTableVicinity(row: d.index, column: d.column!);
+              return .forwarded;
+            },
           ),
         );
         await pump(tester, table());

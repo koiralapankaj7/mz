@@ -705,19 +705,17 @@ class Filter<T, V> with ChangeListenable {
   /// statusFilter.setAll(savedValues);
   /// ```
   /// {@endtemplate}
-  void setAll(Iterable<V> values) {
+  void setAll(Iterable<Object?> values) {
     ensureActive();
+    // Materialize before clearing so iterables backed by [valuesView] are not
+    // emptied mid-read, and validate elements against [V] even via dynamic
+    // lookup (`filter['id']!.setAll(['a'])`).
+    final next = [for (final value in values) value as V];
     _values.clear();
     if (singleSelect) {
-      var hasLast = false;
-      late V last;
-      for (final value in values) {
-        last = value;
-        hasLast = true;
-      }
-      if (hasLast) _values.add(last);
+      if (next.isNotEmpty) _values.add(next.last);
     } else {
-      _values.addAll(values);
+      _values.addAll(next);
     }
     _notify();
   }
@@ -729,26 +727,22 @@ class Filter<T, V> with ChangeListenable {
   ///
   /// Notifies listeners once, and only when the selected values changed.
   /// Returns whether they changed.
-  bool addAll(Iterable<V> values) {
+  bool addAll(Iterable<Object?> values) {
     ensureActive();
+    final next = [for (final value in values) value as V];
     if (singleSelect) {
-      var hasLast = false;
-      late V last;
-      for (final value in values) {
-        last = value;
-        hasLast = true;
-      }
-      if (!hasLast || (_values.length == 1 && _values.first == last)) {
+      if (next.isEmpty ||
+          (_values.length == 1 && _values.first == next.last)) {
         return false;
       }
       _values
         ..clear()
-        ..add(last);
+        ..add(next.last);
       _notify();
       return true;
     }
     final before = _values.length;
-    _values.addAll(values);
+    _values.addAll(next);
     if (_values.length == before) return false;
     _notify();
     return true;
@@ -758,10 +752,11 @@ class Filter<T, V> with ChangeListenable {
   ///
   /// Notifies listeners once, and only when the selected values changed.
   /// Returns whether they changed.
-  bool removeAll(Iterable<V> values) {
+  bool removeAll(Iterable<Object?> values) {
     ensureActive();
+    final next = values.toList(growable: false);
     final before = _values.length;
-    _values.removeAll(values);
+    _values.removeAll(next);
     if (_values.length == before) return false;
     _notify();
     return true;
@@ -774,19 +769,14 @@ class Filter<T, V> with ChangeListenable {
   /// If [singleSelect] is `true`, only the last of [values] is kept, as with
   /// [setAll]. Unlike [setAll], listeners are notified only when the values
   /// changed. Returns whether they changed.
-  bool replaceAll(Iterable<V> values) {
+  bool replaceAll(Iterable<Object?> values) {
     ensureActive();
+    final materialized = [for (final value in values) value as V];
     final Set<V> next;
     if (singleSelect) {
-      var hasLast = false;
-      late V last;
-      for (final value in values) {
-        last = value;
-        hasLast = true;
-      }
-      next = hasLast ? <V>{last} : <V>{};
+      next = materialized.isEmpty ? <V>{} : <V>{materialized.last};
     } else {
-      next = LinkedHashSet<V>.of(values);
+      next = LinkedHashSet<V>.of(materialized);
     }
     if (next.length == _values.length && next.containsAll(_values)) {
       return false;
@@ -798,7 +788,8 @@ class Filter<T, V> with ChangeListenable {
     return true;
   }
 
-  // Restores untyped snapshot values, coercing query-string primitives to V.
+  // Restores untyped snapshot values, coercing query-string primitives,
+  // ISO-8601 DateTimes, and known Enum values to V.
   void _restore(List<dynamic> values) {
     final typed = <V>[];
     for (var value in values) {
@@ -806,9 +797,23 @@ class Filter<T, V> with ChangeListenable {
         typed.add(value);
         continue;
       }
-      // Text a URL spells another way ('007', '1.50', 'TRUE') still reads
-      // as a number or a boolean for a filter of those.
-      if (value is String) value = FilterSnapshot._parseLenient(value);
+      if (value is String) {
+        if (DateTime.utc(0) is V) {
+          final parsedDate = DateTime.tryParse(value);
+          if (parsedDate != null) {
+            typed.add(parsedDate as V);
+            continue;
+          }
+        }
+        final knownEnum = FilterSnapshot._knownEnums[value];
+        if (knownEnum is V) {
+          typed.add(knownEnum as V);
+          continue;
+        }
+        // Text a URL spells another way ('007', '1.50', 'TRUE') still reads
+        // as a number or a boolean for a filter of those.
+        value = FilterSnapshot._parseLenient(value);
+      }
       if (value is V) {
         typed.add(value);
       } else if (value is num && 0.5 is V) {
@@ -2088,9 +2093,10 @@ class FilterManager<T> with ChangeListenable {
     _ => expression,
   };
 
-  /// Detaches listeners from and disposes every registered [Filter], clears the
-  /// filter registry and cached expressions, and removes all listeners from
-  /// this manager without permanently closing it.
+  /// Detaches listeners from every registered [Filter] (without disposing
+  /// caller-owned filters), clears the filter registry and cached expressions,
+  /// and removes all listeners from this manager without permanently closing
+  /// it.
   ///
   /// For terminal disposal that rejects subsequent writes and listener
   /// registrations, call [close].
@@ -2101,7 +2107,6 @@ class FilterManager<T> with ChangeListenable {
       if (listener != null) {
         entry.value.removeChangeListener(listener);
       }
-      entry.value.dispose();
     }
     _filters.clear();
     _filterListeners.clear();
@@ -2346,6 +2351,10 @@ class FilterSnapshot {
     return parts.join('&');
   }
 
+  // Compile-time constant Enum values observed during snapshot serialization so
+  // in-process JSON round-trips restore enum filter values cleanly.
+  static final Map<String, Enum> _knownEnums = {};
+
   // Converts a value to its JSON representation.
   static dynamic _valueToJson(dynamic value) {
     if (value == null ||
@@ -2355,6 +2364,12 @@ class FilterSnapshot {
         value is List ||
         value is Map) {
       return value;
+    }
+    if (value is DateTime) return value.toIso8601String();
+    if (value is Enum) {
+      final key = value.toString();
+      _knownEnums[key] = value;
+      return key;
     }
     // Try to call toJson if available.
     try {
@@ -2375,6 +2390,12 @@ class FilterSnapshot {
     if (value == null) return '';
     if (value is String) return value;
     if (value is num || value is bool) return value.toString();
+    if (value is DateTime) return value.toIso8601String();
+    if (value is Enum) {
+      final key = value.toString();
+      _knownEnums[key] = value;
+      return key;
+    }
     // Try to call toJson if available for complex objects.
     try {
       // Uses dynamic call because the value type is unknown at compile time
@@ -2498,19 +2519,85 @@ class FilterCriteria {
 
   /// Creates a filter criterion from query parameters.
   ///
-  /// Parses the `filter[id]` format used by [toQueryParams].
+  /// Parses the `filter[id]` format used by [toQueryParams], decoding
+  /// percent-escaped commas, percent signs, leading/trailing whitespace, and
+  /// `null` sentinels.
   static List<FilterCriteria> fromQueryParams(Map<String, String> params) {
     final criteria = <FilterCriteria>[];
     for (final entry in params.entries) {
       final match = RegExp(r'^filter\[(.+)\]$').firstMatch(entry.key);
       if (match != null) {
         final id = match.group(1)!;
-        final values = entry.value.split(',').map((v) => v.trim()).toSet();
+        final values = entry.value.split(',').map(_decodeParamValue).toSet();
         criteria.add(FilterCriteria(id: id, values: values));
       }
     }
     return criteria;
   }
+
+  static const _nullSentinel = '%null';
+
+  static String _encodeParamValue(Object? value) {
+    if (value == null) return _nullSentinel;
+    final text = value.toString();
+    if (text.isEmpty) return '';
+    final out = StringBuffer();
+    var start = 0;
+    while (start < text.length && _isWhitespace(text.codeUnitAt(start))) {
+      out.write(Uri.encodeComponent(text[start]));
+      start++;
+    }
+    var end = text.length;
+    while (end > start && _isWhitespace(text.codeUnitAt(end - 1))) {
+      end--;
+    }
+    for (var i = start; i < end; i++) {
+      final ch = text[i];
+      if (ch == '%') {
+        out.write('%25');
+      } else if (ch == ',') {
+        out.write('%2C');
+      } else {
+        out.write(ch);
+      }
+    }
+    for (var i = end; i < text.length; i++) {
+      out.write(Uri.encodeComponent(text[i]));
+    }
+    return out.toString();
+  }
+
+  static Object? _decodeParamValue(String raw) {
+    if (raw == _nullSentinel) return null;
+    if (!raw.contains('%')) return raw;
+    if (!_hasValidPercentEscapes(raw)) return raw;
+    return Uri.decodeComponent(raw);
+  }
+
+  static bool _hasValidPercentEscapes(String s) {
+    for (var i = 0; i < s.length; i++) {
+      if (s.codeUnitAt(i) == 0x25 /* % */ ) {
+        if (i + 2 >= s.length ||
+            !_isHexDigit(s.codeUnitAt(i + 1)) ||
+            !_isHexDigit(s.codeUnitAt(i + 2))) {
+          return false;
+        }
+        i += 2;
+      }
+    }
+    return true;
+  }
+
+  static bool _isHexDigit(int c) =>
+      (c >= 0x30 && c <= 0x39) ||
+      (c >= 0x41 && c <= 0x46) ||
+      (c >= 0x61 && c <= 0x66);
+
+  static bool _isWhitespace(int codeUnit) =>
+      codeUnit == 0x20 ||
+      codeUnit == 0x09 ||
+      codeUnit == 0x0A ||
+      codeUnit == 0x0D;
 
   /// The filter identifier.
   final String id;
@@ -2527,9 +2614,13 @@ class FilterCriteria {
   /// Converts this criterion to query parameters.
   ///
   /// Format: `filter[id]=value1,value2,...`
+  ///
+  /// Commas, percent signs, and leading/trailing whitespace are
+  /// percent-encoded so [fromQueryParams] round-trips them losslessly; `null`
+  /// is encoded distinctly from `''` and `'null'`.
   Map<String, String> toQueryParams() {
     if (values.isEmpty) return {};
-    return {'filter[$id]': values.map((v) => v?.toString() ?? '').join(',')};
+    return {'filter[$id]': values.map(_encodeParamValue).join(',')};
   }
 
   /// Converts this criterion to a JSON-compatible map.

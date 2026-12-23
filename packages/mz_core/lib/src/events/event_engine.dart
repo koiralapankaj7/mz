@@ -1270,8 +1270,10 @@ abstract class BaseEvent<T> with PropertyStore {
   EventState? _inlineState;
   Object? _fastOwner;
   String? _cachedId;
+  bool _hadStateObserver = false;
 
   EventController get _stateController {
+    _unobservedError = null;
     var controller = _stateControllerField;
     if (controller == null) {
       controller = EventController._withState(debugKey, _inlineState);
@@ -1342,6 +1344,8 @@ abstract class BaseEvent<T> with PropertyStore {
     void Function(Object? reason)? onCancel,
     void Function(int attempt, Duration delay)? onRetry,
   }) {
+    _hadStateObserver = true;
+    _unobservedError = null;
     var settled = false;
     void listener(EventState? state) {
       // Nested deliveries can still reach a listener removed while settling.
@@ -1397,6 +1401,15 @@ abstract class BaseEvent<T> with PropertyStore {
   /// `retriable: true`. A timeout is a cancellation, not an error, so it is
   /// not passed to [retryPolicy] and does not trigger an automatic retry.
   ///
+  /// **Physical-settlement warning:** Dart futures cannot be forcibly aborted.
+  /// By default ([releaseSlotOnTimeout] is `false`), a timed-out event settles
+  /// its returned future immediately to `null` while holding its concurrency
+  /// slot until the underlying [buildAction] future physically completes (so
+  /// [Sequential] mutual exclusion and [Concurrent.maxConcurrency] cannot be
+  /// violated). If a timed-out action hangs indefinitely and must not block
+  /// subsequent queued events, override [releaseSlotOnTimeout] to `true` (or
+  /// set [EventManager.releaseSlotOnTimeout]).
+  ///
   /// Subclasses can override this getter to set a timeout:
   ///
   /// ```dart
@@ -1408,6 +1421,26 @@ abstract class BaseEvent<T> with PropertyStore {
   ///
   /// Returns `null` by default (no timeout).
   Duration? get timeout => null;
+
+  /// Whether timing out releases this event's concurrency slot immediately
+  /// without waiting for the underlying [buildAction] future to physically
+  /// settle.
+  ///
+  /// Defaults to `false` to preserve strict mutual exclusion in [Sequential]
+  /// and [Concurrent] modes. Set to `true` (or configure
+  /// [EventManager.releaseSlotOnTimeout]) when a hung timed-out action should
+  /// not block later queued events.
+  bool get releaseSlotOnTimeout => false;
+
+  /// Whether cancelling this event releases its concurrency slot immediately
+  /// without waiting for the underlying [buildAction] future to physically
+  /// settle.
+  ///
+  /// Defaults to `false` to preserve strict mutual exclusion in [Sequential]
+  /// and [Concurrent] modes. Set to `true` (or configure
+  /// [EventManager.releaseSlotOnCancel]) when a hung cancelled action should
+  /// not block later queued events.
+  bool get releaseSlotOnCancel => false;
 
   /// The priority of this event in the queue.
   ///
@@ -1582,6 +1615,14 @@ abstract class BaseEvent<T> with PropertyStore {
   /// // Later: manager.addEventToQueue(event); // Does nothing
   /// ```
   ///
+  /// **Physical-settlement warning:** Cancelling a running asynchronous event
+  /// resolves its logical future to `null` immediately, but by default
+  /// ([releaseSlotOnCancel] is `false`) its concurrency slot stays occupied
+  /// until the underlying [buildAction] future physically settles. Override
+  /// [releaseSlotOnCancel] to `true` (or set
+  /// [EventManager.releaseSlotOnCancel]) if cancelled hung actions should
+  /// release their queue slot immediately.
+  ///
   /// ## Difference from `pause()`
   ///
   /// | | `pause()` + `resume()` | `cancel()` + re-add |
@@ -1606,9 +1647,14 @@ abstract class BaseEvent<T> with PropertyStore {
   }
 
   /// The current state of this event.
-  EventState? get state => _stateControllerField != null
-      ? _stateControllerField!.value
-      : _inlineState;
+  EventState? get state {
+    _unobservedError = null;
+    return _stateControllerField != null
+        ? _stateControllerField!.value
+        : _inlineState;
+  }
+
+  BaseError? _unobservedError;
 
   /// Whether this event is paused.
   ///
@@ -1802,6 +1848,12 @@ sealed class ExecutionMode {
 ///
 /// This is the default [ExecutionMode] for [EventManager]. Events are
 /// processed sequentially, preserving execution order.
+///
+/// **Re-entrancy note:** Non-awaited `manager.enqueue(followUp)` from inside an
+/// action is supported and runs after the current event finishes. Do **not**
+/// `await manager.enqueue(...)` on the same [Sequential] manager from inside a
+/// running action: the outer event holds the single sequential slot while
+/// waiting for the inner event, causing a deadlock.
 ///
 /// ## Example
 ///
@@ -2108,10 +2160,17 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
       events: events,
       eagerError: eagerError,
       concurrent: concurrent,
-      action: (event) => event.buildAction(manager),
-      physicalCompletion: (event, action) => event.physicalCompletion(action),
-      failure: (event, error, stackTrace) =>
-          event.buildError(error, stackTrace, manager),
+      action: (event) => _runBatchChild(event, manager),
+      physicalCompletion: _physicalCompletionFor,
+      failure: (event, error, stackTrace) {
+        final baseError = error is BaseError
+            ? error
+            : event.buildError(error, stackTrace, manager);
+        if (error is! TimeoutException) {
+          _publishChildState(event, EventState.error(baseError));
+        }
+        return baseError;
+      },
       batchFailure: (pending) => BatchError<T, E>(
         pendingEvents: pending,
         onRetry: () => manager.addEventToQueue(
@@ -2119,6 +2178,8 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
             pending.map((item) => item.event),
             eagerError: eagerError,
             concurrent: concurrent,
+            token: token,
+            debugKey: debugKey,
           ),
         ),
       ),
@@ -2129,6 +2190,146 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
   }
 
   final _settlement = EventBatchSettlement();
+  Expando<Future<Object?>>? _childPhysicalFutures;
+
+  Future<Object?> _physicalCompletionFor(E event, Future<Object?> action) {
+    final physical = _childPhysicalFutures?[action];
+    if (physical != null) return physical;
+    return event.physicalCompletion(action);
+  }
+
+  static void _publishChildState<T>(BaseEvent<T> event, EventState state) {
+    if (event._stateControllerField case final ctrl?) {
+      if (state.isTerminal && ctrl.isTerminal) return;
+      ctrl.value = state;
+    } else {
+      if (state.isTerminal && (event._inlineState?.isTerminal ?? false)) {
+        return;
+      }
+      event._inlineState = state;
+    }
+    if (EventManager._isDebug) event._recordState(state);
+  }
+
+  FutureOr<Object?> _runBatchChild(E event, EventManager<T> manager) {
+    final retryPolicy = event.retryPolicy;
+    final timeout = event.timeout;
+    final isUndoable = event is UndoableEvent<T>;
+    final hasListeners = event._stateControllerField != null;
+
+    // Fast path for plain children: preserves synchronous execution and exact
+    // physicalCompletion(action) hook semantics with zero extra Futures.
+    if (retryPolicy == null &&
+        timeout == null &&
+        !isUndoable &&
+        !hasListeners) {
+      return event.buildAction(manager);
+    }
+
+    _publishChildState(event, EventState.start());
+    if (event case final UndoableEvent<T> undoable
+        when !(manager.undoManager?._containsInUndo(undoable) ?? false)) {
+      undoable.captureState(manager);
+    }
+
+    if (retryPolicy == null && timeout == null) {
+      final result = event.buildAction(manager);
+      if (result is Future<Object?>) {
+        final wrapped = result.then<Object?>((value) {
+          if (event case final UndoableEvent<T> undoable) {
+            manager.undoManager?.record(undoable);
+          }
+          _publishChildState(event, EventState.complete(data: value));
+          return value;
+        });
+        (_childPhysicalFutures ??= Expando<Future<Object?>>())[wrapped] = event
+            .physicalCompletion(result);
+        return wrapped;
+      }
+      if (event case final UndoableEvent<T> undoable) {
+        manager.undoManager?.record(undoable);
+      }
+      _publishChildState(event, EventState.complete(data: result));
+      return result;
+    }
+
+    return _runBatchChildWithLifecycle(
+      event,
+      manager,
+      retryPolicy: retryPolicy,
+      timeout: timeout,
+    );
+  }
+
+  Future<Object?> _runBatchChildWithLifecycle(
+    E event,
+    EventManager<T> manager, {
+    required RetryPolicy? retryPolicy,
+    required Duration? timeout,
+  }) async {
+    var retryAttempt = 0;
+    while (true) {
+      try {
+        final raw = event.buildAction(manager);
+        final Object? value;
+        if (raw is Future<Object?>) {
+          if (timeout != null) {
+            final completer = Completer<Object?>();
+            final timer = Timer(timeout, () {
+              if (!completer.isCompleted) {
+                _publishChildState(
+                  event,
+                  EventState.cancel(reason: 'Event timed out'),
+                );
+                completer.completeError(
+                  TimeoutException('Event timed out', timeout),
+                );
+              }
+            });
+            unawaited(
+              raw.then<void>(
+                (v) {
+                  timer.cancel();
+                  if (!completer.isCompleted) completer.complete(v);
+                },
+                onError: (Object e, StackTrace st) {
+                  timer.cancel();
+                  if (!completer.isCompleted) completer.completeError(e, st);
+                },
+              ),
+            );
+            value = await completer.future;
+          } else {
+            value = await raw;
+          }
+        } else {
+          value = raw;
+        }
+        if (event case final UndoableEvent<T> undoable) {
+          manager.undoManager?.record(undoable);
+        }
+        _publishChildState(event, EventState.complete(data: value));
+        return value;
+      } on TimeoutException {
+        rethrow;
+      } on Object catch (error) {
+        if (retryPolicy != null && retryPolicy.shouldRetry(retryAttempt, error)) {
+          final delay = retryPolicy.getDelay(retryAttempt);
+          retryAttempt++;
+          _publishChildState(
+            event,
+            EventState.retry(attempt: retryAttempt, delay: delay),
+          );
+          await Future<void>.delayed(delay);
+          if (manager._closed || (token?.isCancelled ?? false)) {
+            rethrow;
+          }
+          continue;
+        }
+        rethrow;
+      }
+    }
+  }
 
   @override
   Future<Object?> physicalCompletion(Future<Object?> action) =>
@@ -2316,13 +2517,19 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
 /// 3. On non-canceled, non-superseded completion, [onConfirmed] is called
 ///    with the commit result.
 /// 4. On terminal failure (after any [retryPolicy] attempts are exhausted),
-///    [rollback] is called with the snapshot returned by [applyOptimistic]
-///    and the terminal [BaseError].
+///    cancellation, or attempt timeout, [rollback] is called with the snapshot
+///    returned by [applyOptimistic] (or the preserved confirmed baseline when
+///    superseding an unconfirmed edit on the same [concurrencyKey]) and
+///    [isOptimisticApplied] resets to `false`.
 ///
-/// When retried via [retryPolicy] or [OperationTracker.retryKey],
-/// [isOptimisticApplied] prevents [applyOptimistic] from running a second
-/// time. Subclasses that override [cloneForRetry] to construct a new instance
-/// can call [copyOptimisticStateTo] to preserve the applied flag and snapshot.
+/// During automatic [retryPolicy] attempts, [rollback] has not run yet, so
+/// [isOptimisticApplied] prevents [applyOptimistic] from running a second time.
+/// Once [rollback] reverts local state on terminal failure or cancellation,
+/// [isOptimisticApplied] resets to `false` so a subsequent manual retry via
+/// [OperationTracker.retryKey] or [BaseError.onRetry] re-applies
+/// [applyOptimistic]. Subclasses that override [cloneForRetry] to construct a
+/// new instance can call [copyOptimisticStateTo] to copy the current flag and
+/// snapshot.
 ///
 /// ## Example
 ///
@@ -2423,7 +2630,13 @@ abstract class OptimisticEvent<T> extends BaseEvent<T> {
   @override
   FutureOr<Object?> buildAction(EventManager<T> manager) {
     if (!_optimisticApplied) {
-      _optimisticSnapshot = applyOptimistic(manager);
+      final captured = applyOptimistic(manager);
+      if (concurrencyKey case final key?
+          when manager._optimisticBaselines?.containsKey(key) ?? false) {
+        _optimisticSnapshot = manager._optimisticBaselines!.remove(key)!.value;
+      } else {
+        _optimisticSnapshot = captured;
+      }
       _optimisticApplied = true;
     }
     return commit(manager);
@@ -2689,32 +2902,19 @@ class HistoryEntry<T> {
 ///
 /// ## Checking Undo/Redo State
 ///
-/// Build UI that reacts to undo/redo availability:
+/// Subscribe to [UndoRedoManager] via [addListener] (or wrap it in a Flutter
+/// `ChangeNotifier` adapter for `ListenableBuilder`) and guard buttons with
+/// `!undoManager.isBusy` when using asynchronous undo/redo callbacks (or pass
+/// `queueOperations: true` to serialize overlapping calls automatically):
 ///
 /// ```dart
-/// ListenableBuilder(
-///   listenable: undoManager,
-///   builder: (context, _) {
-///     return Row(
-///       children: [
-///         IconButton(
-///           onPressed: undoManager.canUndo
-///               ? () => undoManager.undo(manager)
-///               : null,
-///           icon: Icon(Icons.undo),
-///           tooltip: undoManager.undoDescription,
-///         ),
-///         IconButton(
-///           onPressed: undoManager.canRedo
-///               ? () => undoManager.redo(manager)
-///               : null,
-///           icon: Icon(Icons.redo),
-///           tooltip: undoManager.redoDescription,
-///         ),
-///       ],
-///     );
-///   },
-/// )
+/// final sub = undoManager.addListener(() {
+///   final canUndoNow = undoManager.canUndo && !undoManager.isBusy;
+///   final canRedoNow = undoManager.canRedo && !undoManager.isBusy;
+///   print('Undo($canUndoNow): ${undoManager.undoDescription}, '
+///       'Redo($canRedoNow): ${undoManager.redoDescription}');
+/// });
+/// // Later: sub.cancel();
 /// ```
 ///
 /// ## Accessing History
@@ -2741,7 +2941,13 @@ class HistoryEntry<T> {
 /// {@endtemplate}
 class UndoRedoManager<T> with Controller {
   /// Creates a history with a positive bound (defaults to 100).
-  UndoRedoManager({this.maxHistorySize = 100}) {
+  ///
+  /// When [queueOperations] is `false` (default), overlapping [undo]/[redo]
+  /// calls and edits arriving during an in-flight async undo fail with
+  /// [StateError]. Set [queueOperations] to `true` to queue overlapping
+  /// [undo]/[redo] calls sequentially and let [EventManager] wait for an
+  /// active async undo/redo to finish before running queued [UndoableEvent]s.
+  UndoRedoManager({this.maxHistorySize = 100, this.queueOperations = false}) {
     _history = UndoHistoryStore<HistoryEntry<T>>(
       maxEntries: maxHistorySize,
       onChanged: notifyListeners,
@@ -2750,7 +2956,37 @@ class UndoRedoManager<T> with Controller {
 
   /// Maximum retained history entries.
   final int maxHistorySize;
+
+  /// Whether overlapping [undo]/[redo] calls and edits during an async
+  /// undo/redo are queued sequentially instead of failing with [StateError].
+  final bool queueOperations;
+
   late final UndoHistoryStore<HistoryEntry<T>> _history;
+  Future<void> _opChain = Future<void>.value();
+  int _queuedOps = 0;
+  Completer<void>? _idleCompleter;
+
+  bool get _hasQueuedOps => _queuedOps > 0;
+
+  bool _containsInUndo(UndoableEvent<T> event) {
+    for (final entry in _history.undoEntries) {
+      if (identical(entry.event, event)) return true;
+    }
+    return false;
+  }
+
+  Future<void> _waitUntilIdle() {
+    if (!_history.isBusy && _queuedOps == 0) return Future<void>.value();
+    return (_idleCompleter ??= Completer<void>()).future;
+  }
+
+  void _maybeCompleteIdle() {
+    if (!_history.isBusy && _queuedOps == 0) {
+      final idle = _idleCompleter;
+      _idleCompleter = null;
+      if (idle != null && !idle.isCompleted) idle.complete();
+    }
+  }
 
   /// Whether actions exist that can be undone.
   bool get canUndo => _history.undoCount > 0;
@@ -2758,8 +2994,8 @@ class UndoRedoManager<T> with Controller {
   /// Whether actions exist that can be redone.
   bool get canRedo => _history.redoCount > 0;
 
-  /// Whether an undo or redo callback is currently awaited.
-  bool get isBusy => _history.isBusy;
+  /// Whether an undo or redo callback is currently awaited or queued.
+  bool get isBusy => _history.isBusy || _queuedOps > 0;
 
   /// Whether this history has been disposed.
   @override
@@ -2802,10 +3038,15 @@ class UndoRedoManager<T> with Controller {
 
   /// Undoes up to [count] actions, retaining an entry if its callback fails.
   ///
-  /// Overlapping operations (including recording) fail with [StateError].
+  /// When [queueOperations] is `false` (default), overlapping operations
+  /// (including recording) fail with [StateError]. When [queueOperations] is
+  /// `true`, overlapping calls run sequentially in FIFO order.
   /// Clearing or disposing during an awaited action prevents stale history from
   /// being restored.
   Future<int> undo(EventManager<T> manager, {int count = 1}) {
+    if (queueOperations) {
+      return _enqueueHistoryOp(manager, count: count, isRedo: false);
+    }
     if (manager.isDisposed ||
         manager.activeEventCount > 0 ||
         manager.physicalActionCount > 0) {
@@ -2823,6 +3064,9 @@ class UndoRedoManager<T> with Controller {
 
   /// Redoes up to [count] actions with the same ownership rules as [undo].
   Future<int> redo(EventManager<T> manager, {int count = 1}) {
+    if (queueOperations) {
+      return _enqueueHistoryOp(manager, count: count, isRedo: true);
+    }
     if (manager.isDisposed ||
         manager.activeEventCount > 0 ||
         manager.physicalActionCount > 0) {
@@ -2838,6 +3082,59 @@ class UndoRedoManager<T> with Controller {
     }, count: count);
   }
 
+  Future<int> _enqueueHistoryOp(
+    EventManager<T> manager, {
+    required int count,
+    required bool isRedo,
+  }) {
+    if (isDisposed) {
+      return Future<int>.error(StateError('UndoHistoryStore is disposed'));
+    }
+    if (count < 0) {
+      return Future<int>.error(
+        ArgumentError.value(count, 'count', 'Must be nonnegative'),
+      );
+    }
+    final result = Completer<int>();
+    _queuedOps++;
+    final previous = _opChain;
+    final next = Completer<void>();
+    _opChain = next.future;
+    unawaited(
+      previous.then<void>((_) async {
+        try {
+          if (isDisposed) {
+            throw StateError('UndoHistoryStore is disposed');
+          }
+          if (manager.isDisposed) {
+            throw StateError('Event manager must be idle and open');
+          }
+          final moved = isRedo
+              ? await _history.redo((entry) {
+                  if (manager.isDisposed) {
+                    throw StateError('Event manager must be idle and open');
+                  }
+                  return entry.event.redo(manager);
+                }, count: count)
+              : await _history.undo((entry) {
+                  if (manager.isDisposed) {
+                    throw StateError('Event manager must be idle and open');
+                  }
+                  return entry.event.undo(manager);
+                }, count: count);
+          result.complete(moved);
+        } on Object catch (error, stack) {
+          result.completeError(error, stack);
+        } finally {
+          _queuedOps--;
+          _maybeCompleteIdle();
+          if (!next.isCompleted) next.complete();
+        }
+      }),
+    );
+    return result.future;
+  }
+
   /// Clears both stacks and invalidates a pending history transfer.
   void clear() => _history.clear();
 
@@ -2851,6 +3148,9 @@ class UndoRedoManager<T> with Controller {
   void dispose() {
     if (_history.isDisposed) return;
     _history.dispose();
+    final idle = _idleCompleter;
+    _idleCompleter = null;
+    if (idle != null && !idle.isCompleted) idle.complete();
     super.dispose();
   }
 }
@@ -2967,7 +3267,7 @@ class UndoRedoManager<T> with Controller {
 /// * [UndoRedoManager], which manages undo and redo history.
 /// * [EventLogger], which tracks event lifecycle transitions with logging.
 /// {@endtemplate}
-class EventManager<T> extends Controller {
+class EventManager<T> {
   /// Creates a new event manager.
   ///
   /// Logging is opt-in: supplying [logger] records event lifecycle entries,
@@ -2988,6 +3288,15 @@ class EventManager<T> extends Controller {
   /// - [undoManager]: Optional manager for undo/redo functionality.
   /// - [mode]: Execution mode — [Sequential] (default), [Concurrent], [Keyed],
   ///   or [RateLimited].
+  /// - [onUnhandledError]: Optional manager-level fallback invoked when an
+  ///   event fails with no per-call `onError` handler. When `null`, failures
+  ///   that have no `onError`, no [BaseEvent.listen] listener, no active
+  ///   [logger], and no tracked [operations] key are reported via
+  ///   [Zone.handleUncaughtError].
+  /// - [releaseSlotOnTimeout]: Whether timed-out events release their
+  ///   concurrency slot early without waiting for physical settlement.
+  /// - [releaseSlotOnCancel]: Whether cancelled events release their
+  ///   concurrency slot early without waiting for physical settlement.
   EventManager({
     this.logger,
     this.debugLabel,
@@ -2997,6 +3306,9 @@ class EventManager<T> extends Controller {
     this.frameBudget = const Duration(milliseconds: 8),
     this.undoManager,
     this.mode = const Sequential(),
+    this.onUnhandledError,
+    this.releaseSlotOnTimeout = false,
+    this.releaseSlotOnCancel = false,
     this.turnScheduler,
     this.batchStopwatch,
     this.elapsedTime,
@@ -3033,6 +3345,51 @@ class EventManager<T> extends Controller {
 
   /// Optional label used for debugging and diagnostics.
   final String? debugLabel;
+
+  /// Optional manager-level handler for event failures when no `onError`
+  /// callback was supplied to [enqueue] / [addEventToQueue].
+  final OnError<T>? onUnhandledError;
+
+  /// Whether timed-out events release their concurrency slot early without
+  /// waiting for the underlying action future to physically settle.
+  ///
+  /// Defaults to `false`.
+  final bool releaseSlotOnTimeout;
+
+  /// Whether cancelled events release their concurrency slot early without
+  /// waiting for the underlying action future to physically settle.
+  ///
+  /// Defaults to `false`.
+  final bool releaseSlotOnCancel;
+
+  Map<Object, _OptimisticBaseline>? _optimisticBaselines;
+
+  void _reportUnhandledFailure(BaseEvent<T> event, BaseError failure) {
+    if (onUnhandledError case final handler?) {
+      handler(failure);
+      return;
+    }
+    if (event._hadStateObserver ||
+        (event._stateControllerField?.hasListeners ?? false)) {
+      return;
+    }
+    if (logger != null) return;
+    if (_operations != null && event.concurrencyKey != null) return;
+    event._unobservedError = failure;
+    final zone = Zone.current;
+    // Defer two microtasks so callers who synchronously or via `await` inspect
+    // `event.state` immediately after `enqueue` observe the error without
+    // triggering an uncaught zone failure.
+    scheduleMicrotask(() {
+      if (!identical(event._unobservedError, failure)) return;
+      scheduleMicrotask(() {
+        if (identical(event._unobservedError, failure)) {
+          event._unobservedError = null;
+          zone.handleUncaughtError(failure.error, failure.stackTrace);
+        }
+      });
+    });
+  }
 
   static bool get _isDebug {
     var inDebugMode = false;
@@ -3333,7 +3690,15 @@ class EventManager<T> extends Controller {
   /// Enqueues an event through the engine's admission and lifecycle rules.
   ///
   /// Synchronous actions may return synchronously. Queued or asynchronous
-  /// actions return a Future; rejected and canceled actions resolve to `null`.
+  /// actions return a Future; rejected, canceled, and **failed** actions
+  /// resolve to `null` (failures transition the event to [EventError] and
+  /// invoke `onError` if supplied; completely unobserved failures are reported
+  /// to [onUnhandledError] or [Zone.handleUncaughtError]).
+  ///
+  /// **Re-entrancy note:** Non-awaited `enqueue` from inside an action on the
+  /// same manager is supported. Do **not** `await enqueue(...)` from inside a
+  /// running action on the same [Sequential] manager, as the active event
+  /// holds the single sequential slot and will deadlock.
   FutureOr<Object?> enqueue<E extends BaseEvent<T>>(
     E event, {
     OnDone<T, E>? onDone,
@@ -3349,8 +3714,14 @@ class EventManager<T> extends Controller {
   ///
   /// Returns a [FutureOr] that completes with the event result, or `null` if:
   /// - Event is disabled via [BaseEvent.isEnabled]
-  /// - Event was canceled
+  /// - Event was canceled or timed out
+  /// - Event failed (errors are delivered to [onError], event listeners,
+  ///   [onUnhandledError], or [Zone.handleUncaughtError])
   /// - Queue is full and [overflowPolicy] is [OverflowPolicy.dropNewest]
+  ///
+  /// Do **not** `await addEventToQueue(...)` from inside a running action on
+  /// the same [Sequential] manager (this self-deadlocks; non-awaited
+  /// re-entrant enqueue is supported).
   ///
   /// Throws [QueueOverflowError] if queue is full and [overflowPolicy] is
   /// [OverflowPolicy.error].
@@ -3458,6 +3829,10 @@ class EventManager<T> extends Controller {
       _fastActiveEvent == null &&
       _pump.canRunFastSync &&
       isInitialized &&
+      !releaseSlotOnTimeout &&
+      !releaseSlotOnCancel &&
+      !event.releaseSlotOnTimeout &&
+      !event.releaseSlotOnCancel &&
       event.concurrencyKey == null &&
       !event._isOptimistic &&
       _hasNoFastToken(event) &&
@@ -4202,7 +4577,11 @@ class EventManager<T> extends Controller {
           );
         }
       }
-      onError?.call(baseError);
+      if (onError != null) {
+        onError(baseError);
+      } else {
+        _reportUnhandledFailure(event, baseError);
+      }
     } on Object catch (e, s) {
       hookError = e;
       hookStack = s;
@@ -4351,7 +4730,11 @@ class EventManager<T> extends Controller {
         event._inlineState = errState;
       }
       if (_isDebug) event._recordState(errState);
-      onError?.call(baseError);
+      if (onError != null) {
+        onError(baseError);
+      } else {
+        _reportUnhandledFailure(event, baseError);
+      }
     } on Object catch (e, s) {
       hookError = e;
       hookStack = s;
@@ -4793,6 +5176,12 @@ class EventManager<T> extends Controller {
       } on Object catch (e, s) {
         Zone.current.handleUncaughtError(e, s);
       }
+    } else {
+      try {
+        _reportUnhandledFailure(event, baseError);
+      } on Object catch (e, s) {
+        Zone.current.handleUncaughtError(e, s);
+      }
     }
   }
 
@@ -4815,19 +5204,34 @@ class EventManager<T> extends Controller {
 
   void _supersedeKey(Object key, {EventToken? incomingToken}) {
     final queued = _pump.removeQueuedForKey(key);
+    final active = _pump.activeForKey(key);
+    final affected = <_QueuedEvent<T, BaseEvent<T>>>[
+      ...queued,
+      ?active,
+    ];
     for (final entry in queued) {
       entry._markSuperseded();
       final token = entry._event.token;
-      if (token != null && !identical(token, incomingToken)) {
+      if (token != null &&
+          !identical(token, incomingToken) &&
+          !_ownership.hasOtherAdmissionsForToken(token, excluding: affected)) {
         token.cancel(reason: 'Superseded by newer event', retriable: false);
       }
       entry.cancel('Superseded by newer event', this, retriable: false);
     }
-    final active = _pump.activeForKey(key);
     if (active != null) {
+      if (active._event case final OptimisticEvent<T> optimistic
+          when optimistic._optimisticApplied) {
+        (_optimisticBaselines ??= <Object, _OptimisticBaseline>{}).putIfAbsent(
+          key,
+          () => _OptimisticBaseline(optimistic._optimisticSnapshot),
+        );
+      }
       active._markSuperseded();
       final token = active._event.token;
-      if (token != null && !identical(token, incomingToken)) {
+      if (token != null &&
+          !identical(token, incomingToken) &&
+          !_ownership.hasOtherAdmissionsForToken(token, excluding: affected)) {
         token.cancel(reason: 'Superseded by newer event', retriable: false);
       }
       active
@@ -4840,16 +5244,28 @@ class EventManager<T> extends Controller {
   bool _cancelKey(Object key, {required Object reason}) {
     var cancelled = false;
     final queued = _pump.removeQueuedForKey(key);
+    final active = _pump.activeForKey(key) ?? _operations?._owners[key];
+    final affected = <_QueuedEvent<T, BaseEvent<T>>>[
+      ...queued,
+      if (active != null && !active.isTerminated) active,
+    ];
     for (final entry in queued) {
       cancelled = true;
-      entry._event.token?.cancel(reason: reason, retriable: false);
+      final token = entry._event.token;
+      if (token != null &&
+          !_ownership.hasOtherAdmissionsForToken(token, excluding: affected)) {
+        token.cancel(reason: reason, retriable: false);
+      }
       entry.cancel(reason, this, retriable: false);
       _operations?._markCancelled(key, entry);
     }
-    final active = _pump.activeForKey(key) ?? _operations?._owners[key];
     if (active != null && !active.isTerminated) {
       cancelled = true;
-      active._event.token?.cancel(reason: reason, retriable: false);
+      final token = active._event.token;
+      if (token != null &&
+          !_ownership.hasOtherAdmissionsForToken(token, excluding: affected)) {
+        token.cancel(reason: reason, retriable: false);
+      }
       active
         ..cancel(reason, this, retriable: false)
         ..releaseSlotEarly();
@@ -5095,7 +5511,11 @@ class EventManager<T> extends Controller {
           event._inlineState = errState;
         }
         if (_isDebug) event._recordState(errState);
-        onError?.call(baseError);
+        if (onError != null) {
+          onError(baseError);
+        } else {
+          _reportUnhandledFailure(event, baseError);
+        }
       } on Object catch (e, s) {
         hookError = e;
         hookStack = s;
@@ -5470,6 +5890,7 @@ class EventManager<T> extends Controller {
   /// replacements, and resumes dispatch when [pauseEvents] paused it:
   /// events added afterwards run, and any retries deferred while paused resume.
   void clearEvents([Object? reason]) {
+    _optimisticBaselines?.clear();
     try {
       _pump.clearEvents(reason);
     } finally {
@@ -5478,8 +5899,8 @@ class EventManager<T> extends Controller {
   }
 
   /// Whether this event manager has been disposed.
-  @override
-  bool get isDisposed => _closed || super.isDisposed;
+  /// Whether [dispose] has been called on this event manager.
+  bool get isDisposed => _closed;
 
   /// Whether the event manager is initialized.
   bool get isInitialized => true;
@@ -5503,11 +5924,8 @@ class EventManager<T> extends Controller {
   /// Disposes of the event manager and its owned resources.
   ///
   /// Cancels pending events, closes managed stream subscriptions, and releases
-  /// listeners. Caller-owned [logger] and [undoManager] instances are not
+  /// owned state. Caller-owned [logger] and [undoManager] instances are not
   /// disposed. Calling [dispose] more than once is safe and has no effect.
-  @override
-  // Calls super.dispose inside _disposeResources via _shutdown.start.
-  // ignore: must_call_super
   void dispose() => _shutdown.start(
     _disposeResources,
     () => [_streams.close(), _actions.whenIdle, _pump.whenIdle],
@@ -5521,6 +5939,7 @@ class EventManager<T> extends Controller {
 
   void _disposeResources() {
     if (_closed) return;
+    _optimisticBaselines?.clear();
     _pump.close();
     final errors = EventCallbackErrors();
     if (_fastActiveEvent case final fast?) {
@@ -5586,9 +6005,7 @@ class EventManager<T> extends Controller {
       ..invoke(() => clearEvents('Event manager disposed'));
     _deferredRetries.clear();
     _operations?._dispose();
-    errors
-      ..invoke(super.dispose)
-      ..rethrowIfPresent();
+    errors.rethrowIfPresent();
   }
 }
 
@@ -5755,8 +6172,46 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       if (_event.concurrencyKey case final key?) {
         _owningManager?._operations?._markCancelled(key, this);
       }
+      _rollbackOptimisticOnCancel(state.reason);
     }
   }
+
+  void _rollbackOptimisticOnCancel(Object? reason) {
+    final manager = _owningManager;
+    if (_superseded || manager == null || manager._closed) return;
+    if (_event case final OptimisticEvent<T> optimistic
+        when optimistic._optimisticApplied) {
+      final snapshot = optimistic._optimisticSnapshot;
+      optimistic
+        .._optimisticApplied = false
+        .._optimisticSnapshot = null;
+      if (manager._optimisticBaselines case final baselines?) {
+        try {
+          if (_event.concurrencyKey case final key?) {
+            baselines.remove(key);
+          }
+        } on Object {
+          // Do not prevent rollback if concurrencyKey throws.
+        }
+      }
+      final cancelError = BaseError(
+        asyncError: AsyncError(
+          StateError('${reason ?? 'Event cancelled'}'),
+          StackTrace.current,
+        ),
+        debugKey: _event.debugKey,
+      );
+      optimistic.rollback(manager, snapshot, cancelError);
+    }
+  }
+
+  @override
+  bool shouldReleaseSlotOnTimeout(EventManager<T> manager) =>
+      manager.releaseSlotOnTimeout || _event.releaseSlotOnTimeout;
+
+  @override
+  bool shouldReleaseSlotOnCancel(EventManager<T> manager) =>
+      manager.releaseSlotOnCancel || _event.releaseSlotOnCancel;
 
   @override
   EventState startState() => EventState.start();
@@ -5795,7 +6250,17 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
           cancelStack = stack;
         }
       }
-      terminate(attachedManager);
+      try {
+        _rollbackOptimisticOnCancel(state.reason);
+      } on Object catch (error, stack) {
+        cancelError ??= error;
+        cancelStack ??= stack;
+      }
+      final mgr = attachedManager;
+      terminate(mgr);
+      if (mgr != null && shouldReleaseSlotOnCancel(mgr)) {
+        releaseSlotEarly();
+      }
       if (cancelError != null) {
         Error.throwWithStackTrace(cancelError, cancelStack!);
       }
@@ -5849,7 +6314,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   void validateBeforeStart(EventManager<T> manager) {
     if (manager.undoManager case final history?
         when _event is UndoableEvent<T> &&
-            (history.isBusy || history.isDisposed)) {
+            (history.isDisposed || (!history.queueOperations && history.isBusy))) {
       throw StateError('Undo history must be idle and open');
     }
   }
@@ -5860,10 +6325,34 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     if (_event.concurrencyKey case final key?) {
       manager.operations._markRunning(key, this, attempt: _attemptCount);
     }
-    if (_event case final UndoableEvent<T> undoableEvent) {
+    if (manager.undoManager case final history?
+        when _event is UndoableEvent<T> &&
+            history.queueOperations &&
+            (history.isBusy || history._hasQueuedOps)) {
+      return _buildActionAfterUndoIdle(manager, history);
+    }
+    if (_event case final UndoableEvent<T> undoableEvent
+        when _attemptCount == 1 &&
+            !(manager.undoManager?._containsInUndo(undoableEvent) ?? false)) {
       undoableEvent.captureState(manager);
     }
     return _event.buildAction(manager);
+  }
+
+  Future<Object?> _buildActionAfterUndoIdle(
+    EventManager<T> manager,
+    UndoRedoManager<T> history,
+  ) async {
+    await history._waitUntilIdle();
+    if (history.isDisposed) {
+      throw StateError('Undo history must be idle and open');
+    }
+    if (isTerminated || manager._closed) return null;
+    if (_event case final UndoableEvent<T> undoableEvent
+        when _attemptCount == 1 && !history._containsInUndo(undoableEvent)) {
+      undoableEvent.captureState(manager);
+    }
+    return await _event.buildAction(manager);
   }
 
   @override
@@ -5900,6 +6389,16 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
         } on Object catch (error, stack) {
           firstError = error;
           firstStack = stack;
+        }
+      }
+      if (manager._optimisticBaselines case final baselines?) {
+        try {
+          if (_event.concurrencyKey case final key?) {
+            baselines.remove(key);
+          }
+        } on Object catch (error, stack) {
+          firstError ??= error;
+          firstStack ??= stack;
         }
       }
       if (_event case final OptimisticEvent<T> optimistic) {
@@ -5947,12 +6446,22 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       }
       if (_event case final OptimisticEvent<T> optimistic
           when optimistic._optimisticApplied) {
+        final snapshot = optimistic._optimisticSnapshot;
+        optimistic
+          .._optimisticApplied = false
+          .._optimisticSnapshot = null;
+        if (manager._optimisticBaselines case final baselines?) {
+          try {
+            if (_event.concurrencyKey case final key?) {
+              baselines.remove(key);
+            }
+          } on Object catch (error, stack) {
+            firstError ??= error;
+            firstStack ??= stack;
+          }
+        }
         try {
-          optimistic.rollback(
-            manager,
-            optimistic._optimisticSnapshot,
-            failure,
-          );
+          optimistic.rollback(manager, snapshot, failure);
         } on Object catch (error, stack) {
           firstError ??= error;
           firstStack ??= stack;
@@ -5962,6 +6471,13 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     if (onError case final errorHandler?) {
       try {
         errorHandler(failure);
+      } on Object catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+      }
+    } else if (!_superseded && manager != null && !manager._closed) {
+      try {
+        manager._reportUnhandledFailure(_event, failure);
       } on Object catch (error, stack) {
         firstError ??= error;
         firstStack ??= stack;
@@ -6027,6 +6543,19 @@ class BaseError extends Error {
 
   @override
   String toString() => '${asyncError.error}';
+
+  /// Converts this error into a JSON-encodable map for structured logging.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'error': asyncError.error.toString(),
+    if (debugKey != null) 'debugKey': debugKey,
+    if (asyncError.stackTrace != StackTrace.empty)
+      'stackTrace': asyncError.stackTrace.toString(),
+  };
+}
+
+final class _OptimisticBaseline {
+  const _OptimisticBaseline(this.value);
+  final Object? value;
 }
 
 /// {@template mz_core.BatchError}
@@ -6154,6 +6683,7 @@ class BatchError<T, E extends BaseEvent<T>> extends BaseError {
 /// * [BaseEvent], which exposes event lifecycle state.
 /// * [EventController], which manages event state transitions.
 /// {@endtemplate}
+@immutable
 sealed class EventState {
   /// Creates a new event state with the current timestamp (in debug mode).
   EventState()
@@ -6273,7 +6803,7 @@ sealed class EventState {
 }
 
 /// Event is in queue waiting to be processed.
-class EventQueue extends EventState {
+final class EventQueue extends EventState {
   /// Creates a new queue state.
   EventQueue() : super();
 
@@ -6288,7 +6818,13 @@ class EventQueue extends EventState {
       EventManager._isDebug ? EventQueue() : _instance;
 
   /// Key used for state tracking.
-  static const String key = 'CVEQueue';
+  static const String key = 'Queue';
+
+  @override
+  bool operator ==(Object other) => other is EventQueue;
+
+  @override
+  int get hashCode => (EventQueue).hashCode;
 }
 
 /// Event is paused and will be skipped during processing.
@@ -6296,7 +6832,7 @@ class EventQueue extends EventState {
 /// Paused events remain in the queue but are not processed until resumed.
 /// This is NOT a terminal state - events can transition back to [EventQueue]
 /// when resumed.
-class EventPause extends EventState {
+final class EventPause extends EventState {
   /// Creates a new pause state.
   EventPause() : super();
 
@@ -6311,7 +6847,13 @@ class EventPause extends EventState {
       EventManager._isDebug ? EventPause() : _instance;
 
   /// Key used for state tracking.
-  static const String key = 'CVEPause';
+  static const String key = 'Pause';
+
+  @override
+  bool operator ==(Object other) => other is EventPause;
+
+  @override
+  int get hashCode => (EventPause).hashCode;
 }
 
 /// Event is canceled.
@@ -6319,7 +6861,7 @@ class EventPause extends EventState {
 /// By default, canceled events are retriable ([retriable] = `true`).
 /// Setting [retriable] to `false` permanently prevents the event from
 /// being re-added to the queue.
-class EventCancel extends EventState {
+final class EventCancel extends EventState {
   /// Creates a canceled event state.
   ///
   /// [reason] describes why the event was canceled.
@@ -6327,7 +6869,7 @@ class EventCancel extends EventState {
   EventCancel({this.reason, this.retriable = true});
 
   /// Key used for state tracking.
-  static const String key = 'CVECancel';
+  static const String key = 'Cancel';
 
   /// The reason for cancellation.
   final Object? reason;
@@ -6339,11 +6881,21 @@ class EventCancel extends EventState {
   final bool retriable;
 
   @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EventCancel &&
+          reason == other.reason &&
+          retriable == other.retriable;
+
+  @override
+  int get hashCode => Object.hash(EventCancel, reason, retriable);
+
+  @override
   String toString() => '$reason';
 }
 
 /// Event is executing.
-class EventStart extends EventState {
+final class EventStart extends EventState {
   /// Creates a new start state.
   EventStart() : super();
 
@@ -6358,38 +6910,58 @@ class EventStart extends EventState {
       EventManager._isDebug ? EventStart() : _instance;
 
   /// Key used for state tracking.
-  static const String key = 'CVEStart';
+  static const String key = 'Start';
+
+  @override
+  bool operator ==(Object other) => other is EventStart;
+
+  @override
+  int get hashCode => (EventStart).hashCode;
 }
 
 /// Event is completed successfully.
 ///
 /// This is a terminal state - once an event completes, it cannot transition
 /// to any other state.
-class EventComplete extends EventState {
+final class EventComplete extends EventState {
   /// Creates a completed event state.
   ///
   /// [data] contains the result of the event execution.
   EventComplete({this.data});
 
   /// Key used for state tracking.
-  static const String key = 'CVEComplete';
+  static const String key = 'Complete';
 
   /// The result data from event execution.
   final dynamic data;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is EventComplete && data == other.data;
+
+  @override
+  int get hashCode => Object.hash(EventComplete, data);
 }
 
 /// Error occurred while executing the event.
 ///
 /// This is a terminal state unless the event is retriable.
-class EventError extends EventState {
+final class EventError extends EventState {
   /// Creates an error state with the associated error.
   EventError(this.error);
 
   /// Key used for state tracking.
-  static const String key = 'CVEError';
+  static const String key = 'Error';
 
   /// The error that occurred during event execution.
   final BaseError error;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || other is EventError && error == other.error;
+
+  @override
+  int get hashCode => Object.hash(EventError, error);
 
   @override
   String toString() => '$error';
@@ -6399,18 +6971,26 @@ class EventError extends EventState {
 ///
 /// This state indicates that an event has failed but will be retried
 /// automatically according to its [RetryPolicy].
-class EventRetry extends EventState {
+final class EventRetry extends EventState {
   /// Creates a retry state with the attempt number and delay until next retry.
   EventRetry({required this.attempt, required this.delay});
 
   /// Key used for state tracking.
-  static const String key = 'CVERetry';
+  static const String key = 'Retry';
 
   /// The retry attempt number (1-based).
   final int attempt;
 
   /// The delay before the next retry attempt.
   final Duration delay;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EventRetry && other.attempt == attempt && other.delay == delay;
+
+  @override
+  int get hashCode => Object.hash(EventRetry, attempt, delay);
 
   @override
   String toString() => 'Retry #$attempt in ${delay.inMilliseconds}ms';
@@ -6434,7 +7014,7 @@ class EventRetry extends EventState {
 ///   }
 /// }
 /// ```
-class EventProgress extends EventState {
+final class EventProgress extends EventState {
   /// Creates a progress state.
   ///
   /// [value] should be between 0.0 (not started) and 1.0 (complete).
@@ -6443,7 +7023,7 @@ class EventProgress extends EventState {
     : assert(value >= 0.0 && value <= 1.0, 'Progress must be 0.0-1.0');
 
   /// Key used for state tracking.
-  static const String key = 'CVEProgress';
+  static const String key = 'Progress';
 
   /// Progress value from 0.0 to 1.0.
   final double value;
@@ -6453,6 +7033,16 @@ class EventProgress extends EventState {
 
   /// Progress as percentage (0-100).
   int get percent => value.isFinite ? (value.clamp(0.0, 1.0) * 100).round() : 0;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EventProgress &&
+          other.value == value &&
+          other.message == message;
+
+  @override
+  int get hashCode => Object.hash(EventProgress, value, message);
 
   @override
   String toString() => message ?? '$percent%';
@@ -6632,6 +7222,7 @@ class EventLogger<T> extends MZLogger
     super.output,
     super.filter,
     super.observer,
+    super.onError,
     this.maxHistorySize = 256,
   }) {
     validateEventHistoryLimit();

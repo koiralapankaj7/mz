@@ -186,6 +186,7 @@ class RotatingFileOutput extends LogOutput {
     this.maxSizeBytes = 10 * 1024 * 1024, // 10MB default
     this.maxFiles = 5,
     this.bufferSize = 100,
+    this.flushInterval = const Duration(seconds: 5),
     this.maxPendingEntries,
     LogErrorHandler? onError,
   }) : formatter = formatter ?? LogFormatter() {
@@ -207,12 +208,17 @@ class RotatingFileOutput extends LogOutput {
       throw ArgumentError.value(maxSizeBytes, 'maxSizeBytes');
     }
     if (maxFiles < 1) throw ArgumentError.value(maxFiles, 'maxFiles');
+    if (flushInterval != null && flushInterval! <= Duration.zero) {
+      throw ArgumentError.value(flushInterval, 'flushInterval');
+    }
     _onError = onError;
     _drain = _FileLogDrain(
       bufferSize,
       maxPendingEntries,
       _writeBatch,
       onError: onError,
+      onDrainedEmpty: _stopTimer,
+      onAutoFlushPaused: _stopTimer,
     );
   }
 
@@ -237,6 +243,13 @@ class RotatingFileOutput extends LogOutput {
   /// Defaults to `100`.
   final int bufferSize;
 
+  /// How often to flush buffered records automatically while pending.
+  ///
+  /// Defaults to 5 seconds. The timer starts lazily when entries are buffered
+  /// and stops once the queue drains empty, so an idle instance does not keep
+  /// the VM isolate alive. Pass `null` to disable periodic flushing.
+  final Duration? flushInterval;
+
   /// Optional limit including queued and in-flight records.
   final int? maxPendingEntries;
 
@@ -248,14 +261,35 @@ class RotatingFileOutput extends LogOutput {
   bool _discovered = false;
   final _files = Queue<(int index, File file)>();
   late final _FileLogDrain _drain;
+  Timer? _flushTimer;
 
   /// Queued and in-flight records not yet acknowledged.
   int get pendingCount => _drain.pendingCount;
+
+  void _ensureTimer() {
+    final interval = flushInterval;
+    if (interval == null ||
+        _flushTimer != null ||
+        _drain.isClosing ||
+        _drain.isAutoFlushPaused) {
+      return;
+    }
+    _flushTimer = Timer.periodic(interval, (_) => _drain.autoFlush());
+  }
+
+  void _stopTimer() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+  }
 
   @override
   void writeEntry(LogEntry entry) {
     final sanitizedEntry = sanitizer?.sanitizeEntry(entry) ?? entry;
     _drain.add(formatter.formatEntry(sanitizedEntry));
+    if (sanitizedEntry.level == LogLevel.fatal) {
+      _drain.autoFlush();
+    }
+    if (_drain.pendingCount > 0) _ensureTimer();
   }
 
   @override
@@ -265,6 +299,10 @@ class RotatingFileOutput extends LogOutput {
         ? entries.map(sanitizer!.sanitizeEntry).toList(growable: false)
         : entries;
     _drain.add(formatter.formatGroup(sanitizedGroup, sanitizedEntries));
+    if (sanitizedEntries.any((entry) => entry.level == LogLevel.fatal)) {
+      _drain.autoFlush();
+    }
+    if (_drain.pendingCount > 0) _ensureTimer();
   }
 
   /// Drains records, including arrivals, through one shared operation.
@@ -362,6 +400,12 @@ class RotatingFileOutput extends LogOutput {
         ? basePath
         : '$basePath.$_currentFileIndex';
     final file = File(path);
+    final parent = file.parent;
+    // Probe asynchronously; a remote filesystem may have slow metadata.
+    // ignore: avoid_slow_async_io
+    if (!await parent.exists()) {
+      await parent.create(recursive: true);
+    }
     // Probe asynchronously; a remote filesystem may have slow metadata.
     // ignore: avoid_slow_async_io
     _currentFileSize = await file.exists() ? await file.length() : 0;
@@ -394,7 +438,10 @@ class RotatingFileOutput extends LogOutput {
   ///
   /// Concurrent and successful calls share completion. Failures propagate;
   /// a later disposal call can retry.
-  Future<void> dispose() => _drain.close(closeDestination: _closeCurrentFile);
+  Future<void> dispose() {
+    _stopTimer();
+    return _drain.close(closeDestination: _closeCurrentFile);
+  }
 }
 
 final class _FileLogDrain {

@@ -112,6 +112,14 @@ abstract class EventAdmission<M, S, F extends Object>
   /// Automatic retry policy, if supplied.
   RetryPolicy? get retryPolicy;
 
+  /// Whether timing out releases the pump concurrency slot early without
+  /// waiting for the underlying physical future to settle.
+  bool shouldReleaseSlotOnTimeout(M manager) => false;
+
+  /// Whether cancelling releases the pump concurrency slot early without
+  /// waiting for the underlying physical future to settle.
+  bool shouldReleaseSlotOnCancel(M manager) => false;
+
   /// Registers admission and token ownership.
   void attachToOwner(M manager);
 
@@ -770,7 +778,9 @@ abstract class EventAdmission<M, S, F extends Object>
           data = await future;
         }
       } on _EventAttemptTimeout {
-        if (!isTerminated) cancel('Event timed out', manager);
+        if (!isTerminated) {
+          cancel('Event timed out', manager, fromTimeout: true);
+        }
         return null;
       } on Object catch (error, stackTrace) {
         try {
@@ -977,6 +987,7 @@ abstract class EventAdmission<M, S, F extends Object>
     Object? reason,
     M manager, {
     bool retriable = true,
+    bool fromTimeout = false,
   }) {
     try {
       terminate(
@@ -986,6 +997,11 @@ abstract class EventAdmission<M, S, F extends Object>
           retriable: retriable,
         ),
       );
+      if (fromTimeout
+          ? shouldReleaseSlotOnTimeout(manager)
+          : shouldReleaseSlotOnCancel(manager)) {
+        releaseSlotEarly();
+      }
     } on Object catch (error, stackTrace) {
       _abort(manager, error, stackTrace);
     }

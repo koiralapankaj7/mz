@@ -571,7 +571,10 @@ void main() {
         tester,
         _table(
           gestures: MzTableGestures(
-            onRowTap: (d) => taps.add((d.index, d.column)),
+            onRowTap: (d) {
+              taps.add((d.index, d.column));
+              return .forwarded;
+            },
           ),
         ),
       );
@@ -783,7 +786,10 @@ void main() {
         tester,
         _table(
           gestures: MzTableGestures(
-            onRowLongPress: (d) => pressed.add(d.index),
+            onRowLongPress: (d) {
+              pressed.add(d.index);
+              return .forwarded;
+            },
           ),
         ),
       );

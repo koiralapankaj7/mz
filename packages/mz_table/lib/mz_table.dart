@@ -79,7 +79,14 @@ export 'src/cells/mz_cell_style.dart'
 export 'src/cells/mz_cell_tooltips.dart'
     show MzCellTooltipBuilder, MzCellTooltipDetails, MzCellTooltips;
 export 'src/clipboard/mz_table_clipboard.dart'
-    show MzCellClear, MzCellCut, MzCellPaste, MzTableClipboard, mzFillRange;
+    show
+        MzCellClear,
+        MzCellCut,
+        MzCellPaste,
+        MzTableClipboard,
+        mzFillRange,
+        mzParseTsv,
+        mzToTsv;
 export 'src/columns/mz_column.dart'
     show
         MzAggregate,
@@ -299,7 +306,12 @@ export 'src/rows/mz_row_decoration.dart'
         MzScopeCellRange,
         MzScopeFull;
 export 'src/rows/mz_row_details.dart' show MzRowDetails, MzRowDetailsBuilder;
-export 'src/rows/mz_row_gestures.dart' show MzRowTapDetails, MzTableGestures;
+export 'src/rows/mz_row_gestures.dart'
+    show
+        MzGestureResult,
+        MzRowGestureCallback,
+        MzRowTapDetails,
+        MzTableGestures;
 export 'src/rows/mz_row_reordering.dart'
     show
         MzRowDragDetails,

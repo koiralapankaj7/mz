@@ -250,6 +250,11 @@ class Node<T> with ChangeListenable, Iterable<T> {
   int? _cachedHeight;
   int? _cachedFlattenedLength;
 
+  // Lazy ID -> strict descendant Node<T> (or List<Node<T>> when duplicate IDs
+  // exist) maintained on the root node so findNode runs in O(1).
+  Map<String, Object>? _nodeIndex;
+  bool _nodeIndexHasDuplicates = false;
+
   // ---------------------------------------------------------------------------
   // Recursion Safety
   // ---------------------------------------------------------------------------
@@ -694,6 +699,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       .._parent = this
       .._depth = _depth + 1;
     _children[child.id] = child;
+    _indexSubtreeAdded(child);
     _cachedHeight = null;
     _invalidateFlattenedLength();
     _version++;
@@ -894,6 +900,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _detachExistingChild(child.id, child);
     _adopt(child);
     _children[child.id] = child;
+    _indexSubtreeAdded(child);
     _version++;
     _invalidateHeight();
     _invalidateFlattenedLength();
@@ -904,6 +911,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
   void _detachExistingChild(String childId, Node<T> replacement) {
     final existing = _children[childId];
     if (existing != null && !identical(existing, replacement)) {
+      _indexSubtreeRemoved(existing);
       existing
         .._parent = null
         .._updateDepthRecursive(0);
@@ -917,6 +925,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     final child = _children.remove(childId);
     if (child == null) return null;
 
+    _indexSubtreeRemoved(child);
     child
       .._parent = null
       .._updateDepthRecursive(0);
@@ -933,6 +942,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
     ensureActive();
     if (_children.isEmpty) return false;
 
+    final r = root;
+    r._nodeIndex = null;
+    r._nodeIndexHasDuplicates = false;
     for (final child in _children.values) {
       child
         .._parent = null
@@ -997,6 +1009,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
       _detachExistingChild(child.id, child);
       _adopt(child);
       _children[child.id] = child;
+      _indexSubtreeAdded(child);
       count++;
     }
     if (count > 0) {
@@ -1020,6 +1033,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     for (final childId in childIds) {
       final child = _children.remove(childId);
       if (child != null) {
+        _indexSubtreeRemoved(child);
         child
           .._parent = null
           .._updateDepthRecursive(0);
@@ -1044,10 +1058,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _checkCanAdopt(child);
     final existing = _children[child.id];
     if (existing != null && !identical(existing, child)) {
+      _indexSubtreeRemoved(existing);
       existing
         .._parent = null
         .._updateDepthRecursive(0);
     }
+    final alreadyChild = identical(existing, child);
     _adopt(child);
 
     final entries = [
@@ -1074,6 +1090,12 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _children
       ..clear()
       ..addAll(newChildren);
+    if (!alreadyChild) {
+      _indexSubtreeAdded(child);
+    } else {
+      final r = root;
+      if (r._nodeIndexHasDuplicates) r._nodeIndex = null;
+    }
 
     _version++;
     _invalidateHeight();
@@ -1106,6 +1128,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
       if (!identical(child, moved)) _children[child.id] = child;
     }
 
+    final r = root;
+    if (r._nodeIndexHasDuplicates) r._nodeIndex = null;
     _version++;
     if (notify) notifyChanged();
     return true;
@@ -1132,6 +1156,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
       ..clear()
       ..addEntries(entries);
 
+    final r = root;
+    if (r._nodeIndexHasDuplicates) r._nodeIndex = null;
     _version++;
     if (notify) notifyChanged();
     return true;
@@ -1192,6 +1218,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
       }
     }
 
+    final r = root;
+    if (r._nodeIndexHasDuplicates) r._nodeIndex = null;
     _version++;
     if (notify) notifyChanged();
   }
@@ -1289,20 +1317,131 @@ class Node<T> with ChangeListenable, Iterable<T> {
   // Tree Search
   // ===========================================================================
 
-  /// Finds the node with [nodeId] within this subtree in O(n) worst-case time,
-  /// or returns `null` if absent.
+  /// Finds the node with [nodeId] within this subtree in amortized O(1) time
+  /// using a lazily maintained ID-to-node index on the root, or returns `null`
+  /// if absent.
   ///
   /// A node below this one with [nodeId] wins over this node: a
   /// collection's section keyed `'root'` is found under its root, whose id
   /// is also `'root'`.
-  ///
-  /// Uses hybrid recursion: recursive for shallow trees, iterative for deep.
   Node<T>? findNode(String nodeId) {
+    if (_children.isEmpty) return id == nodeId ? this : null;
+    if (_parent == null) {
+      final index = _nodeIndex ??= _buildNodeIndex();
+      final entry = index[nodeId];
+      if (entry is Node<T>) return entry;
+      if (entry is List<Node<T>> && entry.isNotEmpty) return entry.first;
+      return id == nodeId ? this : null;
+    }
+    final r = root;
+    final index = r._nodeIndex ??= r._buildNodeIndex();
+    final entry = index[nodeId];
+    if (entry == null) return id == nodeId ? this : null;
+    if (entry is Node<T>) {
+      if (isAncestorOf(entry)) return entry;
+      return id == nodeId ? this : null;
+    }
     for (final child in _children.values) {
       final found = child._findNode(nodeId, 1);
       if (found != null) return found;
     }
     return id == nodeId ? this : null;
+  }
+
+  Map<String, Object> _buildNodeIndex() {
+    _nodeIndexHasDuplicates = false;
+    final index = <String, Object>{};
+    final stack = <Node<T>>[];
+    final top = _children.values.toList(growable: false);
+    for (var i = top.length - 1; i >= 0; i--) {
+      stack.add(top[i]);
+    }
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      final existing = index[node.id];
+      if (existing == null) {
+        index[node.id] = node;
+      } else if (existing is List<Node<T>>) {
+        existing.add(node);
+        _nodeIndexHasDuplicates = true;
+      } else {
+        index[node.id] = <Node<T>>[existing as Node<T>, node];
+        _nodeIndexHasDuplicates = true;
+      }
+      if (node._children.isNotEmpty) {
+        final children = node._children.values.toList(growable: false);
+        for (var i = children.length - 1; i >= 0; i--) {
+          stack.add(children[i]);
+        }
+      }
+    }
+    return index;
+  }
+
+  void _indexSubtreeAdded(Node<T> child) {
+    child._nodeIndex = null;
+    child._nodeIndexHasDuplicates = false;
+    final r = root;
+    final index = r._nodeIndex;
+    if (index == null) return;
+    if (child._children.isEmpty) {
+      if (index.containsKey(child.id)) {
+        // Invalidate so duplicate-ID DFS order stays exact.
+        r._nodeIndex = null;
+        r._nodeIndexHasDuplicates = false;
+      } else {
+        index[child.id] = child;
+      }
+      return;
+    }
+    final stack = <Node<T>>[child];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      if (index.containsKey(node.id)) {
+        r._nodeIndex = null;
+        r._nodeIndexHasDuplicates = false;
+        return;
+      }
+      index[node.id] = node;
+      if (node._children.isNotEmpty) {
+        node._children.values.forEach(stack.add);
+      }
+    }
+  }
+
+  void _indexSubtreeRemoved(Node<T> child) {
+    final r = root;
+    final index = r._nodeIndex;
+    if (index == null) return;
+    if (child._children.isEmpty) {
+      _removeFromNodeIndex(index, child);
+      return;
+    }
+    final stack = <Node<T>>[child];
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      _removeFromNodeIndex(index, node);
+      if (node._children.isNotEmpty) {
+        node._children.values.forEach(stack.add);
+      }
+    }
+  }
+
+  static void _removeFromNodeIndex<T>(
+    Map<String, Object> index,
+    Node<T> node,
+  ) {
+    final entry = index[node.id];
+    if (identical(entry, node)) {
+      index.remove(node.id);
+    } else if (entry is List<Node<T>>) {
+      entry.removeWhere((n) => identical(n, node));
+      if (entry.isEmpty) {
+        index.remove(node.id);
+      } else if (entry.length == 1) {
+        index[node.id] = entry.first;
+      }
+    }
   }
 
   Node<T>? _findNode(String nodeId, int depth) {
@@ -1387,6 +1526,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     if (p == null) return;
 
     p._children.remove(id);
+    p._indexSubtreeRemoved(this);
     p._version++;
     _parent = null;
     _updateDepthRecursive(0);
@@ -1417,6 +1557,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     // Detach from old parent
     if (oldParent != null) {
       oldParent._children.remove(id);
+      oldParent._indexSubtreeRemoved(this);
       oldParent._version++;
       oldParent
         .._invalidateHeight()
@@ -1427,6 +1568,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     newParent._detachExistingChild(id, this);
     _parent = newParent;
     newParent._children[id] = this;
+    newParent._indexSubtreeAdded(this);
     newParent._version++;
     _updateDepthRecursive(newParent._depth + 1);
     newParent
@@ -1458,6 +1600,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
 
     // Remove this node
     p._children.remove(id);
+    p._indexSubtreeRemoved(this);
     _parent = null;
     _updateDepthRecursive(0);
 
@@ -1465,6 +1608,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
     p._detachExistingChild(other.id, other);
     other._parent = p;
     p._children[other.id] = other;
+    p._indexSubtreeAdded(other);
     other._updateDepthRecursive(p._depth + 1);
     p._version++;
     p
@@ -2431,6 +2575,8 @@ class Node<T> with ChangeListenable, Iterable<T> {
       node._positionsVersion = -1;
       node._cachedHeight = null;
       node._cachedFlattenedLength = null;
+      node._nodeIndex = null;
+      node._nodeIndexHasDuplicates = false;
 
       // Add children to stack for processing
       node._children.values.forEach(stack.add);
@@ -2498,63 +2644,115 @@ class Node<T> with ChangeListenable, Iterable<T> {
 /// {@endtemplate}
 @immutable
 class CollapseSnapshot {
-  const CollapseSnapshot._(this._collapsedIds);
+  const CollapseSnapshot._(this._collapsedIds, [this._expandedIds]);
 
-  /// Creates an empty collapse snapshot (all nodes expanded).
-  const CollapseSnapshot.empty() : _collapsedIds = const {};
+  /// Creates an empty collapse snapshot (all nodes at default expansion).
+  const CollapseSnapshot.empty()
+    : _collapsedIds = const {},
+      _expandedIds = null;
 
-  /// Creates a collapse snapshot from a set of collapsed node IDs.
-  factory CollapseSnapshot.fromIds(Set<String> collapsedIds) {
-    if (collapsedIds.isEmpty) return const CollapseSnapshot.empty();
-    return CollapseSnapshot._(Set.unmodifiable(collapsedIds));
+  /// Creates a collapse snapshot from a set of collapsed node IDs and optional
+  /// explicitly expanded node IDs (used by trees with
+  /// `initiallyExpanded: false` and grouped trees).
+  factory CollapseSnapshot.fromIds(
+    Set<String> collapsedIds, {
+    Set<String>? expandedIds,
+  }) {
+    if (collapsedIds.isEmpty && expandedIds == null) {
+      return const CollapseSnapshot.empty();
+    }
+    return CollapseSnapshot._(
+      collapsedIds.isEmpty ? const {} : Set.unmodifiable(collapsedIds),
+      expandedIds == null
+          ? null
+          : (expandedIds.isEmpty ? const {} : Set.unmodifiable(expandedIds)),
+    );
   }
 
   /// Creates a snapshot from a JSON map.
   ///
-  /// The map should have a 'collapsedIds' field with a list of node IDs.
-  /// Malformed values are skipped instead of throwing.
+  /// Reads `'collapsedIds'` and optional `'expandedIds'`. Malformed values are
+  /// skipped instead of throwing.
   factory CollapseSnapshot.fromJson(Map<String, dynamic> json) {
     final idsList = json['collapsedIds'];
-    if (idsList is! List || idsList.isEmpty) {
+    final collapsed = idsList is List
+        ? idsList.whereType<String>().toSet()
+        : const <String>{};
+    final hasExpanded = json.containsKey('expandedIds');
+    final expList = json['expandedIds'];
+    final expanded = hasExpanded && expList is List
+        ? expList.whereType<String>().toSet()
+        : null;
+    if (collapsed.isEmpty && expanded == null) {
       return const CollapseSnapshot.empty();
     }
-    final ids = idsList.whereType<String>().toSet();
-    if (ids.isEmpty) return const CollapseSnapshot.empty();
-    return CollapseSnapshot._(Set.unmodifiable(ids));
+    return CollapseSnapshot._(
+      collapsed.isEmpty ? const {} : Set.unmodifiable(collapsed),
+      expanded == null
+          ? null
+          : (expanded.isEmpty ? const {} : Set.unmodifiable(expanded)),
+    );
   }
 
   /// Creates a snapshot from a URL query string.
   ///
-  /// Parses the `collapsed` parameter with comma-separated node IDs.
+  /// Parses the `collapsed` and optional `expanded` parameters with
+  /// comma-separated node IDs.
   factory CollapseSnapshot.fromQueryString(String queryString) {
     if (queryString.isEmpty) return const CollapseSnapshot.empty();
 
-    final collapsedValue = rawQueryParameters(queryString)['collapsed'];
-    if (collapsedValue == null || collapsedValue.isEmpty) {
+    final params = rawQueryParameters(queryString);
+    final collapsedValue = params['collapsed'];
+    final collapsed = (collapsedValue == null || collapsedValue.isEmpty)
+        ? const <String>{}
+        : decodeQueryList(collapsedValue).toSet();
+    final hasExpanded = params.containsKey('expanded');
+    final expandedValue = params['expanded'];
+    final expanded = !hasExpanded
+        ? null
+        : (expandedValue == null || expandedValue.isEmpty)
+        ? const <String>{}
+        : decodeQueryList(expandedValue).toSet();
+    if (collapsed.isEmpty && expanded == null) {
       return const CollapseSnapshot.empty();
     }
-
-    final ids = decodeQueryList(collapsedValue).toSet();
-    if (ids.isEmpty) return const CollapseSnapshot.empty();
-    return CollapseSnapshot._(Set.unmodifiable(ids));
+    return CollapseSnapshot._(
+      collapsed.isEmpty ? const {} : Set.unmodifiable(collapsed),
+      expanded == null
+          ? null
+          : (expanded.isEmpty ? const {} : Set.unmodifiable(expanded)),
+    );
   }
 
   final Set<String> _collapsedIds;
+  final Set<String>? _expandedIds;
 
   /// All collapsed node IDs recorded in this snapshot.
   Set<String> get collapsedIds => _collapsedIds;
 
-  /// Whether this snapshot records no collapsed nodes.
-  bool get isEmpty => _collapsedIds.isEmpty;
+  /// Whether this snapshot explicitly carries branch expansion state (e.g.
+  /// from an item tree or grouped tree controller).
+  bool get hasExpandedIds => _expandedIds != null;
 
-  /// Whether this snapshot records at least one collapsed node.
-  bool get isNotEmpty => _collapsedIds.isNotEmpty;
+  /// Node IDs explicitly recorded as expanded in this snapshot (for example
+  /// opened branches in a tree whose default is collapsed).
+  Set<String> get expandedIds => _expandedIds ?? const {};
+
+  /// Whether this snapshot records neither collapsed nor expanded node IDs.
+  bool get isEmpty => _collapsedIds.isEmpty && (_expandedIds?.isEmpty ?? true);
+
+  /// Whether this snapshot records at least one node ID.
+  bool get isNotEmpty => !isEmpty;
 
   /// Number of collapsed node IDs in this snapshot.
   int get length => _collapsedIds.length;
 
   /// Returns whether [nodeId] is collapsed in this snapshot.
   bool isCollapsed(String nodeId) => _collapsedIds.contains(nodeId);
+
+  /// Returns whether [nodeId] is explicitly recorded as expanded in this
+  /// snapshot.
+  bool isExpanded(String nodeId) => _expandedIds?.contains(nodeId) ?? false;
 
   /// Converts this snapshot to a JSON-serializable map.
   ///
@@ -2563,19 +2761,24 @@ class CollapseSnapshot {
   Map<String, dynamic> toJson() {
     return {
       'collapsedIds': _collapsedIds.toList(),
+      if (_expandedIds case final expanded?) 'expandedIds': expanded.toList(),
     };
   }
 
   /// Converts this snapshot to a URL query string.
   ///
-  /// Format: `collapsed={id1},{id2},{id3}`
-  ///
-  /// IDs are URL-encoded. Empty snapshots produce an empty string.
+  /// Format: `collapsed={id1},{id2}` (and `&expanded={id3}` when expanded IDs
+  /// are present). IDs are URL-encoded. Empty snapshots produce an empty
+  /// string.
   String toQueryString() {
-    if (_collapsedIds.isEmpty) return '';
-
-    final encodedIds = _collapsedIds.map(Uri.encodeComponent).join(',');
-    return 'collapsed=$encodedIds';
+    if (isEmpty) return '';
+    final parts = <String>[
+      if (_collapsedIds.isNotEmpty)
+        'collapsed=${_collapsedIds.map(Uri.encodeComponent).join(',')}',
+      if (_expandedIds case final expanded? when expanded.isNotEmpty)
+        'expanded=${expanded.map(Uri.encodeComponent).join(',')}',
+    ];
+    return parts.join('&');
   }
 
   @override
@@ -2583,13 +2786,23 @@ class CollapseSnapshot {
     if (identical(this, other)) return true;
     if (other is! CollapseSnapshot) return false;
     if (_collapsedIds.length != other._collapsedIds.length) return false;
-    return _collapsedIds.containsAll(other._collapsedIds);
+    final a = expandedIds;
+    final b = other.expandedIds;
+    if (a.length != b.length) return false;
+    return _collapsedIds.containsAll(other._collapsedIds) && a.containsAll(b);
   }
 
-  // Unordered: == compares the ids as a set.
+  // Unordered: == compares the ids as sets.
   @override
-  int get hashCode => Object.hashAllUnordered(_collapsedIds);
+  int get hashCode => expandedIds.isEmpty
+      ? Object.hashAllUnordered(_collapsedIds)
+      : Object.hash(
+          Object.hashAllUnordered(_collapsedIds),
+          Object.hashAllUnordered(expandedIds),
+        );
 
   @override
-  String toString() => 'CollapseSnapshot($_collapsedIds)';
+  String toString() => expandedIds.isEmpty
+      ? 'CollapseSnapshot($_collapsedIds)'
+      : 'CollapseSnapshot(collapsed: $_collapsedIds, expanded: $expandedIds)';
 }

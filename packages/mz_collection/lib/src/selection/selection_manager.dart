@@ -339,12 +339,13 @@ class SelectionManager with ChangeListenable {
     Tristate state = Tristate.yes,
   }) {
     ensureActive();
+    final keyList = keys is List<String> ? keys : keys.toList(growable: false);
     final selected = <String>{};
     final deselected = <String>{};
     final inverted = _inverted.contains(scope);
     final set = _byScope.putIfAbsent(scope, () => <String>{});
 
-    for (final key in keys) {
+    for (final key in keyList) {
       final wasSelected = set.contains(key) != inverted;
 
       final shouldSelect = switch (state) {

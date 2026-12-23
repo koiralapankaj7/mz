@@ -505,7 +505,15 @@ void main() {
         tester,
       ) async {
         final taps = <MzRowTapDetails>[];
-        await h.pump(tester, gestures: MzTableGestures(onRowTap: taps.add));
+        await h.pump(
+          tester,
+          gestures: MzTableGestures(
+            onRowTap: (d) {
+              taps.add(d);
+              return .forwarded;
+            },
+          ),
+        );
         await h.tap(tester, 2, 1);
         expect(taps, hasLength(1));
         expect(taps.single.index, 2);
@@ -525,8 +533,14 @@ void main() {
           await h.pump(
             tester,
             gestures: MzTableGestures(
-              onRowTap: taps.add,
-              onRowDoubleTap: doubles.add,
+              onRowTap: (d) {
+                taps.add(d);
+                return .forwarded;
+              },
+              onRowDoubleTap: (d) {
+                doubles.add(d);
+                return .forwarded;
+              },
             ),
           );
           await h.tap(tester, 3, 0);
@@ -550,8 +564,14 @@ void main() {
           tester,
           menu: menu,
           gestures: MzTableGestures(
-            onRowTap: taps.add,
-            onRowSecondaryTap: secondary.add,
+            onRowTap: (d) {
+              taps.add(d);
+              return .forwarded;
+            },
+            onRowSecondaryTap: (d) {
+              secondary.add(d);
+              return .forwarded;
+            },
           ),
         );
         final row = rowsOf(
@@ -580,7 +600,12 @@ void main() {
         await h.pump(
           tester,
           menu: menu,
-          gestures: MzTableGestures(onRowLongPress: long.add),
+          gestures: MzTableGestures(
+            onRowLongPress: (d) {
+              long.add(d);
+              return .forwarded;
+            },
+          ),
         );
         final row = rowsOf(
           tester,
@@ -597,7 +622,10 @@ void main() {
       testWidgets('a press dragged down the rows grows the range', (
         tester,
       ) async {
-        await h.pump(tester, gestures: MzTableGestures(onRowTap: (_) {}));
+        await h.pump(
+          tester,
+          gestures: MzTableGestures(onRowTap: (_) => .forwarded),
+        );
         RenderMzTableRow rowAt(int i) => rowsOf(
           tester,
           role: MzTableRowRole.data,

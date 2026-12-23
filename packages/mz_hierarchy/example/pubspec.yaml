@@ -1,0 +1,21 @@
+name: mz_hierarchy_example
+description: Enterprise 1,000+ employee org chart demo for mz_hierarchy.
+publish_to: none
+
+environment:
+  sdk: ">=3.11.5 <4.0.0"
+  flutter: ">=3.41.7"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  mz_hierarchy:
+    path: ../
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^6.0.0
+
+flutter:
+  uses-material-design: true

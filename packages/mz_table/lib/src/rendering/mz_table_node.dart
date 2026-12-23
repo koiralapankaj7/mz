@@ -1290,7 +1290,7 @@ class RenderMzTableNode extends RenderSliver
       if (child is! RenderMzTableRow) return child.visitChildren(visit);
       if (!child.attached || !child.hasSize) return;
       if (!child.paintBounds.contains(child.globalToLocal(position))) return;
-      if (child.role == .data && (child.rowStyle?.enabled ?? true)) {
+      if (child.role == .data && child.isRowEnabled) {
         overData = true;
       } else {
         overNonData = true;

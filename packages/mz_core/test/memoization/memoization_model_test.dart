@@ -50,12 +50,17 @@ class _Walk {
     if (!that && failures.length < 3) failures.add('$message at run $nextRun');
   }
 
-  _Entry? lookup(String key) {
+  _Entry? lookup(String key, {bool touch = true}) {
     final entry = model[key];
     if (entry == null) return null;
-    model.remove(key);
-    if (entry.expired(now)) return null;
-    model[key] = entry;
+    if (entry.expired(now)) {
+      model.remove(key);
+      return null;
+    }
+    if (touch) {
+      model.remove(key);
+      model[key] = entry;
+    }
     return entry;
   }
 
@@ -95,6 +100,10 @@ class _Walk {
       return;
     }
     check('run $id not computed', that: computed.contains(id));
+    final previousValue =
+        force && existing != null && !existing.pending && !existing.failed
+        ? existing
+        : null;
     if (model.length >= maxEntries) removeExpired();
     model.remove(key);
     if (model.length >= maxEntries) model.remove(model.keys.first);
@@ -109,6 +118,11 @@ class _Walk {
       if (!current) return;
       if (failed && !cacheErrors) {
         model.remove(key);
+        if (previousValue != null &&
+            !previousValue.expired(now) &&
+            model.length < maxEntries) {
+          model[key] = previousValue;
+        }
         return;
       }
       if (!failed) entry.value = id;
@@ -157,13 +171,13 @@ class _Walk {
           that: cache.getValue(key) == entry?.value,
         );
       case 6:
-        final entry = lookup(key);
+        final entry = lookup(key, touch: false);
         check(
           'hasValue($key)',
           that: cache.hasValue(key) == (entry?.value != null),
         );
       case 7:
-        final entry = lookup(key);
+        final entry = lookup(key, touch: false);
         check(
           'isPending($key)',
           that: cache.isPending(key) == (entry?.pending ?? false),

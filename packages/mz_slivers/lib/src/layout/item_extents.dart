@@ -149,6 +149,15 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// Single items read through [offsetAt].
   Float64List get offsetStore => _offsets;
 
+  /// Raw backing extent buffer (may exceed [_length] or lag behind [deferred]).
+  Float64List get extentStore => _extents;
+
+  /// Raw backing cross-axis offset buffer.
+  Float64List get crossOffsetStore => _crossOffsetBuffer;
+
+  /// Raw backing cross-axis extent buffer.
+  Float64List get crossExtentStore => _crossExtentBuffer;
+
   /// The first item of the pending move or placement, or [noShift] for
   /// none.
   int shiftFrom = noShift;
@@ -179,8 +188,13 @@ final class MzItemExtents implements MzItemLayoutSink {
   @override
   Float64List get naturalOffsets {
     if (shiftFrom < _length) _settleShift();
-    return offsetStore;
+    return _viewOf(_offsets);
   }
+
+  Float64List _viewOf(Float64List buffer) =>
+      buffer.length <= _length
+      ? buffer
+      : Float64List.sublistView(buffer, 0, _length);
 
   /// Forgets the pending move or placement: every offset is about to be written
   /// anew.
@@ -241,6 +255,7 @@ final class MzItemExtents implements MzItemLayoutSink {
     final n = _length;
     final grow = math.max(1, from - _deferredFrom);
     final to = math.min(n, math.max(index + 1, from + grow));
+    ensureCapacity(to, preserve: from);
     placement.place(from, to);
     noteMoved(to - from);
     if (to >= n) {
@@ -288,19 +303,19 @@ final class MzItemExtents implements MzItemLayoutSink {
   @override
   Float64List get extents {
     if (_places != null) _writePlaces();
-    return _extents;
+    return _viewOf(_extents);
   }
 
   @override
   Float64List get crossOffsets {
     if (_places != null) _writePlaces();
-    return _hasCross ? _crossOffsetBuffer : _noItems;
+    return _hasCross ? _viewOf(_crossOffsetBuffer) : _noItems;
   }
 
   @override
   Float64List get crossExtents {
     if (_places != null) _writePlaces();
-    return _hasCross ? _crossExtentBuffer : _noItems;
+    return _hasCross ? _viewOf(_crossExtentBuffer) : _noItems;
   }
 
   // Whether the items keep per-item cross-axis placement ([crossOffsets]
@@ -308,7 +323,11 @@ final class MzItemExtents implements MzItemLayoutSink {
   bool _hasCross = false;
 
   /// The extent of item [index].
-  double extentAt(int index) => _places?.extentAt(index) ?? _extents[index];
+  double extentAt(int index) {
+    if (_places case final p?) return p.extentAt(index);
+    if (deferred != null && index >= shiftFrom) placeThrough(index);
+    return _extents[index];
+  }
 
   // ---- Computed places ----------------------------------------------------
 
@@ -328,7 +347,7 @@ final class MzItemExtents implements MzItemLayoutSink {
   }
 
   MzItemPlaces placesFor(int itemCount) {
-    assert(deferred == null, 'places over a deferred placement');
+    deferred = null;
     if (_offsets.isNotEmpty) {
       _offsets = _extents = _noItems;
       _dropCross();
@@ -463,17 +482,71 @@ final class MzItemExtents implements MzItemLayoutSink {
 
   @override
   void ensureSized(int itemCount) {
-    if (_length != itemCount || _offsets.length != itemCount) {
+    final len = _offsets.length;
+    final grow = len < itemCount;
+    final shrink = len > 256 && itemCount * 4 < len;
+    if (_length != itemCount || grow || shrink) {
       dropShift();
-      _offsets = Float64List(itemCount);
-      _extents = Float64List(itemCount);
+      if (grow || shrink) {
+        final cap = itemCount == 0
+            ? 0
+            : (grow ? math.max(itemCount, len * 2) : math.max(itemCount, 256));
+        _offsets = cap == 0 ? _noItems : Float64List(cap);
+        _extents = cap == 0 ? _noItems : Float64List(cap);
+        _dropCross();
+        assert((debugItemArraysAllocated += 2) >= 0, 'a debug count');
+      }
       _dropBounds();
       _length = itemCount;
-      _dropCross();
-      assert((debugItemArraysAllocated += 2) >= 0, 'a debug count');
     }
     // Checked on their own: a uniform cross axis freed them.
     if (!_hasCross) _allocateCross();
+  }
+
+  /// Sizes logical length to [itemCount] while allocating backing buffers for
+  /// only [initialCapacity] items up front, preserving `[0, preserve)` entries.
+  void ensureDeferred(
+    int itemCount,
+    int initialCapacity, {
+    int preserve = 0,
+  }) {
+    final needed = math.min(itemCount, math.max(initialCapacity, preserve));
+    if (_places != null) {
+      _places!.clear();
+      _places = null;
+    }
+    _length = itemCount;
+    _boundsValidBefore = math.min(_boundsValidBefore, preserve);
+    ensureCapacity(needed, preserve: preserve);
+    if (!_hasCross) _allocateCross();
+  }
+
+  /// Ensures backing buffers hold at least [needed] items, copying
+  /// `[0, preserve)` when reallocating.
+  void ensureCapacity(int needed, {int preserve = 0}) {
+    if (needed <= _offsets.length) return;
+    final cap = math.min(_length, math.max(needed, _offsets.length * 2));
+    final keep = math.min(preserve, _offsets.length);
+    final nextOffsets = Float64List(cap);
+    final nextExtents = Float64List(cap);
+    if (keep > 0) {
+      nextOffsets.setRange(0, keep, _offsets);
+      nextExtents.setRange(0, keep, _extents);
+    }
+    _offsets = nextOffsets;
+    _extents = nextExtents;
+    assert((debugItemArraysAllocated += 2) >= 0, 'a debug count');
+    if (_hasCross) {
+      final nextCrossOff = Float64List(cap);
+      final nextCrossExt = Float64List(cap);
+      if (keep > 0) {
+        nextCrossOff.setRange(0, keep, _crossOffsetBuffer);
+        nextCrossExt.setRange(0, keep, _crossExtentBuffer);
+      }
+      _crossOffsetBuffer = nextCrossOff;
+      _crossExtentBuffer = nextCrossExt;
+      assert((debugItemArraysAllocated += 2) >= 0, 'a debug count');
+    }
   }
 
   /// Frees every array and releases cached references.
@@ -572,9 +645,20 @@ final class MzItemExtents implements MzItemLayoutSink {
 
   // Extends the running bounds through item [index].
   void _boundsThrough(int index) {
-    if (_maxBottomUpTo.length != _length) {
-      _maxBottomUpTo = Float64List(_length);
-      _boundsValidBefore = 0;
+    if (_maxBottomUpTo.length <= index) {
+      final cap = math.min(
+        _length,
+        math.max(index + 1, math.max(64, _maxBottomUpTo.length * 2)),
+      );
+      final next = Float64List(cap);
+      if (_boundsValidBefore > 0) {
+        next.setRange(
+          0,
+          math.min(_boundsValidBefore, _maxBottomUpTo.length),
+          _maxBottomUpTo,
+        );
+      }
+      _maxBottomUpTo = next;
     }
     var i = _boundsValidBefore;
     if (i > index) return;
@@ -605,6 +689,27 @@ final class MzItemExtents implements MzItemLayoutSink {
     return lo;
   }
 
+  /// Skips over a plateau of at least [_kMaxZeroExtentWindow] consecutive
+  /// zero-extent items starting at [index] (up through [limit]) in O(log N),
+  /// returning the first positive-extent item at or after the plateau (or
+  /// `limit + 1` when every remaining item through [limit] has zero extent).
+  int skipZeroPlateau(int index, int limit) {
+    final probe = index + _kMaxZeroExtentWindow - 1;
+    if (_offsetSlack > 0 ||
+        probe > limit ||
+        extentAt(index) != 0 ||
+        extentAt(probe) != 0 ||
+        offsetAt(probe) != offsetAt(index)) {
+      return index;
+    }
+    final at = offsetAt(index);
+    final pHi = _bsearch(limit + 1, (m) => offsetAt(m) <= at);
+    if (pHi > index && pHi - 1 <= limit && extentAt(pHi - 1) > 0) {
+      return pHi - 1;
+    }
+    return pHi;
+  }
+
   /// Smallest index of the first [count] items whose item ends past [target]
   /// (an item ending exactly at it is left out, as in [SliverFixedExtentList]),
   /// or the last item when none does.
@@ -612,7 +717,14 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// A [target] at or before the start gives item 0. Binary search; [monotonic]
   /// says item ends never decrease.
   int firstIntersecting(double target, int count, {required bool monotonic}) {
-    if (count == 0 || target <= 0) return 0;
+    if (count == 0) return 0;
+    if (target <= 0) {
+      if (totalExtent > 0 && extentAt(0) == 0 && offsetAt(0) == 0) {
+        final next = skipZeroPlateau(0, count - 1);
+        if (next < count) return next;
+      }
+      return 0;
+    }
     if (!monotonic) {
       final bound = target + _offsetSlack;
       final n = _searchable(target);
@@ -647,6 +759,7 @@ final class MzItemExtents implements MzItemLayoutSink {
     }
     if (last >= _kMaxZeroExtentWindow &&
         offsetAt(last) == offsetAt(last - _kMaxZeroExtentWindow) &&
+        extentAt(last) == 0 &&
         extentAt(last - 1) == 0 &&
         extentAt(last - _kMaxZeroExtentWindow) == 0) {
       final atLast = offsetAt(last);

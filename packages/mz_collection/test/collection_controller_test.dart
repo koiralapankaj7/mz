@@ -2816,7 +2816,7 @@ void main() {
 
         // Create snapshot with group state (enabled)
         final snapshot = CollectionSnapshot(
-          group: GroupSnapshot.fromData(activeIds: ['category']),
+          group: GroupSnapshot.fromData(activeIds: const ['category']),
         );
 
         controller.restoreState(snapshot);

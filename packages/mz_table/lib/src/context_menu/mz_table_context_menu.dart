@@ -285,7 +285,11 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
   void didUpdateWidget(MzTableKeys oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.contextMenuBuilder == null && !widget.columnMenu) {
+      if (_menu.isOpen) _menu.close();
       if (_menuAt != null || _menu.isOpen) _menuClosed();
+    } else if (!widget.columnMenu && (_menuAt?.at.isHeader ?? false)) {
+      if (_menu.isOpen) _menu.close();
+      _menuClosed();
     } else if (_menu.isOpen && _menuNow == null) {
       _menu.close();
     }
@@ -425,7 +429,7 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
     if (mounted) setState(() {});
   }
 
-  ValueChanged<MzRowTapDetails>? get _keyTap =>
+  MzRowGestureCallback? get _keyTap =>
       MzTableScope.eventOf(context).table?.gestures?.onRowSecondaryTap;
 
   /// Whether the menu key (Shift+F10) acts: a context menu or a row
@@ -457,7 +461,7 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
         (final r, _) => Offset(rtl ? r.right - 8 : r.left + 8, r.center.dy),
         null => box.localToGlobal(rtl ? box.size.topRight(Offset.zero) : .zero),
       };
-      onTap(
+      final result = onTap(
         MzRowTapDetails(
           index: row,
           rowKey: widget.delegate.rowKey(row),
@@ -466,7 +470,11 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
           localPosition: shown == null ? .zero : start - shown.$2.topLeft,
         ),
       );
-      if (!mounted || row >= widget.delegate.rowCount) return;
+      if (!mounted ||
+          result == MzGestureResult.handled ||
+          row >= widget.delegate.rowCount) {
+        return;
+      }
     }
     if (shown == null) unawaited(widget.view.revealCell(row, id));
     openContextMenu(null, row, column: id);

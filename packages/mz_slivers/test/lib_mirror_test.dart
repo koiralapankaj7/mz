@@ -20,6 +20,7 @@ const _rootFiles = {
 const _testedElsewhere = <String, String>{
   'layout/item_places.dart': 'layout/mz_sliver_layout_grid_test',
   'render/render_parent_data.dart': 'render/render_mz_sliver_keep_alive_test',
+  'sentinel.dart': 'reorder/config_test',
   'widgets/focus_hand_off.dart': 'render/render_mz_sliver_focus_test',
   'widgets/row_keeper.dart': 'widgets/mz_sliver_element_parking_test',
 };

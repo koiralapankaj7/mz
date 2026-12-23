@@ -89,7 +89,7 @@ class IndexTableData<T> extends ChangeNotifier {
     _groupBy = List.unmodifiable(groupBy);
     this.columns = columns;
     projection.addChangeListener(notifyListeners);
-    // The projection tells of a selection change too.
+    collection.selection.addChangeListener(notifyListeners);
     collection.addChangeListener(_collectionChanged);
     edits.addChangeListener(_editsChanged);
   }
@@ -1099,7 +1099,7 @@ class IndexTableData<T> extends ChangeNotifier {
     MzCheckboxColumn? checkboxColumn,
     MzSelectAllScope selectAll = MzSelectAllScope.loaded,
     int? selectableRowCount,
-    MzSelectionMode mode = MzSelectionMode.multiple,
+    MzSelectionMode mode = MzSelectionMode.multi,
     MzRowClickSelect? selectOnTap = MzRowClickSelect.desktop,
     bool checkboxShiftRange = false,
     MzTableSelection? cells,
@@ -1521,8 +1521,16 @@ class IndexTableData<T> extends ChangeNotifier {
     // The rows as they show before the paste: a write under a sort moves
     // its row.
     final keys = <String>[];
-    for (; at < shown.rowCount && keys.length < event.values.length; at++) {
-      if (shown.rowKindAt(at).isRow) keys.add('${shown.rowKey(at)}');
+    if (event.targetRows case final rows?) {
+      for (final r in rows) {
+        if (r >= 0 && r < shown.rowCount && shown.rowKindAt(r).isRow) {
+          keys.add('${shown.rowKey(r)}');
+        }
+      }
+    } else {
+      for (; at < shown.rowCount && keys.length < event.values.length; at++) {
+        if (shown.rowKindAt(at).isRow) keys.add('${shown.rowKey(at)}');
+      }
     }
     final refused = <String>[];
     batch(() {
@@ -1921,6 +1929,7 @@ class IndexTableData<T> extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     projection.removeChangeListener(notifyListeners);
+    collection.selection.removeChangeListener(notifyListeners);
     collection.removeChangeListener(_collectionChanged);
     _marks.dispose();
     edits.dispose();

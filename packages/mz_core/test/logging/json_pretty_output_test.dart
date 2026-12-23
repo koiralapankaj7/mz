@@ -31,7 +31,11 @@ void main() {
     for (final grouped in [false, true]) {
       test('width $width preserves ${grouped ? 'group' : 'entry'} JSON', () {
         final writes = <String>[];
-        final output = JsonOutput(frameLength: width, writer: writes.add);
+        final output = JsonOutput(
+          frameLength: width,
+          colorize: true,
+          writer: writes.add,
+        );
         if (grouped) {
           output.writeGroup(group, [entry]);
         } else {
@@ -103,15 +107,9 @@ void main() {
     expect(writes.single, jsonEncode(entry.toJson()));
   });
 
-  test('pretty output is coloured by default', () {
+  test('pretty output emits valid uncolored JSON by default', () {
     final writes = <String>[];
-    JsonOutput(writer: writes.add).writeEntry(entry);
-    expect(writes.single, contains('\x1B['));
-  });
-
-  test('pretty output without colour has no ANSI codes', () {
-    final writes = <String>[];
-    JsonOutput(colorize: false, writer: writes.add)
+    JsonOutput(writer: writes.add)
       ..writeEntry(entry)
       ..writeGroup(group, [entry]);
     expect(writes, hasLength(2));
@@ -120,5 +118,11 @@ void main() {
       expect(text, plain(text));
       expect(jsonDecode(text), isA<Map<String, Object?>>());
     }
+  });
+
+  test('pretty output with colorize: true includes ANSI syntax colors', () {
+    final writes = <String>[];
+    JsonOutput(colorize: true, writer: writes.add).writeEntry(entry);
+    expect(writes.single, contains('\x1B['));
   });
 }

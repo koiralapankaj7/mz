@@ -166,8 +166,14 @@ void main() {
               checkboxColumn: const MzCheckboxColumn(),
             ),
             gestures: MzTableGestures(
-              onRowTap: (d) => taps.add('row ${d.index}'),
-              onCellTap: (d) => taps.add('cell ${d.index}'),
+              onRowTap: (d) {
+                taps.add('row ${d.index}');
+                return .forwarded;
+              },
+              onCellTap: (d) {
+                taps.add('cell ${d.index}');
+                return .forwarded;
+              },
             ),
           ),
         ),
@@ -288,8 +294,14 @@ void main() {
                   ),
                 ],
                 gestures: MzTableGestures(
-                  onCellTap: (_) => rebuild(() => mounted = false),
-                  onRowTap: (_) => rowTaps++,
+                  onCellTap: (_) {
+                    rebuild(() => mounted = false);
+                    return .forwarded;
+                  },
+                  onRowTap: (_) {
+                    rowTaps++;
+                    return .forwarded;
+                  },
                 ),
               );
             },
@@ -447,6 +459,9 @@ class _Actions implements MzRowGestureBuilderDelegate {
 
   @override
   void clearHover(int index) => calls.add('clearHover $index');
+
+  @override
+  void selectResizeColumn(Object columnId) => calls.add('resize $columnId');
 }
 
 // --- Helpers from mz_row_gesture_builder_hit_fuzz_test.dart ---
@@ -528,7 +543,10 @@ Future<void> _fuzz(WidgetTester tester, int seed, int rounds) async {
                 trailingExtent: MzPinExtent.pixels(30.0 + random.nextInt(120)),
               ),
               gestures: MzTableGestures(
-                onCellTap: (d) => taps.add((d.index, d.column)),
+                onCellTap: (d) {
+                  taps.add((d.index, d.column));
+                  return .forwarded;
+                },
               ),
             ),
           ),

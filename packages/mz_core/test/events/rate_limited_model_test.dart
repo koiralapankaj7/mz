@@ -1,10 +1,11 @@
 // Seeded random walks over a RateLimited EventManager on a fake clock.
 //
-// The injected elapsed clock lets the walk mirror the documented fixed
-// window: a window opens at the first check after the previous one expired
-// and starts at most `limit` events. Walks also check that queued work never
-// stalls past an expired window and that every admission settles.
+// The injected elapsed clock lets the walk mirror the sliding window: at any
+// point in time, at most `limit` events may start within any `window` span.
+// Walks also check that queued work never stalls past the oldest start's
+// window expiry and that every admission settles.
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
@@ -58,8 +59,7 @@ class _Walk {
   final settled = <int>{};
   final submitted = <int>{};
   int nextId = 0;
-  Duration? windowStart;
-  int inWindow = 0;
+  final startTimes = ListQueue<Duration>();
 
   void check(String message, {required bool that}) {
     if (!that && failures.length < 3) {
@@ -67,25 +67,27 @@ class _Walk {
     }
   }
 
-  /// Mirrors the documented window rule on every clock sample.
+  void _prune(Duration now) {
+    while (startTimes.isNotEmpty && (now - startTimes.first) >= window) {
+      startTimes.removeFirst();
+    }
+  }
+
+  /// Mirrors the sliding window rule on every clock sample.
   Duration sample() {
     final now = clock.elapsed;
-    if (windowStart == null || now - windowStart! >= window) {
-      windowStart = now;
-      inWindow = 0;
-    }
+    _prune(now);
     return now;
   }
 
   void started(_Job job) {
-    inWindow++;
+    final now = clock.elapsed;
+    _prune(now);
+    startTimes.addLast(now);
     check(
-      that: inWindow <= limit,
-      'job ${job.id} is start $inWindow in a window of $limit',
-    );
-    check(
-      that: windowStart != null && clock.elapsed - windowStart! < window,
-      'job ${job.id} started outside its window',
+      that: startTimes.length <= limit,
+      'job ${job.id} is start ${startTimes.length} in a sliding window of '
+      '$limit',
     );
   }
 
@@ -136,10 +138,11 @@ class _Walk {
         Duration(milliseconds: random.nextInt(window.inMilliseconds)),
       );
       final waiting = manager.queueLength > 0 && !manager.isPaused;
-      if (waiting && windowStart != null) {
+      if (waiting && startTimes.length >= limit) {
         check(
-          that: clock.elapsed - windowStart! < window,
-          '${manager.queueLength} jobs stalled after the window expired',
+          that: clock.elapsed - startTimes.first < window,
+          '${manager.queueLength} jobs stalled after the oldest window slot '
+          'expired',
         );
       }
     }
@@ -188,7 +191,7 @@ List<String> _walk(int seed, int steps) {
 }
 
 void main() {
-  test('rate-limited walks honour fixed windows and never stall', () {
+  test('rate-limited walks honour sliding windows and never stall', () {
     final failed = <String>[];
     for (final seed in fuzzSeeds(300)) {
       final failures = _walk(seed, 120);

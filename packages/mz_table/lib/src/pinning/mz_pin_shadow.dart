@@ -2,6 +2,7 @@
 library;
 
 import 'dart:math' as math;
+import 'dart:ui' as ui show Gradient;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
@@ -265,14 +266,16 @@ class MzPinShadow with Diagnosticable {
 @internal
 final class MzPinEdgePainter {
   // Cached (color, left, right, fadeRight, paint) per edge slot: leading body,
-  // trailing body, leading scroll area, trailing scroll area.
+  // trailing body, leading scroll area, trailing scroll area. Shared across
+  // all rows of a table via MzTextCache.pinEdges so the first horizontal scroll
+  // allocates one shader instead of one per row.
   final List<(Color, double, double, bool, Paint)?> _gradients = .filled(
     4,
     null,
   );
   final Paint _stroke = Paint()..style = .stroke;
 
-  /// Releases all cached gradient shaders.
+  /// Releases cached gradient shaders.
   void clear() => _gradients.fillRange(0, _gradients.length, null);
 
   static double _intensity(
@@ -359,11 +362,11 @@ final class MzPinEdgePainter {
         fill = kept;
       } else {
         fill = (_gradients[slot]?.$5 ?? Paint())
-          ..shader = LinearGradient(
-            begin: fadeRight ? .centerLeft : .centerRight,
-            end: fadeRight ? .centerRight : .centerLeft,
-            colors: [color, color.withValues(alpha: 0)],
-          ).createShader(area);
+          ..shader = ui.Gradient.linear(
+            Offset(fadeRight ? area.left : area.right, 0),
+            Offset(fadeRight ? area.right : area.left, 0),
+            [color, color.withValues(alpha: 0)],
+          );
         _gradients[slot] = (color, area.left, area.right, fadeRight, fill);
       }
       canvasOf().drawRect(clipped, fill);

@@ -191,6 +191,25 @@ void main() {
       expect(find.text('Edit'), findsNothing);
     });
 
+    testWidgets('mouse drags swipe when supportedDevices includes mouse', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        rowSwiping: MzRowSwiping(
+          start: [MzSwipeAction(label: 'Pin', onPressed: (_) {})],
+          end: [MzSwipeAction(label: 'Edit', onPressed: (_) {})],
+          supportedDevices: const {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.mouse,
+          },
+        ),
+      );
+      await drag(tester, 1, -120, kind: PointerDeviceKind.mouse);
+      expect(rowLeft(tester, 1), -80);
+      expect(find.text('Edit'), findsOneWidget);
+    });
+
     testWidgets('rows do not swipe while the table scrolls horizontally', (
       tester,
     ) async {

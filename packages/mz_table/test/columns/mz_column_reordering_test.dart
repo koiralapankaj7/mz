@@ -235,7 +235,7 @@ void _run0() {
     final semantics = tester.ensureSemantics();
     final app = _App();
     await pumpTable(tester, app.build());
-    final node = tester.getSemantics(find.text('B'));
+    final node = find.semantics.byLabel('B').evaluate().single;
     final data = node.getSemanticsData();
     final right = data.customSemanticsActionIds!
         .map(CustomSemanticsAction.getAction)
@@ -512,7 +512,7 @@ void _run0() {
       final semantics = tester.ensureSemantics();
       await pump(tester)();
       for (var i = 1; i <= 6; i++) {
-        final node = tester.getSemantics(find.text('A'));
+        final node = find.semantics.byLabel('A').evaluate().single;
         final right = node
             .getSemanticsData()
             .customSemanticsActionIds!
@@ -675,8 +675,10 @@ void _run0() {
       await pumpBands(tester);
       List<String> moves(String label) => [
         for (final id
-            in tester
-                    .getSemantics(find.text(label))
+            in find.semantics
+                    .byLabel(label)
+                    .evaluate()
+                    .single
                     .getSemanticsData()
                     .customSemanticsActionIds ??
                 const <int>[])
@@ -686,7 +688,7 @@ void _run0() {
       ];
       expect(moves('A'), ['Move right']);
       expect(moves('F'), unorderedEquals(['Move right', 'Move left']));
-      final node = tester.getSemantics(find.text('F'));
+      final node = find.semantics.byLabel('F').evaluate().single;
       final id = node.getSemanticsData().customSemanticsActionIds!.firstWhere(
         (id) => CustomSemanticsAction.getAction(id)?.label == 'Move left',
       );

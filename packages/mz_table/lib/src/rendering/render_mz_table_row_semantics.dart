@@ -197,7 +197,7 @@ final class MzRowSemantics {
     // A data row's cells say whether the range holds them and, on a
     // disabled row, that they are disabled, as `DataCell`s of a disabled
     // `DataRow` do: the range from the marks, as the row paints it.
-    final rowEnabled = row.rowStyle?.enabled ?? true;
+    final rowEnabled = row.isRowEnabled;
     final leaves = row.markLeaves;
     final leafIndex = leaves == null ? null : row.leafIndexOf(leaves);
     final marks = leaves == null ? null : row.cursorMarks;
@@ -364,10 +364,13 @@ final class MzRowSemantics {
               cellConfig.hintOverrides = .new(onTapHint: hint);
             }
           }
-          if ((words.menuLabel, words.onMenu) case (final l?, final open?)) {
-            cellConfig.customSemanticsActions = {
+          final actions = <CustomSemanticsAction, VoidCallback>{
+            if ((words.menuLabel, words.onMenu) case (final l?, final open?))
               CustomSemanticsAction(label: l): open,
-            };
+            ...?words.moveActions,
+          };
+          if (actions.isNotEmpty) {
+            cellConfig.customSemanticsActions = actions;
           }
         }
       } else {

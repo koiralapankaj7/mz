@@ -594,6 +594,11 @@ class MzColumn extends MzColumnNode {
   /// style. Returning `null` (or leaving this `null`) falls back to [text].
   /// Clipboard copy, export, filtering, and overflow tooltips still read [text]
   /// (or formatted [value]), and cells with pending edits render as plain text.
+  ///
+  /// Because painted text lays out a `dart:ui` paragraph without child widgets,
+  /// [WidgetSpan] children are not supported (an [ArgumentError] is thrown) and
+  /// gesture recognizers on spans are ignored; use [cellBuilder] when inline
+  /// widgets or tap links are needed.
   final TextSpan? Function(int row)? richText;
 
   /// The effective alignment of painted [text] inside the cell's padding.
@@ -748,6 +753,10 @@ class MzColumn extends MzColumnNode {
   /// Callback from [MzColumnType.editValue] that converts a stored or staged
   /// cell value ([MzTableEditing.pending]) into the initial editor value.
   Object? Function(Object? value)? get editValue => type?.editValue;
+
+  /// Raw per-row value accessor from [MzColumnType.rawEditValue], if any.
+  @internal
+  Object? Function(int row)? get rawEditValue => type?.rawEditValue;
 
   /// Callback that returns per-row conditional formatting for painted cells,
   /// or `null` for default styling.

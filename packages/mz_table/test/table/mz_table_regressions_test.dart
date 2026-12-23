@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
-import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_reordering.dart';
 import 'package:mz_table/src/header/mz_header_drag.dart';
@@ -3292,7 +3291,10 @@ void main() {
                     ),
                   ],
                   gestures: MzTableGestures(
-                    onRowTap: (d) => rowTaps.add(d.index),
+                    onRowTap: (d) {
+                      rowTaps.add(d.index);
+                      return .forwarded;
+                    },
                   ),
                   contextMenuBuilder: (_, d) {
                     menuCalls.add(d.index);
@@ -4605,8 +4607,14 @@ void main() {
                   rowCount: 3,
                   rowKey: (i) => 'r$i',
                   gestures: MzTableGestures(
-                    onRowSecondaryTap: (d) => secondaryTaps.add(d.index),
-                    onRowLongPress: (d) => longPresses.add(d.index),
+                    onRowSecondaryTap: (d) {
+                      secondaryTaps.add(d.index);
+                      return .forwarded;
+                    },
+                    onRowLongPress: (d) {
+                      longPresses.add(d.index);
+                      return .forwarded;
+                    },
                   ),
                   rowSwiping: MzRowSwiping(
                     end: [
@@ -5813,7 +5821,10 @@ void main() {
                   ),
                 ],
                 gestures: MzTableGestures(
-                  onRowSecondaryTap: (d) => delegate.removeAt(d.index),
+                  onRowSecondaryTap: (d) {
+                    delegate.removeAt(d.index);
+                    return .forwarded;
+                  },
                 ),
                 contextMenuBuilder: (_, details) => MzTableContextMenu(
                   details: details,

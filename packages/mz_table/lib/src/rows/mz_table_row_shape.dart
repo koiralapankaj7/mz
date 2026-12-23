@@ -393,6 +393,13 @@ final class _MzRowSwipe implements TickerProvider {
       oldWidget.open?.removeListener(_openChanged);
       _w.open?.addListener(_openChanged);
     }
+    if (!setEquals(
+      _w.swiping?.supportedDevices,
+      oldWidget.swiping?.supportedDevices,
+    )) {
+      _drag?.dispose();
+      _drag = null;
+    }
     if (_x == 0) return;
     final target = _w.swiping == null ? 0.0 : _x.clamp(_bounds.$1, _bounds.$2);
     if (target != _x) {
@@ -507,7 +514,9 @@ final class _MzRowSwipe implements TickerProvider {
       _MzSwipeDrag(
           allows: () => (_w.swipes?.call() ?? false) || _x != 0,
           debugOwner: this,
-          supportedDevices: const {.touch, .stylus, .invertedStylus},
+          supportedDevices:
+              _w.swiping?.supportedDevices ??
+              const {.touch, .stylus, .invertedStylus},
         )
         ..onStart = _dragStart
         ..onUpdate = _dragUpdate

@@ -27,7 +27,7 @@ enum _BoxRadius { small, medium, large, round }
 class _RowSelectionPageState extends State<RowSelectionPage>
     with EmployeeTableData {
   final _log = EventLog();
-  MzSelectionMode _mode = MzSelectionMode.multiple;
+  MzSelectionMode _mode = MzSelectionMode.multi;
   bool _selectOnTap = true;
   bool _checkboxes = true;
   bool _selectAllHeader = true;
@@ -171,9 +171,12 @@ class _RowSelectionPageState extends State<RowSelectionPage>
                 )
               : null,
           gestures: MzTableGestures(
-            onRowTap: (tap) => _log.add(
-              'onRowTap #${tap.index} ${data.itemAt(tap.index)?.name}',
-            ),
+            onRowTap: (tap) {
+              _log.add(
+                'onRowTap #${tap.index} ${data.itemAt(tap.index)?.name}',
+              );
+              return .forwarded;
+            },
           ),
         ),
       ),
@@ -189,7 +192,7 @@ class _RowSelectionPageState extends State<RowSelectionPage>
               options: const {
                 MzSelectionMode.none: 'none',
                 MzSelectionMode.single: 'single',
-                MzSelectionMode.multiple: 'multiple',
+                MzSelectionMode.multi: 'multiple',
               },
               onChanged: (v) => setState(() => _mode = v),
             ),

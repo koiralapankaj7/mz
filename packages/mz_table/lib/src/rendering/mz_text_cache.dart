@@ -3,7 +3,9 @@ library;
 
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/widgets.dart';
+import 'package:mz_table/src/pinning/mz_pin_shadow.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
 /// A reference-counted, pre-laid-out [ui.Paragraph] managed by [MzTextCache].
@@ -20,6 +22,7 @@ import 'package:mz_table/src/table/mz_table_scope.dart';
 final class MzCachedParagraph {
   MzCachedParagraph._(this.paragraph, _Key key)
     : layoutWidth = key.width,
+      exactWidth = paragraph.longestLine,
       width = paragraph.longestLine.ceilToDouble(),
       exceeded = paragraph.didExceedMaxLines,
       height = paragraph.height,
@@ -34,6 +37,10 @@ final class MzCachedParagraph {
   /// The width constraint at which [paragraph] was laid out, or
   /// [double.infinity] for an unbounded single line.
   final double layoutWidth;
+
+  /// The unrounded laid-out width of the longest line in logical pixels, used
+  /// for exact horizontal alignment without 1 px rounding wobble.
+  final double exactWidth;
 
   /// The laid-out width of the longest line, rounded up to whole pixels.
   final double width;
@@ -66,7 +73,7 @@ final class MzCachedParagraph {
   /// [layoutWidth] wider than [width], this equals `layoutWidth - width`;
   /// otherwise it is `0`. [paint] translates by this offset automatically.
   double get start =>
-      boxed && _rtl && layoutWidth.isFinite ? layoutWidth - width : 0;
+      boxed && _rtl && layoutWidth.isFinite ? layoutWidth - exactWidth : 0;
 
   /// Whether [paragraph] is a single start-aligned line positioned by its tight
   /// bounding box.
@@ -261,6 +268,10 @@ final class MzTextCache {
   final _slots = <_StyleSlot>[];
   static const int _maxStyleSlots = 16;
 
+  /// Shared pinned-edge gradient painter for all rows using this cache.
+  @internal
+  final MzPinEdgePainter pinEdges = MzPinEdgePainter();
+
   /// The number of paragraphs currently stored in this cache.
   int get length => _entries.length;
 
@@ -289,6 +300,7 @@ final class MzTextCache {
     }
     _entries.clear();
     _slots.clear();
+    pinEdges.clear();
   }
 
   /// Releases all cached paragraphs and clears this cache.
@@ -402,6 +414,18 @@ final class MzTextCache {
     return _entries[key] = entry..retain();
   }
 
+  static bool _containsWidgetSpan(InlineSpan span) {
+    var found = false;
+    span.visitChildren((child) {
+      if (child is WidgetSpan) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+
   static ui.Paragraph _layout(_Key key) {
     final slot = key.slot;
     final builder = ui.ParagraphBuilder(slot.paragraphStyle)
@@ -410,6 +434,13 @@ final class MzTextCache {
       case final String text:
         builder.addText(text);
       case final InlineSpan span:
+        if (_containsWidgetSpan(span)) {
+          throw ArgumentError(
+            'MzColumn.richText does not support WidgetSpan children because '
+            'painted text cells lay out a dart:ui Paragraph without child '
+            'widgets. Use MzColumn.cellBuilder to render inline widgets.',
+          );
+        }
         span.build(builder, textScaler: slot.scaler);
     }
     final paragraph = builder.build()

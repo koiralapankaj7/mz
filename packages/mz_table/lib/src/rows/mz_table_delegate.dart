@@ -203,6 +203,13 @@ abstract class MzTableDelegate {
   /// Used by status bars and select-all calculations when non-null.
   int? get itemRowCount => null;
 
+  /// Returns whether the data row at [index] participates in table
+  /// interactions (selection, gestures, editing, swiping, dragging, and focus).
+  ///
+  /// Defaults to `true`. Disabled rows receive [WidgetState.disabled] and
+  /// skip interactive actions.
+  bool isRowEnabled(int index) => true;
+
   /// Returns the zero-based position of the data row at [index] among data
   /// rows only, for [MzColumn.rowNumber].
   ///
@@ -278,6 +285,7 @@ class MzTableBuilderDelegate extends MzTableDelegate {
     this._treeAt,
     this._fitRows,
     this._specialRowBuilder,
+    this._isRowEnabled,
     this.itemRowCount,
     this._itemIndexOf,
     this.dataVersion,
@@ -305,6 +313,10 @@ class MzTableBuilderDelegate extends MzTableDelegate {
   @override
   int itemIndexOf(int index) => _itemIndexOf?.call(index) ?? index;
   final MzTableSpecialRowBuilder? _specialRowBuilder;
+  final bool Function(int index)? _isRowEnabled;
+
+  @override
+  bool isRowEnabled(int index) => _isRowEnabled?.call(index) ?? true;
 
   @override
   MzTableRowKind rowKindAt(int index) =>

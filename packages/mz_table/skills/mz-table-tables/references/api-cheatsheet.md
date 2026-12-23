@@ -342,8 +342,8 @@ Topic guides:
   - Constructors: `MzCellCut(List<MzCellRange> ranges, List<List<String>> grid)`
   - Properties: `List<List<String>> get grid`, `List<MzCellRange> get ranges`
 - **`MzCellPaste`** (`class MzCellPaste`)
-  - Constructors: `MzCellPaste({required int row, required Object column, required List<List<String>> values, Object? rowKey})`
-  - Properties: `List<List<String>> get values`, `Object get column`, `Object? get rowKey`, `int get row`
+  - Constructors: `MzCellPaste({required int row, required Object column, required List<List<String>> values, Object? rowKey, List<int>? targetRows})`
+  - Properties: `List<List<String>> get values`, `Object get column`, `Object? get rowKey`, `int get row`, `List<int>? get targetRows`
 - **`MzCellRange`** (`class MzCellRange`)
   - Constructors: `MzCellRange(int anchorRow, Object anchorColumn, int focusRow, Object focusColumn)`; `MzCellRange.cell(int row, Object column)`
   - Properties: `(int, int) get rows`, `Object get anchorColumn`, `Object get focusColumn`, `int get anchorRow`, `int get focusRow`, `int get lastRow`
@@ -363,6 +363,8 @@ Topic guides:
   - Properties: `Color? get activeColor`, `Color? get borderColor`, `Color? get checkColor`, `double get borderWidth`, `double get radius`, `double get size`
   - Methods: `MzCheckboxStyle copyWith({double? size, double? radius, double? borderWidth, Color? activeColor, Color? checkColor, Color? borderColor})`; `MzCheckboxStyle resolveFrom(MzCheckboxStyle? defaults)`; `MzCheckboxStyle? lerp(MzCheckboxStyle? a, MzCheckboxStyle? b, double t)`; `void paint(Canvas canvas, Rect rect, {required bool? value})`
 - **`mzFillRange`** (`function`): `List<List<String>> mzFillRange(List<List<String>> grid, {required int height, required int width})`
+- **`mzParseTsv`** (`function`): `List<List<String>> mzParseTsv(String text)`
+- **`mzToTsv`** (`function`): `String mzToTsv(List<List<String>> rows)`
 - **`MzRowClickSelect`** (`enum MzRowClickSelect`): values `desktop, replace, toggle`
 - **`MzRowSelectionChange`** (`class MzRowSelectionChange`)
   - Constructors: `MzRowSelectionChange({Iterable<Object> selected = const <Object>[], Iterable<Object> deselected = const <Object>[], bool only = false, Set<Object>? allExcept, MzSelectAllScope? scope, Object? group, SelectionChangedCause? cause})`
@@ -668,6 +670,8 @@ Topic guides:
   - Properties: `Color? get color`, `Color? get destructiveColor`, `Color? get foregroundColor`, `TextStyle? get textStyle`, `double get defaultActionWidth`, `double? get actionWidth`
   - Methods: `MzSwipeActionThemeData copyWith({Color? color, Color? foregroundColor, Color? destructiveColor, double? actionWidth, TextStyle? textStyle})`; `MzSwipeActionThemeData merge(MzSwipeActionThemeData? other)`; `MzSwipeActionThemeData? lerp(MzSwipeActionThemeData? a, MzSwipeActionThemeData? b, double t)`
 - **`MzSwipeSide`** (`enum MzSwipeSide`): values `end, start`
+- **`MzGestureResult`** (`enum MzGestureResult`): values `forwarded, handled`
+- **`MzRowGestureCallback`** (`typedef`): `typedef MzRowGestureCallback = MzGestureResult Function(MzRowTapDetails details)`
 - **`MzTableGestures`** (`class MzTableGestures with Diagnosticable`)
   - Constructors: `MzTableGestures({void Function(MzRowTapDetails)? onRowTap, void Function(MzRowTapDetails)? onRowDoubleTap, void Function(MzRowTapDetails)? onRowSecondaryTap, void Function(MzRowTapDetails)? onRowLongPress, void Function(MzRowTapDetails)? onCellTap, void Function(MzTableVicinity?)? onCellHover})`
   - Properties: `bool get taps`, `void Function(MzRowTapDetails)? get onCellTap`, `void Function(MzRowTapDetails)? get onRowDoubleTap`, `void Function(MzRowTapDetails)? get onRowLongPress`, `void Function(MzRowTapDetails)? get onRowSecondaryTap`, `void Function(MzRowTapDetails)? get onRowTap`, `void Function(MzTableVicinity?)? get onCellHover`

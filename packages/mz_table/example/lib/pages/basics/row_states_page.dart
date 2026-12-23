@@ -154,11 +154,12 @@ class _RowStatesPageState extends State<RowStatesPage> with EmployeeTableData {
             gestures: MzTableGestures(
               onRowTap: (tap) {
                 final e = data.itemAt(tap.index);
-                if (e == null) return;
+                if (e == null) return .forwarded;
                 _log.add(
                   'onRowTap ${e.name} (active: ${e.active}, '
                   'rating: ${e.rating})',
                 );
+                return .forwarded;
               },
             ),
           ),

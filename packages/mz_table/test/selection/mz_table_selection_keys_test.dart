@@ -42,7 +42,7 @@ Future<MzTableController> _s1Pump(
   WidgetTester tester,
   AppRows rows, {
   int count = 8,
-  MzSelectionMode mode = MzSelectionMode.multiple,
+  MzSelectionMode mode = MzSelectionMode.multi,
   MzCellFocusMode? cells,
   Object? Function(int index)? rowKey,
   MzTableSelection? cellSelection,
@@ -425,7 +425,7 @@ void main() {
       expect(controller.range.ranges.single.rows, (2, 3));
     });
 
-    for (final mode in [MzSelectionMode.multiple, MzSelectionMode.single]) {
+    for (final mode in [MzSelectionMode.multi, MzSelectionMode.single]) {
       testWidgets('row mode, Shift+Down extends a ${mode.name} row selection '
           'from the row toggled last, as a list does', (tester) async {
         final rows = AppRows();
@@ -441,7 +441,7 @@ void main() {
         // Single selection: the keys only move.
         expect(
           _s1Selected(rows),
-          mode == MzSelectionMode.multiple ? [1, 2, 3] : [1],
+          mode == MzSelectionMode.multi ? [1, 2, 3] : [1],
         );
       });
     }

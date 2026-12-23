@@ -824,7 +824,7 @@ final class MzMasonryLayout extends MzSliverLayout {
         span: crossExtent,
       ),
       sink,
-      offsets ?? sink.naturalOffsets,
+      offsets ?? sink.offsetStore,
       spansAt,
       space: space,
       extentOf: extentOf,
@@ -894,12 +894,18 @@ final class MzMasonryLayout extends MzSliverLayout {
     required MzItemExtentSource items,
     required MzItemLayoutSink sink,
   }) {
-    final store = _store(sink)..ensureSized(itemCount);
+    final store = _store(sink);
     // Laid out again while the renderer keeps rows (new estimates), the
     // items through the kept ones stay and the rest are placed after
     // them; else every item goes to the column that ends first.
     final kept = store.keptRows;
     final from = kept.isEmpty ? 0 : kept.reduce(math.max) + 1;
+    final lazy = store.index != null && itemCount - from > 128;
+    if (lazy) {
+      store.ensureDeferred(itemCount, math.max(from + 64, 128), preserve: from);
+    } else {
+      store.ensureSized(itemCount);
+    }
     final space = store.spaceForLayout;
     final flow = _flowFor(
       constraints,
@@ -907,9 +913,24 @@ final class MzMasonryLayout extends MzSliverLayout {
       store,
       _spanTest(items, store),
       space: space,
+      offsets: store.offsetStore,
       extentOf: items.extentOf,
       keepColumns: from > 0,
     )..restoreBefore(from);
+    if (lazy && flow.spec.stride > 0) {
+      final initialEnd = math.min(itemCount, from + 64);
+      for (var i = from; i < initialEnd; i++) {
+        flow.place(i);
+      }
+      final placement = _MasonryPlacement(flow, null, store, itemCount);
+      store.defer(placement, initialEnd);
+      placement.settleTotal(initialEnd);
+      return store.totalExtent;
+    }
+    if (lazy) {
+      store.ensureCapacity(itemCount, preserve: from);
+      flow.syncBuffers();
+    }
     for (var i = from; i < itemCount; i++) {
       flow.place(i);
     }
@@ -946,7 +967,7 @@ final class MzMasonryLayout extends MzSliverLayout {
     );
     final moved = [
       for (final j in extents.keys.toList()..sort((a, b) => b - a))
-        if (extents[j] != store.extents[j] &&
+        if (extents[j] != store.extentAt(j) &&
             (store.keptRows.isEmpty || !flow().absorb(j, extents)))
           j,
     ];
@@ -974,12 +995,18 @@ final class MzMasonryLayout extends MzSliverLayout {
     var placed = sink.placedBefore;
     final next = placement.next;
     if (after < placed && next.spec.stride > 0) {
-      placement.restartAt(after, placed);
+      if (placement.stale != null) {
+        placement.restartAt(after, placed);
+      }
       sink.defer(placement, after);
       placed = after;
     }
+    sink.ensureCapacity(placed, preserve: placed);
+    next.syncBuffers();
+    placement.stale?.syncBuffers();
+    final extentStore = sink.extentStore;
     for (final i in changed) {
-      sink.extents[i] = extents[i]!;
+      extentStore[i] = extents[i]!;
     }
     next.restoreBefore(first);
     for (var i = first; i < placed; i++) {
@@ -1013,14 +1040,15 @@ final class MzMasonryLayout extends MzSliverLayout {
 
 typedef _Frontier = (int, double, bool, Float64List, double);
 
-// The items of an [MzMasonryLayout] past those placed after a
-// measurement ([MzMasonryLayout._reflow]).
+// The items of an [MzMasonryLayout] past those placed so far, either from
+// a fresh deferred [MzMasonryLayout.computeLayout] (`stale == null`) or a
+// measurement reflow ([MzMasonryLayout._reflow], `stale != null`).
 final class _MasonryPlacement extends MzDeferredPlacement {
   _MasonryPlacement(this.next, this.stale, this.sink, this.itemCount)
     : staleTotal = sink.totalExtent;
 
   final _MasonryFlow next;
-  final _MasonryFlow stale;
+  final _MasonryFlow? stale;
   final MzItemExtents sink;
   final int itemCount;
   double staleTotal;
@@ -1032,6 +1060,8 @@ final class _MasonryPlacement extends MzDeferredPlacement {
   static const int _kMaxFrontiers = 64;
 
   void restartAt(int index, int placed) {
+    final s = stale;
+    if (s == null) return;
     var cursor = placed;
     while (cursor < itemCount &&
         _frontiers.length >= _kMaxFrontiers &&
@@ -1043,30 +1073,40 @@ final class _MasonryPlacement extends MzDeferredPlacement {
     if (cursor < itemCount) {
       _frontiers.add((
         cursor,
-        stale.y,
-        stale.inRun,
-        Float64List.fromList(stale.bottoms),
+        s.y,
+        s.inRun,
+        Float64List.fromList(s.bottoms),
         staleTotal,
       ));
     }
     next.restoreBefore(index);
-    stale.resumeFrom(next);
+    s.resumeFrom(next);
     staleTotal = sink.totalExtent;
   }
 
   @override
   void place(int from, int to) {
+    next.syncBuffers();
+    final s = stale;
+    if (s == null) {
+      for (var i = from; i < to; i++) {
+        next.place(i);
+      }
+      settleTotal(to);
+      return;
+    }
+    s.syncBuffers();
     for (var i = from; i <= to; i++) {
       while (_frontiers.isNotEmpty && _frontiers.last.$1 == i) {
         final (_, y, inRun, bottoms, total) = _frontiers.removeLast();
-        stale
+        s
           ..y = y
           ..inRun = inRun
           ..bottoms.setAll(0, bottoms);
         staleTotal = total;
       }
       if (i < to) {
-        stale.follow(i);
+        s.follow(i);
         next.place(i);
       }
     }
@@ -1074,9 +1114,49 @@ final class _MasonryPlacement extends MzDeferredPlacement {
   }
 
   void settleTotal(int placed) {
-    sink.totalExtent = placed == itemCount
-        ? next.end + (next.space?[itemCount] ?? 0)
-        : math.max(0, staleTotal + next.end - stale.end);
+    final trailSpace = next.space?[itemCount] ?? 0;
+    if (placed == itemCount) {
+      sink.totalExtent = next.end + trailSpace;
+      return;
+    }
+    if (stale case final s?) {
+      sink.totalExtent = math.max(0, staleTotal + next.end - s.end);
+      return;
+    }
+    final remaining = itemCount - placed;
+    final cols = next.spec.columns;
+    final avg = next.placedNonSpanning > 0
+        ? next.placedExtentSum / next.placedNonSpanning
+        : (sink.estimates[0] > 0
+              ? sink.estimates[0]
+              : (next.extentOf?.call(placed) ?? 0.0));
+    final step = avg + next.spec.spacing;
+    if (!next.inRun) {
+      final rows = (remaining + cols - 1) ~/ cols;
+      final tail = rows == 0
+          ? 0.0
+          : next.spec.pad.lead +
+                rows * step -
+                next.spec.spacing +
+                next.spec.pad.trail;
+      sink.totalExtent = math.max(0, next.y + tail) + trailSpace;
+      return;
+    }
+    var sum = 0.0;
+    var maxB = next.bottoms[0];
+    for (var c = 0; c < cols; c++) {
+      final b = next.bottoms[c];
+      sum += b;
+      if (b > maxB) maxB = b;
+    }
+    final fillToMax = maxB * cols - sum;
+    final rem = remaining * step;
+    final estMaxB = rem <= fillToMax || step <= 0
+        ? maxB
+        : maxB + ((rem - fillToMax) / (cols * step)).ceil() * step;
+    sink.totalExtent =
+        math.max(0, estMaxB - next.spec.spacing + next.spec.pad.trail) +
+        trailSpace;
   }
 }
 
@@ -1108,24 +1188,33 @@ final class _MasonryFlow {
     this.space,
     this.extentOf,
     this.keepColumns = true,
-  }) : extents = store.extents,
-       crossOffsets = store.crossOffsets,
-       crossExtents = store.crossExtents,
+  }) : extents = store.extentStore,
+       crossOffsets = store.crossOffsetStore,
+       crossExtents = store.crossExtentStore,
        bottoms = Float64List(spec.columns);
 
   final _MasonrySpec spec;
   final MzItemExtents store;
-  final Float64List offsets;
+  Float64List offsets;
   final bool Function(int index) spansAt;
   final MzSectionSpace? space;
   final double Function(int index)? extentOf;
   final bool keepColumns;
-  final Float64List extents;
-  final Float64List crossOffsets;
-  final Float64List crossExtents;
+  Float64List extents;
+  Float64List crossOffsets;
+  Float64List crossExtents;
   final Float64List bottoms;
   double y = 0;
   bool inRun = false;
+  double placedExtentSum = 0;
+  int placedNonSpanning = 0;
+
+  void syncBuffers() {
+    offsets = store.offsetStore;
+    extents = store.extentStore;
+    crossOffsets = store.crossOffsetStore;
+    crossExtents = store.crossExtentStore;
+  }
 
   double _runEnd() {
     var end = bottoms[0];
@@ -1193,12 +1282,17 @@ final class _MasonryFlow {
     }
     if (keepColumns && spec.stride > 0 && store.keptRows.contains(index)) {
       final kept = _columnOf(index).clamp(0, spec.columns - 1);
-      if (bottoms[kept] >= previous) column = kept;
+      if (bottoms[kept] <= bottoms[column] + 1e-6) column = kept;
     }
-    offsets[index] = math.max(bottoms[column], previous);
+    final top = bottoms[column];
+    if (top < previous) store.noteOffsetSlack(previous - top);
+    offsets[index] = top;
     crossOffsets[index] = _columnOffset(column);
     crossExtents[index] = spec.colWidth;
-    bottoms[column] = offsets[index] + extents[index] + spec.spacing;
+    final h = extents[index];
+    bottoms[column] = top + h + spec.spacing;
+    placedExtentSum += h;
+    placedNonSpanning++;
   }
 
   void follow(int index) {
@@ -1253,7 +1347,8 @@ final class _MasonryFlow {
         k = _stepIn(k, column, -1, 0);
         if (k < 0) return false;
         if (store.estimatedAt(k) && !changes.containsKey(k)) {
-          final take = moved > 0 ? math.min(moved, extents[k]) : moved;
+          final maxTake = math.max<double>(0, extents[k] - 1);
+          final take = moved > 0 ? math.min(moved, maxTake) : moved;
           if (commit) extents[k] -= take;
           moved -= take;
         }
@@ -1541,6 +1636,11 @@ final class MzGridLayout extends MzSliverLayout {
 
   @override
   final double? estimatedHeaderExtent;
+
+  @override
+  bool get offsetsMonotonic =>
+      gridDelegate.runtimeType == SliverGridDelegateWithFixedCrossAxisCount ||
+      gridDelegate.runtimeType == SliverGridDelegateWithMaxCrossAxisExtent;
 
   @override
   bool get itemsHaveRigidMainExtent => true;

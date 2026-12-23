@@ -1900,9 +1900,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(clip.text, 'val');
       expect(pasted, hasLength(1));
-      expect(pasted.single.values, [
-        ['val'],
-      ]);
+      expect(pasted.single.values.length, 1000000);
+      expect(pasted.single.values.first, ['val', 'val']);
+      expect(pasted.single.values.last, ['val', 'val']);
     }, variant: linux);
 
     testWidgets('copying selected whole columns copies side-by-side and '

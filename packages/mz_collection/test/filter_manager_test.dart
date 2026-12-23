@@ -1425,15 +1425,18 @@ void main() {
     });
 
     group('dispose', () {
-      test('should dispose all filters', () {
+      test('should detach without disposing caller-owned filters', () {
         var filterNotified = false;
+        var managerNotified = false;
         nameFilter.addChangeListener(() => filterNotified = true);
-        manager.add(nameFilter);
-
-        manager.dispose();
+        manager
+          ..add(nameFilter)
+          ..addChangeListener(() => managerNotified = true)
+          ..dispose();
 
         nameFilter.add('test');
-        expect(filterNotified, isFalse);
+        expect(filterNotified, isTrue);
+        expect(managerNotified, isFalse);
       });
 
       test('should clear filters map', () {

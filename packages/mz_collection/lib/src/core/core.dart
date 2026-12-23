@@ -26,6 +26,8 @@
 /// @docImport '../selection/selection_manager.dart';
 library;
 
+import 'dart:async';
+
 import 'package:listen/listen.dart' as listen;
 import 'package:meta/meta.dart';
 
@@ -149,7 +151,11 @@ mixin ChangeListenable implements listen.Listenable {
     if (count == 0) return;
     if (count == 1) {
       // Single listener - call directly without copy
-      _listeners[0]();
+      try {
+        _listeners[0]();
+      } on Object catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
       return;
     }
     // Multiple listeners - snapshot to handle concurrent modification.
@@ -177,7 +183,11 @@ mixin ChangeListenable implements listen.Listenable {
           continue;
         }
       }
-      listener();
+      try {
+        listener();
+      } on Object catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
     }
   }
 

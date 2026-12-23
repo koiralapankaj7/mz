@@ -63,10 +63,10 @@ void main() {
       final lines = await file.readAsLines();
       expect(lines, hasLength(2));
       final decoded = lines.map((line) => jsonDecode(line) as Map).toList();
-      expect(decoded.first['name'], 'token: ***');
-      expect(decoded.first['password'], '******');
-      expect(decoded.last['title'], 'token: ***');
-      expect(decoded.last['description'], 'password: ******');
+      expect(decoded.first['name'], 'token: ********');
+      expect(decoded.first['password'], '********');
+      expect(decoded.last['title'], 'token: ********');
+      expect(decoded.last['description'], 'password: ********');
       expect(lines.join(), isNot(contains('hidden')));
       expect(entry.metadata!['password'], 'hidden');
     });

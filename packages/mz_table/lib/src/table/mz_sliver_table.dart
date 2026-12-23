@@ -156,6 +156,7 @@ class MzSliverTable extends StatefulWidget {
     this.rowReordering,
     this.semantics,
     this.semanticsId,
+    this.semanticsLabels,
   }) : assert(
          itemExtent == null || itemExtentBuilder == null,
          'Give itemExtent or itemExtentBuilder, not both.',
@@ -178,6 +179,7 @@ class MzSliverTable extends StatefulWidget {
     int? Function(Object key)? indexOfRowKey,
     Iterable<int>? Function(Object columnId)? fitRows,
     MzTreeNode? Function(int index)? treeAt,
+    bool Function(int index)? isRowEnabled,
     Object? dataVersion,
     super.key,
     this.horizontalDetails,
@@ -223,6 +225,7 @@ class MzSliverTable extends StatefulWidget {
     this.rowReordering,
     this.semantics,
     this.semanticsId,
+    this.semanticsLabels,
   }) : assert(
          itemExtent == null || itemExtentBuilder == null,
          'Give itemExtent or itemExtentBuilder, not both.',
@@ -233,6 +236,7 @@ class MzSliverTable extends StatefulWidget {
          indexOfRowKey: indexOfRowKey,
          fitRows: fitRows,
          treeAt: treeAt,
+         isRowEnabled: isRowEnabled,
          dataVersion: dataVersion,
        );
 
@@ -295,6 +299,11 @@ class MzSliverTable extends StatefulWidget {
 
   /// {@template mz_table.MzSliverTable.itemExtentBuilder}
   /// Optional per-row height callback for variable-height data rows.
+  ///
+  /// Queried lazily for rows near the viewport so large tables stay O(1) on
+  /// mount and append; unvisited rows use an approximate running average of
+  /// declared/measured heights (or [estimatedItemExtent] when provided) until
+  /// scrolled into view.
   ///
   /// Mutually exclusive with [itemExtent].
   /// {@endtemplate}
@@ -575,6 +584,16 @@ class MzSliverTable extends StatefulWidget {
   /// {@endtemplate}
   final String? semanticsId;
 
+  /// {@template mz_table.MzSliverTable.semanticsLabels}
+  /// Overrides for the semantic strings announced by the table, its rows,
+  /// cells, and headers.
+  ///
+  /// Any field left `null` inherits from
+  /// [MzTableLocalizations.semanticsLabels]. Applies even when [header] is
+  /// `null`.
+  /// {@endtemplate}
+  final MzTableSemanticsLabels? semanticsLabels;
+
   /// Returns the current [MzColumnPlan] from the nearest enclosing table for
   /// [context].
   ///
@@ -673,6 +692,7 @@ class MzSliverTable extends StatefulWidget {
     opt('rowReordering', rowReordering);
     opt('semantics', semantics);
     a(StringProperty('semanticsId', semanticsId, defaultValue: null));
+    opt('semanticsLabels', semanticsLabels);
   }
 }
 
@@ -1462,15 +1482,24 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (oldWidget.columnResizing != null && widget.columnResizing == null) {
       cancelResize();
     }
+    if ((oldWidget.filtering?.filterRow ?? false) &&
+        !(widget.filtering?.filterRow ?? false)) {
+      _controller?.dropPendingFilterDrafts();
+    }
     _syncHardwareKey();
     _syncBrowserMenu();
+    final prevPlan = activeColumnPlan;
     final columns = resolveColumnPlan();
     _inDraftBuild(_controller?.existingDraft, () {
       _takeController();
       _syncControllerListeners();
       _inDraftBuild(_controller?.existingDraft, () {
         _updateFocusNode(oldWidget);
-        _screenStateFollows(rows: generation != stamp, columns: columns);
+        _screenStateFollows(
+          rows: generation != stamp,
+          columns: columns,
+          prevPlan: prevPlan,
+        );
       });
     });
     assert(
@@ -1531,16 +1560,27 @@ class _MzSliverTableState extends State<MzSliverTable>
   //
   // Nothing is reported: the app made the change (rule 5), as
   // `SliverReorderableList` reports no end for the drag it cancels.
-  void _screenStateFollows({required bool rows, required bool columns}) {
+  void _screenStateFollows({
+    required bool rows,
+    required bool columns,
+    MzColumnPlan? prevPlan,
+  }) {
     assert(
       !rows || mzDebugCheckRowKeys(widget.delegate, _followsData(widget)),
       'a table whose features follow data has row keys',
     );
+    if (rows) reconcileRowDrag();
     final ctrl = controller;
     final own = widget.controller == null;
-    if (columns && own) {
+    if (columns) {
       final plan = columnPlan;
-      ctrl.dropFilterDrafts((id) => plan.columnById(id) != null);
+      if (prevPlan != null) {
+        ctrl.existingRange?.reconcileColumnOrder(
+          [for (final c in prevPlan.displayLeaves) c.id],
+          [for (final c in plan.displayLeaves) c.id],
+        );
+      }
+      if (own) ctrl.dropFilterDrafts((id) => plan.columnById(id) != null);
     }
     // An unkeyed row is its index, as `ListView` keeps state by index:
     // gone past the row count, or when a row of another kind took it.
@@ -1739,8 +1779,14 @@ class _MzSliverTableState extends State<MzSliverTable>
   void didHaveMemoryPressure() => textCache.clear();
 
   // The system's fonts changed: the laid-out texts are stale (the rows
-  // lay out again on their own, `RelayoutWhenSystemFontsChangeMixin`).
-  void _clearText() => textCache.clear();
+  // lay out again on their own, `RelayoutWhenSystemFontsChangeMixin`). Also
+  // invalidate cached `fit` width samples so auto-fit columns resize cleanly.
+  void _clearText() {
+    textCache.clear();
+    if (invalidateFitWidths() && mounted) {
+      setState(resolveColumnPlan);
+    }
+  }
 
   void _setDelegateListening(MzTableDelegate delegate, {required bool add}) {
     if (delegate case final Listenable l) {
@@ -1811,7 +1857,7 @@ class _MzSliverTableState extends State<MzSliverTable>
 
   @override
   bool rowEnabledAt(int index) =>
-      MzRowSelectionInput.enabledAt(widget.style, index);
+      MzRowSelectionInput.enabledAt(widget.delegate, widget.style, index);
 
   @override
   MzCellCursor get rowCursor => controller.cursor;
@@ -1834,9 +1880,31 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   bool get rowKeysBusy => _keysBusy;
 
+  int _resizeColumnIndex = -1;
+
   @override
-  Object? get cursorColumn =>
-      _keysBusy ? null : _controller?.cursor.value?.column;
+  void selectResizeColumn(Object columnId) => _resizeColumnIndex = columnPlan
+      .leaves
+      .indexWhere((c) => c.id == columnId);
+
+  @override
+  Object? get cursorColumn {
+    if (_keysBusy) return null;
+    if (_controller?.cursor.value?.column case final id?) return id;
+    if (widget.navigation == null && widget.columnResizing != null) {
+      final resizing = widget.columnResizing!;
+      final leaves = columnPlan.leaves;
+      if (_resizeColumnIndex >= 0 &&
+          _resizeColumnIndex < leaves.length &&
+          resizing.resizes(leaves[_resizeColumnIndex])) {
+        return leaves[_resizeColumnIndex].id;
+      }
+      for (final c in leaves) {
+        if (resizing.resizes(c)) return c.id;
+      }
+    }
+    return null;
+  }
 
   int _columnActionsMask = 0;
   Map<Type, Action<Intent>> _columnActionsMap = const {};
@@ -2058,7 +2126,9 @@ class _MzSliverTableState extends State<MzSliverTable>
           progressiveJumps: pacing?.progressiveJumps ?? false,
           mountBudgetIncludesLayout: pacing?.mountBudgetIncludesLayout ?? true,
           placeholderBuilder: pacing?.placeholderBuilder,
-          firstLayoutFrames: MzSliverTable.mountFrames,
+          skeleton: pacing?.skeleton,
+          firstLayoutFrames:
+              pacing?.firstLayoutFrames ?? MzSliverTable.mountFrames,
         ),
       },
       // The rows' nodes are the table's children (MzTableNode).
@@ -2088,12 +2158,17 @@ class _MzSliverTableState extends State<MzSliverTable>
       );
     }
     final hasMarks = widget.navigation != null || widget.selection != null;
+    assert(
+      widget.selection?.cells == null || !widget.selection!.cells!.selectsRows,
+      'MzTableSelection.rows.cells must be a cell or column selection, '
+      'not another row selection.',
+    );
     final words = MzTableLocalizations.of(context);
     // The table's and its rows' position words: the strings', with the
     // header's set ones (`MzTableHeader.semanticsLabels`).
-    final rowWords = words.semanticsLabels.merge(
-      widget.header?.semanticsLabels,
-    );
+    final rowWords = words.semanticsLabels
+        .merge(widget.semanticsLabels)
+        .merge(widget.header?.semanticsLabels);
     // The table takes keys (and its keys' widget is there) only with a
     // setting that needs them, as before the overlay holds their box.
     final hasKeys =
@@ -2101,6 +2176,7 @@ class _MzSliverTableState extends State<MzSliverTable>
         widget.contextMenuBuilder != null ||
         widget.columnMenu != null ||
         widget.editing != null ||
+        widget.columnResizing != null ||
         showsFilterRow;
     final rowStamp = generation;
     final parentSemantics = MzTableSemantics.maybeOf(context);
@@ -2175,6 +2251,7 @@ class _MzSliverTableState extends State<MzSliverTable>
                 contextMenuBuilder: widget.contextMenuBuilder,
                 contextMenuAnimationStyle: widget.contextMenuAnimationStyle,
                 columnMenu: cm,
+                columnResizing: widget.columnResizing != null,
                 onColumnMenuKey: cm ? openColumnMenuByKey : null,
                 columnDialog: cm ? buildColumnDialog : null,
                 swiping: widget.rowSwiping,

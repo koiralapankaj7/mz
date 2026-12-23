@@ -132,10 +132,8 @@ class MzTableFooter with Diagnosticable {
   @override
   bool operator ==(Object other) =>
       other is MzTableFooter &&
-      // The builder and the totals (the app's map, maybe changed in place)
-      // are read as the table builds, not compared.
       (other.cellBuilder == null) == (cellBuilder == null) &&
-      (other.totals == null) == (totals == null) &&
+      mapEquals(other.totals, totals) &&
       other.label == label &&
       other.labelColumn == labelColumn &&
       other.height == height &&
@@ -144,7 +142,11 @@ class MzTableFooter with Diagnosticable {
   @override
   int get hashCode => Object.hash(
     cellBuilder == null,
-    totals == null,
+    totals == null
+        ? null
+        : Object.hashAllUnordered(
+            totals!.entries.map((e) => Object.hash(e.key, e.value)),
+          ),
     label,
     labelColumn,
     height,

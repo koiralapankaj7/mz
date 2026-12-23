@@ -6,6 +6,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
@@ -164,9 +165,23 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
   // The `isScrollingNotifier` of the scroll a jump the user made is in,
   // until it turns false (a [ValueNotifier] tells only changes).
   ValueNotifier<bool>? _scrollEnds;
+  bool _scrollEndRelayoutPending = false;
 
   void _scrollEnded() {
     stopScrollEndWait();
+    if (!attached) return;
+    final binding = SchedulerBinding.instance;
+    final inPersistent = binding.schedulerPhase == .persistentCallbacks;
+    if ((owner?.debugDoingLayout ?? false) || inPersistent) {
+      if (_scrollEndRelayoutPending) return;
+      _scrollEndRelayoutPending = true;
+      binding.addPostFrameCallback((_) {
+        _scrollEndRelayoutPending = false;
+        if (attached) markNeedsLayout();
+      });
+      if (!inPersistent) binding.scheduleFrame();
+      return;
+    }
     markNeedsLayout();
   }
 
@@ -207,6 +222,58 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
       items.offsetAt(index) - offset,
     _ => null,
   };
+
+  // Same-index anchor recorded when a new dataVersion drops unmounted
+  // measurements while scrollAnchoring is off: keeps visible rows still if
+  // their indices did not shift.
+  (RenderBox, int, double, double)? _reestimateAnchor;
+
+  /// Records the first visible non-pinned row before a `dataVersion` change
+  /// discards unmounted measurements while `scrollAnchoring` is disabled.
+  void recordReestimateAnchor() {
+    if (layoutDirty || geometry == null) return;
+    _reestimateAnchor = null;
+    final scrollOffset = constraints.scrollOffset;
+    if (scrollOffset <= 0 || items.length != itemCount) return;
+    final visibleEnd = scrollOffset + constraints.remainingPaintExtent;
+    for (var i = firstItemIntersecting(scrollOffset); i < itemCount; i++) {
+      final top = items.offsetAt(i);
+      if (top >= visibleEnd) break;
+      if (compiledIndex.flagsAt(i) != 0 ||
+          top + items.extentAt(i) <= scrollOffset) {
+        continue;
+      }
+      if (itemChildren[i] case final box?) {
+        _reestimateAnchor = (box, i, top, scrollOffset);
+        return;
+      }
+    }
+  }
+
+  /// Resolves the same-index re-estimation anchor if the recorded row stayed
+  /// at its exact index and the viewport did not jump away.
+  double resolveReestimateAnchor() {
+    final anchor = _reestimateAnchor;
+    _reestimateAnchor = null;
+    if (anchor == null) return 0;
+    final (box, index, oldTop, recordedScroll) = anchor;
+    final scrollOffset = constraints.scrollOffset;
+    if (scrollOffset <= 0 ||
+        (scrollOffset - recordedScroll).abs() > kEps ||
+        !box.attached ||
+        index >= itemCount ||
+        pdOf(box).itemIndex != index ||
+        !identical(itemChildren[index], box)) {
+      return 0;
+    }
+    final top = items.offsetAt(index);
+    if ((top - oldTop).abs() <= kEps) return 0;
+    anchorHeld = (index, top);
+    return top - oldTop;
+  }
+
+  /// Drops any pending same-index re-estimation anchor.
+  void clearReestimateAnchor() => _reestimateAnchor = null;
 }
 
 /// The anchor a data change records for [MzSliver.scrollAnchoring], held
@@ -233,6 +300,7 @@ final class MzScrollAnchor {
   // candidate's place: the next survivor holds still.
   final List<RenderBox> _anchorsBefore = [];
   final List<RenderBox> _anchorsAfter = [];
+  double _recordedScrollOffset = 0;
 
   /// Records the visible non-pinned items of the last layout before a new
   /// delegate replaces the list's: the first one that stays holds still.
@@ -246,6 +314,7 @@ final class MzScrollAnchor {
     sliver.anchorHeld = null;
     final scrollOffset = sliver.constraints.scrollOffset;
     if (scrollOffset <= 0 || sliver.items.length != sliver.itemCount) return;
+    _recordedScrollOffset = scrollOffset;
     final visibleEnd = scrollOffset + sliver.constraints.remainingPaintExtent;
     var i = sliver.firstItemIntersecting(scrollOffset);
     for (; i < sliver.itemCount; i++) {
@@ -282,7 +351,9 @@ final class MzScrollAnchor {
     // still, as when the anchor was recorded. A correction here would not
     // change this list's constraints either, so the viewport would keep
     // reading it from a layout it skips.
-    if (sliver.constraints.scrollOffset <= 0) {
+    final scrollOffset = sliver.constraints.scrollOffset;
+    if (scrollOffset <= 0 ||
+        (scrollOffset - _recordedScrollOffset).abs() > kEps) {
       clear();
       return 0;
     }

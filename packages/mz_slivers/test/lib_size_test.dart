@@ -41,7 +41,11 @@ const _gates = <String, int>{
   // section-card clipping (+44).
   // 2026-12-03 audit ratchet: -15 under prior gate.
   // 2026-12-03 Bucket A polish: readability & named constants (+25).
-  'layout': 2105,
+  // 2026-12-22 QA audit fixes: SLV-4 zero-plateau skip, SLV-5 custom grid
+  // offsetsMonotonic, LEAD-2/LEAD-10 masonry column monotonicity & zero-gap
+  // placement, SLV-7/PERF-5/PERF-8 lazy deferred masonry computeLayout &
+  // geometric buffer growth (+192).
+  'layout': 2297,
   // owner-approved 2026-11-27: spare-row deferral (H9-6).
   // Fix wave 2: down by MzSliverItemVisibility, _markVisible and the
   // visible-first fill (31 lines).
@@ -90,7 +94,13 @@ const _gates = <String, int>{
   // (-2).
   // 2026-12-20 Wave I1: exclude non-pinned rows completely occluded behind
   // active sticky headers/footers & overlap in visitChildrenForSemantics (+21).
-  'render': 6625,
+  // 2026-12-22 Wave 3a SRP: MzMountPacing.skeleton dual-skeleton assert (+4).
+  // 2026-12-22 QA audit fixes: SLV-1 deferred scroll-end relayout, SLV-2
+  // _fillUncovered change tracking, SLV-3 same-index re-estimate anchor,
+  // SLV-4 zero-plateau skipping & probe pruning, SLV-6 stale pre-jump anchor
+  // discard, SLV-9 reduced-motion glow, TIN-23 -1 pin-depth init, TEN-14
+  // declared-extent running-mean drift, OLD-v lazy flat-list extents (+195).
+  'render': 6824,
   // 2026-12-03: extreme QA fixes — enabled toggle wiring, 1D return-to-home,
   // non-draggable handle guard, section/reverse drop landing, RTL proxy,
   // mid-drag viewport/config resync, directional semantics, z-order (+83).
@@ -113,7 +123,9 @@ const _gates = <String, int>{
   // MzOverlayDragHandle semantics, itemKeyOf & live index listeners (+160).
   // 2026-12-20 Wave F1: wire MzDragHandle to MzSemanticsResolver.applyTo
   // (+1 actual, ratcheted to 4925).
-  'reorder': 4925,
+  // 2026-12-22 QA audit fixes: SLV-10 bounded far masonry preview backtrack &
+  // sentinel dedup (+14).
+  'reorder': 4939,
   // Fix wave 2: MzSliver.visibleFirst and its next-frame fill deleted (20).
   // 2026-12-02: MzSliverPinning.clipRows defaults to true (+7) +
   // MzSectionDecoration.followsPin (+10) + clipBehavior (+10).
@@ -158,7 +170,9 @@ const _gates = <String, int>{
   // lib/).
   // 2026-12-20 Flutter Web 3.47.x GenericRole -> SemanticIncrementable
   // transition fix in MzLazySemanticsMixin (+25).
-  'widgets': 8686,
+  // 2026-12-22 Wave 3a SRP: MzMountPacing.skeleton + MzTreeGuides.rail (+31).
+  // 2026-12-22 QA audit fixes: sentinel dedup & SLV-8 build-time assert (-7).
+  'widgets': 8710,
 };
 
 /// The code lines of all of lib, the barrel included.
@@ -204,7 +218,10 @@ const _gates = <String, int>{
 // RenderMzSliver (+21 in render/).
 // 2026-12-20 Flutter Web 3.47.x GenericRole -> SemanticIncrementable
 // transition fix in MzLazySemanticsMixin (+25 in widgets/).
-const _libCap = 23531;
+// 2026-12-22 Wave 3a SRP: MzMountPacing.skeleton + MzTreeGuides.rail fix (+35).
+// 2026-12-22 QA audit fixes: SLV-1..SLV-10, LEAD-2, LEAD-10, TIN-23, TEN-14,
+// OLD-v, PERF-5/8 lazy masonry, sentinel dedup (+399).
+const _libCap = 23965;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

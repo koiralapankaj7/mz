@@ -86,6 +86,10 @@ class MzSliver extends StatefulWidget {
   /// [addRepaintBoundaries], [addAutomaticKeepAlives], and
   /// [addSemanticIndexes] mirror [SliverChildBuilderDelegate].
   /// [semanticIndexOffset] must be non-negative.
+  ///
+  /// Do not specify both [skeleton] and `pacing.skeleton`; the `const`
+  /// constructor cannot read `pacing.skeleton` in a constant assert, so the
+  /// exclusivity assertion is enforced on mount in `RenderMzSliver.updateFrom`.
   const MzSliver({
     super.key,
     required this.delegate,
@@ -166,6 +170,10 @@ class MzSliver extends StatefulWidget {
     this.semantics,
     this.semanticsId,
   }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0'),
+       assert(
+         skeleton == null || pacing?.skeleton == null,
+         'Specify skeleton on MzMountPacing or MzSliver, not both',
+       ),
        delegate = MzSliverChildBuilderDelegate(
          childCount: itemCount,
          builder: itemBuilder,
@@ -211,6 +219,10 @@ class MzSliver extends StatefulWidget {
     this.semantics,
     this.semanticsId,
   }) : assert(semanticIndexOffset >= 0, 'semanticIndexOffset must be >= 0'),
+       assert(
+         skeleton == null || pacing?.skeleton == null,
+         'Specify skeleton on MzMountPacing or MzSliver, not both',
+       ),
        delegate = MzSliverChildListDelegate(children);
 
   /// Delegate supplying item count, widgets, kinds, declared extents, and
@@ -931,6 +943,10 @@ class MzSliverState extends State<MzSliver>
 
   @override
   Widget build(BuildContext context) {
+    assert(
+      widget.skeleton == null || widget.pacing?.skeleton == null,
+      'Specify skeleton on MzMountPacing or MzSliver, not both',
+    );
     final parentSemantics = MzSliverSemantics.maybeOf(context);
     final effectiveSemantics = MzSliverSemanticsResolver.merge(
       parentSemantics,

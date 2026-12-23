@@ -682,7 +682,7 @@ enum MzTableMove {
 /// keyboard focus. Handled first by the table's grouping configuration and
 /// then by any enclosing [Action] registered above the table.
 @immutable
-class MzToggleGroupIntent extends Intent {
+final class MzToggleGroupIntent extends MzTableIntent {
   /// Creates an [MzToggleGroupIntent] for the group row keyed [key] at
   /// [index].
   const MzToggleGroupIntent({
@@ -710,7 +710,7 @@ class MzToggleGroupIntent extends Intent {
 /// Applies when [MzTableSelection.cells] has `columns: true` or when
 /// [MzTableSelection.columns] is active. Holding Shift adds the column to the
 /// existing column selection.
-final class MzSelectColumnIntent extends Intent {
+final class MzSelectColumnIntent extends MzTableIntent {
   /// Creates an [MzSelectColumnIntent].
   const MzSelectColumnIntent();
 }

@@ -198,7 +198,12 @@ class _PinnedRowsPageState extends State<PinnedRowsPage>
       ),
       contextMenuBuilder: (context, details) =>
           _menu(context, details, top.length),
-      gestures: MzTableGestures(onRowTap: _onRowTap),
+      gestures: MzTableGestures(
+        onRowTap: (tap) {
+          _onRowTap(tap);
+          return .forwarded;
+        },
+      ),
       style: MzTableStyle(
         row: (row) => _isSummary(_rows!.itemAt(row))
             ? MzRowStyle(

@@ -219,6 +219,23 @@ class _MzTimelineHeaderState extends State<MzTimelineHeader> {
     ));
   }
 
+  bool _needsAttach = false;
+
+  @override
+  void activate() {
+    super.activate();
+    _needsAttach = true;
+  }
+
+  @override
+  void deactivate() {
+    if (_position case final at?) {
+      widget.controller.detachColumn(at);
+      _position = null;
+    }
+    super.deactivate();
+  }
+
   @override
   void dispose() {
     _delegateListenable?.removeListener(_reconcileBoundRows);
@@ -246,6 +263,10 @@ class _MzTimelineHeaderState extends State<MzTimelineHeader> {
 
   @override
   Widget build(BuildContext context) {
+    if (_needsAttach) {
+      _needsAttach = false;
+      _attach();
+    }
     final controller = widget.controller;
     final scaler = MediaQuery.textScalerOf(context);
     final boldText = MediaQuery.boldTextOf(context);

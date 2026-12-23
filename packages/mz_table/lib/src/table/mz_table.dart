@@ -26,6 +26,7 @@ import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/footer/mz_table_footer.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/header/mz_table_header.dart';
+import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_table_intents.dart';
 import 'package:mz_table/src/navigation/mz_table_navigation.dart';
 import 'package:mz_table/src/pinning/mz_table_pinning.dart';
@@ -135,6 +136,7 @@ class MzTable extends StatelessWidget {
     this.rowReordering,
     this.semantics,
     this.semanticsId,
+    this.semanticsLabels,
   });
 
   /// Creates an [MzTable] with [rowCount] index-addressed data rows backed by
@@ -149,6 +151,7 @@ class MzTable extends StatelessWidget {
     int? Function(Object key)? indexOfRowKey,
     Iterable<int>? Function(Object columnId)? fitRows,
     MzTreeNode? Function(int index)? treeAt,
+    bool Function(int index)? isRowEnabled,
     Object? dataVersion,
     super.key,
     this.verticalDetails = const ScrollableDetails.vertical(),
@@ -204,12 +207,14 @@ class MzTable extends StatelessWidget {
     this.rowReordering,
     this.semantics,
     this.semanticsId,
+    this.semanticsLabels,
   }) : delegate = MzTableBuilderDelegate(
          rowCount: rowCount,
          rowKey: rowKey,
          indexOfRowKey: indexOfRowKey,
          fitRows: fitRows,
          treeAt: treeAt,
+         isRowEnabled: isRowEnabled,
          dataVersion: dataVersion,
        );
 
@@ -408,6 +413,9 @@ class MzTable extends StatelessWidget {
   /// {@macro mz_table.MzSliverTable.semanticsId}
   final String? semanticsId;
 
+  /// {@macro mz_table.MzSliverTable.semanticsLabels}
+  final MzTableSemanticsLabels? semanticsLabels;
+
   /// The default keyboard shortcut bindings for a table on
   /// [defaultTargetPlatform].
   ///
@@ -550,6 +558,7 @@ class MzTable extends StatelessWidget {
     rowReordering: rowReordering,
     semantics: semantics,
     semanticsId: semanticsId,
+    semanticsLabels: semanticsLabels,
   );
 
   @override

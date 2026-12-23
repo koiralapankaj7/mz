@@ -356,7 +356,7 @@ void main() {
                           ),
                           gestures: MzTableGestures(
                             onCellHover: (v) => lastHover = v,
-                            onRowDoubleTap: (_) {},
+                            onRowDoubleTap: (_) => .forwarded,
                           ),
                           rowDetails: MzRowDetails(
                             expanded: const {0},

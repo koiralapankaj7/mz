@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
@@ -58,7 +59,7 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   /// the focused row.
   @protected
   MzCellRange? actedRange() {
-    if (_activeCellRanges().firstOrNull case final first?) return first;
+    if (_activeCellRanges().lastOrNull case final last?) return last;
     final at = cursorAt();
     if (at == null || !widget.delegate.rowKindAt(at.$1).isRow) return null;
     final leaves = widget.leaves;
@@ -82,8 +83,8 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       widget.delegate.rowCount,
       widget.geometry,
       widget.solvedColumns,
-    ).where((r) => r.rectIn(leaves, widget.plan.allLeaves) != null);
-    if (shown.lastOrNull case final last?) return [last];
+    ).where((r) => r.rectIn(leaves, widget.plan.allLeaves) != null).toList();
+    if (shown.isNotEmpty) return shown;
     final count = widget.delegate.rowCount;
     if (count == 0 || leaves.isEmpty) return const [];
     if (range.columns.isNotEmpty) {
@@ -115,7 +116,36 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
                 a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2),
           );
       if (picked.isNotEmpty) {
-        return [for (final (r, c) in picked) MzCellRange.cell(r, leaves[c].id)];
+        final byRow = <int, List<int>>{};
+        for (final (r, c) in picked) {
+          (byRow[r] ??= []).add(c);
+        }
+        final rows = byRow.keys.toList();
+        final firstCols = byRow[rows.first]!;
+        if (firstCols.length > 1 &&
+            rows.every((r) => listEquals(byRow[r], firstCols))) {
+          final rowRuns = _runs(rows);
+          final colRuns = _runs(firstCols);
+          if (rowRuns.length == 1) {
+            final (r0, r1) = rowRuns.single;
+            return [
+              for (final (c0, c1) in colRuns)
+                MzCellRange(r0, leaves[c0].id, r1, leaves[c1].id),
+            ];
+          }
+          if (colRuns.length == 1) {
+            final (c0, c1) = colRuns.single;
+            return [
+              for (final (r0, r1) in rowRuns)
+                MzCellRange(r0, leaves[c0].id, r1, leaves[c1].id),
+            ];
+          }
+        }
+        return [
+          for (final r in rows)
+            for (final (c0, c1) in _runs(byRow[r]!))
+              MzCellRange(r, leaves[c0].id, r, leaves[c1].id),
+        ];
       }
     }
     return const [];
@@ -221,6 +251,10 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   /// columns per run of them), else the focused cell or row ([actedRange]).
   @protected
   List<MzCellRange> actedRanges() {
+    if (widget.controller.range.preferRows) {
+      final rows = _selectedRowRanges();
+      if (rows.isNotEmpty) return rows;
+    }
     final active = _activeCellRanges();
     if (active.isNotEmpty) return active;
     final rows = _selectedRowRanges();
@@ -506,7 +540,6 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
       if (si >= 0 && !isFeatureColumn(leaves[si])) c0 = si;
     }
     final columnId = leaves[c0].id;
-    final rowKey = widget.delegate.rowKey(top);
     final rawWidth = math.min(last - c0, leaves.length - 1 - c0) + 1;
     var singleMerged = geometry != null && bottom == row && rawWidth > 1;
     for (var i = 1; singleMerged && i < rawWidth; i++) {
@@ -515,15 +548,56 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
           columnId;
     }
     final parsed = mzParseTsv(text);
-    final (fillH, fillW) = (
-      lastTargetRow - top + 1,
-      singleMerged ? 1 : rawWidth,
-    );
-    final values = fillH * fillW <= 100000
-        ? mzFillRange(parsed, height: fillH, width: fillW)
-        : parsed;
+    final fillW = singleMerged ? 1 : rawWidth;
+    final rawSpan = lastTargetRow - top + 1;
+    final mayHaveSkips =
+        widget.groups ||
+        widget.style?.row != null ||
+        widget.delegate.itemRowCount != null ||
+        rawSpan <= 10000;
+    // Collect enabled data rows within the selected span when bounded so
+    // tiling and selection match copy's skipped disabled/group rows.
+    List<int>? selectedEnabled;
+    if (mayHaveSkips && rawSpan <= 100000) {
+      final targets = <int>[];
+      var hasSkip = false;
+      for (var r = top; r <= lastTargetRow; r++) {
+        if (widget.delegate.rowKindAt(r).isRow && rowEnabled(r)) {
+          targets.add(r);
+        } else {
+          hasSkip = true;
+        }
+      }
+      if (hasSkip && targets.isNotEmpty) selectedEnabled = targets;
+    }
+    final fillH = selectedEnabled?.length ?? rawSpan;
+    final values = mzFillRange(parsed, height: fillH, width: fillW);
     if (values.isEmpty) return;
+    // Map each pasted line onto its target enabled data row (skipping
+    // disabled and non-data rows consistently with copy) for bounded pastes.
+    List<int>? targetRows;
+    if (values.length <= 100000) {
+      final mapped = <int>[];
+      for (
+        var r = top;
+        r < widget.delegate.rowCount && mapped.length < values.length;
+        r++
+      ) {
+        if (widget.delegate.rowKindAt(r).isRow && rowEnabled(r)) {
+          mapped.add(r);
+        }
+      }
+      var overflow = mapped.isEmpty ? top : mapped.last + 1;
+      while (mapped.length < values.length) {
+        mapped.add(overflow++);
+      }
+      targetRows = List<int>.unmodifiable(mapped);
+    }
     final width = values.fold(0, (most, line) => math.max(most, line.length));
+    final lastPastedRow = targetRows != null
+        ? math.min(targetRows.last, widget.delegate.rowCount - 1)
+        : math.min(top + values.length - 1, widget.delegate.rowCount - 1);
+    final topKey = widget.delegate.rowKey(top);
     final ranges = widget.controller.range;
     final before = ranges.ranges.toList();
     if (cellsSelectable &&
@@ -532,20 +606,22 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
         MzCellRange(
           top,
           columnId,
-          math.min(top + values.length - 1, widget.delegate.rowCount - 1),
+          lastPastedRow,
           leaves[math.min(c0 + width - 1, leaves.length - 1)].id,
         ),
       );
       if (!mounted) return;
       reportRange(before);
     }
-    if (!mounted ||
-        top >= widget.delegate.rowCount ||
-        !widget.leaves.any((c) => c.id == columnId)) {
-      return;
-    }
+    if (!mounted || !widget.leaves.any((c) => c.id == columnId)) return;
     widget.clipboard?.onPaste?.call(
-      MzCellPaste(row: top, rowKey: rowKey, column: columnId, values: values),
+      MzCellPaste(
+        row: top,
+        rowKey: topKey,
+        column: columnId,
+        values: values,
+        targetRows: targetRows,
+      ),
     );
   }
 }

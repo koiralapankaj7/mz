@@ -335,8 +335,14 @@ final class MzSliverTreeGuidesController {
     final hl = _guides.highlight;
     final hasAlways = hl != null && _hasConditionalGlowTarget;
     final hasInteraction = _hasActiveGlowTarget;
+    final reduceMotion = RendererBinding
+        .instance
+        .platformDispatcher
+        .accessibilityFeatures
+        .disableAnimations;
     if (!_attached ||
         _pausedOffscreen ||
+        reduceMotion ||
         hl == null ||
         hl.duration <= Duration.zero ||
         (!hasAlways && !hasInteraction)) {
@@ -387,7 +393,16 @@ final class MzSliverTreeGuidesController {
   double get _glowProgress {
     final hl = _guides.highlight;
     final ctrl = _glowController;
-    if (hl == null || ctrl == null) return 0;
+    if (hl == null) return 0;
+    if (ctrl == null) {
+      return RendererBinding
+              .instance
+              .platformDispatcher
+              .accessibilityFeatures
+              .disableAnimations
+          ? 1.0
+          : 0;
+    }
     return hl.curve.transform(ctrl.value);
   }
 

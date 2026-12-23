@@ -98,9 +98,9 @@ void main() {
     addTearDown(controller.dispose);
     final projection = CollectionProjection<_F>(controller: controller);
     addTearDown(projection.dispose);
-    expect(_slots(projection), ['H:a', 'H:a/b', '1', '3', 'H:a/b', '2']);
+    expect(_slots(projection), ['H:a', 'H:a/b', '1', '3', 'H:a%2Fb', '2']);
     controller.add((id: '4', owner: 'a/b', kind: null));
-    expect(_slots(projection), ['H:a', 'H:a/b', '1', '3', 'H:a/b', '2', '4']);
+    expect(_slots(projection), ['H:a', 'H:a/b', '1', '3', 'H:a%2Fb', '2', '4']);
     controller.add((id: '5', owner: 'a', kind: 'b'));
     expect(_slots(projection), [
       'H:a',
@@ -108,7 +108,7 @@ void main() {
       '1',
       '3',
       '5',
-      'H:a/b',
+      'H:a%2Fb',
       '2',
       '4',
     ]);

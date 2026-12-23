@@ -466,6 +466,7 @@ class _TreeRowsPageState extends State<TreeRowsPage> with EmployeeTableData {
               _log.add(
                 'onRowTap ${data.itemAt(tap.index)?.name} (row ${tap.index})',
               );
+              return .forwarded;
             },
           ),
         ),

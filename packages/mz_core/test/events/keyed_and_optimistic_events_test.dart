@@ -1560,8 +1560,8 @@ void main() {
     );
 
     test(
-      'operations.retryKey and copyOptimisticStateTo avoid double '
-      'applyOptimistic and preserve original rollback snapshot',
+      'operations.retryKey re-applies optimistic change after rollback and '
+      'copyOptimisticStateTo copies current optimistic state',
       () async {
         final manager = EventManager<void>(mode: const Keyed());
         addTearDown(manager.disposeAsync);
@@ -1587,19 +1587,23 @@ void main() {
         await manager.enqueue(event);
         expect(applies, hasLength(1));
         expect(lastRollbackSnapshot, 'original');
+        expect(store['cell'], 'original');
         expect(manager.operations.hasErrorFor('cell'), isTrue);
 
-        // Retry #1 still fails -> clone did NOT re-run applyOptimistic and
-        // STILL rolled back with original snapshot 'original'!
+        // Retry #1 still fails -> re-applies optimistic change, then rolls back
+        // to 'original'.
         lastRollbackSnapshot = null;
         await manager.operations.retryKey('cell');
-        expect(applies, hasLength(1));
+        expect(applies, hasLength(2));
         expect(lastRollbackSnapshot, 'original');
+        expect(store['cell'], 'original');
 
-        // Retry #2 succeeds!
+        // Retry #2 succeeds -> re-applies optimistic change so local state
+        // matches server!
         shouldFail = false;
         expect(await manager.operations.retryKey('cell'), 'saved');
-        expect(applies, hasLength(1));
+        expect(applies, hasLength(3));
+        expect(store['cell'], 'edited');
         expect(
           manager.operations.statusOf('cell').status,
           OperationStatus.idle,

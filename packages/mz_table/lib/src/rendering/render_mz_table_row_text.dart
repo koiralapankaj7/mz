@@ -64,7 +64,8 @@ final class MzRowText {
             .merge(
               t.headerCellTheme.labelStyle?.resolve(const MzHeaderCellState()),
             ),
-      .band => base.merge(t.headerTheme?.textStyle),
+      .band =>
+        base.merge(t.headerTheme?.textStyle).merge(t.bandTheme?.textStyle),
       .filter =>
         base.merge(t.headerTheme?.textStyle).merge(t.filterRowTheme?.textStyle),
       .footer => base.merge(t.footerTheme?.textStyle),
@@ -147,8 +148,11 @@ final class MzRowText {
             column.cellStyle ??
             t.headerTheme?.cellStyle ??
             t.headerCellTheme.style,
-      .band => column.cellStyle,
-      .filter => t.headerCellTheme.style,
+      .band => _mergeStyle(t.bandTheme?.cellStyle, column.cellStyle),
+      .filter => _mergeStyle(
+        t.headerCellTheme.style,
+        t.filterRowTheme?.cellStyle,
+      ),
       .footer =>
         _footerCellStyle(column.cellStyle, t.footerTheme?.cellStyle) ??
             t.cellStyle,
@@ -444,8 +448,13 @@ final class MzRowText {
     var blankEllipsis = false;
     if (ellipsis && paragraph.blank && inner > 0 && shown.trim().isNotEmpty) {
       paragraph.discard();
+      // Paint the leading character followed by an ellipsis, start-aligned,
+      // instead of unellipsized right-aligned text so a narrow numeric cell
+      // never silently clips leading digits and misreads as a smaller number.
+      final trimmed = shown.trimLeft();
+      final lead = String.fromCharCode(trimmed.runes.first);
       paragraph = _layOutCached(
-        text,
+        '$lead\u2026',
         style,
         w: double.infinity,
         lines: 1,
@@ -460,7 +469,7 @@ final class MzRowText {
         ? inner
         : band
         ? math.min(inner, paragraph.paragraph.maxIntrinsicWidth)
-        : paragraph.width;
+        : paragraph.exactWidth;
     if (store) {
       cell
         ..cut =
@@ -472,7 +481,9 @@ final class MzRowText {
     }
     return MzRowCellText(
       paragraph,
-      padding.left + (inner - textWidth) * (align.x + 1) / 2,
+      blankEllipsis
+          ? padding.left
+          : padding.left + (inner - textWidth) * (align.x + 1) / 2,
       padding,
       align.y,
     );

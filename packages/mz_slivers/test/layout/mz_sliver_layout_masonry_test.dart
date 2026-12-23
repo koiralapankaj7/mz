@@ -1199,4 +1199,91 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+    'masonry leaves zero inter-card column gaps after appending items and '
+    'scrolling back to top',
+    (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      var count = 20;
+      late StateSetter setPageState;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                setPageState = setState;
+                return CustomScrollView(
+                  controller: controller,
+                  slivers: [
+                    MzSliver(
+                      layout: MzMasonryLayout.count(
+                        crossAxisCount: 4,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                      ),
+                      delegate: MzSliverChildBuilderDelegate(
+                        builder: (context, index) => SizedBox(
+                          key: ValueKey<int>(index),
+                          height: 160 + (index % 5) * 65.0,
+                          child: ColoredBox(
+                            color: Colors.blue,
+                            child: Text('Item $index'),
+                          ),
+                        ),
+                        childCount: count,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Paginate 3 times while scrolled near bottom.
+      for (var page = 0; page < 3; page++) {
+        controller.jumpTo(controller.position.maxScrollExtent);
+        await tester.pump();
+        setPageState(() => count += 20);
+        await tester.pumpAndSettle();
+      }
+
+      // Scroll back to top in increments.
+      for (var y = controller.position.pixels; y >= 0; y -= 400) {
+        controller.jumpTo(y.clamp(0, controller.position.maxScrollExtent));
+        await tester.pump();
+      }
+      controller.jumpTo(0);
+      await tester.pumpAndSettle();
+
+      // Group mounted visible items by column (rounded x) and verify every
+      // adjacent pair in each column is separated by exactly 12 px (zero gaps).
+      final byCol = <int, List<Rect>>{};
+      for (var i = 0; i < count; i++) {
+        final f = find.byKey(ValueKey<int>(i));
+        if (f.evaluate().isEmpty) continue;
+        final rect = tester.getRect(f);
+        byCol.putIfAbsent(rect.left.round(), () => <Rect>[]).add(rect);
+      }
+      expect(byCol.length, 4);
+      for (final entry in byCol.entries) {
+        final rects = entry.value..sort((a, b) => a.top.compareTo(b.top));
+        expect(rects.first.top, closeTo(0, 1.0));
+        for (var k = 1; k < rects.length; k++) {
+          final gap = rects[k].top - rects[k - 1].bottom;
+          expect(
+            gap,
+            closeTo(12.0, 1.0),
+            reason:
+                'Column x=${entry.key} has gap $gap between '
+                '${rects[k - 1]} and ${rects[k]}',
+          );
+        }
+      }
+    },
+  );
 }

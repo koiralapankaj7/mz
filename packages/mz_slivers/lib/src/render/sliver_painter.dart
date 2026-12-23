@@ -344,6 +344,13 @@ mixin MzSliverPainting on RenderMzSliverBase, MzPinChains
     final hasClips = sections != null && sections.hasCornerClips;
     for (var i = first; i <= last; i++) {
       if (compiledIndex.flagsAt(i) != 0) continue;
+      if (items.extentAt(i) == 0) {
+        final next = items.skipZeroPlateau(i, last);
+        if (next > i) {
+          i = next - 1;
+          continue;
+        }
+      }
       final child = itemChildren[i];
       if (child != null && isLaidOut(child) && !childManager.isPlaceholder(i)) {
         continue;

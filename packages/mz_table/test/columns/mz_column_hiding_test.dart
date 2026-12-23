@@ -40,7 +40,10 @@ class _App {
               ? null
               : ScrollableDetails.horizontal(controller: horizontal),
           gestures: MzTableGestures(
-            onCellTap: (cell) => taps.add('${cell.column}${cell.index}'),
+            onCellTap: (cell) {
+              taps.add('${cell.column}${cell.index}');
+              return .forwarded;
+            },
           ),
           columnHiding: MzColumnHiding(
             onChanged: (change) {

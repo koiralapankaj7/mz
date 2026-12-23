@@ -33,7 +33,7 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
   bool get rangesSelectable =>
       cellsSelectable &&
       (widget.selection?.cellSelection?.range ?? false) &&
-      widget.selection?.cellSelection?.mode == MzSelectionMode.multiple;
+      widget.selection?.cellSelection?.mode == MzSelectionMode.multi;
 
   @override
   void reportRange(
@@ -247,8 +247,12 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
     final col = _selectableColumn;
     if (col == null) return;
     final mode = widget.selection!.cellSelection!.mode;
-    if (widget.controller.range.selectColumn(col.id, mode: mode) && mounted) {
-      reportRange(widget.controller.range.ranges.toList(), columns: true);
+    final ranges = widget.controller.range;
+    final before = ranges.ranges.toList();
+    if (ranges.ranges.isNotEmpty) ranges.clearRanges();
+    if ((ranges.selectColumn(col.id, mode: mode) || before.isNotEmpty) &&
+        mounted) {
+      reportRange(before, columns: true);
     }
   }
 }

@@ -20,7 +20,7 @@ class _RowsHarness extends StatefulWidget {
     required this.log,
     this.initial = MzSelectedRows.none,
     this.checkboxColumn = false,
-    this.mode = MzSelectionMode.multiple,
+    this.mode = MzSelectionMode.multi,
     this.selectOnTap = MzRowClickSelect.desktop,
     this.selectAll = MzSelectAllScope.loaded,
     this.navigation,
@@ -281,7 +281,10 @@ void main() {
                 checkboxColumn: const MzCheckboxColumn(),
               ),
               gestures: MzTableGestures(
-                onCellTap: (details) => taps.add(details.cell!),
+                onCellTap: (details) {
+                  taps.add(details.cell!);
+                  return .forwarded;
+                },
               ),
             ),
           );
@@ -813,7 +816,7 @@ void main() {
 
       expect(shown(), {'a', 'b'});
       await pump([a, c, b]);
-      expect(shown(), {'a', 'c', 'b'});
+      expect(shown(), {'a', 'b'});
     });
   });
   group('mz_table_selection_range_events_test', () {
@@ -1406,15 +1409,18 @@ void main() {
       expect(await copy(tester), 'b0\nb3');
     });
 
-    testWidgets('a column moved into it joins it: its columns are those '
-        'between its ends as they show', (tester) async {
+    testWidgets('a column moved into it does not expand selection over '
+        'unselected columns', (tester) async {
       await pump(tester);
       controller.cursor.focusCell(1, 'a');
       await press(tester, LogicalKeyboardKey.arrowRight, shift: true);
       expect(await copy(tester), 'a1\tb1');
       await setColumns(tester, to: ['a', 'c', 'b']);
-      expect(controller.range.ranges, [const MzCellRange(1, 'a', 1, 'b')]);
-      expect(await copy(tester), 'a1\tc1\tb1');
+      expect(controller.range.ranges, const [
+        MzCellRange(1, 'a', 1, 'a'),
+        MzCellRange(1, 'b', 1, 'b'),
+      ]);
+      expect(await copy(tester), isNot(contains('c1')));
     });
 
     testWidgets('Ctrl+A keeps every row through a new order', (tester) async {

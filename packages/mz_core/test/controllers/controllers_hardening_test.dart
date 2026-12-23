@@ -13,12 +13,12 @@ class _SubclassErrorController extends Controller {
 }
 
 class _CustomNotifyController extends Controller {
-  final recordedCalls = <(String?, Object?, Object?)>[];
+  final recordedCalls = <(Object?, Object?)>[];
 
   @override
-  void notifyListeners({String? debugKey, Object? key, Object? value}) {
-    recordedCalls.add((debugKey, key, value));
-    super.notifyListeners(debugKey: debugKey, key: key, value: value);
+  void notifyListeners({Object? key, Object? value}) {
+    recordedCalls.add((key, value));
+    super.notifyListeners(key: key, value: value);
   }
 }
 
@@ -77,7 +77,7 @@ void main() {
       expect(errors.single, isA<StateError>());
     });
 
-    test('empty or all-null key iterable notifies global listeners', () {
+    test('empty or all-null key iterable does not broadcast globally', () {
       final c = Controller();
       addTearDown(c.dispose);
       var globalCalls = 0;
@@ -85,7 +85,7 @@ void main() {
         ..addListener(() => globalCalls++)
         ..notifyListeners(key: const <Object>[])
         ..notifyListeners(key: const <Object?>[null, null]);
-      expect(globalCalls, 2);
+      expect(globalCalls, 0);
     });
 
     test(
@@ -139,9 +139,9 @@ void main() {
         expect(vcPayloads, [null, 5, 5, 5, 7, null, 11, 11, 11, 42]);
         expect(subPayloads, [null, null, 42]);
         expect(sub.recordedCalls, [
-          (null, null, null),
-          (null, null, null),
-          (null, 'k', 42),
+          (null, null),
+          (null, null),
+          ('k', 42),
         ]);
       },
     );

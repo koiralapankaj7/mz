@@ -141,7 +141,9 @@ class IgnoreInfo {
 
   /// Returns whether [ruleName] is ignored for the entire file.
   bool isIgnoredForFile(String ruleName) {
-    return _ignoredForFile.contains(ruleName.toLowerCase());
+    final normalized = ruleName.toLowerCase();
+    return _ignoredForFile.contains(normalized) ||
+        _ignoredForFile.contains('mz_lints/$normalized');
   }
 
   /// Returns whether [ruleName] is ignored at one-based [line].
@@ -149,11 +151,14 @@ class IgnoreInfo {
   /// Checks both file-level and line-level ignore directives.
   bool isIgnoredAtLine(String ruleName, int line) {
     final normalized = ruleName.toLowerCase();
-    if (_ignoredForFile.contains(normalized)) {
+    if (_ignoredForFile.contains(normalized) ||
+        _ignoredForFile.contains('mz_lints/$normalized')) {
       return true;
     }
     final lineIgnores = _ignoredOnLine[line];
-    if (lineIgnores != null && lineIgnores.contains(normalized)) {
+    if (lineIgnores != null &&
+        (lineIgnores.contains(normalized) ||
+            lineIgnores.contains('mz_lints/$normalized'))) {
       return true;
     }
     return false;

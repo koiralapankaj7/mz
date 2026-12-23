@@ -113,8 +113,20 @@ void showDialog({
 }) {}
 ''')
     ..addFile('lib/src/change_notifier.dart', r'''
-mixin class ChangeNotifier {
+abstract class Listenable {
+  const Listenable();
+  void addListener(void Function() listener);
+  void removeListener(void Function() listener);
+}
+abstract class Animation<T> extends Listenable {
+  const Animation();
+  void addStatusListener(void Function(Object status) listener);
+  void removeStatusListener(void Function(Object status) listener);
+}
+mixin class ChangeNotifier implements Listenable {
+  @override
   void addListener(void Function() listener) {}
+  @override
   void removeListener(void Function() listener) {}
   void dispose() {}
   void notifyListeners() {}
@@ -124,9 +136,16 @@ class TextEditingController extends ChangeNotifier {
   factory TextEditingController.fromValue(Object? v) => TextEditingController();
   String text = '';
 }
-class AnimationController extends ChangeNotifier {
+class AnimationController extends Animation<double> {
+  @override
+  void addListener(void Function() listener) {}
+  @override
+  void removeListener(void Function() listener) {}
+  @override
   void addStatusListener(void Function(Object status) listener) {}
+  @override
   void removeStatusListener(void Function(Object status) listener) {}
+  void dispose() {}
 }
 class DisposalScope {
   void add(void Function() cleanup) {}

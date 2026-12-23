@@ -181,7 +181,7 @@ class EventQueuePump<E extends EventQueueWork> {
   /// and return an idempotent canceler. Timer injection enables fake clocks.
   final void Function() Function(void Function())? turnScheduler;
 
-  final _queue = ListQueue<E>();
+  final _queue = _PriorityQueue<E>();
   final bool _hasCustomStopwatch;
   final bool _isRateLimited;
   final bool _isKeyed;
@@ -202,8 +202,8 @@ class EventQueuePump<E extends EventQueueWork> {
   int _activeCount = 0;
   Completer<void>? _idle;
   Duration Function()? _elapsedTime;
-  Duration? _windowStartTime;
-  int _executionCountInWindow = 0;
+  final _executionTimestamps = ListQueue<Duration>();
+  Duration? _lastRateLimitSample;
   Timer? _rateLimitTimer;
 
   Duration _readElapsedTime() => (_elapsedTime ??= _monotonicTime())();
@@ -296,7 +296,6 @@ class EventQueuePump<E extends EventQueueWork> {
   List<E> removeQueuedForKey(Object key) {
     if (_queue.isEmpty) return const [];
     final removed = <E>[];
-    final survivors = <E>[];
     for (final queued in _queue) {
       var matched = false;
       try {
@@ -306,15 +305,11 @@ class EventQueuePump<E extends EventQueueWork> {
       }
       if (matched) {
         removed.add(queued);
-      } else {
-        survivors.add(queued);
       }
     }
     if (removed.isEmpty) return const [];
-    _queue
-      ..clear()
-      ..addAll(survivors);
     for (final work in removed) {
+      _queue.removeIdentical(work);
       _insertionOrder?.remove(work);
       _keylessQueued?.remove(work);
       work.setQueued(value: false);
@@ -452,21 +447,25 @@ class EventQueuePump<E extends EventQueueWork> {
       maxConcurrency == null || _activeCount < maxConcurrency;
 
   bool _canStartRateLimited(int limit, Duration window) {
-    _resetWindowIfExpired(window);
-    return _executionCountInWindow < limit;
+    final now = _readElapsedTime();
+    if (_closed || _isPaused) return false;
+    _lastRateLimitSample = now;
+    _pruneRateLimitWindow(window, now);
+    return _executionTimestamps.length < limit;
   }
 
-  void _resetWindowIfExpired(Duration window) {
-    final now = _readElapsedTime();
-    if (_windowStartTime == null || (now - _windowStartTime!) >= window) {
-      _windowStartTime = now;
-      _executionCountInWindow = 0;
+  void _pruneRateLimitWindow(Duration window, Duration now) {
+    while (_executionTimestamps.isNotEmpty &&
+        (now - _executionTimestamps.first) >= window) {
+      _executionTimestamps.removeFirst();
     }
   }
 
   void _recordExecution() {
     if (mode is RateLimited) {
-      _executionCountInWindow++;
+      final now = _lastRateLimitSample ?? _readElapsedTime();
+      _lastRateLimitSample = null;
+      _executionTimestamps.addLast(now);
     }
   }
 
@@ -993,6 +992,7 @@ class EventQueuePump<E extends EventQueueWork> {
 
   void _scheduleRateLimited(int limit, Duration window) {
     _rateLimitTimer?.cancel();
+    _rateLimitTimer = null;
 
     final canStart = _canStartMore;
     if (_closed || _isPaused) return;
@@ -1001,15 +1001,21 @@ class EventQueuePump<E extends EventQueueWork> {
       return;
     }
 
-    // Calculate delay until window resets
-    final elapsed = _readElapsedTime() - _windowStartTime!;
+    // Sliding window: the next slot opens when the oldest active timestamp
+    // exits the window (oldest + window - now).
+    final now = _readElapsedTime();
     if (_closed || _isPaused) return;
-    final remaining = window - elapsed;
+    _pruneRateLimitWindow(window, now);
+    if (_executionTimestamps.length < limit) {
+      _scheduleNext();
+      return;
+    }
+    final remaining = window - (now - _executionTimestamps.first);
 
     // coverage:ignore-start
     // Race condition guard: window could expire between _canStartMore check
     // and the elapsed-time sample above.
-    if (remaining.isNegative) {
+    if (remaining <= Duration.zero) {
       _scheduleNext();
     } else {
       // coverage:ignore-end
@@ -1104,94 +1110,56 @@ class EventQueuePump<E extends EventQueueWork> {
       ..rethrowIfPresent();
   }
 
-  // Inserts this admission into the queue based on priority.
+  // Inserts this admission into the queue based on priority in O(log k) time
+  // (where k is the number of distinct active priorities; O(1) when uniform).
   // Higher priority events are placed earlier; equal priorities keep FIFO.
   void _insertByPriority(E work) {
+    final versionBefore = _queue.version;
     final priority = work.priority;
     if (_closed) throw StateError('Event queue pump is closed');
+    if (_queue.version != versionBefore) {
+      throw StateError('Queue changed during priority lookup');
+    }
 
-    // Fast path: empty queue or lowest/equal priority - add at end
+    // Fast path: empty queue
     if (_queue.isEmpty) {
-      _queue.add(work);
+      _queue.addWithPriority(work, priority);
       return;
     }
+
+    // Preserve reentrancy guard on boundary priority lookups.
     final last = _queue.last;
     final lastPriority = last.priority;
     if (_closed) throw StateError('Event queue pump is closed');
-    if (_queue.isEmpty || !identical(_queue.last, last)) {
+    if (_queue.version != versionBefore ||
+        _queue.isEmpty ||
+        !identical(_queue.last, last)) {
       throw StateError('Queue changed during priority lookup');
     }
     if (lastPriority >= priority) {
-      _queue.add(work);
+      _queue.addWithPriority(work, priority);
       return;
     }
 
-    // Fast path: highest priority - add at front
     final first = _queue.first;
     final firstPriority = first.priority;
     if (_closed) throw StateError('Event queue pump is closed');
-    if (_queue.isEmpty || !identical(_queue.first, first)) {
+    if (_queue.version != versionBefore ||
+        _queue.isEmpty ||
+        !identical(_queue.first, first)) {
       throw StateError('Queue changed during priority lookup');
     }
     if (firstPriority < priority) {
-      _queue.addFirst(work);
+      _queue.addWithPriority(work, priority);
       return;
     }
 
-    // Find insertion point: first element with lower priority
-    // Convert to list for indexed access, then rebuild queue
-    final membership = _queue.iterator;
-    final list = _queue.toList();
-    var insertIndex = list.length;
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].priority < priority) {
-        insertIndex = i;
-        break;
-      }
-    }
-    if (_closed) throw StateError('Event queue pump is closed');
-    // The queue iterator detects structural edits without another O(n) scan.
-    membership.moveNext();
-    list.insert(insertIndex, work);
-
-    // Rebuild queue
-    _queue
-      ..clear()
-      ..addAll(list);
+    _queue.addWithPriority(work, priority);
   }
 
-  bool _containsIdentical(E work) {
-    for (final queued in _queue) {
-      if (identical(queued, work)) return true;
-    }
-    return false;
-  }
+  bool _containsIdentical(E work) => _queue.containsIdentical(work);
 
-  bool _removeIdentical(E work) {
-    if (_queue.isEmpty) return false;
-    if (identical(_queue.first, work)) {
-      _queue.removeFirst();
-      return true;
-    }
-    if (identical(_queue.last, work)) {
-      _queue.removeLast();
-      return true;
-    }
-    var removed = false;
-    final survivors = <E>[];
-    for (final queued in _queue) {
-      if (!removed && identical(queued, work)) {
-        removed = true;
-      } else {
-        survivors.add(queued);
-      }
-    }
-    if (!removed) return false;
-    _queue
-      ..clear()
-      ..addAll(survivors);
-    return true;
-  }
+  bool _removeIdentical(E work) => _queue.removeIdentical(work);
 
   void _restoreMembership(E work, bool value, (Object, StackTrace)? failure) {
     try {
@@ -1206,6 +1174,226 @@ class EventQueuePump<E extends EventQueueWork> {
         );
       }
       rethrow;
+    }
+  }
+}
+
+/// Priority-bucketed [Queue] delivering higher priorities first and FIFO within
+/// equal priorities in O(log k) time (where k is the number of distinct active
+/// priority levels, O(1) when uniform).
+final class _PriorityQueue<E extends EventQueueWork> extends IterableBase<E>
+    implements Queue<E> {
+  final SplayTreeMap<int, ListQueue<E>> _buckets =
+      SplayTreeMap<int, ListQueue<E>>((a, b) => b.compareTo(a));
+  final HashMap<E, int> _itemBucket = HashMap<E, int>.identity();
+  int _length = 0;
+  int _version = 0;
+
+  int get version => _version;
+
+  @override
+  int get length => _length;
+
+  @override
+  bool get isEmpty => _length == 0;
+
+  @override
+  bool get isNotEmpty => _length != 0;
+
+  @override
+  E get first {
+    if (_length == 0) throw StateError('No element');
+    return _buckets[_buckets.firstKey()!]!.first;
+  }
+
+  @override
+  E get last {
+    if (_length == 0) throw StateError('No element');
+    return _buckets[_buckets.lastKey()!]!.last;
+  }
+
+  @override
+  E elementAt(int index) {
+    RangeError.checkValidIndex(index, this);
+    var offset = index;
+    for (final bucket in _buckets.values) {
+      final len = bucket.length;
+      if (offset < len) return bucket.elementAt(offset);
+      offset -= len;
+    }
+    throw RangeError.index(index, this);
+  }
+
+  void addWithPriority(E value, int priority) {
+    _buckets.putIfAbsent(priority, ListQueue<E>.new).addLast(value);
+    _itemBucket[value] = priority;
+    _length++;
+    _version++;
+  }
+
+  @override
+  void add(E value) => addWithPriority(value, value.priority);
+
+  @override
+  void addLast(E value) => add(value);
+
+  @override
+  void addFirst(E value) {
+    final key = _buckets.isEmpty ? value.priority : _buckets.firstKey()!;
+    _buckets.putIfAbsent(key, ListQueue<E>.new).addFirst(value);
+    _itemBucket[value] = key;
+    _length++;
+    _version++;
+  }
+
+  @override
+  void addAll(Iterable<E> iterable) => iterable.forEach(add);
+
+  @override
+  E removeFirst() {
+    if (_length == 0) throw StateError('No element');
+    final key = _buckets.firstKey()!;
+    final bucket = _buckets[key]!;
+    final item = bucket.removeFirst();
+    if (bucket.isEmpty) _buckets.remove(key);
+    _itemBucket.remove(item);
+    _length--;
+    _version++;
+    return item;
+  }
+
+  @override
+  E removeLast() {
+    if (_length == 0) throw StateError('No element');
+    final key = _buckets.lastKey()!;
+    final bucket = _buckets[key]!;
+    final item = bucket.removeLast();
+    if (bucket.isEmpty) _buckets.remove(key);
+    _itemBucket.remove(item);
+    _length--;
+    _version++;
+    return item;
+  }
+
+  bool containsIdentical(E work) => _itemBucket.containsKey(work);
+
+  bool removeIdentical(E work) {
+    final key = _itemBucket.remove(work);
+    if (key == null) return false;
+    final bucket = _buckets[key];
+    if (bucket == null) return false;
+    var removed = false;
+    if (bucket.isNotEmpty && identical(bucket.first, work)) {
+      bucket.removeFirst();
+      removed = true;
+    } else if (bucket.isNotEmpty && identical(bucket.last, work)) {
+      bucket.removeLast();
+      removed = true;
+    } else {
+      final len = bucket.length;
+      for (var i = 0; i < len; i++) {
+        final item = bucket.removeFirst();
+        if (!removed && identical(item, work)) {
+          removed = true;
+        } else {
+          bucket.addLast(item);
+        }
+      }
+    }
+    if (bucket.isEmpty) _buckets.remove(key);
+    if (removed) {
+      _length--;
+      _version++;
+    }
+    return removed;
+  }
+
+  @override
+  bool remove(Object? value) {
+    if (value is E && removeIdentical(value)) return true;
+    for (final entry in _buckets.entries.toList()) {
+      if (entry.value.remove(value)) {
+        if (entry.value.isEmpty) _buckets.remove(entry.key);
+        if (value is E) _itemBucket.remove(value);
+        _length--;
+        _version++;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  void removeWhere(bool Function(E element) test) {
+    final emptyKeys = <int>[];
+    for (final MapEntry(:key, :value) in _buckets.entries) {
+      final before = value.length;
+      value.removeWhere((element) {
+        final shouldRemove = test(element);
+        if (shouldRemove) _itemBucket.remove(element);
+        return shouldRemove;
+      });
+      final delta = before - value.length;
+      if (delta > 0) {
+        _length -= delta;
+        _version++;
+      }
+      if (value.isEmpty) emptyKeys.add(key);
+    }
+    emptyKeys.forEach(_buckets.remove);
+  }
+
+  @override
+  void retainWhere(bool Function(E element) test) =>
+      removeWhere((element) => !test(element));
+
+  @override
+  void clear() {
+    if (_length == 0) return;
+    _buckets.clear();
+    _itemBucket.clear();
+    _length = 0;
+    _version++;
+  }
+
+  @override
+  Queue<R> cast<R>() => Queue.castFrom<E, R>(this);
+
+  @override
+  Iterator<E> get iterator => _PriorityQueueIterator<E>(this);
+}
+
+final class _PriorityQueueIterator<E extends EventQueueWork>
+    implements Iterator<E> {
+  _PriorityQueueIterator(this._queue)
+    : _expectedVersion = _queue._version,
+      _bucketIterator = _queue._buckets.values.iterator;
+
+  final _PriorityQueue<E> _queue;
+  final int _expectedVersion;
+  final Iterator<ListQueue<E>> _bucketIterator;
+  Iterator<E>? _itemIterator;
+  E? _current;
+
+  @override
+  E get current => _current!;
+
+  @override
+  bool moveNext() {
+    if (_queue._version != _expectedVersion) {
+      throw ConcurrentModificationError(_queue);
+    }
+    while (true) {
+      final items = _itemIterator;
+      if (items != null && items.moveNext()) {
+        _current = items.current;
+        return true;
+      }
+      if (!_bucketIterator.moveNext()) {
+        _current = null;
+        return false;
+      }
+      _itemIterator = _bucketIterator.current.iterator;
     }
   }
 }

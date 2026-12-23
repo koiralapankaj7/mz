@@ -41,21 +41,35 @@ final class QueuedLogOutput extends LogOutput {
   /// Creates a bounded [QueuedLogOutput].
   ///
   /// The destination remains caller-owned. [capacity] defaults to `256`,
-  /// [batchSize] defaults to `64`, and [overflowPolicy] defaults to
-  /// [LogOverflowPolicy.dropOldest]. Throws [ArgumentError] if [capacity] is
-  /// less than `1` or [batchSize] is outside `1..capacity`.
+  /// [batchSize] defaults to `64`, [overflowPolicy] defaults to
+  /// [LogOverflowPolicy.dropOldest], [flushInterval] defaults to 5 seconds
+  /// (pass `null` to disable time-based flushing for partial batches), and
+  /// [retryDelay] defaults to 20 milliseconds (exponentially backed off up to
+  /// 30 seconds after transient failures; pass `null` to pause automatic
+  /// retries until an explicit [flush] or [close]). Throws [ArgumentError] if
+  /// [capacity] is less than `1`, [batchSize] is outside `1..capacity`,
+  /// [flushInterval] is non-null and not positive, or [retryDelay] is non-null
+  /// and not positive.
   QueuedLogOutput({
     required FutureOr<void> Function(List<LogEntry> entries) writeBatch,
     super.sanitizer,
     this.capacity = 256,
     this.batchSize = 64,
     this.overflowPolicy = LogOverflowPolicy.dropOldest,
+    this.flushInterval = const Duration(seconds: 5),
+    this.retryDelay = const Duration(milliseconds: 20),
     this.onError,
     this.turnScheduler,
   }) : _writeBatch = writeBatch {
     if (capacity < 1) throw ArgumentError.value(capacity, 'capacity');
     if (batchSize < 1 || batchSize > capacity) {
       throw ArgumentError.value(batchSize, 'batchSize');
+    }
+    if (flushInterval != null && flushInterval! <= Duration.zero) {
+      throw ArgumentError.value(flushInterval, 'flushInterval');
+    }
+    if (retryDelay != null && retryDelay! <= Duration.zero) {
+      throw ArgumentError.value(retryDelay, 'retryDelay');
     }
   }
 
@@ -75,6 +89,22 @@ final class QueuedLogOutput extends LogOutput {
   ///
   /// Defaults to [LogOverflowPolicy.dropOldest].
   final LogOverflowPolicy overflowPolicy;
+
+  /// Optional periodic flush interval for partial batches smaller than
+  /// [batchSize].
+  ///
+  /// Defaults to 5 seconds. The timer starts lazily when entries are buffered
+  /// and cancels once the queue drains empty, so an idle output does not keep
+  /// the isolate alive. Pass `null` to disable periodic flushing.
+  final Duration? flushInterval;
+
+  /// Initial backoff delay before automatically retrying after a transient
+  /// background flush failure.
+  ///
+  /// Defaults to 20 milliseconds, doubling per consecutive failure up to 30
+  /// seconds and resetting on the first successful batch. Pass `null` to pause
+  /// automatic retries until an explicit [flush] or [close].
+  final Duration? retryDelay;
 
   /// The optional callback called on automatic flush failures.
   ///
@@ -97,7 +127,60 @@ final class QueuedLogOutput extends LogOutput {
   bool _accepting = true;
   bool _closed = false;
   bool _automaticFailed = false;
+  int _consecutiveFailures = 0;
   int _dropped = 0;
+  Timer? _flushTimer;
+  Timer? _retryTimer;
+
+  static const Duration _maxRetryDelay = Duration(seconds: 30);
+
+  void _ensureFlushTimer() {
+    final interval = flushInterval;
+    if (interval == null ||
+        _flushTimer != null ||
+        !_accepting ||
+        _automaticFailed ||
+        _queue.isEmpty) {
+      return;
+    }
+    _flushTimer = Timer.periodic(interval, (_) {
+      if (_queue.isEmpty || !_accepting || _automaticFailed) {
+        _stopFlushTimer();
+        return;
+      }
+      _scheduleFlush();
+    });
+  }
+
+  void _stopFlushTimer() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+  }
+
+  void _stopRetryTimer() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+  }
+
+  void _scheduleRetryAfterFailure() {
+    final base = retryDelay;
+    if (base == null || !_accepting || _queue.isEmpty || _retryTimer != null) {
+      return;
+    }
+    final shift = _consecutiveFailures <= 1
+        ? 0
+        : (_consecutiveFailures - 1).clamp(0, 10);
+    final delayMicros = base.inMicroseconds * (1 << shift);
+    final cappedMicros = delayMicros > _maxRetryDelay.inMicroseconds
+        ? _maxRetryDelay.inMicroseconds
+        : delayMicros;
+    _retryTimer = Timer(Duration(microseconds: cappedMicros), () {
+      _retryTimer = null;
+      if (!_accepting || _queue.isEmpty || _flushFuture != null) return;
+      _automaticFailed = false;
+      _scheduleFlush();
+    });
+  }
 
   /// Pending entries, including the active batch.
   int get pendingCount => _queue.length + _active.length;
@@ -133,7 +216,10 @@ final class QueuedLogOutput extends LogOutput {
       }
     }
     _queue.add(sanitized);
-    if (_queue.length >= batchSize) _scheduleFlush();
+    if (_queue.length >= batchSize || sanitized.level == LogLevel.fatal) {
+      _scheduleFlush();
+    }
+    if (_queue.isNotEmpty) _ensureFlushTimer();
     return true;
   }
 
@@ -153,6 +239,9 @@ final class QueuedLogOutput extends LogOutput {
             (_) {},
             onError: (Object error, StackTrace stack) {
               _automaticFailed = true;
+              _consecutiveFailures++;
+              _stopFlushTimer();
+              _scheduleRetryAfterFailure();
               if (_explicitWaiter) return;
               if (onError case final handler?) {
                 handler(error, stack);
@@ -187,6 +276,7 @@ final class QueuedLogOutput extends LogOutput {
 
   Future<void> _startFlush() {
     _automaticFailed = false;
+    _stopRetryTimer();
     return _flushFuture = Future<void>.microtask(_drain);
   }
 
@@ -202,6 +292,7 @@ final class QueuedLogOutput extends LogOutput {
         _active = UnmodifiableListView<LogEntry>(entries);
         try {
           await _writeBatch(_active);
+          _consecutiveFailures = 0;
         } on Object {
           _active.reversed.forEach(_queue.addFirst);
           rethrow;
@@ -214,6 +305,7 @@ final class QueuedLogOutput extends LogOutput {
           await turn.future;
         }
       }
+      _stopFlushTimer();
     } on Object {
       _automaticFailed = true;
       rethrow;
@@ -229,6 +321,8 @@ final class QueuedLogOutput extends LogOutput {
   Future<void> close() {
     if (_closeFuture case final pending?) return pending;
     _accepting = false;
+    _stopFlushTimer();
+    _stopRetryTimer();
     final completer = Completer<void>();
     _closeFuture = completer.future;
     unawaited(

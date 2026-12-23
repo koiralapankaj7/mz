@@ -209,7 +209,12 @@ void main() {
       await pumpGrouped(
         tester,
         table(
-          gestures: MzTableGestures(onRowTap: (tap) => taps.add(tap.index)),
+          gestures: MzTableGestures(
+            onRowTap: (tap) {
+              taps.add(tap.index);
+              return .forwarded;
+            },
+          ),
         ),
       );
       // On the marker: the branch toggles, the row's tap loses the arena.
@@ -548,7 +553,7 @@ void main() {
 
     MzTableSelection rows(
       StateSetter setState, {
-      MzSelectionMode mode = MzSelectionMode.multiple,
+      MzSelectionMode mode = MzSelectionMode.multi,
       MzCheckboxColumn? checkboxColumn,
       MzRowClickSelect selectOnTap = MzRowClickSelect.replace,
     }) => MzTableSelection.rows(
@@ -819,7 +824,10 @@ void main() {
         table(
           navigation: const MzTableNavigation.rows(),
           gestures: MzTableGestures(
-            onRowDoubleTap: (tap) => doubled.add(tap.index),
+            onRowDoubleTap: (tap) {
+              doubled.add(tap.index);
+              return .forwarded;
+            },
           ),
         ),
       );
@@ -841,8 +849,14 @@ void main() {
           tester,
           table(
             gestures: MzTableGestures(
-              onRowTap: (tap) => tapped.add(tap.index),
-              onRowDoubleTap: (tap) => doubled.add(tap.index),
+              onRowTap: (tap) {
+                tapped.add(tap.index);
+                return .forwarded;
+              },
+              onRowDoubleTap: (tap) {
+                doubled.add(tap.index);
+                return .forwarded;
+              },
             ),
           ),
         );
@@ -869,7 +883,7 @@ void main() {
       });
     }
 
-    for (final mode in [MzSelectionMode.multiple, MzSelectionMode.single]) {
+    for (final mode in [MzSelectionMode.multi, MzSelectionMode.single]) {
       for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
         testWidgets('${mode.name} selection: a click on the disclosure only '
             'toggles (${kind.name})', (tester) async {
@@ -881,8 +895,14 @@ void main() {
               navigation: const MzTableNavigation.rows(),
               selection: (setState) => rows(setState, mode: mode),
               gestures: MzTableGestures(
-                onRowTap: (tap) => tapped.add(tap.index),
-                onCellTap: (tap) => cellTapped.add(tap.index),
+                onRowTap: (tap) {
+                  tapped.add(tap.index);
+                  return .forwarded;
+                },
+                onCellTap: (tap) {
+                  cellTapped.add(tap.index);
+                  return .forwarded;
+                },
               ),
             ),
           );

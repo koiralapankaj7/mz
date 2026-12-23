@@ -2666,7 +2666,12 @@ void _run6() {
               return MzTable.builder(
                 rowCount: 3,
                 itemExtent: 40,
-                gestures: MzTableGestures(onRowTap: (_) => rowTaps++),
+                gestures: MzTableGestures(
+                  onRowTap: (_) {
+                    rowTaps++;
+                    return .forwarded;
+                  },
+                ),
                 columnResizing: MzColumnResizing(onResize: events.add),
                 columns: [
                   MzColumnGroup(

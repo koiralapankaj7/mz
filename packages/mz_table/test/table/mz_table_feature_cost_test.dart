@@ -640,7 +640,7 @@ void _noop(int index) {}
 void _move(MzRowReorderEvent event) {}
 void _resize(MzColumnResizeEvent event) {}
 void _reorder(MzColumnReorderEvent event) {}
-void _rowTap(MzRowTapDetails details) {}
+MzGestureResult _rowTap(MzRowTapDetails details) => .forwarded;
 void _sort(MzSortChange change) {}
 void _rows(MzRowSelectionChange change) {}
 void _edit(MzCellEditEvent edit) {}
@@ -726,7 +726,7 @@ Widget table({
   MzTableFooter? footer,
   MzPinBudget? budget,
   MzCellTooltips? tooltips,
-  ValueChanged<MzRowTapDetails>? onRowTap,
+  MzRowGestureCallback? onRowTap,
   MzRowDetails? rowDetails,
   bool header = true,
 }) => MzTable(

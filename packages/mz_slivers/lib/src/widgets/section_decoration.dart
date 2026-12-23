@@ -9,8 +9,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-
-const Object _unset = Object();
+import 'package:mz_slivers/src/sentinel.dart';
 
 /// Metadata describing a section passed to [MzSectionDecoration.builder] and
 /// [MzSectionSpacing.builder].
@@ -195,9 +194,9 @@ class MzSectionDecoration with Diagnosticable {
     bool? followsDrag,
     bool? followsPin,
     bool? borderOnTop,
-    Object? clipBehavior = _unset,
+    Object? clipBehavior = mzUnset,
   }) {
-    final resolvedClip = identical(clipBehavior, _unset)
+    final resolvedClip = identical(clipBehavior, mzUnset)
         ? null
         : clipBehavior as Clip?;
     MzSectionDecoration apply(MzSectionDecoration d) => MzSectionDecoration(
@@ -208,7 +207,7 @@ class MzSectionDecoration with Diagnosticable {
       followsDrag: followsDrag ?? d.followsDrag,
       followsPin: followsPin ?? d.followsPin,
       borderOnTop: borderOnTop ?? d.borderOnTop,
-      clipBehavior: identical(clipBehavior, _unset)
+      clipBehavior: identical(clipBehavior, mzUnset)
           ? d.clipBehavior
           : resolvedClip,
     );

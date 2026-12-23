@@ -409,6 +409,8 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
     SortOrder? sortOrder,
     TransformSource source,
     bool enabled,
+    bool nullsLast,
+    bool caseSensitive,
   }) = ValueSortOption<T, SortBy>;
 
   /// Creates a sort option using multiple comparable values.
@@ -432,6 +434,8 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
     SortOrder? sortOrder,
     TransformSource source,
     bool enabled,
+    bool nullsLast,
+    bool caseSensitive,
   }) = ComparableSortOption<T>;
 
   /// Creates a sort option using a custom comparator.
@@ -487,6 +491,8 @@ abstract class SortOption<T, SortBy> with ChangeListenable {
     SortOrder? sortOrder,
     TransformSource source,
     bool enabled,
+    bool nullsLast,
+    bool caseSensitive,
   }) = CustomSortOption<T>;
 
   SortOption._({
@@ -1378,7 +1384,12 @@ class SortManager<T> with ChangeListenable {
       }
     }
     if (initial != null) {
-      setCurrent(_options[initial.id], silent: true);
+      add(
+        _options[initial.id]!,
+        reset: true,
+        order: initial.sortOrder,
+        silent: true,
+      );
     }
   }
 
@@ -1550,7 +1561,11 @@ class SortManager<T> with ChangeListenable {
 
     // Add to registry and chain
     _options[option.id] = option;
-    if (order != null) option.silentUpdate(order);
+    if (order != null) {
+      option.silentUpdate(order);
+    } else if (reset && option.sortOrder.isNone) {
+      option.silentUpdate(SortOrder.ascending);
+    }
     _activeSorts.add(option);
     _addOptionListener(option);
     if (!silent) {
@@ -2627,8 +2642,8 @@ int _sortKind(Object value) => switch (value) {
 /// Compares two lists of sort values element by element with
 /// [compareSortValues], in ascending order; the first difference decides.
 ///
-/// Only the elements both lists have are compared: lists equal over that
-/// length compare as equal.
+/// When one list is a prefix of the other, the shorter list compares less than
+/// the longer list, preserving a strict transitive total order.
 int compareSortValueLists(
   List<Object?> a,
   List<Object?> b, {
@@ -2645,7 +2660,7 @@ int compareSortValueLists(
     );
     if (result != 0) return result;
   }
-  return 0;
+  return a.length.compareTo(b.length);
 }
 
 /// Compares [a] and [b] by the rule of [ComparatorSortOption]: with

@@ -96,7 +96,7 @@ MzSelectionRows _rows(int count, {Set<int> disabled = const {}}) => (
 
 MzTableSelection _selection(
   MzSelectedRows selected, {
-  MzSelectionMode mode = MzSelectionMode.multiple,
+  MzSelectionMode mode = MzSelectionMode.multi,
 }) => MzTableSelection.rows(selected: selected, onChanged: (_) {}, mode: mode);
 
 /// Live rows: the app's own selection, which changes in place.

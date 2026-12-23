@@ -97,6 +97,27 @@ class MzRowTapDetails {
       'count: $count, kind: $kind)';
 }
 
+/// Outcome returned by a pointer gesture callback on [MzTableGestures] to
+/// control whether the table runs its built-in default behavior for the event.
+enum MzGestureResult {
+  /// The callback observed the event and wants the table's default behavior
+  /// (such as row selection or opening the context menu) to run.
+  forwarded,
+
+  /// The callback handled the event completely; suppress the table's built-in
+  /// default behavior for this event.
+  handled,
+}
+
+/// Signature for a pure pointer gesture callback on [MzTableGestures].
+///
+/// Runs before any built-in table side effects (selection or context menu).
+/// Return [MzGestureResult.forwarded] to proceed with default handling or
+/// [MzGestureResult.handled] to suppress it.
+typedef MzRowGestureCallback = MzGestureResult Function(
+  MzRowTapDetails details,
+);
+
 /// Pointer and hover callbacks for data rows and cells of an [MzTable] or
 /// [MzSliverTable].
 ///
@@ -138,32 +159,52 @@ class MzTableGestures with Diagnosticable {
     this.onRowSecondaryTap,
     this.onRowLongPress,
     this.onCellTap,
+    this.onRowHover,
     this.onCellHover,
   });
 
-  /// Callback called immediately on every primary tap on a data row.
+  /// Callback called immediately on every primary tap on a data row, before
+  /// default row selection runs.
   ///
   /// Called after [onCellTap] when the tap lands inside a cell, and before
-  /// [onRowDoubleTap] on the second tap of a double tap.
-  final ValueChanged<MzRowTapDetails>? onRowTap;
+  /// [onRowDoubleTap] on the second tap of a double tap. Returning
+  /// [MzGestureResult.handled] suppresses default row selection and
+  /// [onRowDoubleTap].
+  final MzRowGestureCallback? onRowTap;
 
   /// Callback called on the second tap of a double tap on a data row.
   ///
   /// Fires after [onRowTap] with [MzRowTapDetails.count] equal to `2`.
-  final ValueChanged<MzRowTapDetails>? onRowDoubleTap;
+  final MzRowGestureCallback? onRowDoubleTap;
 
   /// Callback called when a data row is tapped with the secondary button, such
-  /// as a right click.
-  final ValueChanged<MzRowTapDetails>? onRowSecondaryTap;
+  /// as a right click, before opening any context menu.
+  ///
+  /// Returning [MzGestureResult.handled] suppresses opening the context menu
+  /// and moving selection/cursor for the menu.
+  final MzRowGestureCallback? onRowSecondaryTap;
 
-  /// Callback called when a data row is long-pressed.
-  final ValueChanged<MzRowTapDetails>? onRowLongPress;
+  /// Callback called when a data row is long-pressed, before opening any
+  /// touch context menu.
+  ///
+  /// Returning [MzGestureResult.handled] suppresses opening the context menu
+  /// and moving selection/cursor for the menu.
+  final MzRowGestureCallback? onRowLongPress;
 
   /// Callback called on every primary tap inside a data cell, before
-  /// [onRowTap].
+  /// [onRowTap] and default row selection.
   ///
-  /// Only fires when [MzRowTapDetails.column] is non-null.
-  final ValueChanged<MzRowTapDetails>? onCellTap;
+  /// Only fires when [MzRowTapDetails.column] is non-null. Returning
+  /// [MzGestureResult.handled] suppresses [onRowTap], [onRowDoubleTap], and
+  /// default row selection.
+  final MzRowGestureCallback? onCellTap;
+
+  /// Callback called when a mouse pointer enters a different data row or
+  /// leaves the table rows.
+  ///
+  /// Receives the hovered row's delegate index, or `null` when the pointer
+  /// leaves the rows.
+  final ValueChanged<int?>? onRowHover;
 
   /// Callback called when a mouse pointer enters a data cell or leaves the
   /// table rows.
@@ -186,6 +227,7 @@ class MzTableGestures with Diagnosticable {
       ('onRowSecondaryTap', onRowSecondaryTap),
       ('onRowLongPress', onRowLongPress),
       ('onCellTap', onCellTap),
+      ('onRowHover', onRowHover),
       ('onCellHover', onCellHover),
     ]) {
       properties.add(ObjectFlagProperty<Function>.has(n, f));

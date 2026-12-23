@@ -468,18 +468,35 @@ final class _SumAccumulator<T> extends AggregateAccumulator<T, double> {
 
   final NumericValueGetter<T> _valueOf;
 
-  @override
-  double value = 0;
+  double _sum = 0;
+  double _comp = 0;
 
   @override
-  void add(T item) => value += _valueOf(item) ?? 0;
+  double get value => _sum + _comp;
+
+  void _addDelta(double delta) {
+    final next = _sum + delta;
+    if (_sum.abs() >= delta.abs()) {
+      _comp += (_sum - next) + delta;
+    } else {
+      _comp += (delta - next) + _sum;
+    }
+    _sum = next;
+  }
+
+  @override
+  void add(T item) => _addDelta((_valueOf(item) ?? 0).toDouble());
 
   @override
   bool remove(T item) {
-    final delta = _valueOf(item) ?? 0;
-    if (!delta.isFinite || !value.isFinite) return false;
-    value -= delta;
-    return value.isFinite;
+    final delta = (_valueOf(item) ?? 0).toDouble();
+    if (!delta.isFinite || !_sum.isFinite || !_comp.isFinite) return false;
+    _addDelta(-delta);
+    final current = value;
+    if (!current.isFinite) return false;
+    // Recover exact sum on extreme multi-scale cancellation.
+    if (delta.abs() > 1e8 * (current.abs() + 1.0)) return false;
+    return true;
   }
 }
 
@@ -488,16 +505,27 @@ final class _AverageAccumulator<T> extends AggregateAccumulator<T, double?> {
 
   final NumericValueGetter<T> _valueOf;
   double _sum = 0;
+  double _comp = 0;
   int _count = 0;
 
   @override
-  double? get value => _count > 0 ? _sum / _count : null;
+  double? get value => _count > 0 ? (_sum + _comp) / _count : null;
+
+  void _addDelta(double delta) {
+    final next = _sum + delta;
+    if (_sum.abs() >= delta.abs()) {
+      _comp += (_sum - next) + delta;
+    } else {
+      _comp += (delta - next) + _sum;
+    }
+    _sum = next;
+  }
 
   @override
   void add(T item) {
     final value = _valueOf(item);
     if (value == null) return;
-    _sum += value;
+    _addDelta(value.toDouble());
     _count++;
   }
 
@@ -505,10 +533,14 @@ final class _AverageAccumulator<T> extends AggregateAccumulator<T, double?> {
   bool remove(T item) {
     final value = _valueOf(item);
     if (value == null) return true;
-    if (!value.isFinite || !_sum.isFinite) return false;
-    _sum -= value;
+    final delta = value.toDouble();
+    if (!delta.isFinite || !_sum.isFinite || !_comp.isFinite) return false;
+    _addDelta(-delta);
     _count--;
-    return _sum.isFinite;
+    final total = _sum + _comp;
+    if (!total.isFinite) return false;
+    if (delta.abs() > 1e8 * (total.abs() + 1.0)) return false;
+    return true;
   }
 }
 
@@ -634,6 +666,20 @@ final class AggregateTally<T> {
     }
   }
 
+  /// Marks non-accumulator aggregations (such as `first`, `last`, or custom
+  /// order-sensitive aggregations) stale after section reordering.
+  void markOrderStale() {
+    var changed = false;
+    for (var i = 0; i < _aggregations.length; i++) {
+      if (_accumulators[i] == null && !_stale[i]) {
+        _stale[i] = true;
+        _anyStale = true;
+        changed = true;
+      }
+    }
+    if (changed) _result = null;
+  }
+
   /// The aggregates, computing the stale ones over [items] (the items
   /// held now).
   AggregateResult result(Iterable<T> Function() items) {
@@ -685,6 +731,7 @@ final class AggregateTally<T> {
 /// final total = result['total'];
 /// ```
 /// {@endtemplate}
+@immutable
 class AggregateResult {
   /// Creates an [AggregateResult] backed by a map of values.
   const AggregateResult(this._values);
@@ -732,6 +779,27 @@ class AggregateResult {
 
   /// Returns an unmodifiable [Map] view of all aggregate values.
   Map<String, dynamic> toMap() => Map.unmodifiable(_values);
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! AggregateResult) return false;
+    if (_values.length != other._values.length) return false;
+    for (final MapEntry(:key, :value) in _values.entries) {
+      if (!other._values.containsKey(key) || other._values[key] != value) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    AggregateResult,
+    Object.hashAllUnordered(
+      _values.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+  );
 
   @override
   String toString() => 'AggregateResult($_values)';

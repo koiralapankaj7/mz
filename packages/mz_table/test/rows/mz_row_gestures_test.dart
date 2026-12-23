@@ -26,7 +26,16 @@ void main() {
         Align(
           alignment: Alignment.topLeft,
           child: _table(
-            MzTableGestures(onRowTap: taps.add, onCellTap: cells.add),
+            MzTableGestures(
+              onRowTap: (d) {
+                taps.add(d);
+                return .forwarded;
+              },
+              onCellTap: (d) {
+                cells.add(d);
+                return .forwarded;
+              },
+            ),
           ),
         ),
       );
@@ -80,7 +89,12 @@ void main() {
         Align(
           alignment: Alignment.topLeft,
           child: _table(
-            MzTableGestures(onRowTap: taps.add),
+            MzTableGestures(
+              onRowTap: (d) {
+                taps.add(d);
+                return .forwarded;
+              },
+            ),
             style: MzTableStyle(
               row: (_) => const MzRowStyle(padding: EdgeInsets.only(left: 60)),
             ),
@@ -117,7 +131,16 @@ void main() {
         Align(
           alignment: Alignment.topLeft,
           child: _table(
-            MzTableGestures(onRowTap: taps.add, onCellTap: cells.add),
+            MzTableGestures(
+              onRowTap: (d) {
+                taps.add(d);
+                return .forwarded;
+              },
+              onCellTap: (d) {
+                cells.add(d);
+                return .forwarded;
+              },
+            ),
           ),
         ),
       );
@@ -137,8 +160,14 @@ void main() {
           alignment: Alignment.topLeft,
           child: _table(
             MzTableGestures(
-              onRowTap: (d) => taps.add(d.count),
-              onRowDoubleTap: doubles.add,
+              onRowTap: (d) {
+                taps.add(d.count);
+                return .forwarded;
+              },
+              onRowDoubleTap: (d) {
+                doubles.add(d);
+                return .forwarded;
+              },
             ),
           ),
         ),
@@ -161,8 +190,14 @@ void main() {
           alignment: Alignment.topLeft,
           child: _table(
             MzTableGestures(
-              onRowTap: taps.add,
-              onRowSecondaryTap: secondary.add,
+              onRowTap: (d) {
+                taps.add(d);
+                return .forwarded;
+              },
+              onRowSecondaryTap: (d) {
+                secondary.add(d);
+                return .forwarded;
+              },
             ),
           ),
         ),
@@ -185,7 +220,14 @@ void main() {
         tester,
         Align(
           alignment: Alignment.topLeft,
-          child: _table(MzTableGestures(onRowLongPress: presses.add)),
+          child: _table(
+            MzTableGestures(
+              onRowLongPress: (d) {
+                presses.add(d);
+                return .forwarded;
+              },
+            ),
+          ),
         ),
       );
       await tester.longPressAt(_at(tester, 1));
@@ -205,7 +247,12 @@ void main() {
         Align(
           alignment: Alignment.topLeft,
           child: _table(
-            MzTableGestures(onRowLongPress: presses.add),
+            MzTableGestures(
+              onRowLongPress: (d) {
+                presses.add(d);
+                return .forwarded;
+              },
+            ),
             contextMenuBuilder: (context, details) {
               menus.add(details.index);
               return const SizedBox(width: 10, height: 10);
@@ -239,7 +286,7 @@ void main() {
         Align(
           alignment: Alignment.topLeft,
           child: _table(
-            MzTableGestures(onRowTap: (_) {}),
+            MzTableGestures(onRowTap: (_) => .forwarded),
             style: MzTableStyle(
               row: (_) => MzRowStyle(
                 overlay: WidgetStateProperty.resolveWith(
@@ -362,12 +409,15 @@ void main() {
       expect(first, greaterThan(0));
       await pumpApp(
         tester,
-        _table(MzTableGestures(onRowTap: (_) {}), cell: cell),
+        _table(MzTableGestures(onRowTap: (_) => .forwarded), cell: cell),
       );
       await pumpApp(
         tester,
         _table(
-          MzTableGestures(onRowTap: (_) {}, onRowLongPress: (_) {}),
+          MzTableGestures(
+            onRowTap: (_) => .forwarded,
+            onRowLongPress: (_) => .forwarded,
+          ),
           cell: cell,
         ),
       );
@@ -381,12 +431,26 @@ void main() {
       final taps = <int>[];
       await pumpApp(
         tester,
-        _table(MzTableGestures(onRowTap: (d) => taps.add(d.index))),
+        _table(
+          MzTableGestures(
+            onRowTap: (d) {
+              taps.add(d.index);
+              return .forwarded;
+            },
+          ),
+        ),
       );
       final before = find.byType(RawMzTableRow).evaluate().toList();
       await pumpApp(
         tester,
-        _table(MzTableGestures(onRowTap: (d) => taps.add(d.index + 100))),
+        _table(
+          MzTableGestures(
+            onRowTap: (d) {
+              taps.add(d.index + 100);
+              return .forwarded;
+            },
+          ),
+        ),
       );
       final after = find.byType(RawMzTableRow).evaluate().toList();
       expect(after, before);
@@ -406,7 +470,10 @@ void main() {
           textDirection: TextDirection.rtl,
           child: _m1Table(
             gestures: MzTableGestures(
-              onCellTap: (d) => taps.add((d.index, d.column)),
+              onCellTap: (d) {
+                taps.add((d.index, d.column));
+                return .forwarded;
+              },
             ),
           ),
         ),
@@ -428,7 +495,12 @@ void main() {
         tester,
         _m1Table(
           horizontal: horizontal,
-          gestures: MzTableGestures(onCellTap: (d) => taps.add(d.column)),
+          gestures: MzTableGestures(
+            onCellTap: (d) {
+              taps.add(d.column);
+              return .forwarded;
+            },
+          ),
         ),
       );
       horizontal.jumpTo(250);
@@ -455,8 +527,14 @@ void main() {
               itemExtent: 30,
               columns: _columns,
               gestures: MzTableGestures(
-                onRowTap: (d) => log.add('tap ${d.index}'),
-                onCellTap: (d) => log.add('cell ${d.index} ${d.column}'),
+                onRowTap: (d) {
+                  log.add('tap ${d.index}');
+                  return .forwarded;
+                },
+                onCellTap: (d) {
+                  log.add('cell ${d.index} ${d.column}');
+                  return .forwarded;
+                },
               ),
             ),
           ],
@@ -510,8 +588,14 @@ void main() {
               return const SizedBox();
             },
             gestures: MzTableGestures(
-              onRowSecondaryTap: (d) => heard.add('secondary ${d.index}'),
-              onRowLongPress: (d) => heard.add('long ${d.index}'),
+              onRowSecondaryTap: (d) {
+                heard.add('secondary ${d.index}');
+                return .forwarded;
+              },
+              onRowLongPress: (d) {
+                heard.add('long ${d.index}');
+                return .forwarded;
+              },
             ),
           ),
         );
@@ -612,7 +696,12 @@ void main() {
                 navigation: rows
                     ? const MzTableNavigation.rows()
                     : const MzTableNavigation.cells(),
-                gestures: MzTableGestures(onRowSecondaryTap: taps.add),
+                gestures: MzTableGestures(
+                  onRowSecondaryTap: (d) {
+                    taps.add(d);
+                    return .forwarded;
+                  },
+                ),
               );
 
           testWidgets('with no context menu, at the start of the focused '
@@ -692,7 +781,12 @@ void main() {
             rebuild = setState;
             return _m1Table(
               // New closures with every build.
-              gestures: MzTableGestures(onCellTap: (d) => taps.add(d.column)),
+              gestures: MzTableGestures(
+            onCellTap: (d) {
+              taps.add(d.column);
+              return .forwarded;
+            },
+          ),
             );
           },
         ),
@@ -713,9 +807,18 @@ void main() {
         tester,
         _m1Table(
           gestures: MzTableGestures(
-            onCellTap: (d) => log.add('tap'),
-            onRowTap: (d) => log.add('row tap'),
-            onRowLongPress: (d) => log.add('long'),
+            onCellTap: (d) {
+              log.add('tap');
+              return .forwarded;
+            },
+            onRowTap: (d) {
+              log.add('row tap');
+              return .forwarded;
+            },
+            onRowLongPress: (d) {
+              log.add('long');
+              return .forwarded;
+            },
           ),
         ),
       );
@@ -778,7 +881,10 @@ void main() {
       await tester.pump(kDoubleTapTimeout);
       expect(_recognizers(tester), isEmpty);
       // With a tap, a recognizer comes.
-      await pumpApp(tester, _m2Table(MzTableGestures(onCellTap: (_) {})));
+      await pumpApp(
+        tester,
+        _m2Table(MzTableGestures(onCellTap: (_) => .forwarded)),
+      );
       await tester.tapAt(_m2Cell(tester, 1));
       await tester.pump(kDoubleTapTimeout);
       expect(_recognizers(tester), isNotEmpty);
@@ -789,9 +895,18 @@ void main() {
       final calls = <String>[];
       Widget table({bool disabled = false}) => _m2Table(
         MzTableGestures(
-          onCellTap: (_) => calls.add('tap'),
-          onRowLongPress: (_) => calls.add('long'),
-          onRowSecondaryTap: (_) => calls.add('secondary'),
+          onCellTap: (_) {
+            calls.add('tap');
+            return .forwarded;
+          },
+          onRowLongPress: (_) {
+            calls.add('long');
+            return .forwarded;
+          },
+          onRowSecondaryTap: (_) {
+            calls.add('secondary');
+            return .forwarded;
+          },
         ),
         disabled: disabled,
       );
@@ -820,7 +935,14 @@ void main() {
       var doubles = 0;
       await pumpApp(
         tester,
-        _m2Table(MzTableGestures(onRowDoubleTap: (_) => doubles++)),
+        _m2Table(
+          MzTableGestures(
+            onRowDoubleTap: (_) {
+              doubles++;
+              return .forwarded;
+            },
+          ),
+        ),
       );
       await tester.tapAt(_m2Cell(tester, 1));
       await tester.pump(kDoubleTapMinTime);
@@ -989,7 +1111,12 @@ void main() {
           rowCount: 3,
           controller: controller,
           navigation: const MzTableNavigation.cells(),
-          gestures: MzTableGestures(onRowDoubleTap: (_) => doubles++),
+          gestures: MzTableGestures(
+            onRowDoubleTap: (_) {
+              doubles++;
+              return .forwarded;
+            },
+          ),
           columns: [
             MzColumn(
               id: 'a',
@@ -1016,8 +1143,14 @@ void main() {
       ) async {
         final taps = <String>[];
         MzTableGestures gestures(String tag) => MzTableGestures(
-          onRowTap: (d) => taps.add('$tag${d.index}'),
-          onRowLongPress: (d) => taps.add('long $tag${d.index}'),
+          onRowTap: (d) {
+            taps.add('$tag${d.index}');
+            return .forwarded;
+          },
+          onRowLongPress: (d) {
+            taps.add('long $tag${d.index}');
+            return .forwarded;
+          },
         );
         await pumpApp(
           tester,
@@ -1044,7 +1177,12 @@ void main() {
         tester,
         _m5Table(
           reuse: true,
-          gestures: MzTableGestures(onRowTap: (d) => taps.add(d.index)),
+          gestures: MzTableGestures(
+            onRowTap: (d) {
+              taps.add(d.index);
+              return .forwarded;
+            },
+          ),
         ),
       );
       await tester.tap(find.text('r1'));
@@ -1128,11 +1266,11 @@ void main() {
         expect(d1.hashCode, d2.hashCode);
         expect(d1.toString(), contains('MzRowTapDetails'));
         final g = MzTableGestures(
-          onRowTap: (_) {},
-          onRowDoubleTap: (_) {},
-          onRowSecondaryTap: (_) {},
-          onRowLongPress: (_) {},
-          onCellTap: (_) {},
+          onRowTap: (_) => .forwarded,
+          onRowDoubleTap: (_) => .forwarded,
+          onRowSecondaryTap: (_) => .forwarded,
+          onRowLongPress: (_) => .forwarded,
+          onCellTap: (_) => .forwarded,
           onCellHover: (_) {},
         );
         final diag = g.toDiagnosticsNode().toStringDeep();
@@ -1140,6 +1278,206 @@ void main() {
         expect(diag, contains('has onCellHover'));
       },
     );
+
+    group('Wave 3b SRP regressions', () {
+      testWidgets('MzGestureResult.handled suppresses default row selection', (
+        tester,
+      ) async {
+        final changes = <MzRowSelectionChange>[];
+        var selected = MzSelectedRows.none;
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 300,
+            height: 200,
+            child: MzTable.builder(
+              rowCount: 3,
+              rowKey: (i) => i,
+              itemExtent: 40,
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  width: const MzColumnWidth.fixed(120),
+                  text: (i) => 'r$i',
+                ),
+              ],
+              selection: MzTableSelection.rows(
+                selected: selected,
+                onChanged: (c) {
+                  changes.add(c);
+                  selected = c.applyTo(selected);
+                },
+              ),
+              gestures: MzTableGestures(
+                onRowTap: (d) =>
+                    d.index == 0 ? .handled : .forwarded,
+              ),
+            ),
+          ),
+        );
+        await tester.tapAt(_at(tester, 0));
+        await tester.pump(kDoubleTapTimeout);
+        expect(changes, isEmpty);
+
+        await tester.tapAt(_at(tester, 1));
+        await tester.pump(kDoubleTapTimeout);
+        expect(changes, hasLength(1));
+        expect(selected.contains(1), isTrue);
+      });
+
+      testWidgets(
+        'right-click without contextMenuBuilder never mutates selection',
+        (tester) async {
+          final changes = <MzRowSelectionChange>[];
+          final secondaries = <int>[];
+          await pumpApp(
+            tester,
+            SizedBox(
+              width: 300,
+              height: 200,
+              child: MzTable.builder(
+                rowCount: 3,
+                rowKey: (i) => i,
+                itemExtent: 40,
+                columns: [
+                  MzColumn(
+                    id: 'a',
+                    width: const MzColumnWidth.fixed(120),
+                    text: (i) => 'r$i',
+                  ),
+                ],
+                selection: MzTableSelection.rows(
+                  selected: MzSelectedRows.none,
+                  onChanged: changes.add,
+                ),
+                gestures: MzTableGestures(
+                  onRowSecondaryTap: (d) {
+                    secondaries.add(d.index);
+                    return .forwarded;
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.tapAt(
+            _at(tester, 1),
+            buttons: kSecondaryButton,
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          expect(secondaries, [1]);
+          expect(changes, isEmpty);
+        },
+      );
+
+      testWidgets('double-clicking selection checkbox never fires doubleTap', (
+        tester,
+      ) async {
+        var doubles = 0;
+        var selected = MzSelectedRows.none;
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 300,
+            height: 200,
+            child: MzTable.builder(
+              rowCount: 3,
+              rowKey: (i) => i,
+              itemExtent: 40,
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  width: const MzColumnWidth.fixed(120),
+                  text: (i) => 'r$i',
+                ),
+              ],
+              selection: MzTableSelection.rows(
+                selected: selected,
+                checkboxColumn: const MzCheckboxColumn(),
+                onChanged: (c) => selected = c.applyTo(selected),
+              ),
+              gestures: MzTableGestures(
+                onRowDoubleTap: (_) {
+                  doubles++;
+                  return .forwarded;
+                },
+              ),
+            ),
+          ),
+        );
+        final checkboxPoint = _at(tester, 0, dx: 20);
+        await tester.tapAt(checkboxPoint);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tapAt(checkboxPoint);
+        await tester.pump(kDoubleTapTimeout);
+        expect(doubles, 0);
+      });
+
+      testWidgets('MzTableDelegate.isRowEnabled disables taps and selection', (
+        tester,
+      ) async {
+        final taps = <int>[];
+        final changes = <MzRowSelectionChange>[];
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 300,
+            height: 200,
+            child: MzTable.builder(
+              rowCount: 3,
+              rowKey: (i) => i,
+              isRowEnabled: (i) => i != 1,
+              itemExtent: 40,
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  width: const MzColumnWidth.fixed(120),
+                  text: (i) => 'r$i',
+                ),
+              ],
+              selection: MzTableSelection.rows(
+                selected: MzSelectedRows.none,
+                onChanged: changes.add,
+              ),
+              gestures: MzTableGestures(
+                onRowTap: (d) {
+                  taps.add(d.index);
+                  return .forwarded;
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.tapAt(_at(tester, 1));
+        await tester.pump(kDoubleTapTimeout);
+        expect(taps, isEmpty);
+        expect(changes, isEmpty);
+
+        await tester.tapAt(_at(tester, 0));
+        await tester.pump(kDoubleTapTimeout);
+        expect(taps, [0]);
+        expect(changes, hasLength(1));
+      });
+
+      test('MzTableFooter.totals equality compares map entries', () {
+        const a = MzTableFooter.totals(totals: {'a': 1});
+        const b = MzTableFooter.totals(totals: {'a': 1});
+        const c = MzTableFooter.totals(totals: {'a': 2});
+        expect(a, equals(b));
+        expect(a.hashCode, equals(b.hashCode));
+        expect(a, isNot(equals(c)));
+      });
+
+      test(
+        'MzToggleGroupIntent and MzSelectColumnIntent are MzTableIntent',
+        () {
+          const MzTableIntent g = MzToggleGroupIntent(key: 'g', index: 0);
+          const MzTableIntent c = MzSelectColumnIntent();
+          expect(g, isA<MzTableIntent>());
+          expect(c, isA<MzTableIntent>());
+        },
+      );
+    });
   });
 }
 
@@ -1426,7 +1764,12 @@ Future<List<MzRowTapDetails>> _pump(
               text: (i) => texts[i],
             ),
           ],
-          gestures: MzTableGestures(onRowTap: taps.add),
+          gestures: MzTableGestures(
+            onRowTap: (d) {
+              taps.add(d);
+              return .forwarded;
+            },
+          ),
         ),
       ),
     ),

@@ -518,10 +518,10 @@ void main() {
       test('should handle null items as empty comparables', () {
         const alice = User(id: '1', name: 'Alice', age: 30);
 
-        // ComparableSortOption treats null items as empty lists
-        // Empty list vs non-empty list returns 0 (no elements to compare)
-        expect(multiSort.compare(null, alice), equals(0));
-        expect(multiSort.compare(alice, null), equals(0));
+        // ComparableSortOption treats null items as empty lists, which sort
+        // before non-empty lists for strict transitivity.
+        expect(multiSort.compare(null, alice), lessThan(0));
+        expect(multiSort.compare(alice, null), greaterThan(0));
         expect(multiSort.compare(null, null), equals(0));
       });
 
@@ -2196,7 +2196,8 @@ void main() {
         compareSortValueLists([null], ['a'], nullsLast: true),
         greaterThan(0),
       );
-      expect(compareSortValueLists(['a', 1], ['a']), 0);
+      expect(compareSortValueLists(['a', 1], ['a']), greaterThan(0));
+      expect(compareSortValueLists(['a'], ['a', 1]), lessThan(0));
       expect(compareSortValueLists(<Object?>[], <Object?>[]), 0);
     });
 

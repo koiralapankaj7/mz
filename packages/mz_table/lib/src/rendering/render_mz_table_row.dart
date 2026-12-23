@@ -192,6 +192,7 @@ typedef MzHeaderCellWords = ({
   String? menuLabel,
   VoidCallback? onMenu,
   VoidCallback? onFocus,
+  Map<CustomSemanticsAction, VoidCallback>? moveActions,
 });
 
 /// One cell a [RenderMzTableRow] laid out, for tests
@@ -1178,7 +1179,7 @@ class RenderMzTableRow extends RenderBox
             id,
             row: _w.index,
             rowKey: _w.rowKey,
-            enabled: _rowStyle?.enabled ?? true,
+            enabled: isRowEnabled,
           ) ??
           false);
 
@@ -1191,7 +1192,7 @@ class RenderMzTableRow extends RenderBox
             cell.column.id,
             row: _w.index,
             rowKey: _w.rowKey,
-            enabled: _rowStyle?.enabled ?? true,
+            enabled: isRowEnabled,
           ) ??
           false);
 
@@ -1538,7 +1539,6 @@ class RenderMzTableRow extends RenderBox
       _clipLayers = null;
     }
     _painter.clearStripClips();
-    _pinEdges = null;
     _pinBuckets = null;
   }
 
@@ -1716,7 +1716,8 @@ class RenderMzTableRow extends RenderBox
 
   // The row's states, for resolving its styles.
   MzTableStates _states(MzRowStyle? rowStyle) {
-    final disabled = rowStyle != null && !rowStyle.enabled;
+    final disabled =
+        !_delegateRowEnabled || (rowStyle != null && !rowStyle.enabled);
     final selected = (_w.selected ?? false) && !disabled;
     final highlighted = rowStyle?.highlighted ?? false;
     final editing = _edits?.editing ?? false;
@@ -1741,6 +1742,16 @@ class RenderMzTableRow extends RenderBox
     });
   }
 
+  /// Whether this data row is enabled by both the table's delegate and style.
+  bool get isRowEnabled => _delegateRowEnabled && (_rowStyle?.enabled ?? true);
+
+  bool get _delegateRowEnabled {
+    if (_w.role != .data || _w.index < 0) return true;
+    final table = _scope.table;
+    if (table == null || _w.index >= table.delegate.rowCount) return true;
+    return table.delegate.isRowEnabled(_w.index);
+  }
+
   /// The app's style of this data row (`MzTableStyle.row`), read now;
   /// null for other rows.
   MzRowStyle? get rowStyle => _rowStyle;
@@ -1760,7 +1771,7 @@ class RenderMzTableRow extends RenderBox
   /// the row style's (`MzRowStyle.cursor`), else [MouseCursor.defer].
   MouseCursor cursorOver(MzColumn? column) {
     final rowStyle = _rowStyle;
-    if (column != null && (rowStyle?.enabled ?? true)) {
+    if (column != null && _delegateRowEnabled && (rowStyle?.enabled ?? true)) {
       final row = _states(rowStyle);
       final states = MzTableStates([
         ...row,
@@ -1862,7 +1873,7 @@ class RenderMzTableRow extends RenderBox
           when !cell.joinsUp)
         cell.column.id:
             (Offset(left, 0) + text.at(size.height)) &
-            Size(text.paragraph.width, text.paragraph.height),
+            Size(text.paragraph.exactWidth, text.paragraph.height),
   };
 
   /// The cells the row laid out, in display order: the column each starts
@@ -1881,7 +1892,7 @@ class RenderMzTableRow extends RenderBox
           textRect: switch (c.text) {
             final t? =>
               (Offset(l, -c.rise) + t.at(size.height + c.rise)) &
-                  Size(t.paragraph.width, t.paragraph.height),
+                  Size(t.paragraph.exactWidth, t.paragraph.height),
             null => null,
           },
         ),
@@ -1987,6 +1998,31 @@ class RenderMzTableRow extends RenderBox
         : _ownStartsOf(cellText, solution);
     _laidOutStarts = data == null ? null : starts;
     final joins = data != null && data.mergesRows;
+    final spanJoins = joins && data.spansColumns;
+    final joinLeaves = spanJoins ? data.leavesFor(solution) : null;
+    final joinLeafIndex = joinLeaves != null ? leafIndexOf(joinLeaves) : null;
+    var hasPrevStarts = false;
+    List<int>? prevStarts;
+    List<int>? getPrevStarts() {
+      if (!hasPrevStarts) {
+        hasPrevStarts = true;
+        prevStarts = data!.startsOf(_w.index - 1, solution: solution);
+      }
+      return prevStarts;
+    }
+
+    var hasNextStarts = false;
+    List<int>? nextStarts;
+    List<int>? getNextStarts() {
+      if (!hasNextStarts) {
+        hasNextStarts = true;
+        nextStarts = data!.startsOf(_w.index + 1, solution: solution);
+      }
+      return nextStarts;
+    }
+
+    List<int>? getOwnStarts() => starts;
+
     final window = <MzRowCell>[];
     MzRowCell take(
       MzColumn col,
@@ -2010,8 +2046,26 @@ class RenderMzTableRow extends RenderBox
           ? old
           : MzRowCell(col, reg, w, room, ids: cIds, group: grp, minimized: min);
       return cell
-        ..joinsUp = joins && data.mergesUp(_w.index, col)
-        ..joinsDown = joins && data.mergesUp(_w.index + 1, col)
+        ..joinsUp =
+            joins &&
+            data.mergesUp(
+              _w.index,
+              col,
+              aboveStarts: spanJoins ? getPrevStarts : null,
+              rowStarts: spanJoins ? getOwnStarts : null,
+              resolvedLeaves: joinLeaves,
+              leafIndex: joinLeafIndex,
+            )
+        ..joinsDown =
+            joins &&
+            data.mergesUp(
+              _w.index + 1,
+              col,
+              aboveStarts: spanJoins ? getOwnStarts : null,
+              rowStarts: spanJoins ? getNextStarts : null,
+              resolvedLeaves: joinLeaves,
+              leafIndex: joinLeafIndex,
+            )
         ..rise = rise;
     }
 
@@ -2899,9 +2953,6 @@ class RenderMzTableRow extends RenderBox
 
   // ---- Paint ----------------------------------------------------------------
 
-  // The row's pinned edges' painter, which keeps their gradients.
-  MzPinEdgePainter? _pinEdges;
-
   /// Whether any cell in the last laid-out window is minimized.
   bool get hasMinimized => _hasMinimized;
   bool _hasMinimized = false;
@@ -2956,7 +3007,6 @@ class RenderMzTableRow extends RenderBox
     );
     final pinned = solution.hasAnyPinning;
     if (!pinned) {
-      _pinEdges = null;
       _pinBuckets = null;
       c0 =
           solution.bodyContentWidth <= size.width &&
@@ -3010,7 +3060,7 @@ class RenderMzTableRow extends RenderBox
       paintPass(b[3], c2, 1);
       paintPass(b[4], c3, 2);
       if (b[5].isNotEmpty) _paintCells(context, offset, states, b[5]);
-      (_pinEdges ??= MzPinEdgePainter()).paint(
+      _scope.textCache.pinEdges.paint(
         canvasOf,
         offset & size,
         solution,

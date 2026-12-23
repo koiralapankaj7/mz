@@ -49,7 +49,7 @@ final _columns = <MzColumnNode>[
 
 Widget _table({
   int? disabled,
-  MzSelectionMode mode = MzSelectionMode.multiple,
+  MzSelectionMode mode = MzSelectionMode.multi,
   bool selectAll = true,
   bool withCallback = true,
   int? selectableRowCount,
@@ -87,7 +87,12 @@ Widget _table({
           selectOnTap: null,
           selectableRowCount: selectableRowCount,
         ),
-        gestures: MzTableGestures(onRowTap: (d) => _rowTaps.add(d.index)),
+        gestures: MzTableGestures(
+          onRowTap: (d) {
+            _rowTaps.add(d.index);
+            return .forwarded;
+          },
+        ),
       ),
     ),
   ),
@@ -687,7 +692,7 @@ void main() {
       setUp(() => controller = MzTableController());
       tearDown(() => controller.dispose());
 
-      Widget table({MzSelectionMode mode = MzSelectionMode.multiple}) => Align(
+      Widget table({MzSelectionMode mode = MzSelectionMode.multi}) => Align(
         alignment: Alignment.topLeft,
         child: SizedBox(
           width: 400,

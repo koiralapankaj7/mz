@@ -210,7 +210,9 @@ final class MemoizationCache<K, V> {
   /// Runs or joins a computation and caches its value.
   ///
   /// A hit, including a pending hit, refreshes LRU order. A forced refresh
-  /// replaces ownership without canceling the previous caller's future.
+  /// replaces ownership without canceling the previous caller's future; if the
+  /// refresh fails and [cacheErrors] is `false`, a prior non-expired completed
+  /// value is restored unless another call replaced or cleared the key.
   /// Computation must not await its own pending cache entry.
   /// Errors are retried by default; [cacheErrors] retains the failed future
   /// with the same TTL. A failing TTL clock evicts the entry and fails a
@@ -233,7 +235,14 @@ final class MemoizationCache<K, V> {
     if (!forceRefresh && existing != null) return existing.future;
 
     final _CacheNode<K, V> node;
+    _CacheNode<K, V>? previousValueNode;
     if (existing != null) {
+      if (forceRefresh &&
+          existing.hasValue &&
+          !existing.isPending &&
+          !existing.hasError) {
+        previousValueNode = existing;
+      }
       _removeNode(existing);
       node = _CacheNode<K, V>(key);
       _insertNode(key, node);
@@ -247,6 +256,11 @@ final class MemoizationCache<K, V> {
           _checkOpen();
           if (afterPrune != null) {
             if (!forceRefresh) return afterPrune.future;
+            if (afterPrune.hasValue &&
+                !afterPrune.isPending &&
+                !afterPrune.hasError) {
+              previousValueNode = afterPrune;
+            }
             _removeNode(afterPrune);
           }
         }
@@ -287,7 +301,7 @@ final class MemoizationCache<K, V> {
     try {
       result = computation();
     } on Object catch (error, stack) {
-      _finalizeError(node, ttl, cacheErrors);
+      _finalizeError(node, ttl, cacheErrors, previous: previousValueNode);
       if (node.completer case final completer?) {
         completer.completeError(error, stack);
         return completer.future;
@@ -329,7 +343,12 @@ final class MemoizationCache<K, V> {
               }
             },
             onError: (Object error, StackTrace stack) {
-              _finalizeError(node, ttl, cacheErrors);
+              _finalizeError(
+                node,
+                ttl,
+                cacheErrors,
+                previous: previousValueNode,
+              );
               completer.completeError(error, stack);
             },
           ),
@@ -381,10 +400,31 @@ final class MemoizationCache<K, V> {
     }
   }
 
-  void _finalizeError(_CacheNode<K, V> node, Duration? ttl, bool cacheErrors) {
+  void _finalizeError(
+    _CacheNode<K, V> node,
+    Duration? ttl,
+    bool cacheErrors, {
+    _CacheNode<K, V>? previous,
+  }) {
     if (!_isNodeLinked(node)) return;
     if (!cacheErrors) {
       _removeNode(node);
+      if (previous != null && !_disposed && !_entries.containsKey(node.key)) {
+        final expiry = previous.expiresAtMicros;
+        if (expiry != null) {
+          try {
+            final now = _nowMicros();
+            if (_disposed || _entries.containsKey(node.key) || now >= expiry) {
+              return;
+            }
+          } on Object {
+            return;
+          }
+        }
+        if (_entries.length < maxEntries) {
+          _insertNode(node.key, previous);
+        }
+      }
       return;
     }
     try {
@@ -457,15 +497,17 @@ final class MemoizationCache<K, V> {
   /// distinguishes a cached `null` from a cache miss.
   V? getValue(K key) => _lookup(key, touch: true)?.value;
 
-  /// Returns whether a completed value (including `null`) is cached for [key].
-  bool hasValue(K key) => _lookup(key, touch: true)?.hasValue ?? false;
+  /// Returns whether a completed value (including `null`) is cached for [key]
+  /// without mutating LRU eviction order.
+  bool hasValue(K key) => _lookup(key, touch: false)?.hasValue ?? false;
 
   /// Returns whether a failed computation is cached for [key] via
   /// `cacheErrors: true`.
   bool hasError(K key) => _lookup(key, touch: false)?.hasError ?? false;
 
-  /// Returns whether an owned computation for [key] has not yet completed.
-  bool isPending(K key) => _lookup(key, touch: true)?.isPending ?? false;
+  /// Returns whether an owned computation for [key] has not yet completed
+  /// without mutating LRU eviction order.
+  bool isPending(K key) => _lookup(key, touch: false)?.isPending ?? false;
 
   /// Invalidates the entry for [key] without canceling its caller-owned work.
   void clear(K key) => _removeKey(key);

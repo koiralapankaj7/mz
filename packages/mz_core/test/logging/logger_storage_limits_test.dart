@@ -29,12 +29,19 @@ LogEntry entry(String name) => LogEntry(
 void main() {
   test('group admission rejects without damaging existing ownership', () {
     final output = RecordingOutput();
-    final logger = MZLogger(output: output, maxActiveGroups: 1);
+    final errors = <Object>[];
+    final logger = MZLogger(
+      output: output,
+      maxActiveGroups: 1,
+      onError: (e, _) => errors.add(e),
+    );
     addTearDown(logger.dispose);
     logger
       ..startGroup(logGroup('a'))
-      ..logEntry(entry('retained'), groupId: 'a');
-    expect(() => logger.startGroup(logGroup('b')), throwsStateError);
+      ..logEntry(entry('retained'), groupId: 'a')
+      ..startGroup(logGroup('b'));
+    expect(errors, hasLength(1));
+    expect(errors.single, isA<StateError>());
     expect((logger.activeGroupCount, logger.bufferedEntryCount), (1, 1));
     logger.completeGroup('a');
     expect(output.delivered, ['retained']);
@@ -43,17 +50,21 @@ void main() {
   });
   test('global record capacity recovers when another group completes', () {
     final output = RecordingOutput();
-    final logger = MZLogger(output: output, maxBufferedEntries: 2);
+    final errors = <Object>[];
+    final logger = MZLogger(
+      output: output,
+      maxBufferedEntries: 2,
+      onError: (e, _) => errors.add(e),
+    );
     addTearDown(logger.dispose);
     logger
       ..startGroup(logGroup('a'))
       ..startGroup(logGroup('b'))
       ..logEntry(entry('a'), groupId: 'a')
       ..logEntry(entry('b'), groupId: 'b');
-    expect(
-      () => logger.logEntry(entry('overflow'), groupId: 'b'),
-      throwsStateError,
-    );
+    expect(logger.logEntry(entry('overflow'), groupId: 'b'), isFalse);
+    expect(errors, hasLength(1));
+    expect(errors.single, isA<StateError>());
     expect(logger.bufferedEntryCount, 2);
     logger
       ..completeGroup('a')
@@ -64,16 +75,20 @@ void main() {
   });
   test('per-group capacity leaves other groups usable', () {
     final output = RecordingOutput();
-    final logger = MZLogger(output: output, maxEntriesPerGroup: 1);
+    final errors = <Object>[];
+    final logger = MZLogger(
+      output: output,
+      maxEntriesPerGroup: 1,
+      onError: (e, _) => errors.add(e),
+    );
     addTearDown(logger.dispose);
     logger
       ..startGroup(logGroup('a'))
       ..startGroup(logGroup('b'))
       ..logEntry(entry('a'), groupId: 'a');
-    expect(
-      () => logger.logEntry(entry('overflow'), groupId: 'a'),
-      throwsStateError,
-    );
+    expect(logger.logEntry(entry('overflow'), groupId: 'a'), isFalse);
+    expect(errors, hasLength(1));
+    expect(errors.single, isA<StateError>());
     logger
       ..logEntry(entry('b'), groupId: 'b')
       ..completeGroup('a')

@@ -1395,7 +1395,7 @@ void main() {
       final manager = GroupManager<Task>(options: [category, priority]);
 
       // Restore snapshot that enables category and disables priority
-      final snapshot = GroupSnapshot.fromData(activeIds: ['category']);
+      final snapshot = GroupSnapshot.fromData(activeIds: const ['category']);
       manager.restoreState(snapshot);
 
       expect(category.enabled, isTrue);
@@ -1419,8 +1419,8 @@ void main() {
 
       // Restore snapshot with custom orders (priority before category)
       final snapshot = GroupSnapshot.fromData(
-        activeIds: ['category', 'priority'],
-        orders: {'category': 10, 'priority': 5},
+        activeIds: const ['category', 'priority'],
+        orders: const {'category': 10, 'priority': 5},
       );
       manager.restoreState(snapshot);
 
@@ -1439,7 +1439,7 @@ void main() {
       var notified = false;
       manager.addChangeListener(() => notified = true);
 
-      final snapshot = GroupSnapshot.fromData(activeIds: ['category']);
+      final snapshot = GroupSnapshot.fromData(activeIds: const ['category']);
       manager.restoreState(snapshot);
 
       expect(notified, isTrue);
@@ -1617,8 +1617,11 @@ void main() {
 
       test('round-trips through JSON and the query string', () {
         final snapshot = GroupSnapshot.fromData(
-          activeIds: ['category', 'a,b'],
-          sortOrders: {'category': SortOrder.descending, 'a,b': SortOrder.none},
+          activeIds: const ['category', 'a,b'],
+          sortOrders: const {
+            'category': SortOrder.descending,
+            'a,b': SortOrder.none,
+          },
         );
         expect(GroupSnapshot.fromJson(snapshot.toJson()), snapshot);
         expect(
@@ -1634,20 +1637,20 @@ void main() {
 
       test('parses old and malformed snapshots tolerantly', () {
         expect(
-          GroupSnapshot.fromJson({
+          GroupSnapshot.fromJson(const {
             'activeIds': ['category'],
           }).sortOrders,
           isEmpty,
         );
         expect(
-          GroupSnapshot.fromJson({
+          GroupSnapshot.fromJson(const {
             'activeIds': ['category'],
             'sortOrders': {'category': 'sideways', 'x': 3},
           }).sortOrders,
           isEmpty,
         );
         expect(
-          GroupSnapshot.fromJson({
+          GroupSnapshot.fromJson(const {
             'activeIds': ['category'],
             'sortOrders': 'desc',
           }).sortOrders,
@@ -1672,7 +1675,7 @@ void main() {
           sortOrder: SortOrder.descending,
         );
         build(byName).restoreState(
-          GroupSnapshot.fromData(activeIds: ['category']),
+          GroupSnapshot.fromData(activeIds: const ['category']),
         );
         expect(byName.sortOrder, SortOrder.descending);
       });
@@ -1691,7 +1694,7 @@ void main() {
 
       test('fromData should create snapshot with activeIds', () {
         final snapshot = GroupSnapshot.fromData(
-          activeIds: ['category', 'status'],
+          activeIds: const ['category', 'status'],
         );
 
         expect(snapshot.activeIds, equals(['category', 'status']));
@@ -1702,8 +1705,8 @@ void main() {
 
       test('fromData should create snapshot with orders', () {
         final snapshot = GroupSnapshot.fromData(
-          activeIds: ['category', 'status'],
-          orders: {'category': 0, 'status': 1},
+          activeIds: const ['category', 'status'],
+          orders: const {'category': 0, 'status': 1},
         );
 
         expect(snapshot.orders, equals({'category': 0, 'status': 1}));
@@ -1713,8 +1716,8 @@ void main() {
     group('toJson', () {
       test('should serialize activeIds and orders', () {
         final snapshot = GroupSnapshot.fromData(
-          activeIds: ['category', 'priority'],
-          orders: {'category': 0, 'priority': 1},
+          activeIds: const ['category', 'priority'],
+          orders: const {'category': 0, 'priority': 1},
         );
 
         final json = snapshot.toJson();
@@ -1784,7 +1787,7 @@ void main() {
 
       test('should encode activeIds as comma-separated', () {
         final snapshot = GroupSnapshot.fromData(
-          activeIds: ['category', 'status'],
+          activeIds: const ['category', 'status'],
         );
 
         final query = snapshot.toQueryString();
@@ -1794,7 +1797,7 @@ void main() {
 
       test('should URL-encode special characters', () {
         final snapshot = GroupSnapshot.fromData(
-          activeIds: ['cat/egory', 'sta&tus'],
+          activeIds: const ['cat/egory', 'sta&tus'],
         );
 
         final query = snapshot.toQueryString();
@@ -1851,36 +1854,36 @@ void main() {
 
     group('equality', () {
       test('should be equal for same activeIds', () {
-        final snapshot1 = GroupSnapshot.fromData(activeIds: ['a', 'b']);
-        final snapshot2 = GroupSnapshot.fromData(activeIds: ['a', 'b']);
+        final snapshot1 = GroupSnapshot.fromData(activeIds: const ['a', 'b']);
+        final snapshot2 = GroupSnapshot.fromData(activeIds: const ['a', 'b']);
 
         expect(snapshot1, equals(snapshot2));
         expect(snapshot1.hashCode, equals(snapshot2.hashCode));
       });
 
       test('should not be equal for different activeIds', () {
-        final snapshot1 = GroupSnapshot.fromData(activeIds: ['a', 'b']);
-        final snapshot2 = GroupSnapshot.fromData(activeIds: ['a', 'c']);
+        final snapshot1 = GroupSnapshot.fromData(activeIds: const ['a', 'b']);
+        final snapshot2 = GroupSnapshot.fromData(activeIds: const ['a', 'c']);
 
         expect(snapshot1, isNot(equals(snapshot2)));
       });
 
       test('should not be equal for different lengths', () {
-        final snapshot1 = GroupSnapshot.fromData(activeIds: ['a', 'b']);
-        final snapshot2 = GroupSnapshot.fromData(activeIds: ['a']);
+        final snapshot1 = GroupSnapshot.fromData(activeIds: const ['a', 'b']);
+        final snapshot2 = GroupSnapshot.fromData(activeIds: const ['a']);
 
         expect(snapshot1, isNot(equals(snapshot2)));
       });
 
       test('should not be equal to non-GroupSnapshot', () {
-        final snapshot = GroupSnapshot.fromData(activeIds: ['a']);
+        final snapshot = GroupSnapshot.fromData(activeIds: const ['a']);
 
         expect(snapshot, isNot(equals('not a snapshot')));
         expect(snapshot, isNot(equals(42)));
       });
 
       test('identical snapshots should be equal', () {
-        final snapshot = GroupSnapshot.fromData(activeIds: ['a', 'b']);
+        final snapshot = GroupSnapshot.fromData(activeIds: const ['a', 'b']);
 
         expect(snapshot, equals(snapshot));
       });
@@ -1888,7 +1891,7 @@ void main() {
 
     group('toString', () {
       test('should include activeIds', () {
-        final snapshot = GroupSnapshot.fromData(activeIds: ['a', 'b']);
+        final snapshot = GroupSnapshot.fromData(activeIds: const ['a', 'b']);
 
         expect(snapshot.toString(), equals('GroupSnapshot([a, b])'));
       });
@@ -1897,8 +1900,8 @@ void main() {
     group('roundtrip', () {
       test('should roundtrip through JSON', () {
         final original = GroupSnapshot.fromData(
-          activeIds: ['category', 'status'],
-          orders: {'category': 0, 'status': 1},
+          activeIds: const ['category', 'status'],
+          orders: const {'category': 0, 'status': 1},
         );
 
         final json = original.toJson();
@@ -1909,7 +1912,7 @@ void main() {
 
       test('should roundtrip through query string', () {
         final original = GroupSnapshot.fromData(
-          activeIds: ['category', 'status'],
+          activeIds: const ['category', 'status'],
         );
 
         final query = original.toQueryString();

@@ -51,12 +51,18 @@ class CollectionEdits<T> with ChangeListenable {
   // Original field values by item key and field for edited fields.
   final Map<String, Map<Object, Object?>> _originals = {};
 
+  // Field writer callbacks captured on setField so revert() can restore all
+  // dirty fields even after undo history evicts entries past maxEntries.
+  final Map<String, Map<Object, T Function(T item, Object? value)>> _writers =
+      {};
+
   // Keys added since the last accept (dirty as whole rows).
   final Set<String> _added = {};
 
-  // Rows removed since the last accept, paired with their original items.
-  final Map<String, (T, Map<Object, Object?>?)> _removed = {};
-  final Map<String, (T, Map<Object, Object?>?)> _replaced = {};
+  // Rows removed since the last accept, paired with their original items,
+  // pre-removal original fields, and source index.
+  final Map<String, (T, Map<Object, Object?>?, int?)> _removed = {};
+  final Map<String, (T, Map<Object, Object?>?, int?)> _replaced = {};
 
   List<_Edit<T>>? _transaction;
   bool _disposed = false;
@@ -212,7 +218,10 @@ class CollectionEdits<T> with ChangeListenable {
     if (_disposed) return;
     if (!_added.contains(key)) {
       final fields = _originals.putIfAbsent(key, () => {});
-      if (!fields.containsKey(field)) fields[field] = previous;
+      if (!fields.containsKey(field)) {
+        fields[field] = previous;
+        (_writers[key] ??= {})[field] = write;
+      }
       if (_sameValue(fields[field], value)) {
         fields.remove(field);
         if (fields.isEmpty) _originals.remove(key);
@@ -264,7 +273,7 @@ class CollectionEdits<T> with ChangeListenable {
     if (_disposed) return item;
     // The row's field edits come back with it on undo.
     final fields = _originals[key];
-    _trackRemove(key, item, fields: fields);
+    _trackRemove(key, item, fields: fields, index: index);
     _push(
       _RowEdit<T>(
         key: key,
@@ -279,9 +288,9 @@ class CollectionEdits<T> with ChangeListenable {
 
   void _trackInsert(String key, T item) {
     if (_removed.containsKey(key)) {
-      final (baseline, baselineFields) = _removed.remove(key)!;
+      final (baseline, baselineFields, baselineIndex) = _removed.remove(key)!;
       if (baseline != item) {
-        _replaced[key] = (baseline, baselineFields);
+        _replaced[key] = (baseline, baselineFields, baselineIndex);
       } else if (baselineFields != null && baselineFields.isNotEmpty) {
         _originals[key] = Map.of(baselineFields);
       }
@@ -290,14 +299,19 @@ class CollectionEdits<T> with ChangeListenable {
     }
   }
 
-  void _trackRemove(String key, T item, {Map<Object, Object?>? fields}) {
+  void _trackRemove(
+    String key,
+    T item, {
+    Map<Object, Object?>? fields,
+    int? index,
+  }) {
     if (_replaced.containsKey(key)) {
       _removed[key] = _replaced.remove(key)!;
       _originals.remove(key);
     } else if (!_added.remove(key)) {
       _removed.putIfAbsent(
         key,
-        () => (item, fields == null ? null : Map.of(fields)),
+        () => (item, fields == null ? null : Map.of(fields), index),
       );
       _originals.remove(key);
     }
@@ -509,7 +523,12 @@ class CollectionEdits<T> with ChangeListenable {
           }
         } else {
           controller.remove(row.key);
-          _trackRemove(row.key, row.item, fields: _originals[row.key]);
+          _trackRemove(
+            row.key,
+            row.item,
+            fields: _originals[row.key],
+            index: row.index,
+          );
         }
     }
   }
@@ -519,6 +538,7 @@ class CollectionEdits<T> with ChangeListenable {
   void accept() {
     ensureActive();
     _originals.clear();
+    _writers.clear();
     _added.clear();
     _removed.clear();
     _replaced.clear();
@@ -553,10 +573,23 @@ class CollectionEdits<T> with ChangeListenable {
       }
     }
     if (_disposed) return;
+    // When more than `maxEntries` edits occurred since the last accept, undo
+    // history stops early with `_sinceAccept != 0`; restore any remaining
+    // baseline state for rows not touched by concurrent deferred edits.
+    if (_sinceAccept != 0 && isDirty && !controller.isDisposed) {
+      _applying = true;
+      try {
+        _batched(_restoreRemainingBaseline);
+      } finally {
+        _applying = false;
+      }
+    }
+    if (_disposed) return;
     _history.clear();
     _sinceAccept = 0;
     _toBaseline.clear();
     _originals.clear();
+    _writers.clear();
     _added.clear();
     _removed.clear();
     _replaced.clear();
@@ -565,6 +598,87 @@ class CollectionEdits<T> with ChangeListenable {
       if (epoch == _acceptEpoch) _retrackDirty(edit);
     }
     notifyChanged();
+  }
+
+  Set<String> _deferredKeys() {
+    if (_deferred.isEmpty) return const {};
+    final keys = <String>{};
+    void collect(_Edit<T> edit) {
+      switch (edit) {
+        case _Group(:final edits):
+          edits.forEach(collect);
+        case _CustomEdit():
+          break;
+        case final _FieldEdit<T> field:
+          keys.add(field.key);
+        case final _RowEdit<T> row:
+          keys.add(row.key);
+      }
+    }
+
+    for (final (_, edit) in _deferred) {
+      collect(edit);
+    }
+    return keys;
+  }
+
+  void _restoreRemainingBaseline() {
+    final skip = _deferredKeys();
+    for (final key in List<String>.of(_added)) {
+      if (skip.contains(key)) continue;
+      controller.remove(key);
+    }
+    for (final MapEntry(:key, value: (baseline, fields, _))
+        in _replaced.entries) {
+      if (skip.contains(key)) continue;
+      var restored = baseline;
+      final writers = _writers[key];
+      if (fields != null && writers != null) {
+        for (final MapEntry(key: field, :value) in fields.entries) {
+          if (writers[field] case final write?) {
+            restored = write(restored, value);
+          }
+        }
+      }
+      controller.update(key, (_) => restored);
+    }
+    if (_removed.isNotEmpty) {
+      final removedEntries = _removed.entries.toList()
+        ..sort((a, b) => (a.value.$3 ?? 0).compareTo(b.value.$3 ?? 0));
+      for (final MapEntry(:key, value: (item, fields, index))
+          in removedEntries) {
+        if (skip.contains(key)) continue;
+        var restored = item;
+        final writers = _writers[key];
+        if (fields != null && writers != null) {
+          for (final MapEntry(key: field, :value) in fields.entries) {
+            if (writers[field] case final write?) {
+              restored = write(restored, value);
+            }
+          }
+        }
+        if (index == null || index >= controller.sourceItems.length) {
+          controller.add(restored);
+        } else {
+          controller.insert(index, restored);
+        }
+      }
+    }
+    for (final MapEntry(:key, value: fields) in _originals.entries) {
+      if (skip.contains(key)) continue;
+      final writers = _writers[key];
+      if (writers == null || fields.isEmpty) continue;
+      if (!controller.containsKey(key)) continue;
+      controller.update(key, (current) {
+        var next = current;
+        for (final MapEntry(key: field, :value) in fields.entries) {
+          if (writers[field] case final write?) {
+            next = write(next, value);
+          }
+        }
+        return next;
+      });
+    }
   }
 
   void _retrackDirty(_Edit<T> edit) {
@@ -578,6 +692,7 @@ class CollectionEdits<T> with ChangeListenable {
           final fields = _originals.putIfAbsent(field.key, () => {});
           if (!fields.containsKey(field.field)) {
             fields[field.field] = field.before;
+            (_writers[field.key] ??= {})[field.field] = field.write;
           }
           if (_sameValue(fields[field.field], field.after)) {
             fields.remove(field.field);
@@ -607,6 +722,7 @@ class CollectionEdits<T> with ChangeListenable {
     _transaction = null;
     _deferred.clear();
     _originals.clear();
+    _writers.clear();
     _added.clear();
     _removed.clear();
     _replaced.clear();

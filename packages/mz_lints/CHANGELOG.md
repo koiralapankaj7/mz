@@ -9,11 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Hardened `duplicate_listener` to isolate nested closures, `try`/`catch` blocks, loops, and collection elements, and hardened `IgnoreInfo` directive parsing against edge-case comments.
+- **CLH-35 (`dispose_notifier`, `remove_listener`):** Detect `AnimationController` (which extends `Animation<double>` rather than `ChangeNotifier`) and `mz_*`/`collection_view` controllers (`Controller`, `CollectionController`, `MzTableController`, `MzHierarchyController`, `CVController`); detect `late final`/nullable fields initialized in `initState()` or `??=` lazy getters, conditional `?:` creations, list literals of controllers, fields referenced in other field initializers, inline closure listeners, and `addListener` calls inside `build()`; prevent wrong-receiver spoofing (`other.c.dispose()`, `other.c.removeListener()`) by matching exact receivers instead of suffix segments.
+- **CLH-36 (false positives):** Stop flagging static lookups (`PrimaryScrollController.of`, `DefaultTabController.of`, `ScaffoldMessenger.of`, `*.of`/`*.maybeOf`) and base-class ownership wrappers (`own(...)`) as unowned allocations; recognize `for`/`forEach` disposal loops and tear-off cleanup lists; skip `remove_listener` on owned notifiers disposed by the same `State`; unwrap `!` null-assertions in `getTargetName`; resolve local variable aliases and parameterized helper calls; read `didUpdateWidget`'s actual parameter name; isolate independent public entry-point methods on non-`State` classes in `duplicate_listener`.
+- **CLH-37 (quick fixes):** Guard `AddRemoveListenerCall` against out-of-scope local/parameter targets and closures; only offer `UseAutoDisposeListener` when `addAutoDisposeListener` resolves in scope; rewrite `widget.` only inside `didUpdateWidget` using its actual parameter name in `AddRemoveBeforeAdd`; emit null-aware `?.dispose()` / `?.removeListener()` for nullable fields and loop disposal for controller lists; support arrow-body `void dispose() => super.dispose();`; removed `// coverage:ignore-file` and added automated quick-fix compilation tests.
+- **API-15 / CLH-38 (`controller_listen_in_callback`):** Target current static `*.of` / `*.maybeOf` lookups declaring a `bool listen` parameter (such as `ControllerProvider.of`, `CVController.of`, `CollectionView.of`, `CVDefaultController.of`, `CVScope.of`, and `CVTheme.of`) alongside `Controller.ofType`/`maybeOfType`, and stop flagging listening lookups in `didChangeDependencies`, getters, non-`void` build helpers, static `of` helpers, and synchronous `.map(...)` calls inside `build()`.
+- Hardened `duplicate_listener` to isolate nested closures, `try`/`catch` blocks, loops, and collection elements, and hardened `IgnoreInfo` directive parsing against edge-case comments and `mz_lints/`-prefixed rule names.
 
 ### Documentation
 
-- README: requirements and compatibility (`analyzer >=9.0.0 <11.0.0` through `analysis_server_plugin ^0.3.4`, `analyzer_plugin >=0.13.11 <0.15.0`) and how the analysis server resolves the plugin.
+- README: updated rule descriptions and examples for `ControllerProvider.of` (replacing obsolete `Controller.ofType`), `AnimationController` / `initState` / `??=` disposal detection, owned-and-disposed listener handling, and requirements/compatibility (`analyzer >=9.0.0 <11.0.0` through `analysis_server_plugin ^0.3.4`, `analyzer_plugin >=0.13.11 <0.15.0`).
 
 ## [0.1.0] - 2026-01-14
 

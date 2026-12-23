@@ -1434,7 +1434,10 @@ void main() {
                   controller: vertical,
                 ),
                 gestures: MzTableGestures(
-                  onCellTap: (details) => tapped.add(details.column!),
+                  onCellTap: (details) {
+                    tapped.add(details.column!);
+                    return .forwarded;
+                  },
                 ),
                 columns: _columns(),
               ),
