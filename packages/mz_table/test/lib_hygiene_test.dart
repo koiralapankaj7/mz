@@ -312,10 +312,10 @@ const _stored = <String, String>{
       "edit, not a row's",
   'lib/src/editing/mz_table_editing.dart MzEditDraft._start': _editStart,
   'lib/src/editing/mz_table_editing.dart MzEditDraft._told':
-      "what the cell held as the app last heard of a row's edit that goes on in "
-      'it, which tells whether the user changed it since: gone with the edit',
+      'what the cell held as the app last heard of an edit that goes on in it, '
+      'which tells whether the user changed it since: gone with the edit',
   'lib/src/editing/mz_table_editing.dart MzEditDraft.reported':
-      "what the user made of the cells of the row that edits, told to the app: "
+      'what the user made of the cells of the row that edits, told to the app: '
       'each goes as the app stages or stores it, all with the edit',
   'lib/src/editing/mz_table_editing.dart MzEditDraft._typed':
       'the keys typed on the cell that opened the editor: a choice list '

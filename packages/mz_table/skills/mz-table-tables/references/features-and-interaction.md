@@ -201,9 +201,10 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   A focus the app moves as it hears of an end stays there: no next editor
   opens, and a row's edit ends.
   However the user leaves an editor, an end is reported: write or stage `value`
-  only when `changed` is `true`. An edit the app itself ends (it removes the row,
-  the column or the table, moves the cursor, or calls `endEdit(cancel: true)`)
-  reports none.
+  only when `changed` is `true`. An edit the app itself ends reports none: it
+  removes the row, the column or the table; disables the row, refuses the cell in
+  `canActivate`, or drops its editor or `editing`; swaps the controller; moves
+  the cursor; or calls `endEdit(cancel: true)`.
   A cell left as it was found keeps its stored value, neither parsed nor
   validated. `MzRowEditEnd.values` has the changed columns alone; drop the row's
   `pending` also when it is empty.

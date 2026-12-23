@@ -288,12 +288,24 @@ class MzCellEditUpdate extends MzCellEditEvent {
 ///
 /// However the user leaves an editor, the edit has its end, also when nothing
 /// changed: [changed] tells the two apart, so an application writes or stages
-/// [value] only when it is `true`. An edit that the application itself ends has
-/// none: it took away the row, the column or the whole table, turned
-/// [MzTableController.cursor] elsewhere, or canceled with
-/// [MzTableController.endEdit]. Direct edits performed without opening an
+/// [value] only when it is `true`. Direct edits performed without opening an
 /// editor (such as toggling a checkbox via Space or a screen reader action)
 /// emit [MzCellEditEnd] without a preceding [MzCellEditStart].
+///
+/// An edit that the application itself ends has no end reported, nor has its
+/// row. The application does so when it
+///
+///  * takes away the row, the column or the whole table;
+///  * lets nobody edit the cell: it disables the row ([MzRowStyle.enabled]),
+///    refuses the cell ([MzTableNavigation.canActivate]), or takes away the
+///    column's editor or the table's [MzTableEditing];
+///  * gives the table another [MzTableController];
+///  * turns [MzTableController.cursor] elsewhere, or cancels with
+///    [MzTableController.endEdit].
+///
+/// But for the last, the edit stays in the [MzTableController.draft] of an
+/// application that gave the table its controller, and goes on once the cell
+/// is back.
 class MzCellEditEnd extends MzCellEditEvent {
   /// Creates an [MzCellEditEnd] event.
   const MzCellEditEnd({
@@ -618,10 +630,11 @@ class MzTableEditing with Diagnosticable {
   /// dirty mark, and opening its editor starts from the staged value. The table
   /// does not copy this map and reads only visible rows.
   ///
-  /// While a row is edited ([MzEditMode.row]), this map decides about each value
-  /// in it from the next build on: staging another value changes the cell, also
-  /// in its open editor, and staging none again gives it back its stored one.
-  /// Only a value never staged is held by the row until its edit ends.
+  /// While a row is edited ([MzEditMode.row]), this map decides about each
+  /// value in it from the next build on: staging another value changes the
+  /// cell, also in its open editor, and staging none again gives it back its
+  /// stored one. Only a value never staged is held by the row until its edit
+  /// ends.
   final Map<Object, Map<Object, Object?>> pending;
 
   /// Persisted validation results keyed by row identifier (`rowKey ?? row`) and
