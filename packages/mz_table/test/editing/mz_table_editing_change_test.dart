@@ -128,6 +128,30 @@ void main() {
       expect(end(local, local.toUtc()).changed, isTrue);
     });
 
+    testWidgets('has the staged value of a choice, though it reads as another '
+        'option', (tester) async {
+      final page = await open(
+        tester,
+        (read) => typedColumn(
+          MzColumnType.choice<String>(
+            value: (r) => read(r) as String?,
+            options: const ['o', 'c'],
+            labelOf: (code) => {'o': 'open', 'c': 'closed'}[code] ?? code,
+            editable: true,
+          ),
+        ),
+        stored: 'open',
+        mode: MzEditMode.batch,
+        into: WayIn.tabFromLeft,
+      );
+      await page.leave(WayOut.codeEnd);
+      expect(page.pending[2]!['x'], 'open');
+      await page.open(WayIn.tabFromLeft);
+      await page.leave(WayOut.codeEnd);
+      expect(page.ends.last.value, 'open');
+      expect(page.ends.last.changed, isFalse);
+    });
+
     testWidgets('keeps a value that came in under an untouched edit', (
       tester,
     ) async {

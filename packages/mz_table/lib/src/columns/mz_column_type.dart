@@ -442,19 +442,16 @@ class MzColumnType {
       text: (row) => label(value(row)),
       value: (row) => label(value(row)),
       rawEditValue: value,
-      // Checks read back the option an edit commits, not the label the
-      // column sorts and filters by; an unknown typed value is preserved
-      // until the user chooses another option.
+      // A value stands for itself, also when it is no option or reads as the
+      // label of another; a text among values of another type is a label.
       editValue: (v) {
-        if (v is V && options.contains(v)) return v;
-        if (v is String) {
-          try {
-            return parseChoice<V>(v, options, label);
-          } on FormatException {
-            return v is V ? v : null;
-          }
+        if (v is V) return v;
+        if (v is! String) return null;
+        try {
+          return parseChoice<V>(v, options, label);
+        } on FormatException {
+          return null;
         }
-        return v is V ? v : null;
       },
       format: label,
       parse: (text) => parseChoice<V>(text, options, label),
