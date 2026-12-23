@@ -15,9 +15,20 @@
 - **Breaking**: `EventLogTracking.completeTrackedEventGroup` returns whether the
   output wrote the group. `MZLogger.completeGroup` and `logEntry` return `false`
   as well when the output fails.
+- `LogSanitizer` also masks the value of an option in a printed list of
+  arguments (`[login, --password, x]`), the value of a name behind an option or
+  `Bearer` (`Bearer token: x`), values of names such as `password?`,
+  `{{password}}` and `password (bob, admin)`, values joined from several strings
+  and YAML blocks. In JSON inside a JSON string it masks the value only. An IPv6
+  address in a URL and a position in a source file (`token.dart:12:5`) stay
+  readable beside a sensitive name. Its work grows with the length of the text
+  only, whatever the text holds.
 - Added `LogOutput.isBuffered`. An event failure that only reached a buffered
-  output (queued or file) also goes to `BaseError.onError`, because that output
-  can still lose it.
+  output (queued or file) or a logger with `AsyncLogProcessing` also goes to
+  `BaseError.onError`, because it can still be lost there.
+- Fixed event handlers (`onDone`, `onError`, the rollback of an
+  `OptimisticEvent`) that did not run when a listener of the event or its logger
+  threw.
 - `LogSanitizer.sanitizeJson` keeps every entry when masked keys are the same.
 - Fixed event failures that were lost when the logger was disabled, filtered
   them out or failed itself, when the event had a key, or when the log was
