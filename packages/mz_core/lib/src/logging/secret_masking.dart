@@ -332,9 +332,9 @@ bool _isInWord(int char) => char > _blank && !_isDelimiter(char);
 ///  * with its parameter in a URL;
 ///  * with its word behind an option or `Bearer`, or at the next comma in a
 ///    printed list of arguments;
-///  * with the last line that is indented deeper than its name, or the last item
-///    of its list, when it begins below its name or with the sign or a comment
-///    of a YAML block;
+///  * with the last line that is indented deeper than its name, or the last
+///    item of its list, when it begins below its name or with the sign or a
+///    comment of a YAML block;
 ///  * with its line in all other cases: hiding too much is a nuisance, hiding
 ///    too little is a leak.
 ///
@@ -794,8 +794,8 @@ final class _SecretMasker {
 
   /// The end of a value that begins at [start], below its name at [index] or
   /// with the sign or the comment of a YAML block. All its lines are indented
-  /// deeper than the name, or like the first one when the name stands behind the
-  /// dash of a list.
+  /// deeper than the name, or like the first one when the name stands behind
+  /// the dash of a list.
   int? _blockEnd(int index, int start) {
     if (start < _blockStop) return _blockStop;
     final sign = _blockSign.matchAsPrefix(text, index)!.end;

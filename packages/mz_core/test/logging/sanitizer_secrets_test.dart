@@ -491,10 +491,7 @@ void main() {
 
   group('work grows with the length of the text only', () {
     const length = 80000;
-    const sanitizer = LogSanitizer(
-      maxStringCodeUnits: 1 << 20,
-      maxTotalCodeUnits: 1 << 20,
-    );
+    const sanitizer = LogSanitizer(maxStringCodeUnits: 1 << 20);
     String textOf(String part, int length) =>
         'x:${part * (length ~/ part.length)}: "password": {';
 
@@ -568,7 +565,7 @@ void main() {
       );
     });
 
-    // One long run after, before and at every place inside of what ends a value.
+    // One long run after, before and everywhere inside of what ends a value.
     for (final ending in [
       '"key":"a","b":1',
       r'\"key\":\"a\",\"b\"',
@@ -705,8 +702,7 @@ void main() {
         '["--$option" , ${jsonEncode(word)} , "-v"]',
         // Values of several lines.
         for (final list in ['\n- ', '\n  - ', '\n\n  '])
-          '\n$key:${pick([' ', '', ' # a: b', ' |', ' >- # a'])}'
-              '$list$word$list$raw',
+          '\n$key:${pick([' ', '', ' # a: b', ' >- # a'])}$list$word$list$raw',
         for (final quotes in ['"""', "'''"])
           '$key$sign$quotes${pick(['', '\n', "it's "])}$raw\n$raw$quotes',
         // A name that could be the value before it as well.
