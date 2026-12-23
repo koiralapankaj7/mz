@@ -395,41 +395,49 @@ void main() {
         });
       }
 
-      test('goes on where it stopped when it cannot be put back', () async {
-        final uncaught = <Object>[];
-        await runZonedGuarded(() async {
-          counts = [0, 0];
-          edits = CollectionEdits(mutable([_Item('1', 'a', 1)]));
-          var broken = false;
-          edits.transaction(() {
-            for (final i in [0, 1]) {
-              edits.record(
-                undo: () {
-                  if (broken && i == 0) throw StateError('undo');
-                  counts[i]--;
-                },
-                redo: () {
-                  if (broken) throw StateError('redo');
-                  counts[i]++;
-                },
-              );
-              counts[i]++;
-            }
-          });
-          broken = true;
-          await expectLater(
-            edits.undo(),
-            throwsA(isA<StateError>().having((e) => e.message, 'it', 'undo')),
-          );
-          broken = false;
-          await edits.undo();
-          expect(counts, [0, 0]);
-          edits.dispose();
-        }, (error, _) => uncaught.add(error));
-        expect(uncaught, [
-          isA<StateError>().having((e) => e.message, 'it', 'redo'),
-        ]);
-      });
+      for (final revert in [false, true]) {
+        test('is finished by the next ${revert ? 'revert' : 'undo'} when it '
+            'cannot be put back', () async {
+          final uncaught = <Object>[];
+          await runZonedGuarded(() async {
+            counts = [0, 0];
+            controller = mutable([_Item('1', 'a', 1)]);
+            edits = CollectionEdits(controller);
+            var broken = false;
+            edits.transaction(() {
+              for (final i in [0, 1]) {
+                edits.record(
+                  undo: () {
+                    if (broken && i == 0) throw StateError('undo');
+                    counts[i]--;
+                  },
+                  redo: () {
+                    if (broken) throw StateError('redo');
+                    counts[i]++;
+                  },
+                );
+                counts[i]++;
+                if (i == 0) edits.add(_Item('2', 'b', 2));
+              }
+            });
+            if (revert) edits.accept();
+            broken = true;
+            await expectLater(
+              edits.undo(),
+              throwsA(isA<StateError>().having((e) => e.message, 'it', 'undo')),
+            );
+            broken = false;
+            await (revert ? edits.revert() : edits.undo());
+            expect(counts, revert ? [1, 1] : [0, 0]);
+            expect(controller.items, hasLength(revert ? 2 : 1));
+            expect(edits.isDirty, isFalse);
+            edits.dispose();
+          }, (error, _) => uncaught.add(error));
+          expect(uncaught, [
+            isA<StateError>().having((e) => e.message, 'it', 'redo'),
+          ]);
+        });
+      }
     });
 
     test('revert notifies the controller once, and an edit a listener makes '

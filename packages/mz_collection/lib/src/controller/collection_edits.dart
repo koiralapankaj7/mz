@@ -573,7 +573,20 @@ class CollectionEdits<T> with ChangeListenable {
     });
   }
 
+  // Finishes the step that an undo or redo left half done because putting it
+  // back failed too.
+  void _settle(_Edit<T>? edit, {required bool forward}) {
+    if (edit case _Group(
+      :final edits,
+      :final done,
+    ) when done != (forward ? edits.length : 0)) {
+      _apply(edit, forward: forward);
+    }
+  }
+
   void _restoreAccepted() {
+    _settle(_history.lastUndo, forward: true);
+    _settle(_history.lastRedo, forward: false);
     while (_sinceAccept > 0 && canUndo) {
       _move(forward: false);
     }
