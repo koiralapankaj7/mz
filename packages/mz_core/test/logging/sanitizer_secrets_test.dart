@@ -6,6 +6,7 @@ import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
 import '../_fuzz/fuzz_seeds.dart';
+import '../_growth/growth.dart';
 
 const _sanitizer = LogSanitizer();
 const _mask = '********';
@@ -358,35 +359,35 @@ void main() {
     });
   });
 
-  test('work grows with the length of the text only', () {
+  group('work grows with the length of the text only', () {
+    const length = 200000;
     const sanitizer = LogSanitizer(
-      maxStringCodeUnits: 2000000,
-      maxTotalCodeUnits: 2000000,
+      maxStringCodeUnits: 2 * length,
+      maxTotalCodeUnits: 2 * length,
     );
-    int micros(String part, int length) {
-      final text = 'x:${part * (length ~/ part.length)}: "password": {';
-      final watch = Stopwatch()..start();
-      sanitizer.sanitizeText(text);
-      return watch.elapsedMicroseconds;
-    }
+    String textOf(String part, int length) =>
+        'x:${part * (length ~/ part.length)}: "password": {';
 
     for (final part in [
       'a', ' ', 'a:', '":', "'\":", '":a\':', ':', '=', 'a@', '@a:', 'a:b@ ',
       '-----BEGIN ', '{', '"', r'\', r'\":', 'a://', 'x://u:', '%3D', '--key ',
       'bearer ', 'key ', '1:', 'aA', '?token=a&', 'password=a\n', '"key":1,',
-      '"key":[],', 'primary_key_', '\n', //
+      '"key":[],', 'primary_key_', '\n', 'at 10:41:07 ', 'key 10:41:07 ',
+      '- 10:41:07 ', 'a://b@c:80/', 'a://b:c', 'mailto:@', '?key=;', ';key=',
+      '?key=a;key="b"', '"key":"a" ', 'key="a", ', '(--key ', '1,', //
     ]) {
-      // Sixteen times the text: linear work takes about 16 times as long and
-      // quadratic work 256 times. Noise only ever adds time, so retry.
-      var ratio = double.infinity;
-      for (var attempt = 0; attempt < 5 && ratio > 64; attempt++) {
-        micros(part, 62500);
-        ratio = min(
-          ratio,
-          micros(part, 1000000) / max(1, micros(part, 62500)),
+      test(jsonEncode(part), () {
+        final whole = textOf(part, length);
+        final piece = textOf(part, length ~/ 500);
+        expectLinear(
+          inOnePiece: () => sanitizer.sanitizeText(whole),
+          inSmallPieces: () {
+            for (var i = 0; i < 500; i++) {
+              sanitizer.sanitizeText(piece);
+            }
+          },
         );
-      }
-      expect(ratio, lessThan(64), reason: jsonEncode(part));
+      });
     }
   });
 
