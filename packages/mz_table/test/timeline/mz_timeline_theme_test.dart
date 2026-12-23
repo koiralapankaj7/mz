@@ -10,8 +10,8 @@
 // MzMaterialTimelineTheme, is in
 // timeline/material/mz_material_timeline_theme_test.dart).
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/timeline/mz_timeline_theme.dart'
     show mzTimelineContrastInk, mzTimelineContrastRatio, mzTimelineIsDarkColor;

@@ -4,9 +4,9 @@
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 // A gone row's focus shows on the row in its place, read as mz_table's

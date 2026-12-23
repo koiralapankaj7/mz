@@ -4,10 +4,10 @@
 import 'dart:async';
 import 'dart:ui' show CheckedState;
 
+import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 
 import '../support/edit_harness.dart';

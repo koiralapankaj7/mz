@@ -1,4 +1,4 @@
-/// @docImport 'package:material_ui/material_ui.dart';
+/// @docImport 'package:flutter/material.dart';
 /// @docImport 'package:mz_table/src/cells/mz_cell_tooltips.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column_hiding.dart';
 /// @docImport 'package:mz_table/src/columns/mz_column_menu.dart';

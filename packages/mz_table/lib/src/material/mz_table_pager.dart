@@ -5,7 +5,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_slivers/mz_slivers.dart' show MzSemanticsAnnotation;
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/table/mz_table_semantics.dart';

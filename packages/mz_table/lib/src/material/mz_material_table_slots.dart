@@ -5,10 +5,10 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' as material show showDatePicker;
+import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart' as material show showDatePicker;
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/src/cells/mz_cell_style.dart';
 import 'package:mz_table/src/columns/mz_column_menu.dart';
 import 'package:mz_table/src/columns/mz_column_panel.dart';
@@ -834,15 +834,12 @@ MzTableTokens mzTableTokensFromMaterial(ThemeData theme) =>
       },
     );
 
-/// A [ThemeExtension] from `package:material_ui/material_ui.dart` that stores
-/// an [MzTableThemeData] inside [ThemeData.extensions].
+/// A [ThemeExtension] that stores an [MzTableThemeData] inside
+/// [ThemeData.extensions].
 ///
-/// This extension targets `package:material_ui/material_ui.dart`'s [ThemeData]
-/// (not `package:flutter/material.dart`). Storing table theme overrides in
-/// [ThemeData.extensions] allows them to switch and interpolate automatically
-/// alongside light and dark Material themes. [MzMaterialTableTheme] reads this
-/// extension and exposes its [data] to descendant tables through
-/// [MzTableTheme].
+/// Table theme overrides kept there switch and interpolate alongside light and
+/// dark Material themes. [MzMaterialTableTheme] reads this extension and
+/// exposes its [data] to descendant tables through [MzTableTheme].
 ///
 /// ```dart
 /// MaterialApp(
@@ -862,7 +859,8 @@ MzTableTokens mzTableTokensFromMaterial(ThemeData theme) =>
 ///    descendant tables.
 ///  * [MzTableThemeData], the wrapped table styling configuration.
 @immutable
-class MzTableThemeExtension extends ThemeExtension<MzTableThemeExtension> {
+class MzTableThemeExtension extends ThemeExtension<MzTableThemeExtension>
+    with Diagnosticable {
   /// Creates an [MzTableThemeExtension] holding [data].
   const MzTableThemeExtension(this.data);
 
@@ -883,6 +881,12 @@ class MzTableThemeExtension extends ThemeExtension<MzTableThemeExtension> {
 
   @override
   int get hashCode => data.hashCode;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(DiagnosticsProperty<MzTableThemeData>('data', data));
+  }
 }
 
 /// Bridges Material's [Theme] into [MzTableTheme] and [MzTableSlots] for

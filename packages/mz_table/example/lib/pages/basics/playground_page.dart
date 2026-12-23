@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_collection/mz_collection.dart' show fillSeries;
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';

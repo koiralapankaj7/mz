@@ -2,8 +2,8 @@
 // bridging of Material ThemeData even without MzTimelineThemeExtension,
 // partial extension merging, highContrast adaptation, and widget rendering.
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/timeline/mz_timeline_theme.dart'
     show mzTimelineContrastRatio;
@@ -47,7 +47,14 @@ void main() {
       ),
       greaterThanOrEqualTo(3),
     );
-    expect(style.progressColor, scheme.primary);
+    expect(
+      mzTimelineContrastRatio(
+        style.progressColor!,
+        style.barColor!,
+        backdrop: scheme.surface,
+      ),
+      greaterThanOrEqualTo(3),
+    );
     expect(style.headerColor, scheme.surface);
     expect(style.laneColor, scheme.secondaryContainer);
     expect(style.linkConflictColor, scheme.error);

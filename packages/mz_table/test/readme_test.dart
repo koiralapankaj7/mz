@@ -12,8 +12,8 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/timeline.dart';
@@ -238,12 +238,10 @@ List<String> _lines(String text) => [
 /// own, and the rest line for line.
 bool _holds(List<String> lines, List<String> snippet) {
   final imports = snippet.takeWhile((line) => line.startsWith('import '));
-  final hasMaterialUi = lines.contains(
-    "import 'package:material_ui/material_ui.dart';",
-  );
+  final hasMaterial = lines.contains("import 'package:flutter/material.dart';");
   bool hasImport(String line) =>
       lines.contains(line) ||
-      (hasMaterialUi && line == "import 'package:flutter/widgets.dart';");
+      (hasMaterial && line == "import 'package:flutter/widgets.dart';");
   if (!imports.every(hasImport)) return false;
   final code = snippet.skip(imports.length).toList();
   if (code.isEmpty) return true;

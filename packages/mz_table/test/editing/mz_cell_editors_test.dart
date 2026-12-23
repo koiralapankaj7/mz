@@ -3,12 +3,12 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent;
+import 'package:flutter/material.dart'
+    show Checkbox, MaterialApp, Scaffold, TextField;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart'
-    show Checkbox, MaterialApp, Scaffold, TextField;
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/mz_text_cache.dart';

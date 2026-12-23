@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:mz_table/src/timeline/mz_timeline_theme.dart';
 
 /// A timeline style kept in a Material [ThemeData.extensions], so that it
@@ -9,8 +10,8 @@ import 'package:mz_table/src/timeline/mz_timeline_theme.dart';
 /// `MzTimelineThemeExtension(MzTimelineThemeData(barHeight: 16))` changes the
 /// bar height and keeps the colours.
 @immutable
-class MzTimelineThemeExtension
-    extends ThemeExtension<MzTimelineThemeExtension> {
+class MzTimelineThemeExtension extends ThemeExtension<MzTimelineThemeExtension>
+    with Diagnosticable {
   /// Keeps [data] in a Material theme.
   const MzTimelineThemeExtension(this.data);
 
@@ -31,6 +32,12 @@ class MzTimelineThemeExtension
 
   @override
   int get hashCode => data.hashCode;
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(DiagnosticsProperty<MzTimelineThemeData>('data', data));
+  }
 }
 
 /// Gives the timelines in [child] a style derived from the ambient Material
@@ -78,6 +85,7 @@ class MzMaterialTimelineTheme extends StatelessWidget {
   }) {
     final scheme = theme.colorScheme;
     final ink = scheme.onSurface;
+    final minRatio = highContrast ? 4.5 : 3.0;
     TextStyle font(double size, Color color, [FontWeight? weight]) =>
         (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
           fontSize: size,
@@ -89,7 +97,7 @@ class MzMaterialTimelineTheme extends StatelessWidget {
       scheme.primaryContainer,
       scheme.surface,
       scheme.primary,
-      minRatio: highContrast ? 4.5 : 3.0,
+      minRatio: minRatio,
     );
     final laneFill = highContrast
         ? mzTimelineEnsureSurfaceContrast(
@@ -108,49 +116,31 @@ class MzMaterialTimelineTheme extends StatelessWidget {
       preferred: scheme.onSecondaryContainer,
       backdrop: scheme.surface,
     );
-    final minSurfaceRatio = highContrast ? 4.5 : 3.0;
-    final baseline = mzTimelineEnsureSurfaceContrast(
-      ink.withValues(alpha: highContrast ? 0.85 : 0.6),
+    Color visible(Color color) => mzTimelineEnsureSurfaceContrast(
+      color,
       scheme.surface,
       ink,
-      minRatio: minSurfaceRatio,
+      minRatio: minRatio,
     );
-    final link = mzTimelineEnsureSurfaceContrast(
-      ink.withValues(alpha: highContrast ? 0.85 : 0.6),
-      scheme.surface,
-      ink,
-      minRatio: minSurfaceRatio,
-    );
-    final today = mzTimelineEnsureSurfaceContrast(
-      scheme.tertiary,
-      scheme.surface,
-      ink,
-      minRatio: minSurfaceRatio,
-    );
-    final linkConflict = mzTimelineEnsureSurfaceContrast(
-      scheme.error,
-      scheme.surface,
-      ink,
-      minRatio: minSurfaceRatio,
-    );
-    final linkCritical = mzTimelineEnsureSurfaceContrast(
-      scheme.tertiary,
-      scheme.surface,
-      ink,
-      minRatio: minSurfaceRatio,
-    );
+    final line = visible(ink.withValues(alpha: highContrast ? 0.85 : 0.6));
+    final accent = visible(scheme.tertiary);
     return MzTimelineThemeData(
       gridColor: ink.withValues(alpha: highContrast ? 0.25 : 0.08),
       majorGridColor: ink.withValues(alpha: highContrast ? 0.48 : 0.16),
       weekendColor: ink.withValues(alpha: highContrast ? 0.12 : 0.04),
-      todayColor: today,
+      todayColor: accent,
       barColor: barFill,
       barHeight: 20,
       barRadius: 4,
       barTextStyle: font(12, barInk, FontWeight.w500),
-      progressColor: scheme.primary,
+      progressColor: mzTimelineEnsureSurfaceContrast(
+        scheme.primary,
+        barFill,
+        barInk,
+        minRatio: minRatio,
+      ),
       progressTrackColor: ink.withValues(alpha: highContrast ? 0.45 : 0.2),
-      baselineColor: baseline,
+      baselineColor: line,
       headerColor: scheme.surface,
       headerTextStyle: font(
         12,
@@ -163,9 +153,9 @@ class MzMaterialTimelineTheme extends StatelessWidget {
       ),
       laneColor: laneFill,
       laneTextStyle: font(11, laneInk),
-      linkColor: link,
-      linkConflictColor: linkConflict,
-      linkCriticalColor: linkCritical,
+      linkColor: line,
+      linkConflictColor: visible(scheme.error),
+      linkCriticalColor: accent,
       linkWidth: highContrast ? 2.0 : 1.5,
     );
   }

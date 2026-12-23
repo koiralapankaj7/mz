@@ -397,7 +397,7 @@ Widget timelineTable(
 ## Theming & Material Slots
 
 - **Layered theme resolution:** Widget parameter (`MzTable.style`, `MzColumn.cellStyle`, `MzColumn.headerStyle`) → nearest `MzTableTheme` / `MzAnimatedTableTheme` (`MzTableTheme.merge`) → `MzTableThemeData.fromTokens(MzTableTokens)`.
-- **Material defaults:** Import `package:mz_table/material.dart` for `MzMaterialTableSlots.defaults`, built-in Material editors, filter fields, menus, scrollbars, pagers, and `MzTableMaterialContextMenu`.
+- **Material defaults:** Import `package:mz_table/material.dart` for `MzMaterialTableSlots.defaults`, built-in Material editors, filter fields, menus, scrollbars, pagers, and `MzTableMaterialContextMenu`. It is built on `package:flutter/material.dart`; in an app on `package:material_ui`, put that package's `MaterialUiCompatibilityBridge` above it in `MaterialApp.builder` and a `Material` of `package:flutter/material.dart` around the tables.
 - **Localization:** Built-in English strings via `MzTableLocalizations.of(context)`; supply a `LocalizationsDelegate` for additional locales.
 
 ## Example Gallery
