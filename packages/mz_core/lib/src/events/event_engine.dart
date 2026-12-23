@@ -6480,9 +6480,9 @@ class BaseError extends Error {
   /// `onError` given with the event, [EventManager.onUnhandledError], a
   /// [BaseEvent.listen] listener with an `onError`, a listener of
   /// [EventManager.operations] for its key, or an [EventLogger] whose output
-  /// has written it. An output that writes later can still lose it, so a
-  /// failure that only reached a [LogOutput.isBuffered] one is reported as
-  /// well. Reading [BaseEvent.state] afterwards does not count. A canceled or
+  /// has written it. What is written later can still be lost, so a failure that
+  /// only reached a [LogOutput.isBuffered] output, or a logger with
+  /// [AsyncLogProcessing], is reported as well. Reading [BaseEvent.state] afterwards does not count. A canceled or
   /// timed out event has not failed, and an event with a
   /// [BaseEvent.retryPolicy] fails with its last attempt.
   ///
@@ -7446,7 +7446,7 @@ class EventLogger<T> extends MZLogger
     if (group == null) return;
     final isLogged = logEntry(entry, groupId: group.id);
     final isWritten = completeTrackedEventGroup(event, group);
-    if (isLogged && isWritten && !output.isBuffered) state._markReceived();
+    if (isLogged && isWritten && !isBuffered) state._markReceived();
   }
 
   void _logCancel(BaseEvent<T> event, Object? reason) {
@@ -7741,7 +7741,7 @@ class EventLogger<T> extends MZLogger
       if (entries.isNotEmpty) {
         try {
           output.writeGroup(group, entries);
-          if (errorEntry != null && !output.isBuffered) state._markReceived();
+          if (errorEntry != null && !isBuffered) state._markReceived();
         } on Object catch (e, st) {
           handleLoggingError(e, st);
         }

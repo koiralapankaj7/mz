@@ -704,6 +704,11 @@ class MZLogger {
     return _finishGroup(groupId);
   }
 
+  /// Whether an entry that [logEntry] accepted can still be lost, because this
+  /// logger or its [output] writes it later. See [LogOutput.isBuffered].
+  @protected
+  bool get isBuffered => output.isBuffered;
+
   /// Returns whether a group remains registered with this logger.
   @protected
   bool hasActiveLogGroup(String groupId) => _activeGroups.containsKey(groupId);
@@ -965,6 +970,9 @@ mixin AsyncLogProcessing on MZLogger {
       rethrow;
     }
   }
+
+  @override
+  bool get isBuffered => true;
 
   /// Number of queued commands, excluding the current synchronous callback.
   ///

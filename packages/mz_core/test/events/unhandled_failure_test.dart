@@ -62,6 +62,15 @@ class _QuietLogger extends EventLogger<int> {
   void handleLoggingError(Object error, StackTrace? stackTrace) {}
 }
 
+/// A logger that writes in a later turn.
+class _LaterLogger extends EventLogger<int> with AsyncLogProcessing {
+  _LaterLogger({super.output, super.onError});
+  @override
+  int? get maxPendingTasks => null;
+  @override
+  int get batchSize => 8;
+}
+
 /// An output that takes every entry at once and never gets rid of one.
 QueuedLogOutput _stuckQueue() => QueuedLogOutput(
   batchSize: 1,
@@ -94,6 +103,8 @@ enum _Log {
   isDownLoudly,
   queues,
   writesAndQueues,
+  writesLater,
+  isDownLater,
 }
 
 EventLogger<int>? _logger(_Log log) => switch (log) {
@@ -120,6 +131,11 @@ EventLogger<int>? _logger(_Log log) => switch (log) {
   _Log.queues => EventLogger(output: _stuckQueue()),
   _Log.writesAndQueues => EventLogger(
     output: MultiOutput([_Output(), _stuckQueue()]),
+  ),
+  _Log.writesLater => _LaterLogger(output: _Output(), onError: (_, _) {}),
+  _Log.isDownLater => _LaterLogger(
+    output: _Output(isDown: true),
+    onError: (_, _) {},
   ),
 };
 
@@ -271,6 +287,9 @@ void main() {
       (_Log.isDown, false),
       (_Log.isDownQuietly, false),
       (_Log.queues, false),
+      // What is written later can still be lost.
+      (_Log.writesLater, false),
+      (_Log.isDownLater, false),
     ]) {
       for (final (kind, action) in <(String, FutureOr<Object?> Function())>[
         ('a sync', _fail),
