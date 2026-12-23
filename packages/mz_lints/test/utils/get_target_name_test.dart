@@ -1,6 +1,6 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:mz_lints/src/rules/remove_listener.dart';
+import 'package:mz_lints/src/utils/target_name.dart';
 import 'package:test/test.dart';
 
 void main() {

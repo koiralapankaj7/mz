@@ -9,8 +9,10 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/error/error.dart';
 
+import 'package:mz_lints/src/utils/class_walk.dart';
 import 'package:mz_lints/src/utils/disposable_utils.dart';
 import 'package:mz_lints/src/utils/ignore_info.dart';
+import 'package:mz_lints/src/utils/tracked_object.dart';
 
 /// A lint rule that verifies used disposable notifier and controller fields
 /// created in `StatefulWidget` `State` classes are disposed in `dispose()`.
@@ -24,7 +26,12 @@ import 'package:mz_lints/src/utils/ignore_info.dart';
 ///    `State` class (either via a field initializer, `initState` assignment, or
 ///    `??=` lazy getter).
 /// 2. That field is referenced elsewhere in the class (excluding `dispose()`).
-/// 3. The field is not disposed in `dispose()`.
+/// 3. The object is not disposed in `dispose()`.
+///
+/// `dispose()` and `close()` both end an object, called directly, through a
+/// helper, getter or loop, or handed as a tear-off to whoever runs it. A field
+/// that holds either a given object or one of its own, as in
+/// `widget.controller ?? ScrollController()`, needs its own one disposed.
 ///
 /// Unused notifiers do not trigger a warning because they are eligible for
 /// garbage collection without leaking listener registrations. Static lookups
@@ -134,28 +141,26 @@ class _Visitor extends SimpleAstVisitor<void> {
 
     if (ignoreInfo.isIgnoredForFile(ruleName)) return;
 
-    final ownedFields = findOwnedDisposableFields(classBody, enclosingElement);
-    if (ownedFields.isEmpty) return;
-
-    final disposedNames = collectDisposedFieldNames(
-      classBody,
-      enclosingElement,
-    );
     final referencedNames = _getReferencedNames(classBody, enclosingElement);
+    final walk = ClassWalk.of(classBody);
 
-    for (final field in ownedFields.values) {
-      final name = field.name;
-      if (referencedNames.contains(name) && !disposedNames.contains(name)) {
-        final isIgnored =
-            ignoreInfo.isIgnoredAtNode(ruleName, field.declaration, unit) ||
-            field.creationNodes.any(
-              (n) => ignoreInfo.isIgnoredAtNode(ruleName, n, unit),
-            );
-        if (!isIgnored) {
-          rule.reportAtNode(field.declaration, arguments: [name]);
-        }
-      }
+    for (final MapEntry(key: name, value: made) in walk.madeFor.entries) {
+      final undisposed = made.where(
+        (m) => _needsDisposal(m.object) && !walk.isDisposed(m.object),
+      );
+      if (undisposed.isEmpty || !referencedNames.contains(name)) continue;
+      final declaration = walk.fields[name]!;
+      final isIgnored = [
+        declaration,
+        for (final object in undisposed) object.node,
+      ].any((n) => ignoreInfo.isIgnoredAtNode(ruleName, n, unit));
+      if (!isIgnored) rule.reportAtNode(declaration, arguments: [name]);
     }
+  }
+
+  bool _needsDisposal(TrackedObject object) {
+    final type = object.createdType;
+    return type != null && isDisposableNotifierType(type);
   }
 
   // Returns names of fields referenced in methods, constructors, or other

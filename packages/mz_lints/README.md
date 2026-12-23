@@ -22,9 +22,9 @@
 
 | Rule | Description | Quick Fixes |
 | ---- | ----------- | ----------- |
-| `dispose_notifier` | Disposable notifiers and controllers created in `State` (inline, `initState`, or `??=`) must be disposed | Add dispose method, Add dispose call |
-| `remove_listener` | Listeners added to `Listenable`s must be removed in `dispose` (unless the target is owned and disposed by the same `State`) | Add `removeListener` call, Use `addAutoDisposeListener` (when defined in scope) |
-| `duplicate_listener` | Listeners should not be added multiple times without intervening removal | Remove duplicate `addListener` call, Add `removeListener` before `addListener` |
+| `dispose_notifier` | Disposable notifiers and controllers created in `State` (inline, `initState`, or `??=`) must be disposed or closed | Add dispose method, Add dispose call |
+| `remove_listener` | Listeners added to `Listenable`s must be removed in `dispose` (unless the target is created and disposed by the same `State`) | Add `removeListener` call, Use `addAutoDisposeListener` (when defined in scope) |
+| `duplicate_listener` | Listeners should not be added multiple times without intervening removal, or again on every rebuild | Remove duplicate `addListener` call, Add `removeListener` before `addListener` |
 | `controller_listen_in_callback` | Inherited lookups accepting `bool listen` (e.g. `ControllerProvider.of`/`maybeOf`, `CVController.of`/`maybeOf`, `CollectionView.of`/`maybeOf`) in callbacks should use `listen: false` | Add `'listen: false'` |
 
 ## Installation
@@ -55,6 +55,8 @@ Ensures disposable notifiers and controllers created and owned by `StatefulWidge
 - `Controller` (`mz_core`), `CollectionController` (`mz_collection`), `MzTableController` (`mz_table`), `MzHierarchyController` (`mz_hierarchy`), and `CVController` (`collection_view`)
 
 Static lookups such as `PrimaryScrollController.of(context)` and `DefaultTabController.of(context)` are not owned allocations and are never flagged.
+
+Both `dispose()` and `close()` count, called directly, through a helper, getter or loop, or handed over as a tear-off (`disposers.add(_node.dispose)`). For a field such as `widget.controller ?? ScrollController()` only the controller created by the `State` has to be disposed. No quick fix is offered there, because a plain `dispose()` would also end the given controller.
 
 **BAD:**
 
@@ -113,7 +115,7 @@ class _MyWidgetState extends State<MyWidget>
 
 ### remove_listener
 
-Ensures listeners added in `initState`, `didChangeDependencies`, `didUpdateWidget`, or `build` (including inline closures and calls through parameterized helpers) are removed in `dispose()`, unless the target notifier is owned and disposed by the same `State`:
+Ensures listeners added in `initState`, `didChangeDependencies`, `didUpdateWidget`, or `build` (including inline closures and calls through parameterized helpers) are removed in `dispose()`. Nothing has to be removed from an object that the `State` creates and disposes itself, or from an animation derived from one:
 
 **BAD:**
 
@@ -151,7 +153,7 @@ class _MyWidgetState extends State<MyWidget> {
 
 ### duplicate_listener
 
-Warns when the same listener callback is added multiple times on the same target without an intervening removal (respecting mutually exclusive `if`/`switch` branches, custom `didUpdateWidget` parameter names, parameterized helpers, independent public methods on non-`State` classes, `addListener` vs `addStatusListener`, and `mz_core`'s distinct `key:`/`predicate:` scopes):
+Warns when the same listener callback is added to an object that still has it, under whatever name, or added on every run of `didChangeDependencies`, `didUpdateWidget` or `build`. Moving a listener from the old object to the new one is fine in either order (respecting mutually exclusive `if`/`switch` branches, custom `didUpdateWidget` parameter names, parameterized helpers, independent public methods on non-`State` classes, `addListener` vs `addStatusListener`, and `mz_core`'s distinct `key:`/`predicate:` scopes):
 
 **BAD:**
 

@@ -9,25 +9,10 @@ import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
-Expression? _unwrapExpression(Expression? expr) {
-  var current = expr;
-  while (true) {
-    if (current is ParenthesizedExpression) {
-      current = current.expression;
-    } else if (current is PostfixExpression && current.operator.lexeme == '!') {
-      current = current.operand;
-    } else {
-      break;
-    }
-  }
-  return current;
-}
+import 'package:mz_lints/src/utils/target_name.dart';
 
-/// Returns whether [expr] only references identifiers that remain in scope
-/// inside the class's `dispose()` method (i.e. not local variables or
-/// formal parameters of another method).
 bool _isAccessibleInDispose(Expression? expr) {
-  final unwrapped = _unwrapExpression(expr);
+  final unwrapped = unwrapTarget(expr);
   if (unwrapped == null) return false;
   if (unwrapped is ThisExpression) return true;
   if (unwrapped is SimpleIdentifier) {
@@ -46,24 +31,8 @@ bool _isAccessibleInDispose(Expression? expr) {
   return false;
 }
 
-String? _buildTargetString(Expression? target) {
-  final unwrapped = _unwrapExpression(target);
-  if (unwrapped == null) return null;
-  if (unwrapped is ThisExpression) return 'this';
-  if (unwrapped is SimpleIdentifier) return unwrapped.name;
-  if (unwrapped is PrefixedIdentifier) {
-    return '${unwrapped.prefix.name}.${unwrapped.identifier.name}';
-  }
-  if (unwrapped is PropertyAccess) {
-    final prefix = _buildTargetString(unwrapped.target);
-    if (prefix == null) return null;
-    return '$prefix.${unwrapped.propertyName.name}';
-  }
-  return null;
-}
-
 bool _isNullableTarget(Expression? target) {
-  final unwrapped = _unwrapExpression(target);
+  final unwrapped = unwrapTarget(target);
   final type = unwrapped?.staticType;
   return type != null && type.nullabilitySuffix == NullabilitySuffix.question;
 }
@@ -163,14 +132,14 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
     } else if (callback is PrefixedIdentifier) {
       callbackName = '${callback.prefix.name}.${callback.identifier.name}';
     } else if (callback is PropertyAccess) {
-      callbackName = _buildTargetString(callback);
+      callbackName = getTargetName(callback);
     }
     if (callbackName == null) return;
 
     // Only offer when the receiver is actually in scope inside dispose().
     if (!_isAccessibleInDispose(target)) return;
 
-    final targetStr = _buildTargetString(target);
+    final targetStr = getTargetName(target);
     if (targetStr == null) return;
 
     final access = _isNullableTarget(target) ? '?.' : '.';
@@ -395,7 +364,7 @@ class UseAutoDisposeListener extends ResolvedCorrectionProducer {
     if (args.isEmpty) return;
 
     final callback = args.first;
-    final targetStr = _buildTargetString(target);
+    final targetStr = getTargetName(target);
     if (targetStr == null) return;
 
     final callbackSource = callback.toSource();

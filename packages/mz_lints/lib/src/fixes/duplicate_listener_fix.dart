@@ -8,6 +8,8 @@ import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
+import 'package:mz_lints/src/utils/target_name.dart';
+
 /// A quick fix producer that removes a duplicate `addListener` or
 /// `addStatusListener` call.
 ///
@@ -201,11 +203,11 @@ class AddRemoveBeforeAdd extends ResolvedCorrectionProducer {
     } else if (callback is PrefixedIdentifier) {
       callbackName = '${callback.prefix.name}.${callback.identifier.name}';
     } else if (callback is PropertyAccess) {
-      callbackName = _buildTargetString(callback);
+      callbackName = getTargetName(callback);
     }
     if (callbackName == null) return;
 
-    final targetStr = _buildTargetString(target);
+    final targetStr = getTargetName(target);
     if (targetStr == null) return;
 
     // Only rewrite `widget.` -> `<didUpdateWidgetParam>.` inside
@@ -222,7 +224,7 @@ class AddRemoveBeforeAdd extends ResolvedCorrectionProducer {
       }
     }
 
-    final unwrappedTarget = _unwrapExpression(target);
+    final unwrappedTarget = unwrapTarget(target);
     final targetType = unwrappedTarget?.staticType;
     final access =
         targetType != null &&
@@ -256,37 +258,5 @@ class AddRemoveBeforeAdd extends ResolvedCorrectionProducer {
       lineStart--;
     }
     return lineStart;
-  }
-
-  Expression? _unwrapExpression(Expression? target) {
-    var current = target;
-    while (true) {
-      if (current is ParenthesizedExpression) {
-        current = current.expression;
-      } else if (current is PostfixExpression &&
-          current.operator.lexeme == '!') {
-        current = current.operand;
-      } else {
-        break;
-      }
-    }
-    return current;
-  }
-
-  String? _buildTargetString(Expression? target) {
-    final unwrapped = _unwrapExpression(target);
-    if (unwrapped == null) return null;
-    if (unwrapped is SimpleIdentifier) {
-      return unwrapped.name;
-    }
-    if (unwrapped is PrefixedIdentifier) {
-      return '${unwrapped.prefix.name}.${unwrapped.identifier.name}';
-    }
-    if (unwrapped is PropertyAccess) {
-      final prefix = _buildTargetString(unwrapped.target);
-      if (prefix == null) return unwrapped.propertyName.name;
-      return '$prefix.${unwrapped.propertyName.name}';
-    }
-    return null;
   }
 }

@@ -25,6 +25,7 @@ void _addStubs(AnalysisRuleTest test) {
 abstract class Widget { const Widget(); }
 abstract class StatefulWidget extends Widget { const StatefulWidget(); }
 abstract class State<T extends StatefulWidget> {
+  T get widget => throw '';
   void initState() {}
   void dispose() {}
   Widget build(Object context);
@@ -210,6 +211,35 @@ class _S extends State<W> {
     );
     expect(fixed, isNull);
   }
+
+  Future<void> test_leaves_a_field_alone_that_can_hold_a_given_object() async {
+    const code = r'''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+
+class W extends StatefulWidget {
+  const W(this.focus);
+  final FocusNode? focus;
+}
+class _S extends State<W> {
+  late final _node = widget.focus ?? FocusNode();
+  @override
+  Widget build(Object context) {
+    _node.toString();
+    return const SizedBox();
+  }
+}
+''';
+    const field = '_node = widget.focus ?? FocusNode()';
+    final fixed = await _applyFix(
+      this,
+      code,
+      code.indexOf(field),
+      field.length,
+      (ctx) => AddDisposeMethod(context: ctx),
+    );
+    expect(fixed, isNull);
+  }
 }
 
 @reflectiveTest
@@ -291,5 +321,38 @@ class _S extends State<W> {
     expect(fixed, contains('_f?.dispose();'));
     expect(fixed, contains('super.dispose();'));
     await _assertCompiles(this, fixed!);
+  }
+
+  Future<void> test_leaves_a_field_alone_that_can_hold_a_given_object() async {
+    const code = r'''
+import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
+
+class W extends StatefulWidget {
+  const W(this.focus);
+  final FocusNode? focus;
+}
+class _S extends State<W> {
+  late final _node = widget.focus ?? FocusNode();
+  @override
+  void dispose() {
+    super.dispose();
+  }
+  @override
+  Widget build(Object context) {
+    _node.toString();
+    return const SizedBox();
+  }
+}
+''';
+    const field = '_node = widget.focus ?? FocusNode()';
+    final fixed = await _applyFix(
+      this,
+      code,
+      code.indexOf(field),
+      field.length,
+      (ctx) => AddDisposeCall(context: ctx),
+    );
+    expect(fixed, isNull);
   }
 }

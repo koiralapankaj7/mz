@@ -10,6 +10,8 @@ import 'package:analyzer/source/source_range.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
 import 'package:analyzer_plugin/utilities/fixes/fixes.dart';
 
+import 'package:mz_lints/src/utils/class_walk.dart';
+
 /// Builds the disposal code lines for [variable] with the given [indent].
 List<String> _buildDisposeLines(VariableDeclaration variable, String indent) {
   final fieldName = variable.name.lexeme;
@@ -40,6 +42,11 @@ List<String> _buildDisposeLines(VariableDeclaration variable, String indent) {
   final access = isNullable ? '?.' : '.';
   return ['$indent$fieldName${access}dispose();'];
 }
+
+/// Whether [variable] can hold what somebody else gave the class and may still
+/// use, which `dispose()` must leave alone.
+bool _canBeGiven(VariableDeclaration variable, BlockClassBody classBody) =>
+    ClassWalk.of(classBody).canBeGiven(variable.name.lexeme);
 
 DartType? _resolveFieldType(VariableDeclaration variable) {
   final element = variable.declaredFragment?.element;
@@ -121,7 +128,7 @@ class AddDisposeMethod extends ResolvedCorrectionProducer {
     final classBody =
         node.thisOrAncestorOfType<ClassDeclaration>()?.body ??
         node.thisOrAncestorOfType<MixinDeclaration>()?.body;
-    if (classBody is! BlockClassBody) return;
+    if (classBody is! BlockClassBody || _canBeGiven(node, classBody)) return;
 
     final hasDispose = classBody.members.any(
       (m) => m is MethodDeclaration && m.name.lexeme == 'dispose',
@@ -220,7 +227,7 @@ class AddDisposeCall extends ResolvedCorrectionProducer {
     final classBody =
         node.thisOrAncestorOfType<ClassDeclaration>()?.body ??
         node.thisOrAncestorOfType<MixinDeclaration>()?.body;
-    if (classBody is! BlockClassBody) return;
+    if (classBody is! BlockClassBody || _canBeGiven(node, classBody)) return;
 
     MethodDeclaration? disposeMethod;
     for (final member in classBody.members) {
