@@ -701,6 +701,11 @@ final class _TreeGroupedDelegate extends MzTableDelegate {
       rows[index] is MzTableGroup ? rows[index] as MzTableGroup : null;
 
   @override
+  int? groupRowOf(int index) => rows[index] is MzTableGroup
+      ? null
+      : rows.lastIndexWhere((row) => row is MzTableGroup, index);
+
+  @override
   MzTreeNode? treeAt(int index) => treeAtBuilder(index);
 }
 
