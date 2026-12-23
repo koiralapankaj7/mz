@@ -2249,7 +2249,12 @@ class RenderMzSliver extends RenderMzSliverBase
   ({double correction, bool pinEnd}) _correctionBeforeBuild(
     MzExtentEasingState? easing,
   ) {
-    var correction = correctionWithinRange(_anchor?.resolve() ?? 0);
+    // An anchor held across a data change counts the shift in.
+    final anchored = _anchor?.resolve() ?? 0;
+    var correction = correctionWithinRange(
+      anchorHeld != null ? anchored : anchored + _remeasureShift,
+    );
+    _remeasureShift = 0;
     if (correction.abs() <= kEps) {
       correction = revealFirstMove();
     }
@@ -2494,8 +2499,40 @@ class RenderMzSliver extends RenderMzSliverBase
       _lastLayoutCrossAxisDirection = constraints.crossAxisDirection;
       _lastLayoutAxisDirection = paintAxisDirection;
       if (onLayoutChanged != null) _notifyLayoutChanged = true;
+      if (_dropStaleMeasurements()) recomputed = true;
     }
     return recomputed || crossMoved;
+  }
+
+  // The cross extent the items measured at, and how far dropping the
+  // measurements of another moved the rows at the scroll offset.
+  double _measuredAcross = double.nan;
+  double _remeasureShift = 0;
+
+  // Drops the measurements of the items not mounted once the items have
+  // another cross extent, where their content may take another main extent:
+  // the mounted ones measure again in this pass. Returns whether it did.
+  bool _dropStaleMeasurements() {
+    var plain = 0;
+    while (plain < itemCount && compiledIndex.flagsAt(plain) != 0) {
+      plain = compiledIndex.segmentEndAfter(plain);
+    }
+    if (plain >= itemCount) return false;
+    final across = items.crossExtentOf(plain);
+    final stale = !_measuredAcross.isNaN && across != _measuredAcross;
+    _measuredAcross = across;
+    if (!stale) return false;
+    final dropped = <int>[];
+    items.carry(itemCount, (i, _) {
+      if (itemChildren.containsKey(i)) return i;
+      if (compiledIndex.flagsAt(i) != 0 || !isItemRigid(i)) dropped.add(i);
+      return null;
+    });
+    if (dropped.isEmpty) return false;
+    _remeasureShift = _applyHeightDeltas({
+      for (final i in dropped) i: extentOf(i),
+    }, constraints.scrollOffset);
+    return true;
   }
 
   // Tells the child manager how this pass builds, and returns whether it
