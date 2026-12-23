@@ -62,6 +62,9 @@ final class _Record {
   Map<String, bool> old = {};
   List<String>? oldGrouping;
 
+  /// [oldGrouping] before the batch in progress.
+  List<String>? settledGrouping;
+
   /// The branches decided under the filter; null for all of them.
   Set<String>? decided = {};
 
@@ -71,6 +74,7 @@ final class _Record {
     ..branches = {...branches}
     ..old = {...old}
     ..oldGrouping = oldGrouping
+    ..settledGrouping = settledGrouping
     ..decided = decided == null ? null : {...decided!};
 }
 
@@ -101,13 +105,17 @@ final class _Model {
 
   bool get showsTree => hasTree && grouping.isEmpty;
 
-  void regrouped() {
-    if (record.old.isEmpty || grouping.isEmpty) return;
-    final first = record.oldGrouping;
-    if (first == null ||
-        '${grouping.join('/')}/'.startsWith('${first.join('/')}/')) {
-      record.oldGrouping = grouping;
-    }
+  /// A batch is one change of the grouping, [settled] when it ends.
+  void regrouped({required bool settled}) {
+    if (record.old.isEmpty) return;
+    final first = record.settledGrouping;
+    record.oldGrouping =
+        grouping.isNotEmpty &&
+            (first == null ||
+                '${grouping.join('/')}/'.startsWith('${first.join('/')}/'))
+        ? grouping
+        : first;
+    if (settled) record.settledGrouping = record.oldGrouping;
   }
 
   void filterBy(int? value) {
@@ -487,9 +495,9 @@ Future<void> _run(int seed) async {
         final id = pick(optionIds);
         final enabled = !model.enabled[id]!;
         steps.add('regroup $id $enabled');
-        model.enabled[id] = enabled;
-        // A batch is one change of the grouping.
-        if (!batching) model.regrouped();
+        model
+          ..enabled[id] = enabled
+          ..regrouped(settled: !batching);
         group[id]!.enabled = enabled;
     }
   }
@@ -542,8 +550,9 @@ Future<void> _run(int seed) async {
 
   void restoreRecord(_Record record) {
     model.record = record.copy();
+    model.record.settledGrouping = model.record.oldGrouping;
     if (model.min == null) model.record.decided = {};
-    model.regrouped();
+    model.regrouped(settled: true);
   }
 
   Future<void> captureAndRestore() async {
@@ -696,11 +705,11 @@ Future<void> _run(int seed) async {
         batching = true;
         controller.batch(() {
           for (var i = 0; i < 3; i++) {
-            [choose, query, edit][r.nextInt(3)]();
+            [choose, query, edit, restoreSaved, restoreOld][r.nextInt(5)]();
           }
         });
         batching = false;
-        model.regrouped();
+        model.regrouped(settled: true);
         steps.add(')');
     }
     if (r.nextBool()) {

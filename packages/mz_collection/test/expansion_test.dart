@@ -451,6 +451,34 @@ void main() {
       expect(shown(controller), ['[x]', '[z]', '[y]', '[z]', '2']);
     });
 
+    test('while a batch is still changing the grouping', () {
+      final rows = [_row('1', g: 'x', h: 'z'), _row('2', g: 'y', h: 'x')];
+      final controller = make(groupBy: [])
+        ..addAll(rows)
+        ..restoreState(unversioned(['x']));
+      controller.batch(() {
+        controller.group!['g']!.enabled = true;
+        expect(controller.isExpanded('g:x'), isFalse);
+        expect(controller.expandToKey('1'), isTrue);
+        expect(controller.isExpanded('g:x'), isTrue);
+        controller
+          ..restoreState(byG)
+          ..group!['g']!.enabled = false
+          ..group!['h']!.enabled = true;
+        expect(controller.isExpanded('h:x'), isTrue);
+        expect(
+          controller.captureState().collapse!.toJson(),
+          containsPair('idsGroupedBy', ['g']),
+        );
+      });
+      expect(shown(controller), ['[z]', '1', '[x]', '2']);
+      controller.batch(() {
+        controller.group!['h']!.enabled = false;
+        controller.group!['g']!.enabled = true;
+      });
+      expect(shown(controller), ['[x]', '[y]', '2']);
+    });
+
     test('also when another one is chosen before the group loads', () {
       final controller = make(groupBy: [])..restoreState(byG);
       controller.group!

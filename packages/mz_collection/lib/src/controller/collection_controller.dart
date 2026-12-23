@@ -1429,7 +1429,7 @@ class CollectionController<T> with ChangeListenable {
       return edits();
     } finally {
       if (--_batchDepth == 0) {
-        _grouped();
+        _grouped(settled: true);
         _flushBatch();
         _checkRemoteQuery();
       }
@@ -3104,7 +3104,7 @@ class CollectionController<T> with ChangeListenable {
 
   void _onGroupChanged() {
     if (_isDisposed) return;
-    _grouped();
+    _grouped(settled: _batchDepth == 0);
     if (_builtAsTree != isTree) _invalidateFilteredCache();
     if (_slices) {
       unawaited(_rebuildSliced(.group));
@@ -4129,7 +4129,7 @@ class CollectionController<T> with ChangeListenable {
         branches: _parentKeyOf != null,
         filtered: _filter?.isNotEmpty ?? false,
       );
-      _grouped();
+      _grouped(settled: true);
     }
     if (snapshot.pagination case final pagination?) {
       final loaded = {
@@ -6394,12 +6394,12 @@ class CollectionController<T> with ChangeListenable {
     );
   }
 
-  // Tells [_expansion] what the collection is grouped by; a [batch] counts as
-  // one change of it.
-  void _grouped() {
-    if (_batchDepth > 0 || _isDisposed) return;
+  // Tells [_expansion] what the collection is grouped by.
+  void _grouped({required bool settled}) {
+    if (_isDisposed) return;
     _expansion.groupedBy(
       _group?.options.map((option) => option.id) ?? const [],
+      settled: settled,
     );
   }
 

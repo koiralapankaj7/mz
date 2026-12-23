@@ -79,6 +79,9 @@ final class ExpansionState {
   final Map<String, bool> _unversioned = {};
   List<String> _unversionedGrouping = const [];
 
+  // [_unversionedGrouping] before the batch that is changing the grouping.
+  List<String> _settledGrouping = const [];
+
   // The filter's view on the structure shown, and that of a filter whose
   // rebuild has not finished; null without one.
   _FilterView? _view;
@@ -158,7 +161,7 @@ final class ExpansionState {
     _groups.clear();
     _branches.clear();
     _unversioned.clear();
-    _unversionedGrouping = const [];
+    _unversionedGrouping = _settledGrouping = const [];
   }
 
   /// The filter changed: the branches of its matches open again, once the
@@ -176,12 +179,15 @@ final class ExpansionState {
   /// The collection is grouped by the options [optionIds], outermost first,
   /// or not at all: the first grouping after a snapshot without a version is
   /// the one its ids name groups of, with the levels added to it since.
-  void groupedBy(Iterable<String> optionIds) {
+  ///
+  /// Not [settled] while a batch can still change it: a batch is one change.
+  void groupedBy(Iterable<String> optionIds, {required bool settled}) {
     if (_unversioned.isEmpty) return;
     final options = [...optionIds];
-    if (_startsWith(options, _unversionedGrouping)) {
-      _unversionedGrouping = options;
-    }
+    _unversionedGrouping = _startsWith(options, _settledGrouping)
+        ? options
+        : _settledGrouping;
+    if (settled) _settledGrouping = _unversionedGrouping;
   }
 
   /// This record, for [restore], with what was decided under the filter when
@@ -215,7 +221,7 @@ final class ExpansionState {
     _branches.addAll(snapshot.branches);
     if (groups) {
       _unversioned.addAll(snapshot.unversioned);
-      _unversionedGrouping = snapshot.unversionedGrouping;
+      _unversionedGrouping = _settledGrouping = snapshot.unversionedGrouping;
     }
     if (branches) {
       snapshot.unversioned.forEach((id, expanded) {
