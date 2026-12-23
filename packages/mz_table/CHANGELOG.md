@@ -30,10 +30,12 @@
   parsed nor validated. Write a cell's value only when `MzCellEditEnd.changed`.
   `MzRowEditEnd.values` has only the changed columns and can be empty. It also has
   the values of a row ended with Escape: do not save them when `cancelled`.
-- While a row is edited it holds each value the user gave until the app's own value
-  for that cell changes, also when the app does not stage it. Cells, copies,
-  tooltips and merged cells show it, and the next change starts from it. To refuse
-  a value, return an error from `validate`.
+- While a row is edited it holds each value the user gave to the end, also when the
+  app does not stage it. Cells, copies, tooltips and merged cells show it, and the
+  next change starts from it. When the app answers `onEdit` before the table builds
+  next, by staging the cell or storing another value, the app's value counts
+  instead. A stored value that changes later does not take the user's away. To
+  refuse a value, return an error from `validate`.
 - When the app moves the focus to another widget in `onEdit`, it stays there. An
   open editor takes the keyboard again whenever the table gets it back.
 - A press on another cell of the row goes on with the row's edit, as Tab does.
