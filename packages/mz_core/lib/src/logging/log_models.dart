@@ -788,7 +788,7 @@ class LogSanitizer {
   /// before a separator belong to its key, up to the previous pair or
   /// delimiter.
   ///
-  /// A quoted or JSON value ends where its syntax ends, an indented YAML block
+  /// A quoted or JSON value ends where its syntax ends, a YAML block or list
   /// with its last line, a query value at the next parameter, and the value of
   /// an option or `Bearer` with its word or argument. Any other value has no
   /// certain end, so the rest of its line is masked with it. The mask has a

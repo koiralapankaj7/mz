@@ -322,8 +322,9 @@ bool _isInWord(int char) => char > _blank && !_isDelimiter(char);
 /// A separator (`:`, `=` or one of them percent-encoded) gives a value to the
 /// words before it, back to the last pair, line break or delimiter that has a
 /// word behind it. Quotes and brackets directly before the separator belong to
-/// the name with all that is in them. An option (`--password`) and the word
-/// `Bearer` need no separator.
+/// the name with all that is in them, because `(session 5, bob): x` looks like
+/// `(password, bob): x`. An option (`--password`) and the word `Bearer` need no
+/// separator.
 ///
 /// A value ends
 ///  * with its quotes, brackets or PEM block, unless what follows could still
