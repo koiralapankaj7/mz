@@ -121,8 +121,7 @@ class MzTableGrouping with Diagnosticable {
   /// Whether group footer rows pin to the bottom edge while their group's rows
   /// scroll through the viewport.
   ///
-  /// Defaults to `false`. Requires [MzTableDelegate.groupEndOf] to identify
-  /// each group's footer row index.
+  /// Defaults to `false`.
   final bool pinFooters;
 
   /// Behavior controlling how pinned group headers and footers clip and release

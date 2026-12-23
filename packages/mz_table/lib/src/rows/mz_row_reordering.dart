@@ -849,22 +849,12 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       return row == group;
     }
 
-    return _search(group + 1, _rows.rowCount, inside);
-  }
-
-  // Binary search for the first index in [from, to) where test is false.
-  static int _search(int from, int to, bool Function(int at) test) {
-    var (lo, hi) = (from, to);
-    while (lo < hi) {
-      final mid = (lo + hi) >>> 1;
-      test(mid) ? lo = mid + 1 : hi = mid;
-    }
-    return lo;
+    return mzSearch(group + 1, _rows.rowCount, inside);
   }
 
   // Counts elements in sorted that are strictly less than value.
   static int _countBelow(List<int> sorted, int value) =>
-      _search(0, sorted.length, (i) => sorted[i] < value);
+      mzSearch(0, sorted.length, (i) => sorted[i] < value);
 
   // Maps ascending sliver slots back to delegate row indices, or null.
   List<int>? _rowsAtSlots(List<int> slots) {

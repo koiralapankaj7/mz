@@ -113,6 +113,107 @@ typedef MzTableSpecialRowBuilder = Widget? Function(
   MzTableRowKind kind,
 );
 
+/// The first index in [from] to [to] where [test] is false, which must be true
+/// before it and false from it on.
+@internal
+int mzSearch(int from, int to, bool Function(int at) test) {
+  var (lo, hi) = (from, to);
+  while (lo < hi) {
+    final mid = (lo + hi) >>> 1;
+    test(mid) ? lo = mid + 1 : hi = mid;
+  }
+  return lo;
+}
+
+/// Adds [count] rows of one [kind] to the [MzTableRowRuns] being built, data
+/// rows by default.
+///
+/// Rows are in the last group that is still open. Rows of a group that come
+/// after the groups nested in it name their [level], one more than the level of
+/// their group; 0 is outside every group.
+typedef MzTableRowRunAdder = void Function(
+  int count, {
+  MzTableRowKind kind,
+  int? level,
+});
+
+/// The kinds of the rows of an [MzTableDelegate] as runs: how many rows in a
+/// row are of one kind, and which group they are in.
+///
+/// A data layer that knows its groups gives them here
+/// ([MzTableDelegate.rowRuns]) instead of being asked for each row: expanding a
+/// group of a million rows then costs the groups, not the rows. The kind and
+/// the group row of a row follow from the runs ([kindAt], [groupRowOf]).
+///
+/// ```dart
+/// final runs = MzTableRowRuns.build((add) {
+///   for (final group in groups) {
+///     add(1, kind: const MzTableRowKind.group(level: 0));
+///     if (!group.collapsed) add(group.rows.length);
+///   }
+/// });
+/// ```
+///
+/// Immutable: build it as the data changes and keep it with the data, not in
+/// `build`.
+class MzTableRowRuns {
+  /// Creates the [MzTableRowRuns] that [build] adds in row order.
+  ///
+  /// A group row and a group footer are a run of one row each.
+  MzTableRowRuns.build(void Function(MzTableRowRunAdder add) build) {
+    // The runs of the open groups, outermost first.
+    final open = <int>[];
+    void close(int level) {
+      while (open.isNotEmpty && _kinds[open.last].level >= level) {
+        open.removeLast();
+      }
+    }
+
+    build((count, {kind = MzTableRowKind.row, level}) {
+      final footer = kind.isGroupFooter;
+      final single = footer || kind.isGroup;
+      assert(single ? count == 1 : count >= 0, 'a group row is one row');
+      final at = single ? kind.level + (footer ? 1 : 0) : level;
+      if (at != null) close(at);
+      _groups.add(open.isEmpty ? null : _starts[open.last]);
+      if (footer) close(kind.level);
+      if (kind.isGroup) open.add(_kinds.length);
+      _kinds.add(kind);
+      _starts.add(rowCount + count);
+    });
+  }
+
+  // Of each run its kind, the group row around it and its first row, with the
+  // row after the last run at the end.
+  final _kinds = <MzTableRowKind>[];
+  final _groups = <int?>[];
+  final _starts = <int>[0];
+
+  /// The number of rows.
+  int get rowCount => _starts.last;
+
+  /// The kind of the row at [index].
+  MzTableRowKind kindAt(int index) => _kinds[_runOf(index)];
+
+  /// The group row of the group the row at [index] is in, or `null` outside
+  /// every group: for a group row the group around it, for a group footer the
+  /// group it closes.
+  int? groupRowOf(int index) => _groups[_runOf(index)];
+
+  /// Calls [visit] with each run in row order.
+  void forEach(void Function(int start, int count, MzTableRowKind kind) visit) {
+    for (var k = 0; k < _kinds.length; k++) {
+      visit(_starts[k], _starts[k + 1] - _starts[k], _kinds[k]);
+    }
+  }
+
+  // The last run that starts at or before [index], which skips empty ones.
+  int _runOf(int index) {
+    RangeError.checkValidIndex(index, this, 'index', rowCount);
+    return mzSearch(0, _starts.length, (k) => _starts[k] <= index) - 1;
+  }
+}
+
 /// A delegate that supplies row metadata by index to an [MzTable] or
 /// [MzSliverTable], analogous to [SliverChildDelegate].
 ///
@@ -157,9 +258,23 @@ abstract class MzTableDelegate {
 
   /// Returns the [MzTableRowKind] of the row at [index].
   ///
-  /// Defaults to [MzTableRowKind.row]. Called frequently as rows scroll into
-  /// view and should execute in constant time.
-  MzTableRowKind rowKindAt(int index) => MzTableRowKind.row;
+  /// Defaults to that of [rowRuns], else [MzTableRowKind.row]. Called
+  /// frequently as rows scroll into view and should execute in constant time. A
+  /// grouped table without [rowRuns] also calls it for every row when the rows
+  /// are new.
+  MzTableRowKind rowKindAt(int index) =>
+      rowRuns?.kindAt(index) ?? MzTableRowKind.row;
+
+  /// The kinds and groups of the rows as runs, or `null` when they are only
+  /// known row by row ([rowKindAt], [groupRowOf]).
+  ///
+  /// Defaults to `null`. When given, [rowKindAt] and [groupRowOf] follow from
+  /// the runs: leave them as they are. New rows then cost a grouped table its
+  /// groups instead of a call per row, about 20 ms for a million rows in
+  /// release Chrome on a laptop. Its [MzTableRowRuns.rowCount] must be
+  /// [rowCount]; other runs than the last delegate's are new rows, so keep the
+  /// object with the data.
+  MzTableRowRuns? get rowRuns => null;
 
   /// Returns a stable identity key for the row at [index], or `null` when rows
   /// are identified by index.
@@ -178,14 +293,9 @@ abstract class MzTableDelegate {
   /// Returns the delegate index of the immediate enclosing group header row
   /// for the row at [index], or `null` when the row is not inside a group.
   ///
-  /// Required when the table displays grouped rows.
-  int? groupRowOf(int index) => null;
-
-  /// Returns the delegate index of the group footer row closing the group that
-  /// contains the row at [index], or `null` when none exists.
-  ///
-  /// Queried only when [MzTableGrouping.pinFooters] is `true`.
-  int? groupEndOf(int index) => null;
+  /// Defaults to that of [rowRuns]; without them, required when the table
+  /// displays grouped rows.
+  int? groupRowOf(int index) => rowRuns?.groupRowOf(index);
 
   /// Returns the [MzTableGroup] metadata for a group header or group footer
   /// row at [index], or `null` for other row kinds.
@@ -273,14 +383,15 @@ class MzTableBuilderDelegate extends MzTableDelegate {
   /// Creates an [MzTableBuilderDelegate] of [rowCount] rows backed by the
   /// provided callbacks.
   ///
-  /// The [rowCount] must be greater than or equal to `0`.
+  /// The [rowCount] must be greater than or equal to `0`. [rowRuns] stand in
+  /// for [rowKindAt] and [groupRowOf], which must then be `null`.
   const MzTableBuilderDelegate({
     required this.rowCount,
     this._rowKey,
     this._indexOfRowKey,
     this._rowKindAt,
     this._groupRowOf,
-    this._groupEndOf,
+    this.rowRuns,
     this._groupAt,
     this._treeAt,
     this._fitRows,
@@ -289,10 +400,17 @@ class MzTableBuilderDelegate extends MzTableDelegate {
     this.itemRowCount,
     this._itemIndexOf,
     this.dataVersion,
-  }) : assert(rowCount >= 0, 'rowCount must be >= 0');
+  }) : assert(rowCount >= 0, 'rowCount must be >= 0'),
+       assert(
+         rowRuns == null || (_rowKindAt == null && _groupRowOf == null),
+         'rowKindAt and groupRowOf follow from rowRuns: leave them out',
+       );
 
   @override
   final int rowCount;
+
+  @override
+  final MzTableRowRuns? rowRuns;
 
   @override
   final int? itemRowCount;
@@ -304,7 +422,6 @@ class MzTableBuilderDelegate extends MzTableDelegate {
   final int? Function(Object key)? _indexOfRowKey;
   final MzTableRowKind Function(int index)? _rowKindAt;
   final int? Function(int index)? _groupRowOf;
-  final int? Function(int index)? _groupEndOf;
   final MzTableGroup? Function(int index)? _groupAt;
   final MzTreeNode? Function(int index)? _treeAt;
   final Iterable<int>? Function(Object columnId)? _fitRows;
@@ -320,7 +437,7 @@ class MzTableBuilderDelegate extends MzTableDelegate {
 
   @override
   MzTableRowKind rowKindAt(int index) =>
-      _rowKindAt?.call(index) ?? MzTableRowKind.row;
+      _rowKindAt?.call(index) ?? super.rowKindAt(index);
 
   @override
   Object? rowKey(int index) => _rowKey?.call(index);
@@ -329,10 +446,8 @@ class MzTableBuilderDelegate extends MzTableDelegate {
   int? indexOfRowKey(Object key) => _indexOfRowKey?.call(key);
 
   @override
-  int? groupRowOf(int index) => _groupRowOf?.call(index);
-
-  @override
-  int? groupEndOf(int index) => _groupEndOf?.call(index);
+  int? groupRowOf(int index) =>
+      _groupRowOf?.call(index) ?? super.groupRowOf(index);
 
   @override
   MzTableGroup? groupAt(int index) => _groupAt?.call(index);

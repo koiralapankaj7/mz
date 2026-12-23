@@ -2558,9 +2558,6 @@ final class _PagedRows<T> extends ItemRows<T> {
     final row = _tableRowOf(header);
     return row < 0 ? null : row;
   }
-
-  @override
-  int? groupEndOf(int index) => null;
 }
 
 /// A row of the page's own among an [IndexTableData]'s rows (made by

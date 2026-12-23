@@ -192,7 +192,6 @@ final class MatrixAction {
     this.rows,
     this.pendingEdits = 0,
     this.keylessSearch = false,
-    this.newRows = false,
     this.widgetColumns = false,
   });
 
@@ -235,27 +234,6 @@ final class MatrixAction {
   /// [followUpActions] parent rebuilds, each within [budget] (the search is
   /// never per frame or per click).
   final bool keylessSearch;
-
-  /// Whether the action gives the table new rows: grouped, the table then
-  /// reads the kind and the extent of every row once, [newRowsReads] x the
-  /// row count more reads, so that every offset is exact. Rebuilds with the
-  /// same rows, and scrolls, read the rows on screen alone.
-  final bool newRows;
-
-  /// Reads of a row per change of the rows of a grouped table: its kind for
-  /// the sections and for its extent, and a group row's whether it pins.
-  static const newRowsReads = 2.1;
-
-  /// The rows this action may read besides those on screen in [actionCase]:
-  /// the one pass over [newRows], and contract rule 6's one search per data
-  /// change for a keyed source with neither a key index nor a change report.
-  int rowReads(ActionCase actionCase) =>
-      ((newRows && actionCase.rows != ActionRows.flat ? newRowsReads : 0) +
-          (keylessSearch && actionCase.keys == ActionKeys.noIndex
-              ? keylessSearchRows
-              : 0)) *
-      rowCountBig ~/
-      1;
 
   /// Row counts one data change may read in a keyless search.
   static const keylessSearchRows = 2;
@@ -489,7 +467,6 @@ final dataActions = <MatrixAction>[
   MatrixAction(
     'insert a row at the top',
     fires: ActionEvent.rowsChanged,
-    newRows: true,
     setUp: _clicked,
     run: (tester, table) async =>
         table.host.update(() => table.entries = table.inserted()),
@@ -498,7 +475,6 @@ final dataActions = <MatrixAction>[
   MatrixAction(
     'remove the focused row',
     fires: ActionEvent.rowsChanged,
-    newRows: true,
     setUp: _clicked,
     run: (tester, table) async {
       final next = table.withoutRowAt(clickedIndex(table));
@@ -524,7 +500,6 @@ final dataActions = <MatrixAction>[
   MatrixAction(
     'new list object, same rows',
     fires: ActionEvent.rowsChanged,
-    newRows: true,
     setUp: _clicked,
     run: (tester, table) async =>
         table.host.update(() => table.entries = List.of(table.entries)),
@@ -545,7 +520,6 @@ final dataActions = <MatrixAction>[
   MatrixAction(
     'expand a 50k group',
     fires: ActionEvent.rowsChanged,
-    newRows: true,
     rows: ActionRows.twoGroups,
     // The first group collapsed, as a data layer reports it.
     setUp: (tester, table) async =>
@@ -902,13 +876,20 @@ void actionCostTests(
             target: target,
           );
           final visible = action.budget.limit(shown);
-          final limit = ActionCost(
-            reads: visible.reads + action.rowReads(actionCase),
-            rowBuilds: visible.rowBuilds,
-            layouts: visible.layouts,
-            paints: visible.paints,
-            elements: visible.elements,
-          );
+          // Contract rule 6: one search per data change for a keyed source
+          // with neither a key index nor a change report.
+          final limit =
+              action.keylessSearch && actionCase.keys == ActionKeys.noIndex
+              ? ActionCost(
+                  reads:
+                      visible.reads +
+                      MatrixAction.keylessSearchRows * rowCountBig,
+                  rowBuilds: visible.rowBuilds,
+                  layouts: visible.layouts,
+                  paints: visible.paints,
+                  elements: visible.elements,
+                )
+              : visible;
           // ignore: avoid_print
           print(
             'ACTION COST ${action.name} @ $actionCase: $cost (shown $shown)',

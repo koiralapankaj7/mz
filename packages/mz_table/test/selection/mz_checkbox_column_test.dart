@@ -11,7 +11,7 @@ import 'package:mz_table/src/selection/mz_checkbox_column.dart'
     show MzSelectAllCheckboxScope;
 
 import '../support/action_cost_budgets.dart' show ActionKeys;
-import '../support/action_table.dart' show MatrixRows;
+import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/clipboard_harness.dart';
 import '../support/edit_harness.dart' show textEditor;
 import '../support/perf_harness.dart';
@@ -177,10 +177,7 @@ final Map<Object, int> _s1Index = {
     if (_s1Entries[i] case final PRow r) r.id: i,
 };
 
-final List<int> _s1Starts = [
-  for (var i = 0; i < _s1Entries.length; i++)
-    if (_s1Entries[i] is MzTableGroup) i,
-];
+final _s1Runs = matrixRunsOf(_s1Entries);
 
 /// The rows, flat or [grouped], counting the table's reads in [calls].
 MzTableDelegate _s1Rows(DelegateCalls calls, {required bool grouped}) =>
@@ -194,7 +191,7 @@ class _S1GroupedRows extends MatrixRows {
         calls,
         keys: ActionKeys.keyed,
         index: _s1Index,
-        starts: _s1Starts,
+        runs: _s1Runs,
       );
 
   @override

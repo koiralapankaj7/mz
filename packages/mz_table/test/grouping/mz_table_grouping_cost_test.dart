@@ -3,7 +3,6 @@
 // a selection change, expanding a 50,000-row group, and Ctrl+End landing
 // on the last row (D1), each counted in units of the rows shown (the
 // action matrix's O(visible) budgets, support/action_cost_budgets.dart),
-// plus one pass over new rows,
 // over flat rows, a group row every 100 rows and two groups of 50,000;
 // keyed, unkeyed and keyed without an index lookup; in both forms.
 // Budgets are never raised (§7 of the design).
@@ -17,21 +16,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 
-import '../support/action_cost_budgets.dart'
-    show ActionBudget, MatrixAction, click, ctrl;
+import '../support/action_cost_budgets.dart' show ActionBudget, click, ctrl;
 import '../support/perf_harness.dart';
 import '../support/table_harness.dart';
-
-/// One pass over the rows of a grouped table.
-const _newRowReads = MatrixAction.newRowsReads * rowCountBig ~/ 1;
 
 enum _Shape { flat, grouped, halves }
 
 enum _Keys { keyed, unkeyed, noIndex }
 
 /// 100,000 data rows in [shape]: a group row every 100 rows, or two
-/// groups of 50,000 (the first [firstCollapsed]), each read in O(1) and
-/// counted ([DelegateCalls.rowAt] counts the group reads).
+/// groups of 50,000 (the first [firstCollapsed]), handed over as runs and
+/// each read counted ([DelegateCalls.rowAt] counts the group reads).
 class _Grouped extends MzTableDelegate {
   _Grouped(
     this.calls, {
@@ -78,18 +73,24 @@ class _Grouped extends MzTableDelegate {
   }
 
   @override
+  late final MzTableRowRuns rowRuns = MzTableRowRuns.build((add) {
+    if (shape == _Shape.flat) return add(rowCount);
+    for (var group = 0; group < rowCountBig ~/ _size; group++) {
+      add(1, kind: const MzTableRowKind.group(level: 0));
+      if (group > 0 || !firstCollapsed) add(_size);
+    }
+  });
+
+  @override
   MzTableRowKind rowKindAt(int index) {
     calls.rowKindAt++;
-    return _place(index).$2
-        ? const MzTableRowKind.group(level: 0)
-        : MzTableRowKind.row;
+    return super.rowKindAt(index);
   }
 
   @override
   int? groupRowOf(int index) {
     calls.rowAt++;
-    final (group, isGroup) = _place(index);
-    return group < 0 || isGroup ? null : _groupRow(group);
+    return super.groupRowOf(index);
   }
 
   @override
@@ -258,15 +259,13 @@ int _shown() => find
 /// [run], counted from the action to the end of its frame, within the
 /// O(visible) [budget]. An action that builds the table again with equal
 /// values ([builds]) reads each painted cell the rows hold once more
-/// (contract A1), at most, and one that gives new rows reads [newRowReads] of
-/// them ([MatrixAction.newRowsReads]).
+/// (contract A1), at most.
 Future<void> _expectVisible(
   WidgetTester tester,
   _Table table, {
   required Future<void> Function() run,
   ActionBudget budget = const ActionBudget(),
   bool builds = false,
-  int newRowReads = 0,
 }) async {
   await tester.pump();
   final cells = mountedPaintedCells();
@@ -277,11 +276,7 @@ Future<void> _expectVisible(
   final limit = budget.limit(shown);
   final reason = '${table.calls}, text=${probe.text}; shown $shown';
   expect(shown, lessThan(100), reason: reason);
-  expect(
-    table.calls.total,
-    lessThanOrEqualTo(limit.reads + newRowReads),
-    reason: reason,
-  );
+  expect(table.calls.total, lessThanOrEqualTo(limit.reads), reason: reason);
   expect(
     probe.text,
     lessThanOrEqualTo(builds ? cells : limit.reads),
@@ -305,8 +300,9 @@ void main() {
         Future<_Table> mount(WidgetTester tester) =>
             _mount(tester, sliver: sliver, shape: shape, keys: keys);
 
-        testWidgets('$form: mount reads each row once and builds those it '
-            'shows', (tester) async {
+        testWidgets('$form: mount reads only the rows it shows', (
+          tester,
+        ) async {
           final calls = DelegateCalls();
           await measureFrame(tester, () async {
             final t = await mount(tester);
@@ -319,9 +315,7 @@ void main() {
           expect(rows, lessThan(100));
           expect(
             calls.total,
-            lessThanOrEqualTo(
-              const ActionBudget().limit(rows).reads + _newRowReads,
-            ),
+            lessThanOrEqualTo(const ActionBudget().limit(rows).reads),
             reason: '$calls; shown $rows',
           );
         });
@@ -380,15 +374,15 @@ void main() {
           );
         });
 
-        testWidgets('$form: new rows after a jump cost O(visible) and one '
-            'read of each', (tester) async {
+        testWidgets('$form: new rows after a jump cost O(visible)', (
+          tester,
+        ) async {
           final table = await mount(tester);
           table.down.jumpTo(table.down.position.maxScrollExtent / 2);
           await tester.pump();
           await _expectVisible(
             tester,
             table,
-            newRowReads: _newRowReads,
             run: () async => table.setRows(
               (rows) => _Grouped(
                 rows.calls,
@@ -473,8 +467,9 @@ void main() {
     for (final keys in _Keys.values) {
       final form = '${sliver ? 'sliver' : 'box'}, ${keys.name}';
 
-      testWidgets('$form: expanding a 50k group costs O(visible) and one '
-          'read of each row', (tester) async {
+      testWidgets('$form: expanding a 50k group costs O(visible)', (
+        tester,
+      ) async {
         final table = await _mount(
           tester,
           sliver: sliver,
@@ -485,7 +480,6 @@ void main() {
         await _expectVisible(
           tester,
           table,
-          newRowReads: _newRowReads,
           run: () async => table.setRows(
             (rows) => _Grouped(
               rows.calls,

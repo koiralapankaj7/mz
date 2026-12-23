@@ -23,7 +23,7 @@ import 'package:mz_table/src/rows/mz_table_row_shape.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 
 import '../support/action_cost_budgets.dart' show ActionKeys;
-import '../support/action_table.dart' show MatrixRows;
+import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/cost_probe.dart';
 import '../support/counting_delegate.dart';
 import '../support/feature_cost_budgets.dart';
@@ -128,10 +128,7 @@ void main() {
           for (var i = 0; i < entries.length; i++)
             if (entries[i] case final PRow r) r.id: i,
         },
-        starts: [
-          for (var i = 0; i < entries.length; i++)
-            if (entries[i] is MzTableGroup) i,
-        ],
+        runs: matrixRunsOf(entries),
       );
       await pumpBigTable(
         tester,
@@ -145,7 +142,7 @@ void main() {
       final max = v.maxScrollExtent;
       final kinds = <int>[];
       // 400 jumps over the whole range, golden-ratio spread: new islands.
-      for (var i = 0; i < 400; i++) {
+      for (var i = 1; i <= 400; i++) {
         final at = (i * 0.6180339887) % 1.0;
         calls.reset();
         v.jumpTo(max * at);
@@ -154,8 +151,7 @@ void main() {
       }
       await unmount(tester);
       int avg(Iterable<int> xs) => xs.reduce((a, b) => a + b) ~/ xs.length;
-      // The very first jump, to where the table is, reads nothing.
-      final first = avg(kinds.skip(1).take(40));
+      final first = avg(kinds.take(40));
       final last = avg(kinds.skip(360));
       expect(last, lessThanOrEqualTo(first), reason: '$first then $last');
       // O(visible): the rows a jump shows and its cache area, a few reads
@@ -1163,18 +1159,18 @@ class _Grouped extends MzTableDelegate {
   int get rowCount => 100000;
 
   @override
-  MzTableRowKind rowKindAt(int index) => index % 10 == 0
-      ? const MzTableRowKind.group(level: 0)
-      : MzTableRowKind.row;
+  final MzTableRowRuns rowRuns = MzTableRowRuns.build((add) {
+    for (var g = 0; g < 10000; g++) {
+      add(1, kind: const MzTableRowKind.group(level: 0));
+      add(9);
+    }
+  });
 
   @override
   Object? rowKey(int index) => index;
 
   @override
   int? indexOfRowKey(Object key) => key is int ? key : null;
-
-  @override
-  int? groupRowOf(int index) => index % 10 == 0 ? null : index - index % 10;
 
   @override
   MzTableGroup? groupAt(int index) => index % 10 == 0

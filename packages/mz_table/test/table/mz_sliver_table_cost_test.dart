@@ -6,7 +6,7 @@ import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 
 import '../support/action_cost_budgets.dart' show ActionKeys;
-import '../support/action_table.dart' show MatrixRows;
+import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/counting_delegate.dart';
 import '../support/edit_harness.dart';
 import '../support/perf_harness.dart';
@@ -481,10 +481,7 @@ void main() {
                 for (var i = 0; i < entries.length; i++)
                   if (entries[i] case final PRow r) r.id: i,
               },
-              starts: [
-                for (var i = 0; i < entries.length; i++)
-                  if (entries[i] is MzTableGroup) i,
-              ],
+              runs: matrixRunsOf(entries),
             ),
             columns: _cols,
             grouping: const MzTableGrouping(),
@@ -511,10 +508,7 @@ void main() {
         for (final MapEntry(key: name, value: edit) in _edits.entries) {
           if (!grouped && name == 'collapse a group') continue;
           testWidgets('$name in a ${grouped ? 'grouped' : 'flat'} 100k table '
-              '(sliver $sliver) reads '
-              '${grouped ? 'each row kind once' : 'O(visible) row kinds'}', (
-            tester,
-          ) async {
+              '(sliver $sliver) reads O(visible) row kinds', (tester) async {
             final calls = DelegateCalls();
             var entries = grouped ? _m3Grouped() : List<Object>.of(bigRows);
             final grouping = grouped ? const MzTableGrouping() : null;
@@ -542,11 +536,10 @@ void main() {
               rows: tableRows,
             );
             await unmount(tester);
-            // Grouped, the sections and the offsets come from one pass over
-            // the new rows.
+            // Legacy measured rowKindAt=100993 before the fix.
             expect(
               calls.rowKindAt,
-              lessThan(visibleRows * 8 + (grouped ? next.length : 0)),
+              lessThan(visibleRows * 8),
               reason: '$calls',
             );
           });
@@ -802,7 +795,7 @@ class _KindCount extends MatrixRows {
     super.calls, {
     required super.keys,
     required super.index,
-    required super.starts,
+    required super.runs,
   });
 
   static int kinds = 0;
@@ -845,7 +838,7 @@ final Map<String, List<Object> Function(List<Object>)> _edits = {
 };
 
 /// [entries]'s delegate, keyed with a key index (the data layer's own,
-/// as its group starts, made outside the counts), counting into [calls].
+/// as its row runs, made outside the counts), counting into [calls].
 MatrixRows _rows(List<Object> entries, DelegateCalls calls) => MatrixRows(
   entries,
   calls,
@@ -854,10 +847,7 @@ MatrixRows _rows(List<Object> entries, DelegateCalls calls) => MatrixRows(
     for (var i = 0; i < entries.length; i++)
       if (entries[i] case final PRow r) r.id: i,
   },
-  starts: [
-    for (var i = 0; i < entries.length; i++)
-      if (entries[i] is MzTableGroup) i,
-  ],
+  runs: matrixRunsOf(entries),
 );
 
 // --- Helpers from mz_sliver_table_key_search_cost_test.dart ---

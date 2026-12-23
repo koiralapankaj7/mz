@@ -2004,10 +2004,6 @@ void main() {
           isNot(Size.zero),
         );
         expect(boundsBox!.getDryLayout(const BoxConstraints()), Size.zero);
-        expect(
-          MzTableBuilderDelegate(rowCount: 1, rowKey: (i) => i).groupEndOf(0),
-          isNull,
-        );
       },
     );
 

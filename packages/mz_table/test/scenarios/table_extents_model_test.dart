@@ -16,6 +16,7 @@ import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_table/mz_table.dart';
 
 import '../support/fuzz_seeds.dart';
+import '../support/row_runs.dart';
 import '../support/table_harness.dart';
 
 const _viewport = 400.0;
@@ -65,6 +66,11 @@ class _Rows extends MzTableDelegate {
   int? indexOfRowKey(Object key) => _indexOf[key];
 
   @override
+  late final MzTableRowRuns? rowRuns = run.byRuns
+      ? run.runsOf(rows, version)
+      : null;
+
+  @override
   MzTableRowKind rowKindAt(int index) => rows[index].kind;
 
   @override
@@ -83,6 +89,7 @@ class _Run {
     footer = random.nextBool();
     lead = random.nextInt(3);
     trail = random.nextInt(2);
+    byRuns = random.nextBool();
   }
 
   final WidgetTester tester;
@@ -95,8 +102,20 @@ class _Run {
   late final bool footer;
   late final int lead;
   late final int trail;
+
+  /// Whether the rows hand their kinds over as runs.
+  late final bool byRuns;
   final controller = ScrollController();
   final log = <String>[];
+
+  (int version, MzTableRowRuns runs)? _runs;
+
+  MzTableRowRuns runsOf(List<_Row> rows, int version) {
+    if (_runs?.$1 != version) {
+      _runs = (version, rowRunsOf(rows.map((row) => row.kind)));
+    }
+    return _runs!.$2;
+  }
 
   List<_Row> rows = [];
   final Set<Object> open = {};
@@ -185,7 +204,8 @@ class _Run {
           await _show('equal rows');
         case 7:
           if (!open.remove(rows[at].id)) open.add(rows[at].id);
-          await _show('toggle $at');
+          final newData = random.nextBool();
+          await _show('toggle $at, new data $newData', newData: newData);
         case 8:
           _width = 300.0 + random.nextInt(4) * 40;
           await _show('width $_width', edits: false);
@@ -287,14 +307,18 @@ class _Run {
 
   bool _inBody(int row) => row >= lead && row < rows.length - trail;
 
-  Future<void> _show(String step, {bool edits = true}) async {
+  Future<void> _show(
+    String step, {
+    bool edits = true,
+    bool newData = true,
+  }) async {
     log.add(step);
     final mounted = version > 0;
     final before = _shownBefore;
     final scrolled = mounted ? controller.offset : 0.0;
     final estimates = mounted ? [..._render.items.estimates] : null;
     final there = _there;
-    if (edits) version++;
+    if (edits && newData) version++;
     await pumpTable(tester, _host(controller), size: Size(_width, _viewport));
     final render = _render;
     final items = render.items;
@@ -361,8 +385,8 @@ class _Run {
 
   String get _reason =>
       'seed $seed, ${extents.name}, header pinned $pinnedHeader, groups '
-      'pinned $pinnedGroups, footer $footer, $lead leading, $trail trailing, '
-      'width $_width, ${log.join('; ')}';
+      'pinned $pinnedGroups, by runs $byRuns, footer $footer, $lead leading, '
+      '$trail trailing, width $_width, ${log.join('; ')}';
 
   /// The top of each body row on screen that does not pin, by id.
   Map<int, double> _shown() {

@@ -8,9 +8,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSliverItemKind;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/footer/mz_table_footer.dart';
+import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/header/mz_table_header.dart';
 import 'package:mz_table/src/pinning/mz_pin_budget.dart';
 import 'package:mz_table/src/pinning/mz_pin_shadow.dart';
@@ -291,6 +293,39 @@ final class MzRowPin {
 }
 
 enum _MzRowPinEdge { none, leading, trailing }
+
+/// The kind the slot of row [index] of [rows], a row of [kind] with [pin], has
+/// in the rows' sliver: what it opens or closes there and whether it pins.
+@internal
+MzSliverItemKind mzRowSlotKind(
+  MzTableDelegate rows,
+  int index,
+  MzTableRowKind kind,
+  MzRowPin? pin, {
+  required MzTableGrouping? grouping,
+  required bool underHeader,
+}) {
+  if (kind.isGroup || kind.isGroupFooter) {
+    final groups = grouping?.pinned ?? true;
+    final pinned = kind.isGroup
+        ? pin?.isLeading ?? groups
+        : pin?.isTrailing ?? (groups && (grouping?.pinFooters ?? false));
+    final level = kind.level + 1 + (pinned ? pin?.level ?? 0 : 0);
+    return kind.isGroup
+        ? MzSliverItemKind.header(level: level, pinned: pinned)
+        : MzSliverItemKind.footer(level: level, pinned: pinned);
+  }
+  if (pin == null || !pin.isPinned) return MzSliverItemKind.item;
+  final group = grouping == null ? null : rows.groupRowOf(index);
+  final level =
+      pin.level +
+      (group != null && group >= 0 && group < index
+          ? rows.rowKindAt(group).level + 2
+          : (underHeader ? 1 : 0));
+  return pin.isLeading
+      ? MzSliverItemKind.header(level: level)
+      : MzSliverItemKind.footer(level: level);
+}
 
 /// Signature for callbacks configured on [MzTablePinning.rowPin] that override
 /// vertical pinning for delegate row [index].

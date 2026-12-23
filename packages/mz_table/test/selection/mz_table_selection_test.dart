@@ -12,7 +12,7 @@ import 'package:mz_table/src/selection/mz_table_selection.dart'
     show MzRowSelect, MzSelectionRows;
 
 import '../support/action_cost_budgets.dart' show ActionBudget, ActionKeys;
-import '../support/action_table.dart' show MatrixRows;
+import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/counting_delegate.dart';
 import '../support/feature_table.dart';
 import '../support/perf_harness.dart';
@@ -324,10 +324,7 @@ final Map<Object, int> _s9Index = {
     if (_s9Entries[i] case final PRow r) r.id: i,
 };
 
-final List<int> _s9Starts = [
-  for (var i = 0; i < _s9Entries.length; i++)
-    if (_s9Entries[i] is MzTableGroup) i,
-];
+final _s9Runs = matrixRunsOf(_s9Entries);
 
 final _s10Cols = bigTableColumns();
 
@@ -1874,7 +1871,7 @@ void main() {
                 calls,
                 keys: ActionKeys.keyed,
                 index: _s9Index,
-                starts: _s9Starts,
+                runs: _s9Runs,
               ),
               columns: _s9Cols,
               grouping: const MzTableGrouping(),

@@ -125,8 +125,10 @@ void main() {
     }
   }
 
-  testWidgets('each extent is read once per change of the rows or the open '
-      'details, and none while scrolling or for the same rows', (tester) async {
+  testWidgets('each extent is read once per change of the rows, and none '
+      'while scrolling, for the same rows or as a detail opens', (
+    tester,
+  ) async {
     const rows = 20000;
     // Besides the pass over all rows, the rows built read their own.
     const shown = 100;
@@ -160,14 +162,18 @@ void main() {
         lessThan(shown),
       );
     }
-    expect(
-      await readsOf(() => pump(tester, table(open: {5}))),
-      inInclusiveRange(rows - 1, rows + shown),
-    );
-    expect(
-      await readsOf(() => pump(tester, table(open: {5}))),
-      lessThan(shown),
-    );
+    for (final open in [
+      {5},
+      {5, 15000},
+      {15000},
+      <Object>{},
+      {5},
+    ]) {
+      expect(
+        await readsOf(() => pump(tester, table(open: open))),
+        lessThan(shown),
+      );
+    }
     expect(
       await readsOf(() => pump(tester, table(count: rows + 1, open: {5}))),
       inInclusiveRange(rows, rows + 1 + shown),
