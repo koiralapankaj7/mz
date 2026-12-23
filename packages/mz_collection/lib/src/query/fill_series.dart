@@ -8,20 +8,26 @@ import 'dart:math' as math;
 
 /// Extrapolates the next [count] values continuing the sequence in [source].
 ///
-/// [source] contains one row or column of cell texts in fill order (reversed
-/// when dragging upward or leftward). Returns an empty list when [source] is
-/// empty or [count] is not positive.
+/// [source] contains the values of one row or column of cells in fill order
+/// (reversed when dragging upward or leftward). The result holds values of the
+/// same type, so a column's display format and parser take no part in a fill.
+/// Returns an empty list when [source] is empty or [count] is not positive.
 ///
 /// Supported sequence patterns, checked in order:
 ///
-/// * Numbers continue their arithmetic step (`['1', '2']` -> `['3', '4']`); a
-///   single number repeats, decimals preserve source precision, and whole
-///   numbers of arbitrary length step exactly. Comma-grouped numbers
-///   (`1,000`, `-12,345.5`) preserve grouping in the output.
-/// * ISO calendar dates (`yyyy-MM-dd`) step by whole calendar months when
-///   every source date advances by the same month count on the same day of the
-///   month (or each month's last day), or otherwise by their day step (`1` day
-///   for a single date).
+/// * Numbers continue their arithmetic step (`[1, 2]` -> `[3, 4]`), rounded to
+///   the decimals of the source (`[0.1, 0.2]` -> `[0.3]`), and integers stay
+///   integers. A single number repeats.
+/// * [DateTime]s on one time of day step by whole calendar months when every
+///   source date advances by the same month count on the same day of the month
+///   (or each month's last day), or otherwise by their day step (`1` day for a
+///   single date). Dates on different times of day continue their elapsed step.
+///   All steps are taken on the calendar and clock, across daylight saving
+///   changes, and a UTC source gives UTC dates.
+/// * Number texts continue as numbers do, whole numbers of arbitrary length
+///   exactly. Comma-grouped numbers (`1,000`, `-12,345.5`) preserve grouping in
+///   the output.
+/// * ISO calendar date texts (`yyyy-MM-dd`) step as [DateTime]s do.
 /// * Full or three-letter English weekday and month names cycle while
 ///   preserving source casing.
 /// * Texts sharing a common prefix with a numeric suffix (`'Item 9'` ->
@@ -30,17 +36,47 @@ import 'dart:math' as math;
 /// * Any other input repeats [source] cyclically.
 ///
 /// ```dart
-/// fillSeries(['10', '20'], 3); // ['30', '40', '50']
+/// fillSeries([10, 20], 3); // [30, 40, 50]
 /// fillSeries(['Mon', 'Tue'], 2); // ['Wed', 'Thu']
 /// fillSeries(['Item 09'], 2); // ['Item 10', 'Item 11']
 /// ```
-List<String> fillSeries(List<String> source, int count) {
+List<T> fillSeries<T>(List<T> source, int count) {
   if (count <= 0 || source.isEmpty) return const [];
-  return _numbers(source, count) ??
-      _dates(source, count) ??
-      _names(source, count) ??
-      _suffixed(source, count) ??
+  final next =
+      _continued<num>(source, count, _numbers) ??
+      _continued<DateTime>(source, count, _dates) ??
+      _continued<String>(source, count, _texts);
+  return next?.cast<T>() ??
       [for (var i = 0; i < count; i++) source[i % source.length]];
+}
+
+// The values [series] continues [source] with, or null when a source value is
+// not a V.
+List<V>? _continued<V>(
+  List<Object?> source,
+  int count,
+  List<V>? Function(List<V> source, int count) series,
+) => source.every((value) => value is V)
+    ? series(List<V>.from(source), count)
+    : null;
+
+List<String>? _texts(List<String> source, int count) =>
+    _numberTexts(source, count) ??
+    _dateTexts(source, count) ??
+    _names(source, count) ??
+    _suffixed(source, count);
+
+// Numbers step through their shortest decimal text, so 0.1 and 0.2 go on to
+// 0.3 and not to the nearest sum of their binary fractions.
+List<num>? _numbers(List<num> source, int count) {
+  if (source.length == 1) return List.filled(count, source.single);
+  final texts = _numberTexts([for (final n in source) '$n'], count);
+  if (texts == null) return null;
+  if (!source.every((n) => n is int)) {
+    return [for (final text in texts) double.parse(text)];
+  }
+  final next = [for (final text in texts) ?int.tryParse(text)];
+  return next.length == count ? next : null;
 }
 
 // A number with `,` thousands groups and an optional `.` decimal part.
@@ -49,7 +85,7 @@ final _groupedNumber = RegExp(r'^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$');
 // A whole number, of any length.
 final _wholeNumber = RegExp(r'^[+-]?\d+$');
 
-List<String>? _numbers(List<String> source, int count) {
+List<String>? _numberTexts(List<String> source, int count) {
   // The texts without their thousands groups.
   final texts = <String>[];
   var grouped = false;
@@ -99,10 +135,9 @@ List<String>? _numbers(List<String> source, int count) {
   }
   final values = [for (final text in texts) num.parse(text)];
   if (values.any((v) => !v.isFinite)) return null;
-  final decimals = texts
-      .map((t) => t.contains('.') ? t.split('.').last.length : 0)
-      .fold<int>(0, math.max)
-      .clamp(0, 20);
+  final decimals = math.max(0, texts.map(_decimalsOf).reduce(math.max));
+  // More than toStringAsFixed writes out.
+  if (decimals > 20) return null;
   final step = (values.last - values.first) / (values.length - 1);
   if (!step.isFinite) return null;
   String show(num value) =>
@@ -137,33 +172,83 @@ String _withGroups(String number) {
   return out.toString();
 }
 
-List<String>? _dates(List<String> source, int count) {
+// The digits after the decimal point of number text, written out in full
+// (1.5e-7 has eight).
+int _decimalsOf(String number) {
+  final [digits, ...exponent] = number.toLowerCase().split('e');
+  final point = digits.indexOf('.');
+  final fraction = point < 0 ? 0 : digits.length - point - 1;
+  return fraction - (exponent.isEmpty ? 0 : int.parse(exponent.single));
+}
+
+// Steps in UTC, where every day has 24 hours, on the calendar and clock fields
+// of [source].
+List<DateTime> _dates(List<DateTime> source, int count) {
+  final next = _datesAfter([for (final d in source) _utcOf(d)], count);
+  if (source.last.isUtc) return next;
+  return [
+    for (final d in next)
+      DateTime(
+        d.year,
+        d.month,
+        d.day,
+        d.hour,
+        d.minute,
+        d.second,
+        d.millisecond,
+        d.microsecond,
+      ),
+  ];
+}
+
+DateTime _utcOf(DateTime d) => DateTime.utc(
+  d.year,
+  d.month,
+  d.day,
+  d.hour,
+  d.minute,
+  d.second,
+  d.millisecond,
+  d.microsecond,
+);
+
+List<String>? _dateTexts(List<String> source, int count) {
   final dates = <DateTime>[];
   for (final raw in source) {
     final text = raw.trim();
     if (!_isoDate.hasMatch(text)) return null;
     final date = DateTime.tryParse(text);
     if (date == null) return null;
-    // Calendar arithmetic in UTC: no daylight saving shifts a day.
-    dates.add(DateTime.utc(date.year, date.month, date.day));
+    dates.add(_utcOf(date));
   }
-  final last = dates.last;
-  final months = _monthStep(dates);
-  if (months != null) {
-    final endOfMonth = dates.every(_isLastDay);
-    return [
-      for (var i = 1; i <= count; i++)
-        _isoText(_addMonths(last, months * i, endOfMonth: endOfMonth)),
-    ];
-  }
-  final days = dates.length < 2
-      ? 1
-      : last.difference(dates.first).inDays ~/ (dates.length - 1);
-  return [
-    for (var i = 1; i <= count; i++)
-      _isoText(DateTime.utc(last.year, last.month, last.day + days * i)),
-  ];
+  return [for (final date in _datesAfter(dates, count)) _isoText(date)];
 }
+
+// The next [count] of the UTC [dates].
+List<DateTime> _datesAfter(List<DateTime> dates, int count) {
+  final last = dates.last;
+  final onOneTime = dates.every((d) => _timeOf(d) == _timeOf(last));
+  if (onOneTime) {
+    if (_monthStep(dates) case final months?) {
+      final endOfMonth = dates.every(_isLastDay);
+      return [
+        for (var i = 1; i <= count; i++)
+          _addMonths(last, months * i, endOfMonth: endOfMonth),
+      ];
+    }
+  }
+  final span = last.difference(dates.first);
+  final gaps = dates.length - 1;
+  final step = gaps == 0
+      ? const Duration(days: 1)
+      : onOneTime
+      ? Duration(days: span.inDays ~/ gaps)
+      : span ~/ gaps;
+  return [for (var i = 1; i <= count; i++) last.add(step * i)];
+}
+
+Duration _timeOf(DateTime date) =>
+    date.difference(DateTime.utc(date.year, date.month, date.day));
 
 final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
@@ -190,7 +275,7 @@ bool _isLastDay(DateTime date) =>
 DateTime _addMonths(DateTime date, int months, {required bool endOfMonth}) {
   final lastDay = DateTime.utc(date.year, date.month + months + 1, 0).day;
   final day = endOfMonth || date.day > lastDay ? lastDay : date.day;
-  return DateTime.utc(date.year, date.month + months, day);
+  return DateTime.utc(date.year, date.month + months, day).add(_timeOf(date));
 }
 
 String _isoText(DateTime date) =>

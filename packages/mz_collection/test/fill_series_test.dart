@@ -2,6 +2,8 @@
 // mz_fill_series_long_test, plus monthly steps by calendar month (review
 // M8: Jan 15, Feb 15 went on to Mar 17).
 
+import 'dart:math';
+
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
@@ -100,5 +102,119 @@ void main() {
   test('a comma that is not a thousands group stays text', () {
     expect(fillSeries(['1,00'], 1), ['1,01']);
     expect(fillSeries(['a,b'], 2), ['a,b', 'a,b']);
+  });
+
+  group('values', () {
+    test('integers continue their step as integers', () {
+      expect(fillSeries([1, 2], 3), [3, 4, 5]);
+      expect(fillSeries([30, 20], 3), [10, 0, -10]);
+      expect(fillSeries([7], 2), [7, 7]);
+      final uneven = fillSeries<Object?>([1, 2, 4], 3);
+      expect(uneven, everyElement(isA<int>()));
+      expect(uneven, [6, 7, 9]);
+    });
+
+    test('integers past the last int repeat instead of wrapping', () {
+      const last = 0x7fffffffffffffff;
+      expect(fillSeries([last - 1, last], 2), [last - 1, last]);
+    }, testOn: 'vm');
+
+    test('decimals continue without binary noise', () {
+      expect(fillSeries([0.1, 0.2], 3), [0.3, 0.4, 0.5]);
+      expect(fillSeries([1.1, 2.2], 2), [3.3, 4.4]);
+      expect(fillSeries([0.45, 0.46], 1), [0.47]);
+      expect(fillSeries([1, 1.5], 2), [2.0, 2.5]);
+      expect(fillSeries([1.0, 2.0], 1).single, isA<double>());
+      expect(fillSeries([1e-7, 2e-7], 1), [3e-7]);
+      expect(fillSeries([1.5e-7, 2e-7], 1), [2.5e-7]);
+      expect(fillSeries([1e21, 2e21], 1), [3e21]);
+    });
+
+    test('numbers without a series repeat', () {
+      expect(fillSeries([1e-25, 2e-25], 3), [1e-25, 2e-25, 1e-25]);
+      expect(fillSeries([1.0, double.infinity], 1), [1.0]);
+      expect(fillSeries([1, null], 3), [1, null, 1]);
+      expect(fillSeries<Object>([1, '2'], 2), [1, '2']);
+    });
+
+    test('dates keep their time of day', () {
+      expect(fillSeries([DateTime(2026, 3, 4, 15, 30, 12, 5, 6)], 2), [
+        DateTime(2026, 3, 5, 15, 30, 12, 5, 6),
+        DateTime(2026, 3, 6, 15, 30, 12, 5, 6),
+      ]);
+      expect(
+        fillSeries([DateTime(2026, 1, 31, 9), DateTime(2026, 2, 28, 9)], 2),
+        [DateTime(2026, 3, 31, 9), DateTime(2026, 4, 30, 9)],
+      );
+      expect(
+        fillSeries([DateTime(2024, 2, 29, 9), DateTime(2025, 2, 28, 9)], 1),
+        [DateTime(2026, 2, 28, 9)],
+      );
+    });
+
+    test('UTC dates stay UTC', () {
+      expect(fillSeries([DateTime.utc(2026, 3, 7, 23, 30)], 2), [
+        DateTime.utc(2026, 3, 8, 23, 30),
+        DateTime.utc(2026, 3, 9, 23, 30),
+      ]);
+    });
+
+    test('dates on different times of day continue their elapsed step', () {
+      expect(
+        fillSeries([DateTime(2026, 5, 1, 22), DateTime(2026, 5, 1, 23)], 2),
+        [DateTime(2026, 5, 2), DateTime(2026, 5, 2, 1)],
+      );
+    });
+
+    test('local dates keep the clock across every offset change', () {
+      final days = fillSeries([DateTime(2026, 1, 1, 12, 30)], 400);
+      for (final (i, day) in days.indexed) {
+        expect(day, DateTime(2026, 1, 2 + i, 12, 30));
+      }
+    });
+
+    test('other values repeat', () {
+      expect(fillSeries([true, null], 3), [true, null, true]);
+      expect(fillSeries([Duration.zero], 2), [Duration.zero, Duration.zero]);
+    });
+
+    test('random series match exact decimal and calendar arithmetic', () {
+      for (var seed = 0; seed < 300; seed++) {
+        final random = Random(seed);
+        final length = 2 + random.nextInt(3);
+        final count = 1 + random.nextInt(8);
+
+        final digits = random.nextInt(7);
+        final start = random.nextInt(200000) - 100000;
+        final step = random.nextInt(2000) - 1000;
+        num at(int i) {
+          final whole = start + step * i;
+          return digits == 0 ? whole : double.parse('${whole}e-$digits');
+        }
+
+        expect(
+          fillSeries([for (var i = 0; i < length; i++) at(i)], count),
+          [for (var i = 0; i < count; i++) at(length + i)],
+          reason: 'numbers, seed $seed',
+        );
+
+        final utc = random.nextBool();
+        final day = 1 + random.nextInt(28);
+        final days = 1 + random.nextInt(20);
+        final minutes = random.nextInt(24 * 60);
+        DateTime on(int i) => (utc ? DateTime.utc : DateTime.new)(
+          2026,
+          1 + seed % 12,
+          day + days * i,
+          minutes ~/ 60,
+          minutes % 60,
+        );
+        expect(
+          fillSeries([for (var i = 0; i < length; i++) on(i)], count),
+          [for (var i = 0; i < count; i++) on(length + i)],
+          reason: 'dates, seed $seed',
+        );
+      }
+    });
   });
 }
