@@ -291,11 +291,15 @@ abstract class EventAdmission<M, S, F extends Object>
   }
 
   /// Finishes once, releases ownership, and resolves a requested result.
+  ///
+  /// The slot is free from then on, also while the action goes on. Only when
+  /// the event [hasOutcome] it is held until the end of [physicalCompletion].
   void terminate(
     M? manager, {
     S? state,
     Object? failure,
     StackTrace? failureStack,
+    bool hasOutcome = false,
   }) {
     if (_isTerminated) return;
     _isTerminated = true;
@@ -340,17 +344,15 @@ abstract class EventAdmission<M, S, F extends Object>
       firstStack ??= s;
     }
     _manager = null;
-    if (_physicalActive == 0) {
-      final releaseSlot = _releaseSlot;
-      if (releaseSlot != null) {
-        _releaseSlot = null;
-        try {
-          releaseSlot();
-        } on Object catch (e, s) {
-          firstError ??= e;
-          firstStack ??= s;
-        }
+    try {
+      if (!hasOutcome) {
+        giveUpSlot();
+      } else if (_physicalActive == 0) {
+        _releaseSlotOnce();
       }
+    } on Object catch (e, s) {
+      firstError ??= e;
+      firstStack ??= s;
     }
     if (state case final value?) {
       try {
@@ -789,7 +791,12 @@ abstract class EventAdmission<M, S, F extends Object>
           data = await future;
         }
       } on _EventAttemptTimeout {
-        if (!isTerminated) timeOut(manager);
+        try {
+          if (!isTerminated) timeOut(manager);
+        } on Object catch (error, stackTrace) {
+          // The action can go on for long, so this does not wait for its end.
+          handleAsyncError(error, stackTrace);
+        }
         return null;
       } on Object catch (error, stackTrace) {
         try {
@@ -882,7 +889,7 @@ abstract class EventAdmission<M, S, F extends Object>
   /// throws. Rethrows the first exception.
   void _finish(M manager, S state, void Function() deliver) {
     EventCallbackErrors()
-      ..invoke(() => terminate(manager, state: state))
+      ..invoke(() => terminate(manager, state: state, hasOutcome: true))
       ..invoke(deliver)
       ..rethrowIfPresent();
   }
@@ -1018,7 +1025,6 @@ abstract class EventAdmission<M, S, F extends Object>
           retriable: retriable,
         ),
       );
-      giveUpSlot();
     } on Object catch (error, stackTrace) {
       _abort(manager, error, stackTrace);
     }

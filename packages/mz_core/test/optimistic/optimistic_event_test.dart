@@ -23,6 +23,7 @@ class _Save extends OptimisticEvent<void, _Cell, String> {
     this.breaks = false,
     this.concurrencyKey,
     this.savesAgain,
+    super.token,
   });
 
   final _Page page;
@@ -62,6 +63,9 @@ class _Save extends OptimisticEvent<void, _Cell, String> {
   void show(Map<_Cell, String> values) {
     if (breaks && values[_title] == this.values[_title]) {
       throw const FormatException('Not a title');
+    }
+    if (page.isStuck && values.values.first != this.values.values.first) {
+      throw StateError('Stuck');
     }
     page.screen.addAll(values);
   }
@@ -120,6 +124,9 @@ class _Page {
   final Map<_Cell, String> screen = {_title: 't0', _hours: 'h0', _other: 'o0'};
   final calls = <({Map<_Cell, String> values, Completer<Object?> reply})>[];
   final errors = <BaseError>[];
+
+  /// Whether other values than those of a save itself cannot be shown for it.
+  bool isStuck = false;
 
   void add(BaseEvent<void> event) {
     unawaited(
@@ -459,6 +466,65 @@ void main() {
         ..retry();
       expect(page.sent.last, {_title: 't1', _hours: 'h2'});
       expect(page.screen, containsPair(_hours, 'h2'));
+    });
+  });
+
+  group('a save that cannot go back lets the next one start', () {
+    for (final mode in [const Sequential(), const Keyed(maxConcurrency: 1)]) {
+      for (final (how, end) in <(String, void Function(_Page, _Save))>[
+        ('timed out', (page, save) {}),
+        ('was canceled', (page, save) => save.cancel()),
+        ('has a canceled token', (page, save) => save.token!.cancel()),
+        (
+          'has a canceled key',
+          (page, save) => page.manager.operations.cancelKey('stuck'),
+        ),
+      ]) {
+        test('when it $how: $mode', () {
+          final errors = <Object>[];
+          runZonedGuarded(() {
+            fakeAsync((clock) {
+              final page = _Page(clock, mode: mode)..isStuck = true;
+              final save = _Save(
+                page,
+                {_title: 't1'},
+                concurrencyKey: 'stuck',
+                timeout: const Duration(seconds: 1),
+                token: EventToken(),
+              );
+              page
+                ..add(save)
+                ..add(_Save(page, {_other: 'o1'}));
+              expect(page.calls, hasLength(1));
+              Timer.run(() => end(page, save));
+              clock.elapse(save.timeout!);
+              expect(page.calls, hasLength(2));
+            });
+          }, (error, _) => errors.add(error));
+          expect(errors, [isStateError]);
+        });
+      }
+    }
+
+    test('that takes its place', () {
+      final errors = <Object>[];
+      runZonedGuarded(() {
+        fakeAsync((clock) {
+          final page = _Page(clock);
+          page
+            ..add(_Save(page, {_title: 't1'}))
+            ..isStuck = true
+            ..add(
+              _Save(
+                page,
+                {_title: 't2'},
+                conflictPolicy: KeyConflictPolicy.supersede,
+              ),
+            );
+          expect(page.sent.last, {_title: 't2'});
+        });
+      }, (error, _) => errors.add(error));
+      expect(errors, [isStateError]);
     });
   });
 

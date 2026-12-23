@@ -5611,12 +5611,29 @@ class EventManager<T> {
     for (final entry in affected) {
       entry._superseded = true;
       final token = entry._event.token;
-      if (token != null &&
-          !identical(token, incomingToken) &&
-          !_ownership.hasOtherAdmissionsForToken(token, excluding: affected)) {
-        token.cancel(reason: 'Superseded by newer event', retriable: false);
+      try {
+        EventCallbackErrors()
+          ..invoke(() {
+            if (token != null &&
+                !identical(token, incomingToken) &&
+                !_ownership.hasOtherAdmissionsForToken(
+                  token,
+                  excluding: affected,
+                )) {
+              token.cancel(
+                reason: 'Superseded by newer event',
+                retriable: false,
+              );
+            }
+          })
+          ..invoke(() {
+            entry.cancel('Superseded by newer event', this, retriable: false);
+          })
+          ..rethrowIfPresent();
+      } on Object catch (error, stackTrace) {
+        // What goes wrong with the old event must not keep the new one out.
+        Zone.current.handleUncaughtError(error, stackTrace);
       }
-      entry.cancel('Superseded by newer event', this, retriable: false);
     }
   }
 
@@ -6668,7 +6685,6 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
             _owningManager?._operations?._markCancelled(key, this);
           }
         })
-        ..invoke(giveUpSlot)
         ..invoke(() => _run?.ended())
         ..rethrowIfPresent();
     }

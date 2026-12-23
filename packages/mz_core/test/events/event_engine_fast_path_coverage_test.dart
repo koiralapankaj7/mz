@@ -215,6 +215,7 @@ class _MinimalAdmission extends EventAdmission<Object, Object, Object> {
     Object? state,
     Object? failure,
     StackTrace? failureStack,
+    bool hasOutcome = false,
   }) {
     terminated = true;
     super.terminate(
@@ -222,6 +223,7 @@ class _MinimalAdmission extends EventAdmission<Object, Object, Object> {
       state: state,
       failure: failure,
       failureStack: failureStack,
+      hasOutcome: hasOutcome,
     );
   }
 }

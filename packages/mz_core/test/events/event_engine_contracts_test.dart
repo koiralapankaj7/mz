@@ -8092,11 +8092,12 @@ void main() {
             manager.dispose();
           }
 
-          // 2. Rapid typing: each keystroke cancels the save before it, so
-          // only the one already running and the last one call the API.
+          // 2. Rapid typing: each keystroke cancels the save before it, which
+          // then holds nothing up, so each one is saved at once.
           {
             final manager = EventManager<String>(turnScheduler: _dispatchTurn);
             var apiCalls = 0;
+            var saved = 0;
             var currentToken = EventToken();
             for (var i = 0; i < 10; i++) {
               currentToken.cancel(reason: 'New keystroke');
@@ -8110,10 +8111,12 @@ void main() {
                     return 'saved';
                   },
                 ),
+                onDone: (_, result) => saved += result == null ? 0 : 1,
               );
             }
-            clock.elapse(const Duration(milliseconds: 200));
-            expect(apiCalls, 2);
+            clock.elapse(const Duration(milliseconds: 50));
+            expect(apiCalls, 10);
+            expect(saved, 1);
             manager.dispose();
           }
 
