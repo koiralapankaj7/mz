@@ -145,6 +145,9 @@ final class _Part<K, V> extends LinkedListEntry<_Part<K, V>> {
   final int sequence;
   final records = <OptimisticRecord<K, V>>[];
 
+  /// Whether no reply to a later write has come for the scope.
+  bool get isNewestReply => scope.newestReply < sequence;
+
   /// No further reply is to come.
   void close() {
     unlink();
@@ -232,13 +235,16 @@ final class OptimisticLedger<K, V> {
       values.keys.every(before.containsKey),
       'before must hold a value for every key that is written',
     );
+    // [_scopeOf] is code of the application and can throw, so it is asked
+    // before anything changes.
+    final scopes = {for (final key in values.keys) key: _scopeOf(key)};
     final write = OptimisticWrite<K, V>._(
       ++_clock,
       Map.unmodifiable(values),
       keepsFailure: keepsFailure,
     );
-    for (final key in write.values.keys) {
-      final part = write._parts[_scopeOf(key)] ??= _partFor(write, key);
+    for (final MapEntry(:key, value: id) in scopes.entries) {
+      final part = write._parts[id] ??= _partFor(write, id);
       final record = part.scope.records[key] ??= OptimisticRecord._(
         this,
         key,
@@ -254,11 +260,25 @@ final class OptimisticLedger<K, V> {
   /// The server has stored [write].
   ///
   /// When the reply carries the state of whole scopes, [returned] reads the
-  /// value of a key from it.
+  /// value of a key from it. When it throws, nothing has changed and the reply
+  /// is still to be given.
   OptimisticReply<K, V> succeed(
     OptimisticWrite<K, V> write, {
     V Function(K key)? returned,
   }) {
+    // [returned] is code of the application: it can throw, or change this
+    // ledger. So everything is read before anything changes.
+    final stored = <OptimisticRecord<K, V>, V>{
+      for (final part in [..._partsOf(write)])
+        for (final record in [
+          ...returned != null && part.isNewestReply
+              ? part.scope.records.values
+              : part.records,
+        ])
+          record: returned == null
+              ? write.values[record.key] as V
+              : returned(record.key),
+    };
     final shown = <K, V>{};
     final newest = <Object?>{};
     final reply = (shown: shown, newestScopes: newest);
@@ -270,16 +290,16 @@ final class OptimisticLedger<K, V> {
     for (final part in _partsOf(write)) {
       final scope = part.scope;
       var changed = part.records;
-      final isNewest = scope.newestReply < write.sequence;
-      if (isNewest) {
+      if (part.isNewestReply) {
         scope.newestReply = write.sequence;
         if (returned != null) {
-          changed = [...scope.records.values];
+          newest.add(scope.id);
+          changed = [...scope.records.values.where(stored.containsKey)];
           for (final record in changed) {
             // The server may have read the state before it stored a value
             // that was confirmed after this write was sent.
             if (record._confirmedAt < write.sequence) {
-              record._confirmed = returned(record.key);
+              record._confirmed = stored[record] as V;
             }
           }
         }
@@ -289,17 +309,12 @@ final class OptimisticLedger<K, V> {
         record
           .._confirmedBy = write.sequence
           .._confirmedAt = ++_clock
-          .._confirmed = returned == null
-              ? write.values[record.key] as V
-              : returned(record.key)
+          .._confirmed = stored[record] as V
           .._writes.removeWhere((other) => other.sequence <= write.sequence);
         if (record._confirmation.list != null) record._confirmation.unlink();
         scope.confirmations.add(record._confirmation);
       }
       part.close();
-      // [returned] is code of the application, which can remove the scope.
-      if (!identical(_scopes[scope.id], scope)) continue;
-      if (isNewest && returned != null) newest.add(scope.id);
       shown.addAll(_show(scope, changed));
     }
     write._parts.clear();
@@ -386,9 +401,8 @@ final class OptimisticLedger<K, V> {
     return _show(scope!, [record]);
   }
 
-  /// Makes the scope of [key] wait for the reply to [write].
-  _Part<K, V> _partFor(OptimisticWrite<K, V> write, K key) {
-    final id = _scopeOf(key);
+  /// Makes the scope [id] wait for the reply to [write].
+  _Part<K, V> _partFor(OptimisticWrite<K, V> write, Object? id) {
     final scope = _scopes[id] ??= _Scope<K, V>(id);
     scope.open.add(_Part<K, V>(scope, write.sequence));
     return scope.open.last;

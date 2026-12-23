@@ -140,6 +140,20 @@ void main() {
     });
   });
 
+  test('a write of a key without a scope is not accepted', () {
+    final ledger = OptimisticLedger<_Cell, Object?>(
+      scopeOf: (cell) => cell == _hours ? throw StateError('') : cell.$1,
+    );
+    expect(
+      () => ledger.begin(
+        {_title: 'v1', _hours: 8},
+        before: {_title: 'v0', _hours: 0},
+      ),
+      throwsStateError,
+    );
+    expect(ledger.isEmpty, isTrue);
+  });
+
   test('a retry that is given up leaves the refused write marked', () {
     final ledger = _ledger();
     final write = ledger.begin({_title: 1}, before: {_title: 0});
@@ -231,6 +245,51 @@ void main() {
       expect(ledger[_title]!.confirmed, 'n0');
       ledger.fail(write, 'no');
       expect(ledger[_title]!.shown, 'n0');
+    });
+
+    test('that cannot be read changes nothing', () {
+      final ledger = _ledger();
+      final write = ledger.begin(
+        {_title: 'v1', _hours: 8},
+        before: {_title: 'v0', _hours: 0},
+      );
+      Never broken(_Cell _) => throw const FormatException('no such column');
+      for (final read in <Object? Function(_Cell)>[
+        broken,
+        (cell) => cell == _title ? 'v2' : broken(cell),
+      ]) {
+        expect(
+          () => ledger.succeed(write, returned: read),
+          throwsFormatException,
+        );
+        expect(write.isOpen, isTrue);
+        expect(write.status, OptimisticWriteStatus.pending);
+        expect(ledger[_title]!.confirmed, 'v0');
+      }
+
+      expect(ledger.fail(write, 'unreadable reply'), {
+        _title: 'v0',
+        _hours: 0,
+      });
+      ledger
+        ..revert(_title)
+        ..revert(_hours);
+      expect(ledger.isEmpty, isTrue);
+    });
+
+    test('is ignored when it was given while it was read', () {
+      final ledger = _ledger();
+      final write = ledger.begin({_title: 'v1'}, before: {_title: 'v0'});
+      final reply = ledger.succeed(
+        write,
+        returned: (_) {
+          ledger.fail(write, 'no');
+          return 'v1';
+        },
+      );
+      expect(reply.shown, isEmpty);
+      expect(write.status, OptimisticWriteStatus.failed);
+      expect(ledger[_title]!.shown, 'v0');
     });
 
     test('is ignored when reading it replaces the row', () {
@@ -807,6 +866,7 @@ class _Session {
 
   void _answer(_Request request) {
     if (request.isStored == null) return;
+    if (random.nextInt(4) == 0) _answerUnreadably(request);
     requests.remove(request);
     final _Request(:write, :row) = request;
     final step = 'answer ${write.write}';
@@ -828,6 +888,24 @@ class _Session {
       if (newest.contains(cell.$1)) screen[cell] = value;
     });
     _show(step, reply.shown, shown);
+  }
+
+  /// The reply to [request] lacks a cell, which changes nothing.
+  void _answerUnreadably(_Request request) {
+    final _Request(:write, :row) = request;
+    final cells = [...?row?.keys.where(request.concerns)];
+    if (cells.isEmpty) return;
+    final missing = cells[random.nextInt(cells.length)];
+    steps.add('answer ${write.write} without $missing');
+    expect(
+      () => ledger.succeed(
+        write.write,
+        returned: (cell) => cell == missing ? throw StateError('') : row![cell],
+      ),
+      throwsStateError,
+      reason: _reason('reply'),
+    );
+    _check();
   }
 
   void _poll() {
