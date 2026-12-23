@@ -159,6 +159,7 @@ void main() {
       'open|closed',
       'e.{0,100}zq',
       'a.{0,2000}zq',
+      '[a-z ]{10,80}!',
     ]) {
       expect(longest(source), greaterThan(1000000), reason: source);
     }
@@ -172,6 +173,7 @@ void main() {
       (r'(\d?){20}x', '1234567890'),
       ('(a?){30}b', 'aa'),
       ('.{0,300}.{0,300}!', 'a' * 100),
+      ('.{0,200}.{500}!', 'a' * 100),
       ('[a-z ]{1,60}[a-z ]{1,60}!', 'a' * 100),
       (r'[\w.]{1,30}[\w.-]{1,30}@', 'a' * 100),
     ]) {
@@ -229,6 +231,9 @@ void main() {
       r'(a?){30}(b)\2',
       r'(a|aa){60}(c)\2',
       r'\w{1,1500}\w{1,1500}!',
+      '.{0,9000}.{1500}!',
+      r'^(\w?){24}-(\d)\2$',
+      r'(\b){4000000000}x',
     ]) {
       expect(() => SafePattern.compile(source), throwsFormatException);
     }
@@ -238,6 +243,11 @@ void main() {
       ('(?i:a|b)+c', 'aBc'),
       (r'(\w+)\s+(\w+)\s+\1\s+\2', 'a b a b'),
       (r'^.{0,9000}$', 'hello'),
+      (r'(red|green|blue)+\1', 'redblueblue'),
+      ('(?i:(ab|cd|ef)+)x', 'abCDx'),
+      (r'(?i:[a-z0-9._-]+@[a-z0-9-]+(\.[a-z]{2,})+)', 'A.b@c-d.co.uk'),
+      (r'^(\d+)-(\d+)T(\d+):(\d+):(\d+) \1$', '2026-12T10:41:07 2026'),
+      (r'(?i:error)( \w+)( \w+)( \w+)( \w+)( \w+)\5', 'ERROR a b c d e e'),
     ]) {
       expect(SafePattern.compile(source).hasMatch(text), isTrue);
     }

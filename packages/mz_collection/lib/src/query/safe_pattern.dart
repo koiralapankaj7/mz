@@ -52,12 +52,21 @@ final class SafePattern {
       (sum, look) => sum + look.body.size,
     );
     final linear = !parser.needsPlain && size <= maxSize;
-    final isTooMuch = parser.needsPlain
-        ? root.ways(30) > 1e8
-        : root.ways(maxSize) > 1e5;
-    if (!linear && isTooMuch) {
+    bool fits(int length, double steps) {
+      final effort = _Effort(length, steps);
+      root.follow({0: 1}, effort);
+      return !effort.isTooMuch;
+    }
+
+    if (!linear &&
+        !(parser.needsPlain ? fits(30, 10000000) : fits(maxSize, 100000))) {
       throw FormatException('Pattern can take too long to match', source);
     }
+    // Such a pattern is tried from one place, the others from every one.
+    final isAnchored = switch (root) {
+      _Sequence(parts: [_Leaf(op: _Edge(kind: .entry)), ...]) => true,
+      _ => false,
+    };
     _Machine machine(_Node root, {required bool backward}) {
       final program = <_Op>[];
       root.emit(program, backward: backward);
@@ -75,7 +84,18 @@ final class SafePattern {
             (machine: machine(body, backward: !behind), behind: behind),
       ],
       plainLength:
-          plainLength ?? _longest((length) => root.ways(length) <= size),
+          plainLength ??
+          (!linear
+              ? _anyLength
+              : _longest(
+                  (length) => fits(
+                    length,
+                    math.min(
+                      size * _stepCost * (isAnchored ? length + 1 : 1),
+                      _mostSteps,
+                    ),
+                  ),
+                )),
       matchesEmpty: root.matchesEmpty,
     );
   }
@@ -85,6 +105,7 @@ final class SafePattern {
     var low = -1;
     var high = _anyLength;
     if (fits(high)) return high;
+    high = _mostSteps.toInt(); // A text as long takes more steps than that.
     while (high - low > 1) {
       final middle = (low + high) ~/ 2;
       fits(middle) ? low = middle : high = middle;
@@ -94,12 +115,19 @@ final class SafePattern {
 
   static const int _anyLength = 0x7fffffff;
 
+  // How many steps of RegExp take the time of one step of a pattern that is
+  // followed in all ways at once.
+  static const int _stepCost = 4;
+
+  // The most steps that are counted to choose who matches a text.
+  static const double _mostSteps = 20000;
+
   /// The most steps a pattern may unfold to for a single pass.
   static const int maxSize = 10000;
 
   /// The longest text that is left to [RegExp], if this can match it as well:
-  /// from one place in it [RegExp] tries no more ways than the pattern has
-  /// steps, which is what following them all can take at a place.
+  /// from one place in it [RegExp] takes no longer than following all ways at
+  /// once can.
   final int plainLength;
 
   /// Whether a match can be empty, in the right place.
@@ -476,17 +504,39 @@ final class _Finish extends _Op {
   const _Finish();
 }
 
+// How many ways there are to have read each number of characters.
+typedef _Ways = Map<int, double>;
+
+// The steps [RegExp] takes from one place in a text of [length] characters,
+// counted until they are more than [most].
+final class _Effort {
+  _Effort(this.length, this.most);
+
+  final int length;
+  final double most;
+  double _steps = 0;
+
+  bool get isTooMuch => _steps > most;
+
+  void add(_Ways ways) {
+    for (final count in ways.values) {
+      _steps += count;
+    }
+  }
+}
+
 sealed class _Node {
   const _Node();
 
-  // How many ways [RegExp] tries at most to match this from one place in a
-  // text of [length] characters.
-  double ways(int length);
+  // The ways through this, from the ways that come [to] it. The steps they
+  // take are added to [effort]: about the most that [RegExp] takes for a text
+  // that fits as far as it can.
+  _Ways follow(_Ways to, _Effort effort);
 
   bool get matchesEmpty;
 
-  // The ASCII character every match begins with, in lower case, if known.
-  String? get firstChar => null;
+  // The ASCII characters a match can begin with, in lower case, if known.
+  Set<String>? get firstChars => null;
 
   // How many steps this unfolds to.
   double get size;
@@ -503,14 +553,23 @@ final class _Leaf extends _Node {
   static final _literal = RegExp(r'^[\x00-\x7f]$');
 
   @override
-  String? get firstChar => switch (op) {
-    _Unit(:final source) when source != '.' && _literal.hasMatch(source) =>
+  Set<String>? get firstChars => switch (op) {
+    _Unit(:final source) when source != '.' && _literal.hasMatch(source) => {
       source.toLowerCase(),
+    },
     _ => null,
   };
 
   @override
-  double ways(int length) => 1;
+  _Ways follow(_Ways to, _Effort effort) {
+    effort.add(to);
+    return op is _Unit
+        ? {
+            for (final MapEntry(key: read, value: count) in to.entries)
+              if (read < effort.length) read + 1: count,
+          }
+        : to;
+  }
 
   @override
   bool get matchesEmpty => op is! _Unit;
@@ -535,7 +594,10 @@ final class _LookNode extends _Leaf {
   final _Node body;
 
   @override
-  double ways(int length) => body.ways(length);
+  _Ways follow(_Ways to, _Effort effort) {
+    body.follow(to, effort);
+    return to;
+  }
 }
 
 final class _Sequence extends _Node {
@@ -544,14 +606,17 @@ final class _Sequence extends _Node {
   final List<_Node> parts;
 
   @override
-  double ways(int length) =>
-      parts.fold(1, (product, part) => product * part.ways(length));
+  _Ways follow(_Ways to, _Effort effort) => parts.fold(
+    to,
+    (ways, part) =>
+        ways.isEmpty || effort.isTooMuch ? ways : part.follow(ways, effort),
+  );
 
   @override
   bool get matchesEmpty => parts.every((part) => part.matchesEmpty);
 
   @override
-  String? get firstChar => parts.firstOrNull?.firstChar;
+  Set<String>? get firstChars => parts.firstOrNull?.firstChars;
 
   @override
   double get size => parts.fold(0, (sum, part) => sum + part.size);
@@ -565,17 +630,37 @@ final class _Sequence extends _Node {
 }
 
 final class _Choice extends _Node {
-  const _Choice(this.first, this.second);
+  _Choice(this.first, this.second);
 
   final _Node first;
   final _Node second;
 
   @override
-  double ways(int length) {
-    final (one, other) = (first.firstChar, second.firstChar);
-    return one != null && other != null && one != other
-        ? math.max(first.ways(length), second.ways(length))
-        : first.ways(length) + second.ways(length);
+  Set<String>? get firstChars =>
+      switch ((first.firstChars, second.firstChars)) {
+        (final one?, final other?) => {...one, ...other},
+        _ => null,
+      };
+
+  // Whether the next character tells which of the two can match.
+  late final bool _isDecided = switch ((first.firstChars, second.firstChars)) {
+    (final one?, final other?) => one.intersection(other).isEmpty,
+    _ => false,
+  };
+
+  @override
+  _Ways follow(_Ways to, _Effort effort) {
+    effort.add(to);
+    final ways = {...first.follow(to, effort)};
+    for (final MapEntry(key: read, value: count)
+        in second.follow(to, effort).entries) {
+      ways.update(
+        read,
+        (other) => _isDecided ? math.max(other, count) : other + count,
+        ifAbsent: () => count,
+      );
+    }
+    return ways;
   }
 
   @override
@@ -598,30 +683,48 @@ final class _Choice extends _Node {
 }
 
 final class _Repeat extends _Node {
-  const _Repeat(this.body, this.min, this.max, {required this.greedy});
+  _Repeat(this.body, this.min, this.max, {required this.greedy});
 
   final _Node body;
   final int min;
   final int? max;
   final bool greedy;
 
-  // Every round after [min] takes a character, those before only when the body
-  // must; from [min] on the repeat can end with each.
+  // The ways through [body] that read nothing. RegExp gives up a round after
+  // [min] that does.
+  late final double _emptyWays =
+      body.follow({0: 1}, _Effort(0, 100000))[0] ?? 0;
+
   @override
-  double ways(int length) {
-    final inOne = body.ways(length);
-    final least = body.matchesEmpty ? min : math.min(min, length);
-    final most = math.max(least, math.min(max ?? length, length));
-    if (inOne == 1) return most - least + 1;
-    final inAll = math.pow(inOne, most).toDouble();
-    return least == most ? inAll : inAll * (1 + 1 / (inOne - 1));
+  _Ways follow(_Ways to, _Effort effort) {
+    final ways = <int, double>{};
+    var round = to;
+    for (var i = 0; round.isNotEmpty; i++) {
+      effort.add(round);
+      if (i >= min) {
+        for (final MapEntry(key: read, value: count) in round.entries) {
+          ways[read] = (ways[read] ?? 0) + count;
+        }
+      }
+      if (i == max || effort.isTooMuch) break;
+      final next = body.follow(round, effort);
+      round = i < min || _emptyWays == 0
+          ? next
+          : {
+              for (final MapEntry(key: read, value: count) in next.entries)
+                if (count - _emptyWays * (round[read] ?? 0) case final rest
+                    when rest > 0)
+                  read: rest,
+            };
+    }
+    return ways;
   }
 
   @override
   bool get matchesEmpty => min == 0 || body.matchesEmpty;
 
   @override
-  String? get firstChar => min == 0 ? null : body.firstChar;
+  Set<String>? get firstChars => min == 0 ? null : body.firstChars;
 
   @override
   double get size {
