@@ -1143,6 +1143,38 @@ class CollectionController<T> with ChangeListenable {
       ? (_root.findNode(key)?.flattenedKeys ?? const <String>[])
       : const [];
 
+  /// Selects the items the filters let through, next to the ones selected
+  /// before; with [where] only those it accepts (the rows that are not
+  /// disabled, say).
+  ///
+  /// An item that comes later is not selected. For every row of the query,
+  /// loaded or not, see [SelectionManager.selectAllExcept].
+  ///
+  /// Without a [where], and while the filters let every item through, this
+  /// reads no item.
+  void selectAll({bool Function(T item)? where, Object? scope}) {
+    _requireOpen();
+    if (_parentKeyOf == null && _localFilterTest == null && !isRebuilding) {
+      _selection.selectHeld(
+        _heldItems,
+        except: [
+          if (where != null)
+            for (final item in _items)
+              if (!where(item)) keyOf(item),
+        ],
+        scope: scope,
+      );
+    } else {
+      _selection.selectAll([
+        for (final item in items)
+          if (where?.call(item) ?? true) keyOf(item),
+      ], scope: scope);
+    }
+  }
+
+  // For the selection, which keeps "every item held but these" as these.
+  Map<String, T> _heldItems() => _itemIndex;
+
   /// Selects the item with [key] together with every descendant in the
   /// current tree.
   ///
@@ -1531,6 +1563,7 @@ class CollectionController<T> with ChangeListenable {
     final sortsChanged = sorts != _lastRemoteSortState;
     _lastRemoteFilterState = filters;
     _lastRemoteSortState = sorts;
+    if (filtersChanged) _selection.queryChanged();
     if (sortsChanged || filtersChanged) _refreshInBackground();
   }
 
@@ -1967,7 +2000,11 @@ class CollectionController<T> with ChangeListenable {
 
   Map<String, T>? _buildKeys;
 
-  void _commitItems(List<T> next, CollectionRebuildCause cause) {
+  void _commitItems(
+    List<T> next,
+    CollectionRebuildCause cause, {
+    bool keepSelection = false,
+  }) {
     _requireOpen();
     final revision = _dataVersion;
     final keys = <String, T>{};
@@ -2001,9 +2038,11 @@ class CollectionController<T> with ChangeListenable {
       root.dispose();
       throw StateError('Collection changed during preparation');
     }
-    final removed = _itemIndex.keys
-        .where((key) => !keys.containsKey(key))
-        .toSet();
+    final removed = {
+      for (final MapEntry(:key, value: item) in _itemIndex.entries)
+        if (!keys.containsKey(key)) key: item,
+    };
+    final previousIndex = _itemIndex;
     final previousRoot = _root;
     _items
       ..clear()
@@ -2028,8 +2067,13 @@ class CollectionController<T> with ChangeListenable {
       _rebuildVersion++;
       _slicedVersion = null;
     }
-    if (_loadedParents.isNotEmpty) removed.forEach(_loadedParents.remove);
-    _selection.removeKeys(removed, notify: false);
+    if (_loadedParents.isNotEmpty) removed.keys.forEach(_loadedParents.remove);
+    _selection
+      ..itemsJoined(
+        _heldItems,
+        keys.keys.where((key) => !previousIndex.containsKey(key)),
+      )
+      ..itemsLeft(_heldItems, removed, keep: keepSelection);
     previousRoot.dispose();
     _notify(_takeRebuilt(cause));
     if (superseded && !isRebuilding) _releaseWaiters();
@@ -2280,14 +2324,28 @@ class CollectionController<T> with ChangeListenable {
   }
 
   /// Atomically replaces source order; last duplicate identity wins.
-  void replaceAll(Iterable<T> items) {
+  ///
+  /// An item that is no longer there is no longer selected, unless the
+  /// [selection] keeps it itself ([SelectionManager.select]). With
+  /// [keepSelection] it keeps every selected item: for [items] that answer
+  /// another question than the ones before (a search on the server), where a
+  /// missing item was not deleted.
+  void replaceAll(Iterable<T> items, {bool keepSelection = false}) {
     _requireOpen();
     _readsAnew();
     _commitItems(
       _lay(_prepare(items), replaces: true).values.toList(),
       .replaced,
+      keepSelection: keepSelection,
     );
+    _answered = _asked;
   }
+
+  // What the server was asked last: its filters and its sorts.
+  (int?, int?) get _asked => (_lastRemoteFilterState, _lastRemoteSortState);
+
+  // The question the items held answer.
+  (int?, int?) _answered = (null, null);
 
   /// Applies removals and keyed upserts in one coherent notification.
   ///
@@ -2301,6 +2359,7 @@ class CollectionController<T> with ChangeListenable {
     final removeKeys = removals.toSet();
     _requireOpen();
     overlay?.removed(removeKeys);
+    _unselect(removeKeys.where((key) => !prepared.containsKey(key)).toList());
     _applyDiff(_lay(prepared), removeKeys);
   }
 
@@ -2849,6 +2908,7 @@ class CollectionController<T> with ChangeListenable {
     _filter?.addChangeListener(_onQueryChanged);
     _lastRemoteFilterState = _remoteFilterState();
     _lastRemoteSortState = _remoteSortState();
+    _answered = _asked;
     _sort?.addChangeListener(_onSortChanged);
     _group?.addChangeListener(_onGroupChanged);
     _selection.addChangeListener(notifyChanged);
@@ -2936,6 +2996,7 @@ class CollectionController<T> with ChangeListenable {
         return;
       }
       _lastRemoteFilterState = remote;
+      _selection.queryChanged();
       _refreshInBackground();
     }
   }
@@ -3353,10 +3414,17 @@ class CollectionController<T> with ChangeListenable {
     return null;
   }
 
-  /// Removes an item by key.
+  // A deleted item takes its tick along, also one the selection keeps itself.
+  void _unselect(Iterable<String> keys) {
+    if (_selection.isEmpty) return;
+    _selection.removeKeys(keys, notify: !keys.any(_itemIndex.containsKey));
+  }
+
+  /// Removes an item by key, and [key] from the [selection].
   T? remove(String key) {
     _requireOpen();
     overlay?.removed([key]);
+    _unselect([key]);
     return _remove(key);
   }
 
@@ -3398,7 +3466,7 @@ class CollectionController<T> with ChangeListenable {
     _commitItems([..._items]..[index] = item, .updated);
   }
 
-  /// Clears all items from the collection.
+  /// Clears all items from the collection, and the [selection].
   void clear() {
     _requireOpen();
     _resetPaging();
@@ -3406,6 +3474,7 @@ class CollectionController<T> with ChangeListenable {
     // Nothing is stored, whatever would be laid over no items.
     _lay({}, replaces: true);
     if (_items.isNotEmpty) _commitItems([], .removed);
+    _selection.clearAll();
   }
 
   /// Adds or updates an item in the collection.
@@ -3451,6 +3520,7 @@ class CollectionController<T> with ChangeListenable {
     final removedKeys = keys.toSet();
     _requireOpen();
     overlay?.removed(removedKeys);
+    _unselect(removedKeys);
     if (removedKeys.isEmpty || _items.isEmpty) return <T>[];
     final presentKeys = <String>[];
     for (final key in removedKeys) {
@@ -3490,7 +3560,9 @@ class CollectionController<T> with ChangeListenable {
       }
     }
     if (removed.isEmpty) return 0;
-    overlay?.removed([for (final item in removed) keyOf(item)]);
+    final removedKeys = [for (final item in removed) keyOf(item)];
+    overlay?.removed(removedKeys);
+    _unselect(removedKeys);
     if (!_patchRemoveMany(removed)) _commitItems(next, .removed);
     return removed.length;
   }
@@ -3974,7 +4046,9 @@ class CollectionController<T> with ChangeListenable {
             case PageApplication.replace:
               _replacing(_nodeAdapterIds);
               _staleIds.clear();
-              replaceAll(response.items);
+              // A row that is missing from the answer to another question was
+              // not deleted.
+              replaceAll(response.items, keepSelection: _answered != _asked);
             case PageApplication.prepend:
               final prepared = _prepare(
                 response.items,
@@ -4193,12 +4267,13 @@ class CollectionController<T> with ChangeListenable {
   }
 
   SelectionSnapshot _knownSelection(SelectionSnapshot snapshot) {
-    if (_dataLoader != null || _items.isEmpty) return snapshot;
-    if (snapshot.keys.every(_itemIndex.containsKey)) return snapshot;
-    final known = snapshot.keys.where(_itemIndex.containsKey).toSet();
-    return snapshot.inverted
-        ? SelectionSnapshot.allExcept(known)
-        : SelectionSnapshot.fromKeys(known);
+    if (_dataLoader != null || _items.isEmpty || snapshot.inverted) {
+      return snapshot;
+    }
+    return SelectionSnapshot.fromKeys({
+      for (final key in snapshot.keys)
+        if (_itemIndex.containsKey(key)) key,
+    });
   }
 
   // ===========================================================================
@@ -5023,6 +5098,7 @@ class CollectionController<T> with ChangeListenable {
       _itemIndex[fresh[i]] = added[i];
       if (_positionsReady) _positions[fresh[i]] = _items.length + i;
     }
+    if (fresh.isNotEmpty) _selection.itemsJoined(_heldItems, fresh);
     if (last) {
       _items.addAll(added);
       _nextSequence = rank + added.length;
@@ -5037,14 +5113,14 @@ class CollectionController<T> with ChangeListenable {
       isNew: fresh.toSet().contains,
     );
     if (removed.isNotEmpty) {
-      final keys = [for (final item in removed) keyOf(item)];
-      for (final key in keys) {
+      final left = {for (final item in removed) keyOf(item): item};
+      for (final key in left.keys) {
         _itemIndex.remove(key);
         _loadedParents.remove(key);
         _sectionOfKey.remove(key);
         _sequence.remove(key);
       }
-      if (_selection.isNotEmpty) _selection.removeKeys(keys, notify: false);
+      _selection.itemsLeft(_heldItems, left);
     }
     return changes ??
         (added.isNotEmpty
@@ -6027,6 +6103,8 @@ class CollectionController<T> with ChangeListenable {
 
     if (_ownsSelection) {
       _selection.close();
+    } else {
+      _selection.release(_heldItems);
     }
 
     final contexts = {..._pagination.ids, ..._pagination.hintedIds};

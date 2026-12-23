@@ -482,11 +482,16 @@ class _Harness {
         );
       }
     }
-    // Selection only holds stored rows.
+    // The selection holds stored rows, and the item of each row that left with
+    // the query before.
+    final selection = controller.selection;
     expect(
-      present.containsAll(controller.selection.allSelected),
-      isTrue,
-      reason: 'selection ${controller.selection.allSelected} outside $present',
+      [
+        for (final key in selection.allSelected)
+          if (!present.contains(key) && selection.itemOf(key) == null) key,
+      ],
+      isEmpty,
+      reason: 'selection ${selection.allSelected} outside $present',
     );
     // Each category section holds exactly its visible rows.
     if (!tree && group.isNotEmpty && grouped) {

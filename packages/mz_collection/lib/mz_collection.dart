@@ -94,6 +94,6 @@ export 'src/query/highlight_rules.dart';
 export 'src/query/sort_manager.dart' hide sortPositions;
 export 'src/query/value_filter.dart'
     hide calendarDay, civilDayNumber, compareToOperand, isDateOnly;
-export 'src/selection/selection_manager.dart';
+export 'src/selection/selection_manager.dart' hide HeldItems;
 export 'src/structure/link_manager.dart';
 export 'src/structure/node.dart';
