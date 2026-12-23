@@ -7,6 +7,23 @@
   paste loses nothing that a column's format leaves out.
 - `MzCellFill.series` tells whether a fill may continue a series. Ctrl/Cmd+D now
   copies the cells as they are, as spreadsheets do.
+- **Breaking:** `MzTableEditing.onFill` is called once per fill. `MzCellFill` has
+  `sourceRows` and `targetRows`, the enabled data rows to read and to write in
+  fill order; `target` always holds the source and spans the rows skipped.
+- Alt+Shift+Down and Up go on past a disabled row, and Ctrl/Cmd+D no longer
+  reads from one.
+- **Breaking:** a cell left as it was found keeps its stored value and is neither
+  parsed nor validated. Check `MzCellEditEnd.changed` instead of `!cancelled`;
+  `MzRowEditEnd.values` has only the changed columns and can be empty.
+- **Breaking:** `MzCheckboxBuilder` takes a `bool?`; `null` is a cell without a
+  value. A custom checkbox editor in row mode commits with `picked: true`.
+- **Breaking:** `MzEditDraft.initialText` is always the cell's own text; `typed`
+  is the text that began the edit.
+- A date typed or picked where the editor shows only the day keeps the time of
+  day and the time zone.
+- An open edit no longer takes the focus back after a scroll, a sort or a
+  rebuild.
+- The number editor can hold NaN and infinity.
 
 * **QA Audit 2026-12-22 hardening across editing, selection, clipboard, rendering, layout, timeline, and accessibility (40 findings + PERF-7/PERF-11)**:
   - **Editing (`TIN-1`–`TIN-6`, `TIN-22`, `TIN-25`)**: Tabbing through unchanged date, duplicate-label choice, out-of-option choice, nullable boolean, or `NaN`/`Infinity` numeric cells preserves the original value without silent corruption or trapping; refused edits no longer hijack focus from outside text fields on unrelated rebuilds; clicking into a typed date or pressing F2 keeps `MzCellTextEditor` mounted; `validateRow` now receives all row column values merged with pending/edited values; large choice lists virtualize with `ListView.builder` in both plain and Material pickers.
