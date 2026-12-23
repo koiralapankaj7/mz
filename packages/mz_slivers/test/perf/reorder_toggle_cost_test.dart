@@ -16,9 +16,6 @@
 // Both count builds rather than timing the frame, so they do not depend
 // on CPU load.
 
-@Tags(['perf'])
-library;
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';

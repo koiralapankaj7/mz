@@ -148,7 +148,7 @@ void main() {
       expect(reads, 3);
     });
 
-    test('100k items count quickly', () {
+    test('100k items are each read once at most', () {
       final many = [
         for (var i = 0; i < 100000; i++)
           (
@@ -159,18 +159,17 @@ void main() {
       ];
       phase.addAll(['P1', 'P2', 'P3']);
       bigger.add(1000);
-      final watch = Stopwatch()..start();
+      var reads = 0;
       final counts = manager.countValues(
         many,
-        (line) => line.vendor,
+        (line) {
+          reads++;
+          return line.vendor;
+        },
         except: 'vendor',
       );
-      watch.stop();
       expect(counts.values.sum, 7425);
-      // Printed for the report; generous bound for slow machines.
-      // ignore: avoid_print
-      print('countValues over 100k items: ${watch.elapsedMilliseconds} ms');
-      expect(watch.elapsedMilliseconds, lessThan(2000));
+      expect(reads, 7425, reason: 'only the items the other filters pass');
     });
   });
 }

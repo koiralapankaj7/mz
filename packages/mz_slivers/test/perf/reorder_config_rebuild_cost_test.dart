@@ -11,9 +11,6 @@
 // nor the reorder wrappers may rebuild: the test asserts no row and no
 // wrapper builds, and prints the frame time.
 
-@Tags(['perf'])
-library;
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';

@@ -343,7 +343,7 @@ void main() {
       }
     });
 
-    test('batch applyChanges on 10,000 sections stays fast', () {
+    test('a batch of changes moves only the places between them', () {
       const sections = 10000;
       const count = sections * 3;
       final index = testIndex(
@@ -371,11 +371,11 @@ void main() {
         for (var i = 1; i < 60; i++)
           if (i % 3 != 0) i: 52.0 + (i % 5),
       };
-      final sw = Stopwatch()..start();
+      sink.debugOffsetsShifted = 0;
       expect(places.applyChanges(batch), isTrue);
-      sw.stop();
       expect(places.offsetOf(count - 1), greaterThan(0));
-      expect(sw.elapsedMilliseconds, lessThan(250));
+      // Of 10,000 sections.
+      expect(sink.debugOffsetsShifted, lessThan(60));
     });
   });
 

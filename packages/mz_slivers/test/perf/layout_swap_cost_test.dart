@@ -19,9 +19,6 @@
 // same): one frame, one layout pass, each cell laid out at most once, no
 // kept cell rebuilt, and only the newly shown cells built and mounted.
 
-@Tags(['perf'])
-library;
-
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

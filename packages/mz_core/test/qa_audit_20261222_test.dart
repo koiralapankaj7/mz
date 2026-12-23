@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:mz_core/logging_io.dart';
 import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
+
+import '_growth/growth.dart';
 
 // API-4 check: declaring local Listenable and ValueListenable types MUST NOT
 // collide with package:mz_core/mz_core.dart (which exports MzListenable and
@@ -601,56 +602,44 @@ void main() {
   });
 
   group('CLH-9: Linear scaling for plain listeners and priority enqueue', () {
-    test('plain listener registration scales linearly (not O(n^2))', () {
-      int bestMicros(int n) {
-        final fns = [for (var i = 0; i < n; i++) () {}];
-        var best = 1 << 60;
-        for (var r = 0; r < 5; r++) {
-          final c = Controller();
-          final sw = Stopwatch()..start();
-          fns.forEach(c.addListener);
-          final elapsed = sw.elapsedMicroseconds;
-          if (elapsed < best) best = elapsed;
-          c.dispose();
-        }
-        return best;
+    test('plain listener registration costs the same however many', () {
+      final listeners = [for (var i = 0; i < 20000; i++) () {}];
+      void register(Iterable<void Function()> some) {
+        final controller = Controller();
+        some.forEach(controller.addListener);
+        controller.dispose();
       }
 
-      final t1k = bestMicros(1000);
-      final t4k = bestMicros(4000);
-      expect(
-        t4k / max(t1k, 1),
-        lessThan(8),
-        reason: '1k=${t1k}us 4k=${t4k}us ratio=${t4k / max(t1k, 1)}',
+      expectLinear(
+        inOnePiece: () => register(listeners),
+        inSmallPieces: () {
+          for (var i = 0; i < listeners.length; i += 100) {
+            register(listeners.getRange(i, i + 100));
+          }
+        },
       );
     });
 
-    test('mixed-priority enqueue scales linearly (not O(n^2))', () {
-      int bestMicros(int n) {
-        var best = 1 << 60;
-        for (var r = 0; r < 3; r++) {
-          final m = EventManager<int>()..pauseEvents();
-          final sw = Stopwatch()..start();
-          for (var i = 0; i < n; i++) {
-            unawaited(
-              Future<Object?>.value(
-                m.enqueue(_FnEvent((_) => null, eventPriority: i % 7)),
-              ),
-            );
-          }
-          final elapsed = sw.elapsedMicroseconds;
-          if (elapsed < best) best = elapsed;
-          m.dispose();
+    test('mixed-priority enqueue costs the same however many wait', () {
+      void enqueue(int count) {
+        final manager = EventManager<int>()..pauseEvents();
+        for (var i = 0; i < count; i++) {
+          unawaited(
+            Future<Object?>.value(
+              manager.enqueue(_FnEvent((_) => null, eventPriority: i % 7)),
+            ),
+          );
         }
-        return best;
+        manager.dispose();
       }
 
-      final t1k = bestMicros(1000);
-      final t4k = bestMicros(4000);
-      expect(
-        t4k / max(t1k, 1),
-        lessThan(8),
-        reason: '1k=${t1k}us 4k=${t4k}us ratio=${t4k / max(t1k, 1)}',
+      expectLinear(
+        inOnePiece: () => enqueue(20000),
+        inSmallPieces: () {
+          for (var i = 0; i < 200; i++) {
+            enqueue(100);
+          }
+        },
       );
     });
   });

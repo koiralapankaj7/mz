@@ -357,15 +357,11 @@ void main() {
 
       expect(p.totalAggregates!['s'], 100000);
       keyReads = 0;
-      final sw = Stopwatch()..start();
       p.collapseAll();
-      final elapsedMs = sw.elapsedMilliseconds;
       expect(p.totalSlots, 2000);
       expect(p.totalAggregates!['s'], 100000);
-      // Tallies were preserved across expansion rebuild (no 100k item re-walk)
-      // and collapsing 2000 groups stays well within a few milliseconds.
+      // The tallies are kept when groups fold: no walk over the 100k items.
       expect(keyReads, lessThan(2000));
-      expect(elapsedMs, lessThan(50));
       // Collapsed item slot lookup is O(1) without scanning section items.
       keyReads = 0;
       expect(p.indexOfKey('0'), -1);
@@ -916,16 +912,15 @@ void main() {
           ..add(const _Row('a'));
         final find = CellSearch<_Row>.collection(
           c,
-          textOf: (_, _) => '${'a' * 24}!',
+          textOf: (_, _) => '${'a' * 64}!',
         );
         addTearDown(() {
           find.dispose();
           c.dispose();
         });
 
-        final w = Stopwatch()..start();
+        // Tried one way after the other, 64 letters would take 2^64 steps.
         find.search(r'(a+)+$', fields: ['t'], regex: true);
-        expect(w.elapsedMilliseconds, lessThan(200));
         expect((find.patternError, find.count), (null, 0));
       });
 

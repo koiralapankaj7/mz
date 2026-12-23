@@ -3,9 +3,6 @@
 // another extent than its estimate is one point update of the places (its
 // rows and runs before are counted, not stored), not a layout of every
 // section. 1M rows, a level-0 header every 1,000 rows and a level-1 every 50.
-@Tags(['perf'])
-library;
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
