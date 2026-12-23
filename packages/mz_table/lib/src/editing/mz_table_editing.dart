@@ -380,6 +380,9 @@ class MzRowEditEnd extends MzCellEditEvent {
 
   /// The row's changed values keyed by column identifier, empty when the row
   /// is left as it was.
+  ///
+  /// A [cancelled] edit has them too, for the application to see what the user
+  /// gave up: do not save them then.
   final Map<Object, Object?> values;
 
   /// The user action that concluded the row edit.
@@ -387,7 +390,8 @@ class MzRowEditEnd extends MzCellEditEvent {
 
   /// Whether the row edit was canceled via [MzCellEditEndReason.escape].
   ///
-  /// When `true`, staged edits for the row should be discarded.
+  /// When `true`, staged edits for the row should be discarded and [values] not
+  /// saved.
   bool get cancelled => reason == MzCellEditEndReason.escape;
 
   /// Result returned by [MzTableEditing.validateRow] for [values], or `null`

@@ -160,7 +160,8 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
 - **Edit modes (`MzEditMode`)**:
   - `MzEditMode.cell` — each `MzCellEditEnd` commits immediately.
   - `MzEditMode.row` — Tab moves across the row; stage each `MzCellEditEnd` into
-    `pending`, commit all columns on `MzRowEditEnd` (with `validateRow: MzRowValidator`).
+    `pending`, commit `values` on `MzRowEditEnd` (with `validateRow: MzRowValidator`),
+    but do not save them when it is `cancelled`.
     The row holds the value the user gave a cell until your own value for it
     (staged, else stored) is another one than as `onEdit` told you; from then on
     yours counts, whatever it is. An app that leaves its value as it was looks
@@ -209,8 +210,9 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   `canActivate`, or drops its editor or `editing`; swaps the controller; moves
   the cursor; or calls `endEdit(cancel: true)`.
   A cell left as it was found keeps its stored value, neither parsed nor
-  validated. `MzRowEditEnd.values` has the changed columns alone; drop the row's
-  `pending` also when it is empty.
+  validated. `MzRowEditEnd.values` has the changed columns alone, those given up
+  with Escape too, also when you staged none: do not save them when `cancelled`.
+  Drop the row's `pending` then, and also when `values` is empty.
 - **Dates**: a calendar date typed or picked is the day the cell then shows,
   also when `format` shows UTC values in local time; the time of day and UTC
   flag of the old value stay. Give a `parse` that reads what `format` writes
