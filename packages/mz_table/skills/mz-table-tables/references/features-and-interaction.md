@@ -161,8 +161,10 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   - `MzEditMode.cell` — each `MzCellEditEnd` commits immediately.
   - `MzEditMode.row` — Tab moves across the row; stage each `MzCellEditEnd` into
     `pending`, commit all columns on `MzRowEditEnd` (with `validateRow: MzRowValidator`).
-    What you stage wins from the next build on, also when it is another value or
-    you drop it again; what you never stage, the row holds until its end.
+    The row holds the value the user gave a cell until your own value for it
+    (staged, else stored) is another one than as `onEdit` told you; from then on
+    yours counts, whatever it is. An app that leaves its value as it was looks
+    like one that stages nothing, so refuse a value with `validate`.
     Set `rowEditors: MzRowEditors.all` (asserts `mode == MzEditMode.row`) to
     mount every editable cell in the row as a form, or `MzRowEditors.active`
     (default) for active-cell-only.

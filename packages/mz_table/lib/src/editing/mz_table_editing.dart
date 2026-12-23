@@ -49,10 +49,10 @@ enum MzEditMode {
   ///
   /// Tab and Shift+Tab cycle within the row's editable cells. Each committed
   /// cell fires [MzCellEditEnd] so the application can stage it in
-  /// [MzTableEditing.pending]; the row holds what the application does not
-  /// stage until its edit ends. Leaving the row or pressing Enter fires
-  /// [MzRowEditEnd], with the result of [MzTableEditing.validateRow] when a
-  /// value of the row changed; pressing Escape cancels the entire row with a
+  /// [MzTableEditing.pending]; the row holds what the application neither
+  /// stages nor stores until its edit ends. Leaving the row or pressing Enter
+  /// fires [MzRowEditEnd], with the result of [MzTableEditing.validateRow] when
+  /// a value of the row changed; pressing Escape cancels the entire row with a
   /// canceled [MzRowEditEnd].
   row,
 
@@ -631,11 +631,15 @@ class MzTableEditing with Diagnosticable {
   /// dirty mark, and opening its editor starts from the staged value. The table
   /// does not copy this map and reads only visible rows.
   ///
-  /// While a row is edited ([MzEditMode.row]), this map decides about each
-  /// value in it from the next build on: staging another value changes the
-  /// cell, also in its open editor, and staging none again gives it back its
-  /// stored one. Only a value never staged is held by the row until its edit
-  /// ends.
+  /// While a row is edited ([MzEditMode.row]), it holds the value the user gave
+  /// a cell until the application's own value for that cell, staged or else
+  /// stored, is another one than it was as [onEdit] told of the user's. From
+  /// then on the application's counts, whatever it is: a rounded one, or the
+  /// stored one again once nothing is staged. The open editor shows it too.
+  ///
+  /// An application that leaves its value as it was looks the same as one that
+  /// stages nothing: the row holds the user's value until its edit ends. To
+  /// refuse a value, return an error from [validate].
   final Map<Object, Map<Object, Object?>> pending;
 
   /// Persisted validation results keyed by row identifier (`rowKey ?? row`) and
@@ -954,6 +958,13 @@ bool? mzCheckedOf(Object? value) =>
 @internal
 typedef MzEditInput = ({String? text, Object? value});
 
+/// The values of a row that the app was told, by column, each with what it had
+/// for the cell itself then: whether it had staged one, and its own value (the
+/// staged one, else the stored).
+@internal
+typedef MzReportedValues =
+    Map<Object, ({Object? value, bool staged, Object? own})>;
+
 /// Observable transient state for a table's currently open cell editor.
 ///
 /// Tracks which [cell] is being edited, what it started from ([initialValue]
@@ -1056,10 +1067,10 @@ class MzEditDraft extends ChangeNotifier {
   bool keeps(MzEditInput input) => _same(input, _told ?? _start);
 
   /// The values of the row whose edit is open that the app was told, by column,
-  /// and neither staged nor stored yet: the row holds them over what the app
-  /// staged of it (`MzTableEditScope.stagedOf`).
+  /// and did not answer yet: the row holds them over what the app staged of it
+  /// (`MzTableEditScope.stagedOf`).
   @internal
-  final ValueNotifier<Map<Object, Object?>> reported = ValueNotifier(const {});
+  final ValueNotifier<MzReportedValues> reported = ValueNotifier(const {});
 
   static bool _same(MzEditInput input, MzEditInput? other) => input.text != null
       ? input.text == other?.text

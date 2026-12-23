@@ -299,6 +299,7 @@ class EditPage {
     this.material = false,
     this.mode = MzEditMode.cell,
     this.staging = Staging.inPlace,
+    this.late = false,
     this.picker,
     this.list,
     this.validate,
@@ -322,6 +323,10 @@ class EditPage {
   final bool material;
   final MzEditMode mode;
   final Staging staging;
+
+  /// Whether the app writes or stages the value of a cell only as the test asks
+  /// for it ([answerLate]).
+  final bool late;
   final MzShowDatePicker? picker;
 
   /// The app's own option list.
@@ -341,11 +346,13 @@ class EditPage {
   late List<Map<String, Object?>> order;
   Map<Object, Map<Object, Object?>> pending = {};
   final events = <MzCellEditEvent>[];
+  final _unanswered = <VoidCallback>[];
   final controller = MzTableController();
   final _scroll = ScrollController();
   final _outside = FocusNode();
   var _trigger = MzEditTrigger.focusedTap;
   var _edits = true;
+  var _hasX = true;
   late StateSetter _setState;
   late BuildContext context;
 
@@ -408,7 +415,11 @@ class EditPage {
                 rowKey: (r) => order[r]['id'],
                 dataVersion: order,
                 itemExtent: 40,
-                columns: [text('p'), column((r) => order[r]['x']), text('z')],
+                columns: [
+                  text('p'),
+                  if (_hasX) column((r) => order[r]['x']),
+                  text('z'),
+                ],
                 sorting: MzTableSorting(sortKeys: const [], onSort: (_) {}),
                 navigation: navigation,
                 pinning: pinning,
@@ -468,11 +479,10 @@ class EditPage {
         rows[event.rowKey! as int]['$column'] = value;
     switch (event) {
       case MzCellEditEnd(cancelled: false):
-        if (mode == MzEditMode.cell) {
-          write(event.columnId, event.value);
-        } else {
-          stage(event.rowKey!, event.columnId, event.value);
-        }
+        void keep() => mode == MzEditMode.cell
+            ? write(event.columnId, event.value)
+            : stage(event.rowKey!, event.columnId, event.value);
+        late ? _unanswered.add(keep) : keep();
       case MzRowEditEnd(cancelled: false, validation: null):
         event.values.forEach(write);
         _unstage(event.rowKey);
@@ -495,12 +505,24 @@ class EditPage {
     }
   }
 
-  void _unstage(Object? row) => staging == Staging.inPlace
-      ? pending.remove(row)
-      : pending = {
-          for (final MapEntry(:key, :value) in pending.entries)
-            if (key != row) key: value,
-        };
+  void _unstage(Object? row) {
+    _unanswered.clear();
+    staging == Staging.inPlace
+        ? pending.remove(row)
+        : pending = {
+            for (final MapEntry(:key, :value) in pending.entries)
+              if (key != row) key: value,
+          };
+  }
+
+  /// Writes or stages what an app that is [late] heard of so far.
+  Future<void> answerLate() async {
+    for (final keep in _unanswered) {
+      keep();
+    }
+    _unanswered.clear();
+    await rebuild();
+  }
 
   /// Writes what a batch edit staged, as the app's Save does.
   void save() => _setState(() {
@@ -581,6 +603,12 @@ class EditPage {
   /// Turns the table's editing [on] or off.
   Future<void> turnEditing({required bool on}) async {
     _setState(() => _edits = on);
+    await tester.pump();
+  }
+
+  /// Takes column 'x' out of the table.
+  Future<void> removeColumn() async {
+    _setState(() => _hasX = false);
     await tester.pump();
   }
 

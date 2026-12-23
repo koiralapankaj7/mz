@@ -251,8 +251,18 @@ class MzTableEditScope extends InheritedModel<Object> {
             draft.reported.value.isEmpty ||
             _identityOf(draft.cell) != identity
         ? pending
-        : {...?pending, ...draft.reported.value};
+        : heldOf(pending, draft.reported.value);
   }
+
+  /// What a row holds of its app's [staged] values and those [reported] to it.
+  static Map<Object, Object?> heldOf(
+    Map<Object, Object?>? staged,
+    MzReportedValues reported,
+  ) => {
+    ...?staged,
+    for (final MapEntry(key: id, value: told) in reported.entries)
+      id: told.value,
+  };
 
   /// [stagedOf] the row at [row] of [rows]: asks no row for its key while
   /// nothing is staged or told.

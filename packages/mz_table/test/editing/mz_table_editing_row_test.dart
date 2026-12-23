@@ -384,6 +384,192 @@ void main() {
     expect(page.rowEnds.single.values, isEmpty);
   });
 
+  group('what the user made of a cell holds until the app has another value of '
+      'its own there', () {
+    MzColumn amount(Object? Function(int) read) => typedColumn(
+      MzColumnType.number(
+        value: (r) => read(r) as num?,
+        decimals: 3,
+        editable: true,
+      ),
+    );
+
+    /// How the app keeps the values of a cell, and what it writes at the row's
+    /// end when it kept [_kept].
+    final keeps = <String, (Staging, void Function(EditPage, Object?), Object)>{
+      'stores': (
+        Staging.none,
+        (page, value) => page.rows[2]['x'] = value,
+        isEmpty,
+      ),
+      'stages in place': (
+        Staging.inPlace,
+        (page, value) => page.stage(2, 'x', value),
+        {'x': 1.24},
+      ),
+      'stages in a new map': (
+        Staging.newMap,
+        (page, value) => page.stage(2, 'x', value),
+        {'x': 1.24},
+      ),
+    };
+
+    void Function(EditPage, MzCellEditEvent) rounds(
+      void Function(EditPage, Object?) keep,
+    ) => (page, event) {
+      if (event is MzCellEditEnd && event.columnId == 'x' && event.changed) {
+        keep(page, ((event.value! as num) * 100).round() / 100);
+      }
+    };
+
+    for (final MapEntry(key: name, value: (staging, keep, written))
+        in keeps.entries) {
+      testWidgets('as the one it $name rounded', (tester) async {
+        final page = await open(
+          tester,
+          amount,
+          stored: 1,
+          staging: staging,
+          answer: rounds(keep),
+        );
+        await page.type('1.239');
+        await page.key(LogicalKeyboardKey.tab);
+        await page.settle();
+        await page.key(LogicalKeyboardKey.tab, shift: true);
+        await page.settle();
+        expect(page.draft.value, 1.24);
+        expect(page.draft.text?.text, '1.240');
+        await page.key(LogicalKeyboardKey.enter);
+        expect(page.rowEnds.single.values, written);
+        expect(page.valueAt(2), 1.24);
+      });
+    }
+
+    for (final name in ['stores', 'stages in place']) {
+      testWidgets('as the one it $name rounded, though the row ends at once', (
+        tester,
+      ) async {
+        final (staging, keep, written) = keeps[name]!;
+        final page = await open(
+          tester,
+          amount,
+          stored: 1,
+          staging: staging,
+          answer: rounds(keep),
+        );
+        await page.type('1.239');
+        await page.key(LogicalKeyboardKey.enter);
+        expect(page.rowEnds.single.values, written);
+        expect(page.valueAt(2), 1.24);
+      });
+    }
+
+    for (final MapEntry(key: name, value: kind) in _kinds.entries) {
+      for (final before in [false, true]) {
+        // A text is told as its editor is left.
+        for (final leaves in [if (name != 'a text') false, true]) {
+          testWidgets('as one it stages late: $name'
+              '${before ? ' with a staged value' : ''}'
+              '${leaves ? ' left by Tab' : ''}', (tester) async {
+            final page = await open(tester, kind.column, stored: kind.stored);
+            Future<void> stage(Object? value) {
+              page.pending = {
+                2: {'x': value},
+              };
+              return page.rebuild();
+            }
+
+            if (before) {
+              await page.key(LogicalKeyboardKey.tab);
+              await stage(kind.one);
+              await page.key(LogicalKeyboardKey.tab, shift: true);
+              await page.settle();
+            }
+            await (before ? kind.second : kind.first)(page);
+            final made = before ? kind.two : kind.one;
+            if (leaves) await page.key(LogicalKeyboardKey.tab);
+            await page.settle();
+            // What the open cell or the one left holds.
+            Object? held() => leaves
+                ? page.draft.reported.value['x']?.value ?? page.heldAt(2)
+                : page.draft.value;
+            for (var build = 0; build < 3; build++) {
+              await page.rebuild();
+              expect(held(), made);
+            }
+            await stage(made);
+            expect(page.draft.reported.value, isEmpty);
+            expect(held(), made);
+            await page.key(LogicalKeyboardKey.enter);
+            expect(
+              page.rowEnds.single.values,
+              made == kind.stored ? isEmpty : {'x': made},
+            );
+          });
+        }
+      }
+    }
+
+    testWidgets('as one that came in, and does not come back after it', (
+      tester,
+    ) async {
+      final page = await open(tester, _notes, stored: 'a');
+      await page.type('b');
+      await page.key(LogicalKeyboardKey.tab);
+      for (final came in ['c', 'a']) {
+        page.rows[2]['x'] = came;
+        await page.rebuild();
+      }
+      await page.key(LogicalKeyboardKey.tab, shift: true);
+      expect(page.draft.value, 'a');
+      await page.key(LogicalKeyboardKey.enter);
+      expect(page.rowEnds.single.values, isEmpty);
+    });
+
+    testWidgets('and not while that stays as it was', (tester) async {
+      final page = await open(tester, _notes, stored: 'a');
+      page.pending = {
+        2: {'x': 'b'},
+      };
+      await page.rebuild();
+      await page.type('c');
+      await page.key(LogicalKeyboardKey.tab);
+      await page.rebuild();
+      await page.key(LogicalKeyboardKey.enter);
+      expect(page.rowEnds.single.values, {'x': 'c'});
+    });
+
+    testWidgets('and in a column that left the table', (tester) async {
+      final page = await open(tester, checkboxColumn, stored: false);
+      await page.key(LogicalKeyboardKey.space);
+      await page.key(LogicalKeyboardKey.tab);
+      await page.removeColumn();
+      await page.key(LogicalKeyboardKey.enter);
+      expect(page.rowEnds.single.values, {'x': true});
+    });
+
+    testWidgets('of a checkbox toggled without opening it', (tester) async {
+      final page = await open(
+        tester,
+        checkboxColumn,
+        stored: false,
+        answer: (page, event) {
+          if (event is MzCellEditEnd && event.columnId == 'x') {
+            page.rows[2]['x'] = null;
+          }
+        },
+      );
+      await page.reset();
+      await page.tap(2, 'p');
+      await page.key(LogicalKeyboardKey.arrowRight);
+      await page.key(LogicalKeyboardKey.space);
+      expect(page.draft.cell, isNull);
+      expect(page.ends.single.value, isTrue);
+      expect(page.rowEnds.single.values, isEmpty);
+      expect(page.valueAt(2), isNull);
+    });
+  });
+
   group('what the app staged wins', () {
     /// The app, as it stages [value] whatever it is told.
     void Function(EditPage, MzCellEditEvent) stages(
