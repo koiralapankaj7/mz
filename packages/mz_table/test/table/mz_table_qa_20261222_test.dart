@@ -1543,7 +1543,7 @@ void main() {
       await t.pumpAndSettle();
       final startedRebuilt = _rowsOf(t).first.debugCellRects['n']!.width;
       expect(started, startedRebuilt);
-      expect(started, greaterThan(100));
+      expect(started, scrolled);
     });
 
     testWidgets('TEN-9: MzColumn.richText with WidgetSpan names richText', (

@@ -889,13 +889,9 @@ mixin MzColumnPlanning
   // Sort-order and sortability snapshot for fit columns in the current plan.
   List<(MzSortOrder?, bool)>? _planFit;
 
-  // Cached sample widths for fit columns paired with the generation stamp at
-  // which they were measured.
-  (int, Map<Object, double>)? _planSample;
-
-  // Final merged fit widths (max of sample and visible rows) for the current
-  // plan.
-  Map<Object, double>? _planWidths;
+  // The widths of the fit columns, with the [generation] of the rows they
+  // were measured from; null to measure them again.
+  (int, Map<Object, double>)? _planWidths;
 
   @override
   MzColumnPlan get columnPlan => _plan!;
@@ -910,7 +906,6 @@ mixin MzColumnPlanning
 
   @override
   void dispose() {
-    _planSample = null;
     _plan = null;
     _planWidths = null;
     _planLook = null;
@@ -935,57 +930,11 @@ mixin MzColumnPlanning
     ];
   }
 
-  double? _fitScrollOffset;
-
-  double _currentVerticalOffset() {
-    final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
-    if (scrollable == null) return 0;
-    return scrollable.position.hasPixels
-        ? scrollable.position.pixels
-        : (scrollable.widget.controller?.initialScrollOffset ?? 0.0);
-  }
-
-  ({int first, int last})? _effectiveFitView() {
-    final offset = _currentVerticalOffset();
-    final anchor = _fitScrollOffset ??= offset;
-    if ((offset - anchor).abs() > 1.0) return null;
-    if (rowsInView case final view?) return view;
-    final count = widget.delegate.rowCount;
-    if (count <= 0 || !offset.isFinite || offset <= 0) return null;
-    final extent = widget.itemExtent ?? theme.rowHeight;
-    if (!extent.isFinite || extent <= 0) return null;
-    final first = (offset / extent).floor().clamp(0, count - 1);
-    final last = math.min(count - 1, first + 24);
-    return (first: first, last: last);
-  }
-
-  // Computes current fit widths as the max of sampled and visible row widths.
-  Map<Object, double> _fitWidths(
-    List<MzColumnNode> nodes,
-    Map<Object, double> sample,
-  ) {
-    final view = _effectiveFitView();
-    return {
-      for (final node in nodes)
-        if (node case MzColumn(width: final MzFitColumnWidth width)
-            when !node.hidden)
-          node.id: math.max(
-            sample[node.id] ?? 0,
-            width.padding +
-                _measurer(
-                  node,
-                  mzUserFitRows(widget.delegate, node.id, view),
-                ),
-          ),
-    };
-  }
-
   /// Invalidates cached `MzColumnWidth.fit` measurements (e.g. after system
   /// fonts finish loading), returning whether this table has any `fit` columns.
   @protected
   bool invalidateFitWidths() {
-    _planSample = null;
-    _planLook = null;
+    _planWidths = null;
     return _planFit != null;
   }
 
@@ -1031,8 +980,10 @@ mixin MzColumnPlanning
     final scaler = textScaler;
     final direction = Directionality.of(context);
     final look = _planLook;
+    final sameNodes = _sameNodes(_planNodes, nodes);
     final fitKept =
         look != null &&
+        sameNodes &&
         theme.equalsButBorder(look.$1) &&
         textStyle == look.$2 &&
         scaler == look.$3 &&
@@ -1042,7 +993,6 @@ mixin MzColumnPlanning
         plan != null &&
         fitKept &&
         plan.editedColumn == edited &&
-        _sameNodes(_planNodes, nodes) &&
         checkbox == _planCheckbox &&
         handle == _planHandle &&
         plan.pinning == pinning &&
@@ -1069,31 +1019,28 @@ mixin MzColumnPlanning
     final prev = _plan;
     if (!kept) _plan = planned();
     try {
-      if (fit == null) {
-        _planSample = null;
-      } else {
-        final sampled = switch (_planSample) {
-          (final at, final sample) when fitKept && at == generation => sample,
-          _ => {
-            for (final m in [mzFitWidthOf(widget.delegate, _measurer)])
-              for (final n in nodes)
-                if (n case MzColumn(width: MzFitColumnWidth()) when !n.hidden)
-                  n.id: m(n) ?? 0,
-          },
-        };
-        _planSample = (generation, sampled);
-        widths = _fitWidths(nodes, sampled);
-      }
+      widths = switch (_planWidths) {
+        _ when fit == null => const {},
+        (final at, final measured) when fitKept && at == generation => measured,
+        _ => {
+          for (final widthOf in [mzFitWidthOf(widget.delegate, _measurer)])
+            for (final node in nodes)
+              if (node case MzColumn(width: MzFitColumnWidth())
+                  when !node.hidden)
+                node.id: widthOf(node) ?? 0,
+        },
+      };
     } catch (_) {
       _plan = prev;
       rethrow;
     }
-    if (kept && mapEquals(widths, _planWidths)) return false;
-    if (!_sameNodes(_planNodes, nodes)) _planNodes = nodes;
+    final sameWidths = mapEquals(widths, _planWidths?.$2);
+    _planWidths = fit == null ? null : (generation, widths);
+    if (kept && (fit == null || sameWidths)) return false;
+    if (!sameNodes) _planNodes = nodes;
     _planCheckbox = checkbox;
     _planHandle = handle;
     _planFit = fit;
-    _planWidths = widths;
     _planLook = (theme, textStyle, scaler, direction);
     if (kept) _plan = planned();
     reconcileResize();

@@ -1694,7 +1694,7 @@ void _run7() {
       expect(measureCalls, greaterThan(beforeRtl));
       expect(solutionOf(tester).widthById['a'], greaterThanOrEqualTo(140));
 
-      // Removing fit clears _planSample cleanly.
+      // Removing fit drops its widths.
       rebuild(() => fitted = false);
       await tester.pump();
       expect(solutionOf(tester).widthById['a'], 120);
@@ -1706,7 +1706,8 @@ void _run7() {
       final planning =
           tester.state(find.byType(MzSliverTable)) as MzColumnPlanning;
       final beforeThrow = planning.columnPlan;
-      delegate.version++;
+      // ignore: invalid_use_of_protected_member
+      planning.invalidateFitWidths();
       throwNow = true;
       expect(planning.resolveColumnPlan, throwsStateError);
       expect(planning.columnPlan, same(beforeThrow));
