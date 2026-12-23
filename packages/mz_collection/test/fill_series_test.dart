@@ -7,6 +7,8 @@ import 'dart:math';
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 void main() {
   test('numbers continue their step and precision', () {
     expect(fillSeries(['1', '2'], 3), ['3', '4', '5']);
@@ -179,7 +181,7 @@ void main() {
     });
 
     test('random series match exact decimal and calendar arithmetic', () {
-      for (var seed = 0; seed < 300; seed++) {
+      for (final seed in fuzzSeeds(300)) {
         final random = Random(seed);
         final length = 2 + random.nextInt(3);
         final count = 1 + random.nextInt(8);
@@ -209,11 +211,15 @@ void main() {
           minutes ~/ 60,
           minutes % 60,
         );
-        expect(
-          fillSeries([for (var i = 0; i < length; i++) on(i)], count),
-          [for (var i = 0; i < count; i++) on(length + i)],
-          reason: 'dates, seed $seed',
-        );
+        final dates = [for (var i = 0; i < length; i++) on(i)];
+        // A time the clocks skip that day becomes another one: such dates are
+        // on no common time of day, so they are no series.
+        if (dates.any((date) => date.hour * 60 + date.minute != minutes)) {
+          continue;
+        }
+        expect(fillSeries(dates, count), [
+          for (var i = 0; i < count; i++) on(length + i),
+        ], reason: 'dates, seed $seed');
       }
     });
   });

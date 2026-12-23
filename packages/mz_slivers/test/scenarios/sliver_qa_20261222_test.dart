@@ -7,6 +7,8 @@ import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 
+import '../support/fuzz_seeds.dart';
+
 class _Row {
   _Row(this.id, this.h);
   final int id;
@@ -114,7 +116,7 @@ void main() {
       (t) async {
         var bad = 0;
         String? first;
-        for (var seed = 0; seed < 60; seed++) {
+        for (final seed in fuzzSeeds(60)) {
           final r = math.Random(seed);
           double h() =>
               (20 + r.nextInt(r.nextInt(6) == 0 ? 600 : 80)).toDouble();
@@ -166,7 +168,7 @@ void main() {
       'no overlaps or blanks',
       (t) async {
         final wrong = <String>[];
-        for (var seed = 0; seed < 60; seed++) {
+        for (final seed in fuzzSeeds(60)) {
           final r = math.Random(seed);
           double h() => r.nextInt(4) == 0
               ? 200.0 + r.nextInt(500)
@@ -285,7 +287,7 @@ void main() {
         'inserts/resizes (${measured ? 'measured' : 'declared'})',
         (t) async {
           final bad = <String>[];
-          for (var seed = 0; seed < 60; seed++) {
+          for (final seed in fuzzSeeds(60)) {
             final r = math.Random(seed);
             var version = 0;
             final h = [
@@ -346,8 +348,17 @@ void main() {
               }
               final atEnd = c.offset >= c.position.maxScrollExtent - 1;
               String? why;
-              if (columns.length != cols && !atEnd) {
-                why = '${columns.length} of $cols columns';
+              // Near the end a column may be over: the last rows of another
+              // one can be taller than the viewport.
+              final ends = List<double>.filled(cols, 0);
+              for (final height in h) {
+                ends[ends.indexOf(ends.reduce(math.min))] += height;
+              }
+              final fromEnd = c.position.maxScrollExtent - c.offset + 600;
+              final top = ends.reduce(math.max) - fromEnd;
+              final going = ends.where((end) => end > top + 0.5).length;
+              if (columns.length < going) {
+                why = '${columns.length} of $going columns';
               }
               for (final list in columns.values) {
                 list.sort((a, b) => a.top.compareTo(b.top));
@@ -440,7 +451,7 @@ void main() {
       'SLV-6: scrollAnchoring with same-frame jump and append leaves no hole',
       (t) async {
         final wrong = <String>[];
-        for (var seed = 0; seed < 150; seed++) {
+        for (final seed in fuzzSeeds(150)) {
           final r = math.Random(seed);
           var rows = [
             for (var i = 0; i < 30 + r.nextInt(60); i++)
