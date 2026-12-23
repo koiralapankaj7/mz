@@ -104,6 +104,20 @@ void main() {
     expect(find.rangesIn('(unclosed'), isEmpty);
   });
 
+  test('ordinary patterns with nested repeats find their text', () {
+    for (final (pattern, name) in [
+      (r'(\d{1,3}\.){3}\d{1,3}', '10.0.0.1'),
+      (r'(\w+\s)+end', 'at the end'),
+      (r'(\d+,)*\d+', '1,234'),
+      ('([A-Z][a-z]+ ?)+', 'New York'),
+      (r'(?<=\$)(\d+,)*\d+', r'$1,234'),
+    ]) {
+      final find = _find([(id: 'r', name: name, city: '', qty: 0)])
+        ..search(pattern, fields: const ['name'], regex: true);
+      expect((find.patternError, find.count), (null, 1), reason: pattern);
+    }
+  });
+
   test('only the fields given are searched and read', () {
     final find = _find()..search('tor', fields: const ['city']);
     expect(find.fields, ['city']);

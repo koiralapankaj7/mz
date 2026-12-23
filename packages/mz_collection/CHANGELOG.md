@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed a `CellSearch` that reached its limit and dropped to a single match when
   an update moved a match to another field.
 - Fixed the sum and average of a column with an infinite value, which were NaN.
+- `CellSearch` accepts every valid pattern again. Patterns with nested repeats,
+  such as `(\d{1,3}\.){3}\d{1,3}`, were refused, while `^(a|aa)+$` could still
+  freeze the app. Patterns that could make `RegExp` try many combinations are now
+  matched without backtracking, with the same results.
 
 - **QA Audit 2026-12-22 fixes & 120 FPS performance improvements**:
   - **Stream snapshot order (`COL-1`)**: `CollectionController.bindStream` (`diff: true`) now preserves exact snapshot order on pure reorders and non-tail insertions while keeping zero-notification no-ops and incremental diffing when order matches.

@@ -11,6 +11,7 @@ import 'package:meta/meta.dart';
 
 import '../controller/collection_controller.dart';
 import '../core/core.dart';
+import 'safe_pattern.dart';
 
 /// A cell whose formatted text matched a [CellSearch] query.
 @immutable
@@ -259,11 +260,12 @@ class CellSearch<T> with ChangeListenable {
   /// matching nothing). Always resets [current] to `null`. [limit] defaults to
   /// `10000`.
   ///
-  /// **ReDoS caution:** Dart's [RegExp] uses a backtracking engine with no
-  /// built-in per-match timeout. Patterns with nested quantifiers (such as
-  /// `(a+)+$`) are rejected up front with a [FormatException] in
-  /// [patternError] to avoid freezing the isolate; when accepting untrusted
-  /// regular expressions, also consider bounding query complexity or length.
+  /// A pattern cannot freeze the search: one that could make [RegExp] try many
+  /// combinations is matched without backtracking instead, with the same
+  /// results. Only patterns that look around
+  /// (`(?=a)`, `(?<!a)`) or refer back (`\1`) use [RegExp] itself, which can
+  /// take very long on some of them. Counted repeats that unfold to more than
+  /// 10,000 steps are a [patternError].
   void search(
     String query, {
     required Iterable<Object> fields,
@@ -957,116 +959,12 @@ final class _Matcher {
     required bool regex,
   }) : _needle = regex || caseSensitive ? query : query.toLowerCase(),
        _lowers = !regex && !caseSensitive && _hasCase(query),
-       _pattern = regex
-           ? _compileSafeRegex(query, caseSensitive: caseSensitive)
-           : null;
+       _pattern = regex ? RegExp(query, caseSensitive: caseSensitive) : null,
+       _safe = regex ? _compileSafe(query, caseSensitive) : null;
 
-  static RegExp _compileSafeRegex(String query, {required bool caseSensitive}) {
-    _rejectNestedQuantifiers(query);
-    return RegExp(query, caseSensitive: caseSensitive);
-  }
-
-  // Rejects patterns with nested unbounded/repeated quantifiers (such as
-  // `(a+)+`, `(a*)*`, `([a-z]+)+`, `(.*a){5}`) that cause exponential
-  // backtracking in Dart's RegExp engine.
-  static void _rejectNestedQuantifiers(String pattern) {
-    final groupHasQuantifier = <bool>[];
-    var inCharClass = false;
-    var i = 0;
-    while (i < pattern.length) {
-      final ch = pattern.codeUnitAt(i);
-      if (ch == 0x5C /* \ */ ) {
-        i += 2;
-        continue;
-      }
-      if (inCharClass) {
-        if (ch == 0x5D /* ] */ ) inCharClass = false;
-        i++;
-        continue;
-      }
-      if (ch == 0x5B /* [ */ ) {
-        inCharClass = true;
-        i++;
-        continue;
-      }
-      if (ch == 0x28 /* ( */ ) {
-        groupHasQuantifier.add(false);
-        i++;
-        continue;
-      }
-      if (ch == 0x29 /* ) */ ) {
-        final innerQuantified =
-            groupHasQuantifier.isNotEmpty && groupHasQuantifier.removeLast();
-        i++;
-        final (quantified, nextIndex) = _readQuantifier(pattern, i);
-        if (quantified) {
-          if (innerQuantified) {
-            throw FormatException(
-              'Nested quantifiers may cause catastrophic backtracking',
-              pattern,
-              i,
-            );
-          }
-          if (groupHasQuantifier.isNotEmpty) {
-            groupHasQuantifier[groupHasQuantifier.length - 1] = true;
-          }
-          i = nextIndex;
-        } else if (innerQuantified && groupHasQuantifier.isNotEmpty) {
-          groupHasQuantifier[groupHasQuantifier.length - 1] = true;
-        }
-        continue;
-      }
-      final (quantified, nextIndex) = _readQuantifier(pattern, i);
-      if (quantified) {
-        if (groupHasQuantifier.isNotEmpty) {
-          groupHasQuantifier[groupHasQuantifier.length - 1] = true;
-        }
-        i = nextIndex;
-        continue;
-      }
-      i++;
-    }
-  }
-
-  // Returns whether a repeating quantifier (`+`, `*`, or `{n,}` / `{n,m}` with
-  // upper bound > 1) starts at [index], along with the index after it.
-  static (bool, int) _readQuantifier(String pattern, int index) {
-    if (index >= pattern.length) return (false, index);
-    final ch = pattern.codeUnitAt(index);
-    if (ch == 0x2B /* + */ || ch == 0x2A /* * */ ) {
-      var next = index + 1;
-      if (next < pattern.length && pattern.codeUnitAt(next) == 0x3F /* ? */ ) {
-        next++;
-      }
-      return (true, next);
-    }
-    if (ch == 0x7B /* { */ ) {
-      final close = pattern.indexOf('}', index + 1);
-      if (close > index + 1) {
-        final body = pattern.substring(index + 1, close);
-        final comma = body.indexOf(',');
-        if (comma >= 0) {
-          final minStr = body.substring(0, comma);
-          final maxStr = body.substring(comma + 1);
-          final min = int.tryParse(minStr);
-          final max = maxStr.isEmpty ? null : int.tryParse(maxStr);
-          if (min != null && (max == null || max > 1)) {
-            var next = close + 1;
-            if (next < pattern.length &&
-                pattern.codeUnitAt(next) == 0x3F /* ? */ ) {
-              next++;
-            }
-            return (true, next);
-          }
-        } else {
-          final exact = int.tryParse(body);
-          if (exact != null && exact > 1) {
-            return (true, close + 1);
-          }
-        }
-      }
-    }
-    return (false, index);
+  static SafePattern? _compileSafe(String query, bool caseSensitive) {
+    final safe = SafePattern.compile(query, caseSensitive: caseSensitive);
+    return safe == null || safe.choices <= 1 ? null : safe;
   }
 
   final bool wholeWord;
@@ -1076,6 +974,9 @@ final class _Matcher {
   // cased characters).
   final bool _lowers;
   final RegExp? _pattern;
+
+  // [_pattern] without backtracking, when backtracking could take long.
+  final SafePattern? _safe;
 
   // Fallback RegExp for Unicode texts whose lowercased length differs.
   RegExp? _folded;
@@ -1091,16 +992,10 @@ final class _Matcher {
   bool hasMatch(String text, {required bool fold}) {
     if (text.isEmpty) return false;
     if (_pattern case final pattern?) {
-      final first = pattern.firstMatch(text);
-      if (first == null) return false;
-      if (!wholeWord && first.end > first.start) return true;
-      for (final match in pattern.allMatches(text)) {
-        if (match.end > match.start &&
-            (!wholeWord || _wholeAt(text, match.start, match.end))) {
-          return true;
-        }
+      if (_safe case final safe? when !wholeWord && !safe.matchesEmpty) {
+        return safe.hasMatch(text);
       }
-      return false;
+      return _patternRanges(pattern, _safe, text).isNotEmpty;
     }
     if (!wholeWord) return _indexIn(text, 0, fold: fold) >= 0;
     final length = _needle.length;
@@ -1136,24 +1031,35 @@ final class _Matcher {
   }
 
   List<MatchRange> ranges(String text) {
-    if (_pattern case final pattern?) return _patternRanges(pattern, text);
+    if (_pattern case final pattern?) {
+      return _patternRanges(pattern, _safe, text).toList();
+    }
     final haystack = _lowers ? text.toLowerCase() : text;
     if (haystack.length != text.length) {
       // Lowercasing moved the letters: match the original text instead.
       return _patternRanges(
         _folded ??= RegExp(RegExp.escape(_needle), caseSensitive: false),
+        null,
         text,
-      );
+      ).toList();
     }
     return _plainRanges(haystack);
   }
 
-  List<MatchRange> _patternRanges(RegExp pattern, String text) => [
-    for (final match in pattern.allMatches(text))
-      if (match.end > match.start &&
-          (!wholeWord || _wholeAt(text, match.start, match.end)))
-        (start: match.start, end: match.end),
-  ];
+  Iterable<MatchRange> _patternRanges(
+    RegExp pattern,
+    SafePattern? safe,
+    String text,
+  ) =>
+      (safe?.allMatches(text) ??
+              pattern
+                  .allMatches(text)
+                  .map((match) => (start: match.start, end: match.end)))
+          .where(
+            (match) =>
+                match.end > match.start &&
+                (!wholeWord || _wholeAt(text, match.start, match.end)),
+          );
 
   List<MatchRange> _plainRanges(String haystack) {
     final ranges = <MatchRange>[];
