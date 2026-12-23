@@ -15,7 +15,8 @@ import 'package:mz_slivers/mz_slivers.dart'
         MzDropIndicator,
         MzHighlightDropIndicator,
         MzLazySemanticsMixin,
-        MzLineDropIndicator;
+        MzLineDropIndicator,
+        MzSliverState;
 import 'package:mz_table/src/cells/mz_cell_geometry.dart'
     show MzRowSpanAlignment;
 import 'package:mz_table/src/cells/mz_cell_tooltips.dart';
@@ -123,6 +124,12 @@ void mzApplyDimensions(
   }(), 'The table position kept correcting its offset for new widths.');
 }
 
+/// Where the rows around a table's body are in its painted part: the header's
+/// start, the end of the header and the leading rows with it, and the start of
+/// the trailing rows and the footer.
+@internal
+typedef MzTableEdges = ({double header, double top, double bottom});
+
 /// The table's semantics node around its sliver: a [SemanticsRole.table] named
 /// [label] whose children are its rows ([SemanticsRole.row]).
 ///
@@ -154,7 +161,7 @@ void mzApplyDimensions(
 ///   the context menu's anchor); it never moves the scroll offset, so the
 ///   focus can go to it without the rows scrolling.
 /// - [foreground] covers the rows' visible part under [foregroundTop]
-///   (scrolled away with the top rows unless [foregroundPinned]), painted
+///   (where these are as laid out: [edges]), painted
 ///   over the rows as `CustomPaint.foregroundPainter`; only its children
 ///   are hit.
 /// - [tooltip] covers the visible part too and puts its anchor over the
@@ -185,7 +192,7 @@ class MzTableNode
     this.foregroundTop = 0,
     this.foregroundRowsTop = 0,
     this.foregroundLeadingRows = 0,
-    this.foregroundPinned = true,
+    this.edges,
     this.label,
     this.relabel,
     this.focused,
@@ -203,8 +210,6 @@ class MzTableNode
     this.rowWords,
     this.words,
     this.rowSpanAlignment,
-    this.rowSpanTop = 0,
-    this.rowSpanBottom = 0,
     this.rowSpanStamp,
     this.columnDropIndicator,
     this.columnDropColor,
@@ -235,13 +240,6 @@ class MzTableNode
   /// [RenderMzTableNode], or null when per-row painting handles it (`top` or
   /// no row-spanning columns).
   final MzRowSpanAlignment? rowSpanAlignment;
-
-  /// Top pinned extent (header + filter + leading rows) above scrolling body
-  /// rows, used to clip and stick row-span labels.
-  final double rowSpanTop;
-
-  /// Bottom pinned extent (footer + trailing rows) below scrolling body rows.
-  final double rowSpanBottom;
 
   /// Opaque stamp that triggers a repaint of merged row-span labels when row
   /// data or cell theme changes.
@@ -294,9 +292,9 @@ class MzTableNode
   /// How many of the first rows pin with the header.
   final int foregroundLeadingRows;
 
-  /// Whether those rows pin; when not, they scroll away and [foreground]
-  /// starts higher as they go.
-  final bool foregroundPinned;
+  /// Where the rows around the body are as last laid out, pinned or scrolled
+  /// with it; null: there are none.
+  final MzTableEdges Function()? edges;
 
   /// The sideways offsets the rows paint at; null when they do not scroll
   /// sideways.
@@ -457,8 +455,7 @@ class RenderMzTableNode extends RenderSliver
         (_foreground != null &&
             (next.foregroundTop != old.foregroundTop ||
                 next.foregroundRowsTop != old.foregroundRowsTop ||
-                next.foregroundLeadingRows != old.foregroundLeadingRows ||
-                next.foregroundPinned != old.foregroundPinned))) {
+                next.foregroundLeadingRows != old.foregroundLeadingRows))) {
       markNeedsLayout();
     }
     scrollActions = next.scrollActions;
@@ -490,8 +487,6 @@ class RenderMzTableNode extends RenderSliver
       _rowsRelabel();
     }
     if (next.rowSpanAlignment != old.rowSpanAlignment ||
-        next.rowSpanTop != old.rowSpanTop ||
-        next.rowSpanBottom != old.rowSpanBottom ||
         next.rowSpanStamp != old.rowSpanStamp) {
       markNeedsPaint();
     }
@@ -602,18 +597,17 @@ class RenderMzTableNode extends RenderSliver
   double _foregroundStart = 0;
   double _scrolled = 0;
   double _overlap = 0;
+  MzTableEdges _edges = (header: 0, top: 0, bottom: double.infinity);
 
   /// Where row [index] starts in the foreground's box at the last layout,
   /// [top] below the first row's top in the rows (`index * extent` for
   /// rows of one extent): the rows scroll with the sliver's scroll offset,
-  /// the leading rows pinned with the header stay under what pins over
-  /// the sliver, and a header that does not pin scrolls away with them:
-  /// the table's own layout, as a sliver places a child by its layout
-  /// offset.
+  /// the leading rows are where the list pinned them, or scrolled them.
   @override
   double rowY(int index, double top) {
-    final pinned = _w.foregroundPinned && index < _w.foregroundLeadingRows;
-    final origin = pinned ? _overlap : -_scrolled;
+    final origin = index < _w.foregroundLeadingRows
+        ? _edges.top - _w.foregroundTop
+        : -_scrolled;
     return origin + _w.foregroundRowsTop + top - _foregroundStart;
   }
 
@@ -752,13 +746,11 @@ class RenderMzTableNode extends RenderSliver
     }
     _scrolled = constraints.scrollOffset;
     _overlap = math.max<double>(0, constraints.overlap);
+    if (_w.edges case final edges?) _edges = edges();
     if (_foreground case final box?) {
       // Under what is pinned over the sliver (constraints.overlap) and
-      // the rows pinned at its top, or what still shows of them.
-      final top = _w.foregroundPinned
-          ? _w.foregroundTop
-          : math.max<double>(0, _w.foregroundTop - constraints.scrollOffset);
-      final start = math.min(extent, _overlap + top);
+      // the rows above the body, or what still shows of them.
+      final start = math.min(extent, math.max(_overlap, _edges.top));
       _foregroundStart = start;
       box.layout(
         BoxConstraints.tight(boxSize(extent - start)),
@@ -893,10 +885,7 @@ class RenderMzTableNode extends RenderSliver
     );
     final trailStart = count - trailRows;
     final rows = <(RenderMzTableRow, double, double)>[];
-    var bodyTop = _w.foregroundPinned
-        ? _overlap + _w.rowSpanTop
-        : math.max(_overlap, _w.rowSpanTop - _scrolled);
-    var bodyBottom = extent - _w.rowSpanBottom;
+    var bodyTop = math.max(_overlap, _edges.top);
 
     void visit(RenderObject child) {
       if (child is RenderMzTableNode) return;
@@ -907,42 +896,10 @@ class RenderMzTableNode extends RenderSliver
       final bottom = top + child.size.height;
       if (bottom <= 0 || top >= extent) return;
       if (child.role == .data) {
-        if (child.index < leadRows) {
-          var leadBottom = bottom;
-          for (var p = child.parent; p != null && p != this; p = p.parent) {
-            if (p is RenderMzRowShape && p.hasSize) {
-              final pt = p.getTransformTo(this);
-              leadBottom = math.max(
-                leadBottom,
-                MatrixUtils.transformPoint(pt, Offset.zero).dy + p.size.height,
-              );
-              break;
-            }
-          }
-          if (leadBottom > bodyTop) bodyTop = leadBottom;
-        } else if (child.index >= trailStart) {
-          var trailTop = top;
-          for (var p = child.parent; p != null && p != this; p = p.parent) {
-            if (p is RenderMzRowShape && p.hasSize) {
-              final pt = p.getTransformTo(this);
-              trailTop = math.min(
-                trailTop,
-                MatrixUtils.transformPoint(pt, Offset.zero).dy,
-              );
-              break;
-            }
-          }
-          if (trailTop < bodyBottom) bodyBottom = trailTop;
-        }
         if (child.windowCells.any((c) => c.joinsUp || c.joinsDown)) {
           rows.add((child, top, bottom));
         }
-      } else if (child.role == .footer) {
-        bodyBottom = math.min(bodyBottom, top);
-      } else if ((child.role == .header ||
-              child.role == .band ||
-              child.role == .filter ||
-              child.role == .group) &&
+      } else if (child.role == .group &&
           top <= bodyTop + 1 &&
           bottom > bodyTop) {
         bodyTop = bottom;
@@ -951,7 +908,7 @@ class RenderMzTableNode extends RenderSliver
 
     visit(sliver);
     bodyTop = math.min(bodyTop, extent);
-    bodyBottom = math.max(bodyTop, bodyBottom);
+    final bodyBottom = math.max(bodyTop, math.min(extent, _edges.bottom));
     if (rows.isEmpty) return;
     rows.sort((a, b) => a.$1.index.compareTo(b.$1.index));
 
@@ -1342,7 +1299,7 @@ class RenderMzTableNode extends RenderSliver
     final extent = geometry?.paintExtent ?? 0;
     if (extent <= 0) return null;
     final overlap = _overlap;
-    final origin = _w.foregroundPinned ? overlap : -_scrolled;
+    final origin = _edges.header;
     final top = math.max(overlap, origin);
     final bottom = math.min(extent, origin + height);
     return bottom > top ? (top: top, bottom: bottom, origin: origin) : null;
@@ -1579,8 +1536,22 @@ mixin MzTableNodeBuilder
   /// first [leadingRows] rows, where the body starts.
   double topExtent({bool filterRow = true, int leadingRows = 0});
 
-  /// Height of the pinned footer and trailing rows below scrolling body rows.
-  double get trailingPinnedExtent;
+  /// The rows' list, null before it is mounted.
+  MzSliverState? get rowList;
+
+  /// The slots' shape: the leading and trailing pinned rows, the slots
+  /// before the body rows and the body rows.
+  ({int lead, int trail, int top, int body}) get slotShape;
+
+  /// Where the rows around the body are, as last laid out.
+  MzTableEdges get bodyEdges {
+    final (lead: _, trail: _, :top, :body) = slotShape;
+    return (
+      header: rowList?.itemSpan(0)?.start ?? 0,
+      top: rowList?.itemSpan(top - 1)?.end ?? 0,
+      bottom: rowList?.itemSpan(top + body)?.start ?? double.infinity,
+    );
+  }
 
   /// Called when the table sliver enters or leaves the visible viewport.
   @protected
@@ -1632,8 +1603,6 @@ mixin MzTableNodeBuilder
         key: tableNodeKey,
         sliver: child,
         rowSpanAlignment: useSpanOverlay ? spanAlign : null,
-        rowSpanTop: useSpanOverlay ? topExtent(leadingRows: leadRows) : 0,
-        rowSpanBottom: useSpanOverlay ? trailingPinnedExtent : 0,
         rowSpanStamp: useSpanOverlay
             ? Object.hash(
                 rowSpanStamp,
@@ -1711,7 +1680,7 @@ mixin MzTableNodeBuilder
         foregroundTop: fg == null ? 0 : topExtent(leadingRows: leadRows),
         foregroundRowsTop: fg == null ? 0 : topExtent(),
         foregroundLeadingRows: leadRows,
-        foregroundPinned: widget.header?.pinned ?? true,
+        edges: () => bodyEdges,
         horizontal: horizontalOffsets,
         tooltip: hasTips && shownTip != null
             ? mzShownTip(this, shownTip, columnPlan)
