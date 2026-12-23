@@ -133,8 +133,9 @@ class MzColumnType {
         : FilteringTextInputFormatter.allow(
             RegExp(
               [
-                // U+2212 too: kept, not stripped from pasted text.
-                '[0-9+eE\u2212-]',
+                // U+2212 too: kept, not stripped from pasted text. And the
+                // text of a value that is no number, as long as it is edited.
+                '[0-9+eE\u2212-]|NaN|Infinity',
                 RegExp.escape(decimalSeparator),
                 if (groupSeparator.isNotEmpty) RegExp.escape(groupSeparator),
               ].join('|'),
