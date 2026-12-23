@@ -1337,7 +1337,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   FocusNode? _focusNode;
   int? _outsidePointer;
   FocusNode get _focus => _focusNode ??= FocusNode(
-    debugLabel: objectRuntimeType(widget, 'MzCellEditor'),
+    debugLabel: objectRuntimeType(widget, 'cell editor'),
   )..addListener(_focusMoved);
   bool get _hasFocus => _focusNode?.hasFocus ?? false;
   bool _active = true;
