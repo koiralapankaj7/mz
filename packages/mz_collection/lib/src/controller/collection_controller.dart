@@ -2973,6 +2973,7 @@ class CollectionController<T> with ChangeListenable {
 
   void _onGroupChanged() {
     if (_isDisposed) return;
+    _expansion.groupedBy(_groupedBy);
     if (_builtAsTree != isTree) _invalidateFilteredCache();
     if (_slices) {
       unawaited(_rebuildSliced(.group));
@@ -3995,7 +3996,7 @@ class CollectionController<T> with ChangeListenable {
         groups: _parentKeyOf == null || _treeInGroups,
         branches: _parentKeyOf != null,
       );
-      _matchGroups();
+      _expansion.groupedBy(_groupedBy);
     }
     if (snapshot.pagination case final pagination?) {
       final loaded = {
@@ -4143,7 +4144,6 @@ class CollectionController<T> with ChangeListenable {
           extra: option,
           expansion: _groupExpansion(_expansion, option),
         );
-        _expansion.groupAppeared(id);
         if (slot == node.childCount) {
           node.addChild(child, notify: false);
         } else {
@@ -6259,17 +6259,11 @@ class CollectionController<T> with ChangeListenable {
       filtered: _builtFiltered,
       opensMatches: isTree && _builtFiltered,
     );
-    _matchGroups();
   }
 
-  // Tells the record which groups there are, while it holds decisions under
-  // ids without a version.
-  void _matchGroups() {
-    if (isTree || !_expansion.hasUnmatched) return;
-    for (final node in _root.descendants()) {
-      if (node.hasParent) _expansion.groupAppeared(node.id);
-    }
-  }
+  // The ids of the options the collection is to be grouped by.
+  Iterable<String> get _groupedBy =>
+      _group?.options.map((option) => option.id) ?? const [];
 
   // A tree built by [_treeKept] for the [_buildTreeNodes] call that follows.
   Node<T>? _pendingTree;

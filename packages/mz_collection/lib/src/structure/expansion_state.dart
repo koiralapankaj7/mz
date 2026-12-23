@@ -72,9 +72,9 @@ final class ExpansionState {
   final Map<String, bool> _groups = {};
   final Map<String, bool> _branches = {};
 
-  // Decisions from a snapshot without a version, by the id a group had
-  // then, until the group appears ([groupAppeared]).
-  final Map<String, bool> _unmatched = {};
+  // Decisions from a snapshot without a version, by the ids groups had
+  // then, until a grouping says which groups those are ([groupedBy]).
+  final Map<String, bool> _unversioned = {};
 
   // The filter's view on the structure shown, and that of a filter whose
   // rebuild has not finished; null without one.
@@ -121,7 +121,7 @@ final class ExpansionState {
         _base != depth ||
         _groups.isNotEmpty ||
         _branches.isNotEmpty ||
-        _unmatched.isNotEmpty ||
+        _unversioned.isNotEmpty ||
         (_opensMatches && !(_view?.ended ?? true));
     _clear();
     _base = depth;
@@ -134,7 +134,7 @@ final class ExpansionState {
     _base = null;
     _groups.clear();
     _branches.clear();
-    _unmatched.clear();
+    _unversioned.clear();
   }
 
   /// The filter changed: the branches of its matches open again, once the
@@ -149,16 +149,22 @@ final class ExpansionState {
     _opensMatches = opensMatches;
   }
 
-  /// Whether decisions wait for groups to appear ([groupAppeared]).
-  bool get hasUnmatched => _unmatched.isNotEmpty;
-
-  /// Moves what a snapshot without a version decided for the group [id] to
-  /// that id, unless something was decided for it since.
-  void groupAppeared(String id) {
-    if (_unmatched.isEmpty) return;
-    final byOldId = _unmatched.remove(unversionedGroupId(id));
-    final choice = _unmatched.remove(id) ?? byOldId;
-    if (choice != null) _groups.putIfAbsent(id, () => choice);
+  /// The collection is grouped by the options [optionIds], outermost first,
+  /// or not at all: the first grouping after a snapshot without a version is
+  /// the one its ids name groups of, unless something was decided for those
+  /// groups since. An id a group has now goes before the one it had then.
+  void groupedBy(Iterable<String> optionIds) {
+    if (_unversioned.isEmpty || optionIds.isEmpty) return;
+    final options = [...optionIds];
+    _groups.addAll({
+      for (final MapEntry(key: id, value: expanded) in _unversioned.entries)
+        for (final groupId in groupIdsOfUnversioned(id, options))
+          groupId: expanded,
+      for (final MapEntry(key: id, value: expanded) in _unversioned.entries)
+        if (isGroupId(id)) id: expanded,
+      ..._groups,
+    });
+    _unversioned.clear();
   }
 
   /// This record, for [restore].
@@ -166,7 +172,7 @@ final class ExpansionState {
     base: _base,
     groups: _groups,
     branches: _branches,
-    unversioned: _unmatched,
+    unversioned: _unversioned,
   );
 
   /// Replaces this record by [snapshot]. A filter opens the branches of its
@@ -183,7 +189,7 @@ final class ExpansionState {
     _base = snapshot.base;
     _groups.addAll(snapshot.groups);
     _branches.addAll(snapshot.branches);
-    if (groups) _unmatched.addAll(snapshot.unversioned);
+    if (groups) _unversioned.addAll(snapshot.unversioned);
     if (branches) {
       snapshot.unversioned.forEach((id, expanded) {
         _branches.putIfAbsent(id, () => expanded);

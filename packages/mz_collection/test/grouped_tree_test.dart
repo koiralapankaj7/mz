@@ -56,7 +56,7 @@ _setUp({bool grouped = true, bool initiallyExpanded = false}) {
 List<String> _rows(CollectionProjection<_R> projection) => [
   for (var i = 0; i < projection.totalSlots; i++)
     if (projection.isHeader(i))
-      'H:${unversionedGroupId(projection.headerAt(i)!.groupId)}'
+      'H:${groupKeysOf(projection.headerAt(i)!.groupId).join('/')}'
     else
       _row(projection, i),
 ];

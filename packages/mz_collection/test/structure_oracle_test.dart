@@ -46,7 +46,7 @@ List<String> _actual(CollectionController<_R> controller) {
   final rows = [
     for (var i = 0; i < projection.totalSlots; i++)
       if (projection.isHeader(i))
-        'H${unversionedGroupId(projection.headerAt(i)!.groupId)}'
+        'H${groupKeysOf(projection.headerAt(i)!.groupId).join('/')}'
       else
         projection.getItem(i)!.id,
   ];

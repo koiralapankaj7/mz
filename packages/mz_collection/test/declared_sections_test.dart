@@ -29,7 +29,7 @@ GroupOption<_R, String> _bySize() =>
 String _shape(Node<_R> node) {
   final items = [for (final r in node) r.id].join(',');
   final children = [for (final child in node.children) _shape(child)];
-  final id = node.hasParent ? unversionedGroupId(node.id) : 'root';
+  final id = node.hasParent ? groupKeysOf(node.id).join('/') : 'root';
   return '$id[$items]${children.isEmpty ? '' : '(${children.join(' ')})'}';
 }
 

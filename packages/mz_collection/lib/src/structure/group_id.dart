@@ -32,10 +32,28 @@ List<String> groupOptionsOf(String id) => [
     _unescape(part.substring(0, part.indexOf(':'))),
 ];
 
-/// The id the group [id] had before ids carried a version: its keys, joined
-/// by `/` as they are.
+/// The ids of the groups of the grouping [optionIds] (outermost first) that
+/// had the id [id] before ids carried a version: their keys, joined by `/` as
+/// they are, so every way to part it into keys.
 @internal
-String unversionedGroupId(String id) => groupKeysOf(id).join('/');
+Iterable<String> groupIdsOfUnversioned(
+  String id,
+  List<String> optionIds,
+) sync* {
+  Iterable<String> below(String? parent, String keys, int level) sync* {
+    yield groupIdOf(parent, optionIds[level], keys);
+    if (level + 1 == optionIds.length) return;
+    for (var at = keys.indexOf('/'); at >= 0; at = keys.indexOf('/', at + 1)) {
+      yield* below(
+        groupIdOf(parent, optionIds[level], keys.substring(0, at)),
+        keys.substring(at + 1),
+        level + 1,
+      );
+    }
+  }
+
+  yield* below(null, id, 0);
+}
 
 String _keyOfPart(String part) =>
     _unescape(part.substring(part.indexOf(':') + 1));

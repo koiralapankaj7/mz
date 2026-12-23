@@ -423,9 +423,9 @@ void main() {
       List<String> rows(CollectionProjection<_S> p) => [
         for (var i = 0; i < p.totalSlots; i++)
           if (p.headerIdAt(i) case final id?)
-            'header ${unversionedGroupId(id)}'
+            'header ${groupKeysOf(id).join('/')}'
           else if (p.loadMoreAt(i) case final id?)
-            'more ${unversionedGroupId(id)}'
+            'more ${groupKeysOf(id).join('/')}'
           else
             p.getItem(i)!.id,
       ];

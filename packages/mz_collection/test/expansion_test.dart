@@ -17,6 +17,7 @@ void main() {
     bool tree = false,
     bool? startOpen,
     DataLoader<_R>? loader,
+    int? sliceThreshold,
   }) {
     final group = GroupManager<_R>(
       options: [
@@ -40,6 +41,7 @@ void main() {
       group: group,
       filter: filter,
       dataLoader: loader,
+      sliceThreshold: sliceThreshold,
     );
     addTearDown(() {
       controller.dispose();
@@ -281,6 +283,92 @@ void main() {
         expect(shown(controller), open);
       });
     }
+  });
+
+  group('ids without a version name groups of the restored grouping only', () {
+    final rows = [
+      _row('x', g: 'x', h: 'x'),
+      _row('x1', g: 'x', h: 'x', parent: 'x'),
+      _row('2', g: 'y', h: 'x'),
+      _row('3', g: 'y', h: 'z'),
+    ];
+    final byG = decoded({
+      'group': {
+        'activeIds': ['g'],
+      },
+      'collapse': {
+        'collapsedIds': ['x'],
+      },
+    });
+
+    for (final slice in [null, 1]) {
+      for (final (name, groupBy, tree) in [
+        ('another grouping', ['h'], false),
+        ('a tree with an item of that key', <String>[], true),
+      ]) {
+        test('while $name is shown, slices: ${slice != null}', () async {
+          final controller = make(
+            groupBy: groupBy,
+            tree: tree,
+            startOpen: true,
+            sliceThreshold: slice,
+          )..addAll(rows);
+          await controller.whenSettled();
+          controller.restoreState(byG);
+          await controller.whenSettled();
+          expect(shown(controller), ['[x]', '[y]', '2', '3']);
+        });
+      }
+    }
+
+    test('also when another one is chosen before the group loads', () {
+      final controller = make(groupBy: [])..restoreState(byG);
+      controller.group!
+        ..['g']!.enabled = false
+        ..['h']!.enabled = true;
+      controller.addAll(rows);
+      expect(shown(controller), ['[x]', 'x', 'x1', '2', '[z]', '3']);
+      controller.group!
+        ..['h']!.enabled = false
+        ..['g']!.enabled = true;
+      expect(shown(controller), ['[x]', '[y]', '2', '3']);
+    });
+
+    test('which can be chosen after the state is restored', () {
+      final controller = make(groupBy: [])..restoreState(unversioned(['x']));
+      controller.group!['g']!.enabled = true;
+      controller.addAll(rows);
+      expect(shown(controller), ['[x]', '[y]', '2', '3']);
+    });
+
+    test('and the id a group has now goes before the one it had', () {
+      for (final (closed, open, rows) in [
+        ('g:x', 'x', ['[x]']),
+        ('x', 'g:x', ['[x]', '1']),
+      ]) {
+        final controller = make()
+          ..restoreState(unversioned([closed], [open]))
+          ..add(_row('1', g: 'x'));
+        expect(shown(controller), rows);
+      }
+    });
+
+    test('on every level, a separator in a key or not', () {
+      final controller = make(groupBy: ['g', 'h'])
+        ..restoreState(unversioned(['a/b', 'a/b/c']))
+        ..addAll([
+          _row('1', g: 'a', h: 'b'),
+          _row('2', g: 'a', h: 'c'),
+          _row('3', g: 'a/b', h: 'c'),
+          _row('4', g: 'a', h: 'b/c'),
+          _row('5', g: 'b', h: 'c'),
+        ]);
+      expect(shown(controller), [
+        ...['[a]', '[b]', '[c]', '2', '[b/c]'],
+        '[a/b]',
+        ...['[b]', '[c]', '5'],
+      ]);
+    });
   });
 
   group('a choice lasts', () {

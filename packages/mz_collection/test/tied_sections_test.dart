@@ -37,7 +37,7 @@ GroupOption<_R, String> _bySize() => GroupOption<_R, String>(
 String _shape(Node<_R> node) {
   final items = [for (final r in node) r.id].join(',');
   final children = [for (final child in node.children) _shape(child)];
-  final id = node.hasParent ? unversionedGroupId(node.id) : 'root';
+  final id = node.hasParent ? groupKeysOf(node.id).join('/') : 'root';
   return '$id[$items]${children.isEmpty ? '' : '(${children.join(' ')})'}';
 }
 
@@ -121,7 +121,7 @@ void main() {
         expect(
           [
             for (final child in controller.root.children)
-              unversionedGroupId(child.id),
+              groupKeysOf(child.id).join('/'),
           ],
           sortItems ? expected.reversed : expected,
           reason: 'sortItems: $sortItems',
@@ -510,7 +510,7 @@ void _groupValueChanges() {
     (id: 'x', code: '0', amount: 2),
   ];
   List<String> sections(CollectionController<_J> c) => [
-    for (final node in c.root.children) unversionedGroupId(node.id),
+    for (final node in c.root.children) groupKeysOf(node.id).join('/'),
   ];
 
   test('a sorted section moves when a new first item changes its value', () {
