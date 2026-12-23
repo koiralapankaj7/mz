@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_collection/mz_collection.dart' show fillSeries;
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/index_table_data.dart';
 import 'package:mz_table_example/pages/editing/editing_widgets.dart';
-import 'package:mz_table_example/pages/editing/fill_series.dart';
 import 'package:mz_table_example/shell/controls.dart';
 import 'package:mz_table_example/shell/event_log.dart';
 import 'package:mz_table_example/shell/gallery_page.dart';
@@ -184,9 +184,9 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
   ];
 
   /// Fills the rows the handle was dragged over: per column, the source
-  /// cells' texts continue through [fillSeries]; each text goes through
-  /// the column's parse and is written by the rows, all in one batch (one
-  /// undo step) unless switched off.
+  /// cells' values continue through [fillSeries] (Ctrl/Cmd+D repeats them)
+  /// and are written by the rows, all in one batch (one undo step) unless
+  /// switched off.
   void _fill(MzCellFill fill) {
     final MzCellFill(:source, :target) = fill;
     final shown = _data.shown;
@@ -213,23 +213,17 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
     var written = 0;
     void apply() {
       for (final column in columns) {
-        if (_data.readsOf(column.id)?.write == null) continue;
-        final seeds = [
-          for (var i = top; i <= bottom; i++) _data.textOf(column.id, shown[i]),
-        ];
-        final texts = fillSeries(
-          down ? seeds : seeds.reversed.toList(),
-          targets.length,
-        );
-        for (var k = 0; k < targets.length; k++) {
-          Object? value = texts[k];
-          if (column.parse case final parse?) {
-            try {
-              value = parse(texts[k]);
-            } on FormatException {
-              continue;
-            }
-          }
+        final reads = _data.readsOf(column.id);
+        if (reads?.write == null) continue;
+        final read = reads!.value ?? reads.text!;
+        final seeds = [for (var i = top; i <= bottom; i++) read(shown[i])];
+        final values = fill.series
+            ? fillSeries(down ? seeds : seeds.reversed.toList(), targets.length)
+            : [
+                for (var k = 0; k < targets.length; k++)
+                  seeds[k % seeds.length],
+              ];
+        for (final (k, value) in values.indexed) {
           _data.write(shown[targets[k]], column.id, value);
           written++;
         }
@@ -281,9 +275,8 @@ class _FillSeriesPageState extends State<FillSeriesPage> {
           'month names their cycle and case, "Item 2" and "A-008" their '
           'number, other text repeats. Dragging up continues backwards. '
           'The table only reports the drag (MzCellFill); the page '
-          'computes the values with fillSeries (plain Dart, '
-          'lib/pages/editing/fill_series.dart) and writes them with '
-          'column.parse + data.write inside data.batch; Ctrl/Cmd+Z '
+          'continues the values with fillSeries of mz_collection and writes '
+          'them with data.write inside data.batch; Ctrl/Cmd+Z '
           '(MzTableEditing.onUndo) undoes the whole fill.',
       table: MzTableTheme.merge(
         data: MzTableThemeData(

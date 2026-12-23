@@ -50,6 +50,7 @@ sample row count.
 - [x] `MzCellClear`: clipboard/clipboard_page
 - [x] `MzCellCut`: clipboard/clipboard_page
 - [x] `MzCellPaste`: clipboard/clipboard_page, editing/immutable_items_page
+- [ ] `MzCopiedCell`: no page
 - [x] `MzTableClipboard`: basics/playground_page, clipboard/clipboard_page, editing/immutable_items_page (+4)
 - [ ] `mzFillRange`: no page
 - [ ] `mzParseTsv`: no page
@@ -100,7 +101,7 @@ sample row count.
 - [ ] `MzColumnSolution`: no page
 - [x] `MzColumnStyle`: basics/row_states_page, grouping/budget_statement_page
 - [ ] `MzColumnStyleBuilder`: no page
-- [x] `MzColumnType`: basics/painted_cells_page, basics/playground_page, cells/conditional_formatting_page (+11)
+- [x] `MzColumnType`: basics/painted_cells_page, basics/playground_page, cells/conditional_formatting_page (+10)
 - [x] `MzColumnVisibilityChange`: showcase/advanced_log_page
 - [x] `MzColumnWidth`: basics/tooltips_page, columns/column_widths_page, editing/fill_series_page (+17)
 - [ ] `MzFitColumnWidth`: no page

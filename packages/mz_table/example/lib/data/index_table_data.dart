@@ -1545,10 +1545,17 @@ class IndexTableData<T> extends ChangeNotifier {
           if (column.editor == null || reads?.write == null) continue;
           Object? value = text;
           MzValidation? error;
-          try {
-            if (column.parse case final parse?) value = parse(text);
-          } on FormatException catch (e) {
-            error = MzValidation.error(e.message);
+          // A column takes its own values as copied; its parse reads other
+          // text.
+          final source = event.sourceAt?.call(k, j);
+          if (source != null && source.columnId == column.id) {
+            value = source.value;
+          } else if (column.parse case final parse?) {
+            try {
+              value = parse(text);
+            } on FormatException catch (e) {
+              error = MzValidation.error(e.message);
+            }
           }
           error ??= switch (MzValidation.of(
             reads?.validate?.call(item, value),

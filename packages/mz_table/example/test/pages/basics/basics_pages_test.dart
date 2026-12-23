@@ -143,6 +143,38 @@ void main() {
     await unmountPage(tester);
   });
 
+  testWidgets('playground fills and pastes a value, not its rounded text', (
+    tester,
+  ) async {
+    await pumpPage(tester, 'playground', rowCount: 10);
+    final table = tester.widget<MzTable>(find.byType(MzTable));
+    final rows = shownItems<Employee>();
+    rows[0].bonus = 3.456;
+    table.editing!.onFill!(
+      const MzCellFill(
+        source: MzCellRange(0, 'bonus', 0, 'bonus'),
+        target: MzCellRange(0, 'bonus', 1, 'bonus'),
+      ),
+    );
+    table.clipboard!.onPaste!(
+      MzCellPaste(
+        row: 2,
+        rowKey: '${rows[2].id}',
+        column: 'bonus',
+        values: const [
+          ['3.5'],
+        ],
+        sourceAt: (_, _) => const MzCopiedCell(3.456, columnId: 'bonus'),
+      ),
+    );
+    await tester.pump();
+    expect(
+      [for (final e in shownItems<Employee>().take(3)) e.bonus],
+      [3.456, 3.456, 3.456],
+    );
+    await unmountPage(tester);
+  });
+
   testWidgets('playground Commit all enforces Principal >= 120k validation', (
     tester,
   ) async {

@@ -1,12 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:mz_collection/mz_collection.dart' show fillSeries;
 import 'package:mz_table/material.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table_example/data/employee.dart';
 import 'package:mz_table_example/data/employee_index_table.dart';
 import 'package:mz_table_example/data/employee_index_table_data.dart';
-import 'package:mz_table_example/pages/editing/fill_series.dart';
 import 'package:mz_table_example/pages/tree/employee_detail_panel.dart';
 import 'package:mz_table_example/shell/controls.dart';
 import 'package:mz_table_example/shell/gallery_page.dart';
@@ -338,26 +338,18 @@ class _PlaygroundPageState extends State<PlaygroundPage>
       for (final column in selectedColumns) {
         final reads = data.readsOf(column.id);
         if (reads?.write == null) continue;
-        final seeds = [
-          for (final item in sourceItems)
-            switch (reads!.value?.call(item)) {
-              final value? => column.format?.call(value) ?? '$value',
-              null => data.textOf(column.id, item),
-            },
-        ];
-        final texts = fillSeries(
-          down ? seeds : seeds.reversed.toList(),
-          targetItems.length,
-        );
-        for (var k = 0; k < targetItems.length; k++) {
-          Object? value = texts[k];
-          if (column.parse case final parse?) {
-            try {
-              value = parse(texts[k]);
-            } on FormatException {
-              continue;
-            }
-          }
+        final read = reads!.value ?? reads.text!;
+        final seeds = [for (final item in sourceItems) read(item)];
+        final values = fill.series
+            ? fillSeries(
+                down ? seeds : seeds.reversed.toList(),
+                targetItems.length,
+              )
+            : [
+                for (var k = 0; k < targetItems.length; k++)
+                  seeds[k % seeds.length],
+              ];
+        for (final (k, value) in values.indexed) {
           data.write(targetItems[k], column.id, value);
         }
       }
