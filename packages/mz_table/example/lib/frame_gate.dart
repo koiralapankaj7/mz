@@ -19,7 +19,6 @@
 // `jump_raster_ms`). A scene that mounts over frames
 // ([TableScene.heavyScrollPaced]) says how many it is set to take
 // (`paced_frames`).
-// `mzFrameGateScenes` lists the scenes.
 
 import 'dart:async';
 import 'dart:convert';
@@ -43,8 +42,6 @@ import 'package:mz_table/mz_table.dart';
 
 @JS('mzFrameGate')
 external set _frameGate(JSFunction function);
-@JS('mzFrameGateScenes')
-external set _frameGateScenes(JSArray<JSString> scenes);
 @JS('performance.now')
 external double _performanceNow();
 
@@ -305,7 +302,6 @@ Future<void> main() async {
   final host = GlobalKey<_HostState>();
   runApp(_Host(key: host));
   await binding.endOfFrame;
-  _frameGateScenes = [for (final s in TableScene.values) s.name.toJS].toJS;
   _frameGate =
       ((
             JSString scene,

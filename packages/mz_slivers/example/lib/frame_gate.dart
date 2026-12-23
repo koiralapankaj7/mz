@@ -20,7 +20,6 @@
 // frames that mount the scene, a list a mount (every frame from its start
 // until the app stops asking for frames), and `jump_build_ms` and
 // `jump_raster_ms` those of the jump to where the measured frames start.
-// `mzFrameGateScenes` lists the scenes.
 //
 // Every scene also runs on Flutter's own slivers as its twin, named with
 // an `@flutter` suffix (`jump@flutter`): the same rows and driver on
@@ -50,8 +49,6 @@ import 'package:mz_slivers/mz_slivers.dart';
 
 @JS('mzFrameGate')
 external set _frameGate(JSFunction function);
-@JS('mzFrameGateScenes')
-external set _frameGateScenes(JSArray<JSString> scenes);
 @JS('performance.now')
 external double _performanceNow();
 
@@ -156,7 +153,6 @@ Future<void> main() async {
   final host = GlobalKey<_HostState>();
   runApp(_Host(key: host));
   await binding.endOfFrame;
-  _frameGateScenes = [for (final s in GateScene.values) s.name.toJS].toJS;
   _frameGate =
       ((
             JSString scene,
