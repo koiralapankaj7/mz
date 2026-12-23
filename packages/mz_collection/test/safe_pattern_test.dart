@@ -151,15 +151,61 @@ void main() {
     }
   });
 
-  test('counts the choices that RegExp may combine', () {
-    num choices(String source) => SafePattern.compile(source).choices;
-    expect(choices(r'^\d{4}-[ab]$'), 0);
-    expect(choices('tor.*ice'), 1);
-    expect(choices('open|closed'), 1);
-    expect(choices('(a|b){3}'), 3);
-    expect(choices('a+b+'), 2);
-    expect(choices('(a+)+'), double.infinity);
-    expect(choices('(a|aa)*'), double.infinity);
+  test('leaves a text to RegExp where that has few ways to try', () {
+    int longest(String source) => SafePattern.compile(source).plainLength;
+    for (final source in [
+      'zzz',
+      r'^\d{4}-[ab]$',
+      'open|closed',
+      'e.{0,100}zq',
+      'a.{0,2000}zq',
+      r'(\d{1,3}\.){3}\d{1,3}',
+    ]) {
+      expect(longest(source), greaterThan(1000000), reason: source);
+    }
+    expect(longest('tor.*ice'), inInclusiveRange(200, 1000));
+    expect(longest(r'\w+ \w+ \w+'), inInclusiveRange(5, 30));
+    expect(longest('(a+)+'), lessThan(10));
+    expect(longest('(a|aa)*'), lessThan(15));
+    expect(longest(r'(?=(a+)+$)a'), lessThan(15));
+  });
+
+  test('reads deeply nested and huge counts at once', () {
+    final watch = Stopwatch()..start();
+    String nested(int depth) => '${'(' * depth}a${')+' * depth}';
+    expect(SafePattern.compile(nested(9)).hasMatch('xa'), isTrue);
+    expect(() => SafePattern.compile(nested(60)), throwsFormatException);
+    final counted = SafePattern.compile('((a{4294967296}){4294967296})');
+    expect(counted.hasMatch('aaa'), isFalse);
+    final huge = SafePattern.compile(r'^a{20000,99999999999999999999999}$');
+    expect(huge.hasMatch('a' * 20001), isTrue);
+    expect(huge.hasMatch('a' * 19999), isFalse);
+    expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+  });
+
+  test('matches that are read in turns do not disturb each other', () {
+    final random = Random(3);
+    final source = [
+      for (var i = 0; i < 16; i++) '(?=.{$i}[${'abcdefgh'[i % 8]}x])|',
+    ].join();
+    final pattern = SafePattern.compile('(?:${source}a)b*', plainLength: -1);
+    String text() => [
+      for (var i = 0; i < 2000; i++) 'abcdefghx'[random.nextInt(9)],
+    ].join();
+    final texts = [for (var i = 0; i < 12; i++) text()];
+    final alone = [for (final t in texts) _actual(pattern, t)];
+    final turns = [for (final t in texts) pattern.allMatches(t).iterator];
+    final found = [for (final _ in texts) <(int, int)>[]];
+    var left = true;
+    while (left) {
+      left = false;
+      for (final (i, turn) in turns.indexed) {
+        if (!turn.moveNext()) continue;
+        found[i].add((turn.current.start, turn.current.end));
+        left = true;
+      }
+    }
+    expect(found, alone);
   });
 
   test('looks around in long texts', () {
@@ -177,6 +223,7 @@ void main() {
       (r'(?<n>a|b)\k<n>', 'abb', [(1, 3)]),
       ('(?i:a)b', 'Ab aB', [(0, 2)]),
       (r'^.{0,9000}$', 'hello', [(0, 5)]),
+      (r'(\w+)\s+(\w+)\s+\1\s+\2', 'a b a b', [(0, 7)]),
       ('((a{99}){99}){99}', 'aaa', const <(int, int)>[]),
       ('(){999999999}', 'a', [(0, 0), (1, 1)]),
     ]) {

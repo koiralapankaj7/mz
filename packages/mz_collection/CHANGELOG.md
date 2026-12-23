@@ -32,8 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CellSearch` accepts patterns with nested repeats again, such as
   `(\d{1,3}\.){3}\d{1,3}`, and `^(a|aa)+$` no longer freezes the app: patterns
   that `RegExp` could take very long for are matched without backtracking, with
-  the same results. Back references and a few others still need `RegExp`; the
-  docs of `search` say which.
+  the same results. Back references and a few others still need `RegExp`, and
+  are refused where nested repeats could freeze it; the docs of `search` say
+  which.
 
 - **QA Audit 2026-12-22 fixes & 120 FPS performance improvements**:
   - **Stream snapshot order (`COL-1`)**: `CollectionController.bindStream` (`diff: true`) now preserves exact snapshot order on pure reorders and non-tail insertions while keeping zero-notification no-ops and incremental diffing when order matches.

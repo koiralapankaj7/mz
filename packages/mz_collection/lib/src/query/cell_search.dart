@@ -261,12 +261,16 @@ class CellSearch<T> with ChangeListenable {
   /// `10000`.
   ///
   /// A pattern that [RegExp] could take very long for, such as `^(a|aa)+$`,
-  /// is matched another way, with the same results. That way does not know
-  /// patterns that refer back to a group (`\1`) or change its flags
-  /// (`(?i:a)`), nor counted repeats that unfold to more than 10,000 steps.
-  /// [RegExp] matches these, and can be slow on cells of many thousand
-  /// characters; one with more than three open repeats or alternatives is a
-  /// [patternError].
+  /// is matched another way, with the same results. The time this takes grows
+  /// with the length of a cell; only where many matches could go on to the end
+  /// of a cell, as with `(a.*b)?`, does it grow with its square.
+  ///
+  /// That way does not know patterns that refer back to a group (`\1`) or
+  /// change its flags (`(?i:a)`), nor counted repeats that unfold to more than
+  /// 10,000 steps. [RegExp] matches these, however long it takes: with several
+  /// open repeats, as in `(\w+)(\w+)(\w+)\1`, seconds for one cell of a few
+  /// hundred characters. Those with a repeat inside an open repeat, as in
+  /// `(\w+)+\1`, are a [patternError].
   void search(
     String query, {
     required Iterable<Object> fields,

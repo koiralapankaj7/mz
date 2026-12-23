@@ -5,6 +5,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:math' as math;
 
 /// Finds what the equal [RegExp] finds, without its worst cases.
 ///
@@ -18,41 +19,41 @@ import 'dart:collection';
 /// The parts of the pattern that match a single character are still tested by
 /// [RegExp], so classes, escapes and letter case mean exactly the same.
 ///
-/// [RegExp] is faster where it has no worst case, and matches a short text for
-/// a pattern of at most one [choices]. It also matches the patterns this
-/// cannot: those that refer back to a group or change its flags (`(?i:a)`),
-/// and those that unfold to more than [maxSize] steps.
+/// [RegExp] still matches a text that it cannot take long for: one where it
+/// has few ways to try. It also matches the patterns this cannot: those that
+/// refer back to a group or change its flags (`(?i:a)`), and those that unfold
+/// to more than [maxSize] steps.
 final class SafePattern {
   SafePattern._(
     this._plain,
     this._main,
     this._starts,
     this._looks, {
-    required this.choices,
+    required this.plainLength,
     required this.matchesEmpty,
-    required int plainLength,
-  }) : _plainLength = choices <= 1 ? plainLength : -1;
+  });
 
   /// Compiles [source].
   ///
   /// Throws a [FormatException] when [source] is not a valid pattern, or when
-  /// only [RegExp] can match it and it has more than [maxPlainChoices].
+  /// only [RegExp] can match it and the ways it tries can double with every
+  /// character, as in `(a+)+\1`.
   ///
-  /// A pattern of at most one [choices] leaves texts of up to [plainLength]
-  /// characters to [RegExp].
+  /// Pass [plainLength] to choose which texts are left to [RegExp].
   factory SafePattern.compile(
     String source, {
     bool caseSensitive = true,
-    int plainLength = 256,
+    int? plainLength,
   }) {
     final plain = RegExp(source, caseSensitive: caseSensitive);
     final parser = _Parser(source);
     final root = parser.choice();
-    final linear =
-        !parser.needsPlain &&
-        root.size <= maxSize &&
-        parser.looks.every((look) => look.body.size <= maxSize);
-    if (!linear && root.choices > maxPlainChoices) {
+    final size = parser.looks.fold(
+      root.size,
+      (sum, look) => sum + look.body.size,
+    );
+    final linear = !parser.needsPlain && size <= maxSize;
+    if (!linear && !root.ways(maxSize).isFinite) {
       throw FormatException('Pattern can take too long to match', source);
     }
     _Machine machine(_Node root, {required bool backward}) {
@@ -71,30 +72,43 @@ final class SafePattern {
           for (final (:body, :behind) in parser.looks)
             (machine: machine(body, backward: !behind), behind: behind),
       ],
-      choices: root.choices,
+      plainLength:
+          plainLength ??
+          _longest((length) => root.ways(length) <= size * _stepCost),
       matchesEmpty: root.matchesEmpty,
-      plainLength: plainLength,
     );
   }
+
+  // The greatest text length that [fits], as every shorter one does.
+  static int _longest(bool Function(int length) fits) {
+    var low = -1;
+    var high = _anyLength;
+    if (fits(high)) return high;
+    while (high - low > 1) {
+      final middle = (low + high) ~/ 2;
+      fits(middle) ? low = middle : high = middle;
+    }
+    return low;
+  }
+
+  static const int _anyLength = 0x7fffffff;
+
+  // How many ways RegExp tries in the time this takes for one step of the
+  // pattern, at a place it meets for the first time.
+  static const int _stepCost = 50;
 
   /// The most steps a pattern may unfold to for a single pass.
   static const int maxSize = 10000;
 
-  /// The most [choices] of a pattern that only [RegExp] can match: the time it
-  /// takes grows with the length of the text to the power of these and one.
-  static const int maxPlainChoices = 3;
-
-  /// How many alternatives and open repeats a match goes through at most.
-  ///
-  /// [RegExp] may try every combination of them. With at most one it reads a
-  /// text of n characters no more than n times from each place.
-  final num choices;
+  /// The longest text that is left to [RegExp], if this can match it as well:
+  /// the ways [RegExp] may try from one place in it are no more work than
+  /// following them all.
+  final int plainLength;
 
   /// Whether a match can be empty, in the right place.
   final bool matchesEmpty;
 
   final RegExp _plain;
-  final int _plainLength;
 
   // Null when only [_plain] can match.
   final _Machine? _main;
@@ -150,7 +164,7 @@ final class SafePattern {
     }
   }
 
-  _Machine? _mainFor(String text) => text.length > _plainLength ? _main : null;
+  _Machine? _mainFor(String text) => text.length > plainLength ? _main : null;
 
   // The end of the match that starts at [start].
   static int _endOfMatchAt(
@@ -255,16 +269,27 @@ final class _Sight {
 // Every distinct sight met so far, one object each.
 final class _Sights {
   _Sight none = _Sight(0, const []);
+
+  // How many there are since the last [clear].
   int count = 1;
+
+  // Never given twice: a match that goes on after a [clear] still has sights
+  // from before it.
+  int _nextId = 1;
 
   // [sight] with one more part, which [holds] or not.
   _Sight next(_Sight sight, {required bool holds}) => holds
-      ? sight._nextHolds ??= _Sight(count++, [...sight.holds, true])
-      : sight._nextFails ??= _Sight(count++, [...sight.holds, false]);
+      ? sight._nextHolds ??= _add([...sight.holds, true])
+      : sight._nextFails ??= _add([...sight.holds, false]);
+
+  _Sight _add(List<bool> holds) {
+    count++;
+    return _Sight(_nextId++, holds);
+  }
 
   void clear() {
-    none = _Sight(0, const []);
-    count = 1;
+    count = 0;
+    none = _add(const []);
   }
 }
 
@@ -457,12 +482,14 @@ final class _Finish extends _Op {
 sealed class _Node {
   const _Node();
 
-  num get choices;
+  // How many ways [RegExp] tries at most to match this from one place in a
+  // text of [length] characters.
+  double ways(int length);
 
   bool get matchesEmpty;
 
   // How many steps this unfolds to.
-  num get size;
+  double get size;
 
   // Adds the steps to [out], for a text read from its end with [backward].
   void emit(List<_Op> out, {required bool backward});
@@ -474,13 +501,13 @@ final class _Leaf extends _Node {
   final _Op op;
 
   @override
-  num get choices => 0;
+  double ways(int length) => 1;
 
   @override
   bool get matchesEmpty => op is! _Unit;
 
   @override
-  num get size => 1;
+  double get size => 1;
 
   @override
   void emit(List<_Op> out, {required bool backward}) => out.add(
@@ -492,12 +519,14 @@ final class _Leaf extends _Node {
   );
 }
 
-// A part that looks around. A choice inside it is tried on its own.
+// A part that looks around for [body].
 final class _LookNode extends _Leaf {
-  const _LookNode(super.op, this.choices);
+  const _LookNode(super.op, this.body);
+
+  final _Node body;
 
   @override
-  final num choices;
+  double ways(int length) => body.ways(length);
 }
 
 final class _Sequence extends _Node {
@@ -506,13 +535,14 @@ final class _Sequence extends _Node {
   final List<_Node> parts;
 
   @override
-  num get choices => parts.fold(0, (sum, part) => sum + part.choices);
+  double ways(int length) =>
+      parts.fold(1, (product, part) => product * part.ways(length));
 
   @override
   bool get matchesEmpty => parts.every((part) => part.matchesEmpty);
 
   @override
-  num get size => parts.fold(0, (sum, part) => sum + part.size);
+  double get size => parts.fold(0, (sum, part) => sum + part.size);
 
   @override
   void emit(List<_Op> out, {required bool backward}) {
@@ -529,13 +559,13 @@ final class _Choice extends _Node {
   final _Node second;
 
   @override
-  num get choices => 1 + first.choices + second.choices;
+  double ways(int length) => first.ways(length) + second.ways(length);
 
   @override
   bool get matchesEmpty => first.matchesEmpty || second.matchesEmpty;
 
   @override
-  num get size => 2 + first.size + second.size;
+  double get size => 2 + first.size + second.size;
 
   @override
   void emit(List<_Op> out, {required bool backward}) {
@@ -558,18 +588,25 @@ final class _Repeat extends _Node {
   final int? max;
   final bool greedy;
 
+  // Every round takes a character, and can end the repeat from [min] on.
   @override
-  num get choices =>
-      (min == max ? 0 : 1) +
-      (body.choices == 0 ? 0 : body.choices * (max ?? double.infinity));
+  double ways(int length) {
+    final inOne = body.ways(length);
+    final most = math.min(max ?? length, length);
+    final least = math.min(min, most);
+    if (inOne == 1) return most - least + 1;
+    final inAll = math.pow(inOne, most).toDouble();
+    return least == most ? inAll : inAll * inOne / (inOne - 1);
+  }
 
   @override
   bool get matchesEmpty => min == 0 || body.matchesEmpty;
 
   @override
-  num get size {
+  double get size {
+    final inOne = body.size;
     final rounds = max == null ? 1 : max! - min;
-    return min * body.size + rounds * (body.size + 3) + (max == null ? 1 : 0);
+    return min * inOne + rounds * (inOne + 3) + (max == null ? 1 : 0);
   }
 
   @override
@@ -664,7 +701,7 @@ final class _Parser {
       looks.add((body: body, behind: look[1]!.isNotEmpty));
       return _LookNode(
         _Look(looks.length - 1, negated: look[2] == '!'),
-        body.choices,
+        body,
       );
     }
     if (_take(_edge) case final edge?) {
@@ -699,11 +736,10 @@ final class _Parser {
     return _Repeat(part, min, max, greedy: match[5]!.isEmpty);
   }
 
-  // A count too large to read is beyond the size limit all the same.
+  // A count too large to read is more than any text has characters.
   static (int, int?) _counts(Match match) {
-    int read(String digits) => int.tryParse(digits) ?? SafePattern.maxSize + 1;
-    final min = read(match[2]!);
+    final min = int.tryParse(match[2]!) ?? SafePattern._anyLength;
     if (match[3] == null) return (min, min);
-    return (min, match[4]!.isEmpty ? null : read(match[4]!));
+    return (min, int.tryParse(match[4]!));
   }
 }
