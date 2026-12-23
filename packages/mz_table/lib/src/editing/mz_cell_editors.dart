@@ -234,10 +234,6 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
         ),
   };
 
-  void _submit() {
-    _commitAway(.enter);
-  }
-
   void _requestKeyboard() {
     _focus.requestFocus();
     editableTextKey.currentState?.requestKeyboard();
@@ -297,7 +293,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
             keyboardType: widget.keyboardType,
             inputFormatters: widget.inputFormatters,
             onChanged: _changed,
-            onEditingComplete: _submit,
+            onEditingComplete: () => _commitAway(.enter),
             onTapOutside: _watchOutsideTap,
           ),
         ),
@@ -567,15 +563,10 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
     final value = mzCheckedOf(draft.value);
     final checked = value ?? false;
     // Of the value then: a key can repeat before the next build.
-    void toggle() => Actions.maybeInvoke(
-      context,
-      MzCommitEditIntent(
-        cell,
-        !(mzCheckedOf(draft.value) ?? false),
-        MzCellEditEndReason.tap,
-        picked: true,
-      ),
-    );
+    void toggle() {
+      final checks = !(mzCheckedOf(draft.value) ?? false);
+      _ask(MzCommitEditIntent(cell, checks, .tap, picked: true));
+    }
 
     final column = MzTableScope.cellColumnOf(context, cell.column);
     final rowMode =
@@ -907,10 +898,7 @@ final Map<ShortcutActivator, Intent> mzPickerFieldKeys = {
 // Enter commits the row edit while Space, F4, and Alt+ArrowDown open the
 // picker.
 final Map<ShortcutActivator, Intent> _rowPickerFieldKeys = {
-  ..._sidewaysKeys,
-  const SingleActivator(.enter): const _MzSubmitRowIntent(),
-  const SingleActivator(.numpadEnter): const _MzSubmitRowIntent(),
-  const SingleActivator(.space): const ActivateIntent(),
+  ..._rowCheckboxKeys,
   const SingleActivator(.f4): const ActivateIntent(),
   const SingleActivator(.arrowDown, alt: true): const ActivateIntent(),
 };
@@ -1316,7 +1304,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   @override
   Widget build(BuildContext context) {
     final show = MzTableSlots.maybeOf(context)?.showDatePicker;
-    if (show == null || (_ownsDraft && _draft.typing)) {
+    if (_typesDate(show)) {
       return MzCellTextEditor(
         cell: widget.cell,
         draft: widget.draft,
@@ -1373,12 +1361,8 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
       mounted && _active ? Actions.maybeInvoke(context, intent) : null;
 
   // The user leaves the editor: the draft knows what it leaves in the cell.
-  Object? _commitAway(MzCellEditEndReason reason) => _ownsDraft
-      ? Actions.maybeInvoke(
-          context,
-          MzCommitEditIntent.draft(_cell, _draft, reason),
-        )
-      : null;
+  Object? _commitAway(MzCellEditEndReason reason) =>
+      _ownsDraft ? _ask(MzCommitEditIntent.draft(_cell, _draft, reason)) : null;
 
   void _commitOutsideTap(Offset position) {
     final inTable = _inTable(context, position);
