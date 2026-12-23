@@ -901,11 +901,11 @@ final class MzMasonryLayout extends MzSliverLayout {
     final kept = store.keptRows;
     final from = kept.isEmpty ? 0 : kept.reduce(math.max) + 1;
     final lazy = store.index != null && itemCount - from > 128;
-    if (lazy) {
-      store.ensureDeferred(itemCount, math.max(from + 64, 128), preserve: from);
-    } else {
-      store.ensureSized(itemCount);
-    }
+    store.ensureSized(
+      itemCount,
+      capacity: lazy ? math.max(from + 64, 128) : null,
+      preserve: from,
+    );
     final space = store.spaceForLayout;
     final flow = _flowFor(
       constraints,

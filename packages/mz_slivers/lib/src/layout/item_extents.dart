@@ -191,8 +191,7 @@ final class MzItemExtents implements MzItemLayoutSink {
     return _viewOf(_offsets);
   }
 
-  Float64List _viewOf(Float64List buffer) =>
-      buffer.length <= _length
+  Float64List _viewOf(Float64List buffer) => buffer.length <= _length
       ? buffer
       : Float64List.sublistView(buffer, 0, _length);
 
@@ -480,71 +479,56 @@ final class MzItemExtents implements MzItemLayoutSink {
     _dropCross();
   }
 
+  /// Sizes the store to [itemCount] items, with buffers for [capacity] of them
+  /// (all of them by default): [ensureCapacity] adds the rest as a deferred
+  /// placement reaches them.
+  ///
+  /// The geometry of the items `[0, preserve)` stays; that of the others is
+  /// unspecified until a layout writes it.
   @override
-  void ensureSized(int itemCount) {
+  void ensureSized(int itemCount, {int? capacity, int preserve = 0}) {
+    assert(preserve <= itemCount, 'preserves items that are gone');
     final len = _offsets.length;
-    final grow = len < itemCount;
+    final needed = math.max(
+      preserve,
+      math.min(itemCount, capacity ?? itemCount),
+    );
+    final grow = len < needed;
     final shrink = len > 256 && itemCount * 4 < len;
     if (_length != itemCount || grow || shrink) {
-      dropShift();
-      if (grow || shrink) {
-        final cap = itemCount == 0
-            ? 0
-            : (grow ? math.max(itemCount, len * 2) : math.max(itemCount, 256));
-        _offsets = cap == 0 ? _noItems : Float64List(cap);
-        _extents = cap == 0 ? _noItems : Float64List(cap);
-        _dropCross();
-        assert((debugItemArraysAllocated += 2) >= 0, 'a debug count');
+      dropShift(clearSlack: preserve == 0);
+      if (preserve == 0) {
+        _dropBounds();
+      } else {
+        invalidateRangeBounds(preserve);
       }
-      _dropBounds();
       _length = itemCount;
     }
-    // Checked on their own: a uniform cross axis freed them.
-    if (!_hasCross) _allocateCross();
-  }
-
-  /// Sizes logical length to [itemCount] while allocating backing buffers for
-  /// only [initialCapacity] items up front, preserving `[0, preserve)` entries.
-  void ensureDeferred(
-    int itemCount,
-    int initialCapacity, {
-    int preserve = 0,
-  }) {
-    final needed = math.min(itemCount, math.max(initialCapacity, preserve));
-    if (_places != null) {
-      _places!.clear();
-      _places = null;
+    if (grow || shrink) {
+      _reallocate(math.max(needed, grow ? len * 2 : 256), preserve);
     }
-    _length = itemCount;
-    _boundsValidBefore = math.min(_boundsValidBefore, preserve);
-    ensureCapacity(needed, preserve: preserve);
+    // Checked on their own: a uniform cross axis freed them.
     if (!_hasCross) _allocateCross();
   }
 
   /// Ensures backing buffers hold at least [needed] items, copying
   /// `[0, preserve)` when reallocating.
   void ensureCapacity(int needed, {int preserve = 0}) {
-    if (needed <= _offsets.length) return;
-    final cap = math.min(_length, math.max(needed, _offsets.length * 2));
-    final keep = math.min(preserve, _offsets.length);
-    final nextOffsets = Float64List(cap);
-    final nextExtents = Float64List(cap);
-    if (keep > 0) {
-      nextOffsets.setRange(0, keep, _offsets);
-      nextExtents.setRange(0, keep, _extents);
-    }
-    _offsets = nextOffsets;
-    _extents = nextExtents;
+    final len = _offsets.length;
+    if (needed <= len) return;
+    _reallocate(math.min(_length, math.max(needed, len * 2)), preserve);
+  }
+
+  void _reallocate(int capacity, int preserve) {
+    Float64List moved(Float64List from) =>
+        Float64List(capacity)
+          ..setRange(0, math.min(preserve, from.length), from);
+    _offsets = moved(_offsets);
+    _extents = moved(_extents);
     assert((debugItemArraysAllocated += 2) >= 0, 'a debug count');
     if (_hasCross) {
-      final nextCrossOff = Float64List(cap);
-      final nextCrossExt = Float64List(cap);
-      if (keep > 0) {
-        nextCrossOff.setRange(0, keep, _crossOffsetBuffer);
-        nextCrossExt.setRange(0, keep, _crossExtentBuffer);
-      }
-      _crossOffsetBuffer = nextCrossOff;
-      _crossExtentBuffer = nextCrossExt;
+      _crossOffsetBuffer = moved(_crossOffsetBuffer);
+      _crossExtentBuffer = moved(_crossExtentBuffer);
       assert((debugItemArraysAllocated += 2) >= 0, 'a debug count');
     }
   }

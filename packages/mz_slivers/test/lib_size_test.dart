@@ -45,7 +45,7 @@ const _gates = <String, int>{
   // offsetsMonotonic, LEAD-2/LEAD-10 masonry column monotonicity & zero-gap
   // placement, SLV-7/PERF-5/PERF-8 lazy deferred masonry computeLayout &
   // geometric buffer growth (+192).
-  'layout': 2297,
+  'layout': 2277,
   // owner-approved 2026-11-27: spare-row deferral (H9-6).
   // Fix wave 2: down by MzSliverItemVisibility, _markVisible and the
   // visible-first fill (31 lines).
@@ -221,7 +221,7 @@ const _gates = <String, int>{
 // 2026-12-22 Wave 3a SRP: MzMountPacing.skeleton + MzTreeGuides.rail fix (+35).
 // 2026-12-22 QA audit fixes: SLV-1..SLV-10, LEAD-2, LEAD-10, TIN-23, TEN-14,
 // OLD-v, PERF-5/8 lazy masonry, sentinel dedup (+399).
-const _libCap = 23965;
+const _libCap = 23945;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

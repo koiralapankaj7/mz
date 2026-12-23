@@ -11,6 +11,7 @@ import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/layout/item_extents.dart';
 import 'package:mz_slivers/src/layout/item_places.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/layout_harness.dart';
 import '../support/test_rows.dart';
 
@@ -218,60 +219,57 @@ void main() {
       expect(sink.keptRows, isEmpty);
     });
 
-    test(
-      'pinned header/footer averages, estimateKindAt, and applyExtentChangesLazily',
-      () {
-        final index = MzSliverIndex.compileKinds(
-          itemCount: 6,
-          kindAt: (i) => switch (i) {
-            0 => const MzSliverItemKind.header(level: 0),
-            2 => const MzSliverItemKind.header(level: 1, pinned: false),
-            4 => const MzSliverItemKind.footer(level: 1, pinned: false),
-            5 => const MzSliverItemKind.footer(level: 0),
-            _ => MzSliverItemKind.item,
-          },
-        );
-        final sink = MzItemExtents()
-          ..index = index
-          ..resetRows(6);
-        expect(sink.estimateKindAt(0), 1);
-        expect(sink.estimateKindAt(1), 0);
-        expect(sink.estimateKindAt(2), 3);
-        expect(sink.estimateKindAt(4), 3);
-        expect(sink.estimateKindAt(5), 2);
-        sink
-          ..record(0, 36)
-          ..record(5, 24)
-          ..record(1, 50);
-        expect(sink.averageMeasuredHeader, 36);
-        expect(sink.averageMeasuredFooter, 24);
-        expect(sink.averageMeasuredAnyPinned, 30);
+    test('pinned header/footer averages, estimateKindAt, and applyExtentChangesLazily', () {
+      final index = MzSliverIndex.compileKinds(
+        itemCount: 6,
+        kindAt: (i) => switch (i) {
+          0 => const MzSliverItemKind.header(level: 0),
+          2 => const MzSliverItemKind.header(level: 1, pinned: false),
+          4 => const MzSliverItemKind.footer(level: 1, pinned: false),
+          5 => const MzSliverItemKind.footer(level: 0),
+          _ => MzSliverItemKind.item,
+        },
+      );
+      final sink = MzItemExtents()
+        ..index = index
+        ..resetRows(6);
+      expect(sink.estimateKindAt(0), 1);
+      expect(sink.estimateKindAt(1), 0);
+      expect(sink.estimateKindAt(2), 3);
+      expect(sink.estimateKindAt(4), 3);
+      expect(sink.estimateKindAt(5), 2);
+      sink
+        ..record(0, 36)
+        ..record(5, 24)
+        ..record(1, 50);
+      expect(sink.averageMeasuredHeader, 36);
+      expect(sink.averageMeasuredFooter, 24);
+      expect(sink.averageMeasuredAnyPinned, 30);
 
-        // Direct array path for applyExtentChangesLazily and
-        // collapseUniformCrossAxis.
-        sink.ensureSized(6);
-        var y = 0.0;
-        for (var i = 0; i < 6; i++) {
-          sink.naturalOffsets[i] = y;
-          sink.extents[i] = 40;
-          sink.crossOffsets[i] = i == 0 || i == 5 ? 0 : 12;
-          sink.crossExtents[i] = i == 0 || i == 5 ? 400 : 376;
-          y += 40;
-        }
-        sink
-          ..totalExtent = y
-          ..collapseUniformCrossAxis(uniform: true, count: 6);
-        expect(sink.crossOffsetOf(1), 12);
-        expect(sink.crossExtentOf(1), 376);
-        expect(sink.crossOffsetOf(0), 0);
-        expect(sink.crossExtentOf(0), 400);
+      // Direct array path for applyExtentChangesLazily and
+      // collapseUniformCrossAxis.
+      sink.ensureSized(6);
+      var y = 0.0;
+      for (var i = 0; i < 6; i++) {
+        sink.naturalOffsets[i] = y;
+        sink.extents[i] = 40;
+        sink.crossOffsets[i] = i == 0 || i == 5 ? 0 : 12;
+        sink.crossExtents[i] = i == 0 || i == 5 ? 400 : 376;
+        y += 40;
+      }
+      sink
+        ..totalExtent = y
+        ..collapseUniformCrossAxis(uniform: true, count: 6);
+      expect(sink.crossOffsetOf(1), 12);
+      expect(sink.crossExtentOf(1), 376);
+      expect(sink.crossOffsetOf(0), 0);
+      expect(sink.crossExtentOf(0), 400);
 
-        sink.applyExtentChangesLazily({1: 60, 3: 20});
-        expect(sink.totalExtent, 240);
-        expect(sink.offsetAt(2), 100);
-        expect(sink.offsetAt(4), 160);
-      },
-    );
+      sink.applyExtentChangesLazily({1: 60, 3: 20});
+      expect(sink.totalExtent, 240);
+      expect(sink.offsetAt(2), 100);
+      expect(sink.offsetAt(4), 160);
+    });
   });
 
   group('differential fuzz: MzItemPlaces applyChanges vs fresh layOut', () {
@@ -703,6 +701,39 @@ void main() {
         );
       expect(p2.applyChanges({for (var i = 1; i < 80; i += 2) i: 45}), isTrue);
       expect(p2.pieces, greaterThan(40));
+    });
+  });
+
+  group('sizing', () {
+    test('keeps the preserved geometry over random sizes and capacities', () {
+      for (final seed in fuzzSeeds(200)) {
+        final random = math.Random(seed);
+        final store = MzItemExtents();
+        var model = <double>[];
+        for (var step = 0; step < 30; step++) {
+          final count = random.nextInt(random.nextBool() ? 40 : 3000);
+          final preserve = random.nextInt(math.min(model.length, count) + 1);
+          final all = random.nextBool();
+          final capacity = all ? null : random.nextInt(count + 1);
+          store.ensureSized(count, capacity: capacity, preserve: preserve);
+          final sized = math.max(preserve, capacity ?? count);
+          final placed = math.min(count, sized + random.nextInt(50));
+          store.ensureCapacity(placed, preserve: sized);
+          model = [
+            ...model.take(preserve),
+            for (var i = preserve; i < placed; i++) random.nextDouble(),
+          ];
+          for (var i = preserve; i < placed; i++) {
+            store.offsetStore[i] = model[i];
+          }
+          expect(store.length, count, reason: 'seed $seed, step $step');
+          expect(
+            [for (var i = 0; i < placed; i++) store.offsetAt(i)],
+            model,
+            reason: 'seed $seed, step $step: $count, $capacity, $preserve',
+          );
+        }
+      }
     });
   });
 
