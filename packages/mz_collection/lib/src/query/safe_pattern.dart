@@ -21,8 +21,8 @@ import 'dart:math' as math;
 ///
 /// [RegExp] still matches a text that it cannot take long for: one where it
 /// has few ways to try. It also matches the patterns this cannot: those that
-/// refer back to a group or change its flags (`(?i:a)`), and those that unfold
-/// to more than [maxSize] steps.
+/// refer back to a group or have the flag `m`, and those that unfold to more
+/// than [maxSize] steps.
 final class SafePattern {
   SafePattern._(
     this._plain,
@@ -54,12 +54,12 @@ final class SafePattern {
     final linear = !parser.needsPlain && size <= maxSize;
     bool fits(int length, double steps) {
       final effort = _Effort(length, steps);
-      root.follow({0: 1}, effort);
+      root.follow({0: 1}, effort, backward: false);
       return !effort.isTooMuch;
     }
 
     if (!linear &&
-        !(parser.needsPlain ? fits(30, 10000000) : fits(maxSize, 100000))) {
+        !(parser.needsPlain ? fits(30, 1000000) : fits(maxSize, 100000))) {
       throw FormatException('Pattern can take too long to match', source);
     }
     // Such a pattern is tried from one place, the others from every one.
@@ -87,6 +87,8 @@ final class SafePattern {
           plainLength ??
           (!linear
               ? _anyLength
+              : parser.hasFlags
+              ? -1
               : _longest(
                   (length) => fits(
                     length,
@@ -127,7 +129,7 @@ final class SafePattern {
 
   /// The longest text that is left to [RegExp], if this can match it as well:
   /// from one place in it [RegExp] takes no longer than following all ways at
-  /// once can.
+  /// once can. -1 for none.
   final int plainLength;
 
   /// Whether a match can be empty, in the right place.
@@ -324,10 +326,7 @@ final class _Machine {
   _Machine(this._program, {required bool caseSensitive})
     : _tests = [
         for (final op in _program)
-          if (op is _Unit)
-            RegExp('^(?:${op.source})\$', caseSensitive: caseSensitive)
-          else
-            null,
+          if (op is _Unit) op.test(caseSensitive: caseSensitive) else null,
       ];
 
   final List<_Op> _program;
@@ -460,9 +459,17 @@ final class _Match extends _Op {
 
 // One character.
 final class _Unit extends _Op {
-  const _Unit(this.source);
+  const _Unit(this.source, {this.flags = ''});
 
   final String source;
+
+  // The beginnings of the groups around it that change the flags.
+  final String flags;
+
+  RegExp test({required bool caseSensitive}) => RegExp(
+    '^(?:$flags$source${')' * '('.allMatches(flags).length})\$',
+    caseSensitive: caseSensitive,
+  );
 }
 
 // Which end of what is read, or of a word, a place must be at.
@@ -531,7 +538,8 @@ sealed class _Node {
   // The ways through this, from the ways that come [to] it. The steps they
   // take are added to [effort]: about the most that [RegExp] takes for a text
   // that fits as far as it can.
-  _Ways follow(_Ways to, _Effort effort);
+  // With [backward] the text is read from its end, as a look behind does.
+  _Ways follow(_Ways to, _Effort effort, {required bool backward});
 
   bool get matchesEmpty;
 
@@ -561,7 +569,7 @@ final class _Leaf extends _Node {
   };
 
   @override
-  _Ways follow(_Ways to, _Effort effort) {
+  _Ways follow(_Ways to, _Effort effort, {required bool backward}) {
     effort.add(to);
     return op is _Unit
         ? {
@@ -589,15 +597,47 @@ final class _Leaf extends _Node {
 
 // A part that looks around for [body].
 final class _LookNode extends _Leaf {
-  const _LookNode(super.op, this.body);
+  const _LookNode(super.op, this.body, {required this.behind});
 
   final _Node body;
+  final bool behind;
 
   @override
-  _Ways follow(_Ways to, _Effort effort) {
-    body.follow(to, effort);
+  _Ways follow(_Ways to, _Effort effort, {required bool backward}) {
+    // It has the text on its side of the place to itself, however much was
+    // read on the way there.
+    final ways = to.values.fold<double>(0, (sum, count) => sum + count);
+    body.follow({0: ways}, effort, backward: behind);
     return to;
   }
+}
+
+// The text of a group again; [isSure] when that group has read something.
+final class _Reference extends _Node {
+  const _Reference({required this.isSure});
+
+  final bool isSure;
+
+  // The shorter that text, the more ways there are to go on from it.
+  @override
+  _Ways follow(_Ways to, _Effort effort, {required bool backward}) {
+    effort.add(to);
+    final ways = isSure ? <int, double>{} : {...to};
+    for (final MapEntry(key: read, value: count) in to.entries) {
+      if (read < effort.length) ways[read + 1] = (ways[read + 1] ?? 0) + count;
+    }
+    return ways;
+  }
+
+  @override
+  bool get matchesEmpty => !isSure;
+
+  @override
+  double get size => 1;
+
+  // Only [RegExp] can match it.
+  @override
+  void emit(List<_Op> out, {required bool backward}) {}
 }
 
 final class _Sequence extends _Node {
@@ -606,11 +646,13 @@ final class _Sequence extends _Node {
   final List<_Node> parts;
 
   @override
-  _Ways follow(_Ways to, _Effort effort) => parts.fold(
-    to,
-    (ways, part) =>
-        ways.isEmpty || effort.isTooMuch ? ways : part.follow(ways, effort),
-  );
+  _Ways follow(_Ways to, _Effort effort, {required bool backward}) =>
+      (backward ? parts.reversed : parts).fold(
+        to,
+        (ways, part) => ways.isEmpty || effort.isTooMuch
+            ? ways
+            : part.follow(ways, effort, backward: backward),
+      );
 
   @override
   bool get matchesEmpty => parts.every((part) => part.matchesEmpty);
@@ -649,14 +691,15 @@ final class _Choice extends _Node {
   };
 
   @override
-  _Ways follow(_Ways to, _Effort effort) {
+  _Ways follow(_Ways to, _Effort effort, {required bool backward}) {
     effort.add(to);
-    final ways = {...first.follow(to, effort)};
+    final ways = {...first.follow(to, effort, backward: backward)};
     for (final MapEntry(key: read, value: count)
-        in second.follow(to, effort).entries) {
+        in second.follow(to, effort, backward: backward).entries) {
       ways.update(
         read,
-        (other) => _isDecided ? math.max(other, count) : other + count,
+        (other) =>
+            _isDecided && !backward ? math.max(other, count) : other + count,
         ifAbsent: () => count,
       );
     }
@@ -693,10 +736,10 @@ final class _Repeat extends _Node {
   // The ways through [body] that read nothing. RegExp gives up a round after
   // [min] that does.
   late final double _emptyWays =
-      body.follow({0: 1}, _Effort(0, 100000))[0] ?? 0;
+      body.follow({0: 1}, _Effort(0, 100000), backward: false)[0] ?? 0;
 
   @override
-  _Ways follow(_Ways to, _Effort effort) {
+  _Ways follow(_Ways to, _Effort effort, {required bool backward}) {
     final ways = <int, double>{};
     var round = to;
     for (var i = 0; round.isNotEmpty; i++) {
@@ -707,7 +750,7 @@ final class _Repeat extends _Node {
         }
       }
       if (i == max || effort.isTooMuch) break;
-      final next = body.follow(round, effort);
+      final next = body.follow(round, effort, backward: backward);
       round = i < min || _emptyWays == 0
           ? next
           : {
@@ -770,14 +813,26 @@ final class _Parser {
   final looks = <({_Node body, bool behind})>[];
 
   // Whether a part needs [RegExp]: one that must match the text of a group
-  // again, or that changes the letter case or the lines of its group.
+  // again, or that lets `^` and `$` match at every line.
   bool needsPlain = false;
 
-  static final _group = RegExp(r'\((?!\?)|\(\?:|\(\?<[^=!>][^>]*>');
+  /// Whether a group changes the flags. [RegExp] misses matches of some.
+  bool hasFlags = false;
+
+  String _flags = '';
+  int _groups = 0;
+  final _names = <String, int>{};
+
+  // The groups that have read something, whichever way led here.
+  var _sure = const <int>{};
+  bool _isBehind = false;
+
+  static final _plainGroup = RegExp(r'\(\?:');
+  static final _group = RegExp(r'\((?!\?)|\(\?<([^=!>][^>]*)>');
   static final _look = RegExp(r'\(\?(<?)([=!])');
   static final _modified = RegExp(r'\(\?[a-z-]+:');
   static final _controlLetter = RegExp(r'\\(?=c(?![A-Za-z]))');
-  static final _reference = RegExp(r'\\(?:k(?:<[^>]*>)?|[1-9]\d*)');
+  static final _reference = RegExp(r'\\(?:k(?:<([^>]*)>)?|([1-9]\d*))');
   static final _edge = RegExp(r'[\^$]|\\[bB]');
   static final _unit = RegExp(
     r'\[(?:\\[^]|[^\]\\])*\]'
@@ -797,35 +852,59 @@ final class _Parser {
   bool _sees(String char) => source.startsWith(char, _at);
 
   _Node choice() {
+    final before = _sure;
     final first = _sequence();
     if (!_sees('|')) return first;
     _at++;
-    return _Choice(first, choice());
+    final afterFirst = _sure;
+    _sure = before;
+    final second = choice();
+    _sure = _sure.intersection(afterFirst);
+    return _Choice(first, second);
   }
 
   _Node _sequence() {
     final parts = <_Node>[];
     while (_at < source.length && !_sees('|') && !_sees(')')) {
-      parts.add(_repeated(_part()));
+      final before = _sure;
+      final part = _repeated(_part());
+      if (part case _Repeat(min: 0)) _sure = before;
+      parts.add(part);
     }
     return _Sequence(parts);
   }
 
   _Node _part() {
-    final modified = _take(_modified) != null;
-    needsPlain |= modified;
-    if (modified || _take(_group) != null) {
-      final inner = choice();
-      _at++;
+    if (_take(_plainGroup) != null) return _inner();
+    if (_take(_modified) case final modified?) {
+      hasFlags = true;
+      needsPlain |= modified[0]!.contains('m');
+      final around = _flags;
+      _flags += modified[0]!;
+      final inner = _inner();
+      _flags = around;
+      return inner;
+    }
+    if (_take(_group) case final group?) {
+      final number = ++_groups;
+      if (group[1] case final name?) _names[name] = number;
+      final inner = _inner();
+      if (!inner.matchesEmpty) _sure = {..._sure, number};
       return inner;
     }
     if (_take(_look) case final look?) {
-      final body = choice();
-      _at++;
-      looks.add((body: body, behind: look[1]!.isNotEmpty));
+      final behind = look[1]!.isNotEmpty;
+      final negated = look[2] == '!';
+      final (before, wasBehind) = (_sure, _isBehind);
+      _isBehind |= behind;
+      final body = _inner();
+      _isBehind = wasBehind;
+      if (behind || negated) _sure = before;
+      looks.add((body: body, behind: behind));
       return _LookNode(
-        _Look(looks.length - 1, negated: look[2] == '!'),
+        _Look(looks.length - 1, negated: negated),
         body,
+        behind: behind,
       );
     }
     if (_take(_edge) case final edge?) {
@@ -838,14 +917,25 @@ final class _Parser {
         }),
       );
     }
-    if (_take(_reference) != null) {
+    if (_take(_reference) case final reference?) {
       needsPlain = true;
-      return const _Sequence([]);
+      final number = _names[reference[1]] ?? int.tryParse(reference[2] ?? '');
+      // A look behind comes to its last part first.
+      return _Reference(isSure: !_isBehind && _sure.contains(number));
     }
     // Without a letter behind it, this is a backslash and a 'c'.
     if (_take(_controlLetter) != null) return const _Leaf(_Unit(r'\\'));
-    if (_take(_unit) case final unit?) return _Leaf(_Unit(unit[0]!));
+    if (_take(_unit) case final unit?) {
+      return _Leaf(_Unit(unit[0]!, flags: _flags));
+    }
     throw FormatException('Pattern part not supported', source, _at);
+  }
+
+  // What is in the group that was just begun.
+  _Node _inner() {
+    final inner = choice();
+    _at++;
+    return inner;
   }
 
   _Node _repeated(_Node part) {

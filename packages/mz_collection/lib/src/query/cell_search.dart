@@ -265,14 +265,16 @@ class CellSearch<T> with ChangeListenable {
   /// with the length of a cell; only where many matches could go on to the end
   /// of a cell, as with `(a.*b)?`, does it grow with its square.
   ///
-  /// That way does not know patterns that refer back to a group (`\1`) or
-  /// change its flags (`(?i:a)`), nor counted repeats that unfold to more than
+  /// That way does not know patterns that refer back to a group (`\1`) or have
+  /// the flag `m` (`(?m:^a)`), nor counted repeats that unfold to more than
   /// 10,000 steps. [RegExp] matches these, however long it takes: with several
   /// open repeats, as in `(\w+)(\w+)(\w+)\1`, seconds for one cell of a few
-  /// hundred characters. Those where it could take more than 10 million
-  /// steps from one place in a cell of 30 characters are a [patternError], as
+  /// hundred characters. Those where it could take more than a million steps
+  /// from one place in a cell of 30 characters are a [patternError], as
   /// `(\w+)+\1` is, and so are repeats of more than 10,000 steps where it could
-  /// take more than 100,000 in a cell of 10,000.
+  /// take more than 100,000 in a cell of 10,000. The count takes no notice of
+  /// which characters differ, so a few harmless patterns are refused too:
+  /// write `\b(\w+)\s+\1\b` for a doubled word, not `\b(\w+)(\s+\1)+\b`.
   void search(
     String query, {
     required Iterable<Object> fields,

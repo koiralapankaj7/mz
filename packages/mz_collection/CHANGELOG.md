@@ -35,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CellSearch` accepts patterns with nested repeats again, such as
   `(\d{1,3}\.){3}\d{1,3}`, and `^(a|aa)+$` no longer freezes the app: patterns
   that `RegExp` could take very long for are matched without backtracking, with
-  the same results. Back references and a few others still need `RegExp`, and
+  the same results. A group with flags, `(?i:a)`, is matched that way too, also
+  where Dart's `RegExp` misses it. Back references and a few others still need `RegExp`, and
   are refused where it could try too many ways; the docs of `search` say
   which.
 

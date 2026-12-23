@@ -106,6 +106,43 @@ void main() {
     expect(compared, greaterThan(_seeds * 4));
   });
 
+  test('a group with flags finds what the pattern with those flags does', () {
+    // RegExp is no measure here: in Dart it misses this one.
+    final missed = SafePattern.compile('(?i:a(?=1a|^b))1');
+    expect(_actual(missed, 'a1A'), [(0, 2)]);
+
+    for (var seed = _from; seed < _from + _seeds ~/ 4; seed++) {
+      final random = Random(seed);
+      final source = pattern(random, 2);
+      SafePattern compile(String source, {bool caseSensitive = true}) =>
+          SafePattern.compile(source, caseSensitive: caseSensitive);
+      final SafePattern insensitive;
+      try {
+        insensitive = compile(source, caseSensitive: false);
+      } on FormatException {
+        continue;
+      }
+      final any = source.replaceAll(RegExp(r'(?<!\\)\.'), '[^]');
+      final pairs = [
+        (compile('(?i:$source)'), insensitive),
+        (compile('(?-i:$source)', caseSensitive: false), compile(source)),
+        (compile('(?i:(?-i:$source))'), compile(source)),
+        (compile('(?s:$source)'), compile(any)),
+        (compile('(?i:k)(?:$source)'), compile('[kK](?:$source)')),
+      ];
+      for (var i = 0; i < 4; i++) {
+        final value = text(random);
+        for (final (index, (flagged, same)) in pairs.indexed) {
+          expect(
+            _actual(flagged, value),
+            _actual(same, value),
+            reason: 'seed $seed, pair $index: /$source/ in "$value"',
+          );
+        }
+      }
+    }
+  });
+
   test('patterns that make RegExp try every way finish at once', () {
     final watch = Stopwatch()..start();
     final text = '${'a' * 5000}!';
@@ -119,6 +156,10 @@ void main() {
       r'(?<!b)(a|aa)+$',
       r'(?=(a+)+$)a',
       r'(?!(a+)+!)a$',
+      '(?<=number: (a+ ?)+);',
+      '(?<=(?!(a+)+b)(a|aa)+);',
+      r'(?i:(A|aa)+)$',
+      r'(?i:(\w+ )*total)',
       'x*y',
       'a*b',
     ]) {
@@ -169,6 +210,8 @@ void main() {
       ('(a+)+', 'a' * 10),
       ('(a|aa)*', 'a' * 10),
       (r'(?=(a+)+$)a', 'a' * 10),
+      ('(?<=number: (a+ ?)+);', 'a' * 20),
+      ('(?i:a)', ''),
       (r'(\w?){30}!', 'warehouse'),
       (r'(\d?){20}x', '1234567890'),
       ('(a?){30}b', 'aa'),
@@ -234,6 +277,14 @@ void main() {
       '.{0,9000}.{1500}!',
       r'^(\w?){24}-(\d)\2$',
       r'(\b){4000000000}x',
+      r'(\w)(\1+)+!',
+      r'(\w)?(\1+)+!',
+      r'(?:(a)|b)(\1+)+!',
+      r'(?<n>.)(\k<n>+ ?)+$',
+      r'(a)(\1|\1)*!',
+      r'(\w)\1*\1*\1*\1*\1*\1*\1*\1*!',
+      r'(?<=(\w+ ?)+)(x)\2',
+      r'(?m:^(\w+ ?)+$)',
     ]) {
       expect(() => SafePattern.compile(source), throwsFormatException);
     }
@@ -244,6 +295,10 @@ void main() {
       (r'(\w+)\s+(\w+)\s+\1\s+\2', 'a b a b'),
       (r'^.{0,9000}$', 'hello'),
       (r'(red|green|blue)+\1', 'redblueblue'),
+      (r'(\w)\1{2,}', 'zaaa'),
+      (r'(?=(\w+))\1!', 'ab!'),
+      (r'<(\w+)[^>]*>.*?</\1>', '<b class="x">bold</b>'),
+      (r'(?m:^total.*$)', 'a\ntotal 5\nb'),
       ('(?i:(ab|cd|ef)+)x', 'abCDx'),
       (r'(?i:[a-z0-9._-]+@[a-z0-9-]+(\.[a-z]{2,})+)', 'A.b@c-d.co.uk'),
       (r'^(\d+)-(\d+)T(\d+):(\d+):(\d+) \1$', '2026-12T10:41:07 2026'),
