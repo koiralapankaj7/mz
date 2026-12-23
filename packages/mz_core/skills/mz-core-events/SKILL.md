@@ -81,12 +81,10 @@ general logging, see the companion skill `mz-core`.
    demoting it behind lower-priority events. Similarly,
    `OverflowPolicy.dropOldest` evicts the oldest admitted event by insertion
    order rather than dropping a newly added high-priority event.
-8. **Never run `undoManager.undo(manager)` while events are active**:
-   `UndoRedoManager.undo` and `.redo` reject overlapping work with `StateError`
-   if `manager.isDisposed`, `manager.activeEventCount > 0`, or
-   `manager.physicalActionCount > 0`. Wait for `await manager.enqueue(...)` to
-   settle first (the active slot is released before the returned `Future`
-   completes).
+8. **Never await `undoManager.undo(manager)` inside an `UndoableEvent`**:
+   `UndoRedoManager.undo` and `.redo` wait for the undoable events that were
+   added before them, so that event would wait for itself. Elsewhere call them
+   at any time: Ctrl+Z during a save undoes that save.
 9. **Inject `turnScheduler`, `elapsedTime`, and `batchStopwatch` in `FakeAsync` tests**:
    Pass `turnScheduler: (cb) => Timer(Duration.zero, cb).cancel` and
    `elapsedTime: () => clock.elapsed` so `RateLimited` windows, batch yields,

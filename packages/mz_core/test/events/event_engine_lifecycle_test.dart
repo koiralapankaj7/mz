@@ -101,6 +101,21 @@ void main() {
     expect(await result, isNull);
   });
 
+  test('a resumed event starts while another one runs', () async {
+    final manager = EventManager<void>(mode: const Concurrent());
+    addTearDown(manager.dispose);
+    unawaited(
+      Future<Object?>.value(
+        manager.addEventToQueue(_Event(() => Completer<void>().future)),
+      ),
+    );
+    final event = _Event(() => 1)..pause();
+    final result = manager.addEventToQueue(event);
+    await Future<void>.delayed(Duration.zero);
+    event.resume();
+    expect(await result, 1);
+  });
+
   test('clear preserves work admitted by cancellation callbacks', () async {
     final manager = _manager()..pauseEvents();
     var calls = 0;

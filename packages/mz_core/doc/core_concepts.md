@@ -205,7 +205,9 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
   silently losing history, and disposal clears history without cancelling
   caller-owned actions.
 - `UndoRedoManager<T>` layers `UndoableEvent<T>` recording and execution on top
-  of `UndoHistoryStore`. Supply it to an open, idle `EventManager`.
+  of `UndoHistoryStore`. Undo and redo take their turn: they wait for the
+  undoable events that were added before them, and those that are added later
+  wait for them.
 
 ---
 

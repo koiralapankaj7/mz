@@ -94,6 +94,21 @@ abstract interface class EventQueueKeyedWork {
   Object? get concurrencyKey;
 }
 
+/// Optional protocol for work that may wait for work accepted before it.
+///
+/// Where the [ExecutionMode] runs work one after the other, in a [Sequential]
+/// queue or for one key of a [Keyed] one, what was accepted later waits with
+/// it. Work that was accepted earlier goes on, even with a lower priority.
+abstract interface class EventQueueOrderedWork {
+  /// Whether this has to wait for work that was accepted before it.
+  ///
+  /// Once `false`, it stays `false`.
+  bool get isWaiting;
+
+  /// The place in the order of acceptance.
+  int get order;
+}
+
 /// Optional protocol allowing an admission to abort and report a synchronous
 /// failure encountered while inspecting its queued state (such as
 /// [EventQueueWork.isPaused]).
@@ -191,6 +206,9 @@ class EventQueuePump<E extends EventQueueWork> {
   HashSet<E>? _keylessQueued;
   LinkedHashSet<E>? _insertionOrder;
 
+  // The first waiting work of each lane that the current scan has passed.
+  final _waitingInLane = <Object, int>{};
+
   int get _keylessQueuedCount => _keylessQueued?.length ?? 0;
   int _scanCursor = 0;
   bool _isProcessing = false;
@@ -243,6 +261,7 @@ class EventQueuePump<E extends EventQueueWork> {
     if (removed) {
       _onQueuedRemoved(work);
       _scanCursor = 0;
+      if (_waitingInLane.isNotEmpty) _scheduleNextBasedOnMode();
     }
     return removed;
   }
@@ -315,10 +334,28 @@ class EventQueuePump<E extends EventQueueWork> {
       work.setQueued(value: false);
     }
     _scanCursor = 0;
+    if (_waitingInLane.isNotEmpty) _scheduleNextBasedOnMode();
     return removed;
   }
 
   bool _isKeylessWork(E work) => _keyOf(work) == null;
+
+  /// Whether [work] with [key] waits, itself or behind work of its lane.
+  bool _mustWait(E work, Object? key) {
+    if (work case EventQueueOrderedWork(:final isWaiting, :final order)) {
+      final lane = switch (mode) {
+        Sequential() => this,
+        Keyed() => key ?? this,
+        Concurrent() || RateLimited() => null,
+      };
+      if (lane == null) return isWaiting;
+      final first = _waitingInLane[lane];
+      if (first != null && first < order) return true;
+      if (isWaiting) _waitingInLane[lane] = order;
+      return isWaiting;
+    }
+    return false;
+  }
 
   void _onQueuedRemoved(E work) {
     _keylessQueued?.remove(work);
@@ -620,6 +657,7 @@ class EventQueuePump<E extends EventQueueWork> {
     var started = alreadyStarted;
     var cursor = _scanCursor < _queue.length ? _scanCursor : 0;
     _scanCursor = 0;
+    _waitingInLane.clear();
     var skippedInTurn = 0;
     var wrapped = false;
 
@@ -646,12 +684,15 @@ class EventQueuePump<E extends EventQueueWork> {
         cursor = 0;
         wrapped = true;
       }
+      if (cursor == 0) _waitingInLane.clear();
       final completer = cursor == 0 ? _queue.first : _queue.elementAt(cursor);
 
       // Skip paused events in place so priority and FIFO order are preserved.
       final bool paused;
+      final Object? itemKey;
       try {
-        paused = completer.isPaused;
+        itemKey = _isKeyed ? _keyOf(completer) : null;
+        paused = _mustWait(completer, itemKey) || completer.isPaused;
       } on Object catch (error, stackTrace) {
         if (completer case final EventQueueFailureHandler handler) {
           _failQueuedWork(completer, handler, error, stackTrace);
@@ -673,35 +714,6 @@ class EventQueuePump<E extends EventQueueWork> {
         skippedInTurn = 0;
         wrapped = false;
         continue;
-      }
-      final Object? itemKey;
-      if (_isKeyed) {
-        try {
-          itemKey = _keyOf(completer);
-        } on Object catch (error, stackTrace) {
-          if (completer case final EventQueueFailureHandler handler) {
-            _failQueuedWork(completer, handler, error, stackTrace);
-            if (_closed || _isPaused) break;
-            cursor = 0;
-            skippedInTurn = 0;
-            wrapped = false;
-            continue;
-          }
-          rethrow;
-        }
-        if (_closed || _isPaused) break;
-        if (cursor >= _queue.length ||
-            !identical(
-              cursor == 0 ? _queue.first : _queue.elementAt(cursor),
-              completer,
-            )) {
-          cursor = 0;
-          skippedInTurn = 0;
-          wrapped = false;
-          continue;
-        }
-      } else {
-        itemKey = null;
       }
       final blockedByKeyless =
           _isKeyed && itemKey == null && _keylessActiveCount > 0;
@@ -807,8 +819,9 @@ class EventQueuePump<E extends EventQueueWork> {
       if (skippedInTurn >= _queue.length) {
         allPaused = true;
       } else if (started == 0 && skippedInTurn > 0) {
+        final resumes = _waitingInLane.isEmpty;
         allPaused = _areRemainingPaused(from: cursor);
-        if (!allPaused) {
+        if (!allPaused && resumes) {
           _scanCursor = cursor < _queue.length ? cursor : 0;
         }
       }
@@ -825,9 +838,9 @@ class EventQueuePump<E extends EventQueueWork> {
   }
 
   bool _isWorkBlocked(E completer) {
-    if (completer.isPaused) return true;
+    final key = _isKeyed ? _keyOf(completer) : null;
+    if (_mustWait(completer, key) || completer.isPaused) return true;
     if (_isKeyed) {
-      final key = _keyOf(completer);
       if (key == null) return _keylessActiveCount > 0;
       if (_activeByKey?.containsKey(key) ?? false) return true;
     }
@@ -856,6 +869,7 @@ class EventQueuePump<E extends EventQueueWork> {
         rethrow;
       }
     }
+    _waitingInLane.clear();
     for (var index = 0; index < from && index < queue.length; index++) {
       final completer = queue.elementAt(index);
       try {

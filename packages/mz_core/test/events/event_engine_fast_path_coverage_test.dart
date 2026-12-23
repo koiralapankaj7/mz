@@ -194,9 +194,6 @@ class _MinimalAdmission extends EventAdmission<Object, Object, Object> {
   void insertIntoQueue(Object manager) {}
 
   @override
-  void validateBeforeStart(Object manager) {}
-
-  @override
   FutureOr<Object?> buildAction(Object manager) => null;
 
   @override

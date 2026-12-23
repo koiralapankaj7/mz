@@ -86,8 +86,6 @@ class _Admission extends EventAdmission<_Owner, String, Object> {
   @override
   void insertIntoQueue(_Owner manager) => insertions++;
   @override
-  void validateBeforeStart(_Owner manager) {}
-  @override
   FutureOr<Object?> buildAction(_Owner manager) => action();
   @override
   void recordCompletion(_Owner manager) {

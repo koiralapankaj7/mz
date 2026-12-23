@@ -151,9 +151,6 @@ abstract class EventAdmission<M, S, F extends Object>
   /// Inserts this attached admission into the owner's dispatch queue.
   void insertIntoQueue(M manager);
 
-  /// Validates owner state before starting an action.
-  void validateBeforeStart(M manager);
-
   /// Captures any undo state and runs the typed action.
   FutureOr<Object?> buildAction(M manager);
 
@@ -497,7 +494,6 @@ abstract class EventAdmission<M, S, F extends Object>
     if (checkCancellation(manager)) return null;
     S started;
     try {
-      validateBeforeStart(manager);
       started = startState();
     } on Object catch (error, stackTrace) {
       if (isTerminated) rethrow;

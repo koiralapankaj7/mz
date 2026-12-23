@@ -19,6 +19,14 @@
   event of its key or queue until its action ends, and `maxConcurrency` does not
   count it. Dart cannot abort the action, so it can run beside the next one;
   `EventManager.physicalActionCount` counts it until it ends.
+- **Breaking**: `UndoRedoManager.undo` and `redo` no longer fail while events
+  run. They wait for the undoable events that were added before them and for the
+  undos and redos before them, and undoable events that are added later wait for
+  them, also in a batch. Other events go on, but in a `Sequential` queue, and
+  for the same key of a `Keyed` one, what was added after a waiting event keeps
+  its place behind it. An undoable event must not await an undo.
+- Fixed a resumed event of a `Concurrent` or `Keyed` manager that did not start
+  before another running event ended.
 - `LogSanitizer` also masks the value of an option in a printed list of
   arguments (`[login, --password, x]`), the value of a name behind an option or
   `Bearer` (`Bearer token: x`), values of names such as `password?`,
@@ -51,7 +59,6 @@
   - **Undo/Redo & Event lifecycle (`CLH-4`, `CLH-7`, `CLH-8`, `CLH-10`, `CLH-11`, `CLH-12`, `CLH-19`, `CLH-22`)**:
     - Guard `UndoableEvent.captureState` to run only on attempt 1 (preventing retry overwrite) and avoid overwriting the prior snapshot if the same `UndoableEvent` instance is re-enqueued while already on the undo stack.
     - Documented failure-to-`null` resolution and `Sequential` re-entrant `await enqueue` deadlock semantics.
-    - Added opt-in `UndoRedoManager(queueOperations: true)` for serialized async undo/redo and queued edits during async undo, and updated `UndoRedoManager` dartdocs.
     - Updated `BatchEvent` to honor child `retryPolicy`, `timeout`, `UndoableEvent`, and `BaseEvent.listen` transitions, and forward `token`/`debugKey` in `BatchError.onRetry`.
     - Isolated throwing `UndoHistoryStore.onChanged` callbacks so completed `undo()`/`redo()` calls still resolve with their moved count.
   - **Scaling & Rate limiting (`CLH-9`, `CLH-13`)**:

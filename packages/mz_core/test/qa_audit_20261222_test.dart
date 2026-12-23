@@ -547,10 +547,10 @@ void main() {
     });
   });
 
-  group('CLH-8: Async undo concurrency with queueOperations', () {
+  group('CLH-8: Undo and redo take their turn', () {
     test('edit enqueued during async undo runs instead of failing', () async {
       final log = <String>[];
-      final undo = UndoRedoManager<int>(queueOperations: true);
+      final undo = UndoRedoManager<int>();
       final manager = EventManager<int>(undoManager: undo);
       addTearDown(() async {
         await manager.disposeAsync();
@@ -571,7 +571,7 @@ void main() {
 
     test('two rapid undo() calls undo two actions sequentially', () async {
       final log = <String>[];
-      final undo = UndoRedoManager<int>(queueOperations: true);
+      final undo = UndoRedoManager<int>();
       final manager = EventManager<int>(undoManager: undo);
       addTearDown(() async {
         await manager.disposeAsync();

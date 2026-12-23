@@ -4,7 +4,9 @@
 // pause, cancel, retry, progress, timeout, overflow, clear and dispose
 // operations in fake time, and checks the documented lifecycle invariants.
 // Walks also run batches of leaf events and undoable events whose managers
-// may share one UndoRedoManager, with random undo, redo and clears.
+// may share one UndoRedoManager, with random undo, redo and clears. Undos,
+// redos and undoable events have to take their turns in the order they were
+// asked for, and a model of both stacks says what each of them has to undo.
 import 'dart:async';
 import 'dart:math';
 
@@ -22,6 +24,9 @@ mixin _Observed on BaseEvent<void> {
   late final int prio;
   late final Duration? limit;
   late final RetryPolicy? policy;
+
+  /// The manager it was last given to while it was not admitted.
+  late EventManager<void> manager;
 
   bool open = false;
   bool retried = false;
@@ -47,7 +52,12 @@ mixin _Observed on BaseEvent<void> {
       case null:
         break;
       case EventQueue():
-        if (!open) retried = false;
+        if (!open) {
+          retried = false;
+          if (this case final _UndoProbe edit) {
+            sim.stacksOf(manager)?.accept(edit);
+          }
+        }
         open = true;
         lastTerminal = false;
       case EventPause():
@@ -58,14 +68,11 @@ mixin _Observed on BaseEvent<void> {
       case EventComplete() || EventError() || EventCancel():
         sim.check(that: !lastTerminal, '$where after a terminal state');
         if (state is EventCancel) sim.giveUp(this);
-        if (state is EventComplete) {
-          sim.completes++;
-          if (this is _UndoProbe) {
-            sim.recorded.add(id);
-            sim.historyEpoch++;
-          }
-        }
+        if (state is EventComplete) sim.completes++;
         if (state is EventError) sim.errors++;
+        if (this case final _UndoProbe edit when open) {
+          sim.stacksOf(manager)?.end(edit, isRecorded: state is EventComplete);
+        }
         open = false;
         lastTerminal = true;
     }
@@ -125,6 +132,9 @@ class _UndoProbe extends UndoableEvent<void> with _Observed {
   final Duration delay;
   final bool fails;
   int captures = 0;
+
+  /// The moves asked for before it that were not over when it was accepted.
+  List<_Move> movesBefore = const [];
 
   @override
   void captureState(EventManager<void> manager) => captures++;
@@ -198,9 +208,120 @@ class _Batch extends BatchEvent<void, _Leaf> with _Observed {
   }
 }
 
-class _HistoryOp {
+/// One call of undo or redo.
+class _Move {
+  _Move(this.manager, {required this.isRedo, required this.count});
+
+  final EventManager<void> manager;
+  final bool isRedo;
+  final int count;
+
+  /// The undoable events accepted before it that have not ended.
+  final before = <_UndoProbe>{};
   final calls = <int>[];
-  int epoch = 0;
+  late int clears;
+  late int redoClears;
+  bool isRunning = false;
+  bool fails = false;
+  bool isCounted = true;
+  bool isOver = false;
+
+  /// How many entries were left for it when it was over.
+  late int sourceLeft;
+}
+
+/// What an [UndoRedoManager] has to hold, and whose turn it is.
+class _Stacks {
+  _Stacks(this.sim, this.history);
+
+  final _Walk sim;
+  final UndoRedoManager<void> history;
+  final undo = <int>[];
+  final redo = <int>[];
+  final open = <_UndoProbe>{};
+
+  /// In the order they were asked for, until they are over.
+  final moves = <_Move>[];
+  int clears = 0;
+  int redoClears = 0;
+
+  void accept(_UndoProbe edit) {
+    open.add(edit);
+    edit.movesBefore = moves.toList();
+  }
+
+  void start(_UndoProbe edit) => edit.movesBefore.forEach(endMove);
+
+  void end(_UndoProbe edit, {required bool isRecorded}) {
+    open.remove(edit);
+    for (final move in moves) {
+      move.before.remove(edit);
+    }
+    if (!isRecorded) return;
+    undo.add(edit.id);
+    if (undo.length > history.maxHistorySize) undo.removeAt(0);
+    redo.clear();
+  }
+
+  void ask(_Move move) {
+    move.before.addAll(open);
+    moves.add(move);
+  }
+
+  void call(_Move move, int id, {required bool fails}) {
+    moves
+        .takeWhile((other) => !identical(other, move))
+        .toList()
+        .forEach(endMove);
+    count(move);
+    sim
+      ..check(that: !move.isOver, 'a move that was over called $id')
+      ..check(that: move.before.isEmpty, 'a move did not wait for an edit')
+      ..check(
+        that: (move.isRedo ? redo : undo).lastOrNull == id,
+        '${move.isRedo ? 'redo' : 'undo'} of $id with $undo and $redo',
+      );
+    move
+      ..calls.add(id)
+      ..clears = clears
+      ..redoClears = redoClears
+      ..fails = fails
+      ..isCounted = false;
+  }
+
+  /// Moves the entry of the last call of [move], unless that failed.
+  void count(_Move move) {
+    if (move.isCounted) return;
+    move.isCounted = true;
+    if (move.fails || move.clears != clears) return;
+    final keepsRedo = move.redoClears == redoClears;
+    final id = move.calls.last;
+    if (move.isRedo) {
+      if (keepsRedo) redo.removeLast();
+      undo.add(id);
+    } else {
+      undo.removeLast();
+      if (keepsRedo) redo.add(id);
+    }
+  }
+
+  void endMove(_Move move) {
+    sim.check(that: !move.isRunning, 'a move was overtaken');
+    count(move);
+    if (move.isOver) return;
+    move
+      ..isOver = true
+      ..sourceLeft = (move.isRedo ? redo : undo).length;
+    moves.remove(move);
+  }
+
+  void compare() {
+    List<int> ids(List<HistoryEntry<void>> entries) => [
+      for (final entry in entries) (entry.event as _UndoProbe).id,
+    ];
+    final now = '${ids(history.undoHistory)} ${ids(history.redoHistory)}';
+    sim.check(that: now == '$undo $redo', 'history $now, not $undo $redo');
+  }
 }
 
 class _Admission {
@@ -222,12 +343,8 @@ class _Walk {
   final inflight = <EventManager<void>, Map<Object, _Observed>>{};
   final events = <_Observed>[];
   final histories = <UndoRedoManager<void>>[];
-  final busyOps = <UndoRedoManager<void>, _HistoryOp>{};
-  final recorded = <int>{};
+  final stacks = <UndoRedoManager<void>, _Stacks>{};
   int leafBuilds = 0;
-
-  /// Bumped by every change to any history the walk did not predict.
-  int historyEpoch = 0;
   final tokens = <EventToken>[];
   final admissions = <_Admission>[];
   final pending = <(Completer<Object?>, int)>[];
@@ -279,8 +396,9 @@ class _Walk {
       ),
       _ => throw StateError('unexpected ${event.runtimeType}'),
     };
-    if (event case _UndoProbe(:final captures)) {
-      check(that: captures > 0, 'undoable ${event.id} built before capture');
+    if (event case final _UndoProbe edit) {
+      check(that: edit.captures > 0, 'edit ${event.id} built before capture');
+      stacksOf(manager)?.start(edit);
     }
     switch (kind) {
       case _Kind.sync:
@@ -309,29 +427,26 @@ class _Walk {
     }
   }
 
+  _Stacks? stacksOf(EventManager<void> manager) => stacks[manager.undoManager];
+
   /// Undo and redo callback: records the call, then succeeds or fails.
   FutureOr<void> reverse(_UndoProbe event, EventManager<void> manager) {
-    final history = manager.undoManager;
-    final op = history == null ? null : busyOps[history];
-    check(that: op != null, 'undo callback ${event.id} outside an operation');
-    op?.calls.add(event.id);
-    check(
-      that: history?.isBusy ?? false,
-      'undo callback ${event.id} on an idle history',
+    final history = manager.undoManager!;
+    check(that: history.isBusy, 'undo of ${event.id} on an idle history');
+    final move = Zone.current[#move] as _Move;
+    final outcome = random.nextInt(6);
+    final fails = outcome == 0 || outcome == 2;
+    stacks[history]!.call(move, event.id, fails: fails);
+    if (outcome == 0) throw StateError('undo ${event.id}');
+    if (outcome > 2) return null;
+    move.isRunning = true;
+    void end([Object? _, StackTrace? _]) => move.isRunning = false;
+    final result = Future<void>.delayed(
+      Duration(milliseconds: random.nextInt(40)),
+      fails ? () => throw StateError('late undo ${event.id}') : null,
     );
-    switch (random.nextInt(6)) {
-      case 0:
-        throw StateError('undo ${event.id}');
-      case 1:
-        return Future<void>.delayed(Duration(milliseconds: random.nextInt(40)));
-      case 2:
-        return Future<void>.delayed(
-          Duration(milliseconds: random.nextInt(40)),
-          () => throw StateError('late undo ${event.id}'),
-        );
-      default:
-        return null;
-    }
+    unawaited(result.then(end, onError: end));
+    return result;
   }
 
   Future<R> track<R>(
@@ -386,6 +501,7 @@ class _Walk {
       maxHistorySize: 1 + random.nextInt(4),
     );
     histories.add(history);
+    stacks[history] = _Stacks(this, history);
     return history;
   }
 
@@ -483,6 +599,7 @@ class _Walk {
     final admission = _Admission();
     admissions.add(admission);
     event.armReadd();
+    if (!event.open) event.manager = manager;
     final FutureOr<Object?> result;
     try {
       result = manager.addEventToQueue(
@@ -536,11 +653,13 @@ class _Walk {
   }
 
   int depth = 0;
-  bool finishing = false;
+
+  /// Whether callbacks do nothing more of their own.
+  bool isQuiet = false;
   bool inside = false;
 
   void reenter() {
-    if (finishing || depth > 2 || random.nextInt(4) != 0) return;
+    if (isQuiet || depth > 2 || random.nextInt(4) != 0) return;
     depth++;
     try {
       step(nested: true);
@@ -549,14 +668,16 @@ class _Walk {
     }
   }
 
+  _Observed get anyEvent => events[random.nextInt(events.length)];
+
   void step({bool nested = false}) {
     final roll = random.nextInt(100);
     if (roll < 22) {
       submit(createEvent(), liveManager);
     } else if (roll < 30 && events.isNotEmpty) {
-      submit(events[random.nextInt(events.length)], liveManager);
+      submit(anyEvent, liveManager);
     } else if (roll < 42 && events.isNotEmpty) {
-      final event = events[random.nextInt(events.length)];
+      final event = random.nextBool() ? events.last : anyEvent;
       final op = random.nextInt(4);
       switch (op) {
         case 0:
@@ -607,7 +728,13 @@ class _Walk {
       manager.dispose();
       createManager();
     } else if (!nested) {
-      clock.elapse(Duration(milliseconds: random.nextInt(60)));
+      clock
+        ..elapse(Duration(milliseconds: random.nextInt(60)))
+        ..flushMicrotasks();
+      if (random.nextInt(8) == 0) drain();
+      for (final stacks in stacks.values) {
+        stacks.compare();
+      }
     }
     for (final history in histories) {
       if (history.isDisposed) continue;
@@ -617,13 +744,6 @@ class _Walk {
         that: undo.length + redo.length <= history.maxHistorySize,
         'history holds ${undo.length}+${redo.length}',
       );
-      for (final entry in [...undo, ...redo]) {
-        final event = entry.event;
-        check(
-          that: event is _UndoProbe && recorded.contains(event.id),
-          'history holds an event that never completed',
-        );
-      }
     }
     for (final manager in managers) {
       if (manager.maxQueueSize case final limit?) {
@@ -673,99 +793,106 @@ class _Walk {
     }
   }
 
-  List<int> idsOf(UndoRedoManager<void> history, {required bool redo}) => [
-    for (final entry in redo ? history.redoHistory : history.undoHistory)
-      (entry.event as _UndoProbe).id,
-  ];
-
   void historyStep() {
     final history = histories[random.nextInt(histories.length)];
     final owners = managers.where((m) => identical(m.undoManager, history));
     if (owners.isEmpty) return;
-    final manager = owners.elementAt(random.nextInt(owners.length));
+    final stacks = this.stacks[history]!;
     switch (random.nextInt(8)) {
       case 0:
-        historyEpoch++;
+        stacks
+          ..clears += 1
+          ..undo.clear()
+          ..redo.clear();
         history.clear();
         return;
       case 1:
-        historyEpoch++;
+        stacks
+          ..redoClears += 1
+          ..redo.clear();
         history.clearRedo();
         return;
       default:
         break;
     }
-    final redo = random.nextBool();
-    final count = random.nextInt(3);
-    final usable =
-        !manager.isDisposed &&
-        manager.activeEventCount == 0 &&
-        manager.physicalActionCount == 0 &&
-        !history.isBusy &&
-        !history.isDisposed;
-    final source = idsOf(history, redo: redo);
-    final target = idsOf(history, redo: !redo);
-    final op = _HistoryOp();
-    final previous = busyOps[history];
-    if (usable) busyOps[history] = op;
+    final move = _Move(
+      owners.elementAt(random.nextInt(owners.length)),
+      isRedo: random.nextBool(),
+      count: random.nextInt(3),
+    );
+    stacks.ask(move);
+    final clears = (stacks.clears, stacks.redoClears);
     final Future<int> result;
     try {
-      result = redo
-          ? history.redo(manager, count: count)
-          : history.undo(manager, count: count);
+      result = runZoned(
+        () => (move.isRedo ? history.redo : history.undo)(
+          move.manager,
+          count: move.count,
+        ),
+        zoneValues: {#move: move},
+      );
     } on Object catch (error) {
       check(that: false, 'undo threw synchronously: $error');
       return;
     }
-    if (!usable) {
-      check(that: identical(busyOps[history], previous), 'op replaced');
-    }
-    op.epoch = ++historyEpoch;
     unawaited(
       result.then<void>(
         (moved) {
-          if (identical(busyOps[history], op)) busyOps.remove(history);
-          final dirty = op.epoch != historyEpoch;
-          check(that: usable, 'undo on a busy manager succeeded');
-          final expected = min(count, source.length);
+          stacks.endMove(move);
           check(
-            that: dirty || moved == expected,
-            'undo moved $moved, expected $expected',
+            that: moved == move.calls.length && !move.fails,
+            'moved $moved of ${move.calls}',
           );
-          check(that: moved == op.calls.length, 'moved $moved of ${op.calls}');
-          final reversed = source.reversed.take(op.calls.length).toList();
           check(
-            that: '${op.calls}' == '$reversed',
-            'undo order ${op.calls} != $reversed',
-          );
-          if (dirty || history.isDisposed) return;
-          final left = source.sublist(0, source.length - moved);
-          final right = [...target, ...reversed];
-          final now = idsOf(history, redo: redo);
-          final other = idsOf(history, redo: !redo);
-          check(
-            that: '$now' == '$left' && '$other' == '$right',
-            'history after undo $now/$other, expected $left/$right',
+            that:
+                moved == move.count ||
+                move.sourceLeft == 0 ||
+                clears != (stacks.clears, stacks.redoClears),
+            'moved $moved, not ${move.count}',
           );
         },
         onError: (Object error, StackTrace _) {
-          if (identical(busyOps[history], op)) busyOps.remove(history);
-          final dirty = op.epoch != historyEpoch;
+          stacks.endMove(move);
           check(
-            that: error is StateError,
-            'undo failed with ${error.runtimeType}',
+            that:
+                error is StateError && (move.fails || move.manager.isDisposed),
+            'undo failed with $error',
           );
-          if (!usable || dirty || history.isDisposed) return;
-          final now = idsOf(history, redo: redo);
-          final kept = source.sublist(0, source.length - op.calls.length + 1);
-          check(that: '$now' == '$kept', 'failed undo left $now, not $kept');
         },
       ),
     );
   }
 
+  /// Lets everything run to its end, after which nothing may be left waiting.
+  void drain() {
+    isQuiet = true;
+    for (final token in tokens) {
+      if (token.isPaused) token.resume();
+    }
+    for (final event in events) {
+      if (event.isPaused) event.resume();
+    }
+    for (final manager in managers) {
+      if (manager.isPaused) manager.resumeEvents();
+    }
+    for (var idle = 0; idle < 3; idle++) {
+      while (pending.isNotEmpty) {
+        final (completer, id) = pending.removeLast();
+        completer.complete(id);
+        idle = 0;
+      }
+      clock.elapse(const Duration(seconds: 5));
+    }
+    for (final manager in managers) {
+      check(that: manager.queueLength == 0, 'a queue got stuck');
+      check(that: manager.activeEventCount == 0, 'an event got stuck');
+    }
+    isQuiet = false;
+  }
+
   void finish() {
-    finishing = true;
+    drain();
+    isQuiet = true;
     for (final manager in managers) {
       if (disposed.add(manager)) manager.dispose();
     }
@@ -789,7 +916,8 @@ class _Walk {
     }
     for (final history in histories) {
       check(that: !history.isBusy, 'history still busy');
-      check(that: !busyOps.containsKey(history), 'history op never settled');
+      stacks[history]!.compare();
+      check(that: stacks[history]!.moves.isEmpty, 'an undo never settled');
       history.dispose();
     }
     for (final event in events) {

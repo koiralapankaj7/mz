@@ -79,6 +79,7 @@ Subclass `OptimisticEvent<T>` for 0ms optimistic local writes with sync or async
 
 - Extend `UndoableEvent<T>` implementing `captureState(manager)`, `buildAction(manager)`, `undo(manager)` (and optional `redo(manager)`, `undoDescription`, `canMergeWith`, `mergeWith`).
 - `UndoRedoManager<T>` exposes `canUndo`, `canRedo`, `undoCount`, `redoCount`, `undoHistory`, `redoHistory`, `undoDescription`, `redoDescription`, `undo(manager, count:)`, `redo(manager, count:)`, `clear()`, `clearRedo()`, `dispose()`.
+- `undo` and `redo` take their turn: they wait for the undoable events that were added before them, and undoable events that are added later wait for them. `isBusy` tells that one is running or waiting.
 - `UndoHistoryStore<E>` provides the standalone bounded, fairness-yielding async undo/redo store without `EventManager`.
 
 ## `EventLogger<T>` (Opt-In)

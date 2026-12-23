@@ -4,10 +4,24 @@ import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
 class _Edit extends UndoableEvent<void> {
-  _Edit({required this.onUndo, this.onAction, this.onRedo});
+  _Edit({
+    required this.onUndo,
+    this.onAction,
+    this.onRedo,
+    this.key,
+    this.rank = 0,
+  });
+  final Object? key;
+  final int rank;
   final FutureOr<void> Function() onUndo;
   final void Function()? onAction;
   final FutureOr<void> Function()? onRedo;
+
+  @override
+  Object? get concurrencyKey => key;
+
+  @override
+  int get priority => rank;
 
   @override
   void captureState(EventManager<void> manager) {}
@@ -22,8 +36,20 @@ class _Edit extends UndoableEvent<void> {
   FutureOr<void> redo(EventManager<void> manager) => onRedo?.call();
 }
 
+class _Plain extends BaseEvent<void> {
+  _Plain(this.action, {this.key});
+  final FutureOr<void> Function() action;
+  final Object? key;
+
+  @override
+  Object? get concurrencyKey => key;
+
+  @override
+  FutureOr<void> buildAction(EventManager<void> manager) => action();
+}
+
 class _Manager extends EventManager<void> {
-  _Manager({required super.logger, super.undoManager});
+  _Manager({required super.logger, super.undoManager, super.mode});
   Future<Object?> run(BaseEvent<void> event) =>
       Future<Object?>.sync(() => addEventToQueue(event));
 }
@@ -97,17 +123,39 @@ void main() {
     expect(history.redoHistory.single.event, same(event));
   });
 
-  test('overlapping operations preserve history', () async {
+  test('undo and redo run one after the other', () async {
     final release = Completer<void>();
-    history.record(_Edit(onUndo: () => release.future));
-    final pending = history.undo(manager);
+    final log = <String>[];
+    history
+      ..record(_Edit(onUndo: () => log.add('undo 1')))
+      ..record(
+        _Edit(
+          onUndo: () => release.future.then((_) => log.add('undo 2')),
+          onRedo: () => log.add('redo 2'),
+        ),
+      );
+    final moves = [
+      history.undo(manager),
+      history.redo(manager),
+      history.undo(manager, count: 2),
+    ];
     expect(history.isBusy, isTrue);
-    await expectLater(history.redo(manager), throwsStateError);
-    await expectLater(history.undo(manager), throwsStateError);
     expect(() => history.record(_Edit(onUndo: () {})), throwsStateError);
     release.complete();
-    expect(await pending, 1);
-    expect(history.redoCount, 1);
+    expect(await Future.wait(moves), [1, 1, 2]);
+    expect(log, ['undo 2', 'redo 2', 'undo 2', 'undo 1']);
+    expect(history.redoCount, 2);
+    expect(history.isBusy, isFalse);
+  });
+
+  test('a failed undo lets the next one run', () async {
+    final release = Completer<void>();
+    history.record(_Edit(onUndo: () => release.future));
+    final failing = history.undo(manager);
+    final next = history.undo(manager, count: 0);
+    release.completeError(StateError('undo'));
+    await expectLater(failing, throwsStateError);
+    expect(await next, 0);
     expect(history.isBusy, isFalse);
   });
 
@@ -149,29 +197,180 @@ void main() {
     expect(await history.undo(manager, count: 0), 0);
   });
 
-  test('an undo in flight prevents queued edits from executing', () async {
+  test('an edit that is added during an undo runs after it', () async {
+    final log = <String>[];
     final release = Completer<void>();
-    history.record(_Edit(onUndo: () => release.future));
-    final pending = history.undo(manager);
-    var edits = 0;
-    await manager.run(_Edit(onUndo: () {}, onAction: () => edits++));
-    expect(edits, 0);
+    history.record(
+      _Edit(onUndo: () => release.future.then((_) => log.add('undo'))),
+    );
+    final undo = history.undo(manager);
+    final edit = manager.run(
+      _Edit(onUndo: () {}, onAction: () => log.add('edit')),
+    );
     release.complete();
-    expect(await pending, 1);
-    expect(history.redoCount, 1);
+    await Future.wait([undo, edit]);
+    expect(log, ['undo', 'edit']);
+    expect(history.undoCount, 1);
+    expect(history.redoCount, 0);
   });
 
-  test('active queue actions prevent undo callbacks from starting', () async {
+  test('an undo that is asked for during an edit undoes that edit', () async {
     var undos = 0;
     history.record(_Edit(onUndo: () => undos++));
     final release = Completer<void>();
-    final event = _AsyncEdit(release.future);
-    final pending = manager.run(event);
-    await expectLater(history.undo(manager), throwsStateError);
-    await expectLater(history.redo(manager), throwsStateError);
-    expect(undos, 0);
+    final edit = manager.run(_AsyncEdit(release.future));
+    final undo = history.undo(manager);
     release.complete();
-    await pending;
-    expect(history.undoCount, 2);
+    await edit;
+    expect(await undo, 1);
+    expect(undos, 0);
+    expect(history.undoCount, 1);
+  });
+
+  test('an edit that is canceled holds back no undo', () async {
+    var undos = 0;
+    history.record(_Edit(onUndo: () => undos++));
+    final edit = _AsyncEdit(Completer<void>().future);
+    unawaited(manager.run(edit));
+    final undo = history.undo(manager);
+    edit.cancel();
+    expect(await undo, 1);
+    expect(undos, 1);
+  });
+
+  test('an undo waits for no other events', () async {
+    var undos = 0;
+    history.record(_Edit(onUndo: () => undos++));
+    unawaited(manager.run(_Plain(() => Completer<void>().future)));
+    expect(await history.undo(manager), 1);
+    expect(undos, 1);
+  });
+
+  test('a batch with an undoable event waits for an undo', () async {
+    final log = <String>[];
+    final release = Completer<void>();
+    history.record(
+      _Edit(onUndo: () => release.future.then((_) => log.add('undo'))),
+    );
+    final undo = history.undo(manager);
+    final batch = manager.run(
+      BatchEvent<void, BaseEvent<void>>([
+        _Plain(() => log.add('plain')),
+        _Edit(onUndo: () {}, onAction: () => log.add('edit')),
+      ]),
+    );
+    release.complete();
+    await Future.wait([undo, batch]);
+    expect(log, ['undo', 'plain', 'edit']);
+  });
+
+  group('what is added after an edit that waits for an undo', () {
+    late List<String> log;
+    late Completer<void> release;
+
+    /// Adds, with an undo running: an edit, then an event with no undo.
+    Future<void> add(
+      ExecutionMode mode, {
+      Object? editKey,
+      Object? eventKey,
+    }) async {
+      log = [];
+      release = Completer<void>();
+      final manager = _Manager(
+        logger: logger,
+        undoManager: history,
+        mode: mode,
+      );
+      addTearDown(manager.dispose);
+      history.record(_Edit(onUndo: () => release.future));
+      final undo = history.undo(manager);
+      final edit = manager.run(
+        _Edit(onUndo: () {}, onAction: () => log.add('edit'), key: editKey),
+      );
+      final event = manager.run(_Plain(() => log.add('event'), key: eventKey));
+      await Future<void>.delayed(Duration.zero);
+      log.add('undone');
+      release.complete();
+      await Future.wait([undo, edit, event]);
+    }
+
+    test('waits too in a sequential queue', () async {
+      await add(const Sequential());
+      expect(log, ['undone', 'edit', 'event']);
+    });
+
+    test('waits too for the same key', () async {
+      await add(const Keyed(), editKey: 1, eventKey: 1);
+      expect(log, ['undone', 'edit', 'event']);
+    });
+
+    test('waits too without a key', () async {
+      await add(const Keyed());
+      expect(log, ['undone', 'edit', 'event']);
+    });
+
+    test('goes on for another key', () async {
+      await add(const Keyed(), editKey: 1, eventKey: 2);
+      expect(log, ['event', 'undone', 'edit']);
+    });
+
+    test('goes on in a concurrent queue', () async {
+      await add(const Concurrent());
+      expect(log, ['event', 'undone', 'edit']);
+    });
+  });
+
+  for (final mode in const <ExecutionMode>[Sequential(), Keyed()]) {
+    test('a canceled edit holds back nothing: $mode', () async {
+      final manager = _Manager(
+        logger: logger,
+        undoManager: history,
+        mode: mode,
+      );
+      addTearDown(manager.dispose);
+      final log = <String>[];
+      history.record(_Edit(onUndo: () => Completer<void>().future));
+      unawaited(history.undo(manager));
+      final edit = _Edit(onUndo: () {}, onAction: () => log.add('edit'));
+      unawaited(manager.run(edit));
+      final event = manager.run(_Plain(() => log.add('event')));
+      await Future<void>.delayed(Duration.zero);
+      expect(log, isEmpty);
+      edit.cancel();
+      await event;
+      expect(log, ['event']);
+    });
+  }
+
+  test('an earlier edit of a lower priority goes before an undo', () async {
+    final log = <String>[];
+    manager.pauseEvents();
+    final low = manager.run(
+      _Edit(onUndo: () => log.add('undo'), onAction: () => log.add('low')),
+    );
+    final undo = history.undo(manager);
+    final high = manager.run(
+      _Edit(onUndo: () {}, onAction: () => log.add('high'), rank: 1),
+    );
+    manager.resumeEvents();
+    await Future.wait([low, undo, high]);
+    expect(log, ['low', 'undo', 'high']);
+  });
+
+  test('an edit that waits starts while other events still run', () async {
+    final manager = _Manager(
+      logger: logger,
+      undoManager: history,
+      mode: const Keyed(),
+    );
+    addTearDown(manager.dispose);
+    final release = Completer<void>();
+    history.record(_Edit(onUndo: () => release.future));
+    unawaited(manager.run(_Plain(() => Completer<void>().future, key: 1)));
+    final undo = history.undo(manager);
+    final edit = manager.run(_Edit(onUndo: () {}, key: 2));
+    release.complete();
+    await Future.wait([undo, edit]);
+    expect(history.undoCount, 1);
   });
 }

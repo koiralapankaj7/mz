@@ -2119,6 +2119,9 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
       events.isNotEmpty && events.any((e) => e.isEnabled(manager));
 
   @override
+  bool get _isUndoable => events.any((event) => event._isUndoable);
+
+  @override
   FutureOr<List<Object?>> buildAction(EventManager<T> manager) {
     final attempt = EventBatchExecution<E, BaseError>(
       events: events,
@@ -2868,19 +2871,25 @@ class HistoryEntry<T> {
 /// ## Checking Undo/Redo State
 ///
 /// Subscribe to [UndoRedoManager] via [addListener] (or wrap it in a Flutter
-/// `ChangeNotifier` adapter for `ListenableBuilder`) and guard buttons with
-/// `!undoManager.isBusy` when using asynchronous undo/redo callbacks (or pass
-/// `queueOperations: true` to serialize overlapping calls automatically):
+/// `ChangeNotifier` adapter for `ListenableBuilder`):
 ///
 /// ```dart
 /// final sub = undoManager.addListener(() {
-///   final canUndoNow = undoManager.canUndo && !undoManager.isBusy;
-///   final canRedoNow = undoManager.canRedo && !undoManager.isBusy;
-///   print('Undo($canUndoNow): ${undoManager.undoDescription}, '
-///       'Redo($canRedoNow): ${undoManager.redoDescription}');
+///   print('Undo(${undoManager.canUndo}): ${undoManager.undoDescription}, '
+///       'Redo(${undoManager.canRedo}): ${undoManager.redoDescription}');
 /// });
 /// // Later: sub.cancel();
 /// ```
+///
+/// ## Order
+///
+/// Everything happens in the order it was asked for: an [undo] or [redo] waits
+/// for the undoable events that were accepted before it and for the undos and
+/// redos before it, and undoable events that are accepted later wait for it. So
+/// Ctrl+Z during a save undoes that save. Other events go on meanwhile.
+///
+/// An undoable event must not await an undo, nor an undoable event that it adds
+/// itself: that one may have to wait for an undo that waits for the first.
 ///
 /// ## Accessing History
 ///
@@ -2906,13 +2915,7 @@ class HistoryEntry<T> {
 /// {@endtemplate}
 class UndoRedoManager<T> with Controller {
   /// Creates a history with a positive bound (defaults to 100).
-  ///
-  /// When [queueOperations] is `false` (default), overlapping [undo]/[redo]
-  /// calls and edits arriving during an in-flight async undo fail with
-  /// [StateError]. Set [queueOperations] to `true` to queue overlapping
-  /// [undo]/[redo] calls sequentially and let [EventManager] wait for an
-  /// active async undo/redo to finish before running queued [UndoableEvent]s.
-  UndoRedoManager({this.maxHistorySize = 100, this.queueOperations = false}) {
+  UndoRedoManager({this.maxHistorySize = 100}) {
     _history = UndoHistoryStore<HistoryEntry<T>>(
       maxEntries: maxHistorySize,
       onChanged: notifyListeners,
@@ -2922,16 +2925,11 @@ class UndoRedoManager<T> with Controller {
   /// Maximum retained history entries.
   final int maxHistorySize;
 
-  /// Whether overlapping [undo]/[redo] calls and edits during an async
-  /// undo/redo are queued sequentially instead of failing with [StateError].
-  final bool queueOperations;
-
   late final UndoHistoryStore<HistoryEntry<T>> _history;
-  Future<void> _opChain = Future<void>.value();
-  int _queuedOps = 0;
-  Completer<void>? _idleCompleter;
 
-  bool get _hasQueuedOps => _queuedOps > 0;
+  // The undoable events accepted since the last undo or redo was asked for.
+  var _newest = _UndoableEvents<T>(isOpen: true);
+  int _waitingMoves = 0;
 
   bool _containsInUndo(UndoableEvent<T> event) {
     for (final entry in _history.undoEntries) {
@@ -2940,27 +2938,14 @@ class UndoRedoManager<T> with Controller {
     return false;
   }
 
-  Future<void> _waitUntilIdle() {
-    if (!_history.isBusy && _queuedOps == 0) return Future<void>.value();
-    return (_idleCompleter ??= Completer<void>()).future;
-  }
-
-  void _maybeCompleteIdle() {
-    if (!_history.isBusy && _queuedOps == 0) {
-      final idle = _idleCompleter;
-      _idleCompleter = null;
-      if (idle != null && !idle.isCompleted) idle.complete();
-    }
-  }
-
   /// Whether actions exist that can be undone.
   bool get canUndo => _history.undoCount > 0;
 
   /// Whether actions exist that can be redone.
   bool get canRedo => _history.redoCount > 0;
 
-  /// Whether an undo or redo callback is currently awaited or queued.
-  bool get isBusy => _history.isBusy || _queuedOps > 0;
+  /// Whether an undo or redo is running or waiting to run.
+  bool get isBusy => _history.isBusy || _waitingMoves > 0;
 
   /// Whether this history has been disposed.
   @override
@@ -3003,101 +2988,55 @@ class UndoRedoManager<T> with Controller {
 
   /// Undoes up to [count] actions, retaining an entry if its callback fails.
   ///
-  /// When [queueOperations] is `false` (default), overlapping operations
-  /// (including recording) fail with [StateError]. When [queueOperations] is
-  /// `true`, overlapping calls run sequentially in FIFO order.
+  /// Runs after everything that was asked for before it. Returns how many
+  /// actions were undone.
   /// Clearing or disposing during an awaited action prevents stale history from
   /// being restored.
-  Future<int> undo(EventManager<T> manager, {int count = 1}) {
-    if (queueOperations) {
-      return _enqueueHistoryOp(manager, count: count, isRedo: false);
-    }
-    if (manager.isDisposed ||
-        manager.activeEventCount > 0 ||
-        manager.physicalActionCount > 0) {
-      return Future<int>.error(
-        StateError('Event manager must be idle and open'),
-      );
-    }
-    return _history.undo((entry) {
-      if (manager.isDisposed) {
-        throw StateError('Event manager must be idle and open');
-      }
-      return entry.event.undo(manager);
-    }, count: count);
-  }
+  Future<int> undo(EventManager<T> manager, {int count = 1}) =>
+      _inTurn(() => _history.undo(_applied(manager, _undo), count: count));
 
-  /// Redoes up to [count] actions with the same ownership rules as [undo].
-  Future<int> redo(EventManager<T> manager, {int count = 1}) {
-    if (queueOperations) {
-      return _enqueueHistoryOp(manager, count: count, isRedo: true);
-    }
-    if (manager.isDisposed ||
-        manager.activeEventCount > 0 ||
-        manager.physicalActionCount > 0) {
-      return Future<int>.error(
-        StateError('Event manager must be idle and open'),
-      );
-    }
-    return _history.redo((entry) {
-      if (manager.isDisposed) {
-        throw StateError('Event manager must be idle and open');
-      }
-      return entry.event.redo(manager);
-    }, count: count);
-  }
+  /// Redoes up to [count] actions with the same rules as [undo].
+  Future<int> redo(EventManager<T> manager, {int count = 1}) =>
+      _inTurn(() => _history.redo(_applied(manager, _redo), count: count));
 
-  Future<int> _enqueueHistoryOp(
-    EventManager<T> manager, {
-    required int count,
-    required bool isRedo,
-  }) {
-    if (isDisposed) {
-      return Future<int>.error(StateError('UndoHistoryStore is disposed'));
+  static FutureOr<void> _undo<T>(
+    UndoableEvent<T> event,
+    EventManager<T> manager,
+  ) => event.undo(manager);
+
+  static FutureOr<void> _redo<T>(
+    UndoableEvent<T> event,
+    EventManager<T> manager,
+  ) => event.redo(manager);
+
+  FutureOr<void> Function(HistoryEntry<T>) _applied(
+    EventManager<T> manager,
+    FutureOr<void> Function(UndoableEvent<T>, EventManager<T>) apply,
+  ) => (entry) {
+    if (manager.isDisposed) throw StateError('Event manager is disposed');
+    return apply(entry.event, manager);
+  };
+
+  Future<int> _inTurn(Future<int> Function() move) {
+    final before = _newest;
+    final after = _newest = _UndoableEvents<T>(isOpen: false);
+    Future<int> run() {
+      final moved = move();
+      if (_history.isBusy) {
+        void open([Object? _, StackTrace? _]) => after.open();
+        unawaited(moved.then(open, onError: open));
+      } else {
+        after.open();
+      }
+      return moved;
     }
-    if (count < 0) {
-      return Future<int>.error(
-        ArgumentError.value(count, 'count', 'Must be nonnegative'),
-      );
-    }
-    final result = Completer<int>();
-    _queuedOps++;
-    final previous = _opChain;
-    final next = Completer<void>();
-    _opChain = next.future;
-    unawaited(
-      previous.then<void>((_) async {
-        try {
-          if (isDisposed) {
-            throw StateError('UndoHistoryStore is disposed');
-          }
-          if (manager.isDisposed) {
-            throw StateError('Event manager must be idle and open');
-          }
-          final moved = isRedo
-              ? await _history.redo((entry) {
-                  if (manager.isDisposed) {
-                    throw StateError('Event manager must be idle and open');
-                  }
-                  return entry.event.redo(manager);
-                }, count: count)
-              : await _history.undo((entry) {
-                  if (manager.isDisposed) {
-                    throw StateError('Event manager must be idle and open');
-                  }
-                  return entry.event.undo(manager);
-                }, count: count);
-          result.complete(moved);
-        } on Object catch (error, stack) {
-          result.completeError(error, stack);
-        } finally {
-          _queuedOps--;
-          _maybeCompleteIdle();
-          if (!next.isCompleted) next.complete();
-        }
-      }),
-    );
-    return result.future;
+
+    if (before.isDone) return run();
+    _waitingMoves++;
+    return before.whenDone.then((_) {
+      _waitingMoves--;
+      return run();
+    });
   }
 
   /// Clears both stacks and invalidates a pending history transfer.
@@ -3113,10 +3052,46 @@ class UndoRedoManager<T> with Controller {
   void dispose() {
     if (_history.isDisposed) return;
     _history.dispose();
-    final idle = _idleCompleter;
-    _idleCompleter = null;
-    if (idle != null && !idle.isCompleted) idle.complete();
     super.dispose();
+  }
+}
+
+/// The undoable events between one undo or redo and the next. They may run once
+/// the one before them has ended; the next waits until they are done.
+class _UndoableEvents<T> {
+  _UndoableEvents({required this.isOpen});
+
+  bool isOpen;
+  final _events = <_QueuedEvent<T, BaseEvent<T>>>{};
+  Completer<void>? _done;
+
+  bool get isDone => isOpen && _events.isEmpty;
+
+  /// Completes once these are done; no event may be added any more.
+  Future<void> get whenDone => (_done = Completer<void>()).future;
+
+  void add(_QueuedEvent<T, BaseEvent<T>> event) => _events.add(event);
+
+  void remove(_QueuedEvent<T, BaseEvent<T>> event) {
+    if (_events.remove(event)) _completeIfDone();
+  }
+
+  void open() {
+    isOpen = true;
+    for (final manager in {for (final event in _events) event._owningManager}) {
+      try {
+        manager!._onEventResumed();
+      } on Object catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
+    }
+    _completeIfDone();
+  }
+
+  void _completeIfDone() {
+    if (!isDone) return;
+    _done?.complete();
+    _done = null;
   }
 }
 
@@ -3637,9 +3612,8 @@ class EventManager<T> {
         errors.invoke(admission.resumeDeferredRetry);
       }
     }
-    // Restart processing if we're idle and have events
-    if (!_closed && !_isProcessing && hasEvents && !_isPaused) {
-      errors.invoke(_processQueue);
+    if (!_closed && hasEvents && !_isPaused) {
+      errors.invoke(_isProcessing ? _scheduleNext : _processQueue);
     }
     errors.rethrowIfPresent();
   }
@@ -3790,7 +3764,7 @@ class EventManager<T> {
       !event._isOptimistic &&
       _hasNoFastToken(event) &&
       event._stateControllerField == null &&
-      (!event._isUndoable || undoManager == null) &&
+      (undoManager == null || !event._isUndoable) &&
       event._inlineState is! EventPause &&
       _isNotFastPaused(event) &&
       _isNotFastCancelledPreEnter(event) &&
@@ -4694,9 +4668,7 @@ class EventManager<T> {
     Object? precomputedTimeoutError;
     StackTrace? precomputedTimeoutStack;
     var canInlineFastAsync = false;
-    if (!alreadyCancelled &&
-        !event._isUndoable &&
-        event._stateControllerField == null) {
+    if (!alreadyCancelled && event._stateControllerField == null) {
       try {
         precomputedTimeout = event.timeout;
         hasPrecomputedTimeout = true;
@@ -5913,7 +5885,7 @@ class EventManager<T> {
 // Optimized to keep synchronous events synchronous (no Future overhead).
 class _QueuedEvent<T, E extends BaseEvent<T>>
     extends EventAdmission<EventManager<T>, EventState, BaseError>
-    implements EventQueueKeyedWork {
+    implements EventQueueKeyedWork, EventQueueOrderedWork {
   _QueuedEvent({
     required E event,
     this.onDone,
@@ -5987,6 +5959,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   final OnError<T>? onError;
   bool _observingState = false;
   EventManager<T>? _owningManager;
+  _UndoableEvents<T>? _undoTurn;
   bool _superseded = false;
   int _attemptCount = 0;
   BaseError? _lastFailure;
@@ -6002,6 +5975,11 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     }
   }
 
+  static int _accepted = 0;
+  @override
+  final int order = _accepted++;
+  @override
+  bool get isWaiting => !(_undoTurn?.isOpen ?? true);
   @override
   bool get isPaused => _event.isPaused;
   @override
@@ -6034,6 +6012,9 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   void attachToOwner(EventManager<T> manager) {
     _owningManager = manager;
     manager._ownership.attach(this, _event.token);
+    if (manager.undoManager case final history? when _event._isUndoable) {
+      _undoTurn = history._newest..add(this);
+    }
   }
 
   @override
@@ -6042,6 +6023,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       if (wasQueued) manager?._pump.remove(this);
       manager?._ownership.detach(this);
     } finally {
+      _undoTurn?.remove(this);
       if (identical(_event._currentAdmissionOwner, this)) {
         _event._setAdmissionOwner(null);
       }
@@ -6202,26 +6184,13 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   }
 
   @override
-  void validateBeforeStart(EventManager<T> manager) {
-    if (manager.undoManager case final history?
-        when _event is UndoableEvent<T> &&
-            (history.isDisposed ||
-                (!history.queueOperations && history.isBusy))) {
-      throw StateError('Undo history must be idle and open');
-    }
-  }
-
-  @override
   FutureOr<Object?> buildAction(EventManager<T> manager) {
     _attemptCount++;
     if (_event.concurrencyKey case final key?) {
       manager.operations._markRunning(key, this, attempt: _attemptCount);
     }
-    if (manager.undoManager case final history?
-        when _event is UndoableEvent<T> &&
-            history.queueOperations &&
-            (history.isBusy || history._hasQueuedOps)) {
-      return _buildActionAfterUndoIdle(manager, history);
+    if (_undoTurn != null && manager.undoManager!.isDisposed) {
+      throw StateError('Undo history is disposed');
     }
     if (_event case final UndoableEvent<T> undoableEvent
         when _attemptCount == 1 &&
@@ -6229,22 +6198,6 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       undoableEvent.captureState(manager);
     }
     return _event.buildAction(manager);
-  }
-
-  Future<Object?> _buildActionAfterUndoIdle(
-    EventManager<T> manager,
-    UndoRedoManager<T> history,
-  ) async {
-    await history._waitUntilIdle();
-    if (history.isDisposed) {
-      throw StateError('Undo history must be idle and open');
-    }
-    if (isTerminated || manager._closed) return null;
-    if (_event case final UndoableEvent<T> undoableEvent
-        when _attemptCount == 1 && !history._containsInUndo(undoableEvent)) {
-      undoableEvent.captureState(manager);
-    }
-    return await _event.buildAction(manager);
   }
 
   @override

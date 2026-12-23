@@ -4266,9 +4266,6 @@ class _Pass11Admission extends EventAdmission<Object, Object, Object> {
   void insertIntoQueue(Object manager) {}
 
   @override
-  void validateBeforeStart(Object manager) {}
-
-  @override
   void recordCompletion(Object manager) {}
 
   @override
