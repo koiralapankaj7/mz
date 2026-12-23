@@ -6,6 +6,7 @@
 // XML parts are written as adjacent literals split at tag boundaries.
 // ignore_for_file: missing_whitespace_between_adjacent_strings
 
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -427,7 +428,7 @@ void main() {
   });
 
   test(
-    'toXlsxAsync writes the same workbook and lets other work run',
+    'toXlsxAsync writes the same workbook',
     () async {
       for (final count in [0, 1, 31, 32, 33, 20000]) {
         final header = count.isEven ? const ['Name 😀', 'Amount'] : null;
@@ -438,25 +439,50 @@ void main() {
               [ExportCell('Zoë 東京 😀 $i'), ExportCell('$i', i)],
           ],
         );
-        var turns = 0;
-        var done = false;
-        final job = grid.toXlsxAsync().whenComplete(() => done = true);
-        while (!done) {
-          await Future<void>.delayed(Duration.zero);
-          turns++;
-        }
         final bytes = grid.toXlsx();
-        expect(await job, bytes);
+        expect(await grid.toXlsxAsync(), bytes);
         final sheet = _entries(bytes)['xl/worksheets/sheet1.xml']!;
         expect(
           '<row '.allMatches(sheet),
           hasLength(header == null ? count : count + 1),
         );
         expect(sheet, endsWith('</sheetData></worksheet>'));
-        if (count == 20000) expect(turns, greaterThan(5));
       }
     },
   );
+
+  test('toXlsxAsync lets other work run every few milliseconds', () async {
+    final grid = ExportGrid(rows: _SlowRows(320));
+    var turns = 0;
+    var done = false;
+    final job = grid.toXlsxAsync().whenComplete(() => done = true);
+    while (!done) {
+      await Future<void>.delayed(Duration.zero);
+      turns++;
+    }
+    await job;
+    // At least 80 ms of work, in ten blocks that each use up a slice.
+    expect(turns, greaterThanOrEqualTo(9));
+  });
+}
+
+// Rows that take a quarter of a millisecond each to read, on any machine.
+final class _SlowRows extends ListBase<List<ExportCell>> {
+  _SlowRows(this.length);
+
+  @override
+  int length;
+
+  @override
+  List<ExportCell> operator [](int index) {
+    final watch = Stopwatch()..start();
+    while (watch.elapsedMicroseconds < 250) {}
+    return [ExportCell('$index', index)];
+  }
+
+  @override
+  void operator []=(int index, List<ExportCell> value) =>
+      throw UnsupportedError('read only');
 }
 
 final class _CustomValue {
