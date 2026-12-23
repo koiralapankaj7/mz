@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
@@ -273,5 +275,67 @@ void main() {
       expect(items[0].qty, 2);
       expect(edits.canUndo, isFalse);
     });
+  });
+
+  test('revert restores the accepted rows, order and values after any steps, '
+      'however short the history', () async {
+    const seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 2000);
+    const from = int.fromEnvironment('FUZZ_FROM');
+    for (var seed = from; seed < from + seeds; seed++) {
+      final random = Random(seed);
+      final controller = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll([for (var i = 0; i < 8; i++) (id: '$i', qty: i)]);
+      final edits = CollectionEdits(
+        controller,
+        maxEntries: 1 + random.nextInt(6),
+      );
+      List<_Row> rows() => controller.sourceItems.toList();
+      String anyKey() => '${random.nextInt(12)}';
+      Future<void> step() async {
+        switch (random.nextInt(9)) {
+          case 0 || 1 || 2:
+            edits.remove(anyKey());
+          case 3:
+            edits.add((id: anyKey(), qty: random.nextInt(9)));
+          case 4:
+            final key = anyKey();
+            edits.insert(
+              random.nextInt(controller.length + 1),
+              (id: key, qty: int.parse(key)),
+            );
+          case 5 || 6:
+            edits.setField(
+              anyKey(),
+              'qty',
+              random.nextInt(9),
+              read: (r) => r.qty,
+              write: (r, v) => (id: r.id, qty: v! as int),
+            );
+          case 7:
+            await edits.undo();
+          case 8:
+            await edits.redo();
+        }
+      }
+
+      var accepted = rows();
+      for (var round = 0; round < 3; round++) {
+        for (var i = random.nextInt(20); i > 0; i--) {
+          await step();
+        }
+        if (random.nextBool()) {
+          edits.accept();
+          accepted = rows();
+          for (var i = random.nextInt(20); i > 0; i--) {
+            await step();
+          }
+        }
+        await edits.revert();
+        expect(rows(), accepted, reason: 'seed $seed, round $round');
+        expect(edits.isDirty, isFalse);
+      }
+      edits.dispose();
+      controller.dispose();
+    }
   });
 }

@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed a `CellSearch` that reached its limit and dropped to a single match when
   an update moved a match to another field.
 - Fixed the sum and average of a column with an infinite value, which were NaN.
+- `CollectionEdits.revert` restores the accepted rows, their order and their
+  values exactly, also after more steps than the history keeps.
 - `CellSearch` accepts every valid pattern again. Patterns with nested repeats,
   such as `(\d{1,3}\.){3}\d{1,3}`, were refused, while `^(a|aa)+$` could still
   freeze the app. Patterns that could make `RegExp` try many combinations are now

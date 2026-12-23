@@ -59,10 +59,32 @@ class CollectionEdits<T> with ChangeListenable {
   // Keys added since the last accept (dirty as whole rows).
   final Set<String> _added = {};
 
-  // Rows removed since the last accept, paired with their original items,
-  // pre-removal original fields, and source index.
-  final Map<String, (T, Map<Object, Object?>?, int?)> _removed = {};
-  final Map<String, (T, Map<Object, Object?>?, int?)> _replaced = {};
+  // Rows removed since the last accept, paired with their original items and
+  // pre-removal original fields.
+  final Map<String, (T, Map<Object, Object?>?)> _removed = {};
+  final Map<String, (T, Map<Object, Object?>?)> _replaced = {};
+
+  // Accepted rows removed and put back since the last accept, perhaps in
+  // another place.
+  final Set<String> _returned = {};
+
+  // Every key in the accepted source order, taken before the first row is
+  // added or removed.
+  List<String>? _acceptedOrder;
+
+  void _keepAcceptedOrder() => _acceptedOrder ??= [
+    for (final item in controller.sourceItems) controller.keyOf(item),
+  ];
+
+  void _clearTracking() {
+    _originals.clear();
+    _writers.clear();
+    _added.clear();
+    _removed.clear();
+    _replaced.clear();
+    _returned.clear();
+    _acceptedOrder = null;
+  }
 
   List<_Edit<T>>? _transaction;
   bool _disposed = false;
@@ -216,16 +238,27 @@ class CollectionEdits<T> with ChangeListenable {
     // In-place writes return the same instance; update re-positions it.
     controller.update(key, (_) => next);
     if (_disposed) return;
-    if (!_added.contains(key)) {
-      final fields = _originals.putIfAbsent(key, () => {});
-      if (!fields.containsKey(field)) {
-        fields[field] = previous;
-        (_writers[key] ??= {})[field] = write;
-      }
-      if (_sameValue(fields[field], value)) {
-        fields.remove(field);
-        if (fields.isEmpty) _originals.remove(key);
-      }
+    _trackField(key, field, before: previous, after: value, write: write);
+  }
+
+  // Remembers the accepted value of [field]. An added or a replaced row has
+  // none: it is dirty as a whole.
+  void _trackField(
+    String key,
+    Object field, {
+    required Object? before,
+    required Object? after,
+    required T Function(T item, Object? value) write,
+  }) {
+    if (_added.contains(key) || _replaced.containsKey(key)) return;
+    final fields = _originals.putIfAbsent(key, () => {});
+    if (!fields.containsKey(field)) {
+      fields[field] = before;
+      (_writers[key] ??= {})[field] = write;
+    }
+    if (_sameValue(fields[field], after)) {
+      fields.remove(field);
+      if (fields.isEmpty) _originals.remove(key);
     }
   }
 
@@ -234,6 +267,7 @@ class CollectionEdits<T> with ChangeListenable {
   /// Returns `false` if an item with the same key already exists.
   bool add(T item) {
     ensureActive();
+    _keepAcceptedOrder();
     if (!controller.add(item)) return false;
     if (_disposed) return true;
     final key = controller.keyOf(item);
@@ -248,6 +282,7 @@ class CollectionEdits<T> with ChangeListenable {
   /// same key already exists.
   bool insert(int index, T item) {
     ensureActive();
+    _keepAcceptedOrder();
     if (!controller.insert(index, item)) return false;
     if (_disposed) return true;
     final key = controller.keyOf(item);
@@ -260,6 +295,7 @@ class CollectionEdits<T> with ChangeListenable {
   /// item, or `null` if absent.
   T? remove(String key) {
     ensureActive();
+    _keepAcceptedOrder();
     final index = controller.sourceIndexOf(key);
     final removed = controller.remove(key);
     final T item;
@@ -273,7 +309,7 @@ class CollectionEdits<T> with ChangeListenable {
     if (_disposed) return item;
     // The row's field edits come back with it on undo.
     final fields = _originals[key];
-    _trackRemove(key, item, fields: fields, index: index);
+    _trackRemove(key, item, fields: fields);
     _push(
       _RowEdit<T>(
         key: key,
@@ -288,9 +324,10 @@ class CollectionEdits<T> with ChangeListenable {
 
   void _trackInsert(String key, T item) {
     if (_removed.containsKey(key)) {
-      final (baseline, baselineFields, baselineIndex) = _removed.remove(key)!;
+      final (baseline, baselineFields) = _removed.remove(key)!;
+      _returned.add(key);
       if (baseline != item) {
-        _replaced[key] = (baseline, baselineFields, baselineIndex);
+        _replaced[key] = (baseline, baselineFields);
       } else if (baselineFields != null && baselineFields.isNotEmpty) {
         _originals[key] = Map.of(baselineFields);
       }
@@ -303,15 +340,15 @@ class CollectionEdits<T> with ChangeListenable {
     String key,
     T item, {
     Map<Object, Object?>? fields,
-    int? index,
   }) {
+    _returned.remove(key);
     if (_replaced.containsKey(key)) {
       _removed[key] = _replaced.remove(key)!;
       _originals.remove(key);
     } else if (!_added.remove(key)) {
       _removed.putIfAbsent(
         key,
-        () => (item, fields == null ? null : Map.of(fields), index),
+        () => (item, fields == null ? null : Map.of(fields)),
       );
       _originals.remove(key);
     }
@@ -481,6 +518,14 @@ class CollectionEdits<T> with ChangeListenable {
   void _batched(void Function() body) =>
       controller.isDisposed ? body() : controller.batch(body);
 
+  static Iterable<_Edit<T>> _customSteps<T>(_Edit<T> edit) => switch (edit) {
+    _CustomEdit<T>() => [edit],
+    _Group<T>(:final edits) => edits.expand(_customSteps<T>),
+    _FieldEdit<T>() || _RowEdit<T>() => const [],
+  };
+
+  void _applyForward(_Edit<T> edit) => _apply(edit, forward: true);
+
   void _apply(_Edit<T> edit, {required bool forward}) {
     _applying = true;
     try {
@@ -507,6 +552,7 @@ class CollectionEdits<T> with ChangeListenable {
           write: field.write,
         );
       case final _RowEdit<T> row:
+        _keepAcceptedOrder();
         final insert = row.added == forward;
         if (insert) {
           final index = row.index;
@@ -516,19 +562,9 @@ class CollectionEdits<T> with ChangeListenable {
             controller.insert(index, row.item);
           }
           _trackInsert(row.key, row.item);
-          if (row.fields case final fields?
-              when !_added.contains(row.key) &&
-                  !_replaced.containsKey(row.key)) {
-            _originals[row.key] = Map.of(fields);
-          }
         } else {
           controller.remove(row.key);
-          _trackRemove(
-            row.key,
-            row.item,
-            fields: _originals[row.key],
-            index: row.index,
-          );
+          _trackRemove(row.key, row.item, fields: _originals[row.key]);
         }
     }
   }
@@ -537,11 +573,7 @@ class CollectionEdits<T> with ChangeListenable {
   /// history.
   void accept() {
     ensureActive();
-    _originals.clear();
-    _writers.clear();
-    _added.clear();
-    _removed.clear();
-    _replaced.clear();
+    _clearTracking();
     _sinceAccept = 0;
     _toBaseline.clear();
     _acceptEpoch++;
@@ -569,14 +601,23 @@ class CollectionEdits<T> with ChangeListenable {
       _toBaseline.clear();
       for (final step in replay) {
         if (_disposed) return;
-        _apply(step, forward: true);
+        // With steps missing from the history the rows are not at the branch
+        // point, so rows and fields come from the tracked state below. Custom
+        // steps are known to their own callbacks only.
+        if (_sinceAccept == 0) {
+          _apply(step, forward: true);
+        } else {
+          _customSteps(step).forEach(_applyForward);
+        }
       }
     }
     if (_disposed) return;
     // When more than `maxEntries` edits occurred since the last accept, undo
     // history stops early with `_sinceAccept != 0`; restore any remaining
     // baseline state for rows not touched by concurrent deferred edits.
-    if (_sinceAccept != 0 && isDirty && !controller.isDisposed) {
+    if (_sinceAccept != 0 &&
+        (isDirty || _returned.isNotEmpty) &&
+        !controller.isDisposed) {
       _applying = true;
       try {
         _batched(_restoreRemainingBaseline);
@@ -588,11 +629,7 @@ class CollectionEdits<T> with ChangeListenable {
     _history.clear();
     _sinceAccept = 0;
     _toBaseline.clear();
-    _originals.clear();
-    _writers.clear();
-    _added.clear();
-    _removed.clear();
-    _replaced.clear();
+    _clearTracking();
     // Preserve dirty tracking for concurrent edits queued while revert ran.
     for (final (epoch, edit) in _deferred) {
       if (epoch == _acceptEpoch) _retrackDirty(edit);
@@ -628,57 +665,43 @@ class CollectionEdits<T> with ChangeListenable {
       if (skip.contains(key)) continue;
       controller.remove(key);
     }
-    for (final MapEntry(:key, value: (baseline, fields, _))
-        in _replaced.entries) {
-      if (skip.contains(key)) continue;
-      var restored = baseline;
-      final writers = _writers[key];
-      if (fields != null && writers != null) {
-        for (final MapEntry(key: field, :value) in fields.entries) {
-          if (writers[field] case final write?) {
-            restored = write(restored, value);
-          }
-        }
-      }
-      controller.update(key, (_) => restored);
-    }
-    if (_removed.isNotEmpty) {
-      final removedEntries = _removed.entries.toList()
-        ..sort((a, b) => (a.value.$3 ?? 0).compareTo(b.value.$3 ?? 0));
-      for (final MapEntry(:key, value: (item, fields, index))
-          in removedEntries) {
-        if (skip.contains(key)) continue;
-        var restored = item;
-        final writers = _writers[key];
-        if (fields != null && writers != null) {
-          for (final MapEntry(key: field, :value) in fields.entries) {
-            if (writers[field] case final write?) {
-              restored = write(restored, value);
-            }
-          }
-        }
-        if (index == null || index >= controller.sourceItems.length) {
-          controller.add(restored);
-        } else {
-          controller.insert(index, restored);
-        }
-      }
-    }
+    if (_acceptedOrder case final order?) _restoreRows(order, skip);
     for (final MapEntry(:key, value: fields) in _originals.entries) {
       if (skip.contains(key)) continue;
-      final writers = _writers[key];
-      if (writers == null || fields.isEmpty) continue;
       if (!controller.containsKey(key)) continue;
-      controller.update(key, (current) {
-        var next = current;
-        for (final MapEntry(key: field, :value) in fields.entries) {
-          if (writers[field] case final write?) {
-            next = write(next, value);
-          }
-        }
-        return next;
-      });
+      controller.update(key, (current) => _withFields(key, current, fields));
     }
+  }
+
+  // Puts every removed, replaced or returned row back behind the row it
+  // followed in the accepted [order].
+  void _restoreRows(List<String> order, Set<String> skip) {
+    String? previous;
+    for (final key in order) {
+      final accepted = _removed[key] ?? _replaced[key];
+      if ((accepted != null || _returned.contains(key)) &&
+          !skip.contains(key)) {
+        final current = controller.remove(key);
+        final item = accepted == null
+            ? current as T
+            : _withFields(key, accepted.$1, accepted.$2);
+        final at = previous == null
+            ? 0
+            : controller.sourceIndexOf(previous) + 1;
+        controller.insert(at, item);
+      }
+      if (controller.containsKey(key)) previous = key;
+    }
+  }
+
+  T _withFields(String key, T item, Map<Object, Object?>? fields) {
+    var restored = item;
+    for (final MapEntry(key: field, :value) in (fields ?? const {}).entries) {
+      if (_writers[key]?[field] case final write?) {
+        restored = write(restored, value);
+      }
+    }
+    return restored;
   }
 
   void _retrackDirty(_Edit<T> edit) {
@@ -688,17 +711,13 @@ class CollectionEdits<T> with ChangeListenable {
       case _CustomEdit():
         break;
       case final _FieldEdit<T> field:
-        if (!_added.contains(field.key)) {
-          final fields = _originals.putIfAbsent(field.key, () => {});
-          if (!fields.containsKey(field.field)) {
-            fields[field.field] = field.before;
-            (_writers[field.key] ??= {})[field.field] = field.write;
-          }
-          if (_sameValue(fields[field.field], field.after)) {
-            fields.remove(field.field);
-            if (fields.isEmpty) _originals.remove(field.key);
-          }
-        }
+        _trackField(
+          field.key,
+          field.field,
+          before: field.before,
+          after: field.after,
+          write: field.write,
+        );
       case final _RowEdit<T> row:
         if (row.added) {
           _trackInsert(row.key, row.item);
@@ -721,11 +740,7 @@ class CollectionEdits<T> with ChangeListenable {
     _history.dispose();
     _transaction = null;
     _deferred.clear();
-    _originals.clear();
-    _writers.clear();
-    _added.clear();
-    _removed.clear();
-    _replaced.clear();
+    _clearTracking();
     _sinceAccept = 0;
     _toBaseline.clear();
     super.dispose();
