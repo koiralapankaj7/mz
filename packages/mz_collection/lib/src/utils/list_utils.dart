@@ -48,19 +48,81 @@ void moveWithin<E>(List<E> list, int from, int to, E item) {
   debugCountShifts((to - from).abs());
 }
 
-/// Removes the elements of [list] at ascending distinct [indices] by shifting
-/// surviving elements down in a single pass.
+/// Removes the elements of [list] at ascending distinct [indices], moving each
+/// run of elements between them once.
 void compactRemove<E>(List<E> list, List<int> indices) {
   if (indices.isEmpty) return;
   debugCountShifts(list.length - indices.first);
   var write = indices.first;
-  var next = 0;
-  for (var read = write; read < list.length; read++) {
-    if (next < indices.length && indices[next] == read) {
-      next++;
-      continue;
-    }
-    list[write++] = list[read];
+  for (var i = 0; i < indices.length; i++) {
+    final from = indices[i] + 1;
+    final end = i + 1 < indices.length ? indices[i + 1] : list.length;
+    list.setRange(write, write + end - from, list, from);
+    write += end - from;
   }
   list.length = write;
+}
+
+/// Merges [added] into [list], both ordered by [compare]; an added element goes
+/// after the ones it ties with.
+void mergeOrdered<E>(
+  List<E> list,
+  List<E> added,
+  int Function(E a, E b) compare,
+) {
+  if (added.isEmpty) return;
+  // Where [element] goes from [low] on.
+  int placeOf(E element, int low) {
+    var high = list.length;
+    var place = low;
+    while (place < high) {
+      final mid = (place + high) >> 1;
+      if (compare(list[mid], element) <= 0) {
+        place = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return place;
+  }
+
+  // Elements before the first added one stay where they are.
+  final first = placeOf(added.first, 0);
+  if (first == list.length) {
+    list.addAll(added);
+  } else if (added.length * 32 < list.length - first) {
+    // A few elements: find each place by binary search (O(k log n)
+    // comparisons instead of one per element after the first place), then
+    // insert from the last so each place stays valid.
+    final places = List<int>.filled(added.length, first);
+    for (var j = 1; j < added.length; j++) {
+      places[j] = placeOf(added[j], places[j - 1]);
+    }
+    var end = list.length;
+    debugCountShifts(end - first + added.length);
+    // Grows the list (the added elements as placeholders) for the shifts.
+    list.addAll(added);
+    for (var j = added.length - 1; j >= 0; j--) {
+      final place = places[j];
+      list
+        ..setRange(place + j + 1, end + j + 1, list, place)
+        ..[place + j] = added[j];
+      end = place;
+    }
+  } else {
+    final tail = list.sublist(first);
+    debugCountShifts(tail.length + added.length);
+    list.length = first;
+    var i = 0;
+    var j = 0;
+    while (i < tail.length && j < added.length) {
+      list.add(compare(tail[i], added[j]) <= 0 ? tail[i++] : added[j++]);
+    }
+    while (i < tail.length) {
+      list.add(tail[i++]);
+    }
+    while (j < added.length) {
+      list.add(added[j++]);
+    }
+  }
 }

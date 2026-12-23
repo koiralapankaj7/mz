@@ -533,8 +533,8 @@ void main() {
   group('P0: CollectionController exception safety on upsertAll & '
       'applyDiff', () {
     test(
-      'upsertAll keeps controller and projection consistent when filter throws '
-      'on a fresh item after in-place updates',
+      'upsertAll changes nothing when filter throws on a fresh item listed '
+      'after an update',
       () {
         var failOnBad = false;
         final filter = FilterManager<_Row>(
@@ -576,13 +576,11 @@ void main() {
           throwsStateError,
         );
 
-        // Projection & cachedFilteredItems MUST stay in sync with controller!
-        expect(projection.version, greaterThan(versionBefore));
+        expect(controller['k0']!.score, 0);
+        expect(controller.containsKey('bad'), isFalse);
+        expect(projection.version, versionBefore);
         expect(controller.items.length, projection.totalSlots);
-        expect(
-          projection.getItem(0)!.score,
-          controller['k0']!.score,
-        );
+        expect(projection.getItem(0)!.score, 0);
       },
     );
 
@@ -637,8 +635,8 @@ void main() {
     );
 
     test(
-      'applyDiff keeps projection synced when filter throws during '
-      '_patchUpdateMany after removals',
+      'applyDiff changes nothing when filter throws on an update listed '
+      'after a removal',
       () {
         var failOnUpdatedK1 = false;
         final filter = FilterManager<_Row>(
@@ -680,10 +678,11 @@ void main() {
           throwsStateError,
         );
 
-        expect(controller.containsKey('k0'), isFalse);
-        expect(projection.version, greaterThan(versionBefore));
+        expect(controller['k0']!.score, 0);
+        expect(controller['k1']!.score, 1);
+        expect(projection.version, versionBefore);
         expect(projection.totalSlots, controller.items.length);
-        expect(projection.indexOfKey('k0'), -1);
+        expect(projection.indexOfKey('k0'), 0);
       },
     );
 

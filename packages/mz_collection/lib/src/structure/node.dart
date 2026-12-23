@@ -715,17 +715,6 @@ class Node<T> with ChangeListenable, Iterable<T> {
     _version++;
   }
 
-  /// Inserts [item], whose key is not stored here, at [index] without a
-  /// duplicate check (the key index is updated only if already built).
-  @internal
-  void insertUnique(int index, T item) {
-    _keyMap?[keyOf(item)] = item;
-    debugCountShifts(_items.length - index);
-    _items.insert(index, item);
-    _version++;
-    _invalidateFlattenedLength();
-  }
-
   /// Replaces the item at [from] by [item], which has the same key, and
   /// moves it to [to] (its index once moved), shifting only the items in
   /// between: O(|to - from|) instead of a remove and an insert, which each
@@ -771,68 +760,7 @@ class Node<T> with ChangeListenable, Iterable<T> {
         map[keyOf(item)] = item;
       }
     }
-    // Items before the first new item's position stay where they are.
-    var low = 0;
-    var high = _items.length;
-    final first = items.first;
-    while (low < high) {
-      final mid = (low + high) >> 1;
-      if (compare(_items[mid], first) <= 0) {
-        low = mid + 1;
-      } else {
-        high = mid;
-      }
-    }
-    if (low == _items.length) {
-      _items.addAll(items);
-    } else if (items.length * 32 < _items.length - low) {
-      // A few items: find each place by binary search (O(k log n)
-      // comparisons instead of one per item after the first place), then
-      // insert from the last so each place stays valid.
-      final places = List<int>.filled(items.length, low);
-      var from = low;
-      for (var j = 0; j < items.length; j++) {
-        var high = _items.length;
-        while (from < high) {
-          final mid = (from + high) >> 1;
-          if (compare(_items[mid], items[j]) <= 0) {
-            from = mid + 1;
-          } else {
-            high = mid;
-          }
-        }
-        places[j] = from;
-      }
-      final length = _items.length;
-      debugCountShifts(length - low + items.length);
-      // Grows the list (the new items as placeholders) for the shifts.
-      _items.addAll(items);
-      var end = length;
-      for (var j = items.length - 1; j >= 0; j--) {
-        final place = places[j];
-        _items
-          ..setRange(place + j + 1, end + j + 1, _items, place)
-          ..[place + j] = items[j];
-        end = place;
-      }
-    } else {
-      final tail = _items.sublist(low);
-      debugCountShifts(tail.length + items.length);
-      _items.length = low;
-      var i = 0;
-      var j = 0;
-      while (i < tail.length && j < items.length) {
-        _items.add(
-          compare(tail[i], items[j]) <= 0 ? tail[i++] : items[j++],
-        );
-      }
-      while (i < tail.length) {
-        _items.add(tail[i++]);
-      }
-      while (j < items.length) {
-        _items.add(items[j++]);
-      }
-    }
+    mergeOrdered(_items, items, compare);
     _version++;
     _invalidateFlattenedLength();
   }
@@ -851,18 +779,6 @@ class Node<T> with ChangeListenable, Iterable<T> {
     compactRemove(_items, indices);
     _version++;
     _invalidateFlattenedLength();
-  }
-
-  /// Removes the item at [index] (the key index is updated only if already
-  /// built).
-  @internal
-  T removeAtUnique(int index) {
-    debugCountShifts(_items.length - index - 1);
-    final item = _items.removeAt(index);
-    _keyMap?.remove(keyOf(item));
-    _version++;
-    _invalidateFlattenedLength();
-    return item;
   }
 
   /// Returns whether this node contains an item with [key] in O(1) time.

@@ -55,7 +55,7 @@ void main() {
       ..update('r5', (r) => (id: r.id, a: 1, b: 0, v: r.v)); // first of a5
     expect(kinds, [
       [CollectionItemRemoved, CollectionSectionMoved],
-      [CollectionItemRemoved, CollectionSectionMoved, CollectionItemInserted],
+      [CollectionItemRemoved, CollectionItemInserted, CollectionSectionMoved],
     ]);
     expect(
       [for (final s in c.root.children) s.id],

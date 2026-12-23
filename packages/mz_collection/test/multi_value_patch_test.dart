@@ -210,9 +210,8 @@ void main() {
         projection.dispose();
         fx.dispose();
       }
-      // Most updates patch; a sorted multi-value level always rebuilds (its
-      // sections follow their first items' values).
-      expect(patched, name.contains('sorted tags') ? 0 : greaterThan(100));
+      // Only updates that open or empty a section rebuild.
+      expect(patched, greaterThan(100));
     });
   }
 }
