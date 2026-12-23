@@ -156,7 +156,7 @@ void main() {
 
   test('patterns that make RegExp try every way finish at once', () {
     final watch = Stopwatch()..start();
-    final text = '${'a' * 5000}!';
+    final texts = ['${'a' * 5000}!', '${'да' * 60}!', '${'c€ ' * 60}.'];
     for (final source in [
       r'^(a|aa)+$',
       r'(a+)+$',
@@ -174,10 +174,15 @@ void main() {
       r'(?m:^(\w+ ?)+$)',
       'x*y',
       'a*b',
+      r'^(.*€)+$',
+      r'^(.*а)+$',
+      r'^(да|дада|дадада|дадададада)+$',
     ]) {
       final pattern = SafePattern.compile(source);
-      expect(pattern.hasMatch(text), isFalse, reason: source);
-      expect(pattern.allMatches(text), isEmpty, reason: source);
+      for (final text in texts) {
+        expect(pattern.hasMatch(text), isFalse, reason: source);
+        expect(pattern.allMatches(text), isEmpty, reason: source);
+      }
     }
     expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
   });
@@ -244,6 +249,12 @@ void main() {
     expect(() => SafePattern.compile(nested(60)), throwsFormatException);
     final counted = SafePattern.compile('((a{4294967296}){4294967296})');
     expect(counted.hasMatch('aaa'), isFalse);
+    expect(
+      () => SafePattern.compile(
+        r'^(?m:^(?<=z*[^y]+?\s{15,30})a$){2,}a{2,}z{15,30}(;?)\2;x',
+      ),
+      throwsFormatException,
+    );
     final huge = SafePattern.compile(r'^a{20000,99999999999999999999999}$');
     expect(huge.hasMatch('a' * 20001), isTrue);
     expect(huge.hasMatch('a' * 19999), isFalse);
@@ -302,6 +313,10 @@ void main() {
       r'(.{5,}[ ,]?)+(;)\2',
       r'^Delivery address: (.{1,9}){1,9}(;?)\2$',
       r'.+.{2,}.{2,}(;?)\1',
+      r'(.+я )+(;?)\2$',
+      r'^(.{20,}[ ,]?)+(;)\2$',
+      r'^(.{15,30})+(;)\2$',
+      r'^(\w+,){9999999}\1',
       r'(\w+)(\w+)(\w+)(\w+)\1',
       '${'x' * 500}(a|aa)+(b)\\2',
     ]) {
@@ -316,6 +331,8 @@ void main() {
       (r'(red|green|blue)+\1', 'redblueblue'),
       (r'(\w)\1{2,}', 'zaaa'),
       (r'(?=(\w+))\1!', 'ab!'),
+      ('(?:${'(?:' * 40}a${'){2147483647}' * 40}){0}(;?)\\1', ''),
+      (r'([а-я]+) \1', 'да да'),
       (r'^(\w+) (\w+) (\w+) (\w+) (\w+) (\w+) \1', 'a b c d e f a'),
       (r'<(\w+)[^>]*>.*?</\1>', '<b class="x">bold</b>'),
       (

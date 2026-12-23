@@ -64,10 +64,13 @@ final class SafePattern {
     };
     if (!linear &&
         !(parser.needsPlain
-            ? fits(
-                math.min(root.minLength, maxSize).toInt() + _plainRoom,
-                _mostPlainSteps / (isAnchored ? 1 : _plainRoom),
-              )
+            ? root.minLength <= _longestStart &&
+                  _mostPlainSteps.entries.every(
+                    (entry) => fits(
+                      root.minLength.toInt() + entry.key,
+                      entry.value / (isAnchored ? 1 : entry.key),
+                    ),
+                  )
             : fits(maxSize, 100000))) {
       throw FormatException('Pattern can take too long to match', source);
     }
@@ -121,10 +124,11 @@ final class SafePattern {
 
   static const int _anyLength = 0x7fffffff;
 
-  // A pattern that only RegExp can match may take [_mostPlainSteps] for a text
-  // with so many characters more than its shortest match has.
-  static const int _plainRoom = 100;
-  static const double _mostPlainSteps = 100000000;
+  // The steps that a pattern which only RegExp can match may take, by how many
+  // characters a text has more than its shortest match, which may have
+  // [_longestStart]. Short texts come by the thousand.
+  static const _mostPlainSteps = {30: 10000000.0, 400: 2000000000.0};
+  static const int _longestStart = 1000;
 
   // How many steps of RegExp take the time of one step of a pattern that is
   // followed in all ways at once.
@@ -481,17 +485,27 @@ final class _Unit extends _Op {
   final String flags;
   final bool caseSensitive;
 
-  late final RegExp test = RegExp(
-    '^(?:$flags$source${')' * '('.allMatches(flags).length})\$',
+  late final RegExp test = _inFlags('^$source\$');
+
+  RegExp _inFlags(String source) => RegExp(
+    '$flags$source${')' * '('.allMatches(flags).length}',
     caseSensitive: caseSensitive,
   );
 
-  // Those of the first 256 characters that it matches: enough to tell apart
-  // the parts of ordinary patterns.
+  // The characters that it matches; all those from 256 on count as one.
   late final Set<int> units = {
     for (var unit = 0; unit < 256; unit++)
       if (test.hasMatch(String.fromCharCode(unit))) unit,
+    if (_canExceed256.hasMatch(source) && _inFlags(source).hasMatch(_from256))
+      256,
   };
+
+  // What a part needs to match any of [_from256], in either letter case.
+  static final _canExceed256 = RegExp(r'[^\x00-\x7f]|\\[usSWD]|[.^]');
+
+  static final _from256 = String.fromCharCodes([
+    for (var unit = 256; unit <= 0xffff; unit++) unit,
+  ]);
 }
 
 // Which end of what is read, or of a word, a place must be at.
@@ -545,9 +559,13 @@ final class _Effort {
   final double most;
   double _steps = 0;
 
-  bool get isTooMuch => _steps > most;
+  // What the count itself has cost: it runs while someone types a pattern.
+  int _counted = 0;
+
+  bool get isTooMuch => _steps > most || _counted > 500000;
 
   void add(_Ways ways) {
+    _counted += ways.length;
     for (final count in ways.values) {
       _steps += count;
     }
@@ -838,7 +856,7 @@ final class _Repeat extends _Node {
   }
 
   @override
-  double get minLength => min * body.minLength;
+  double get minLength => min == 0 ? 0 : min * body.minLength;
 
   @override
   Set<int>? get firstUnits => body.firstUnits;
