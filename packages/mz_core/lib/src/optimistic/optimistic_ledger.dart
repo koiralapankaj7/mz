@@ -295,11 +295,13 @@ final class OptimisticLedger<K, V> {
         scope.newestReply = write.sequence;
         if (returned != null) {
           newest.add(scope.id);
-          changed = [...scope.records.values.where(stored.containsKey)];
+          changed = [...scope.records.values];
           for (final record in changed) {
             // The server may have read the state before it stored a value
-            // that was confirmed after this write was sent.
-            if (record._confirmedAt < write.sequence) {
+            // that was confirmed after this write was sent. A record that began
+            // while the reply was read has no value in it.
+            if (record._confirmedAt < write.sequence &&
+                stored.containsKey(record)) {
               record._confirmed = stored[record] as V;
             }
           }

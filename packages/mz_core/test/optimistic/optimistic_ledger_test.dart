@@ -326,6 +326,21 @@ void main() {
       expect(ledger[_title]!.shown, 'n1');
       expect(ledger.fail(added!, 'no'), {_title: 'n0'});
     });
+
+    test('does not change what is saved while it is read', () {
+      final ledger = _ledger();
+      final write = ledger.begin({_title: 'v1'}, before: {_title: 'v0'});
+      final reply = ledger.succeed(
+        write,
+        returned: (cell) {
+          ledger.begin({_hours: 9}, before: {_hours: 8});
+          return 'v1';
+        },
+      );
+      expect(reply.newestScopes, {'a'});
+      expect(reply.shown, {_title: 'v1', _hours: 9});
+      expect(ledger[_hours]!.confirmed, 8);
+    });
   });
 
   for (final (name, close) in [
