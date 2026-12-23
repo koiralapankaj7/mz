@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 class _Item {
   _Item(this.id, this.name, this.qty);
   final String id;
@@ -599,9 +601,7 @@ void main() {
 
   test('revert restores the accepted rows, order and values after any steps, '
       'however short the history', () async {
-    const seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 2000);
-    const from = int.fromEnvironment('FUZZ_FROM');
-    for (var seed = from; seed < from + seeds; seed++) {
+    for (final seed in fuzzSeeds(2000)) {
       final random = Random(seed);
       final controller = CollectionController<_Row>(keyOf: (r) => r.id)
         ..addAll([for (var i = 0; i < 8; i++) (id: '$i', qty: i)]);

@@ -3,8 +3,7 @@ import 'dart:math';
 import 'package:mz_collection/src/query/safe_pattern.dart';
 import 'package:test/test.dart';
 
-const _seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 20000);
-const _from = int.fromEnvironment('FUZZ_FROM');
+import '_fuzz/fuzz_seeds.dart';
 
 List<(int, int)> _expected(RegExp pattern, String text) => [
   for (final match in pattern.allMatches(text)) (match.start, match.end),
@@ -64,7 +63,8 @@ void main() {
 
   test('finds what RegExp finds, in random patterns and texts', () {
     var compared = 0;
-    for (var seed = _from; seed < _from + _seeds; seed++) {
+    final seeds = fuzzSeeds(20000);
+    for (final seed in seeds) {
       final random = Random(seed);
       final source = pattern(random, 3);
       final caseSensitive = random.nextBool();
@@ -103,7 +103,7 @@ void main() {
         compared++;
       }
     }
-    expect(compared, greaterThan(_seeds * 4));
+    expect(compared, greaterThan(seeds.length * 4));
   });
 
   test('a group with flags finds what the pattern with those flags does', () {
@@ -111,7 +111,7 @@ void main() {
     final missed = SafePattern.compile('(?i:a(?=1a|^b))1');
     expect(_actual(missed, 'a1A'), [(0, 2)]);
 
-    for (var seed = _from; seed < _from + _seeds ~/ 4; seed++) {
+    for (final seed in fuzzSeeds(5000)) {
       final random = Random(seed);
       final source = pattern(random, 2);
       SafePattern compile(String source, {bool caseSensitive = true}) =>

@@ -700,8 +700,7 @@ void _check(
 }
 
 void main() {
-  // tool/fuzz/run.py runs more (FUZZ_SEEDS, FUZZ_SEED_START, FUZZ_SEED;
-  // fuzz_seeds.dart).
+  // fuzz_seeds.dart says how to run more, or one.
   for (final seed in fuzzSeeds(_seeds, first: 1)) {
     testWidgets(
       'keys keep the focused cell on a cell that shows (seed $seed)',

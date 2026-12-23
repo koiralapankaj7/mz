@@ -325,11 +325,8 @@ class _Harness {
 }
 
 void main() {
-  final seeds = int.tryParse(
-    const String.fromEnvironment('PAGING_FUZZ_SEEDS', defaultValue: '40'),
-  )!;
   for (final mode in _Mode.values) {
-    for (final seed in fuzzSeeds(seeds)) {
+    for (final seed in fuzzSeeds(40)) {
       test('paging races, ${mode.name}, seed $seed', () async {
         final h = _Harness(seed, mode);
         addTearDown(() {

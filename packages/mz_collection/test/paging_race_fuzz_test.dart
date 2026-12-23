@@ -546,9 +546,6 @@ class _Harness {
 }
 
 void main() {
-  final seeds = int.tryParse(
-    const String.fromEnvironment('PAGING_FUZZ_SEEDS', defaultValue: '40'),
-  )!;
   for (final (tree, omitParents, sliced, expanded, grouped) in [
     (false, false, false, false, false),
     (false, false, true, false, false),
@@ -568,7 +565,7 @@ void main() {
         (sliced ? ', sliced rebuilds' : '') +
         (expanded ? ', initially expanded' : '') +
         (grouped ? ', grouped' : '');
-    for (final seed in fuzzSeeds(seeds)) {
+    for (final seed in fuzzSeeds(40)) {
       test('paging races, $mode, seed $seed', () async {
         final h = _Harness(
           seed,

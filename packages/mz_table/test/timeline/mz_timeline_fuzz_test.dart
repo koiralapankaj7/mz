@@ -24,9 +24,9 @@
 // table as the table's own (MzDefaultTableController); the test reaches it
 // with MzTimeline.of, as an app reaches DefaultTabController's.
 //
-// The suite runs 60 seeds (1 to 300 passed); tool/fuzz/run.py runs others
-// (fuzz_seeds.dart), FUZZ_STEPS (--dart-define) sets their length, and
-// FUZZ_LOG prints each seed's steps.
+// The suite runs 60 seeds of 40 steps (1 to 300 passed); fuzz_seeds.dart
+// says how to run others, and FUZZ_LOG (--dart-define) prints each seed's
+// steps.
 //
 // Port of test/legacy/timeline/mz_timeline_fuzz_test.dart on the new core:
 // rows by index, the edits reported with the cell, the sideways position
@@ -681,12 +681,11 @@ void _check(
 }
 
 void main() {
-  const steps = int.fromEnvironment('FUZZ_STEPS', defaultValue: 40);
   for (final seed in fuzzSeeds(60, first: 1)) {
     testWidgets('zooms, scrolls, drags and data changes agree (seed $seed)', (
       tester,
     ) async {
-      await _run(tester, seed, steps);
+      await _run(tester, seed, 40);
     });
   }
 }

@@ -224,15 +224,9 @@ void main() {
   // under the group sort (removals, prepends and moves change which of them
   // appears first) and many sections.
   test('sorted sections patched in place match rebuilds (fuzz)', () {
-    fuzzSeeds(_sortedFuzzSeeds).forEach(_sortedFuzz);
+    fuzzSeeds(120).forEach(_sortedFuzz);
   });
 }
-
-/// Seeds for the sorted-sections fuzz (`FUZZ_SEEDS=n` in the environment
-/// for more, see `_fuzz/fuzz_seeds.dart`).
-final int _sortedFuzzSeeds = int.parse(
-  const String.fromEnvironment('SORTED_FUZZ_SEEDS', defaultValue: '120'),
-);
 
 void _sortedFuzz(int seed) {
   final random = math.Random(seed);

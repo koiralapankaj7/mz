@@ -1181,8 +1181,8 @@ class _Amount {
 // either parses to a value of the type or is refused with a
 // FormatException (never another error, a NaN or a wrong type).
 //
-// The suite checks the values of 1000 seeds; tool/fuzz/run.py runs others
-// (fuzz_seeds.dart: FUZZ_SEEDS widens the loop).
+// The suite checks the values of 1000 seeds; fuzz_seeds.dart says how to
+// run others.
 //
 // The 1:1 port of the value half of
 // test/legacy/columns/mz_column_type_test.dart: the columns read row

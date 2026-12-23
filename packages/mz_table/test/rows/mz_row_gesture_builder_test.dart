@@ -10,6 +10,7 @@ import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/selection_harness.dart';
 import '../support/table_harness.dart';
 
@@ -238,14 +239,11 @@ void main() {
   });
 
   group('hit fuzz', () {
-    const rounds = int.fromEnvironment('FUZZ_STEPS', defaultValue: 3);
-    const first = int.fromEnvironment('FUZZ_FIRST', defaultValue: 1);
-    const seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 200);
-    for (var seed = first; seed < first + seeds; seed++) {
+    for (final seed in fuzzSeeds(200, first: 1)) {
       testWidgets('a tap reports the cell under it (seed $seed)', (
         tester,
       ) async {
-        await _fuzz(tester, seed, rounds);
+        await _fuzz(tester, seed, 3);
       });
     }
 

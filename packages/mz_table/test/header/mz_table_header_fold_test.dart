@@ -1617,7 +1617,7 @@ void _check(
 }
 
 void _run1() {
-  // tool/fuzz/run.py runs more (fuzz_seeds.dart).
+  // fuzz_seeds.dart says how to run more.
   for (final seed in fuzzSeeds(50, first: 1)) {
     testWidgets('header operations keep the columns sound (seed $seed)', (
       tester,

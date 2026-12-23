@@ -1509,22 +1509,9 @@ Future<void> _runNestedAnchoring(
   }
 }
 
-/// Seeds per round-5 group; pass `--dart-define=MZ_SEEDS=200` to fuzz.
-const int _round5Seeds = int.fromEnvironment('MZ_SEEDS', defaultValue: 4);
-
-/// Seeds per round-6 group; `--dart-define=MZ_SEEDS6=500` to fuzz.
-const int _round6Seeds = int.fromEnvironment('MZ_SEEDS6', defaultValue: 2);
-
 // ---------------------------------------------------------------------------
 // Round 7: config changes mid-scroll and mid-animation
 // ---------------------------------------------------------------------------
-
-/// Seeds per round-7 group; `--dart-define=MZ_SEEDS7=2000` to fuzz. Seeds
-/// 7, 12, 24 and 25 shrink the viewport under a chain that then gives way.
-const int _round7Seeds = int.fromEnvironment('MZ_SEEDS7', defaultValue: 30);
-
-/// First round-7 seed; shift it to fuzz fresh seeds.
-const int _round7First = int.fromEnvironment('MZ_SEED7_FIRST', defaultValue: 1);
 
 /// Entries with every header and footer turned into a plain top-level item:
 /// the same rows with pinning off.
@@ -1745,7 +1732,9 @@ void _round7() {
   });
   group('config fuzz', () {
     tearDown(() => _shape = _Shape.list);
-    for (final seed in fuzzSeeds(_round7Seeds, first: _round7First)) {
+    // Seeds 7, 12, 24 and 25 shrink the viewport under a chain that then
+    // gives way.
+    for (final seed in fuzzSeeds(30, first: 1)) {
       testWidgets('seed $seed', (tester) => _runConfig(tester, seed));
     }
   });
@@ -2489,7 +2478,7 @@ void main() {
     for (final extents in _Extents.values) {
       for (final anchoring in [false, true]) {
         group('ops extents: $extents, anchoring: $anchoring', () {
-          for (final seed in fuzzSeeds(_round5Seeds, first: 1)) {
+          for (final seed in fuzzSeeds(4, first: 1)) {
             testWidgets(
               'seed $seed',
               (tester) =>
@@ -2499,7 +2488,7 @@ void main() {
         });
       }
       group('nested anchoring extents: $extents', () {
-        for (final seed in fuzzSeeds(_round5Seeds, first: 1)) {
+        for (final seed in fuzzSeeds(4, first: 1)) {
           testWidgets(
             'seed $seed',
             (tester) => _runNestedAnchoring(tester, seed, extents: extents),
@@ -2513,7 +2502,7 @@ void main() {
       for (final extents in _Extents.values) {
         group('$shape ops extents: $extents', () {
           setUp(() => _shape = shape);
-          for (final seed in fuzzSeeds(_round6Seeds, first: 1)) {
+          for (final seed in fuzzSeeds(2, first: 1)) {
             testWidgets(
               'seed $seed',
               (tester) => _runOps(
@@ -2536,7 +2525,7 @@ void main() {
         }
         group('$shape nested anchoring extents: $extents', () {
           setUp(() => _shape = shape);
-          for (final seed in fuzzSeeds(_round6Seeds, first: 1)) {
+          for (final seed in fuzzSeeds(2, first: 1)) {
             testWidgets(
               'seed $seed',
               (tester) => _runNestedAnchoring(tester, seed, extents: extents),

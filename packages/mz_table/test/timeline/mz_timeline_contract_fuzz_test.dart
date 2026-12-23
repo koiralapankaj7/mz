@@ -19,8 +19,7 @@
 //    dates put it, at the row the task is at now (H10-3);
 //  * nothing throws.
 //
-// FUZZ_SEED=<seed> runs one seed, FUZZ_SEEDS=<n> more
-// (mz_table/test/support/fuzz_seeds.dart).
+// mz_table/test/support/fuzz_seeds.dart says how to run one seed, or more.
 
 import 'dart:math';
 

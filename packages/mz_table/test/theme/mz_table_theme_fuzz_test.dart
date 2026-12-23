@@ -2,8 +2,8 @@
 // merge and debugFillProperties cover every field and keep the fields
 // apart (changing one field changes nothing else). The field lists below
 // name every field of each class: a new field goes into its list.
-// The suite runs 500 seeds (2000 passed); tool/fuzz/run.py runs more
-// (fuzz_seeds.dart).
+// The suite runs 500 seeds (2000 passed); fuzz_seeds.dart says how to run
+// more.
 //
 // Ported from legacy/theme/mz_table_theme_fuzz_test.dart on the 2.0 theme
 // types, its field lists rewritten to the fields that exist:
