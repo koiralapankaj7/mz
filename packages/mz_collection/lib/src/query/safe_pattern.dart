@@ -492,17 +492,30 @@ final class _Unit extends _Op {
     caseSensitive: caseSensitive,
   );
 
-  // The characters that it matches; all those from 256 on count as one.
-  late final Set<int> units = {
+  // The characters that it matches. From 256 on, all spaces count as one and
+  // all others as another.
+  Set<int> get units {
+    // Kept, as every character typed into a search compiles its pattern again.
+    if (_unitsOf.length > 1000) _unitsOf.clear();
+    return _unitsOf[(flags, source, caseSensitive)] ??= _findUnits();
+  }
+
+  static final _unitsOf = <(String, String, bool), Set<int>>{};
+
+  Set<int> _findUnits() => {
     for (var unit = 0; unit < 256; unit++)
       if (test.hasMatch(String.fromCharCode(unit))) unit,
-    if (_canExceed256.hasMatch(source) && _inFlags(source).hasMatch(_from256))
-      256,
+    if (_canExceed256.hasMatch(source)) ...{
+      if (_inFlags(source).hasMatch(_spaces)) 256,
+      if (source != r'\s' && _inFlags(source).hasMatch(_others)) 257,
+    },
   };
 
-  // What a part needs to match any of [_from256], in either letter case.
-  static final _canExceed256 = RegExp(r'[^\x00-\x7f]|\\[usSWD]|[.^]');
+  // What a part needs to match any character from 256 on, in either case.
+  static final _canExceed256 = RegExp(r'[^\x00-\x7f]|\\[usSWDx0-9]|[.^]');
 
+  static final String _spaces = _from256.replaceAll(RegExp(r'\S'), '');
+  static final String _others = _from256.replaceAll(RegExp(r'\s'), '');
   static final _from256 = String.fromCharCodes([
     for (var unit = 256; unit <= 0xffff; unit++) unit,
   ]);
