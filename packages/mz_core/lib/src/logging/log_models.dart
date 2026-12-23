@@ -785,8 +785,9 @@ class LogSanitizer {
   /// JSON (also inside a JSON string) and map text, headers, URL queries,
   /// `Bearer` tokens, `user:password@host` addresses and PEM blocks, and
   /// `--key value` options, also in a printed list of arguments. All words
-  /// before a separator belong to its key, up to the previous pair or
-  /// delimiter.
+  /// before a separator belong to its key, up to the previous pair, line break
+  /// or delimiter, and so does all that stands in quotes or brackets directly
+  /// before the separator, as in `(session 5, user bob): x`.
   ///
   /// A quoted or JSON value ends where its syntax ends, a YAML block or list
   /// with its last line, a query value at the next parameter, and the value of
