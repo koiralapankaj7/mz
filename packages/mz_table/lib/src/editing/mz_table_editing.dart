@@ -375,9 +375,9 @@ class MzRowEditEnd extends MzCellEditEvent {
 /// [MzTableEditing.onFill].
 ///
 /// Triggered by dragging the selection fill handle, pressing Ctrl/Cmd+D (fill
-/// down), or pressing Alt+Shift+Down/Up (fill row). The application copies or
-/// extrapolates values from [source] into the cells of [target] outside
-/// [source].
+/// down), or pressing Alt+Shift+Down/Up (fill row). The application copies the
+/// values of [source], or continues them when [series] is `true`, into the
+/// cells of [target] outside [source].
 ///
 /// Disabled rows (where [MzRowStyle.enabled] is `false`) are never written. A
 /// fill spanning a disabled row is reported once per contiguous enabled run,
@@ -388,7 +388,11 @@ class MzRowEditEnd extends MzCellEditEvent {
 @immutable
 class MzCellFill {
   /// Creates an [MzCellFill] from [source] over [target].
-  const MzCellFill({required this.source, required this.target});
+  const MzCellFill({
+    required this.source,
+    required this.target,
+    this.series = true,
+  });
 
   /// The original cell range supplying the fill values.
   final MzCellRange source;
@@ -400,12 +404,22 @@ class MzCellFill {
   /// row.
   final MzCellRange target;
 
-  @override
-  bool operator ==(Object other) =>
-      other is MzCellFill && other.source == source && other.target == target;
+  /// Whether the filled cells may continue [source] as a series (1, 2, then
+  /// 3).
+  ///
+  /// Defaults to `true`. `false` for fill down (Ctrl/Cmd+D), which copies the
+  /// cells of [source] as they are.
+  final bool series;
 
   @override
-  int get hashCode => Object.hash(source, target);
+  bool operator ==(Object other) =>
+      other is MzCellFill &&
+      other.source == source &&
+      other.target == target &&
+      other.series == series;
+
+  @override
+  int get hashCode => Object.hash(source, target, series);
 
   @override
   String toString() => 'MzCellFill($source → $target)';

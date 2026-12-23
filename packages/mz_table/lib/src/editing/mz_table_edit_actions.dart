@@ -991,11 +991,10 @@ mixin MzTableEditActions on State<MzTableKeys> {
   // The next data row from [from] in the direction [step], or null.
   int? _dataRowFrom(int from, int step) {
     final rows = widget.delegate;
-    var at = from + step;
-    while (at >= 0 && at < rows.rowCount && !rows.rowKindAt(at).isRow) {
-      at += step;
+    for (var at = from + step; at >= 0 && at < rows.rowCount; at += step) {
+      if (rows.rowKindAt(at).isRow) return at;
     }
-    return at >= 0 && at < rows.rowCount ? at : null;
+    return null;
   }
 
   /// Ctrl/Cmd+D: the range's top row fills the rows below it; a range of one
@@ -1006,20 +1005,11 @@ mixin MzTableEditActions on State<MzTableKeys> {
   (MzCellRange, int)? fillDownPlan() {
     final range = _fillRange();
     if (range == null) return null;
-    var (top, bottom) = range.rows;
-    final rows = widget.delegate;
-    if (top == bottom) {
-      final above = _dataRowFrom(top, -1);
-      if (above == null) return null;
-      top = above;
-    } else {
-      while (top <= bottom &&
-          top < rows.rowCount &&
-          !rows.rowKindAt(top).isRow) {
-        top++;
-      }
-      if (top > bottom || top >= rows.rowCount) return null;
-    }
+    final (first, bottom) = range.rows;
+    final top = first == bottom
+        ? _dataRowFrom(first, -1)
+        : _dataRowFrom(first - 1, 1);
+    if (top == null || top > bottom) return null;
     return (
       MzCellRange(top, range.anchorColumn, top, range.focusColumn),
       bottom,
@@ -1028,7 +1018,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
 
   @protected
   void fillDown() {
-    if (fillDownPlan() case (final source, final to)) _fill(source, to);
+    final plan = fillDownPlan();
+    if (plan != null) _fill(plan.$1, plan.$2, series: false);
   }
 
   /// Alt+Shift+Down or Up: the range fills the data row below (or above)
@@ -1070,7 +1061,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     if (mounted && cellsSelectable) reportRange(before, cause: cause);
   }
 
-  MzCellRange? _fill(MzCellRange source, int to) {
+  MzCellRange? _fill(MzCellRange source, int to, {bool series = true}) {
     final rowCount = widget.delegate.rowCount;
     final clamped = _editing?.onFill == null ? null : source.clampTo(rowCount);
     if (clamped == null) return null;
@@ -1098,6 +1089,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
         MzCellFill(
           source: clamped,
           target: range(near == next ? (down ? top : bottom) : near, far),
+          series: series,
         ),
       );
     }

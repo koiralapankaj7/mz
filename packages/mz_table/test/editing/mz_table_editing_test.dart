@@ -2848,6 +2848,7 @@ void main() {
         await tester.pump();
         expect(fills.single.source, const MzCellRange(1, 'a', 1, 'b'));
         expect(fills.single.target, const MzCellRange(1, 'a', 2, 'b'));
+        expect(fills.single.series, isFalse, reason: 'copied as it is');
       }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
       testWidgets('dragging the fill handle reports source and target', (
@@ -2870,6 +2871,7 @@ void main() {
         await tester.pump();
         expect(fills.single.source, const MzCellRange(1, 'a', 2, 'b'));
         expect(fills.single.target, const MzCellRange(1, 'a', 5, 'b'));
+        expect(fills.single.series, isTrue);
         // The source and what it filled end selected.
         expect(
           controller.range.ranges.single,
