@@ -57,6 +57,7 @@ mixin _Observed on BaseEvent<void> {
         if (state is EventRetry) retried = true;
       case EventComplete() || EventError() || EventCancel():
         sim.check(that: !lastTerminal, '$where after a terminal state');
+        if (state is EventCancel) sim.giveUp(this);
         if (state is EventComplete) {
           sim.completes++;
           if (this is _UndoProbe) {
@@ -190,7 +191,9 @@ class _Batch extends BatchEvent<void, _Leaf> with _Observed {
   FutureOr<List<Object?>> buildAction(EventManager<void> manager) {
     sim.checkStart(this, manager);
     final action = super.buildAction(manager);
-    if (action is Future<List<Object?>>) return sim.track(manager, action);
+    if (action is Future<List<Object?>>) {
+      return sim.track(this, manager, action);
+    }
     return action;
   }
 }
@@ -214,7 +217,9 @@ class _Walk {
   final failures = <String>[];
   final managers = <EventManager<void>>[];
   final disposed = <EventManager<void>>{};
-  final inflight = <EventManager<void>, int>{};
+
+  /// The running actions of each manager, except those of canceled events.
+  final inflight = <EventManager<void>, Map<Object, _Observed>>{};
   final events = <_Observed>[];
   final histories = <UndoRedoManager<void>>[];
   final busyOps = <UndoRedoManager<void>, _HistoryOp>{};
@@ -257,7 +262,7 @@ class _Walk {
       that: event.retried || !manager.isPaused,
       'event ${event.id} started on a paused manager',
     );
-    final running = (inflight[manager] ?? 0) + 1;
+    final running = (inflight[manager]?.length ?? 0) + 1;
     if (limitOf(manager) case final limit?) {
       check(that: running <= limit, '$running actions exceed ${manager.mode}');
     }
@@ -285,15 +290,22 @@ class _Walk {
       case _Kind.controlled:
         final completer = Completer<Object?>();
         pending.add((completer, event.id));
-        return track(manager, completer.future);
+        return track(event, manager, completer.future);
       case _Kind.delayed:
         return track(
+          event,
           manager,
           Future<Object?>.delayed(delay, () {
             if (fails) throw StateError('late ${event.id}');
             return event.id;
           }),
         );
+    }
+  }
+
+  void giveUp(_Observed event) {
+    for (final running in inflight.values) {
+      running.removeWhere((_, other) => identical(other, event));
     }
   }
 
@@ -322,9 +334,15 @@ class _Walk {
     }
   }
 
-  Future<R> track<R>(EventManager<void> manager, Future<R> action) {
-    inflight[manager] = (inflight[manager] ?? 0) + 1;
-    void release() => inflight[manager] = inflight[manager]! - 1;
+  Future<R> track<R>(
+    _Observed event,
+    EventManager<void> manager,
+    Future<R> action,
+  ) {
+    final running = inflight[manager] ??= {};
+    final run = Object();
+    running[run] = event;
+    void release() => running.remove(run);
     unawaited(
       action.then<void>(
         (_) => release(),
@@ -682,6 +700,7 @@ class _Walk {
     final usable =
         !manager.isDisposed &&
         manager.activeEventCount == 0 &&
+        manager.physicalActionCount == 0 &&
         !history.isBusy &&
         !history.isDisposed;
     final source = idsOf(history, redo: redo);

@@ -1398,14 +1398,10 @@ abstract class BaseEvent<T> with PropertyStore {
   /// `retriable: true`. A timeout is a cancellation, not an error, so it is
   /// not passed to [retryPolicy] and does not trigger an automatic retry.
   ///
-  /// **Physical-settlement warning:** Dart futures cannot be forcibly aborted.
-  /// By default ([releaseSlotOnTimeout] is `false`), a timed-out event settles
-  /// its returned future immediately to `null` while holding its concurrency
-  /// slot until the underlying [buildAction] future physically completes (so
-  /// [Sequential] mutual exclusion and [Concurrent.maxConcurrency] cannot be
-  /// violated). If a timed-out action hangs indefinitely and must not block
-  /// subsequent queued events, override [releaseSlotOnTimeout] to `true` (or
-  /// set [EventManager.releaseSlotOnTimeout]).
+  /// Dart cannot abort a running [Future]. The timed-out event resolves to
+  /// `null` and gives up its place, so the next event of its key or of the
+  /// queue starts while the future of [buildAction] may still be running.
+  /// [EventManager.physicalActionCount] counts it until it ends.
   ///
   /// Subclasses can override this getter to set a timeout:
   ///
@@ -1418,26 +1414,6 @@ abstract class BaseEvent<T> with PropertyStore {
   ///
   /// Returns `null` by default (no timeout).
   Duration? get timeout => null;
-
-  /// Whether timing out releases this event's concurrency slot immediately
-  /// without waiting for the underlying [buildAction] future to physically
-  /// settle.
-  ///
-  /// Defaults to `false` to preserve strict mutual exclusion in [Sequential]
-  /// and [Concurrent] modes. Set to `true` (or configure
-  /// [EventManager.releaseSlotOnTimeout]) when a hung timed-out action should
-  /// not block later queued events.
-  bool get releaseSlotOnTimeout => false;
-
-  /// Whether cancelling this event releases its concurrency slot immediately
-  /// without waiting for the underlying [buildAction] future to physically
-  /// settle.
-  ///
-  /// Defaults to `false` to preserve strict mutual exclusion in [Sequential]
-  /// and [Concurrent] modes. Set to `true` (or configure
-  /// [EventManager.releaseSlotOnCancel]) when a hung cancelled action should
-  /// not block later queued events.
-  bool get releaseSlotOnCancel => false;
 
   /// The priority of this event in the queue.
   ///
@@ -1612,13 +1588,9 @@ abstract class BaseEvent<T> with PropertyStore {
   /// // Later: manager.addEventToQueue(event); // Does nothing
   /// ```
   ///
-  /// **Physical-settlement warning:** Cancelling a running asynchronous event
-  /// resolves its logical future to `null` immediately, but by default
-  /// ([releaseSlotOnCancel] is `false`) its concurrency slot stays occupied
-  /// until the underlying [buildAction] future physically settles. Override
-  /// [releaseSlotOnCancel] to `true` (or set
-  /// [EventManager.releaseSlotOnCancel]) if cancelled hung actions should
-  /// release their queue slot immediately.
+  /// Dart cannot abort a running [Future]. The canceled event resolves to
+  /// `null` and gives up its place, so the next event of its key or of the
+  /// queue starts while the future of [buildAction] may still be running.
   ///
   /// ## Difference from `pause()`
   ///
@@ -3284,10 +3256,6 @@ class EventManager<T> {
   /// - [onUnhandledError]: Optional manager-level fallback invoked when an
   ///   event fails with no per-call `onError` handler. When `null`, a failure
   ///   that nobody received is reported via [BaseError.onError].
-  /// - [releaseSlotOnTimeout]: Whether timed-out events release their
-  ///   concurrency slot early without waiting for physical settlement.
-  /// - [releaseSlotOnCancel]: Whether cancelled events release their
-  ///   concurrency slot early without waiting for physical settlement.
   EventManager({
     this.logger,
     this.debugLabel,
@@ -3298,8 +3266,6 @@ class EventManager<T> {
     this.undoManager,
     this.mode = const Sequential(),
     this.onUnhandledError,
-    this.releaseSlotOnTimeout = false,
-    this.releaseSlotOnCancel = false,
     this.turnScheduler,
     this.batchStopwatch,
     this.elapsedTime,
@@ -3342,18 +3308,6 @@ class EventManager<T> {
   ///
   /// When `null`, [BaseError.onError] reports the failures nobody received.
   final OnError<T>? onUnhandledError;
-
-  /// Whether timed-out events release their concurrency slot early without
-  /// waiting for the underlying action future to physically settle.
-  ///
-  /// Defaults to `false`.
-  final bool releaseSlotOnTimeout;
-
-  /// Whether cancelled events release their concurrency slot early without
-  /// waiting for the underlying action future to physically settle.
-  ///
-  /// Defaults to `false`.
-  final bool releaseSlotOnCancel;
 
   Map<Object, _OptimisticBaseline>? _optimisticBaselines;
 
@@ -3832,10 +3786,6 @@ class EventManager<T> {
       _fastActiveEvent == null &&
       _pump.canRunFastSync &&
       isInitialized &&
-      !releaseSlotOnTimeout &&
-      !releaseSlotOnCancel &&
-      !event.releaseSlotOnTimeout &&
-      !event.releaseSlotOnCancel &&
       event.concurrencyKey == null &&
       !event._isOptimistic &&
       _hasNoFastToken(event) &&
@@ -4855,9 +4805,9 @@ class EventManager<T> {
     if (identical(fast._currentAdmissionOwner, this)) {
       fast._setAdmissionOwner(null);
     }
-    if (completer != null && !completer.isCompleted) {
-      completer.complete(null);
-    }
+    if (completer == null) return;
+    _pump.finishFastAsync();
+    if (!completer.isCompleted) completer.complete(null);
   }
 
   Future<void> _driveFastAsyncNoDone(
@@ -4867,16 +4817,20 @@ class EventManager<T> {
     OnError<T>? onError,
     Completer<Object?> completer,
   ) async {
-    void releaseFastOwnership() {
-      if (_stillOwnsFastRun(event, runGen)) {
-        _clearFastActiveRun();
-        if (identical(_fastActiveCompleter, completer)) {
-          _fastActiveCompleter = null;
-        }
-        if (identical(event._currentAdmissionOwner, this)) {
-          event._setAdmissionOwner(null);
-        }
+    // Ends the run, but keeps its slot in the queue.
+    void endRun() {
+      _clearFastActiveRun();
+      _fastActiveCompleter = null;
+      if (identical(event._currentAdmissionOwner, this)) {
+        event._setAdmissionOwner(null);
       }
+    }
+
+    // A canceled run has given up its slot already.
+    void release() {
+      if (!_stillOwnsFastRun(event, runGen)) return;
+      endRun();
+      _pump.finishFastAsync();
     }
 
     void deliverHookError(Object e, StackTrace s) {
@@ -4907,8 +4861,7 @@ class EventManager<T> {
             event.isCancelled || _closed || !_stillOwnsFastRun(event, runGen);
       } on Object catch (e, s) {
         final owned = _stillOwnsFastRun(event, runGen);
-        if (owned) releaseFastOwnership();
-        _pump.finishFastAsync();
+        release();
         if (owned && !event.isUsed) {
           _cancelFastEventSafe(
             event,
@@ -4922,18 +4875,14 @@ class EventManager<T> {
     }
     if (cancelled) {
       final owned = _stillOwnsFastRun(event, runGen);
-      if (owned) releaseFastOwnership();
-      _pump.finishFastAsync();
-      if (owned) {
-        _finalizeFastCancellation(event);
-      }
+      release();
+      if (owned) _finalizeFastCancellation(event);
       if (!completer.isCompleted) completer.complete(null);
       return;
     }
 
     if (!failed) {
-      releaseFastOwnership();
-      _pump.finishFastAsync();
+      release();
       final doneState = EventComplete(data: data);
       Object? listenerError;
       StackTrace? listenerStack;
@@ -4963,8 +4912,7 @@ class EventManager<T> {
           : event.buildError(actionError!, actionStack, this);
     } on Object catch (e, s) {
       final owned = _stillOwnsFastRun(event, runGen);
-      if (owned) releaseFastOwnership();
-      _pump.finishFastAsync();
+      release();
       if (owned && !event.isUsed) {
         _cancelFastEventSafe(
           event,
@@ -4982,8 +4930,7 @@ class EventManager<T> {
             event.isCancelled || _closed || !_stillOwnsFastRun(event, runGen);
       } on Object catch (e, s) {
         final owned = _stillOwnsFastRun(event, runGen);
-        if (owned) releaseFastOwnership();
-        _pump.finishFastAsync();
+        release();
         if (owned && !event.isUsed) {
           _cancelFastEventSafe(
             event,
@@ -4997,8 +4944,7 @@ class EventManager<T> {
     }
     if (errCancelled) {
       final owned = _stillOwnsFastRun(event, runGen);
-      if (owned) releaseFastOwnership();
-      _pump.finishFastAsync();
+      release();
       if (owned) _finalizeFastCancellation(event);
       if (!completer.isCompleted) completer.complete(null);
       return;
@@ -5008,8 +4954,7 @@ class EventManager<T> {
       policy = event.retryPolicy;
     } on Object catch (e, s) {
       final owned = _stillOwnsFastRun(event, runGen);
-      if (owned) releaseFastOwnership();
-      _pump.finishFastAsync();
+      release();
       if (owned && !event.isUsed) {
         _cancelFastEventSafe(
           event,
@@ -5027,8 +4972,7 @@ class EventManager<T> {
             event.isCancelled || _closed || !_stillOwnsFastRun(event, runGen);
       } on Object catch (e, s) {
         final owned = _stillOwnsFastRun(event, runGen);
-        if (owned) releaseFastOwnership();
-        _pump.finishFastAsync();
+        release();
         if (owned && !event.isUsed) {
           _cancelFastEventSafe(
             event,
@@ -5042,14 +4986,13 @@ class EventManager<T> {
     }
     if (policyCancelled) {
       final owned = _stillOwnsFastRun(event, runGen);
-      if (owned) releaseFastOwnership();
-      _pump.finishFastAsync();
+      release();
       if (owned) _finalizeFastCancellation(event);
       if (!completer.isCompleted) completer.complete(null);
       return;
     }
     if (policy != null) {
-      releaseFastOwnership();
+      endRun();
       final _QueuedEvent<T, BaseEvent<T>> queued;
       try {
         queued = _QueuedEvent<T, BaseEvent<T>>._fromRunningFast(
@@ -5126,8 +5069,7 @@ class EventManager<T> {
       if (!completer.isCompleted) completer.complete(res);
       return;
     }
-    releaseFastOwnership();
-    _pump.finishFastAsync();
+    release();
     final errState = EventError(baseError);
     Object? listenerError;
     StackTrace? listenerStack;
@@ -5203,9 +5145,7 @@ class EventManager<T> {
           !_ownership.hasOtherAdmissionsForToken(token, excluding: affected)) {
         token.cancel(reason: 'Superseded by newer event', retriable: false);
       }
-      active
-        ..cancel('Superseded by newer event', this, retriable: false)
-        ..releaseSlotEarly();
+      active.cancel('Superseded by newer event', this, retriable: false);
       _operations?._markCancelled(key, active);
     }
   }
@@ -5235,9 +5175,7 @@ class EventManager<T> {
           !_ownership.hasOtherAdmissionsForToken(token, excluding: affected)) {
         token.cancel(reason: reason, retriable: false);
       }
-      active
-        ..cancel(reason, this, retriable: false)
-        ..releaseSlotEarly();
+      active.cancel(reason, this, retriable: false);
       _operations?._markCancelled(key, active);
     }
     return cancelled;
@@ -5951,8 +5889,9 @@ class EventManager<T> {
       if (identical(fast._currentAdmissionOwner, this)) {
         fast._setAdmissionOwner(null);
       }
-      if (fastCompleter != null && !fastCompleter.isCompleted) {
-        fastCompleter.complete(null);
+      if (fastCompleter != null) {
+        _pump.finishFastAsync();
+        if (!fastCompleter.isCompleted) fastCompleter.complete(null);
       }
     }
     errors
@@ -6010,7 +5949,9 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     required bool alreadyTerminated,
   }) : _event = event,
        super(initiallyTerminated: alreadyTerminated) {
-    if (!alreadyTerminated) {
+    if (alreadyTerminated) {
+      giveUpSlot();
+    } else {
       event._setAdmissionOwner(this);
       if (event._stateControllerField case final ctrl?) {
         ctrl.addListener(_onStateChange);
@@ -6167,14 +6108,6 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   }
 
   @override
-  bool shouldReleaseSlotOnTimeout(EventManager<T> manager) =>
-      manager.releaseSlotOnTimeout || _event.releaseSlotOnTimeout;
-
-  @override
-  bool shouldReleaseSlotOnCancel(EventManager<T> manager) =>
-      manager.releaseSlotOnCancel || _event.releaseSlotOnCancel;
-
-  @override
   EventState startState() => EventState.start();
   @override
   EventState completeState(Object? data) => EventState.complete(data: data);
@@ -6217,11 +6150,8 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
         cancelError ??= error;
         cancelStack ??= stack;
       }
-      final mgr = attachedManager;
-      terminate(mgr);
-      if (mgr != null && shouldReleaseSlotOnCancel(mgr)) {
-        releaseSlotEarly();
-      }
+      terminate(attachedManager);
+      giveUpSlot();
       if (cancelError != null) {
         Error.throwWithStackTrace(cancelError, cancelStack!);
       }

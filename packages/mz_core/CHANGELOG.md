@@ -15,6 +15,10 @@
 - **Breaking**: `EventLogTracking.completeTrackedEventGroup` returns whether the
   output wrote the group. `MZLogger.completeGroup` and `logEntry` return `false`
   as well when the output fails.
+- **Breaking**: a canceled or timed out event no longer holds back the next
+  event of its key or queue until its action ends, and `maxConcurrency` does not
+  count it. Dart cannot abort the action, so it can run beside the next one;
+  `EventManager.physicalActionCount` counts it until it ends.
 - `LogSanitizer` also masks the value of an option in a printed list of
   arguments (`[login, --password, x]`), the value of a name behind an option or
   `Bearer` (`Bearer token: x`), values of names such as `password?`,
@@ -48,7 +52,6 @@
     - Guard `UndoableEvent.captureState` to run only on attempt 1 (preventing retry overwrite) and avoid overwriting the prior snapshot if the same `UndoableEvent` instance is re-enqueued while already on the undo stack.
     - Documented failure-to-`null` resolution and `Sequential` re-entrant `await enqueue` deadlock semantics.
     - Added opt-in `UndoRedoManager(queueOperations: true)` for serialized async undo/redo and queued edits during async undo, and updated `UndoRedoManager` dartdocs.
-    - Added opt-in `releaseSlotOnTimeout` / `releaseSlotOnCancel` on `BaseEvent` and `EventManager` plus explicit physical-settlement dartdoc warnings on `BaseEvent.timeout` and `BaseEvent.cancel`.
     - Updated `BatchEvent` to honor child `retryPolicy`, `timeout`, `UndoableEvent`, and `BaseEvent.listen` transitions, and forward `token`/`debugKey` in `BatchError.onRetry`.
     - Isolated throwing `UndoHistoryStore.onChanged` callbacks so completed `undo()`/`redo()` calls still resolve with their moved count.
   - **Scaling & Rate limiting (`CLH-9`, `CLH-13`)**:

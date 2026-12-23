@@ -184,11 +184,11 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
   Action failures consult `RetryPolicy` (`constant`, `linear`, or `exponential`
   backoff). Pausing an event or token during a retry wait defers the next
   attempt until resumed.
-- **Logical vs physical lifetime**: logical cancellation or timeout resolves
-  the caller's `Future` immediately, while `EventManager` retains the
-  concurrency slot and tracks `physicalActionCount` until the underlying
-  Dart `Future` settles. `await manager.disposeAsync()` stops admission and
-  waits for owned streams (`addEventStream`) and in-flight physical actions.
+- **Logical vs physical lifetime**: a cancel or timeout resolves the caller's
+  `Future` and lets the next event of the key or queue start at once. Dart
+  cannot abort the running action, so `physicalActionCount` still counts it
+  until its `Future` settles. `await manager.disposeAsync()` stops admission
+  and waits for owned streams (`addEventStream`) and in-flight physical actions.
 - **Batches**: `BatchEvent<T>` and standalone `EventBatchExecution<E, F>`
   support sequential and concurrent execution with `eagerError`, preserving
   input result order and physical settlement of all started children.

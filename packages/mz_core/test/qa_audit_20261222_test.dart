@@ -23,16 +23,12 @@ class _FnEvent extends BaseEvent<int> {
     this.eventTimeout,
     this.eventPriority = 0,
     this.eventRetry,
-    this.releaseOnTimeout = false,
-    this.releaseOnCancel = false,
   });
 
   final FutureOr<Object?> Function(EventManager<int> manager) _fn;
   final Duration? eventTimeout;
   final int eventPriority;
   final RetryPolicy? eventRetry;
-  final bool releaseOnTimeout;
-  final bool releaseOnCancel;
 
   @override
   Duration? get timeout => eventTimeout;
@@ -42,12 +38,6 @@ class _FnEvent extends BaseEvent<int> {
 
   @override
   RetryPolicy? get retryPolicy => eventRetry;
-
-  @override
-  bool get releaseSlotOnTimeout => releaseOnTimeout;
-
-  @override
-  bool get releaseSlotOnCancel => releaseOnCancel;
 
   @override
   FutureOr<Object?> buildAction(EventManager<int> manager) => _fn(manager);
@@ -644,73 +634,50 @@ void main() {
     });
   });
 
-  group('CLH-10: Opt-in slot release on timeout and cancel', () {
-    test('releaseSlotOnTimeout unblocks sequential queue on hung action', () {
+  group('CLH-10: a hung action holds back nothing once it is given up', () {
+    for (final (name, timeout) in [
+      ('timeout', const Duration(seconds: 1)),
+      ('cancel', null),
+    ]) {
+      test(name, () {
+        fakeAsync((clock) {
+          final manager = EventManager<int>();
+          final hung = _FnEvent(
+            (_) => Completer<void>().future,
+            eventTimeout: timeout,
+          );
+          var ran = false;
+          unawaited(Future<Object?>.value(manager.enqueue(hung)));
+          unawaited(
+            Future<Object?>.value(manager.enqueue(_FnEvent((_) => ran = true))),
+          );
+          if (timeout == null) hung.cancel();
+          clock.elapse(const Duration(seconds: 2));
+          expect(hung.state, isA<EventCancel>());
+          expect(ran, isTrue);
+          manager.dispose();
+        });
+      });
+    }
+
+    test('canceled by its own action, before that returns', () {
       fakeAsync((clock) {
         final manager = EventManager<int>();
-        final hung = _FnEvent(
-          (_) => Completer<void>().future,
-          eventTimeout: const Duration(seconds: 1),
-          releaseOnTimeout: true,
-        );
+        late final _FnEvent hung;
+        hung = _FnEvent((_) {
+          hung.cancel();
+          return Completer<void>().future;
+        });
         var ran = false;
         unawaited(Future<Object?>.value(manager.enqueue(hung)));
         unawaited(
           Future<Object?>.value(manager.enqueue(_FnEvent((_) => ran = true))),
         );
-        clock.elapse(const Duration(seconds: 5));
-        expect(hung.state, isA<EventCancel>());
+        clock.elapse(const Duration(seconds: 1));
         expect(ran, isTrue);
         manager.dispose();
       });
     });
-
-    test(
-      'releaseSlotOnCancel unblocks sequential queue on cancelled hung action',
-      () {
-        fakeAsync((clock) {
-          final manager = EventManager<int>();
-          final hung = _FnEvent(
-            (_) => Completer<void>().future,
-            releaseOnCancel: true,
-          );
-          var ran = false;
-          unawaited(Future<Object?>.value(manager.enqueue(hung)));
-          unawaited(
-            Future<Object?>.value(manager.enqueue(_FnEvent((_) => ran = true))),
-          );
-          clock.elapse(const Duration(seconds: 1));
-          hung.cancel();
-          clock.elapse(const Duration(seconds: 1));
-          expect(ran, isTrue);
-          manager.dispose();
-        });
-      },
-    );
-
-    test(
-      'manager-level releaseSlotOnTimeout/Cancel unblocks default events',
-      () {
-        fakeAsync((clock) {
-          final manager = EventManager<int>(
-            releaseSlotOnTimeout: true,
-            releaseSlotOnCancel: true,
-          );
-          final hung = _FnEvent(
-            (_) => Completer<void>().future,
-            eventTimeout: const Duration(seconds: 1),
-          );
-          var ran = false;
-          unawaited(Future<Object?>.value(manager.enqueue(hung)));
-          unawaited(
-            Future<Object?>.value(manager.enqueue(_FnEvent((_) => ran = true))),
-          );
-          clock.elapse(const Duration(seconds: 5));
-          expect(ran, isTrue);
-          manager.dispose();
-        });
-      },
-    );
   });
 
   group(

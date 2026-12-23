@@ -40,6 +40,7 @@ abstract class EventAdmission<M, S, F extends Object>
   Timer? _timeoutTimer;
   Completer<Object?>? _timeoutCompleter;
   void Function()? _releaseSlot;
+  bool _isSlotGivenUp = false;
   bool _retryDeferred = false;
   bool _inQueue = false;
   bool _logicalFailureDelivered = false;
@@ -73,6 +74,7 @@ abstract class EventAdmission<M, S, F extends Object>
   @override
   void attachSlotRelease(void Function() release) {
     _releaseSlot = release;
+    if (_isSlotGivenUp) _releaseSlotOnce();
   }
 
   void _releaseSlotOnce() {
@@ -82,9 +84,11 @@ abstract class EventAdmission<M, S, F extends Object>
     release();
   }
 
-  /// Releases the queue slot early (for example, when superseded or canceled
-  /// by key) without waiting for the physical future to settle.
-  void releaseSlotEarly() => _releaseSlotOnce();
+  /// Frees the queue slot of a canceled admission now; its action may run on.
+  void giveUpSlot() {
+    _isSlotGivenUp = true;
+    _releaseSlotOnce();
+  }
 
   @override
   bool executeSelfSettling(void Function() onSlotComplete) {
@@ -113,14 +117,6 @@ abstract class EventAdmission<M, S, F extends Object>
 
   /// Automatic retry policy, if supplied.
   RetryPolicy? get retryPolicy;
-
-  /// Whether timing out releases the pump concurrency slot early without
-  /// waiting for the underlying physical future to settle.
-  bool shouldReleaseSlotOnTimeout(M manager) => false;
-
-  /// Whether cancelling releases the pump concurrency slot early without
-  /// waiting for the underlying physical future to settle.
-  bool shouldReleaseSlotOnCancel(M manager) => false;
 
   /// Registers admission and token ownership.
   void attachToOwner(M manager);
@@ -461,7 +457,7 @@ abstract class EventAdmission<M, S, F extends Object>
     FutureOr<Object?> pending, {
     void Function()? onSlotComplete,
   }) async {
-    if (onSlotComplete != null) _releaseSlot = onSlotComplete;
+    if (onSlotComplete != null) attachSlotRelease(onSlotComplete);
     Object? uncaughtError;
     StackTrace? uncaughtStack;
     try {
@@ -614,7 +610,7 @@ abstract class EventAdmission<M, S, F extends Object>
     Object? precomputedTimeoutError,
     StackTrace? precomputedTimeoutStack,
   }) async {
-    if (onSlotComplete != null) _releaseSlot = onSlotComplete;
+    if (onSlotComplete != null) attachSlotRelease(onSlotComplete);
     Future<Object?> settlement;
     Object? settlementError;
     StackTrace? settlementStack;
@@ -781,7 +777,7 @@ abstract class EventAdmission<M, S, F extends Object>
         }
       } on _EventAttemptTimeout {
         if (!isTerminated) {
-          cancel('Event timed out', manager, fromTimeout: true);
+          cancel('Event timed out', manager);
         }
         return null;
       } on Object catch (error, stackTrace) {
@@ -996,7 +992,6 @@ abstract class EventAdmission<M, S, F extends Object>
     Object? reason,
     M manager, {
     bool retriable = true,
-    bool fromTimeout = false,
   }) {
     try {
       terminate(
@@ -1006,11 +1001,7 @@ abstract class EventAdmission<M, S, F extends Object>
           retriable: retriable,
         ),
       );
-      if (fromTimeout
-          ? shouldReleaseSlotOnTimeout(manager)
-          : shouldReleaseSlotOnCancel(manager)) {
-        releaseSlotEarly();
-      }
+      giveUpSlot();
     } on Object catch (error, stackTrace) {
       _abort(manager, error, stackTrace);
     }

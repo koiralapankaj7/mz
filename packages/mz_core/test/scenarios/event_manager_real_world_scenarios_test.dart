@@ -466,8 +466,8 @@ void main() {
 
   group('Scenario 2: Hung-future timeout, cancel & BaseError.onRetry', () {
     test(
-      'timeout & mid-flight EventToken.cancel preserve physical capacity '
-      'contract and ignore late failures; BaseError.onRetry works inside '
+      'timeout & mid-flight EventToken.cancel let the next event start '
+      'and ignore late failures; BaseError.onRetry works inside '
       'onError, outside onError, after RetryPolicy exhaustion, double-invoked, '
       'and after dispose; BatchError.onRetry retries pending failures',
       () {
@@ -478,9 +478,8 @@ void main() {
             logger: EventLogger<List<String>>()..isEnabled = false,
           );
 
-          // 1. Hung-future timeout: logical resolves immediately on timeout,
-          // physical slot stays reserved until caller future settles, late
-          // error is silently absorbed, then queued event executes.
+          // 1. Hung-future timeout: the event resolves and the queued one
+          // executes at once; the late error is silently absorbed.
           final hung = Completer<Object?>();
           var hungLogicalDone = false;
           var afterHungRan = false;
@@ -509,13 +508,12 @@ void main() {
           expect(timedOutEvent.isCancelled, isTrue);
           expect(timedOutEvent.state, isA<EventCancel>());
           expect(manager.physicalActionCount, 1);
-          expect(afterHungRan, isFalse);
+          expect(afterHungRan, isTrue);
 
           hung.completeError(StateError('late-timeout-error'));
           clock
             ..flushMicrotasks()
             ..elapse(const Duration(milliseconds: 5));
-          expect(afterHungRan, isTrue);
           expect(manager.physicalActionCount, 0);
 
           // 2. Shared EventToken mid-flight cancel across 1 active + 2 queued.

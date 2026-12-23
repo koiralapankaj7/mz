@@ -127,12 +127,13 @@ void main() {
       manager.dispose();
       expect(await result, isNull);
       expect(token.stateListenerCount, 0);
-      expect(manager.activeEventCount, 1);
+      expect(manager.activeEventCount, 0);
+      expect(manager.physicalActionCount, 1);
       source.complete(42);
       await Future<void>.delayed(Duration.zero);
       expect(done, 0);
       expect(event.state, isA<EventCancel>());
-      expect(manager.activeEventCount, 0);
+      expect(manager.physicalActionCount, 0);
       expect(
         manager.addEventToQueue(_Event(() => fail('disposed admission'))),
         isNull,
