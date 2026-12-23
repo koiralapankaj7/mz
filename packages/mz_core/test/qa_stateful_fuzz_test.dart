@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 class _FuzzKeyedEvent extends BaseEvent<void> {
   _FuzzKeyedEvent({
     required this.id,
@@ -116,7 +118,7 @@ void main() {
     test('Controller stateful fuzz against reference oracle', () {
       const keys = ['a', 'b', 'c', 'd'];
 
-      for (var seed = 1; seed <= 12; seed++) {
+      for (final seed in fuzzSeeds(12, first: 1)) {
         final rng = Random(seed);
         final errors = <Object>[];
         final c = Controller.withErrorHandler((e, _) => errors.add(e));
@@ -284,7 +286,7 @@ void main() {
         const keys = ['k0', 'k1', 'k2', 'k3'];
         const policies = KeyConflictPolicy.values;
 
-        for (var seed = 1; seed <= 8; seed++) {
+        for (final seed in fuzzSeeds(8, first: 1)) {
           final rng = Random(seed);
           final manager = EventManager<void>(
             mode: Keyed(maxConcurrency: rng.nextInt(3) + 1),
@@ -434,7 +436,7 @@ void main() {
     test('UndoHistoryStore stateful fuzz against reference oracle', () async {
       expect(() => UndoHistoryStore<int>(maxEntries: 0), throwsArgumentError);
       for (final maxEntries in [1, 3, 5, 20]) {
-        for (var seed = 1; seed <= 6; seed++) {
+        for (final seed in fuzzSeeds(6, first: 1)) {
           final rng = Random(seed * 31 + maxEntries);
           final refUndo = <int>[];
           final refRedo = <int>[];
@@ -529,7 +531,7 @@ void main() {
     });
 
     test('DisposalScope cyclic & mixed sync/async graph fuzz', () async {
-      for (var seed = 1; seed <= 10; seed++) {
+      for (final seed in fuzzSeeds(10, first: 1)) {
         final rng = Random(seed);
         final scopes = List<DisposalScope>.generate(6, (_) => DisposalScope());
         final runCounts = <int, int>{};

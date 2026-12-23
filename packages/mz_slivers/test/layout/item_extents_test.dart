@@ -231,7 +231,7 @@ void main() {
 
   group('differential fuzz: MzItemPlaces applyChanges vs fresh layOut', () {
     test('80 seeds match fresh layOut across batches and shrink cleanly', () {
-      for (var seed = 0; seed < 80; seed++) {
+      for (final seed in fuzzSeeds(80)) {
         final rng = math.Random(seed);
         final count = 5 + rng.nextInt(120);
         final kinds = List<MzSliverItemKind>.generate(count, (i) {

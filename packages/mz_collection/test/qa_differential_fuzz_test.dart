@@ -14,6 +14,8 @@ import 'dart:math' as math;
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
+import '_fuzz/fuzz_seeds.dart';
+
 typedef _Item = ({
   String id,
   String? parent,
@@ -313,7 +315,7 @@ void main() {
     'tree-loadmore',
     'grouped-tree',
   ]) {
-    for (var seed = 1; seed <= 4; seed++) {
+    for (final seed in fuzzSeeds(4, first: 1)) {
       test('differential fuzz [$mode] seed=$seed', () {
         final rng = math.Random(seed * 997 + mode.hashCode);
         var nextId = 0;

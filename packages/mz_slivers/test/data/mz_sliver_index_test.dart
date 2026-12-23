@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/index_tables.dart';
 import '../support/test_rows.dart';
 
@@ -448,7 +449,7 @@ void main() {
     test(
       'kinds compile to the same tables as entries with ids (200 seeds)',
       () {
-        for (var seed = 0; seed < 200; seed++) {
+        for (final seed in fuzzSeeds(200)) {
           final (kinds, entries) = _randomNestedList(seed);
           final byKinds = _compileKinds(kinds);
           final byIds = testCompile(
