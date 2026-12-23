@@ -228,14 +228,23 @@ abstract final class MzMaterialTableSlots {
   static Widget? filterInput(BuildContext context, MzColumnFilterField field) =>
       mzMaterialFilterInput(field);
 
-  /// Builds a Material [Checkbox] for boolean cell editors displaying [value].
+  /// Builds a Material [Checkbox] for boolean cell editors displaying [value],
+  /// a dash for `null`. It takes no focus: the cell's editor has it.
   static Widget checkbox(
     BuildContext context,
     // Matches MzCheckboxBuilder.
     // ignore: avoid_positional_boolean_parameters
-    bool value,
+    bool? value,
     ValueChanged<bool?>? onChanged,
-  ) => mzMaterialCheckbox(context, value, onChanged);
+  ) => Center(
+    child: ExcludeFocus(
+      child: Checkbox(
+        value: value,
+        tristate: value == null,
+        onChanged: onChanged ?? (_) {},
+      ),
+    ),
+  );
 
   /// Wraps [child] in an [MzTableSlots.merge] that installs Material editor
   /// boxes ([editorBox]) customized by [decorationBuilder].
@@ -766,21 +775,6 @@ Widget mzMaterialEditorBox(
     child: details.child,
   );
 }
-
-/// Builds a non-focus-traversable Material [Checkbox] displaying [value] for
-/// boolean cell editors.
-@internal
-Widget mzMaterialCheckbox(
-  BuildContext context,
-  // Matches MzCheckboxBuilder.
-  // ignore: avoid_positional_boolean_parameters
-  bool value,
-  ValueChanged<bool?>? onChanged,
-) => Center(
-  child: ExcludeFocus(
-    child: Checkbox(value: value, onChanged: onChanged ?? (_) {}),
-  ),
-);
 
 final _fromMaterial = Expando<MzTableTokens>('MzTableTokens');
 

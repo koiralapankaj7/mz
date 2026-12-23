@@ -31,7 +31,8 @@ typedef MzTooltipBuilder = Widget Function(
 /// Signature for a callback that presents a date picker for a date cell editor.
 ///
 /// Completes with the selected [DateTime], or `null` if the picker closes
-/// without a selection.
+/// without a selection. A date at midnight is a calendar day: the cell keeps
+/// its time of day and time zone. A date with a time of day is taken as it is.
 typedef MzShowDatePicker = Future<DateTime?> Function(
   BuildContext context,
   MzDatePickerDetails details,
@@ -115,7 +116,7 @@ typedef MzCellEditorBoxBuilder = Widget Function(
 );
 
 /// Signature for a builder that renders the checkbox of a boolean cell editor
-/// displaying [value].
+/// displaying [value], `null` for a cell with no value (indeterminate).
 ///
 /// Calling [onChanged] commits a new boolean value. When [onChanged] is `null`,
 /// the checkbox is read-only (for example, in an inactive cell of a row edit).
@@ -123,7 +124,7 @@ typedef MzCheckboxBuilder = Widget Function(
   BuildContext context,
   // A builder's value is positional, as in ValueWidgetBuilder.
   // ignore: avoid_positional_boolean_parameters
-  bool value,
+  bool? value,
   ValueChanged<bool?>? onChanged,
 );
 

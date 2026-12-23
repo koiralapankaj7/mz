@@ -237,35 +237,44 @@ abstract final class DemoSlots {
     BuildContext context,
     // Matches MzCheckboxBuilder.
     // ignore: avoid_positional_boolean_parameters
-    bool value,
+    bool? value,
     ValueChanged<bool?>? onChanged,
   ) {
     final colors = _colors(context);
+    final checked = value ?? false;
     return InkWell(
       autofocus: true,
       customBorder: const StadiumBorder(),
-      onTap: onChanged == null ? null : () => onChanged(!value),
+      onTap: onChanged == null ? null : () => onChanged(!checked),
       child: AnimatedContainer(
         duration: MzTableTokens.of(context).motion.short,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: ShapeDecoration(
           shape: StadiumBorder(side: BorderSide(color: colors.outline)),
-          color: value ? colors.success : colors.surface,
+          color: checked ? colors.success : colors.surface,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              value ? Icons.check : Icons.close,
+              switch (value) {
+                true => Icons.check,
+                false => Icons.close,
+                null => Icons.remove,
+              },
               size: 14,
-              color: value ? colors.surface : colors.onSurface,
+              color: checked ? colors.surface : colors.onSurface,
             ),
             const SizedBox(width: 4),
             Text(
-              value ? 'Yes' : 'No',
+              switch (value) {
+                true => 'Yes',
+                false => 'No',
+                null => 'Not set',
+              },
               style: TextStyle(
                 fontSize: 12,
-                color: value ? colors.surface : colors.onSurface,
+                color: checked ? colors.surface : colors.onSurface,
               ),
             ),
           ],
