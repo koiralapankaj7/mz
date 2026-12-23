@@ -463,11 +463,28 @@ void main() {
   group('work grows with the length of the text only', () {
     const length = 80000;
     const sanitizer = LogSanitizer(
-      maxStringCodeUnits: 2 * length,
-      maxTotalCodeUnits: 2 * length,
+      maxStringCodeUnits: 1 << 20,
+      maxTotalCodeUnits: 1 << 20,
     );
     String textOf(String part, int length) =>
         'x:${part * (length ~/ part.length)}: "password": {';
+
+    void expectLinearText(
+      String Function(int length) textOf,
+      int length, {
+      int pieces = 200,
+    }) {
+      final whole = textOf(length);
+      final piece = textOf(length ~/ pieces);
+      expectLinear(
+        inOnePiece: () => sanitizer.sanitizeText(whole),
+        inSmallPieces: () {
+          for (var i = 0; i < pieces; i++) {
+            sanitizer.sanitizeText(piece);
+          }
+        },
+      );
+    }
 
     for (final part in [
       'a', ' ', 'a:', '":', "'\":", '":a\':', ':', '=', 'a@', '@a:', 'a:b@ ',
@@ -481,18 +498,56 @@ void main() {
       '"(key)":', "key='(", r'key=\"', 'key:\n ', 'key:|\n  a\n', '[::1]',
       'http://[::1]', '.dart:1:2', 'package:a.', 'Bearer key ', 'key%3D', //
     ]) {
-      test(jsonEncode(part), () {
-        final whole = textOf(part, length);
-        final piece = textOf(part, length ~/ 200);
-        expectLinear(
-          inOnePiece: () => sanitizer.sanitizeText(whole),
-          inSmallPieces: () {
-            for (var i = 0; i < 200; i++) {
-              sanitizer.sanitizeText(piece);
-            }
-          },
-        );
-      });
+      test(
+        jsonEncode(part),
+        () => expectLinearText((length) => textOf(part, length), length),
+      );
+    }
+
+    test(
+      'quotes behind long escapes',
+      () => expectLinearText(
+        (length) =>
+            '"key":"a",${r'\' * length}"${r'\' * length}\'${'a' * length}',
+        4 * length,
+      ),
+    );
+
+    // One long run after, before and at every place inside of what ends a value.
+    for (final ending in [
+      '"key":"a","b":1',
+      r'\"key\":\"a\",\"b\"',
+      '"key":12,"b":true',
+      '"key":{"a":[1]},"b"',
+      'key: [a], b',
+      'key="a", "b" x',
+      "key='a' + 'b'",
+      'key=a, b: c',
+      'key (a, b) "c": d',
+      '--key "a" b',
+      '["--key","a","b"]',
+      '[--key, a, b]',
+      'Bearer a: b',
+      '?a=1&key=b&c',
+      'key: |\n  a\nb',
+      'key: -----BEGIN KEY-----\na\n-----END KEY-----\nb',
+      'x://a:b@c:80/d',
+      'key 10:41:07, a: b',
+      'package:a/key.dart:1:2 b',
+    ]) {
+      for (final run in [' ', '\t', '1', 'a', '"', "'", r'\', '-', '\n']) {
+        String textOf(int length) => [
+          for (var i = 0; i <= ending.length; i++)
+            ending.replaceRange(i, i, run * length),
+        ].join('\n');
+
+        test('${jsonEncode(ending)} with a run of ${jsonEncode(run)}', () {
+          // The short one first, as the time can grow with a higher power.
+          for (final length in [1000, 10000]) {
+            expectLinearText(textOf, length, pieces: 100);
+          }
+        });
+      }
     }
   });
 

@@ -176,7 +176,7 @@ final RegExp _afterJson = RegExp(
   '$_jsonBlanks'
   r'(?:[;}\])]|,(?!'
   '$_jsonBlanks'
-  r'(\\*["'
+  r'\\*(["'
   "'"
   '`])[^"'
   "'"
@@ -185,10 +185,14 @@ final RegExp _afterJson = RegExp(
   ':)))',
 );
 
+/// All blanks that follow, never fewer: two of these runs next to each other
+/// would otherwise try every way to share a long one.
+const String _allBlanks = r'[^\S\r\n]*(?![^\S\r\n])';
+
 /// What says for certain that a quoted value in other text is over: a further
 /// quoted text that only punctuation separates from it could still be a part.
 final RegExp _afterQuoted = RegExp(
-  r'(?=[\s,;}\])]|$)[^\S\r\n]*(?:[}\])]|[,;]?[^\S\r\n]*(?:[\r\n]|$|'
+  '(?=[\\s,;}\\])]|\$)$_allBlanks(?:[}\\])]|[,;]?$_allBlanks(?:[\\r\\n]|\$|'
   r'(?![^\w\r\n}\])]*["'
   "'"
   r'`\\+])[^\s,;:=]))',
