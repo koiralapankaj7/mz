@@ -201,8 +201,9 @@ class _PriorityCellEditorState extends State<PriorityCellEditor> {
 
 Key contract points when writing a custom editor:
 
-- Read the initial value from `draft.value` (or `draft.text` / `draft.initialText`
-  for text-based editors).
+- Read the initial value from `draft.initialValue` (`draft.initialText` for
+  text-based editors) and what the user made of it from `draft.value`
+  (`draft.text`); `draft.typed` is the text typed onto the cell that opened it.
 - Check `draft.holds(cell)` before claiming focus, mutating `draft.value`, or
   dispatching commit/cancel intents, and wrap inactive editors in
   `IgnorePointer` (essential when `MzTableEditing.rowEditors == MzRowEditors.all`).
@@ -211,7 +212,9 @@ Key contract points when writing a custom editor:
   (or `picked: false` to run `MzColumn.parse` on a raw `String`) and cancel
   through `MzCancelEditIntent(cell)`. Note: in `MzEditMode.row`,
   `MzCommitEditIntent(..., picked: true)` commits the cell and keeps the row
-  edit open on that cell rather than ending the whole row edit.
+  edit open on that cell rather than ending the whole row edit. When the user
+  only leaves the editor, send `MzCommitEditIntent.draft(cell, draft, reason)`:
+  a draft that is not `changed` keeps the cell's stored value.
 - For text inputs that update live on every keystroke, notify
   `MzEditChangedIntent(cell, textEditingValue)` so `MzCellEditUpdate` fires,
   and pass `autofillHints: null` on custom `TextField` / `EditableText` editors
@@ -268,7 +271,7 @@ to keep outer slots (such as Material defaults installed by
 | `swipeActionsBuilder` | `MzSwipeActionsBuilder` / `MzSwipeActionsDetails` | Row swipe action strip. |
 | `showDatePicker` | `MzShowDatePicker` / `MzDatePickerDetails` | Date cell editor picker dialog. |
 | `editorBoxBuilder` | `MzCellEditorBoxBuilder` / `MzCellEditorBoxDetails` | Chrome around every built-in cell editor. |
-| `checkboxBuilder` | `MzCheckboxBuilder` | Checkbox widget inside `MzCellCheckboxEditor`. |
+| `checkboxBuilder` | `MzCheckboxBuilder` | Checkbox widget inside `MzCellCheckboxEditor`; its value is `null` for a cell without one. |
 | `scrollbarBuilder` | `MzScrollbarBuilder` / `MzScrollbarDetails` | Table scrollbar wrapper. |
 | `showFilterDialog` | `MzShowColumnFilter` / `MzColumnFilterDetails` | Column menu value checklist filter dialog. |
 | `showFilterBox` | `MzShowFilterBox` / `MzColumnFilterField` | Column menu single-field filter dialog. |

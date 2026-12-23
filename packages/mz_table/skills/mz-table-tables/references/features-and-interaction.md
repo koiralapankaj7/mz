@@ -194,8 +194,16 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   rebuilds do not unnecessarily remount open editors.
 - **Lifecycle (`MzTableEditing.onEdit`)**: receives `MzCellEditEvent` subclasses:
   `MzCellEditStart`, `MzCellEditUpdate`, `MzCellEditEnd` (`oldValue`, `value`,
-  `reason`: `MzCellEditEndReason.enter` / `.tab` / `.arrow` / `.tap` /
+  `changed`, `reason`: `MzCellEditEndReason.enter` / `.tab` / `.arrow` / `.tap` /
   `.focusLeft` / `.escape`, `cancelled`, `validation`), and `MzRowEditEnd`.
+  Every start has its end: write or stage `value` only when `changed` is `true`.
+  A cell left as it was found keeps its stored value, neither parsed nor
+  validated. `MzRowEditEnd.values` has the changed columns alone; drop the row's
+  `pending` also when it is empty.
+- **Dates**: a calendar date typed or picked replaces year, month and day and
+  keeps the time of day and UTC flag of the old value. Type a time as well to
+  replace it.
+- **Checkboxes**: `null` shows as indeterminate and stays `null` until toggled.
 - **Validation (`MzCellValidator` / `MzRowValidator`)**: return `null` (valid),
   a `String` (converted to error via `MzValidation.of`), or an `MzValidation`
   (`.error`, `.warning`, `.info` -> `MzValidationSeverity`). Errors refuse commit
@@ -244,7 +252,7 @@ class _EditableTasksTableState extends State<EditableTasksTable> {
   final Map<Object, Map<Object, MzValidation>> _errors = {};
 
   void _onEdit(MzCellEditEvent event) {
-    if (event is! MzCellEditEnd || event.cancelled) return;
+    if (event is! MzCellEditEnd || !event.changed) return;
     setState(() {
       final task = widget.tasks[event.row];
       if (event.columnId == 'title' && event.value is String) {
