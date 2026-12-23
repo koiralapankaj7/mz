@@ -619,8 +619,8 @@ void _checkInvariants(
   final viewport = _shape == _Shape.shrinkWrap
       ? math.min(_mbViewport, total)
       : _mbViewport;
-  final covered = chain.entries.fold(
-    0.0,
+  final covered = chain.entries.fold<double>(
+    0,
     (end, e) => math.max(end, e.value + entries[byId[e.key]!].h),
   );
   final footers = _expectedFooters(entries, offsets, scroll, viewport, covered);
@@ -642,8 +642,8 @@ void _checkInvariants(
   }
 
   // Whatever pins leaves some of the viewport for rows.
-  final pinnedEnd = chain.keys.fold(
-    0.0,
+  final pinnedEnd = chain.keys.fold<double>(
+    0,
     (end, id) => math.max(end, rendered[id]?.bottom ?? 0),
   );
   final pinnedStart = footers.keys.fold(

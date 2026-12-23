@@ -169,7 +169,9 @@ void main() {
       await tester.pumpWidget(host(items, 0));
       await _scroll(tester, controller, 200);
       final before = _shown(tester);
-      final size = items.take(3).fold(0.0, (sum, item) => sum + item.extent);
+      final size = items
+          .take(3)
+          .fold<double>(0, (sum, item) => sum + item.extent);
       await tester.pumpWidget(host(items.sublist(3), 1));
       final after = _shown(tester);
       for (final id in before.keys.toSet().intersection(after.keys.toSet())) {
