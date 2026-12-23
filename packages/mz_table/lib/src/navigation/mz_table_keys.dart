@@ -312,7 +312,6 @@ class MzTableKeysState extends State<MzTableKeys>
       oldWidget.controller.cursor.removeListener(cursorChanged);
       _follow(widget.controller);
     }
-    widget.controller.existingDraft?.whileBuilding(editingBuilt);
     // New rows (the rows stamp moved: a new delegate's or a notifying
     // one's): a cursor code made active on a row the old rows did not have
     // (added and activated in one turn) starts its draft now, as the
@@ -1607,16 +1606,19 @@ class MzTableKeysState extends State<MzTableKeys>
     table = ListenableBuilder(
       listenable: _edit,
       child: table,
-      builder: (context, table) => MzTableEditScope(
-        focusNode: widget.focusNode,
-        draft: draft,
-        editing: widget.editing,
-        canActivate: widget.navigation?.canActivate,
-        open: openCell,
-        editors: editors,
-        editorsLeaves: leaves,
-        child: table!,
-      ),
+      builder: (context, table) {
+        draft.whileBuilding(editingBuilt);
+        return MzTableEditScope(
+          focusNode: widget.focusNode,
+          draft: draft,
+          editing: widget.editing,
+          canActivate: widget.navigation?.canActivate,
+          open: openCell,
+          editors: editors,
+          editorsLeaves: leaves,
+          child: table!,
+        );
+      },
     );
     final navigation = widget.navigation;
     // The app's actions (MzTableNavigation.actions) are above this State

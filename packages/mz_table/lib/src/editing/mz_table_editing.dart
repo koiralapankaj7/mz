@@ -50,10 +50,10 @@ enum MzEditMode {
   /// Tab and Shift+Tab cycle within the row's editable cells. Each committed
   /// cell fires [MzCellEditEnd] so the application can stage it in
   /// [MzTableEditing.pending]; the row holds what the application neither
-  /// stages nor stores until its edit ends. Leaving the row or pressing Enter
-  /// fires [MzRowEditEnd], with the result of [MzTableEditing.validateRow] when
-  /// a value of the row changed; pressing Escape cancels the entire row with a
-  /// canceled [MzRowEditEnd].
+  /// stages nor stores at once until its edit ends. Leaving the row or pressing
+  /// Enter fires [MzRowEditEnd], with the result of
+  /// [MzTableEditing.validateRow] when a value of the row changed; pressing
+  /// Escape cancels the entire row with a canceled [MzRowEditEnd].
   row,
 
   /// Reports each committed cell as an [MzCellEditEnd] for application-managed
@@ -636,16 +636,24 @@ class MzTableEditing with Diagnosticable {
   /// does not copy this map and reads only visible rows.
   ///
   /// While a row is edited ([MzEditMode.row]), it holds the value the user gave
-  /// a cell until the application's own value for that cell, staged or else
-  /// stored, is another one than it was as [onEdit] told of the user's. From
-  /// then on the application's counts, whatever it is: a rounded one, or the
-  /// stored one again once nothing is staged. The open editor shows it too.
-  /// Values are compared with `==`. An [MzColumn.value] that makes an object
-  /// without one at each read tells of no change, so the user's value holds.
+  /// a cell to the end of its edit, unless the application answers [onEdit]
+  /// before the table builds next. Then the application's value counts, also in
+  /// the open editor:
   ///
-  /// An application that leaves its value as it was looks the same as one that
-  /// stages nothing: the row holds the user's value until its edit ends. To
-  /// refuse a value, return an error from [validate].
+  ///  * A cell that it has staged by then, or stages later, counts as staged,
+  ///    whatever its value. One that it stages no more counts as stored.
+  ///  * When it stored another value instead, it stores this column itself for
+  ///    the rest of the edit: what it stores counts from each next build on.
+  ///
+  /// A stored value that changes later came from elsewhere and does not take
+  /// the user's away. Values are compared with `==`. An [MzColumn.value] that
+  /// makes an object without one at each read tells of no change, so the user's
+  /// value holds.
+  ///
+  /// An application that stages later than that build shows the value it staged
+  /// before until then, also in [MzRowEditEnd.values]. One that keeps the very
+  /// value it stores already looks like one that does not answer: refuse a
+  /// value with [validate].
   final Map<Object, Map<Object, Object?>> pending;
 
   /// Persisted validation results keyed by row identifier (`rowKey ?? row`) and
@@ -965,11 +973,12 @@ bool? mzCheckedOf(Object? value) =>
 typedef MzEditInput = ({String? text, Object? value});
 
 /// The values of a row that the app was told, by column, each with what it had
-/// for the cell itself then: whether it had staged one, and its own value (the
-/// staged one, else the stored).
+/// for the cell itself before, until the table builds: whether it had staged
+/// one, and its own value (the staged one, else the stored). Without a value,
+/// the app stores the column itself.
 @internal
-typedef MzReportedValues =
-    Map<Object, ({Object? value, bool staged, Object? own})>;
+typedef MzToldValues =
+    Map<Object, ({(Object?,)? value, (bool, Object?)? before})>;
 
 /// Observable transient state for a table's currently open cell editor.
 ///
@@ -1076,7 +1085,7 @@ class MzEditDraft extends ChangeNotifier {
   /// and did not answer yet: the row holds them over what the app staged of it
   /// (`MzTableEditScope.stagedOf`).
   @internal
-  final ValueNotifier<MzReportedValues> reported = ValueNotifier(const {});
+  final ValueNotifier<MzToldValues> reported = ValueNotifier(const {});
 
   static bool _same(MzEditInput input, MzEditInput? other) => input.text != null
       ? input.text == other?.text

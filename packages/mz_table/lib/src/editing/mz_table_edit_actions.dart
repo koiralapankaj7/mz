@@ -196,7 +196,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
   );
 
   // What the edit of [row] told the app, when it is open.
-  MzReportedValues _reportedIn(int row) =>
+  MzToldValues _reportedIn(int row) =>
       draft.isRow(row, widget.delegate.rowKey(row))
       ? draft.reported.value
       : const {};
@@ -231,16 +231,20 @@ mixin MzTableEditActions on State<MzTableKeys> {
   Map<Object, Object?>? _pendingOf(int row) =>
       MzTableEditScope.stagedIn(widget.delegate, row, _editing, null);
 
-  // What the app is about to hear of [cell], its [value], with what it has
-  // there itself.
-  MzReportedValues _told(MzTableVicinity cell, Object? value) {
-    final staged = _pendingOf(cell.row);
+  // What the row's edit has told the app once it hears [value] of [cell].
+  // Where the app stores a column itself, what it has there next is its answer,
+  // also when that is the value it had.
+  MzToldValues _told(MzTableVicinity cell, Object? value) {
+    final (row, id) = (cell.row, cell.column);
+    final reported = _settled(row, _reportedIn(row));
+    final staged = _pendingOf(row);
+    final own = switch (reported[id]) {
+      (value: null, before: _) => #stored,
+      _ => _valueIn(row, id, staged),
+    };
     return {
-      cell.column: (
-        value: value,
-        staged: staged?.containsKey(cell.column) ?? false,
-        own: _valueIn(cell.row, cell.column, staged),
-      ),
+      ...reported,
+      id: (value: (value,), before: (staged?.containsKey(id) ?? false, own)),
     };
   }
 
@@ -249,28 +253,34 @@ mixin MzTableEditActions on State<MzTableKeys> {
   bool _isOther(Object? was, Object? Function() read) =>
       !mzSameValue(was, read()) && mzSameValue(read(), read());
 
-  // What of [reported] still counts in [row]: the app has the value for the
-  // cell itself that it had as it was told of the user's.
-  MzReportedValues _unanswered(int row, MzReportedValues reported) {
+  // What is left of the values [told] of [row] with what the app has there
+  // now. It answers by staging a cell, by staging it no more, or by storing
+  // another value. Once the table is [built] with it, a staged cell is an
+  // answer whatever its value, and what is not answered the row holds to its
+  // end: a stored value that changes later came from elsewhere.
+  MzToldValues _settled(int row, MzToldValues told, {bool built = false}) {
     final staged = _pendingOf(row);
     return {
-      for (final MapEntry(key: id, value: told) in reported.entries)
-        if ((told.staged || !(staged?.containsKey(id) ?? false)) &&
-            !_isOther(told.own, () => _valueIn(row, id, staged, or: told.own)))
-          id: told,
+      for (final MapEntry(key: id, value: last) in told.entries)
+        id: ?switch ((last.before, staged?.containsKey(id) ?? false)) {
+          (final before, true) when built || !(before?.$1 ?? false) => null,
+          ((true, _), false) => null,
+          ((_, final own), final isStaged)
+              when _isOther(own, () => _valueIn(row, id, staged, or: own)) =>
+            isStaged ? null : (value: null, before: null),
+          _ => built ? (value: last.value, before: null) : last,
+        },
     };
   }
 
-  /// The table was built again, with what the app made of the open row edit.
-  ///
-  /// What it has now for a cell counts from here on, once that is another value
-  /// than it had as it heard of the user's, and the open editor goes on from
-  /// what its cell holds.
+  /// The table is built with what the app made of the open row edit: the open
+  /// editor goes on from what its cell holds now.
   @protected
   void editingBuilt() {
     final open = rowMode ? openCell : null;
     if (open == null) return;
-    draft.reported.value = _unanswered(open.row, draft.reported.value);
+    final reported = draft.reported;
+    reported.value = _settled(open.row, reported.value, built: true);
     final (value, text) = _startOf(open);
     draft.follow((text: text, value: value));
   }
@@ -281,14 +291,14 @@ mixin MzTableEditActions on State<MzTableKeys> {
   // told the app before.
   void _seed(
     MzTableVicinity cell,
-    MzReportedValues reported, {
+    MzToldValues reported, {
     String? typed,
     bool moved = false,
   }) {
     final (value, text) = MzTableEditScope.startOf(
       leafOf(cell.column)!,
       cell.row,
-      MzTableEditScope.heldOf(stagedOf(cell.row), reported),
+      MzTableEditScope.heldOf(_pendingOf(cell.row), reported),
     );
     draft
       ..reported.value = reported
@@ -677,7 +687,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     }
     final onEdit = _editing?.onEdit;
     if (rowMode && !mzSameValue(value, oldValue)) {
-      draft.reported.value = {...draft.reported.value, ..._told(open, value)};
+      draft.reported.value = _told(open, value);
     }
     final reported = draft.reported.value;
     _committing = !goesOn;
@@ -805,7 +815,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
   void _endRow(
     MzTableVicinity cell,
     MzCellEditEndReason reason,
-    MzReportedValues reported,
+    MzToldValues reported,
   ) {
     if (!mounted) return;
     final editing = _editing;
@@ -821,8 +831,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
     if (resolved == null) return;
     final values = Map<Object, Object?>.unmodifiable({
       for (final MapEntry(key: id, :value) in MzTableEditScope.heldOf(
-        stagedOf(resolved),
-        _unanswered(resolved, reported),
+        _pendingOf(resolved),
+        _settled(resolved, reported),
       ).entries)
         if (!mzSameValue(value, _valueIn(resolved, id, null, or: #none)))
           id: value,
