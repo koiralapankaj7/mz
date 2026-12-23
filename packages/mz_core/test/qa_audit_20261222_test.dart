@@ -497,9 +497,12 @@ void main() {
 
   group('CLH-7: Unobserved event failure is reported', () {
     test(
-      'failure with no observer reaches Zone uncaught error handler',
+      'failure with no observer reaches BaseError.onError, not the zone',
       () async {
         final uncaught = <Object>[];
+        final reported = <BaseError>[];
+        BaseError.onError = (_, error) => reported.add(error);
+        addTearDown(() => BaseError.onError = BaseError.presentError);
         await runZonedGuarded(
           () async {
             final manager = EventManager<int>();
@@ -511,8 +514,8 @@ void main() {
           },
           (e, _) => uncaught.add(e),
         );
-        expect(uncaught, isNotEmpty);
-        expect(uncaught.first.toString(), contains('lost'));
+        expect(uncaught, isEmpty);
+        expect(reported.single.toString(), contains('lost'));
       },
     );
 

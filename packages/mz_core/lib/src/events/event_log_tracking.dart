@@ -264,17 +264,19 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
   static int _groupCounter = 0;
 
   /// Completes only the group owned by this admission.
+  ///
+  /// Returns whether the group was completed.
   @protected
-  void completeTrackedEventGroup(E event, LogGroup group) {
+  bool completeTrackedEventGroup(E event, LogGroup group) {
     final subscription = _lookupSubscription(event);
     if (subscription == null ||
         !_ownsRendering(event, subscription) ||
         !identical(subscription.group, group)) {
-      return;
+      return false;
     }
     subscription.group = null;
     try {
-      if (hasActiveLogGroup(group.id)) completeGroup(group.id);
+      return hasActiveLogGroup(group.id) && completeGroup(group.id);
     } finally {
       discardLogGroup(group.id);
     }

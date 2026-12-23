@@ -368,7 +368,7 @@ final class OperationTracker<T> implements Listenable {
   void _markFailed(
     Object key,
     _QueuedEvent<T, BaseEvent<T>> owner,
-    BaseError error, {
+    EventError state, {
     required int attempt,
   }) {
     if (_disposed || !identical(_owners[key], owner)) return;
@@ -378,9 +378,13 @@ final class OperationTracker<T> implements Listenable {
       key: key,
       status: OperationStatus.failed,
       attempt: attempt,
-      error: error,
+      error: state.error,
       event: owner._event,
     );
+    if (_notifier.globalListenersCount + _notifier.keyedListenersCount(key) >
+        0) {
+      state._markReceived();
+    }
     _notifyKey(key);
   }
 

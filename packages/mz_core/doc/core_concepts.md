@@ -170,6 +170,13 @@ Events transition through `EventQueue`, `EventPause`, `EventStart`,
   `cancel(reason:, retriable:)`. Subscribe to token transitions via
   `addStateListener` / `removeStateListener`. A cancelled token stays
   cancelled; retry with a fresh token.
+- **Unhandled failures**: a failure is received by the event's `onError` (or
+  else `EventManager.onUnhandledError`), a `listen(onError:)` listener, a
+  listener of `EventManager.operations` for its key, or an `EventLogger` that
+  writes it. A failure nobody received when it happened goes once to
+  `BaseError.onError`, which prints it to the console and can be replaced, like
+  `FlutterError.onError`. It never reaches the zone, so it cannot end a
+  program.
 - **Timeouts vs retries**: `BaseEvent.timeout` cancels the attempt
   (`EventCancel` with `retriable: true`) without consulting `RetryPolicy`.
   Action failures consult `RetryPolicy` (`constant`, `linear`, or `exponential`

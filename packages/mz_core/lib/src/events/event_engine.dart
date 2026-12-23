@@ -1270,10 +1270,8 @@ abstract class BaseEvent<T> with PropertyStore {
   EventState? _inlineState;
   Object? _fastOwner;
   String? _cachedId;
-  bool _hadStateObserver = false;
 
   EventController get _stateController {
-    _unobservedError = null;
     var controller = _stateControllerField;
     if (controller == null) {
       controller = EventController._withState(debugKey, _inlineState);
@@ -1344,13 +1342,12 @@ abstract class BaseEvent<T> with PropertyStore {
     void Function(Object? reason)? onCancel,
     void Function(int attempt, Duration delay)? onRetry,
   }) {
-    _hadStateObserver = true;
-    _unobservedError = null;
     var settled = false;
     void listener(EventState? state) {
       // Nested deliveries can still reach a listener removed while settling.
       if (settled) return;
       if (state?.isTerminal ?? false) settled = true;
+      if (state is EventError && onError != null) state._markReceived();
       state?.map(
         onQueue: onQueue,
         onPause: onPause, // Note: doesn't remove listener (not terminal)
@@ -1647,14 +1644,9 @@ abstract class BaseEvent<T> with PropertyStore {
   }
 
   /// The current state of this event.
-  EventState? get state {
-    _unobservedError = null;
-    return _stateControllerField != null
-        ? _stateControllerField!.value
-        : _inlineState;
-  }
-
-  BaseError? _unobservedError;
+  EventState? get state => _stateControllerField != null
+      ? _stateControllerField!.value
+      : _inlineState;
 
   /// Whether this event is paused.
   ///
@@ -3289,10 +3281,8 @@ class EventManager<T> {
   /// - [mode]: Execution mode — [Sequential] (default), [Concurrent], [Keyed],
   ///   or [RateLimited].
   /// - [onUnhandledError]: Optional manager-level fallback invoked when an
-  ///   event fails with no per-call `onError` handler. When `null`, failures
-  ///   that have no `onError`, no [BaseEvent.listen] listener, no active
-  ///   [logger], and no tracked [operations] key are reported via
-  ///   [Zone.handleUncaughtError].
+  ///   event fails with no per-call `onError` handler. When `null`, a failure
+  ///   that nobody received is reported via [BaseError.onError].
   /// - [releaseSlotOnTimeout]: Whether timed-out events release their
   ///   concurrency slot early without waiting for physical settlement.
   /// - [releaseSlotOnCancel]: Whether cancelled events release their
@@ -3348,6 +3338,8 @@ class EventManager<T> {
 
   /// Optional manager-level handler for event failures when no `onError`
   /// callback was supplied to [enqueue] / [addEventToQueue].
+  ///
+  /// When `null`, [BaseError.onError] reports the failures nobody received.
   final OnError<T>? onUnhandledError;
 
   /// Whether timed-out events release their concurrency slot early without
@@ -3364,31 +3356,18 @@ class EventManager<T> {
 
   Map<Object, _OptimisticBaseline>? _optimisticBaselines;
 
-  void _reportUnhandledFailure(BaseEvent<T> event, BaseError failure) {
-    if (onUnhandledError case final handler?) {
-      handler(failure);
-      return;
+  /// Hands a published failure to its handler, or reports it when nobody who
+  /// was registered at this moment received it.
+  void _deliverFailure(
+    BaseEvent<T> event,
+    EventError state,
+    OnError<T>? onError,
+  ) {
+    if (onError ?? onUnhandledError case final handler?) {
+      handler(state.error);
+    } else if (!state._wasReceived) {
+      BaseError.onError?.call(event, state.error);
     }
-    if (event._hadStateObserver ||
-        (event._stateControllerField?.hasListeners ?? false)) {
-      return;
-    }
-    if (logger != null) return;
-    if (_operations != null && event.concurrencyKey != null) return;
-    event._unobservedError = failure;
-    final zone = Zone.current;
-    // Defer two microtasks so callers who synchronously or via `await` inspect
-    // `event.state` immediately after `enqueue` observe the error without
-    // triggering an uncaught zone failure.
-    scheduleMicrotask(() {
-      if (!identical(event._unobservedError, failure)) return;
-      scheduleMicrotask(() {
-        if (identical(event._unobservedError, failure)) {
-          event._unobservedError = null;
-          zone.handleUncaughtError(failure.error, failure.stackTrace);
-        }
-      });
-    });
   }
 
   static bool get _isDebug {
@@ -3692,8 +3671,8 @@ class EventManager<T> {
   /// Synchronous actions may return synchronously. Queued or asynchronous
   /// actions return a Future; rejected, canceled, and **failed** actions
   /// resolve to `null` (failures transition the event to [EventError] and
-  /// invoke `onError` if supplied; completely unobserved failures are reported
-  /// to [onUnhandledError] or [Zone.handleUncaughtError]).
+  /// invoke `onError` if supplied, or else [onUnhandledError]; a failure that
+  /// nobody received is reported via [BaseError.onError]).
   ///
   /// **Re-entrancy note:** Non-awaited `enqueue` from inside an action on the
   /// same manager is supported. Do **not** `await enqueue(...)` from inside a
@@ -3716,7 +3695,7 @@ class EventManager<T> {
   /// - Event is disabled via [BaseEvent.isEnabled]
   /// - Event was canceled or timed out
   /// - Event failed (errors are delivered to [onError], event listeners,
-  ///   [onUnhandledError], or [Zone.handleUncaughtError])
+  ///   [onUnhandledError], or [BaseError.onError])
   /// - Queue is full and [overflowPolicy] is [OverflowPolicy.dropNewest]
   ///
   /// Do **not** `await addEventToQueue(...)` from inside a running action on
@@ -4536,7 +4515,7 @@ class EventManager<T> {
       if (identical(event._currentAdmissionOwner, this)) {
         event._setAdmissionOwner(null);
       }
-      final errState = EventState.error(baseError);
+      final errState = EventError(baseError);
       if (_isDebug) event._recordState(errState);
       if (event._stateControllerField case final ctrl?) {
         if (emitGroup) {
@@ -4545,10 +4524,9 @@ class EventManager<T> {
             () => log._logFastSyncError(
               event,
               logGen,
-              baseError,
+              errState,
               qTs: qTs,
               sTs: sTs,
-              eTs: errState.timeStamp,
               durationMicros: elapsedMicros,
               eventId: eventId,
               eventLabel: eventLabel,
@@ -4565,10 +4543,9 @@ class EventManager<T> {
           log._logFastSyncError(
             event,
             logGen,
-            baseError,
+            errState,
             qTs: qTs,
             sTs: sTs,
-            eTs: errState.timeStamp,
             durationMicros: elapsedMicros,
             eventId: eventId,
             eventLabel: eventLabel,
@@ -4577,11 +4554,7 @@ class EventManager<T> {
           );
         }
       }
-      if (onError != null) {
-        onError(baseError);
-      } else {
-        _reportUnhandledFailure(event, baseError);
-      }
+      _deliverFailure(event, errState, onError);
     } on Object catch (e, s) {
       hookError = e;
       hookStack = s;
@@ -4723,18 +4696,14 @@ class EventManager<T> {
       if (identical(event._currentAdmissionOwner, this)) {
         event._setAdmissionOwner(null);
       }
-      final errState = EventState.error(baseError);
+      final errState = EventError(baseError);
       if (event._stateControllerField case final ctrl?) {
         ctrl.value = errState;
       } else {
         event._inlineState = errState;
       }
       if (_isDebug) event._recordState(errState);
-      if (onError != null) {
-        onError(baseError);
-      } else {
-        _reportUnhandledFailure(event, baseError);
-      }
+      _deliverFailure(event, errState, onError);
     } on Object catch (e, s) {
       hookError = e;
       hookStack = s;
@@ -5150,7 +5119,7 @@ class EventManager<T> {
     }
     releaseFastOwnership();
     _pump.finishFastAsync();
-    final errState = EventState.error(baseError);
+    final errState = EventError(baseError);
     Object? listenerError;
     StackTrace? listenerStack;
     if (event._stateControllerField case final ctrl?) {
@@ -5170,18 +5139,10 @@ class EventManager<T> {
       Zone.current.handleUncaughtError(listenerError, listenerStack!);
       return;
     }
-    if (onError != null) {
-      try {
-        onError(baseError);
-      } on Object catch (e, s) {
-        Zone.current.handleUncaughtError(e, s);
-      }
-    } else {
-      try {
-        _reportUnhandledFailure(event, baseError);
-      } on Object catch (e, s) {
-        Zone.current.handleUncaughtError(e, s);
-      }
+    try {
+      _deliverFailure(event, errState, onError);
+    } on Object catch (e, s) {
+      Zone.current.handleUncaughtError(e, s);
     }
   }
 
@@ -5504,18 +5465,14 @@ class EventManager<T> {
         if (identical(event._currentAdmissionOwner, this)) {
           event._setAdmissionOwner(null);
         }
-        final errState = EventState.error(baseError);
+        final errState = EventError(baseError);
         if (event._stateControllerField case final ctrl?) {
           ctrl.value = errState;
         } else {
           event._inlineState = errState;
         }
         if (_isDebug) event._recordState(errState);
-        if (onError != null) {
-          onError(baseError);
-        } else {
-          _reportUnhandledFailure(event, baseError);
-        }
+        _deliverFailure(event, errState, onError);
       } on Object catch (e, s) {
         hookError = e;
         hookStack = s;
@@ -6089,6 +6046,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   bool _superseded = false;
   int _attemptCount = 0;
   BaseError? _lastFailure;
+  late EventError _errorState;
 
   @override
   Object? get concurrencyKey => _event.concurrencyKey;
@@ -6218,7 +6176,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   @override
   EventState completeState(Object? data) => EventState.complete(data: data);
   @override
-  EventState errorState(BaseError failure) => EventState.error(failure);
+  EventState errorState(BaseError failure) => _errorState = EventError(failure);
   @override
   EventState cancelState({Object? reason, bool retriable = true}) =>
       EventState.cancel(reason: reason, retriable: retriable);
@@ -6435,7 +6393,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
             ops._markFailed(
               key,
               this,
-              failure,
+              _errorState,
               attempt: _attemptCount == 0 ? 1 : _attemptCount,
             );
           }
@@ -6468,20 +6426,11 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
         }
       }
     }
-    if (onError case final errorHandler?) {
-      try {
-        errorHandler(failure);
-      } on Object catch (error, stack) {
-        firstError ??= error;
-        firstStack ??= stack;
-      }
-    } else if (!_superseded && manager != null && !manager._closed) {
-      try {
-        manager._reportUnhandledFailure(_event, failure);
-      } on Object catch (error, stack) {
-        firstError ??= error;
-        firstStack ??= stack;
-      }
+    try {
+      manager!._deliverFailure(_event, _errorState, onError);
+    } on Object catch (error, stack) {
+      firstError ??= error;
+      firstStack ??= stack;
     }
     if (firstError != null) {
       Error.throwWithStackTrace(firstError, firstStack!);
@@ -6525,6 +6474,53 @@ class BaseError extends Error {
   /// Creates a new error with the underlying async error and optional
   /// retry callback.
   BaseError({required this.asyncError, this.onRetry, this.debugKey});
+
+  /// Called once for every event failure that nobody received.
+  ///
+  /// A failure is received when, at the moment it happens, it reaches the
+  /// `onError` given with the event, [EventManager.onUnhandledError], a
+  /// [BaseEvent.listen] listener with an `onError`, a listener of
+  /// [EventManager.operations] for its key, or an [EventLogger] that writes it
+  /// to its output. Reading [BaseEvent.state] afterwards does not count. A
+  /// canceled or timed out event has not failed, and an event with a
+  /// [BaseEvent.retryPolicy] fails with its last attempt.
+  ///
+  /// Defaults to [presentError]. Replace it to send these failures elsewhere,
+  /// for example to a crash reporter; set it to `null` to ignore them. An
+  /// exception thrown by a replacement surfaces like one thrown by the event's
+  /// own `onError`.
+  ///
+  /// ```dart
+  /// BaseError.onError = (event, error) {
+  ///   BaseError.presentError(event, error);
+  ///   crashReporter.record(error.error, error.stackTrace);
+  /// };
+  /// ```
+  static void Function(BaseEvent<Object?> event, BaseError error)? onError =
+      presentError;
+
+  /// Prints [error] with its stack trace to the console. Never throws.
+  static void presentError(BaseEvent<Object?> event, BaseError error) {
+    String report;
+    try {
+      final failures = error is BatchError ? error.errors : [error];
+      report = [
+        'Unhandled failure of event "${event.name}":',
+        for (final failure in failures) '$failure\n${failure.stackTrace}',
+        'Handle it with onError or EventManager.onUnhandledError.',
+      ].join('\n');
+    } on Object {
+      report =
+          'Unhandled failure of event ${event.runtimeType}: '
+          '${error.runtimeType}, whose description throws.';
+    }
+    try {
+      // ignore: avoid_print, the console is where an unhandled failure belongs
+      print(report);
+    } on Object {
+      // Nowhere is left to report to.
+    }
+  }
 
   /// The underlying asynchronous error.
   final AsyncError asyncError;
@@ -6956,6 +6952,14 @@ final class EventError extends EventState {
   /// The error that occurred during event execution.
   final BaseError error;
 
+  // Beside the state, because the state itself is immutable.
+  static final _received = Expando<bool>();
+
+  /// Whether a listener or a log output has taken this failure.
+  bool get _wasReceived => _received[this] ?? false;
+
+  void _markReceived() => _received[this] = true;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) || other is EventError && error == other.error;
@@ -7330,8 +7334,8 @@ class EventLogger<T> extends MZLogger
         _logStart(event);
       case EventComplete(:final data):
         _logDone(event, data);
-      case EventError(:final error):
-        _logError(event, error);
+      case EventError():
+        _logError(event, state);
       case EventCancel(:final reason):
         _logCancel(event, reason);
       case EventProgress():
@@ -7421,7 +7425,8 @@ class EventLogger<T> extends MZLogger
     completeTrackedEventGroup(event, group);
   }
 
-  void _logError(BaseEvent<T> event, BaseError error) {
+  void _logError(BaseEvent<T> event, EventError state) {
+    final error = state.error;
     final end = _timeStampFor(event, EventError.key);
     final entry = LogEntry(
       id: event.id,
@@ -7435,8 +7440,12 @@ class EventLogger<T> extends MZLogger
     );
     final group = _groupFor(event);
     if (group == null) return;
-    logEntry(entry, groupId: group.id);
-    completeTrackedEventGroup(event, group);
+    final failures = _loggingFailures;
+    final accepted = logEntry(entry, groupId: group.id);
+    final completed = completeTrackedEventGroup(event, group);
+    if (accepted && completed && failures == _loggingFailures) {
+      state._markReceived();
+    }
   }
 
   void _logCancel(BaseEvent<T> event, Object? reason) {
@@ -7455,6 +7464,14 @@ class EventLogger<T> extends MZLogger
     if (group == null) return;
     logEntry(entry, groupId: group.id);
     completeTrackedEventGroup(event, group);
+  }
+
+  int _loggingFailures = 0;
+
+  @override
+  void handleLoggingError(Object error, StackTrace? stackTrace) {
+    _loggingFailures++;
+    super.handleLoggingError(error, stackTrace);
   }
 
   @override
@@ -7649,10 +7666,9 @@ class EventLogger<T> extends MZLogger
   void _logFastSyncError(
     BaseEvent<T> event,
     int logGen,
-    BaseError error, {
+    EventError state, {
     required DateTime? qTs,
     required DateTime? sTs,
-    required DateTime? eTs,
     required int durationMicros,
     required String eventId,
     required String eventLabel,
@@ -7662,7 +7678,8 @@ class EventLogger<T> extends MZLogger
     if (!isFastTrackedEvent(this, event, logGen)) return;
     try {
       if (!isEnabled || isDisposed) return;
-      final now = eTs ?? DateTime.timestamp();
+      final error = state.error;
+      final now = state.timeStamp ?? DateTime.timestamp();
       final id = eventId;
       final groupId = 'event-log-${nextEventLogGroupNumber()}';
       final group = LogGroup(
@@ -7730,6 +7747,7 @@ class EventLogger<T> extends MZLogger
       if (entries.isNotEmpty) {
         try {
           output.writeGroup(group, entries);
+          if (errorEntry != null) state._markReceived();
         } on Object catch (e, st) {
           handleLoggingError(e, st);
         }

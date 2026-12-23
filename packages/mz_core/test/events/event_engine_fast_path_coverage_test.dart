@@ -804,7 +804,11 @@ void main() {
               print: (_, _, _, line) => printed.add(line),
             ),
           );
-          expect(printed.single, contains('err write'));
+          // The log did not take the failure, so it is reported as well.
+          expect(printed, [
+            contains('err write'),
+            allOf(contains('Unhandled failure'), contains('Bad state: x')),
+          ]);
 
           manager.dispose();
           logger.dispose();
