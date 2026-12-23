@@ -1,15 +1,15 @@
-// A grouped grid whose headers measure at two heights costs, per scroll
-// frame, about what it costs with one: a header measured at another extent
-// than its estimate is one point update of the places (its rows and runs
-// before are counted, not stored), as in a list, not a layout of every
-// section. 1M rows, a level-0 header every 1,000 rows and a level-1 every
-// 50; best of 3 medians (debug VM).
+// A grouped grid whose headers measure at two heights does the same work per
+// scroll frame as one whose headers all measure alike: a header measured at
+// another extent than its estimate is one point update of the places (its
+// rows and runs before are counted, not stored), not a layout of every
+// section. 1M rows, a level-0 header every 1,000 rows and a level-1 every 50.
 @Tags(['perf'])
 library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
+import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 
 MzSliverItemKind _kind(int i) => i % 1000 == 0
     ? const MzSliverItemKind.header(level: 0)
@@ -17,12 +17,26 @@ MzSliverItemKind _kind(int i) => i % 1000 == 0
     ? const MzSliverItemKind.header(level: 1)
     : MzSliverItemKind.item;
 
-Future<double> _scroll(
+/// What the scroll frames cost, and the level-0 headers they met.
+typedef _Work = ({
+  int fullLayouts,
+  int itemsLaidOut,
+  int offsetsShifted,
+  int itemsRead,
+  int rowsBuilt,
+  int layouts,
+  int topHeaders,
+});
+
+const _frames = 60;
+
+Future<_Work> _scroll(
   WidgetTester tester, {
   required bool grid,
   required bool varied,
 }) async {
   final c = ScrollController();
+  final topHeaders = <int>{};
   await tester.pumpWidget(
     MaterialApp(
       home: CustomScrollView(
@@ -41,12 +55,14 @@ Future<double> _scroll(
                     ),
                   )
                 : const MzListLayout(),
-            itemBuilder: (_, i) => SizedBox(
-              height: _kind(i).isItem
-                  ? 40
-                  : (varied && _kind(i).level == 0 ? 64 : 40),
-              child: const ColoredBox(color: Color(0xFF00FF00)),
-            ),
+            itemBuilder: (_, i) {
+              final isTopHeader = !_kind(i).isItem && _kind(i).level == 0;
+              if (isTopHeader) topHeaders.add(i);
+              return SizedBox(
+                height: varied && isTopHeader ? 64 : 40,
+                child: const ColoredBox(color: Color(0xFF00FF00)),
+              );
+            },
           ),
         ],
       ),
@@ -54,47 +70,52 @@ Future<double> _scroll(
   );
   c.jumpTo(grid ? 2000000 : 8000000);
   await tester.pump();
-  final watch = Stopwatch();
-  final frames = <int>[];
-  for (var k = 0; k < 60; k++) {
-    // 590 px a frame: a new level-0 header about every 17 frames in the
-    // grid (1000 rows = 250 grid rows = 10,000 px).
-    c.jumpTo(c.offset + 590);
-    watch
-      ..reset()
-      ..start();
+  final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+  final fullLayouts = render.debugFullLayouts;
+  final itemsLaidOut = render.debugItemsLaidOut;
+  final offsetsShifted = render.debugOffsetsShifted;
+  final counters = debugMzSliverCounters = MzSliverCounters();
+  topHeaders.clear();
+  for (var k = 0; k < _frames; k++) {
+    // The same rows a frame in both, four to a line in the grid: a new
+    // level-0 header about every 17 frames.
+    c.jumpTo(c.offset + (grid ? 590 : 2360));
     await tester.pump();
-    frames.add(watch.elapsedMicroseconds);
   }
-  frames.sort();
-  // The median frame: most frames meet no new level-0 header... but every
-  // frame meets new level-1 headers (one per 50 rows = 12.5 grid rows).
-  final ms = frames[frames.length ~/ 2] / 1000;
+  debugMzSliverCounters = null;
+  final work = (
+    fullLayouts: render.debugFullLayouts - fullLayouts,
+    itemsLaidOut: render.debugItemsLaidOut - itemsLaidOut,
+    offsetsShifted: render.debugOffsetsShifted - offsetsShifted,
+    itemsRead: counters.indexItemsRead,
+    rowsBuilt: counters.rowsBuilt,
+    layouts: counters.layouts,
+    topHeaders: topHeaders.length,
+  );
   await tester.pumpWidget(const SizedBox());
   c.dispose();
-  return ms;
+  return work;
 }
 
 void main() {
-  testWidgets('grouped grid scroll frames cost the same with headers of two '
-      'heights as with one', (tester) async {
-    // Warm up.
-    await _scroll(tester, grid: true, varied: false);
-    var gridSame = double.infinity;
-    var gridVaried = double.infinity;
-    for (var k = 0; k < 3; k++) {
-      final same = await _scroll(tester, grid: true, varied: false);
-      final varied = await _scroll(tester, grid: true, varied: true);
-      if (same < gridSame) gridSame = same;
-      if (varied < gridVaried) gridVaried = varied;
-    }
-    final listSame = await _scroll(tester, grid: false, varied: false);
-    final listVaried = await _scroll(tester, grid: false, varied: true);
-    // ignore: avoid_print
-    print(
-      'median ms/frame (debug VM): grid same $gridSame, grid varied '
-      '$gridVaried; list same $listSame, list varied $listVaried',
-    );
-    expect(gridVaried, lessThan(gridSame * 1.1));
-  });
+  for (final grid in [true, false]) {
+    testWidgets('${grid ? 'grouped grid' : 'grouped list'} scroll frames do '
+        'the same work with headers of two heights as with one', (
+      tester,
+    ) async {
+      for (final varied in [false, true]) {
+        final work = await _scroll(tester, grid: grid, varied: varied);
+        final reason = 'headers of two heights: $varied, $work';
+        expect(work.topHeaders, greaterThan(1), reason: reason);
+        // No section is laid out again and no row is read again.
+        expect(work.fullLayouts, 0, reason: reason);
+        expect(work.itemsLaidOut, 0, reason: reason);
+        expect(work.itemsRead, 0, reason: reason);
+        // A measurement moves rows on screen only. One above the view corrects
+        // the scroll offset, which repeats the layout of that frame once.
+        expect(work.offsetsShifted, lessThan(work.rowsBuilt), reason: reason);
+        expect(work.layouts, lessThanOrEqualTo(2 * _frames), reason: reason);
+      }
+    });
+  }
 }
