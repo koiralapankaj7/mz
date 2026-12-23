@@ -4,6 +4,8 @@
 // changes item by item (review M5).
 // ignore_for_file: avoid_print
 
+import 'dart:math';
+
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
@@ -492,6 +494,58 @@ void main() {
     );
     expect(reads, fields.length);
     print(lines.join('\n'));
+  });
+
+  test('a cut-short search equals a fresh one after every update', () {
+    final random = Random(5);
+    String word() => random.nextBool() ? 'tor' : 'no';
+    _Row row(int i) => (id: '$i', name: word(), city: word(), qty: i);
+    for (var round = 0; round < 60; round++) {
+      final limit = 1 + random.nextInt(25);
+      final collection = CollectionController<_Row>(keyOf: (r) => r.id)
+        ..addAll([for (var i = 0; i < 30; i++) row(i)]);
+      final live = CellSearch<_Row>.collection(collection, textOf: _textOf)
+        ..search('tor', fields: _fields, limit: limit);
+      for (var step = 0; step < 40; step++) {
+        final before = live.next();
+        final key = random.nextInt(30);
+        collection.update('$key', (_) => row(key));
+        final fresh = CellSearch<_Row>.collection(collection, textOf: _textOf)
+          ..search('tor', fields: _fields, limit: limit);
+        expect(live.matches, fresh.matches);
+        expect(live.count, fresh.count);
+        expect(live.truncated, fresh.truncated);
+        if (before != null && fresh.matches.contains(before)) {
+          expect(live.current, before);
+        }
+        fresh.dispose();
+      }
+      live.dispose();
+      collection.dispose();
+    }
+  });
+
+  test('a hit that moves to another field keeps the other matches', () {
+    final collection = CollectionController<_Row>(keyOf: (r) => r.id)
+      ..addAll([
+        for (var i = 0; i < 12000; i++)
+          (id: '$i', name: 'tor', city: 'no', qty: i),
+      ]);
+    final find = CellSearch<_Row>.collection(collection, textOf: _textOf)
+      ..search('tor', fields: _fields);
+    addTearDown(() {
+      find.dispose();
+      collection.dispose();
+    });
+    for (var i = 0; i < 20; i++) {
+      find.next();
+    }
+    collection.update(
+      '7',
+      (_) => (id: '7', name: 'no', city: 'tor', qty: 7),
+    );
+    expect((find.count, find.truncated), (10000, true));
+    expect(find.next()?.key, '20');
   });
 }
 

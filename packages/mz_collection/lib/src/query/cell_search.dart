@@ -812,11 +812,9 @@ class CellSearch<T> with ChangeListenable {
     }
     final multiValue = collection.hasMultiValueSections;
     if (_truncated) {
-      // When truncated at [_limit], handle in-place updates without rescanning
-      // unless a match inside the truncated prefix was lost or gained, or
-      // structural ordering/membership changed.
+      // Only a scan knows which matches come first and whether more follow, so
+      // any change to the matches, the order or the rows needs one.
       var full = false;
-      var changed = false;
       for (final change in changes) {
         switch (change) {
           case CollectionPagingChanged():
@@ -830,24 +828,14 @@ class CellSearch<T> with ChangeListenable {
               // [_limit] matches.
               break;
             }
-            if (_retest(item, reread: true)) {
-              changed = true;
-              if (_count != _limit) full = true;
-            }
+            full = _retest(item, reread: true);
           default:
             full = true;
         }
         if (full) break;
       }
-      if (full) {
-        _scan();
-        return true;
-      }
-      if (changed) {
-        _stale = true;
-        _currentIndex = _unknownIndex;
-      }
-      return changed;
+      if (full) _scan();
+      return full;
     }
     var moved = false;
     var changed = false;
