@@ -1440,12 +1440,16 @@ class RenderMzSliver extends RenderMzSliverBase
   // estimate) was no good guess for the rows.
   bool get _estimatesDrifted {
     final estimates = items.estimates;
-    bool drifted(double? average, int kind) =>
+    bool drifted(double? average, int kind, double now) =>
         average != null &&
-        (average - estimates[kind]).abs() > _kEstimateDrift * estimates[kind];
-    return drifted(items.averageMeasuredItem, 0) ||
-        drifted(items.averageMeasuredHeader, 1) ||
-        drifted(items.averageMeasuredFooter, 2);
+        (now - estimates[kind]).abs() > _kEstimateDrift * estimates[kind];
+    return drifted(items.averageMeasuredItem, 0, _itemEstimateNow) ||
+        drifted(
+          items.averageMeasuredHeader,
+          1,
+          _pinnedEstimate(header: true),
+        ) ||
+        drifted(items.averageMeasuredFooter, 2, _pinnedEstimate(header: false));
   }
 
   // Applies the measured [deltas] and returns how far they moved the row
@@ -2422,6 +2426,9 @@ class RenderMzSliver extends RenderMzSliverBase
           )
         : rangeEndShift;
     final totalBeforeMeasure = items.totalExtent;
+    bool asksForEnd() =>
+        items.totalExtent != totalBeforeMeasure ||
+        (easing?.pinnedToReported ?? false);
     final viewportExtent = constraints.viewportMainAxisExtent;
     final visibleOnly = _beginWindow(
       scrollOffset,
@@ -2466,15 +2473,14 @@ class RenderMzSliver extends RenderMzSliverBase
         cacheEnd,
         measuredBefore: measuredItems,
         keepFilling: revealing || pinEnd,
-        endCorrection: endCorrection,
+        // Without easing the view moves to the end in any case.
+        endShift: endCorrection == null
+            ? null
+            : () => easing == null || asksForEnd() ? endCorrection() : 0,
       );
     }
     anchorHeld = null;
-    if (endCorrection != null &&
-        (items.totalExtent != totalBeforeMeasure ||
-            (easing?.pinnedToReported ?? false))) {
-      pending = endCorrection();
-    }
+    if (endCorrection != null && asksForEnd()) pending = endCorrection();
     childManager.endLayout();
     _placeChildren(moved: moved || pinEnd || offsetsRecomputed);
     return (pending: pending, revealing: revealing);
@@ -2856,7 +2862,7 @@ class RenderMzSliver extends RenderMzSliverBase
     double cacheEnd, {
     required int measuredBefore,
     required bool keepFilling,
-    required double Function()? endCorrection,
+    required double Function()? endShift,
   }) {
     final scrollOffset = constraints.scrollOffset;
     final held = anchorHeld;
@@ -2869,10 +2875,10 @@ class RenderMzSliver extends RenderMzSliverBase
     double? fill() {
       _scratchBuilds.clear();
       _scratchRest.clear();
-      final endShift =
-          endCorrection?.call() ?? (keepFilling ? revealRangeShift() : 0.0);
-      final first = firstItemIntersecting(cacheStart + endShift);
-      final last = lastItemIntersecting(cacheEnd + endShift);
+      final shift =
+          endShift?.call() ?? (keepFilling ? revealRangeShift() : 0.0);
+      final first = firstItemIntersecting(cacheStart + shift);
+      final last = lastItemIntersecting(cacheEnd + shift);
       for (var i = first; i <= last; i++) {
         if (i >= builtFrom && i < builtTo) {
           i = builtTo - 1;
@@ -2900,11 +2906,11 @@ class RenderMzSliver extends RenderMzSliverBase
       if (items.measuredCount != estimatedFrom && _estimatesDrifted) {
         estimatedFrom = items.measuredCount;
         moved = _reestimate(scrollOffset + correction);
-      } else {
+      } else if (keepFilling || _correctionFor(correction) == 0) {
         computeActiveChains(scrollOffset);
-        moved =
-            _recoverActivePins(scrollOffset + correction) ??
-            (keepFilling || _correctionFor(correction) == 0 ? fill() : null);
+        moved = _recoverActivePins(scrollOffset + correction) ?? fill();
+      } else {
+        moved = null;
       }
       if (moved == null) return correction;
       correction = heldCorrection(held) ?? correction + moved;

@@ -76,6 +76,59 @@ void main() {
     expect(tops, hasLength(2));
     expect(tops.values, everyElement(lessThanOrEqualTo(0)));
   });
+
+  testWidgets('a list that keeps its place as its end shrinks builds the rows '
+      'of that place', (tester) async {
+    final run = _Run(tester, 1094, 3, _Headers.none);
+    expect(await run.firstMissing(), isNull);
+  });
+
+  testWidgets('a jump past pinned headers of other heights lays the masonry '
+      'out again once', (tester) async {
+    final random = math.Random(3);
+    final heights = [
+      for (var i = 0; i < 20000; i++) 20.0 + random.nextInt(300),
+    ];
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      testHost(
+        [
+          MzSliver.builder(
+            itemCount: heights.length,
+            layout: MzMasonryLayout.count(crossAxisCount: 3),
+            itemKindBuilder: (i) => i % 40 == 0
+                ? const MzSliverItemKind.header(level: 0)
+                : MzSliverItemKind.item,
+            itemBuilder: (_, i) => SizedBox(height: heights[i]),
+          ),
+        ],
+        controller: controller,
+        height: _viewport,
+      ),
+    );
+    final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+    final before = render.debugFullLayouts;
+    controller.jumpTo(400000);
+    await tester.pump();
+    expect(render.debugFullLayouts - before, lessThanOrEqualTo(1));
+  });
+
+  testWidgets('rows without a height do not lay the list out again and again', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      testHost([
+        MzSliver.builder(
+          itemCount: 4000,
+          layout: MzMasonryLayout.count(crossAxisCount: 3),
+          itemBuilder: (_, i) => SizedBox(height: i < 3000 ? 0 : 50),
+        ),
+      ], height: _viewport),
+    );
+    final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+    expect(render.debugFullLayouts, lessThanOrEqualTo(3));
+  });
 }
 
 /// The items placed in the view of [render] or its cache area that are not

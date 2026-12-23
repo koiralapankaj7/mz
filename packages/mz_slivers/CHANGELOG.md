@@ -24,6 +24,10 @@
 - Fixed a jump far away during a drag in a masonry, which froze for seconds.
 - Fixed items on screen moving when extents above them change, and overlapping or
   missing masonry tiles after an insert.
+- Fixed rows in view that were not built for a frame or longer, such as a masonry
+  column that started blank, when a jump changed the estimate of the rows not
+  measured yet, or in a parent that takes no scroll correction
+  (`SliverCrossAxisGroup`).
 - Fixed a kept-alive item laid out with the values of another one after a change
   of the data.
 
