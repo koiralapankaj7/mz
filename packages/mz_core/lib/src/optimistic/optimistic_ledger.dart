@@ -241,6 +241,10 @@ final class OptimisticLedger<K, V> {
   final bool Function(K key, V a, V b) _equals;
   final _scopes = <Object?, _Scope<K, V>>{};
   final _reads = LinkedList<OptimisticRead>();
+
+  // The scopes with a confirmation that a read is older than, and when it came,
+  // oldest first.
+  final _heldByReads = Queue<({_Scope<K, V> scope, int at})>();
   int _clock = 0;
 
   static Object? _ownScope(Object? key) => key;
@@ -405,6 +409,7 @@ final class OptimisticLedger<K, V> {
         if (record._confirmation.list != null) record._confirmation.unlink();
         scope.confirmations.add(record._confirmation);
       }
+      if (_reads.isNotEmpty) _heldByReads.add((scope: scope, at: _clock));
       part.close();
       shown.addAll(_show(scope, changed));
     }
@@ -456,13 +461,24 @@ final class OptimisticLedger<K, V> {
   }
 
   /// The values that [read] brought were passed to [rebase], or it failed.
-  void endRead(OptimisticRead read) {
-    if (read.list == null) return;
+  ///
+  /// Returns the scopes whose records may be gone now, because no other read is
+  /// older than what was confirmed for them.
+  Set<Object?> endRead(OptimisticRead read) {
+    if (read.list == null) return const {};
     read.unlink();
-    for (final scope in [..._scopes.values]) {
+    final oldest = _oldestRead;
+    final scopes = <Object?>{};
+    while (_heldByReads.isNotEmpty && _heldByReads.first.at < oldest) {
+      final (:scope, at: _) = _heldByReads.removeFirst();
+      if (!identical(_scopes[scope.id], scope)) continue;
       _show(scope, const []);
+      scopes.add(scope.id);
     }
+    return scopes;
   }
+
+  int get _oldestRead => _reads.isEmpty ? _clock + 1 : _reads.first._sequence;
 
   /// The application got [value] for [key] from elsewhere, such as a poll.
   ///
@@ -556,7 +572,7 @@ final class OptimisticLedger<K, V> {
     final confirmations = scope.confirmations;
     final oldest = min(
       scope.open.isEmpty ? _clock + 1 : scope.open.first.write.sequence,
-      _reads.isEmpty ? _clock + 1 : _reads.first._sequence,
+      _oldestRead,
     );
     while (confirmations.isNotEmpty) {
       final record = confirmations.first.record;

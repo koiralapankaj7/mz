@@ -626,6 +626,35 @@ void main() {
   group('work grows with the number of writes only', () {
     const writes = 10000;
 
+    test('stored, each with a load that was sent with it', () {
+      void settle(int writes) {
+        final ledger = OptimisticLedger<int, int>();
+        final open = [
+          for (var key = 0; key < writes; key++)
+            (
+              write: ledger.begin({key: 1}, before: {key: 0}),
+              read: ledger.startRead(),
+            ),
+        ];
+        final free = <Object?>{};
+        for (final (:write, :read) in open) {
+          ledger.succeed(write);
+          free.addAll(ledger.endRead(read));
+        }
+        expect(free, hasLength(writes));
+        expect(ledger.isEmpty, isTrue);
+      }
+
+      expectLinear(
+        inOnePiece: () => settle(writes),
+        inSmallPieces: () {
+          for (var i = 0; i < 200; i++) {
+            settle(writes ~/ 200);
+          }
+        },
+      );
+    });
+
     /// Begins and settles the writes for [scopes] scopes at the same time.
     void settle(int scopes, {required bool inOrder, required bool isStored}) {
       final ledger = OptimisticLedger<int, int>(scopeOf: (key) => key % scopes);
