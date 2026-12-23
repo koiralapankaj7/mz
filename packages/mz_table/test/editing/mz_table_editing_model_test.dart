@@ -68,13 +68,16 @@ Future<String?> _run(WidgetTester tester, int seed) async {
         refusesStored && column.id == 'x' && sameStored(value, kind.stored)
         ? 'refused'
         : null,
-    answer: (page, event) {
-      if (event is! MzCellEditEnd || event.columnId != 'x') return;
-      if (answer == .moveFocus) page.focusField();
-      if (answer == .stageStored) {
-        page.stage(event.rowKey!, 'x', page.valueAt(event.rowKey! as int));
-      }
-    },
+    answer: answer == .nothing
+        ? null
+        : (page, event) {
+            if (event is! MzCellEditEnd || event.columnId != 'x') return;
+            if (answer == .moveFocus) page.focusField();
+            if (answer == .stageStored) {
+              final stored = page.valueAt(event.rowKey! as int);
+              page.stage(event.rowKey!, 'x', stored);
+            }
+          },
   );
   await page.pump();
   final model = [for (final row in page.rows) row['x']];

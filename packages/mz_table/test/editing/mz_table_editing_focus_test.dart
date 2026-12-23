@@ -60,6 +60,7 @@ void main() {
     MzEnterMove enterMove = MzEnterMove.stay,
     MzTableNavigation navigation = const MzTableNavigation.cells(),
     MzShowDatePicker? picker,
+    MzChoicePickerBuilder? list,
     void Function(EditPage page, MzCellEditEvent event)? answer,
   }) async {
     final page = EditPage(
@@ -70,6 +71,7 @@ void main() {
       enterMove: enterMove,
       navigation: navigation,
       picker: picker,
+      list: list,
       answer: answer,
     );
     addTearDown(page.close);
@@ -265,6 +267,42 @@ void main() {
       // It has the keyboard back with its picker closed.
       expect(asked, hasLength(1));
     });
+  });
+
+  group('a list closed without a pick gives the keyboard back', () {
+    for (final (name, list) in <(String, MzChoicePickerBuilder?)>[
+      ('an option list', null),
+      (
+        "the app's option list with a field",
+        (_, _) => const Material(
+          child: SizedBox(width: 150, child: TextField(autofocus: true)),
+        ),
+      ),
+    ]) {
+      for (final (way, close) in <(String, Future<void> Function(EditPage))>[
+        ('Escape', (page) => page.key(LogicalKeyboardKey.escape)),
+        ('a scroll', (page) => page.scrollTo(30)),
+      ]) {
+        testWidgets('$name in a row edit, by $way', (tester) async {
+          final page = await show(
+            tester,
+            _options,
+            stored: 'open',
+            mode: MzEditMode.row,
+            list: list,
+          );
+          await page.open(WayIn.f2);
+          await page.settle();
+          expect(page.picking, isTrue);
+          expect(_editorHasFocus(page), isFalse);
+          await close(page);
+          await page.settle();
+          expect(page.picking, isFalse);
+          expect(page.isOpen(), isTrue);
+          expect(_editorHasFocus(page), isTrue);
+        });
+      }
+    }
   });
 
   test('a new edit knows nothing of the editor before it', () {

@@ -300,6 +300,7 @@ class EditPage {
     this.mode = MzEditMode.cell,
     this.staging = Staging.inPlace,
     this.picker,
+    this.list,
     this.validate,
     this.validateRow,
     this.enterMove = MzEnterMove.stay,
@@ -322,6 +323,9 @@ class EditPage {
   final MzEditMode mode;
   final Staging staging;
   final MzShowDatePicker? picker;
+
+  /// The app's own option list.
+  final MzChoicePickerBuilder? list;
   final Object? Function(int row, MzColumn column, Object? value)? validate;
   final MzRowValidator? validateRow;
   final MzEnterMove enterMove;
@@ -441,9 +445,13 @@ class EditPage {
         home: Scaffold(
           body: material
               ? MzMaterialTableTheme(child: page)
-              : picker == null
+              : picker == null && list == null
               ? page
-              : MzTableSlots(showDatePicker: picker, child: page),
+              : MzTableSlots(
+                  showDatePicker: picker,
+                  choicePickerBuilder: list,
+                  child: page,
+                ),
         ),
       ),
     );
