@@ -16,13 +16,7 @@ typedef EditColumn = MzColumn Function(Object? Function(int row) read);
 
 /// A kind of column 'x', with a stored value its text does not fully say.
 class EditKind {
-  const EditKind(
-    this.name,
-    this.stored,
-    this.column, {
-    this.other,
-    this.fifteenth,
-  });
+  const EditKind(this.name, this.stored, this.column, {this.other});
 
   final String name;
   final Object? stored;
@@ -31,10 +25,6 @@ class EditKind {
   /// What the user makes of the cell instead: the text typed, or the option
   /// picked, and the value the cell then holds. Null for a checkbox.
   final (String, Object?)? other;
-
-  /// The value that a cell with the date `held` holds once the user picked the
-  /// 15th of the month it shows.
-  final DateTime Function(DateTime held)? fifteenth;
 
   bool get isChoice => name.startsWith('choice');
   bool get isCheckbox => name.startsWith('checkbox');
@@ -157,14 +147,12 @@ final editKinds = <EditKind>[
     DateTime(2026, 3, 4, 15, 30, 12, 345, 678),
     dateColumn,
     other: ('2027-01-02', DateTime(2027, 1, 2, 15, 30, 12, 345, 678)),
-    fifteenth: (held) => held.copyWith(day: 15),
   ),
   EditKind(
     'date in UTC',
     DateTime.utc(2026, 3, 4, 23, 59, 59, 999),
     dateColumn,
     other: ('2027-01-02', DateTime.utc(2027, 1, 2, 23, 59, 59, 999)),
-    fifteenth: (held) => held.copyWith(day: 15),
   ),
   EditKind(
     'date null',
@@ -185,8 +173,23 @@ final editKinds = <EditKind>[
       ),
     ),
     other: ('1/2/27', DateTime(2027, 1, 2, 5, 6)),
-    // The picker opens on the year the text says.
-    fifteenth: (held) => held.copyWith(year: 2000 + held.year % 100, day: 15),
+  ),
+  EditKind(
+    'date shown as a month',
+    DateTime(2026, 3, 2, 10, 30),
+    (read) => typedColumn(
+      MzColumnType.date(
+        value: (r) => read(r) as DateTime?,
+        format: (d) => '${d.year}-${d.month}',
+        parse: (text) {
+          final [year, month] = text.split('-').map(int.parse).toList();
+          return DateTime(year, month);
+        },
+        formatInEditor: true,
+        editable: true,
+      ),
+    ),
+    other: ('2026-5', DateTime(2026, 5, 1, 10, 30)),
   ),
   EditKind(
     'duration in minutes',
@@ -448,16 +451,8 @@ class EditPage {
       case MzCellEditEnd(cancelled: false):
         if (mode == MzEditMode.cell) {
           write(event.columnId, event.value);
-        } else if (staging == Staging.inPlace) {
-          (pending[event.rowKey!] ??= {})[event.columnId] = event.value;
-        } else if (staging == Staging.newMap) {
-          pending = {
-            ...pending,
-            event.rowKey!: {
-              ...?pending[event.rowKey],
-              event.columnId: event.value,
-            },
-          };
+        } else {
+          stage(event.rowKey!, event.columnId, event.value);
         }
       case MzRowEditEnd(cancelled: false, validation: null):
         event.values.forEach(write);
@@ -465,6 +460,19 @@ class EditPage {
       case MzRowEditEnd(cancelled: true):
         _unstage(event.rowKey);
       default:
+    }
+  }
+
+  /// Stages [value] for the cell of [row] in [column], as the app does it
+  /// ([staging]).
+  void stage(Object row, Object column, Object? value) {
+    if (staging == Staging.inPlace) {
+      (pending[row] ??= {})[column] = value;
+    } else if (staging == Staging.newMap) {
+      pending = {
+        ...pending,
+        row: {...?pending[row], column: value},
+      };
     }
   }
 

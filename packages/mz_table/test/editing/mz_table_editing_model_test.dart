@@ -1,7 +1,8 @@
 // Random edits against a model of the app's data: a cell changes when the user
 // types another text or chooses another value and does not cancel, and then to
 // just that; in any other case it keeps the very value it stored. The rows may
-// move, scroll and build again under the open editor.
+// move, scroll and build again under the open editor, and the app may answer an
+// end by staging another value or by giving the focus to another widget.
 
 import 'dart:math';
 
@@ -17,19 +18,26 @@ enum _Act { nothing, typeAndDeleteBack, change, changeBack, typeOver }
 /// What happens to the table while the cell is open.
 enum _Meanwhile { nothing, rebuild, sortUp, sortDown, scroll }
 
+/// What the app does as it hears of the end of a cell's edit.
+enum _Answer {
+  nothing,
+
+  /// Stages the value the cell stores, whatever the user made of it.
+  stageStored,
+  moveFocus,
+}
+
 const _editsPerSeed = 4;
 
-/// The ways out that end a row's edit: an app that stages nothing hears of its
-/// values then, of the cell left last.
-const _endOfRow = [
-  WayOut.enter,
-  WayOut.escape,
-  WayOut.tapOtherCell,
-  WayOut.tapOutside,
-  WayOut.focusOutside,
-  WayOut.codeEnd,
-  WayOut.tapHeader,
-];
+/// The ways out that go on in a row's edit, unless the user typed onto the
+/// cell.
+const _goOn = {
+  WayOut.tab,
+  WayOut.shiftTab,
+  WayOut.appSwitchThenTab,
+  WayOut.scrollAwayAndBackThenTab,
+  WayOut.sortThenTab,
+};
 
 /// Runs one seed; returns what went wrong first, with the steps up to it.
 Future<String?> _run(WidgetTester tester, int seed) async {
@@ -42,6 +50,11 @@ Future<String?> _run(WidgetTester tester, int seed) async {
     MzEditMode.row => pick(Staging.values),
     MzEditMode.batch => pick([Staging.inPlace, Staging.newMap]),
   };
+  final answer = pick([
+    _Answer.nothing,
+    _Answer.moveFocus,
+    if (staging != Staging.none) _Answer.stageStored,
+  ]);
   // A rule the stored values break: it only stops a change to such a value.
   final refusesStored = !kind.isCheckbox && random.nextBool();
   final page = EditPage(
@@ -55,11 +68,18 @@ Future<String?> _run(WidgetTester tester, int seed) async {
         refusesStored && column.id == 'x' && sameStored(value, kind.stored)
         ? 'refused'
         : null,
+    answer: (page, event) {
+      if (event is! MzCellEditEnd || event.columnId != 'x') return;
+      if (answer == .moveFocus) page.focusField();
+      if (answer == .stageStored) {
+        page.stage(event.rowKey!, 'x', page.valueAt(event.rowKey! as int));
+      }
+    },
   );
   await page.pump();
   final model = [for (final row in page.rows) row['x']];
   final steps = [
-    '${kind.name}, $mode, $staging, refuses stored: $refusesStored',
+    '${kind.name}, $mode, $staging, $answer, refuses stored: $refusesStored',
   ];
 
   // The ends reported beside those of the starts.
@@ -93,9 +113,7 @@ Future<String?> _run(WidgetTester tester, int seed) async {
     final row = random.nextInt(4);
     final into = pick(WayIn.values);
     var act = pick(_Act.values);
-    final out = staging == Staging.none && mode == MzEditMode.row
-        ? pick(_endOfRow)
-        : pick(WayOut.values.sublist(0, WayOut.unmount.index));
+    final out = pick(WayOut.values.sublist(0, WayOut.unmount.index));
     steps.add('row $row $into $act $out');
     // What the edit makes of the cell, and whether that already ended it.
     var value = model[row];
@@ -112,9 +130,10 @@ Future<String?> _run(WidgetTester tester, int seed) async {
     final before = page.draft.text?.text ?? '';
     await meanwhile(row);
     void picked(Object? to) {
-      value = to;
-      ended = mode != MzEditMode.row;
-      // A row edit reports a pick and goes on in the cell.
+      value = answer == .stageStored ? model[row] : to;
+      // A row edit reports a pick and goes on in the cell, unless the app takes
+      // the focus from it.
+      ended = mode != MzEditMode.row || answer == .moveFocus;
       if (!ended) extraEnds++;
     }
 
@@ -122,7 +141,7 @@ Future<String?> _run(WidgetTester tester, int seed) async {
       case _Act.typeOver || _Act.change || _Act.changeBack when page.canType:
         final (text, typed) = kind.other!;
         await page.type(text);
-        value = typed;
+        value = text == page.draft.initialText ? model[row] : typed;
         if (act == _Act.changeBack && before != '7') {
           await page.type(before);
           value = model[row];
@@ -146,17 +165,18 @@ Future<String?> _run(WidgetTester tester, int seed) async {
         for (final _ in [1, if (act == _Act.changeBack) 2]) {
           if (ended) break;
           await tester.sendKeyEvent(LogicalKeyboardKey.space);
-          if (random.nextBool()) await tester.pump();
+          // The app's staging counts from the next build on.
+          if (answer == .stageStored || random.nextBool()) await tester.pump();
           picked(!((value as bool?) ?? false));
         }
-      case _Act.change || _Act.changeBack when kind.fifteenth != null:
+      case _Act.change || _Act.changeBack when kind.stored is DateTime:
         if (!page.picking) await page.key(LogicalKeyboardKey.space);
         await tester.pumpAndSettle();
         await press('15');
         await tester.pumpAndSettle();
         await press('OK');
         await tester.pumpAndSettle();
-        picked(kind.fifteenth!(model[row]! as DateTime));
+        picked((model[row]! as DateTime).copyWith(day: 15));
       case _:
     }
     if (!ended) {
@@ -167,8 +187,18 @@ Future<String?> _run(WidgetTester tester, int seed) async {
           out == WayOut.arrowDown && mode == MzEditMode.row ||
           out == WayOut.enter && mode != MzEditMode.row && !page.canType ||
           out == WayOut.tapOtherCell && page.idAt(4) == row;
+      final goesOn = _goOn.contains(out) && !page.draft.entering;
       await page.leave(stays ? WayOut.codeEnd : out);
-      if (out == WayOut.escape) value = model[row];
+      // A row that ends with the cell has what the user made of it: nothing was
+      // built since the app staged another value.
+      if (out == WayOut.escape ||
+          answer == .stageStored && (mode == MzEditMode.batch || goesOn)) {
+        value = model[row];
+      }
+    }
+    // A press on the header is the table's own.
+    if (answer == .moveFocus && (ended || out != WayOut.tapHeader)) {
+      expect(page.outsideFocused, isTrue);
     }
     // A row edit goes on in the next cell.
     page.controller.endEdit();
