@@ -926,10 +926,13 @@ final class MzReorderEngine {
     final session = this.session;
     final insert = _insertIndex;
     if (session != null && insert != null) {
-      // An item mounted mid-drag (auto-scroll) needs its reflow target too.
+      // Items that mount mid-drag (a scroll) need their reflow targets too: all
+      // of them at once, as each one lays out the items from the gap to it.
       if (reflowShifts case final shifts?
           when !shifts.containsKey(item.index)) {
-        _updateReflowShifts(session, insert);
+        _needsReflowResync = true;
+        renderer?.requestLayoutSync();
+        return;
       }
       item.updateForGap(session, insert, animate: false);
     }

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
+import 'package:mz_slivers/src/render/render_parent_data.dart';
 import 'package:mz_slivers/src/reorder/drag_engine.dart';
 
 import '../support/item_moves.dart';
@@ -1158,8 +1159,13 @@ void _runSection1() {
 const int _s2Count = 20000;
 const int _columns = 3;
 const double _tile = 100;
+double _tileExtent(int index) => _tile;
 
-Widget _s2Host(ScrollController scroll, MzSliverLayout layout) => MaterialApp(
+Widget _s2Host(
+  ScrollController scroll,
+  MzSliverLayout layout, {
+  double Function(int index) extentAt = _tileExtent,
+}) => MaterialApp(
   home: Scaffold(
     body: SizedBox(
       width: 600,
@@ -1171,9 +1177,9 @@ Widget _s2Host(ScrollController scroll, MzSliverLayout layout) => MaterialApp(
             delegate: testIndexed(
               itemCount: _s2Count,
               idAt: (i) => 't$i',
-              extentAt: (_) => _tile,
+              extentAt: extentAt,
               itemBuilder: (_, i) =>
-                  SizedBox(height: _tile, child: Text('t$i')),
+                  SizedBox(height: extentAt(i), child: Text('t$i')),
             ),
             layout: layout,
             reorder: MzReorderConfig(onReorder: (_) {}),
@@ -1228,6 +1234,56 @@ void _runSection2() {
     final far = await _visitsDragging(tester, layout, 15000);
     expect(near, greaterThan(0));
     expect(far, near);
+  });
+
+  testWidgets('a jump mid-drag plans the masonry tiles it mounts at once', (
+    tester,
+  ) async {
+    const layout = MzMasonryLayout(
+      gridDelegate: MzMasonryGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: _columns,
+      ),
+    );
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      _s2Host(scroll, layout, extentAt: (i) => _tile + i * 37 % 61),
+    );
+    final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+    final paint = render.reorderPaint!;
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('t1')),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveTo(tester.getCenter(find.text('t${_columns + 2}')));
+    await tester.pumpAndSettle();
+    final before = paint.debugPreviewVisits;
+    scroll.jumpTo(300000);
+    await tester.pump();
+    final visits = paint.debugPreviewVisits - before;
+    final shown = [
+      for (final tile in render.mountedChildren)
+        (tile.parentData! as MzSliverParentData).itemIndex,
+    ];
+    expect(shown.first, greaterThan(5000));
+    expect(
+      visits,
+      inInclusiveRange(1, 1.1 * shown.last),
+      reason: 'the tiles up to those shown, not once for each tile shown',
+    );
+    final gap = tester.state<MzSliverState>(find.byType(MzSliver)).insertIndex!;
+    final planned = paint.reflowShifts(1, gap, shown)!;
+    expect(planned.values.toSet(), isNot({Offset.zero}));
+    for (final i in shown) {
+      final tile = render.itemChildren[i]!;
+      final moved = render.paintedDelta(
+        tile,
+        tile.parentData! as MzSliverParentData,
+      );
+      expect(moved, planned[i], reason: 'tile $i');
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('grid drag moves cost the same deep in the list', (tester) async {
