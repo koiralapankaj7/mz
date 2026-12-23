@@ -196,6 +196,10 @@ const _texts = {
   '--password} SECRET': '--password} $_mask',
   '--password,SECRET': '--password,$_mask',
   '"--password" "SECRET" x': '"--password" "$_mask" x',
+  '["--password" , "SECRET" , "-v"]': '["--password" , "$_mask" , "-v"]',
+  "['--password' ,'SECRET','-v']": "['--password' ,'$_mask','-v']",
+  '[--password , my SECRET phrase, -v]': '[--password , $_mask, -v]',
+  '--password ,SECRET x': '--password $_mask x',
   // A value that only ends at a blank can be the name of the next one.
   'Bearer token: SECRET': 'Bearer $_mask $_mask',
   'Bearer token = SECRET': 'Bearer $_mask = $_mask',
@@ -552,7 +556,7 @@ void main() {
       'key=a, b: c',
       'key (a, b) "c": d',
       '--key "a" b',
-      '["--key","a","b"]',
+      '["--key","a" , "b"]',
       '[--key, a, b]',
       'Bearer a: b',
       '?a=1&key=b&c',
@@ -674,6 +678,7 @@ void main() {
         jsonEncode(['login', '--$option', raw, '-v']),
         jsonEncode(jsonEncode(['login', '--$option', raw, '-v'])),
         '--$option${pick([',', ';', '?', '&', '}', ')', ']'])} $word',
+        '["--$option" , ${jsonEncode(word)} , "-v"]',
         // Values of several lines.
         for (final list in ['\n- ', '\n  - ', '\n\n  '])
           '\n$key:${pick([' ', '', ' # a: b', ' |', ' >- # a'])}'

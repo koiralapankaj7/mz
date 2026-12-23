@@ -148,7 +148,11 @@ final RegExp _option = RegExp(r'[^\w\s",;&?{}\-]*--');
 
 /// What separates an option from its value besides `:` and `=`: a blank or, in
 /// a printed list of arguments, a quote and a comma.
-final RegExp _optionGap = RegExp(r'"?[,;&?})\]]*\s*');
+final RegExp _optionGap = RegExp(
+  r'"?[,;&?})\]]*\s*(?:,(?=[\s"'
+  "'"
+  r'`\\])\s*)?',
+);
 
 /// What sets words of a value apart from the ones before them.
 final RegExp _clauseEnd = RegExp(
