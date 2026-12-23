@@ -880,13 +880,33 @@ class CollectionController<T> with ChangeListenable {
   /// flat or grouped items again.
   ///
   /// Reads the keys and the parents of all items again; [treeInGroups] is as
-  /// for the constructor. Selection, expansion, paging, unsaved changes and
-  /// the loads that are running stay.
-  void setTree(String? Function(T item)? parentKeyOf, {bool? treeInGroups}) {
+  /// for the constructor. The items stay the ones they are, with what is laid
+  /// over them ([overlay]). So do the selection, the expansion, the paging and
+  /// the loads that are running.
+  ///
+  /// Give all [items] when some join or leave with the tree. Those that this
+  /// collection does not hold yet come in as with [upsertAll].
+  void setTree(
+    String? Function(T item)? parentKeyOf, {
+    bool? treeInGroups,
+    Iterable<T>? items,
+  }) {
     _requireOpen();
     _parentKeyOf = parentKeyOf;
     _treeInGroups = treeInGroups ?? _treeInGroups;
-    replaceAll([..._items]);
+    final next = _prepare(items ?? _items);
+    final joining = {
+      for (final MapEntry(:key, value: item) in next.entries)
+        if (items != null && !_itemIndex.containsKey(key)) key: item,
+    };
+    final laid = _lay(joining);
+    _commitItems([
+      for (final MapEntry(:key, value: item) in next.entries)
+        if (!joining.containsKey(key))
+          item
+        else if (laid.containsKey(key))
+          laid[key] as T,
+    ], .replaced);
   }
 
   /// How many levels of tree branches start expanded:

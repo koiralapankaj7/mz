@@ -83,10 +83,31 @@ void main() {
       expect(collection.root.length, 4);
     });
 
+    test('takes the items that join and leave with the tree', () {
+      final items = _items(8);
+      final collection = _collection(_flat)..addAll(items.take(6));
+      addTearDown(collection.dispose);
+      collection.selection.selectAll(['1', '5']);
+
+      collection.setTree(
+        _parentOf,
+        items: [...items.skip(5), ...items.take(4)],
+      );
+      final fresh = _collection((
+        grouped: false,
+        treeInGroups: false,
+        parentKeyOf: _parentOf,
+      ))..addAll([...items.skip(5), ...items.take(4)]);
+      addTearDown(fresh.dispose);
+      expect(_shown(collection), _shown(fresh));
+      expect(collection.containsKey('4'), isFalse);
+      expect(collection.selection.selectedKeys(), {'1', '5'});
+    });
+
     for (var seed = 0; seed < 30; seed++) {
       test('is as if it had been made so (seed $seed)', () {
         final random = Random(seed);
-        final items = _items(5 + random.nextInt(20))..shuffle(random);
+        var items = _items(5 + random.nextInt(20))..shuffle(random);
         var shape = _flat;
         final collection = _collection(shape)..addAll(items);
         addTearDown(collection.dispose);
@@ -103,8 +124,16 @@ void main() {
               treeInGroups: shape.treeInGroups,
             );
           } else {
+            items = [
+              for (final item in _items(25))
+                if (random.nextInt(4) > 0) item,
+            ]..shuffle(random);
             collection
-              ..setTree(shape.parentKeyOf, treeInGroups: shape.treeInGroups)
+              ..setTree(
+                shape.parentKeyOf,
+                treeInGroups: shape.treeInGroups,
+                items: items,
+              )
               ..group!.setAll(_groups(shape));
           }
           final fresh = _collection(shape)..addAll(items);

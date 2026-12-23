@@ -178,6 +178,22 @@ void main() {
     expect(shown(), ['b:given']);
   });
 
+  test('setTree does not ask about the items that stay', () {
+    rows = controller()..addAll([_row('a'), _row('b')]);
+    overlay
+      ..log.clear()
+      ..hidden.add('d');
+    rows.setTree((_) => null);
+    expect(overlay.log, isEmpty);
+
+    rows.setTree(
+      (_) => null,
+      items: [_row('c'), rows['b']!, _row('d'), rows['a']!],
+    );
+    expect(overlay.log, ['lay c:given d:given']);
+    expect([for (final row in rows.sourceItems) row.id], ['c', 'b', 'a']);
+  });
+
   test('it is told what is removed, and not what is only missing', () {
     rows = controller()
       ..addAll([for (final id in 'abcdef'.split('')) _row(id)]);
