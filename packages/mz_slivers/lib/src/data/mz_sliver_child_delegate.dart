@@ -87,13 +87,13 @@ abstract class MzSliverChildDelegate {
   /// structure.
   MzSliverItemRuns? get itemRuns => null;
 
-  /// The items, ascending, that measure although [extentOf] declares an extent
-  /// for them, such as a table row while its detail area is open.
+  /// The items, in any order, that measure although [extentOf] declares an
+  /// extent for them, such as a table row while its detail area is open.
   ///
   /// Defaults to none. Read with every new delegate and no part of the
   /// structure: opening one row of a million, or closing it, costs the items
   /// named here and reads no other one again, whatever [dataVersion] says.
-  List<int> get measuredItems => const [];
+  Iterable<int> get measuredItems => const [];
 
   /// The callback that resolves a child widget's [Key] to its current index,
   /// or `null` if key lookups are unsupported.
@@ -283,7 +283,7 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
   final MzSliverItemRuns? itemRuns;
 
   @override
-  final List<int> measuredItems;
+  final Iterable<int> measuredItems;
 
   @override
   final ChildIndexGetter? findChildIndexCallback;

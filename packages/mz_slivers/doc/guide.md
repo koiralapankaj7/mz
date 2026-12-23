@@ -106,8 +106,33 @@ MzSliverChildBuilderDelegate(
 )
 ```
 
-Keep both builders to a lookup: they run once per row. Without a `dataVersion`
-every rebuild of the parent is new data, and reads them all again.
+Keep both builders to a lookup: they run once per row, about 25 ms for a
+million rows in release Chrome on a laptop. Without a `dataVersion` every rebuild
+of the parent is new data, and reads them all again.
+
+A source that knows its sections hands them over as runs instead, so new data
+costs its sections and not its rows:
+
+```dart
+// Made with the data and kept with it: another object is a new structure.
+final runs = MzSliverItemRuns.build((add) {
+  for (final section in sections) {
+    add(1, kind: const MzSliverItemKind.header(level: 0), extent: 40);
+    add(section.rows.length, extent: 56);
+  }
+});
+
+MzSliverChildBuilderDelegate(
+  childCount: runs.itemCount,
+  builder: buildRow,
+  itemRuns: runs,
+  // Rows that measure although they declare an extent (an open detail area).
+  measuredItems: openRows,
+)
+```
+
+`measuredItems` is no part of the structure: opening one row reads no other, in
+runs and with an `itemExtentBuilder` alike.
 
 ### Scroll anchoring
 

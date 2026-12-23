@@ -109,6 +109,7 @@ void main() {
     expect(index, same(runs.index));
     final open = index.measuring([7, 500000]);
     expect(open.measuring([7, 500000]), same(open));
+    expect(open.measuring([500000, 7, 500000]), same(open));
     expect(open.declaredAt(500000), isNaN);
     expect(open.runExtentAt(500000), 32);
     expect(open.declaredBefore(1000000), 999998 * 32);

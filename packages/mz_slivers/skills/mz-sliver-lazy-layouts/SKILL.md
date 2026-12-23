@@ -62,6 +62,8 @@ external dependencies beyond Flutter (`>=3.41.7` / Dart `>=3.11.5`).
 6. **For 100k–1M row lists at 120 FPS**, provide `itemExtent` (plain items) or
    `itemExtentBuilder` (all item kinds) **and** a stable `dataVersion`: every
    kind and declared extent is read once per new version, none while scrolling.
+   Give sections as `itemRuns` (`MzSliverItemRuns`) where the source knows
+   them: a new version then costs the sections, not the rows.
 7. **Prefer `layout.padding` + `MzSectionDecoration.margin` over `SliverPadding`**
    when painting full-bleed or inset section cards. Keeping
    `layout.padding` equal to or wider than `sectionDecoration.margin` (with

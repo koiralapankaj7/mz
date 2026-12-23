@@ -8,7 +8,9 @@
    both `itemExtent` and `itemExtentBuilder` (asserts).
 2. **Give a `dataVersion`**: `MzSliver` reads every item's kind and declared
    extent once per new version (so every offset is exact) and none while it
-   scrolls. Without one, each parent rebuild reads them all again.
+   scrolls. Without one, each parent rebuild reads them all again. `itemRuns`
+   (`MzSliverItemRuns.build((add) => ...)`) read per run instead of per item;
+   name rows that measure all the same (an open detail) in `measuredItems`.
 3. **Skip unnecessary keep-alives**: pass `addAutomaticKeepAlives: false` for
    read-only rows.
 4. **Keep it stable** when only `layout` or non-structural state

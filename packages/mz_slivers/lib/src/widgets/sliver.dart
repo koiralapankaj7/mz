@@ -143,7 +143,7 @@ class MzSliver extends StatefulWidget {
     double? itemExtent,
     MzItemExtentBuilder? itemExtentBuilder,
     MzSliverItemRuns? itemRuns,
-    List<int> measuredItems = const [],
+    Iterable<int> measuredItems = const [],
     ChildIndexGetter? findChildIndexCallback,
     Object? Function(int index)? revisionBuilder,
     MzTreeItemInfoBuilder? treeInfoBuilder,

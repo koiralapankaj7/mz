@@ -152,15 +152,15 @@ class MzSliverIndex {
   // The items that measure although their run declares an extent.
   final _MeasuringItems _measuring;
 
-  /// These items, those of [items] (ascending) that declare an extent measured
+  /// These items, those of [items] that declare an extent measured
   /// instead; this same index when they already are.
   ///
   /// O([items]).
-  MzSliverIndex measuring(List<int> items) {
-    final at = [
+  MzSliverIndex measuring(Iterable<int> items) {
+    final at = {
       for (final i in items)
         if (i >= 0 && i < itemCount && !runExtentAt(i).isNaN) i,
-    ];
+    }.toList()..sort();
     if (listEquals(at, _measuring.starts)) return this;
     final kinds = [for (final i in at) estimateKindAt(i)];
     return MzSliverIndex._measuring(
