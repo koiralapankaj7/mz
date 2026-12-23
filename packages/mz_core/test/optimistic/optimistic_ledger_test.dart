@@ -4,6 +4,7 @@ import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
 import '../_fuzz/fuzz_seeds.dart';
+import '../_growth/growth.dart';
 
 typedef _Cell = (String row, String column);
 
@@ -306,6 +307,42 @@ void main() {
     ledger.succeed(again);
     expect(ledger.isEmpty, isTrue);
     expect(ledger.retry(write), isNull);
+  });
+
+  group('work grows with the number of writes only', () {
+    const writes = 10000;
+
+    /// Begins and settles the writes for [scopes] scopes at the same time.
+    void settle(int scopes, {required bool inOrder, required bool isStored}) {
+      final ledger = OptimisticLedger<int, int>(scopeOf: (key) => key % scopes);
+      final open = [
+        for (var key = 0; key < writes; key++)
+          ledger.begin({key: 1}, before: {key: 0}),
+      ];
+      for (final write in inOrder ? open : open.reversed) {
+        if (isStored) {
+          ledger.succeed(write);
+        } else {
+          ledger
+            ..fail(write, 'no')
+            ..revert(write.values.keys.single);
+        }
+      }
+      expect(ledger.isEmpty, isTrue);
+    }
+
+    for (final inOrder in [true, false]) {
+      for (final isStored in [true, false]) {
+        test('${isStored ? 'stored' : 'refused'} '
+            '${inOrder ? 'in order' : 'in reverse'}', () {
+          expectLinear(
+            inOnePiece: () => settle(1, inOrder: inOrder, isStored: isStored),
+            inSmallPieces: () =>
+                settle(writes ~/ 20, inOrder: inOrder, isStored: isStored),
+          );
+        });
+      }
+    }
   });
 
   test('random sessions follow the rules and end at the server state', () {

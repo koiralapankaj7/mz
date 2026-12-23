@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 /// Where an [OptimisticWrite] stands for the person who made it.
 enum OptimisticWriteStatus {
   /// The write is on its way.
@@ -39,6 +41,9 @@ final class OptimisticWrite<K, V> {
   bool get isOpen => _isOpen;
   bool _isOpen = true;
 
+  // What it says about each scope.
+  final _parts = <Object?, _Part<K, V>>{};
+
   @override
   String toString() =>
       'OptimisticWrite#$sequence($values, ${status.name}'
@@ -63,8 +68,13 @@ final class OptimisticRecord<K, V> {
 
   // When that was, on the clock that also numbers the writes.
   int _confirmedAt = 0;
+  late final _Confirmation<K, V> _confirmation = _Confirmation(this);
 
+  // The writes that count, oldest first.
   final _writes = <OptimisticWrite<K, V>>[];
+
+  // How many writes of this key can still be answered.
+  int _open = 0;
 
   /// The value to show.
   V get shown => switch (_shownWrite) {
@@ -112,9 +122,42 @@ typedef OptimisticReply<K, V> = ({
 });
 
 final class _Scope<K, V> {
+  _Scope(this.id);
+
+  final Object? id;
   final records = <K, OptimisticRecord<K, V>>{};
-  final open = <OptimisticWrite<K, V>>{};
+
+  // The writes that can still be answered, oldest first.
+  final open = LinkedList<_Part<K, V>>();
+
+  // The confirmations that an open write is older than, oldest first. The
+  // reply to that write can hold the value from before.
+  final confirmations = LinkedList<_Confirmation<K, V>>();
+
   int newestReply = 0;
+}
+
+/// What a write says about one scope.
+final class _Part<K, V> extends LinkedListEntry<_Part<K, V>> {
+  _Part(this.scope, this.sequence);
+
+  final _Scope<K, V> scope;
+  final int sequence;
+  final records = <OptimisticRecord<K, V>>[];
+
+  /// No further reply is to come.
+  void close() {
+    unlink();
+    for (final record in records) {
+      record._open--;
+    }
+  }
+}
+
+final class _Confirmation<K, V> extends LinkedListEntry<_Confirmation<K, V>> {
+  _Confirmation(this.record);
+
+  final OptimisticRecord<K, V> record;
 }
 
 /// The one record of values that are shown before the server has stored them.
@@ -195,14 +238,15 @@ final class OptimisticLedger<K, V> {
       keepsFailure: keepsFailure,
     );
     for (final key in write.values.keys) {
-      final scope = _scopes[_scopeOf(key)] ??= _Scope<K, V>();
-      final record = scope.records[key] ??= OptimisticRecord._(
+      final part = write._parts[_scopeOf(key)] ??= _partFor(write, key);
+      final record = part.scope.records[key] ??= OptimisticRecord._(
         this,
         key,
         before[key] as V,
       );
+      part.records.add(record);
       record._writes.add(write);
-      scope.open.add(write);
+      record._open++;
     }
     return write;
   }
@@ -223,12 +267,15 @@ final class OptimisticLedger<K, V> {
       .._status = OptimisticWriteStatus.confirmed
       .._error = null
       .._isOpen = false;
-    for (final (id, scope, keys) in _scopesOf(write)) {
+    for (final part in _partsOf(write)) {
+      final scope = part.scope;
+      var changed = part.records;
       if (scope.newestReply < write.sequence) {
         scope.newestReply = write.sequence;
         if (returned != null) {
-          newest.add(id);
-          for (final record in scope.records.values) {
+          newest.add(scope.id);
+          changed = [...scope.records.values];
+          for (final record in changed) {
             // The server may have read the state before it stored a value
             // that was confirmed after this write was sent.
             if (record._confirmedAt < write.sequence) {
@@ -237,25 +284,20 @@ final class OptimisticLedger<K, V> {
           }
         }
       }
-      for (final key in keys) {
-        final record = scope.records[key]!;
+      for (final record in part.records) {
         if (record._confirmedBy > write.sequence) continue;
         record
           .._confirmedBy = write.sequence
           .._confirmedAt = ++_clock
           .._confirmed = returned == null
-              ? write.values[key] as V
-              : returned(key)
+              ? write.values[record.key] as V
+              : returned(record.key)
           .._writes.removeWhere((other) => other.sequence <= write.sequence);
+        if (record._confirmation.list != null) record._confirmation.unlink();
+        scope.confirmations.add(record._confirmation);
       }
-      scope.open.remove(write);
-      shown.addAll(
-        _tidy(
-          id,
-          scope,
-          newest.contains(id) ? scope.records.keys.toList() : keys,
-        ),
-      );
+      part.close();
+      shown.addAll(_show(scope, changed));
     }
     return reply;
   }
@@ -285,9 +327,9 @@ final class OptimisticLedger<K, V> {
   Map<K, V> abandon(OptimisticWrite<K, V> write, {bool isOpen = false}) {
     if (!write._isOpen) return const {};
     write._status = OptimisticWriteStatus.abandoned;
-    for (final (_, scope, keys) in _scopesOf(write)) {
-      for (final key in keys) {
-        scope.records[key]!._writes.remove(write);
+    for (final part in _partsOf(write)) {
+      for (final record in part.records) {
+        record._writes.remove(write);
       }
     }
     return _settle(write, isOpen: isOpen);
@@ -302,7 +344,8 @@ final class OptimisticLedger<K, V> {
     final record = scope?.records[key];
     if (record == null) return value;
     record._confirmed = value;
-    return _tidy(_scopeOf(key), scope!, [key])[key] as V;
+    _show(scope!, [record]);
+    return record.shown;
   }
 
   /// Forgets everything about [scope], because it was removed.
@@ -336,52 +379,62 @@ final class OptimisticLedger<K, V> {
     record._writes.removeWhere(
       (write) => write._status == OptimisticWriteStatus.failed,
     );
-    return _tidy(_scopeOf(key), scope!, [key]);
+    return _show(scope!, [record]);
   }
 
-  /// The scopes that still wait for [write], with its keys in each.
-  List<(Object?, _Scope<K, V>, List<K>)> _scopesOf(
-    OptimisticWrite<K, V> write,
-  ) {
-    final keys = <Object?, List<K>>{};
-    for (final key in write.values.keys) {
-      (keys[_scopeOf(key)] ??= <K>[]).add(key);
-    }
-    return [
-      for (final MapEntry(key: id, value: keys) in keys.entries)
-        if (_scopes[id] case final scope? when scope.open.contains(write))
-          (id, scope, keys),
-    ];
+  /// Makes the scope of [key] wait for the reply to [write].
+  _Part<K, V> _partFor(OptimisticWrite<K, V> write, K key) {
+    final id = _scopeOf(key);
+    final scope = _scopes[id] ??= _Scope<K, V>(id);
+    scope.open.add(_Part<K, V>(scope, write.sequence));
+    return scope.open.last;
   }
+
+  /// What [write] says about the scopes that were not removed since.
+  Iterable<_Part<K, V>> _partsOf(OptimisticWrite<K, V> write) => write
+      ._parts
+      .values
+      .where((part) => identical(_scopes[part.scope.id], part.scope));
 
   Map<K, V> _settle(OptimisticWrite<K, V> write, {required bool isOpen}) {
     write._isOpen = isOpen;
     final shown = <K, V>{};
-    for (final (id, scope, keys) in _scopesOf(write)) {
-      if (!isOpen) scope.open.remove(write);
-      shown.addAll(_tidy(id, scope, keys));
+    for (final part in _partsOf(write)) {
+      if (!isOpen) part.close();
+      shown.addAll(_show(part.scope, part.records));
     }
     return shown;
   }
 
-  /// Returns the values to show for [keys], after removing every record of the
-  /// scope that no longer says more than the application knows.
-  Map<K, V> _tidy(Object? id, _Scope<K, V> scope, Iterable<K> keys) {
-    final records = {for (final key in keys) key: ?scope.records[key]};
-    scope.records.removeWhere((key, record) {
-      if (scope.open.any((write) => write.values.containsKey(key)) ||
-          record.failure != null) {
-        return false;
+  /// Returns the values to show for [changed], after removing what no longer
+  /// says more than the application knows.
+  Map<K, V> _show(
+    _Scope<K, V> scope,
+    List<OptimisticRecord<K, V>> changed,
+  ) {
+    final confirmations = scope.confirmations;
+    while (confirmations.isNotEmpty) {
+      final record = confirmations.first.record;
+      if (scope.open.isNotEmpty &&
+          scope.open.first.sequence < record._confirmedAt) {
+        break;
       }
-      // The server holds what the last refused write asked for, or there is
-      // none.
-      record._writes.clear();
-      // A reply that is still to come must find what was confirmed since.
-      return !scope.open.any(
-        (write) => write.sequence < record._confirmedAt,
-      );
-    });
-    if (scope.records.isEmpty) _scopes.remove(id);
-    return records.map((key, record) => MapEntry(key, record.shown));
+      record._confirmation.unlink();
+      _tidy(scope, record);
+    }
+    final shown = <K, V>{};
+    for (final record in changed) {
+      _tidy(scope, record);
+      shown[record.key] = record.shown;
+    }
+    if (scope.records.isEmpty) _scopes.remove(scope.id);
+    return shown;
+  }
+
+  void _tidy(_Scope<K, V> scope, OptimisticRecord<K, V> record) {
+    if (record._open > 0 || record.failure != null) return;
+    // The server holds what the last refused write asked for, or there is none.
+    record._writes.clear();
+    if (record._confirmation.list == null) scope.records.remove(record.key);
   }
 }
