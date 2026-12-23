@@ -640,8 +640,8 @@ class MzTableEditing with Diagnosticable {
   /// stored, is another one than it was as [onEdit] told of the user's. From
   /// then on the application's counts, whatever it is: a rounded one, or the
   /// stored one again once nothing is staged. The open editor shows it too.
-  /// Values are compared with `==`, so an [MzColumn.value] that makes an object
-  /// at each read needs one that implements it.
+  /// Values are compared with `==`. An [MzColumn.value] that makes an object
+  /// without one at each read tells of no change, so the user's value holds.
   ///
   /// An application that leaves its value as it was looks the same as one that
   /// stages nothing: the row holds the user's value until its edit ends. To

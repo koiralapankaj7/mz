@@ -248,6 +248,11 @@ mixin MzTableEditActions on State<MzTableKeys> {
     };
   }
 
+  // Whether [read] gives another value now than [was]. An object made at each
+  // read, without a `==`, never equals itself, so it tells of no change.
+  bool _isOther(Object? was, Object? Function() read) =>
+      !mzSameValue(was, read()) && mzSameValue(read(), read());
+
   // What of [reported] still counts in [row]: the app has the value for the
   // cell itself that it had as it was told of the user's.
   MzReportedValues _unanswered(int row, MzReportedValues reported) {
@@ -255,7 +260,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     return {
       for (final MapEntry(key: id, value: told) in reported.entries)
         if ((told.staged || !(staged?.containsKey(id) ?? false)) &&
-            mzSameValue(told.own, _valueIn(row, id, staged, or: told.own)))
+            !_isOther(told.own, () => _valueIn(row, id, staged, or: told.own)))
           id: told,
     };
   }

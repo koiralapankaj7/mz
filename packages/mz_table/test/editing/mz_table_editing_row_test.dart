@@ -539,6 +539,31 @@ void main() {
       expect(page.rowEnds.single.values, {'x': 'c'});
     });
 
+    testWidgets('and not for an object the column makes at each read', (
+      tester,
+    ) async {
+      final page = await open(
+        tester,
+        (read) => MzColumn(
+          id: 'x',
+          title: 'X',
+          width: const MzColumnWidth.fixed(150),
+          value: (r) => ['${read(r)}'],
+          format: (value) => (value! as List<String>).single,
+          parse: (text) => [text],
+          editor: textEditor,
+        ),
+        stored: 'a',
+      );
+      await page.type('b');
+      await page.key(LogicalKeyboardKey.tab);
+      await page.rebuild();
+      await page.key(LogicalKeyboardKey.enter);
+      expect(page.rowEnds.single.values, {
+        'x': ['b'],
+      });
+    });
+
     testWidgets('and in a column that left the table', (tester) async {
       final page = await open(tester, checkboxColumn, stored: false);
       await page.key(LogicalKeyboardKey.space);
