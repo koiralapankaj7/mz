@@ -254,6 +254,35 @@ void main() {
     });
   });
 
+  for (final (name, close) in [
+    ('stored', (OptimisticLedger<_Cell, Object?> ledger) => ledger.succeed),
+    (
+      'refused',
+      (OptimisticLedger<_Cell, Object?> ledger) =>
+          (OptimisticWrite<_Cell, Object?> write) => ledger.fail(write, 'no'),
+    ),
+  ]) {
+    test('A $name write keeps nothing of its row alive', () {
+      late final OptimisticWrite<_Cell, Object?> write;
+      WeakReference<Object> settle() {
+        final ledger = _ledger();
+        write = ledger.begin({_title: 'v1'}, before: {_title: 'v0'});
+        final record = WeakReference<Object>(ledger[_title]!);
+        close(ledger)(write);
+        ledger.removeScope('a');
+        return record;
+      }
+
+      final record = settle();
+      // The garbage collector runs when there is no more room for new objects.
+      for (var i = 0; i < 1000 && record.target != null; i++) {
+        List.filled(100000, i);
+      }
+      expect(record.target, isNull);
+      expect(write.isOpen, isFalse);
+    });
+  }
+
   group('A returned row', () {
     test('replaces the row only when no newer reply was applied', () {
       final ledger = _ledger();

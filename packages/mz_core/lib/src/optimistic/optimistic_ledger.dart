@@ -41,7 +41,7 @@ final class OptimisticWrite<K, V> {
   bool get isOpen => _isOpen;
   bool _isOpen = true;
 
-  // What it says about each scope.
+  // What it says about each scope, while it is open.
   final _parts = <Object?, _Part<K, V>>{};
 
   @override
@@ -302,6 +302,7 @@ final class OptimisticLedger<K, V> {
       if (isNewest && returned != null) newest.add(scope.id);
       shown.addAll(_show(scope, changed));
     }
+    write._parts.clear();
     return reply;
   }
 
@@ -406,6 +407,7 @@ final class OptimisticLedger<K, V> {
       if (!isOpen) part.close();
       shown.addAll(_show(part.scope, part.records));
     }
+    if (!isOpen) write._parts.clear();
     return shown;
   }
 
