@@ -192,11 +192,13 @@ mixin MzTableEditActions on State<MzTableKeys> {
 
   /// What [row] holds in place of its stored values, by column.
   @protected
-  Map<Object, Object?>? stagedOf(int row) => MzTableEditScope.stagedOf(
-    _editing,
-    widget.controller.existingDraft,
-    MzTableEditScope.identityOf(row, widget.delegate.rowKey(row)),
-  );
+  Map<Object, Object?>? stagedOf(int row) => _editing == null
+      ? null
+      : MzTableEditScope.stagedOf(
+          _editing,
+          widget.controller.existingDraft,
+          MzTableEditScope.identityOf(row, widget.delegate.rowKey(row)),
+        );
 
   // What the edit of [row] told the app, when it is open.
   Map<Object, Object?> _reportedIn(int row) =>

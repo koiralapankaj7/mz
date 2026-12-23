@@ -8,7 +8,6 @@ import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/editing/mz_cell_editors.dart'
     show MzCellEditorKind;
-import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
@@ -49,6 +48,10 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
   /// Returns whether row [index] takes the focus (an enabled data row).
   @protected
   bool rowEnabled(int index);
+
+  /// What [row] holds in place of its stored values, by column.
+  @protected
+  Map<Object, Object?>? stagedOf(int row);
 
   /// The cursor's (row, column index), clamped where it is read, or null.
   @protected
@@ -247,13 +250,8 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
             column.id) {
       return ('', _textOnly);
     }
-    final pending = MzTableEditScope.stagedOf(
-      widget.editing,
-      widget.controller.existingDraft,
-      MzTableEditScope.identityOf(row, widget.delegate.rowKey(row)),
-    );
-    if (pending != null && pending.containsKey(column.id)) {
-      final staged = pending[column.id];
+    if (stagedOf(row) case final map? when map.containsKey(column.id)) {
+      final staged = map[column.id];
       return (column.format?.call(staged) ?? '${staged ?? ''}', staged);
     }
     final text =
