@@ -6,6 +6,8 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/render/render_parent_data.dart';
@@ -73,6 +75,7 @@ mixin MzPinChains on RenderMzSliverBase {
     // so the chain switches at the right scroll position when other pinned
     // slivers (a SliverAppBar) precede us.
     var leadingFloor = constraints.overlap;
+    final span = _pinSpan();
     if (compiledIndex.hasHeaders) {
       final headers = compiledIndex.headerIndices;
       final pinLine = scrollOffset + constraints.overlap;
@@ -139,7 +142,7 @@ mixin MzPinChains on RenderMzSliverBase {
         if ((closedEarly &&
                 items.offsetAt(end) - spaceBefore(end) - scrollOffset <=
                     coveredBottom) ||
-            !_pinFits(header, stackedTop, constraints.viewportMainAxisExtent)) {
+            !_pinFits(header, stackedTop - constraints.overlap, span)) {
           activeHeaderByDepth.fillRange(d, maxDepth + 1, -1);
           break;
         }
@@ -188,8 +191,8 @@ mixin MzPinChains on RenderMzSliverBase {
         }
         if (candidate == -1) continue;
         final footerHeight = items.extentAt(candidate);
-        final room = constraints.remainingPaintExtent - stackedBottom;
-        if (!_pinFits(candidate, leadingFloor, room)) break;
+        final taken = leadingFloor - constraints.overlap + stackedBottom;
+        if (!_pinFits(candidate, taken, span)) break;
         final a = anchorMap?[candidate];
         final anchorBottom = a == null
             ? 0.0
@@ -273,29 +276,72 @@ mixin MzPinChains on RenderMzSliverBase {
     for (var a = header; a >= 0; a = compiledIndex.pinParentAt(a)) {
       ancestors.add(a);
     }
+    final span = _pinSpan();
     var extent = 0.0;
-    for (var k = ancestors.length - 1; k >= 0; k--) {
-      final a = ancestors[k];
-      if (!_pinFits(
-        a,
-        constraints.overlap + extent,
-        constraints.viewportMainAxisExtent,
-      )) {
-        break;
-      }
+    for (final a in ancestors.reversed) {
+      if (!_pinFits(a, extent, span)) break;
       extent += items.extentAt(a);
     }
     return extent;
   }
 
-  // Whether [item], a header or footer, pins in the free span from [start]
-  // to [end] of the viewport: as long as some of the span stays for rows.
-  // Flutter's own pinned slivers stay and clip, but a chain that covers the
-  // whole viewport would hide every row at every offset. Only the item that
-  // would take the last of the span gives way, with the deeper ones, and
-  // scrolls with its rows.
-  bool _pinFits(int item, double start, double end) =>
-      start + items.extentAt(item) < end - kEps;
+  // Whether [item], a header or footer, pins beside those that take [taken] of
+  // the [span] ([_pinSpan]): as long as some of it stays for rows. Flutter's
+  // own pinned slivers stay and clip, but a chain that covers the whole
+  // viewport would hide every row at every offset. Only the item that would
+  // take the last of the span gives way, with the deeper ones, and scrolls
+  // with its rows.
+  bool _pinFits(int item, double taken, double span) =>
+      taken + items.extentAt(item) < span - kEps;
+
+  // What the slivers pinned before this one leave of the viewport, the same
+  // wherever the view is scrolled to: a chain that fits stays pinned as a bar
+  // in front shrinks or slides, or as this list has yet to fill the viewport.
+  double _pinSpan() => constraints.viewportMainAxisExtent - obstructionBefore();
+
+  /// The extent the slivers before this one (in its viewport's growth order)
+  /// cover at the viewport's leading edge once they are pinned:
+  /// [RenderViewport.maxScrollObstructionExtentBefore] for this sliver,
+  /// summed through the sliver groups between it and the viewport. A
+  /// pinned `SliverAppBar` counts with its collapsed extent, as in
+  /// [RenderViewportBase.getOffsetToReveal].
+  ///
+  /// A [RenderSliverOverlapInjector] counts with the extent of the
+  /// [NestedScrollView] header it stands in for: the header covers that
+  /// much of the inner viewport once the inner view scrolls.
+  double obstructionBefore() {
+    var extent = 0.0;
+    RenderObject node = this;
+    while (node is RenderSliver) {
+      final parent = node.parent;
+      if (parent == null) break;
+      final center = parent is RenderViewport ? parent.center : null;
+      final reverse = node.constraints.growthDirection == .reverse;
+      // Forward, the slivers before this one in growth order precede it in
+      // child order, back to the center. In reverse growth (before the
+      // center) they follow it, up to the center.
+      RenderObject? sibling = node;
+      while (!(!reverse && identical(sibling, center))) {
+        final data = sibling!.parentData;
+        sibling = data is ContainerParentDataMixin<RenderSliver>
+            ? (reverse ? data.nextSibling : data.previousSibling)
+            : null;
+        if (sibling == null || (reverse && identical(sibling, center))) {
+          break;
+        }
+        extent += switch (sibling) {
+          final RenderSliverOverlapInjector injector =>
+            injector.handle.layoutExtent ?? 0,
+          final RenderSliver sliver =>
+            sliver.geometry?.maxScrollObstructionExtent ?? 0,
+          _ => 0,
+        };
+      }
+      if (parent is RenderAbstractViewport) break;
+      node = parent;
+    }
+    return extent;
+  }
 
   /// Headers the last walk for the active leading chain looked at.
   @visibleForTesting

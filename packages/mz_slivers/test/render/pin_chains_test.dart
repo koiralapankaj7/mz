@@ -682,6 +682,80 @@ void _activeChainTests() {
       });
     }
 
+    // Under a bar of 56 that pins, 120 tall at rest with [expanded].
+    for (final expanded in [false, true]) {
+      testWidgets('beside a pinned bar ${expanded ? 'that shrinks ' : ''}the '
+          'same rows pin at rest and scrolled, and a reveal shows its row', (
+        tester,
+      ) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        final key = GlobalKey<MzSliverState>();
+        Widget host(double height) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              height: height,
+              child: CustomScrollView(
+                controller: controller,
+                slivers: [
+                  SliverPersistentHeader(
+                    pinned: true,
+                    delegate: _Bar(expanded ? 120 : 56),
+                  ),
+                  MzSliver.builder(
+                    key: key,
+                    itemCount: 60,
+                    itemKindBuilder: (i) => switch (i) {
+                      < 2 => .header(level: i),
+                      59 => const .footer(level: 0),
+                      _ => MzSliverItemKind.item,
+                    },
+                    itemExtentBuilder: (i) => i == 59 ? 30 : 48,
+                    itemBuilder: (_, i) => Text('$i'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        for (var height = 60.0; height <= 260; height++) {
+          await tester.pumpWidget(host(height));
+          final renderer =
+              key.currentContext!.findRenderObject()! as RenderMzSliver;
+          final span = height - 56;
+          final headers = [if (span > 48) 0, if (span > 96) 1];
+          final footers = [if (span > headers.length * 48 + 30) 59];
+          for (var offset = 0.0; offset <= 240; offset += 16) {
+            controller.jumpTo(offset);
+            await tester.pump();
+            final reason = '$height px at $offset';
+            if (!renderer.geometry!.visible) continue;
+            expect(renderer.pinnedHeaders, headers, reason: reason);
+            expect(renderer.pinnedFooters, footers, reason: reason);
+          }
+          for (final from in [0.0, 1000.0]) {
+            controller.jumpTo(from);
+            await tester.pump();
+            unawaited(key.currentState!.revealIndex(2));
+            await tester.pump();
+            await tester.pump();
+            final row = tester.getRect(find.text('2'));
+            final top = 56.0 + headers.length * 48;
+            final bottom = height - footers.length * 30;
+            final shown = math.min(row.bottom, bottom) - math.max(row.top, top);
+            expect(
+              shown,
+              moreOrLessEquals(math.min(48, bottom - top)),
+              reason: '$height px from $from',
+            );
+          }
+        }
+      });
+    }
+
     for (final (first, declared) in [
       (573.0, true),
       (573.0, false),
@@ -721,6 +795,24 @@ void _activeChainTests() {
       });
     }
   });
+}
+
+// A pinned bar of 56, [maxExtent] tall at rest.
+class _Bar extends SliverPersistentHeaderDelegate {
+  const _Bar(this.maxExtent);
+
+  @override
+  final double maxExtent;
+
+  @override
+  double get minExtent => 56;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlaps) =>
+      const SizedBox.expand();
+
+  @override
+  bool shouldRebuild(_Bar old) => maxExtent != old.maxExtent;
 }
 
 // ---- pinning ----
