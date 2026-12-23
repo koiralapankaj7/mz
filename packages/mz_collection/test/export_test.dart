@@ -425,6 +425,38 @@ void main() {
       });
     });
   });
+
+  test(
+    'toXlsxAsync writes the same workbook and lets other work run',
+    () async {
+      for (final count in [0, 1, 31, 32, 33, 20000]) {
+        final header = count.isEven ? const ['Name 😀', 'Amount'] : null;
+        final grid = ExportGrid(
+          header: header,
+          rows: [
+            for (var i = 0; i < count; i++)
+              [ExportCell('Zoë 東京 😀 $i'), ExportCell('$i', i)],
+          ],
+        );
+        var turns = 0;
+        var done = false;
+        final job = grid.toXlsxAsync().whenComplete(() => done = true);
+        while (!done) {
+          await Future<void>.delayed(Duration.zero);
+          turns++;
+        }
+        final bytes = grid.toXlsx();
+        expect(await job, bytes);
+        final sheet = _entries(bytes)['xl/worksheets/sheet1.xml']!;
+        expect(
+          '<row '.allMatches(sheet),
+          hasLength(header == null ? count : count + 1),
+        );
+        expect(sheet, endsWith('</sheetData></worksheet>'));
+        if (count == 20000) expect(turns, greaterThan(5));
+      }
+    },
+  );
 }
 
 final class _CustomValue {

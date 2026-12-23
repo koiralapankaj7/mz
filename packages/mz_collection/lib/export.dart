@@ -26,4 +26,6 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 
+import 'src/core/sliced_work.dart';
+
 part 'src/export/export_grid.dart';

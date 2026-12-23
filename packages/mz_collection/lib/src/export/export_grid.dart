@@ -276,57 +276,49 @@ final class ExportGrid {
   /// encoded off the UI thread with `Isolate.run(grid.toXlsx)`. On the web (or
   /// single-isolate runtimes), prefer [toXlsxAsync] to yield between slices.
   Uint8List toXlsx({String sheetName = 'Sheet1'}) {
-    final sheet = _xlsxSheetPrefix();
-    var r = 0;
-    if (header case final titles?) {
-      r = _writeXlsxRow(
-        sheet,
-        r,
-        [for (final title in titles) ExportCell(title)],
-        bold: true,
-      );
-    }
-    for (final cells in rows) {
-      r = _writeXlsxRow(sheet, r, cells);
-    }
-    return _finishXlsx(sheet, sheetName);
+    final sheet = _ZipFile('xl/worksheets/sheet1.xml');
+    _xlsxWork(sheet).finish();
+    return _workbook(sheet, sheetName);
   }
 
-  /// Asynchronous sliced variant of [toXlsx] that yields to the event loop
-  /// every [rowsPerSlice] rows (default `5000`) so animations and progress
-  /// indicators stay responsive while exporting large workbooks.
+  /// Asynchronous variant of [toXlsx] that encodes in slices of a few
+  /// milliseconds and yields to the event loop between them, so animations and
+  /// progress indicators keep running while exporting large workbooks.
   ///
   /// On the Dart VM, encoding in a background isolate with
   /// `Isolate.run(grid.toXlsx)` is also supported because [ExportGrid] is
   /// immutable.
-  Future<Uint8List> toXlsxAsync({
-    String sheetName = 'Sheet1',
-    int rowsPerSlice = 5000,
-  }) async {
-    if (rowsPerSlice <= 0) {
-      throw ArgumentError.value(
-        rowsPerSlice,
-        'rowsPerSlice',
-        'Must be positive',
-      );
-    }
-    final sheet = _xlsxSheetPrefix();
-    var r = 0;
+  Future<Uint8List> toXlsxAsync({String sheetName = 'Sheet1'}) async {
+    final sheet = _ZipFile('xl/worksheets/sheet1.xml');
+    await _xlsxWork(sheet).run();
+    return _workbook(sheet, sheetName);
+  }
+
+  // Encodes the worksheet into [sheet] a few rows at a time.
+  SlicedWork _xlsxWork(_ZipFile sheet) {
+    final buffer = _xlsxSheetPrefix();
+    var written = 0;
     if (header case final titles?) {
-      r = _writeXlsxRow(
-        sheet,
-        r,
+      written = _writeXlsxRow(
+        buffer,
+        written,
         [for (final title in titles) ExportCell(title)],
         bold: true,
       );
     }
-    for (var i = 0; i < rows.length; i++) {
-      r = _writeXlsxRow(sheet, r, rows[i]);
-      if ((i + 1) % rowsPerSlice == 0 && i + 1 < rows.length) {
-        await Future<void>.delayed(Duration.zero);
+    var next = 0;
+    return SlicedWork((expired) {
+      while (next < rows.length) {
+        written = _writeXlsxRow(buffer, written, rows[next++]);
+        if (next % 32 != 0) continue;
+        sheet.write(buffer.toString());
+        buffer.clear();
+        if (expired()) return false;
       }
-    }
-    return _finishXlsx(sheet, sheetName);
+      buffer.write('</sheetData></worksheet>');
+      sheet.write(buffer.toString());
+      return true;
+    });
   }
 
   StringBuffer _xlsxSheetPrefix() {
@@ -430,23 +422,21 @@ final class ExportGrid {
     );
   }
 
-  Uint8List _finishXlsx(StringBuffer sheet, String sheetName) {
-    sheet.write('</sheetData></worksheet>');
-
+  Uint8List _workbook(_ZipFile sheet, String sheetName) {
     final workbook =
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
         '<sheets><sheet name="${_xmlEscape(_sheetName(sheetName))}" '
         'sheetId="1" r:id="rId1"/></sheets></workbook>';
-    return _storedZip({
-      '[Content_Types].xml': _contentTypes,
-      '_rels/.rels': _rootRels,
-      'xl/workbook.xml': workbook,
-      'xl/_rels/workbook.xml.rels': _workbookRels,
-      'xl/styles.xml': _styles,
-      'xl/worksheets/sheet1.xml': sheet.toString(),
-    });
+    return _storedZip([
+      _ZipFile('[Content_Types].xml')..write(_contentTypes),
+      _ZipFile('_rels/.rels')..write(_rootRels),
+      _ZipFile('xl/workbook.xml')..write(workbook),
+      _ZipFile('xl/_rels/workbook.xml.rels')..write(_workbookRels),
+      _ZipFile('xl/styles.xml')..write(_styles),
+      sheet,
+    ]);
   }
 
   // The header and rows as text, formulas escaped with escapeFormulas.
@@ -597,33 +587,52 @@ String _sheetName(String name) {
   return clean.isEmpty ? 'Sheet1' : clean;
 }
 
-// A ZIP archive of files (name to UTF-8 text), stored without compression.
-Uint8List _storedZip(Map<String, String> files) {
+// One file of a ZIP archive: UTF-8 text written in parts, with its checksum.
+final class _ZipFile {
+  _ZipFile(this.name);
+
+  final String name;
+  final parts = <Uint8List>[];
+  int length = 0;
+  int _crc = 0xFFFFFFFF;
+
+  int get checksum => (_crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
+
+  void write(String text) {
+    final bytes = utf8.encode(text);
+    var crc = _crc;
+    for (final byte in bytes) {
+      crc = _crcTable[(crc ^ byte) & 0xff] ^ (crc >> 8);
+    }
+    _crc = crc;
+    length += bytes.length;
+    parts.add(bytes);
+  }
+}
+
+// A ZIP archive of [files], stored without compression.
+Uint8List _storedZip(List<_ZipFile> files) {
   final out = BytesBuilder(copy: false);
   final central = BytesBuilder(copy: false);
-  var offset = 0;
   void u16(BytesBuilder b, int v) => b.add([v & 0xff, (v >> 8) & 0xff]);
   void u32(BytesBuilder b, int v) =>
       b.add([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
-  for (final MapEntry(key: name, value: text) in files.entries) {
-    final nameBytes = utf8.encode(name);
-    final data = utf8.encode(text);
-    final crc = _crc32(data);
-    final local = BytesBuilder(copy: false);
-    u32(local, 0x04034b50);
-    u16(local, 20); // version needed
-    u16(local, 0x0800); // UTF-8 names
-    u16(local, 0); // stored
-    u16(local, 0); // time
-    u16(local, 0x21); // date: 1980-01-01
-    u32(local, crc);
-    u32(local, data.length);
-    u32(local, data.length);
-    u16(local, nameBytes.length);
-    u16(local, 0);
-    local
-      ..add(nameBytes)
-      ..add(data);
+  for (final file in files) {
+    final nameBytes = utf8.encode(file.name);
+    final offset = out.length;
+    u32(out, 0x04034b50);
+    u16(out, 20); // version needed
+    u16(out, 0x0800); // UTF-8 names
+    u16(out, 0); // stored
+    u16(out, 0); // time
+    u16(out, 0x21); // date: 1980-01-01
+    u32(out, file.checksum);
+    u32(out, file.length);
+    u32(out, file.length);
+    u16(out, nameBytes.length);
+    u16(out, 0);
+    out.add(nameBytes);
+    file.parts.forEach(out.add);
     u32(central, 0x02014b50);
     u16(central, 20); // version made by
     u16(central, 20);
@@ -631,9 +640,9 @@ Uint8List _storedZip(Map<String, String> files) {
     u16(central, 0);
     u16(central, 0);
     u16(central, 0x21);
-    u32(central, crc);
-    u32(central, data.length);
-    u32(central, data.length);
+    u32(central, file.checksum);
+    u32(central, file.length);
+    u32(central, file.length);
     u16(central, nameBytes.length);
     u16(central, 0); // extra
     u16(central, 0); // comment
@@ -642,10 +651,8 @@ Uint8List _storedZip(Map<String, String> files) {
     u32(central, 0); // external attributes
     u32(central, offset);
     central.add(nameBytes);
-    final bytes = local.takeBytes();
-    offset += bytes.length;
-    out.add(bytes);
   }
+  final offset = out.length;
   final directory = central.takeBytes();
   out.add(directory);
   final end = BytesBuilder(copy: false);
@@ -672,11 +679,3 @@ final Uint32List _crcTable = () {
   }
   return table;
 }();
-
-int _crc32(List<int> bytes) {
-  var crc = 0xFFFFFFFF;
-  for (final b in bytes) {
-    crc = _crcTable[(crc ^ b) & 0xff] ^ (crc >> 8);
-  }
-  return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
-}
