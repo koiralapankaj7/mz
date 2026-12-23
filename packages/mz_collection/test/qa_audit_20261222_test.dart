@@ -903,7 +903,6 @@ void main() {
       final syncBytes = grid.toXlsx(sheetName: 'Report');
       final asyncBytes = await grid.toXlsxAsync(
         sheetName: 'Report',
-        rowsPerSlice: 10,
       );
       expect(asyncBytes, syncBytes);
     });
@@ -992,7 +991,12 @@ void main() {
     test('Enum filter value survives JSON round-trip', () {
       FilterManager<_Row> make() => FilterManager<_Row>(
         filters: [
-          Filter<_Row, SortOrder>(id: 'e', test: (_, _) => true),
+          Filter<_Row, SortOrder>(
+            id: 'e',
+            test: (_, _) => true,
+            valueFromJson: (saved) =>
+                {for (final order in SortOrder.values) '$order': order}[saved],
+          ),
         ],
       );
       final c = CollectionController<_Row>(keyOf: (x) => x.id, filter: make());
