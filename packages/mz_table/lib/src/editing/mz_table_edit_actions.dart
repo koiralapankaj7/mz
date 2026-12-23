@@ -103,12 +103,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
 
   /// The shown leaf column [id], or null.
   @protected
-  MzColumn? leafOf(Object id) {
-    for (final column in widget.leaves) {
-      if (column.id == id) return column;
-    }
-    return null;
-  }
+  MzColumn? leafOf(Object id) =>
+      widget.leaves.where((c) => c.id == id).firstOrNull;
 
   MzCellEditorBuilder? editorOf(MzColumn column) =>
       MzTableEditScope.editorOf(_editing, column);
@@ -401,13 +397,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
   @protected
   bool editFocused({String? typed}) {
     final at = focusedEditCell();
-    if (at == null) return false;
-    return beginEdit(
-      at.$1,
-      at.$2,
-      cause: SelectionChangedCause.keyboard,
-      typed: typed,
-    );
+    return at != null &&
+        beginEdit(at.$1, at.$2, cause: .keyboard, typed: typed);
   }
 
   /// A key on the table's focus that no shortcut took: a printable character
@@ -475,14 +466,10 @@ mixin MzTableEditActions on State<MzTableKeys> {
     });
   }
 
-  Object? _parse(MzColumn column, String text) {
-    final parse = _editing!.parse;
-    return parse != null
-        ? parse(column, text)
-        : column.parse != null
-        ? column.parse!(text)
-        : text;
-  }
+  Object? _parse(MzColumn column, String text) => switch (_editing!.parse) {
+    final parse? => parse(column, text),
+    null => (column.parse ?? (text) => text)(text),
+  };
 
   // What the open edit of [cell] leaves in it with [input], and the check's
   // result (an error refuses it). An input that changes nothing leaves [held],
@@ -862,10 +849,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
   @protected
   int? pendingRowEdit() {
     if (!rowMode || openCell != null) return null;
-    final at = cursorAt();
-    if (at == null) return null;
-    final pending = stagedOf(at.$1);
-    return pending == null || pending.isEmpty ? null : at.$1;
+    final row = cursorAt()?.$1;
+    return row != null && (stagedOf(row)?.isNotEmpty ?? false) ? row : null;
   }
 
   @protected
