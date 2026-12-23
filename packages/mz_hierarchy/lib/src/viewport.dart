@@ -249,7 +249,6 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
     'mz.hierarchy.transform',
   );
   static const double _kMaxSnapshotPixels = 3072;
-  static const int _kMaxLodSemanticsNodes = 200;
 
   final LayerHandle<ClipRectLayer> _clipLayer = LayerHandle<ClipRectLayer>();
   final LayerHandle<TransformLayer> _transformLayer =
@@ -338,9 +337,7 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
   set lodSemanticLabelAt(String? Function(int nodeIndex)? value) {
     if (_lodSemanticLabelAt == value) return;
     _lodSemanticLabelAt = value;
-    if (owner?.semanticsOwner != null &&
-        _lodThreshold > 0 &&
-        _controller.zoomScale < _lodThreshold) {
+    if (owner?.semanticsOwner != null && _isLodActive) {
       markNeedsSemanticsUpdate();
     }
   }
@@ -349,9 +346,7 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
   set onLodNodeTap(void Function(int nodeIndex)? value) {
     if (_onLodNodeTap == value) return;
     _onLodNodeTap = value;
-    if (owner?.semanticsOwner != null &&
-        _lodThreshold > 0 &&
-        _controller.zoomScale < _lodThreshold) {
+    if (owner?.semanticsOwner != null && _isLodActive) {
       markNeedsSemanticsUpdate();
     }
   }
@@ -371,14 +366,20 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
     _outerRimContentVersion = -1;
   }
 
+  bool get _isLodActive =>
+      _lodThreshold > 0 && _controller.zoomScale < _lodThreshold;
+
   void _onCameraMoved() {
     markNeedsPaint();
-    if (owner?.semanticsOwner != null) {
-      // Work around Flutter 3.47 leaving unchanged child SemanticsNode
-      // transforms stale when a semantic-boundary parent pans or zooms.
-      _transformSemanticsParity = !_transformSemanticsParity;
-      markNeedsSemanticsUpdate();
-    }
+    if (owner?.semanticsOwner == null) return;
+    // LOD cards move as one picture. Their semantics nodes, one for everybody
+    // in view, would each have to move with every frame of the way, so they
+    // follow when the camera has arrived.
+    if (_isLodActive && _controller.isInteracting) return;
+    // Work around Flutter 3.47 leaving unchanged child SemanticsNode
+    // transforms stale when a semantic-boundary parent pans or zooms.
+    _transformSemanticsParity = !_transformSemanticsParity;
+    markNeedsSemanticsUpdate();
   }
 
   @override
@@ -436,7 +437,7 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
 
   ui.Image? _resolveInteractiveSnapshot(RenderMzHierarchyViewport world) {
     final scale = _controller.zoomScale;
-    final liveLod = _lodThreshold > 0 && scale < _lodThreshold;
+    final liveLod = _isLodActive;
     final keepSnapshotForDrain =
         _snapshotImage != null &&
         _snapshotContentVersion == world.contentVersion &&
@@ -597,7 +598,7 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
 
     final worldViewport = world is RenderMzHierarchyViewport ? world : null;
     final scale = _controller.zoomScale;
-    final liveLod = _lodThreshold > 0 && scale < _lodThreshold;
+    final liveLod = _isLodActive;
     final animateDirectLod =
         worldViewport != null &&
         (liveLod
@@ -701,9 +702,7 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
 
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
-    if (_lodThreshold > 0 && _controller.zoomScale < _lodThreshold) {
-      return false;
-    }
+    if (_isLodActive) return false;
     final world = child;
     if (world == null) return false;
     return result.addWithPaintTransform(
@@ -750,11 +749,9 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
     SemanticsConfiguration config,
     Iterable<SemanticsNode> children,
   ) {
-    final lodActive =
-        _lodThreshold > 0 && _controller.zoomScale < _lodThreshold;
     final world = child;
     final worldViewport = world is RenderMzHierarchyViewport ? world : null;
-    if (!lodActive ||
+    if (!_isLodActive ||
         worldViewport == null ||
         worldViewport.hierarchyLayout.isEmpty ||
         size.isEmpty) {
@@ -774,12 +771,10 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
             visible.bottom,
           );
 
-    final limit = math.min(visibleIndices.length, _kMaxLodSemanticsNodes);
     final activeKeys = <String>{};
     final lodChildren = <SemanticsNode>[];
 
-    for (var i = 0; i < limit; i++) {
-      final idx = visibleIndices[i];
+    for (final idx in visibleIndices) {
       final layoutNode = layout.nodes[idx];
       final tl = _controller.worldToViewport(
         Offset(layoutNode.x, layoutNode.y),

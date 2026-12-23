@@ -339,6 +339,9 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
   double _lastGestureScale = 1;
   Offset _lastFocalPoint = Offset.zero;
 
+  // Stands in for the tap handling of the cards while they are painted boxes.
+  late final TapGestureRecognizer _lodTap;
+
   // Optional drag-to-reparent state.
   String? _draggingKey;
   String? _dropTargetKey;
@@ -371,6 +374,12 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
     if (widget.focusNode == null) {
       _internalFocusNode = FocusNode(debugLabel: 'MzHierarchyView');
     }
+    _lodTap = TapGestureRecognizer(debugOwner: this)
+      ..onTapUp = (details) {
+        if (_lodNodeAt(details.localPosition) case final index?) {
+          _activateNodeAt(index);
+        }
+      };
     _attachController();
     _initUncontrolledExpansionIfNeeded();
   }
@@ -378,6 +387,7 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _lodTap.gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
     _resolveTextDirection();
     _updateLayout();
   }
@@ -464,6 +474,7 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
   void dispose() {
     final activeController = widget.controller ?? _internalController;
     activeController?.detach(this);
+    _lodTap.dispose();
     _internalController?.dispose();
     _internalController = null;
     _internalFocusNode?.dispose();
@@ -662,43 +673,15 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
     _controller.setGestureActive(active: false);
   }
 
-  int? _lodTapPointer;
-  Offset? _lodTapDownPos;
-
-  void _handleLodPointerDown(PointerDownEvent event) {
-    if (!_controller.isLodActive) return;
-    _lodTapPointer = event.pointer;
-    _lodTapDownPos = event.localPosition;
+  void _handlePointerDown(PointerDownEvent event) {
+    if (_lodNodeAt(event.localPosition) != null) _lodTap.addPointer(event);
   }
 
-  void _handleLodPointerUp(PointerUpEvent event) {
-    final downPos = _lodTapDownPos;
-    if (_lodTapPointer != event.pointer || downPos == null) return;
-    _lodTapPointer = null;
-    _lodTapDownPos = null;
-    if (!_controller.isLodActive) return;
-    if ((event.localPosition - downPos).distance <= 18.0) {
-      _handleLodTapAt(event.localPosition);
-    }
-  }
-
-  void _handleLodPointerCancel(PointerCancelEvent event) {
-    if (_lodTapPointer != event.pointer) return;
-    _lodTapPointer = null;
-    _lodTapDownPos = null;
-  }
-
-  void _handleLodTapAt(Offset localPosition) {
-    if (!_controller.isLodActive) return;
-    final worldPos = _controller.viewportToWorld(localPosition);
-    final hits = _layout.queryVisibleNodes(
-      worldPos.dx,
-      worldPos.dy,
-      worldPos.dx,
-      worldPos.dy,
-    );
-    if (hits.isEmpty) return;
-    _activateNodeAt(hits.last);
+  /// The node painted as a box under [localPosition], if any.
+  int? _lodNodeAt(Offset localPosition) {
+    if (!_controller.isLodActive) return null;
+    final Offset(:dx, :dy) = _controller.viewportToWorld(localPosition);
+    return _layout.queryVisibleNodes(dx, dy, dx, dy).lastOrNull;
   }
 
   void _activateNodeAt(int nodeIndex) {
@@ -1115,29 +1098,19 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
 
     Widget result = viewport;
     if (widget.panEnabled || widget.zoomEnabled) {
-      result = Listener(
+      result = GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onPointerSignal: _handlePointerSignal,
-        onPointerDown: canTapLod ? _handleLodPointerDown : null,
-        onPointerUp: canTapLod ? _handleLodPointerUp : null,
-        onPointerCancel: canTapLod ? _handleLodPointerCancel : null,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onScaleStart: _handleScaleStart,
-          onScaleUpdate: _handleScaleUpdate,
-          onScaleEnd: _handleScaleEnd,
-          child: result,
-        ),
-      );
-    } else if (canTapLod) {
-      result = Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: _handleLodPointerDown,
-        onPointerUp: _handleLodPointerUp,
-        onPointerCancel: _handleLodPointerCancel,
+        onScaleStart: _handleScaleStart,
+        onScaleUpdate: _handleScaleUpdate,
+        onScaleEnd: _handleScaleEnd,
         child: result,
       );
     }
+    result = Listener(
+      onPointerSignal: _handlePointerSignal,
+      onPointerDown: canTapLod ? _handlePointerDown : null,
+      child: result,
+    );
 
     result = Focus(
       focusNode: _focusNode,
