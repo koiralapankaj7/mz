@@ -443,7 +443,12 @@ mixin MzPinChains on RenderMzSliverBase {
         final anchorBottom =
             (a == null ? 0.0 : items.offsetAt(a) + items.extentAt(a)) -
             scrollOffset;
-        final pinnedTop = math.max(pinItemTop, anchorBottom);
+        // A list still scrolling into view may show less than its chains take:
+        // the leading one then pushes the footers down, out of the view.
+        final pinnedTop = math.max(
+          math.max(pinItemTop, anchorBottom),
+          _activeLeadingExtent,
+        );
         final room = _trailingPinRoom(
           paintExtent - stackedBottom,
           footerHeight,
@@ -452,7 +457,10 @@ mixin MzPinChains on RenderMzSliverBase {
         _pin(footerIndex, scrollOffset + pinnedTop, pinnedFooters);
         stackedBottom += room;
       }
-      _activeTrailingExtent = stackedBottom;
+      _activeTrailingExtent = math.min(
+        stackedBottom,
+        math.max(0, paintExtent - _activeLeadingExtent),
+      );
     } else {
       _activeTrailingExtent = 0;
     }

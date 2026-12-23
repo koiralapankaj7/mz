@@ -615,6 +615,80 @@ void main() {
       });
     }
 
+    testWidgets('the footer stays below the group row while the table comes '
+        'into view, and the layer over the rows with it', (tester) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      const foreground = ValueKey('fg');
+      await pumpApp(
+        tester,
+        SizedBox(
+          width: 300,
+          height: 420,
+          child: CustomScrollView(
+            controller: scroll,
+            slivers: [
+              const SliverToBoxAdapter(child: SizedBox(height: 300)),
+              MzSliverTable(
+                delegate: MzTableBuilderDelegate(
+                  rowCount: 41,
+                  rowKindAt: (i) => i == 0
+                      ? const MzTableRowKind.group(level: 0)
+                      : MzTableRowKind.row,
+                  groupRowOf: (i) => i == 0 ? null : 0,
+                  groupAt: (i) => i > 0
+                      ? null
+                      : const MzTableGroup(
+                          key: 'g',
+                          columnId: 'a',
+                          value: 'g',
+                          depth: 0,
+                          count: 40,
+                          collapsed: false,
+                        ),
+                ),
+                itemExtent: 48,
+                header: const MzTableHeader(height: 48),
+                footer: MzTableFooter(
+                  height: 48,
+                  cellBuilder: (_, _) => const Text('sum'),
+                ),
+                grouping: const MzTableGrouping(),
+                foregroundBuilder: (_) => const IgnorePointer(
+                  child: SizedBox.expand(key: foreground),
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'a',
+                    width: const MzColumnWidth.fixed(150),
+                    text: (i) => 'r$i',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+      Rect rowOf(bool Function(RenderMzTableRow row) test) {
+        final row = tester.allRenderObjects
+            .whereType<RenderMzTableRow>()
+            .firstWhere(test);
+        return row.localToGlobal(Offset.zero) & row.size;
+      }
+
+      for (var offset = 0.0; offset <= 320; offset++) {
+        scroll.jumpTo(offset);
+        await tester.pump();
+        final start = math.max<double>(0, 300 - offset);
+        final group = rowOf((row) => row.role == .group);
+        expect(group.top, start + 48, reason: '$offset');
+        final footer = rowOf((row) => row.role == .footer);
+        expect(footer.top, math.max(group.bottom, 372), reason: '$offset');
+        final layer = tester.getRect(find.byKey(foreground));
+        expect(layer.top, start + 48, reason: '$offset');
+      }
+    });
+
     testWidgets('the text of merged rows shows in a view too small to pin the '
         'header, and stays between the rows that pin', (tester) async {
       final scroll = ScrollController();
