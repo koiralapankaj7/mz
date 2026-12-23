@@ -269,6 +269,7 @@ class MZLogger {
       _expiredGroupIds.remove(_expiredGroupIds.first);
     }
   }
+
   final _groupTimers = <String, Timer>{};
   List<LogGroup>? _unarmedGroups;
   Zone? _unarmedZone;

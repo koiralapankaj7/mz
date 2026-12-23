@@ -2305,7 +2305,8 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
       } on TimeoutException {
         rethrow;
       } on Object catch (error) {
-        if (retryPolicy != null && retryPolicy.shouldRetry(retryAttempt, error)) {
+        if (retryPolicy != null &&
+            retryPolicy.shouldRetry(retryAttempt, error)) {
           final delay = retryPolicy.getDelay(retryAttempt);
           retryAttempt++;
           _publishChildState(
@@ -6272,7 +6273,8 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   void validateBeforeStart(EventManager<T> manager) {
     if (manager.undoManager case final history?
         when _event is UndoableEvent<T> &&
-            (history.isDisposed || (!history.queueOperations && history.isBusy))) {
+            (history.isDisposed ||
+                (!history.queueOperations && history.isBusy))) {
       throw StateError('Undo history must be idle and open');
     }
   }
