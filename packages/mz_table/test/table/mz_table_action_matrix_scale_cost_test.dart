@@ -62,15 +62,18 @@ void main() {
                   'rows, $large at $rowCountHuge',
             );
             expect(large.elements, small.elements);
-            // A far jump moves the groups it passes, by one sum each.
-            final moved = smallList.remove('offsetsShifted')!;
-            expect(
-              _listWork.remove('offsetsShifted'),
-              actionCase.rows == ActionRows.grouped
-                  ? lessThanOrEqualTo((moved + 1) * scale)
-                  : moved,
-              reason: '${action.name} @ $actionCase',
-            );
+            // New rows lay out one piece per group, and a far jump moves
+            // those it passes, by one sum each.
+            for (final work in ['itemsLaidOut', 'offsetsShifted']) {
+              final done = smallList.remove(work)!;
+              expect(
+                _listWork.remove(work),
+                actionCase.rows == ActionRows.grouped
+                    ? lessThanOrEqualTo((done + 1) * scale)
+                    : done,
+                reason: '${action.name} @ $actionCase: $work',
+              );
+            }
             expect(
               _listWork,
               smallList,
