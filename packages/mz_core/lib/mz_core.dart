@@ -62,6 +62,7 @@ export 'src/logging/logger.dart';
 export 'src/logging/queued_log_output.dart';
 export 'src/memoization/memoization_cache.dart';
 export 'src/memoization/memoizer.dart';
+export 'src/optimistic/optimistic_ledger.dart';
 export 'src/scheduling/debouncer.dart';
 export 'src/scheduling/event_turn.dart';
 export 'src/scheduling/throttler.dart';
