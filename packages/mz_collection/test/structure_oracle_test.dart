@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 typedef _R = ({String id, int a, int amount, bool keep});
@@ -45,7 +46,7 @@ List<String> _actual(CollectionController<_R> controller) {
   final rows = [
     for (var i = 0; i < projection.totalSlots; i++)
       if (projection.isHeader(i))
-        'H${projection.headerAt(i)!.groupId}'
+        'H${unversionedGroupId(projection.headerAt(i)!.groupId)}'
       else
         projection.getItem(i)!.id,
   ];
@@ -182,7 +183,9 @@ void main() {
     }
     final actual = <String, List<String>>{
       for (final node in controller.root.children)
-        node.id: [for (final child in node.children) child.id.split('/').last],
+        groupKeyOf(node.id): [
+          for (final child in node.children) groupKeyOf(child.id),
+        ],
     };
     expect(actual.keys.toList(), outer.keys.toList());
     expect(actual, outer);

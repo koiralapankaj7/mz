@@ -1,0 +1,440 @@
+// A collection keeps one record of what is open: a group or branch is as the
+// user, the app or a restored state last left it, however its rows come.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:mz_collection/mz_collection.dart';
+import 'package:test/test.dart';
+
+typedef _R = ({String id, String g, String? h, String? parent, int n});
+
+_R _row(String id, {String g = '', String? h, String? parent, int n = 0}) =>
+    (id: id, g: g, h: h, parent: parent, n: n);
+
+void main() {
+  CollectionController<_R> make({
+    List<String> groupBy = const ['g'],
+    bool tree = false,
+    bool? startOpen,
+    DataLoader<_R>? loader,
+  }) {
+    final group = GroupManager<_R>(
+      options: [
+        GroupOption<_R, String>(
+          id: 'g',
+          valueBuilder: (x) => x.g,
+          collapsed: startOpen == false,
+        )..enabled = groupBy.contains('g'),
+        GroupOption<_R, String>(id: 'h', order: 1, valueBuilder: (x) => x.h)
+          ..enabled = groupBy.contains('h'),
+      ],
+    );
+    final filter = FilterManager<_R>(
+      filters: [Filter<_R, int>(id: 'min', test: (x, v) => x.n >= v)],
+    );
+    final controller = CollectionController<_R>(
+      keyOf: (x) => x.id,
+      parentKeyOf: tree ? (x) => x.parent : null,
+      treeInGroups: tree,
+      initiallyExpanded: startOpen ?? false,
+      group: group,
+      filter: filter,
+      dataLoader: loader,
+    );
+    addTearDown(() {
+      controller.dispose();
+      group.close();
+      filter.close();
+    });
+    return controller;
+  }
+
+  CollectionController<_R> makeTree({bool startOpen = false}) =>
+      make(groupBy: [], tree: true, startOpen: startOpen);
+
+  void filterBy(CollectionController<_R> controller, int? min) {
+    final filter = controller.filter!.getFilter<int>('min')!..clear();
+    if (min != null) filter.add(min);
+  }
+
+  /// The headers and rows shown.
+  List<String> shown(CollectionController<_R> controller) {
+    final p = CollectionProjection<_R>(controller: controller);
+    addTearDown(p.dispose);
+    return [
+      for (var i = 0; i < p.totalSlots; i++)
+        if (p.isHeader(i)) '[${p.headerAt(i)!.label}]' else p.getItem(i)!.id,
+    ];
+  }
+
+  CollectionSnapshot decoded(Map<String, Object?> json) =>
+      CollectionSnapshot.fromJson(
+        jsonDecode(jsonEncode(json)) as Map<String, dynamic>,
+      );
+
+  CollectionSnapshot saved(CollectionController<_R> controller) => decoded(
+    CollectionSnapshot(
+      collapse: controller.captureState().collapse,
+    ).toJson(),
+  );
+
+  /// A state of the release whose group ids were the keys alone.
+  CollectionSnapshot unversioned(
+    List<String> collapsed, [
+    List<String>? expanded,
+  ]) => decoded({
+    'collapse': {'collapsedIds': collapsed, 'expandedIds': ?expanded},
+  });
+
+  group('a restored state', () {
+    final rows = [_row('a', g: 'x'), _row('b', g: 'y')];
+    final branch = [_row('a'), _row('a1', parent: 'a')];
+
+    test('holds for groups that load after it', () {
+      final before = make()
+        ..addAll(rows)
+        ..setExpanded('g:x', expanded: false);
+      final after = make()
+        ..restoreState(saved(before))
+        ..addAll(rows);
+      expect(shown(after), ['[x]', '[y]', 'b']);
+    });
+
+    for (final startOpen in [false, true]) {
+      test('holds for a branch whose rows come one by one, branches start '
+          'open: $startOpen', () {
+        final before = makeTree(startOpen: startOpen)
+          ..addAll(branch)
+          ..setExpanded('a', expanded: !startOpen);
+        final after = makeTree(startOpen: startOpen)
+          ..restoreState(saved(before));
+        branch.forEach(after.add);
+        expect(after.isExpanded('a'), !startOpen);
+      });
+    }
+
+    test('holds for a group of the second stream snapshot', () async {
+      final source = StreamController<List<_R>>();
+      addTearDown(source.close);
+      final controller = make()
+        ..restoreState(unversioned(['x', 'y']))
+        ..bindStream(source.stream);
+      source.add([rows.first]);
+      await pumpEventQueue();
+      source.add(rows);
+      await pumpEventQueue();
+      expect(shown(controller), ['[x]', '[y]']);
+    });
+
+    test('gives way to later choices on any rebuild', () {
+      final controller = make()..restoreState(unversioned(['x', 'gone']));
+      rows.forEach(controller.add);
+      controller
+        ..setExpanded('g:x', expanded: true)
+        ..setExpanded('g:y', expanded: false);
+      filterBy(controller, 0);
+      expect(shown(controller), ['[x]', 'a', '[y]']);
+    });
+
+    test('gives way to later choices when the next page arrives', () async {
+      var page = 0;
+      final controller = make(
+        loader: (_) async => PageResponse(
+          items: [
+            _row('a$page', g: 'x'),
+            _row('b$page', g: 'y$page'),
+          ],
+          nextToken: PageToken.offset(++page),
+        ),
+      )..restoreState(unversioned(['y7']));
+      await controller.load();
+      controller.setExpanded('g:x', expanded: false);
+      await controller.load();
+      expect(controller.containsKey('a1'), isTrue);
+      expect(shown(controller), ['[x]', '[y0]', 'b0', '[y1]', 'b1']);
+    });
+
+    test('replaces what was decided before it', () {
+      final controller = make()..addAll(rows);
+      final open = saved(controller);
+      controller
+        ..setAllExpanded(expanded: false)
+        ..restoreState(open);
+      expect(shown(controller), ['[x]', 'a', '[y]', 'b']);
+    });
+
+    test('goes through a query string', () {
+      final before = make(tree: true)
+        ..collapseToLevel(1)
+        ..setExpanded('g:a,b & c', expanded: false)
+        ..setExpanded('é/1', expanded: true);
+      final snapshot = before.captureState().collapse!;
+      expect(
+        CollapseSnapshot.fromQueryString(snapshot.toQueryString()),
+        snapshot,
+      );
+      expect(CollapseSnapshot.fromJson(snapshot.toJson()), snapshot);
+    });
+  });
+
+  group('a state saved with ids without a version', () {
+    test('finds groups whose key holds a separator', () {
+      final controller = make()
+        ..addAll([_row('1', g: 'N/A'), _row('2', g: 'B')])
+        ..restoreState(unversioned(['N/A']));
+      expect(shown(controller), ['[N/A]', '[B]', '2']);
+    });
+
+    test('is kept by the next capture until its groups appear', () {
+      final first = make()
+        ..restoreState(unversioned(['x', 'y']))
+        ..add(_row('a', g: 'x'));
+      final second = make()
+        ..restoreState(saved(first))
+        ..addAll([_row('a', g: 'x'), _row('b', g: 'y')]);
+      expect(shown(second), ['[x]', '[y]']);
+    });
+
+    test('gives way to a choice made under the id of now', () {
+      final controller = make()
+        ..restoreState(unversioned(['x']))
+        ..setExpanded('g:x', expanded: true)
+        ..add(_row('a', g: 'x'));
+      expect(shown(controller), ['[x]', 'a']);
+    });
+
+    test('opens every node it does not list, unless it lists open ones', () {
+      final rows = [_row('a'), _row('a1', parent: 'a')];
+      expect(
+        shown(
+          makeTree()
+            ..restoreState(unversioned(['b']))
+            ..addAll(rows),
+        ),
+        ['a', 'a1'],
+      );
+      expect(
+        shown(
+          makeTree()
+            ..restoreState(unversioned(['b'], ['c']))
+            ..addAll(rows),
+        ),
+        ['a'],
+      );
+    });
+  });
+
+  group('a choice lasts', () {
+    test('while its group is empty in the middle of a batch', () {
+      for (final swap in <void Function(CollectionController<_R>)>[
+        (c) => c.batch(() {
+          c
+            ..update('b', (_) => _row('b', g: 'x'))
+            ..update('a', (_) => _row('a', g: 'y'));
+        }),
+        (c) => c
+          ..queueUpdates([_row('b', g: 'x'), _row('a', g: 'y')])
+          ..flushUpdates(),
+      ]) {
+        final controller = make()
+          ..addAll([_row('a', g: 'x'), _row('b', g: 'y')])
+          ..setExpanded('g:y', expanded: false);
+        swap(controller);
+        expect(controller.isExpanded('g:y'), isFalse);
+      }
+    });
+
+    for (final tree in [false, true]) {
+      test('when the only row of its group leaves a subgroup, in a tree: '
+          '$tree', () {
+        final controller = make(groupBy: ['g', 'h'], tree: tree)
+          ..addAll([_row('a', g: 'x', h: 'open'), _row('b', g: 'y')])
+          ..setExpanded('g:x', expanded: false)
+          ..update('a', (_) => _row('a', g: 'x'));
+        expect(controller.isExpanded('g:x'), isFalse);
+      });
+    }
+
+    test('through another grouping, which has its own', () {
+      final controller = make()
+        ..addAll([_row('a', g: 'x', h: 'x')])
+        ..setExpanded('g:x', expanded: false);
+      final options = controller.group!;
+      options['h']!.enabled = true;
+      options['g']!.enabled = false;
+      expect(shown(controller), ['[x]', 'a']);
+      options['g']!.enabled = true;
+      options['h']!.enabled = false;
+      expect(shown(controller), ['[x]']);
+    });
+
+    test('made while its grouping is off', () {
+      final controller = make(groupBy: ['h'], tree: true, startOpen: true)
+        ..add(_row('a', g: 'x', h: 'z'))
+        ..setExpanded('g:x', expanded: false);
+      controller.group!['g']!.enabled = true;
+      expect(controller.isExpanded('g:x'), isFalse);
+    });
+  });
+
+  group('all at once', () {
+    test('holds for groups that load later', () {
+      final controller = make()
+        ..setAllExpanded(expanded: false)
+        ..add(_row('a', g: 'x'));
+      expect(shown(controller), ['[x]']);
+      controller
+        ..setAllExpanded(expanded: true)
+        ..add(_row('b', g: 'y'));
+      expect(shown(controller), ['[x]', 'a', '[y]', 'b']);
+    });
+
+    test('collapseToLevel opens the outer levels, also of later groups', () {
+      final controller = make(groupBy: ['g', 'h'])
+        ..add(_row('a', g: 'x', h: '1'))
+        ..setExpanded('g:x', expanded: false)
+        ..collapseToLevel(1)
+        ..add(_row('b', g: 'y', h: '2'));
+      expect(shown(controller), ['[x]', '[1]', '[y]', '[2]']);
+      controller.collapseToLevel(2);
+      expect(shown(controller), ['[x]', '[1]', 'a', '[y]', '[2]', 'b']);
+    });
+
+    test('collapseToLevel counts the levels a group of a tree shows', () {
+      final controller = make(tree: true)
+        ..addAll([
+          _row('a', g: 'x', parent: 'top'),
+          _row('a1', g: 'x', parent: 'a'),
+          _row('a11', g: 'x', parent: 'a1'),
+        ])
+        ..collapseToLevel(2);
+      final kept = CollectionProjection<_R>(controller: controller);
+      addTearDown(kept.dispose);
+      expect(shown(controller), ['[x]', 'a', 'a1']);
+      // Its parent is in another group, where it is no level above it.
+      controller.add(_row('top', g: 'y'));
+      expect(shown(controller), ['[x]', 'a', 'a1', '[y]', 'top']);
+      expect(kept.totalSlots, 5);
+    });
+
+    test('is one change', () {
+      final controller = make()
+        ..addAll([for (var i = 0; i < 50; i++) _row('$i', g: '$i')]);
+      final heard = <CollectionChange>[];
+      controller
+        ..addChangeListener(() => heard.addAll(controller.changes))
+        ..setAllExpanded(expanded: false);
+      expect(
+        heard.single,
+        isA<CollectionRebuilt>().having(
+          (change) => change.cause,
+          'cause',
+          CollectionRebuildCause.expansion,
+        ),
+      );
+      controller.setAllExpanded(expanded: false);
+      expect(heard, hasLength(1));
+    });
+  });
+
+  group('a filter opens the branches of its matches', () {
+    late CollectionController<_R> controller;
+
+    setUp(() {
+      controller = makeTree()
+        ..addAll([
+          _row('a'),
+          _row('a1', parent: 'a', n: 5),
+          _row('b'),
+          _row('b1', parent: 'b', n: 6),
+        ]);
+      filterBy(controller, 5);
+      expect(shown(controller), ['a', 'a1', 'b', 'b1']);
+    });
+
+    test('until one is closed, at once', () {
+      controller.setExpanded('a', expanded: false);
+      expect(shown(controller), ['a', 'b', 'b1']);
+    });
+
+    test('until all are closed', () {
+      controller.setAllExpanded(expanded: false);
+      expect(shown(controller), ['a', 'b']);
+    });
+
+    test('and a new filter does so again', () {
+      controller.setAllExpanded(expanded: false);
+      filterBy(controller, 6);
+      expect(shown(controller), ['b', 'b1']);
+    });
+
+    test('and leaves the choices as they were', () {
+      filterBy(controller, null);
+      expect(shown(controller), ['a', 'b']);
+      expect(controller.captureState().collapse!.isEmpty, isTrue);
+    });
+
+    test('and what is chosen under it stays without it', () {
+      controller
+        ..setExpanded('a', expanded: false)
+        ..setExpanded('a', expanded: true);
+      filterBy(controller, null);
+      expect(shown(controller), ['a', 'a1', 'b']);
+    });
+  });
+
+  group('ids', () {
+    test('a group and an item with the same text have their own choice', () {
+      final controller = make(tree: true, startOpen: true)
+        ..addAll([_row('x', g: 'x'), _row('x1', g: 'x', parent: 'x')])
+        ..setExpanded('x', expanded: false);
+      expect(shown(controller), ['[x]', 'x']);
+      controller
+        ..setExpanded('x', expanded: true)
+        ..setExpanded('g:x', expanded: false);
+      expect(shown(controller), ['[x]']);
+      expect(controller.isExpanded('x'), isTrue);
+    });
+
+    test('groupIdFor names a group before it loads', () {
+      final controller = make(groupBy: ['g', 'h']);
+      final id = controller.groupIdFor(['N/A', '50%']);
+      expect(CollectionController.groupKeysOf(id), ['N/A', '50%']);
+      controller
+        ..setExpanded(id, expanded: false)
+        ..add(_row('a', g: 'N/A', h: '50%'));
+      expect(controller.root.children.single.children.single.id, id);
+      expect(shown(controller), ['[N/A]', '[50%]']);
+    });
+
+    test('groupIdFor needs one value for each level it names', () {
+      final controller = make();
+      expect(() => controller.groupIdFor([]), throwsArgumentError);
+      expect(() => controller.groupIdFor(['x', 'y']), throwsArgumentError);
+    });
+
+    test('a key alone names no group', () {
+      final controller = make()..add(_row('a', g: 'x'));
+      expect(
+        () => controller.setExpanded('x', expanded: false),
+        throwsArgumentError,
+      );
+      expect(shown(controller), ['[x]', 'a']);
+    });
+  });
+
+  test('the nodes of a collection write the same record', () {
+    final controller = make()..addAll([_row('a', g: 'x'), _row('b', g: 'y')]);
+    controller.root.child('g:x')!.toggle();
+    expect(controller.isExpanded('g:x'), isFalse);
+    controller
+      ..remove('a')
+      ..add(_row('a', g: 'x'));
+    expect(controller.isExpanded('g:x'), isFalse);
+    controller.root.expandAll();
+    expect(controller.captureState().collapse!.collapsedIds, isEmpty);
+    controller.root.collapseToLevel(1);
+    controller.add(_row('c', g: 'z'));
+    expect(controller.root.children.every((n) => n.isCollapsed), isTrue);
+  });
+}

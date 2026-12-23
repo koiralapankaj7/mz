@@ -5,6 +5,7 @@
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 import '_fuzz/fuzz_seeds.dart';
@@ -28,7 +29,7 @@ GroupOption<_R, String> _bySize() =>
 String _shape(Node<_R> node) {
   final items = [for (final r in node) r.id].join(',');
   final children = [for (final child in node.children) _shape(child)];
-  final id = node.hasParent ? node.id : 'root';
+  final id = node.hasParent ? unversionedGroupId(node.id) : 'root';
   return '$id[$items]${children.isEmpty ? '' : '(${children.join(' ')})'}';
 }
 

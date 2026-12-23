@@ -44,7 +44,7 @@ void main() {
     expect(b.totalSlots, 5);
   });
 
-  test('setAllExpanded reports what a batch of setExpanded would', () {
+  test('setAllExpanded reports one change of the whole collection', () {
     final seen = <List<CollectionChange>>[];
     controller.addChangeListener(() => seen.add([...controller.changes]));
     controller.setAllExpanded(expanded: false);
@@ -56,11 +56,13 @@ void main() {
     // Nothing to change: no notification.
     controller.setAllExpanded(expanded: false);
     expect(seen, hasLength(1));
-    // One section changed: its own change.
     a.toggleCollapse(a.headerAt(0)!.groupId);
     seen.clear();
     controller.setAllExpanded(expanded: false);
-    expect(seen.single.single, isA<CollectionExpansionChanged>());
+    expect(seen, [
+      [const CollectionRebuilt(cause: CollectionRebuildCause.expansion)],
+    ]);
+    expect(a.totalSlots, 2);
     controller.setAllExpanded(expanded: true);
     expect(rows(a), [null, '1', '2', null, '3']);
     expect(b.slotIds(), a.slotIds());
@@ -114,11 +116,11 @@ void main() {
       };
       final reason = 'collapsible: $collapsible';
       expect(collapsed(), {
-        'a': collapsible,
-        'b': collapsible,
-        'c': collapsible,
+        'g:a': collapsible,
+        'g:b': collapsible,
+        'g:c': collapsible,
       }, reason: reason);
-      c.setExpanded('a', expanded: true);
+      c.setExpanded('g:a', expanded: true);
       // A group added in place, then one added by a rebuild.
       final root = c.root;
       c.add((id: '20', g: 'd'));
@@ -126,11 +128,11 @@ void main() {
       c.replaceAll([...c.sourceItems, (id: '21', g: 'e')]);
       sort.setSortOrder(SortOrder.descending);
       expect(collapsed(), {
-        'a': false,
-        'b': collapsible,
-        'c': collapsible,
-        'd': collapsible,
-        'e': collapsible,
+        'g:a': false,
+        'g:b': collapsible,
+        'g:c': collapsible,
+        'g:d': collapsible,
+        'g:e': collapsible,
       }, reason: reason);
     }
   });

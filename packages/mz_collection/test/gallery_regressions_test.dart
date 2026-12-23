@@ -504,7 +504,7 @@ void main() {
       group.close();
       aggregations.close();
     });
-    expect(projection.headerAt(0)!.groupId, 'd');
+    expect(projection.headerAt(0)!.groupId, 'dept:d');
     expect(projection.headerAt(0)!.totalCount, 3, reason: 'references');
     expect(projection.aggregatesAt(0)!['count'], 2);
     // Each tag section counts its own items.
@@ -536,9 +536,9 @@ void main() {
       controller.dispose();
       group.close();
     });
-    expect(slots.headerAt(0)!.groupId, 'R&D%2FQA');
+    expect(slots.headerAt(0)!.groupId, 'dept:R&D%2FQA');
     expect(slots.headerAt(0)!.label, 'R&D/QA');
-    expect(slots.headerAt(1)!.groupId, 'R&D%2FQA/2024%2F01');
+    expect(slots.headerAt(1)!.groupId, 'dept:R&D%2FQA/month:2024%2F01');
     expect(slots.headerAt(1)!.label, '2024/01');
   });
 }

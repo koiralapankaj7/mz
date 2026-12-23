@@ -4,6 +4,7 @@
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 typedef _R = ({String id, int a, int b, int v});
@@ -293,7 +294,7 @@ void main() {
               (r) => (id: r.id, a: r.a, b: r.b, v: random.nextInt(9)),
             );
           case 4:
-            final sections = s.controller.root.descendants().toList();
+            final sections = [...s.controller.root.descendants().skip(1)];
             final section = sections[random.nextInt(sections.length)];
             p.toggleCollapse(section.id);
           default:
@@ -413,7 +414,7 @@ void main() {
         controller.dispose();
         group.close();
       });
-      controller.pagination.setHint('a', hasMore: true);
+      controller.pagination.setHint('team:a', hasMore: true);
       final p = CollectionProjection<_S>(
         controller: controller,
         loadMore: true,
@@ -422,9 +423,9 @@ void main() {
       List<String> rows(CollectionProjection<_S> p) => [
         for (var i = 0; i < p.totalSlots; i++)
           if (p.headerIdAt(i) case final id?)
-            'header $id'
+            'header ${unversionedGroupId(id)}'
           else if (p.loadMoreAt(i) case final id?)
-            'more $id'
+            'more ${unversionedGroupId(id)}'
           else
             p.getItem(i)!.id,
       ];

@@ -181,7 +181,7 @@ void main() {
       const rows = [_Row('a', g: 'x'), _Row('b', g: 'y')];
       final before = _grouped()
         ..addAll(rows)
-        ..setExpanded('x', expanded: false);
+        ..setExpanded('g:x', expanded: false);
       final after = _grouped()
         ..restoreState(_roundTripSnapshot(before.captureState()))
         ..addAll(rows);
@@ -190,8 +190,8 @@ void main() {
         after.dispose();
       });
 
-      expect(after.isExpanded('x'), isFalse);
-      expect(after.isExpanded('y'), isTrue);
+      expect(after.isExpanded('g:x'), isFalse);
+      expect(after.isExpanded('g:y'), isTrue);
     });
 
     test('expanded branch restored before items load stays expanded', () {
@@ -453,7 +453,7 @@ void main() {
 
       p.totalAggregates;
       calls = 0;
-      c.setExpanded('5', expanded: false);
+      c.setExpanded('g:5', expanded: false);
       p.totalAggregates;
       expect(calls, lessThan(2000));
     });
@@ -791,11 +791,11 @@ void main() {
       const next = [_Row('b', g: 'x'), _Row('a', g: 'y')];
       final c = _grouped()
         ..addAll(const [_Row('a', g: 'x'), _Row('b', g: 'y')])
-        ..setExpanded('y', expanded: false)
+        ..setExpanded('g:y', expanded: false)
         ..queueUpdates(next)
         ..flushUpdates();
       addTearDown(c.dispose);
-      expect(c.isExpanded('y'), isFalse);
+      expect(c.isExpanded('g:y'), isFalse);
     });
   });
 

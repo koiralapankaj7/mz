@@ -331,8 +331,8 @@ void main() {
           expect(c['q${i * 7}']!.price, 1);
         }
         // q7 now shows in a1 and b1 only.
-        expect(c.root.findNode('a1')!.keys, contains('q7'));
-        expect(c.root.findNode('a0')!.keys, isNot(contains('q7')));
+        expect(c.root.findNode('tags:a1')!.keys, contains('q7'));
+        expect(c.root.findNode('tags:a0')!.keys, isNot(contains('q7')));
       },
     );
   });

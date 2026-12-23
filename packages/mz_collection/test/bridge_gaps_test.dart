@@ -115,8 +115,14 @@ void main() {
     expect(header.option?.id, 'rank');
     expect(header.value, 1);
     expect(projection.headerAt(1)!.value, false);
-    expect(controller.groupPathOf((id: 'b', rank: 2)), ['2', '2/true']);
-    expect(controller.groupPathOf((id: 'x', rank: 9)), ['9', '9/false']);
+    expect(controller.groupPathOf((id: 'b', rank: 2)), [
+      'rank:2',
+      'rank:2/b:true',
+    ]);
+    expect(controller.groupPathOf((id: 'x', rank: 9)), [
+      'rank:9',
+      'rank:9/b:false',
+    ]);
   });
 
   test('SearchFilter.matches and matchEmptyValues', () {

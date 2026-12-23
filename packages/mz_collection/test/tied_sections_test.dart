@@ -4,6 +4,7 @@
 // section's first item changes: removing it, prepending, adding or moving
 // an item that sorts before it, re-sorting.
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 typedef _R = ({String id, String team, String size, int amount});
@@ -36,7 +37,7 @@ GroupOption<_R, String> _bySize() => GroupOption<_R, String>(
 String _shape(Node<_R> node) {
   final items = [for (final r in node) r.id].join(',');
   final children = [for (final child in node.children) _shape(child)];
-  final id = node.hasParent ? node.id : 'root';
+  final id = node.hasParent ? unversionedGroupId(node.id) : 'root';
   return '$id[$items]${children.isEmpty ? '' : '(${children.join(' ')})'}';
 }
 
@@ -118,7 +119,10 @@ void main() {
           ]);
         final expected = [for (final team in order) 'a$team'];
         expect(
-          [for (final child in controller.root.children) child.id],
+          [
+            for (final child in controller.root.children)
+              unversionedGroupId(child.id),
+          ],
           sortItems ? expected.reversed : expected,
           reason: 'sortItems: $sortItems',
         );
@@ -347,10 +351,10 @@ void main() {
       controller.remove('1');
       expect(changes, [
         isA<CollectionItemRemoved>()
-            .having((c) => c.nodeId, 'nodeId', 'a1')
+            .having((c) => c.nodeId, 'nodeId', 'team:a1')
             .having((c) => c.index, 'index', 0),
         isA<CollectionSectionMoved>()
-            .having((c) => c.nodeId, 'nodeId', 'a1')
+            .having((c) => c.nodeId, 'nodeId', 'team:a1')
             .having((c) => c.from, 'from', 0)
             .having((c) => c.to, 'to', 2),
       ]);
@@ -409,8 +413,12 @@ void main() {
       expect(changes, [
         isA<CollectionItemRemoved>(),
         isA<CollectionItemInserted>(),
-        isA<CollectionSectionMoved>().having((c) => c.nodeId, 'id', 'a1/m'),
-        isA<CollectionSectionMoved>().having((c) => c.nodeId, 'id', 'a1'),
+        isA<CollectionSectionMoved>().having(
+          (c) => c.nodeId,
+          'id',
+          'team:a1/size:m',
+        ),
+        isA<CollectionSectionMoved>().having((c) => c.nodeId, 'id', 'team:a1'),
       ]);
       expect(projection.changes, isNot(contains(const ProjectionReset())));
       _expectProjection(projection);
@@ -424,7 +432,7 @@ void main() {
           _r('3', 'a1'),
           _r('5', 'a1', size: 'm'),
         ])
-        ..setExpanded('a1', expanded: false);
+        ..setExpanded('team:a1', expanded: false);
       final projection = CollectionProjection<_R>(controller: controller);
       addTearDown(projection.dispose);
       controller.remove('1');
@@ -443,7 +451,7 @@ void main() {
       );
       expect(projection.changes, isEmpty);
       _expectProjection(projection);
-      controller.setExpanded('a1', expanded: true);
+      controller.setExpanded('team:a1', expanded: true);
       _expectProjection(projection);
     });
   });
@@ -502,7 +510,7 @@ void _groupValueChanges() {
     (id: 'x', code: '0', amount: 2),
   ];
   List<String> sections(CollectionController<_J> c) => [
-    for (final node in c.root.children) node.id,
+    for (final node in c.root.children) unversionedGroupId(node.id),
   ];
 
   test('a sorted section moves when a new first item changes its value', () {

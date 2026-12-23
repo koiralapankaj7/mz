@@ -11,6 +11,7 @@ import 'package:meta/meta.dart';
 
 import '../query/aggregation.dart';
 import '../query/group_manager.dart';
+import '../structure/group_id.dart';
 import '../structure/node.dart';
 import '../utils/list_utils.dart';
 import 'collection_controller.dart';
@@ -226,25 +227,9 @@ final class GroupInfo<T> {
   /// Stable group identity.
   String get groupId => node.id;
 
-  /// The section's own group key, used as display label: [groupId] without
-  /// its parent section's id (unescaping `%2F` / `%25` so keys containing `/`
-  /// or `%` display verbatim).
-  String get label {
-    final id = node.id;
-    final parent = node.parent;
-    final String raw;
-    if (parent != null && parent.hasParent) {
-      final prefix = '${parent.id}/';
-      raw = id.startsWith(prefix) ? id.substring(prefix.length) : id;
-    } else if (parent != null) {
-      raw = id;
-    } else {
-      raw = id.substring(id.lastIndexOf('/') + 1);
-    }
-    return raw.contains('%')
-        ? raw.replaceAll('%2F', '/').replaceAll('%25', '%')
-        : raw;
-  }
+  /// The section's own group key, used as display label: the last of
+  /// [CollectionController.groupKeysOf] for [groupId].
+  String get label => isGroupId(groupId) ? groupKeyOf(groupId) : groupId;
 
   /// Whether the section is collapsed ([Node.isCollapsed]).
   bool get isCollapsed => node.isCollapsed;
@@ -357,7 +342,7 @@ class CollectionProjection<T> with ChangeListenable {
   List<ProjectionChange> _changes = const [ProjectionReset()];
 
   // The sections and branches with a visible header, by identity: ids
-  // can repeat (a section keyed `'root'`, a key with a `/`).
+  // can repeat (a tree branch keyed `'root'`).
   final _nodes = Set<Node<T>>.identity();
   final _keyIndices = <String, int>{};
   final _sectionKeyIndices = <Node<T>, Map<String, int>>{};
@@ -1289,15 +1274,6 @@ class CollectionProjection<T> with ChangeListenable {
     controller.setExpanded(groupId, expanded: !value);
   }
 
-  // Announces expansion changes made to the controller's sections through
-  // the controller, so every projection and listener re-reads them.
-  void _expansionChanged() {
-    if (controller.isDisposed) return;
-    controller.restoreState(
-      CollectionSnapshot(collapse: controller.root.captureCollapseState()),
-    );
-  }
-
   // Splices [node]'s descendants out (collapsed) or in (expanded) to match
   // its current state; returns the position edits.
   List<ProjectionChange> _applyExpansion(Node<T> node) {
@@ -1862,11 +1838,7 @@ class CollectionProjection<T> with ChangeListenable {
   /// top-level sections) and expands the shallower ones.
   void collapseToLevel(int level) {
     if (_closed || controller.isDisposed) return;
-    // The root is node level 0, so section depth d is node level d + 1.
-    // Clamp below 0 so the root node itself is never collapsed.
-    final nodeLevel = level < 0 ? 1 : level + 1;
-    controller.root.collapseToLevel(nodeLevel);
-    _expansionChanged();
+    controller.collapseToLevel(level);
   }
 
   /// Expands any collapsed ancestor sections or tree branches enclosing [key]
@@ -1901,22 +1873,15 @@ class CollectionProjection<T> with ChangeListenable {
     required bool collapse,
   }) {
     if (_closed || controller.isDisposed) return;
-    final stack = <({Node<T> node, int depth})>[
-      for (final child in controller.root.children.toList().reversed)
-        (node: child, depth: 0),
+    final matching = [
+      for (final node in controller.root.descendants())
+        if (node.hasParent && predicate(_infoOf(node, node.depth - 1))) node.id,
     ];
-    final state = collapse ? Tristate.yes : Tristate.no;
-    while (stack.isNotEmpty) {
-      final frame = stack.removeLast();
-      if (predicate(_infoOf(frame.node, frame.depth))) {
-        frame.node.collapse(state: state, notify: false);
+    controller.batch(() {
+      for (final id in matching) {
+        controller.setExpanded(id, expanded: !collapse);
       }
-      stack.addAll([
-        for (final child in frame.node.children.toList().reversed)
-          (node: child, depth: frame.depth + 1),
-      ]);
-    }
-    _expansionChanged();
+    });
   }
 
   /// Refreshes after caller-owned tree changes without copying domain objects.
@@ -2240,7 +2205,11 @@ class CollectionProjection<T> with ChangeListenable {
       shown[i] = true;
       final kids = children[i];
       final open =
-          kids != null && controller.isExpanded(section.keyOf(section.at(i)));
+          kids != null &&
+          controller.isBranchExpanded(
+            section.keyOf(section.at(i)),
+            section: section,
+          );
       final run = last;
       if (kids == null &&
           run != null &&

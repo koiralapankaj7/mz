@@ -30,7 +30,7 @@ void main() {
         group: group,
       )..addAll(rows);
       addTearDown(controller.dispose);
-      final sectionA = controller.root.child('A')!;
+      final sectionA = controller.root.child('team:A')!;
       final before = grouped;
 
       sort.setCurrent(
@@ -38,7 +38,7 @@ void main() {
       );
 
       expect(grouped, before, reason: 'no regroup');
-      expect(identical(controller.root.child('A'), sectionA), isTrue);
+      expect(identical(controller.root.child('team:A'), sectionA), isTrue);
       List<_T> expected(String team) =>
           [...rows.where((r) => r.team == team)]..sort((a, b) {
             final byPoints = a.points!.compareTo(b.points!);
@@ -47,14 +47,20 @@ void main() {
                 : int.parse(a.id.substring(1)) - int.parse(b.id.substring(1));
           });
       expect([...sectionA], expected('A'));
-      expect([...controller.root.child('B')!], expected('B'));
+      expect([...controller.root.child('team:B')!], expected('B'));
 
       // Later patches still find sorted positions.
       controller.add((id: 'new', team: 'A', points: 0));
-      final points = [for (final r in controller.root.child('A')!) r.points!];
+      final points = [
+        for (final r in controller.root.child('team:A')!) r.points!,
+      ];
       expect(points, [...points]..sort());
       expect(
-        controller.root.child('A')!.contains((id: 'new', team: 'A', points: 0)),
+        controller.root.child('team:A')!.contains((
+          id: 'new',
+          team: 'A',
+          points: 0,
+        )),
         isTrue,
       );
     });
@@ -118,7 +124,11 @@ void main() {
       return [for (final i in order) source[i].id];
     }
 
-    expect([for (final r in controller.root.child('A')!) r.id], expected('A'));
-    expect([for (final r in controller.root.child('B')!) r.id], expected('B'));
+    expect([
+      for (final r in controller.root.child('team:A')!) r.id,
+    ], expected('A'));
+    expect([
+      for (final r in controller.root.child('team:B')!) r.id,
+    ], expected('B'));
   });
 }

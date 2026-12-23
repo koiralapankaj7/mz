@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 typedef _Row = ({String id, int a, int b, int v});
@@ -33,7 +34,7 @@ void main() {
 
   /// The sections (ids, in order) and the items of each, from the root.
   List<Object> shape(Node<_Row> node) => [
-    node.id,
+    if (node.hasParent) groupKeyOf(node.id) else node.id,
     [for (var i = 0; i < node.length; i++) node.at(i).id],
     for (final child in node.children) shape(child),
   ];
@@ -59,13 +60,13 @@ void main() {
     expect(
       [for (final s in c.root.children) s.id],
       [
-        '0',
-        '1',
-        '2',
-        '4',
-        '6',
-        '3',
-        '5',
+        'a:0',
+        'a:1',
+        'a:2',
+        'a:4',
+        'a:6',
+        'a:3',
+        'a:5',
       ],
     );
   });

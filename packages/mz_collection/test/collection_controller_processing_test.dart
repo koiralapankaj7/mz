@@ -1,4 +1,5 @@
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 typedef Entity = ({String id, String group, int amount});
@@ -45,7 +46,7 @@ void main() {
     expect(calls.length, lessThanOrEqualTo(4 * items.length));
     List<List<String>> sections() => [
       for (final node in controller.root.children)
-        [node.id, for (final item in node) item.id],
+        [groupKeyOf(node.id), for (final item in node) item.id],
     ];
     expect(sections(), [
       ['A', '3', '5', '1'],
@@ -138,9 +139,9 @@ void main() {
       expect(projection.indexOfKey('9999'), index);
       expect(reads, 0);
       expect(projection.indexOfKey('missing'), -1);
-      projection.collapse('99');
+      projection.collapse('group:99');
       expect(projection.indexOfKey('9999'), -1);
-      projection.expand('99');
+      projection.expand('group:99');
       expect(projection.getItem(projection.indexOfKey('9999'))?.id, '9999');
       projection.close();
       controller.close();
@@ -166,10 +167,10 @@ void main() {
     final projection = CollectionProjection<Entity>(controller: controller);
     final first = projection.indexOfKey('b');
     expect(projection.getItem(first)?.id, 'b');
-    projection.collapse('B');
+    projection.collapse('group:B');
     final duplicate = projection.indexOfKey('b');
     expect(projection.getItem(duplicate)?.id, 'b');
-    expect(projection.headerAt(duplicate - 2)?.groupId, 'shared');
+    expect(projection.headerAt(duplicate - 2)?.label, 'shared');
     controller.remove('b');
     expect(projection.indexOfKey('b'), -1);
     projection.close();
@@ -290,7 +291,7 @@ void main() {
       expect(projection.indexOfKey('a'), -1);
       expect(projection.indexOfKey('b'), 1);
       expect(projection.getItem(1)?.amount, 3);
-      expect(projection.headerAt(0)?.groupId, 'A');
+      expect(projection.headerAt(0)?.label, 'A');
       projection.close();
       controller.close();
       groups.close();

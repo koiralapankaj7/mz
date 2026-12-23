@@ -89,7 +89,7 @@ void main() {
       'topics it matches', (tester) async {
     await pumpPage(tester, 'meeting-agenda');
     expect(_groups<AgendaItem>(tester), [0, 1, 2, 3, 4]);
-    expect(_dropZones<AgendaItem>(tester), ['3'], reason: 'Procurement');
+    expect(_dropZones<AgendaItem>(tester), ['topic:3'], reason: 'Procurement');
     await tester.enterText(_search, 'safety');
     await tester.pump();
     expect(_groups<AgendaItem>(tester), [0], reason: 'its name matches');
@@ -106,7 +106,7 @@ void main() {
   ) async {
     await pumpPage(tester, 'requisitions');
     expect(_groups<ReqLine>(tester), [0, 1, 2, 3]);
-    expect(_dropZones<ReqLine>(tester), ['2']);
+    expect(_dropZones<ReqLine>(tester), ['po:2']);
     await tapButton(tester, 'Select first PO');
     expect(find.textContaining('4'), findsWidgets);
     await unmountPage(tester);

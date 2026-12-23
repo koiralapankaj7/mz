@@ -3,6 +3,7 @@
 // tree of the parents it holds.
 
 import 'package:mz_collection/mz_collection.dart';
+import 'package:mz_collection/src/structure/group_id.dart';
 import 'package:test/test.dart';
 
 typedef _R = ({String id, String? parent, String team});
@@ -55,7 +56,7 @@ _setUp({bool grouped = true, bool initiallyExpanded = false}) {
 List<String> _rows(CollectionProjection<_R> projection) => [
   for (var i = 0; i < projection.totalSlots; i++)
     if (projection.isHeader(i))
-      'H:${projection.headerAt(i)!.groupId}'
+      'H:${unversionedGroupId(projection.headerAt(i)!.groupId)}'
     else
       _row(projection, i),
 ];
@@ -202,10 +203,10 @@ void main() {
     // Sections close too; the branches stay closed when they open.
     controller.setAllExpanded(expanded: false);
     expect(_rows(projection), ['H:a', 'H:b']);
-    expect(controller.isExpanded('a'), isFalse);
+    expect(controller.isExpanded('team:a'), isFalse);
     controller
-      ..setExpanded('a', expanded: true)
-      ..setExpanded('b', expanded: true);
+      ..setExpanded('team:a', expanded: true)
+      ..setExpanded('team:b', expanded: true);
     expect(_rows(projection), ['H:a', 'e1+', 'H:b', 's2', 'e2+']);
   });
 
