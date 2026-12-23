@@ -657,6 +657,51 @@ void main() {
       expect(shownSelected(tester), {0, 1, 3, 4});
     });
 
+    testWidgets('the header checkbox is disabled when every row is', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      Widget table({required bool locked}) => MzTable.builder(
+        rowCount: 5,
+        rowKey: (i) => i,
+        columns: _columns,
+        style: MzTableStyle(row: (_) => MzRowStyle(enabled: !locked)),
+        selection: MzTableSelection.rows(
+          selected: MzSelectedRows.none,
+          onChanged: (_) {},
+          checkboxColumn: const MzCheckboxColumn(),
+        ),
+      );
+      SemanticsNode header() =>
+          tester.getSemantics(find.bySemanticsLabel('Select all rows'));
+      await pumpApp(tester, table(locked: true));
+      expect(header(), isSemantics(hasEnabledState: true, isEnabled: false));
+      await pumpApp(tester, table(locked: false));
+      expect(header(), isSemantics(hasEnabledState: true, isEnabled: true));
+      handle.dispose();
+    });
+
+    testWidgets(
+      'select all by key says how many rows it selected',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await pumpApp(tester, _table(disabled: 2));
+        await _tapAt(tester, _checkbox(tester, 1));
+        tester.takeAnnouncements();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump();
+        expect(shownSelected(tester), {0, 1, 3, 4});
+        expect(
+          [for (final a in tester.takeAnnouncements()) a.message],
+          ['4 selected'],
+        );
+        handle.dispose();
+      },
+    );
+
     testWidgets('with a disabled row the header shows all at the app count, '
         'and a second tap clears', (tester) async {
       final handle = tester.ensureSemantics();

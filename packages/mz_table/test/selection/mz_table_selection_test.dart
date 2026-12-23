@@ -1320,11 +1320,6 @@ void main() {
                   selected.take(change.applyTo(rowsSelected)),
               selectAll: scope,
               checkboxColumn: const MzCheckboxColumn(),
-              // The header shows none, some or all from the app's count of
-              // the rows select all selects (O(1), no row read): in the
-              // loaded scope the four enabled rows. Legacy counted them by
-              // reading every row's style.
-              selectableRowCount: scope == MzSelectAllScope.loaded ? 4 : null,
             ),
           ),
         );
@@ -2071,6 +2066,7 @@ void main() {
           selection: MzTableSelection.rows(
             selected: MzSelectedRows.none,
             onChanged: changes.add,
+            selectAll: MzSelectAllScope.all,
             selectableRowCount: 0,
           ),
         ),

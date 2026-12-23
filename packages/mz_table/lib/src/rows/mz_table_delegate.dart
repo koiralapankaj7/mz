@@ -360,8 +360,9 @@ abstract class MzTableDelegate {
   /// samples, and of the rows the header select-all checkbox speaks for. When
   /// non-null, a new delegate with an equal [dataVersion] and the same
   /// [rowCount] skips that scan; therefore, [dataVersion] must change whenever
-  /// row order, kinds, heights, or [isRowEnabled] change. Visible rows are
-  /// always re-read on every build regardless of [dataVersion].
+  /// row order, kinds, heights, or [isRowEnabled] change (for the last, another
+  /// `MzTableSelection.selected` object does too). Visible rows are always
+  /// re-read on every build regardless of [dataVersion].
   ///
   /// The scan asks an `itemExtentBuilder` and, without [rowRuns], [rowKindAt]
   /// and [groupRowOf] of a grouped table for every row. Leave closures out of

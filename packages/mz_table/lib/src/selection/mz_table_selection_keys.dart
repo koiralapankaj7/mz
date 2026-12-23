@@ -252,9 +252,10 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
       return;
     }
     final label = MzTableLocalizations.of(context).selectedRowCount(
-      live.selectableRowCount ??
-          widget.delegate.itemRowCount ??
-          widget.delegate.rowCount,
+      MzRowSelect.selectAllCount(
+        live,
+        widget.rowSelection!.rowsOf(widget.delegate, widget.style),
+      ),
     );
     unawaited(
       SemanticsService.sendAnnouncement(

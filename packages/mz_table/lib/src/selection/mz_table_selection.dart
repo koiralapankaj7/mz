@@ -293,6 +293,10 @@ class MzTableSelection with Diagnosticable {
 
   /// The currently selected rows for [MzTableSelection.rows], or `null` for
   /// cell-only or column-only selection.
+  ///
+  /// The header select-all checkbox is worked out from the rows of the table
+  /// again when this is another object, so keep the object while the selection
+  /// and the rows that can be selected stay the same.
   final MzSelectedRows? selected;
 
   /// Default keyboard navigation applied when selection is enabled without an
@@ -608,13 +612,20 @@ abstract final class MzRowSelect {
     return selectable.every(keys.contains) ? !all : null;
   }
 
-  /// Returns whether select-all is enabled for [s] and [rows].
+  /// Returns whether select-all has a row to select in [s] and [rows].
   static bool canSelectAll(MzTableSelection s, MzSelectionRows rows) =>
-      s.mode == MzSelectionMode.multi &&
-      (s.selectableRowCount != null
-          ? s.selectableRowCount! > 0
-          : s.selectAll == MzSelectAllScope.all ||
-                (rows.itemRowCount ?? rows.rowCount) > 0);
+      s.mode == .multi &&
+      switch (s.selectAll) {
+        .loaded => _keysOf(rows).isNotEmpty,
+        .all => s.selectableRowCount != 0,
+      };
+
+  /// Returns how many rows select-all selects in [s] and [rows].
+  static int selectAllCount(MzTableSelection s, MzSelectionRows rows) =>
+      switch (s.selectAll) {
+        .loaded => _keysOf(rows).length,
+        .all => s.selectableRowCount ?? rows.itemRowCount ?? rows.rowCount,
+      };
 
   // Every row of s's scope: the shown ones by their keys, read as the app
   // applies the change.
@@ -923,36 +934,44 @@ class MzRowSelectionInput {
     return rows.selectable(landed) && (current.contains(to) || on.contains(to));
   }
 
-  // The header checkbox's value, and what it was read from: the rows stamp, the
-  // rule of the disabled rows and the selection.
-  bool? _allValue;
+  // The header checkbox, and what it was read from: the selected rows, the rows
+  // stamp, the rule of the disabled rows and the scope.
+  ({bool? value, bool enabled}) _allBox = _noBox;
+  MzSelectedRows? _allOf;
   Object? _allFrom;
 
-  /// Returns the tri-state header checkbox value, or `false` when the table
-  /// shows no such checkbox. The rows off screen are read again when [stamp]
-  /// moves, as the table's other passes over them.
-  bool? selectAllValue(
+  static const _noBox = (value: false, enabled: false);
+
+  /// Returns the header checkbox: its tri-state value, and whether it has a row
+  /// to select. The rows off screen are read again when [stamp] moves, as the
+  /// table's other passes over them, and for another object of selected rows.
+  ({bool? value, bool enabled}) selectAllBox(
     MzTableSelection? s,
     MzTableDelegate delegate,
     MzTableStyle? style, {
     required int stamp,
   }) {
-    if (!(s?.checkboxColumn?.selectAll ?? false)) return false;
+    if (!(s?.checkboxColumn?.selectAll ?? false)) return _noBox;
     final from = (
       stamp,
       style?.row,
-      s!.selected,
-      s.selectAll,
+      s!.selectAll,
+      s.mode,
       s.selectableRowCount,
     );
-    if (_allFrom != from) {
+    if (_allFrom != from || !identical(_allOf, s.selected)) {
       _allFrom = from;
-      _allValue = MzRowSelect.selectAllState(s, rowsOf(delegate, style));
+      _allOf = s.selected;
+      final rows = rowsOf(delegate, style);
+      _allBox = (
+        value: MzRowSelect.selectAllState(s, rows),
+        enabled: MzRowSelect.canSelectAll(s, rows),
+      );
     }
-    return _allValue;
+    return _allBox;
   }
 
-  /// Returns whether the header select-all control is enabled.
+  /// Returns whether Control/Command+A selects rows.
   bool selectAllEnabled(
     MzTableSelection? s,
     MzTableDelegate d,

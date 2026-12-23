@@ -218,10 +218,15 @@ class MzSelectAllCheckboxScope extends InheritedWidget {
     required MzTableThemeData theme,
     required Widget child,
   }) {
-    final value = input.selectAllValue(selection, rows, style, stamp: stamp);
+    final (:value, :enabled) = input.selectAllBox(
+      selection,
+      rows,
+      style,
+      stamp: stamp,
+    );
     return MzSelectAllCheckboxScope(
       value: value,
-      enabled: input.selectAllEnabled(selection, rows, style),
+      enabled: enabled,
       onToggle: () => input.toggleAll(selection, rows, style, value: value),
       style: mzCheckboxStyle(selection?.checkboxColumn?.style, theme),
       label:
