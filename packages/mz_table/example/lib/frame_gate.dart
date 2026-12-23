@@ -12,9 +12,8 @@
 // runner judges both), with, for each mount, the FrameTiming of every
 // frame from its start until the app stops asking for frames
 // (`mount_build_ms`, `mount_raster_ms`: a list a mount, each from an
-// empty image cache, as an app's first table), the same of a second
-// mount right after each (`warm_mount_build_ms`, `warm_mount_raster_ms`),
-// a scroll scene's first frames after each first mount
+// empty image cache, as an app's first table), a scroll scene's first
+// frames after each mount
 // (`after_mount_build_ms`, `after_mount_raster_ms`), and the frames of the
 // jump to the middle where the measured frames start (`jump_build_ms`,
 // `jump_raster_ms`). A scene that mounts over frames
@@ -563,43 +562,35 @@ Future<Map<String, Object?>> _run(
     await binding.endOfFrame;
   }
 
-  // The scene mounts [mounts] times, unmounted in between: each judged
-  // (cold) mount starts from an empty image cache, as an app's first
-  // table, and a second mount right after it is the warm one (a second
-  // table, a route coming back), reported, not judged. The last mount
-  // stays. A mount is every frame from its start until the app stops
+  // The scene mounts [mounts] times, unmounted in between: each mount
+  // starts from an empty image cache, as an app's first table. The last
+  // mount stays. A mount is every frame from its start until the app stops
   // asking for frames ([_settle]), so work put off to a later frame is
   // still the mount's. A scroll scene (a mount twin too) then drives
-  // [_afterMountFrames] frames from where the cold mount showed, before it
-  // is unmounted: the first frames after the mount, where the rows of the
+  // [_afterMountFrames] frames from where the mount showed, before it is
+  // unmounted: the first frames after the mount, where the rows of the
   // cache area build, each judged on its own.
   final mountSpans = <(int, int)>[];
-  final warmSpans = <(int, int)>[];
   final afterSpans = <(int, int)>[];
   // With [mountRows], mount m shows mountRows[m] rows (the runner pairs
   // row counts in one page to compare their mounts; [rows] is the last).
   final sizes = mountRows.isEmpty ? List.filled(mounts, rows) : mountRows;
   for (var m = 0; m < sizes.length; m++) {
     if (m > 0) await host.present(const SizedBox.shrink());
-    for (final spans in [mountSpans, warmSpans]) {
-      if (spans == warmSpans) await host.present(const SizedBox.shrink());
+    final start = _nowMicros();
+    await host.present(
+      _scene(scene, look, sizes[m], vertical, horizontal, controller),
+    );
+    mountSpans.add((start, await _settle()));
+    position = vertical.position;
+    if (_scrollsAfterMount.contains(scene) || _mountTwins.contains(scene)) {
       final start = _nowMicros();
-      await host.present(
-        _scene(scene, look, sizes[m], vertical, horizontal, controller),
-      );
-      spans.add((start, await _settle()));
-      position = vertical.position;
-      if (spans == mountSpans &&
-          (_scrollsAfterMount.contains(scene) || _mountTwins.contains(scene))) {
-        final start = _nowMicros();
-        for (var i = 0; i < _afterMountFrames; i++) {
-          await step();
-        }
-        afterSpans.add((start, await _settle()));
+      for (var i = 0; i < _afterMountFrames; i++) {
+        await step();
       }
+      afterSpans.add((start, await _settle()));
     }
   }
-  final firstFrameMs = (warmSpans.last.$2 - warmSpans.last.$1) / 1000;
   if (_resizes(scene)) {
     final grabY = scene == TableScene.headerBandsResize
         ? _headerBandsGrabY
@@ -673,8 +664,13 @@ Future<Map<String, Object?>> _run(
       PointerRemovedEvent(pointer: pointer, kind: kind, position: fingerAt),
     );
   }
-  // FrameTimings are reported in batches about every 100 ms.
-  await Future<void>.delayed(const Duration(milliseconds: 300));
+  // The engine reports FrameTimings in batches: draw on until the one with
+  // the last measured frame is in.
+  while (timings.isEmpty ||
+      timings.last.timestampInMicroseconds(FramePhase.vsyncStart) < end) {
+    binding.scheduleFrame();
+    await binding.endOfFrame;
+  }
   binding.removeTimingsCallback(collect);
   await host.present(const SizedBox.shrink());
   vertical.dispose();
@@ -689,13 +685,11 @@ Future<Map<String, Object?>> _run(
   return {
     'scene': name,
     'rows': rows,
-    'first_frame_ms': firstFrameMs,
     'mount_rows': sizes,
     // A scene that mounts over frames: how many it is set to take.
     if (scene == TableScene.heavyScrollPaced)
       'paced_frames': MzSliverTable.mountFrames,
     ..._spanTimes('mount_', timings, mountSpans),
-    ..._spanTimes('warm_mount_', timings, warmSpans),
     ..._times('after_mount_', [
       for (final span in afterSpans) ..._framesIn(timings, span),
     ]),

@@ -214,7 +214,6 @@ Future<Map<String, Object?>> _run(
     await host.present(_scene(scene, sizes[m], controller, flutter: flutter));
     mountSpans.add((start, await _settle()));
   }
-  final firstFrameMs = (mountSpans.last.$2 - mountSpans.last.$1) / 1000;
   final position = controller.position;
   // The jump to where the scene runs: its frames are judged each on its
   // own.
@@ -308,8 +307,13 @@ Future<Map<String, Object?>> _run(
   }
   final end = _nowMicros();
   drag?.end(DragEndDetails(primaryVelocity: 0));
-  // FrameTimings are reported in batches about every 100 ms.
-  await Future<void>.delayed(const Duration(milliseconds: 300));
+  // The engine reports FrameTimings in batches: draw on until the one with
+  // the last measured frame is in.
+  while (timings.isEmpty ||
+      timings.last.timestampInMicroseconds(FramePhase.vsyncStart) < end) {
+    binding.scheduleFrame();
+    await binding.endOfFrame;
+  }
   binding.removeTimingsCallback(collect);
   await host.present(const SizedBox.shrink());
   controller.dispose();
@@ -324,7 +328,6 @@ Future<Map<String, Object?>> _run(
   return {
     'scene': name,
     'rows': rows,
-    'first_frame_ms': firstFrameMs,
     'mount_rows': sizes,
     ..._spanTimes('mount_', timings, mountSpans),
     ..._times('jump_', _framesIn(timings, jumpSpan)),
