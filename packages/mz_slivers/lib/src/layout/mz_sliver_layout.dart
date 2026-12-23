@@ -1292,8 +1292,8 @@ final class _MasonryFlow {
       y += extents[index];
       return;
     }
+    final previous = inRun ? offsets[index - 1] : 0.0;
     _openRun();
-    final previous = restartsAt(index) ? 0.0 : offsets[index - 1];
     var column = 0;
     for (var c = 1; c < spec.columns; c++) {
       if (bottoms[c] < bottoms[column]) column = c;
