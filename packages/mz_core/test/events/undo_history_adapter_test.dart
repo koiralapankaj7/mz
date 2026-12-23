@@ -68,6 +68,40 @@ class _AsyncEdit extends UndoableEvent<void> {
   void undo(EventManager<void> manager) {}
 }
 
+/// Writes its title and then fails, the first time.
+class _FlakyEdit extends UndoableEvent<void> {
+  _FlakyEdit(this.page, this.title);
+
+  final Map<String, String> page;
+  final String title;
+  bool _hasFailed = false;
+  late String _before;
+
+  @override
+  void captureState(EventManager<void> manager) => _before = page['title']!;
+
+  @override
+  Future<void> buildAction(EventManager<void> manager) async {
+    page['title'] = title;
+    if (_hasFailed) return;
+    _hasFailed = true;
+    throw StateError('Offline');
+  }
+
+  @override
+  void undo(EventManager<void> manager) => page['title'] = _before;
+}
+
+class _RetriedBatch extends BatchEvent<void, _FlakyEdit> {
+  _RetriedBatch(super.events);
+
+  @override
+  RetryPolicy get retryPolicy => const RetryPolicy(
+    maxAttempts: 2,
+    backoff: RetryBackoff.constant(Duration.zero),
+  );
+}
+
 class _RetriedEdit extends UndoableEvent<void> {
   int attempts = 0;
 
@@ -106,6 +140,57 @@ void main() {
     manager.dispose();
     history.dispose();
     logger.dispose();
+  });
+
+  group('an edit that failed half-way goes back to before it', () {
+    late Map<String, String> page;
+    late List<BaseError> errors;
+    setUp(() {
+      page = {'title': 'old'};
+      errors = [];
+    });
+
+    Future<void> undoGivesOld() async {
+      expect(page, {'title': 'new'});
+      expect(history.undoCount, 1);
+      await history.undo(manager);
+      expect(page, {'title': 'old'});
+    }
+
+    test('after a retry by hand', () async {
+      await manager.enqueue(_FlakyEdit(page, 'new'), onError: errors.add);
+      expect(page, {'title': 'new'});
+      errors.single.onRetry!();
+      await pumpEventQueue();
+      await undoGivesOld();
+    });
+
+    test('after its batch was retried by hand', () async {
+      await manager.enqueue(
+        BatchEvent<void, _FlakyEdit>([_FlakyEdit(page, 'new')]),
+        onError: errors.add,
+      );
+      errors.single.onRetry!();
+      await pumpEventQueue();
+      await undoGivesOld();
+    });
+
+    test('after its batch retried itself', () async {
+      await manager.enqueue(_RetriedBatch([_FlakyEdit(page, 'new')]));
+      await undoGivesOld();
+    });
+
+    test('and one added again takes the state it finds', () async {
+      final edit = _FlakyEdit(page, 'new');
+      await manager.enqueue(edit, onError: errors.add);
+      errors.single.onRetry!();
+      await pumpEventQueue();
+      history.clear();
+      page['title'] = 'other';
+      await manager.enqueue(edit);
+      await history.undo(manager);
+      expect(page, {'title': 'other'});
+    });
   });
 
   for (final hasHistory in [false, true]) {

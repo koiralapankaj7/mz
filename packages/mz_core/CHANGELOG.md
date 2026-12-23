@@ -35,8 +35,9 @@
   their batch: canceled when it is canceled or times out, and when it fails
   before they started. A batch that its `retryPolicy` runs again leaves out what
   has succeeded. `BatchEvent.buildAction` throws outside of a manager.
-- Fixed `UndoableEvent.captureState` running again on the first retry of an event
-  in a manager without an undo history.
+- Fixed `UndoableEvent.captureState` running again on a retry of an event, after
+  its failed attempt can have changed the state: when it is retried by hand, by
+  its batch, and on the first retry in a manager without an undo history.
 - Fixed a resumed event of a `Concurrent` or `Keyed` manager that did not start
   before another running event ended.
 - `LogSanitizer` also masks the value of an option in a printed list of

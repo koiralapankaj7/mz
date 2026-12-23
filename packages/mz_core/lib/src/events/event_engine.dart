@@ -1472,7 +1472,14 @@ abstract class BaseEvent<T> with PropertyStore {
   BaseEvent<T> cloneForRetry() => this; // ignore: avoid_returning_this
 
   /// The event to add for a retry, which knows what this one has written.
-  BaseEvent<T> _forRetry() => cloneForRetry();
+  BaseEvent<T> _forRetry() {
+    final next = cloneForRetry();
+    if (identical(next, this)) _runsAgain();
+    return next;
+  }
+
+  /// This same event is added again because it failed.
+  void _runsAgain() {}
 
   /// Reports progress during event execution.
   ///
@@ -2170,15 +2177,20 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
           for (final (:event, :error) in pending)
             (event: event.event, error: error),
         ]),
-        onRetry: () => manager.addEventToQueue(
-          BatchEvent<T, E>(
-            pending.map((item) => item.event.event),
-            eagerError: eagerError,
-            concurrent: concurrent,
-            token: token,
-            debugKey: debugKey,
-          ),
-        ),
+        onRetry: () {
+          for (final (event: _BatchChild(:event), error: _) in pending) {
+            event._runsAgain();
+          }
+          return manager.addEventToQueue(
+            BatchEvent<T, E>(
+              pending.map((item) => item.event.event),
+              eagerError: eagerError,
+              concurrent: concurrent,
+              token: token,
+              debugKey: debugKey,
+            ),
+          );
+        },
       ),
     );
     final action = attempt.run();
@@ -2323,7 +2335,10 @@ class _BatchChild<T, E extends BaseEvent<T>> {
   /// was under way already.
   FutureOr<Object?> run(EventManager<T> manager) {
     final hasFailed = (_elsewhere?.failure ?? _admission?.failure) != null;
-    if (_isStarted && hasFailed) accept(manager);
+    if (_isStarted && hasFailed) {
+      event._runsAgain();
+      accept(manager);
+    }
     _isStarted = true;
     if (_elsewhere case final run?) return run.outcome;
     final admission = _admission!;
@@ -2582,10 +2597,25 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
   @override
   bool get _isUndoable => true;
 
+  bool _hasCaptured = false;
+  bool _keepsCaptured = false;
+
+  @override
+  void _runsAgain() => _keepsCaptured = _hasCaptured;
+
+  void _capture(EventManager<T> manager) {
+    if (!_keepsCaptured) captureState(manager);
+    _keepsCaptured = false;
+    _hasCaptured = true;
+  }
+
   /// Captures the current state before the action is performed.
   ///
   /// Called automatically before [buildAction]. Store any state needed
   /// to reverse this action in instance variables.
+  ///
+  /// A retry of this event does not call it again: a failed attempt can have
+  /// changed the state already.
   ///
   /// This method is called synchronously and should be fast.
   @protected
@@ -3453,6 +3483,7 @@ class UndoRedoManager<T> with Controller {
 
   /// Records a completed action, merging when supported by its predecessor.
   void record(UndoableEvent<T> event) {
+    event._hasCaptured = false;
     _history.record(
       HistoryEntry<T>(event: event, timestamp: DateTime.timestamp()),
       merge: (previous, next) {
@@ -4310,7 +4341,7 @@ class EventManager<T> {
     FutureOr<Object?> action;
     try {
       if (event case final UndoableEvent<T> undoable) {
-        undoable.captureState(this);
+        undoable._capture(this);
       }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
@@ -4493,7 +4524,7 @@ class EventManager<T> {
     FutureOr<Object?> action;
     try {
       if (event case final UndoableEvent<T> undoable) {
-        undoable.captureState(this);
+        undoable._capture(this);
       }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
@@ -5738,7 +5769,7 @@ class EventManager<T> {
     FutureOr<Object?> action;
     try {
       if (event case final UndoableEvent<T> undoable) {
-        undoable.captureState(this);
+        undoable._capture(this);
       }
       action = event.buildAction(this);
     } on Object catch (error, stackTrace) {
@@ -6701,7 +6732,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     if (_event case final UndoableEvent<T> undoableEvent
         when _attemptCount == 1 &&
             !(manager.undoManager?._containsInUndo(undoableEvent) ?? false)) {
-      undoableEvent.captureState(manager);
+      undoableEvent._capture(manager);
     }
     return _event.buildAction(manager);
   }
