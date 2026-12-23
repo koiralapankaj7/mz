@@ -2674,7 +2674,6 @@ class RenderMzSliver extends RenderMzSliverBase
     if (_scratchKept.isNotEmpty) {
       _scratchKept.forEach(_bucket);
       _scratchKept.clear();
-      _detachParkedLayout();
     }
     for (final child in _keptAlive) {
       final i = _itemOf(child);
@@ -2706,8 +2705,9 @@ class RenderMzSliver extends RenderMzSliverBase
           promotions: promotions,
         ),
       );
-      if (_parkedSinceLayout.isNotEmpty) _detachParkedLayout();
     }
+    // After the builds: a row of the data before reads another row's values.
+    if (_parkedSinceLayout.isNotEmpty) _detachParkedLayout();
   }
 
   // Whether [a] and [b] bound an item's main axis alike.
