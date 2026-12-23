@@ -756,11 +756,15 @@ void main() {
     );
 
     // An edit the rule refused as the user went to the field above the table.
-    Future<EditPage> refused(WidgetTester tester) async {
+    Future<EditPage> refused(
+      WidgetTester tester, {
+      MzEditMode mode = MzEditMode.cell,
+    }) async {
       final page = await open(
         tester,
         notes,
         stored: 'a',
+        mode: mode,
         validate: (_, _, value) => value == 'bad' ? 'Not allowed' : null,
       );
       await page.type('bad');
@@ -807,6 +811,14 @@ void main() {
         expect(editing(tester, page), isTrue);
       },
     );
+
+    testWidgets('goes back to the refused editor with a press on another cell '
+        'of its row', (tester) async {
+      final page = await refused(tester, mode: MzEditMode.row);
+      await page.tap(2, 'z');
+      expect(page.isOpen(), isTrue);
+      expect(editing(tester, page), isTrue);
+    });
 
     testWidgets('is with the editor of an edit opened by code', (tester) async {
       final page = await open(tester, notes, stored: 'a', into: WayIn.code);
