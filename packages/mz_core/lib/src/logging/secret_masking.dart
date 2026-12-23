@@ -205,16 +205,19 @@ final RegExp _afterQuoted = RegExp(
 final RegExp _afterArgument = RegExp(r'[\s,;}\])]|$');
 
 /// The sign for a block of lines in YAML, and the way to the next line that is
-/// not empty. Its indentation includes the dash of a list, which makes an item
-/// deeper than a name in the same column.
+/// not empty, with its blanks and the dash of a list.
 final RegExp _blockSign = RegExp(r'[^\S\r\n]*(?:[|>][\d+-]*[^\S\r\n]*)?');
 final RegExp _nextLine = RegExp(
-  r'(?:[^\S\r\n]*[\r\n])+(([^\S\r\n]*)(?:-(?=\s|$)|(?=\S)))[^\r\n]*',
+  r'(?:[^\S\r\n]*[\r\n])+([^\S\r\n]*)(?=\S)(-(?=\s|$))?[^\r\n]*',
 );
 
 /// The blanks before a line, and the way to the name in it behind the dashes of
 /// a list.
-final RegExp _indent = RegExp(r'([^\S\r\n]*)(?:-[^\S\r\n]+)*');
+final RegExp _indent = RegExp(r'([^\S\r\n]*)(-[^\S\r\n]+)*');
+
+/// How deep a line stands, in half blanks: an item of a list is deeper than a
+/// name in the column of its dash, and as deep as the other items.
+int _depth(Match line) => 2 * line[1]!.length + (line[2] == null ? 0 : 1);
 
 const String _port =
     r':(?:[0-5]?\d{1,4}|6[0-4]\d{3}|65[0-4]\d\d|655[0-2]\d|6553[0-5])';
@@ -803,9 +806,11 @@ final class _SecretMasker {
   }
 
   /// The end of a value that begins at [start], below its name at [index] or
-  /// with the sign or the comment of a YAML block. All its lines are indented
-  /// deeper than the name, or like the first one when the name stands behind
-  /// the dash of a list.
+  /// with the sign or the comment of a YAML block.
+  ///
+  /// All its lines are deeper than the line of the name. A name behind the dash
+  /// of a list can be deeper than its line; then they are deeper than the name
+  /// as well, unless already the first one is not.
   int? _blockEnd(int index, int start) {
     if (start < _blockStop) return _blockStop;
     final sign = _blockSign.matchAsPrefix(text, index)!.end;
@@ -816,11 +821,11 @@ final class _SecretMasker {
     if (line == null) return null;
     final nameLine = text.lastIndexOf(_lineEnd, index - 1) + 1;
     final name = _indent.matchAsPrefix(text, nameLine)!;
-    final indent = max(
-      name[1]!.length,
-      min(name[0]!.length, line[2]!.length - 1),
+    final depth = max(
+      _depth(name),
+      2 * min(name[0]!.length, line[1]!.length - 1),
     );
-    while (line != null && line[1]!.length > indent) {
+    while (line != null && _depth(line) > depth) {
       _blockStop = line.end;
       line = _nextLine.matchAsPrefix(text, _blockStop);
     }

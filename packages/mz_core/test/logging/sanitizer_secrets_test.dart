@@ -242,7 +242,12 @@ const _texts = {
       '- token: $_mask\n  user: bob',
   '- password:\n  - a\n  SECRET\n- user: bob':
       '- password:\n  $_mask\n- user: bob',
+  '- password:\n a\n - SECRET\n- user: bob':
+      '- password:\n $_mask\n- user: bob',
   'password:\nSECRET\n- user: bob': 'password:\n$_mask\n- user: bob',
+  // The other items of its own list do not belong to an empty value.
+  '- token:\n- host: a\n- port: 80': '- token:\n$_mask\n- port: 80',
+  '  - token: |\n  - host: a\n': '  - token: $_mask\n  - host: a\n',
   // What a line that ends with a colon has below it.
   'token at 10:41:07:\n  a\n  SECRET\nuser: bob':
       'token at 10:$_mask\n  $_mask\nuser: bob',
@@ -595,6 +600,7 @@ void main() {
       '?a=1&key=b&c',
       'key: |\n  a\nb',
       'key: # a\n- b\n- c\nd',
+      '- key:\n- a\n  b',
       'key 10:41:07:\n  a\nb',
       'key="""a""" b',
       'key: -----BEGIN KEY-----\na\n-----END KEY-----\nb',
