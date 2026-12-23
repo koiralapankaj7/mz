@@ -115,13 +115,13 @@ void main() {
       addTearDown(() async {
         if (dir.existsSync()) await dir.delete(recursive: true);
       });
-      final errors = <Object>[];
+      final reported = Completer<Object>();
       // Using a directory path forces a FileSystemException when opening.
       final output =
           RotatingFileOutput(
             dir.path,
             bufferSize: 1,
-            onError: (e, _) => errors.add(e),
+            onError: (e, _) => reported.complete(e),
           )..writeEntry(
             LogEntry(
               name: 'err',
@@ -130,8 +130,7 @@ void main() {
               timestamp: DateTime.utc(2026),
             ),
           );
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(errors, isNotEmpty);
+      expect(await reported.future, isA<FileSystemException>());
       await expectLater(output.dispose(), throwsA(anything));
     });
 
