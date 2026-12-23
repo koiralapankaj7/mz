@@ -32,6 +32,7 @@ Future<void> main() async {
   // 2. Keyed EventManager with OptimisticEvent, keyless sync bypass, and
   //    lazy per-key OperationTracker.
   final store = <String, String>{'A1': 'draft', 'B1': 'draft'};
+  final ledger = OptimisticLedger<String, String>();
   final manager = EventManager<void>(
     mode: const ExecutionMode.keyed(
       maxConcurrency: 4,
@@ -46,8 +47,8 @@ Future<void> main() async {
   manager.operations.addKeyListener('A1', onCellStatus);
   scope.add(() => manager.operations.removeKeyListener('A1', onCellStatus));
 
-  final saveA1 = manager.enqueue(_SaveCellEvent(store, 'A1', 'final'));
-  final saveB1 = manager.enqueue(_SaveCellEvent(store, 'B1', 'ready'));
+  final saveA1 = manager.enqueue(_SaveCellEvent(ledger, store, 'A1', 'final'));
+  final saveB1 = manager.enqueue(_SaveCellEvent(ledger, store, 'B1', 'ready'));
   // Keyless sync event bypasses in-flight keyed work with 0 Futures.
   final greeting = manager.enqueue(_GreetEvent('mz_core'));
   stdout.writeln(
@@ -114,9 +115,11 @@ final class _GreetEvent extends BaseEvent<void> {
   String buildAction(EventManager<void> manager) => 'Hello, $target!';
 }
 
-final class _SaveCellEvent extends OptimisticEvent<void> {
-  _SaveCellEvent(this.store, this.cellKey, this.nextValue);
+final class _SaveCellEvent extends OptimisticEvent<void, String, String> {
+  _SaveCellEvent(this.ledger, this.store, this.cellKey, this.nextValue);
 
+  @override
+  final OptimisticLedger<String, String> ledger;
   final Map<String, String> store;
   final String cellKey;
   final String nextValue;
@@ -125,17 +128,17 @@ final class _SaveCellEvent extends OptimisticEvent<void> {
   Object get concurrencyKey => cellKey;
 
   @override
-  Object? applyOptimistic(EventManager<void> manager) {
-    final previous = store[cellKey];
-    store[cellKey] = nextValue;
-    return previous;
-  }
+  Map<String, String> get values => {cellKey: nextValue};
 
   @override
-  Future<String> commit(EventManager<void> manager) async => nextValue;
+  String read(String key) => store[key]!;
 
   @override
-  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
-    if (snapshot is String) store[cellKey] = snapshot;
-  }
+  void show(Map<String, String> values) => store.addAll(values);
+
+  @override
+  Future<String> commit(
+    EventManager<void> manager,
+    OptimisticWrite<String, String> write,
+  ) async => nextValue;
 }

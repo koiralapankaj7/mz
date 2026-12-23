@@ -5,6 +5,7 @@ import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
 import '_fuzz/fuzz_seeds.dart';
+import 'support/map_save.dart';
 
 class _FuzzKeyedEvent extends BaseEvent<void> {
   _FuzzKeyedEvent({
@@ -51,23 +52,19 @@ class _FuzzKeyedEvent extends BaseEvent<void> {
   }
 }
 
-class _FuzzOptimisticEvent extends OptimisticEvent<void> {
-  _FuzzOptimisticEvent({
-    required this.key,
+class _FuzzSave extends MapSave<void> {
+  _FuzzSave(
+    super.store,
+    super.key,
+    super.value, {
     required this.policy,
     required this.completer,
-    required this.counter,
     this.onStart,
   });
 
-  final Object key;
   final KeyConflictPolicy policy;
   final Completer<Object?> completer;
-  final Map<Object, int> counter;
   final void Function()? onStart;
-  int appliedCount = 0;
-  int confirmedCount = 0;
-  int rolledBackCount = 0;
 
   @override
   Object? get concurrencyKey => key;
@@ -76,41 +73,22 @@ class _FuzzOptimisticEvent extends OptimisticEvent<void> {
   KeyConflictPolicy? get conflictPolicy => policy;
 
   @override
-  Object? applyOptimistic(EventManager<void> manager) {
-    appliedCount++;
-    final prev = counter[key] ?? 0;
-    counter[key] = prev + 1;
-    return prev;
-  }
-
-  @override
-  FutureOr<Object?> commit(EventManager<void> manager) {
+  FutureOr<Object?> commit(
+    EventManager<void> manager,
+    OptimisticWrite<Object?, Object?> write,
+  ) {
     onStart?.call();
     return completer.future;
   }
 
   @override
-  void onConfirmed(EventManager<void> manager, Object? result) {
-    confirmedCount++;
-  }
-
-  @override
-  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
-    rolledBackCount++;
-    counter[key] = (counter[key] ?? 0) - 1;
-  }
-
-  @override
-  BaseEvent<void> cloneForRetry() {
-    final clone = _FuzzOptimisticEvent(
-      key: key,
-      policy: policy,
-      completer: Completer<Object?>()..complete('retry-ok'),
-      counter: counter,
-    );
-    copyOptimisticStateTo(clone);
-    return clone;
-  }
+  BaseEvent<void> cloneForRetry() => _FuzzSave(
+    store,
+    key,
+    value,
+    policy: policy,
+    completer: Completer<Object?>()..complete('retry-ok'),
+  );
 }
 
 void main() {
@@ -295,7 +273,7 @@ void main() {
           final openCompleters = <Completer<Object?>>[];
           final startedCompleters = Set<Completer<Object?>>.identity();
           final futures = <Future<Object?>>[];
-          final optimisticCounter = <Object, int>{};
+          final store = <Object, Object?>{for (final key in keys) key: 0};
           final events = <BaseEvent<void>>[];
 
           var trackerNotifies = 0;
@@ -359,11 +337,12 @@ void main() {
               case 4: // enqueue optimistic event
                 final comp = Completer<Object?>();
                 openCompleters.add(comp);
-                final opt = _FuzzOptimisticEvent(
-                  key: keys[rng.nextInt(keys.length)],
+                final opt = _FuzzSave(
+                  store,
+                  keys[rng.nextInt(keys.length)],
+                  step,
                   policy: policies[rng.nextInt(policies.length)],
                   completer: comp,
-                  counter: optimisticCounter,
                   onStart: () => startedCompleters.add(comp),
                 );
                 trackResult(manager.enqueue(opt));
@@ -415,6 +394,10 @@ void main() {
           await Future.wait(futures).timeout(const Duration(seconds: 5));
           await Future<void>.delayed(const Duration(milliseconds: 5));
 
+          for (final record in ledgerOf(store).records) {
+            expect(record.isPending, isFalse, reason: 'seed=$seed');
+            expect(store[record.key], record.shown, reason: 'seed=$seed');
+          }
           expect(
             ops.hasActive,
             isFalse,

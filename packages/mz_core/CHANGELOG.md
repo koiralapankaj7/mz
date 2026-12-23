@@ -50,9 +50,8 @@
 - Added `LogOutput.isBuffered`. An event failure that only reached a buffered
   output (queued or file) or a logger with `AsyncLogProcessing` also goes to
   `BaseError.onError`, because it can still be lost there.
-- Fixed event handlers (`onDone`, `onError`, the rollback of an
-  `OptimisticEvent`) that did not run when a listener of the event or its logger
-  threw.
+- Fixed event handlers (`onDone`, `onError`) that did not run when a listener of
+  the event or its logger threw.
 - `LogSanitizer.sanitizeJson` keeps every entry when masked keys are the same.
 - Fixed event failures that were lost when the logger was disabled, filtered
   them out or failed itself, when the event had a key, or when the log was
@@ -60,12 +59,25 @@
 - Added `OptimisticLedger`, the record of values shown before the server has
   stored them: what to show and what to mark as saving or failed, whatever order
   the replies arrive in.
+- **Breaking:** `OptimisticEvent<T>` is now `OptimisticEvent<T, K, V>` and keeps
+  its values in an `OptimisticLedger<K, V>`, which all events that write the
+  same values share. What an event shows after a failure, a timeout or a cancel
+  is the value the server is known to hold, and no longer a copy the event made
+  before, so an older save that fails late does not undo a newer one. Saves of
+  one `scopeOf`, such as the cells of a row, go out one after the other, in
+  every `ExecutionMode` and whatever their priority. A reply that arrives after
+  a timeout or a cancel still counts. To migrate:
+
+  | Before | Now |
+  |---|---|
+  | `applyOptimistic(manager)` | `values`, `read(key)` and `show(values)` |
+  | `commit(manager)` | `commit(manager, write)`: send `write.values` |
+  | `rollback(manager, snapshot, error)` | `show(values)`, which gets the values to go back to, and `onFailed(manager, error)` |
+  | writing the reply in `onConfirmed` | `returned(result)` |
+  | `isOptimisticApplied`, `isSuperseded` | the records of the `ledger` |
+  | `copyOptimisticStateTo(clone)` in `cloneForRetry` | nothing: a clone goes on with the write by itself |
 
 - **QA audit fixes (CLH-1..22, API-4)**:
-  - **Optimistic & Keyed events (`CLH-1`, `CLH-2`, `CLH-3` / `CV-4`)**:
-    - Reset `OptimisticEvent.isOptimisticApplied` and rollback snapshot when `rollback` runs so manual retries (`OperationTracker.retryKey` / `BaseError.onRetry`) re-apply `applyOptimistic`.
-    - Roll back applied `OptimisticEvent`s on cancellation (`event.cancel()`, `EventToken.cancel()`, `operations.cancelKey()`) and attempt timeout.
-    - Preserve the oldest confirmed baseline snapshot per key across `KeyConflictPolicy.supersede` chains so failing superseded edits roll back to the confirmed value instead of an unaccepted intermediate write.
   - **Undo/Redo & Event lifecycle (`CLH-4`, `CLH-7`, `CLH-8`, `CLH-10`, `CLH-11`, `CLH-12`, `CLH-19`, `CLH-22`)**:
     - Guard `UndoableEvent.captureState` to run only on attempt 1 (preventing retry overwrite) and avoid overwriting the prior snapshot if the same `UndoableEvent` instance is re-enqueued while already on the undo stack.
     - Documented failure-to-`null` resolution and `Sequential` re-entrant `await enqueue` deadlock semantics.

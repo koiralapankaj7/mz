@@ -264,7 +264,7 @@ class EventQueuePump<E extends EventQueueWork> {
     if (removed) {
       _onQueuedRemoved(work);
       _scanCursor = 0;
-      if (_hasWaiting) _scheduleNextBasedOnMode();
+      resumeWaiting();
     }
     return removed;
   }
@@ -337,8 +337,13 @@ class EventQueuePump<E extends EventQueueWork> {
       work.setQueued(value: false);
     }
     _scanCursor = 0;
-    if (_hasWaiting) _scheduleNextBasedOnMode();
+    resumeWaiting();
     return removed;
+  }
+
+  /// Something has ended that queued work may have waited for.
+  void resumeWaiting() {
+    if (_hasWaiting) _scheduleNextBasedOnMode();
   }
 
   bool _isKeylessWork(E work) => _keyOf(work) == null;

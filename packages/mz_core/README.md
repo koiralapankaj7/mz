@@ -160,15 +160,23 @@ Future<void> runEventExample() async {
 <details>
 <summary><strong>⚡ Keyed concurrency, <code>OptimisticEvent</code> &amp; <code>OperationTracker</code></strong></summary>
 
-`ExecutionMode.keyed` runs distinct `BaseEvent.concurrencyKey` lanes in parallel while enforcing `KeyConflictPolicy` (`queue`, `supersede`, or `drop`) on the same key and letting keyless sync events (`concurrencyKey == null`) bypass in-flight keyed work with 0 Futures. `OptimisticEvent` applies local state synchronously at T=0ms, commits synchronously or asynchronously, and rolls back only on terminal non-superseded failure. `manager.operations` is allocated lazily and supports O(1) per-key listeners (`addKeyListener`) plus `retryKey`, `retryAllFailed`, `cancelKey`, and `dismissKey`.
+`ExecutionMode.keyed` runs distinct `BaseEvent.concurrencyKey` lanes in parallel while enforcing `KeyConflictPolicy` (`queue`, `supersede`, or `drop`) on the same key and letting keyless sync events (`concurrencyKey == null`) bypass in-flight keyed work with 0 Futures. `OptimisticEvent` shows its values at once, then sends them, and goes back to what the server holds when it refuses them. An `OptimisticLedger` keeps the record, so overlapping edits, late replies and retries end with the right value on screen. `manager.operations` is allocated lazily and supports O(1) per-key listeners (`addKeyListener`) plus `retryKey`, `retryAllFailed`, `cancelKey`, and `dismissKey`.
 
 ```dart
 import 'dart:async';
 import 'package:mz_core/mz_core.dart';
 
-class SaveCellEvent extends OptimisticEvent<void> {
-  SaveCellEvent(this.store, this.cellKey, this.nextValue, this.persist);
+class SaveCellEvent extends OptimisticEvent<void, String, String> {
+  SaveCellEvent(
+    this.ledger,
+    this.store,
+    this.cellKey,
+    this.nextValue,
+    this.persist,
+  );
 
+  @override
+  final OptimisticLedger<String, String> ledger;
   final Map<String, String> store;
   final String cellKey;
   final String nextValue;
@@ -178,23 +186,25 @@ class SaveCellEvent extends OptimisticEvent<void> {
   Object get concurrencyKey => cellKey;
 
   @override
-  Object? applyOptimistic(EventManager<void> manager) {
-    final previous = store[cellKey];
-    store[cellKey] = nextValue;
-    return previous;
-  }
+  Map<String, String> get values => {cellKey: nextValue};
 
   @override
-  FutureOr<Object?> commit(EventManager<void> manager) => persist(nextValue);
+  String read(String key) => store[key]!;
 
   @override
-  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
-    store[cellKey] = snapshot! as String;
-  }
+  void show(Map<String, String> values) => store.addAll(values);
+
+  @override
+  Future<String> commit(
+    EventManager<void> manager,
+    OptimisticWrite<String, String> write,
+  ) => persist(nextValue);
 }
 
 Future<void> runKeyedOptimisticExample() async {
   final store = <String, String>{'A1': 'draft', 'B1': 'draft'};
+  // The one record of what is being saved and what has failed.
+  final ledger = OptimisticLedger<String, String>();
   final manager = EventManager<void>(
     mode: const ExecutionMode.keyed(
       maxConcurrency: 4,
@@ -207,10 +217,10 @@ Future<void> runKeyedOptimisticExample() async {
 
   try {
     final saveA1 = manager.enqueue(
-      SaveCellEvent(store, 'A1', 'final', (v) async => v),
+      SaveCellEvent(ledger, store, 'A1', 'final', (v) async => v),
     );
     final saveB1 = manager.enqueue(
-      SaveCellEvent(store, 'B1', 'ready', (v) async => v),
+      SaveCellEvent(ledger, store, 'B1', 'ready', (v) async => v),
     );
     // Optimistic writes are immediately visible before any await.
     assert(store['A1'] == 'final' && store['B1'] == 'ready');

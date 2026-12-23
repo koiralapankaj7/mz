@@ -8,6 +8,7 @@ import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
 import '_growth/growth.dart';
+import 'support/map_save.dart';
 
 // API-4 check: declaring local Listenable and ValueListenable types MUST NOT
 // collide with package:mz_core/mz_core.dart (which exports MzListenable and
@@ -43,17 +44,15 @@ class _FnEvent extends BaseEvent<int> {
   FutureOr<Object?> buildAction(EventManager<int> manager) => _fn(manager);
 }
 
-class _RenameEvent extends OptimisticEvent<int> {
+class _RenameEvent extends MapSave<int> {
   _RenameEvent(
-    this.items,
-    this.next,
+    Map<String, String?> items,
+    String next,
     this.save, {
     super.token,
     this.eventTimeout,
-  });
+  }) : super(items, 'id', next);
 
-  final Map<String, String?> items;
-  final String next;
   final Future<void> Function() save;
   final Duration? eventTimeout;
 
@@ -64,19 +63,10 @@ class _RenameEvent extends OptimisticEvent<int> {
   Duration? get timeout => eventTimeout;
 
   @override
-  Object? applyOptimistic(EventManager<int> manager) {
-    final prev = items['id'];
-    items['id'] = next;
-    return prev;
-  }
-
-  @override
-  Future<void> commit(EventManager<int> manager) => save();
-
-  @override
-  void rollback(EventManager<int> manager, Object? snapshot, BaseError error) {
-    items['id'] = snapshot as String?;
-  }
+  Future<void> commit(
+    EventManager<int> manager,
+    OptimisticWrite<Object?, Object?> write,
+  ) => save();
 }
 
 class _SetTitleEvent extends UndoableEvent<int> {
@@ -203,7 +193,6 @@ void main() {
         event.cancel(reason: 'user');
         await Future<void>.delayed(Duration.zero);
         expect(items['id'], 'old');
-        expect(event.isOptimisticApplied, isFalse);
         completer.complete();
       },
     );
@@ -244,7 +233,6 @@ void main() {
         expect(items['id'], 'new');
         clock.elapse(const Duration(seconds: 6));
         expect(items['id'], 'old');
-        expect(event.isOptimisticApplied, isFalse);
         manager.dispose();
       });
     });

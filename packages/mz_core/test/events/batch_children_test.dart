@@ -214,6 +214,43 @@ void main() {
       });
     }
 
+    test('is not run again when the run it joined ends before its turn', () {
+      inTime((clock) {
+        manager.dispose();
+        manager = EventManager<void>(mode: const Concurrent());
+        final works = [
+          for (final fails in [false, true])
+            _Work(
+              () => Future.delayed(
+                const Duration(seconds: 1),
+                () => fails ? throw StateError('no') : 'done',
+              ),
+            ),
+        ];
+        for (final work in works) {
+          unawaited(
+            Future<Object?>.value(
+              manager.addEventToQueue(work, onError: (_) {}),
+            ),
+          );
+        }
+        clock.flushMicrotasks();
+        final results = [
+          for (final work in works)
+            add(
+              _Batch([
+                _Work(() => Future<void>.delayed(const Duration(seconds: 3))),
+                work,
+              ]),
+            ),
+        ];
+        clock.elapse(const Duration(seconds: 4));
+        expect(results.first, [null, 'done']);
+        expect(errors, hasLength(1));
+        expect([for (final work in works) work.runs], [1, 1]);
+      });
+    });
+
     test('must not wait in a queue as well', () {
       inTime((clock) {
         final other = EventManager<void>();

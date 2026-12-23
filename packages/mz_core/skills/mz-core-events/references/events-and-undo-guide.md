@@ -53,15 +53,21 @@ final manager = EventManager<AppState>(
   - `KeyConflictPolicy.drop`: returns `null` immediately without firing `onError` when that key is already active or queued.
 - **Keyless lane (`concurrencyKey == null`)**: serializes async keyless events in priority/FIFO order while allowing synchronous keyless events (including synchronous `UndoableEvent`s) to bypass in-flight keyed work with 0 Futures when `allowKeylessSyncBypass` is `true` and the keyless lane is idle.
 
-## `OptimisticEvent<T>`
+## `OptimisticEvent<T, K, V>`
 
-Subclass `OptimisticEvent<T>` for 0ms optimistic local writes with sync or async commit, confirmation, and terminal-failure rollback:
+Subclass it to show values before the server has stored them. All events that write the same values share one `OptimisticLedger<K, V>`:
 
-- `Object? applyOptimistic(EventManager<T> manager)`: runs synchronously at T=0ms and returns an optional rollback snapshot.
-- `FutureOr<Object?> commit(EventManager<T> manager)`: returning a synchronous value finishes with 0 Futures; returning a `Future` commits asynchronously.
-- `void onConfirmed(EventManager<T> manager, Object? result)`: runs on non-cancelled, non-superseded completion.
-- `void rollback(EventManager<T> manager, Object? snapshot, BaseError error)`: runs only on terminal failure (after `retryPolicy` retries exhaust), skipped if superseded (`isSuperseded`) or if `applyOptimistic` threw (`!isOptimisticApplied`).
-- **Retry safety**: `isOptimisticApplied` prevents `applyOptimistic` from re-running under `RetryPolicy` or `manager.operations.retryKey(key)`. When overriding `cloneForRetry()` to build a fresh instance, call `copyOptimisticStateTo(clone)` to preserve `isOptimisticApplied` and the original snapshot.
+- `Map<K, V> get values`: what to save.
+- `V read(K key)`: the value the application holds now.
+- `void show(Map<K, V> values)`: puts values on screen. Called with the new values when the event is added, and with the right ones after every reply, failure, timeout and cancel. Nothing else has to go back.
+- `FutureOr<Object?> commit(EventManager<T> manager, OptimisticWrite<K, V> write)`: sends `write.values`. A synchronous value finishes with 0 Futures.
+- `Map<Object?, V Function(K key)> returned(Object? result)`: the state of whole scopes that the server sent back, such as the saved row.
+- `onConfirmed(manager, result)` and `onFailed(manager, error)`: for messages. Neither runs for an event that a newer one replaced.
+- `bool get keepsFailure`: a refused value stays on screen, marked by `ledger[key]?.failure`, instead of going back.
+- **Marks**: `ledger[key]` has a record while a value is being saved (`isPending`) or has failed (`failure`).
+- **Order**: writes that share a scope (`OptimisticLedger(scopeOf:)`, such as the row of a cell) go out one after the other in every `ExecutionMode` and whatever their priority; other work does not wait for them.
+- **Retry**: `BaseError.onRetry` and `manager.operations.retryKey(key)` send only the values that still show as failed, so they never overwrite a newer edit. An override of `cloneForRetry()` has nothing to copy.
+- **In a `BatchEvent`**: all values show at once; the saves of one row take turns also when the batch is `concurrent`.
 
 ## `OperationTracker<T>` (`EventManager.operations`)
 

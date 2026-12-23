@@ -54,6 +54,9 @@ final class OptimisticWrite<K, V> {
   // What it says about each scope, while it is open.
   final _parts = <Object?, _Part<K, V>>{};
 
+  /// The scopes of its keys, while [isOpen].
+  Iterable<Object?> get scopes => _parts.keys;
+
   @override
   String toString() =>
       'OptimisticWrite#$sequence($values, ${status.name}'
@@ -286,21 +289,24 @@ final class OptimisticLedger<K, V> {
     return write;
   }
 
-  /// The writes that were accepted before [write], are still pending and share
-  /// a scope with it.
+  /// The writes of [scope] that were accepted before [write] and are still
+  /// pending, the newest first.
   ///
-  /// Send [write] when there are none, so that the server gets the writes of a
-  /// scope in the order they were accepted.
+  /// Send [write] when there are none in any of its [OptimisticWrite.scopes],
+  /// so that the server gets the writes of a scope in the order they were
+  /// accepted.
   Iterable<OptimisticWrite<K, V>> pendingBefore(
-    OptimisticWrite<K, V> write,
-  ) sync* {
-    for (final part in _partsOf(write)) {
-      for (final earlier in part.scope.open) {
-        if (identical(earlier, part)) break;
-        if (earlier.write._status == OptimisticWriteStatus.pending) {
-          yield earlier.write;
-        }
+    OptimisticWrite<K, V> write, {
+    required Object? scope,
+  }) sync* {
+    final part = write._parts[scope];
+    if (!identical(_scopes[scope], part?.scope)) return;
+    for (var earlier = part?.previous; earlier != null;) {
+      final before = earlier.previous;
+      if (earlier.write._status == OptimisticWriteStatus.pending) {
+        yield earlier.write;
       }
+      earlier = before;
     }
   }
 
@@ -448,8 +454,9 @@ final class OptimisticLedger<K, V> {
   /// returns `null` when there are none.
   ///
   /// The new write lies on top of the failed one, so [write] is marked again
-  /// when the new one is given up.
-  OptimisticWrite<K, V>? retry(OptimisticWrite<K, V> write) {
+  /// when the new one is given up. [tag] is kept with it, else the one of
+  /// [write].
+  OptimisticWrite<K, V>? retry(OptimisticWrite<K, V> write, {Object? tag}) {
     final values = <K, V>{
       for (final MapEntry(:key, :value) in write.values.entries)
         if (identical(this[key]?.failure, write)) key: value,
@@ -459,7 +466,7 @@ final class OptimisticLedger<K, V> {
       values,
       before: {for (final key in values.keys) key: this[key]!.confirmed},
       keepsFailure: write.keepsFailure,
-      tag: write.tag,
+      tag: tag ?? write.tag,
     );
   }
 

@@ -4,6 +4,8 @@ import 'package:mz_core/mz_core.dart';
 import 'package:mz_core/src/events/event_queue_pump.dart';
 import 'package:test/test.dart';
 
+import '../support/map_save.dart';
+
 Future<Object?> _asFuture(Object? value) {
   if (value is Future<Object?>) return value;
   fail('Expected Future<Object?>, got $value');
@@ -105,30 +107,31 @@ class _CounterUndoEvent extends UndoableEvent<void> {
   }
 }
 
-class _CellOptimisticEvent extends OptimisticEvent<void> {
-  _CellOptimisticEvent({
-    required this.store,
+class _CellSave extends MapSave<void> {
+  _CellSave({
+    required Map<Object?, Object?> store,
     required this.cellKey,
-    required this.newValue,
+    required Object? newValue,
     required this.onCommit,
     this.eventRetryPolicy,
     this.onConfirmCallback,
-    this.onRollbackCallback,
-    this.throwInApply = false,
+    this.onFailedCallback,
+    this.throwInShow = false,
     this.cloneOnRetry = false,
-    this.applyCounter,
-  });
+    List<Object?>? shown,
+  }) : shown = shown ?? [],
+       super(store, cellKey ?? '_keyless', newValue);
 
-  final Map<Object, Object?> store;
   final Object? cellKey;
-  final Object? newValue;
   final FutureOr<Object?> Function(EventManager<void> manager) onCommit;
   final RetryPolicy? eventRetryPolicy;
   final void Function(Object? result)? onConfirmCallback;
-  final void Function(Object? snapshot, BaseError error)? onRollbackCallback;
-  final bool throwInApply;
+  final void Function(BaseError error)? onFailedCallback;
+  final bool throwInShow;
   final bool cloneOnRetry;
-  final List<int>? applyCounter;
+
+  /// The values of the cell that were put on screen.
+  final List<Object?> shown;
 
   @override
   Object? get concurrencyKey => cellKey;
@@ -137,61 +140,52 @@ class _CellOptimisticEvent extends OptimisticEvent<void> {
   RetryPolicy? get retryPolicy => eventRetryPolicy;
 
   @override
-  BaseEvent<void> cloneForRetry() {
-    if (!cloneOnRetry) return super.cloneForRetry();
-    final clone = _CellOptimisticEvent(
-      store: store,
-      cellKey: cellKey,
-      newValue: newValue,
-      onCommit: onCommit,
-      eventRetryPolicy: eventRetryPolicy,
-      onConfirmCallback: onConfirmCallback,
-      onRollbackCallback: onRollbackCallback,
-      cloneOnRetry: cloneOnRetry,
-      applyCounter: applyCounter,
-    );
-    copyOptimisticStateTo(clone);
-    return clone;
+  BaseEvent<void> cloneForRetry() => cloneOnRetry
+      ? _CellSave(
+          store: store,
+          cellKey: cellKey,
+          newValue: value,
+          onCommit: onCommit,
+          eventRetryPolicy: eventRetryPolicy,
+          onConfirmCallback: onConfirmCallback,
+          onFailedCallback: onFailedCallback,
+          cloneOnRetry: cloneOnRetry,
+          shown: shown,
+        )
+      : super.cloneForRetry();
+
+  @override
+  void show(Map<Object?, Object?> values) {
+    if (throwInShow) throw StateError('show failed');
+    shown.addAll(values.values);
+    super.show(values);
   }
 
   @override
-  Object? applyOptimistic(EventManager<void> manager) {
-    applyCounter?.add(1);
-    if (throwInApply) {
-      throw StateError('applyOptimistic failed');
-    }
-    final key = cellKey ?? '_keyless';
-    final previous = store[key];
-    store[key] = newValue;
-    return previous;
-  }
+  FutureOr<Object?> commit(
+    EventManager<void> manager,
+    OptimisticWrite<Object?, Object?> write,
+  ) => onCommit(manager);
 
   @override
-  FutureOr<Object?> commit(EventManager<void> manager) => onCommit(manager);
+  void onConfirmed(EventManager<void> manager, Object? result) =>
+      onConfirmCallback?.call(result);
 
   @override
-  void onConfirmed(EventManager<void> manager, Object? result) {
-    onConfirmCallback?.call(result);
-  }
-
-  @override
-  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
-    final key = cellKey ?? '_keyless';
-    store[key] = snapshot;
-    onRollbackCallback?.call(snapshot, error);
-  }
+  void onFailed(EventManager<void> manager, BaseError error) =>
+      onFailedCallback?.call(error);
 }
 
-class _MinimalOptimisticEvent extends OptimisticEvent<void> {
-  _MinimalOptimisticEvent(this._commit);
+class _PlainSave extends MapSave<void> {
+  _PlainSave(this._commit) : super({}, 'key', 'value');
 
   final FutureOr<Object?> Function() _commit;
 
   @override
-  Object? applyOptimistic(EventManager<void> manager) => 'snap';
-
-  @override
-  FutureOr<Object?> commit(EventManager<void> manager) => _commit();
+  FutureOr<Object?> commit(
+    EventManager<void> manager,
+    OptimisticWrite<Object?, Object?> write,
+  ) => _commit();
 }
 
 class _BareKeyedWork implements EventQueueWork, EventQueueKeyedWork {
@@ -1292,7 +1286,7 @@ void main() {
       Object? confirmedKeyless;
 
       final keyedRes = manager.enqueue(
-        _CellOptimisticEvent(
+        _CellSave(
           store: store,
           cellKey: 'c1',
           newValue: 'new',
@@ -1306,7 +1300,7 @@ void main() {
       expect(confirmedKeyed, 'committed-c1');
 
       final keylessRes = manager.enqueue(
-        _CellOptimisticEvent(
+        _CellSave(
           store: store,
           cellKey: null,
           newValue: 2,
@@ -1319,11 +1313,10 @@ void main() {
       expect(store['_keyless'], 2);
       expect(confirmedKeyless, 'committed-keyless');
 
-      // Exercise default empty onConfirmed and rollback hooks.
-      expect(manager.enqueue(_MinimalOptimisticEvent(() => 'ok')), 'ok');
+      expect(manager.enqueue(_PlainSave(() => 'ok')), 'ok');
       BaseError? minimalErr;
       final minimalRes = manager.enqueue(
-        _MinimalOptimisticEvent(() => throw StateError('fail')),
+        _PlainSave(() => throw StateError('fail')),
         onError: (e) => minimalErr = e,
       );
       expect(minimalRes, isNull);
@@ -1341,19 +1334,18 @@ void main() {
         Object? confirmed;
         var rolledBack = false;
 
-        final event = _CellOptimisticEvent(
+        final event = _CellSave(
           store: store,
           cellKey: 'cell',
           newValue: 'after',
           onCommit: (_) => c.future,
           onConfirmCallback: (r) => confirmed = r,
-          onRollbackCallback: (_, _) => rolledBack = true,
+          onFailedCallback: (_) => rolledBack = true,
         );
 
         final f = _asFuture(manager.enqueue(event));
         // Optimistic mutation is visible synchronously before any await!
         expect(store['cell'], 'after');
-        expect(event.isOptimisticApplied, isTrue);
         expect(confirmed, isNull);
 
         c.complete('server-ack');
@@ -1365,29 +1357,25 @@ void main() {
     );
 
     test(
-      'async commit failure invokes rollback with original snapshot',
+      'async commit failure shows the confirmed value again',
       () async {
         final manager = EventManager<void>(mode: const Keyed());
         addTearDown(manager.disposeAsync);
 
         final store = <Object, Object?>{'cell': 'original'};
         final c = Completer<Object?>();
-        Object? rolledSnapshot;
-        BaseError? rolledError;
+        BaseError? failure;
         var confirmed = false;
 
         final f = _asFuture(
           manager.enqueue(
-            _CellOptimisticEvent(
+            _CellSave(
               store: store,
               cellKey: 'cell',
               newValue: 'optimistic',
               onCommit: (_) => c.future,
               onConfirmCallback: (_) => confirmed = true,
-              onRollbackCallback: (snap, err) {
-                rolledSnapshot = snap;
-                rolledError = err;
-              },
+              onFailedCallback: (error) => failure = error,
             ),
           ),
         );
@@ -1397,56 +1385,50 @@ void main() {
         await f;
 
         expect(confirmed, isFalse);
-        expect(rolledSnapshot, 'original');
-        expect(rolledError, isNotNull);
+        expect(failure, isNotNull);
         expect(store['cell'], 'original');
       },
     );
 
-    test('throw inside applyOptimistic skips rollback', () async {
+    test('an event that cannot show its values is not accepted', () async {
       final manager = EventManager<void>(mode: const Keyed());
       addTearDown(manager.disposeAsync);
 
       final store = <Object, Object?>{'cell': 'original'};
-      var rollbackCalled = false;
-      BaseError? reported;
-
-      final event = _CellOptimisticEvent(
+      var committed = false;
+      final event = _CellSave(
         store: store,
         cellKey: 'cell',
         newValue: 'bad',
-        throwInApply: true,
-        onCommit: (_) => 'never',
-        onRollbackCallback: (_, _) => rollbackCalled = true,
+        throwInShow: true,
+        onCommit: (_) => committed = true,
       );
 
-      await manager.enqueue(event, onError: (e) => reported = e);
-      expect(reported, isNotNull);
-      expect(event.isOptimisticApplied, isFalse);
-      expect(rollbackCalled, isFalse);
+      expect(() => manager.enqueue(event), throwsStateError);
+      expect(committed, isFalse);
       expect(store['cell'], 'original');
+      expect(ledgerOf(store).isEmpty, isTrue);
     });
 
     test(
-      'RetryPolicy keeps optimistic state without re-running applyOptimistic '
-      'and rolls back only on terminal failure',
+      'the values stay on screen while the RetryPolicy tries again, and go '
+      'back when it gives up',
       () async {
         final manager = EventManager<void>(mode: const Keyed());
         addTearDown(manager.disposeAsync);
 
         final store = <Object, Object?>{'c1': 'v0', 'c2': 'v0'};
-        final applies1 = <int>[];
+        final shown1 = <Object?>[];
         var attempts1 = 0;
         var confirmed1 = 0;
         var rollbacks1 = 0;
 
-        // Succeeds on attempt 2 -> applyOptimistic ran once, no rollback!
         await manager.enqueue(
-          _CellOptimisticEvent(
+          _CellSave(
             store: store,
             cellKey: 'c1',
             newValue: 'v1',
-            applyCounter: applies1,
+            shown: shown1,
             eventRetryPolicy: const RetryPolicy(
               maxAttempts: 3,
               backoff: RetryBackoff.constant(Duration(milliseconds: 1)),
@@ -1457,25 +1439,24 @@ void main() {
               return 'ok';
             },
             onConfirmCallback: (_) => confirmed1++,
-            onRollbackCallback: (_, _) => rollbacks1++,
+            onFailedCallback: (_) => rollbacks1++,
           ),
         );
-        expect(applies1, hasLength(1));
+        expect(shown1, everyElement('v1'));
         expect(attempts1, 2);
         expect(confirmed1, 1);
         expect(rollbacks1, 0);
         expect(store['c1'], 'v1');
 
-        // Fails initial + 2 retries -> applyOptimistic ran once, rollback once!
-        final applies2 = <int>[];
+        final shown2 = <Object?>[];
         var attempts2 = 0;
         var rollbacks2 = 0;
         await manager.enqueue(
-          _CellOptimisticEvent(
+          _CellSave(
             store: store,
             cellKey: 'c2',
             newValue: 'v2',
-            applyCounter: applies2,
+            shown: shown2,
             eventRetryPolicy: const RetryPolicy(
               maxAttempts: 2,
               backoff: RetryBackoff.constant(Duration(milliseconds: 1)),
@@ -1484,10 +1465,10 @@ void main() {
               attempts2++;
               throw StateError('permanent');
             },
-            onRollbackCallback: (_, _) => rollbacks2++,
+            onFailedCallback: (_) => rollbacks2++,
           ),
         );
-        expect(applies2, hasLength(1));
+        expect(shown2, ['v2', 'v0']);
         expect(attempts2, 3);
         expect(rollbacks2, 1);
         expect(store['c2'], 'v0');
@@ -1495,8 +1476,8 @@ void main() {
     );
 
     test(
-      'supersede skips stale rollback and stale onConfirmed while rapid edits '
-      'preserve latest value',
+      'replies to replaced edits neither change what the latest one shows nor '
+      'call back',
       () async {
         final manager = EventManager<void>(
           mode: const Keyed(defaultConflict: KeyConflictPolicy.supersede),
@@ -1509,29 +1490,29 @@ void main() {
         final cC = Completer<Object?>();
         final eventsLog = <String>[];
 
-        final eA = _CellOptimisticEvent(
+        final eA = _CellSave(
           store: store,
           cellKey: 'cell',
           newValue: 'A',
           onCommit: (_) => cA.future,
           onConfirmCallback: (_) => eventsLog.add('confirm-A'),
-          onRollbackCallback: (_, _) => eventsLog.add('rollback-A'),
+          onFailedCallback: (_) => eventsLog.add('rollback-A'),
         );
-        final eB = _CellOptimisticEvent(
+        final eB = _CellSave(
           store: store,
           cellKey: 'cell',
           newValue: 'B',
           onCommit: (_) => cB.future,
           onConfirmCallback: (_) => eventsLog.add('confirm-B'),
-          onRollbackCallback: (_, _) => eventsLog.add('rollback-B'),
+          onFailedCallback: (_) => eventsLog.add('rollback-B'),
         );
-        final eC = _CellOptimisticEvent(
+        final eC = _CellSave(
           store: store,
           cellKey: 'cell',
           newValue: 'C',
           onCommit: (_) => cC.future,
           onConfirmCallback: (_) => eventsLog.add('confirm-C'),
-          onRollbackCallback: (_, _) => eventsLog.add('rollback-C'),
+          onFailedCallback: (_) => eventsLog.add('rollback-C'),
         );
 
         final fA = _asFuture(manager.enqueue(eA));
@@ -1539,9 +1520,9 @@ void main() {
         final fC = _asFuture(manager.enqueue(eC));
 
         expect(store['cell'], 'C');
-        expect(eA.isSuperseded, isTrue);
-        expect(eB.isSuperseded, isTrue);
-        expect(eC.isSuperseded, isFalse);
+        expect(eA.state, isA<EventCancel>());
+        expect(eB.state, isA<EventCancel>());
+        expect(eC.state, isA<EventStart>());
 
         // Stale A fails, stale B succeeds -> neither may touch store or hooks!
         cA.completeError(StateError('stale A failed'));
@@ -1560,49 +1541,41 @@ void main() {
     );
 
     test(
-      'operations.retryKey re-applies optimistic change after rollback and '
-      'copyOptimisticStateTo copies current optimistic state',
+      'operations.retryKey shows the values again, also with a clone',
       () async {
         final manager = EventManager<void>(mode: const Keyed());
         addTearDown(manager.disposeAsync);
 
         final store = <Object, Object?>{'cell': 'original'};
-        final applies = <int>[];
+        final shown = <Object?>[];
         var shouldFail = true;
-        Object? lastRollbackSnapshot;
 
-        final event = _CellOptimisticEvent(
+        final event = _CellSave(
           store: store,
           cellKey: 'cell',
           newValue: 'edited',
           cloneOnRetry: true,
-          applyCounter: applies,
+          shown: shown,
           onCommit: (_) async {
             if (shouldFail) throw StateError('offline');
             return 'saved';
           },
-          onRollbackCallback: (snap, _) => lastRollbackSnapshot = snap,
         );
 
         await manager.enqueue(event);
-        expect(applies, hasLength(1));
-        expect(lastRollbackSnapshot, 'original');
+        expect(shown, ['edited', 'original']);
         expect(store['cell'], 'original');
         expect(manager.operations.hasErrorFor('cell'), isTrue);
 
-        // Retry #1 still fails -> re-applies optimistic change, then rolls back
-        // to 'original'.
-        lastRollbackSnapshot = null;
+        shown.clear();
         await manager.operations.retryKey('cell');
-        expect(applies, hasLength(2));
-        expect(lastRollbackSnapshot, 'original');
+        expect(shown, ['edited', 'original']);
         expect(store['cell'], 'original');
 
-        // Retry #2 succeeds -> re-applies optimistic change so local state
-        // matches server!
+        shown.clear();
         shouldFail = false;
         expect(await manager.operations.retryKey('cell'), 'saved');
-        expect(applies, hasLength(3));
+        expect(shown, everyElement('edited'));
         expect(store['cell'], 'edited');
         expect(
           manager.operations.statusOf('cell').status,

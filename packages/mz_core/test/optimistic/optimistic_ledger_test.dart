@@ -483,17 +483,21 @@ void main() {
       {_title: 't2', ('b', 'x'): 2},
       before: {_title: 't1', ('b', 'x'): 1},
     );
-    expect(ledger.pendingBefore(title), isEmpty);
-    expect(ledger.pendingBefore(other), isEmpty);
-    expect(ledger.pendingBefore(hours), [title]);
-    expect(ledger.pendingBefore(both), [title, hours, other]);
+    expect(ledger.pendingBefore(title, scope: 'a'), isEmpty);
+    expect(ledger.pendingBefore(other, scope: 'b'), isEmpty);
+    expect(ledger.pendingBefore(hours, scope: 'a'), [title]);
+    expect(both.scopes, ['a', 'b']);
+    expect(ledger.pendingBefore(both, scope: 'a'), [hours, title]);
+    expect(ledger.pendingBefore(both, scope: 'b'), [other]);
+    expect(ledger.pendingBefore(title, scope: 'b'), isEmpty);
     // A write that timed out or was given up is not waited for.
     ledger.fail(title, 'timeout', isOpen: true);
-    expect(ledger.pendingBefore(hours), isEmpty);
+    expect(ledger.pendingBefore(hours, scope: 'a'), isEmpty);
     ledger
       ..abandon(other, isOpen: true)
       ..succeed(hours);
-    expect(ledger.pendingBefore(both), isEmpty);
+    expect(ledger.pendingBefore(both, scope: 'a'), isEmpty);
+    expect(ledger.pendingBefore(both, scope: 'b'), isEmpty);
   });
 
   test('a write and its retry keep their tag', () {
@@ -933,7 +937,10 @@ class _Session {
       _expectSame(write.error, expected.error, 'error of $write');
       _expectSame(write.isOpen, expected.isOpen, 'isOpen of $write');
       _expectSame(
-        ledger.pendingBefore(write).toSet(),
+        {
+          for (final scope in write.scopes)
+            ...ledger.pendingBefore(write, scope: scope),
+        },
         rules.pendingBefore(expected),
         'what $write waits for',
       );

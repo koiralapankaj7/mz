@@ -11,6 +11,7 @@ import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
 import '../_fuzz/fuzz_seeds.dart';
+import '../support/map_save.dart';
 
 class _Work extends BaseEvent<int> {
   _Work(this.action, {this.concurrencyKey, this.retryPolicy, super.token});
@@ -24,23 +25,30 @@ class _Work extends BaseEvent<int> {
   FutureOr<Object?> buildAction(EventManager<int> manager) => action();
 }
 
-class _Rename extends OptimisticEvent<int> {
-  _Rename(this.save);
+class _Rename extends MapSave<int> {
+  _Rename(this.save) : super({}, 'k', 'new');
 
   final FutureOr<Object?> Function() save;
   final calls = <String>[];
   @override
   String get concurrencyKey => 'k';
   @override
-  void applyOptimistic(EventManager<int> manager) => calls.add('apply');
+  FutureOr<Object?> commit(
+    EventManager<int> manager,
+    OptimisticWrite<Object?, Object?> write,
+  ) => save();
   @override
-  FutureOr<Object?> commit(EventManager<int> manager) => save();
+  void show(Map<Object?, Object?> values) {
+    super.show(values);
+    calls.add('show ${store['k']}');
+  }
+
   @override
   void onConfirmed(EventManager<int> manager, Object? result) =>
       calls.add('confirm');
   @override
-  void rollback(EventManager<int> manager, Object? snapshot, BaseError error) =>
-      calls.add('roll back');
+  void onFailed(EventManager<int> manager, BaseError error) =>
+      calls.add('fail');
 }
 
 class _Output extends LogOutput {
@@ -426,8 +434,8 @@ void main() {
       });
 
       for (final (fails, calls) in [
-        (true, ['apply', 'roll back']),
-        (false, ['apply', 'confirm']),
+        (true, ['show new', 'show null', 'fail']),
+        (false, ['show new', 'show new', 'confirm']),
       ]) {
         test('an optimistic event that ${fails ? 'fails' : 'succeeds'}, '
             '$kind', () {

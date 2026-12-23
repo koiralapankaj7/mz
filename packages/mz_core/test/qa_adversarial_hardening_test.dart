@@ -6,6 +6,8 @@ import 'package:mz_core/src/events/event_log_tracking.dart';
 import 'package:mz_core/src/events/event_queue_pump.dart';
 import 'package:test/test.dart';
 
+import 'support/map_save.dart';
+
 @immutable
 class _EvilKey {
   const _EvilKey(this.id, this.onHash);
@@ -65,33 +67,28 @@ class _ThrowingKeyEvent extends BaseEvent<void> {
   FutureOr<Object?> buildAction(EventManager<void> manager) => 'ok';
 }
 
-class _ThrowingOptimisticEvent extends OptimisticEvent<void> {
-  _ThrowingOptimisticEvent({
+class _ThrowingSave extends MapSave<void> {
+  _ThrowingSave({
     required this.failCommit,
     this.throwInConfirm = false,
-    this.throwInRollback = false,
-    this.key,
-  });
+    this.throwInFailed = false,
+    String? key,
+  }) : super({}, key, 'new');
 
   final bool failCommit;
   final bool throwInConfirm;
-  final bool throwInRollback;
-  final Object? key;
-  bool applied = false;
+  final bool throwInFailed;
   bool confirmed = false;
-  bool rolledBack = false;
+  bool hasFailed = false;
 
   @override
   Object? get concurrencyKey => key;
 
   @override
-  Object? applyOptimistic(EventManager<void> manager) {
-    applied = true;
-    return 'snap';
-  }
-
-  @override
-  FutureOr<Object?> commit(EventManager<void> manager) async {
+  FutureOr<Object?> commit(
+    EventManager<void> manager,
+    OptimisticWrite<Object?, Object?> write,
+  ) async {
     if (failCommit) throw StateError('commit failed');
     return 'committed';
   }
@@ -103,23 +100,22 @@ class _ThrowingOptimisticEvent extends OptimisticEvent<void> {
   }
 
   @override
-  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
-    rolledBack = true;
-    if (throwInRollback) throw StateError('rollback failed');
+  void onFailed(EventManager<void> manager, BaseError error) {
+    hasFailed = true;
+    if (throwInFailed) throw StateError('failure hook failed');
   }
 }
 
-class _ThrowingKeyOnSettleOptimisticEvent extends OptimisticEvent<void> {
-  _ThrowingKeyOnSettleOptimisticEvent({
+class _ThrowingKeyOnSettleSave extends MapSave<void> {
+  _ThrowingKeyOnSettleSave({
     required this.commitFuture,
-    required this.key,
-  });
+    required String key,
+  }) : super({}, key, 'new');
 
   final Future<Object?> commitFuture;
-  final Object key;
   bool throwOnKeyRead = false;
   bool confirmed = false;
-  bool rolledBack = false;
+  bool hasFailed = false;
 
   @override
   Object? get concurrencyKey {
@@ -128,10 +124,10 @@ class _ThrowingKeyOnSettleOptimisticEvent extends OptimisticEvent<void> {
   }
 
   @override
-  Object? applyOptimistic(EventManager<void> manager) => 'snap';
-
-  @override
-  FutureOr<Object?> commit(EventManager<void> manager) => commitFuture;
+  FutureOr<Object?> commit(
+    EventManager<void> manager,
+    OptimisticWrite<Object?, Object?> write,
+  ) => commitFuture;
 
   @override
   void onConfirmed(EventManager<void> manager, Object? result) {
@@ -139,8 +135,8 @@ class _ThrowingKeyOnSettleOptimisticEvent extends OptimisticEvent<void> {
   }
 
   @override
-  void rollback(EventManager<void> manager, Object? snapshot, BaseError error) {
-    rolledBack = true;
+  void onFailed(EventManager<void> manager, BaseError error) {
+    hasFailed = true;
   }
 }
 
@@ -578,19 +574,19 @@ void main() {
     );
 
     test(
-      'E4: throwing OptimisticEvent.rollback still delivers onError and '
+      'E4: throwing OptimisticEvent.onFailed still delivers onError and '
       'throwing onConfirmed still delivers onDone',
       () async {
         final uncaught = <Object>[];
         final done = Completer<void>();
         var onErrorCalled = false;
         var onDoneCalled = false;
-        final eFail = _ThrowingOptimisticEvent(
+        final eFail = _ThrowingSave(
           failCommit: true,
-          throwInRollback: true,
+          throwInFailed: true,
           key: 'r1',
         );
-        final eOk = _ThrowingOptimisticEvent(
+        final eOk = _ThrowingSave(
           failCommit: false,
           throwInConfirm: true,
           key: 'r2',
@@ -614,7 +610,7 @@ void main() {
         );
 
         await done.future.timeout(const Duration(seconds: 2));
-        expect(eFail.rolledBack, isTrue);
+        expect(eFail.hasFailed, isTrue);
         expect(onErrorCalled, isTrue);
         expect(eOk.confirmed, isTrue);
         expect(onDoneCalled, isTrue);
@@ -624,25 +620,25 @@ void main() {
 
     test(
       'E4b: throwing concurrencyKey on settle does not bypass '
-      'OptimisticEvent.onConfirmed/rollback or onDone/onError',
+      'OptimisticEvent.onConfirmed/onFailed or onDone/onError',
       () async {
         final uncaught = <Object>[];
         final done = Completer<void>();
         var onDoneCalled = false;
         var onErrorCalled = false;
-        late _ThrowingKeyOnSettleOptimisticEvent eOk;
-        late _ThrowingKeyOnSettleOptimisticEvent eFail;
+        late _ThrowingKeyOnSettleSave eOk;
+        late _ThrowingKeyOnSettleSave eFail;
 
         unawaited(
           runZonedGuarded(() async {
             final manager = EventManager<void>(mode: const Keyed());
             final cOk = Completer<Object?>();
             final cFail = Completer<Object?>();
-            eOk = _ThrowingKeyOnSettleOptimisticEvent(
+            eOk = _ThrowingKeyOnSettleSave(
               commitFuture: cOk.future,
               key: 'ok-key',
             );
-            eFail = _ThrowingKeyOnSettleOptimisticEvent(
+            eFail = _ThrowingKeyOnSettleSave(
               commitFuture: cFail.future,
               key: 'fail-key',
             );
@@ -673,7 +669,7 @@ void main() {
         await done.future.timeout(const Duration(seconds: 2));
         expect(eOk.confirmed, isTrue);
         expect(onDoneCalled, isTrue);
-        expect(eFail.rolledBack, isTrue);
+        expect(eFail.hasFailed, isTrue);
         expect(onErrorCalled, isTrue);
         expect(uncaught, hasLength(2));
       },

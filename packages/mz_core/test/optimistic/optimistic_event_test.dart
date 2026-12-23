@@ -1,0 +1,429 @@
+import 'dart:async';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:mz_core/mz_core.dart';
+import 'package:test/test.dart';
+
+/// A field of a row, which is its scope.
+typedef _Cell = (String row, String field);
+
+const _title = ('a', 'title');
+const _hours = ('a', 'hours');
+const _other = ('b', 'title');
+
+class _Save extends OptimisticEvent<void, _Cell, String> {
+  _Save(
+    this.page,
+    this.values, {
+    this.conflictPolicy,
+    this.priority = 0,
+    this.timeout,
+    this.keepsFailure = false,
+    this.readsRow,
+  });
+
+  final _Page page;
+  @override
+  final Map<_Cell, String> values;
+  @override
+  final KeyConflictPolicy? conflictPolicy;
+  @override
+  final int priority;
+  @override
+  final Duration? timeout;
+  @override
+  final bool keepsFailure;
+  final String Function(_Cell cell)? readsRow;
+
+  /// What it was told.
+  final told = <String>[];
+
+  @override
+  OptimisticLedger<_Cell, String> get ledger => page.ledger;
+
+  @override
+  String read(_Cell key) => page.screen[key]!;
+
+  @override
+  void show(Map<_Cell, String> values) => page.screen.addAll(values);
+
+  @override
+  Future<Object?> commit(
+    EventManager<void> manager,
+    OptimisticWrite<_Cell, String> write,
+  ) {
+    final call = Completer<Object?>();
+    page.calls.add((values: write.values, reply: call));
+    return call.future;
+  }
+
+  @override
+  Map<Object?, String Function(_Cell key)> returned(Object? result) =>
+      readsRow == null ? const {} : {values.keys.first.$1: readsRow!};
+
+  @override
+  void onConfirmed(EventManager<void> manager, Object? result) =>
+      told.add('stored');
+
+  @override
+  void onFailed(EventManager<void> manager, BaseError error) =>
+      told.add('failed');
+}
+
+/// What is on screen, and the calls that went out.
+class _Page {
+  _Page(this.clock, {ExecutionMode mode = const Concurrent()})
+    : manager = EventManager<void>(mode: mode);
+
+  final FakeAsync clock;
+  final EventManager<void> manager;
+  final ledger = OptimisticLedger<_Cell, String>(scopeOf: (cell) => cell.$1);
+  final Map<_Cell, String> screen = {_title: 't0', _hours: 'h0', _other: 'o0'};
+  final calls = <({Map<_Cell, String> values, Completer<Object?> reply})>[];
+  final errors = <BaseError>[];
+
+  void add(BaseEvent<void> event) {
+    unawaited(
+      Future<Object?>.value(
+        manager.addEventToQueue(event, onError: errors.add),
+      ),
+    );
+    clock.elapse(Duration.zero);
+  }
+
+  void store(int call) {
+    calls[call].reply.complete();
+    clock.elapse(Duration.zero);
+  }
+
+  void refuse(int call) {
+    calls[call].reply.completeError(StateError('Refused'));
+    clock.elapse(Duration.zero);
+  }
+
+  void retry() {
+    unawaited(Future<Object?>.value(errors.removeLast().onRetry!()));
+    clock.elapse(Duration.zero);
+  }
+
+  List<Map<_Cell, String>> get sent => [for (final call in calls) call.values];
+}
+
+void _test(String name, void Function(_Page page) body, {ExecutionMode? mode}) {
+  test(name, () {
+    fakeAsync((clock) {
+      final page = _Page(clock, mode: mode ?? const Concurrent());
+      body(page);
+      page.manager.dispose();
+      clock.elapse(const Duration(minutes: 1));
+    });
+  });
+}
+
+void main() {
+  group('a save', () {
+    _test('that timed out counts when its reply arrives late', (page) {
+      final save = _Save(
+        page,
+        {_title: 't1'},
+        timeout: const Duration(seconds: 1),
+      );
+      page.add(save);
+      page.clock.elapse(const Duration(seconds: 2));
+      expect(page.screen[_title], 't0');
+      expect(page.ledger[_title]!.failure, isNotNull);
+      expect(save.told, ['failed']);
+      page.store(0);
+      expect(page.screen[_title], 't1');
+      expect(page.ledger.isEmpty, isTrue);
+      expect(save.told, ['failed', 'stored']);
+    });
+
+    _test('that was canceled on its way counts when it is stored', (page) {
+      final save = _Save(page, {_title: 't1'});
+      page.add(save);
+      save.cancel();
+      expect(page.screen[_title], 't0');
+      page.store(0);
+      expect(page.screen[_title], 't1');
+      expect(save.told, ['failed', 'stored']);
+    });
+
+    _test('that failed can stay on screen, marked', (page) {
+      page
+        ..add(_Save(page, {_title: 't1'}, keepsFailure: true))
+        ..refuse(0);
+      expect(page.screen[_title], 't1');
+      expect(page.ledger[_title]!.confirmed, 't0');
+      page
+        ..retry()
+        ..store(1);
+      expect(page.sent.last, {_title: 't1'});
+      expect(page.ledger.isEmpty, isTrue);
+    });
+
+    _test('is stored though the state that came back cannot be read', (page) {
+      final errors = <Object>[];
+      final save = _Save(
+        page,
+        {_title: 't1'},
+        readsRow: (_) => throw const FormatException('Not a row'),
+      );
+      runZonedGuarded(
+        () => page
+          ..add(save)
+          ..store(0),
+        (error, _) => errors.add(error),
+      );
+      expect(errors.single, isFormatException);
+      expect(page.screen[_title], 't1');
+      expect(page.ledger.isEmpty, isTrue);
+      expect(save.told, ['stored']);
+      expect(save.state, isA<EventComplete>());
+    });
+
+    _test('shows what else the server changed in its row', (page) {
+      page
+        ..add(
+          _Save(
+            page,
+            {_title: 't1'},
+            readsRow: (cell) => cell == _title ? 'T1' : 'from the server',
+          ),
+        )
+        ..add(_Save(page, {_hours: 'h1'}))
+        ..store(0);
+      // The later edit of the row stays on screen until its own reply.
+      expect(page.screen, {_title: 'T1', _hours: 'h1', _other: 'o0'});
+      page.refuse(1);
+      expect(page.screen[_hours], 'from the server');
+    });
+
+    _test('says nothing any more once its manager is disposed', (page) {
+      final save = _Save(page, {_title: 't1'});
+      page.add(save);
+      page.manager.dispose();
+      page.screen.clear();
+      page.store(0);
+      expect(page.screen, isEmpty);
+      expect(save.told, isEmpty);
+    });
+
+    _test('does not run outside of a manager', (page) {
+      expect(
+        () => _Save(page, {_title: 't1'}).buildAction(page.manager),
+        throwsStateError,
+      );
+    });
+
+    _test('shares its ledger only with those of its manager', (page) {
+      page.add(_Save(page, {_title: 't1'}));
+      final other = EventManager<void>();
+      expect(
+        () => other.addEventToQueue(_Save(page, {_title: 't2'})),
+        throwsA(isA<AssertionError>()),
+      );
+      other.dispose();
+    });
+  });
+
+  group('the saves of a row', () {
+    for (final mode in <ExecutionMode>[
+      const Sequential(),
+      const Concurrent(),
+      const Keyed(),
+    ]) {
+      _test('go one after the other, whatever their priority: $mode', (page) {
+        page
+          ..add(_Save(page, {_title: 't1'}))
+          ..add(_Save(page, {_title: 't2'}))
+          ..add(_Save(page, {_hours: 'h1'}, priority: 5));
+        expect(page.sent, [
+          {_title: 't1'},
+        ]);
+        page
+          ..store(0)
+          ..refuse(1)
+          ..store(2);
+        expect(page.sent, [
+          {_title: 't1'},
+          {_title: 't2'},
+          {_hours: 'h1'},
+        ]);
+        expect(page.screen, {_title: 't1', _hours: 'h1', _other: 'o0'});
+      }, mode: mode);
+    }
+
+    _test('do not hold up those of another', (page) {
+      page
+        ..add(_Save(page, {_title: 't1'}))
+        ..add(_Save(page, {_title: 't2'}))
+        ..add(_Save(page, {_other: 'o1'}));
+      expect(page.sent, [
+        {_title: 't1'},
+        {_other: 'o1'},
+      ]);
+    }, mode: const Concurrent(maxConcurrency: 2));
+  });
+
+  group('trying a save again', () {
+    _test('leaves a newer value alone', (page) {
+      page
+        ..add(_Save(page, {_title: 't1', _hours: 'h1'}))
+        ..refuse(0)
+        ..add(_Save(page, {_title: 't2'}))
+        ..store(1)
+        ..retry();
+      expect(page.sent.last, {_hours: 'h1'});
+      page.store(2);
+      expect(page.screen, {_title: 't2', _hours: 'h1', _other: 'o0'});
+    });
+
+    _test('sends nothing when newer values took the place of all', (page) {
+      final save = _Save(page, {_title: 't1'});
+      page
+        ..add(save)
+        ..refuse(0)
+        ..add(_Save(page, {_title: 't2'}))
+        ..store(1)
+        ..retry();
+      expect(page.calls, hasLength(2));
+      expect(page.screen[_title], 't2');
+      expect(save.state, isA<EventCancel>());
+      expect(save.canRetry, isFalse);
+    });
+  });
+
+  group('KeyConflictPolicy', () {
+    _test('supersede replaces a save only as a whole', (page) {
+      final both = _Save(page, {_title: 't1', _hours: 'h1'});
+      final title = _Save(page, {_title: 't2'});
+      page
+        ..add(_Save(page, {_other: 'o1'}))
+        ..add(both)
+        ..add(title)
+        ..add(
+          _Save(
+            page,
+            {_title: 't3'},
+            conflictPolicy: KeyConflictPolicy.supersede,
+          ),
+        );
+      expect(title.state, isA<EventCancel>());
+      expect(both.state, isA<EventStart>());
+      page
+        ..store(1)
+        ..store(2);
+      expect(page.sent.skip(1), [
+        {_title: 't1', _hours: 'h1'},
+        {_title: 't3'},
+      ]);
+      expect(title.told, isEmpty);
+      expect(page.screen, {_title: 't3', _hours: 'h1', _other: 'o1'});
+    });
+
+    _test('drop leaves the value to the save under way', (page) {
+      page
+        ..add(_Save(page, {_title: 't1'}))
+        ..add(
+          _Save(
+            page,
+            {_title: 't2', _other: 'o2'},
+            conflictPolicy: KeyConflictPolicy.drop,
+          ),
+        )
+        ..store(0);
+      expect(page.calls, hasLength(1));
+      expect(page.screen, {_title: 't1', _hours: 'h0', _other: 'o0'});
+    });
+  });
+
+  group('in a batch', () {
+    BatchEvent<void, _Save> batch(
+      _Page page,
+      List<Map<_Cell, String>> values, {
+      bool concurrent = true,
+    }) => BatchEvent<void, _Save>(
+      [for (final values in values) _Save(page, values)],
+      concurrent: concurrent,
+      eagerError: false,
+    );
+
+    _test('that runs all at once, the saves of a row take turns', (page) {
+      page.add(
+        batch(page, [
+          {_title: 't1'},
+          {_other: 'o1'},
+          {_title: 't2'},
+        ]),
+      );
+      expect(page.sent, [
+        {_title: 't1'},
+        {_other: 'o1'},
+      ]);
+      page.store(0);
+      expect(page.sent.last, {_title: 't2'});
+      page
+        ..refuse(2)
+        ..store(1);
+      expect(page.screen, {_title: 't1', _hours: 'h0', _other: 'o1'});
+      expect(page.errors, hasLength(1));
+    });
+
+    _test('all values show at once, and only what failed is tried again', (
+      page,
+    ) {
+      page.add(
+        batch(page, [
+          {_title: 't1'},
+          {_other: 'o1'},
+        ], concurrent: false),
+      );
+      expect(page.screen, {_title: 't1', _hours: 'h0', _other: 'o1'});
+      page
+        ..refuse(0)
+        ..store(1);
+      expect(page.screen, {_title: 't0', _hours: 'h0', _other: 'o1'});
+      page
+        ..retry()
+        ..store(2);
+      expect(page.sent.last, {_title: 't1'});
+      expect(page.screen, {_title: 't1', _hours: 'h0', _other: 'o1'});
+    });
+
+    _test('a save that comes later waits for those of its row only', (page) {
+      page
+        ..add(
+          batch(page, [
+            {_title: 't1'},
+            {_other: 'o1'},
+          ]),
+        )
+        ..add(_Save(page, {_title: 't2'}));
+      expect(page.calls, hasLength(2));
+      page.store(0);
+      expect(page.sent.last, {_title: 't2'});
+      expect(page.calls[1].reply.isCompleted, isFalse);
+    });
+
+    _test('that is tried again, a value from after it stays', (page) {
+      page
+        ..add(
+          batch(page, [
+            {_title: 't1'},
+            {_other: 'o1'},
+          ]),
+        )
+        ..refuse(0)
+        ..refuse(1)
+        ..add(_Save(page, {_title: 't2'}))
+        ..store(2)
+        ..retry();
+      expect(page.sent.skip(3), [
+        {_other: 'o1'},
+      ]);
+      page.store(3);
+      expect(page.screen, {_title: 't2', _hours: 'h0', _other: 'o1'});
+    });
+  });
+}

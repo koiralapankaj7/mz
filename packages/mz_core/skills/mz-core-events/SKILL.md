@@ -3,7 +3,7 @@ name: mz-core-events
 description: >-
   Use when building, scheduling, or debugging pure-Dart event queues, priority
   dispatch, execution modes, keyed per-entity concurrency, optimistic mutations
-  with rollback, lazy per-key operation tracking, retries, timeouts, token
+  on one ledger, lazy per-key operation tracking, retries, timeouts, token
   cancellation, batch execution, event lifecycle logging, or undo/redo history
   with package:mz_core/mz_core.dart:
   EventManager, BaseEvent, OptimisticEvent, UndoableEvent, BatchEvent,
@@ -35,7 +35,7 @@ general logging, see the companion skill `mz-core`.
 | Ordered sync/async command queue | `EventManager<T>(mode: const Sequential())` + `BaseEvent<T>` | [`references/events-and-undo-guide.md`](references/events-and-undo-guide.md) |
 | Parallel I/O with concurrency cap | `EventManager<T>(mode: const Concurrent(maxConcurrency: 4))` | [`references/events-and-undo-guide.md`](references/events-and-undo-guide.md) |
 | Parallel distinct keys + per-key conflict policy | `EventManager<T>(mode: const ExecutionMode.keyed(maxConcurrency: 8, defaultConflict: KeyConflictPolicy.supersede))` + `BaseEvent.concurrencyKey` | [`references/events-and-undo-guide.md`](references/events-and-undo-guide.md) |
-| Optimistic 0ms local write + async commit + rollback | Subclass `OptimisticEvent<T>` (`applyOptimistic`, `commit`, `onConfirmed`, `rollback`) | [`references/events-and-undo-guide.md`](references/events-and-undo-guide.md) |
+| Values on screen before the server has stored them | Subclass `OptimisticEvent<T, K, V>` (`values`, `read`, `show`, `commit`) with one shared `OptimisticLedger<K, V>` | [`references/events-and-undo-guide.md`](references/events-and-undo-guide.md) |
 | Reactive per-key busy/retry/error status | Lazy `manager.operations` (`OperationTracker`: `statusOf`, `addKeyListener`, `retryKey`, `retryAllFailed`, `cancelKey`, `dismissKey`) | [`references/events-and-undo-guide.md`](references/events-and-undo-guide.md) |
 | API throttling / rate windows | `EventManager<T>(mode: const RateLimited(limit: 60, window: Duration(minutes: 1)))` | [`references/events-and-undo-guide.md`](references/events-and-undo-guide.md) |
 | Bounded queue backpressure | `maxQueueSize: N` + `OverflowPolicy.dropNewest` / `.dropOldest` / `.error` | [`references/events-and-undo-guide.md`](references/events-and-undo-guide.md) |
@@ -93,12 +93,11 @@ general logging, see the companion skill `mz-core`.
     `captureState(manager)` runs immediately before `buildAction(manager)`.
     Only completed actions are recorded in `UndoRedoManager`; failed or
     cancelled actions never pollute the undo stack.
-11. **Override `cloneForRetry()` and call `copyOptimisticStateTo(clone)` when cloning `OptimisticEvent`s**:
-    Retrying via `RetryPolicy`, `BaseError.onRetry`, or
-    `manager.operations.retryKey(key)` calls `BaseEvent.cloneForRetry()`
-    (default `this`). Calling `copyOptimisticStateTo(clone)` preserves
-    `isOptimisticApplied` and the original rollback snapshot so
-    `applyOptimistic` never runs twice on retry.
+11. **Share one `OptimisticLedger` between all `OptimisticEvent`s that write the same values**:
+    What to show after a failure, a timeout, a cancel or a late reply follows
+    from that record. Do not keep the old value in the event, and do not write
+    to the store in `commit`. Put the row of a cell in `scopeOf`, so that the
+    saves of a row go out in order.
 
 ## Progressive-Disclosure References
 

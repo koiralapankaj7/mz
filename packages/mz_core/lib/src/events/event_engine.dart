@@ -517,6 +517,7 @@ import 'package:meta/meta.dart';
 
 import '../controllers/controllers.dart';
 import '../logging/logger.dart';
+import '../optimistic/optimistic_ledger.dart';
 import '../undo_history.dart';
 import 'event_admission.dart';
 import 'event_admission_gate.dart';
@@ -1308,7 +1309,7 @@ abstract class BaseEvent<T> with PropertyStore {
     if (error is BaseError) return error;
     return BaseError(
       asyncError: AsyncError(error, stackTrace),
-      onRetry: () => manager.enqueue(cloneForRetry()),
+      onRetry: () => manager.enqueue(_forRetry()),
     );
   }
 
@@ -1467,11 +1468,11 @@ abstract class BaseEvent<T> with PropertyStore {
   /// [BaseError.onRetry] or [OperationTracker.retryKey].
   ///
   /// Defaults to returning `this`. Subclasses can override this method when
-  /// retries require a fresh instance (for example with a new [EventToken]);
-  /// [OptimisticEvent] subclasses can call
-  /// [OptimisticEvent.copyOptimisticStateTo] on the clone to avoid re-running
-  /// [OptimisticEvent.applyOptimistic].
+  /// retries require a fresh instance (for example with a new [EventToken]).
   BaseEvent<T> cloneForRetry() => this; // ignore: avoid_returning_this
+
+  /// The event to add for a retry, which knows what this one has written.
+  BaseEvent<T> _forRetry() => cloneForRetry();
 
   /// Reports progress during event execution.
   ///
@@ -1722,7 +1723,6 @@ abstract class BaseEvent<T> with PropertyStore {
   // Internal non-generic flag avoiding parameterized `is UndoableEvent<T>` checks.
   bool get _isUndoable => false;
 
-  // Internal non-generic flag avoiding parameterized `is OptimisticEvent<T>` checks.
   bool get _isOptimistic => false;
 
   // Whether it can only run with what [_accept] returns.
@@ -2195,12 +2195,22 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
 
 /// What an event needs from being accepted by a manager to its end.
 abstract interface class _EventRun<T> {
-  /// Whether it must not start yet.
+  /// The event is accepted.
+  void begin();
+
+  /// Whether it must not start yet, because of an event outside of its batch.
   bool get isWaiting;
+
+  /// Completes when the events of its batch that it comes after have ended, or
+  /// `null` when there are none.
+  Future<void>? get turn;
 
   /// The admission ends, in [state] unless the event was canceled directly or
   /// its lifecycle failed.
   void end(EventState? state);
+
+  /// The state it ended in is known to those who watch the event.
+  void ended();
 }
 
 /// The events of one admission of a [BatchEvent].
@@ -2209,10 +2219,10 @@ abstract interface class _EventRun<T> {
 /// retries, timeout and listeners.
 class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
   _BatchRun(BatchEvent<T, E> batch, this._admission, this._manager) {
-    children = [for (final event in batch.events) _BatchChild(this, event)];
-    for (final child in children) {
-      child.accept(_manager);
-    }
+    children = [
+      for (final (index, event) in batch.events.indexed)
+        _BatchChild(this, event, index),
+    ];
   }
 
   final _QueuedEvent<T, BaseEvent<T>> _admission;
@@ -2227,7 +2237,17 @@ class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
   bool isSettled = false;
 
   @override
+  void begin() {
+    for (final child in children) {
+      child.accept(_manager);
+    }
+  }
+
+  @override
   bool get isWaiting => children.any((child) => child.isWaiting);
+
+  @override
+  Future<void>? get turn => null;
 
   @override
   void end(EventState? state) {
@@ -2240,6 +2260,9 @@ class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
       ..invoke(settle)
       ..rethrowIfPresent();
   }
+
+  @override
+  void ended() {}
 
   /// Makes one undo step of what was done, once nothing runs any more.
   void settle() {
@@ -2260,11 +2283,13 @@ class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
 
 /// An event of a [_BatchRun], across the attempts of the batch.
 class _BatchChild<T, E extends BaseEvent<T>> {
-  _BatchChild(this._batch, this.event);
+  _BatchChild(this._batch, this.event, this.index);
 
   final _BatchRun<T, E> _batch;
   final E event;
+  final int index;
   _QueuedEvent<T, BaseEvent<T>>? _admission;
+  _RunElsewhere<T>? _elsewhere;
   bool _isStarted = false;
 
   /// Completes when the last action of [event] has ended.
@@ -2274,14 +2299,19 @@ class _BatchChild<T, E extends BaseEvent<T>> {
 
   bool get isSettled => _admission?.isSettled ?? true;
 
-  /// Readies [event], unless it is under way elsewhere.
+  /// Readies [event] or, when it is under way elsewhere, joins that run.
   void accept(EventManager<T> manager) {
     _isStarted = false;
     _admission = null;
-    if (event._currentAdmissionOwner != null) return;
+    _elsewhere = null;
+    if (event._currentAdmissionOwner case final owner?) {
+      _elsewhere = _RunElsewhere(event, owner);
+      return;
+    }
     _admission = _QueuedEvent<T, E>(
       event: event,
       batch: _batch,
+      order: index,
       onError: _ignore,
     )..enqueue(manager);
   }
@@ -2290,14 +2320,18 @@ class _BatchChild<T, E extends BaseEvent<T>> {
   static void _ignore(BaseError error) {}
 
   /// Runs [event], unless an earlier attempt of the batch has done so or it
-  /// runs already.
+  /// was under way already.
   FutureOr<Object?> run(EventManager<T> manager) {
-    if (_admission == null || _admission!.failure != null) accept(manager);
-    final admission = _admission;
-    if (admission == null) return _outcomeElsewhere();
+    final hasFailed = (_elsewhere?.failure ?? _admission?.failure) != null;
+    if (_isStarted && hasFailed) accept(manager);
+    _isStarted = true;
+    if (_elsewhere case final run?) return run.outcome;
+    final admission = _admission!;
     if (!admission.isTerminated) {
-      _isStarted = true;
-      final action = admission.execute();
+      final action = switch (admission._run?.turn) {
+        final turn? => turn.then((_) => admission.execute()),
+        null => admission.execute(),
+      };
       physicalEnd = action is Future<Object?>
           ? action.then<void>((_) {}, onError: admission.handleAsyncError)
           : null;
@@ -2312,23 +2346,6 @@ class _BatchChild<T, E extends BaseEvent<T>> {
     return physicalEnd == null
         ? outcome(result)
         : Future.sync(() => outcome(result));
-  }
-
-  Future<Object?> _outcomeElsewhere() {
-    final owner = event._currentAdmissionOwner;
-    if (owner is _QueuedEvent && !owner.isRunning) {
-      throw StateError('$event is waiting in a queue');
-    }
-    final outcome = Completer<Object?>();
-    event.listen(
-      onDone: outcome.complete,
-      onError: outcome.completeError,
-      onCancel: (_) => switch (owner) {
-        _QueuedEvent(:final failure?) => outcome.completeError(failure),
-        _ => outcome.complete(),
-      },
-    );
-    return outcome.future;
   }
 
   /// Ends [event] when its batch ends, unless the batch only failed and the
@@ -2350,6 +2367,53 @@ class _BatchChild<T, E extends BaseEvent<T>> {
       case _:
         break;
     }
+  }
+}
+
+/// A run of an event that was under way when a batch with it began.
+class _RunElsewhere<T> {
+  _RunElsewhere(this._event, this._owner) {
+    _event._stateController.addListener(_onState);
+  }
+
+  final BaseEvent<T> _event;
+  final Object _owner;
+  final _outcome = Completer<Object?>();
+  bool _isAwaited = false;
+
+  /// Why it gave no result, once it has ended.
+  BaseError? failure;
+
+  /// What it returns.
+  Future<Object?> get outcome {
+    if (_owner case _QueuedEvent(isRunning: false, isTerminated: false)) {
+      throw StateError('$_event is waiting in a queue');
+    }
+    _isAwaited = true;
+    return _outcome.future;
+  }
+
+  void _onState(EventState? state) {
+    if (_outcome.isCompleted) return;
+    switch (state) {
+      case EventComplete(:final data):
+        _outcome.complete(data);
+      case EventError(:final error):
+        // The batch reports what it waits for.
+        if (_isAwaited) state._markReceived();
+        failure = error;
+      case EventCancel():
+        if (_owner case _QueuedEvent(failure: final reason?)) failure = reason;
+        if (failure == null) _outcome.complete();
+      case _:
+        return;
+    }
+    if (failure case final failure?) {
+      _outcome
+        ..future.ignore()
+        ..completeError(failure);
+    }
+    _event._stateController.removeListener(_onState);
   }
 }
 
@@ -2562,140 +2626,384 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
 }
 
 /// {@template mz_core.OptimisticEvent}
-/// An event with a synchronous optimistic phase followed by a synchronous or
-/// asynchronous commit phase, confirmation hook, and terminal-failure rollback.
+/// An event that shows values before the server has stored them.
 ///
-/// Execution lifecycle:
-/// 1. [applyOptimistic] runs synchronously to update local state immediately
-///    and returns an optional rollback snapshot.
-/// 2. [commit] runs immediately afterward. Returning a synchronous value
-///    completes the event without allocating a [Future].
-/// 3. On non-canceled, non-superseded completion, [onConfirmed] is called
-///    with the commit result.
-/// 4. On terminal failure (after any [retryPolicy] attempts are exhausted),
-///    cancellation, or attempt timeout, [rollback] is called with the snapshot
-///    returned by [applyOptimistic] (or the preserved confirmed baseline when
-///    superseding an unconfirmed edit on the same [concurrencyKey]) and
-///    [isOptimisticApplied] resets to `false`.
+/// It names the [values] to save, how to [read] and [show] the value of a key,
+/// and the call that stores them ([commit]). What to show from then on, and
+/// which keys to mark as saving or failed, follows from the [ledger], whatever
+/// order the replies arrive in:
 ///
-/// During automatic [retryPolicy] attempts, [rollback] has not run yet, so
-/// [isOptimisticApplied] prevents [applyOptimistic] from running a second time.
-/// Once [rollback] reverts local state on terminal failure or cancellation,
-/// [isOptimisticApplied] resets to `false` so a subsequent manual retry via
-/// [OperationTracker.retryKey] or [BaseError.onRetry] re-applies
-/// [applyOptimistic]. Subclasses that override [cloneForRetry] to construct a
-/// new instance can call [copyOptimisticStateTo] to copy the current flag and
-/// snapshot.
+/// | When | What happens |
+/// |---|---|
+/// | The event is added to a manager | [show] gets the [values] |
+/// | [commit] returns, at any time | [show], then [onConfirmed] |
+/// | It throws and [retryPolicy] does not run it again | [show], then [onFailed] |
+/// | It takes longer than [timeout] | the same; a late reply still counts |
+/// | The event is canceled | [show], then [onFailed] |
+/// | A newer event takes its place ([replaces]) | [show] |
+/// | The manager is disposed | nothing |
+///
+/// Writes that share a scope of the [ledger] are sent one after the other, in
+/// the order the events were added, in every [ExecutionMode] and whatever their
+/// [priority]. An event that waits for that holds up no other work. In a
+/// [Keyed] manager an event without a [concurrencyKey] has a key of its own.
+///
+/// Of two calls that run at once, after a timeout or when an event took the
+/// place of one that was on its way, only the server knows which it handles
+/// last.
+///
+/// Adding a failed event again, as [BaseError.onRetry] and
+/// [OperationTracker.retryKey] do, writes the values that still show as failed.
+/// It is canceled when there are none.
 ///
 /// ## Example
 ///
 /// ```dart
-/// class RenameItemEvent extends OptimisticEvent<Map<String, String>> {
-///   RenameItemEvent(this.items, this.id, this.nextName);
+/// class RenameItem extends OptimisticEvent<void, String, String> {
+///   RenameItem(this.names, this.ledger, this.id, this.name);
 ///
-///   final Map<String, String> items;
+///   final Map<String, String> names;
+///   @override
+///   final OptimisticLedger<String, String> ledger;
 ///   final String id;
-///   final String nextName;
+///   final String name;
 ///
 ///   @override
-///   Object get concurrencyKey => id;
+///   Map<String, String> get values => {id: name};
 ///
 ///   @override
-///   Object? applyOptimistic(EventManager<Map<String, String>> manager) {
-///     final previous = items[id];
-///     items[id] = nextName;
-///     return previous;
-///   }
+///   String read(String key) => names[key]!;
 ///
 ///   @override
-///   Future<void> commit(EventManager<Map<String, String>> manager) async {
-///     // Persist the updated name remotely.
-///   }
+///   void show(Map<String, String> values) => names.addAll(values);
 ///
 ///   @override
-///   void rollback(
-///     EventManager<Map<String, String>> manager,
-///     Object? snapshot,
-///     BaseError error,
-///   ) {
-///     if (snapshot is String) {
-///       items[id] = snapshot;
-///     }
+///   Future<void> commit(
+///     EventManager<void> manager,
+///     OptimisticWrite<String, String> write,
+///   ) async {
+///     // Send write.values to the server.
 ///   }
 /// }
 /// ```
 ///
 /// See also:
 ///
-/// * [Keyed], which serializes or supersedes overlapping mutations per key.
-/// * [OperationTracker], which tracks pending and failed optimistic states.
-/// * [BaseEvent], which is the base class for all queued events.
+/// * [OptimisticLedger], the record of what is under way and what has failed.
+/// * [OperationTracker], which tells how the operation of a key fares.
+/// * [BatchEvent], which saves the values of several events as one step.
 /// {@endtemplate}
-abstract class OptimisticEvent<T> extends BaseEvent<T> {
+abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   /// Creates an optimistic event with optional debugging key and cancellation
   /// token.
   OptimisticEvent({super.debugKey, super.token});
 
-  bool _optimisticApplied = false;
-  Object? _optimisticSnapshot;
-  bool _superseded = false;
+  OptimisticWrite<K, V>? _write;
 
   @override
   bool get _isOptimistic => true;
 
-  /// Whether [applyOptimistic] has already succeeded for this event.
-  bool get isOptimisticApplied => _optimisticApplied;
+  /// The record of the values this event writes. All events that write them
+  /// share it, and run in one manager.
+  OptimisticLedger<K, V> get ledger;
 
-  /// Whether this optimistic event was superseded by a newer event on the same
-  /// [concurrencyKey].
-  bool get isSuperseded => _superseded;
+  /// What to save.
+  Map<K, V> get values;
 
-  /// Copies internal optimistic state ([isOptimisticApplied] and the captured
-  /// rollback snapshot) onto [target] when overriding [cloneForRetry].
-  @protected
-  void copyOptimisticStateTo(OptimisticEvent<T> target) {
-    target
-      .._optimisticApplied = _optimisticApplied
-      .._optimisticSnapshot = _optimisticSnapshot;
-  }
+  /// The value the application holds for [key] now.
+  V read(K key);
 
-  /// Synchronously applies the optimistic local state mutation before [commit]
-  /// runs, returning an optional snapshot passed to [rollback] if [commit]
-  /// fails terminally.
-  @protected
-  Object? applyOptimistic(EventManager<T> manager);
-
-  /// Commits the optimistic mutation synchronously or asynchronously.
+  /// Puts [values] on screen.
   ///
-  /// Returning a non-[Future] value completes the event synchronously without
-  /// allocating a [Future].
+  /// They hold every key whose value or mark may have changed. The value can be
+  /// the one that is shown already.
   @protected
-  FutureOr<Object?> commit(EventManager<T> manager);
+  void show(Map<K, V> values);
 
-  /// Called when [commit] succeeds and the event was neither canceled nor
-  /// superseded.
+  /// Stores the values of [write].
+  ///
+  /// Returning means that the server has stored them, also when the event was
+  /// canceled in the meantime. Throw when it has not.
+  @protected
+  FutureOr<Object?> commit(
+    EventManager<T> manager,
+    OptimisticWrite<K, V> write,
+  );
+
+  /// What [result] says about whole scopes of the [ledger]: for each of them,
+  /// what reads the value of a key from it.
+  ///
+  /// Override it when the server returns the new state, such as the saved row.
+  @protected
+  Map<Object?, V Function(K key)> returned(Object? result) => const {};
+
+  /// Shows what [reply] changed, with the [result] of [commit] at hand.
+  ///
+  /// Override it to take over what [result] holds besides the values of the
+  /// [ledger], for the `newestScopes` of [reply].
+  @protected
+  void showReply(OptimisticReply<K, V> reply, Object? result) =>
+      show(reply.shown);
+
+  /// Whether a value that the server refused stays on screen, marked, instead
+  /// of going back to the confirmed one.
+  bool get keepsFailure => false;
+
+  /// Whether this event decides about the value of [key].
+  ///
+  /// With [KeyConflictPolicy.supersede] it takes the place of an earlier write
+  /// that has not been stored when that is so for every key of the write.
+  bool replaces(K key) => values.containsKey(key);
+
+  /// Called when the values were stored, unless a newer event took the place of
+  /// this one. After a timeout or a cancel that can be later than [onFailed].
   @protected
   void onConfirmed(EventManager<T> manager, Object? result) {}
 
-  /// Called when [commit] fails terminally (after any [retryPolicy] retries
-  /// are exhausted), provided [applyOptimistic] succeeded and the event was
-  /// not superseded.
+  /// Called when the event failed for good, timed out or was canceled, unless a
+  /// newer event took its place.
   @protected
-  void rollback(EventManager<T> manager, Object? snapshot, BaseError error) {}
+  void onFailed(EventManager<T> manager, BaseError error) {}
+
+  KeyConflictPolicy _policyIn(EventManager<T> manager) =>
+      conflictPolicy ??
+      switch (manager.mode) {
+        Keyed(:final defaultConflict) => defaultConflict,
+        _ => KeyConflictPolicy.queue,
+      };
+
+  /// Whether [KeyConflictPolicy.drop] keeps this event out of [manager].
+  bool _isRefusedBy(EventManager<T> manager) {
+    if (_policyIn(manager) != KeyConflictPolicy.drop) return false;
+    final key = concurrencyKey;
+    return key != null && manager._pump.hasKey(key) ||
+        values.keys.any((key) => ledger[key]?.isPending ?? false);
+  }
+
+  @override
+  BaseEvent<T> _forRetry() {
+    final next = cloneForRetry();
+    if (next is OptimisticEvent<T, K, V>) next._write = _write;
+    return next;
+  }
+
+  @override
+  _OptimisticSave<T, K, V> _accept(
+    _QueuedEvent<T, BaseEvent<T>> admission,
+    EventManager<T> manager,
+  ) => _OptimisticSave<T, K, V>(this, admission, manager);
 
   @override
   FutureOr<Object?> buildAction(EventManager<T> manager) {
-    if (!_optimisticApplied) {
-      final captured = applyOptimistic(manager);
-      if (concurrencyKey case final key?
-          when manager._optimisticBaselines?.containsKey(key) ?? false) {
-        _optimisticSnapshot = manager._optimisticBaselines!.remove(key)!.value;
-      } else {
-        _optimisticSnapshot = captured;
-      }
-      _optimisticApplied = true;
+    final admission = _currentAdmissionOwner;
+    if (admission is! _QueuedEvent<T, BaseEvent<T>>) {
+      throw StateError('A save only runs when it is added to a manager');
     }
-    return commit(manager);
+    return (admission._run! as _OptimisticSave<T, K, V>).commit();
+  }
+}
+
+/// One admission of an [OptimisticEvent], and the reply to its call.
+class _OptimisticSave<T, K, V> implements _EventRun<T> {
+  _OptimisticSave(this._event, this._admission, this._manager);
+
+  final OptimisticEvent<T, K, V> _event;
+  final _QueuedEvent<T, BaseEvent<T>> _admission;
+  final EventManager<T> _manager;
+
+  /// `null` when there was nothing to write.
+  OptimisticWrite<K, V>? _write;
+  bool _isCalling = false;
+  bool _hasEnded = false;
+  Object? _result;
+
+  /// Why the values were not stored, once it has ended without a reply.
+  late BaseError _error;
+
+  OptimisticLedger<K, V> get _ledger => _event.ledger;
+
+  @override
+  void begin() {
+    assert(
+      _isOnlyManagerOf(_ledger),
+      'The events of an OptimisticLedger must all run in the same manager',
+    );
+    if (_admission.batch != null && _event._isRefusedBy(_manager)) {
+      return _giveUp('Dropped for the event under way');
+    }
+    final failed = _event._write;
+    final values = _event.values;
+    final write = failed?.status == OptimisticWriteStatus.failed
+        ? _ledger.retry(failed!, tag: _event)
+        : _ledger.begin(
+            values,
+            before: {for (final key in values.keys) key: _event.read(key)},
+            keepsFailure: _event.keepsFailure,
+            tag: _event,
+          );
+    if (write == null) return _giveUp('Nothing left to save');
+    _write = _event._write = write;
+    _event.show(write.values);
+    if (_event._policyIn(_manager) != KeyConflictPolicy.supersede) return;
+    _manager._supersede([
+      for (final scope in write.scopes)
+        for (final earlier in _ledger.pendingBefore(write, scope: scope))
+          if (earlier.values.keys.every(_event.replaces))
+            ?_admissionOf(earlier),
+    ], incomingToken: _event.token);
+  }
+
+  void _giveUp(String reason) => _admission.terminate(
+    _manager,
+    state: _admission.cancelState(reason: reason, retriable: false),
+  );
+
+  static final _managers = Expando<EventManager<dynamic>>();
+
+  bool _isOnlyManagerOf(OptimisticLedger<K, V> ledger) {
+    final manager = _managers[ledger];
+    if (manager == null || manager._closed) _managers[ledger] = _manager;
+    return identical(_managers[ledger], _manager);
+  }
+
+  /// The admission that [write] waits in or runs in, if it was made by an event.
+  static _QueuedEvent<T, BaseEvent<T>>? _admissionOf<T>(
+    OptimisticWrite<Object?, Object?> write,
+  ) => switch (write.tag) {
+    OptimisticEvent<T, Object?, Object?>(
+      _currentAdmissionOwner: final _QueuedEvent<T, BaseEvent<T>> admission,
+    ) =>
+      admission,
+    _ => null,
+  };
+
+  /// The nearest event before this one in each scope of what it writes. It
+  /// comes after the others there itself.
+  Iterable<_QueuedEvent<T, BaseEvent<T>>> get _before sync* {
+    final write = _write;
+    if (write?.status != OptimisticWriteStatus.pending) return;
+    for (final scope in [...write!.scopes]) {
+      for (final earlier in _ledger.pendingBefore(write, scope: scope)) {
+        final other = _admissionOf<T>(earlier);
+        if (other == null || !other.precedes(_admission)) continue;
+        yield other;
+        break;
+      }
+    }
+  }
+
+  bool _isMate(_QueuedEvent<T, BaseEvent<T>> other) =>
+      identical(other.outermost, _admission.outermost);
+
+  @override
+  bool get isWaiting => _before.any((other) => !_isMate(other));
+
+  @override
+  Future<void>? get turn => _before.any(_isMate) ? _waitForMates() : null;
+
+  Future<void> _waitForMates() async {
+    for (
+      var mate = _before.where(_isMate).firstOrNull;
+      mate != null;
+      mate = _before.where(_isMate).firstOrNull
+    ) {
+      await mate.whenEnded;
+    }
+  }
+
+  FutureOr<Object?> commit() {
+    _isCalling = true;
+    final FutureOr<Object?> reply;
+    try {
+      reply = _event.commit(_manager, _write!);
+    } on Object {
+      _isCalling = false;
+      rethrow;
+    }
+    if (reply is! Future<Object?>) {
+      _stored(reply);
+      return reply;
+    }
+    return reply.then(
+      (result) {
+        _stored(result);
+        return result;
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        _refused(error, stackTrace);
+        Error.throwWithStackTrace(error, stackTrace);
+      },
+    );
+  }
+
+  void _stored(Object? result) {
+    _isCalling = false;
+    final write = _write!;
+    if (_manager._closed || !write.isOpen) return;
+    _result = result;
+    OptimisticReply<K, V>? reply;
+    _report(() {
+      reply = _ledger.succeed(write, returned: _event.returned(result));
+    });
+    // The values are stored, whatever is wrong with the state that came back.
+    final known = reply ?? _ledger.succeed(write);
+    _report(() => _event.showReply(known, result));
+    if (_hasEnded) _report(ended);
+  }
+
+  void _refused(Object error, StackTrace stackTrace) {
+    _isCalling = false;
+    // Until it has ended, the engine decides whether to try again.
+    if (!_hasEnded || _manager._closed) return;
+    _report(() {
+      final failure = _event.buildError(error, stackTrace, _manager);
+      _event.show(_ledger.fail(_write!, failure));
+    });
+  }
+
+  /// Runs code of the application whose failure says nothing about the save.
+  static void _report(void Function() callback) {
+    try {
+      callback();
+    } on Object catch (error, stackTrace) {
+      Zone.current.handleUncaughtError(error, stackTrace);
+    }
+  }
+
+  @override
+  void end(EventState? state) {
+    _hasEnded = true;
+    final write = _write;
+    if (write == null || _manager._closed) return;
+    final failure = state is EventError ? state.error : _admission.failure;
+    _error = failure ?? _canceled(state ?? _event.state);
+    if (write.status != OptimisticWriteStatus.pending) return;
+    _event.show(
+      failure != null
+          ? _ledger.fail(write, failure, isOpen: _isCalling)
+          : _ledger.abandon(write, isOpen: _isCalling),
+    );
+  }
+
+  BaseError _canceled(EventState? state) {
+    final reason = state is EventCancel ? state.reason : null;
+    return BaseError(
+      asyncError: AsyncError(
+        StateError('${reason ?? 'Event cancelled'}'),
+        StackTrace.current,
+      ),
+      debugKey: _event.debugKey,
+    );
+  }
+
+  @override
+  void ended() {
+    if (_write == null || _manager._closed || _admission._superseded) return;
+    if (_write!.status == OptimisticWriteStatus.confirmed) {
+      _event.onConfirmed(_manager, _result);
+    } else {
+      _event.onFailed(_manager, _error);
+    }
   }
 }
 
@@ -3372,8 +3680,6 @@ class EventManager<T> {
   ///
   /// When `null`, [BaseError.onError] reports the failures nobody received.
   final OnError<T>? onUnhandledError;
-
-  Map<Object, _OptimisticBaseline>? _optimisticBaselines;
 
   /// Hands a published failure to its handler, or reports it when nobody who
   /// was registered at this moment received it.
@@ -5158,6 +5464,9 @@ class EventManager<T> {
   }
 
   bool _resolveKeyConflict(BaseEvent<T> event) {
+    if (event case final OptimisticEvent<T, dynamic, dynamic> save) {
+      return !save._isRefusedBy(this);
+    }
     final executionMode = mode;
     if (executionMode is! Keyed) return true;
     final key = event.concurrencyKey;
@@ -5174,15 +5483,17 @@ class EventManager<T> {
     }
   }
 
-  void _supersedeKey(Object key, {EventToken? incomingToken}) {
-    final queued = _pump.removeQueuedForKey(key);
-    final active = _pump.activeForKey(key);
-    final affected = <_QueuedEvent<T, BaseEvent<T>>>[
-      ...queued,
-      ?active,
-    ];
-    for (final entry in queued) {
-      entry._markSuperseded();
+  void _supersedeKey(Object key, {EventToken? incomingToken}) => _supersede([
+    ..._pump.removeQueuedForKey(key),
+    ?_pump.activeForKey(key),
+  ], incomingToken: incomingToken);
+
+  void _supersede(
+    List<_QueuedEvent<T, BaseEvent<T>>> affected, {
+    EventToken? incomingToken,
+  }) {
+    for (final entry in affected) {
+      entry._superseded = true;
       final token = entry._event.token;
       if (token != null &&
           !identical(token, incomingToken) &&
@@ -5190,24 +5501,6 @@ class EventManager<T> {
         token.cancel(reason: 'Superseded by newer event', retriable: false);
       }
       entry.cancel('Superseded by newer event', this, retriable: false);
-    }
-    if (active != null) {
-      if (active._event case final OptimisticEvent<T> optimistic
-          when optimistic._optimisticApplied) {
-        (_optimisticBaselines ??= <Object, _OptimisticBaseline>{}).putIfAbsent(
-          key,
-          () => _OptimisticBaseline(optimistic._optimisticSnapshot),
-        );
-      }
-      active._markSuperseded();
-      final token = active._event.token;
-      if (token != null &&
-          !identical(token, incomingToken) &&
-          !_ownership.hasOtherAdmissionsForToken(token, excluding: affected)) {
-        token.cancel(reason: 'Superseded by newer event', retriable: false);
-      }
-      active.cancel('Superseded by newer event', this, retriable: false);
-      _operations?._markCancelled(key, active);
     }
   }
 
@@ -5274,7 +5567,7 @@ class EventManager<T> {
       if (!_isProcessing ||
           (mode is Keyed &&
               _pump.canStartImmediately(
-                isKeyless: event.concurrencyKey == null,
+                isKeyless: queuedEvent.concurrencyKey == null,
               ))) {
         queuedEvent.beginSyncDispatch();
         var threw = false;
@@ -5708,7 +6001,7 @@ class EventManager<T> {
       if (!_isProcessing ||
           (mode is Keyed &&
               _pump.canStartImmediately(
-                isKeyless: event.concurrencyKey == null,
+                isKeyless: queuedEvent.concurrencyKey == null,
               ))) {
         queuedEvent.beginSyncDispatch();
         var threw = false;
@@ -5849,7 +6142,6 @@ class EventManager<T> {
   /// replacements, and resumes dispatch when [pauseEvents] paused it:
   /// events added afterwards run, and any retries deferred while paused resume.
   void clearEvents([Object? reason]) {
-    _optimisticBaselines?.clear();
     try {
       _pump.clearEvents(reason);
     } finally {
@@ -5898,7 +6190,6 @@ class EventManager<T> {
 
   void _disposeResources() {
     if (_closed) return;
-    _optimisticBaselines?.clear();
     _pump.close();
     final errors = EventCallbackErrors();
     if (_fastActiveEvent case final fast?) {
@@ -5980,7 +6271,9 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     this.onDone,
     this.onError,
     this.batch,
+    int? order,
   }) : _event = event,
+       order = order ?? _accepted++,
        _attemptCount = 0,
        super(initiallyTerminated: !event.canRetry) {
     if (!isTerminated) {
@@ -6012,6 +6305,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
     required bool alreadyTerminated,
   }) : _event = event,
        batch = null,
+       order = _accepted++,
        _attemptCount = 1,
        super(initiallyTerminated: alreadyTerminated) {
     if (alreadyTerminated) {
@@ -6053,6 +6347,10 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 
   /// The batch it runs in, beside the queue.
   final _BatchRun<T, BaseEvent<T>>? batch;
+
+  /// The admission of the batch around all batches, or this one.
+  _QueuedEvent<T, BaseEvent<T>> get outermost =>
+      batch?._admission.outermost ?? this;
   _EventRun<T>? _run;
   bool _observingState = false;
   EventManager<T>? _owningManager;
@@ -6063,18 +6361,35 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   late EventError _errorState;
 
   @override
-  Object? get concurrencyKey => _event.concurrencyKey;
-
-  void _markSuperseded() {
-    _superseded = true;
-    if (_event case final OptimisticEvent<T> optimistic) {
-      optimistic._superseded = true;
-    }
-  }
+  Object? get concurrencyKey =>
+      _event.concurrencyKey ?? (_event._isOptimistic ? _event : null);
 
   static int _accepted = 0;
+
+  /// When it was accepted or, in a batch, its place there.
   @override
-  final int order = _accepted++;
+  final int order;
+
+  List<int> get _places => [...?batch?._admission._places, order];
+
+  /// Whether the turn of this comes before that of [other].
+  bool precedes(_QueuedEvent<T, BaseEvent<T>> other) {
+    if (batch == null && other.batch == null) return order < other.order;
+    final places = _places;
+    final others = other._places;
+    for (var i = 0; i < places.length && i < others.length; i++) {
+      if (places[i] != others[i]) return places[i] < others[i];
+    }
+    return false;
+  }
+
+  Completer<void>? _ended;
+
+  /// Completes when this has ended.
+  Future<void> get whenEnded => isTerminated
+      ? Future<void>.value()
+      : (_ended ??= Completer<void>()).future;
+
   @override
   bool get isWaiting => !(_undoTurn?.isOpen ?? true) || isRunWaiting;
 
@@ -6138,7 +6453,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
         _undoTurn = history._newest..add(this);
       }
     }
-    _run = _event._accept(this, manager);
+    (_run = _event._accept(this, manager))?.begin();
   }
 
   @override
@@ -6164,8 +6479,10 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   void detachFromOwner(EventManager<T>? manager, {required bool wasQueued}) {
     try {
       if (wasQueued) manager?._pump.remove(this);
+      if (batch != null) manager?._pump.resumeWaiting();
       manager?._ownership.detach(this);
     } finally {
+      _ended?.complete();
       if (isSettled) _leaveUndoTurn();
       if (identical(_event._currentAdmissionOwner, this)) {
         _event._setAdmissionOwner(null);
@@ -6199,36 +6516,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       if (_event.concurrencyKey case final key?) {
         _owningManager?._operations?._markCancelled(key, this);
       }
-      _rollbackOptimisticOnCancel(state.reason);
-    }
-  }
-
-  void _rollbackOptimisticOnCancel(Object? reason) {
-    final manager = _owningManager;
-    if (_superseded || manager == null || manager._closed) return;
-    if (_event case final OptimisticEvent<T> optimistic
-        when optimistic._optimisticApplied) {
-      final snapshot = optimistic._optimisticSnapshot;
-      optimistic
-        .._optimisticApplied = false
-        .._optimisticSnapshot = null;
-      if (manager._optimisticBaselines case final baselines?) {
-        try {
-          if (_event.concurrencyKey case final key?) {
-            baselines.remove(key);
-          }
-        } on Object {
-          // Do not prevent rollback if concurrencyKey throws.
-        }
-      }
-      final cancelError = BaseError(
-        asyncError: AsyncError(
-          StateError('${reason ?? 'Event cancelled'}'),
-          StackTrace.current,
-        ),
-        debugKey: _event.debugKey,
-      );
-      optimistic.rollback(manager, snapshot, cancelError);
+      _run?.ended();
     }
   }
 
@@ -6257,29 +6545,16 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   void _onStateChange(EventState? state) {
     if (isTerminated) return;
     if (state is EventCancel) {
-      Object? cancelError;
-      StackTrace? cancelStack;
-      if (_owningManager?._operations case final ops?) {
-        try {
+      EventCallbackErrors()
+        ..invoke(() {
           if (_event.concurrencyKey case final key?) {
-            ops._markCancelled(key, this);
+            _owningManager?._operations?._markCancelled(key, this);
           }
-        } on Object catch (error, stack) {
-          cancelError = error;
-          cancelStack = stack;
-        }
-      }
-      try {
-        _rollbackOptimisticOnCancel(state.reason);
-      } on Object catch (error, stack) {
-        cancelError ??= error;
-        cancelStack ??= stack;
-      }
-      terminate(attachedManager);
-      giveUpSlot();
-      if (cancelError != null) {
-        Error.throwWithStackTrace(cancelError, cancelStack!);
-      }
+        })
+        ..invoke(() => terminate(attachedManager))
+        ..invoke(giveUpSlot)
+        ..invoke(() => _run?.ended())
+        ..rethrowIfPresent();
     }
   }
 
@@ -6368,105 +6643,36 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
 
   @override
   void completed(Object? data) {
-    Object? firstError;
-    StackTrace? firstStack;
-    final manager = _owningManager;
-    if (!_superseded && manager != null && !manager._closed) {
-      if (manager._operations case final ops?) {
-        try {
-          if (_event.concurrencyKey case final key?) {
-            ops._markCompleted(key, this);
-          }
-        } on Object catch (error, stack) {
-          firstError = error;
-          firstStack = stack;
-        }
-      }
-      if (manager._optimisticBaselines case final baselines?) {
-        try {
-          if (_event.concurrencyKey case final key?) {
-            baselines.remove(key);
-          }
-        } on Object catch (error, stack) {
-          firstError ??= error;
-          firstStack ??= stack;
-        }
-      }
-      if (_event case final OptimisticEvent<T> optimistic) {
-        try {
-          optimistic.onConfirmed(manager, data);
-        } on Object catch (error, stack) {
-          firstError ??= error;
-          firstStack ??= stack;
-        }
-      }
-    }
-    if (onDone case final done?) {
-      try {
-        done(_event, data);
-      } on Object catch (error, stack) {
-        firstError ??= error;
-        firstStack ??= stack;
-      }
-    }
-    if (firstError != null) {
-      Error.throwWithStackTrace(firstError, firstStack!);
-    }
+    EventCallbackErrors()
+      ..invoke(() => _track((ops, key) => ops._markCompleted(key, this)))
+      ..invoke(() => _run?.ended())
+      ..invoke(() => onDone?.call(_event, data))
+      ..rethrowIfPresent();
   }
 
   @override
   void failed(BaseError failure) {
-    Object? firstError;
-    StackTrace? firstStack;
+    final attempt = math.max(_attemptCount, 1);
+    EventCallbackErrors()
+      ..invoke(
+        () => _track(
+          (ops, key) =>
+              ops._markFailed(key, this, _errorState, attempt: attempt),
+        ),
+      )
+      ..invoke(() => _run?.ended())
+      ..invoke(
+        () => _owningManager!._deliverFailure(_event, _errorState, onError),
+      )
+      ..rethrowIfPresent();
+  }
+
+  /// Tells the operations of the manager how this ended.
+  void _track(void Function(OperationTracker<T> operations, Object key) mark) {
     final manager = _owningManager;
-    if (!_superseded && manager != null && !manager._closed) {
-      if (manager._operations case final ops?) {
-        try {
-          if (_event.concurrencyKey case final key?) {
-            ops._markFailed(
-              key,
-              this,
-              _errorState,
-              attempt: _attemptCount == 0 ? 1 : _attemptCount,
-            );
-          }
-        } on Object catch (error, stack) {
-          firstError = error;
-          firstStack = stack;
-        }
-      }
-      if (_event case final OptimisticEvent<T> optimistic
-          when optimistic._optimisticApplied) {
-        final snapshot = optimistic._optimisticSnapshot;
-        optimistic
-          .._optimisticApplied = false
-          .._optimisticSnapshot = null;
-        if (manager._optimisticBaselines case final baselines?) {
-          try {
-            if (_event.concurrencyKey case final key?) {
-              baselines.remove(key);
-            }
-          } on Object catch (error, stack) {
-            firstError ??= error;
-            firstStack ??= stack;
-          }
-        }
-        try {
-          optimistic.rollback(manager, snapshot, failure);
-        } on Object catch (error, stack) {
-          firstError ??= error;
-          firstStack ??= stack;
-        }
-      }
-    }
-    try {
-      manager!._deliverFailure(_event, _errorState, onError);
-    } on Object catch (error, stack) {
-      firstError ??= error;
-      firstStack ??= stack;
-    }
-    if (firstError != null) {
-      Error.throwWithStackTrace(firstError, firstStack!);
+    if (_superseded || manager == null || manager._closed) return;
+    if (manager._operations case final operations?) {
+      if (_event.concurrencyKey case final key?) mark(operations, key);
     }
   }
 }
@@ -6585,11 +6791,6 @@ class BaseError extends Error {
     if (asyncError.stackTrace != StackTrace.empty)
       'stackTrace': asyncError.stackTrace.toString(),
   };
-}
-
-final class _OptimisticBaseline {
-  const _OptimisticBaseline(this.value);
-  final Object? value;
 }
 
 /// {@template mz_core.BatchError}

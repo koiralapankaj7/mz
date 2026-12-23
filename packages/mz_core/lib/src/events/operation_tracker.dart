@@ -199,7 +199,7 @@ final class OperationTracker<T> implements Listenable {
     if (_disposed || _manager._closed) return null;
     final failed = _failedEvents[key];
     if (failed == null) return null;
-    final cloned = failed.cloneForRetry();
+    final cloned = failed._forRetry();
     if (_disposed ||
         _manager._closed ||
         !identical(_failedEvents[key], failed)) {
