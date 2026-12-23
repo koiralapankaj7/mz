@@ -25,7 +25,7 @@ const _headerHeight = 44.0;
 const _footerHeight = 26.0;
 const _detailHeight = 70.0;
 
-/// A row; one with a [level] is in the group of the level below it, or in none
+/// A row; one with a `level` is in the group of the level below it, or in none
 /// at 0, also after the groups nested there, and one without in the group last
 /// opened.
 typedef _Row = ({int id, double extent, MzTableRowKind kind, int? level});
@@ -520,10 +520,12 @@ class _Run {
     final scroll = controller.offset;
     final end = rows.length - trail;
     var line = _split
-        ? math.max(0.0, _headerHeight - scroll) + _topExtent - _headerHeight
+        ? math.max<double>(0, _headerHeight - scroll) +
+              _topExtent -
+              _headerHeight
         : pinnedHeader
         ? _topExtent
-        : math.max(0.0, _topExtent - scroll);
+        : math.max<double>(0, _topExtent - scroll);
     final held = <int, double>{};
     int? inside;
     while (true) {
@@ -571,7 +573,7 @@ class _Run {
   }
 
   bool _isIn(int row, int group) {
-    int? around = groups[row];
+    var around = groups[row];
     while (around != null && around > group) {
       around = groups[around];
     }

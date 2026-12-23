@@ -38,7 +38,9 @@ void main() {
       final runs = rowRunsOf(kinds);
       expect(runs.rowCount, kinds.length);
       final visited = <MzTableRowKind>[];
-      runs.forEach((start, count, kind) {
+      runs.forEach((start, count, kind, level) {
+        final group = starts[start];
+        expect(level, group < 0 ? 0 : kinds[group].level + 1);
         expect(start, visited.length);
         visited.addAll(List.filled(count, kind));
       });
@@ -108,7 +110,10 @@ void main() {
       ];
       final levels = [
         for (final kind in kinds)
-          !kind.isGroup && random.nextInt(8) == 0 ? random.nextInt(4) : null,
+          if (!kind.isGroup && random.nextInt(8) == 0)
+            random.nextInt(4)
+          else
+            null,
       ];
       final told = rowRunsOf(kinds, levels);
       final open = {for (var i = 0; i < 5; i++) random.nextInt(kinds.length)};

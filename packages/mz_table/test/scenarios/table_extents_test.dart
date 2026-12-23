@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 
@@ -177,6 +178,100 @@ void main() {
     expect(
       await readsOf(() => pump(tester, table(count: rows + 1, open: {5}))),
       inInclusiveRange(rows, rows + 1 + shown),
+    );
+  });
+
+  for (final pinned in [false, true]) {
+    testWidgets('header ${pinned ? 'pinned' : 'scrolling'}: another extent '
+        'builder for the same rows shows at once, the first row in place', (
+      tester,
+    ) async {
+      const rows = 1000;
+      Widget table(double extent) => _table(
+        rows: rows,
+        controller: controller,
+        pinnedHeader: pinned,
+        footer: false,
+        itemExtentBuilder: (_) => extent,
+      );
+      final bottom = pinned ? _header : 0.0;
+      int first(Map<int, double> tops) =>
+          tops.keys.where((row) => tops[row]! >= bottom).reduce(math.min);
+
+      await pump(tester, table(48));
+      controller.jumpTo(20010);
+      await tester.pump();
+      for (final extent in [24.0, 48.0, 90.0]) {
+        final before = _tops(tester);
+        final held = first(before);
+        await pump(tester, table(extent));
+        expect(_tops(tester)[held], before[held], reason: '$extent');
+        expect(
+          controller.position.maxScrollExtent,
+          _header + rows * extent - _viewport,
+        );
+        for (final row in dataRowsOnScreen(tester)) {
+          expect(row.size.height, extent);
+        }
+      }
+    });
+  }
+
+  testWidgets('a row off screen that declares another extent shows at it', (
+    tester,
+  ) async {
+    Widget table(double extent) => _table(
+      rows: 1000,
+      controller: controller,
+      footer: false,
+      itemExtentBuilder: (row) => row == 500 ? extent : 40,
+    );
+    await pump(tester, table(40));
+    await pump(tester, table(70));
+    controller.jumpTo(_header + 40 * 498);
+    await tester.pump();
+    expect(_tops(tester)[501]! - _tops(tester)[500]!, 70);
+    expect(controller.position.maxScrollExtent, _header + 40030 - _viewport);
+  });
+
+  testWidgets('the rows read for their kind or extent are counted', (
+    tester,
+  ) async {
+    addTearDown(() => debugMzSliverCounters = null);
+    final counters = debugMzSliverCounters = MzSliverCounters();
+    const rows = 1000;
+    Future<int> readBy(Widget table) async {
+      counters.reset();
+      await pump(tester, table);
+      return counters.indexItemsRead;
+    }
+
+    Widget builder(Object version) => _table(
+      rows: rows,
+      controller: controller,
+      version: version,
+      itemExtentBuilder: _extentOf,
+    );
+    expect(await readBy(builder(0)), rows + 2);
+    expect(await readBy(builder(0)), 0);
+    expect(await readBy(builder(1)), rows + 2);
+    expect(
+      await readBy(_table(rows: rows, controller: controller, itemExtent: 30)),
+      0,
+    );
+    expect(
+      await readBy(
+        MzTable(
+          delegate: MzTableBuilderDelegate(
+            rowCount: rows,
+            rowKindAt: (_) => MzTableRowKind.row,
+          ),
+          itemExtent: 30,
+          grouping: const MzTableGrouping(),
+          columns: [MzColumn(id: 'a', title: 'A', text: (i) => '$i')],
+        ),
+      ),
+      rows + 1,
     );
   });
 

@@ -271,14 +271,15 @@ mixin MzTableRowSlots
     child: Column(mainAxisSize: MainAxisSize.min, children: rows),
   );
 
-  // The rows whose detail area is open, and the version of the slots and the
-  // keys they are for: a copy, as the app may change its own set in place.
+  // The slots of the rows whose detail area is open, and the version of the
+  // slots and the keys they are for: a copy, as the app may change its own set
+  // in place.
   (Object?, Set<Object>, List<int>) _open = (null, const {}, const []);
 
   // By the delegate's key index, or without one in one search over its rows.
-  List<int> _openRows(MzTableDelegate delegate) {
+  List<int> _openSlots(MzTableDelegate delegate, Object version) {
     final keys = widget.rowDetails?.expanded ?? const {};
-    if (_open.$1 == _slots!.$1 && setEquals(keys, _open.$2)) return _open.$3;
+    if (_open.$1 == version && setEquals(keys, _open.$2)) return _open.$3;
     final all = Iterable<int>.generate(keys.isEmpty ? 0 : delegate.rowCount);
     bool isRow(int row) => delegate.rowKindAt(row).isRow;
     final key = all.any(isRow) ? delegate.rowKey(all.firstWhere(isRow)) : null;
@@ -291,7 +292,9 @@ mixin MzTableRowSlots
     final open = found.where(
       (row) => isRow(row) && detailOpen(row, delegate.rowKey(row)),
     );
-    return (_open = (_slots!.$1, {...keys}, open.toList())).$3;
+    final (:lead, trail: _, :top, :body) = slotShape;
+    final slots = open.map((r) => (r - lead + top).clamp(top - 1, top + body));
+    return (_open = (version, {...keys}, slots.toList())).$3;
   }
 
   // The kinds and extents of the slots, and the version they were read for.
@@ -310,9 +313,6 @@ mixin MzTableRowSlots
     final pinnedTop = splitTop || (top > 0 && (header?.pinned ?? true));
     final rowPin = widget.pinning?.rowPin;
 
-    // The bands of column groups the shown columns need above the header.
-    final bands = columnPlan.bandDepth;
-
     final extents = widget.itemExtentBuilder;
     final filtering = widget.filtering;
     final geometry = cellGeometry;
@@ -320,18 +320,45 @@ mixin MzTableRowSlots
     double? extentOf(int row) => extents == null ? itemExtent : extents(row);
     bool declared(int from, int n) =>
         Iterable<int>.generate(n).every((i) => extentOf(from + i) != null);
-    final headerExtent = header?.autoHeight ?? false ? null : topExtent();
-    final leadExtent = declared(0, lead)
-        ? topExtent(leadingRows: lead) - topExtent()
-        : null;
+    final led = declared(0, lead);
+    final headerExtent = (header?.autoHeight ?? false) || !(splitTop || led)
+        ? null
+        : topExtent(leadingRows: splitTop ? 0 : lead);
+    final leadExtent = led ? topExtent(leadingRows: lead) - topExtent() : null;
     final bottomExtent = !strip && declared(count - trail, trail)
         ? trailingPinnedExtent
         : null;
+
+    MzSliverItemKind bodyKind(int row, [(MzTableRowKind, int)? run]) =>
+        mzRowSlotKind(delegate, row, run, lead, grouping, rowPin);
+    MzSliverItemKind kindAt(int slot) {
+      if (slot >= top + body) return const MzSliverItemKind.footer(level: 0);
+      if (slot >= top) return bodyKind(slot - top + lead);
+      // A header that scrolls away opens no section: it is a row above them.
+      return pinnedTop && slot == top - 1
+          ? const MzSliverItemKind.header(level: 0)
+          : MzSliverItemKind.item;
+    }
+
+    double? extentAt(int slot) {
+      final row = slot - top + lead;
+      if (slot < top) return slot == 0 ? headerExtent : leadExtent;
+      if (slot >= top + body) return bottomExtent;
+      // A pinned group row measures: it is as tall as its content.
+      if (extents != null || !bodyKind(row).pinned) return extentOf(row);
+      return delegate.rowKindAt(row).isRow ? itemExtent : null;
+    }
+
     final runs = grouping == null ? null : delegate.rowRuns;
     assert(runs == null || runs.rowCount == count, 'rowRuns cover every row');
+    // Row by row where no one knows more: an extent or a pin of its own for
+    // each row, or groups told by [MzTableDelegate.rowKindAt].
+    final perRow =
+        extents != null || rowPin != null || (grouping != null && runs == null);
+    // What the slots are, never who tells: the list asks another extent
+    // builder for the rows it lays out.
     final version = (
       generation,
-      runs,
       itemExtent,
       extents != null,
       grouping?.pinned,
@@ -339,55 +366,27 @@ mixin MzTableRowSlots
       slotShape,
       bottom,
       pinnedTop,
+      // A row off screen that another builder pins shows at once, which no row
+      // laid out could tell.
       rowPin,
       headerExtent,
       leadExtent,
       bottomExtent,
     );
-    if (_slots?.$1 != version) {
+    if (!perRow && _slots?.$1 != version) {
       final slots = MzSliverItemRuns.build((add) {
-        // A header that scrolls away opens no section: it is a row above them.
-        const pinned = MzSliverItemKind.header(level: 0);
-        const last = MzSliverItemKind.footer(level: 0);
-        if (splitTop) add(1, extent: headerExtent);
-        add(
-          math.min(top, 1),
-          kind: pinnedTop ? pinned : MzSliverItemKind.item,
-          extent: switch ((splitTop ? 0.0 : headerExtent, leadExtent)) {
-            (final above?, final lead?) => above + lead,
-            _ => null,
-          },
-        );
-        void rows(int start, int n, MzTableRowKind kind) {
-          final from = math.max(start, lead);
-          final shown = math.min(start + n, lead + body) - from;
-          if (shown <= 0) return;
-          final slot = mzRowSlotKind(
-            delegate,
-            from,
-            kind,
-            first: lead,
-            grouping: grouping,
-            rowPin: rowPin,
-            underHeader: pinnedTop,
-          );
-          // A pinned group row measures: it is as tall as its content.
-          final measures = extents == null && slot.pinned && !kind.isRow;
-          add(shown, kind: slot, extent: measures ? null : extentOf(from));
+        for (var i = 0; i < top; i++) {
+          add(1, kind: kindAt(i), extent: extentAt(i));
         }
-
-        // Row by row only where no one knows more: an extent or a pin of its
-        // own for each row, or groups told by [MzTableDelegate.rowKindAt].
-        final perRow = extents != null || rowPin != null;
-        if (runs != null && !perRow) {
-          runs.forEach(rows);
-        } else {
-          final step = perRow || grouping != null ? 1 : body;
-          for (var i = lead; i < lead + body; i += step) {
-            rows(i, step, grouping == null ? .row : delegate.rowKindAt(i));
-          }
-        }
-        add(bottom, kind: last, extent: bottomExtent);
+        if (runs == null) add(body, extent: itemExtent);
+        runs?.forEach((start, n, kind, level) {
+          final end = lead + body;
+          final shown = (start + n).clamp(lead, end) - start.clamp(lead, end);
+          final slot = bodyKind(start, (kind, level));
+          final extent = slot.pinned ? null : itemExtent;
+          add(shown, kind: slot, extent: extent);
+        });
+        add(bottom, kind: kindAt(top + body), extent: bottomExtent);
       });
       _slots = (version, slots);
     }
@@ -397,13 +396,14 @@ mixin MzTableRowSlots
     return MzSliverChildBuilderDelegate(
       childCount: top + body + bottom,
       dataVersion: version,
-      itemRuns: _slots!.$2,
+      itemRuns: perRow ? null : _slots!.$2,
+      itemKindBuilder: perRow ? kindAt : null,
+      itemExtentBuilder: perRow ? extentAt : null,
       // A row with an open detail area is taller than the extent declared for
       // it, and so is the slot of the pinned rows it is in.
       measuredItems: itemExtent == null && extents == null
           ? const []
-          : _openRows(delegate)
-                .map((row) => (row - lead + top).clamp(top - 1, top + body)),
+          : _openSlots(delegate, version),
       findChildIndexCallback: (key) {
         if (key == _kTrailingSlotKey) return bottom == 0 ? null : top + body;
         if (key is! MzRowKey) return null;
@@ -420,7 +420,7 @@ mixin MzTableRowSlots
         if (slot < top) {
           return pinnedSlot(tokens, [
             if (!splitTop || slot == 0) ...[
-              if (header != null) headerShape(header, bands),
+              if (header != null) headerShape(header, columnPlan.bandDepth),
               if (filtering?.filterRow ?? false) filterRow(filtering!, count),
             ],
             if (!splitTop || slot == 1)

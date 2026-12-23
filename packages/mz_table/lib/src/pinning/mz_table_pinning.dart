@@ -294,49 +294,53 @@ final class MzRowPin {
 
 enum _MzRowPinEdge { none, leading, trailing }
 
-/// The kind the slot of row [index] of [rows], a row of [kind], has in the
-/// rows' sliver: what it opens or closes there and whether it pins.
+/// The kind the slot of row [index] of [rows] has in the rows' sliver: what it
+/// opens or closes there and whether it pins.
 ///
+/// The [run] it is in tells its kind and its level, one more than that of the
+/// group around it and 0 outside every group; without one, [rows] is asked.
 /// The rows before [first] pin with the header, so a group row among them opens
 /// no section.
 @internal
 MzSliverItemKind mzRowSlotKind(
   MzTableDelegate rows,
   int index,
-  MzTableRowKind kind, {
-  required int first,
-  required MzTableGrouping? grouping,
-  required MzRowPinBuilder? rowPin,
-  required bool underHeader,
-}) {
-  if (grouping == null && rowPin == null) return MzSliverItemKind.item;
+  (MzTableRowKind, int)? run,
+  int first,
+  MzTableGrouping? grouping,
+  MzRowPinBuilder? rowPin,
+) {
+  final kind = grouping == null
+      ? MzTableRowKind.row
+      : run?.$1 ?? rows.rowKindAt(index);
   final pin = rowPin?.call(index);
   if (kind.isGroup || kind.isGroupFooter) {
     final groups = grouping?.pinned ?? true;
     final pinned = kind.isGroup
         ? pin?.isLeading ?? groups
         : pin?.isTrailing ?? (groups && (grouping?.pinFooters ?? false));
-    final level = kind.level + 1 + (pinned ? pin?.level ?? 0 : 0);
+    final at = kind.level + 1 + (pinned ? pin?.level ?? 0 : 0);
     return kind.isGroup
-        ? MzSliverItemKind.header(level: level, pinned: pinned)
-        : MzSliverItemKind.footer(level: level, pinned: pinned);
+        ? MzSliverItemKind.header(level: at, pinned: pinned)
+        : MzSliverItemKind.footer(level: at, pinned: pinned);
   }
   final pins = pin != null && pin.isPinned;
   if (grouping == null && !pins) return MzSliverItemKind.item;
+  if (run != null) return MzSliverItemKind.itemAt(run.$2 + 1);
   final group = grouping == null ? null : rows.groupRowOf(index);
   // A pinned row above in the same group stays pinned over this one: only a
   // row that returns from another group closes what that opened.
   if (!pins && rowPin != null && index > first) {
     if (_groupAfter(rows, index - 1) == group) return MzSliverItemKind.item;
   }
-  // The level of what is right in the row's group.
-  final level = group != null && group >= first && group < index
+  // The level of what is right in the row's group. Level 0 is the header's.
+  final inside = group != null && group >= first && group < index
       ? rows.rowKindAt(group).level + 2
-      : (underHeader ? 1 : 0);
-  if (!pins) return MzSliverItemKind.itemAt(level);
+      : 1;
+  if (!pins) return MzSliverItemKind.itemAt(inside);
   return pin.isLeading
-      ? MzSliverItemKind.header(level: level + pin.level)
-      : MzSliverItemKind.footer(level: level + pin.level);
+      ? MzSliverItemKind.header(level: inside + pin.level)
+      : MzSliverItemKind.footer(level: inside + pin.level);
 }
 
 // The group row of the innermost group open below row [index], or null.

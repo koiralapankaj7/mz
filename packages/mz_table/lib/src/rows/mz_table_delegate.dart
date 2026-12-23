@@ -176,6 +176,7 @@ class MzTableRowRuns {
       final at = single ? kind.level + (footer ? 1 : 0) : level;
       if (at != null) close(at);
       _groups.add(open.isEmpty ? null : _starts[open.last]);
+      _levels.add(open.isEmpty ? 0 : _kinds[open.last].level + 1);
       if (footer) close(kind.level);
       if (kind.isGroup) open.add(_kinds.length);
       _kinds.add(kind);
@@ -183,10 +184,11 @@ class MzTableRowRuns {
     });
   }
 
-  // Of each run its kind, the group row around it and its first row, with the
-  // row after the last run at the end.
+  // Of each run its kind, the group row around it, its level and its first row,
+  // with the row after the last run at the end.
   final _kinds = <MzTableRowKind>[];
   final _groups = <int?>[];
+  final _levels = <int>[];
   final _starts = <int>[0];
 
   /// The number of rows.
@@ -200,10 +202,14 @@ class MzTableRowRuns {
   /// group it closes.
   int? groupRowOf(int index) => _groups[_runOf(index)];
 
-  /// Calls [visit] with each run in row order.
-  void forEach(void Function(int start, int count, MzTableRowKind kind) visit) {
+  /// Calls [visit] with each run in row order: its first row, its rows, their
+  /// kind and the level they are at, one more than that of the group around
+  /// them, 0 outside every group.
+  void forEach(
+    void Function(int start, int count, MzTableRowKind kind, int level) visit,
+  ) {
     for (var k = 0; k < _kinds.length; k++) {
-      visit(_starts[k], _starts[k + 1] - _starts[k], _kinds[k]);
+      visit(_starts[k], _starts[k + 1] - _starts[k], _kinds[k], _levels[k]);
     }
   }
 
@@ -295,6 +301,8 @@ abstract class MzTableDelegate {
   ///
   /// Defaults to that of [rowRuns]; without them, required when the table
   /// displays grouped rows.
+  /// A row it returns `null` for is in no group, so the group rows above it
+  /// neither pin nor decorate it.
   int? groupRowOf(int index) => rowRuns?.groupRowOf(index);
 
   /// Returns the [MzTableGroup] metadata for a group header or group footer
@@ -353,6 +361,10 @@ abstract class MzTableDelegate {
   /// the same [rowCount] skips that scan; therefore, [dataVersion] must change
   /// whenever row order, kinds, or heights change. Visible rows are always
   /// re-read on every build regardless of [dataVersion].
+  ///
+  /// The scan asks an `itemExtentBuilder` and, without [rowRuns], [rowKindAt]
+  /// and [groupRowOf] of a grouped table for every row. Leave closures out of
+  /// the version: one made in `build` is another on every build.
   Object? get dataVersion => null;
 
   @override

@@ -169,7 +169,11 @@ class MzSliverTable extends StatefulWidget {
   /// preserves focus, selection, pending edits, and hover state across row
   /// reorders. Updating [dataVersion] notifies the table that row contents or
   /// ordering changed even when [rowCount] is unchanged; keeping both equal
-  /// avoids re-reading rows on parent rebuilds.
+  /// avoids re-reading rows on parent rebuilds. Without a [dataVersion], every
+  /// build may show other rows, so each one reads what is asked for every row
+  /// again: with an [itemExtentBuilder], its height, about 25 ms for a million
+  /// rows in release Chrome on a laptop. Give one for a long table, such as the
+  /// list the rows come from when each change makes a new list.
   ///
   /// Asserts that [itemExtent] and [itemExtentBuilder] are not both non-null.
   MzSliverTable.builder({
@@ -306,9 +310,11 @@ class MzSliverTable extends StatefulWidget {
   ///
   /// Asked once for every row when the rows change, so scrolling to an offset
   /// or a row is exact: about 25 ms for a million rows in release Chrome on a
-  /// laptop. Never asked while scrolling, as [rowDetails] open, or on a
-  /// rebuild with the same [MzTableDelegate.dataVersion]: answer from data at
-  /// hand. A row it returns `null` for, or one with open [rowDetails], is
+  /// laptop. Keep [MzTableDelegate.dataVersion] while they stay the same: then
+  /// a rebuild, scrolling and opening [rowDetails] ask for the rows on screen
+  /// alone, also with another callback, and all rows again only once one of
+  /// those has another height. Without a version, every new delegate counts as
+  /// new rows. A row it returns `null` for, or one with open [rowDetails], is
   /// measured as it is laid out.
   ///
   /// Mutually exclusive with [itemExtent].
