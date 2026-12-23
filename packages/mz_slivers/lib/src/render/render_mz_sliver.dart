@@ -1442,9 +1442,9 @@ class RenderMzSliver extends RenderMzSliverBase
   // (an [MzSliverLayout.estimatedHeaderExtent]) gives the items' (the
   // headers' and footers') estimate itself.
   //
-  // The measurements stay cached, so this builds an item on the first
-  // layout only (and again only after every measurement of a kind is
-  // dropped).
+  // Only the first layout does: a later sample far above the view would move
+  // the rows on screen, and [_reestimate] corrects the scroll by what a new
+  // average moves.
   void _inBuild(VoidCallback fn) =>
       invokeLayoutCallback<SliverConstraints>((_) => fn());
 
@@ -1604,6 +1604,7 @@ class RenderMzSliver extends RenderMzSliverBase
     while (_keptAlive.isNotEmpty) {
       _unbucket(_keptAlive.length - 1);
     }
+    _recordDeclared();
     _takeIndex(pre);
 
     _carryMeasurements();
@@ -1666,6 +1667,16 @@ class RenderMzSliver extends RenderMzSliverBase
             childManager.keepsRowAt(index)
         ? index
         : null;
+  }
+
+  // Records the extents the mounted rows declared, for the rows that declare
+  // none in the next index: they were laid out at them.
+  void _recordDeclared() {
+    for (final i in itemChildren.keys) {
+      if (i < items.length && !compiledIndex.declaredAt(i).isNaN) {
+        _recordExtent(i, items.extentAt(i));
+      }
+    }
   }
 
   // Moves the measured extents to the rows' items in [compiledIndex]: a
@@ -2086,8 +2097,13 @@ class RenderMzSliver extends RenderMzSliverBase
   }
 
   // Builds [builds] in one build scope and lays out [builds] and any already
-  // built [extra] restored from the keep-alive bucket.
-  double? _buildAndMeasure(List<int> builds, {List<int>? extra}) {
+  // built [extra] restored from the keep-alive bucket. Returns how far the
+  // measurements moved the row held at [line], or null for no change.
+  double? _buildAndMeasure(
+    List<int> builds, {
+    required double line,
+    List<int>? extra,
+  }) {
     if (builds.isNotEmpty) {
       _inBuild(() => childManager.batchUpdate(builds: builds));
     }
@@ -2105,7 +2121,7 @@ class RenderMzSliver extends RenderMzSliverBase
     }
     return _scratchPendingDeltas.isEmpty
         ? null
-        : _applyHeightDeltas(_scratchPendingDeltas, constraints.scrollOffset);
+        : _applyHeightDeltas(_scratchPendingDeltas, line);
   }
 
   // Moves every mounted child to its item's offsets and clears its
@@ -2355,7 +2371,10 @@ class RenderMzSliver extends RenderMzSliverBase
     var offsetsChanged = respaced || _scratchPendingDeltas.isNotEmpty;
     if (offsetsChanged || pinEnd) {
       if (_scratchPendingDeltas.isNotEmpty) {
-        pending += _applyHeightDeltas(_scratchPendingDeltas, scrollOffset);
+        pending += _applyHeightDeltas(
+          _scratchPendingDeltas,
+          scrollOffset + pending,
+        );
       }
       if (heldCorrection(anchorHeld) case final held?) pending = held;
       final filled = _fillUncovered(
@@ -2387,7 +2406,7 @@ class RenderMzSliver extends RenderMzSliverBase
     _placeChildren(moved: offsetsChanged || reestimated || offsetsRecomputed);
     if (hasPinnedItems) {
       if (offsetsChanged || reestimated) computeActiveChains(scrollOffset);
-      if (_recoverActivePins()) {
+      if (_recoverActivePins(scrollOffset + pending)) {
         computeActiveChains(scrollOffset);
         pending =
             heldCorrection(heldAnchor) ??
@@ -2484,7 +2503,7 @@ class RenderMzSliver extends RenderMzSliverBase
     var recomputed = layoutDirty || axisChanged || crossChanged;
     var crossMoved = false;
     if (recomputed) {
-      if (itemCount > 0) _bootstrapMeasure();
+      if (itemCount > 0 && !_estimatesInUse) _bootstrapMeasure();
       final keepPlaces =
           !layoutDirty && !axisChanged && items.length == itemCount;
       if (!_computeLayout(keepEstimate: true, keepPlaces: keepPlaces)) {
@@ -2529,9 +2548,14 @@ class RenderMzSliver extends RenderMzSliverBase
       return null;
     });
     if (dropped.isEmpty) return false;
-    _remeasureShift = _applyHeightDeltas({
-      for (final i in dropped) i: extentOf(i),
-    }, constraints.scrollOffset);
+    _remeasureShift = _anchorMove(constraints.scrollOffset, () {
+      if (items.places case final places?) {
+        places.applyChanges({for (final i in dropped) i: double.nan});
+        items.invalidateRangeBounds();
+      } else {
+        _computeLayout(keepEstimate: true);
+      }
+    });
     return true;
   }
 
@@ -2789,6 +2813,7 @@ class RenderMzSliver extends RenderMzSliverBase
       changed = true;
       final moved = _buildAndMeasure(
         _scratchBuilds,
+        line: constraints.scrollOffset,
         extra: _scratchRest.isEmpty ? null : _scratchRest,
       );
       if (moved == null) break;
@@ -2824,8 +2849,8 @@ class RenderMzSliver extends RenderMzSliverBase
 
   // Phase 4: builds and lays out the active pinned items measurements made
   // active after phase 1. Returns whether their measurements moved the
-  // items, by [_recoveredCorrection].
-  bool _recoverActivePins() {
+  // row held at [line], by [_recoveredCorrection].
+  bool _recoverActivePins(double line) {
     _scratchRest.clear();
     void check(int i) {
       if (i < 0) return;
@@ -2845,6 +2870,7 @@ class RenderMzSliver extends RenderMzSliverBase
     if (_scratchMissingActive.isEmpty && _scratchRest.isEmpty) return false;
     final moved = _buildAndMeasure(
       _scratchMissingActive,
+      line: line,
       extra: _scratchRest.isEmpty ? null : _scratchRest,
     );
     if (moved == null) return false;

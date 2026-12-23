@@ -49,6 +49,7 @@ Widget _host(
   Object? version,
   bool keyed = true,
   bool anchoring = false,
+  bool Function(int id)? declares,
 }) {
   final indexOf = {for (final (i, item) in items.indexed) item.id: i};
   return Directionality(
@@ -71,6 +72,9 @@ Widget _host(
                         ? const MzSliverItemKind.header(level: 0)
                         : MzSliverItemKind.item
                   : null,
+              itemExtentBuilder: declares == null
+                  ? null
+                  : (i) => declares(items[i].id) ? items[i].extent : null,
               findChildIndexCallback: keyed
                   ? (key) => indexOf[(key as ValueKey<int>).value]
                   : null,
@@ -180,4 +184,28 @@ void main() {
       expect(_render(tester).items.measuredAt(0), items[3].extent);
     });
   }
+
+  testWidgets('a row on screen that stops declaring its extent keeps the one '
+      'it was laid out at', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final items = _items(400);
+    Widget host(int version, {required bool Function(int id) declares}) =>
+        _host(
+          items,
+          controller,
+          const MzListLayout(),
+          grouped: false,
+          version: version,
+          declares: declares,
+        );
+    await tester.pumpWidget(host(0, declares: (_) => true));
+    // The first row is in the cache area above the view.
+    controller.jumpTo(items[0].extent + 5);
+    await tester.pump();
+    final before = _shown(tester);
+    await tester.pumpWidget(host(1, declares: (id) => id != 0));
+    expect(_shown(tester), before);
+    expect(_render(tester).items.measuredAt(0), items[0].extent);
+  });
 }

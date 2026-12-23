@@ -584,7 +584,8 @@ final class MzItemPlaces {
 
   /// Sets measured [changes], each changed item then a piece of its own,
   /// and moves the pieces after each; returns false, changing nothing,
-  /// when a cell of a grid changed, whose extent the cells fix.
+  /// when a cell of a grid changed, whose extent the cells fix. A change to
+  /// [double.nan] takes the item's estimate again.
   bool applyChanges(Map<int, double> changes) {
     if (changes.isEmpty) return true;
     if (!isList && changes.keys.any((i) => _runs[_pieceOf(i)] != 0)) {
@@ -618,10 +619,13 @@ final class MzItemPlaces {
       }
       _store.noteMoved(p - from);
       final kind = _kinds[p];
-      delta[0] += changes[i]! - (kind < 0 ? _extentIn(p, i) : 0);
+      final to = changes[i]!;
+      final extent = to.isNaN ? 0.0 : to;
+      delta[0] += extent - (kind < 0 ? _extentIn(p, i) : 0);
       if (kind >= 0) delta[kind + 1] -= 1;
-      _extents[p] = changes[i]!;
-      _kinds[p] = -1;
+      _extents[p] = extent;
+      _kinds[p] = to.isNaN ? _store.estimateKindAt(i) : -1;
+      if (to.isNaN) delta[_kinds[p] + 1] += 1;
       from = p + 1;
     }
     _moveFrom(from, delta);
