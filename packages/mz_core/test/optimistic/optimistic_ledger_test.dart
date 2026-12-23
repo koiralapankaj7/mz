@@ -63,6 +63,19 @@ void main() {
     });
   });
 
+  test('the records of a scope can be reverted in a loop over them', () {
+    final ledger = _ledger();
+    final write = ledger.begin(
+      {_title: 't1', _hours: 8},
+      before: {_title: 't0', _hours: 0},
+    );
+    ledger.fail(write, 'no');
+    for (final record in ledger.recordsIn('a')) {
+      ledger.revert(record.key);
+    }
+    expect(ledger.isEmpty, isTrue);
+  });
+
   group('A late reply', () {
     test('of a replaced write is what a refused newer one goes back to', () {
       final ledger = _ledger();

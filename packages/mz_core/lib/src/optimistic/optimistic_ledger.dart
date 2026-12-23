@@ -167,9 +167,10 @@ final class OptimisticLedger<K, V> {
   OptimisticRecord<K, V>? operator [](K key) =>
       _scopes[_scopeOf(key)]?.records[key];
 
-  /// The records of the keys in [scope].
-  Iterable<OptimisticRecord<K, V>> recordsIn(Object? scope) =>
-      _scopes[scope]?.records.values ?? const [];
+  /// The records of the keys in [scope] at this moment.
+  List<OptimisticRecord<K, V>> recordsIn(Object? scope) => [
+    ...?_scopes[scope]?.records.values,
+  ];
 
   /// Whether nothing is under way and nothing has failed.
   bool get isEmpty => _scopes.isEmpty;
