@@ -2975,8 +2975,8 @@ class CollectionController<T> with ChangeListenable {
   /// The managers report what they are told, not what the closures given to
   /// them read. Call this when such a closure answers differently now for the
   /// same items: the test of a filter compares with another limit, a sort
-  /// reads another field. Keys are not read again; an item with another key is
-  /// another item, see [replaceAll].
+  /// reads another field. Keys are not read again, see [setTree]. Selection and
+  /// expansion stay.
   ///
   /// Reports one [CollectionRebuilt] with [CollectionRebuildCause.filter], and
   /// works in slices above [sliceThreshold], as a change of a filter does.
@@ -2984,13 +2984,17 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     _sortedItems = null;
     _sortedBy = null;
-    _onQueryChanged();
+    _filterAnew();
   }
 
   void _onQueryChanged() {
     if (_isDisposed) return;
-    _invalidateFilteredCache();
     _expansion.filterChanged();
+    _filterAnew();
+  }
+
+  void _filterAnew() {
+    _invalidateFilteredCache();
     if (_slices) {
       unawaited(_rebuildSliced(.filter));
     } else {

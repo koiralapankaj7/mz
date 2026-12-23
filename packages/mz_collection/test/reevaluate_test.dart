@@ -112,6 +112,31 @@ void main() {
       expect(collection.isExpanded(section), isFalse);
     });
 
+    for (final sliceThreshold in [null, 1]) {
+      test('keeps a branch closed that the filter had opened '
+          '(sliceThreshold: $sliceThreshold)', () async {
+        final reads = _Reads();
+        final collection = _collection(
+          reads,
+          tree: true,
+          sliceThreshold: sliceThreshold,
+        )..addAll(_items(12));
+        addTearDown(collection.dispose);
+        expect(collection.isExpanded('1'), isTrue);
+        collection.setExpanded('1', expanded: false);
+
+        reads.min = 1;
+        collection.reevaluate();
+        await collection.whenSettled();
+        expect(collection.isExpanded('1'), isFalse);
+        expect(collection.isExpanded('2'), isTrue);
+
+        collection.filter!['price']!.replaceAll([false]);
+        await collection.whenSettled();
+        expect(collection.isExpanded('1'), isTrue);
+      });
+    }
+
     test('works in slices above the threshold', () async {
       final reads = _Reads();
       final collection = _collection(reads, sliceThreshold: 10)
