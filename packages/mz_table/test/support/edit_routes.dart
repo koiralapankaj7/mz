@@ -375,6 +375,11 @@ class EditPage {
   /// Whether an option list or a date picker is open.
   bool get picking => find.byType(Dialog).evaluate().isNotEmpty || _listOpen;
 
+  /// Whether the user has to close an open picker with Escape to leave by
+  /// [how]: only an option list leaves the page to a press.
+  bool escapesFor(WayOut how) =>
+      picking && !(_listOpen && toField.contains(how));
+
   bool get _listOpen => tester
       .widgetList<RawMenuAnchor>(find.byType(RawMenuAnchor))
       .any((menu) => menu.controller.isOpen);
@@ -711,7 +716,7 @@ class EditPage {
   /// Escape first, as a user does, which can end the edit; an option list is
   /// left open on the way to the field above the table.
   Future<void> leave(WayOut how) async {
-    if (picking && !(_listOpen && toField.contains(how))) {
+    if (escapesFor(how)) {
       await key(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       if (draft.cell == null && !toField.contains(how)) return;

@@ -31,8 +31,9 @@ final _editors = <String, EditColumn>{
 
 const _groups = {'a tap region': 'group', 'a text field': EditableText};
 
-/// Two tables side by side, under a bar with a text field, a button, and a
-/// member of each of the [_groups], and over one with another button.
+/// Two tables side by side, under a bar with a text field, two buttons (one
+/// opens a dialog), and a member of each of the [_groups], and over one with
+/// another button.
 class _Page {
   _Page(
     this.tester, {
@@ -151,6 +152,17 @@ class _Page {
                   onPressed: () => log.add('button'),
                   child: const Text('Go'),
                 ),
+                Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => unawaited(
+                      showDialog<void>(
+                        context: context,
+                        builder: (_) => const Dialog(child: Text('Sure?')),
+                      ),
+                    ),
+                    child: const Text('Ask'),
+                  ),
+                ),
                 for (final MapEntry(key: name, value: group) in _groups.entries)
                   TapRegion(groupId: group, child: Text(name)),
               ],
@@ -243,6 +255,12 @@ final _outside = <String, _Place>{
     at: (page) => page.tester.getCenter(find.text('Go')),
     hears: ({required row}) => [..._ends('focusLeft', row: row), 'button'],
     done: (page) => !page.focusNode.hasFocus,
+  ),
+  'a button that opens a dialog': (
+    at: (page) => page.tester.getCenter(find.text('Ask')),
+    hears: ({required row}) => _ends('focusLeft', row: row),
+    done: (page) =>
+        !page.focusNode.hasFocus && find.text('Sure?').evaluate().isNotEmpty,
   ),
   // There the table has laid out rows that it does not show.
   'a button under the table': (
@@ -347,6 +365,27 @@ final _opened =
           builder: (_, menu, _) =>
               TextButton(onPressed: menu.open, child: const Text('More')),
         ),
+        (page) async {
+          await page.pressText('More');
+          await page.pressText('first');
+        },
+      ),
+      'an overlay in its tap region': (
+        (context, _) {
+          final popup = OverlayPortalController();
+          return OverlayPortal(
+            controller: popup,
+            overlayChildBuilder: (_) => Positioned(
+              left: 550,
+              top: 200,
+              child: TapRegion(
+                groupId: MenuController.maybeOf(context),
+                child: const Text('first'),
+              ),
+            ),
+            child: TextButton(onPressed: popup.show, child: const Text('More')),
+          );
+        },
         (page) async {
           await page.pressText('More');
           await page.pressText('first');
