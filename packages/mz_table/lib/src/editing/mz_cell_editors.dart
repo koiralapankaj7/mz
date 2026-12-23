@@ -1397,7 +1397,7 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
     if (event.pointer != _outsidePointer) return;
     if (event is PointerUpEvent) {
       _stopOutsideTap();
-      if (!mounted || _pickerOpen) return;
+      if (!mounted) return;
       final at = event.position;
       if (_hitsDataRow(context, at)) return;
       if (_ownsDraft && _commitsOutside) return _commitOutsideTap(at);
