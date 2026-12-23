@@ -126,17 +126,62 @@ String maskSecrets(String text, SecretKeys keys) =>
 
 final RegExp _mayHoldPair = RegExp('[:=]|%3|--|[Bb][Ee][Aa][Rr][Ee][Rr]');
 final RegExp _space = RegExp(r'\s*');
+final RegExp _delimiter = RegExp('[,;&?{}]');
+final RegExp _option = RegExp(r'[^\w\s-]*--');
 final RegExp _lineEnd = RegExp(r'[\r\n]');
 final RegExp _wordEnd = RegExp(r'[\s"]');
 final RegExp _urlValueEnd = RegExp(r'[\s"&#<>]');
 final RegExp _addressEnd = RegExp(r'[\s"<>]');
-final RegExp _jsonLiteral = RegExp(r'(?:-?\d[\d.eE+-]*|true|false|null)');
-final RegExp _afterValue = RegExp(r'[\s,;}\])]|$');
+final RegExp _letter = RegExp('[A-Za-z]');
 final RegExp _nameBeforeEnd = RegExp(r'[\w.\-]');
+final RegExp _wordChar = RegExp(r'[^\W_]|[^\x00-\x7f]');
 
-/// Text before an `@` that a URL grammar allows to be a user and password,
-/// rather than a host, port and path.
-final RegExp _userInfo = RegExp(r'[^/?#:]*(?:$|:(?!\d*[/?#]))');
+/// A JSON value without quotes, when what follows is JSON as well.
+final RegExp _jsonLiteral = RegExp(
+  r'(?:-?\d[\d.eE+-]*|true|false|null)'
+  r'(?=[^\S\r\n]*(?:[}\]\r\n]|$|,\s*(?:$|["'
+  "'"
+  r'`\\}])))',
+);
+
+/// What says for certain that a JSON string or container is over.
+final RegExp _afterJson = RegExp(r'[^\S\r\n]*(?:[\r\n,;}\])]|$)');
+
+/// What says for certain that a quoted value in other text is over: a further
+/// quoted text could still be a part of it.
+final RegExp _afterQuoted = RegExp(
+  r'(?=[\s,;}\])]|$)[^\S\r\n]*(?:[}\])]|'
+  r'[,;]?[^\S\r\n]*(?:[\r\n]|$|[^\s,;"'
+  "'"
+  r'`\\]))',
+);
+
+const String _port =
+    r':(?:[0-5]?\d{1,4}|6[0-4]\d{3}|65[0-4]\d\d|655[0-2]\d|6553[0-5])';
+
+/// The end of a word, or of the sentence or the quoted text it is in.
+const String _over =
+    r'(?=\.?(?:\s|$)|[,;"'
+    "'"
+    r'`)\]}>\\])';
+
+/// The host and the port of a URL.
+final RegExp _hostAndPort = RegExp(
+  r'(?:[\w.\-]+|\[[\da-fA-F:.]+\])'
+  '$_port(?:(?=[/?#])|$_over)',
+);
+
+/// The start of a URL address that its grammar allows to be a user, with or
+/// without a password, rather than a host, port and path.
+final RegExp _userInfo = RegExp('[^/?#:@]*(?!$_port[/?#])[:@]');
+
+/// A date with a time, or a complete time or duration such as `10:41:07`.
+final RegExp _timestamp = RegExp(
+  r'(?:(\d{4}-\d\d-\d\d[T ]\d\d:[0-5]\d(?::[0-5]\d)?)|'
+  r'\d{1,2}:[0-5]\d:[0-5]\d)'
+  r'(?:\.\d{3}(?:\d{3})?)?(?:Z|[+-]\d\d:?\d\d)?'
+  '$_over',
+);
 
 const int _tab = 0x09;
 const int _newline = 0x0a;
@@ -147,6 +192,8 @@ const int _ampersand = 0x26;
 const int _singleQuote = 0x27;
 const int _comma = 0x2c;
 const int _dash = 0x2d;
+const int _zero = 0x30;
+const int _nine = 0x39;
 const int _colon = 0x3a;
 const int _semicolon = 0x3b;
 const int _equals = 0x3d;
@@ -161,8 +208,6 @@ const int _closeBrace = 0x7d;
 
 bool _isQuote(int char) =>
     char == _doubleQuote || char == _singleQuote || char == _backtick;
-
-bool _isDigit(int char) => char >= 0x30 && char <= 0x39;
 
 /// Scans left to right and never looks again at text it has passed, so the
 /// work grows with the length of the text only.
@@ -186,7 +231,10 @@ final class _SecretMasker {
   // The current run without blanks or double quotes, for addresses and options.
   int _runStart = 0;
   int _firstColon = -1;
-  int _addressStart = -1;
+
+  // The end of the text that was searched for the last `@` of an address.
+  int _searched = 0;
+  int _lastAt = -1;
 
   String mask() {
     var index = 0;
@@ -201,8 +249,9 @@ final class _SecretMasker {
   int _step(int index) {
     switch (text.codeUnitAt(index)) {
       case _newline || _return:
-        _pairStart = _clauseStart = index + 1;
-        return _endRun(index);
+        final next = _endRun(index);
+        if (next == index + 1) _pairStart = _clauseStart = next;
+        return next;
       case _blank || _tab:
         return _endRun(index);
       case _doubleQuote:
@@ -225,20 +274,22 @@ final class _SecretMasker {
         return _pemBlock(index);
       case _at:
         return _address(index);
+      case >= _zero && <= _nine when index == _runStart:
+        return _time(index);
     }
     return index + 1;
   }
 
   void _startRun(int index) {
     _runStart = index;
-    _firstColon = _addressStart = -1;
+    _firstColon = -1;
   }
 
   /// `--password value` and `Bearer value` separate their value by a blank.
   int _endRun(int index) {
-    final start = _runStart;
+    final start = _clauseStart > _runStart ? _clauseStart : _runStart;
     _startRun(index + 1);
-    final isOption = text.startsWith('--', start);
+    final isOption = _option.matchAsPrefix(text, start) != null;
     final word = isOption ? start : index - 6;
     if (word < start || (!isOption && !_isBearer(word, index))) {
       return index + 1;
@@ -264,12 +315,13 @@ final class _SecretMasker {
   int _separator(int index, int next) {
     final isColon = text.codeUnitAt(index) == _colon;
     if (isColon) {
-      if (text.startsWith('://', index) && !keys.matches(_schemeAt(index))) {
-        _addressStart = index + 3;
-        return index + 3;
+      if (text.startsWith('://', index)) {
+        final scheme = _schemeAt(index);
+        if (scheme.startsWith(_letter) && !keys.matches(scheme)) {
+          return _urlAddress(index + 3);
+        }
       }
       if (_firstColon < 0) _firstColon = index;
-      if (_isClockOrPort(index)) return next;
     }
     final (:key, :quote) = _keyBefore(index);
     if (!keys.matches(key)) {
@@ -291,24 +343,68 @@ final class _SecretMasker {
           );
   }
 
-  /// Whether the colon at [index] stands in a time such as `10:41` or before
-  /// the port of a URL.
-  bool _isClockOrPort(int index) {
-    if (index + 1 >= text.length || !_isDigit(text.codeUnitAt(index + 1))) {
-      return false;
+  /// Masks the user and password of `scheme://user:password@host`, and steps
+  /// over a host with a port, which a secret name in the host must not turn
+  /// into a value.
+  int _urlAddress(int start) {
+    _firstColon = -1;
+    var host = start;
+    if (_userInfo.matchAsPrefix(text, start) != null) {
+      final at = _atOfAddress(start);
+      if (at > start) {
+        final next = _maskPart(start, at);
+        if (next < at) return next;
+        host = at + 1;
+      }
     }
-    if (_addressStart >= 0) return true;
-    var start = index;
-    while (start > _runStart && _isDigit(text.codeUnitAt(start - 1))) {
+    return _hostAndPort.matchAsPrefix(text, host)?.end ?? host;
+  }
+
+  /// Masks the password of `user:password@host`.
+  int _address(int index) {
+    final start = _firstColon + 1;
+    _firstColon = -1;
+    if (start == 0 || text.startsWith('mailto', start < 7 ? 0 : start - 7)) {
+      return index + 1;
+    }
+    final at = _atOfAddress(index);
+    return at > start ? _maskPart(start, at) : index + 1;
+  }
+
+  /// The last `@` of the address that goes on at [index], because a password
+  /// can hold one as well. Less than [index] when there is none.
+  int _atOfAddress(int index) {
+    if (index >= _searched) {
+      _searched = _find(_addressEnd, index);
+      _lastAt = index + text.substring(index, _searched).lastIndexOf('@');
+    }
+    return _lastAt;
+  }
+
+  /// Steps over the time that begins at [index].
+  ///
+  /// Directly after a secret name `10:41:07` can as well be a value, so there
+  /// only a date makes certain that it is a time.
+  int _time(int index) {
+    final time = _timestamp.matchAsPrefix(text, index);
+    if (time == null || time[1] == null && _followsName(index)) {
+      return index + 1;
+    }
+    return time.end;
+  }
+
+  /// Whether the word before [index] in the same clause is a secret name.
+  bool _followsName(int index) {
+    var end = index;
+    while (end > _clauseStart &&
+        _wordChar.matchAsPrefix(text, end - 1) == null) {
+      end--;
+    }
+    var start = end;
+    while (start > _clauseStart && text.codeUnitAt(start - 1) > _blank) {
       start--;
     }
-    if (start == index) return false;
-    if (start == _runStart) return true;
-    final before = text.codeUnitAt(start - 1);
-    return before == _colon ||
-        before == 0x54 /* T */ &&
-            start - 2 >= _runStart &&
-            _isDigit(text.codeUnitAt(start - 2));
+    return keys.matches(text.substring(start, end));
   }
 
   String _schemeAt(int end) {
@@ -360,7 +456,8 @@ final class _SecretMasker {
   ///
   /// A quoted value ends at its closing quote. Every other value runs to
   /// [end], except that a [keyQuote] means JSON, where literals and
-  /// containers have an end of their own.
+  /// containers have an end of their own. Where something else follows than
+  /// may stand after such a value, it runs to [end] as well.
   int _maskValue(int start, {required RegExp end, String? keyQuote}) {
     var opening = start;
     while (opening < text.length && text.codeUnitAt(opening) == _backslash) {
@@ -383,10 +480,13 @@ final class _SecretMasker {
     } else if (text.startsWith('-----BEGIN ', start)) {
       stop = _pemEnd(start);
     }
-    if (stop == start || _afterValue.matchAsPrefix(text, stop) == null) {
-      stop = _find(end, stop);
-      if (keyQuote == null) quote = null;
+    final after = keyQuote == null ? _afterQuoted : _afterJson;
+    if (stop == start || after.matchAsPrefix(text, stop) == null) {
+      final last = _find(end, stop);
+      if (last > stop) quote = keyQuote;
+      stop = last;
     }
+    if (quote == null && end != _lineEnd) return _maskPart(start, stop);
     return _replace(start, stop, '${quote ?? ''}$secretMask${quote ?? ''}');
   }
 
@@ -395,11 +495,30 @@ final class _SecretMasker {
     return found < 0 ? text.length : found;
   }
 
+  /// Masks the text from [start] to [stop].
+  ///
+  /// The name of a further pair can be a part of it while its value goes on
+  /// after [stop], as in `?token=a;password: b c`. So the scan goes on where
+  /// the last name in it can begin.
+  int _maskPart(int start, int stop) {
+    _replace(start, stop, secretMask);
+    final last = text.substring(start, stop).lastIndexOf(_delimiter);
+    if (last < 0) return stop;
+    final next = start + last + 1;
+    _pairStart = _clauseStart = next;
+    _startRun(next);
+    return next;
+  }
+
   int _replace(int start, int stop, String replacement) {
-    _out
-      ..write(text.substring(_written, start))
-      ..write(replacement);
-    _written = _pairStart = _clauseStart = stop;
+    // Text that is masked already only becomes longer.
+    if (start >= _written) {
+      _out
+        ..write(text.substring(_written, start))
+        ..write(replacement);
+    }
+    if (stop > _written) _written = stop;
+    _pairStart = _clauseStart = stop;
     _startRun(stop);
     return stop;
   }
@@ -452,21 +571,5 @@ final class _SecretMasker {
   int _pemEnd(int start) {
     final end = text.indexOf('-----END', start);
     return end < 0 ? text.length : _find(_lineEnd, end);
-  }
-
-  /// Masks the user and password of `scheme://user:password@host` and the
-  /// password of `user:password@host`.
-  int _address(int index) {
-    final last = text
-        .substring(index, _find(_addressEnd, index))
-        .lastIndexOf('@');
-    final at = index + last;
-    final isUrl = _addressStart >= 0;
-    final start = isUrl ? _addressStart : _firstColon + 1;
-    if (start == 0 || start >= at) return at + 1;
-    final isSecret = isUrl
-        ? _userInfo.matchAsPrefix(text.substring(start, at)) != null
-        : !text.startsWith('mailto', _firstColon < 6 ? 0 : _firstColon - 6);
-    return isSecret ? _replace(start, at, secretMask) + 1 : at + 1;
   }
 }

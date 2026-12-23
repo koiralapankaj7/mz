@@ -49,6 +49,10 @@ const _harmlessTexts = [
   'Token refreshed at 10:41:07 by bob',
   'Session expires 2026-01-01T10:41:00.000Z',
   'Opened the session with http://localhost:8080/app',
+  'Token refreshed at 9:41:07.250 by bob',
+  'Session lasted 0:12:33.000125, then 10:41:07.',
+  'Password changed 2026-01-01 10:41 and 2026-01-01T10:41:07+02:00',
+  'Session http://token-service:65535/a and "https://[::1]:80".',
   'mailto:bob@example.com wrote to ann@example.com',
   'https://medium.com/@bob and https://example.com:443/@bob',
   'package:mz_core/src/a.dart 12:7 new A',
@@ -102,7 +106,53 @@ const _texts = {
   'postgres://bob:x/SECRET@db/app': 'postgres://$_mask@db/app',
   'https://bob:a@SECRET@db/app': 'https://$_mask@db/app',
   'https://SECRET@github.com/a': 'https://$_mask@github.com/a',
+  'ann@a.b,https://SECRET@db': 'ann@a.b,https://$_mask@db',
+  'mailto:ann@a.b,https://SECRET@db': 'mailto:ann@a.b,https://$_mask@db',
+  'https://a.b/@ann;db://bob:SECRET@db': 'https://a.b/@ann;db://$_mask@db',
+  'http://a.b/x;bob:SECRET@db': 'http://a.b/x;bob:$_mask@db',
+  'a?token=x;pin="y SECRET";n=1': 'a?token=$_mask"$_mask";n=1',
+  'a?token=x;pin: y SECRET': 'a?token=$_mask $_mask',
+  'a?token=x;pin y: SECRET': 'a?token=$_mask y: $_mask',
+  'a?token=x;--pin SECRET b': 'a?token=$_mask $_mask b',
+  'https://a.b,pin:1@2 SECRET': 'https://$_mask',
+  'Session at https://SECRET:x@db/a': 'Session at https://$_mask@db/a',
+  '{"url":"a?token=SECRET==","n":1}': '{"url":"a?token=$_mask","n":1}',
   'connect 1001:9SECRET@db': 'connect 1001:$_mask@db',
+  // A digit after a colon makes neither a port nor a time.
+  'password 1:7654321': 'password 1:$_mask',
+  'password 2T1:7654321': 'password 2T1:$_mask',
+  'pin 10:41': 'pin 10:$_mask',
+  'pin 10:41:07': 'pin 10:$_mask',
+  'pin for bob 10:41': 'pin for bob 10:$_mask',
+  'pin for bob 10:4107': 'pin for bob 10:$_mask',
+  'pin for bob 10:41:0733': 'pin for bob 10:$_mask',
+  'pin for bob 10:61:07': 'pin for bob 10:$_mask',
+  'pin - "10:41:07"': 'pin - "10:$_mask',
+  'key at 10:41:07:aa:bb': 'key at 10:$_mask',
+  'pin 1://SECRET': 'pin 1:$_mask',
+  'url=https://a.b/x,password:7654321': 'url=https://a.b/x,password:$_mask',
+  'https://a.b/login;password:7654321': 'https://a.b/login;password:$_mask',
+  'https://a.b,password:4321': 'https://a.b,password:$_mask',
+  'http://a.b/token:4321': 'http://a.b/token:$_mask',
+  'http://a.b:80/token:4321': 'http://a.b:80/token:$_mask',
+  'http://token:7654321': 'http://token:$_mask',
+  'http://token:65536/': 'http://token:$_mask',
+  'https://bob:7654321/x@db/app': 'https://$_mask@db/app',
+  'https://bob:65536/x@db/app': 'https://$_mask@db/app',
+  'https://bob:SECRET@token-db:80/a': 'https://$_mask@token-db:80/a',
+  // What follows a value belongs to it unless its syntax says otherwise.
+  '{"password":"a" "SECRET"}': '{"password":"$_mask"',
+  '{"password":"a" SECRET}': '{"password":"$_mask"',
+  '{"password":12 SECRET}': '{"password":"$_mask"',
+  '{"password": 1,234,567}': '{"password": "$_mask"',
+  '{"password": "SECRET" , "n":1}': '{"password": "$_mask" , "n":1}',
+  'password: "a" "SECRET"': 'password: $_mask',
+  'passwords: "a", "SECRET"': 'passwords: $_mask',
+  'password: "SECRET", user: bob': 'password: "$_mask", user: bob',
+  'password: "SECRET",\nuser: bob': 'password: "$_mask",\nuser: bob',
+  'login (user=bob,--password SECRET x)':
+      'login (user=bob,--password $_mask x)',
+  'login --password "SECRET" "bob"': 'login --password "$_mask" "bob"',
   'POST /login Authorization: Bearer SECRET x':
       'POST /login Authorization: $_mask',
   'Authorization: Digest username="bob", response="SECRET"':
@@ -341,69 +391,118 @@ void main() {
   });
 
   test('a secret never survives random surroundings', () {
-    // Both ends of a secret are searched for: a value cut short leaks its tail.
-    const head = 'zQ7hunter';
-    const tail = 'hunter2Zq';
     const noise = [
       'user: bob', 'n=1', 'GET https://a.b/c?x=1', '{', '}', '[', ']', '"',
       "'", r'\', ',', ';', '&', '?', ':', '=', '@', ' ', '\n', '10:41:07',
-      'Pressed key: Enter', 'monkey', 'a@b.c', '://', '--', '%3D', '`', //
+      'Pressed key: Enter', 'monkey', 'a@b.c', '://', '--', '%3D', '`',
+      'Session at 10:41:07', 'expires 2026-01-01T10:41Z', 'http://token:80/a',
+      '12:5', 'https://a.b:443', //
     ];
-    for (final seed in fuzzSeeds(3000)) {
+    for (final seed in fuzzSeeds(6000)) {
       final random = Random(seed);
       T pick<T>(List<T> from) => from[random.nextInt(from.length)];
       String some(List<String> parts, String between) => [
         for (var i = random.nextInt(6); i > 0; i--) pick(parts),
       ].join(between);
 
+      // No part of a secret occurs in the text around it, so every part that is
+      // found has leaked: a value can be cut short at either end.
+      final digits = random.nextBool();
+      final parts = <String>[];
+      String secret(List<String> between) {
+        String part() => [
+          for (var i = 4 + random.nextInt(4); i > 0; i--)
+            pick((digits ? '3789' : '3789zQqZ').split('')),
+        ].join();
+        final made = [for (var i = 1 + random.nextInt(3); i > 0; i--) part()];
+        parts.addAll(made);
+        return made.reduce((a, b) => '$a${pick(between)}$b');
+      }
+
       final key = pick(_secretKeys);
-      final middle = some(r''' ,;:="'{}[]&?@\/#%$`-'''.split(''), '');
-      final secret = '$head$middle$tail';
-      final encoded = Uri.encodeComponent(secret);
+      final raw = secret(r''' ,;:="'{}[]&?@\/#%$`-.'''.split(''));
+      final word = secret(['', ':', '-', '.', '/', '_', '+', '=']);
+      final number = secret([' ', ',', ', ', '.', ':', '-']);
+      final encoded = Uri.encodeComponent(raw);
+      // Words and digits between the name and its separator.
+      final name =
+          key +
+          pick([
+            '', '', ' 1', ' 2T1', ' for bob', ' (2)', '[0]', ' #3', ' at 10',
+            ' for bob 10', ' v1.2', ' T1', ' 10:41', //
+          ]);
+      final sign = pick([':', '=', ': ', ' = ', ' : ', ':  ']);
       final json = {
         'user': 'bob',
         key: pick<Object?>([
-          secret,
-          'x"y $secret',
-          [secret],
-          {'a': secret},
+          raw,
+          'x"y $raw',
+          [raw],
+          {'a': raw},
+          int.tryParse(word) ?? word,
         ]),
         'n': random.nextInt(9),
       };
       final pair = pick([
-        '$key: $secret',
-        '$key=$secret',
-        '$key = a b $secret',
-        '$key: a, b: $secret',
-        '$key: ${jsonEncode(secret)}',
+        '$name$sign$raw',
+        '$name$sign$word',
+        '$name$sign$number',
+        '$name${sign}a b $raw',
+        '$name${sign}a, b: $raw',
+        '$name$sign${jsonEncode(raw)}',
+        '$name$sign"a" ${jsonEncode(raw)}',
+        '$name$sign"a", ${jsonEncode(raw)}',
+        '$name$sign${[1, word]}',
+        '"$key": $number',
+        '{"$key":"a" ${jsonEncode(raw)}}',
+        '{"$key":"a" $word}',
         jsonEncode(json),
         jsonEncode(jsonEncode(json)),
         const JsonEncoder.withIndent('  ').convert(json),
         '$json',
-        'https://a.b/c?x=1&${Uri.encodeComponent(key)}=$encoded&y=2',
+        for (final url in [
+          'https://a.b/', 'https://a.b/x,', 'https://a.b/x;', 'https://a.b,',
+          'https://a.b:80/', 'https://a.b/?x=1;', 'https://a.b/?x=1,',
+          'https://a.b/#', 'https://a.b/10:41/', //
+        ]) ...[
+          '$url$name$sign$word',
+          '$url$name$sign$raw',
+        ],
+        for (final before in ['?', '?x=1&', ':80/c?'])
+          'https://a.b$before${Uri.encodeComponent(key)}=$encoded&y=2',
+        '${Uri.encodeComponent(key)}${pick(['%3D', '%3A', '%3d'])}$encoded',
         'db://bob:$encoded@host/x',
-        'Authorization: Basic $secret',
-        'Cookie: a=b; c=$secret',
+        'db://bob:$encoded@token:80/x',
+        'https://$encoded@host/x',
+        'bob:$encoded@host',
+        '--password $encoded --user bob',
+        'sent Bearer $encoded to bob',
+        'Authorization: Basic $raw',
+        'Cookie: a=b; c=$raw',
       ]);
       final text = [
         some(noise, ' '),
         pair,
         some(noise, ' '),
-      ].join(pick([' ', '\n']));
-      for (final output in _outputs(text, {
+      ].join(pick([' ', ' ', '\n', '\t', ' (', ', ', ';']));
+      final metadata = {
         'note': text,
         'list': [
           text,
-          {key: secret},
+          {key: raw},
+          {'$name=$raw': 1, '$name=a$word': 2, '$name=b$number': 3},
         ],
         ...json,
-      })) {
-        expect(
-          output,
-          isNot(anyOf(contains(head), contains(tail))),
-          reason: 'seed $seed, text ${jsonEncode(text)}',
-        );
+      };
+      String reason() => 'seed $seed, text ${jsonEncode(text)}';
+      for (final output in _outputs(text, metadata)) {
+        for (final part in parts) {
+          expect(output, isNot(contains(part)), reason: reason());
+        }
       }
+      final safe = _sanitizer.sanitizeJson(metadata);
+      expect(safe, hasLength(metadata.length), reason: reason());
+      expect((safe['list'] as List)[2], hasLength(3), reason: reason());
     }
   });
 }

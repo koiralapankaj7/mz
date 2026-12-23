@@ -782,6 +782,11 @@ class LogSanitizer {
   /// next parameter. Any other value has no certain end, so the rest of its
   /// line is masked with it. The mask has a fixed length.
   ///
+  /// Two colons beside a sensitive name are no separators: the one before the
+  /// port directly after the host of a URL, and those of a timestamp or of a
+  /// complete time such as `10:41:07` that a word separates from the name
+  /// (`Token refreshed at 10:41:07`).
+  ///
   /// This recognizes secrets by the names beside them. A secret without one is
   /// not found.
   String sanitizeText(String text) {
