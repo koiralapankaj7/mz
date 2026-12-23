@@ -78,14 +78,14 @@ final class OptimisticRecord<K, V> {
 
   /// The failed write to mark, or `null`.
   ///
-  /// This is the write whose value is shown or, when that one was taken back,
-  /// the newest failed one.
+  /// This is the write whose value is shown or, when the confirmed value is
+  /// shown again, the newest failed one.
   OptimisticWrite<K, V>? get failure {
-    final newest = _writes.lastOrNull;
-    return newest != null &&
-            newest._status == OptimisticWriteStatus.failed &&
-            !_ledger._equals(newest.values[key] as V, _confirmed)
-        ? newest
+    final write = _shownWrite ?? _writes.lastOrNull;
+    return write != null &&
+            write._status == OptimisticWriteStatus.failed &&
+            !_ledger._equals(write.values[key] as V, _confirmed)
+        ? write
         : null;
   }
 
@@ -312,21 +312,20 @@ final class OptimisticLedger<K, V> {
 
   /// Writes the values of [write] again that still show it as failed, or
   /// returns `null` when there are none.
+  ///
+  /// The new write lies on top of the failed one, so [write] is marked again
+  /// when the new one is given up.
   OptimisticWrite<K, V>? retry(OptimisticWrite<K, V> write) {
     final values = <K, V>{
       for (final MapEntry(:key, :value) in write.values.entries)
         if (identical(this[key]?.failure, write)) key: value,
     };
     if (values.isEmpty) return null;
-    final again = begin(
+    return begin(
       values,
       before: {for (final key in values.keys) key: this[key]!.confirmed},
       keepsFailure: write.keepsFailure,
     );
-    for (final key in values.keys) {
-      this[key]!._writes.remove(write);
-    }
-    return again;
   }
 
   /// Drops the failed writes of [key], so its confirmed value is shown.
@@ -368,26 +367,21 @@ final class OptimisticLedger<K, V> {
   /// Returns the values to show for [keys], after removing every record of the
   /// scope that no longer says more than the application knows.
   Map<K, V> _tidy(Object? id, _Scope<K, V> scope, Iterable<K> keys) {
-    final shown = <K, V>{
-      for (final key in keys)
-        if (scope.records[key] case final record?) key: record.shown,
-    };
+    final records = {for (final key in keys) key: ?scope.records[key]};
     scope.records.removeWhere((key, record) {
-      record._writes.removeWhere(
-        (write) =>
-            !write._isOpen &&
-            write._status == OptimisticWriteStatus.failed &&
-            _equals(write.values[key] as V, record._confirmed),
-      );
+      if (scope.open.any((write) => write.values.containsKey(key)) ||
+          record.failure != null) {
+        return false;
+      }
+      // The server holds what the last refused write asked for, or there is
+      // none.
+      record._writes.clear();
       // A reply that is still to come must find what was confirmed since.
-      return record._writes.isEmpty &&
-          !scope.open.any(
-            (write) =>
-                write.sequence < record._confirmedAt ||
-                write.values.containsKey(key),
-          );
+      return !scope.open.any(
+        (write) => write.sequence < record._confirmedAt,
+      );
     });
-    if (scope.records.isEmpty && scope.open.isEmpty) _scopes.remove(id);
-    return shown;
+    if (scope.records.isEmpty) _scopes.remove(id);
+    return records.map((key, record) => MapEntry(key, record.shown));
   }
 }
