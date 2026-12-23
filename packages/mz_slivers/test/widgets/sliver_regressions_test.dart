@@ -565,45 +565,42 @@ void main() {
         },
       );
 
-      testWidgets(
-        'lazy itemSectionBuilder reading leading header at offset 0 does not '
-        'drive ScrollPosition.pixels negative',
-        (tester) async {
-          final controller = ScrollController(initialScrollOffset: 500);
-          addTearDown(controller.dispose);
+      testWidgets('a jump to the start under a padded leading header does not '
+          'drive ScrollPosition.pixels negative', (tester) async {
+        final controller = ScrollController(initialScrollOffset: 500);
+        addTearDown(controller.dispose);
 
-          await tester.pumpWidget(
-            MaterialApp(
-              home: Scaffold(
-                body: SizedBox(
-                  height: 300,
-                  child: CustomScrollView(
-                    controller: controller,
-                    slivers: [
-                      MzSliver.builder(
-                        itemCount: 60,
-                        itemExtent: 50,
-                        layout: const MzListLayout(
-                          padding: EdgeInsets.only(top: 40),
-                        ),
-                        itemKindBuilder: (i) => i == 0 || i == 5
-                            ? const MzSliverItemKind.header(level: 0)
-                            : MzSliverItemKind.item,
-                        itemBuilder: (_, i) =>
-                            SizedBox(height: 50, child: Text('Item $i')),
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                height: 300,
+                child: CustomScrollView(
+                  controller: controller,
+                  slivers: [
+                    MzSliver.builder(
+                      itemCount: 60,
+                      itemExtent: 50,
+                      layout: const MzListLayout(
+                        padding: EdgeInsets.only(top: 40),
                       ),
-                    ],
-                  ),
+                      itemKindBuilder: (i) => i == 0 || i == 5
+                          ? const MzSliverItemKind.header(level: 0)
+                          : MzSliverItemKind.item,
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 50, child: Text('Item $i')),
+                    ),
+                  ],
                 ),
               ),
             ),
-          );
+          ),
+        );
 
-          controller.jumpTo(0);
-          await tester.pump();
-          expect(controller.offset, greaterThanOrEqualTo(0));
-        },
-      );
+        controller.jumpTo(0);
+        await tester.pump();
+        expect(controller.offset, greaterThanOrEqualTo(0));
+      });
     });
 
     group('Extreme QA regressions — reorder & focus', () {
