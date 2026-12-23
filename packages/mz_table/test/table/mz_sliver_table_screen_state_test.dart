@@ -371,15 +371,6 @@ void main() {
           final edited = <String>[];
           final extents = <double>[];
           Future<void> visit(List<String> into, List<double> ext) async {
-            // Measure every row first (an unmeasured row counts at an
-            // estimate, which may differ by what each table read before).
-            final p0 = scrollOf(tester, Axis.vertical);
-            for (var o = 0.0; o <= p0.maxScrollExtent; o += 800) {
-              p0.jumpTo(o);
-              await tester.pump();
-            }
-            p0.jumpTo(p0.maxScrollExtent);
-            await tester.pump();
             for (final o in [...offsets, double.infinity]) {
               final p = scrollOf(tester, Axis.vertical);
               p.jumpTo(o == double.infinity ? p.maxScrollExtent : o);
@@ -396,8 +387,18 @@ void main() {
             ext.add(scrollOf(tester, Axis.vertical).maxScrollExtent);
           }
 
+          // Every row of the edited table is laid out once.
+          final p0 = scrollOf(tester, Axis.vertical);
+          for (var o = 0.0; o <= p0.maxScrollExtent; o += 800) {
+            p0.jumpTo(o);
+            await tester.pump();
+          }
+          p0.jumpTo(p0.maxScrollExtent);
+          await tester.pump();
           await visit(edited, extents);
-          // Fresh mount with the same delegate.
+          // Fresh mount with the same delegate. Its rows need no such pass:
+          // the rows of a kind are all as tall as the first one laid out,
+          // which is the height a row not laid out yet counts at.
           host.update(() => generation++);
           await tester.pump();
           await tester.pump();
