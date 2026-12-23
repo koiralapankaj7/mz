@@ -6100,6 +6100,7 @@ class CollectionController<T> with ChangeListenable {
       branch.dispose();
     }
     final pruned = _pruneBranch(holder);
+    _patchSorted(removed: (item,));
     _items.removeAt(index);
     _itemIndex.remove(key);
     _loadedParents.remove(key);
@@ -6107,7 +6108,6 @@ class CollectionController<T> with ChangeListenable {
     _sequence.remove(key);
     _positions.clear();
     _positionsReady = false;
-    _patchSorted(removed: (item,));
     if (_selection.isNotEmpty) _selection.removeKey(key, notify: false);
     _commitPatch([
       if (branch != null || pruned)
