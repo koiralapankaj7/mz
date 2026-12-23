@@ -6500,6 +6500,9 @@ class BaseError extends Error {
       presentError;
 
   /// Prints [error] with its stack trace to the console. Never throws.
+  ///
+  /// The text is printed as it is, without a [LogSanitizer]. Replace [onError]
+  /// where error messages can hold secrets.
   static void presentError(BaseEvent<Object?> event, BaseError error) {
     String report;
     try {
@@ -7435,7 +7438,7 @@ class EventLogger<T> extends MZLogger
       level: LogLevel.error,
       timestamp: end,
       duration: trackedEventDuration(event),
-      metadata: {'error': error},
+      metadata: {'error': error.toJson()},
       color: '${_ansiEsc}31m',
     );
     final group = _groupFor(event);
@@ -7457,7 +7460,7 @@ class EventLogger<T> extends MZLogger
       level: LogLevel.warning,
       timestamp: end,
       duration: trackedEventDuration(event),
-      metadata: {'reason': reason},
+      metadata: {'reason': _loggableReason(reason)},
       color: '${_ansiEsc}33m',
     );
     final group = _groupFor(event);
@@ -7722,7 +7725,7 @@ class EventLogger<T> extends MZLogger
           level: LogLevel.error,
           timestamp: now,
           duration: duration,
-          metadata: {'error': error},
+          metadata: {'error': error.toJson()},
           color: '${_ansiEsc}31m',
         );
         entries.add(errorEntry);
@@ -7821,7 +7824,7 @@ class EventLogger<T> extends MZLogger
           level: LogLevel.warning,
           timestamp: now,
           duration: duration,
-          metadata: {'reason': reason},
+          metadata: {'reason': _loggableReason(reason)},
           color: '${_ansiEsc}33m',
         );
         entries.add(cancelEntry);
@@ -7874,6 +7877,10 @@ class EventLogger<T> extends MZLogger
       ..rethrowIfPresent();
   }
 }
+
+/// A sanitizer refuses objects it cannot look into, and with them the entry.
+Object? _loggableReason(Object? reason) =>
+    reason is num || reason is bool || reason == null ? reason : '$reason';
 
 final class _DataMetadataMap extends UnmodifiableMapBase<String, dynamic> {
   const _DataMetadataMap(this._data);

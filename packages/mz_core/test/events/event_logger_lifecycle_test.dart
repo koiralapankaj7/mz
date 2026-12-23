@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
@@ -25,6 +27,15 @@ class _Output extends LogOutput {
 class _Event extends BaseEvent<void> {
   @override
   void buildAction(EventManager<void> manager) {}
+}
+
+class _Work extends BaseEvent<int> {
+  _Work(this.action, {super.token});
+
+  final FutureOr<int> Function() action;
+
+  @override
+  FutureOr<int> buildAction(EventManager<int> manager) => action();
 }
 
 class _FailingDetachLogger extends EventLogger<void> {
@@ -302,5 +313,36 @@ void main() {
     expect(event.stateController.listenerCount, 0);
     expect(logger.trackedEventCount, 0);
     logger.dispose();
+  });
+
+  test('a sanitized log keeps failures and cancellations', () async {
+    final lines = <String>[];
+    final manager = EventManager<int>(
+      logger: EventLogger<int>(
+        output: JsonOutput(
+          prettyPrint: false,
+          sanitizer: const LogSanitizer(),
+          writer: lines.add,
+        ),
+      ),
+    );
+    addTearDown(manager.dispose);
+
+    await manager.enqueue(
+      _Work(
+        () => throw StateError('refused, password: hunter2'),
+      ),
+    );
+    final token = EventToken();
+    final held = manager.enqueue(
+      _Work(() => Completer<int>().future, token: token),
+    );
+    token.cancel(reason: const Duration(seconds: 1));
+    await held;
+
+    final text = lines.join('\n');
+    expect(text, contains('refused, password: ********'));
+    expect(text, isNot(contains('hunter2')));
+    expect(text, contains('0:00:01.000000'));
   });
 }
