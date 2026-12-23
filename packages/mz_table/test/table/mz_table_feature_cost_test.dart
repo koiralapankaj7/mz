@@ -142,7 +142,7 @@ void main() {
       final max = v.maxScrollExtent;
       final kinds = <int>[];
       // 400 jumps over the whole range, golden-ratio spread: new islands.
-      for (var i = 1; i <= 400; i++) {
+      for (var i = 0; i < 400; i++) {
         final at = (i * 0.6180339887) % 1.0;
         calls.reset();
         v.jumpTo(max * at);
@@ -151,7 +151,8 @@ void main() {
       }
       await unmount(tester);
       int avg(Iterable<int> xs) => xs.reduce((a, b) => a + b) ~/ xs.length;
-      final first = avg(kinds.take(40));
+      expect(kinds.first, 0, reason: 'the table is at that place already');
+      final first = avg(kinds.skip(1).take(40));
       final last = avg(kinds.skip(360));
       expect(last, lessThanOrEqualTo(first), reason: '$first then $last');
       // O(visible): the rows a jump shows and its cache area, a few reads
