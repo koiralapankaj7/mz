@@ -396,6 +396,9 @@ void main() {
       }
 
       group('and cannot be put back', () {
+        // What the listeners saw last: whether both ways are open.
+        bool? toldRedo;
+
         // Three custom steps around two rows, left half done by a failed undo
         // or redo: the first step stands, after the undo with its row.
         Future<void> halfDone({required bool redo, bool accept = true}) async {
@@ -428,6 +431,8 @@ void main() {
             if (accept) edits.accept();
             failingUndo = 0;
             failingRedo = 1;
+            toldRedo = null;
+            edits.addListener(() => toldRedo = edits.canUndo && edits.canRedo);
             try {
               await (redo ? edits.redo() : edits.undo());
             } on Object catch (error) {
@@ -471,10 +476,19 @@ void main() {
             expect(edits.isDirty, isFalse);
           });
 
+          test('tells the listeners after $name', () async {
+            await halfDone(redo: redo);
+            expect(edits.canUndo, isTrue);
+            expect(edits.canRedo, isTrue);
+            expect(toldRedo, isTrue);
+          });
+
           test('is what an accept keeps after $name', () async {
             await halfDone(redo: redo);
             final (kept, rows) = state();
             edits.accept();
+            await edits.revert();
+            expect('${state()}', '${(kept, rows)}');
             setQty(edits, '1', 7);
             await edits.revert();
             expect('${state()}', '${(kept, rows)}');
