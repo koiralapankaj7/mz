@@ -345,16 +345,14 @@ mixin MzTableRowSlots
       if (slot < top) return slot == 0 ? headerExtent : leadExtent;
       if (slot >= top + body) return bottomExtent;
       // A pinned group row measures: it is as tall as its content.
-      if (extents != null || !bodyKind(row).pinned) return extentOf(row);
-      return delegate.rowKindAt(row).isRow ? itemExtent : null;
+      final fits = extents != null || delegate.rowKindAt(row).isRow;
+      return fits || !bodyKind(row).pinned ? extentOf(row) : null;
     }
 
     final runs = grouping == null ? null : delegate.rowRuns;
     assert(runs == null || runs.rowCount == count, 'rowRuns cover every row');
-    // Row by row where no one knows more: an extent or a pin of its own for
-    // each row, or groups told by [MzTableDelegate.rowKindAt].
-    final perRow =
-        extents != null || rowPin != null || (grouping != null && runs == null);
+    // An extent or a pin of its own for each row: the list asks for it.
+    final perRow = extents != null || rowPin != null;
     // What the slots are, never who tells: the list asks another extent
     // builder for the rows it lays out.
     final version = (
@@ -375,16 +373,18 @@ mixin MzTableRowSlots
     );
     if (!perRow && _slots?.$1 != version) {
       final slots = MzSliverItemRuns.build((add) {
-        for (var i = 0; i < top; i++) {
+        // Row by row where the groups are told by [MzTableDelegate.rowKindAt].
+        final told = grouping != null && runs == null ? body : 0;
+        for (var i = 0; i < top + told; i++) {
           add(1, kind: kindAt(i), extent: extentAt(i));
         }
-        if (runs == null) add(body, extent: itemExtent);
+        if (!kReleaseMode) debugMzSliverCounters?.indexItemsRead += told;
+        if (grouping == null) add(body, extent: itemExtent);
         runs?.forEach((start, n, kind, level) {
           final end = lead + body;
           final shown = (start + n).clamp(lead, end) - start.clamp(lead, end);
           final slot = bodyKind(start, (kind, level));
-          final extent = slot.pinned ? null : itemExtent;
-          add(shown, kind: slot, extent: extent);
+          add(shown, kind: slot, extent: slot.pinned ? null : itemExtent);
         });
         add(bottom, kind: kindAt(top + body), extent: bottomExtent);
       });

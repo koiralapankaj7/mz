@@ -271,7 +271,7 @@ void main() {
           columns: [MzColumn(id: 'a', title: 'A', text: (i) => '$i')],
         ),
       ),
-      rows + 1,
+      rows,
     );
   });
 
