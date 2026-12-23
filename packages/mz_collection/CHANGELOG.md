@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or revert is put back as it was, so it can be tried again as a whole. It used
   to stay half undone, and `revert` could then leave it so and report no changes.
   Where that fails too, it becomes two steps: the part done and the part undone.
+- Added `CollectionEdits.setFields`, which writes several cells as one step, with
+  the types `ItemField` and `FieldChange`. `CollectionEdits(write: ...)` hands
+  the values of every edit, undo and redo to the application, which can save
+  them, and `forget` takes back the ones the server refused.
+- Added `CollectionController.overlay`: a `CollectionOverlay` changes the items
+  that a page, a stream, a refresh or the application brings before they are
+  stored, so that they do not take an edit off the screen that is not saved yet.
 - `CellSearch` accepts patterns with nested repeats again, such as
   `(\d{1,3}\.){3}\d{1,3}`, and `^(a|aa)+$` no longer freezes the app: patterns
   that `RegExp` could take very long for are matched without backtracking, with

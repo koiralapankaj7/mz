@@ -85,7 +85,7 @@ Measured on Dart VM with `dart run benchmark/suite_benchmark.dart` (`100,000` do
 
 | Import | Dependencies | Capabilities |
 | --- | --- | --- |
-| `package:mz_collection/mz_collection.dart` | `listen`, `meta` | `CollectionController`, `CollectionProjection`, `CollectionEdits`, `FilterManager`, `ValueFilter`, `SortManager`, `GroupManager`, `SelectionManager`, `AggregationManager`, `CellSearch`, `HighlightRules`, `fillSeries`, and paging types |
+| `package:mz_collection/mz_collection.dart` | `listen`, `meta` | `CollectionController`, `CollectionProjection`, `CollectionEdits`, `CollectionOverlay`, `FilterManager`, `ValueFilter`, `SortManager`, `GroupManager`, `SelectionManager`, `AggregationManager`, `CellSearch`, `HighlightRules`, `fillSeries`, and paging types |
 | `package:mz_collection/pagination.dart` | `listen`, `meta` | Standalone `Paginator`, `PageStore`, `PaginationState`, `PageToken`, `PaginationRequest`, `PageError` (never imports collection code) |
 | `package:mz_collection/export.dart` | `meta` | `ExportGrid` / `ExportCell` — formula-safe CSV, TSV, HTML, and XLSX workbook generation |
 | `package:mz_collection/scheduling.dart` | `meta` | `Schedule`, `ScheduleTask`, `ScheduleLink` — timeline dependency conflicts, critical path, and cascading moves |

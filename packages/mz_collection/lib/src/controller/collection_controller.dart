@@ -108,6 +108,7 @@ import '../structure/group_id.dart';
 import '../structure/group_id.dart' as group_id show groupKeysOf;
 import '../structure/node.dart';
 import '../utils/list_utils.dart';
+import 'collection_overlay.dart';
 import 'collection_stream.dart';
 
 const Object _unset = Object();
@@ -449,6 +450,8 @@ class CollectionController<T> with ChangeListenable {
   /// - [revisionOf] - The revision of an item, for [queueUpdate]: a queued
   ///   update older than one queued before it for the same key, or than
   ///   the stored item when the queue is flushed, is dropped.
+  /// - [overlay] - What to lay over the items before they are stored, such as
+  ///   edits that are not saved yet.
   CollectionController({
     required String Function(T item) keyOf,
     DataLoader<T>? dataLoader,
@@ -465,6 +468,7 @@ class CollectionController<T> with ChangeListenable {
     this.sliceBudget = const Duration(milliseconds: 4),
     Future<void> Function()? yieldSlice,
     this.revisionOf,
+    this.overlay,
   }) : _keyOf = keyOf,
        _yieldSlice = yieldSlice ?? _nextTurn,
        _parentKeyOf = parentKeyOf,
@@ -1832,6 +1836,40 @@ class CollectionController<T> with ChangeListenable {
     return prepared;
   }
 
+  /// What is laid over the items before they are stored, if anything.
+  ///
+  /// Another one is asked about what comes from then on. What is stored stays
+  /// as it is.
+  CollectionOverlay<T>? overlay;
+
+  // What to store for [items], a map of the caller's.
+  Map<String, T> _lay(Map<String, T> items, {bool replaces = false}) {
+    final overlay = this.overlay;
+    if (overlay == null || overlay.isEmpty) return items;
+    if (items.isEmpty && !replaces) return items;
+    final revision = _dataVersion;
+    final laid = overlay.lay(items, replaces: replaces);
+    _requireOpen();
+    if (revision != _dataVersion) {
+      throw StateError('Collection changed during preparation');
+    }
+    return laid;
+  }
+
+  // What to store for [item], or null when it is hidden.
+  ({T item})? _layOne(String key, T item) {
+    if (overlay?.isEmpty ?? true) return (item: item);
+    final laid = _lay({key: item});
+    return laid.isEmpty ? null : (item: laid.values.single);
+  }
+
+  // Runs [store], which stores what a stream brought.
+  void _storeFromStream(void Function() store) {
+    final overlay = this.overlay;
+    if (overlay == null) return store();
+    batch(() => overlay.startLoad()(store));
+  }
+
   Map<String, T>? _buildKeys;
 
   void _commitItems(List<T> next, CollectionRebuildCause cause) {
@@ -1914,11 +1952,12 @@ class CollectionController<T> with ChangeListenable {
   bool insert(int index, T item) {
     _requireOpen();
     RangeError.checkValueInInterval(index, 0, _items.length, 'index');
-    final prepared = _prepare([item]);
-    final key = prepared.keys.single;
+    final key = _prepareSingle(item);
     if (_itemIndex.containsKey(key)) return false;
-    if (_patchInsert(key, item, at: index)) return true;
-    _commitItems([..._items]..insert(index, item), .added);
+    final laid = _layOne(key, item);
+    if (laid == null) return false;
+    if (_patchInsert(key, laid.item, at: index)) return true;
+    _commitItems([..._items]..insert(index, laid.item), .added);
     return true;
   }
 
@@ -1955,8 +1994,14 @@ class CollectionController<T> with ChangeListenable {
     if (!(_sort?.isEmpty ?? true)) {
       throw StateError('insertInSection needs a collection without a sort');
     }
-    final key = _prepare([item]).keys.single;
+    final key = _prepareSingle(item);
     if (_itemIndex.containsKey(key)) return false;
+    final laid = _layOne(key, item);
+    if (laid == null) return false;
+    return _insertInSection(nodeId, index, key, laid.item);
+  }
+
+  bool _insertInSection(String nodeId, int index, String key, T item) {
     final path = _groupPath(item);
     final node = _sectionFor(path, create: false);
     final id = path.isEmpty ? _root.id : _pathId(path);
@@ -1964,7 +2009,10 @@ class CollectionController<T> with ChangeListenable {
       throw ArgumentError.value(nodeId, 'nodeId', 'the item belongs in $id');
     }
     RangeError.checkValueInInterval(index, 0, node?.length ?? 0, 'index');
-    if (node == null || index == node.length) return add(item);
+    if (node == null || index == node.length) {
+      _append(key, item);
+      return true;
+    }
     final next = node.at(index);
     final position = _sourceIndexOf(next);
     if (!_canPatch) {
@@ -2041,11 +2089,7 @@ class CollectionController<T> with ChangeListenable {
   /// Patched in place when ungrouped or grouped only by sorted options into
   /// existing sections; triggers a rebuild otherwise.
   int prependAll(Iterable<T> items) {
-    final prepared = _prepare(items, replaceDuplicates: false);
-    final fresh = [
-      for (final entry in prepared.entries)
-        if (!_itemIndex.containsKey(entry.key)) entry.value,
-    ];
+    final fresh = _layNew(items);
     if (fresh.isEmpty) return 0;
     if (!_patchPrepend(fresh)) _commitItems([...fresh, ..._items], .added);
     return fresh.length;
@@ -2237,8 +2281,10 @@ class CollectionController<T> with ChangeListenable {
   ) => _placeIn((i) => at(i < index ? i : i + 1), length - 1, item);
 
   /// Atomically replaces source order; last duplicate identity wins.
-  void replaceAll(Iterable<T> items) =>
-      _commitItems(_prepare(items).values.toList(), .replaced);
+  void replaceAll(Iterable<T> items) => _commitItems(
+    _lay(_prepare(items), replaces: true).values.toList(),
+    .replaced,
+  );
 
   /// Applies removals and keyed upserts in one coherent notification.
   void applyDiff({
@@ -2248,6 +2294,11 @@ class CollectionController<T> with ChangeListenable {
     final prepared = _prepare(upserts);
     final removeKeys = removals.toSet();
     _requireOpen();
+    overlay?.removed(removeKeys);
+    _applyDiff(_lay(prepared), removeKeys);
+  }
+
+  void _applyDiff(Map<String, T> prepared, Set<String> removeKeys) {
     if (_applyDiffInPlace(prepared, removeKeys)) return;
     final next = {for (final item in _items) keyOf(item): item}
       ..removeWhere((key, item) => removeKeys.contains(key));
@@ -2654,6 +2705,13 @@ class CollectionController<T> with ChangeListenable {
   // Loads a page with the current [dataLoader].
   Future<PageResponse<T>> _loadWithCurrent(PageRequest request) =>
       _dataLoader!(request);
+
+  // The listeners run once the overlay is done with the page.
+  void Function(void Function() store)? _startLoad() {
+    final end = overlay?.startLoad();
+    if (end == null) return null;
+    return (store) => _isDisposed ? end(store) : batch(() => end(store));
+  }
 
   // ===========================================================================
   // Managers
@@ -3250,26 +3308,33 @@ class CollectionController<T> with ChangeListenable {
   bool add(T item) {
     final key = _prepareSingle(item);
     if (_itemIndex.containsKey(key)) return false;
-    if (_patchInsert(key, item)) return true;
-    _commitItems([..._items, item], .added);
+    final laid = _layOne(key, item);
+    if (laid == null) return false;
+    _append(key, laid.item);
     return true;
+  }
+
+  void _append(String key, T item) {
+    if (!_patchInsert(key, item)) _commitItems([..._items, item], .added);
   }
 
   /// Adds multiple items to the collection.
   int addAll(Iterable<T> items) {
-    final prepared = _prepare(items, replaceDuplicates: false);
-    if (prepared.isEmpty) return 0;
-    final fresh = _items.isEmpty
-        ? prepared.values.toList()
-        : [
-            for (final entry in prepared.entries)
-              if (!_itemIndex.containsKey(entry.key)) entry.value,
-          ];
+    final fresh = _layNew(items);
     if (fresh.isEmpty) return 0;
     if (!_patchAppend(fresh)) {
       _commitItems(_items.isEmpty ? fresh : [..._items, ...fresh], .added);
     }
     return fresh.length;
+  }
+
+  // Those of [items] that are not stored yet, as they are to be stored.
+  List<T> _layNew(Iterable<T> items) {
+    final prepared = _prepare(items, replaceDuplicates: false);
+    if (_items.isNotEmpty) {
+      prepared.removeWhere((key, _) => _itemIndex.containsKey(key));
+    }
+    return _lay(prepared).values.toList();
   }
 
   int? _positionOf(String key) {
@@ -3299,6 +3364,11 @@ class CollectionController<T> with ChangeListenable {
   /// Removes an item by key.
   T? remove(String key) {
     _requireOpen();
+    overlay?.removed([key]);
+    return _remove(key);
+  }
+
+  T? _remove(String key) {
     final index = _positionOf(key);
     if (index == null) return null;
     final item = _items[index];
@@ -3328,8 +3398,12 @@ class CollectionController<T> with ChangeListenable {
     if (newKey != key) {
       throw ArgumentError('update must preserve identity: $key -> $newKey');
     }
-    if (_patchReplace(key, _items[index], newItem, index)) return;
-    _commitItems([..._items]..[index] = newItem, .updated);
+    if (_layOne(key, newItem) case (:final item)) _replace(key, item, index);
+  }
+
+  void _replace(String key, T item, int index) {
+    if (_patchReplace(key, _items[index], item, index)) return;
+    _commitItems([..._items]..[index] = item, .updated);
   }
 
   /// Clears all items from the collection.
@@ -3341,6 +3415,8 @@ class CollectionController<T> with ChangeListenable {
     _pagination.resetAll();
     _staleIds.clear();
     _loadedParents.clear();
+    // Nothing is stored, whatever would be laid over no items.
+    _lay({}, replaces: true);
     if (_items.isNotEmpty) _commitItems([], .removed);
   }
 
@@ -3352,15 +3428,18 @@ class CollectionController<T> with ChangeListenable {
   /// Returns `true` if the item was added (new), `false` if updated (replaced).
   bool upsert(T item) {
     final key = _prepareSingle(item);
+    final laid = _layOne(key, item);
+    return laid != null && _upsert(key, laid.item);
+  }
+
+  bool _upsert(String key, T item) {
     final index = _positionOf(key);
-    if (index == null) {
-      if (!_patchInsert(key, item)) _commitItems([..._items, item], .added);
-      return true;
+    if (index != null) {
+      _replace(key, item, index);
+      return false;
     }
-    if (!_patchReplace(key, _items[index], item, index)) {
-      _commitItems([..._items]..[index] = item, .updated);
-    }
-    return false;
+    _append(key, item);
+    return true;
   }
 
   /// Adds or updates multiple items in the collection.
@@ -3370,7 +3449,7 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// Returns the count of newly added items (not updates).
   int upsertAll(Iterable<T> items) {
-    final prepared = _prepare(items);
+    final prepared = _lay(_prepare(items));
     if (prepared.isEmpty) return 0;
     final fresh = <T>[];
     final updates = <(T, T)>[];
@@ -3417,6 +3496,7 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     final removedKeys = keys.toSet();
     _requireOpen();
+    overlay?.removed(removedKeys);
     if (removedKeys.isEmpty || _items.isEmpty) return <T>[];
     final presentKeys = <String>[];
     for (final key in removedKeys) {
@@ -3455,9 +3535,9 @@ class CollectionController<T> with ChangeListenable {
         throw StateError('Collection changed during predicate');
       }
     }
-    if (removed.isNotEmpty && !_patchRemoveMany(removed)) {
-      _commitItems(next, .removed);
-    }
+    if (removed.isEmpty) return 0;
+    overlay?.removed([for (final item in removed) keyOf(item)]);
+    if (!_patchRemoveMany(removed)) _commitItems(next, .removed);
     return removed.length;
   }
 
@@ -3602,7 +3682,7 @@ class CollectionController<T> with ChangeListenable {
       // finds) go in one rebuild together, not one each.
       Map<String, T>? replaced;
       batch(() {
-        for (final MapEntry(:key, value: item) in queued.entries) {
+        for (final MapEntry(:key, value: queuedItem) in queued.entries) {
           final found = _itemIndex[key];
           final T stored;
           if (found != null) {
@@ -3612,16 +3692,19 @@ class CollectionController<T> with ChangeListenable {
           } else {
             continue;
           }
-          if (identical(stored, item)) continue;
+          if (identical(stored, queuedItem)) continue;
           if (revision != null &&
-              revision(item).compareTo(revision(stored)) < 0) {
+              revision(queuedItem).compareTo(revision(stored)) < 0) {
             continue;
           }
           if (isTree) {
-            update(key, (_) => item);
+            update(key, (_) => queuedItem);
             applied++;
             continue;
           }
+          final laid = _layOne(key, queuedItem);
+          if (laid == null) continue;
+          final item = laid.item;
           applied++;
           if (replaced == null) {
             final index = _positionOf(key);
@@ -3896,6 +3979,7 @@ class CollectionController<T> with ChangeListenable {
         state: _pagination,
         pageSize: _defaultPageSize,
         loader: _loadWithCurrent,
+        startLoad: _startLoad,
         requestBuilder: (token) => _buildRequest(
           edge: edge,
           token: token,
@@ -3946,14 +4030,15 @@ class CollectionController<T> with ChangeListenable {
               _staleIds.clear();
               replaceAll(response.items);
             case PageApplication.prepend:
-              final additions = _prepare(
+              final prepared = _prepare(
                 response.items,
                 replaceDuplicates: false,
               );
-              if (!additions.keys.any(_itemIndex.containsKey)) {
-                prependAll(additions.values);
+              if (!prepared.keys.any(_itemIndex.containsKey)) {
+                prependAll(prepared.values);
                 return;
               }
+              final additions = _lay(prepared);
               _commitItems([
                 ...additions.values,
                 ..._items.where((item) => !additions.containsKey(keyOf(item))),
@@ -6534,10 +6619,11 @@ class CollectionController<T> with ChangeListenable {
     List<T> items, {
     required Set<String> dropped,
   }) {
-    final additions = _prepare(items);
+    final prepared = _prepare(items);
+    final additions = _lay(prepared);
     Map<String, String?>? priorParents;
     if (isTree && nodeId != 'root') {
-      for (final MapEntry(:key, :value) in additions.entries) {
+      for (final MapEntry(:key, :value) in prepared.entries) {
         if (key != nodeId && _parentKeyOf!(value) == null) {
           (priorParents ??= <String, String?>{})[key] = _loadedParents[key];
           _loadedParents[key] = nodeId;
@@ -6756,22 +6842,15 @@ class CollectionController<T> with ChangeListenable {
     bool Function(T previous, T next)? equals,
   }) {
     if (_isDisposed) return;
-    final deduped = <String, T>{};
+    final deduped = _lay(_prepare(items), replaces: true);
     final upsertsByKey = <String, T>{};
-    for (final item in items) {
-      final key = keyOf(item);
-      deduped[key] = item;
+    for (final MapEntry(:key, value: item) in deduped.entries) {
       if (_itemIndex.containsKey(key)) {
         final previous = _itemIndex[key] as T;
         final same = equals != null ? equals(previous, item) : previous == item;
-        if (!same) {
-          upsertsByKey[key] = item;
-        } else {
-          upsertsByKey.remove(key);
-        }
-      } else {
-        upsertsByKey[key] = item;
+        if (same) continue;
       }
+      upsertsByKey[key] = item;
     }
     final toRemove = <String>[
       for (final key in _itemIndex.keys)
@@ -6814,11 +6893,11 @@ class CollectionController<T> with ChangeListenable {
     }
     if (upsertsByKey.isEmpty && toRemove.isEmpty) return;
     if (toRemove.isEmpty && upsertsByKey.length == 1) {
-      upsert(upsertsByKey.values.first);
+      _upsert(upsertsByKey.keys.first, upsertsByKey.values.first);
     } else if (upsertsByKey.isEmpty && toRemove.length == 1) {
-      remove(toRemove.first);
+      _remove(toRemove.first);
     } else {
-      applyDiff(upserts: upsertsByKey.values, removals: toRemove);
+      _applyDiff(upsertsByKey, toRemove.toSet());
     }
   }
 
@@ -6912,11 +6991,13 @@ class CollectionController<T> with ChangeListenable {
 
     void apply(Iterable<T> snapshot) {
       if (_isDisposed) return;
-      if (diff) {
-        _applySnapshotDiff(snapshot, equals: equals);
-      } else {
-        replaceAll(snapshot);
-      }
+      _storeFromStream(() {
+        if (diff) {
+          _applySnapshotDiff(snapshot, equals: equals);
+        } else {
+          replaceAll(snapshot);
+        }
+      });
     }
 
     void flushPending() {
@@ -7069,14 +7150,16 @@ class CollectionController<T> with ChangeListenable {
       final events = List<CollectionStreamEvent<T>>.of(buffer);
       buffer.clear();
       if (events.length == 1) {
-        _applyStreamEvent(events[0], equals: equals);
+        _storeFromStream(() => _applyStreamEvent(events[0], equals: equals));
       } else {
-        batch(() {
-          for (final event in events) {
-            if (_isDisposed) break;
-            _applyStreamEvent(event, equals: equals);
-          }
-        });
+        batch(
+          () => _storeFromStream(() {
+            for (final event in events) {
+              if (_isDisposed) break;
+              _applyStreamEvent(event, equals: equals);
+            }
+          }),
+        );
       }
     }
 
@@ -7123,7 +7206,7 @@ class CollectionController<T> with ChangeListenable {
           (event) {
             if (_isDisposed) return;
             if (!useCoalesce) {
-              _applyStreamEvent(event, equals: equals);
+              _storeFromStream(() => _applyStreamEvent(event, equals: equals));
               return;
             }
             buffer.add(event);

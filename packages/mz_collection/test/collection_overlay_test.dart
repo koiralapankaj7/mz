@@ -1,0 +1,333 @@
+import 'dart:async';
+
+import 'package:mz_collection/mz_collection.dart';
+import 'package:test/test.dart';
+
+typedef _Row = ({String id, String title, String group});
+
+_Row _row(String id, [String title = 'given']) =>
+    (id: id, title: title, group: 'g');
+
+/// Shows other titles for some rows and hides others.
+class _Overlay implements CollectionOverlay<_Row> {
+  final titles = <String, String>{};
+  final hidden = <String>{};
+
+  /// What it was told, in order.
+  final log = <String>[];
+
+  @override
+  bool isEmpty = false;
+
+  @override
+  Map<String, _Row> lay(Map<String, _Row> items, {required bool replaces}) {
+    log.add(
+      '${replaces ? 'all' : 'lay'} '
+      '${items.values.map((row) => '${row.id}:${row.title}').join(' ')}',
+    );
+    return {
+      for (final MapEntry(:key, value: row) in items.entries)
+        if (!hidden.contains(key))
+          key: (id: key, title: titles[key] ?? row.title, group: row.group),
+    };
+  }
+
+  @override
+  void removed(Iterable<String> keys) => log.add('removed ${keys.join(' ')}');
+
+  @override
+  void Function(void Function() store) startLoad() {
+    log.add('start');
+    return (store) {
+      log.add('land');
+      store();
+      log.add('end');
+    };
+  }
+}
+
+void main() {
+  late _Overlay overlay;
+  late CollectionController<_Row> rows;
+
+  CollectionController<_Row> controller({
+    DataLoader<_Row>? dataLoader,
+    GroupManager<_Row>? group,
+  }) {
+    overlay = _Overlay();
+    final rows = CollectionController<_Row>(
+      keyOf: (row) => row.id,
+      dataLoader: dataLoader,
+      group: group,
+      overlay: overlay,
+    );
+    addTearDown(rows.dispose);
+    return rows;
+  }
+
+  List<String> shown() => [
+    for (final row in rows.sourceItems) '${row.id}:${row.title}',
+  ];
+
+  group('lays its values once over what is given', () {
+    final entries = <String, (void Function(), String, List<String>)>{
+      'add': (() => rows.add(_row('c')), 'lay c:given', ['a:a', 'b:b', 'c:C']),
+      'addAll': (
+        () => rows.addAll([_row('a'), _row('c')]),
+        'lay c:given',
+        ['a:a', 'b:b', 'c:C'],
+      ),
+      'prependAll': (
+        () => rows.prependAll([_row('a'), _row('c')]),
+        'lay c:given',
+        ['c:C', 'a:a', 'b:b'],
+      ),
+      'insert': (
+        () => rows.insert(1, _row('c')),
+        'lay c:given',
+        ['a:a', 'c:C', 'b:b'],
+      ),
+      'upsert': (
+        () => rows.upsert(_row('b')),
+        'lay b:given',
+        ['a:a', 'b:B'],
+      ),
+      'upsertAll': (
+        () => rows.upsertAll([_row('b'), _row('c')]),
+        'lay b:given c:given',
+        ['a:a', 'b:B', 'c:C'],
+      ),
+      'update': (
+        () => rows.update('b', (row) => _row('b')),
+        'lay b:given',
+        ['a:a', 'b:B'],
+      ),
+      'applyDiff': (
+        () => rows.applyDiff(upserts: [_row('b'), _row('c')]),
+        'lay b:given c:given',
+        ['a:a', 'b:B', 'c:C'],
+      ),
+      'replaceAll': (
+        () => rows.replaceAll([_row('b'), _row('a')]),
+        'all b:given a:given',
+        ['b:B', 'a:given'],
+      ),
+      'flushUpdates': (
+        () => rows
+          ..queueUpdate(_row('b'))
+          ..flushUpdates(),
+        'lay b:given',
+        ['a:a', 'b:B'],
+      ),
+    };
+    for (final MapEntry(key: name, value: (give, told, after))
+        in entries.entries) {
+      test(name, () {
+        rows = controller()..addAll([_row('a', 'a'), _row('b', 'b')]);
+        overlay
+          ..titles.addAll({'b': 'B', 'c': 'C'})
+          ..log.clear();
+        give();
+        expect(overlay.log.where((line) => !line.startsWith('removed ')), [
+          told,
+        ]);
+        expect(shown(), after);
+      });
+    }
+
+    test('insertInSection', () {
+      rows = controller(
+        group: GroupManager(
+          options: [GroupOption(id: 'g', valueBuilder: (row) => row.group)],
+        ),
+      )..addAll([_row('a', 'a'), _row('b', 'b')]);
+      final section = rows.groupIdFor(['g']);
+      overlay
+        ..titles.addAll({'c': 'C', 'd': 'D'})
+        ..log.clear();
+      rows
+        ..insertInSection(section, 1, _row('c'))
+        ..insertInSection(section, 3, _row('d'));
+      expect(overlay.log, ['lay c:given', 'lay d:given']);
+      expect(shown(), ['a:a', 'c:C', 'b:b', 'd:D']);
+    });
+  });
+
+  test('it is not asked while it is empty', () {
+    rows = controller();
+    overlay.isEmpty = true;
+    rows
+      ..add(_row('a'))
+      ..update('a', (row) => _row('a', 'b'))
+      ..replaceAll([_row('b')])
+      ..clear();
+    expect(overlay.log, isEmpty);
+  });
+
+  test('what it hides is not stored', () {
+    rows = controller();
+    overlay.hidden.add('x');
+    expect(rows.add(_row('x')), isFalse);
+    expect(rows.insert(0, _row('x')), isFalse);
+    expect(rows.upsert(_row('x')), isFalse);
+    expect(rows.addAll([_row('x'), _row('a')]), 1);
+    expect(rows.upsertAll([_row('x'), _row('b')]), 1);
+    rows.applyDiff(upserts: [_row('x')]);
+    expect(shown(), ['a:given', 'b:given']);
+    rows.replaceAll([_row('x'), _row('b')]);
+    expect(shown(), ['b:given']);
+  });
+
+  test('it is told what is removed, and not what is only missing', () {
+    rows = controller()
+      ..addAll([for (final id in 'abcdef'.split('')) _row(id)]);
+    overlay.log.clear();
+    rows
+      ..remove('a')
+      ..remove('hidden')
+      ..removeAll(['b', 'other'])
+      ..removeWhere((row) => row.id == 'c')
+      ..applyDiff(removals: ['d']);
+    expect(overlay.log, [
+      'removed a',
+      'removed hidden',
+      'removed b other',
+      'removed c',
+      'removed d',
+    ]);
+    overlay.log.clear();
+    rows
+      ..replaceAll([_row('e')])
+      ..clear();
+    expect(overlay.log, ['all e:given', 'all ']);
+    expect(rows.sourceItems, isEmpty);
+  });
+
+  group('a stream', () {
+    late StreamController<Iterable<_Row>> snapshots;
+    late StreamController<CollectionStreamEvent<_Row>> events;
+
+    setUp(() {
+      snapshots = StreamController.broadcast(sync: true);
+      events = StreamController.broadcast(sync: true);
+      rows = controller();
+    });
+
+    for (final diff in [true, false]) {
+      test('tells it every snapshot, ${diff ? 'compared' : 'as a whole'}', () {
+        rows.bindStream(snapshots.stream, diff: diff);
+        overlay.titles['a'] = 'A';
+        snapshots
+          ..add([_row('a'), _row('b')])
+          // Now the source has what is shown already, and lost a row.
+          ..add([_row('a', 'A')]);
+        expect(overlay.log, [
+          'start', 'land', 'all a:given b:given', 'end', //
+          'start', 'land', 'all a:A', 'end',
+        ]);
+        expect(shown(), ['a:A']);
+      });
+    }
+
+    test('of events tells it each, before the listeners run', () {
+      rows
+        ..bindEvents(events.stream)
+        ..addListener(() => overlay.log.add('told'));
+      events
+        ..add(CollectionStreamUpsert([_row('a')]))
+        ..add(const CollectionStreamRemove<_Row>(['a']));
+      expect(overlay.log, [
+        'start', 'land', 'lay a:given', 'end', 'told', //
+        'start', 'land', 'removed a', 'end', 'told',
+      ]);
+    });
+
+    test('of events that wait for each other tells it once', () async {
+      rows.bindEvents(events.stream, coalesce: const Duration(milliseconds: 1));
+      events
+        ..add(CollectionStreamUpsert([_row('a')]))
+        ..add(CollectionStreamUpsert([_row('b')]));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(overlay.log, [
+        'start', 'land', 'lay a:given', 'lay b:given', 'end', //
+      ]);
+    });
+  });
+
+  group('a page', () {
+    late List<Completer<PageResponse<_Row>>> requests;
+
+    setUp(() {
+      requests = [];
+      rows = controller(
+        dataLoader: (request) {
+          overlay.log.add('request');
+          requests.add(Completer());
+          return requests.last.future;
+        },
+      )..addListener(() => overlay.log.add('told'));
+      overlay.titles['b'] = 'B';
+    });
+
+    Future<void> arrive(int request, List<_Row> items) async {
+      requests[request].complete(
+        PageResponse(items: items, nextToken: const PageToken.offset(1)),
+      );
+      await pumpEventQueue();
+    }
+
+    test('is asked for, and lands before the listeners run', () async {
+      unawaited(rows.load());
+      expect(overlay.log.where((line) => line != 'told'), ['start', 'request']);
+      overlay.log.clear();
+      await arrive(0, [_row('a'), _row('b')]);
+      expect(overlay.log.take(4), [
+        'land',
+        'lay a:given b:given',
+        'end',
+        'told',
+      ]);
+      expect(shown(), ['a:given', 'b:B']);
+    });
+
+    test('before the first row is laid over once', () async {
+      rows.addAll([_row('b', 'b')]);
+      for (final items in [
+        [_row('a')],
+        [_row('c'), _row('b')],
+      ]) {
+        unawaited(rows.load(edge: PaginationEdge.leading));
+        overlay.log.clear();
+        await arrive(requests.length - 1, items);
+        expect(
+          overlay.log.where((line) => line.startsWith('lay')),
+          hasLength(1),
+        );
+      }
+      expect(shown(), ['c:given', 'b:B', 'a:given']);
+    });
+
+    test('that fails, is given up or comes after dispose ends', () async {
+      List<String> ends() => [
+        for (final line in overlay.log)
+          if (line == 'start' || line == 'land' || line == 'end') line,
+      ];
+
+      final failed = expectLater(rows.load(), throwsStateError);
+      requests[0].completeError(StateError('no'));
+      await failed;
+      expect(ends(), ['start', 'land', 'end']);
+
+      overlay.log.clear();
+      unawaited(rows.load());
+      unawaited(rows.refresh());
+      expect(ends(), ['start', 'land', 'end', 'start']);
+      await arrive(1, [_row('late')]);
+      expect(ends(), hasLength(4));
+      rows.dispose();
+      expect(ends(), hasLength(6));
+      await arrive(2, [_row('a')]);
+      expect(ends(), hasLength(6));
+    });
+  });
+}

@@ -45,7 +45,9 @@ class CollectionPaginationAdapter<T> {
       required bool initial,
     })
     apply,
+    void Function(void Function() store)? Function()? startLoad,
   }) : _loader = loader,
+       _startLoad = startLoad,
        _requestBuilder = requestBuilder,
        _apply = apply {
     if (pageSize <= 0) {
@@ -68,16 +70,22 @@ class CollectionPaginationAdapter<T> {
   DataLoader<T>? _loader;
   PageRequest Function(PageToken token)? _requestBuilder;
   _Apply<T>? _apply;
+
+  // Called when a request is sent. Its result is called once with what applies
+  // the response, or with what does nothing ([CollectionOverlay.startLoad]).
+  void Function(void Function() store)? Function()? _startLoad;
   late final _CollectionPaginator<T> _paginator;
   _Operation<T>? _pending;
   bool _disposed = false;
 
   void _applyResponse(engine.PageResponse<T> response) {
     final operation = _pending!;
-    _apply!(
-      response,
-      operation.mode,
-      initial: operation.request.token.isEmpty,
+    operation.end(
+      () => _apply!(
+        response,
+        operation.mode,
+        initial: operation.request.token.isEmpty,
+      ),
     );
   }
 
@@ -133,6 +141,7 @@ class CollectionPaginationAdapter<T> {
 
   Future<void> _run(_Operation<T> operation) async {
     var owned = false;
+    operation.onEnd = _startLoad?.call();
     try {
       final response = await Future.sync(() => _loader!(operation.request));
       if (!_current(operation)) return;
@@ -176,6 +185,7 @@ class CollectionPaginationAdapter<T> {
         }
       }
     } finally {
+      operation.end(() {});
       // A retired request was completed when it was retired, or handed
       // over ([handOver]) to whoever completes it.
       if (identical(_pending, operation)) {
@@ -191,6 +201,7 @@ class CollectionPaginationAdapter<T> {
   void _retire() {
     final operation = _pending;
     _pending = null;
+    operation?.end(() {});
     if (operation != null && !operation.completion.isCompleted) {
       operation.completion.complete();
     }
@@ -215,6 +226,7 @@ class CollectionPaginationAdapter<T> {
     if (_disposed) return null;
     final operation = _pending;
     _pending = null;
+    operation?.end(() {});
     _paginator.reset();
     final completion = operation?.completion;
     return completion == null || completion.isCompleted ? null : completion;
@@ -232,6 +244,7 @@ class CollectionPaginationAdapter<T> {
     _retire();
     _paginator.dispose();
     _loader = null;
+    _startLoad = null;
     _requestBuilder = null;
     _apply = null;
   }
@@ -244,6 +257,15 @@ class _Operation<T> {
   final PageApplication mode;
   final completion = Completer<void>();
   late final int generation;
+  void Function(void Function() store)? onEnd;
+
+  // Runs [store], which stores what the request brought, through [onEnd] the
+  // first time.
+  void end(void Function() store) {
+    final onEnd = this.onEnd;
+    this.onEnd = null;
+    onEnd == null ? store() : onEnd(store);
+  }
 }
 
 class _CollectionPaginator<T> extends engine.ManualPaginator<T> {
