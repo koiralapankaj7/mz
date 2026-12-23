@@ -106,7 +106,11 @@ void main() {
         const MzTableRowKind.group(level: 0),
         ..._kinds(random, 400).where((kind) => !kind.isGroupFooter),
       ];
-      final starts = groupStartsOf(kinds.length, (i) => kinds[i]);
+      final levels = [
+        for (final kind in kinds)
+          !kind.isGroup && random.nextInt(8) == 0 ? random.nextInt(4) : null,
+      ];
+      final told = rowRunsOf(kinds, levels);
       final open = {for (var i = 0; i < 5; i++) random.nextInt(kinds.length)};
       final pinned = random.nextBool();
       final lead = random.nextInt(3);
@@ -124,9 +128,9 @@ void main() {
               rowCount: kinds.length,
               rowKey: (i) => i,
               indexOfRowKey: (key) => key as int,
-              rowRuns: runs ? rowRunsOf(kinds) : null,
+              rowRuns: runs ? told : null,
               rowKindAt: runs ? null : (i) => kinds[i],
-              groupRowOf: runs ? null : (i) => starts[i] < 0 ? null : starts[i],
+              groupRowOf: runs ? null : told.groupRowOf,
               specialRowBuilder: (_, i, _) => SizedBox(
                 height: kinds[i].isGroup && pinned ? 20.0 + i % 9 : 30,
               ),
@@ -167,6 +171,73 @@ void main() {
       );
     }
   });
+
+  // A group nested in another, then more rows of the outer one, then rows of
+  // none.
+  final returning = MzTableRowRuns.build((add) {
+    add(1, kind: const MzTableRowKind.group(level: 0));
+    add(1, kind: const MzTableRowKind.group(level: 1));
+    add(3);
+    add(60, level: 1);
+    add(200, level: 0);
+  });
+  for (final runs in [true, false]) {
+    for (final pins in [false, true]) {
+      testWidgets('a group row pins as far as its own rows go, '
+          '${runs ? 'by runs' : 'row by row'}'
+          '${pins ? ', beside a row that pins' : ''}', (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        await pumpTable(
+          tester,
+          MzTable(
+            delegate: MzTableBuilderDelegate(
+              rowCount: returning.rowCount,
+              rowRuns: runs ? returning : null,
+              rowKindAt: runs ? null : returning.kindAt,
+              groupRowOf: runs ? null : returning.groupRowOf,
+              specialRowBuilder: (_, _, _) => const SizedBox(height: 30),
+            ),
+            header: null,
+            itemExtent: 30,
+            columns: [MzColumn(id: 'a', title: 'A', text: (i) => '$i')],
+            grouping: const MzTableGrouping(),
+            pinning: MzTablePinning(
+              rowPin: pins
+                  ? (row) => row == 10 || row == 100
+                        ? const MzRowPin.leading()
+                        : null
+                  : null,
+            ),
+            verticalDetails: ScrollableDetails.vertical(controller: controller),
+          ),
+        );
+        final render = tester.renderObject<RenderMzSliver>(
+          find.byType(MzSliver),
+        );
+        List<int> held() => [
+          for (final MapEntry(key: slot, value: box)
+              in render.itemChildren.entries)
+            if (slot * 30 - controller.offset case final natural
+                when natural < 0 &&
+                    box.localToGlobal(Offset.zero).dy > -30 &&
+                    box.localToGlobal(Offset.zero).dy > natural + 1)
+              slot,
+        ]..sort();
+        Future<List<int>> heldAt(double offset) async {
+          controller.jumpTo(offset);
+          await tester.pump();
+          return held();
+        }
+
+        expect(await heldAt(70), [0, 1]);
+        expect(await heldAt(900), [0, if (pins) 10]);
+        expect(await heldAt(2400), isEmpty);
+        expect(await heldAt(3100), [if (pins) 100]);
+        expect(await heldAt(5000), [if (pins) 100]);
+      });
+    }
+  }
 
   testWidgets('new rows of runs, and an open detail, ask for the rows on '
       'screen alone', (tester) async {

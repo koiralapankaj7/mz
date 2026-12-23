@@ -366,8 +366,9 @@ mixin MzTableRowSlots
             delegate,
             from,
             kind,
-            rowPin?.call(from),
+            first: lead,
             grouping: grouping,
+            rowPin: rowPin,
             underHeader: pinnedTop,
           );
           // A pinned group row measures: it is as tall as its content.

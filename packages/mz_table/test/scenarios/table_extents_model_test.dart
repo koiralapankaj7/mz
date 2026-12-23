@@ -25,7 +25,10 @@ const _headerHeight = 44.0;
 const _footerHeight = 26.0;
 const _detailHeight = 70.0;
 
-typedef _Row = ({int id, double extent, MzTableRowKind kind});
+/// A row; one with a [level] is in the group of the level below it, or in none
+/// at 0, also after the groups nested there, and one without in the group last
+/// opened.
+typedef _Row = ({int id, double extent, MzTableRowKind kind, int? level});
 
 /// Which rows declare their extent.
 enum _Extents { one, declared, measured, mixed }
@@ -35,7 +38,7 @@ void main() {
     for (final grouped in [false, true]) {
       testWidgets('${extents.name}${grouped ? ' grouped' : ''} rows match the '
           'sum of their extents', (tester) async {
-        for (final seed in fuzzSeeds(2)) {
+        for (final seed in fuzzSeeds(3)) {
           await _Run(tester, seed, extents, grouped: grouped).run();
         }
       });
@@ -74,6 +77,9 @@ class _Rows extends MzTableDelegate {
   MzTableRowKind rowKindAt(int index) => rows[index].kind;
 
   @override
+  int? groupRowOf(int index) => run.groups[index];
+
+  @override
   Widget buildSpecialRow(
     BuildContext context,
     int index,
@@ -85,11 +91,9 @@ class _Run {
   _Run(this.tester, this.seed, this.extents, {required this.grouped})
     : random = math.Random(seed) {
     pinnedHeader = random.nextBool();
-    pinnedGroups = random.nextBool();
     footer = random.nextBool();
     lead = random.nextInt(3);
     trail = random.nextInt(2);
-    byRuns = random.nextBool();
   }
 
   final WidgetTester tester;
@@ -98,13 +102,14 @@ class _Run {
   final bool grouped;
   final math.Random random;
   late final bool pinnedHeader;
-  late final bool pinnedGroups;
+  // The first seeds take pinned groups by runs and row by row, and loose ones.
+  late final bool pinnedGroups = seed % 3 < 2;
   late final bool footer;
   late final int lead;
   late final int trail;
 
   /// Whether the rows hand their kinds over as runs.
-  late final bool byRuns;
+  late final bool byRuns = seed.isEven;
   final controller = ScrollController();
   final log = <String>[];
 
@@ -112,33 +117,61 @@ class _Run {
 
   MzTableRowRuns runsOf(List<_Row> rows, int version) {
     if (_runs?.$1 != version) {
-      _runs = (version, rowRunsOf(rows.map((row) => row.kind)));
+      _runs = (
+        version,
+        rowRunsOf(rows.map((row) => row.kind), rows.map((row) => row.level)),
+      );
     }
     return _runs!.$2;
   }
 
-  List<_Row> rows = [];
+  List<_Row> get rows => _rows;
+  List<_Row> _rows = [];
+  set rows(List<_Row> value) {
+    _rows = value;
+    groups = _groupsOf(value);
+  }
+
+  /// The group row of each row, or null.
+  List<int?> groups = const [];
+
+  static List<int?> _groupsOf(List<_Row> rows) {
+    final open = <int>[];
+    final groups = <int?>[];
+    for (final (i, row) in rows.indexed) {
+      final level = row.kind.isGroup ? row.kind.level : row.level;
+      if (level != null) {
+        open.removeWhere((group) => rows[group].kind.level >= level);
+      }
+      groups.add(open.lastOrNull);
+      if (row.kind.isGroup) open.add(i);
+    }
+    return groups;
+  }
+
   final Set<Object> open = {};
   int version = 0;
   int _nextId = 0;
   double _width = 400;
 
-  _Row _make(MzTableRowKind kind) => (
+  _Row _make(MzTableRowKind kind, {int? level}) => (
     id: _nextId++,
     extent: extents == _Extents.one
         ? _rowHeight
         : 20.0 + random.nextInt(kind.isGroup ? 30 : 90),
     kind: kind,
+    level: level,
   );
 
   List<_Row> _makeRows(int count) => [
     for (var i = 0; i < count; i++)
       _make(
         grouped && random.nextInt(20) == 0
-            ? const MzTableRowKind.group(level: 0)
+            ? MzTableRowKind.group(level: random.nextInt(3))
             : random.nextInt(3) == 0
             ? MzTableRowKind.custom
             : MzTableRowKind.row,
+        level: random.nextInt(40) == 0 ? random.nextInt(3) : null,
       ),
   ];
 
@@ -197,8 +230,8 @@ class _Run {
           rows = [...rows]..removeRange(at, end);
           await _show('remove $at to $end');
         case 5:
-          rows = [...rows];
-          rows.insert(random.nextInt(rows.length), rows.removeAt(at));
+          final moved = [...rows]..removeAt(at);
+          rows = moved..insert(random.nextInt(rows.length), rows[at]);
           await _show('move $at');
         case 6:
           await _show('equal rows');
@@ -449,6 +482,17 @@ class _Run {
         closeTo(offsets[row], 1e-3),
         reason: '$_reason: the offset of row $row',
       );
+      if (!grouped) continue;
+      final group = groups[row];
+      expect(
+        _render.compiledIndex.sectionParentAt(_slotOf(row)),
+        group != null && group >= lead
+            ? _slotOf(group)
+            : pinnedHeader || _split
+            ? _top - 1
+            : -1,
+        reason: '$_reason: the group of row $row',
+      );
     }
     final indexOf = {for (final (i, row) in rows.indexed) row.id: i};
     final shown = _shown();
@@ -459,6 +503,7 @@ class _Run {
         reason: '$_reason: row $id on screen',
       );
     }
+    if (grouped && pinnedGroups) _checkPinned(offsets, extentOf);
     for (var row = lead; row < rows.length - trail; row++) {
       if (!rows[row].kind.isGroup &&
           offsets[row] < controller.offset + _viewport - 1 &&
@@ -467,6 +512,70 @@ class _Run {
       }
     }
     return offsets;
+  }
+
+  /// Checks that the group rows held at the top are those of the groups the
+  /// first row under them is in, each until its group ends.
+  void _checkPinned(List<double> offsets, double Function(int row) extentOf) {
+    final scroll = controller.offset;
+    final end = rows.length - trail;
+    var line = _split
+        ? math.max(0.0, _headerHeight - scroll) + _topExtent - _headerHeight
+        : pinnedHeader
+        ? _topExtent
+        : math.max(0.0, _topExtent - scroll);
+    final held = <int, double>{};
+    int? inside;
+    while (true) {
+      // The group right in [inside] that covers the line.
+      int? next;
+      var bottom = 0.0;
+      for (var row = inside ?? lead; row < end; row++) {
+        if (offsets[row] - scroll > line) break;
+        if (!rows[row].kind.isGroup || row == inside) continue;
+        final around = groups[row];
+        if ((around == null || around < lead ? null : around) != inside) {
+          continue;
+        }
+        var last = row + 1;
+        while (last < end && _isIn(last, row)) {
+          last++;
+        }
+        bottom = last == end
+            ? offsets[end - 1] + extentOf(end - 1) - scroll
+            : offsets[last] - scroll;
+        if (bottom > line) next = row;
+        row = last - 1;
+      }
+      if (next == null) break;
+      final top = math.min(line, bottom - extentOf(next));
+      held[next] = top;
+      line = top + extentOf(next);
+      inside = next;
+    }
+    final shown = {
+      for (final MapEntry(key: slot, value: box)
+          in _render.itemChildren.entries)
+        if (_rowAt(slot) case final row? when rows[row].kind.isGroup)
+          if (box.localToGlobal(Offset.zero).dy case final top
+              when (top - offsets[row] + scroll).abs() > 1e-3)
+            row: top,
+    };
+    for (final MapEntry(key: row, value: top) in held.entries) {
+      if ((top - offsets[row] + scroll).abs() <= 1e-3) continue;
+      expect(shown.remove(row), closeTo(top, 1e-3), reason: '$_reason: held');
+    }
+    // A nested group row that its group's end pushed under the ones before it.
+    shown.removeWhere((row, top) => top + extentOf(row) <= line + 1e-3);
+    expect(shown, isEmpty, reason: '$_reason: held after their groups');
+  }
+
+  bool _isIn(int row, int group) {
+    int? around = groups[row];
+    while (around != null && around > group) {
+      around = groups[around];
+    }
+    return around == group;
   }
 
   Future<void> _checkFresh() async {
