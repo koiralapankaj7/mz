@@ -27,8 +27,24 @@
 - Alt+Shift+Down and Up go on past a disabled row, and Ctrl/Cmd+D no longer
   reads from one.
 - **Breaking:** a cell left as it was found keeps its stored value and is neither
-  parsed nor validated. Check `MzCellEditEnd.changed` instead of `!cancelled`;
-  `MzRowEditEnd.values` has only the changed columns and can be empty.
+  parsed nor validated. Write a cell's value only when `MzCellEditEnd.changed`.
+  `MzRowEditEnd.values` has only the changed columns and can be empty. It also has
+  the values of a row ended with Escape: do not save them when `cancelled`.
+- While a row is edited it holds each value the user gave until the app's own value
+  for that cell changes, also when the app does not stage it. Cells, copies,
+  tooltips and merged cells show it, and the next change starts from it. To refuse
+  a value, return an error from `validate`.
+- When the app moves the focus to another widget in `onEdit`, it stays there. An
+  open editor takes the keyboard again whenever the table gets it back.
+- A press on another cell of the row goes on with the row's edit, as Tab does.
+- A press outside the table, or code that moves the focus, closes an open option
+  list and ends its edit, as in a text editor. A press right under the table ends
+  the open edit.
+- A column that shows only a month or a year keeps the day the user picks, and the
+  picker opens on the day the cell holds.
+- A staged value of a choice column is that value, never the label of another
+  option.
+- A press on a shown checkbox toggles only that checkbox.
 - **Breaking:** `MzCheckboxBuilder` takes a `bool?`; `null` is a cell without a
   value. A custom checkbox editor in row mode commits with `picked: true`.
 - **Breaking:** `MzEditDraft.initialText` is always the cell's own text; `typed`
