@@ -3,7 +3,9 @@
 // just that; in any other case it keeps the very value it stored. The rows may
 // move, scroll and build again under the open editor. The app may answer an end
 // late, by keeping another value, or by giving the focus to another widget; its
-// own value counts in a row's edit once it is another one than it was.
+// own value counts in a row's edit once it is another one than it was. A field
+// that got the focus keeps it, also while a filter takes the row and gives it
+// back.
 
 import 'dart:math';
 
@@ -302,8 +304,11 @@ Future<String?> _run(WidgetTester tester, int seed) async {
         cell.seen();
       }
     }
-    // A press on the header is the table's own.
-    if (answer == .moveFocus && (ended || out != WayOut.tapHeader)) {
+    if (answer == .moveFocus || !ended && toField.contains(out)) {
+      expect(page.outsideFocused, isTrue);
+      await page.filterOut(row);
+      page.unsort();
+      await page.settle();
       expect(page.outsideFocused, isTrue);
     }
     // A row edit goes on in the next cell.

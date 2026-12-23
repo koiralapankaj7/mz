@@ -259,6 +259,7 @@ enum WayOut {
   escape,
   tapOtherCell,
   tapOutside,
+  tapField,
   focusOutside,
   appSwitchThenTab,
   scrollAwayAndBackThenTab,
@@ -269,6 +270,9 @@ enum WayOut {
   tapHeader,
   unmount,
 }
+
+/// The ways out that give the field above the table the focus.
+const toField = {WayOut.tapField, WayOut.focusOutside};
 
 /// What the app does with the values a row or batch edit reports before its
 /// end.
@@ -369,11 +373,11 @@ class EditPage {
   Object? idAt(int index) => order[index]['id'];
 
   /// Whether an option list or a date picker is open.
-  bool get picking =>
-      find.byType(Dialog).evaluate().isNotEmpty ||
-      tester
-          .widgetList<RawMenuAnchor>(find.byType(RawMenuAnchor))
-          .any((menu) => menu.controller.isOpen);
+  bool get picking => find.byType(Dialog).evaluate().isNotEmpty || _listOpen;
+
+  bool get _listOpen => tester
+      .widgetList<RawMenuAnchor>(find.byType(RawMenuAnchor))
+      .any((menu) => menu.controller.isOpen);
 
   /// The open editor's text field.
   Finder get field => find.descendant(
@@ -704,12 +708,13 @@ class EditPage {
   }
 
   /// Leaves the open cell. An open option list or date picker is closed with
-  /// Escape first, as a user does, which can end the edit.
+  /// Escape first, as a user does, which can end the edit; an option list is
+  /// left open on the way to the field above the table.
   Future<void> leave(WayOut how) async {
-    if (picking) {
+    if (picking && !(_listOpen && toField.contains(how))) {
       await key(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      if (draft.cell == null) return;
+      if (draft.cell == null && !toField.contains(how)) return;
     }
     switch (how) {
       case WayOut.tab:
@@ -724,6 +729,8 @@ class EditPage {
         await tap(4, 'z');
       case WayOut.tapOutside:
         await tester.tapAt(const Offset(500, 20));
+      case WayOut.tapField:
+        await tester.tap(find.byType(TextField).first);
       case WayOut.focusOutside:
         focusField();
       case WayOut.appSwitchThenTab:
