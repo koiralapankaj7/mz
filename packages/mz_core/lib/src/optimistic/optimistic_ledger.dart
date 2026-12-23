@@ -125,6 +125,25 @@ final class OptimisticRecord<K, V> {
         : null;
   }
 
+  /// Drops the failed writes that never count again, because a later one was
+  /// refused as well.
+  void _dropHidden() {
+    var hasFailed = false;
+    var hasKept = false;
+    for (var i = _writes.length - 1; i >= 0; i--) {
+      final write = _writes[i];
+      if (write._status != OptimisticWriteStatus.failed) continue;
+      if (hasKept || hasFailed && !write.keepsFailure) {
+        _writes.removeAt(i);
+        continue;
+      }
+      // Until its reply has come, a failed write can still be given up.
+      if (write._isOpen) continue;
+      hasFailed = true;
+      hasKept = write.keepsFailure;
+    }
+  }
+
   OptimisticWrite<K, V>? get _shownWrite {
     for (final write in _writes.reversed) {
       if (write._status == OptimisticWriteStatus.pending ||
@@ -557,6 +576,9 @@ final class OptimisticLedger<K, V> {
     final shown = <K, V>{};
     for (final part in _partsOf(write)) {
       if (!isOpen) part.close();
+      for (final record in part.records) {
+        record._dropHidden();
+      }
       shown.addAll(_show(part.scope, part.records));
     }
     if (!isOpen) write._parts.clear();

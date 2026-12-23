@@ -573,6 +573,7 @@ void main() {
     final second = refused('t2');
     expect(ledger.failedValuesOf(first), isEmpty);
     expect(ledger.failedValuesOf(second), {_title: 't2'});
+    expect(ledger[_title]!.failedWrites, [second]);
     expect(ledger.revert(_title, upTo: first), {_title: 't2'});
     expect(ledger[_title]!.failedWrites, [second]);
     expect(ledger.revert(_title, upTo: second), {_title: 't0'});
@@ -776,6 +777,19 @@ class _Rules {
             write.values[cell] != confirmed[cell]
         ? write
         : null;
+  }
+
+  /// "A failed write is forgotten once the server has refused a later one that
+  /// is kept, or any later one if it is not kept itself."
+  List<_RuleWrite> refused(_Cell cell) {
+    final failed = [...counting(cell).where((write) => write.isFailed)];
+    return [
+      for (final (index, write) in failed.indexed)
+        if (!failed
+            .skip(index + 1)
+            .any((later) => !later.isOpen && (later.isKept || !write.isKept)))
+          write,
+    ];
   }
 
   bool awaitsReply(_Cell cell) => writes.any(
@@ -1029,10 +1043,7 @@ class _Session {
       _expectSame(record.failure, rules.mark(cell)?.write, 'mark of $cell');
       _expectSame(
         {...record.failedWrites},
-        {
-          for (final write in rules.counting(cell))
-            if (write.isFailed) write.write,
-        },
+        {for (final write in rules.refused(cell)) write.write},
         'refused writes of $cell',
       );
       if (rules.shownWrite(cell) case final expected?) {
