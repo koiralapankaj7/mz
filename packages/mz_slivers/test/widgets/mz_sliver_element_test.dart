@@ -192,6 +192,10 @@ class _KrEditorState extends State<_KrEditor> {
     key: ValueKey('editor-${widget.id}'),
     controller: controller,
     focusNode: focus,
+    // The gaps of an input border equal each other, and the leak checker looks
+    // objects of one identity hash up by `==`: thousands of them give false
+    // leaks.
+    decoration: null,
   );
 }
 
