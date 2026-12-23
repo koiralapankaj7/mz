@@ -303,115 +303,108 @@ void main() {
       },
     );
 
-    testWidgets(
-      'pinned group footers resolve trailing pin levels and default groupEndOf',
-      (tester) async {
-        // Default MzTableDelegate.groupEndOf returns null.
-        expect(_Rows(2).groupEndOf(0), isNull);
-
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: SizedBox(
-                width: 400,
-                height: 300,
-                child: MzTable(
-                  delegate: MzTableBuilderDelegate(
-                    rowCount: 4,
-                    rowKey: (i) => i,
-                    rowKindAt: (i) => switch (i) {
-                      0 => const MzTableRowKind.group(level: 0),
-                      3 => const MzTableRowKind.groupFooter(level: 0),
-                      _ => MzTableRowKind.row,
-                    },
-                    groupRowOf: (i) => i == 0 ? null : 0,
-                    groupEndOf: (i) => null,
-                    groupAt: (i) => i == 0 || i == 3
-                        ? const MzTableGroup(
-                            key: 'g0',
-                            columnId: 'a',
-                            value: 'G0',
-                            depth: 0,
-                            count: 2,
-                            collapsed: false,
-                          )
-                        : null,
-                    specialRowBuilder: (context, index, kind) =>
-                        SizedBox(height: 30, child: Text('gf-$index')),
-                  ),
-                  grouping: const MzTableGrouping(pinFooters: true),
-                  pinning: MzTablePinning(
-                    rowPin: (row) =>
-                        row == 3 ? const MzRowPin.trailing(level: 1) : null,
-                  ),
-                  columns: [
-                    MzColumn(
-                      id: 'a',
-                      title: 'ColA',
-                      width: const MzColumnWidth.fixed(160),
-                      text: (i) => 'r$i',
-                    ),
-                  ],
+    testWidgets('pinned group footers resolve trailing pin levels', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              height: 300,
+              child: MzTable(
+                delegate: MzTableBuilderDelegate(
+                  rowCount: 4,
+                  rowKey: (i) => i,
+                  rowKindAt: (i) => switch (i) {
+                    0 => const MzTableRowKind.group(level: 0),
+                    3 => const MzTableRowKind.groupFooter(level: 0),
+                    _ => MzTableRowKind.row,
+                  },
+                  groupRowOf: (i) => i == 0 ? null : 0,
+                  groupAt: (i) => i == 0 || i == 3
+                      ? const MzTableGroup(
+                          key: 'g0',
+                          columnId: 'a',
+                          value: 'G0',
+                          depth: 0,
+                          count: 2,
+                          collapsed: false,
+                        )
+                      : null,
+                  specialRowBuilder: (context, index, kind) =>
+                      SizedBox(height: 30, child: Text('gf-$index')),
                 ),
+                grouping: const MzTableGrouping(pinFooters: true),
+                pinning: MzTablePinning(
+                  rowPin: (row) =>
+                      row == 3 ? const MzRowPin.trailing(level: 1) : null,
+                ),
+                columns: [
+                  MzColumn(
+                    id: 'a',
+                    title: 'ColA',
+                    width: const MzColumnWidth.fixed(160),
+                    text: (i) => 'r$i',
+                  ),
+                ],
               ),
             ),
           ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('gf-3'), findsOneWidget);
-        expect(tester.takeException(), isNull);
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('gf-3'), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
-        // Grouped table with pinFooters: true whose groupEndOf returns null
-        // treats the group as unbounded (-1) without crashing.
-        final scrollCtrl = ScrollController();
-        addTearDown(scrollCtrl.dispose);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: SizedBox(
-                width: 300,
-                height: 150,
-                child: MzTable(
-                  verticalDetails: ScrollableDetails.vertical(
-                    controller: scrollCtrl,
-                  ),
-                  delegate: MzTableBuilderDelegate(
-                    rowCount: 20,
-                    rowKey: (i) => 'u$i',
-                    rowKindAt: (i) => i == 0
-                        ? const MzTableRowKind.group(level: 0)
-                        : MzTableRowKind.row,
-                    groupAt: (i) => i == 0
-                        ? const MzTableGroup(
-                            key: 'g0',
-                            columnId: 'a',
-                            value: 'G0',
-                            depth: 0,
-                            count: 19,
-                            collapsed: false,
-                          )
-                        : null,
-                    groupEndOf: (_) => null,
-                  ),
-                  grouping: const MzTableGrouping(pinFooters: true),
-                  columns: [
-                    MzColumn(
-                      id: 'a',
-                      title: 'ColA',
-                      width: const MzColumnWidth.fixed(160),
-                      text: (i) => 'r$i',
-                    ),
-                  ],
+      // With pinFooters: true a group without a footer has none to pin.
+      final scrollCtrl = ScrollController();
+      addTearDown(scrollCtrl.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 300,
+              height: 150,
+              child: MzTable(
+                verticalDetails: ScrollableDetails.vertical(
+                  controller: scrollCtrl,
                 ),
+                delegate: MzTableBuilderDelegate(
+                  rowCount: 20,
+                  rowKey: (i) => 'u$i',
+                  rowKindAt: (i) => i == 0
+                      ? const MzTableRowKind.group(level: 0)
+                      : MzTableRowKind.row,
+                  groupAt: (i) => i == 0
+                      ? const MzTableGroup(
+                          key: 'g0',
+                          columnId: 'a',
+                          value: 'G0',
+                          depth: 0,
+                          count: 19,
+                          collapsed: false,
+                        )
+                      : null,
+                ),
+                grouping: const MzTableGrouping(pinFooters: true),
+                columns: [
+                  MzColumn(
+                    id: 'a',
+                    title: 'ColA',
+                    width: const MzColumnWidth.fixed(160),
+                    text: (i) => 'r$i',
+                  ),
+                ],
               ),
             ),
           ),
-        );
-        scrollCtrl.jumpTo(80);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      },
-    );
+        ),
+      );
+      scrollCtrl.jumpTo(80);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 

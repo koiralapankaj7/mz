@@ -17,12 +17,13 @@ import 'package:mz_slivers/src/debug.dart';
 
 /// The index of the items of an `MzSliver`: their kinds, pin parents, sections
 /// and declared extents, as the list read them from its delegate
-/// ([MzSliverChildDelegate.kindOf], [MzSliverChildDelegate.extentOf],
-/// [MzSliverChildDelegate.sectionOf], [MzSliverChildDelegate.sectionEndOf]).
+/// ([MzSliverChildDelegate.kindOf], [MzSliverChildDelegate.extentOf]).
 ///
-/// The list's own, not exported: a list reads its items as it shows them
-/// ([readItems]), so a new structure (no held
-/// [MzSliverChildDelegate.dataVersion]) costs the items shown, not every item.
+/// The list's own, not exported, or the one the delegate's
+/// [MzSliverChildDelegate.itemRuns] hold. Without runs it reads every item once
+/// when the structure is new ([MzSliverChildDelegate.structureChanged]), so the
+/// kind and the declared extent of an item count before it shows, and never as
+/// the list scrolls.
 ///
 /// An index is immutable. Read it through [itemCount], [kindAt],
 /// [sectionOf], [pinParentOf] and [declaredExtentAt].
@@ -35,117 +36,95 @@ import 'package:mz_slivers/src/debug.dart';
 /// section is one segment. Declared extents are stored as runs of equal
 /// values. A read of one item finds its segment and run, in O(1) when the
 /// items are read in order (the index remembers the last ones found) and
-/// in O(log segments) otherwise. A read copies these tables, so its cost
-/// follows the number of sections and extent runs, not the item count.
+/// in O(log segments) otherwise.
+///
+/// Items that measure although their run declares an extent
+/// ([MzSliverChildDelegate.measuredItems]) are kept beside the tables
+/// ([measuring]), so that one more or one fewer of them costs their number, not
+/// the items.
 @internal
 @immutable
 class MzSliverIndex {
-  MzSliverIndex._(
-    _IndexCompiler c,
-    _Tables t,
-    this._gaps, {
-    bool copied = false,
-    this._topFooterChecked = false,
-  }) : itemCount = c.itemCount,
-       _segStart = t.segStart,
-       _segFlags = t.segFlags,
-       _segDepth = t.segDepth,
-       _segParent = t.segParent,
-       _segSection = t.segSection,
-       _segSectionDepth = t.segSectionDepth,
-       _runStart = t.runStart,
-       _runExtent = t.runExtent,
-       pinnedIndicesSorted = c.pinnedIndicesSorted,
-       headerIndices = c.headerIndices,
-       headerBoundaries = _nextBoundaries(c.headerIndices, c._headerDepths),
-       anchorOfFooter = c.anchorOfFooter,
-       footersByDepth = c.footersByDepth,
-       topLevelFooters = c.topLevelFooters,
-       sortedFooterDepths = c.footersByDepth != null
-           ? (c.footersByDepth!.keys.toList()..sort())
-           : const <int>[],
-       maxPinDepth = c.maxDepth,
-       hasLooseSections = c._loose,
-       sectionIndices = c._sectionIndices,
-       sectionBoundaries = _nextBoundaries(
-         c._sectionIndices,
-         c._sectionDepths,
-       ) {
-    // One more index made by a read.
-    if (copied) {
-      if (mzSliverCounters case final counters?) {
-        counters.indexItemsCopied += itemCount;
-      }
-    }
-  }
+  MzSliverIndex._(_IndexCompiler c, _Tables t)
+    : itemCount = c._writer._rows,
+      _segStart = t.segStart,
+      _segFlags = t.segFlags,
+      _segDepth = t.segDepth,
+      _segParent = t.segParent,
+      _segSection = t.segSection,
+      _segSectionDepth = t.segSectionDepth,
+      _runStart = t.runStart,
+      _runExtent = t.runExtent,
+      _sums = _ExtentSums(c._writer._rows, t),
+      _measuring = _MeasuringItems.none,
+      pinnedIndicesSorted = c.pinnedIndicesSorted,
+      headerIndices = c.headerIndices,
+      headerBoundaries = _nextBoundaries(c.headerIndices, c._headerDepths),
+      anchorOfFooter = c.anchorOfFooter,
+      footersByDepth = c.footersByDepth,
+      topLevelFooters = c.topLevelFooters,
+      sortedFooterDepths = c.footersByDepth != null
+          ? (c.footersByDepth!.keys.toList()..sort())
+          : const <int>[],
+      maxPinDepth = c.maxDepth,
+      hasLooseSections = c._loose,
+      sectionIndices = c._sectionIndices,
+      sectionBoundaries = _nextBoundaries(c._sectionIndices, c._sectionDepths);
 
-  /// Creates an [MzSliverIndex] for [delegate] using uniform, lazy, or eager
-  /// compilation depending on its capabilities.
+  // The items of [of], [_measuring] of them measured.
+  MzSliverIndex._measuring(MzSliverIndex of, this._measuring)
+    : itemCount = of.itemCount,
+      _segStart = of._segStart,
+      _segFlags = of._segFlags,
+      _segDepth = of._segDepth,
+      _segParent = of._segParent,
+      _segSection = of._segSection,
+      _segSectionDepth = of._segSectionDepth,
+      _runStart = of._runStart,
+      _runExtent = of._runExtent,
+      _sums = of._sums,
+      pinnedIndicesSorted = of.pinnedIndicesSorted,
+      headerIndices = of.headerIndices,
+      headerBoundaries = of.headerBoundaries,
+      anchorOfFooter = of.anchorOfFooter,
+      footersByDepth = of.footersByDepth,
+      topLevelFooters = of.topLevelFooters,
+      sortedFooterDepths = of.sortedFooterDepths,
+      maxPinDepth = of.maxPinDepth,
+      hasLooseSections = of.hasLooseSections,
+      sectionIndices = of.sectionIndices,
+      sectionBoundaries = of.sectionBoundaries;
+
+  /// Creates the [MzSliverIndex] of the items of [delegate].
   ///
-  /// Uniform items ([MzSliverChildDelegate.uniformItems]) build in `O(1)` with
-  /// one run of [MzSliverChildDelegate.itemExtent]; delegates reporting
-  /// sections ([MzSliverChildDelegate.tellsSections]) use
-  /// [MzSliverIndex.unread]; otherwise all items compile eagerly via
-  /// [MzSliverIndex.compileDelegate].
-  factory MzSliverIndex.of(MzSliverChildDelegate delegate) {
+  /// Its [MzSliverChildDelegate.itemRuns] are the index as they stand. Uniform
+  /// items ([MzSliverChildDelegate.uniformItems]) build in `O(1)` with
+  /// one run of [MzSliverChildDelegate.itemExtent]; otherwise every item's kind
+  /// and declared extent is read, without building widgets.
+  factory MzSliverIndex.of(MzSliverChildDelegate delegate) =>
+      (delegate.itemRuns?.index ?? MzSliverIndex._read(delegate)).measuring(
+        delegate.measuredItems,
+      );
+
+  factory MzSliverIndex._read(MzSliverChildDelegate delegate) {
     final count = delegate.childCount;
     if (delegate.uniformItems) {
       final extent = _validExtent(0, delegate.itemExtent);
-      return (_IndexCompiler(
-        count,
-      )..place(0, count, MzSliverItemKind.item, extent)).finish();
+      return (_IndexCompiler()..place(0, count, MzSliverItemKind.item, extent))
+          .finish();
     }
-    if (delegate.tellsSections && count > 0) {
-      return MzSliverIndex.unread(count);
-    }
-    return MzSliverIndex.compileDelegate(delegate);
-  }
-
-  /// Creates an eagerly compiled [MzSliverIndex] by reading every item's kind
-  /// and extent from [delegate] without building widgets.
-  ///
-  /// Used when pinned footers lack [MzSliverChildDelegate.sectionEndOf] and
-  /// for debug checks.
-  factory MzSliverIndex.compileDelegate(MzSliverChildDelegate delegate) =>
-      MzSliverIndex.compileKinds(
-        itemCount: delegate.childCount,
-        kindAt: delegate.kindOf,
-        // With an item extent, headers and footers measure.
-        extentAt: delegate.itemExtent == null ? delegate.extentOf : null,
-        itemExtent: delegate.itemExtent,
-      );
-
-  /// Creates an [MzSliverIndex] compiled from [itemCount] item kinds and
-  /// optional extents.
-  ///
-  /// [kindAt] defaults to [MzSliverItemKind.item] and [extentAt] defaults to
-  /// `null` (measured). When provided, [itemExtent] applies to every plain
-  /// item without calling [extentAt].
-  factory MzSliverIndex.compileKinds({
-    required int itemCount,
-    MzSliverItemKind Function(int index)? kindAt,
-    double? Function(int index)? extentAt,
-    double? itemExtent,
-  }) {
-    RangeError.checkNotNegative(itemCount, 'itemCount');
-    final compiler = _IndexCompiler(itemCount);
-    for (var i = 0; i < itemCount; i++) {
-      final kind = kindAt?.call(i) ?? MzSliverItemKind.item;
-      final extent = kind.isItem ? itemExtent : null;
-      compiler.place(i, 1, kind, _validExtent(i, extent ?? extentAt?.call(i)));
+    if (mzSliverCounters case final counters?) counters.indexItemsRead += count;
+    final itemExtent = delegate.itemExtent;
+    final compiler = _IndexCompiler();
+    for (var i = 0; i < count; i++) {
+      final kind = delegate.kindOf(i);
+      final extent = itemExtent == null
+          ? delegate.extentOf(i)
+          // With an item extent, headers and footers measure.
+          : (kind.isItem ? itemExtent : null);
+      compiler.place(i, 1, kind, _validExtent(i, extent));
     }
     return compiler.finish();
-  }
-
-  /// Creates a lazily populated [MzSliverIndex] for [itemCount] unread items
-  /// in `O(1)` time.
-  ///
-  /// Kinds and extents are populated on demand via [readItems].
-  factory MzSliverIndex.unread(int itemCount) {
-    RangeError.checkNotNegative(itemCount, 'itemCount');
-    return (_IndexCompiler(itemCount)
-          ..place(0, itemCount, MzSliverItemKind.item, double.nan))
-        .finish(gaps: itemCount == 0 ? const [] : [(start: 0, end: itemCount)]);
   }
 
   /// Total number of items this index describes.
@@ -167,6 +146,28 @@ class MzSliverIndex {
   final Int16List _segSectionDepth;
   final Int32List _runStart;
   final Float64List _runExtent;
+
+  final _ExtentSums _sums;
+
+  // The items that measure although their run declares an extent.
+  final _MeasuringItems _measuring;
+
+  /// These items, those of [items] that declare an extent measured
+  /// instead; this same index when they already are.
+  ///
+  /// O([items]).
+  MzSliverIndex measuring(Iterable<int> items) {
+    final at = {
+      for (final i in items)
+        if (i >= 0 && i < itemCount && !runExtentAt(i).isNaN) i,
+    }.toList()..sort();
+    if (listEquals(at, _measuring.starts)) return this;
+    final kinds = [for (final i in at) estimateKindAt(i)];
+    return MzSliverIndex._measuring(
+      this,
+      _MeasuringItems.ones(at, kinds, [for (final i in at) runExtentAt(i)]),
+    );
+  }
 
   // The segment (at 0) and extent run (at 1) last found: reads in item
   // order find the next one without a search. Not part of the index's
@@ -246,10 +247,58 @@ class MzSliverIndex {
   int sectionDepthAt(int index) => _segSectionDepth[_segmentOf(index)];
 
   /// The declared extent of item [index] ([MzSliverChildDelegate.extentOf]),
-  /// NaN when it self-sizes.
+  /// NaN when it self-sizes ([MzSliverChildDelegate.measuredItems] do).
   @pragma('vm:prefer-inline')
   @pragma('dart2js:prefer-inline')
-  double declaredAt(int index) => _runExtent[_runOf(index)];
+  double declaredAt(int index) =>
+      _measuring.starts.isNotEmpty && _measuring.holds(index)
+      ? double.nan
+      : runExtentAt(index);
+
+  /// The extent the run of item [index] declares, NaN for none, whether or not
+  /// the item measures all the same.
+  @pragma('vm:prefer-inline')
+  @pragma('dart2js:prefer-inline')
+  double runExtentAt(int index) => _runExtent[_runOf(index)];
+
+  /// The sum of the declared extents of the items before [index], in
+  /// O(log extent runs); the items that measure add none.
+  double declaredBefore(int index) {
+    if (index <= 0) return 0;
+    final r = _runOf(index - 1);
+    final extent = _runExtent[r];
+    return _sums.declared[r] +
+        (extent.isNaN ? 0 : (index - _runStart[r]) * extent) -
+        _measuring.declaredBefore(index);
+  }
+
+  /// How many of the items before [index] declare no extent and are of estimate
+  /// [kind] ([estimateKindAt]), in O(log segments).
+  int measuringBefore(int index, int kind) =>
+      _sums.measuring.before(index, kind) + _measuring.before(index, kind);
+
+  /// The extent of the items before [index]: the declared ones, and
+  /// [estimates] by kind of the others.
+  double extentBefore(int index, List<double> estimates) {
+    var sum = declaredBefore(index);
+    if (_sums.measuring.starts.isEmpty && _measuring.starts.isEmpty) return sum;
+    for (var kind = 0; kind < mzEstimateKinds; kind++) {
+      final count = measuringBefore(index, kind);
+      if (count != 0) sum += count * estimates[kind];
+    }
+    return sum;
+  }
+
+  /// The largest extent declared for a pinned header, 0 for none.
+  double get maxHeaderDeclared => _sums.header;
+
+  /// Which estimate item [index] takes before it is measured: that of an item
+  /// ([mzEstimateItem]), a pinned header, a pinned footer, or a header or
+  /// footer that scrolls.
+  int estimateKindAt(int index) {
+    final k = _segmentOf(index);
+    return _estimateKind(_segFlags[k], _segSectionDepth[k]);
+  }
 
   /// The first item after [index] that is a header, a footer or a section
   /// start, or [itemCount]: the items between share [index]'s segment.
@@ -258,33 +307,51 @@ class MzSliverIndex {
     return k + 1 < _segStart.length ? _segStart[k + 1] : itemCount;
   }
 
+  /// The first item from which on every item declares one same extent, or none
+  /// declares any.
+  int get uniformFrom => math.max(
+    _runStart.isEmpty ? 0 : _runStart.last,
+    _measuring.starts.isEmpty ? 0 : _measuring.starts.last + 1,
+  );
+
+  /// How many leading items have the kind and the section they have in
+  /// [other].
+  ///
+  /// O(segments).
+  int sameKindsBefore(MzSliverIndex other) {
+    if (identical(this, other)) return itemCount;
+    for (var k = 0; ; k++) {
+      final start = k < _segStart.length ? _segStart[k] : itemCount;
+      final otherStart = k < other._segStart.length
+          ? other._segStart[k]
+          : other.itemCount;
+      if (start != otherStart ||
+          start == itemCount ||
+          start == other.itemCount ||
+          _segFlags[k] != other._segFlags[k] ||
+          _segSection[k] != other._segSection[k] ||
+          _segSectionDepth[k] != other._segSectionDepth[k]) {
+        return math.min(start, otherStart);
+      }
+    }
+  }
+
   /// The first item after [index] in another segment or extent run: the
   /// items between share [index]'s kind, section and declared extent.
   int stretchEndAfter(int index) {
     final r = _runOf(index);
     final end = r + 1 < _runStart.length ? _runStart[r + 1] : itemCount;
-    return math.min(end, segmentEndAfter(index));
+    return math.min(_measuring.changeAfter(index, end), segmentEndAfter(index));
   }
 
-  /// The first item with no pin flags ([flagsAt] zero: an item or a section
-  /// start that does not pin) and no declared extent, or -1.
+  /// The first item from [start] with no pin flags ([flagsAt] zero: an item, or
+  /// a header or footer that does not pin) and no declared extent, or -1.
   ///
-  /// O(extent runs + segments).
+  /// O(log segments).
   int firstUndeclaredUnpinned([int start = 0]) {
-    final runs = _runStart.length;
-    for (var r = 0; r < runs; r++) {
-      if (!_runExtent[r].isNaN) continue;
-      final end = r + 1 < runs ? _runStart[r + 1] : itemCount;
-      if (end <= start) continue;
-      for (
-        var i = math.max(_runStart[r], start);
-        i < end;
-        i = segmentEndAfter(i)
-      ) {
-        if (flagsAt(i) == 0) return i;
-      }
-    }
-    return -1;
+    final a = _sums.measuring.firstUnpinned(start);
+    final b = _measuring.firstUnpinned(start);
+    return a < 0 || (b >= 0 && b < a) ? b : a;
   }
 
   /// Sorted list of pinned (header + footer) item indices.
@@ -351,8 +418,6 @@ class MzSliverIndex {
 
   /// The items that start a section (a header, pinned or not), in item order:
   /// the groups of the list.
-  ///
-  /// Items not read yet ([MzSliverIndex.unread]) start none until read.
   List<int> get sectionStarts => UnmodifiableListView(sectionIndices);
 
   /// For each section start, by its place in [sectionIndices], the item index
@@ -469,42 +534,16 @@ class MzSliverIndex {
     var end = boundary < 0 ? itemCount : boundary;
     var probe = end - 1;
     while (probe > start) {
-      final (:at, :readStart) = _readRunAtOrBefore(probe);
-      if (at <= start) break;
-      final k = _segmentOf(at);
+      final k = _segmentOf(probe);
       var parent = _segSection[k];
       while (parent > start) {
         parent = _segSection[_segmentOf(parent)];
       }
       if (parent == start) break;
-      final cut = math.max(math.max(start + 1, _segStart[k]), readStart);
-      end = cut;
-      probe = cut - 1;
+      end = math.max(start + 1, _segStart[k]);
+      probe = end - 1;
     }
     return end;
-  }
-
-  // Largest read index `<= index` (`at`, or `-1` if none) and the start of
-  // the contiguous read run containing `at` (`readStart`). O(log unread gaps).
-  ({int at, int readStart}) _readRunAtOrBefore(int index) {
-    if (_gaps.isEmpty || index < 0) return (at: index, readStart: 0);
-    final lo = _gapIndex(index);
-    final readStart = lo > 0 ? _gaps[lo - 1].end : 0;
-    final at = lo < _gaps.length && _gaps[lo].start <= index
-        ? _gaps[lo].start - 1
-        : index;
-    return (at: at, readStart: readStart);
-  }
-
-  // First gap index whose `end > index`, or `_gaps.length`.
-  int _gapIndex(int index) {
-    var lo = 0;
-    var hi = _gaps.length;
-    while (lo < hi) {
-      final mid = (lo + hi) >>> 1;
-      (_gaps[mid].end <= index) ? lo = mid + 1 : hi = mid;
-    }
-    return lo;
   }
 
   static int _placeOf(List<int> starts, int item) {
@@ -527,447 +566,6 @@ class MzSliverIndex {
     return '${describeIdentity(this)}(itemCount: $itemCount, '
         'headers: $headers, footers: $footers, loose sections: $sections)';
   }
-
-  // ---- Items read as they show ---------------------------------------------
-
-  // The items of [MzSliverIndex.unread] runs not read yet, as disjoint ranges
-  // in item order: until read they are plain items of the sections around
-  // their run. Empty for an index of read items only.
-  final List<_Gap> _gaps;
-
-  // Whether [readItems] has already checked if the trailing item is an
-  // unanchored top-level pinned footer.
-  final bool _topFooterChecked;
-
-  /// Whether some items are not read yet ([MzSliverIndex.unread]): the list
-  /// reads them ([readItems]) as it shows them.
-  bool get hasUnread => _gaps.isNotEmpty;
-
-  /// Returns whether item [index] is read: given by its run, or read since
-  /// ([readItems]).
-  ///
-  /// O(log unread ranges).
-  bool isRead(int index) => unreadEnd(index) == index;
-
-  /// The end of the range of unread items that holds [index], or [index] when
-  /// it is read: a walk over the items read skips the unread ones a range at a
-  /// time.
-  ///
-  /// O(log unread ranges).
-  int unreadEnd(int index) {
-    final lo = _gapIndex(index);
-    return lo < _gaps.length && _gaps[lo].start <= index
-        ? _gaps[lo].end
-        : index;
-  }
-
-  /// This index with the unread items from [first] to [last] (inclusive)
-  /// read through [kindOf] and [extentOf] (the list's own index, or an
-  /// [MzSliverIndex.unread] run); null when they are read already.
-  ///
-  /// The list shows the items of a section with the section's start, and
-  /// pins the headers above them. With [sectionOf]
-  /// ([MzSliverChildDelegate.sectionOf]), reading an item reads it and the
-  /// section starts of its run around it, and the items between stay
-  /// unread, plain items of those sections. Without it, reading an item
-  /// reads back to the start of the outermost section of its run that
-  /// holds it (a header at the run's level, an item at that level or the
-  /// item after a footer at that level), or to the read item before it.
-  /// Items after [last] stay unread, the rest of their section too: a
-  /// section's end is known once read, so a header pushed off by the next
-  /// section's start learns it as that start shows.
-  ///
-  /// With [sectionOf] and [sectionEndOf]
-  /// ([MzSliverChildDelegate.sectionEndOf]), the footers that close those
-  /// sections are read too, alone, and the items before them are placed in
-  /// their sections: a footer that pins then pins while its section shows,
-  /// read or not. A footer that pins, read without them, cannot be placed
-  /// so: the result then says `footerUnplaced`, and the
-  /// caller reads every item instead.
-  ///
-  /// Cost: one [kindOf] and [extentOf] call per item read (and, with
-  /// [sectionOf], one call per item and section start read, and with
-  /// [sectionEndOf] one per section start), and one pass over the
-  /// segments and extent runs (as [_IndexReader.build]). Every item
-  /// keeps its index; the result tells the range of the items read.
-  MzSliverIndexRead? readItems(
-    int first,
-    int last, {
-    required MzSliverItemKind Function(int index) kindOf,
-    required double? Function(int index) extentOf,
-    int? Function(int index)? sectionOf,
-    int? Function(int index)? sectionEndOf,
-  }) {
-    if (_gaps.isEmpty) return null;
-    final from = math.max(0, first);
-    final to = math.min(itemCount - 1, last);
-    if (from > to) return null;
-    final ends = sectionOf == null ? null : sectionEndOf;
-    _IndexReader? editor;
-    var readFrom = itemCount;
-    var readEnd = -1;
-    var footerUnplaced = false;
-    // The ranges to read, in item order: [from, to], then the footers that
-    // close the sections read (added in order, each after the range that
-    // found it).
-    final targets = <(int, int)>[(from, to)];
-    final checkedTopFooter =
-        _topFooterChecked || (ends != null && itemCount > 0);
-    if (ends != null &&
-        !_topFooterChecked &&
-        itemCount > 0 &&
-        !isRead(itemCount - 1) &&
-        to < itemCount - 1) {
-      final tail = itemCount - 1;
-      if ((sectionOf!(tail) ?? -1) < 0) {
-        final tailKind = kindOf(tail);
-        if (tailKind.isFooter && tailKind.pinned) {
-          targets.add((tail, tail));
-        }
-      }
-    }
-    // Items before [done] are read or placed by this call.
-    var done = 0;
-    for (var t = 0; t < targets.length; t++) {
-      final (lo, hi) = targets[t];
-      final floor = math.max(lo, done);
-      for (var g = _gapIndex(floor); g < _gaps.length; g++) {
-        final gap = _gaps[g];
-        if (gap.start > hi) break;
-        // The unread items of the gap this call has not placed.
-        final open = math.max(gap.start, done);
-        final at = math.max(lo, open);
-        final end = math.min(hi + 1, gap.end);
-        if (at >= end) continue;
-        editor ??= _IndexReader(this);
-        final reader = editor;
-        // Reads [footer] (a footer that closes a section this call reads)
-        // alone after the range that found it, unless it is in the range
-        // (before [end]) or read already.
-        void readFooter(int? footer, int end) {
-          if (footer == null || footer < end || footer >= itemCount) return;
-          if (isRead(footer) || targets.any((r) => r.$1 == footer)) return;
-          var k = targets.length;
-          while (k > t + 1 && targets[k - 1].$1 > footer) {
-            k--;
-          }
-          targets.insert(k, (footer, footer));
-        }
-
-        // The section starts of the run that hold [at], innermost first,
-        // read alone (the ones before [open] are read), and the section
-        // around the outermost of them; null when the delegate does not tell.
-        var heads = sectionOf == null ? null : <int>[];
-        var section = sectionOf?.call(at);
-        var of = at;
-        while (heads != null && (section == null || section >= open)) {
-          // A section starts before its items: any other answer (such as
-          // an item named its own start) asserts, and reads in order.
-          if (section == null || section >= of) {
-            assert(section == null, 'itemSectionBuilder($of) gave $section');
-            heads = null;
-          } else {
-            heads.add(section);
-            of = section;
-            section = sectionOf!(section);
-          }
-        }
-        // The level of the items of section [s] (the run's outside the
-        // run's sections).
-        int levelIn(int s, MzSliverItemKind? read) {
-          if (s < 0) return 0;
-          final k = read ?? reader.kindAt(s);
-          assert(k.isHeader, 'itemSectionBuilder gave non-header $s ($k)');
-          return (k.level ?? -1) + 1;
-        }
-
-        var level = 0;
-        if (heads != null && section != null) {
-          // The unread items before each section start are in the section
-          // around it, those before [at] in its section.
-          level = levelIn(section, null);
-          var place = open;
-          for (final head in heads.reversed) {
-            final extent = Float64List(1)
-              ..[0] = _validExtent(head, extentOf(head));
-            final kind = kindOf(head);
-            reader
-              .._place(place, head, level)
-              .._read(head, [kind], extent);
-            level = levelIn(head, kind);
-            place = head + 1;
-            readFrom = math.min(readFrom, head);
-          }
-          reader._place(place, at, level);
-          // The footers that close the sections around [at], innermost
-          // first: [of] lives in the section of the head found for it.
-          if (ends != null) {
-            readFooter(ends(at), end);
-            for (final head in heads) {
-              readFooter(ends(head), end);
-            }
-          }
-        }
-        final back = <MzSliverItemKind>[kindOf(at)];
-        var start = at;
-        // Without them: back to the start of the outermost section of the
-        // run that holds [at], reading the kinds on the way (newest last).
-        while (heads == null && start > open && !_startsAt(back.last)) {
-          final before = kindOf(start - 1);
-          if (before.isFooter && before.level == 0) break;
-          back.add(before);
-          start--;
-        }
-        final kinds = back.reversed.toList();
-        if (heads != null &&
-            kinds.first == MzSliverItemKind.item &&
-            level <= _kMaxLevel) {
-          kinds.first = MzSliverItemKind.itemAt(level);
-        }
-        for (var i = at + 1; i < end; i++) {
-          kinds.add(kindOf(i));
-        }
-        // The footers that close the sections that start in the range: a
-        // header's section is the one the item after it lives under.
-        if (heads != null && ends != null) {
-          for (var k = 0; k < kinds.length; k++) {
-            final after = start + k + 1;
-            if (kinds[k].isHeader && after < itemCount) {
-              readFooter(ends(after), end);
-            }
-          }
-        }
-        // A footer that pins is placed only when its section start is
-        // read and the delegate tells the footers: else the caller reads
-        // all.
-        for (var k = 0; k < kinds.length && !footerUnplaced; k++) {
-          final kind = kinds[k];
-          if (kind.isFooter && kind.pinned) {
-            final footSection = sectionOf?.call(start + k) ?? -1;
-            footerUnplaced =
-                ends == null || (footSection >= 0 && ends(start + k) == null);
-          }
-        }
-        final extents = Float64List(kinds.length);
-        for (var i = 0; i < kinds.length; i++) {
-          extents[i] = _validExtent(start + i, extentOf(start + i));
-        }
-        reader._read(start, kinds, extents);
-        readFrom = math.min(readFrom, start);
-        readEnd = math.max(readEnd, end);
-        done = end;
-      }
-    }
-    if (editor == null) return null;
-    return (
-      index: editor.build(topFooterChecked: checkedTopFooter),
-      start: readFrom,
-      end: readEnd,
-      footerUnplaced: footerUnplaced,
-    );
-  }
-
-  // Whether an item of [kind] starts a top-level section, or ends every
-  // section: reading from it needs nothing before.
-  static bool _startsAt(MzSliverItemKind kind) =>
-      !kind.isFooter && kind.level == 0;
-}
-
-// Reads unread items of an [MzSliverIndex] ([MzSliverIndex.readItems])
-// and makes the index that holds them in one pass ([build]): every item
-// keeps its index.
-final class _IndexReader {
-  // A reader of [base], with nothing read yet.
-  _IndexReader(this.base) : _pieces = <_Piece>[_BaseRun(0, base.itemCount)];
-
-  /// The index the reads apply to.
-  final MzSliverIndex base;
-
-  // The items, in order: runs of [base]'s items and items read.
-  final List<_Piece> _pieces;
-
-  /// The kind of item [index], read or not.
-  MzSliverItemKind kindAt(int index) {
-    final (piece, offset) = _locate(index);
-    return switch (piece) {
-      _BaseRun(:final start) => base.kindAt(start + offset),
-      _Placed(:final kinds, :final from) => kinds[from + offset],
-    };
-  }
-
-  // Records the reading of the unread base items from [at] as [kinds],
-  // with declared [extents] ([MzSliverIndex.readItems]): they keep their
-  // indices, and [build] places them by their kinds.
-  void _read(int at, List<MzSliverItemKind> kinds, Float64List extents) {
-    final n = kinds.length;
-    _pieces.replaceRange(_split(at), _split(at + n), [
-      _Placed(extents, 0, n, kinds),
-    ]);
-  }
-
-  // Places the base items from [start] to [end] (exclusive), unread, as
-  // items at [level] ([_BaseRun.level]).
-  void _place(int start, int end, int level) {
-    if (start >= end) return;
-    final first = _split(start);
-    final last = _split(end);
-    for (var p = first; p < last; p++) {
-      if (_pieces[p] case _BaseRun(:final start, :final end)) {
-        _pieces[p] = _BaseRun(start, end, level: level);
-      }
-    }
-  }
-
-  // The unread ranges of [base] ([MzSliverIndex.hasUnread]) left: the
-  // items read are not.
-  List<_Gap> _gapsAfter() {
-    final gaps = base._gaps;
-    final out = <_Gap>[];
-    var position = 0;
-    var g = 0;
-    for (final piece in _pieces) {
-      if (piece case _BaseRun(:final start, :final end)) {
-        while (g < gaps.length && gaps[g].end <= start) {
-          g++;
-        }
-        for (var k = g; k < gaps.length && gaps[k].start < end; k++) {
-          final gap = gaps[k];
-          out.add((
-            start: position + math.max<int>(start, gap.start) - start,
-            end: position + math.min<int>(end, gap.end) - start,
-          ));
-          if (gap.end <= end) g = k + 1;
-        }
-      }
-      position += piece.length;
-    }
-    return out.isEmpty ? const [] : out;
-  }
-
-  /// The index with every read applied.
-  ///
-  /// Cost: O(segments + extent runs) of [base], plus the items read; the
-  /// item count does not count.
-  MzSliverIndex build({bool topFooterChecked = false}) =>
-      _placeByKinds(_gapsAfter(), topFooterChecked: topFooterChecked);
-
-  // The index of the items placed by their kinds, as
-  // [MzSliverIndex.compileKinds] places them: the sections around the
-  // headers and footers read are made. A base item is placed at the level
-  // of the section it had (as [MzSliverItemKind.itemAt]), or at the level
-  // read for it. Reads the base's items a run at a time, so it costs
-  // O(segments + extent runs) of [base] plus the items read.
-  MzSliverIndex _placeByKinds(
-    List<_Gap> gaps, {
-    required bool topFooterChecked,
-  }) {
-    final b = base;
-    final compiler = _IndexCompiler(b.itemCount);
-    var at = 0;
-    for (final piece in _pieces) {
-      switch (piece) {
-        case _BaseRun(:final start, :final end, :final level):
-          for (var i = start; i < end;) {
-            var kind = b.kindAt(i);
-            var to = i + 1;
-            if (kind.isItem) {
-              // At the level of its section, which it keeps while its
-              // section start stays, or at the level read for it.
-              final section = b.sectionParentAt(i);
-              final itemLevel =
-                  level ?? (section < 0 ? 0 : b.sectionDepthAt(section) + 1);
-              kind = itemLevel <= _kMaxLevel
-                  ? MzSliverItemKind.itemAt(itemLevel)
-                  : MzSliverItemKind.item;
-              to = math.min(end, b.stretchEndAfter(i));
-            }
-            compiler.place(at, to - i, kind, b.declaredAt(i));
-            at += to - i;
-            i = to;
-          }
-        case _Placed(:final declared, :final kinds, :final from, :final to):
-          for (var i = from; i < to; i++) {
-            compiler.place(at++, 1, kinds[i], declared[i]);
-          }
-      }
-    }
-    return compiler.finish(
-      gaps: gaps,
-      copied: true,
-      topFooterChecked: topFooterChecked,
-    );
-  }
-
-  // The piece holding item [index] and the item's offset in it.
-  (_Piece, int) _locate(int index) {
-    RangeError.checkValueInInterval(index, 0, base.itemCount - 1, 'index');
-    var start = 0;
-    for (var i = 0; i < _pieces.length - 1; i++) {
-      final piece = _pieces[i];
-      final end = start + piece.length;
-      if (index < end) return (piece, index - start);
-      start = end;
-    }
-    return (_pieces.last, index - start);
-  }
-
-  // Splits the pieces so that one starts at item [index] (or [index] is
-  // the end), and returns that piece's place in [_pieces].
-  int _split(int index) {
-    var start = 0;
-    for (var p = 0; p < _pieces.length; p++) {
-      if (index == start) return p;
-      final piece = _pieces[p];
-      final end = start + piece.length;
-      if (index < end) {
-        final run = piece as _BaseRun;
-        final cut = run.start + index - start;
-        _pieces
-          ..[p] = _BaseRun(run.start, cut, level: run.level)
-          ..insert(p + 1, _BaseRun(cut, run.end, level: run.level));
-        return p + 1;
-      }
-      start = end;
-    }
-    return _pieces.length;
-  }
-}
-
-// Consecutive items of an [_IndexReader]'s reads.
-sealed class _Piece {
-  int get length;
-}
-
-// Base items `[start, end)`, in order, with their tables.
-final class _BaseRun extends _Piece {
-  _BaseRun(this.start, this.end, {this.level});
-
-  final int start;
-  final int end;
-
-  /// The level these items, unread ([MzSliverIndex.readItems]), are
-  /// placed at: in the section that a section start read after them is
-  /// in; null for the level of their section in the base.
-  final int? level;
-
-  @override
-  int get length => end - start;
-}
-
-// Items read: entries `[from, to)` of the shared lists, with their
-// [kinds] and [declared] extents.
-final class _Placed extends _Piece {
-  _Placed(this.declared, this.from, this.to, this.kinds);
-
-  final Float64List declared;
-  final int from;
-  final int to;
-
-  /// The kinds of the items read.
-  final List<MzSliverItemKind> kinds;
-
-  @override
-  int get length => to - from;
 }
 
 // The next-boundary table of section [starts] (in item order) at
@@ -986,21 +584,6 @@ Int32List _nextBoundaries(List<int> starts, List<int> depths) {
   }
   return next;
 }
-
-/// What [MzSliverIndex.readItems] read: the `index` that holds the items read,
-/// with every item at its index, and the range `[start, end)` of the items
-/// whose kinds or extents it read (the items between that it placed in their
-/// sections included).
-///
-/// `footerUnplaced`: it read a footer that pins and could not place its section
-/// (no [MzSliverChildDelegate.sectionEndOf]), so the caller reads every item.
-@internal
-typedef MzSliverIndexRead = ({
-  MzSliverIndex index,
-  int start,
-  int end,
-  bool footerUnplaced,
-});
 
 /// The first index in `[start, end)` of [sorted] whose entry is `>= target`.
 @internal
@@ -1025,6 +608,76 @@ double _validExtent(int index, double? value) {
   return value >= 0 && value.isFinite ? value : double.nan;
 }
 
+/// Adds [count] items of one [kind] and declared [extent] (`null` to measure
+/// each) to the [MzSliverItemRuns] being built.
+typedef MzItemRunAdder = void Function(
+  int count, {
+  MzSliverItemKind kind,
+  double? extent,
+});
+
+/// The items of an `MzSliver` as runs: how many items in a row share one kind
+/// and one declared extent.
+///
+/// Whoever knows the sections of a list says so here instead of being asked
+/// for each item ([MzSliverChildDelegate.kindOf],
+/// [MzSliverChildDelegate.extentOf]): a list of a million rows in ten groups
+/// is some twenty runs, and new data then costs the list its runs, not its
+/// rows. The kinds and extents of the items follow from the runs ([kindAt],
+/// [extentAt]).
+///
+/// ```dart
+/// final runs = MzSliverItemRuns.build((add) {
+///   for (final group in groups) {
+///     add(1, kind: const MzSliverItemKind.header(level: 0), extent: 40);
+///     add(group.length, extent: 32);
+///   }
+/// });
+/// ```
+///
+/// Immutable: build it as the data changes and keep it with the data, not in
+/// `build`. Another object is a new structure to the list
+/// ([MzSliverChildDelegate.structureChanged]).
+@immutable
+class MzSliverItemRuns {
+  /// Creates the [MzSliverItemRuns] that [build] adds in item order.
+  factory MzSliverItemRuns.build(void Function(MzItemRunAdder add) build) {
+    final compiler = _IndexCompiler();
+    build((count, {kind = MzSliverItemKind.item, extent}) {
+      assert(count >= 0, 'a run has a count >= 0');
+      final from = compiler._writer._rows;
+      final declared = _validExtent(from, extent);
+      if (kind.isItem) {
+        compiler.place(from, count, kind, declared);
+        return;
+      }
+      for (var i = from; i < from + count; i++) {
+        compiler.place(i, 1, kind, declared);
+      }
+    });
+    return MzSliverItemRuns._(compiler.finish());
+  }
+
+  const MzSliverItemRuns._(this.index);
+
+  /// The list's index of these items.
+  @internal
+  final MzSliverIndex index;
+
+  /// The number of items.
+  int get itemCount => index.itemCount;
+
+  /// The kind of the item at [index]; the runs keep no level of a plain item
+  /// ([MzSliverItemKind.itemAt]).
+  MzSliverItemKind kindAt(int index) => this.index.kindAt(index);
+
+  /// The declared extent of the item at [index], or `null` when it measures.
+  double? extentAt(int index) => this.index.declaredExtentAt(index);
+
+  @override
+  String toString() => '${describeIdentity(this)}(itemCount: $itemCount)';
+}
+
 /// Pin-flag bit for a pinned header in [MzSliverIndex.flagsAt].
 @internal
 const int mzPinHeaderFlag = 1;
@@ -1041,12 +694,197 @@ const int _kMaxLevel = 32767;
 // section parent is the group it closes.
 const int _kLooseFooter = -2;
 
-// The single pass over the items of [MzSliverIndex.compileKinds] and the
-// other indexes, which writes segments and extent runs.
-final class _IndexCompiler {
-  _IndexCompiler(this.itemCount);
+/// The estimate kind of a plain item ([MzSliverIndex.estimateKindAt]).
+@internal
+const int mzEstimateItem = 0;
 
-  final int itemCount;
+/// The estimate kind of a pinned header.
+@internal
+const int mzEstimateHeader = 1;
+
+/// The estimate kind of a pinned footer.
+@internal
+const int mzEstimateFooter = 2;
+
+/// The estimate kind of a header or footer that scrolls.
+@internal
+const int mzEstimateLoose = 3;
+
+/// The number of estimate kinds.
+@internal
+const int mzEstimateKinds = 4;
+
+int _estimateKind(int flags, int sectionDepth) => switch (flags) {
+  mzPinHeaderFlag => mzEstimateHeader,
+  mzPinFooterFlag => mzEstimateFooter,
+  _ => sectionDepth == -1 ? mzEstimateItem : mzEstimateLoose,
+};
+
+// Stretches of items that measure, each of one estimate kind, and how many
+// of each kind lie before them.
+final class _MeasuringItems {
+  _MeasuringItems(this.starts, this._kinds, this._counts, [this._declared]);
+
+  // Single items [at], ascending, of [kinds], whose runs declare [extents].
+  factory _MeasuringItems.ones(
+    List<int> at,
+    List<int> kinds,
+    List<double> extents,
+  ) {
+    final sums = Float64List(at.length + 1);
+    final counts = Int32List((at.length + 1) * mzEstimateKinds);
+    for (var k = 0; k < at.length; k++) {
+      sums[k + 1] = sums[k] + extents[k];
+      _addTo(counts, k, kinds[k], 1);
+    }
+    return _MeasuringItems(at, kinds, counts, sums);
+  }
+
+  static final none = _MeasuringItems.ones(const [], const [], const []);
+
+  final List<int> starts;
+  final List<int> _kinds;
+
+  // Per stretch and after the last, [mzEstimateKinds] numbers: the items of
+  // each kind before it.
+  final Int32List _counts;
+
+  // Per stretch and after the last, what the runs of the items before it
+  // declare.
+  final Float64List? _declared;
+
+  // The stretch last found.
+  int _cursor = 0;
+
+  // Writes the counts after stretch [k], [count] items of [kind].
+  static void _addTo(Int32List counts, int k, int kind, int count) {
+    final at = k * mzEstimateKinds;
+    for (var j = 0; j < mzEstimateKinds; j++) {
+      counts[at + mzEstimateKinds + j] =
+          counts[at + j] + (j == kind ? count : 0);
+    }
+  }
+
+  // The first stretch that starts at [index] or later.
+  int _from(int index) {
+    final k = _cursor;
+    if ((k == 0 || starts[k - 1] < index) &&
+        (k == starts.length || starts[k] >= index)) {
+      return k;
+    }
+    return _cursor = mzLowerBound(starts, index);
+  }
+
+  bool holds(int index) {
+    final k = _from(index);
+    return k < starts.length && starts[k] == index;
+  }
+
+  // The number of items of [kind] before [index].
+  int before(int index, int kind) {
+    final k = _from(index);
+    if (k == 0) return 0;
+    final count = _counts[k * mzEstimateKinds + kind];
+    if (_kinds[k - 1] != kind) return count;
+    final past = _counts[(k - 1) * mzEstimateKinds + kind];
+    return past + math.min(count - past, index - starts[k - 1]);
+  }
+
+  double declaredBefore(int index) => _declared?[_from(index)] ?? 0;
+
+  // The first item after [index], up to [end], that measures when [index]
+  // does not, or the other way round.
+  int changeAfter(int index, int end) {
+    if (starts.isEmpty) return end;
+    final k = _from(index);
+    if (k < starts.length && starts[k] == index) return index + 1;
+    return k < starts.length ? math.min(end, starts[k]) : end;
+  }
+
+  // The first item from [start] of a kind that does not pin, or -1.
+  int firstUnpinned(int start) {
+    int unpinned(int k) =>
+        _counts[k * mzEstimateKinds + mzEstimateItem] +
+        _counts[k * mzEstimateKinds + mzEstimateLoose];
+    final past = before(start, mzEstimateItem) + before(start, mzEstimateLoose);
+    if (past == unpinned(starts.length)) return -1;
+    var lo = 0;
+    var hi = starts.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi) >>> 1;
+      unpinned(mid + 1) > past ? hi = mid : lo = mid + 1;
+    }
+    return math.max(start, starts[lo]);
+  }
+}
+
+// What the declared extents before a run sum to, and the items that declare
+// none, as an index is first asked.
+final class _ExtentSums {
+  _ExtentSums(this._itemCount, this._t);
+
+  final int _itemCount;
+  final _Tables _t;
+
+  int _endOf(List<int> starts, int k) =>
+      k + 1 < starts.length ? starts[k + 1] : _itemCount;
+
+  late final Float64List declared = () {
+    final (starts, extents) = (_t.runStart, _t.runExtent);
+    final sums = Float64List(starts.length);
+    var sum = 0.0;
+    for (var r = 0; r < sums.length; r++) {
+      sums[r] = sum;
+      if (extents[r].isNaN) continue;
+      sum += (_endOf(starts, r) - starts[r]) * extents[r];
+    }
+    return sums;
+  }();
+
+  // The largest extent a pinned header declares.
+  late final double header = () {
+    var max = 0.0;
+    var r = 0;
+    for (var s = 0; s < _t.segStart.length; s++) {
+      if (_t.segFlags[s] != mzPinHeaderFlag) continue;
+      while (_endOf(_t.runStart, r) <= _t.segStart[s]) {
+        r++;
+      }
+      final extent = _t.runExtent[r];
+      if (extent > max) max = extent;
+    }
+    return max;
+  }();
+
+  late final _MeasuringItems measuring = () {
+    final t = _t;
+    final starts = <int>[];
+    final kinds = <int>[];
+    final ends = <int>[];
+    var s = 0;
+    for (var r = 0; r < t.runStart.length; r++) {
+      if (!t.runExtent[r].isNaN) continue;
+      final end = _endOf(t.runStart, r);
+      for (var i = t.runStart[r]; i < end; i = ends.last) {
+        while (_endOf(t.segStart, s) <= i) {
+          s++;
+        }
+        starts.add(i);
+        kinds.add(_estimateKind(t.segFlags[s], t.segSectionDepth[s]));
+        ends.add(math.min(end, _endOf(t.segStart, s)));
+      }
+    }
+    final counts = Int32List((starts.length + 1) * mzEstimateKinds);
+    for (var k = 0; k < starts.length; k++) {
+      _MeasuringItems._addTo(counts, k, kinds[k], ends[k] - starts[k]);
+    }
+    return _MeasuringItems(starts, kinds, counts);
+  }();
+}
+
+// The single pass over the items of [MzSliverIndex.of], which writes segments
+// and extent runs.
+final class _IndexCompiler {
   final _writer = _TableWriter();
   final pinnedIndicesSorted = <int>[];
   final headerIndices = <int>[];
@@ -1067,6 +905,9 @@ final class _IndexCompiler {
   final _open =
       <({int level, int item, bool pinned, int pinParent, int pinDepth})>[];
 
+  // The kind of the plain items last placed: more of them join their segment.
+  MzSliverItemKind? _runKind;
+
   void _closeTo(int level) {
     while (_open.isNotEmpty && _open.last.level >= level) {
       _open.removeLast();
@@ -1080,6 +921,11 @@ final class _IndexCompiler {
   void place(int i, int count, MzSliverItemKind kind, double extent) {
     if (count == 0) return;
     _writer.extents(count, extent);
+    if (identical(kind, _runKind)) {
+      _writer._rows += count;
+      return;
+    }
+    _runKind = kind.isItem ? kind : null;
     if (kind.isItem) {
       if (kind.level case final level?) _closeTo(level);
       final top = _open.isEmpty ? null : _open.last;
@@ -1183,21 +1029,8 @@ final class _IndexCompiler {
     ));
   }
 
-  MzSliverIndex finish({
-    List<_Gap> gaps = const [],
-    bool copied = false,
-    bool topFooterChecked = false,
-  }) => MzSliverIndex._(
-    this,
-    _writer.finish(itemCount),
-    gaps,
-    copied: copied,
-    topFooterChecked: topFooterChecked,
-  );
+  MzSliverIndex finish() => MzSliverIndex._(this, _writer.finish());
 }
-
-// Items `[start, end)` not read yet ([MzSliverIndex.hasUnread]).
-typedef _Gap = ({int start, int end});
 
 // An index's segment and extent-run tables ([MzSliverIndex._segStart]
 // and the rest).
@@ -1299,12 +1132,8 @@ final class _TableWriter {
     _segSectionDepth = Int16List(size)..setRange(0, n, _segSectionDepth);
   }
 
-  // The tables of the [itemCount] rows written.
-  _Tables finish(int itemCount) {
-    assert(
-      _rows == itemCount && _extentRows == itemCount,
-      'MzSliverIndex row and extent counts must match itemCount',
-    );
+  // The tables of the rows written.
+  _Tables finish() {
     // The tables are views of the buffers, trimmed first when their slack
     // is large.
     final n = _segs;
@@ -1386,6 +1215,27 @@ final class MzSectionSpace {
     }
     _cursor = k;
     return k < n && at[k] == index ? _gaps[k] : 0;
+  }
+
+  /// The first item after [index] with space before it, or a number past any
+  /// item.
+  int after(int index) {
+    final k = mzLowerBound(_at, index + 1);
+    return k < _at.length ? _at[k] : 0x3fffffff;
+  }
+
+  /// The first item [a] and [b] (null for none) lay out other space before, or
+  /// a number past any item.
+  static int sameBefore(MzSectionSpace? a, MzSectionSpace? b) {
+    if (identical(a, b)) return 0x3fffffff;
+    final (x, y) = (a ?? empty, b ?? empty);
+    for (var i = -1; ;) {
+      final (at, other) = (x.after(i), y.after(i));
+      if (at != other || at == 0x3fffffff || x[at] != y[at]) {
+        return math.min(at, other);
+      }
+      i = at;
+    }
   }
 
   /// Returns whether [a] and [b] lay out the same space (null for none).

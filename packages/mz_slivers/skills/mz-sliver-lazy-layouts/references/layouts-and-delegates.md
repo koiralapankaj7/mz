@@ -5,8 +5,7 @@
 - **`MzSliver.builder(...)`**: convenience constructor for indexed data (creates
   an `MzSliverChildBuilderDelegate` internally). Supports `itemCount`,
   `itemBuilder`, `itemKindBuilder`, `itemExtent`, `itemExtentBuilder`,
-  `itemSectionBuilder`, `itemSectionEndBuilder`, `findChildIndexCallback`,
-  `revisionBuilder`, and `dataVersion`.
+  `findChildIndexCallback`, `revisionBuilder`, and `dataVersion`.
 - **`MzSliver(delegate: ...)`**: accepts any `MzSliverChildDelegate`:
   - `MzSliverChildBuilderDelegate` — reusable indexed builder delegate (same
     parameters as `MzSliver.builder`, including `revisionBuilder` to skip
@@ -15,8 +14,7 @@
     `MzSliverGroup`, `MzSliverHeader`, `MzSliverFooter`).
   - Custom subclass of `MzSliverChildDelegate` — override `childCount`,
     `build`, `kindOf`, `extentOf`, `itemExtent`, `uniformItems`,
-    `tellsSections`, `sectionOf`, `sectionEndOf`, `findChildIndexCallback`,
-    `findIndexByKey`, `revisionOf`, `dataVersion`, `structureChanged`.
+    `findChildIndexCallback`, `findIndexByKey`, `revisionOf`, `dataVersion`, `structureChanged`.
 - **`MzSliver.list(children: [...])`**: shorthand for `MzSliver(delegate:
   MzSliverChildListDelegate(children))`.
 

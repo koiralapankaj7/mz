@@ -335,6 +335,8 @@ sample row count.
 - [x] `MzTablePlaceholder`: data_loading/lazy_data_page, selection/select_all_except_page, showcase/documents_page
 - [x] `MzTableRow`: composition/app_rows_page, composition/frame_page, composition/linked_tables_page (+6)
 - [x] `MzTableRowKind`: composition/app_rows_page, data_loading/lazy_data_page, data_loading/load_more_page (+7)
+- [ ] `MzTableRowRunAdder`: no page
+- [ ] `MzTableRowRuns`: no page
 - [ ] `MzTableSpecialRowBuilder`: no page
 - [x] `MzTableTree`: i18n/rtl_page, tree/tree_rows_page
 - [x] `MzTreeNode`: tree/tree_rows_page

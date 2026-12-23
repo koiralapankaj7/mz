@@ -650,9 +650,7 @@ void _regressionsTests() {
     expect(committed, isNotNull);
   });
 
-  testWidgets('headerDragMovesSection with lazy itemSectionBuilder reads end', (
-    tester,
-  ) async {
+  testWidgets('headerDragMovesSection drags the whole section', (tester) async {
     final sliverKey = GlobalKey<MzSliverState>();
     await tester.pumpWidget(
       MaterialApp(
@@ -670,8 +668,6 @@ void _regressionsTests() {
                   itemKindBuilder: (i) => (i == 0 || i == 100)
                       ? const MzSliverItemKind.header(level: 0)
                       : MzSliverItemKind.item,
-                  itemSectionBuilder: (i) =>
-                      (i == 0 || i == 100) ? null : (i < 100 ? 0 : 100),
                   reorder: MzReorderConfig(onReorder: (_) {}),
                   itemBuilder: (context, i) => MzDragHandle(
                     child: SizedBox(height: 50, child: Text('R $i')),
@@ -870,58 +866,6 @@ void _regressionsTests() {
       },
     );
 
-    test(
-      'P0-4: readItems keeps enclosing section across orphan level>0 footer',
-      () {
-        final kinds = <MzSliverItemKind>[
-          for (var i = 0; i < 30; i++)
-            if (i == 9)
-              const MzSliverItemKind.header(level: 1)
-            else if (i == 13)
-              const MzSliverItemKind.footer(level: 2, pinned: false)
-            else if (i == 15)
-              const MzSliverItemKind.footer(level: 2)
-            else
-              MzSliverItemKind.item,
-        ];
-        final base = MzSliverIndex.unread(kinds.length);
-        final r1 = base.readItems(
-          9,
-          16,
-          kindOf: (i) => kinds[i],
-          extentOf: (_) => 40,
-        )!;
-        expect(r1.index.sectionOf(14), 9);
-        expect(r1.index.sectionOf(16), 9);
-        final r2 = r1.index.readItems(
-          29,
-          29,
-          kindOf: (i) => kinds[i],
-          extentOf: (_) => 40,
-        )!;
-        expect(r2.index.sectionOf(14), 9);
-        expect(r2.index.sectionOf(16), 9);
-      },
-    );
-
-    test(
-      'P0-5: readItems handles header at max level 32767 without assert',
-      () {
-        final unread = MzSliverIndex.unread(3);
-        final read = unread.readItems(
-          1,
-          2,
-          kindOf: (i) => i == 0
-              ? const MzSliverItemKind.header(level: 32767)
-              : MzSliverItemKind.item,
-          extentOf: (_) => 40,
-          sectionOf: (i) => i == 0 ? -1 : 0,
-        )!;
-        expect(read.index.sectionOf(1), 0);
-        expect(read.index.sectionOf(2), 0);
-      },
-    );
-
     testWidgets(
       'P0-6: mid-drag data change on lazy header drag keeps section bounded',
       (tester) async {
@@ -952,8 +896,6 @@ void _regressionsTests() {
                         itemKindBuilder: (i) => items[i].startsWith('H')
                             ? const MzSliverItemKind.header(level: 0)
                             : MzSliverItemKind.item,
-                        itemSectionBuilder: (i) =>
-                            items[i].startsWith('H') ? -1 : (i < 30 ? 0 : 30),
                         findChildIndexCallback: (k) {
                           final idx = items.indexOf(
                             (k as ValueKey<String>).value,
@@ -1032,7 +974,7 @@ void _regressionsTests() {
     testWidgets(
       'P1-2 & P1-3: sectionEndOf and sectionOfGap handle footers/loose headers',
       (tester) async {
-        final idx1 = MzSliverIndex.compileKinds(
+        final idx1 = testIndex(
           itemCount: 4,
           kindAt: (i) => switch (i) {
             0 => const MzSliverItemKind.header(level: 0),
@@ -1043,7 +985,7 @@ void _regressionsTests() {
         );
         expect(idx1.sectionEndOf(0), 3);
 
-        final idx2 = MzSliverIndex.compileKinds(
+        final idx2 = testIndex(
           itemCount: 4,
           kindAt: (i) => switch (i) {
             0 => const MzSliverItemKind.header(level: 0),
@@ -1054,7 +996,7 @@ void _regressionsTests() {
         );
         expect(idx2.sectionEndOf(0), 2);
 
-        final idx3 = MzSliverIndex.compileKinds(
+        final idx3 = testIndex(
           itemCount: 4,
           kindAt: (i) => switch (i) {
             0 => const MzSliverItemKind.header(level: 0),
@@ -1352,8 +1294,6 @@ void _regressionsTests() {
                     itemKindBuilder: (i) => i == 50
                         ? const MzSliverItemKind.footer(level: 0)
                         : MzSliverItemKind.item,
-                    itemSectionBuilder: (_) => -1,
-                    itemSectionEndBuilder: (_) => -1,
                     itemBuilder: (_, i) =>
                         Text(i == 50 ? 'top-footer' : 'row-$i'),
                   ),
@@ -1530,7 +1470,6 @@ void _regressionsTests() {
                   itemKindBuilder: (i) => i % 4 == 0
                       ? const MzSliverItemKind.header(level: 0)
                       : MzSliverItemKind.item,
-                  itemSectionBuilder: (i) => i % 4 == 0 ? -1 : (i ~/ 4) * 4,
                   reorder: MzReorderConfig(onReorder: (d) => committed = d),
                   itemBuilder: (_, i) =>
                       SizedBox(height: 40, child: Text('$i')),
@@ -1547,75 +1486,67 @@ void _regressionsTests() {
       expect(committed!.indices, [160, 161, 162, 163]);
     });
 
-    testWidgets(
-      'P1-1: lazy itemSectionBuilder keeps mounted header kind after mutation',
-      (tester) async {
-        final sliverKey = GlobalKey<MzSliverState>();
-        var items = [
-          ('H0', true),
-          ('A0', false),
-          ('A1', false),
-          ('A2', false),
-          ('H1', true),
-          ('B0', false),
-          ('B1', false),
-          ('H2', true),
-          ('C0', false),
-        ];
-        late StateSetter rebuild;
-        await tester.pumpWidget(
-          MaterialApp(
-            home: StatefulBuilder(
-              builder: (_, setState) {
-                rebuild = setState;
-                return SizedBox(
-                  width: 300,
-                  height: 500,
-                  child: CustomScrollView(
-                    slivers: [
-                      MzSliver.builder(
-                        key: sliverKey,
-                        itemCount: items.length,
-                        itemExtent: 40,
-                        findChildIndexCallback: (key) {
-                          final id = (key as ValueKey<String>).value;
-                          final i = items.indexWhere((e) => e.$1 == id);
-                          return i < 0 ? null : i;
-                        },
-                        itemKindBuilder: (i) => items[i].$2
-                            ? const MzSliverItemKind.header(level: 0)
-                            : MzSliverItemKind.item,
-                        itemSectionBuilder: (i) {
-                          if (items[i].$2) return -1;
-                          for (var j = i - 1; j >= 0; j--) {
-                            if (items[j].$2) return j;
-                          }
-                          return -1;
-                        },
-                        reorder: MzReorderConfig(onReorder: (_) {}),
-                        itemBuilder: (_, i) => MzDragHandle(
-                          key: ValueKey(items[i].$1),
-                          child: SizedBox(height: 40, child: Text(items[i].$1)),
-                        ),
+    testWidgets('P1-1: a mounted header keeps its kind after mutation', (
+      tester,
+    ) async {
+      final sliverKey = GlobalKey<MzSliverState>();
+      var items = [
+        ('H0', true),
+        ('A0', false),
+        ('A1', false),
+        ('A2', false),
+        ('H1', true),
+        ('B0', false),
+        ('B1', false),
+        ('H2', true),
+        ('C0', false),
+      ];
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (_, setState) {
+              rebuild = setState;
+              return SizedBox(
+                width: 300,
+                height: 500,
+                child: CustomScrollView(
+                  slivers: [
+                    MzSliver.builder(
+                      key: sliverKey,
+                      itemCount: items.length,
+                      itemExtent: 40,
+                      findChildIndexCallback: (key) {
+                        final id = (key as ValueKey<String>).value;
+                        final i = items.indexWhere((e) => e.$1 == id);
+                        return i < 0 ? null : i;
+                      },
+                      itemKindBuilder: (i) => items[i].$2
+                          ? const MzSliverItemKind.header(level: 0)
+                          : MzSliverItemKind.item,
+                      reorder: MzReorderConfig(onReorder: (_) {}),
+                      itemBuilder: (_, i) => MzDragHandle(
+                        key: ValueKey(items[i].$1),
+                        child: SizedBox(height: 40, child: Text(items[i].$1)),
                       ),
-                    ],
-                  ),
-                );
-              },
-            ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
-        );
-        rebuild(() => items = [...items, ('C1', false)]);
-        await tester.pumpAndSettle();
-        final g = await tester.startGesture(tester.getCenter(find.text('H0')));
-        await tester.pump();
-        await g.moveBy(const Offset(0, 20));
-        await tester.pump();
-        expect(sliverKey.currentState!.dragIndices, [0, 1, 2, 3]);
-        await g.cancel();
-        await tester.pumpAndSettle();
-      },
-    );
+        ),
+      );
+      rebuild(() => items = [...items, ('C1', false)]);
+      await tester.pumpAndSettle();
+      final g = await tester.startGesture(tester.getCenter(find.text('H0')));
+      await tester.pump();
+      await g.moveBy(const Offset(0, 20));
+      await tester.pump();
+      expect(sliverKey.currentState!.dragIndices, [0, 1, 2, 3]);
+      await g.cancel();
+      await tester.pumpAndSettle();
+    });
 
     testWidgets(
       'P1-2: MzMasonryLayout firstItemIntersecting stays valid after jump & '
@@ -1687,7 +1618,7 @@ void _regressionsTests() {
         final sink = MzItemExtents();
         final source = _FakeExtentSource(extents);
         sink
-          ..index = MzSliverIndex.compileKinds(
+          ..index = testIndex(
             itemCount: n,
             kindAt: (_) => MzSliverItemKind.item,
           )
@@ -2354,8 +2285,6 @@ void _regressionsTests() {
         99 => const MzSliverItemKind.footer(level: 0),
         _ => MzSliverItemKind.item,
       };
-      int? sectionOf(int i) => (i > 0 && i < 80) ? 0 : null;
-      int? sectionEndOf(int i) => i == 0 ? 80 : null;
       final controller = ScrollController(initialScrollOffset: 1500);
       addTearDown(controller.dispose);
       await tester.pumpWidget(
@@ -2372,8 +2301,6 @@ void _regressionsTests() {
                     itemCount: 100,
                     itemExtent: 50,
                     itemKindBuilder: kindOf,
-                    itemSectionBuilder: sectionOf,
-                    itemSectionEndBuilder: sectionEndOf,
                     itemBuilder: (_, i) => SizedBox(
                       height: 50,
                       child: Text(i == 99 ? 'TopFooter' : 'Row $i'),
@@ -2450,15 +2377,6 @@ void _regressionsTests() {
         var headers = {0, 100, 200};
         late StateSetter setOuterState;
 
-        int sectionOf(int i) {
-          if (headers.contains(i)) return -1;
-          var best = -1;
-          for (final h in headers) {
-            if (h < i && h > best) best = h;
-          }
-          return best;
-        }
-
         await tester.pumpWidget(
           MaterialApp(
             home: StatefulBuilder(
@@ -2476,8 +2394,6 @@ void _regressionsTests() {
                         itemKindBuilder: (i) => headers.contains(i)
                             ? const MzSliverItemKind.header(level: 0)
                             : MzSliverItemKind.item,
-                        itemSectionBuilder: sectionOf,
-                        itemSectionEndBuilder: (_) => -1,
                         findChildIndexCallback: (k) => k is ValueKey<String>
                             ? switch (ids.indexOf(k.value)) {
                                 final idx when idx >= 0 => idx,
@@ -2583,9 +2499,6 @@ void _regressionsTests() {
                     itemKindBuilder: (i) => i % 100 == 0
                         ? const MzSliverItemKind.header(level: 0)
                         : MzSliverItemKind.item,
-                    itemSectionBuilder: (i) =>
-                        i % 100 == 0 ? -1 : (i ~/ 100) * 100,
-                    itemSectionEndBuilder: (_) => -1,
                     reorder: MzReorderConfig(onReorder: drops.add),
                     itemBuilder: (_, i) => Focus(
                       key: ValueKey(i),
@@ -3090,8 +3003,6 @@ void _regressionsTests() {
                       itemKindBuilder: (i) => (i == 0 || i == 50)
                           ? const MzSliverItemKind.header(level: 0)
                           : MzSliverItemKind.item,
-                      itemSectionBuilder: (i) =>
-                          (i == 0 || i == 50) ? -1 : (i < 50 ? 0 : 50),
                       itemBuilder: (context, i) => MzDragHandle(
                         key: ValueKey('m_$i'),
                         child: SizedBox(height: 50, child: Text('M$i')),
@@ -3438,58 +3349,53 @@ void _regressionsTests() {
       },
     );
 
-    testWidgets(
-      'P1-5: Alt+End on lazy itemSectionBuilder reads unread section boundary '
-      'when canDropTo restricts drops to same section',
-      (tester) async {
-        final drops = <MzReorderDrop>[];
-        final node1 = FocusNode();
-        addTearDown(node1.dispose);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SizedBox(
-              width: 300,
-              height: 300,
-              child: CustomScrollView(
-                scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                slivers: [
-                  MzSliver.builder(
-                    itemCount: 2500,
-                    itemExtent: 40,
-                    itemKindBuilder: (i) => i % 50 == 0
-                        ? const MzSliverItemKind.header(level: 0)
-                        : MzSliverItemKind.item,
-                    itemSectionBuilder: (i) =>
-                        i % 50 == 0 ? -1 : (i ~/ 50) * 50,
-                    reorder: MzReorderConfig(
-                      canDropTo: (d) =>
-                          d.sectionIndex == (d.fromIndex ~/ 50) * 50,
-                      onReorder: drops.add,
-                    ),
-                    itemBuilder: (context, i) => Focus(
-                      focusNode: i == 1 ? node1 : null,
-                      child: SizedBox(height: 40, child: Text('L$i')),
-                    ),
+    testWidgets('P1-5: Alt+End lands at the section boundary off screen '
+        'when canDropTo restricts drops to same section', (tester) async {
+      final drops = <MzReorderDrop>[];
+      final node1 = FocusNode();
+      addTearDown(node1.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            width: 300,
+            height: 300,
+            child: CustomScrollView(
+              scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+              slivers: [
+                MzSliver.builder(
+                  itemCount: 2500,
+                  itemExtent: 40,
+                  itemKindBuilder: (i) => i % 50 == 0
+                      ? const MzSliverItemKind.header(level: 0)
+                      : MzSliverItemKind.item,
+                  reorder: MzReorderConfig(
+                    canDropTo: (d) =>
+                        d.sectionIndex == (d.fromIndex ~/ 50) * 50,
+                    onReorder: drops.add,
                   ),
-                ],
-              ),
+                  itemBuilder: (context, i) => Focus(
+                    focusNode: i == 1 ? node1 : null,
+                    child: SizedBox(height: 40, child: Text('L$i')),
+                  ),
+                ),
+              ],
             ),
           ),
-        );
-        await tester.pumpAndSettle();
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        node1.requestFocus();
-        await tester.pump();
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
-        await tester.sendKeyEvent(LogicalKeyboardKey.end);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
-        await tester.pumpAndSettle();
+      node1.requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
 
-        expect(drops, hasLength(1));
-        expect(drops.single.fromIndex, 1);
-        expect(drops.single.toIndex, 49);
-      },
-    );
+      expect(drops, hasLength(1));
+      expect(drops.single.fromIndex, 1);
+      expect(drops.single.toIndex, 49);
+    });
 
     testWidgets(
       'P2-6: moveItem on lazy index reads unread from header so sectionIndex '
@@ -3512,8 +3418,6 @@ void _regressionsTests() {
                     itemKindBuilder: (i) => i % 50 == 0
                         ? const MzSliverItemKind.header(level: 0)
                         : MzSliverItemKind.item,
-                    itemSectionBuilder: (i) =>
-                        i % 50 == 0 ? -1 : (i ~/ 50) * 50,
                     reorder: MzReorderConfig(onReorder: (d) => drop = d),
                     itemBuilder: (context, i) =>
                         SizedBox(height: 40, child: Text('H$i')),
@@ -4633,8 +4537,7 @@ void _regressionsTests() {
 
   group('Blind QA Round 11 regressions', () {
     testWidgets(
-      'P1-1: lazy MzSliverIndex.sectionEndOf honors closed section with unread '
-      'tail',
+      'P1-1: a section its footer closes does not pin over the rows after it',
       (tester) async {
         final controller = ScrollController();
         addTearDown(controller.dispose);
@@ -4659,8 +4562,6 @@ void _regressionsTests() {
                         > 6 => const MzSliverItemKind.itemAt(0),
                         _ => MzSliverItemKind.item,
                       },
-                      itemSectionBuilder: (i) => (i >= 1 && i <= 6) ? 0 : -1,
-                      itemSectionEndBuilder: (i) => i == 0 ? 6 : -1,
                       itemBuilder: (_, i) => SizedBox(
                         height: 50,
                         child: Text(i == 0 ? 'HEADER 0' : 'Item $i'),
@@ -4810,13 +4711,6 @@ void _regressionsTests() {
                           (i == 0 || i == 5 || i == 75 || i == 150)
                           ? const MzSliverItemKind.header(level: 0)
                           : MzSliverItemKind.item,
-                      itemSectionBuilder: (i) {
-                        if (i == 0 || i == 5 || i == 75 || i == 150) return -1;
-                        if (i < 5) return 0;
-                        if (i < 75) return 5;
-                        if (i < 150) return 75;
-                        return 150;
-                      },
                       reorder: MzReorderConfig(
                         canDrag: (i) => i == 0 || i == 5 || i == 75 || i == 150,
                         onReorder: drops.add,

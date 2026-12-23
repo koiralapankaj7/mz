@@ -63,6 +63,15 @@ final teamRows = <Object>[
   ],
 ];
 
+/// Which of [teamRows] are group rows, and how many rows each group has: made
+/// with them and kept.
+final teamRuns = MzTableRowRuns.build((add) {
+  for (final team in {for (final p in people) p.team}) {
+    add(1, kind: const MzTableRowKind.group(level: 0));
+    add(people.where((p) => p.team == team).length);
+  }
+});
+
 /// Group rows come from the delegate: a group row, then its rows.
 MzTableDelegate groupedByTeam() => MzTableBuilderDelegate(
   rowCount: teamRows.length,
@@ -70,18 +79,7 @@ MzTableDelegate groupedByTeam() => MzTableBuilderDelegate(
     final Person p => p.id,
     final team => 'team:$team',
   },
-  rowKindAt: (i) => teamRows[i] is String
-      ? const MzTableRowKind.group(level: 0)
-      : MzTableRowKind.row,
-  // Where each row's group starts (null for a group row).
-  groupRowOf: (i) {
-    if (teamRows[i] is String) return null;
-    var at = i;
-    while (teamRows[at] is! String) {
-      at--;
-    }
-    return at;
-  },
+  rowRuns: teamRuns,
   groupAt: (i) => switch (teamRows[i]) {
     final String team => MzTableGroup(
       key: 'team:$team',

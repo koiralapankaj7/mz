@@ -17,12 +17,11 @@ import '../support/test_widgets.dart';
 
 void main() {
   group('frame cost', _frameCostTests);
-  group('read walk cost', _readWalkCostTests);
   group('correction cap', _correctionCapTests);
   group('estimates', _estimatesTests);
-  group('lazy default', _lazyDefaultTests);
-  group('lazy index', _lazyIndexTests);
-  group('lazy shrink end', _lazyShrinkEndTests);
+  group('item reads', _itemReadTests);
+  group('measured sections', _measuredSectionTests);
+  group('shrink at the end', _shrinkEndTests);
   group('splice', _spliceTests);
   group('stale relayout', _staleRelayoutTests);
   group('visible range', _visibleRangeTests);
@@ -161,133 +160,6 @@ void _renderEdgeCoverageTests() {
         ),
       );
       expect(find.text('g0'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'lazy delegate: declared pinned estimate, rebin, and stale spacing drop',
-    (tester) async {
-      final controller = ScrollController();
-      addTearDown(controller.dispose);
-      Widget build() => Directionality(
-        textDirection: TextDirection.ltr,
-        child: SizedBox(
-          width: 300,
-          height: 200,
-          child: CustomScrollView(
-            controller: controller,
-            scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-            slivers: [
-              MzSliver(
-                sectionSpacing: MzSectionSpacing.builder(
-                  (_) => const MzSectionSpacing(before: 8),
-                ),
-                delegate: MzSliverChildBuilderDelegate(
-                  childCount: 80,
-                  itemKindBuilder: (i) {
-                    if (i == 0 || i == 10 || i == 40) {
-                      return const MzSliverItemKind.header(level: 0);
-                    }
-                    return MzSliverItemKind.item;
-                  },
-                  // Header 0 has declared extent 50, header 10 is undeclared ->
-                  // _readPinnedDeclared > 0 estimates header 10 before measure!
-                  itemExtentBuilder: (i) => i == 0 ? 50 : null,
-                  itemSectionBuilder: (i) => i == 0 || i == 10 || i == 40
-                      ? null
-                      : (i < 10 ? 0 : (i < 40 ? 10 : 40)),
-                  itemSectionEndBuilder: (h) =>
-                      h == 0 ? 10 : (h == 10 ? 40 : 80),
-                  builder: (_, i) => SizedBox(height: 44, child: Text('lz$i')),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      await tester.pumpWidget(build());
-      final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
-      // First read section 10 so it's in compiledIndex.sectionIndices and
-      // cached in _spacingOf[10] (uncached call -> hits line 664!).
-      render.readItems(0, 15);
-      expect(render.spacingForSection(10), isNotNull);
-      // Swap sectionSpacing builder returning SAME value for visible section 0
-      // so _respaceShown keeps _spacingOf[10] stale (_staleSpacingCount == 1).
-      // Then readItems(10, 45) drops section 10 from _spacingOf via
-      // _invalidateSpacingForRead -> hits lines 1706-1707, 1716!
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: 300,
-              height: 200,
-              child: CustomScrollView(
-                controller: controller,
-                scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                slivers: [
-                  MzSliver(
-                    sectionSpacing: MzSectionSpacing.builder(
-                      (_) => const MzSectionSpacing(before: 8),
-                    ),
-                    delegate: MzSliverChildBuilderDelegate(
-                      childCount: 80,
-                      itemKindBuilder: (i) => i == 0 || i == 10 || i == 40
-                          ? const MzSliverItemKind.header(level: 0)
-                          : MzSliverItemKind.item,
-                      itemExtentBuilder: (i) => i == 0 ? 50 : null,
-                      itemSectionBuilder: (i) => i == 0 || i == 10 || i == 40
-                          ? null
-                          : (i < 10 ? 0 : (i < 40 ? 10 : 40)),
-                      itemSectionEndBuilder: (h) =>
-                          h == 0 ? 10 : (h == 10 ? 40 : 80),
-                      builder: (_, i) =>
-                          SizedBox(height: 44, child: Text('lz$i')),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-      // Directly record a measurement on unread item 40 before readItems(10, 45)
-      // discovers item 40 is a header -> hits _takeRead unbin/bin (1670-1672)!
-      render.items.record(40, 44);
-      render.readItems(10, 45);
-      expect(render.spacingForSection(40), isNotNull);
-      // Also cover _readPinnedDeclared fallback in _itemEstimateNow (1269):
-      // lazy delegate with declared header 0 (50px) and 0-height plain items.
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: SizedBox(
-            width: 300,
-            height: 200,
-            child: CustomScrollView(
-              scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-              slivers: [
-                MzSliver(
-                  delegate: MzSliverChildBuilderDelegate(
-                    childCount: 20,
-                    itemKindBuilder: (i) => i == 0
-                        ? const MzSliverItemKind.header(level: 0)
-                        : MzSliverItemKind.item,
-                    itemExtentBuilder: (i) => i == 0 ? 50 : null,
-                    itemSectionBuilder: (i) => i == 0 ? null : 0,
-                    itemSectionEndBuilder: (_) => 20,
-                    builder: (_, i) => i == 0
-                        ? const SizedBox(height: 50)
-                        : const SizedBox.shrink(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-      expect(tester.takeException(), isNull);
     },
   );
 
@@ -627,8 +499,7 @@ void _frameCostTests() {
   group('expanding a group', () {
     // The frame gate's expandTop / expandMid scenes (example/lib/
     // frame_gate.dart, H9-7): headers every 1,000 and 50 rows, declared
-    // extents, rows keyed by item with a key lookup, an item section
-    // builder (the list reads the rows it shows), and every frame
+    // extents, rows keyed by item with a key lookup, and every frame
     // collapses or expands one section of 49 rows with a new data
     // version. The work of each frame, counted, is the same at 100k and
     // 1M rows.
@@ -646,7 +517,6 @@ void _frameCostTests() {
       final section = mid ? rows ~/ 2 + 50 : 50;
       var collapsed = false;
       int itemAt(int i) => collapsed && i > section ? i + 49 : i;
-      int indexOf(int item) => collapsed && item > section ? item - 49 : item;
       final controller = ScrollController(
         initialScrollOffset: (section - 3) * 48.0,
       );
@@ -657,15 +527,6 @@ void _frameCostTests() {
             childCount: collapsed ? rows - 49 : rows,
             itemKindBuilder: (i) => kind(itemAt(i)),
             itemExtentBuilder: (_) => 48,
-            itemSectionBuilder: (i) {
-              final item = itemAt(i);
-              if (kind(item) case MzSliverItemKind(isHeader: true, level: 0)) {
-                return null;
-              }
-              return indexOf(
-                kind(item).isHeader ? item - item % 1000 : item - item % 50,
-              );
-            },
             dataVersion: version,
             findChildIndexCallback: (key) {
               final item = (key as ValueKey<int>).value;
@@ -796,59 +657,6 @@ class _KeptRowState extends State<_KeptRow> with AutomaticKeepAliveClientMixin {
     super.build(context);
     return Text(widget.label);
   }
-}
-
-// ---- read walk cost ----
-
-// New data on a list whose rows are all in the section of a pinned header
-// at item 0 (a table's header slot): the read of the rows shown starts at
-// that header, so it spans every item above them. Taking the read walks
-// only the items read, not that span: O(rows shown) at any scroll offset
-// and item count, as a table's filter report or new row count must cost.
-
-const _rowH = 32.0;
-
-MzSliverChildBuilderDelegate _rows(int count, int version) =>
-    MzSliverChildBuilderDelegate(
-      childCount: count,
-      dataVersion: version,
-      itemKindBuilder: (i) => i == 0
-          ? const MzSliverItemKind.header(level: 0)
-          : MzSliverItemKind.item,
-      itemSectionBuilder: (i) => i == 0 ? -1 : 0,
-      itemExtent: _rowH,
-      builder: (context, i) => SizedBox(height: _rowH, child: Text('$i')),
-    );
-
-void _readWalkCostTests() {
-  testWidgets('new data deep in a header section walks the rows shown', (
-    tester,
-  ) async {
-    final scroll = ScrollController();
-    addTearDown(scroll.dispose);
-    Widget list(int count, int version) => Directionality(
-      textDirection: TextDirection.ltr,
-      child: CustomScrollView(
-        controller: scroll,
-        slivers: [MzSliver(delegate: _rows(count, version))],
-      ),
-    );
-    await tester.pumpWidget(list(1000001, 0));
-    scroll.jumpTo(500000 * _rowH);
-    await tester.pump();
-    final sliver = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
-    final shown = sliver.itemChildren.length;
-    for (final (count, version) in [(500001, 1), (333334, 2), (1000001, 3)]) {
-      final walked = sliver.debugItemsReadWalked;
-      await tester.pumpWidget(list(count, version));
-      expect(find.text('0'), findsOneWidget, reason: 'the header pins');
-      expect(
-        sliver.debugItemsReadWalked - walked,
-        lessThanOrEqualTo(2 * shown + 2),
-        reason: 'the read of $count items walked more than the rows shown',
-      );
-    }
-  });
 }
 
 // ---- correction cap ----
@@ -1171,19 +979,13 @@ void _estimatesTests() {
   });
 }
 
-// ---- lazy default ----
+// ---- item reads ----
 
-// Lazy reads are the default (slivers wave 3, D1/D2): a list without a
-// precompiled index reads its items' kinds, extents and section starts
-// from the delegate as it shows them, as Flutter's SliverList reads only
-// the children it lays out. Guards: a new data version reads at most 4
-// values per shown row; expanding a 50k group reads O(visible); a jump to
-// the end of a grouped 2 x 50k list lands exactly once corrected; footers
-// that pin work with the delegate's section ends (D3), also when a read
-// starts at their section's header, and without them the list reads
-// every item once (no feature lost).
+// The list reads every item's kind and declared extent once when its data
+// is new, so every offset is exact, and none as it scrolls, jumps or
+// rebuilds with the same data version, whatever the item count.
 
-const _lazyDefaultRowH = 20.0;
+const _readRowH = 20.0;
 const _headerH = 50.0;
 const _viewport = 600.0;
 
@@ -1214,15 +1016,7 @@ final class _Groups {
     return MzSliverItemKind.item;
   }
 
-  double extentAt(int i) => kindAt(i).isItem ? _lazyDefaultRowH : _headerH;
-
-  int sectionAt(int i) =>
-      kindAt(i).isHeader && kindAt(i).level == 0 ? -1 : startOf(groupOf(i));
-
-  int sectionEndAt(int i) {
-    final section = sectionAt(i);
-    return section < 0 ? -1 : footerOf(groupOf(section)) ?? -1;
-  }
+  double extentAt(int i) => kindAt(i).isItem ? _readRowH : _headerH;
 
   String label(int i) {
     final g = groupOf(i);
@@ -1232,7 +1026,7 @@ final class _Groups {
   }
 }
 
-void _lazyDefaultTests() {
+void _itemReadTests() {
   late List<String> reads;
   late ScrollController scroll;
   late GlobalKey<MzSliverState> sliver;
@@ -1241,12 +1035,7 @@ void _lazyDefaultTests() {
     reads = [];
   });
 
-  Widget list(
-    _Groups groups, {
-    required Object version,
-    bool sections = true,
-    bool sectionEnds = true,
-  }) {
+  Widget list(_Groups groups, {required Object version}) {
     final count = groups.count;
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -1269,18 +1058,6 @@ void _lazyDefaultTests() {
                     reads.add('extent');
                     return groups.extentAt(i);
                   },
-                  itemSectionBuilder: sections
-                      ? (i) {
-                          reads.add('section');
-                          return groups.sectionAt(i);
-                        }
-                      : null,
-                  itemSectionEndBuilder: sections && sectionEnds
-                      ? (i) {
-                          reads.add('end');
-                          return groups.sectionEndAt(i);
-                        }
-                      : null,
                   builder: (context, i) => Text(groups.label(i)),
                 ),
               ),
@@ -1304,53 +1081,193 @@ void _lazyDefaultTests() {
   /// The rows the list keeps mounted: shown and in the cache area.
   int mounted(WidgetTester tester) => find.byType(Text).evaluate().length;
 
-  testWidgets('a mount reads only the rows it shows', (tester) async {
+  testWidgets('new data reads each item once, a scroll none', (tester) async {
     controllers();
     final groups = _Groups(50000);
     await pump(tester, list(groups, version: 0));
-    final shown = mounted(tester);
-    expect(shown, lessThan(60));
-    expect(reads.length, lessThanOrEqualTo(4 * shown), reason: '$shown');
-  });
-
-  testWidgets('a new data version reads at most 4 values per shown row', (
-    tester,
-  ) async {
-    controllers();
-    final groups = _Groups(50000);
-    await pump(tester, list(groups, version: 0));
-    scroll.jumpTo(30000 * _lazyDefaultRowH);
+    // A kind and an extent each.
+    expect(reads.length, 2 * groups.count);
+    expect(
+      scroll.position.maxScrollExtent,
+      2 * _headerH + 100000 * _readRowH - _viewport,
+    );
+    reads.clear();
+    for (var frame = 0; frame < 20; frame++) {
+      scroll.jumpTo(scroll.offset + 90);
+      await tester.pump();
+    }
+    scroll.jumpTo(30000 * _readRowH);
     await tester.pump();
+    expect(find.text('G0'), findsOneWidget, reason: 'the header pins');
+    expect(reads, isEmpty);
+
+    // The same data in a new delegate: the rows shown, asked again.
+    await pump(tester, list(groups, version: 0));
+    expect(reads.length, lessThanOrEqualTo(4 * mounted(tester)));
     reads.clear();
     await pump(tester, list(groups, version: 1));
-    final shown = mounted(tester);
-    // Kind, extent, section start and section end per row, the headers
-    // above them once.
-    expect(reads.length, lessThanOrEqualTo(4 * shown + 4), reason: '$shown');
-    expect(find.text('G0'), findsOneWidget, reason: 'the header pins');
+    expect(reads.length, lessThanOrEqualTo(2 * groups.count + 200));
   });
 
-  testWidgets('expanding a 50k group reads O(visible)', (tester) async {
+  testWidgets('expanding a group above its rows keeps every offset exact', (
+    tester,
+  ) async {
     controllers();
     final groups = _Groups(50000, collapsed: true);
     await pump(tester, list(groups, version: 0));
     // Scrolled to the end of group 0: group 1's header shows.
     scroll.jumpTo(scroll.position.maxScrollExtent);
     await tester.pump();
-    expect(find.text('G1'), findsOneWidget);
-    reads.clear();
+    final header = tester.getTopLeft(find.text('G1'));
     groups.collapsed = false;
     await pump(tester, list(groups, version: 1));
-    final shown = mounted(tester);
     expect(groups.count, 100002);
-    expect(reads.length, lessThanOrEqualTo(4 * shown + 4), reason: '$shown');
     // Group 1's header stays where it was; its rows come in below it.
-    expect(find.text('G1'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('G1')), header);
+    expect(
+      scroll.position.maxScrollExtent,
+      2 * _headerH + 100000 * _readRowH - _viewport,
+    );
     reads.clear();
     scroll.jumpTo(scroll.offset + 200);
     await tester.pump();
     expect(find.text('r1.0'), findsOneWidget);
-    expect(reads.length, lessThanOrEqualTo(4 * 12), reason: 'ten rows');
+    expect(reads, isEmpty);
+  });
+
+  group('items given as runs', () {
+    const groups = 1000;
+
+    /// [groups] groups of [size] rows, [first] rows more in the first one.
+    MzSliverItemRuns runsOf(int size, {int first = 0, bool declared = true}) =>
+        MzSliverItemRuns.build((add) {
+          for (var g = 0; g < groups; g++) {
+            add(
+              1,
+              kind: const MzSliverItemKind.header(level: 0),
+              extent: declared ? _headerH : null,
+            );
+            add(
+              size + (g == 0 ? first : 0),
+              extent: declared ? _readRowH : null,
+            );
+          }
+        });
+
+    Widget host(
+      MzSliverItemRuns runs, {
+      Object version = 0,
+      List<int> open = const [],
+      double? Function(int index)? extents,
+    }) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: CustomScrollView(
+        controller: scroll,
+        slivers: [
+          MzSliver.builder(
+            key: sliver,
+            itemCount: runs.itemCount,
+            itemRuns: extents == null ? runs : null,
+            itemExtentBuilder: extents,
+            measuredItems: open,
+            dataVersion: version,
+            itemBuilder: (_, i) => SizedBox(
+              height: open.contains(i) ? 200 : _readRowH,
+              child: Text('$i'),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    /// The items read, laid out and moved by [change].
+    Future<(int, int, int)> costOf(
+      WidgetTester tester,
+      Future<void> Function() change,
+    ) async {
+      final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+      final (laidOut, moved) = (
+        render.debugItemsLaidOut,
+        render.debugOffsetsShifted,
+      );
+      final counters = debugMzSliverCounters = MzSliverCounters();
+      try {
+        await change();
+      } finally {
+        debugMzSliverCounters = null;
+      }
+      return (
+        counters.indexItemsRead,
+        render.debugItemsLaidOut - laidOut,
+        render.debugOffsetsShifted - moved,
+      );
+    }
+
+    for (final declared in [true, false]) {
+      testWidgets('expanding a 900k group of ${declared ? '' : 'measured '}'
+          'rows reads none and lays out what is measured', (tester) async {
+        controllers();
+        await pump(tester, host(runsOf(100, declared: declared)));
+        final render = tester.renderObject<RenderMzSliver>(
+          find.byType(MzSliver),
+        );
+        final (read, laidOut, moved) = await costOf(
+          tester,
+          () => pump(
+            tester,
+            host(runsOf(100, first: 900000, declared: declared), version: 1),
+          ),
+        );
+        expect(read, 0);
+        // A piece for each measured item and for the stretch after it, not one
+        // for each group.
+        expect(laidOut, lessThanOrEqualTo(2 * render.items.measuredCount + 2));
+        expect(moved, lessThanOrEqualTo(render.items.measuredCount));
+        if (!declared) return;
+        expect(
+          scroll.position.maxScrollExtent,
+          groups * _headerH + 1000000 * _readRowH - _viewport,
+        );
+      });
+    }
+
+    testWidgets('one open item reads no other, with the same data version', (
+      tester,
+    ) async {
+      controllers();
+      for (final perItem in [false, true]) {
+        final runs = runsOf(1000);
+        var asked = 0;
+        double? extentAt(int i) {
+          asked++;
+          return 20.0 + i % 7;
+        }
+
+        final extents = perItem ? extentAt : null;
+        await pump(tester, const SizedBox());
+        await pump(tester, host(runs, extents: extents));
+        final end = scroll.position.maxScrollExtent;
+        final height = perItem ? 20.0 + 3 : _readRowH;
+        for (final open in [
+          [3],
+          [3, 500000],
+          <int>[],
+        ]) {
+          asked = 0;
+          final (read, laidOut, _) = await costOf(
+            tester,
+            () => pump(tester, host(runs, open: open, extents: extents)),
+          );
+          expect(read, 0, reason: '$open');
+          expect(asked, lessThan(200), reason: 'the rows on screen');
+          expect(laidOut, lessThan(5), reason: '$open');
+          if (open.length == 1) {
+            expect(scroll.position.maxScrollExtent, end + 200 - height);
+          }
+        }
+        expect(scroll.position.maxScrollExtent, end);
+      }
+    });
   });
 
   testWidgets('a jump to the end of a grouped 2 x 50k list lands exactly', (
@@ -1359,72 +1276,36 @@ void _lazyDefaultTests() {
     controllers();
     final groups = _Groups(50000);
     await pump(tester, list(groups, version: 0));
-    // Group 1's header (50 px, read as it shows, estimated at 20 before)
-    // moves the end once read: the reveal lands there after the
-    // correction (Ctrl+End).
     final last = groups.count - 1;
     final done = sliver.currentState!.revealIndex(last, alignment: 1);
     await tester.pumpAndSettle();
     await done;
-    // At the end of the scroll range, the last row's bottom at the
-    // viewport's: the rows between, never read, keep their estimate.
     expect(scroll.offset, scroll.position.maxScrollExtent);
     final viewTop = tester.getTopLeft(find.byType(CustomScrollView)).dy;
     expect(tester.getBottomLeft(find.text('r1.49999')).dy - viewTop, _viewport);
     expect(find.text('G1'), findsOneWidget, reason: 'group 1 pins');
-    expect(reads.length, lessThan(400), reason: '${reads.length}');
   });
 
-  testWidgets('footers that pin, with section ends, pin as their section '
-      'shows (D3)', (tester) async {
-    controllers();
-    final groups = _Groups(50000, footers: true);
-    await pump(tester, list(groups, version: 0));
-    // The middle of group 0: its footer, 50k rows below, pins at the
-    // bottom.
-    scroll.jumpTo(25000 * _lazyDefaultRowH);
-    await tester.pump();
-    final viewTop = tester.getTopLeft(find.byType(CustomScrollView)).dy;
-    expect(find.text('F0'), findsOneWidget);
-    expect(tester.getBottomLeft(find.text('F0')).dy - viewTop, _viewport);
-    expect(find.text('G0'), findsOneWidget);
-    expect(tester.getTopLeft(find.text('G0')).dy - viewTop, 0);
-    expect(reads.length, lessThan(800), reason: '${reads.length}');
-  });
-
-  testWidgets('a new data version read from a section start still pins its '
-      "section's footer", (tester) async {
+  testWidgets('a footer pins far above its place, also after new data', (
+    tester,
+  ) async {
     controllers();
     final groups = _Groups(50000, footers: true);
     await pump(tester, list(groups, version: 0));
     final viewTop = tester.getTopLeft(find.byType(CustomScrollView)).dy;
-    expect(find.text('F0'), findsOneWidget);
-    // At the top, the rows read again start at group 0's header: the
-    // footer that closes its section is read with them, and pins.
+    void expectPins() {
+      expect(find.text('F0'), findsOneWidget);
+      expect(tester.getBottomLeft(find.text('F0')).dy - viewTop, _viewport);
+      expect(tester.getTopLeft(find.text('G0')).dy - viewTop, 0);
+    }
+
+    expectPins();
     await pump(tester, list(groups, version: 1));
-    expect(find.text('F0'), findsOneWidget);
-    expect(tester.getBottomLeft(find.text('F0')).dy - viewTop, _viewport);
-  });
-
-  testWidgets('footers that pin, without section ends, make the list read '
-      'every item once', (tester) async {
-    controllers();
-    final groups = _Groups(500, footers: true);
-    await pump(tester, list(groups, version: 0, sectionEnds: false));
-    // Scrolled to group 0's footer: it is read, and with it every item.
-    final shown = sliver.currentState!.revealIndex(501, alignment: 1);
-    await tester.pumpAndSettle();
-    await shown;
-    expect(find.text('F0'), findsOneWidget);
-    reads.clear();
-    // The middle of group 1: its footer pins at the bottom.
-    scroll.jumpTo(750 * _lazyDefaultRowH);
+    expectPins();
+    // The middle of group 0: its footer lies 25k rows below.
+    scroll.jumpTo(25000 * _readRowH);
     await tester.pump();
-    final viewTop = tester.getTopLeft(find.byType(CustomScrollView)).dy;
-    // Group 1's footer pins far below.
-    expect(find.text('F1'), findsOneWidget);
-    expect(tester.getBottomLeft(find.text('F1')).dy - viewTop, _viewport);
-    expect(reads, isEmpty, reason: 'every item was read before');
+    expectPins();
   });
 
   testWidgets('plain items of one extent are read without a call', (
@@ -1439,57 +1320,28 @@ void _lazyDefaultTests() {
           slivers: [
             MzSliver.builder(
               itemCount: 1000000,
-              itemExtent: _lazyDefaultRowH,
+              itemExtent: _readRowH,
               itemBuilder: (context, i) => Text('$i'),
             ),
           ],
         ),
       ),
     );
-    scroll.jumpTo(500000 * _lazyDefaultRowH);
+    scroll.jumpTo(500000 * _readRowH);
     await tester.pump();
     expect(find.text('500000'), findsOneWidget);
     // Exact at once: every row is read, with no call.
-    expect(scroll.position.maxScrollExtent, 1000000 * _lazyDefaultRowH - 600);
-  });
-
-  test('a list delegate tells its sections and their footers', () {
-    final delegate = MzSliverChildListDelegate([
-      const Text('a'),
-      const MzSliverGroup(
-        header: MzSliverHeader(child: Text('h')),
-        footer: MzSliverFooter(child: Text('f')),
-        children: [
-          Text('b'),
-          MzSliverGroup(
-            header: MzSliverHeader(child: Text('h2')),
-            children: [Text('c')],
-          ),
-          Text('d'),
-        ],
-      ),
-      const Text('e'),
-    ]);
-    // a, h, b, h2, c, d, f, e
-    expect(
-      [for (var i = 0; i < delegate.childCount; i++) delegate.sectionOf(i)],
-      [-1, -1, 1, 1, 3, 1, 1, -1],
-    );
-    expect(
-      [for (var i = 0; i < delegate.childCount; i++) delegate.sectionEndOf(i)],
-      [-1, -1, 6, 6, -1, 6, 6, -1],
-    );
+    expect(scroll.position.maxScrollExtent, 1000000 * _readRowH - 600);
   });
 }
 
-// ---- lazy index ----
+// ---- measured sections ----
 
-// A list that reads its items as they show (an item section builder): the
-// rows a layout shows are read, with their group's start so that the
-// group's header pins; a jump, a scroll and a reveal read the
-// rows they show, and every row shows as its kind says.
+// A list whose rows measure still knows every header and footer from its
+// first layout: a jump, a scroll and a reveal read nothing, and the group's
+// header pins wherever they land.
 
-const _lazyIndexRowH = 40.0;
+const _measuredRowH = 40.0;
 const _groups = 1000;
 const _perGroup = 100;
 const _count = 1 + _groups * (_perGroup + 1) + 1;
@@ -1504,18 +1356,6 @@ MzSliverItemKind _kind(int i) {
       : MzSliverItemKind.item;
 }
 
-/// The section start of item [i] (see `MzSliverChildDelegate.sectionOf`).
-int _sectionOf(int i) {
-  if (i == 0) return -1;
-  if (i == _count - 1) return 0;
-  final r = (i - 1) % (_perGroup + 1);
-  return r == 0 ? 0 : i - r;
-}
-
-/// The footer of item [i]'s section (see `sectionEndOf`): only the list's
-/// own section has one.
-int _sectionEndOf(int i) => _sectionOf(i) == 0 ? _count - 1 : -1;
-
 String _label(int i) {
   if (i == 0) return 'top';
   if (i == _count - 1) return 'bottom';
@@ -1524,7 +1364,7 @@ String _label(int i) {
   return r == 0 ? 'G$g' : 'r$g.$r';
 }
 
-void _lazyIndexTests() {
+void _measuredSectionTests() {
   late List<int> reads;
   late ScrollController scroll;
   late GlobalKey<MzSliverState> sliver;
@@ -1544,14 +1384,12 @@ void _lazyIndexTests() {
               key: sliver,
               delegate: MzSliverChildBuilderDelegate(
                 childCount: _count,
-                itemSectionBuilder: _sectionOf,
-                itemSectionEndBuilder: _sectionEndOf,
                 itemKindBuilder: (i) {
                   reads.add(i);
                   return _kind(i);
                 },
                 builder: (context, i) =>
-                    SizedBox(height: _lazyIndexRowH, child: Text(_label(i))),
+                    SizedBox(height: _measuredRowH, child: Text(_label(i))),
               ),
             ),
           ],
@@ -1571,70 +1409,62 @@ void _lazyIndexTests() {
             tester.getTopLeft(find.byWidget(e.widget)).dy,
           ),
         );
-    return texts.firstWhere((t) => (t.$2 - _lazyIndexRowH).abs() < 0.5).$1;
+    return texts.firstWhere((t) => (t.$2 - _measuredRowH).abs() < 0.5).$1;
   }
 
-  testWidgets('a mount reads the rows it shows', (tester) async {
+  testWidgets('a mount reads each item once', (tester) async {
     await pump(tester);
-    // 600 px of rows and 250 px of cache: about 22 rows, the pinned
-    // footer apart.
-    expect(reads.length, lessThan(40));
-    expect(reads, isNot(contains(5000)));
+    expect(reads.length, _count);
     expect(pinnedUnderTop(tester), 'G0');
   });
 
-  testWidgets('a jump reads the rows it shows and their group start', (
-    tester,
-  ) async {
+  testWidgets('a jump reads nothing and pins its group', (tester) async {
     await pump(tester);
     reads.clear();
     // Row 60 of group 500.
-    scroll.jumpTo((1 + 500 * (_perGroup + 1) + 60) * _lazyIndexRowH);
+    scroll.jumpTo((1 + 500 * (_perGroup + 1) + 60) * _measuredRowH);
     await tester.pump();
-    expect(reads.length, lessThan(_perGroup), reason: '${reads.length}');
-    expect(reads.reduce((a, b) => a < b ? a : b), 1 + 500 * (_perGroup + 1));
+    expect(reads, isEmpty);
     // The group's header pins under the list's header.
     expect(pinnedUnderTop(tester), 'G500');
     expect(find.text('top'), findsOneWidget);
   });
 
-  testWidgets('a scroll reads the rows it brings', (tester) async {
+  testWidgets('a scroll reads nothing', (tester) async {
     await pump(tester);
-    scroll.jumpTo(50 * (_perGroup + 1) * _lazyIndexRowH);
+    scroll.jumpTo(50 * (_perGroup + 1) * _measuredRowH);
     await tester.pump();
     for (var step = 0; step < 40; step++) {
       reads.clear();
-      scroll.jumpTo(scroll.offset + 3 * _lazyIndexRowH);
+      scroll.jumpTo(scroll.offset + 3 * _measuredRowH);
       await tester.pump();
-      expect(reads.length, lessThanOrEqualTo(_perGroup + 3), reason: '$step');
+      expect(reads, isEmpty, reason: '$step');
     }
     // Into group 51 (its header at 51 * 101 + 1): it pins once it reaches
     // the top.
-    final g = (scroll.offset / _lazyIndexRowH - 1) ~/ (_perGroup + 1);
+    final g = (scroll.offset / _measuredRowH - 1) ~/ (_perGroup + 1);
     expect(pinnedUnderTop(tester), 'G$g');
   });
 
-  testWidgets('a scroll up reads the group above and keeps the rows still', (
-    tester,
-  ) async {
+  testWidgets('a scroll up keeps the rows still', (tester) async {
     await pump(tester);
     // The first row of group 300 at the top.
-    const start = (1 + 300 * (_perGroup + 1) + 1) * _lazyIndexRowH;
+    const start = (1 + 300 * (_perGroup + 1) + 1) * _measuredRowH;
     scroll.jumpTo(start);
     await tester.pump();
     final shown = tester.getTopLeft(find.text('r300.5')).dy;
     reads.clear();
-    scroll.jumpTo(start - 4 * _lazyIndexRowH);
+    scroll.jumpTo(start - 4 * _measuredRowH);
     await tester.pump();
-    expect(reads.length, lessThanOrEqualTo(_perGroup + 4));
+    expect(reads, isEmpty);
     expect(
       tester.getTopLeft(find.text('r300.5')).dy,
-      shown + 4 * _lazyIndexRowH,
+      shown + 4 * _measuredRowH,
     );
     expect(pinnedUnderTop(tester), 'G299');
   });
 
-  testWidgets('a reveal reads its item and the headers above it', (
+  testWidgets('a reveal lands its item below the headers above it', (
     tester,
   ) async {
     await pump(tester);
@@ -1643,27 +1473,22 @@ void _lazyIndexTests() {
     final done = sliver.currentState!.revealIndex(item, alignment: 0);
     await tester.pumpAndSettle();
     await done;
-    expect(reads.length, lessThan(2 * _perGroup));
+    expect(reads, isEmpty);
     expect(find.text('r700.40'), findsOneWidget);
     // Below the list's header and the pinned group header.
-    expect(tester.getTopLeft(find.text('r700.40')).dy, 2 * _lazyIndexRowH);
+    expect(tester.getTopLeft(find.text('r700.40')).dy, 2 * _measuredRowH);
     expect(pinnedUnderTop(tester), 'G700');
   });
 }
 
-// ---- lazy shrink end ----
+// ---- shrink at the end ----
 
-// Fewer rows while scrolled to the end land at the new end, with the
-// lazy reads (mz_sliver wave 3): the pass that starts past the new end
-// lays out the rows at the end with their real extents, as
-// `RenderSliverList` takes its end from its trailing children, and leaves
-// no estimate between the last row and the viewport's end. With the
-// delegate's section starts (`itemSectionBuilder`, as mz_table gives
-// them) the read gave the last row its extent, no row measured
-// differently, and the view ended about 126 px short (mz_table's
-// "fewer rows at the end land at the new end").
+// Fewer rows while scrolled to the end land at the new end: the pass that
+// starts past the new end lays out the rows at the end with their real
+// extents, as `RenderSliverList` takes its end from its trailing children,
+// and leaves no estimate between the last row and the viewport's end.
 
-void _lazyShrinkEndTests() {
+void _shrinkEndTests() {
   late ScrollController scroll;
   setUp(() => scroll = ScrollController());
   tearDown(() => scroll.dispose());
@@ -1671,7 +1496,7 @@ void _lazyShrinkEndTests() {
   /// The last rows are one line, the others up to four, as in mz_table's test.
   double heightOf(int item) => item >= 1960 ? 30 : 30.0 + 18 * (item % 4);
 
-  Widget list(List<int> items, {bool sections = true, bool footer = false}) {
+  Widget list(List<int> items, {bool footer = false}) {
     final count = items.length + (footer ? 1 : 0);
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -1697,8 +1522,6 @@ void _lazyShrinkEndTests() {
                   itemKindBuilder: (i) => i == items.length
                       ? const MzSliverItemKind.footer(level: 0)
                       : MzSliverItemKind.item,
-                  itemSectionBuilder: sections ? (_) => -1 : null,
-                  itemSectionEndBuilder: footer ? (_) => items.length : null,
                 ),
               ),
             ],
@@ -1708,41 +1531,31 @@ void _lazyShrinkEndTests() {
     );
   }
 
-  for (final sections in [true, false]) {
-    for (final footer in [false, true]) {
-      testWidgets('fewer rows at the end land at the new end '
-          '(sections: $sections, footer: $footer)', (tester) async {
-        await tester.pumpWidget(
-          list(
-            [for (var i = 0; i < 20000; i++) i],
-            sections: sections,
-            footer: footer,
-          ),
-        );
-        for (var i = 0; i < 3; i++) {
-          scroll.jumpTo(scroll.position.maxScrollExtent);
-          await tester.pump();
-        }
-        expect(
-          scroll.position.pixels,
-          closeTo(scroll.position.maxScrollExtent, 0.01),
-        );
-        await tester.pumpWidget(
-          list(
-            [for (var i = 0; i < 2000; i += 9) i],
-            sections: sections,
-            footer: footer,
-          ),
-        );
-        final p = scroll.position;
-        expect(p.pixels, closeTo(p.maxScrollExtent, 0.01));
-        // The last row ends at the viewport's end.
-        expect(
-          tester.getBottomLeft(find.text('r1998')).dy,
-          closeTo(300 - (footer ? 16 : 0), 0.01),
-        );
-      });
-    }
+  for (final footer in [false, true]) {
+    testWidgets('fewer rows at the end land at the new end '
+        '(footer: $footer)', (tester) async {
+      await tester.pumpWidget(
+        list([for (var i = 0; i < 20000; i++) i], footer: footer),
+      );
+      for (var i = 0; i < 3; i++) {
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pump();
+      }
+      expect(
+        scroll.position.pixels,
+        closeTo(scroll.position.maxScrollExtent, 0.01),
+      );
+      await tester.pumpWidget(
+        list([for (var i = 0; i < 2000; i += 9) i], footer: footer),
+      );
+      final p = scroll.position;
+      expect(p.pixels, closeTo(p.maxScrollExtent, 0.01));
+      // The last row ends at the viewport's end.
+      expect(
+        tester.getBottomLeft(find.text('r1998')).dy,
+        closeTo(300 - (footer ? 16 : 0), 0.01),
+      );
+    });
   }
 }
 
@@ -2142,9 +1955,8 @@ void _staleRelayoutTests() {
       expect(_width(tester, row), 280, reason: 'row $row');
     }
     var frames = 0;
-    while ([
-      for (var row = 10; row < 20; row++) _width(tester, row),
-    ].any((width) => width != 280)) {
+    while ([for (var row = 10; row < 20; row++) _width(tester, row)]
+        .any((width) => width != 280)) {
       await tester.pump();
       expect(++frames, lessThan(5));
     }
@@ -2164,9 +1976,8 @@ void _staleRelayoutTests() {
     expect(stale.where((width) => width == 280), hasLength(2));
 
     var frames = 0;
-    while ([
-      for (var row = 10; row < 20; row++) _width(tester, row),
-    ].any((width) => width != 280)) {
+    while ([for (var row = 10; row < 20; row++) _width(tester, row)]
+        .any((width) => width != 280)) {
       await tester.pump();
       expect(++frames, lessThan(10));
     }
@@ -2601,7 +2412,6 @@ Widget _gridHost(
   double width,
   SliverGridDelegate grid, {
   required bool wraps,
-  required bool lazy,
   required bool pinned,
   ScrollController? controller,
 }) => Directionality(
@@ -2620,9 +2430,6 @@ Widget _gridHost(
             itemKindBuilder: (i) => i % 50 == 0
                 ? MzSliverItemKind.header(level: 0, pinned: pinned)
                 : MzSliverItemKind.item,
-            itemSectionBuilder: lazy
-                ? (i) => i % 50 == 0 ? null : i - i % 50
-                : null,
             layout: MzGridLayout(gridDelegate: grid),
             itemBuilder: (context, i) =>
                 i % 50 == 0 ? _header(i, wraps) : Text('$i'),
@@ -2672,42 +2479,38 @@ void _gridResizeTests() {
     'own tile layout': _OwnTiles(),
   };
   for (final pinned in [true, false]) {
-    for (final lazy in [true, false]) {
-      for (final wraps in [false, true]) {
-        for (final MapEntry(key: name, value: grid) in shapes.entries) {
-          testWidgets('$name, headers ${pinned ? 'pinned' : 'not pinned'}, '
-              '${wraps ? 'wrapping' : 'fixed'}, '
-              '${lazy ? 'sections read lazily' : 'kinds read up front'}: '
-              'a resize lays out no item again', (tester) async {
-            final controller = ScrollController();
-            addTearDown(controller.dispose);
-            Widget host(double width) => _gridHost(
-              width,
-              grid,
-              wraps: wraps,
-              lazy: lazy,
-              pinned: pinned,
-              controller: controller,
-            );
-            await tester.pumpWidget(host(780));
-            // A section header (row 50) near the top, sections above
-            // measured.
-            controller.jumpTo(300);
-            await tester.pump();
-            final render = tester.renderObject<RenderMzSliver>(
-              find.byType(MzSliver),
-            );
-            final full = render.debugFullLayouts;
-            final laidOut = render.debugItemsLaidOut;
-            for (var k = 1; k <= 20; k++) {
-              await tester.pumpWidget(host(780 - k * 5.0));
-              // A pinned header leaves its cells as they scroll.
-              if (!pinned) _expectStacked(tester);
-            }
-            expect(render.debugFullLayouts, full);
-            expect(render.debugItemsLaidOut - laidOut, lessThan(1000));
-          });
-        }
+    for (final wraps in [false, true]) {
+      for (final MapEntry(key: name, value: grid) in shapes.entries) {
+        testWidgets('$name, headers ${pinned ? 'pinned' : 'not pinned'}, '
+            '${wraps ? 'wrapping' : 'fixed'}, '
+            'a resize lays out no item again', (tester) async {
+          final controller = ScrollController();
+          addTearDown(controller.dispose);
+          Widget host(double width) => _gridHost(
+            width,
+            grid,
+            wraps: wraps,
+            pinned: pinned,
+            controller: controller,
+          );
+          await tester.pumpWidget(host(780));
+          // A section header (row 50) near the top, sections above
+          // measured.
+          controller.jumpTo(300);
+          await tester.pump();
+          final render = tester.renderObject<RenderMzSliver>(
+            find.byType(MzSliver),
+          );
+          final full = render.debugFullLayouts;
+          final laidOut = render.debugItemsLaidOut;
+          for (var k = 1; k <= 20; k++) {
+            await tester.pumpWidget(host(780 - k * 5.0));
+            // A pinned header leaves its cells as they scroll.
+            if (!pinned) _expectStacked(tester);
+          }
+          expect(render.debugFullLayouts, full);
+          expect(render.debugItemsLaidOut - laidOut, lessThan(1000));
+        });
       }
     }
   }

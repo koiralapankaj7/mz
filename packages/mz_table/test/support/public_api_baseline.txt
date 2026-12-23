@@ -1935,6 +1935,7 @@ MzTableBorder: new MzTableBorder.all(BorderSide side, {bool skipFirst = false})
 MzTableBorder: new MzTableBorder.horizontal(BorderSide side, {bool skipFirst = false})
 MzTableBorder: new MzTableBorder.vertical(BorderSide side, {bool outerColumns = false})
 MzTableBuilderDelegate: class MzTableBuilderDelegate extends MzTableDelegate
+MzTableBuilderDelegate: get MzTableRowRuns? get rowRuns
 MzTableBuilderDelegate: get Object? get dataVersion
 MzTableBuilderDelegate: get int get rowCount
 MzTableBuilderDelegate: get int? get itemRowCount
@@ -1946,10 +1947,9 @@ MzTableBuilderDelegate: method Object? rowKey(int index)
 MzTableBuilderDelegate: method String toString()
 MzTableBuilderDelegate: method Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)
 MzTableBuilderDelegate: method int itemIndexOf(int index)
-MzTableBuilderDelegate: method int? groupEndOf(int index)
 MzTableBuilderDelegate: method int? groupRowOf(int index)
 MzTableBuilderDelegate: method int? indexOfRowKey(Object key)
-MzTableBuilderDelegate: new MzTableBuilderDelegate({required int rowCount, Object? Function(int)? _rowKey, int? Function(Object)? _indexOfRowKey, MzTableRowKind Function(int)? _rowKindAt, int? Function(int)? _groupRowOf, int? Function(int)? _groupEndOf, MzTableGroup? Function(int)? _groupAt, MzTreeNode? Function(int)? _treeAt, Iterable<int>? Function(Object)? _fitRows, Widget? Function(BuildContext, int, MzTableRowKind)? _specialRowBuilder, int? itemRowCount, int Function(int)? _itemIndexOf, Object? dataVersion})
+MzTableBuilderDelegate: new MzTableBuilderDelegate({required int rowCount, Object? Function(int)? _rowKey, int? Function(Object)? _indexOfRowKey, MzTableRowKind Function(int)? _rowKindAt, int? Function(int)? _groupRowOf, MzTableRowRuns? rowRuns, MzTableGroup? Function(int)? _groupAt, MzTreeNode? Function(int)? _treeAt, Iterable<int>? Function(Object)? _fitRows, Widget? Function(BuildContext, int, MzTableRowKind)? _specialRowBuilder, int? itemRowCount, int Function(int)? _itemIndexOf, Object? dataVersion})
 MzTableCellEditorTarget: final class MzTableCellEditorTarget extends MzTableSemanticTarget
 MzTableCellEditorTarget: get Object get columnId
 MzTableCellEditorTarget: get Object? get rowKey
@@ -2069,6 +2069,7 @@ MzTableController: method void didChangeRows(bool Function(MzTableVicinity) rowG
 MzTableController: method void dispose()
 MzTableController: new MzTableController()
 MzTableDelegate: abstract class MzTableDelegate
+MzTableDelegate: get MzTableRowRuns? get rowRuns
 MzTableDelegate: get Object? get dataVersion
 MzTableDelegate: get int get rowCount
 MzTableDelegate: get int? get itemRowCount
@@ -2080,7 +2081,6 @@ MzTableDelegate: method Object? rowKey(int index)
 MzTableDelegate: method String toString()
 MzTableDelegate: method Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)
 MzTableDelegate: method int itemIndexOf(int index)
-MzTableDelegate: method int? groupEndOf(int index)
 MzTableDelegate: method int? groupRowOf(int index)
 MzTableDelegate: method int? indexOfRowKey(Object key)
 MzTableDelegate: new MzTableDelegate()
@@ -2575,6 +2575,12 @@ MzTableRowKind: method String toString()
 MzTableRowKind: method bool ==(Object other)
 MzTableRowKind: new MzTableRowKind.group({required int level})
 MzTableRowKind: new MzTableRowKind.groupFooter({required int level})
+MzTableRowRuns: class MzTableRowRuns
+MzTableRowRuns: get int get rowCount
+MzTableRowRuns: method MzTableRowKind kindAt(int index)
+MzTableRowRuns: method int? groupRowOf(int index)
+MzTableRowRuns: method void forEach(void Function(int, int, MzTableRowKind) visit)
+MzTableRowRuns: new MzTableRowRuns.build(void Function(void Function(int, {MzTableRowKind kind, int? level})) build)
 MzTableRowSemanticKind: enum MzTableRowSemanticKind
 MzTableRowSemanticKind: get List<MzTableRowSemanticKind> get values
 MzTableRowSemanticKind: get MzTableRowSemanticKind get custom

@@ -1937,8 +1937,8 @@ void main() {
       },
     );
 
-    testWidgets('Scenario 7: Multi-sliver CustomScrollView + lazy 3,000-row '
-        'itemSectionBuilder/itemSectionEndBuilder + MzSliver.list groups + '
+    testWidgets('Scenario 7: Multi-sliver CustomScrollView + 3,000 grouped '
+        'rows + MzSliver.list groups + '
         'committed allowDropInto, multi-item dragSetOf, moveSection, and '
         'MzOverlayDragHandle (0 leaks)', (tester) async {
       final scrollController = ScrollController();
@@ -2065,14 +2065,6 @@ void main() {
                         return const MzSliverItemKind.footer(level: 0);
                       }
                       return MzSliverItemKind.item;
-                    },
-                    itemSectionBuilder: (i) => i % sectionLen == 0
-                        ? null
-                        : (i ~/ sectionLen) * sectionLen,
-                    itemSectionEndBuilder: (i) {
-                      final end =
-                          (i ~/ sectionLen) * sectionLen + sectionLen - 1;
-                      return end < lazyCount ? end : null;
                     },
                     itemBuilder: (context, i) =>
                         SizedBox(height: 40, child: Text('Lazy #$i')),

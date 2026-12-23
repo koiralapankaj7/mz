@@ -1045,13 +1045,9 @@ void main() {
       expect(controller!.text, 'kept edit');
     });
 
-    // Rewritten in slivers wave 2a (row identity): the list keeps no key of
-    // a row that is not mounted, so a new data version carries the measured
-    // heights of the mounted rows only (as RenderSliverList keeps the sizes
-    // of its children); it used to look up every measured row and carry all
-    // of them.
-    testWidgets('a keyed remap moves the measured heights of mounted rows '
-        'with them, and estimates the others', (tester) async {
+    testWidgets('a keyed remap moves every measured height with its row', (
+      tester,
+    ) async {
       const count = 2000;
       double heightOf(String id) => 20 + int.parse(id.substring(2)) % 5;
       final controller = ScrollController();
@@ -1094,9 +1090,8 @@ void main() {
       lookups[0] = 0;
       final reversed = ids.reversed.toList();
       await tester.pumpWidget(_krHost(rows(reversed), controller: controller));
-      // About two lookups per mounted row (its element and its height), not
-      // one per measured row.
-      expect(lookups[0], lessThan(200));
+      expect(lookups[0], count);
+      expect(controller.position.maxScrollExtent + 600, closeTo(total, 1e-6));
       // The rows on screen show their own heights, at their new places.
       var shownTop = 0.0;
       for (var i = 0; i < 10; i++) {
@@ -1107,18 +1102,6 @@ void main() {
         );
         shownTop += heightOf(reversed[i]);
       }
-      // The rows scrolled away take estimates until they lay out again;
-      // measuring them again makes the extent exact.
-      while (controller.offset < controller.position.maxScrollExtent) {
-        controller.jumpTo(
-          (controller.offset + 500).clamp(
-            0,
-            controller.position.maxScrollExtent,
-          ),
-        );
-        await tester.pump();
-      }
-      expect(controller.position.maxScrollExtent + 600, closeTo(total, 1e-6));
       // A far row sits where the reversed heights put it.
       var top = 0.0;
       for (var i = 0; i < 1500; i++) {

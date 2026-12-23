@@ -169,7 +169,11 @@ class MzSliverTable extends StatefulWidget {
   /// preserves focus, selection, pending edits, and hover state across row
   /// reorders. Updating [dataVersion] notifies the table that row contents or
   /// ordering changed even when [rowCount] is unchanged; keeping both equal
-  /// avoids re-reading rows on parent rebuilds.
+  /// avoids re-reading rows on parent rebuilds. Without a [dataVersion], every
+  /// build may show other rows, so each one reads what is asked for every row
+  /// again: with an [itemExtentBuilder], its height, about 25 ms for a million
+  /// rows in release Chrome on a laptop. Give one for a long table, such as the
+  /// list the rows come from when each change makes a new list.
   ///
   /// Asserts that [itemExtent] and [itemExtentBuilder] are not both non-null.
   MzSliverTable.builder({
@@ -290,8 +294,12 @@ class MzSliverTable extends StatefulWidget {
   final MzTableFooter? footer;
 
   /// {@template mz_table.MzSliverTable.itemExtent}
-  /// The uniform logical pixel height applied to every data row, or `null` to
-  /// use the theme default or measured height.
+  /// The uniform logical pixel height of every row, or `null` to use the theme
+  /// default or measured height.
+  ///
+  /// A row with open [rowDetails] is as much taller as its detail area, and a
+  /// group row that pins is as tall as its content. Give group rows a height of
+  /// their own with [itemExtentBuilder].
   ///
   /// Mutually exclusive with [itemExtentBuilder].
   /// {@endtemplate}
@@ -300,10 +308,14 @@ class MzSliverTable extends StatefulWidget {
   /// {@template mz_table.MzSliverTable.itemExtentBuilder}
   /// Optional per-row height callback for variable-height data rows.
   ///
-  /// Queried lazily for rows near the viewport so large tables stay O(1) on
-  /// mount and append; unvisited rows use an approximate running average of
-  /// declared/measured heights (or [estimatedItemExtent] when provided) until
-  /// scrolled into view.
+  /// Asked once for every row when the rows change, so scrolling to an offset
+  /// or a row is exact: about 25 ms for a million rows in release Chrome on a
+  /// laptop. Keep [MzTableDelegate.dataVersion] while they stay the same: then
+  /// a rebuild, scrolling and opening [rowDetails] ask for the rows on screen
+  /// alone, also with another callback, and all rows again only once one of
+  /// those has another height. Without a version, every new delegate counts as
+  /// new rows. A row it returns `null` for, or one with open [rowDetails], is
+  /// measured as it is laid out.
   ///
   /// Mutually exclusive with [itemExtent].
   /// {@endtemplate}
@@ -2193,14 +2205,14 @@ class _MzSliverTableState extends State<MzSliverTable>
     ({Object? groupKey, int depth}) Function(int index)? rowSemanticsMeta;
     if (activeSemantics != null &&
         (widget.grouping != null || widget.tree != null)) {
-      final delegate = widget.delegate;
-      final hasGrouping = widget.grouping != null;
-      final hasTree = widget.tree != null;
+      final MzSliverTable(:delegate, :grouping, :tree) = widget;
       rowSemanticsMeta = (index) {
-        final groupRow = hasGrouping ? delegate.groupRowOf(index) : null;
+        // Rows laid out before the data got shorter ask once more.
+        if (index >= delegate.rowCount) return (groupKey: null, depth: 0);
+        final groupRow = grouping == null ? null : delegate.groupRowOf(index);
         return (
           groupKey: groupRow == null ? null : delegate.groupAt(groupRow)?.key,
-          depth: hasTree ? (delegate.treeAt(index)?.depth ?? 0) : 0,
+          depth: tree == null ? 0 : (delegate.treeAt(index)?.depth ?? 0),
         );
       };
     }

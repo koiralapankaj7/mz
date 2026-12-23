@@ -137,9 +137,6 @@ Widget openOrders(List<String> orders, Map<String, int> rowOf) =>
           itemKindBuilder: (index) => index == 0
               ? const MzSliverItemKind.header(level: 0)
               : MzSliverItemKind.item,
-          // Each row's section start: the list reads the rows it shows,
-          // not every row up front.
-          itemSectionBuilder: (index) => index == 0 ? -1 : 0,
           itemExtent: 48,
           itemBuilder: (context, index) => index == 0
               ? const ColoredBox(
@@ -257,7 +254,6 @@ MzSliver.builder(
 MzSliver.builder(
   itemCount: rows.length,
   itemKindBuilder: (i) => rows[i].kind,
-  itemSectionBuilder: (i) => rows[i].sectionStart,
   sectionDecoration: MzSectionDecoration(
     decoration: BoxDecoration(
       color: const Color(0xFFF5F5F5),

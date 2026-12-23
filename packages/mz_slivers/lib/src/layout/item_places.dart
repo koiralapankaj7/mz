@@ -2,7 +2,6 @@
 library;
 
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -30,14 +29,13 @@ typedef _PlaceCallbacks = (
 /// [RenderSliverFixedExtentList] and [RenderSliverGrid] compute a child's
 /// place from its index.
 ///
-/// The items split into pieces: each header or footer (and in a grid each
-/// section start) is a piece, so is each measured item of a list's run that
-/// declares no extent, each run of items of one extent between them, and
-/// each run of a grid's cells. The pieces follow the index's segments and
-/// extent runs, the section space and the items measured, not the item
-/// count, so a list whose index reads its items as they show
-/// ([MzSliverIndex.unread]) lays out new data in the items it shows. An
-/// item's place is a binary search over the pieces.
+/// The items split into pieces: each measured item of a list is a piece, and
+/// so are the items between two of them, whose places the index gives from its
+/// sums ([MzSliverIndex.extentBefore]) whatever their kinds. Only where headers
+/// and footers stand apart from the items (spacing, padding, section space, a
+/// grid) is each of them a piece too, and each run of items or cells between
+/// them. So a list without such space lays out its measured items, not its
+/// sections nor its items. An item's place is a binary search over the pieces.
 ///
 /// A piece's top is counted from what comes before it, not stored, in
 /// lanes: its fixed part (the headers, footers, list items, space and
@@ -81,13 +79,12 @@ final class MzItemPlaces {
   double _fullCross = 0;
 
   // The first item, the lanes of the top ([_lanes] a piece), the extent
-  // of its items (unless estimated) and their estimate kind (-1 for none)
-  // of each of [_pieces] pieces, whether it is a run of items (else one
-  // header or footer), and the extent of the grid runs before it.
+  // of its items (NaN for items that each have the extent the index declares,
+  // or an estimate) of each of [_pieces] pieces, whether it is a run of items
+  // (else one header or footer), and the extent of the grid runs before it.
   Int32List _starts = Int32List(16);
   Float64List _tops = Float64List(16 * _lanes);
   Float64List _extents = Float64List(16);
-  Int8List _kinds = Int8List(16);
   Uint8List _runs = Uint8List(16);
   Float64List _tiles = Float64List(16);
   int _pieces = 0;
@@ -95,7 +92,7 @@ final class MzItemPlaces {
   // The lanes of a top: [_kFixedLane] (fixed part), then one lane per
   // estimate kind (`1..4`).
   static const int _kFixedLane = 0;
-  static const int _lanes = 5;
+  static const int _lanes = 1 + mzEstimateKinds;
 
   // The lanes of the end of the last piece, and the extent of the grid
   // runs.
@@ -207,8 +204,7 @@ final class MzItemPlaces {
     _at
       ..fillRange(0, _lanes, 0)
       ..[0] = top;
-    final measured = isList && !rigid ? _store.measuredItems() : const <int>[];
-    if (_flow(start, _itemCount, false, measured)) _at[0] += _pad.trail;
+    if (_flow(start)) _at[0] += _pad.trail;
     _at[0] += _space?[_itemCount] ?? 0;
     _end.setAll(0, _at);
     if (_starts.length > 256 && _pieces * 4 < _starts.length) {
@@ -248,6 +244,7 @@ final class MzItemPlaces {
   /// old places), at the estimates of now.
   MzItemPlaces copy() => MzItemPlaces(_store, Float64List.fromList(_estimates))
     .._itemCount = _itemCount
+    .._index = _index
     .._grid = _grid
     .._mainGap = _mainGap
     .._cellCross = _cellCross
@@ -256,7 +253,6 @@ final class MzItemPlaces {
     .._starts = _starts.sublist(0, _pieces)
     .._tops = _tops.sublist(0, _pieces * _lanes)
     .._extents = _extents.sublist(0, _pieces)
-    .._kinds = _kinds.sublist(0, _pieces)
     .._runs = _runs.sublist(0, _pieces)
     .._tiles = _tiles.sublist(0, _pieces)
     .._pieces = _pieces
@@ -265,72 +261,28 @@ final class MzItemPlaces {
     .._movedFrom.setAll(0, _movedFrom)
     .._moved.setAll(0, _moved);
 
-  /// Lays a list's items `[start, end)` out again from [index], which read them
-  /// ([MzSliverIndex.readItems]); the items after them move with them rigidly.
-  ///
-  /// Not for section space, which any edit can move.
-  void splice(MzSliverIndex index, int start, int end, List<int> measured) {
-    _index = index;
-    bool spansAt(int i) => index.flagsAt(i) != 0;
-    _cb = (_cb!.$1, spansAt, null);
-    _at.fillRange(0, _lanes, 0);
-    if (start > 0) _laneAt(start - 1, _at, after: true);
-    final run = start > 0 && !spansAt(start - 1);
-    _cutIdx.clear();
-    _cutPiece.clear();
-    _queueCut(start);
-    if (end > start) _queueCut(end);
-    if (_cutIdx.isNotEmpty) _applyCuts();
-    final first = start >= _itemCount ? _pieces : _pieceOf(start);
-    final last = end >= _itemCount ? _pieces : _pieceOf(end);
-    final count = _pieces - last;
-    final kStarts = _starts.sublist(last, _pieces);
-    final kExtents = _extents.sublist(last, _pieces);
-    final kKinds = _kinds.sublist(last, _pieces);
-    final kRuns = _runs.sublist(last, _pieces);
-    final kTops = Float64List(count * _lanes);
-    for (var i = 0; i < count; i++) {
-      for (var l = 0; l < _lanes; l++) {
-        kTops[i * _lanes + l] = _lane(last + i, l);
-      }
-    }
-    _pieces = first;
-    for (var l = 0; l < _lanes; l++) {
-      if (_movedFrom[l] >= first) _movedFrom[l] = _none;
-    }
-    final after = _flow(start, end, run, measured);
-    if (count == 0) {
-      if (after) _at[0] += _pad.trail;
-      _end.setAll(0, _at);
-      return;
-    }
-    _at[0] += spansAt(end)
-        ? (after ? _pad.trail : 0)
-        : (after ? _mainGap : _pad.lead);
-    final moved = _pieces;
-    for (var i = 0; i < count; i++) {
-      _scratch.setRange(0, _lanes, kTops, i * _lanes);
-      _append(kStarts[i], _scratch, kExtents[i], kKinds[i], kRuns[i]);
-    }
-    for (var l = 0; l < _lanes; l++) {
-      _scratch[l] = _at[l] - kTops[l];
-    }
-    _moveFrom(moved, _scratch);
-  }
-
-  // Adds the pieces of items `[start, end)` after the place [_at] holds
-  // ([afterItem]: an item ends there), moving [_at] to where the last one
-  // ends (in a grid, to the top of the open run of cells), and returns
-  // whether that is an item. Sums as [MzListLayout] and [MzGridLayout]
-  // sum, to the same values.
-  bool _flow(int start, int end, bool afterItem, List<int> measured) {
+  // Adds the pieces of the items from [start] on after the place [_at] holds,
+  // moving [_at] to where the last one ends (in a grid, to the top of the open
+  // run of cells), and returns whether that is an item. Sums as [MzListLayout]
+  // and [MzGridLayout] sum, to the same values.
+  bool _flow(int start) {
     final index = _index;
     final space = _space;
     final (extentOf, spansAt, breaksAt) = _cb!;
-    var run = afterItem;
+    final end = _itemCount;
+    // Whether headers and footers stand as items do, with no space around
+    // them: the items then go on through them.
+    final flat =
+        isList &&
+        !_rigid &&
+        index != null &&
+        space == null &&
+        _mainGap == 0 &&
+        _pad == (lead: 0.0, trail: 0.0, start: 0.0, cross: 0.0);
+    final measured = isList && !_rigid ? _store.measuredItems() : const <int>[];
     var k = mzLowerBound(measured, start);
+    var run = false;
     for (var i = start; i < end;) {
-      final stretchEnd = math.min(end, index?.stretchEndAfter(i) ?? i + 1);
       if (!isList &&
           run &&
           ((i > 0 &&
@@ -342,67 +294,83 @@ final class MzItemPlaces {
         run = false;
       }
       if (space != null) _at[0] += space[i];
-      if (spansAt(i)) {
-        _hasSpanning = true;
-        for (; i < stretchEnd; i++) {
-          if (run) _at[0] += _pad.trail;
-          run = false;
-          final kind = index != null && _store.estimatedAt(i)
-              ? _store.estimateKindAt(i)
-              : -1;
-          final extent = kind < 0 ? extentOf(i) : 0.0;
-          _add(i, extent, kind, run: false);
-          _step(1, extent, kind);
-        }
-        continue;
-      }
-      if (!isList) {
+      final spans = !flat && spansAt(i);
+      if (spans) _hasSpanning = true;
+      // Where the items that go on as [i] does end.
+      var next = spans || index == null
+          ? i + 1
+          : flat
+          ? end
+          : index.segmentEndAfter(i);
+      if (space != null) next = math.min(next, space.after(i));
+      if (!isList && !spans) {
         if (!run) {
           _at[0] += _pad.lead;
-          _add(i, 0, -1, run: true);
+          _append(i, _at, 0, 1);
         }
-        run = true;
-        i = stretchEnd;
-        continue;
-      }
-      final open = !_rigid && (index?.declaredAt(i).isNaN ?? true);
-      while (k < measured.length && measured[k] < i) {
-        k++;
-      }
-      while (i < stretchEnd) {
-        var next = stretchEnd;
-        var kind = open && index != null ? _store.estimateKindAt(i) : -1;
-        if (open && k < measured.length && measured[k] < stretchEnd) {
-          if (measured[k] == i) {
-            next = i + 1;
-            k++;
-            kind = -1;
-          } else {
-            next = measured[k];
-          }
-        }
-        final extent = kind < 0 ? extentOf(i) : 0.0;
-        _at[0] += run ? _mainGap : _pad.lead;
-        if (!_continues(i, extent, kind)) _add(i, extent, kind, run: true);
-        _step(next - i, extent, kind);
-        _at[0] += (next - i - 1) * _mainGap;
         run = true;
         i = next;
+        continue;
       }
+      // The index gives the places unless [i] is measured or the layout's.
+      var indexed = index != null && (spans || !_rigid);
+      if (indexed && isList) {
+        while (k < measured.length && measured[k] < i) {
+          k++;
+        }
+        if (k < measured.length && measured[k] < next) {
+          indexed = measured[k] > i;
+          next = indexed ? measured[k] : i + 1;
+        }
+      } else if (indexed) {
+        indexed = _store.estimatedAt(i);
+      }
+      if (run || !spans) {
+        _at[0] += !run
+            ? _pad.lead
+            : spans
+            ? _pad.trail
+            : _mainGap;
+      }
+      final extent = indexed ? double.nan : extentOf(i);
+      if (indexed || spans || !_continues(i, extent)) {
+        _append(i, _at, extent, spans ? 0 : 1);
+      }
+      _addSpan(_at, i, next, extent);
+      _at[0] += (next - i - 1) * _mainGap;
+      run = !spans;
+      i = next;
     }
     return run;
   }
 
-  // Moves [_at] past [count] items of [extent], or of estimate [kind].
-  void _step(int count, double extent, int kind) =>
-      kind < 0 ? _at[0] += count * extent : _at[kind + 1] += count;
+  // Adds to the lanes [out] what items `[from, to)` of [extent] each (NaN: as
+  // the index says) take up, [times] over.
+  void _addSpan(
+    Float64List out,
+    int from,
+    int to,
+    double extent, [
+    int times = 1,
+  ]) {
+    if (!extent.isNaN) {
+      out[0] += times * (to - from) * extent;
+      return;
+    }
+    final index = _index!;
+    out[0] += times * (index.declaredBefore(to) - index.declaredBefore(from));
+    for (var kind = 0; kind < mzEstimateKinds; kind++) {
+      out[kind + 1] +=
+          times *
+          (index.measuringBefore(to, kind) - index.measuringBefore(from, kind));
+    }
+  }
 
-  // Whether the last piece, a run of items of [extent] (estimate
-  // [kind]), places item [i] at [_at].
-  bool _continues(int i, double extent, int kind) {
+  // Whether the last piece, a run of items of [extent], places item [i] at
+  // [_at].
+  bool _continues(int i, double extent) {
     final p = _pieces - 1;
-    if (p < 0 || _runs[p] == 0 || _kinds[p] != kind) return false;
-    if (kind < 0 && _extents[p] != extent) return false;
+    if (p < 0 || _runs[p] == 0 || _extents[p] != extent) return false;
     _laneAt(i, _scratch, piece: p);
     for (var l = 0; l < _lanes; l++) {
       if (_scratch[l] != _at[l]) return false;
@@ -410,16 +378,11 @@ final class MzItemPlaces {
     return true;
   }
 
-  // Adds a piece at [_at] after the last one.
-  void _add(int start, double extent, int kind, {required bool run}) =>
-      _append(start, _at, extent, kind, run ? 1 : 0);
-
   void _resize(int capacity) {
     final n = _pieces;
     _starts = Int32List(capacity)..setRange(0, n, _starts);
     _tops = Float64List(capacity * _lanes)..setRange(0, n * _lanes, _tops);
     _extents = Float64List(capacity)..setRange(0, n, _extents);
-    _kinds = Int8List(capacity)..setRange(0, n, _kinds);
     _runs = Uint8List(capacity)..setRange(0, n, _runs);
     _tiles = Float64List(capacity)..setRange(0, n, _tiles);
   }
@@ -438,27 +401,25 @@ final class MzItemPlaces {
     _starts.setRange(dst, d, _starts, s);
     _tops.setRange(dst * _lanes, d * _lanes, _tops, s * _lanes);
     _extents.setRange(dst, d, _extents, s);
-    _kinds.setRange(dst, d, _kinds, s);
     _runs.setRange(dst, d, _runs, s);
     _tiles.setRange(dst, d, _tiles, s);
   }
 
-  void _setMeta(int p, int start, double extent, int kind, int run) {
+  void _setMeta(int p, int start, double extent, int run) {
     _starts[p] = start;
     _extents[p] = extent;
-    _kinds[p] = kind;
     _runs[p] = run;
     _tiles[p] = 0;
   }
 
   // Appends a piece at the end, at the lanes [top].
-  void _append(int start, Float64List top, double extent, int kind, int run) {
+  void _append(int start, Float64List top, double extent, int run) {
     final p = _pieces;
     _ensureCapacity(p + 1);
     for (var l = 0; l < _lanes; l++) {
       _tops[p * _lanes + l] = p > _movedFrom[l] ? top[l] - _moved[l] : top[l];
     }
-    _setMeta(p, start, extent, kind, run);
+    _setMeta(p, start, extent, run);
     _pieces = p + 1;
   }
 
@@ -509,14 +470,13 @@ final class MzItemPlaces {
     bool stored = false,
   }) {
     final p = piece ?? _pieceOf(index);
-    final kind = _kinds[p];
     final n = index - _starts[p] + (after ? 1 : 0);
     for (var l = 0; l < _lanes; l++) {
       out[l] = stored ? _tops[p * _lanes + l] : _lane(p, l);
     }
-    out[0] += n * ((kind < 0 ? _extents[p] : 0) + _mainGap);
+    _addSpan(out, _starts[p], _starts[p] + n, _extents[p]);
+    out[0] += n * _mainGap;
     if (after) out[0] -= _mainGap;
-    if (kind >= 0) out[kind + 1] += n;
   }
 
   // The piece holding item [index].
@@ -531,17 +491,33 @@ final class MzItemPlaces {
   double offsetOf(int index) {
     final p = _pieceOf(index);
     if (_cell(p, index) case final cell?) return _top(p) + cell.scrollOffset;
-    return _top(p) + (index - _starts[p]) * (_extentIn(p) + _mainGap);
+    final n = index - _starts[p];
+    return _top(p) + _span(p, n) + n * _mainGap;
   }
 
-  // The main-axis extent of the items of piece [p] outside a grid run.
-  double _extentIn(int p) =>
-      _kinds[p] >= 0 ? _estimates[_kinds[p]] : _extents[p];
+  // The extents of the first [n] items of piece [p] outside a grid run.
+  double _span(int p, int n) {
+    final extent = _extents[p];
+    if (!extent.isNaN) return n * extent;
+    final from = _starts[p];
+    return n == 0
+        ? 0
+        : _index!.extentBefore(from + n, _estimates) -
+              _index!.extentBefore(from, _estimates);
+  }
+
+  // The main-axis extent of item [i] of piece [p] outside a grid run.
+  double _extentIn(int p, int i) {
+    final extent = _extents[p];
+    if (!extent.isNaN) return extent;
+    final declared = _index!.declaredAt(i);
+    return declared.isNaN ? _estimates[_index!.estimateKindAt(i)] : declared;
+  }
 
   /// The main-axis extent of item [i].
   double extentAt(int i) {
     final p = _pieceOf(i);
-    return _cell(p, i)?.mainAxisExtent ?? _extentIn(p);
+    return _cell(p, i)?.mainAxisExtent ?? _extentIn(p, i);
   }
 
   /// The cross-axis offset of item [i].
@@ -580,7 +556,7 @@ final class MzItemPlaces {
         _laneAt(idx, _scratch, piece: src, stored: true);
         final w = --writeEnd;
         _tops.setRange(w * _lanes, (w + 1) * _lanes, _scratch);
-        _setMeta(w, idx, _extents[src], _kinds[src], _runs[src]);
+        _setMeta(w, idx, _extents[src], _runs[src]);
       }
       if (--writeEnd != src) _shiftRange(src, src + 1, writeEnd);
       readEnd = src;
@@ -589,7 +565,8 @@ final class MzItemPlaces {
 
   /// Sets measured [changes], each changed item then a piece of its own,
   /// and moves the pieces after each; returns false, changing nothing,
-  /// when a cell of a grid changed, whose extent the cells fix.
+  /// when a cell of a grid changed, whose extent the cells fix. A change to
+  /// [double.nan] takes the item's estimate again.
   bool applyChanges(Map<int, double> changes) {
     if (changes.isEmpty) return true;
     if (!isList && changes.keys.any((i) => _runs[_pieceOf(i)] != 0)) {
@@ -622,11 +599,8 @@ final class MzItemPlaces {
         }
       }
       _store.noteMoved(p - from);
-      final kind = _kinds[p];
-      delta[0] += changes[i]! - (kind < 0 ? _extents[p] : 0);
-      if (kind >= 0) delta[kind + 1] -= 1;
-      _extents[p] = changes[i]!;
-      _kinds[p] = -1;
+      _addSpan(delta, i, i + 1, _extents[p], -1);
+      _addSpan(delta, i, i + 1, _extents[p] = changes[i]!);
       from = p + 1;
     }
     _moveFrom(from, delta);

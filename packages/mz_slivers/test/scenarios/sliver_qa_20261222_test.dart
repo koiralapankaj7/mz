@@ -589,7 +589,8 @@ void main() {
     );
 
     testWidgets(
-      'SLV-10: masonry reorder preview 900k tiles away bounds preview visits',
+      'SLV-10: a masonry reorder preview 900k tiles away visits the tiles '
+      'between once',
       (t) async {
         final c = ScrollController();
         addTearDown(c.dispose);
@@ -609,10 +610,12 @@ void main() {
         final render = t.renderObject<RenderMzSliver>(find.byType(MzSliver));
         final paint = render.reorderPaint!;
         final visible = render.itemChildren.keys.toList();
+        paint.reflowShifts(1, 900000, visible);
         final before = paint.debugPreviewVisits;
-        final shifts = paint.reflowShifts(1, 900000, visible);
-        expect(shifts, isNotNull);
-        expect(paint.debugPreviewVisits - before, lessThan(2000));
+        for (final insert in [900001, 900010, 899990, 899000, 900000]) {
+          expect(paint.reflowShifts(1, insert, visible), isNotNull);
+        }
+        expect(paint.debugPreviewVisits - before, lessThan(5000));
       },
     );
 
@@ -636,11 +639,6 @@ void main() {
                     : i == 44
                     ? const MzSliverItemKind.header(level: 1)
                     : MzSliverItemKind.item,
-                itemSectionBuilder: (i) => i == 0
-                    ? -1
-                    : i <= 44
-                    ? 0
-                    : 44,
                 itemBuilder: (_, i) => SizedBox(height: 40, child: Text('r$i')),
               ),
             ], controller: c),
@@ -674,7 +672,6 @@ void main() {
             MzSliver.builder(
               itemCount: 10000,
               itemExtentBuilder: extent,
-              itemSectionBuilder: (_) => -1,
               itemBuilder: (_, i) =>
                   SizedBox(height: extent(i), child: Text('$i')),
             ),
@@ -688,8 +685,7 @@ void main() {
     );
 
     testWidgets(
-      'OLD-v: itemExtentBuilder without itemSectionBuilder reads O(visible) '
-      'on mount and append',
+      'itemExtentBuilder is read once per item for new data, never to scroll',
       (t) async {
         var reads = 0;
         var count = 20000;
@@ -711,8 +707,13 @@ void main() {
         count++;
         await t.pumpWidget(build());
         final appendReads = reads;
-        expect(firstReads, lessThan(500));
-        expect(appendReads, lessThan(500));
+        reads = 0;
+        await t.drag(find.byType(CustomScrollView), const Offset(0, -900));
+        await t.pump();
+        // Read again for the mounted rows, to find a changed extent.
+        expect(firstReads, count - 1);
+        expect(appendReads, inInclusiveRange(count, count + 100));
+        expect(reads, 0);
       },
     );
   });

@@ -10,7 +10,7 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 
 import '../support/action_cost_budgets.dart' show ActionKeys;
-import '../support/action_table.dart' show MatrixRows;
+import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/counting_delegate.dart';
 import '../support/edit_harness.dart';
 import '../support/keys_table.dart' as kt show tapCell;
@@ -327,17 +327,11 @@ final List<Object> _s3Grouped = [
 
 final List<Object> _s3Flat = List<Object>.of(bigRows);
 
-/// [entries]'s keys and group starts, the data layer's own (made outside
-/// the counts).
+/// [entries]'s keys, the data layer's own (made outside the counts).
 Map<Object, int> _s3IndexOf(List<Object> entries) => {
   for (var i = 0; i < entries.length; i++)
     if (entries[i] case final PRow r) r.id: i,
 };
-
-List<int> _s3StartsOf(List<Object> entries) => [
-  for (var i = 0; i < entries.length; i++)
-    if (entries[i] is MzTableGroup) i,
-];
 
 const _s5Width = 100.0;
 
@@ -1197,7 +1191,7 @@ void main() {
     for (final grouped in [false, true]) {
       final entries = grouped ? _s3Grouped : _s3Flat;
       final index = _s3IndexOf(entries);
-      final starts = _s3StartsOf(entries);
+      final runs = matrixRunsOf(entries);
       for (final sliver in [false, true]) {
         for (final nav in [false, true]) {
           for (final action in ['click', 'arrow + rebuild']) {
@@ -1217,7 +1211,7 @@ void main() {
                   calls,
                   keys: ActionKeys.keyed,
                   index: index,
-                  starts: starts,
+                  runs: runs,
                 );
                 final selection = MzTableSelection.rows(
                   selected: selected,

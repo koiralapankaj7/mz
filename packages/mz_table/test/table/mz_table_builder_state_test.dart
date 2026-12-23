@@ -11,6 +11,7 @@ import '../support/counting_delegate.dart';
 import '../support/edit_harness.dart';
 import '../support/grouped_rows.dart';
 import '../support/perf_harness.dart';
+import '../support/row_runs.dart';
 import '../support/table_harness.dart';
 
 void main() {
@@ -1013,18 +1014,23 @@ Widget _groupRow(BuildContext context, int index, MzTableGroup group) =>
     SizedBox(height: rowH, child: Text('${group.value}'));
 
 /// Grouped rows with no data version, counting their row kinds: the
-/// table reads them as they show (a group row's place is the delegate's
-/// own index of its group starts).
+/// table reads them as they show (their runs are the delegate's own, made
+/// outside the counts).
 class _Grouped extends MzTableDelegate {
   _Grouped(this.entries, this.calls)
-    : _starts = [
-        for (var i = 0; i < entries.length; i++)
-          if (entries[i] is MzTableGroup) i,
-      ];
+    : rowRuns = rowRunsOf([
+        for (final entry in entries)
+          if (entry is MzTableGroup)
+            MzTableRowKind.group(level: entry.depth)
+          else
+            MzTableRowKind.row,
+      ]);
 
   final List<Object> entries;
   final DelegateCalls calls;
-  final List<int> _starts;
+
+  @override
+  final MzTableRowRuns rowRuns;
 
   @override
   int get rowCount => entries.length;
@@ -1032,10 +1038,7 @@ class _Grouped extends MzTableDelegate {
   @override
   MzTableRowKind rowKindAt(int index) {
     calls.rowKindAt++;
-    return switch (entries[index]) {
-      final MzTableGroup g => MzTableRowKind.group(level: g.depth),
-      _ => MzTableRowKind.row,
-    };
+    return super.rowKindAt(index);
   }
 
   @override
@@ -1050,21 +1053,4 @@ class _Grouped extends MzTableDelegate {
     final MzTableGroup g => g,
     _ => null,
   };
-
-  /// A data row's group row; a group row (one level) is in none.
-  @override
-  int? groupRowOf(int index) {
-    if (entries[index] is MzTableGroup) return null;
-    var lo = 0;
-    var hi = _starts.length;
-    while (lo < hi) {
-      final mid = (lo + hi) >>> 1;
-      if (_starts[mid] <= index) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    return lo == 0 ? null : _starts[lo - 1];
-  }
 }

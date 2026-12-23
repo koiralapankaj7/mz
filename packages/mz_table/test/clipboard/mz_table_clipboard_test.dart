@@ -46,11 +46,15 @@ class _S2Grouped extends CountingDelegate {
   int get rowCount => rows.length + 1;
 
   @override
+  late final MzTableRowRuns rowRuns = MzTableRowRuns.build((add) {
+    add(1, kind: const MzTableRowKind.group(level: 0));
+    add(rows.length);
+  });
+
+  @override
   MzTableRowKind rowKindAt(int index) {
     calls.rowKindAt++;
-    return index == 0
-        ? const MzTableRowKind.group(level: 0)
-        : MzTableRowKind.row;
+    return rowRuns.kindAt(index);
   }
 
   @override
@@ -64,9 +68,6 @@ class _S2Grouped extends CountingDelegate {
     calls.indexOfRowKey++;
     return key is int && key >= 0 && key < rows.length ? key + 1 : null;
   }
-
-  @override
-  int? groupRowOf(int index) => index == 0 ? null : 0;
 
   @override
   MzTableGroup? groupAt(int index) => index == 0

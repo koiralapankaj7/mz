@@ -25,8 +25,8 @@ enum _Shape { flat, grouped, halves }
 enum _Keys { keyed, unkeyed, noIndex }
 
 /// 100,000 data rows in [shape]: a group row every 100 rows, or two
-/// groups of 50,000 (the first [firstCollapsed]), each read in O(1) and
-/// counted ([DelegateCalls.rowAt] counts the group reads).
+/// groups of 50,000 (the first [firstCollapsed]), handed over as runs and
+/// each read counted ([DelegateCalls.rowAt] counts the group reads).
 class _Grouped extends MzTableDelegate {
   _Grouped(
     this.calls, {
@@ -73,18 +73,24 @@ class _Grouped extends MzTableDelegate {
   }
 
   @override
+  late final MzTableRowRuns rowRuns = MzTableRowRuns.build((add) {
+    if (shape == _Shape.flat) return add(rowCount);
+    for (var group = 0; group < rowCountBig ~/ _size; group++) {
+      add(1, kind: const MzTableRowKind.group(level: 0));
+      if (group > 0 || !firstCollapsed) add(_size);
+    }
+  });
+
+  @override
   MzTableRowKind rowKindAt(int index) {
     calls.rowKindAt++;
-    return _place(index).$2
-        ? const MzTableRowKind.group(level: 0)
-        : MzTableRowKind.row;
+    return super.rowKindAt(index);
   }
 
   @override
   int? groupRowOf(int index) {
     calls.rowAt++;
-    final (group, isGroup) = _place(index);
-    return group < 0 || isGroup ? null : _groupRow(group);
+    return super.groupRowOf(index);
   }
 
   @override

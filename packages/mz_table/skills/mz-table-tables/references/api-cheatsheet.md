@@ -31,16 +31,16 @@ Topic guides:
   - Properties: `contextMenuAnimationStyle`, `clipBehavior`, `dragStartBehavior`, `focusNode`, `hitTestBehavior`, `columns`, `defaultShortcuts`, `cellMarks`, `tooltips`, `columnHiding`, `columnMenu`, `columnReordering`, `columnResizing`, `mergedCells`, `rowDetails`, `rowReordering`, `rowSwiping`, `clipboard`, `controller`, `delegate`, `editing`, `filtering`, `footer`, `gestures`, `grouping`, `header`, `navigation`, `performance`, `pinning`, `placeholder`, `selection`, `semantics`, `semanticsId`, `sorting`, `style`, `tree`, `scrollBehavior`, `keyboardDismissBehavior`, `verticalDetails`, `horizontalDetails`, `leadingAreaDetails`, `trailingAreaDetails`, `restorationId`, `emptyBuilder`, `foregroundBuilder`, `contextMenuBuilder`, `autofocus`, `emptyHasScrollBody`, `mountOverFrames`, `shrinkWrap`, `primary`, `itemExtentBuilder`, `cacheExtent`, `estimatedGroupRowExtent`, `estimatedItemExtent`, `itemExtent`
   - Methods: `Map<ShortcutActivator, Intent> defaultShortcutsFor(TargetPlatform platform)`
 - **`MzTableBuilderDelegate`** (`class MzTableBuilderDelegate extends MzTableDelegate`)
-  - Constructors: `MzTableBuilderDelegate({required int rowCount, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, MzTableRowKind Function(int)? rowKindAt, int? Function(int)? groupRowOf, int? Function(int)? groupEndOf, MzTableGroup? Function(int)? groupAt, MzTreeNode? Function(int)? treeAt, Iterable<int>? Function(Object)? fitRows, Widget? Function(BuildContext, int, MzTableRowKind)? specialRowBuilder, int? itemRowCount, int Function(int)? itemIndexOf, Object? dataVersion})`
-  - Properties: `Object? get dataVersion`, `int get rowCount`, `int? get itemRowCount`
-  - Methods: `Iterable<int>? fitRows(Object columnId)`; `MzTableGroup? groupAt(int index)`; `MzTableRowKind rowKindAt(int index)`; `MzTreeNode? treeAt(int index)`; `Object? rowKey(int index)`; `Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)`; `int itemIndexOf(int index)`; `int? groupEndOf(int index)`; `int? groupRowOf(int index)`; `int? indexOfRowKey(Object key)`
+  - Constructors: `MzTableBuilderDelegate({required int rowCount, Object? Function(int)? rowKey, int? Function(Object)? indexOfRowKey, MzTableRowKind Function(int)? rowKindAt, int? Function(int)? groupRowOf, MzTableRowRuns? rowRuns, MzTableGroup? Function(int)? groupAt, MzTreeNode? Function(int)? treeAt, Iterable<int>? Function(Object)? fitRows, Widget? Function(BuildContext, int, MzTableRowKind)? specialRowBuilder, int? itemRowCount, int Function(int)? itemIndexOf, Object? dataVersion})`
+  - Properties: `Object? get dataVersion`, `int get rowCount`, `int? get itemRowCount`, `MzTableRowRuns? get rowRuns`
+  - Methods: `Iterable<int>? fitRows(Object columnId)`; `MzTableGroup? groupAt(int index)`; `MzTableRowKind rowKindAt(int index)`; `MzTreeNode? treeAt(int index)`; `Object? rowKey(int index)`; `Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)`; `int itemIndexOf(int index)`; `int? groupRowOf(int index)`; `int? indexOfRowKey(Object key)`
 - **`MzTableController`** (`class MzTableController`)
   - Constructors: `MzTableController()`
   - Properties: `MzCellCursor get cursor`, `MzCellRangeController get range`, `MzEditDraft get draft`, `bool get hasClients`
   - Methods: `Future<void> revealCell(int row, Object columnId, {Duration duration = Duration.zero, Curve curve = Curves.ease, double? alignment})`; `TextEditingController filterDraft(Object columnId)`; `bool endEdit({bool cancel = false})`; `void didChangeRows(bool Function(MzTableVicinity) rowGone)`; `void dispose()`
 - **`MzTableDelegate`** (`abstract class MzTableDelegate`)
-  - Properties: `Object? get dataVersion`, `int get rowCount`, `int? get itemRowCount`
-  - Methods: `Iterable<int>? fitRows(Object columnId)`; `MzTableGroup? groupAt(int index)`; `MzTableRowKind rowKindAt(int index)`; `MzTreeNode? treeAt(int index)`; `Object? rowKey(int index)`; `Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)`; `int itemIndexOf(int index)`; `int? groupEndOf(int index)`; `int? groupRowOf(int index)`; `int? indexOfRowKey(Object key)`
+  - Properties: `Object? get dataVersion`, `int get rowCount`, `int? get itemRowCount`, `MzTableRowRuns? get rowRuns`
+  - Methods: `Iterable<int>? fitRows(Object columnId)`; `MzTableGroup? groupAt(int index)`; `MzTableRowKind rowKindAt(int index)`; `MzTreeNode? treeAt(int index)`; `Object? rowKey(int index)`; `Widget? buildSpecialRow(BuildContext context, int index, MzTableRowKind kind)`; `int itemIndexOf(int index)`; `int? groupRowOf(int index)`; `int? indexOfRowKey(Object key)`
 - **`MzTableItemExtentBuilder`** (`typedef`): `typedef MzTableItemExtentBuilder = double? Function(int)`
 - **`MzTablePerformance`** (`class MzTablePerformance with Diagnosticable`)
   - Constructors: `MzTablePerformance({double columnCacheExtent = defaultColumnCacheExtent, MzMountPacing? pacing})`
@@ -50,6 +50,11 @@ Topic guides:
 - **`MzTableRowKind`** (`final class MzTableRowKind`)
   - Constructors: `MzTableRowKind.group({required int level})`; `MzTableRowKind.groupFooter({required int level})`
   - Properties: `MzTableRowKind get custom`, `MzTableRowKind get placeholder`, `MzTableRowKind get row`, `bool get isGroup`, `bool get isGroupFooter`, `bool get isRow`, `int get level`
+- **`MzTableRowRunAdder`** (`typedef`): `typedef MzTableRowRunAdder = void Function(int count, {MzTableRowKind kind, int? level})`
+- **`MzTableRowRuns`** (`class MzTableRowRuns`)
+  - Constructors: `MzTableRowRuns.build(void Function(MzTableRowRunAdder add) build)`
+  - Properties: `int get rowCount`
+  - Methods: `MzTableRowKind kindAt(int index)`; `int? groupRowOf(int index)`; `void forEach(void Function(int start, int count, MzTableRowKind kind) visit)`
 - **`MzTableSpecialRowBuilder`** (`typedef`): `typedef MzTableSpecialRowBuilder = Widget? Function(BuildContext, int, MzTableRowKind)`
 
 ---

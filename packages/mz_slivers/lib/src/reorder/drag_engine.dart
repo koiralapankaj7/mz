@@ -616,13 +616,6 @@ final class MzReorderEngine {
     return (first: _cachedFirstDraggable, last: _cachedLastDraggable);
   }
 
-  static void _ensureRead(RenderMzSliver r, int i) {
-    final idx = r.compiledIndex;
-    if (idx.hasUnread && i >= 0 && i < idx.itemCount && !idx.isRead(i)) {
-      r.readItems(i, i);
-    }
-  }
-
   /// The first draggable item of [renderer]'s data in `[start, end)`, or the
   /// [last] one; null when none.
   ///
@@ -638,7 +631,6 @@ final class MzReorderEngine {
     final to = math.min(renderer.itemCount, end);
     final step = last ? -1 : 1;
     for (var i = last ? to - 1 : from; last ? i >= from : i < to; i += step) {
-      _ensureRead(renderer, i);
       if (!renderer.isPinnedItem(i) &&
           (config == null || canPickUp(config, i))) {
         return i;
@@ -681,14 +673,14 @@ final class MzReorderEngine {
     final cfg = _config;
     final renderer = _hostRenderer();
     if (isDragging || cfg == null || renderer == null) return;
-    _ensureRead(renderer, header);
     final index = renderer.compiledIndex;
     final valid =
         header >= 0 &&
         header < index.itemCount &&
         MzDropGeometry.isHeader(index, header);
     final count =
-        (valid ? sectionEndOf(renderer, header) : header + 1) - header;
+        (valid ? renderer.compiledIndex.sectionEndOf(header) : header + 1) -
+        header;
     final inRange = valid && to >= 0 && to <= index.itemCount - count;
     assert(
       inRange,
@@ -726,11 +718,6 @@ final class MzReorderEngine {
     int count,
     int gap,
   ) {
-    if (renderer != null) {
-      _ensureRead(renderer, from);
-      _ensureRead(renderer, gap - 1);
-      _ensureRead(renderer, gap);
-    }
     return _buildDrop(
       renderer,
       from,
@@ -808,19 +795,17 @@ final class MzReorderEngine {
     RenderMzSliver renderer,
     int header,
   ) {
-    _ensureRead(renderer, header);
     final idx = renderer.index;
     final knownEnd =
         header >= 0 &&
             header < idx.itemCount &&
             MzDropGeometry.isHeader(idx, header)
-        ? sectionEndOf(renderer, header)
+        ? renderer.compiledIndex.sectionEndOf(header)
         : null;
     return MzDropGeometry.sectionMoveTargets(
       renderer.index,
       header,
       knownEnd: knownEnd,
-      delegate: renderer.data,
       accepts: _config == null
           ? null
           : (to, count) => acceptsMove(renderer, header, to, count: count),
@@ -941,10 +926,13 @@ final class MzReorderEngine {
     final session = this.session;
     final insert = _insertIndex;
     if (session != null && insert != null) {
-      // An item mounted mid-drag (auto-scroll) needs its reflow target too.
+      // Items that mount mid-drag (a scroll) need their reflow targets too: all
+      // of them at once, as each one lays out the items from the gap to it.
       if (reflowShifts case final shifts?
           when !shifts.containsKey(item.index)) {
-        _updateReflowShifts(session, insert);
+        _needsReflowResync = true;
+        renderer?.requestLayoutSync();
+        return;
       }
       item.updateForGap(session, insert, animate: false);
     }
@@ -1170,7 +1158,7 @@ final class MzReorderEngine {
         movesSection(item.widget.kind) &&
         from < r.index.itemCount) {
       session
-        ..sectionEnd = sectionEndOf(r, from)
+        ..sectionEnd = r.compiledIndex.sectionEndOf(from)
         ..shownIndex = r.index;
     }
     session
@@ -1464,24 +1452,6 @@ final class MzReorderEngine {
     fromBuild ? s.proxyDirty = true : _rebuildProxyOverlay();
     _resyncMountedForGap(s);
     return true;
-  }
-
-  /// Resolves the exclusive end of the section headed by [header], using
-  /// `sectionOf`/`sectionEndOf` in O(1)/O(log section length) on lazy indexes
-  /// without rebuilding the index chunk-by-chunk.
-  static int sectionEndOf(RenderMzSliver renderer, int header) {
-    _ensureRead(renderer, header);
-    final index = renderer.compiledIndex;
-    if (!index.hasUnread) return index.sectionEndOf(header);
-    final end =
-        MzDropGeometry.findSectionEndByDelegate(
-          renderer.data,
-          header,
-          index.itemCount,
-        ) ??
-        index.sectionEndOf(header);
-    _ensureRead(renderer, end);
-    return end;
   }
 
   // Hooked into `EdgeDraggingAutoScroller.onScrollViewScrolled`. The
@@ -1863,7 +1833,6 @@ final class MzReorderEngine {
   // place itself ([MzReorderConfig.canDropTo]).
   int? _sectionBoundaryGap(MzDragSession session, int insert) {
     final (config, r) = (_config, renderer);
-    if (r != null) _ensureRead(r, session.index);
     return MzDropGeometry.sectionBoundaryGap(
       r?.index,
       session.index,
@@ -1872,7 +1841,6 @@ final class MzReorderEngine {
       strict:
           config != null &&
           (session.sectionEnd != null || config.canDropTo == null),
-      delegate: r?.data,
     );
   }
 
@@ -2039,11 +2007,6 @@ final class MzReorderEngine {
     if (from == null) return false;
     final moved = _followDragSet(s, r, from, row, previousKeyAt);
     if (moved == null) return false;
-    // Read [from] before capturing [cur]: `readItems` replaces `r.index` and
-    // fires `_onIndexReplaced` reentrantly while `s.shownIndex` is still
-    // [previous], so capturing [cur] beforehand would leave `s.shownIndex`
-    // stale and falsely cancel the drag on the next update.
-    _ensureRead(r, from);
     final cur = r.index;
     final (oldIndex, oldSet) = (s.index, s.dragSet);
     int? gapOf(int gap) =>
@@ -2124,9 +2087,8 @@ final class MzReorderEngine {
   ) {
     final oldSet = s.dragSet;
     if (s.sectionEnd != null) {
-      _ensureRead(r, from);
       if (!r.kindOf(from).isHeader) return null;
-      final end = sectionEndOf(r, from);
+      final end = r.compiledIndex.sectionEndOf(from);
       return (set: MzIndexRange(from, end - from), sectionEnd: end, keys: null);
     }
     final keys = s.dragSetKeys;
@@ -2420,10 +2382,8 @@ final class _ReorderAnnouncer {
     }
     _move = Timer(_moveDelay, () {
       _move = null;
-      if (target() case (
-        final src,
-        final to,
-      ) when to != _announcedDestination) {
+      if (target() case (final src, final to)
+          when to != _announcedDestination) {
         announce(.move, src, _announcedDestination = to);
       }
     });

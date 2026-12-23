@@ -902,9 +902,6 @@ void main() {
       itemKindBuilder: (i) => isModeHeader(i)
           ? MzSliverItemKind.header(level: 0, pinned: pinned)
           : MzSliverItemKind.item,
-      itemSectionBuilder: sections
-          ? (i) => isModeHeader(i) ? null : i - i % (modeItems + 1)
-          : null,
       builder: (_, i) {
         built?.add(i);
         return SizedBox(
@@ -1108,15 +1105,13 @@ void main() {
         expect(() => MzListLayout(itemExtent: value), throwsAssertionError);
       }
       expect(
-        const MzListLayout(
-          itemExtent: 56,
-        ).shouldRelayout(const MzListLayout(itemExtent: 40)),
+        const MzListLayout(itemExtent: 56)
+            .shouldRelayout(const MzListLayout(itemExtent: 40)),
         isTrue,
       );
       expect(
-        const MzListLayout(
-          itemExtent: 56,
-        ).shouldRelayout(const MzListLayout(itemExtent: 56)),
+        const MzListLayout(itemExtent: 56)
+            .shouldRelayout(const MzListLayout(itemExtent: 56)),
         isFalse,
       );
     });

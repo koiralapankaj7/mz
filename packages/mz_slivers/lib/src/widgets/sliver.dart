@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/data/mz_sliver_child_delegate.dart';
+import 'package:mz_slivers/src/data/mz_sliver_index.dart' show MzSliverItemRuns;
 import 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 import 'package:mz_slivers/src/layout/mz_sliver_layout.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
@@ -126,10 +127,9 @@ class MzSliver extends StatefulWidget {
   ///
   /// [itemExtent] declares a uniform extent for non-header, non-footer items,
   /// while [itemExtentBuilder] declares per-item extents; both cannot be
-  /// provided together. [itemSectionBuilder] and [itemSectionEndBuilder] enable
-  /// lazy section indexing without scanning every item up front (see
-  /// [MzSliverChildDelegate.sectionOf] and
-  /// [MzSliverChildDelegate.sectionEndOf]).
+  /// provided together. [itemRuns] give the kinds and extents by runs instead
+  /// ([MzSliverChildDelegate.itemRuns]), and [measuredItems] name the items
+  /// that measure all the same ([MzSliverChildDelegate.measuredItems]).
   ///
   /// Providing a [dataVersion] that changes only when structural data changes
   /// ensures parent rebuilds with fresh builder closures rebuild only mounted
@@ -142,8 +142,8 @@ class MzSliver extends StatefulWidget {
     MzItemKindBuilder? itemKindBuilder,
     double? itemExtent,
     MzItemExtentBuilder? itemExtentBuilder,
-    int? Function(int index)? itemSectionBuilder,
-    int? Function(int index)? itemSectionEndBuilder,
+    MzSliverItemRuns? itemRuns,
+    Iterable<int> measuredItems = const [],
     ChildIndexGetter? findChildIndexCallback,
     Object? Function(int index)? revisionBuilder,
     MzTreeItemInfoBuilder? treeInfoBuilder,
@@ -180,8 +180,8 @@ class MzSliver extends StatefulWidget {
          itemKindBuilder: itemKindBuilder,
          itemExtent: itemExtent,
          itemExtentBuilder: itemExtentBuilder,
-         itemSectionBuilder: itemSectionBuilder,
-         itemSectionEndBuilder: itemSectionEndBuilder,
+         itemRuns: itemRuns,
+         measuredItems: measuredItems,
          findChildIndexCallback: findChildIndexCallback,
          revisionBuilder: revisionBuilder,
          treeInfoBuilder: treeInfoBuilder,
@@ -766,6 +766,15 @@ class MzSliverState extends State<MzSliver>
     bool whole = false,
     bool underPinned = false,
   }) => _renderSliver?.visibleRange(whole: whole, underPinned: underPinned);
+
+  /// Returns where item [index] starts and ends from the leading edge of the
+  /// part of this list the viewport shows, as last laid out, or `null` if the
+  /// list has no such item or is not yet laid out.
+  ///
+  /// A pinned item is where it is pinned and any other where it scrolled to,
+  /// also outside the part that shows. Runs in `O(log n)`.
+  ({double start, double end})? itemSpan(int index) =>
+      _renderSliver?.itemSpan(index);
 
   /// Active reorder configuration ([MzSliver.reorder] while enabled), or
   /// `null` when reordering is disabled or unconfigured.

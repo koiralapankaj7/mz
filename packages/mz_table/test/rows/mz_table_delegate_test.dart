@@ -41,7 +41,7 @@ void main() {
       expect(delegate.rowKey(0), isNull);
       expect(delegate.indexOfRowKey('x'), isNull);
       expect(delegate.groupRowOf(0), isNull);
-      expect(delegate.groupEndOf(0), isNull);
+      expect(delegate.rowRuns, isNull);
       expect(delegate.fitRows('a'), isNull);
       expect(delegate.toString(), contains('rowCount: 2'));
     });
@@ -1053,9 +1053,9 @@ void main() {
       expect(tester.getSize(find.text('id-1')).width, 500);
     });
 
-    test('default groupEndOf and fitRows return null', () {
+    test('default rowRuns and fitRows return null', () {
       const d = MzTableBuilderDelegate(rowCount: 1);
-      expect(d.groupEndOf(0), isNull);
+      expect(d.rowRuns, isNull);
       expect(d.fitRows('a'), isNull);
     });
   });

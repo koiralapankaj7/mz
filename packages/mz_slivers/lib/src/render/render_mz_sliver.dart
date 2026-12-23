@@ -68,16 +68,8 @@ abstract interface class MzSliverChildManager {
 // again with it as the estimate of the items not measured yet.
 const double _kEstimateDrift = 0.1;
 
-// Maximum consecutive zero-extent items built or filled in a single layout
-// pass, preventing an O(N) mount storm on 0-extent layouts or measured runs.
-const int _kMaxZeroExtentItems = 256;
-
-// Maximum consecutive zero-extent items probed before concluding the remaining
-// unmeasured/unread items also have zero extent.
-const int _kMaxZeroExtentProbe = 512;
-
-// Fallback estimate for unmeasured items when bootstrap sampling finds only
-// zero-extent items and no declared or layout estimate exists.
+// The estimate of the items not measured yet while every measured one has no
+// extent and the layout gives no estimate.
 const double _kZeroExtentFallback = 48;
 
 /// The rect from [start] to [end] on the main axis and [crossStart] to
@@ -349,13 +341,6 @@ abstract class RenderMzSliverBase extends RenderSliver
   /// the rows around a focus moved there (Home, End) fill in first.
   int fillAnchor = -1;
 
-  /// New items `[spliceStart, _spliceEnd)` need layout after index edits; items
-  /// outside hold the last layout's values, the tail unshifted.
-  ///
-  /// `spliceStart < 0` when nothing is pending.
-  int spliceStart = -1;
-  int _spliceEnd = -1;
-
   MzSliverLayout _layout;
   MzSliverLayout get sliverLayout => _layout;
 
@@ -504,25 +489,13 @@ abstract class RenderMzSliverBase extends RenderSliver
   int lastItemIntersecting(double target) =>
       items.lastIntersecting(target, itemCount);
 
-  /// Caps [last] after at most [_kMaxZeroExtentItems] consecutive zero-extent
-  /// items from [first] when [last] itself sits in an unbounded zero-extent
-  /// tail; positive-extent items at [last] are preserved so callers can skip
-  /// interior zero plateaus without hiding trailing content.
-  int capZeroExtentEnd(int first, int last) {
-    if (last - first < _kMaxZeroExtentItems ||
-        (last >= 0 && last < itemCount && items.extentAt(last) > 0)) {
-      return last;
-    }
-    var zeros = 0;
-    for (var i = first; i <= last; i++) {
-      if (items.extentAt(i) > 0) {
-        zeros = 0;
-      } else if (++zeros > _kMaxZeroExtentItems) {
-        return i - 1;
-      }
-    }
-    return last;
-  }
+  /// Where the items with something to show go on from item [i]: [i], or past
+  /// the run of items the data or the layout gives no extent, which no pass
+  /// builds or paints. An item measured to have none stays built, as its
+  /// content may grow.
+  int skipEmpty(int i) => items.extentAt(i) == 0 && isItemRigid(i)
+      ? compiledIndex.stretchEndAfter(i)
+      : i;
 
   /// First position in [sorted] (items in ascending bottom order) whose bottom
   /// (`offset + extent`) is past [line] (`>= line` when [strict], else
@@ -540,13 +513,6 @@ abstract class RenderMzSliverBase extends RenderSliver
     }
     return lo;
   }
-
-  /// Reads the items from [first] to [last] that the index has not read yet
-  /// ([MzSliverIndex.unread]) and takes the index that holds them; returns
-  /// whether it read any.
-  ///
-  /// Outside layout, the caller asks for one.
-  bool readItems(int first, int last);
 }
 
 /// The render object of [MzSliver]: lays out, pins, paints and hit
@@ -578,7 +544,7 @@ class RenderMzSliver extends RenderMzSliverBase
     required super.layout,
     super.pinChainSlidesIntoSibling,
   }) {
-    _indexItems();
+    _adoptCompiledIndex(MzSliverIndex.of(_data), null);
   }
 
   /// Applies all configuration properties from [widget] and [direction] in
@@ -690,7 +656,8 @@ class RenderMzSliver extends RenderMzSliverBase
     final index = compiledIndex;
     // A held version keeps the structure off screen; the rows on screen
     // are read again (kind and declared extent), as mz_table reads its
-    // rows on every build: one call each, O(rows shown).
+    // rows on every build: one call each, O(rows shown). Those that join them
+    // later are asked as they do ([_checkDeclared]).
     bool kindChanged(int i) {
       final next = value.kindOf(i);
       final prev = index.kindAt(i);
@@ -701,40 +668,99 @@ class RenderMzSliver extends RenderMzSliverBase
       return true;
     }
 
+    final restructured = value.structureChanged(old);
     final changed =
-        value.structureChanged(old) ||
-        itemChildren.keys.any(
-          (i) =>
-              i < math.min(value.childCount, index.itemCount) &&
-              index.isRead(i) &&
-              (kindChanged(i) ||
-                  value.extentOf(i) != index.declaredExtentAt(i)),
-        );
+        restructured ||
+        itemChildren.keys.any((i) => kindChanged(i) || _declaresAnew(value, i));
+    final next = changed
+        ? MzSliverIndex.of(value)
+        : index.measuring(value.measuredItems);
     // Read from the previous layout, so before the data swap.
-    final versionChanged = value.dataVersion != old.dataVersion;
-    if (changed) {
-      if (_anchor != null) {
-        _anchor!.record();
-      } else if (versionChanged && items.measuredCount > 0) {
-        recordReestimateAnchor();
-      } else {
-        clearReestimateAnchor();
-      }
+    if (changed || !identical(next, index)) _anchor?.record();
+    if (restructured) {
+      _heldRow = null;
+    } else if (changed && _anchor == null) {
+      _holdRowAt(constraints.scrollOffset);
     }
     _data = value;
+    _askNewRows = !changed && value.itemRuns == null;
+    _anyDeclaredAnew = false;
     _treeGuides?.onDataChanged(value.childCount);
-    if (!changed) {
+    if (!changed && identical(next, index)) {
       if (_treeGuides != null && _treeInfoChanged(old, value)) {
         markNeedsPaint();
       }
       return;
     }
-    _rowsAnnounced = versionChanged;
-    _indexItems(compiledIndex);
-    _rowsAnnounced = false;
+    _adoptCompiledIndex(next, index);
+    if (changed) _clearSpacing();
     layoutDirty = true;
-    spliceStart = -1;
     markNeedsLayout();
+  }
+
+  // Whether [data] declares another extent for item [i] than [compiledIndex]
+  // holds.
+  bool _declaresAnew(MzSliverChildDelegate data, int i) {
+    final held = compiledIndex.runExtentAt(i);
+    return (data.extentOf(i) ?? -1) != (held.isNaN ? -1 : held);
+  }
+
+  // Whether [_data] took the place of data of its version, which
+  // [compiledIndex] was read from: a row that joins the mounted ones is then
+  // asked for its extent, and [_anyDeclaredAnew] tells whether one declared
+  // another. The layout then reads all of them ([_readAgain]).
+  bool _askNewRows = false;
+  bool _anyDeclaredAnew = false;
+
+  void _checkDeclared(int index) {
+    if (_askNewRows && !_anyDeclaredAnew) {
+      _anyDeclaredAnew = _declaresAnew(_data, index);
+    }
+  }
+
+  // Reads every item again, holding the first row on screen with the view at
+  // [line].
+  void _readAgain(double line) {
+    _askNewRows = _anyDeclaredAnew = false;
+    _holdRowAt(line);
+    final index = MzSliverIndex.of(_data);
+    // A drag that follows its rows into the index may rebuild some.
+    _inBuild(() => _adoptCompiledIndex(index, compiledIndex));
+    _clearSpacing();
+    layoutDirty = true;
+  }
+
+  // The first row that shows whole under the pinned ones as the items are read
+  // again, where it was from the view's start, and the scroll offset then.
+  ({int row, double top, double scrolled})? _heldRow;
+
+  void _holdRowAt(double line) {
+    if (layoutDirty || constraints.scrollOffset <= 0) return;
+    final start = line + math.max(constraints.overlap, activeLeadingExtent);
+    final last = lastItemIntersecting(line + constraints.remainingPaintExtent);
+    final first = firstItemIntersecting(start);
+    var row = first;
+    while (row < last && items.offsetAt(row) < start - kEps) {
+      row++;
+    }
+    if (items.offsetAt(row) < start - kEps) row = first;
+    _heldRow = (
+      row: row,
+      top: items.offsetAt(row) - line,
+      scrolled: constraints.scrollOffset,
+    );
+  }
+
+  // How far reading the items again moved the [_heldRow], which the
+  // measurements after it keep in place too ([anchorHeld]). A view that
+  // scrolled since goes where it scrolled.
+  double _heldRowMove() {
+    final held = _heldRow;
+    _heldRow = null;
+    if (held == null || constraints.scrollOffset != held.scrolled) return 0;
+    final top = items.offsetAt(held.row);
+    anchorHeld = (held.row, top);
+    return top - held.scrolled - held.top;
   }
 
   static bool _treeInfoChanged(
@@ -845,7 +871,6 @@ class RenderMzSliver extends RenderMzSliverBase
     if (MzSectionSpace.same(space, _space)) return false;
     _space = space;
     layoutDirty = true;
-    spliceStart = -1;
     if (!inLayout) markNeedsLayout();
     return true;
   }
@@ -1006,19 +1031,6 @@ class RenderMzSliver extends RenderMzSliverBase
         top + items.extentAt(index) < _visibleEnd;
   }
 
-  // Notes items `[start, start + count)` for the next layout to lay out
-  // again, with the range still pending.
-  void _relayoutRange(int start, int count) {
-    final end = start + count;
-    if (spliceStart < 0) {
-      spliceStart = start;
-      _spliceEnd = end;
-    } else {
-      spliceStart = math.min(spliceStart, start);
-      _spliceEnd = math.max(_spliceEnd, end);
-    }
-  }
-
   // Replaces the layout strategy.
   //
   // Named `sliverLayout` (not `layout`) because [RenderObject.layout] is
@@ -1033,8 +1045,11 @@ class RenderMzSliver extends RenderMzSliverBase
     if (identical(_layout, value)) return;
     final old = _layout;
     if (value.runtimeType != old.runtimeType || value.shouldRelayout(old)) {
-      clearReestimateAnchor();
       _transition?.capture();
+      if (value.estimatedItemExtent != old.estimatedItemExtent ||
+          value.estimatedHeaderExtent != old.estimatedHeaderExtent) {
+        _estimatesInUse = false;
+      }
       _layout = value;
       layoutDirty = true;
       _notifyLayoutChanged = true;
@@ -1282,6 +1297,22 @@ class RenderMzSliver extends RenderMzSliverBase
   /// offstage.
   bool isKeptAliveOffstage(RenderBox child) => pdOf(child).keptAlive;
 
+  /// Where item [index] is from the start of what this list paints. See
+  /// [MzSliverState.itemSpan].
+  ({double start, double end})? itemSpan(int index) {
+    if (index < 0 || index >= itemCount || items.length < itemCount) {
+      return null;
+    }
+    final pinned =
+        pinnedHeaders.contains(index) || pinnedFooters.contains(index);
+    final start =
+        (pinned
+            ? pdOf(itemChildren[index]!).mainAxisOffset
+            : items.offsetAt(index)) -
+        constraints.scrollOffset;
+    return (start: start, end: start + items.extentAt(index));
+  }
+
   /// The first and the last item that show between the pinned items, as last
   /// laid out (two binary searches); null before the first layout or with no
   /// items.
@@ -1362,82 +1393,59 @@ class RenderMzSliver extends RenderMzSliverBase
   }
 
   // The extent of an item not measured yet: the running average of the
-  // measured items (when above 0), else of the declared extents of the
-  // items read so far (the list's own index reads its items as they
-  // show), else the
-  // layout's [MzSliverLayout.estimatedItemExtent], else the average of
-  // the measured headers and footers, else of the declared extents of
-  // the headers and footers read so far, else 0.
+  // measured items (when above 0), else the layout's
+  // [MzSliverLayout.estimatedItemExtent], else the average of the measured
+  // headers and footers, else [_kZeroExtentFallback].
   //
   // Rounded to 1/64 px, so measured rows correct the estimate by exact
   // amounts: once every row is measured, the scroll extent is exactly the
   // sum of their extents, without rounding noise.
-  double? get _declaredItemAverage =>
-      _readItemsDeclared > 0 && _readItemsDeclaredSum > 0
-      ? _readItemsDeclaredSum / _readItemsDeclared
-      : null;
-
-  double? get _declaredPinnedAverage =>
-      _readPinnedDeclared > 0 && _readPinnedDeclaredSum > 0
-      ? _readPinnedDeclaredSum / _readPinnedDeclared
-      : null;
-
   double get _itemEstimateNow {
     // Measured items with no extent (a row that builds nothing) are no
     // estimate for the rest: at 0 every item not measured would fit in the
     // view, and a layout would build them all.
-    final measured = items.averageMeasuredItem;
-    if ((measured == 0 && items.measuredItemCount >= _kMaxZeroExtentProbe) ||
-        (measured == null &&
-            _readItemsDeclared >= _kMaxZeroExtentProbe &&
-            _readItemsDeclaredSum == 0)) {
-      return 0;
-    }
-    final estimate =
-        (measured != null && measured > 0 ? measured : null) ??
-        _declaredItemAverage ??
-        _layout.estimatedItemExtent ??
-        items.averageMeasuredAnyPinned ??
-        _declaredPinnedAverage ??
-        ((measured != null || _readItemsDeclared > 0) &&
-                _layout.itemExtent == null
-            ? _kZeroExtentFallback
-            : 0.0);
-    return _px64(estimate);
+    double? some(double? average) =>
+        average != null && average > 0 ? average : null;
+    return _px64(
+      some(items.averageMeasuredItem) ??
+          _layout.estimatedItemExtent ??
+          some(items.averageMeasuredAnyPinned) ??
+          _kZeroExtentFallback,
+    );
   }
 
-  // Whether [MzItemExtents.estimates] hold an average of measured items.
-  bool _itemEstimateMeasured = false;
+  // Whether rows were laid out by [MzItemExtents.estimates], which then stay
+  // until a re-estimate corrects the scroll by what it moves ([_reestimate]).
+  bool _estimatesInUse = false;
 
   // Sets the estimates of the items, headers and footers neither measured
-  // nor declared ([MzItemExtents.estimates]) from the rows measured, the
-  // item estimate unless [keepItem] and it is an average of measured
-  // items. The places read them as they place ([MzItemPlaces]).
-  void _setEstimates({bool keepItem = false}) {
-    final estimates = items.estimates;
-    if (!(keepItem && _itemEstimateMeasured)) {
-      estimates[0] = _itemEstimateNow;
-      _itemEstimateMeasured = items.averageMeasuredItem != null;
-    }
-    estimates[1] = _pinnedEstimate(header: true);
-    estimates[2] = _pinnedEstimate(header: false);
-    // A header that scrolls takes the app's header estimate, as one that
-    // pins does, else an item's.
-    estimates[3] = _layout.estimatedHeaderExtent ?? estimates[0];
+  // nor declared ([MzItemExtents.estimates]) from the rows measured, unless
+  // they [keep] those in use. The places read them as they place
+  // ([MzItemPlaces]).
+  void _setEstimates({bool keep = false}) {
+    if (keep && _estimatesInUse) return;
+    _estimatesInUse = itemCount > 0;
+    items.estimates
+      ..[0] = _itemEstimateNow
+      ..[1] = _pinnedEstimate(header: true)
+      ..[2] = _pinnedEstimate(header: false)
+      // A header that scrolls takes the app's header estimate, as one that
+      // pins does, else an item's.
+      ..[3] = _layout.estimatedHeaderExtent ?? _itemEstimateNow;
   }
 
-  // Whether the averages of the measured or declared rows moved more than
-  // [_kEstimateDrift] away from the estimates, so the rows not measured or
-  // read yet should be estimated again: the first sample (or the layout's
+  // Whether the averages of the measured rows moved more than
+  // [_kEstimateDrift] away from the estimates, so the rows not measured
+  // yet should be estimated again: the first sample (or the layout's
   // estimate) was no good guess for the rows.
   bool get _estimatesDrifted {
     final estimates = items.estimates;
     bool drifted(double? average, int kind) =>
         average != null &&
         (average - estimates[kind]).abs() > _kEstimateDrift * estimates[kind];
-    return drifted(items.averageMeasuredItem ?? _declaredItemAverage, 0) ||
-        drifted(items.averageMeasuredHeader ?? _declaredPinnedAverage, 1) ||
-        drifted(items.averageMeasuredFooter ?? _declaredPinnedAverage, 2);
+    return drifted(items.averageMeasuredItem, 0) ||
+        drifted(items.averageMeasuredHeader, 1) ||
+        drifted(items.averageMeasuredFooter, 2);
   }
 
   // Applies the measured [deltas] and returns how far they moved the row
@@ -1520,9 +1528,9 @@ class RenderMzSliver extends RenderMzSliverBase
   // (an [MzSliverLayout.estimatedHeaderExtent]) gives the items' (the
   // headers' and footers') estimate itself.
   //
-  // The measurements stay cached, so this builds an item on the first
-  // layout only (and again only after every measurement of a kind is
-  // dropped).
+  // Only the first layout does: a later sample far above the view would move
+  // the rows on screen, and [_reestimate] corrects the scroll by what a new
+  // average moves.
   void _inBuild(VoidCallback fn) =>
       invokeLayoutCallback<SliverConstraints>((_) => fn());
 
@@ -1565,7 +1573,7 @@ class RenderMzSliver extends RenderMzSliverBase
       parentUsesSize: true,
     );
     if (!childManager.isPlaceholder(index)) {
-      items.record(index, mainAxisExtentOf(child));
+      _recordExtent(index, mainAxisExtentOf(child));
     }
   }
 
@@ -1594,29 +1602,16 @@ class RenderMzSliver extends RenderMzSliverBase
       }
       return -1;
     }
-    var index = compiledIndex;
-    var probe = index.firstUndeclaredUnpinned(from);
-    // An unread item may be a header, or declare its extent. Read them
-    // alone, a group's headers, then its first row: a row that is no
-    // sample ends the search, and the items measure as they show (reading
-    // on would read every item).
-    while (probe >= 0 && !index.isRead(probe)) {
-      if (!readItems(probe, probe)) break;
-      index = compiledIndex;
-      final opensGroup = index.kindAt(probe).isHeader;
-      probe = index.firstUndeclaredUnpinned(from);
-      if (!opensGroup) break;
-    }
-    return probe >= 0 && index.isRead(probe) ? probe : -1;
+    return compiledIndex.firstUndeclaredUnpinned(from);
   }
 
   // Runs [MzSliverLayout.computeLayout] over every item, with the
   // estimates set first ([_setEstimates]).
   //
   // With [keepEstimate] (a new data, layout or cross extent), items not
-  // measured yet keep the estimate of measured items they had: a new
-  // average moves the rows the user sees with no scroll correction, so
-  // only [_reestimate], which corrects the scroll, adopts one.
+  // measured yet keep the estimate they had: a new average moves the rows
+  // the user sees with no scroll correction, so only [_reestimate], which
+  // corrects the scroll, adopts one.
   //
   // With [keepPlaces] (only the constraints changed, over the items of the
   // last full layout), the estimates stay as they are, and places the
@@ -1626,7 +1621,7 @@ class RenderMzSliver extends RenderMzSliverBase
   // pieces aside.
   bool _computeLayout({bool keepEstimate = false, bool keepPlaces = false}) {
     items.invalidateRangeBounds();
-    if (!keepPlaces) _setEstimates(keepItem: keepEstimate);
+    if (!keepPlaces) _setEstimates(keep: keepEstimate);
     final layout = _layout;
     // Every offset is written anew: a pending move or placement is moot.
     final kept = keepPlaces ? items.places : null;
@@ -1634,7 +1629,7 @@ class RenderMzSliver extends RenderMzSliverBase
       items.placeThrough(items.keptRows.reduce(math.max));
     }
     items
-      ..dropShift(keepPlaces: keepPlaces, clearSlack: items.keptRows.isEmpty)
+      ..dropShift(keepPlaces: keepPlaces)
       ..totalExtent = layout.computeLayout(
         constraints: constraints,
         textDirection: _textDirection,
@@ -1642,10 +1637,11 @@ class RenderMzSliver extends RenderMzSliverBase
         items: this,
         sink: items,
       );
-    // Computed places ([MzItemPlaces]) lay out their pieces, unless kept.
+    // Computed places ([MzItemPlaces]) lay out their pieces, unless kept, and
+    // a masonry the tiles after those it keeps.
     final laidOut = kept != null
         ? 0
-        : items.places?.pieces ?? items.placedBefore;
+        : items.places?.pieces ?? items.placedBefore - items.preserved;
     assert((debugItemsLaidOut += laidOut) >= 0, 'a debug count');
     items.collapseUniformCrossAxis(
       uniform: layout.itemsHaveUniformCrossAxis,
@@ -1672,47 +1668,6 @@ class RenderMzSliver extends RenderMzSliverBase
 
   // ---- Item indexing ---------------------------------------------------
 
-  // Adopts the index of [data], replacing [old] (null for the first).
-  // Per-frame work reads only its typed arrays, never the delegate.
-  void _indexItems([MzSliverIndex? old]) {
-    // Made from the delegate's public answers ([MzSliverIndex.of]):
-    // uniform items or items read as they show ([readItems]) cost O(1)
-    // here; other delegates' items are read once each now. For a flat
-    // [MzListLayout] with an `itemExtentBuilder` and no `itemKindBuilder`,
-    // every item is a plain top-level row so extents can be read lazily too.
-    final data = _data;
-    final lazyListExtents =
-        _layout is MzListLayout &&
-        data is MzSliverChildBuilderDelegate &&
-        !data.uniformItems &&
-        !data.tellsSections &&
-        data.itemKindBuilder == null &&
-        data.childCount > 4096;
-    _adoptCompiledIndex(
-      lazyListExtents
-          ? MzSliverIndex.unread(data.childCount)
-          : MzSliverIndex.of(data),
-      old,
-    );
-    _clearSpacing();
-    _unseenIndex = true;
-  }
-
-  // Whether no layout reported its geometry since the [compiledIndex] was
-  // adopted: its offsets before the items it reads are estimates nobody
-  // saw, so reading moves no row the user sees (the anchor of a data
-  // change, else the scroll offset, holds the view).
-  bool _unseenIndex = false;
-
-  // The plain items, and the headers and footers, the list's own index
-  // read with a declared extent, and their sums: the estimate of the
-  // items not read yet ([_itemEstimateNow]). Kept through new data, as an
-  // estimate is (the next data's items are most likely alike).
-  int _readItemsDeclared = 0;
-  double _readItemsDeclaredSum = 0;
-  int _readPinnedDeclared = 0;
-  double _readPinnedDeclaredSum = 0;
-
   // Adopts the tables of a compiled [MzSliverIndex], read-only.
   void _adoptCompiledIndex(MzSliverIndex pre, MzSliverIndex? old) {
     final n = pre.itemCount;
@@ -1723,19 +1678,14 @@ class RenderMzSliver extends RenderMzSliverBase
     // Discard any pending deferred placement from the old index in O(1);
     // keep computed [_places] intact until the next layout pass replaces them.
     if (items.deferred != null) items.dropShift();
-    if (_rowsAnnounced) {
-      _readItemsDeclared = 0;
-      _readItemsDeclaredSum = 0;
-      _readPinnedDeclared = 0;
-      _readPinnedDeclaredSum = 0;
-    }
     // The layout puts them back if they stay outside the cache area.
     while (_keptAlive.isNotEmpty) {
       _unbucket(_keptAlive.length - 1);
     }
+    _recordDeclared();
     _takeIndex(pre);
 
-    _remapMeasurements(old);
+    _carryMeasurements();
     // Called as the delegate is replaced, before the element follows its
     // rows: the mounted rows are still at the old index's items.
     if (!identical(old, pre)) {
@@ -1753,221 +1703,10 @@ class RenderMzSliver extends RenderMzSliverBase
     }
   }
 
-  @override
-  bool readItems(int first, int last) {
-    final index = compiledIndex;
-    if (!index.hasUnread || first > last) return false;
-    final data = _data;
-    final result = index.readItems(
-      first,
-      last,
-      kindOf: data.kindOf,
-      extentOf: data.extentOf,
-      sectionOf: data.sectionOf,
-      sectionEndOf: data.sectionEndOf,
-    );
-    if (result == null) return false;
-    if (result.footerUnplaced) {
-      // A footer that pins, without the delegate's section ends: read
-      // every item once, so that each footer pins while its section shows.
-      _takeRead(index, MzSliverIndex.compileDelegate(data), 0, itemCount);
-      return true;
-    }
-    _takeRead(index, result.index, result.start, result.end - result.start);
-    return true;
-  }
-
-  // Takes [read], made from [index] by reading the items from [start]
-  // ([count] of them): every item keeps its index, child and measurement.
-  void _takeRead(
-    MzSliverIndex index,
-    MzSliverIndex read,
-    int start,
-    int count,
-  ) {
-    // Only the items read now change (one read before keeps its kind, one
-    // still unread stays a plain item): the walk skips the unread ones a
-    // range at a time, so it costs the items read, not the span from the
-    // section head the read started at.
-    final sample =
-        _pinnedSample < 0 &&
-        items.measuredHeaderCount == 0 &&
-        items.measuredFooterCount == 0;
-    for (var i = start; i < start + count; i++) {
-      final unread = read.unreadEnd(i);
-      if (unread > i) {
-        i = unread - 1;
-        continue;
-      }
-      assert(++debugItemsReadWalked > 0, 'a debug count');
-      if (index.isRead(i)) continue;
-      final now = read.flagsAt(i);
-      // The declared extents read are the estimate of the items not read
-      // yet ([_itemEstimateNow]).
-      final declared = read.declaredAt(i);
-      if (declared.isNaN) {
-        // The first header or footer read while none is measured: measured
-        // before the next layout, as [_bootstrapMeasure] measures one of
-        // the index it has, so the others are estimated from it.
-        if (sample && now != 0 && _pinnedSample < 0) _pinnedSample = i;
-      } else if (now == 0 && !read.isBoundary(i)) {
-        _readItemsDeclared++;
-        _readItemsDeclaredSum += declared;
-      } else {
-        _readPinnedDeclared++;
-        _readPinnedDeclaredSum += declared;
-      }
-      // A measured item that is a header or a footer counts as one now.
-      final value = i < items.rowLength ? items.measuredAt(i) : double.nan;
-      final was = index.flagsAt(i);
-      if (value.isNaN || was == now) continue;
-      items
-        ..unbin(was, value)
-        ..bin(now, value);
-    }
-    _takeIndex(read);
-    if (_spacingOf.isNotEmpty &&
-        _sectionSpacing != null &&
-        isSectionSpacingBuilder(_sectionSpacing!)) {
-      _invalidateSpacingForRead(index, read, start, count);
-    }
-    // Their kinds and declared extents lay them out again.
-    if (!layoutDirty) _relayoutRange(start, count);
-    _readFrom = index;
-    try {
-      onIndexReplaced?.call(index, childManager.mountedKeyOf);
-    } finally {
-      _readFrom = null;
-    }
-  }
-
   void _clearSpacing() {
     _spacingOf.clear();
     _spacingDirty = false;
     _staleSpacingCount = 0;
-  }
-
-  void _invalidateSpacingForRead(
-    MzSliverIndex oldIndex,
-    MzSliverIndex read,
-    int start,
-    int count,
-  ) {
-    void dropUp(MzSliverIndex idx, int h) {
-      for (var cur = h; cur >= 0; cur = idx.sectionParentAt(cur)) {
-        if (_spacingOf.remove(cur) case final e?
-            when !identical(e.by, _sectionSpacing) &&
-                --_staleSpacingCount <= 0) {
-          _spacingDirty = false;
-        }
-      }
-    }
-
-    final starts = oldIndex.sectionIndices;
-    final k = mzLowerBound(starts, start);
-    if (k > 0) dropUp(oldIndex, starts[k - 1]);
-    for (var j = k; j < starts.length && starts[j] < start + count; j++) {
-      dropUp(oldIndex, starts[j]);
-    }
-    if (start < read.itemCount) dropUp(read, read.sectionParentAt(start));
-  }
-
-  // A header or footer [readItems] read while none was measured, to be
-  // measured before the next layout ([_resolveFreshness]); -1 for none.
-  int _pinnedSample = -1;
-
-  // The index [readItems] read the [compiledIndex] from, while it tells
-  // [onIndexReplaced]: every row kept its index ([indexOfRowFrom]).
-  MzSliverIndex? _readFrom;
-
-  // Reads the unread items ([MzSliverIndex.unread]) this pass shows: the
-  // cache area at the scroll offset and the item a pending reveal places,
-  // again as long as reading moves the items. Returns how far reading
-  // moved the first item shown (null when nothing was read).
-  double? _readShown() {
-    if (!compiledIndex.hasUnread || itemCount == 0) return null;
-    final scrollOffset = constraints.scrollOffset;
-    final shown = firstItemIntersecting(scrollOffset);
-    final before = items.offsetAt(shown);
-    final declaredBefore = _readItemsDeclared + _readPinnedDeclared;
-    var read = false;
-    for (;;) {
-      final start = scrollOffset + constraints.cacheOrigin;
-      final readFirst = firstItemIntersecting(start);
-      var changed = readItems(
-        readFirst,
-        capZeroExtentEnd(
-          readFirst,
-          lastItemIntersecting(start + constraints.remainingCacheExtent),
-        ),
-      );
-      if (pendingRevealItem case final item? when item < itemCount) {
-        changed = readItems(item, item) || changed;
-      }
-      if (!changed) break;
-      read = true;
-      _resolveFreshness();
-      if (_readItemsDeclared >= _kMaxZeroExtentProbe &&
-          _readItemsDeclaredSum == 0 &&
-          items.averageMeasuredItem == null &&
-          items.estimates[0] > 0) {
-        if (items.places != null) {
-          _setEstimates();
-        } else {
-          _computeLayout();
-        }
-        break;
-      }
-    }
-    if (read &&
-        _readItemsDeclared + _readPinnedDeclared != declaredBefore &&
-        items.averageMeasuredItem == null &&
-        (_unseenIndex || _estimatesDrifted)) {
-      if (items.places != null) {
-        _setEstimates();
-      } else {
-        _computeLayout();
-      }
-      if (_unseenIndex && compiledIndex.hasUnread) {
-        final start = scrollOffset + constraints.cacheOrigin;
-        final readFirst = firstItemIntersecting(start);
-        if (readItems(
-          readFirst,
-          capZeroExtentEnd(
-            readFirst,
-            lastItemIntersecting(start + constraints.remainingCacheExtent),
-          ),
-        )) {
-          _resolveFreshness();
-          if (items.places != null) {
-            _setEstimates();
-          } else {
-            _computeLayout();
-          }
-        }
-      }
-    }
-    if (!read || scrollOffset <= 0) return null;
-    final delta = items.offsetAt(shown) - before;
-    return delta < -scrollOffset ? -scrollOffset : delta;
-  }
-
-  // Reads the mounted items not read yet ([MzSliverIndex.unread]), a run of
-  // consecutive ones at a time (the pinned items far from the rows read
-  // apart); returns whether it read any.
-  bool _readMounted() {
-    var read = false;
-    var k = 0;
-    while (k < mountedChildren.length) {
-      final first = _itemOf(mountedChildren[k]);
-      var last = first;
-      while (++k < mountedChildren.length &&
-          _itemOf(mountedChildren[k]) == last + 1) {
-        last++;
-      }
-      if (readItems(first, last)) read = true;
-    }
-    return read;
   }
 
   /// Hook the reorder controller sets for the drag in flight: called when a new
@@ -1988,8 +1727,7 @@ class RenderMzSliver extends RenderMzSliverBase
   @internal
   Key? mountedRowKeyAt(int index) => childManager.mountedKeyOf(index);
 
-  /// Where the row at [index] of [previous] is in this list's index: at its
-  /// index when the list only read items since [previous], else by [key]
+  /// Where the row at [index] of [previous] is in this list's index, by [key]
   /// through the delegate's key lookup.
   ///
   /// A mounted row the lookup does not place stays at its index while the data
@@ -1999,9 +1737,7 @@ class RenderMzSliver extends RenderMzSliverBase
   @internal
   int? indexOfRowFrom(MzSliverIndex? previous, int index, Key? key) {
     final now = compiledIndex;
-    if (identical(previous, now) || identical(previous, _readFrom)) {
-      return index;
-    }
+    if (identical(previous, now)) return index;
     final lookup = _data.findChildIndexCallback;
     if (key == null || lookup == null) return null;
     if (lookup(key) case final j?) return j >= 0 && j < itemCount ? j : null;
@@ -2011,82 +1747,31 @@ class RenderMzSliver extends RenderMzSliverBase
         : null;
   }
 
-  // Moves the measured extents of the old index's items to the new ones
-  // ([compiledIndex]): the mounted rows keep theirs, each keyed one where
-  // its key is now ([MzSliverChildDelegate.findChildIndexCallback]), the
-  // others at their index, as the element moves them. The rows that are
-  // not mounted keep theirs at their index as estimates when the change
-  // was not announced (a new item count with the same
-  // [MzSliverChildDelegate.dataVersion], such as a page appended), and
-  // take estimates again until they lay out after a new data version
-  // ([_rowsAnnounced]), as a [RenderSliverList] keeps only the sizes of
-  // its children; the estimates then come from the mounted rows and the
-  // rows measured from now on.
-  //
-  // The keys come from the mounted rows ([MzSliverChildManager.mountedKeyOf],
-  // still at the old index's items), so a change costs at most one
-  // [MzSliverChildDelegate.findIndexByKey] call per mounted row.
-  //
-  // A pinned item whose declared extent changed loses its measurement: the
-  // new declaration replaces it as the estimate until it is laid out.
-  void _remapMeasurements(MzSliverIndex? old) {
-    final n = compiledIndex.itemCount;
-    if (old == null || items.rowLength == 0) {
-      items
-        ..resetRows(n)
-        ..clearSums();
-      return;
-    }
-    final lookup = _data.findChildIndexCallback;
-    // Where the keyed row mounted at [i] goes, by the element's lookup of
-    // its key ([MzSliverChildManager.indexOfMountedKey]). One the lookup
-    // does not place stays at [i] while the data builds its key there, as
-    // the element keeps it ([MzSliverChildManager.keepsRowAt]).
-    final mounted = _scratchRemeasured..clear();
+  // Records the extents the mounted rows declared, for the rows that declare
+  // none in the next index: they were laid out at them.
+  void _recordDeclared() {
     for (final i in itemChildren.keys) {
-      if (i < 0 || i >= items.rowLength) continue;
-      final value = items.measuredAt(i);
-      if (!value.isNaN) mounted.add((i, value));
-    }
-    mounted.sort((a, b) => a.$1.compareTo(b.$1));
-    if (!_rowsAnnounced) {
-      items.keepRows(n, old);
-    } else {
-      items
-        ..resetRows(n)
-        ..clearSums();
-    }
-    for (final (i, value) in mounted) {
-      final key = lookup == null ? null : childManager.mountedKeyOf(i);
-      final j = key != null
-          ? (childManager.indexOfMountedKey(i) ??
-                (childManager.keepsRowAt(i) ? i : -1))
-          : i;
-      if (j < 0 || j >= n) continue;
-      // Not read yet, so counted as a plain item: a header's or a footer's
-      // extent is no plain item's estimate. It measures again as it lays
-      // out.
-      if (old.flagsAt(i) != 0 && !index.isRead(j)) continue;
-      final flags = index.flagsAt(j);
-      if (flags != 0) {
-        final declared = index.declaredAt(j);
-        if (!declared.isNaN && declared != old.declaredAt(i)) continue;
+      if (i < items.length && !compiledIndex.declaredAt(i).isNaN) {
+        _recordExtent(i, items.extentAt(i));
       }
-      final previous = items.measuredAt(j);
-      if (!previous.isNaN) items.unbin(flags, previous);
-      items
-        ..moveMeasured(j, value)
-        ..bin(flags, value);
     }
-    mounted.clear();
   }
 
-  // Scratch list of [_remapMeasurements]: the measured mounted rows.
-  final List<(int, double)> _scratchRemeasured = <(int, double)>[];
-
-  // Whether the delegate being adopted announced its change: a new
-  // [MzSliverChildDelegate.dataVersion] ([_remapMeasurements]).
-  bool _rowsAnnounced = false;
+  // Moves the measured extents to the rows' items in [compiledIndex]: a
+  // keyed row's where the data's key lookup finds it, on screen or not
+  // ([MzSliverChildDelegate.findChildIndexCallback]), and the others' at
+  // their index. A mounted row goes where its element goes
+  // ([MzSliverChildManager.indexOfMountedKey],
+  // [MzSliverChildManager.keepsRowAt]); its element has not moved yet.
+  void _carryMeasurements() {
+    final lookup = _data.findChildIndexCallback;
+    items.carry(compiledIndex.itemCount, (i, key) {
+      if (key == null || lookup == null) return i;
+      if (!itemChildren.containsKey(i)) return lookup(key);
+      return childManager.indexOfMountedKey(i) ??
+          (childManager.keepsRowAt(i) ? i : null);
+    });
+  }
 
   // ---- Child attach / detach ------------------------------------------
 
@@ -2170,6 +1855,7 @@ class RenderMzSliver extends RenderMzSliverBase
       ..pinnedAwayFromNatural = false;
     _placeAt(pd, index);
     if (_reorderPaint != null) pd.resetDrag();
+    _checkDeclared(index);
   }
 
   void _releaseItemChild(int index, RenderBox child) {
@@ -2196,6 +1882,7 @@ class RenderMzSliver extends RenderMzSliverBase
       _parked.remove(child);
       _insertMounted(child, newIndex);
       markNeedsSemanticsUpdate();
+      _checkDeclared(newIndex);
     } else {
       _releaseItemChild(oldIndex, child);
       if (oldIndex != newIndex) _mountedSorted = false;
@@ -2276,6 +1963,7 @@ class RenderMzSliver extends RenderMzSliverBase
     cancelReveal();
     stopScrollEndWait();
     _anchor?.clear();
+    _heldRow = null;
     anchorHeld = null;
     _pendingFocus = null;
   }
@@ -2457,13 +2145,21 @@ class RenderMzSliver extends RenderMzSliverBase
     _recordMeasured(index, child);
   }
 
+  void _recordExtent(int index, double extent) => items.record(
+    index,
+    extent,
+    key: _data.findChildIndexCallback == null
+        ? null
+        : childManager.mountedKeyOf(index),
+  );
+
   // Records [child]'s extent as item [index]'s measurement, including one
   // that matches the estimate (the running average counts every measured
   // item), and queues a changed extent in [_scratchPendingDeltas].
   void _recordMeasured(int index, RenderBox child) {
     final measured = mainAxisExtentOf(child);
     final was = items.measuredAt(index);
-    if (was != measured) items.record(index, measured);
+    if (was != measured) _recordExtent(index, measured);
     // A row measured for the first time no longer takes the estimate.
     if (was.isNaN || items.extentAt(index) != measured) {
       _scratchPendingDeltas[index] = measured;
@@ -2482,8 +2178,13 @@ class RenderMzSliver extends RenderMzSliverBase
   }
 
   // Builds [builds] in one build scope and lays out [builds] and any already
-  // built [extra] restored from the keep-alive bucket.
-  double? _buildAndMeasure(List<int> builds, {List<int>? extra}) {
+  // built [extra] restored from the keep-alive bucket. Returns how far the
+  // measurements moved the row held at [line], or null for no change.
+  double? _buildAndMeasure(
+    List<int> builds, {
+    required double line,
+    List<int>? extra,
+  }) {
     if (builds.isNotEmpty) {
       _inBuild(() => childManager.batchUpdate(builds: builds));
     }
@@ -2501,7 +2202,7 @@ class RenderMzSliver extends RenderMzSliverBase
     }
     return _scratchPendingDeltas.isEmpty
         ? null
-        : _applyHeightDeltas(_scratchPendingDeltas, constraints.scrollOffset);
+        : _applyHeightDeltas(_scratchPendingDeltas, line);
   }
 
   // Moves every mounted child to its item's offsets and clears its
@@ -2522,7 +2223,7 @@ class RenderMzSliver extends RenderMzSliverBase
   @override
   void performLayout() {
     if (mzSliverCounters case final counters?) counters.layouts++;
-    while (!_layOutOnce()) {}
+    _layOut();
     _proxyPortal?.layout(const BoxConstraints.tightFor(width: 0, height: 0));
     if (_notifyLayoutChanged) {
       _notifyLayoutChanged = false;
@@ -2551,9 +2252,8 @@ class RenderMzSliver extends RenderMzSliverBase
         sorted(_keptAlive);
   }
 
-  // One layout pass, in phases. Returns false when the pass must run
-  // again (rows to read), true when it is done: it reported its geometry
-  // or asked the viewport for a scroll correction.
+  // One layout pass, in phases. It reports its geometry, or asks the
+  // viewport for a scroll correction.
   //
   // A correction is decided in one place per phase, the first source that
   // applies winning, and asked once: the viewport then lays the list out
@@ -2563,35 +2263,32 @@ class RenderMzSliver extends RenderMzSliverBase
   // Where a correction comes from, by phase (first that applies wins):
   //
   //  * before building ([_correctionBeforeBuild]): the anchor a data
-  //    change recorded; rows read above the first row shown; a reveal's
-  //    first move; extent easing's far jump;
+  //    change recorded, or the row held as its items were read again; a
+  //    reveal's first move; extent easing's far jump;
   //  * after measuring ([_measureAndPlace]): the anchor held across a
   //    data change; the list's end, for a pass laid out from it; else
   //    every move the rows measured in this pass made (above the view,
   //    filled in, re-estimated, pinned rows recovered);
   //  * before reporting: a reveal's last move; the end of the scroll
   //    range moving up.
-  bool _layOutOnce() {
+  void _layOut() {
     final scrollOffset = constraints.scrollOffset;
 
-    // Phase 0: the geometry follows the data, layout and cross extent, and
-    // the rows the pass shows are read.
+    // Phase 0: the geometry follows the data, layout and cross extent.
     _beginPass();
-    var offsetsRecomputed = _resolveFreshness();
+    final offsetsRecomputed = _resolveFreshness();
     // A reveal asked for an item past the items, with the data this pass
-    // lays out, before the pass reads the items it shows.
+    // lays out.
     adoptRevealItem();
-    final readMove = _readShown();
-    if (readMove != null) offsetsRecomputed = true;
 
     // Phase 1: a correction before any row builds at the old offset.
     final easing = extentEasingState;
-    final (:correction, :pinEnd) = _correctionBeforeBuild(readMove, easing);
+    final (:correction, :pinEnd) = _correctionBeforeBuild(easing);
     if (_correct(correction)) {
       // The corrected pass must still move mounted children to the
       // offsets this pass recomputed.
       _offsetsMovedPending |= offsetsRecomputed;
-      return true;
+      return;
     }
 
     // Phases 2 to 4: build, measure and place the rows and the pins.
@@ -2601,11 +2298,15 @@ class RenderMzSliver extends RenderMzSliverBase
       easing: easing,
       offsetsRecomputed: offsetsRecomputed,
     );
+    if (_anyDeclaredAnew) {
+      _readAgain(scrollOffset + pending);
+      return _layOut();
+    }
     if (!revealing) {
       final bounded = correctionWithinRange(pending);
       if (bounded.abs() > kEps && _correct(bounded)) {
         easing?.corrected(bounded);
-        return true;
+        return;
       }
     }
 
@@ -2622,26 +2323,19 @@ class RenderMzSliver extends RenderMzSliverBase
       ..addAll(pinnedHeaders)
       ..addAll(pinnedFooters);
 
-    // Rows that measuring brought into the cache area may not be read yet
-    // ([MzSliverIndex.unread]): read, the pass lays them out by their kinds.
-    if (compiledIndex.hasUnread && _readMounted()) return false;
-
     // Phase 6: the last correction, else the geometry. Rows measured in
     // this pass moved the end up past a position this frame's corrections
     // moved, which the physics no longer clamp.
     final last = revealing ? revealCorrection() : 0.0;
-    if (_correct(last != 0 ? last : rangeEndCorrection())) return true;
-    _unseenIndex = false;
+    if (_correct(last != 0 ? last : rangeEndCorrection())) return;
     _reportGeometry(paintExtent);
-    return true;
   }
 
   // Phase 1: the correction a pass asks for before any row builds at the
   // old offset, and whether it lays the list out from its end (`pinEnd`).
   //
-  // The first that applies wins: the anchor a data change recorded; rows
-  // [readMove] read above the first row shown (they keep it in place, as
-  // rows measured there do); the first move of a reveal asked while this
+  // The first that applies wins: the anchor a data change recorded; the
+  // first move of a reveal asked while this
   // layout was pending (new data, the list's first layout), so the item
   // shows in this frame; extent easing's far jump. Rounding noise is no
   // correction: the viewport would apply it and lay out again, and near
@@ -2655,15 +2349,14 @@ class RenderMzSliver extends RenderMzSliverBase
   // while scrolled to the end): it lands at the new end once the rows
   // there are measured.
   ({double correction, bool pinEnd}) _correctionBeforeBuild(
-    double? readMove,
     MzExtentEasingState? easing,
   ) {
+    // An anchor held across a data change counts the shift in.
+    final anchored = (_anchor?.resolve() ?? 0) + _heldRowMove();
     var correction = correctionWithinRange(
-      _anchor != null ? _anchor!.resolve() : resolveReestimateAnchor(),
+      anchorHeld != null ? anchored : anchored + _remeasureShift,
     );
-    if (readMove != null && anchorHeld == null && !_unseenIndex) {
-      correction = correctionWithinRange(readMove);
-    }
+    _remeasureShift = 0;
     if (correction.abs() <= kEps) {
       correction = revealFirstMove();
     }
@@ -2796,7 +2489,8 @@ class RenderMzSliver extends RenderMzSliverBase
     _placeChildren(moved: offsetsChanged || reestimated || offsetsRecomputed);
     if (hasPinnedItems) {
       if (offsetsChanged || reestimated) computeActiveChains(scrollOffset);
-      if (_recoverActivePins()) {
+      if (_recoverActivePins(scrollOffset + pending)) {
+        computeActiveChains(scrollOffset);
         pending =
             heldCorrection(heldAnchor) ??
             endCorrection?.call() ??
@@ -2878,20 +2572,9 @@ class RenderMzSliver extends RenderMzSliverBase
   }
 
   // Phase 0: brings the item geometry up to date with the data, layout and
-  // cross extent: a full layout, a cross-axis move only, or a patch of
-  // the edited range. Returns whether the offsets the mounted children
-  // sit at moved.
+  // cross extent: a full layout, or a cross-axis move only. Returns
+  // whether the offsets the mounted children sit at moved.
   bool _resolveFreshness() {
-    if (_pinnedSample >= 0) {
-      final sample = _pinnedSample;
-      _pinnedSample = -1;
-      if (sample < itemCount &&
-          compiledIndex.flagsAt(sample) != 0 &&
-          items.measuredHeaderCount == 0 &&
-          items.measuredFooterCount == 0) {
-        _measureSample(sample);
-      }
-    }
     if (!identical(_spaceIndex, compiledIndex) &&
         (_sectionSpacing != null || _space != null)) {
       _refreshSpace(inLayout: true);
@@ -2900,22 +2583,17 @@ class RenderMzSliver extends RenderMzSliverBase
     final crossChanged =
         constraints.crossAxisExtent != _lastLayoutCrossAxisExtent ||
         constraints.crossAxisDirection != _lastLayoutCrossAxisDirection;
-    if (axisChanged || crossChanged) clearReestimateAnchor();
     var recomputed = layoutDirty || axisChanged || crossChanged;
     var crossMoved = false;
     if (recomputed) {
-      if (itemCount > 0) _bootstrapMeasure();
+      if (itemCount > 0 && !_estimatesInUse) _bootstrapMeasure();
       final keepPlaces =
-          !layoutDirty &&
-          !axisChanged &&
-          spliceStart < 0 &&
-          items.length == itemCount;
+          !layoutDirty && !axisChanged && items.length == itemCount;
       if (!_computeLayout(keepEstimate: true, keepPlaces: keepPlaces)) {
         recomputed = false;
         crossMoved = true;
       } else {
         layoutDirty = false;
-        spliceStart = -1;
         maxHeaderExtentBound = -1;
         assert(++debugFullLayouts > 0, 'a debug count');
       }
@@ -2923,25 +2601,45 @@ class RenderMzSliver extends RenderMzSliverBase
       _lastLayoutCrossAxisDirection = constraints.crossAxisDirection;
       _lastLayoutAxisDirection = paintAxisDirection;
       if (onLayoutChanged != null) _notifyLayoutChanged = true;
+      if (_dropStaleMeasurements()) recomputed = true;
     }
-    final spliced = !recomputed && spliceStart >= 0;
-    if (spliced) {
-      final places = items.places;
-      final patched = _space == null && places != null && places.isList;
-      if (patched) {
-        places.splice(
-          compiledIndex,
-          spliceStart,
-          _spliceEnd,
-          items.measuredItems(),
-        );
+    return recomputed || crossMoved;
+  }
+
+  // The cross extent the items measured at, and how far dropping the
+  // measurements of another moved the rows at the scroll offset.
+  double _measuredAcross = double.nan;
+  double _remeasureShift = 0;
+
+  // Drops the measurements of the items not mounted once the items have
+  // another cross extent, where their content may take another main extent:
+  // the mounted ones measure again in this pass. Returns whether it did.
+  bool _dropStaleMeasurements() {
+    var plain = 0;
+    while (plain < itemCount && compiledIndex.flagsAt(plain) != 0) {
+      plain = compiledIndex.segmentEndAfter(plain);
+    }
+    if (plain >= itemCount) return false;
+    final across = items.crossExtentOf(plain);
+    final stale = !_measuredAcross.isNaN && across != _measuredAcross;
+    _measuredAcross = across;
+    if (!stale) return false;
+    final dropped = <int>[];
+    items.carry(itemCount, (i, _) {
+      if (itemChildren.containsKey(i)) return i;
+      if (compiledIndex.flagsAt(i) != 0 || !isItemRigid(i)) dropped.add(i);
+      return null;
+    });
+    if (dropped.isEmpty) return false;
+    _remeasureShift = _anchorMove(constraints.scrollOffset, () {
+      if (items.places case final places?) {
+        places.applyChanges({for (final i in dropped) i: double.nan});
+        items.invalidateRangeBounds();
+      } else {
+        _computeLayout(keepEstimate: true);
       }
-      spliceStart = -1;
-      maxHeaderExtentBound = -1;
-      items.invalidateRangeBounds();
-      if (!patched) _computeLayout(keepEstimate: true);
-    }
-    return recomputed || spliced || crossMoved;
+    });
+    return true;
   }
 
   // Tells the child manager how this pass builds, and returns whether it
@@ -2991,10 +2689,7 @@ class RenderMzSliver extends RenderMzSliverBase
     double viewportExtent,
   ) {
     final firstCacheIdx = firstItemIntersecting(cacheStart);
-    final lastCacheIdx = capZeroExtentEnd(
-      firstCacheIdx,
-      lastItemIntersecting(cacheEnd),
-    );
+    final lastCacheIdx = lastItemIntersecting(cacheEnd);
     final index = compiledIndex;
     final anyPins = index.hasHeaders || index.hasFooters;
     final alive = _scratchAlive..clear();
@@ -3026,12 +2721,9 @@ class RenderMzSliver extends RenderMzSliverBase
     final revealItem = pendingRevealItem ?? fillAnchor;
     for (var i = firstCacheIdx; i <= lastCacheIdx; i++) {
       if (anyPins && index.flagsAt(i) != 0) continue;
-      if (items.extentAt(i) == 0) {
-        final next = items.skipZeroPlateau(i, lastCacheIdx);
-        if (next > i) {
-          i = next - 1;
-          continue;
-        }
+      if (skipEmpty(i) case final next when next > i) {
+        i = next - 1;
+        continue;
       }
       if (!cm.isBuilt(i) || cm.isStale(i)) {
         _scratchBuilds.add(i);
@@ -3058,14 +2750,13 @@ class RenderMzSliver extends RenderMzSliverBase
       final i = pd.itemIndex;
       final drop = anyPins && index.flagsAt(i) != 0
           ? !alive.contains(i)
-          : (i < firstCacheIdx || i > lastCacheIdx) &&
+          : (i < firstCacheIdx || i > lastCacheIdx || skipEmpty(i) > i) &&
                 !(_transition?.holds(child) ?? false);
       if (drop) pd.keepAlive ? _scratchKept.add(child) : _scratchDrops.add(i);
     }
     if (_scratchKept.isNotEmpty) {
       _scratchKept.forEach(_bucket);
       _scratchKept.clear();
-      _detachParkedLayout();
     }
     for (final child in _keptAlive) {
       final i = _itemOf(child);
@@ -3097,8 +2788,9 @@ class RenderMzSliver extends RenderMzSliverBase
           promotions: promotions,
         ),
       );
-      if (_parkedSinceLayout.isNotEmpty) _detachParkedLayout();
     }
+    // After the builds: a row of the data before reads another row's values.
+    if (_parkedSinceLayout.isNotEmpty) _detachParkedLayout();
   }
 
   // Whether [a] and [b] bound an item's main axis alike.
@@ -3174,24 +2866,24 @@ class RenderMzSliver extends RenderMzSliverBase
   }) {
     var correction = pending;
     var changed = false;
-    var zeroFilled = 0;
+    // The items known to be built, `[builtFrom, builtTo)`.
+    var builtFrom = 0;
+    var builtTo = 0;
     while (correction == 0 || keepFilling) {
       _scratchBuilds.clear();
       _scratchRest.clear();
       final endShift =
           endCorrection?.call() ?? (keepFilling ? revealRangeShift() : 0.0);
       final first = firstItemIntersecting(cacheStart + endShift);
-      final last = capZeroExtentEnd(
-        first,
-        lastItemIntersecting(cacheEnd + endShift),
-      );
+      final last = lastItemIntersecting(cacheEnd + endShift);
       for (var i = first; i <= last; i++) {
-        if (items.extentAt(i) == 0) {
-          final next = items.skipZeroPlateau(i, last);
-          if (next > i) {
-            i = next - 1;
-            continue;
-          }
+        if (i >= builtFrom && i < builtTo) {
+          i = builtTo - 1;
+          continue;
+        }
+        if (skipEmpty(i) case final next when next > i) {
+          i = next - 1;
+          continue;
         }
         if (!childManager.isBuilt(i) || childManager.isStale(i)) {
           _scratchBuilds.add(i);
@@ -3204,29 +2896,14 @@ class RenderMzSliver extends RenderMzSliverBase
       changed = true;
       final moved = _buildAndMeasure(
         _scratchBuilds,
+        line: constraints.scrollOffset,
         extra: _scratchRest.isEmpty ? null : _scratchRest,
       );
       if (moved == null) break;
       correction += moved;
-      if (_scratchBuilds.any((i) => items.extentAt(i) > 0)) {
-        zeroFilled = 0;
-      } else {
-        zeroFilled += _scratchBuilds.length;
-        // Unmount excess measured zero-extent rows while probing so long
-        // zero runs do not accumulate hundreds of empty child RenderObjects.
-        if (zeroFilled > 64) {
-          _scratchDrops.clear();
-          for (final i in _scratchBuilds) {
-            if (compiledIndex.flagsAt(i) != 0) continue;
-            final c = itemChildren[i];
-            if (c != null && !pdOf(c).keepAlive) _scratchDrops.add(i);
-          }
-          if (_scratchDrops.isNotEmpty) {
-            _inBuild(() => childManager.batchUpdate(drops: _scratchDrops));
-          }
-        }
-        if (zeroFilled >= _kMaxZeroExtentProbe) break;
-      }
+      final joined = first <= builtTo && last + 1 >= builtFrom;
+      builtFrom = joined ? math.min(first, builtFrom) : first;
+      builtTo = joined ? math.max(last + 1, builtTo) : last + 1;
     }
     return (correction: correction, changed: changed);
   }
@@ -3255,8 +2932,8 @@ class RenderMzSliver extends RenderMzSliverBase
 
   // Phase 4: builds and lays out the active pinned items measurements made
   // active after phase 1. Returns whether their measurements moved the
-  // items, by [_recoveredCorrection].
-  bool _recoverActivePins() {
+  // row held at [line], by [_recoveredCorrection].
+  bool _recoverActivePins(double line) {
     _scratchRest.clear();
     void check(int i) {
       if (i < 0) return;
@@ -3276,6 +2953,7 @@ class RenderMzSliver extends RenderMzSliverBase
     if (_scratchMissingActive.isEmpty && _scratchRest.isEmpty) return false;
     final moved = _buildAndMeasure(
       _scratchMissingActive,
+      line: line,
       extra: _scratchRest.isEmpty ? null : _scratchRest,
     );
     if (moved == null) return false;
@@ -3379,11 +3057,6 @@ class RenderMzSliver extends RenderMzSliverBase
   /// Number of full [MzSliverLayout.computeLayout] passes run so far.
   @visibleForTesting
   int debugFullLayouts = 0;
-
-  /// Items the reads of unread items ([readItems]) so far walked: the items
-  /// they read, not the span from a section head far above them.
-  @visibleForTesting
-  int debugItemsReadWalked = 0;
 
   /// Items the full layouts so far wrote one by one, plus the pieces of
   /// the ones whose places they computed ([MzItemPlaces]).

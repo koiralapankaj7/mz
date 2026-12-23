@@ -554,8 +554,8 @@ void main() {
       }
 
       for (final pinned in [false, true]) {
-        testWidgets('a row replaced in place reads its own extent, not every '
-            "row's${pinned ? ', with pinned rows' : ''}", (tester) async {
+        testWidgets('a row replaced in place reads each extent once'
+            '${pinned ? ', with pinned rows' : ''}', (tester) async {
           rows = _M3Rows([for (var i = 0; i < 5000; i++) _person(i)]);
           await pump(
             tester,
@@ -567,7 +567,8 @@ void main() {
           final below = top(tester, 'p5');
           final before = mountedDataRows().length;
           await change(tester, () => rows.replace(_person(4, name: 'tall')));
-          expect(reads, lessThan(100), reason: 'no full re-read');
+          // One pass over the new data, and the rows on screen.
+          expect(reads, inInclusiveRange(5000, 5100));
           expect(top(tester, 'p5'), below + 30);
           // Every row on screen builds once (A5), the replaced one with them.
           expect(counts.builds.keys, contains(4));

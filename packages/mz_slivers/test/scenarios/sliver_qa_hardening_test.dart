@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui' show PictureRecorder;
 
 import 'package:flutter/gestures.dart';
@@ -10,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/layout/item_extents.dart';
-import 'package:mz_slivers/src/layout/item_places.dart';
 import 'package:mz_slivers/src/render/layout_transition.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 import 'package:mz_slivers/src/reorder/drop_geometry.dart';
@@ -77,59 +75,6 @@ final class _LosingPixelsOffset extends ViewportOffset {
 void main() {
   group('Data layer hardening', () {
     test(
-      'MzSliverChildBuilderDelegate.structureChanged detects section builders',
-      () {
-        const version = Object();
-        final base = MzSliverChildBuilderDelegate(
-          childCount: 10,
-          dataVersion: version,
-          itemKindBuilder: (i) => i == 0
-              ? const MzSliverItemKind.header(level: 0)
-              : MzSliverItemKind.item,
-          builder: (_, i) => Text('$i'),
-        );
-        final withSection = MzSliverChildBuilderDelegate(
-          childCount: 10,
-          dataVersion: version,
-          itemKindBuilder: (i) => i == 0
-              ? const MzSliverItemKind.header(level: 0)
-              : MzSliverItemKind.item,
-          itemSectionBuilder: (i) => i == 0 ? -1 : 0,
-          builder: (_, i) => Text('$i'),
-        );
-        final withSectionEnd = MzSliverChildBuilderDelegate(
-          childCount: 10,
-          dataVersion: version,
-          itemKindBuilder: (i) => i == 0
-              ? const MzSliverItemKind.header(level: 0)
-              : MzSliverItemKind.item,
-          itemSectionBuilder: (i) => i == 0 ? -1 : 0,
-          itemSectionEndBuilder: (_) => -1,
-          builder: (_, i) => Text('$i'),
-        );
-
-        expect(withSection.structureChanged(base), isTrue);
-        expect(base.structureChanged(withSection), isTrue);
-        expect(withSectionEnd.structureChanged(withSection), isTrue);
-        expect(withSection.structureChanged(withSectionEnd), isTrue);
-      },
-    );
-
-    test(
-      'MzSliverChildListDelegate.sectionEndOf returns own index for top-level '
-      'footer',
-      () {
-        final delegate = MzSliverChildListDelegate(const [
-          Text('item 0'),
-          MzSliverFooter(child: Text('top footer')),
-        ]);
-        expect(delegate.kindOf(1).isFooter, isTrue);
-        expect(delegate.sectionOf(1), -1);
-        expect(delegate.sectionEndOf(1), 1);
-      },
-    );
-
-    test(
       'MzSliverIndex.of validates itemExtent on custom uniformItems delegate',
       () {
         for (final bad in [-1.0, double.nan, double.infinity]) {
@@ -140,22 +85,6 @@ void main() {
         }
       },
     );
-
-    test('MzSliverIndex.readItems asserts cleanly if sectionOf points to plain '
-        'item', () {
-      final unread = MzSliverIndex.unread(5);
-      expect(
-        () => unread.readItems(
-          3,
-          3,
-          kindOf: (_) => MzSliverItemKind.item,
-          extentOf: (_) => 40,
-          // Invalid hint: item 1 is a plain item, not a header.
-          sectionOf: (i) => i == 3 ? 1 : -1,
-        ),
-        throwsAssertionError,
-      );
-    });
   });
 
   group('Layout & geometry hardening', () {
@@ -824,7 +753,6 @@ void main() {
                   itemKindBuilder: (i) => i % 50 == 0
                       ? const MzSliverItemKind.header(level: 0)
                       : MzSliverItemKind.item,
-                  itemSectionBuilder: (i) => i % 50 == 0 ? -1 : (i ~/ 50) * 50,
                   itemBuilder: (_, i) => Text('big$i'),
                 ),
               ],
@@ -931,198 +859,6 @@ void main() {
         }
       },
     );
-
-    test(
-      'randomized fuzz: MzSliverIndex lazy readItems matches eager compile',
-      () {
-        final rng = math.Random(42);
-        for (var trial = 0; trial < 40; trial++) {
-          final n = 1 + rng.nextInt(80);
-          final kinds = <MzSliverItemKind>[];
-          final extents = <double?>[];
-          final stack = <int>[];
-          final sections = List<int>.filled(n, -1);
-          final footers = List<int>.filled(n, -1);
-          for (var i = 0; i < n; i++) {
-            final roll = rng.nextInt(10);
-            if (roll == 0) {
-              final lvl = rng.nextInt(4);
-              final pinned = rng.nextBool();
-              kinds.add(MzSliverItemKind.header(level: lvl, pinned: pinned));
-              while (stack.isNotEmpty && kinds[stack.last].level! >= lvl) {
-                stack.removeLast();
-              }
-              sections[i] = stack.isEmpty ? -1 : stack.last;
-              stack.add(i);
-            } else if (roll == 1 && stack.isNotEmpty) {
-              final targetLvl = kinds[stack.last].level!;
-              final pinned = kinds[stack.last].pinned && rng.nextBool();
-              kinds.add(
-                MzSliverItemKind.footer(level: targetLvl, pinned: pinned),
-              );
-              final sec = stack.removeLast();
-              sections[i] = sec;
-              footers[sec] = i;
-              footers[i] = i;
-            } else {
-              kinds.add(MzSliverItemKind.item);
-              sections[i] = stack.isEmpty ? -1 : stack.last;
-            }
-            extents.add(
-              rng.nextBool() ? (10 + rng.nextInt(60)).toDouble() : null,
-            );
-          }
-
-          final eager = MzSliverIndex.of(
-            MzSliverChildBuilderDelegate(
-              childCount: n,
-              itemKindBuilder: (i) => kinds[i],
-              itemExtentBuilder: (i) => extents[i],
-              builder: (_, _) => const SizedBox.shrink(),
-            ),
-          );
-
-          var lazy = MzSliverIndex.unread(n);
-          // Read random windows until all items are read.
-          for (var step = 0; step < 25; step++) {
-            final a = rng.nextInt(n);
-            final b = math.min(n - 1, a + rng.nextInt(15));
-            final res = lazy.readItems(
-              a,
-              b,
-              kindOf: (i) => kinds[i],
-              extentOf: (i) => extents[i],
-              sectionOf: (i) => sections[i],
-              sectionEndOf: (i) {
-                final sec = kinds[i].isHeader ? i : sections[i];
-                if (kinds[i].isFooter) return i;
-                return sec >= 0 ? footers[sec] : -1;
-              },
-            );
-            if (res != null) lazy = res.index;
-          }
-          final finalRes = lazy.readItems(
-            0,
-            n - 1,
-            kindOf: (i) => kinds[i],
-            extentOf: (i) => extents[i],
-            sectionOf: (i) => sections[i],
-            sectionEndOf: (i) {
-              final sec = kinds[i].isHeader ? i : sections[i];
-              if (kinds[i].isFooter) return i;
-              return sec >= 0 ? footers[sec] : -1;
-            },
-          );
-          if (finalRes != null) lazy = finalRes.index;
-
-          expect(lazy.hasUnread, isFalse);
-          for (var i = 0; i < n; i++) {
-            expect(lazy.flagsAt(i), eager.flagsAt(i), reason: 't=$trial i=$i');
-            expect(
-              lazy.sectionParentAt(i),
-              eager.sectionParentAt(i),
-              reason: 't=$trial i=$i',
-            );
-            expect(
-              lazy.pinParentAt(i),
-              eager.pinParentAt(i),
-              reason: 't=$trial i=$i',
-            );
-            expect(
-              lazy.anchorOfFooter?[i],
-              eager.anchorOfFooter?[i],
-              reason: 't=$trial i=$i',
-            );
-            final le = lazy.declaredExtentAt(i);
-            final ee = eager.declaredExtentAt(i);
-            expect(le, ee, reason: 't=$trial i=$i');
-          }
-        }
-      },
-    );
-
-    test('randomized fuzz: MzItemPlaces.splice matches fresh layOut across '
-        'incremental unread index reads', () {
-      final rng = math.Random(99);
-      const pad = (lead: 8.0, trail: 12.0, start: 6.0, cross: 12.0);
-      const n = 50;
-      final kinds = List<MzSliverItemKind>.generate(
-        n,
-        (i) => i % 9 == 0
-            ? const MzSliverItemKind.header(level: 0)
-            : MzSliverItemKind.item,
-      );
-      final extents = List<double?>.generate(
-        n,
-        (_) => rng.nextBool() ? (20 + rng.nextInt(50)).toDouble() : null,
-      );
-
-      var idx = MzSliverIndex.unread(n);
-      final splicedStore = MzItemExtents()
-        ..index = idx
-        ..estimates.setAll(0, [40, 48, 36, 48])
-        ..ensureSized(n);
-      double readExtent(MzSliverIndex cur, int i) =>
-          cur.declaredExtentAt(i) ?? 40.0;
-
-      final spliced = MzItemPlaces(splicedStore)
-        ..layOut(
-          (i) => readExtent(idx, i),
-          (i) => idx.flagsAt(i) != 0,
-          pad: pad,
-          spacing: 4,
-          cellCross: 288,
-          crossExtent: 300,
-        );
-
-      for (var step = 0; step < 30; step++) {
-        final from = rng.nextInt(n);
-        final to = math.min(n - 1, from + rng.nextInt(8));
-        final res = idx.readItems(
-          from,
-          to,
-          kindOf: (i) => kinds[i],
-          extentOf: (i) => extents[i],
-          sectionOf: (i) => i % 9 == 0 ? -1 : (i ~/ 9) * 9,
-        );
-        if (res == null) continue;
-        idx = res.index;
-        splicedStore.index = idx;
-        spliced.splice(idx, res.start, res.end, const <int>[]);
-
-        final freshStore = MzItemExtents()
-          ..index = idx
-          ..estimates.setAll(0, [40, 48, 36, 48])
-          ..ensureSized(n);
-        final fresh = MzItemPlaces(freshStore)
-          ..layOut(
-            (i) => readExtent(idx, i),
-            (i) => idx.flagsAt(i) != 0,
-            pad: pad,
-            spacing: 4,
-            cellCross: 288,
-            crossExtent: 300,
-          );
-
-        expect(
-          spliced.totalExtent,
-          moreOrLessEquals(fresh.totalExtent, epsilon: 1e-6),
-          reason: 'step=$step',
-        );
-        for (var i = 0; i < n; i++) {
-          expect(
-            spliced.offsetOf(i),
-            moreOrLessEquals(fresh.offsetOf(i), epsilon: 1e-6),
-            reason: 'step=$step i=$i',
-          );
-          expect(
-            spliced.extentAt(i),
-            moreOrLessEquals(fresh.extentAt(i), epsilon: 1e-6),
-            reason: 'step=$step i=$i',
-          );
-        }
-      }
-    });
 
     testWidgets(
       'revealIndex overlapping calls, invalid/fractional maxAnimatedViewports, '

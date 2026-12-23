@@ -72,13 +72,17 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
   /// Returns whether the scroll position is past the end of the scroll range
   /// this layout's extent gives, as [correctionWithinRange] bounds it: the rows
   /// got fewer (or shorter) while the view showed the end, and the physics have
-  /// not clamped the position yet.
+  /// not clamped the position yet. So is one that a correction in this frame
+  /// brought back to the end: rows that measure shorter again would move the
+  /// end again, by a pass each.
   ///
   /// False for an overscroll the user made, and with extent easing (it pins the
   /// end itself).
   bool pastRangeEnd() {
     final end = _rangeEnd();
-    return end != null && scrollPosition!.pixels > end + kEps;
+    if (end == null) return false;
+    final past = scrollPosition!.pixels - end;
+    return past > kEps || (correctedSinceReport && past >= -kEps);
   }
 
   /// How far the scroll position is from the end of the scroll range this
@@ -222,58 +226,6 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
       items.offsetAt(index) - offset,
     _ => null,
   };
-
-  // Same-index anchor recorded when a new dataVersion drops unmounted
-  // measurements while scrollAnchoring is off: keeps visible rows still if
-  // their indices did not shift.
-  (RenderBox, int, double, double)? _reestimateAnchor;
-
-  /// Records the first visible non-pinned row before a `dataVersion` change
-  /// discards unmounted measurements while `scrollAnchoring` is disabled.
-  void recordReestimateAnchor() {
-    if (layoutDirty || geometry == null) return;
-    _reestimateAnchor = null;
-    final scrollOffset = constraints.scrollOffset;
-    if (scrollOffset <= 0 || items.length != itemCount) return;
-    final visibleEnd = scrollOffset + constraints.remainingPaintExtent;
-    for (var i = firstItemIntersecting(scrollOffset); i < itemCount; i++) {
-      final top = items.offsetAt(i);
-      if (top >= visibleEnd) break;
-      if (compiledIndex.flagsAt(i) != 0 ||
-          top + items.extentAt(i) <= scrollOffset) {
-        continue;
-      }
-      if (itemChildren[i] case final box?) {
-        _reestimateAnchor = (box, i, top, scrollOffset);
-        return;
-      }
-    }
-  }
-
-  /// Resolves the same-index re-estimation anchor if the recorded row stayed
-  /// at its exact index and the viewport did not jump away.
-  double resolveReestimateAnchor() {
-    final anchor = _reestimateAnchor;
-    _reestimateAnchor = null;
-    if (anchor == null) return 0;
-    final (box, index, oldTop, recordedScroll) = anchor;
-    final scrollOffset = constraints.scrollOffset;
-    if (scrollOffset <= 0 ||
-        (scrollOffset - recordedScroll).abs() > kEps ||
-        !box.attached ||
-        index >= itemCount ||
-        pdOf(box).itemIndex != index ||
-        !identical(itemChildren[index], box)) {
-      return 0;
-    }
-    final top = items.offsetAt(index);
-    if ((top - oldTop).abs() <= kEps) return 0;
-    anchorHeld = (index, top);
-    return top - oldTop;
-  }
-
-  /// Drops any pending same-index re-estimation anchor.
-  void clearReestimateAnchor() => _reestimateAnchor = null;
 }
 
 /// The anchor a data change records for [MzSliver.scrollAnchoring], held

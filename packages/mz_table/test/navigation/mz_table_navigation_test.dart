@@ -1071,12 +1071,9 @@ void main() {
             // Revealed at the viewport's end, clear of the pinned rows.
             (0.0, 6, 60.0),
             // Revealed at its top, under them; where they leave less room
-            // than the row, its end shows at the viewport's end. The list's
-            // own header that would leave no room for a row does not pin
-            // (MzSliver), so the row shows at the top, or stays where it
-            // shows whole.
-            (1200.0, 26, pinned == 40 ? 40.0 : (before ? 60.0 : 0.0)),
-            (400.0, 9, pinned == 40 ? 40.0 : (before ? 60.0 : 40.0)),
+            // than the row, its end shows at the viewport's end.
+            (1200.0, 26, pinned == 40 ? 40.0 : 60.0),
+            (400.0, 9, pinned == 40 ? 40.0 : 60.0),
           ]) {
             testWidgets('$pinned px pinned ${before ? 'before the list' : 'by '
                           'the list'}, scrolled $from, row $to: the row shows '

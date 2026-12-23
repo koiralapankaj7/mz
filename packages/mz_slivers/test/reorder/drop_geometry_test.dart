@@ -1,11 +1,11 @@
 // The drop geometry's sorted-set helpers, on an explicit list and on an
 // MzIndexRange (a run read in O(1)).
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
-import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/reorder/drop_geometry.dart';
+
+import '../support/test_rows.dart';
 
 void main() {
   test('an MzIndexRange holds its run and nothing else', () {
@@ -47,7 +47,7 @@ void main() {
   });
 
   test('sectionOfGap returns null after an orphan footer', () {
-    final idx = MzSliverIndex.compileKinds(
+    final idx = testIndex(
       itemCount: 3,
       kindAt: (i) => i == 0
           ? const MzSliverItemKind.footer(level: 0)
@@ -56,43 +56,11 @@ void main() {
     expect(MzDropGeometry.sectionOfGap(idx, 2, 0), isNull);
   });
 
-  test('findSectionEndByDelegate handles empty nested section and cycle', () {
-    // Nested empty section at index 1 inside level-0 section 0:
-    // index 2 belongs to section 0 (not 1), so end of section 1 is 2.
-    final nested = MzSliverChildBuilderDelegate(
-      builder: (_, _) => const SizedBox(),
-      childCount: 4,
-      itemExtent: 40,
-      itemKindBuilder: (i) => switch (i) {
-        0 => const MzSliverItemKind.header(level: 0),
-        1 => const MzSliverItemKind.header(level: 1),
-        _ => MzSliverItemKind.item,
-      },
-      itemSectionBuilder: (i) => switch (i) {
-        0 => null,
-        _ => 0,
-      },
-    );
-    expect(MzDropGeometry.findSectionEndByDelegate(nested, 1, 4), 2);
-
-    // Malformed self-cycle in sectionOf returns null (falls back safely).
-    final cyclic = MzSliverChildBuilderDelegate(
-      builder: (_, _) => const SizedBox(),
-      childCount: 4,
-      itemExtent: 40,
-      itemKindBuilder: (i) => i == 0
-          ? const MzSliverItemKind.header(level: 0)
-          : MzSliverItemKind.item,
-      itemSectionBuilder: (i) => i == 0 ? null : i,
-    );
-    expect(MzDropGeometry.findSectionEndByDelegate(cyclic, 0, 4), isNull);
-  });
-
   test(
     'sectionMoveTargets backward scan skips loose sections when rejected',
     () {
       // 3 level-0 loose headers, with nested level-1 loose headers inside.
-      final idx = MzSliverIndex.compileKinds(
+      final idx = testIndex(
         itemCount: 10,
         kindAt: (i) => switch (i) {
           0 || 4 || 8 => const MzSliverItemKind.header(level: 0, pinned: false),

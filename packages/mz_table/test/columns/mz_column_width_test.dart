@@ -581,7 +581,7 @@ void _run2() {
       _expectFitted(tester, 170);
     });
 
-    testWidgets('a sampled row and a row on screen widen the column', (
+    testWidgets('a sampled row widens the column, another on screen does not', (
       tester,
     ) async {
       fit = const MzColumnWidth.fit(initial: 50, sampleSize: 2);
@@ -589,11 +589,11 @@ void _run2() {
       await _pump(tester, table(data));
       _expectFitted(tester, 140);
 
-      // Row 2 is not sampled, but on screen: measured on every build
-      // (rule A9-6), as IntrinsicColumnWidth measures every layout.
+      // Row 2 is on screen, but not sampled: the width would depend on the
+      // scroll offset.
       data.set([80, 140, 300]);
       await _pump(tester, table(data));
-      _expectFitted(tester, 300);
+      _expectFitted(tester, 140);
       data.set([220, 140, 100]);
       await _pump(tester, table(data));
       _expectFitted(tester, 220);
@@ -647,8 +647,8 @@ void _run2() {
       // Only the mounted rows build their cells.
       expect(built, mounted());
 
-      // A rebuild with the same data measures the rows on screen only
-      // (rule A9-6), a frame and a scroll measure none; the new delegate
+      // A rebuild with the same data, a frame and a scroll measure no row; the
+      // new delegate
       // builds the mounted cells again, as a ListView.builder's children
       // (contract A1).
       built = 0;
@@ -656,7 +656,7 @@ void _run2() {
       await _pump(tester, build());
       await tester.pump();
       expect(built, lessThanOrEqualTo(mounted()));
-      expect(measured, lessThanOrEqualTo(mounted()));
+      expect(measured, 0);
       measured = 0;
       scroll.jumpTo(40 * _rowHeight);
       await tester.pump();
@@ -666,8 +666,7 @@ void _run2() {
       data.set([...data.widths]..[28] = 300);
       await _pump(tester, build());
       expect(_fitWidth(tester), 300);
-      // The sample, and the rows on screen.
-      expect(measured, inInclusiveRange(30, 30 + mounted()));
+      expect(measured, 30);
     });
   });
 

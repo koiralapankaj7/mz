@@ -30,7 +30,7 @@ external dependencies beyond Flutter (`>=3.41.7` / Dart `>=3.11.5`).
 | Section cards, rounded borders & spacing | `sectionDecoration: MzSectionDecoration(...)` + `sectionSpacing: MzSectionSpacing(...)` | `references/pinning-and-sections.md` |
 | Zero-widget tree & thread connector guides | `treeGuides: MzTreeGuides.rounded(...)` + `treeInfoBuilder` | `references/pinning-and-sections.md` |
 | Drag-and-drop reorder / section drag / tree drop-into | `reorder: MzReorderConfig(...)` + `MzDragHandle` / `MzDragHandle.longPress` | `references/reorder.md` |
-| Heavy rows / 120 FPS at 100k–1M rows | `itemExtent` / `itemExtentBuilder` + `itemSectionBuilder` + `MzMountPacing` + `MzSliverItemReuse` + `MzExtentEasing` | `references/performance-and-focus.md` |
+| Heavy rows / 120 FPS at 100k–1M rows | `itemExtent` / `itemExtentBuilder` + `dataVersion` + `MzMountPacing` + `MzSliverItemReuse` + `MzExtentEasing` | `references/performance-and-focus.md` |
 | Animated layout swap / feed prepend / keyboard arrows | `layoutTransition: AnimationStyle(...)`, `scrollAnchoring: true`, `focus: MzSliverFocus(arrowKeyTraversal: true)` | `references/performance-and-focus.md` |
 | Exact constructors, fields & defaults (all 78 exports) | Complete alphabetized surface | `references/api-cheatsheet.md` |
 | Writing a custom `MzSliverLayout` subclass (spotlight, waterfall, timeline, painted rails) | Subclass `MzSliverLayout` / `MzMasonryGridDelegate` | Companion skill `mz-sliver-custom-layouts` |
@@ -59,13 +59,11 @@ external dependencies beyond Flutter (`>=3.41.7` / Dart `>=3.11.5`).
    reuse the same non-null `dataVersion` when only `layout` or non-structural
    row content changes, avoiding an unnecessary re-index). Without a
    `dataVersion`, every new delegate instance re-reads structure.
-6. **For 100k–1M row grouped lists at 120 FPS**, provide `itemExtent` (plain
-   items) or `itemExtentBuilder` (all item kinds) **and** `itemSectionBuilder`
-   (plus `itemSectionEndBuilder` when using pinned footers). Remember:
-   `itemSectionBuilder(headerIdx)` MUST return the **enclosing** header (`-1` or
-   `null` at top level, never `headerIdx` itself), and `itemSectionEndBuilder`
-   MUST return **`-1`** (not `null`) when a section has no footer — returning
-   `null` triggers an O(N) full scan on the first pinned footer.
+6. **For 100k–1M row lists at 120 FPS**, provide `itemExtent` (plain items) or
+   `itemExtentBuilder` (all item kinds) **and** a stable `dataVersion`: every
+   kind and declared extent is read once per new version, none while scrolling.
+   Give sections as `itemRuns` (`MzSliverItemRuns`) where the source knows
+   them: a new version then costs the sections, not the rows.
 7. **Prefer `layout.padding` + `MzSectionDecoration.margin` over `SliverPadding`**
    when painting full-bleed or inset section cards. Keeping
    `layout.padding` equal to or wider than `sectionDecoration.margin` (with

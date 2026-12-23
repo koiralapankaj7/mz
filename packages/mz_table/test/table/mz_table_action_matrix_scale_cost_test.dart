@@ -91,7 +91,6 @@ Map<RenderMzSliver, List<int>> _layoutCounts(WidgetTester tester) => {
       list.debugItemsLaidOut,
       list.debugItemArraysAllocated,
       list.debugOffsetsShifted,
-      list.debugItemsReadWalked,
       list.debugFullLayouts,
     ],
 };
@@ -108,7 +107,7 @@ Future<FrameCount> _countFrame(
   final counters = debugMzSliverCounters = MzSliverCounters();
   try {
     final count = await countActionFrame(tester, action, rows: rows);
-    final layout = List.filled(5, 0);
+    final layout = List.filled(4, 0);
     for (final MapEntry(key: list, value: now) in _layoutCounts(
       tester,
     ).entries) {
@@ -117,13 +116,12 @@ Future<FrameCount> _countFrame(
       }
     }
     _listWork = {
-      ...counters.toMap()..remove('indexItemsCopied'),
-      'indexesMade': (counters.indexItemsCopied / rowCount).round(),
+      ...counters.toMap()..remove('indexItemsRead'),
+      'indexesMade': (counters.indexItemsRead / rowCount).round(),
       for (final (i, name) in const [
         'itemsLaidOut',
         'itemArraysAllocated',
         'offsetsShifted',
-        'itemsReadWalked',
         'fullLayouts',
       ].indexed)
         name: layout[i],

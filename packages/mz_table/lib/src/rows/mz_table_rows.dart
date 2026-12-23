@@ -8,6 +8,7 @@ import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/filtering/mz_filter_row.dart';
 import 'package:mz_table/src/grouping/mz_group_rows.dart';
 import 'package:mz_table/src/header/mz_table_header_row.dart';
+import 'package:mz_table/src/pinning/mz_table_pinning.dart' show mzRowSlotKind;
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_details.dart';
 import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
@@ -110,19 +111,15 @@ class MzRowKey extends ValueKey<Object> {
   final int at;
 }
 
-/// The row of [delegate] (of [rowCount] rows) the row keyed [key] is at
-/// now: its key's index, or null when gone; a delegate with no key index
-/// keeps the row where it was built ([MzRowKey.at]) while its key is
-/// there, read without building the row (`MzScreenPointer.rowIn`'s rule).
+/// The row of [delegate] the row keyed [key] is at now: its key's index, or
+/// null when gone; a delegate with no key index keeps the row where it was
+/// built ([MzRowKey.at]) while its key is there, read without building the row
+/// (`MzScreenPointer.rowIn`'s rule).
 @internal
-int? mzRowOfKey(
-  MzTableDelegate delegate,
-  MzRowKey key, {
-  required int rowCount,
-}) {
+int? mzRowOfKey(MzTableDelegate delegate, MzRowKey key) {
   final at = key.at;
   return delegate.indexOfRowKey(key.value) ??
-      (at < rowCount && delegate.rowKey(at) == key.value ? at : null);
+      (at < delegate.rowCount && delegate.rowKey(at) == key.value ? at : null);
 }
 
 // The key of the footer slot, so it keeps its state when rows come or
@@ -274,182 +271,148 @@ mixin MzTableRowSlots
     child: Column(mainAxisSize: MainAxisSize.min, children: rows),
   );
 
+  // The slots of the rows whose detail area is open, and the version of the
+  // slots and the keys they are for: a copy, as the app may change its own set
+  // in place.
+  (Object?, Set<Object>, List<int>) _open = (null, const {}, const []);
+
+  // By the delegate's key index, or without one in one search over its rows.
+  List<int> _openSlots(MzTableDelegate delegate, Object version) {
+    final keys = widget.rowDetails?.expanded ?? const {};
+    if (_open.$1 == version && setEquals(keys, _open.$2)) return _open.$3;
+    final all = Iterable<int>.generate(keys.isEmpty ? 0 : delegate.rowCount);
+    bool isRow(int row) => delegate.rowKindAt(row).isRow;
+    final key = all.any(isRow) ? delegate.rowKey(all.firstWhere(isRow)) : null;
+    final found = key != null && delegate.indexOfRowKey(key) == null
+        ? all
+        : {
+            for (final key in keys)
+              delegate.indexOfRowKey(key) ?? (key is int ? key : -1),
+          }.where((row) => row >= 0 && row < all.length);
+    final open = found.where(
+      (row) => isRow(row) && detailOpen(row, delegate.rowKey(row)),
+    );
+    final (:lead, trail: _, :top, :body) = slotShape;
+    final slots = open.map((r) => (r - lead + top).clamp(top - 1, top + body));
+    return (_open = (version, {...keys}, slots.toList())).$3;
+  }
+
+  // The kinds and extents of the slots, and the version they were read for.
+  (Object, MzSliverItemRuns)? _slots;
+
   MzSliverChildDelegate rowSlots(MzTableDelegate delegate) {
     final count = delegate.rowCount;
     final (:lead, :trail, :top, :body) = slotShape;
-    final header = widget.header;
-    final footer = widget.footer;
+    final MzSliverTable(:header, :footer, :grouping, :itemExtent) = widget;
     final strip = _showsInlineScrollbarStrip;
     // While the empty view shows, the footer follows it (_emptyView).
     final bottom = showsEmpty || (footer == null && trail == 0 && !strip)
         ? 0
         : 1;
-    final pinnedHeader = header?.pinned ?? true;
     final splitTop = top == 2;
-    final pinnedTopSlot = splitTop ? 1 : (top > 0 && pinnedHeader ? 0 : -1);
-    final grouping = widget.grouping;
-    final pinnedGroups = grouping?.pinned ?? true;
-    final pinnedFooters = pinnedGroups && (grouping?.pinFooters ?? false);
+    final pinnedTop = splitTop || (top > 0 && (header?.pinned ?? true));
     final rowPin = widget.pinning?.rowPin;
-    final hasRowPin = rowPin != null;
-
-    // The bands of column groups the shown columns need above the header.
-    final bands = columnPlan.bandDepth;
-    bool isBody(int slot) => slot >= top && slot < top + body;
-    int rowOf(int slot) => slot - top + lead;
-    // The slot of the group row the body row at [slot] is in, or null.
-    // A group starts before its rows: a row named its own group (a
-    // delegate's groupRowOf that answers a group row with itself) is in
-    // none, as MzTableKeys reads it.
-    int? groupSlotOf(int slot) {
-      if (grouping == null || !isBody(slot)) return null;
-      final row = rowOf(slot);
-      final group = delegate.groupRowOf(row);
-      return group == null || group < lead || group >= row
-          ? null
-          : group - lead + top;
-    }
-
-    // The list reads the slots it shows (mz_slivers wave 3): their kinds,
-    // extents, section start (the header) and the footer that closes
-    // it, as `SliverChildBuilderDelegate` reads its children.
-    MzSliverItemKind kindOf(int slot) {
-      if (slot < top) {
-        return MzSliverItemKind.header(level: 0, pinned: slot == pinnedTopSlot);
-      }
-      if (!isBody(slot)) return const MzSliverItemKind.footer(level: 0);
-      // Without grouping or rowPin every row is an item: a table of data
-      // rows reads no row kind for its slots.
-      if (grouping == null && !hasRowPin) return MzSliverItemKind.item;
-      final row = rowOf(slot);
-      final kind = grouping == null
-          ? MzTableRowKind.row
-          : delegate.rowKindAt(row);
-      final pin = rowPin?.call(row);
-      if (kind.isGroup) {
-        final extra = pin != null && pin.isLeading ? pin.level : 0;
-        return MzSliverItemKind.header(
-          level: kind.level + 1 + extra,
-          pinned: pin == null ? pinnedGroups : pin.isLeading,
-        );
-      }
-      if (kind.isGroupFooter) {
-        final extra = pin != null && pin.isTrailing ? pin.level : 0;
-        return MzSliverItemKind.footer(
-          level: kind.level + 1 + extra,
-          pinned: pin == null ? pinnedFooters : pin.isTrailing,
-        );
-      }
-      if (pin == null || !pin.isPinned) return MzSliverItemKind.item;
-      final g = grouping != null ? delegate.groupRowOf(row) : null;
-      final base = g != null && g >= lead && g < row
-          ? delegate.rowKindAt(g).level + 2
-          : (pinnedTopSlot >= 0 ? 1 : 0);
-      return pin.isLeading
-          ? MzSliverItemKind.header(level: base + pin.level)
-          : MzSliverItemKind.footer(level: base + pin.level);
-    }
 
     final extents = widget.itemExtentBuilder;
-    final hasExpanded = widget.rowDetails?.expanded.isNotEmpty ?? false;
     final filtering = widget.filtering;
     final geometry = cellGeometry;
-    final knownHeader = !(header?.autoHeight ?? false);
-    final knownRows = !hasExpanded && (fixedExtent != null || extents != null);
-    final headerOnlyExtent = knownHeader ? topExtent() : null;
-    final fullTopExtent = knownHeader && (lead == 0 || knownRows)
-        ? topExtent(leadingRows: lead)
-        : null;
-    double? topSlotExtent(int slot) {
-      if (splitTop) {
-        if (slot == 0) return headerOnlyExtent;
-        return fullTopExtent != null && headerOnlyExtent != null
-            ? fullTopExtent - headerOnlyExtent
-            : null;
-      }
-      return fullTopExtent;
-    }
 
-    final bottomSlotExtent =
-        !strip && bottom > 0 && (trail == 0 || knownRows)
+    double? extentOf(int row) => extents == null ? itemExtent : extents(row);
+    bool declared(int from, int n) =>
+        Iterable<int>.generate(n).every((i) => extentOf(from + i) != null);
+    final led = declared(0, lead);
+    final headerExtent = (header?.autoHeight ?? false) || !(splitTop || led)
+        ? null
+        : topExtent(leadingRows: splitTop ? 0 : lead);
+    final leadExtent = led ? topExtent(leadingRows: lead) - topExtent() : null;
+    final bottomExtent = !strip && declared(count - trail, trail)
         ? trailingPinnedExtent
         : null;
+
+    MzSliverItemKind bodyKind(int row, [(MzTableRowKind, int)? run]) =>
+        mzRowSlotKind(delegate, row, run, lead, grouping, rowPin);
+    MzSliverItemKind kindAt(int slot) {
+      if (slot >= top + body) return const MzSliverItemKind.footer(level: 0);
+      if (slot >= top) return bodyKind(slot - top + lead);
+      // A header that scrolls away opens no section: it is a row above them.
+      return pinnedTop && slot == top - 1
+          ? const MzSliverItemKind.header(level: 0)
+          : MzSliverItemKind.item;
+    }
+
+    double? extentAt(int slot) {
+      final row = slot - top + lead;
+      if (slot < top) return slot == 0 ? headerExtent : leadExtent;
+      if (slot >= top + body) return bottomExtent;
+      // A pinned group row measures: it is as tall as its content.
+      final fits = extents != null || delegate.rowKindAt(row).isRow;
+      return fits || !bodyKind(row).pinned ? extentOf(row) : null;
+    }
+
+    final runs = grouping == null ? null : delegate.rowRuns;
+    assert(runs == null || runs.rowCount == count, 'rowRuns cover every row');
+    // An extent or a pin of its own for each row: the list asks for it.
+    final perRow = extents != null || rowPin != null;
+    // What the slots are, never who tells: the list asks another extent
+    // builder for the rows it lays out.
+    final version = (
+      generation,
+      itemExtent,
+      extents != null,
+      grouping?.pinned,
+      grouping?.pinFooters,
+      slotShape,
+      bottom,
+      pinnedTop,
+      // A row off screen that another builder pins shows at once, which no row
+      // laid out could tell.
+      rowPin,
+      headerExtent,
+      leadExtent,
+      bottomExtent,
+    );
+    if (!perRow && _slots?.$1 != version) {
+      final slots = MzSliverItemRuns.build((add) {
+        // Row by row where the groups are told by [MzTableDelegate.rowKindAt].
+        final told = grouping != null && runs == null ? body : 0;
+        for (var i = 0; i < top + told; i++) {
+          add(1, kind: kindAt(i), extent: extentAt(i));
+        }
+        if (!kReleaseMode) debugMzSliverCounters?.indexItemsRead += told;
+        if (grouping == null) add(body, extent: itemExtent);
+        runs?.forEach((start, n, kind, level) {
+          final end = lead + body;
+          final shown = (start + n).clamp(lead, end) - start.clamp(lead, end);
+          final slot = bodyKind(start, (kind, level));
+          add(shown, kind: slot, extent: slot.pinned ? null : itemExtent);
+        });
+        add(bottom, kind: kindAt(top + body), extent: bottomExtent);
+      });
+      _slots = (version, slots);
+    }
     // Every row on screen builds again with each table build (no revision),
     // as a `ListView.builder`'s visible children do; their render objects'
     // setters compare what they are given (contract A5).
     return MzSliverChildBuilderDelegate(
       childCount: top + body + bottom,
-      dataVersion: (
-        generation,
-        hasExpanded ? null : fixedExtent,
-        !hasExpanded && extents != null,
-        top,
-        lead,
-        trail,
-        bottom,
-        pinnedHeader,
-        pinnedGroups,
-        pinnedFooters,
-        rowPin,
-        fullTopExtent,
-        bottomSlotExtent,
-      ),
-      itemKindBuilder: kindOf,
-      itemExtentBuilder: switch ((extents, fixedExtent)) {
-        _ when hasExpanded => null,
-        (final e?, _) => (s) => isBody(s)
-            ? e(rowOf(s))
-            : s < top
-            ? topSlotExtent(s)
-            : bottomSlotExtent,
-        (null, final e?) => (s) => isBody(s)
-            ? (grouping == null ||
-                      delegate.rowKindAt(rowOf(s)).isRow ||
-                      !kindOf(s).pinned
-                  ? e
-                  : null)
-            : s < top
-            ? topSlotExtent(s)
-            : bottomSlotExtent,
-        _ =>
-          (top > 0 && (headerOnlyExtent != null || fullTopExtent != null)) ||
-                  bottomSlotExtent != null
-              ? (s) => isBody(s)
-                    ? null
-                    : s < top
-                    ? topSlotExtent(s)
-                    : bottomSlotExtent
-              : null,
-      },
-      itemSectionBuilder: hasRowPin
-          ? null
-          : (slot) =>
-                groupSlotOf(slot) ??
-                (pinnedTopSlot >= 0 && slot >= top ? pinnedTopSlot : -1),
-      itemSectionEndBuilder: hasRowPin
-          ? null
-          : (slot) {
-              if (groupSlotOf(slot) != null) {
-                if (!pinnedFooters) return -1;
-                final end = delegate.groupEndOf(rowOf(slot));
-                return end == null || end < lead || end >= lead + body
-                    ? -1
-                    : end - lead + top;
-              }
-              return bottom > 0 && (top == 0 || slot >= top) ? top + body : -1;
-            },
+      dataVersion: version,
+      itemRuns: perRow ? null : _slots!.$2,
+      itemKindBuilder: perRow ? kindAt : null,
+      itemExtentBuilder: perRow ? extentAt : null,
+      // A row with an open detail area is taller than the extent declared for
+      // it, and so is the slot of the pinned rows it is in.
+      measuredItems: itemExtent == null && extents == null
+          ? const []
+          : _openSlots(delegate, version),
       findChildIndexCallback: (key) {
         if (key == _kTrailingSlotKey) return bottom == 0 ? null : top + body;
         if (key is! MzRowKey) return null;
-        final i = mzRowOfKey(delegate, key, rowCount: count);
-        return i == null || i < lead || i >= lead + body
-            ? null
-            : i - lead + top;
+        final row = mzRowOfKey(delegate, key);
+        return row == null ? null : rowSlotOf(row);
       },
       builder: (context, slot) {
-        if (isBody(slot)) {
-          final row = rowOf(slot);
-          return row < 0 || row >= delegate.rowCount
+        if (rowAtSlot(slot) case final row?) {
+          return row >= delegate.rowCount
               ? const SizedBox.shrink()
               : _dataRow(context, row, geometry: geometry);
         }
@@ -457,7 +420,7 @@ mixin MzTableRowSlots
         if (slot < top) {
           return pinnedSlot(tokens, [
             if (!splitTop || slot == 0) ...[
-              if (header != null) headerShape(header, bands),
+              if (header != null) headerShape(header, columnPlan.bandDepth),
               if (filtering?.filterRow ?? false) filterRow(filtering!, count),
             ],
             if (!splitTop || slot == 1)
@@ -496,12 +459,10 @@ mixin MzTableRowSlots
   }) {
     final footer = widget.footer;
     final host = MzScrollbarHostScope.maybeOf(context);
-    final inlineStrip =
-        showsScrollbarStrip && !(host?.handlesHorizontal ?? false);
     final strip = host?.inlineStrip ?? scrollbarStrip;
     final beforeFooter = theme.scrollbars?.horizontalBeforeFooter ?? true;
     return [
-      if (inlineStrip && beforeFooter) strip,
+      if (_showsInlineScrollbarStrip && beforeFooter) strip,
       for (var i = from; i < widget.delegate.rowCount; i++)
         _dataRow(context, i, geometry: geometry ?? cellGeometry),
       // The footer takes no pointer input of its own (its sideways drag
@@ -515,13 +476,7 @@ mixin MzTableRowSlots
           cellBuilder: footer.cellBuilder,
           decoration: footer.decoration,
         ),
-      if (inlineStrip && !beforeFooter) strip,
+      if (_showsInlineScrollbarStrip && !beforeFooter) strip,
     ];
   }
-
-  /// The rows' one extent ([MzSliverTable.itemExtent]), while no open
-  /// detail area makes a row taller.
-  double? get fixedExtent => widget.rowDetails?.expanded.isNotEmpty ?? false
-      ? null
-      : widget.itemExtent;
 }

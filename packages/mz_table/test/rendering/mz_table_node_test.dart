@@ -1,5 +1,7 @@
 // Consolidated tests for rendering/mz_table_node_test.dart.
 
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -542,6 +544,132 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    for (final pinned in [true, false]) {
+      testWidgets('what lies over the rows follows them in every view height, '
+          '${pinned ? 'pinned' : 'scrolling'} header', (tester) async {
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        const foreground = ValueKey('fg');
+        Widget table(double height) => SizedBox(
+          width: 300,
+          height: height,
+          child: MzTable.builder(
+            rowCount: 40,
+            itemExtent: 30,
+            verticalDetails: ScrollableDetails.vertical(controller: scroll),
+            header: MzTableHeader(pinned: pinned),
+            footer: MzTableFooter(cellBuilder: (_, _) => const Text('sum')),
+            pinning: const MzTablePinning(
+              leadingRowCount: 2,
+              trailingRowCount: 1,
+            ),
+            foregroundBuilder: (_) =>
+                const IgnorePointer(child: SizedBox.expand(key: foreground)),
+            columns: [
+              MzColumn(
+                id: 'a',
+                width: const MzColumnWidth.fixed(150),
+                text: (i) => 'r$i',
+              ),
+            ],
+          ),
+        );
+        var released = false;
+        for (var height = 40.0; height <= 260; height += 20) {
+          await pumpApp(tester, table(height));
+          for (final offset in [0.0, 25.0, 130.0, 500.0, double.infinity]) {
+            scroll.jumpTo(math.min(offset, scroll.position.maxScrollExtent));
+            await tester.pump();
+            final reason = '$height px at ${scroll.offset}';
+            final view = tester.getRect(find.byType(MzTable));
+            final rows = {
+              for (final row
+                  in tester.allRenderObjects.whereType<RenderMzTableRow>())
+                if (row.role == .data)
+                  row.index: row.localToGlobal(Offset.zero) & row.size,
+            };
+            double shownEnd(bool Function(int row) of) => [
+              view.top,
+              for (final MapEntry(:key, :value) in rows.entries)
+                if (of(key)) value.bottom.clamp(view.top, view.bottom),
+            ].reduce(math.max);
+            final head = shownEnd((row) => row < 2);
+            released |= pinned && head == view.top;
+
+            final box = tester.renderObject<RenderBox>(find.byKey(foreground));
+            final top = box.localToGlobal(Offset.zero).dy;
+            expect(top, moreOrLessEquals(head), reason: reason);
+            final over = MzTableForeground.maybeOf(box)!;
+            for (final MapEntry(key: row, value: at) in rows.entries) {
+              if (row == 39 || !at.overlaps(view)) continue;
+              expect(
+                top + over.rowY(row, row * 30),
+                moreOrLessEquals(at.top),
+                reason: '$reason, row $row',
+              );
+            }
+          }
+        }
+        expect(released, pinned, reason: 'a view is too small to pin it');
+      });
+    }
+
+    testWidgets('the text of merged rows shows in a view too small to pin the '
+        'header, and stays between the rows that pin', (tester) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      for (final (height, top, bottom) in [
+        // Neither the header of 48 nor the footer of 40 pins, then the footer
+        // alone, the header alone, and both.
+        (40.0, 0.0, 40.0),
+        (48.0, 0.0, 8.0),
+        (60.0, 48.0, 60.0),
+        (200.0, 48.0, 160.0),
+      ]) {
+        await pumpApp(
+          tester,
+          SizedBox(
+            width: 300,
+            height: height,
+            child: MzTable.builder(
+              rowCount: 40,
+              itemExtent: 30,
+              verticalDetails: ScrollableDetails.vertical(controller: scroll),
+              header: const MzTableHeader(height: 48),
+              footer: MzTableFooter(
+                height: 40,
+                cellBuilder: (_, _) => const SizedBox(),
+              ),
+              mergedCells: MzMergedCells(mergesDown: (_, _) => true),
+              columns: [
+                MzColumn(
+                  id: 'a',
+                  width: const MzColumnWidth.fixed(150),
+                  text: (i) => 'merged',
+                ),
+              ],
+            ),
+          ),
+        );
+        scroll.jumpTo(500);
+        await tester.pump();
+        final canvas = TestRecordingCanvas();
+        tester
+            .renderObject<RenderMzTableNode>(find.byType(MzTableNode))
+            .paint(TestRecordingPaintingContext(canvas), Offset.zero);
+        final clips = [
+          for (final call in canvas.invocations)
+            if (call.invocation.memberName == #clipRect)
+              call.invocation.positionalArguments.first as Rect,
+        ];
+        expect(
+          clips.where((clip) => clip.width == 150),
+          contains(Rect.fromLTRB(0, top, 150, bottom)),
+          reason: '$height px',
+        );
+      }
+    });
 
     testWidgets(
       'MzTableNode handles horizontal/reversed scroll views, null sliver, '

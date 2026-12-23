@@ -340,6 +340,8 @@ export 'src/rows/mz_table_delegate.dart'
         MzTableBuilderDelegate,
         MzTableDelegate,
         MzTableRowKind,
+        MzTableRowRunAdder,
+        MzTableRowRuns,
         MzTableSpecialRowBuilder;
 export 'src/rows/mz_table_placeholder.dart' show MzTablePlaceholder;
 export 'src/rows/mz_table_tree.dart' show MzTableTree, MzTreeNode;

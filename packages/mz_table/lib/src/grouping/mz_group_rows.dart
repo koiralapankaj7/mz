@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart' show RenderSliver;
 import 'package:flutter/semantics.dart';
@@ -11,6 +12,7 @@ import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/grouping/mz_group_decoration.dart';
 import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
+import 'package:mz_table/src/rendering/mz_table_node.dart' show MzTableEdges;
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
@@ -280,13 +282,14 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
   @protected
   int? rowAtSlot(int slot);
 
-  /// The laid-out data row [row], or null while not laid out.
-  @protected
-  RenderMzTableRow? renderRowOf(int row);
-
-  /// Height of the trailing pinned slot (footer / trailing pinned rows).
+  /// The height of the trailing rows and the footer from what they declare
+  /// (`mzPinnedBottomExtent`).
   @protected
   double get trailingPinnedExtent;
+
+  /// Where the rows around the body are, as last laid out.
+  @protected
+  MzTableEdges get bodyEdges;
 
   /// The row of [kind] (not a data row) at [index]: the grouping's
   /// builders, the delegate's ([MzTableDelegate.buildSpecialRow]), else
@@ -444,17 +447,11 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
     final range = rowList?.visibleRange();
     if (range == null || lastSlot < range.last) return false;
     if (lastSlot > range.last) return true;
-    final box = lastRow == null ? null : renderRowOf(lastRow);
+    final end = rowList?.itemSpan(lastSlot)?.end;
     final sliver = rowList?.context.findRenderObject();
-    if (box == null || !box.hasSize || sliver is! RenderSliver) return false;
-    final limit =
-        (sliver.geometry?.paintExtent ?? double.infinity) -
-        trailingPinnedExtent;
-    return MatrixUtils.transformPoint(
-          box.getTransformTo(sliver),
-          Offset(0, box.size.height),
-        ).dy >
-        limit + 0.5;
+    if (end == null || sliver is! RenderSliver) return false;
+    final painted = sliver.geometry?.paintExtent ?? double.infinity;
+    return end > math.min(painted, bodyEdges.bottom) + 0.5;
   }
 
   /// The group of the group row in [slot] of the list, or null.

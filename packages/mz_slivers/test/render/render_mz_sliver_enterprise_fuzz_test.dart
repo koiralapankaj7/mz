@@ -118,31 +118,6 @@ class _KeepAliveTileState extends State<_KeepAliveTile>
 
 void main() {
   group('0-extent freeze/OOM and extreme boundary guards', () {
-    testWidgets('10k measured zero-height items settle scrollExtent to 0', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: CustomScrollView(
-            slivers: [
-              MzSliver(
-                delegate: MzSliverChildBuilderDelegate(
-                  childCount: 10000,
-                  builder: (_, i) => const SizedBox.shrink(),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      final r = tester.renderObject<RenderMzSliver>(
-        find.byType(MzSliver, skipOffstage: false),
-      );
-      expect(r.itemChildren.length, lessThanOrEqualTo(300));
-      expect(r.geometry!.scrollExtent, 0);
-    });
-
     testWidgets('10 leading zero-height rows then 50px rows stay bounded', (
       tester,
     ) async {
@@ -413,64 +388,53 @@ void main() {
     );
   });
 
-  group('MzSectionSpacing.builder with lazy itemSectionBuilder', () {
-    testWidgets(
-      'reading child section later invalidates cached parent spacing',
-      (tester) async {
-        final controller = ScrollController();
-        addTearDown(controller.dispose);
-        // Header 0 starts at 0; a nested sub-header sits at index 30 (unread
-        // initially until scrolled into view).
-        await tester.pumpWidget(
-          MaterialApp(
-            home: SizedBox(
-              width: 400,
-              height: 300,
-              child: CustomScrollView(
-                controller: controller,
-                slivers: [
-                  MzSliver(
-                    layout: const MzListLayout(itemExtent: 40),
-                    sectionSpacing: MzSectionSpacing.builder(
-                      (info) => MzSectionSpacing(
-                        afterHeader: info.isInnermost ? 10 : 40,
-                      ),
-                    ),
-                    delegate: MzSliverChildBuilderDelegate(
-                      childCount: 60,
-                      itemKindBuilder: (i) {
-                        if (i == 0) {
-                          return const MzSliverItemKind.header(level: 0);
-                        }
-                        if (i == 30) {
-                          return const MzSliverItemKind.header(level: 1);
-                        }
-                        return MzSliverItemKind.item;
-                      },
-                      itemSectionBuilder: (i) {
-                        if (i == 0) return null;
-                        if (i <= 30) return 0;
-                        return 30;
-                      },
-                      builder: (_, i) =>
-                          SizedBox(height: 40, child: Text('$i')),
+  group('MzSectionSpacing.builder', () {
+    testWidgets('spaces a section by its subsections far below the view', (
+      tester,
+    ) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      // Header 0 starts at 0; a nested sub-header sits at index 30.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            width: 400,
+            height: 300,
+            child: CustomScrollView(
+              controller: controller,
+              slivers: [
+                MzSliver(
+                  layout: const MzListLayout(itemExtent: 40),
+                  sectionSpacing: MzSectionSpacing.builder(
+                    (info) => MzSectionSpacing(
+                      afterHeader: info.isInnermost ? 10 : 40,
                     ),
                   ),
-                ],
-              ),
+                  delegate: MzSliverChildBuilderDelegate(
+                    childCount: 60,
+                    itemKindBuilder: (i) {
+                      if (i == 0) {
+                        return const MzSliverItemKind.header(level: 0);
+                      }
+                      if (i == 30) {
+                        return const MzSliverItemKind.header(level: 1);
+                      }
+                      return MzSliverItemKind.item;
+                    },
+                    builder: (_, i) => SizedBox(height: 40, child: Text('$i')),
+                  ),
+                ),
+              ],
             ),
           ),
-        );
-        final r = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
-        // Before reading 30, header 0 appears innermost -> afterHeader 10.
-        expect(r.spacingForSection(0)?.afterHeader, 10);
-
-        // Scroll to read index 30 (sub-header inside section 0).
-        controller.jumpTo(1200);
-        await tester.pump();
-        expect(r.spacingForSection(0)?.afterHeader, 40);
-      },
-    );
+        ),
+      );
+      final r = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+      expect(r.spacingForSection(0)?.afterHeader, 40);
+      controller.jumpTo(1200);
+      await tester.pump();
+      expect(r.spacingForSection(0)?.afterHeader, 40);
+    });
   });
 
   group('Pinned footer collision clamping and visibleRange', () {

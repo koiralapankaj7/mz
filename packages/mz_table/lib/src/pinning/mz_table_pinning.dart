@@ -8,9 +8,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/mz_slivers.dart' show MzSliverItemKind;
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/filtering/mz_table_filtering.dart';
 import 'package:mz_table/src/footer/mz_table_footer.dart';
+import 'package:mz_table/src/grouping/mz_table_grouping.dart';
 import 'package:mz_table/src/header/mz_table_header.dart';
 import 'package:mz_table/src/pinning/mz_pin_budget.dart';
 import 'package:mz_table/src/pinning/mz_pin_shadow.dart';
@@ -292,6 +294,63 @@ final class MzRowPin {
 
 enum _MzRowPinEdge { none, leading, trailing }
 
+/// The kind the slot of row [index] of [rows] has in the rows' sliver: what it
+/// opens or closes there and whether it pins.
+///
+/// The [run] it is in tells its kind and its level, one more than that of the
+/// group around it and 0 outside every group; without one, [rows] is asked.
+/// The rows before [first] pin with the header, so a group row among them opens
+/// no section.
+@internal
+MzSliverItemKind mzRowSlotKind(
+  MzTableDelegate rows,
+  int index,
+  (MzTableRowKind, int)? run,
+  int first,
+  MzTableGrouping? grouping,
+  MzRowPinBuilder? rowPin,
+) {
+  final kind = grouping == null
+      ? MzTableRowKind.row
+      : run?.$1 ?? rows.rowKindAt(index);
+  final pin = rowPin?.call(index);
+  if (kind.isGroup || kind.isGroupFooter) {
+    final groups = grouping?.pinned ?? true;
+    final pinned = kind.isGroup
+        ? pin?.isLeading ?? groups
+        : pin?.isTrailing ?? (groups && (grouping?.pinFooters ?? false));
+    final at = kind.level + 1 + (pinned ? pin?.level ?? 0 : 0);
+    return kind.isGroup
+        ? MzSliverItemKind.header(level: at, pinned: pinned)
+        : MzSliverItemKind.footer(level: at, pinned: pinned);
+  }
+  final pins = pin != null && pin.isPinned;
+  if (grouping == null && !pins) return MzSliverItemKind.item;
+  if (run != null) return MzSliverItemKind.itemAt(run.$2 + 1);
+  final group = grouping == null ? null : rows.groupRowOf(index);
+  // A pinned row above in the same group stays pinned over this one: only a
+  // row that returns from another group closes what that opened.
+  if (!pins && rowPin != null && index > first) {
+    if (_groupAfter(rows, index - 1) == group) return MzSliverItemKind.item;
+  }
+  // The level of what is right in the row's group. Level 0 is the header's.
+  final inside = group != null && group >= first && group < index
+      ? rows.rowKindAt(group).level + 2
+      : 1;
+  if (!pins) return MzSliverItemKind.itemAt(inside);
+  return pin.isLeading
+      ? MzSliverItemKind.header(level: inside + pin.level)
+      : MzSliverItemKind.footer(level: inside + pin.level);
+}
+
+// The group row of the innermost group open below row [index], or null.
+int? _groupAfter(MzTableDelegate rows, int index) {
+  final kind = rows.rowKindAt(index);
+  if (kind.isGroup) return index;
+  final group = rows.groupRowOf(index);
+  return kind.isGroupFooter && group != null ? rows.groupRowOf(group) : group;
+}
+
 /// Signature for callbacks configured on [MzTablePinning.rowPin] that override
 /// vertical pinning for delegate row [index].
 ///
@@ -307,6 +366,8 @@ typedef MzRowPinBuilder = MzRowPin? Function(int index);
 /// Individual columns declare their pin mode on [MzColumn.pin].
 /// [leadingRowCount] and [trailingRowCount] pin fixed counts of rows at the top
 /// and bottom of the delegate, while [rowPin] provides per-row sticky pinning.
+/// The column header, its filter row and the leading rows pin together, as long
+/// as they leave some of the viewport free for the other rows.
 ///
 /// [budget] releases plain pinned columns into the scrolling body (or minimizes
 /// them first) when the viewport narrows. [leadingExtent], [trailingExtent],

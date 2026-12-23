@@ -338,7 +338,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
   /// Accounts for both leading and trailing active chain extents — fills the
   /// gap `getOffsetToReveal` can't express via
   /// `maxScrollObstructionExtentBefore` — and for the slivers pinned before
-  /// this one in its viewport ([_obstructionBefore]).
+  /// this one in its viewport ([obstructionBefore]).
   ///
   /// Once this list's viewport shows the item (or can scroll no further),
   /// the enclosing viewports scroll the least distance that shows it, as
@@ -462,8 +462,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
 
   // Whether the item geometry waits for a layout: new data, an edit, or
   // the list's first layout.
-  bool get _geometryStale =>
-      layoutDirty || spliceStart >= 0 || items.length != itemCount;
+  bool get _geometryStale => layoutDirty || items.length != itemCount;
 
   // Whether [reveal]'s item sits where it asked by the last layout's
   // positions, measured: its first move moves nothing in this list.
@@ -510,9 +509,6 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     // move, from the positions it computes, so the item shows in its
     // frame; an animated reveal starts there, with that frame as its start
     // ([revealFirstMove]).
-    // The item and the headers above it are read first
-    // ([MzSliverIndex.unread]); the layout that lays them out moves.
-    if (readItems(itemIndex, itemIndex)) markNeedsLayout();
     if (_geometryStale) {
       _awaitRevealLayout(reveal..moved = false);
       return;
@@ -933,50 +929,6 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
     );
   }
 
-  // The extent the slivers before this one (in its viewport's growth
-  // order) cover at the viewport's leading edge once they are pinned:
-  // [RenderViewport.maxScrollObstructionExtentBefore] for this sliver,
-  // summed through the sliver groups between it and the viewport. A
-  // pinned `SliverAppBar` counts with its collapsed extent, as in
-  // [RenderViewportBase.getOffsetToReveal].
-  //
-  // A [RenderSliverOverlapInjector] counts with the extent of the
-  // [NestedScrollView] header it stands in for: the header covers that
-  // much of the inner viewport once the inner view scrolls.
-  double _obstructionBefore() {
-    var extent = 0.0;
-    RenderObject node = this;
-    while (node is RenderSliver) {
-      final parent = node.parent;
-      if (parent == null) break;
-      final center = parent is RenderViewport ? parent.center : null;
-      final reverse = node.constraints.growthDirection == .reverse;
-      // Forward, the slivers before this one in growth order precede it in
-      // child order, back to the center. In reverse growth (before the
-      // center) they follow it, up to the center.
-      RenderObject? sibling = node;
-      while (!(!reverse && identical(sibling, center))) {
-        final data = sibling!.parentData;
-        sibling = data is ContainerParentDataMixin<RenderSliver>
-            ? (reverse ? data.nextSibling : data.previousSibling)
-            : null;
-        if (sibling == null || (reverse && identical(sibling, center))) {
-          break;
-        }
-        extent += switch (sibling) {
-          final RenderSliverOverlapInjector injector =>
-            injector.handle.layoutExtent ?? 0,
-          final RenderSliver sliver =>
-            sliver.geometry?.maxScrollObstructionExtent ?? 0,
-          _ => 0,
-        };
-      }
-      if (parent is RenderAbstractViewport) break;
-      node = parent;
-    }
-    return extent;
-  }
-
   // Scroll offset that reveals [reveal]'s item from the current offsets,
   // or null when it is already in the unobstructed band and alignment
   // and leading edge are null. With an alignment, or when the scroll
@@ -1013,7 +965,7 @@ mixin MzSliverReveal on RenderMzSliverBase, MzScrollAnchoring, MzPinChains {
         : items.totalExtent - baseExtent;
     final vpExtent = constraints.viewportMainAxisExtent;
     final overlap = constraints.overlap;
-    final obstruction = math.max(overlap, _obstructionBefore());
+    final obstruction = math.max(overlap, obstructionBefore());
     final leadingExt =
         (compiledIndex.hasHeaders
             ? math.max(0, activeLeadingExtent - overlap)

@@ -100,18 +100,6 @@ class GroupedRows extends MzTableDelegate {
     final start => start,
   };
 
-  /// The footers of the groups, by the group row they end.
-  late final Map<int, int> _ends = {
-    for (var i = 0; i < entries.length; i++)
-      if (entries[i] is GroupEnd && _groupStarts[i] >= 0) _groupStarts[i]: i,
-  };
-
-  @override
-  int? groupEndOf(int index) => switch (_groupStarts[index]) {
-    -1 => null,
-    final start => _ends[start],
-  };
-
   @override
   MzTreeNode? treeAt(int index) =>
       rowKindAt(index).isRow ? tree?.call(entries[index]) : null;

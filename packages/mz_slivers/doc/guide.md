@@ -53,11 +53,9 @@ CustomScrollView(
 | `itemCount`, `itemBuilder` (required) | The rows; only mounted rows are built |
 | `itemKindBuilder` | The row's `MzSliverItemKind` (default `item`) |
 | `itemExtent` / `itemExtentBuilder` | Declared main-axis extent; `null` measures the row |
-| `findChildIndexCallback` | Where a row's key went after the data changed (as in `SliverChildBuilderDelegate`) |
+| `findChildIndexCallback` | Where a row's key went after the data changed (as in `SliverChildBuilderDelegate`); asked once per row measured so far, so answer from a map |
 | `revisionBuilder` | Token compared on rebuild: a mounted row whose revision is unchanged keeps its widget (no rebuild) |
 | `dataVersion` | An equal non-null version means "same structure": rebuilds skip indexing. None (null) reads every new delegate again |
-| `itemSectionBuilder` | The section start (header) a row lives under, -1 outside every section: the list then reads only the rows it shows (see below) |
-| `itemSectionEndBuilder` | The footer that closes a row's section, -1 for none: needed only with pinned footers |
 
 **Identity.** A row's identity is the key of the widget its builder returns,
 else its index, as in Flutter. After a data change the list finds a mounted
@@ -65,11 +63,11 @@ row again through `findChildIndexCallback`, else at its index. A row
 the callback answers null for stays at its
 index while the widget built there has its key, as in Flutter's lists;
 another key there means the row left. A moved row keeps its
-element, its state and its measured height. Like Flutter's lists, the list
-knows only the keys of mounted rows: on a new `dataVersion` the rows that
-are not mounted lose their measured heights and take
-estimates again until they lay out (scroll anchoring keeps the visible rows
-still). With a reuse pool, a row's key is also its content's identity, as
+element, its state and its measured height, on screen or not: on a new
+`dataVersion` the callback is asked once for each measured row, so it has to
+answer from a map. Without keys or a callback, measured heights stay by
+index. A new width drops the heights of the rows that are not mounted, as
+their content may wrap anew. With a reuse pool, a row's key is also its content's identity, as
 `Widget.canUpdate` reads it: a pooled row given another key mounts its
 content anew under the kept wrappers; content without a key updates in
 place.
@@ -89,11 +87,12 @@ as well, as a `SliverList` lays out again for a new delegate: correct by
 default. Keep the same delegate, or an equal non-null `dataVersion`, when
 only the layout changes, so a parent rebuild reads only the rows on screen.
 
-### Large lists: say each row's section
+### Large lists: keep the structure's version
 
-Rows without kinds and with one extent (or none) cost O(1) to index. Rows
-with kinds are read as the list shows them when the delegate says each
-row's section start, as `SliverChildBuilderDelegate` reads its children:
+Rows without kinds and with one extent (or none) cost O(1) to index. Else the
+list reads every row's kind and declared extent once per new `dataVersion`, so
+that each offset is the exact sum of the extents before it, and none as it
+scrolls or rebuilds with the same version:
 
 ```dart
 MzSliverChildBuilderDelegate(
@@ -102,21 +101,38 @@ MzSliverChildBuilderDelegate(
   itemKindBuilder: (i) => rows[i].isHeader
       ? MzSliverItemKind.header(level: rows[i].depth)
       : MzSliverItemKind.itemAt(rows[i].depth),
-  // The header the row lives under (for a header, the one around it),
-  // -1 outside every section.
-  itemSectionBuilder: (i) => rows[i].sectionStart,
-  // Only with pinned footers: the footer that closes the row's section.
-  itemSectionEndBuilder: (i) => rows[i].sectionFooter,
+  itemExtentBuilder: (i) => rows[i].extent,
   dataVersion: rows.layoutVersion,
 )
 ```
 
-A new `dataVersion` (expand, collapse, a move) then reads the rows shown
-and the section starts around them: expanding a 50k-row group or a jump to
-the end costs the rows shown, not the list. Without `itemSectionBuilder`,
-or with pinned footers and no `itemSectionEndBuilder`, the list reads every
-row's kind and extent once per version (about 2 ms per 100k rows in release
-JS).
+Keep both builders to a lookup: they run once per row, about 25 ms for a
+million rows in release Chrome on a laptop. Without a `dataVersion` every rebuild
+of the parent is new data, and reads them all again.
+
+A source that knows its sections hands them over as runs instead, so new data
+costs its sections and not its rows:
+
+```dart
+// Made with the data and kept with it: another object is a new structure.
+final runs = MzSliverItemRuns.build((add) {
+  for (final section in sections) {
+    add(1, kind: const MzSliverItemKind.header(level: 0), extent: 40);
+    add(section.rows.length, extent: 56);
+  }
+});
+
+MzSliverChildBuilderDelegate(
+  childCount: runs.itemCount,
+  builder: buildRow,
+  itemRuns: runs,
+  // Rows that measure although they declare an extent (an open detail area).
+  measuredItems: openRows,
+)
+```
+
+`measuredItems` is no part of the structure: opening one row reads no other, in
+runs and with an `itemExtentBuilder` alike.
 
 ### Scroll anchoring
 
@@ -131,6 +147,10 @@ the list start so new items there stay visible.
 A header pins to the leading edge while its section scrolls; footers pin to
 the trailing edge. Nest sections by giving headers deeper levels, at any
 depth. The chain of active headers stacks at the top.
+Pinned rows always leave some of the viewport for the others, if only a pixel:
+a header or footer that would take the last of it, on a short viewport or at a
+large text scale, scrolls with its rows, and so do the deeper ones. Headers
+come before footers, and outer ones before inner ones.
 `pinning: MzSliverPinning(release: MzPinRelease.slide)` makes the chain slide
 into the next sliver (the default, `MzPinRelease.atEnd`, holds it until the
 list's content has scrolled out).
@@ -204,7 +224,7 @@ swap reuses its index); `MzSliverLayout.itemExtent` states the precedence:
 | --- | --- |
 | One fixed extent | `itemExtent:` (plain items; headers measure) |
 | Per item | `itemExtentBuilder:` (headers too) |
-| Measured, with the app's estimate | no extent; the layout's `estimatedItemExtent:` and `estimatedHeaderExtent:` (every header, pinned or not; with `itemSectionBuilder` a header takes it once its kind is read, as the list reads kinds as rows show) |
+| Measured, with the app's estimate | no extent; the layout's `estimatedItemExtent:` and `estimatedHeaderExtent:` (every header, pinned or not) |
 | Mixed | an `itemExtentBuilder` that answers null for the rows that measure |
 | Forced by one layout | `MzListLayout(itemExtent:)` |
 
@@ -396,8 +416,7 @@ MzSliver(
 `MzSectionDecoration.builder` for group colours, `MzListLayout(divider:)` for separators.
 
 **Tree / tree-table:** one item per visible node; indent from the node depth
-in the builder; expand and collapse by a new `dataVersion` with
-`itemSectionBuilder` (only the rows shown are read); reparent with
+in the builder; expand and collapse by a new `dataVersion`; reparent with
 `onReorder` (`drop.intoIndex`, with `allowDropInto`); keep expansion state in your data and handle arrow keys
 (Left collapse, Right expand) in the row widget. For tree-tables, build each
 row as an `MzCellRow` from `package:mz_table`.
@@ -420,7 +439,7 @@ marked `@internal`.
 | --- | --- |
 | `data/mz_sliver_item_kind.dart` | `MzSliverItemKind`: a row's role and group level |
 | `data/mz_sliver_child_delegate.dart` | `MzSliverChildDelegate` and its builder and list forms |
-| `data/mz_sliver_index.dart` | `MzSliverIndex` (internal): the rows read so far, read as they show |
+| `data/mz_sliver_index.dart` | `MzSliverIndex` (internal): the kind, section and declared extent of every row, read once per new data |
 | `layout/mz_sliver_layout.dart` | Layout strategies and the height-source interface |
 | `layout/item_extents.dart` | `MzItemLayoutSink`, the one sink every layout writes (public), and the renderer's store behind it: per-item arrays, or places computed from the index (lists, regular grids), what the built-in layouts read in bulk (index, section space) and defer |
 | `layout/item_places.dart` | Places computed from the index for lists and regular grids (internal) |

@@ -211,6 +211,8 @@ class _InvoiceColumnsDemoState extends State<InvoiceColumnsDemo> {
     mode `MzScrollAreaFit.content` / `.extent`.
 - **Row pinning (`MzTablePinning`)**:
   - `leadingRowCount` / `trailingRowCount` pin top/bottom rows of the delegate.
+    The column header, its filter row and the leading rows pin together, as long
+    as they leave some of the viewport free for the other rows.
   - `rowPin: (index) => MzRowPin?` (`MzRowPinBuilder`) returns `MzRowPin.none`,
     `MzRowPin.leading(level:)`, or `MzRowPin.trailing(level:)` for arbitrary rows.
   - `onPinChanged: (MzColumnPinChange change)` reports user pin changes; call
