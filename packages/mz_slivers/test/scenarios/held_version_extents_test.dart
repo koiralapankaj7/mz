@@ -141,6 +141,10 @@ void main() {
       ).itemChildren.entries) {
         expect(box.size.height, isHeader(i) ? 30 : 24);
       }
+      // A view that jumps in the same frame goes where it jumps.
+      controller.jumpTo(4000);
+      await tester.pumpWidget(host(density(48)));
+      expect(controller.offset, 4000);
     });
 
     testWidgets('${form.name}: an equal inline builder asks for the rows laid '

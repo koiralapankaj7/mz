@@ -134,6 +134,12 @@ abstract class MzSliverChildDelegate {
   /// [dataVersion] promises that item count, kinds, declared extents, and
   /// order remain unchanged so parent rebuilds touch only visible items. See
   /// [structureChanged].
+  ///
+  /// Put in it what decides these, never a closure: one made in `build` is
+  /// another on every build, and every item would be read each time. A new
+  /// [extentOf] under a held version is asked for the items the list lays out;
+  /// once one declares another extent than before (a density switch), every
+  /// item is read again and the first item on screen stays in place.
   Object? get dataVersion => null;
 
   /// Returns whether item structure (count, kinds, declared extents, or order)
@@ -339,7 +345,8 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
   /// New builder closures created during `build` under an unchanged
   /// [dataVersion] do not trigger a structural rebuild; bumping [dataVersion]
   /// signals a structural change. A new [itemExtentBuilder] that reports a
-  /// different extent for any mounted item is still detected automatically.
+  /// different extent for an item the list lays out is still detected
+  /// automatically ([dataVersion]).
   @override
   bool structureChanged(covariant MzSliverChildDelegate oldDelegate) {
     if (super.structureChanged(oldDelegate)) return true;

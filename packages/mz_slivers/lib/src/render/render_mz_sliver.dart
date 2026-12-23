@@ -680,7 +680,9 @@ class RenderMzSliver extends RenderMzSliverBase
         : index.measuring(value.measuredItems);
     // Read from the previous layout, so before the data swap.
     if (changed || !identical(next, index)) _anchor?.record();
-    if (changed && !restructured && _anchor == null) {
+    if (restructured) {
+      _heldRow = null;
+    } else if (changed && _anchor == null) {
       _holdRowAt(constraints.scrollOffset);
     }
     _data = value;
@@ -731,9 +733,9 @@ class RenderMzSliver extends RenderMzSliverBase
     layoutDirty = true;
   }
 
-  // The first row that shows whole under the pinned ones as its items are read
-  // again, and where it was from the view's start.
-  ({int row, double top})? _heldRow;
+  // The first row that shows whole under the pinned ones as the items are read
+  // again, where it was from the view's start, and the scroll offset then.
+  ({int row, double top, double scrolled})? _heldRow;
 
   void _holdRowAt(double line) {
     if (layoutDirty || constraints.scrollOffset <= 0) return;
@@ -745,18 +747,23 @@ class RenderMzSliver extends RenderMzSliverBase
       row++;
     }
     if (items.offsetAt(row) < start - kEps) row = first;
-    _heldRow = (row: row, top: items.offsetAt(row) - line);
+    _heldRow = (
+      row: row,
+      top: items.offsetAt(row) - line,
+      scrolled: constraints.scrollOffset,
+    );
   }
 
   // How far reading the items again moved the [_heldRow], which the
-  // measurements after it keep in place too ([anchorHeld]).
+  // measurements after it keep in place too ([anchorHeld]). A view that
+  // scrolled since goes where it scrolled.
   double _heldRowMove() {
     final held = _heldRow;
     _heldRow = null;
-    if (held == null || constraints.scrollOffset <= 0) return 0;
+    if (held == null || constraints.scrollOffset != held.scrolled) return 0;
     final top = items.offsetAt(held.row);
     anchorHeld = (held.row, top);
-    return top - constraints.scrollOffset - held.top;
+    return top - held.scrolled - held.top;
   }
 
   static bool _treeInfoChanged(
@@ -1943,6 +1950,7 @@ class RenderMzSliver extends RenderMzSliverBase
     cancelReveal();
     stopScrollEndWait();
     _anchor?.clear();
+    _heldRow = null;
     anchorHeld = null;
     _pendingFocus = null;
   }
