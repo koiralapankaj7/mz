@@ -444,6 +444,30 @@ void main() {
     }
   });
 
+  for (final isAsync in [false, true]) {
+    for (final hasToken in [false, true]) {
+      test(
+        'a logger whose handler throws does not keep a failure from onError, '
+        '${isAsync ? 'async' : 'sync'}, token $hasToken',
+        () {
+          final received = <BaseError>[];
+          final seen = _observe((_) {
+            final event = _Work(
+              isAsync ? () async => _fail() : _fail,
+              token: hasToken ? EventToken() : null,
+            );
+            EventManager<int>(
+              logger: _logger(_Log.isDownLoudly),
+            ).enqueue(event, onError: received.add);
+          });
+          expect(received.single.error, isStateError);
+          expect(seen.reports, isEmpty);
+          expect(seen.zone, everyElement(isArgumentError));
+        },
+      );
+    }
+  }
+
   group('BaseError.presentError', () {
     test(
       'names the event, the error and its origin, and stays off the zone',
@@ -532,7 +556,10 @@ void main() {
           final hasOnError = random.nextInt(4) == 0;
           final isAsync = random.nextBool() || outcome == _Outcome.isCancelled;
           final isBatch = random.nextInt(4) == 0;
-          final token = EventToken();
+          // An event without a token takes the shortest way.
+          final token = outcome == _Outcome.isCancelled || random.nextBool()
+              ? EventToken()
+              : null;
           var runs = 0;
           Object? result() {
             runs++;
@@ -558,7 +585,8 @@ void main() {
           steps.add(
             '$mode $log fallback $hasFallback: $outcome $listener '
             'onError $hasOnError async $isAsync batch $isBatch '
-            'key ${work.concurrencyKey} retry ${work.retryPolicy != null}',
+            'key ${work.concurrencyKey} retry ${work.retryPolicy != null} '
+            'token ${token != null}',
           );
           switch (listener) {
             case _Listener.none:
@@ -596,7 +624,7 @@ void main() {
                   : null,
             ),
           );
-          if (outcome == _Outcome.isCancelled) tolerate(token.cancel);
+          if (outcome == _Outcome.isCancelled) tolerate(token!.cancel);
           if (random.nextBool()) {
             clock.elapse(Duration(milliseconds: random.nextInt(4)));
           }
