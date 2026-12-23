@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Row;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 import 'package:mz_slivers/mz_slivers.dart';
+import 'package:mz_slivers/src/layout/item_extents.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 
 import '../support/fuzz_seeds.dart';
@@ -63,6 +65,49 @@ Map<String, Rect> _shown(WidgetTester t, {double height = 600}) {
     }
   }
   return out;
+}
+
+/// The columns of a masonry 800 wide, by their left edge, that reach past [top]
+/// as [items] places them, and what is wrong with the places, if anything.
+///
+/// Each tile follows the one above it, in the column that ends first. Of
+/// declared [heights] that holds for every tile. Of measured ones, tiles above
+/// the view that are not measured yet make room in their column for those that
+/// are, so there it is asked of the columns that are over: no later tile starts
+/// below their end.
+(Set<int>, String?) _columnsPast(
+  double top,
+  MzItemExtents items, {
+  required int columns,
+  required List<double>? heights,
+}) {
+  final ends = {
+    for (var c = 0; c < columns; c++) (c * 800 / columns).round(): 0.0,
+  };
+  final latest = {...ends};
+  String? wrong;
+  for (var i = 0; i < items.placedBefore; i++) {
+    final column = items.crossOffsetOf(i).round();
+    final at = items.offsetAt(i);
+    if ((at - ends[column]!).abs() > 1e-6) wrong ??= 'tile $i leaves a hole';
+    if (heights != null &&
+        (items.extentAt(i) != heights[i] ||
+            at > ends.values.reduce(math.min) + 1e-6)) {
+      wrong ??= 'tile $i is not where its height puts it';
+    }
+    ends[column] = at + items.extentAt(i);
+    latest.updateAll((c, last) => c == column ? 0 : math.max(last, at));
+  }
+  final going = {
+    for (final MapEntry(key: column, value: end) in ends.entries)
+      if (end > top) column,
+  };
+  for (final MapEntry(key: column, value: end) in ends.entries) {
+    if (!going.contains(column) && latest[column]! > end + 1e-6) {
+      wrong ??= 'a tile belongs in the column at $column';
+    }
+  }
+  return (going, wrong);
 }
 
 class _FeatureTileDelegate extends SliverGridDelegate {
@@ -344,21 +389,23 @@ void main() {
               for (final e in find.byType(Placeholder).evaluate()) {
                 final b = e.renderObject! as RenderBox;
                 final rect = b.localToGlobal(Offset.zero) & b.size;
+                if (rect.bottom <= 0 || rect.top >= 600) continue;
                 (columns[rect.left.round()] ??= []).add(rect);
               }
               final atEnd = c.offset >= c.position.maxScrollExtent - 1;
               String? why;
               // Near the end a column may be over: the last rows of another
               // one can be taller than the viewport.
-              final ends = List<double>.filled(cols, 0);
-              for (final height in h) {
-                ends[ends.indexOf(ends.reduce(math.min))] += height;
-              }
-              final fromEnd = c.position.maxScrollExtent - c.offset + 600;
-              final top = ends.reduce(math.max) - fromEnd;
-              final going = ends.where((end) => end > top + 0.5).length;
-              if (columns.length < going) {
-                why = '${columns.length} of $going columns';
+              final (going, misplaced) = _columnsPast(
+                c.offset,
+                t.renderObject<RenderMzSliver>(find.byType(MzSliver)).items,
+                columns: cols,
+                heights: measured ? null : h,
+              );
+              if (misplaced != null) {
+                why = misplaced;
+              } else if (!setEquals(columns.keys.toSet(), going)) {
+                why = '${columns.length} of ${going.length} columns';
               }
               for (final list in columns.values) {
                 list.sort((a, b) => a.top.compareTo(b.top));
