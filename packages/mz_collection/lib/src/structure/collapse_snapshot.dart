@@ -60,6 +60,7 @@ class CollapseSnapshot {
     this.groups = const {},
     this.branches = const {},
     this.unversioned = const {},
+    this.unversionedGrouping = const [],
     this.decidedInFilter = const {},
     bool versioned = true,
     bool othersOpen = false,
@@ -76,12 +77,14 @@ class CollapseSnapshot {
     required Map<String, bool> groups,
     required Map<String, bool> branches,
     required Map<String, bool> unversioned,
+    required List<String> unversionedGrouping,
     required Set<String>? decidedInFilter,
   }) : this._(
          base: base,
          groups: Map.unmodifiable(groups),
          branches: Map.unmodifiable(branches),
          unversioned: Map.unmodifiable(unversioned),
+         unversionedGrouping: List.unmodifiable(unversionedGrouping),
          decidedInFilter: decidedInFilter == null
              ? null
              : Set.unmodifiable(decidedInFilter),
@@ -153,6 +156,7 @@ class CollapseSnapshot {
       groups: _choices(idsOf('collapsedGroups'), idsOf('expandedGroups')),
       branches: _choices(idsOf('collapsedItems'), idsOf('expandedItems')),
       unversioned: _choices(collapsed, expanded),
+      unversionedGrouping: [...?idsOf('idsGroupedBy')],
       decidedInFilter: '$matchesOpen' == 'false'
           ? null
           : {...?idsOf('itemsInFilter')},
@@ -174,6 +178,7 @@ class CollapseSnapshot {
     'itemsInFilter': 'itemsInFilter',
     'collapsedIds': 'collapsed',
     'expandedIds': 'expanded',
+    'idsGroupedBy': 'idsGroupedBy',
   };
 
   static Map<String, bool> _choices(
@@ -203,6 +208,11 @@ class CollapseSnapshot {
   /// id the group had in 0.1, or an item key.
   @internal
   final Map<String, bool> unversioned;
+
+  /// The ids of the grouping options the groups of [unversioned] are of,
+  /// outermost first; empty until the collection was grouped.
+  @internal
+  final List<String> unversionedGrouping;
 
   /// The item keys of the tree branches opened or closed by themselves while
   /// the filter opened the branches of its matches, which it does for all
@@ -272,6 +282,7 @@ class CollapseSnapshot {
       'itemsInFilter': [...?decidedInFilter],
       'collapsedIds': ids(unversioned, open: false),
       'expandedIds': ids(unversioned, open: true),
+      'idsGroupedBy': unversionedGrouping,
     }..removeWhere((_, ids) => ids.isEmpty);
   }
 
@@ -330,6 +341,8 @@ class CollapseSnapshot {
           _same(groups, other.groups) &&
           _same(branches, other.branches) &&
           _same(unversioned, other.unversioned) &&
+          unversionedGrouping.join('/') ==
+              other.unversionedGrouping.join('/') &&
           _sameKeys(decidedInFilter, other.decidedInFilter);
 
   // Unordered: == compares the ids as sets.

@@ -90,6 +90,123 @@ void main() {
     'collapse': {'collapsedIds': collapsed, 'expandedIds': ?expanded},
   });
 
+  test('a new initialExpandDepth keeps what was decided', () {
+    final rows = [
+      _row('a', g: 'x'),
+      _row('a1', g: 'x', parent: 'a'),
+      _row('a11', g: 'x', parent: 'a1'),
+      _row('b', g: 'x'),
+      _row('b1', g: 'x', parent: 'b'),
+    ];
+    for (final groupBy in [
+      <String>[],
+      ['g'],
+    ]) {
+      final controller = make(groupBy: groupBy, tree: true, depth: 0)
+        ..addAll(rows)
+        ..setBranchExpanded('b', expanded: false);
+      var heard = 0;
+      controller.addChangeListener(() => heard++);
+      List<String> items() => [
+        for (final row in shown(controller))
+          if (!row.startsWith('[')) row,
+      ];
+      controller.initialExpandDepth = 1;
+      expect(items(), ['a', 'a1', 'b']);
+      controller.initialExpandDepth = CollapseSnapshot.allLevels;
+      expect(items(), ['a', 'a1', 'a11', 'b']);
+      expect(controller.initiallyExpanded, isTrue);
+      expect(heard, 2);
+      controller
+        ..setAllExpanded(expanded: false)
+        ..initialExpandDepth = 2;
+      expect(items(), groupBy.isEmpty ? ['a', 'b'] : isEmpty);
+      expect(heard, 3);
+      expect(() => controller.initialExpandDepth = -1, throwsArgumentError);
+    }
+  });
+
+  test('a grouped tree reads each parent a few times, however deep', () {
+    const count = 2000;
+    var reads = 0;
+    final group = GroupManager<int>(
+      options: [GroupOption<int, String>(id: 'g', valueBuilder: (_) => 'x')],
+    );
+    final controller = CollectionController<int>(
+      keyOf: (i) => '$i',
+      parentKeyOf: (i) {
+        reads++;
+        return i == 0 ? null : '${i - 1}';
+      },
+      treeInGroups: true,
+      group: group,
+    )..addAll(List.generate(count, (i) => i));
+    addTearDown(() {
+      controller.dispose();
+      group.close();
+    });
+    final projection = CollectionProjection<int>(controller: controller);
+    addTearDown(projection.dispose);
+    reads = 0;
+    controller.collapseToLevel(count + 1);
+    expect(projection.totalSlots, count + 1);
+    controller.add(count);
+    expect(projection.totalSlots, count + 2);
+    expect(reads, lessThan(20 * count));
+  });
+
+  test('an item in several groups opens where it was closed', () {
+    final group = GroupManager<_R>(
+      options: [
+        GroupOption<_R, String>.multi(
+          id: 'g',
+          valuesBuilder: (x) => x.g!.split(','),
+        ),
+      ],
+    );
+    final controller =
+        CollectionController<_R>(
+          keyOf: (x) => x.id,
+          parentKeyOf: (x) => x.parent,
+          treeInGroups: true,
+          initialExpandDepth: 1,
+          group: group,
+        )..addAll([
+          _row('x', g: 'a,b', parent: 'p'),
+          _row('x1', g: 'a,b', parent: 'x'),
+          _row('p', g: 'b'),
+        ]);
+    addTearDown(() {
+      controller.dispose();
+      group.close();
+    });
+    final kept = CollectionProjection<_R>(controller: controller);
+    addTearDown(kept.dispose);
+    expect(kept.totalSlots, shown(controller).length);
+    expect(shown(controller), ['[a]', 'x', 'x1', '[b]', 'p', 'x']);
+    var heard = 0;
+    controller
+      ..addChangeListener(() => heard++)
+      ..setBranchExpanded('x', expanded: true);
+    expect(heard, 1);
+    expect(kept.totalSlots, 7);
+    controller.setBranchExpanded('x', expanded: true);
+    expect(heard, 1);
+  });
+
+  test('a branch that a filter hides opens without a change', () {
+    final controller = make(groupBy: ['g'], tree: true)
+      ..addAll([_row('a', g: 'x'), _row('a1', g: 'x', parent: 'a')]);
+    filterBy(controller, 1);
+    var heard = 0;
+    controller
+      ..addChangeListener(() => heard++)
+      ..setBranchExpanded('a', expanded: true);
+    expect(heard, 0);
+    filterBy(controller, null);
+    expect(shown(controller), ['[x]', 'a', 'a1']);
+  });
+
   group('a restored state', () {
     final rows = [_row('a', g: 'x'), _row('b', g: 'y')];
     final branch = [_row('a'), _row('a1', parent: 'a')];
@@ -341,6 +458,44 @@ void main() {
       controller.group!['g']!.enabled = true;
       controller.addAll(rows);
       expect(shown(controller), ['[x]', '[y]', '2', '3']);
+    });
+
+    test('whose levels are turned on one after the other', () {
+      final controller = make(groupBy: [])
+        ..restoreState(unversioned(['x/i']))
+        ..addAll([_row('1', g: 'x', h: 'i'), _row('2', g: 'x', h: 'j')]);
+      controller.group!['g']!.enabled = true;
+      controller.group!['h']!.enabled = true;
+      expect(shown(controller), ['[x]', '[i]', '[j]', '2']);
+    });
+
+    test('and are kept as they came, also in later states', () {
+      final id = List.filled(600, 'k').join('/');
+      final controller = make(groupBy: ['g', 'h'])
+        ..restoreState(unversioned([id]))
+        ..addAll([
+          _row('1', g: 'k', h: id.substring(2)),
+          _row('2', g: id.substring(0, 1197), h: 'k'),
+          _row('3', g: 'k', h: 'k'),
+        ]);
+      for (final c in [
+        controller,
+        make(groupBy: ['g', 'h']),
+      ]) {
+        if (c != controller) {
+          c
+            ..restoreState(saved(controller))
+            ..addAll(controller.sourceItems);
+        }
+        expect(shown(c).where((row) => !row.startsWith('[')), ['3']);
+        final collapse = c.captureState().collapse!;
+        expect(collapse.toQueryString().length, lessThan(2 * id.length + 100));
+        expect(CollapseSnapshot.fromJson(collapse.toJson()), collapse);
+        expect(
+          CollapseSnapshot.fromQueryString(collapse.toQueryString()),
+          collapse,
+        );
+      }
     });
 
     test('and the id a group has now goes before the one it had', () {

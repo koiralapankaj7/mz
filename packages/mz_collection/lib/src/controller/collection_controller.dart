@@ -869,7 +869,19 @@ class CollectionController<T> with ChangeListenable {
 
   /// Whether all tree branches start expanded.
   bool get initiallyExpanded =>
-      _expansion.branchesStartOpenTo == CollapseSnapshot.allLevels;
+      initialExpandDepth == CollapseSnapshot.allLevels;
+
+  /// How many levels of tree branches start expanded:
+  /// [CollapseSnapshot.allLevels] for all of them.
+  ///
+  /// A new value holds for every branch that was not opened or closed, by
+  /// itself or with all others.
+  int get initialExpandDepth => _expansion.branchesStartOpenTo;
+  set initialExpandDepth(int value) {
+    if (value < 0) throw ArgumentError.value(value, 'initialExpandDepth');
+    if (value == initialExpandDepth) return;
+    _changeAll(() => _expansion.branchesStartOpenTo = value);
+  }
 
   /// The parent key of [item] in a tree, or `null` for a root (or when this is
   /// not a tree).
@@ -1680,7 +1692,11 @@ class CollectionController<T> with ChangeListenable {
       final node = frame.node;
       if (frame.items) {
         if (structureIsGroupedTree) {
-          _collectSectionTreeItems(node, out, visibleOnly: visibleOnly);
+          visitSectionTree(
+            node,
+            (i, _, {isOpen}) => out.add(node.at(i)),
+            all: !visibleOnly,
+          );
         } else {
           out.addAll(node);
         }
@@ -1697,10 +1713,18 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  void _collectSectionTreeItems(
+  /// Visits the items of [section] of a grouped tree ([isGroupedTree]) as the
+  /// tree they form there, those under a closed branch only with [all]: the
+  /// index in [section], the level (0 for a root) and, for an item with
+  /// children there, whether it is open.
+  ///
+  /// Siblings keep the section's order. Items whose parents in [section] form a
+  /// cycle show as roots. O(items of [section]).
+  @internal
+  void visitSectionTree(
     Node<T> section,
-    List<T> out, {
-    required bool visibleOnly,
+    void Function(int index, int level, {bool? isOpen}) visit, {
+    bool all = false,
   }) {
     final count = section.length;
     if (count == 0) return;
@@ -1717,6 +1741,8 @@ class CollectionController<T> with ChangeListenable {
       parents[i] = parent;
       (children[parent] ??= <int>[]).add(i);
     }
+    // The items reached from a root; the rest sit on parent cycles: the
+    // first of each cycle shows as a root.
     final reached = List<bool>.filled(count, false);
     void reach(int from) {
       final stack = [from];
@@ -1737,27 +1763,31 @@ class CollectionController<T> with ChangeListenable {
     }
     for (var i = 0; i < count; i++) {
       if (reached[i]) continue;
+      // Not a child of its parent any more: the cycle ends above it.
       final siblings = children[parents[i]]!..remove(i);
       if (siblings.isEmpty) children.remove(parents[i]);
       roots.add(i);
       reach(i);
     }
     roots.sort();
-    final shown = List<bool>.filled(count, false);
-    final stack = [for (final i in roots.reversed) i];
+    final groups = section.depth;
+    final visited = List<bool>.filled(count, false);
+    final stack = [for (final i in roots.reversed) (i, 0)];
     while (stack.isNotEmpty) {
-      final i = stack.removeLast();
-      if (shown[i]) continue;
-      shown[i] = true;
-      final item = section.at(i);
-      out.add(item);
+      final (i, level) = stack.removeLast();
+      if (visited[i]) continue;
+      visited[i] = true;
       final kids = children[i];
-      if (kids != null &&
-          (!visibleOnly ||
-              isBranchExpanded(section.keyOf(item), section: section))) {
-        for (final child in kids.reversed) {
-          if (!shown[child]) stack.add(child);
-        }
+      final isOpen = kids == null
+          ? null
+          : _expansion.isBranchExpanded(
+              section.keyOf(section.at(i)),
+              () => (groups: groups, branches: level + 1),
+            );
+      visit(i, level, isOpen: isOpen);
+      if (kids == null || !(all || isOpen!)) continue;
+      for (final child in kids.reversed) {
+        if (!visited[child]) stack.add((child, level + 1));
       }
     }
   }
@@ -2365,9 +2395,12 @@ class CollectionController<T> with ChangeListenable {
       }
       return;
     }
-    final before = isBranchExpanded(key);
+    // It can be open in one group and closed in another.
+    final isChange = _sectionsHolding(key).any(
+      (section) => isBranchExpanded(key, section: section) != expanded,
+    );
     _expansion.setBranch(key, expanded: expanded);
-    if (before != expanded && _itemIndex.containsKey(key)) {
+    if (isChange) {
       _notify(const [CollectionRebuilt(cause: .expansion)]);
     }
   }
@@ -2462,7 +2495,9 @@ class CollectionController<T> with ChangeListenable {
 
   /// Whether the item [key] of an item tree or grouped tree shows its
   /// children; in a grouped tree ([isGroupedTree]) those in the group
-  /// [section], by default the group that holds the item.
+  /// [section], by default the first group that holds the item. An item in
+  /// several groups can start open in one and closed in another, where it has
+  /// another level.
   ///
   /// For a [key] that is not loaded, returns what was decided for it, else
   /// `false`.
@@ -2484,9 +2519,11 @@ class CollectionController<T> with ChangeListenable {
   }
 
   // The section that shows the item with [key]: the first of several.
-  Node<T>? _sectionHolding(String key) => hasMultiValueSections
-      ? _root.descendants().where((node) => node.containsKey(key)).firstOrNull
-      : sectionOf(key);
+  Node<T>? _sectionHolding(String key) => _sectionsHolding(key).firstOrNull;
+
+  Iterable<Node<T>> _sectionsHolding(String key) => hasMultiValueSections
+      ? _root.descendants().where((node) => node.containsKey(key))
+      : [?sectionOf(key)];
 
   // The keys of the items above the one with [key] in the item tree that
   // [section] of a grouped tree shows, nearest first.
@@ -2514,10 +2551,13 @@ class CollectionController<T> with ChangeListenable {
   /// collapses the deeper ones, as one change; 0 collapses everything.
   ///
   /// Like [setAllExpanded] it holds for groups that load later too.
-  void collapseToLevel(int level) {
+  void collapseToLevel(int level) =>
+      _changeAll(() => _expansion.setAll(math.max(level, 0)));
+
+  void _changeAll(void Function() change) {
     _requireOpen();
     final before = _openNow();
-    _expansion.setAll(math.max(level, 0));
+    change();
     final after = _openNow();
     if (before.length != after.length || !before.containsAll(after)) {
       _notify(const [CollectionRebuilt(cause: .expansion)]);
@@ -2526,16 +2566,18 @@ class CollectionController<T> with ChangeListenable {
 
   // The open groups and branches of the structure shown: by id, and in a
   // grouped tree the branches by their section and key.
-  Set<(String?, String)> _openNow() => {
-    for (final node in _root.descendants())
-      if (node.isExpanded) (null, node.id),
-    if (structureIsGroupedTree)
-      for (final section in _root.descendants())
-        for (final parent in {for (final item in section) ?parentKeyOf(item)})
-          if (section.containsKey(parent) &&
-              isBranchExpanded(parent, section: section))
-            (section.id, parent),
-  };
+  Set<(String?, String)> _openNow() {
+    final open = <(String?, String)>{};
+    final isGroupedTree = structureIsGroupedTree;
+    for (final node in _root.descendants()) {
+      if (node.isExpanded) open.add((null, node.id));
+      if (!isGroupedTree) continue;
+      visitSectionTree(node, (i, _, {isOpen}) {
+        if (isOpen ?? false) open.add((node.id, node.keyOf(node.at(i))));
+      }, all: true);
+    }
+    return open;
+  }
 
   /// Expands every collapsed ancestor section or tree branch enclosing [key]
   /// in a single notification.

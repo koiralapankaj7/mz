@@ -19,7 +19,17 @@ import '_fuzz/fuzz_seeds.dart';
 
 typedef _R = ({String id, String? g, String? h, String? parent, int n});
 
-enum _Shape { flat, nested, multi, tree, groupedTree }
+enum _Shape {
+  flat,
+  nested,
+  multi,
+  tree,
+  groupedTree,
+  multiTree;
+
+  bool get isMulti => this == multi || this == multiTree;
+  bool get isGroupedTree => this == groupedTree || this == multiTree;
+}
 
 enum _Loading { paged, single, snapshots }
 
@@ -48,7 +58,7 @@ final class _Record {
   Map<String, bool> branches = {};
 
   /// Decisions by ids without a version, and the grouping they are for: the
-  /// first there is.
+  /// first there is, with the levels added to it since.
   Map<String, bool> old = {};
   List<String>? oldGrouping;
 
@@ -82,7 +92,7 @@ final class _Model {
   int? min;
   _Record record = _Record();
 
-  bool get hasTree => shape == _Shape.tree || shape == _Shape.groupedTree;
+  bool get hasTree => shape == _Shape.tree || shape.isGroupedTree;
 
   List<String> get grouping => [
     for (final MapEntry(:key, :value) in enabled.entries)
@@ -92,8 +102,11 @@ final class _Model {
   bool get showsTree => hasTree && grouping.isEmpty;
 
   void regrouped() {
-    if (record.old.isNotEmpty && grouping.isNotEmpty) {
-      record.oldGrouping ??= grouping;
+    if (record.old.isEmpty || grouping.isEmpty) return;
+    final first = record.oldGrouping;
+    if (first == null ||
+        '${grouping.join('/')}/'.startsWith('${first.join('/')}/')) {
+      record.oldGrouping = grouping;
     }
   }
 
@@ -149,7 +162,7 @@ final class _Model {
     for (final option in options ?? grouping) {
       final keys = option == 'h'
           ? {?item.h}
-          : {?item.g, if (shape == _Shape.multi) ?item.h};
+          : {?item.g, if (shape.isMulti) ?item.h};
       if (keys.isEmpty) return [...done, ...paths];
       paths = [
         for (final path in paths)
@@ -256,10 +269,14 @@ Future<void> _run(int seed) async {
   )..enabled = {for (final id in optionIds) id: id == 'g'};
   if (shape == _Shape.nested) model.enabled['h'] = true;
 
+  // Few enough that items share more than one group with their parents.
+  final groupKeys = shape == _Shape.multiTree
+      ? _groupKeys.sublist(1, 3)
+      : _groupKeys;
   _R row(int i) => (
     id: _itemKeys[i],
-    g: r.nextInt(6) == 0 ? null : pick(_groupKeys),
-    h: r.nextInt(4) == 0 ? null : pick(_groupKeys.take(4).toList()),
+    g: r.nextInt(6) == 0 ? null : pick(groupKeys),
+    h: r.nextInt(4) == 0 ? null : pick(groupKeys.take(4).toList()),
     parent: i > 0 && r.nextInt(3) > 0 ? _itemKeys[r.nextInt(i)] : null,
     n: r.nextInt(6),
   );
@@ -278,7 +295,7 @@ Future<void> _run(int seed) async {
       : null;
   final group = GroupManager<_R>(
     options: [
-      if (shape == _Shape.multi)
+      if (shape.isMulti)
         GroupOption<_R, String>.multi(
           id: 'g',
           valuesBuilder: (x) => {?x.g, ?x.h},
@@ -313,7 +330,7 @@ Future<void> _run(int seed) async {
   final controller = CollectionController<_R>(
     keyOf: (x) => x.id,
     parentKeyOf: model.hasTree ? (x) => x.parent : null,
-    treeInGroups: shape == _Shape.groupedTree,
+    treeInGroups: shape.isGroupedTree,
     initiallyExpanded: startOpen == _all,
     initialExpandDepth: startOpen == _all ? null : startOpen,
     group: group,
@@ -408,8 +425,12 @@ Future<void> _run(int seed) async {
         final node = nodes.entries.where(
           (e) => (e.key.$1 == null) == isHeader && e.key.$2 == id,
         );
-        // An item in several groups can be open in one of them alone.
-        if (node.map((e) => e.value).toSet().length != 1) return;
+        if (item) {
+          // One in several groups can be open in one of them alone.
+          final row = model.loaded.singleWhere((row) => row.id == id);
+          if (model.groupsOf(row).length > 1) return;
+        }
+        if (node.isEmpty) return;
         steps.add('toggle $shown');
         if (item) {
           model.setBranch(id, !node.first.value);
@@ -526,7 +547,7 @@ Future<void> _run(int seed) async {
     final enabled = {
       for (final id in optionIds) id: r.nextBool() && shape != _Shape.multi,
     };
-    if (shape == _Shape.multi) enabled['g'] = true;
+    if (shape.isMulti) enabled['g'] = true;
     final withGrouping = optionIds.isNotEmpty && r.nextBool();
     if (withGrouping) model.enabled = enabled;
     final collapsed = <String>{};

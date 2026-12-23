@@ -64,7 +64,7 @@ final class ExpansionState {
 
   /// How many levels of tree branches nobody decided about are open:
   /// [CollapseSnapshot.allLevels] for all of them.
-  final int branchesStartOpenTo;
+  int branchesStartOpenTo;
 
   // The depth down to which everything was last opened (and closed below),
   // or null when nothing was decided for all of them.
@@ -75,8 +75,9 @@ final class ExpansionState {
   final Map<String, bool> _branches = {};
 
   // Decisions from a snapshot without a version, by the ids groups had
-  // then, until a grouping says which groups those are ([groupedBy]).
+  // then, and the option ids of the grouping those are for ([groupedBy]).
   final Map<String, bool> _unversioned = {};
+  List<String> _unversionedGrouping = const [];
 
   // The filter's view on the structure shown, and that of a filter whose
   // rebuild has not finished; null without one.
@@ -86,7 +87,7 @@ final class ExpansionState {
 
   /// Whether the group [id] at [depth] is open.
   bool isGroupExpanded(String id, int depth, {required bool startsExpanded}) =>
-      _groups[id] ??
+      groupChoice(id) ??
       (_base == null ? startsExpanded : _opens(_base!, () => depth));
 
   /// Whether the tree branch [key] is open; [levels] says how many groups it
@@ -107,7 +108,21 @@ final class ExpansionState {
   }
 
   /// What was decided for the group [id] itself, if anything.
-  bool? groupChoice(String id) => _groups[id];
+  ///
+  /// An id a group has now goes before the one it had without a version, which
+  /// several groups can share.
+  bool? groupChoice(String id) {
+    if (_groups[id] case final choice?) return choice;
+    if (_unversioned.isEmpty || !isGroupId(id)) return null;
+    return _unversioned[id] ??
+        (_startsWith(_unversionedGrouping, groupOptionsOf(id))
+            ? _unversioned[unversionedGroupIdOf(id)]
+            : null);
+  }
+
+  static bool _startsWith(List<String> all, List<String> first) =>
+      first.length <= all.length &&
+      first.indexed.every((option) => all[option.$1] == option.$2);
 
   /// What was decided for the tree branch [key] itself, if anything.
   bool? branchChoice(String key) => _branches[key];
@@ -143,6 +158,7 @@ final class ExpansionState {
     _groups.clear();
     _branches.clear();
     _unversioned.clear();
+    _unversionedGrouping = const [];
   }
 
   /// The filter changed: the branches of its matches open again, once the
@@ -159,20 +175,13 @@ final class ExpansionState {
 
   /// The collection is grouped by the options [optionIds], outermost first,
   /// or not at all: the first grouping after a snapshot without a version is
-  /// the one its ids name groups of, unless something was decided for those
-  /// groups since. An id a group has now goes before the one it had then.
+  /// the one its ids name groups of, with the levels added to it since.
   void groupedBy(Iterable<String> optionIds) {
-    if (_unversioned.isEmpty || optionIds.isEmpty) return;
+    if (_unversioned.isEmpty) return;
     final options = [...optionIds];
-    _groups.addAll({
-      for (final MapEntry(key: id, value: expanded) in _unversioned.entries)
-        for (final groupId in groupIdsOfUnversioned(id, options))
-          groupId: expanded,
-      for (final MapEntry(key: id, value: expanded) in _unversioned.entries)
-        if (isGroupId(id)) id: expanded,
-      ..._groups,
-    });
-    _unversioned.clear();
+    if (_startsWith(options, _unversionedGrouping)) {
+      _unversionedGrouping = options;
+    }
   }
 
   /// This record, for [restore], with what was decided under the filter when
@@ -183,6 +192,7 @@ final class ExpansionState {
         groups: _groups,
         branches: _branches,
         unversioned: _unversioned,
+        unversionedGrouping: _unversionedGrouping,
         decidedInFilter: filtered
             ? (_nextView ?? _view ?? _FilterView()).decided
             : const {},
@@ -203,7 +213,10 @@ final class ExpansionState {
     _base = snapshot.base;
     _groups.addAll(snapshot.groups);
     _branches.addAll(snapshot.branches);
-    if (groups) _unversioned.addAll(snapshot.unversioned);
+    if (groups) {
+      _unversioned.addAll(snapshot.unversioned);
+      _unversionedGrouping = snapshot.unversionedGrouping;
+    }
     if (branches) {
       snapshot.unversioned.forEach((id, expanded) {
         _branches.putIfAbsent(id, () => expanded);

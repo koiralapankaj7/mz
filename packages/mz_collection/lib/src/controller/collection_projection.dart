@@ -1250,6 +1250,8 @@ class CollectionProjection<T> with ChangeListenable {
   T? _itemAt(int slot) => slot < 0 ? null : getItem(slot);
 
   /// Toggles a section's expansion; hidden sections retain their logical state.
+  /// An item in several groups of a grouped tree gets the opposite of its state
+  /// in the first one ([CollectionController.setBranchExpanded] sets either).
   ///
   /// Expansion lives in the controller's sections: this and the other
   /// expansion methods go through [controller]
@@ -2142,78 +2144,17 @@ class CollectionProjection<T> with ChangeListenable {
   // Appends the rows of [section]'s items in a grouped tree
   // ([CollectionController.isGroupedTree]) at position [start], with
   // depth [depth]; returns the position after them.
-  //
-  // An item whose parent is in [section] shows under it, while the
-  // parent is expanded; the others are the section's roots. Siblings keep
-  // the section's order. Items whose parents in [section] form a cycle
-  // show as roots. O(items of [section]).
   int _appendSectionTree(
     List<_Range<T>> out,
     Node<T> section,
     int depth,
     int start,
   ) {
-    final count = section.length;
-    if (count == 0) return start;
-    final local = <String, int>{};
-    for (var i = 0; i < count; i++) {
-      local[section.keyOf(section.at(i))] = i;
-    }
-    final children = <int, List<int>>{};
-    final parents = List<int>.filled(count, -1);
-    for (var i = 0; i < count; i++) {
-      final parentKey = controller.parentKeyOf(section.at(i));
-      final parent = parentKey == null ? null : local[parentKey];
-      if (parent == null || parent == i) continue;
-      parents[i] = parent;
-      (children[parent] ??= <int>[]).add(i);
-    }
-    // The items reached from a root; the rest sit on parent cycles: the
-    // first of each cycle shows as a root.
-    final reached = List<bool>.filled(count, false);
-    void reach(int from) {
-      final stack = [from];
-      while (stack.isNotEmpty) {
-        final i = stack.removeLast();
-        if (reached[i]) continue;
-        reached[i] = true;
-        stack.addAll(children[i] ?? const <int>[]);
-      }
-    }
-
-    final roots = <int>[];
-    for (var i = 0; i < count; i++) {
-      if (parents[i] < 0) {
-        roots.add(i);
-        reach(i);
-      }
-    }
-    for (var i = 0; i < count; i++) {
-      if (reached[i]) continue;
-      // Not a child of its parent any more: the cycle ends above it.
-      final siblings = children[parents[i]]!..remove(i);
-      if (siblings.isEmpty) children.remove(parents[i]);
-      roots.add(i);
-      reach(i);
-    }
-    roots.sort();
     var position = start;
     _Range<T>? last;
-    final shown = List<bool>.filled(count, false);
-    final stack = [for (final i in roots.reversed) (i, 0)];
-    while (stack.isNotEmpty) {
-      final (i, tree) = stack.removeLast();
-      if (shown[i]) continue;
-      shown[i] = true;
-      final kids = children[i];
-      final open =
-          kids != null &&
-          controller.isBranchExpanded(
-            section.keyOf(section.at(i)),
-            section: section,
-          );
+    controller.visitSectionTree(section, (i, tree, {isOpen}) {
       final run = last;
-      if (kids == null &&
+      if (isOpen == null &&
           run != null &&
           !run.treeBranch &&
           run.tree == tree &&
@@ -2229,18 +2170,13 @@ class CollectionProjection<T> with ChangeListenable {
             header: false,
             offset: i,
             tree: tree,
-            treeBranch: kids != null,
-            treeOpen: open,
+            treeBranch: isOpen != null,
+            treeOpen: isOpen ?? false,
           ),
         );
       }
       position++;
-      if (open) {
-        for (final child in kids.reversed) {
-          if (!shown[child]) stack.add((child, tree + 1));
-        }
-      }
-    }
+    });
     return position;
   }
 
