@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same type: numbers step in decimals (`[0.1, 0.2]` -> `[0.3]`), dates keep their
   time of day and UTC and step across daylight saving changes. Texts continue as
   before.
+- **Breaking**: a `Filter` whose values are not text, numbers, booleans or dates
+  needs the new `valueFromJson` to restore them from a saved snapshot. Such
+  values, for example enums, used to disappear silently after an app restart;
+  restoring them without it now throws a `StateError`.
+- **Breaking**: removed `rowsPerSlice` from `ExportGrid.toXlsxAsync`. It works in
+  slices of a few milliseconds and no longer blocks at the end.
+- Fixed a filter with a nullable type that restored unknown text as `null`.
+- Fixed `FilterCriteria.fromQueryParams`, which threw for a value with both a
+  comma or percent sign and a non-ASCII letter, such as `Café, Inc.`.
+- Fixed a `CellSearch` that reached its limit and dropped to a single match when
+  an update moved a match to another field.
+- Fixed the sum and average of a column with an infinite value, which were NaN.
 
 - **QA Audit 2026-12-22 fixes & 120 FPS performance improvements**:
   - **Stream snapshot order (`COL-1`)**: `CollectionController.bindStream` (`diff: true`) now preserves exact snapshot order on pure reorders and non-tail insertions while keeping zero-notification no-ops and incremental diffing when order matches.
