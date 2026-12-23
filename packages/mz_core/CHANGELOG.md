@@ -66,13 +66,14 @@
   before, so an older save that fails late does not undo a newer one. Saves of
   one `scopeOf`, such as the cells of a row, go out one after the other, in
   every `ExecutionMode` and whatever their priority. A reply that arrives after
-  a timeout or a cancel still counts. To migrate:
+  a timeout or a cancel still counts. When `show` throws for the values of an
+  event, nothing is sent and the event fails as when its call does. To migrate:
 
   | Before | Now |
   |---|---|
   | `applyOptimistic(manager)` | `values`, `read(key)` and `show(values)` |
   | `commit(manager)` | `commit(manager, write)`: send `write.values` |
-  | `rollback(manager, snapshot, error)` | `show(values)`, which gets the values to go back to, and `onFailed(manager, error)` |
+  | `rollback(manager, snapshot, error)` | `show(values)`, which gets the values to go back to, and `onFailed(manager, error)`; override `showRefused` to tell these calls of `show` apart |
   | writing the reply in `onConfirmed` | `returned(result)` |
   | `isOptimisticApplied`, `isSuperseded` | the records of the `ledger` |
   | `copyOptimisticStateTo(clone)` in `cloneForRetry` | nothing: a clone goes on with the write by itself |

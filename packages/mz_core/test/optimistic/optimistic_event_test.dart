@@ -20,6 +20,7 @@ class _Save extends OptimisticEvent<void, _Cell, String> {
     this.timeout,
     this.keepsFailure = false,
     this.readsRow,
+    this.breaks = false,
   });
 
   final _Page page;
@@ -35,8 +36,14 @@ class _Save extends OptimisticEvent<void, _Cell, String> {
   final bool keepsFailure;
   final String Function(_Cell cell)? readsRow;
 
+  /// Whether its values cannot be put on screen.
+  bool breaks;
+
   /// What it was told.
   final told = <String>[];
+
+  /// The values it had to show because it was refused or canceled.
+  final wentBackTo = <Map<_Cell, String>>[];
 
   @override
   OptimisticLedger<_Cell, String> get ledger => page.ledger;
@@ -45,7 +52,18 @@ class _Save extends OptimisticEvent<void, _Cell, String> {
   String read(_Cell key) => page.screen[key]!;
 
   @override
-  void show(Map<_Cell, String> values) => page.screen.addAll(values);
+  void show(Map<_Cell, String> values) {
+    if (breaks && values[_title] == this.values[_title]) {
+      throw const FormatException('Not a title');
+    }
+    page.screen.addAll(values);
+  }
+
+  @override
+  void showRefused(Map<_Cell, String> values) {
+    wentBackTo.add(values);
+    super.showRefused(values);
+  }
 
   @override
   Future<Object?> commit(
@@ -182,6 +200,37 @@ void main() {
       expect(save.state, isA<EventComplete>());
     });
 
+    for (final keepsFailure in [false, true]) {
+      _test('fails and is not sent when it cannot be shown, '
+          'keepsFailure: $keepsFailure', (page) {
+        final save = _Save(
+          page,
+          {_hours: 'h1', _title: 't1'},
+          keepsFailure: keepsFailure,
+          breaks: true,
+        );
+        page.add(save);
+        expect(page.sent, isEmpty);
+        expect(page.screen, {_title: 't0', _hours: 'h0', _other: 'o0'});
+        expect(page.ledger.isEmpty, isTrue);
+        expect(save.told, ['failed']);
+        expect(save.state, isA<EventError>());
+        expect(page.errors.single.error, isFormatException);
+
+        // Later saves of the row do not wait for it, and it can be retried.
+        page
+          ..add(_Save(page, {_title: 't2'}))
+          ..store(0);
+        expect(page.screen[_title], 't2');
+        save.breaks = false;
+        page
+          ..retry()
+          ..store(1);
+        expect(page.sent.last, {_hours: 'h1', _title: 't1'});
+        expect(page.screen[_title], 't1');
+      });
+    }
+
     _test('shows what else the server changed in its row', (page) {
       page
         ..add(
@@ -197,6 +246,46 @@ void main() {
       expect(page.screen, {_title: 'T1', _hours: 'h1', _other: 'o0'});
       page.refuse(1);
       expect(page.screen[_hours], 'from the server');
+    });
+
+    _test('without values ends at once and sends nothing', (page) {
+      final save = _Save(page, {});
+      page.add(save);
+
+      expect(save.state, isA<EventCancel>());
+      expect(page.sent, isEmpty);
+      expect(save.told, isEmpty);
+      expect(page.ledger.isEmpty, isTrue);
+    });
+
+    _test('knows what it shows because it was refused', (page) {
+      final saves = [
+        for (final title in ['t1', 't2', 't3'])
+          _Save(
+            page,
+            {_title: title},
+            conflictPolicy: title == 't2'
+                ? KeyConflictPolicy.supersede
+                : KeyConflictPolicy.queue,
+          ),
+      ]..forEach(page.add);
+      page.refuse(1);
+      saves.last.cancel();
+      page.clock.flushMicrotasks();
+
+      expect(
+        [for (final save in saves) save.wentBackTo],
+        [
+          isEmpty,
+          [
+            {_title: 't3'},
+          ],
+          [
+            {_title: 't0'},
+          ],
+        ],
+      );
+      expect(page.screen[_title], 't0');
     });
 
     _test('says nothing any more once its manager is disposed', (page) {

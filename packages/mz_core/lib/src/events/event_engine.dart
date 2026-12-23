@@ -2639,6 +2639,7 @@ abstract class UndoableEvent<T> extends BaseEvent<T> {
 /// | [commit] returns, at any time | [show], then [onConfirmed] |
 /// | It throws and [retryPolicy] does not run it again | [show], then [onFailed] |
 /// | It takes longer than [timeout] | the same; a late reply still counts |
+/// | [show] throws for the [values] | nothing is sent, then [onFailed] |
 /// | The event is canceled | [show], then [onFailed] |
 /// | A newer event takes its place ([replaces]) | [show] |
 /// | The manager is disposed | nothing |
@@ -2745,6 +2746,13 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   void showReply(OptimisticReply<K, V> reply, Object? result) =>
       show(reply.shown);
 
+  /// Shows [values] after a save that failed or was canceled.
+  ///
+  /// Override it to know which change of what is shown is due to that. It is
+  /// not called when a newer event took the place of this one.
+  @protected
+  void showRefused(Map<K, V> values) => show(values);
+
   /// Whether a value that the server refused stays on screen, marked, instead
   /// of going back to the confirmed one.
   bool get keepsFailure => false;
@@ -2820,6 +2828,10 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
   /// Why the values were not stored, once it has ended without a reply.
   late BaseError _error;
 
+  /// What code of the application threw when the values were to be shown. The
+  /// event then fails as when its call does, but nothing is sent.
+  AsyncError? _showError;
+
   OptimisticLedger<K, V> get _ledger => _event.ledger;
 
   @override
@@ -2831,19 +2843,17 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     if (_admission.batch != null && _event._isRefusedBy(_manager)) {
       return _giveUp('Dropped for the event under way');
     }
-    final failed = _event._write;
-    final values = _event.values;
-    final write = failed?.status == OptimisticWriteStatus.failed
-        ? _ledger.retry(failed!, tag: _event)
-        : _ledger.begin(
-            values,
-            before: {for (final key in values.keys) key: _event.read(key)},
-            keepsFailure: _event.keepsFailure,
-            tag: _event,
-          );
-    if (write == null) return _giveUp('Nothing left to save');
-    _write = _event._write = write;
-    _event.show(write.values);
+    try {
+      if (!_show()) return _giveUp('Nothing left to save');
+    } on Object catch (error, stackTrace) {
+      _showError = AsyncError(error, stackTrace);
+      if (_write case final write?) {
+        _write = _event._write = null;
+        _report(() => _event.show(_ledger.abandon(write)));
+      }
+      return;
+    }
+    final write = _write!;
     if (_event._policyIn(_manager) != KeyConflictPolicy.supersede) return;
     _manager._supersede([
       for (final scope in write.scopes)
@@ -2853,10 +2863,34 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     ], incomingToken: _event.token);
   }
 
+  /// Records what to save and shows it. Returns whether there is anything.
+  bool _show() {
+    final failed = _event._write;
+    final write = failed?.status == OptimisticWriteStatus.failed
+        ? _ledger.retry(failed!, tag: _event)
+        : _begin(_event.values);
+    if (write == null) return false;
+    _write = _event._write = write;
+    _event.show(write.values);
+    return true;
+  }
+
+  OptimisticWrite<K, V>? _begin(Map<K, V> values) => values.isEmpty
+      ? null
+      : _ledger.begin(
+          values,
+          before: {for (final key in values.keys) key: _event.read(key)},
+          keepsFailure: _event.keepsFailure,
+          tag: _event,
+        );
+
   void _giveUp(String reason) => _admission.terminate(
     _manager,
     state: _admission.cancelState(reason: reason, retriable: false),
   );
+
+  /// Whether there was something to save.
+  bool get _isSave => _write != null || _showError != null;
 
   static final _managers = Expando<EventManager<dynamic>>();
 
@@ -2912,6 +2946,9 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
   }
 
   FutureOr<Object?> commit() {
+    if (_showError case AsyncError(:final error, :final stackTrace)) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
     _isCalling = true;
     final FutureOr<Object?> reply;
     try {
@@ -2973,16 +3010,15 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
   @override
   void end(EventState? state) {
     _hasEnded = true;
-    final write = _write;
-    if (write == null || _manager._closed) return;
+    if (!_isSave || _manager._closed) return;
     final failure = state is EventError ? state.error : _admission.failure;
     _error = failure ?? _canceled(state ?? _event.state);
-    if (write.status != OptimisticWriteStatus.pending) return;
-    _event.show(
-      failure != null
-          ? _ledger.fail(write, failure, isOpen: _isCalling)
-          : _ledger.abandon(write, isOpen: _isCalling),
-    );
+    final write = _write;
+    if (write == null || write.status != OptimisticWriteStatus.pending) return;
+    final values = failure != null
+        ? _ledger.fail(write, failure, isOpen: _isCalling)
+        : _ledger.abandon(write, isOpen: _isCalling);
+    _admission._superseded ? _event.show(values) : _event.showRefused(values);
   }
 
   BaseError _canceled(EventState? state) {
@@ -2998,8 +3034,8 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
 
   @override
   void ended() {
-    if (_write == null || _manager._closed || _admission._superseded) return;
-    if (_write!.status == OptimisticWriteStatus.confirmed) {
+    if (!_isSave || _manager._closed || _admission._superseded) return;
+    if (_write?.status == OptimisticWriteStatus.confirmed) {
       _event.onConfirmed(_manager, _result);
     } else {
       _event.onFailed(_manager, _error);

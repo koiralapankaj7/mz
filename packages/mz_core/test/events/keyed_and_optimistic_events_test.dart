@@ -156,7 +156,9 @@ class _CellSave extends MapSave<void> {
 
   @override
   void show(Map<Object?, Object?> values) {
-    if (throwInShow) throw StateError('show failed');
+    if (throwInShow && values.containsValue(value)) {
+      throw StateError('show failed');
+    }
     shown.addAll(values.values);
     super.show(values);
   }
@@ -1390,25 +1392,30 @@ void main() {
       },
     );
 
-    test('an event that cannot show its values is not accepted', () async {
-      final manager = EventManager<void>(mode: const Keyed());
-      addTearDown(manager.disposeAsync);
+    test(
+      'an event that cannot show its values fails and is not sent',
+      () async {
+        final manager = EventManager<void>(mode: const Keyed());
+        addTearDown(manager.disposeAsync);
 
-      final store = <Object, Object?>{'cell': 'original'};
-      var committed = false;
-      final event = _CellSave(
-        store: store,
-        cellKey: 'cell',
-        newValue: 'bad',
-        throwInShow: true,
-        onCommit: (_) => committed = true,
-      );
+        final store = <Object, Object?>{'cell': 'original'};
+        var committed = false;
+        final event = _CellSave(
+          store: store,
+          cellKey: 'cell',
+          newValue: 'bad',
+          throwInShow: true,
+          onCommit: (_) => committed = true,
+        );
 
-      expect(() => manager.enqueue(event), throwsStateError);
-      expect(committed, isFalse);
-      expect(store['cell'], 'original');
-      expect(ledgerOf(store).isEmpty, isTrue);
-    });
+        BaseError? reported;
+        await manager.enqueue(event, onError: (error) => reported = error);
+        expect(reported?.error, isStateError);
+        expect(committed, isFalse);
+        expect(store['cell'], 'original');
+        expect(ledgerOf(store).isEmpty, isTrue);
+      },
+    );
 
     test(
       'the values stay on screen while the RetryPolicy tries again, and go '
