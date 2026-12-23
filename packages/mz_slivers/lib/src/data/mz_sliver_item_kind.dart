@@ -42,8 +42,10 @@ final class MzSliverItemKind {
   /// section is the nearest open header with a strictly lower level.
   ///
   /// When [pinned] is `true` (the default), the header sticks to the leading
-  /// edge of the viewport while its section scrolls through. When `false`, the
-  /// header scrolls with the rows while still opening a section for
+  /// edge of the viewport while its section scrolls through, as long as the
+  /// pinned rows leave some of the viewport free: a header that would take the
+  /// last of it scrolls with its rows, and so do the deeper ones. When `false`,
+  /// the header scrolls with the rows while still opening a section for
   /// [MzSectionDecoration], [MzSectionSpacing], and section drags.
   const MzSliverItemKind.header({required int level, this.pinned = true})
     : assert(level >= 0 && level <= _maxLevel, 'level must be in 0..32767'),
@@ -57,7 +59,9 @@ final class MzSliverItemKind {
   /// footer sticks to the trailing edge of the viewport while its section is
   /// in view; a pinned footer's matching section header must also be pinned
   /// (asserted in debug builds). With no open header at [level], the footer
-  /// acts as a top-level footer pinned while the entire sliver is in view.
+  /// acts as a top-level footer pinned while the entire sliver is in view. One
+  /// that would take the last free space below the pinned headers scrolls with
+  /// its rows, and so do the deeper ones.
   ///
   /// When [pinned] is `false`, the footer scrolls with the rows while still
   /// closing its section for [MzSectionSpacing.beforeFooter] and

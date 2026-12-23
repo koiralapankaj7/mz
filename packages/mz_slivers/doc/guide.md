@@ -147,6 +147,10 @@ the list start so new items there stay visible.
 A header pins to the leading edge while its section scrolls; footers pin to
 the trailing edge. Nest sections by giving headers deeper levels, at any
 depth. The chain of active headers stacks at the top.
+Pinned rows always leave some of the viewport for the others, if only a pixel:
+a header or footer that would take the last of it, on a short viewport or at a
+large text scale, scrolls with its rows, and so do the deeper ones. Headers
+come before footers, and outer ones before inner ones.
 `pinning: MzSliverPinning(release: MzPinRelease.slide)` makes the chain slide
 into the next sliver (the default, `MzPinRelease.atEnd`, holds it until the
 list's content has scrolled out).

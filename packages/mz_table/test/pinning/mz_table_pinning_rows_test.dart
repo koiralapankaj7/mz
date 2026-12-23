@@ -13,6 +13,7 @@ void main() {
   // A phone in landscape is 320 to 360 px high, 264 px under an app bar.
   for (final (height, filterRow) in [
     (264.0, false),
+    (264.0, true),
     (320.0, true),
     (360.0, true),
   ]) {

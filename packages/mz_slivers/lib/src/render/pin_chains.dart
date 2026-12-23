@@ -126,8 +126,8 @@ mixin MzPinChains on RenderMzSliverBase {
       // The chain gives way once a header's section closed by a non-header
       // (an `itemAt` row, a loose header, or rows after a footer) has slid
       // completely behind its parent chain, or where a header would leave
-      // too little room for rows ([_pinFits]): that header and the deeper
-      // ones release / scroll with their rows.
+      // no room for rows ([_pinFits]): that header and the deeper ones
+      // release / scroll with their rows.
       var stackedTop = constraints.overlap;
       var coveredBottom = constraints.overlap;
       for (var d = 0; d <= maxDepth; d++) {
@@ -289,12 +289,13 @@ mixin MzPinChains on RenderMzSliverBase {
   }
 
   // Whether [item], a header or footer, pins in the free span from [start]
-  // to [end] of the viewport: only while as much as it covers stays free for
-  // the rows it names. One that does not fit gives way, with the deeper
-  // ones: on a short viewport (or with a large text scale) they scroll with
-  // their rows. No row's own extent counts, so a tall row unpins nothing.
+  // to [end] of the viewport: as long as some of the span stays for rows.
+  // Flutter's own pinned slivers stay and clip, but a chain that covers the
+  // whole viewport would hide every row at every offset. Only the item that
+  // would take the last of the span gives way, with the deeper ones, and
+  // scrolls with its rows.
   bool _pinFits(int item, double start, double end) =>
-      start + 2 * items.extentAt(item) <= end + kEps;
+      start + items.extentAt(item) < end - kEps;
 
   /// Headers the last walk for the active leading chain looked at.
   @visibleForTesting

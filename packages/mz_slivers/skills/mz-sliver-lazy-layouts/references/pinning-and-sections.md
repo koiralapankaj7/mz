@@ -62,9 +62,10 @@ const pinning = MzSliverPinning(
   the inner edges of held pinned headers and footers so items never bleed behind
   transparent, rounded, or margined pinned bars. Set `false` only for
   frosted-glass / translucent headers meant to reveal content behind them.
-- **Tight-viewport safety**: when pinned header chains and pinned footer chains
-  would collide in a short viewport, trailing pinned footers automatically yield
-  so pinned headers and footers never overlap.
+- **Tight-viewport safety**: pinned rows always leave some of the viewport for
+  the others, if only a pixel. A header or footer that would take the last of it
+  scrolls with its rows, and so do the deeper ones; footers yield to headers, so
+  the two never overlap.
 
 ## Section Decorations (`MzSectionDecoration`) & Spacing (`MzSectionSpacing`)
 

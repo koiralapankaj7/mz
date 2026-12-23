@@ -342,6 +342,8 @@ typedef MzRowPinBuilder = MzRowPin? Function(int index);
 /// Individual columns declare their pin mode on [MzColumn.pin].
 /// [leadingRowCount] and [trailingRowCount] pin fixed counts of rows at the top
 /// and bottom of the delegate, while [rowPin] provides per-row sticky pinning.
+/// The column header, its filter row and the leading rows pin together, as long
+/// as they leave some of the viewport free for the other rows.
 ///
 /// [budget] releases plain pinned columns into the scrolling body (or minimizes
 /// them first) when the viewport narrows. [leadingExtent], [trailingExtent],

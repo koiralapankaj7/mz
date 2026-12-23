@@ -226,9 +226,9 @@ class _MbModel {
 /// Expected pinned headers (id → top) at [scroll]: a header pins once it
 /// reaches the chain of shallower pinned headers, and the next header at
 /// its depth or shallower pushes it up (as in
-/// widgets/sliver_matrix_test). A header that leaves less than its own
-/// height of the viewport ([_mbViewport]) free below it scrolls with its rows,
-/// and so do the deeper ones.
+/// widgets/sliver_matrix_test). A header that leaves nothing of the
+/// viewport ([_mbViewport]) below it scrolls with its rows, and so do the
+/// deeper ones.
 Map<String, double> _expectedChain(
   List<_MbEntry> entries,
   List<double> offsets,
@@ -306,7 +306,7 @@ Map<String, double> _expectedChain(
     final endIdx = secEnd[i]!;
     final closedEarly = endIdx < entries.length && endIdx != nextHdr[i]!;
     if ((closedEarly && offsets[endIdx] - scroll <= coveredBottom) ||
-        fits + 2 * entries[i].h > _mbViewport + 1e-10) {
+        fits + entries[i].h >= _mbViewport - 1e-10) {
       active.length = d;
       break;
     }
@@ -661,9 +661,9 @@ void _checkInvariants(
 /// long: at each depth, shallowest first, the footer of the last section
 /// whose header starts above the bottom edge pins at that edge (above the
 /// shallower footers pinned there) while its own place is below it, but
-/// never above its header's bottom. One that would leave less than its own
-/// height free below [covered], where the pinned headers end, scrolls with its
-/// rows, and so do the deeper ones.
+/// never above its header's bottom. One that would leave nothing
+/// below [covered], where the pinned headers end, scrolls with its rows, and
+/// so do the deeper ones.
 Map<String, double> _expectedFooters(
   List<_MbEntry> entries,
   List<double> offsets,
@@ -694,7 +694,7 @@ Map<String, double> _expectedFooters(
     final h = entries[candidate].h;
     final natural = offsets[candidate] - scroll;
     if (natural < bottom - h) continue;
-    if (bottom - 2 * h < covered - 1e-10) break;
+    if (bottom - h <= covered + 1e-10) break;
     final header = index[entries[candidate].parent]!;
     final headerBottom = offsets[header] + entries[header].h - scroll;
     final top = math.max(bottom - h, headerBottom);
