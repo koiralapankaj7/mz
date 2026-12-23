@@ -1736,7 +1736,9 @@ class Node<T> with ChangeListenable, Iterable<T> {
         for (final node in descendants())
           if (node.isExpanded) node,
       };
-      state.setAll(math.max(level - 1, 0));
+      state.setAll(
+        level == CollapseSnapshot.allLevels ? level : math.max(level - 1, 0),
+      );
       for (final node in descendants()) {
         if (node.isExpanded != open.contains(node)) {
           node._version++;

@@ -504,6 +504,13 @@ void main() {
       }
     });
 
+    test('is the same from the root node', () {
+      final controller = make()..root.expandAll();
+      final fromRoot = controller.captureState().collapse;
+      controller.setAllExpanded(expanded: true);
+      expect(fromRoot, controller.captureState().collapse);
+    });
+
     test('collapseToLevel counts the levels a group of a tree shows', () {
       final controller = make(tree: true)
         ..addAll([
