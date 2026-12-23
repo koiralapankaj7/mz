@@ -1642,16 +1642,8 @@ class _MzSliverTableState extends State<MzSliverTable>
     }
   }
 
-  void _inDraftBuild(MzEditDraft? d, VoidCallback fn) {
-    if (d == null) return fn();
-    final prev = d.inBuild;
-    d.inBuild = true;
-    try {
-      fn();
-    } finally {
-      d.inBuild = prev;
-    }
-  }
+  void _inDraftBuild(MzEditDraft? d, VoidCallback fn) =>
+      d == null ? fn() : d.whileBuilding(fn);
 
   // The draft's one owner: the edit's draft goes whenever the cursor is
   // not active, whoever made it so (the user's Enter or Escape,

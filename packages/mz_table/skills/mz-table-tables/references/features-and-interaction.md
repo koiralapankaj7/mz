@@ -161,6 +161,8 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   - `MzEditMode.cell` — each `MzCellEditEnd` commits immediately.
   - `MzEditMode.row` — Tab moves across the row; stage each `MzCellEditEnd` into
     `pending`, commit all columns on `MzRowEditEnd` (with `validateRow: MzRowValidator`).
+    What you stage wins from the next build on, also when it is another value or
+    you drop it again; what you never stage, the row holds until its end.
     Set `rowEditors: MzRowEditors.all` (asserts `mode == MzEditMode.row`) to
     mount every editable cell in the row as a form, or `MzRowEditors.active`
     (default) for active-cell-only.

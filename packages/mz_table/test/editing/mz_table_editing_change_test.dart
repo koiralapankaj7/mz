@@ -28,6 +28,7 @@ void main() {
     Object? Function(int, MzColumn, Object?)? validate,
     MzRowValidator? validateRow,
     WayIn into = WayIn.f2,
+    void Function(EditPage page, MzCellEditEvent event)? answer,
   }) async {
     late MzDatePickerDetails asked;
     final picked = Completer<DateTime?>();
@@ -38,6 +39,7 @@ void main() {
       material: material,
       mode: mode,
       staging: staging,
+      answer: answer,
       picker: pick == null
           ? null
           : (_, details) {
@@ -89,6 +91,26 @@ void main() {
       await page.leave(WayOut.tab);
       expect(page.ends.first.changed, isTrue);
     });
+
+    for (final mode in MzEditMode.values) {
+      for (final way in [WayOut.tab, WayOut.enter, WayOut.tapOtherCell]) {
+        testWidgets('is told once, though the app ends the edit as it hears of '
+            'it (${way.name}, ${mode.name} mode)', (tester) async {
+          final page = await open(
+            tester,
+            dateColumn,
+            stored: local,
+            mode: mode,
+            answer: (page, event) {
+              if (event is MzCellEditEnd) page.controller.endEdit();
+            },
+          );
+          await page.type('2026-03-05');
+          await page.leave(way);
+          expect(page.ends.where((e) => e.columnId == 'x'), hasLength(1));
+        });
+      }
+    }
 
     test('takes NaN for NaN, and -0.0 not for 0.0', () {
       MzCellEditEnd end(Object? from, Object? to) => MzCellEditEnd(

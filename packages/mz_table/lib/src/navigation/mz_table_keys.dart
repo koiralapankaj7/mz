@@ -312,6 +312,7 @@ class MzTableKeysState extends State<MzTableKeys>
       oldWidget.controller.cursor.removeListener(cursorChanged);
       _follow(widget.controller);
     }
+    widget.controller.existingDraft?.whileBuilding(editingBuilt);
     // New rows (the rows stamp moved: a new delegate's or a notifying
     // one's): a cursor code made active on a row the old rows did not have
     // (added and activated in one turn) starts its draft now, as the
@@ -319,14 +320,7 @@ class MzTableKeysState extends State<MzTableKeys>
     // draft does not hold yet). The table's State has already dropped a
     // draft the new rows or columns took away (its didUpdateWidget).
     if (widget.generation != oldWidget.generation) {
-      final draft = widget.controller.draft;
-      final wasInBuild = draft.inBuild;
-      draft.inBuild = true;
-      try {
-        cursorChanged();
-      } finally {
-        draft.inBuild = wasInBuild;
-      }
+      widget.controller.draft.whileBuilding(cursorChanged);
     }
   }
 
@@ -1032,12 +1026,25 @@ class MzTableKeysState extends State<MzTableKeys>
         !add &&
         rowEnabled(row) &&
         editsAt(row, column);
+    final ranges = widget.controller.range;
+    final before = ranges.ranges.toList();
+    // Without the keys the press that edits may start a range: a picker waits
+    // for a press on its field.
+    final moved =
+        _keysOff &&
+        cellsSelectable &&
+        (widget.selection?.cellSelection?.range ?? false);
     var focuses = true;
     if (open != null) {
       if (open.row == row && open.column == column) return;
-      final ended = endForPress(endsRow: !keepsRowEdit);
-      if (ended == null) return;
-      focuses = ended;
+      if (keepsRowEdit) {
+        final to = widget.leaves.indexWhere((c) => c.id == column);
+        if (!pressInRow(open, to, moved: moved)) return;
+      } else {
+        final ended = endForPress();
+        if (ended == null) return;
+        focuses = ended;
+      }
       final resolved = _resolveDataRow(row, targetKey);
       if (resolved == null) return;
       target = resolved;
@@ -1045,9 +1052,7 @@ class MzTableKeysState extends State<MzTableKeys>
     final at = widget.leaves.indexWhere((c) => c.id == column);
     if (at < 0 || !rowEnabled(target)) return;
     // A press on the cell that had the focus edits it, as a second click
-    // on a spreadsheet's cell does; without the keys, any press does; in
-    // a row edit, a press on another cell of the row goes on editing
-    // there.
+    // on a spreadsheet's cell does; without the keys, any press does.
     final focused = cursorAt();
     final trigger = widget.editing?.trigger ?? MzEditTrigger.focusedTap;
     final triggerAllows = switch (trigger) {
@@ -1062,20 +1067,19 @@ class MzTableKeysState extends State<MzTableKeys>
                 (_rowFocus || widget.leaves[focused.$2].id == column)),
     };
     final edits =
+        !keepsRowEdit &&
         edit &&
         focuses &&
         widget.editing != null &&
         !extend &&
         !add &&
-        (keepsRowEdit || triggerAllows);
+        triggerAllows;
     if (edits) widget.onDismissTip?.call();
     // A press on a cell takes the keyboard focus to the table, as a
     // spreadsheet's cell does (from a filter box or a field elsewhere
     // too): the keys and the clipboard then act on the table. Not when the
     // app gave it to something else as the open edit ended.
     if (focuses) widget.focusNode.requestFocus();
-    final ranges = widget.controller.range;
-    final before = ranges.ranges.toList();
     // A feature column's cell takes the cursor, in no range.
     if (cellsSelectable && !isFeatureColumn(widget.leaves[at])) {
       MzRangeSelect.press(
@@ -1089,7 +1093,7 @@ class MzTableKeysState extends State<MzTableKeys>
     }
     if (!mounted || target >= widget.delegate.rowCount) return;
     // A cell the focus may not take takes no cursor (the 1.x table's taps).
-    if (widget.navigation != null && _allows(target, column)) {
+    if (!keepsRowEdit && widget.navigation != null && _allows(target, column)) {
       final liveAt = widget.leaves.indexWhere((c) => c.id == column);
       if (liveAt >= 0) {
         focusCell(target, liveAt, cause: SelectionChangedCause.tap);
@@ -1099,24 +1103,14 @@ class MzTableKeysState extends State<MzTableKeys>
     reportRange(before, cause: SelectionChangedCause.tap);
     if (!mounted || target >= widget.delegate.rowCount) return;
     if (edits) {
-      final started = beginEdit(
-        target,
-        column,
-        cause: SelectionChangedCause.tap,
-        // Without the keys the press that edits may start a range: a
-        // picker waits for a press on its field.
-        moved:
-            _keysOff &&
-            cellsSelectable &&
-            (widget.selection?.cellSelection?.range ?? false),
-      );
-      if (started &&
-          keepsRowEdit &&
-          widget.editing?.rowEditors == MzRowEditors.all &&
-          leafOf(column)?.editorKind == MzCellEditorKind.checkbox) {
-        final cell = openCell;
-        if (cell != null && cell.column == column) toggleOpen(cell);
-      }
+      beginEdit(target, column, cause: SelectionChangedCause.tap, moved: moved);
+    }
+    if (openCell case final cell?
+        when keepsRowEdit &&
+            cell.column == column &&
+            widget.editing?.rowEditors == MzRowEditors.all &&
+            leafOf(column)?.editorKind == MzCellEditorKind.checkbox) {
+      toggleOpen(cell);
     }
   }
 

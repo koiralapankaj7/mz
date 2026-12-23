@@ -247,13 +247,14 @@ mixin MzTableClipboardActions on State<MzTableKeys> {
             column.id) {
       return ('', _textOnly);
     }
-    final pending = widget.editing?.pending;
-    if (pending != null) {
-      final key = MzTableEditScope.identityOf(row, widget.delegate.rowKey(row));
-      if (pending[key] case final map? when map.containsKey(column.id)) {
-        final staged = map[column.id];
-        return (column.format?.call(staged) ?? '${staged ?? ''}', staged);
-      }
+    final pending = MzTableEditScope.stagedOf(
+      widget.editing,
+      widget.controller.existingDraft,
+      MzTableEditScope.identityOf(row, widget.delegate.rowKey(row)),
+    );
+    if (pending != null && pending.containsKey(column.id)) {
+      final staged = pending[column.id];
+      return (column.format?.call(staged) ?? '${staged ?? ''}', staged);
     }
     final text =
         mzCellText(column, row, itemIndexOf: widget.delegate.itemIndexOf) ?? '';

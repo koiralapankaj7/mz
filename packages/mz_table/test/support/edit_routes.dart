@@ -303,6 +303,7 @@ class EditPage {
     this.navigation = const MzTableNavigation.cells(),
     this.pinning,
     this.focusNode,
+    this.tooltips,
     this.answer,
   }) : rows = [
          for (var i = 0; i < 60; i++)
@@ -324,6 +325,7 @@ class EditPage {
   final MzTableNavigation navigation;
   final MzTablePinning? pinning;
   final FocusNode? focusNode;
+  final MzCellTooltips? tooltips;
 
   /// What the app does as it hears of an event, once it wrote or staged that.
   final void Function(EditPage page, MzCellEditEvent event)? answer;
@@ -403,6 +405,8 @@ class EditPage {
                 navigation: navigation,
                 pinning: pinning,
                 focusNode: focusNode,
+                clipboard: const MzTableClipboard(),
+                tooltips: tooltips,
                 editing: MzTableEditing(
                   mode: mode,
                   enterMove: enterMove,

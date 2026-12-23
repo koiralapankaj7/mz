@@ -210,7 +210,23 @@ class MzTableEditScope extends InheritedModel<Object> {
       };
 
   Map<Object, Object?>? _pendingOf(MzTableVicinity cell) =>
-      editing?.pending[identityOf(cell.row, cell.rowKey)];
+      stagedOf(editing, draft, identityOf(cell.row, cell.rowKey));
+
+  /// What the row of [identity] ([identityOf]) holds in place of its stored
+  /// values, by column: what the app staged of it ([MzTableEditing.pending]),
+  /// and over that what it was told since ([MzEditDraft.reported]).
+  static Map<Object, Object?>? stagedOf(
+    MzTableEditing? editing,
+    MzEditDraft? draft,
+    Object identity,
+  ) {
+    final pending = editing?.pending[identity];
+    return draft == null ||
+            draft.reported.isEmpty ||
+            _identityOf(draft.cell) != identity
+        ? pending
+        : {...?pending, ...draft.reported};
+  }
 
   /// The start (as [startOf]) of [cell]'s editor in the table above
   /// [context], for an editor that is not the draft's (a row's other
@@ -305,7 +321,7 @@ class MzTableEditScope extends InheritedModel<Object> {
         editing.mode == MzEditMode.row &&
         open != null &&
         identityOf(open.row, open.rowKey) == identity;
-    final pending = editing.pending[identity];
+    final pending = stagedOf(editing, scope.draft, identity);
     final errors = editing.errors[identity];
     final saving = editing.saving[identity];
     return MzRowEdits(

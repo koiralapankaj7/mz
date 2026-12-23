@@ -49,7 +49,8 @@ enum MzEditMode {
   ///
   /// Tab and Shift+Tab cycle within the row's editable cells. Each committed
   /// cell fires [MzCellEditEnd] so the application can stage it in
-  /// [MzTableEditing.pending]. Leaving the row or pressing Enter fires
+  /// [MzTableEditing.pending]; the row holds what the application does not
+  /// stage until its edit ends. Leaving the row or pressing Enter fires
   /// [MzRowEditEnd], with the result of [MzTableEditing.validateRow] when a
   /// value of the row changed; pressing Escape cancels the entire row with a
   /// canceled [MzRowEditEnd].
@@ -348,11 +349,12 @@ class MzCellEditEnd extends MzCellEditEvent {
 /// row, or focus leaving the table) or is canceled via Escape.
 ///
 /// The [values] map contains the row's changed values: those staged in
-/// [MzTableEditing.pending] combined with the newly committed cell, without
-/// the ones equal to what the row already stores. When [cancelled] is `true`,
-/// staged values for the row are discarded; otherwise the application writes
-/// [values] atomically according to [validation]. Unless that refuses them, the
-/// row's staged values are no longer needed, also when [values] is empty.
+/// [MzTableEditing.pending] and the ones that the user gave its cells and the
+/// application did not stage, without those equal to what the row already
+/// stores. When [cancelled] is `true`, staged values for the row are discarded;
+/// otherwise the application writes [values] atomically according to
+/// [validation]. Unless that refuses them, the row's staged values are no
+/// longer needed, also when [values] is empty.
 class MzRowEditEnd extends MzCellEditEvent {
   /// Creates an [MzRowEditEnd] event.
   const MzRowEditEnd({
@@ -615,6 +617,11 @@ class MzTableEditing with Diagnosticable {
   /// Defaults to an empty map. Each staged cell paints its pending value with a
   /// dirty mark, and opening its editor starts from the staged value. The table
   /// does not copy this map and reads only visible rows.
+  ///
+  /// While a row is edited ([MzEditMode.row]), this map decides about each value
+  /// in it from the next build on: staging another value changes the cell, also
+  /// in its open editor, and staging none again gives it back its stored one.
+  /// Only a value never staged is held by the row until its edit ends.
   final Map<Object, Map<Object, Object?>> pending;
 
   /// Persisted validation results keyed by row identifier (`rowKey ?? row`) and
@@ -1006,22 +1013,20 @@ class MzEditDraft extends ChangeNotifier {
     _ => (text: null, value: value),
   };
 
-  // The value last reported of this edit that goes on ([resume]), and what the
-  // table had for the cell then.
-  ({MzEditInput input, Object? held})? _told;
-
-  /// Returns what the cell holds, given what the table has for it, [held]: the
-  /// value reported of this edit, until the app makes something of that.
-  @internal
-  Object? standing(Object? held) => switch (_told) {
-    final told? when mzSameValue(held, told.held) => told.input.value,
-    _ => held,
-  };
+  // What the cell held as the app last heard of this edit, which goes on
+  // ([resume]).
+  MzEditInput? _told;
 
   /// Returns whether [input] leaves the cell as this edit found it, or as it
   /// last reported it.
   @internal
-  bool keeps(MzEditInput input) => _same(input, _told?.input ?? _start);
+  bool keeps(MzEditInput input) => _same(input, _told ?? _start);
+
+  /// The values of the row whose edit is open that the app was told, by column,
+  /// and neither staged nor stored yet: the row holds them over what the app
+  /// staged of it (`MzTableEditScope.stagedOf`).
+  @internal
+  Map<Object, Object?> reported = const {};
 
   static bool _same(MzEditInput input, MzEditInput? other) => input.text != null
       ? input.text == other?.text
@@ -1138,19 +1143,33 @@ class MzEditDraft extends ChangeNotifier {
   /// Goes on with the edit after its picker closed, as the user made it so far:
   /// the picker waits to be opened again.
   ///
-  /// With the value [told] to the app, and the text that shows it, while the
-  /// table had [held] for the cell.
+  /// With the value [told] to the app, and the text that shows it: the user is
+  /// done with what the edit began by typing.
   @internal
-  void resume({MzEditInput? told, Object? held}) {
+  void resume({MzEditInput? told}) {
     if (told != null) {
-      if (told.text case final shown?) enterText(shown);
-      _chosen = told;
-      _told = (input: told, held: held);
+      _holds(told);
       _typed = null;
+      _entering = false;
     }
     _moved = true;
     _error = null;
     notifyListeners();
+  }
+
+  void _holds(MzEditInput told) {
+    if (told.text case final shown?) enterText(shown);
+    _chosen = _told = told;
+  }
+
+  /// Goes on from what the cell [held] when the table was built again, unless
+  /// the user changed the edit since the app heard of it. The editor builds
+  /// again with its row.
+  @internal
+  void follow(MzEditInput held) {
+    if (_told case final told? when keeps(input) && !_same(held, told)) {
+      _holds(held);
+    }
   }
 
   /// The user opened the edit's option list, which belongs to its editor: it no
@@ -1166,14 +1185,27 @@ class MzEditDraft extends ChangeNotifier {
     return picker = UniqueKey();
   }
 
-  /// Whether the table is updating this draft during a widget build phase where
-  /// synchronous listener notifications and overlay updates cannot run.
+  /// Whether the table changes this draft as it builds ([whileBuilding]).
   @internal
-  bool inBuild = false;
+  bool get inBuild => _inBuild;
+  bool _inBuild = false;
+
+  /// Makes [change] while widgets build, when no listener can be told and no
+  /// overlay shown.
+  @internal
+  void whileBuilding(VoidCallback change) {
+    final outer = _inBuild;
+    _inBuild = true;
+    try {
+      change();
+    } finally {
+      _inBuild = outer;
+    }
+  }
 
   @override
   void notifyListeners() {
-    if (!inBuild) super.notifyListeners();
+    if (!_inBuild) super.notifyListeners();
   }
 
   /// Clears the active draft state and notifies listeners.
@@ -1184,6 +1216,7 @@ class MzEditDraft extends ChangeNotifier {
     _entering = _typing = _moved = false;
     _cell = _start = _typed = _error = null;
     _chosen = _told = picker = editorFocus = null;
+    reported = const {};
     notifyListeners();
   }
 

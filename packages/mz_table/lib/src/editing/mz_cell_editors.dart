@@ -2175,7 +2175,7 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
   }
 
   void _onTextControllerChanged() {
-    if (!_ownsDraft || !mounted || !_active) return;
+    if (!_ownsDraft || !mounted || !_active || _draft.inBuild) return;
     final ctrl = _watchedText;
     if (ctrl == null || ctrl.text == _lastValue?.text) return;
     _lastValue = ctrl.value;
