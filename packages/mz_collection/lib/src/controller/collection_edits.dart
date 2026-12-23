@@ -12,8 +12,11 @@ import 'collection_controller.dart';
 /// return themselves). Row additions and removals flow through [add],
 /// [insert], and [remove]. [transaction] groups multiple edits into one undo
 /// step, and [record] appends custom undoable steps. History is bounded by
-/// `maxEntries`; [undo], [redo], and [revert] run asynchronously and serialize
-/// overlapping calls so steps always undo in exact mutation order.
+/// `maxEntries`.
+///
+/// An [undo], [redo], or [revert] is done when the call returns, and its future
+/// is complete. One asked for by a callback or a listener of a running one
+/// follows as soon as that one is done.
 ///
 /// Calling [dispose] is terminal and idempotent: it releases undo history and
 /// dirty tracking, and subsequent writes, [record], [transaction], [undo],
@@ -90,11 +93,9 @@ class CollectionEdits<T> with ChangeListenable {
   bool _disposed = false;
   bool _applying = false;
 
-  // Tail future of queued undo, redo, or revert operations.
-  Future<void>? _operation;
-
-  // Edits made while an async operation is in flight, recorded once it ends.
-  final List<(int, _Edit<T>)> _deferred = [];
+  // The undos, redos and reverts asked for and not begun yet.
+  final _steps = Queue<({void Function() run, Completer<void> done})>();
+  bool _stepping = false;
 
   // Signed undo steps between the accepted baseline (or latest branch point)
   // and the current state.
@@ -409,10 +410,6 @@ class CollectionEdits<T> with ChangeListenable {
   }
 
   void _record(_Edit<T> edit) {
-    if (_operation != null) {
-      _deferred.add((_acceptEpoch, edit));
-      return;
-    }
     _captureBranchBaseline();
     _history.record(edit);
     _sinceAccept++;
@@ -426,92 +423,47 @@ class CollectionEdits<T> with ChangeListenable {
     }
   }
 
-  // Serializes operation behind any currently running undo, redo, or revert.
-  Future<void> _enqueue(Future<void> Function() operation) {
-    Future<void> run() async {
-      if (_disposed) return;
+  // Runs [step] whole, so that no edit falls into the middle of it: now, or
+  // behind the one that is running and whose callback or listener asked.
+  Future<void> _run(void Function() step) {
+    final done = Completer<void>();
+    _steps.add((run: step, done: done));
+    if (_stepping) return done.future;
+    _stepping = true;
+    while (_steps.isNotEmpty) {
+      final (:run, :done) = _steps.removeFirst();
       try {
-        await operation();
-      } finally {
-        _recordDeferred();
+        if (!_disposed) run();
+        done.complete();
+      } on Object catch (error, stack) {
+        done.completeError(error, stack);
       }
     }
-
-    final previous = _operation;
-    final completer = Completer<void>();
-    final next = completer.future;
-    // Publish `_operation` before starting `run()` synchronously so any
-    // re-entrant `undo`/`redo`/`revert` from a listener queues behind `next`
-    // instead of running concurrently against the same history entry.
-    _operation = next;
-    void track(Future<void> future) {
-      future
-          .then(
-            (_) {
-              if (identical(_operation, next)) _operation = null;
-              completer.complete();
-            },
-            onError: (Object error, StackTrace stack) {
-              if (identical(_operation, next)) _operation = null;
-              completer.completeError(error, stack);
-            },
-          )
-          .ignore();
-    }
-
-    if (previous == null) {
-      track(run());
-    } else {
-      track(previous.then((_) => run(), onError: (Object _) => run()));
-    }
-    return next;
-  }
-
-  void _recordDeferred() {
-    while (_deferred.isNotEmpty && !_disposed) {
-      final pending = List<(int, _Edit<T>)>.of(_deferred);
-      _deferred.clear();
-      for (final (epoch, edit) in pending) {
-        if (epoch == _acceptEpoch) _captureBranchBaseline();
-        _history.record(edit);
-        if (epoch == _acceptEpoch) _sinceAccept++;
-      }
-      notifyChanged();
-    }
+    _stepping = false;
+    return done.future;
   }
 
   /// Undoes the last step (see the class docs for overlapping calls).
   Future<void> undo() {
     ensureActive();
-    return _enqueue(_undoNow);
+    return _run(() => _move(forward: false, notify: true));
   }
 
   /// Redoes the last undone step (see the class docs for overlapping calls).
   Future<void> redo() {
     ensureActive();
-    return _enqueue(_redoNow);
+    return _run(() => _move(forward: true, notify: true));
   }
 
-  Future<void> _undoNow() async {
+  void _move({required bool forward, bool notify = false}) {
     final epoch = _acceptEpoch;
-    final undone = await _history.undo(
-      (edit) => _apply(edit, forward: false),
+    final moved = _history.move(
+      (edit) => _apply(edit, forward: forward),
+      forward: forward,
     );
-    if (_acceptEpoch == epoch && !_disposed) {
-      _sinceAccept -= undone;
-    }
-    if (!_disposed) notifyChanged();
-  }
-
-  Future<void> _redoNow() async {
-    final epoch = _acceptEpoch;
-    final redone = await _history.redo(
-      (edit) => _apply(edit, forward: true),
-    );
-    if (_acceptEpoch == epoch && !_disposed) {
-      _sinceAccept += redone;
-    }
-    if (!_disposed) notifyChanged();
+    if (_disposed) return;
+    if (moved && _acceptEpoch == epoch) _sinceAccept += forward ? 1 : -1;
+    if (notify) notifyChanged();
   }
 
   // Runs body inside controller.batch while controller is active.
@@ -527,11 +479,12 @@ class CollectionEdits<T> with ChangeListenable {
   void _applyForward(_Edit<T> edit) => _apply(edit, forward: true);
 
   void _apply(_Edit<T> edit, {required bool forward}) {
+    final applying = _applying;
     _applying = true;
     try {
       _batched(() => _replay(edit, forward: forward));
     } finally {
-      _applying = false;
+      _applying = applying;
     }
   }
 
@@ -582,92 +535,53 @@ class CollectionEdits<T> with ChangeListenable {
 
   /// Restores the last accepted state (edited fields, added and removed
   /// rows) by undoing (or redoing) the steps since then, then clears the
-  /// history.
+  /// history. [controller] notifies once.
   Future<void> revert() {
     ensureActive();
-    return _enqueue(_revertNow);
+    return _run(() {
+      _batched(() {
+        _applying = true;
+        try {
+          _restoreAccepted();
+        } finally {
+          _applying = false;
+        }
+      });
+      if (!_disposed) notifyChanged();
+    });
   }
 
-  Future<void> _revertNow() async {
+  void _restoreAccepted() {
     while (_sinceAccept > 0 && canUndo) {
-      await _undoNow();
+      _move(forward: false);
     }
     while (_sinceAccept < 0 && canRedo) {
-      await _redoNow();
+      _move(forward: true);
     }
-    if (_disposed) return;
-    if (_toBaseline.isNotEmpty) {
-      final replay = List<_Edit<T>>.of(_toBaseline);
-      _toBaseline.clear();
-      for (final step in replay) {
-        if (_disposed) return;
-        // With steps missing from the history the rows are not at the branch
-        // point, so rows and fields come from the tracked state below. Custom
-        // steps are known to their own callbacks only.
-        if (_sinceAccept == 0) {
-          _apply(step, forward: true);
-        } else {
-          _customSteps(step).forEach(_applyForward);
-        }
+    for (final step in List<_Edit<T>>.of(_toBaseline)) {
+      if (_disposed) return;
+      // With steps missing from the history the rows are not at the branch
+      // point, so rows and fields come from the tracked state below. Custom
+      // steps are known to their own callbacks only.
+      if (_sinceAccept == 0) {
+        _apply(step, forward: true);
+      } else {
+        _customSteps(step).forEach(_applyForward);
       }
     }
     if (_disposed) return;
-    // When more than `maxEntries` edits occurred since the last accept, undo
-    // history stops early with `_sinceAccept != 0`; restore any remaining
-    // baseline state for rows not touched by concurrent deferred edits.
-    if (_sinceAccept != 0 &&
-        (isDirty || _returned.isNotEmpty) &&
-        !controller.isDisposed) {
-      _applying = true;
-      try {
-        _batched(_restoreRemainingBaseline);
-      } finally {
-        _applying = false;
-      }
-    }
-    if (_disposed) return;
+    // The history holds the last `maxEntries` steps only.
+    if (_sinceAccept != 0 && !controller.isDisposed) _restoreTracked();
     _history.clear();
     _sinceAccept = 0;
     _toBaseline.clear();
     _clearTracking();
-    // Preserve dirty tracking for concurrent edits queued while revert ran.
-    for (final (epoch, edit) in _deferred) {
-      if (epoch == _acceptEpoch) _retrackDirty(edit);
-    }
-    notifyChanged();
   }
 
-  Set<String> _deferredKeys() {
-    if (_deferred.isEmpty) return const {};
-    final keys = <String>{};
-    void collect(_Edit<T> edit) {
-      switch (edit) {
-        case _Group(:final edits):
-          edits.forEach(collect);
-        case _CustomEdit():
-          break;
-        case final _FieldEdit<T> field:
-          keys.add(field.key);
-        case final _RowEdit<T> row:
-          keys.add(row.key);
-      }
-    }
-
-    for (final (_, edit) in _deferred) {
-      collect(edit);
-    }
-    return keys;
-  }
-
-  void _restoreRemainingBaseline() {
-    final skip = _deferredKeys();
-    for (final key in List<String>.of(_added)) {
-      if (skip.contains(key)) continue;
-      controller.remove(key);
-    }
-    if (_acceptedOrder case final order?) _restoreRows(order, skip);
+  void _restoreTracked() {
+    _added.forEach(controller.remove);
+    if (_acceptedOrder case final order?) _restoreRows(order);
     for (final MapEntry(:key, value: fields) in _originals.entries) {
-      if (skip.contains(key)) continue;
       if (!controller.containsKey(key)) continue;
       controller.update(key, (current) => _withFields(key, current, fields));
     }
@@ -675,12 +589,11 @@ class CollectionEdits<T> with ChangeListenable {
 
   // Puts every removed, replaced or returned row back behind the row it
   // followed in the accepted [order].
-  void _restoreRows(List<String> order, Set<String> skip) {
+  void _restoreRows(List<String> order) {
     String? previous;
     for (final key in order) {
       final accepted = _removed[key] ?? _replaced[key];
-      if ((accepted != null || _returned.contains(key)) &&
-          !skip.contains(key)) {
+      if (accepted != null || _returned.contains(key)) {
         final current = controller.remove(key);
         final item = accepted == null
             ? current as T
@@ -704,29 +617,6 @@ class CollectionEdits<T> with ChangeListenable {
     return restored;
   }
 
-  void _retrackDirty(_Edit<T> edit) {
-    switch (edit) {
-      case _Group(:final edits):
-        edits.forEach(_retrackDirty);
-      case _CustomEdit():
-        break;
-      case final _FieldEdit<T> field:
-        _trackField(
-          field.key,
-          field.field,
-          before: field.before,
-          after: field.after,
-          write: field.write,
-        );
-      case final _RowEdit<T> row:
-        if (row.added) {
-          _trackInsert(row.key, row.item);
-        } else {
-          _trackRemove(row.key, row.item, fields: row.fields);
-        }
-    }
-  }
-
   /// Permanently closes this edit buffer via [close], disposes its undo/redo
   /// history, clears pending transactions and dirty state, and removes all
   /// listeners.
@@ -739,7 +629,6 @@ class CollectionEdits<T> with ChangeListenable {
     _disposed = true;
     _history.dispose();
     _transaction = null;
-    _deferred.clear();
     _clearTracking();
     _sinceAccept = 0;
     _toBaseline.clear();
@@ -807,7 +696,6 @@ class _UndoHistory<E> {
   final int maxEntries;
   final _undo = ListQueue<E>();
   final _redo = ListQueue<E>();
-  int _revision = 0;
   bool _disposed = false;
 
   int get undoCount => _undo.length;
@@ -828,7 +716,6 @@ class _UndoHistory<E> {
 
   void record(E entry) {
     if (_disposed) throw StateError('Undo history is disposed');
-    _revision++;
     _redo.clear();
     if (_undo.length == maxEntries) {
       _undo.removeFirst();
@@ -836,31 +723,22 @@ class _UndoHistory<E> {
     _undo.addLast(entry);
   }
 
-  Future<int> undo(FutureOr<void> Function(E entry) action) =>
-      _move(_undo, _redo, action);
-
-  Future<int> redo(FutureOr<void> Function(E entry) action) =>
-      _move(_redo, _undo, action);
-
-  Future<int> _move(
-    ListQueue<E> source,
-    ListQueue<E> destination,
-    FutureOr<void> Function(E entry) action,
-  ) async {
+  /// Moves the last undo step, or with [forward] the last redo step, to the
+  /// other side once [action] has applied it. Returns whether it did.
+  bool move(void Function(E entry) action, {required bool forward}) {
     if (_disposed) throw StateError('Undo history is disposed');
-    if (source.isEmpty) return 0;
-    final revision = _revision;
+    final (source, destination) = forward ? (_redo, _undo) : (_undo, _redo);
+    if (source.isEmpty) return false;
     final entry = source.last;
-    await action(entry);
-    if (_disposed || revision != _revision) return 1;
+    action(entry);
+    if (_disposed) return false;
     source.removeLast();
     destination.addLast(entry);
-    return 1;
+    return true;
   }
 
   void clear() {
     if (_disposed) return;
-    _revision++;
     _undo.clear();
     _redo.clear();
   }
@@ -868,7 +746,6 @@ class _UndoHistory<E> {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _revision++;
     _undo.clear();
     _redo.clear();
   }

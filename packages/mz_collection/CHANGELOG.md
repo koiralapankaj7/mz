@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed the sum and average of a column with an infinite value, which were NaN.
 - `CollectionEdits.revert` restores the accepted rows, their order and their
   values exactly, also after more steps than the history keeps.
+- An undo, redo or revert of `CollectionEdits` is done when the call returns, so
+  an edit made right after it can no longer fall into the middle and get lost.
+  `revert` notifies the controller once.
 - `CellSearch` accepts every valid pattern again. Patterns with nested repeats,
   such as `(\d{1,3}\.){3}\d{1,3}`, were refused, while `^(a|aa)+$` could still
   freeze the app. Patterns that could make `RegExp` try many combinations are now

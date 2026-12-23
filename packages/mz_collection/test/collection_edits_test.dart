@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:mz_collection/mz_collection.dart';
@@ -235,16 +236,67 @@ void main() {
       expect(edits.canUndo || edits.canRedo, isFalse);
     });
 
-    test('dispose drops queued operations', () async {
+    test('an undo asked for by a step follows it, and dispose drops it', () {
+      for (final disposes in [false, true]) {
+        final controller = mutable([_Item('1', 'a', 1)]);
+        final edits = CollectionEdits(controller);
+        addTearDown(edits.dispose);
+        edits
+          ..add(_Item('2', 'b', 2))
+          ..record(
+            undo: () {
+              unawaited(edits.undo());
+              expect(ids(controller), ['1', '2'], reason: 'not in the middle');
+              if (disposes) edits.dispose();
+            },
+            redo: () {},
+          );
+        unawaited(edits.undo());
+        expect(ids(controller), disposes ? ['1', '2'] : ['1']);
+      }
+    });
+
+    test('a step that throws fails its own future only', () async {
       final controller = mutable([_Item('1', 'a', 1)]);
-      final edits = CollectionEdits(controller)
+      final edits = CollectionEdits(controller);
+      addTearDown(edits.dispose);
+      var fails = true;
+      edits
         ..add(_Item('2', 'b', 2))
-        ..add(_Item('3', 'c', 3));
-      final first = edits.undo();
-      final second = edits.undo();
-      edits.dispose();
-      await Future.wait([first, second]);
-      expect(ids(controller), ['1', '2']);
+        ..record(
+          undo: () => fails ? throw StateError('no') : null,
+          redo: () {},
+        );
+      await expectLater(edits.undo(), throwsStateError);
+      expect(edits.undoCount, 2);
+      fails = false;
+      await edits.revert();
+      expect(ids(controller), ['1']);
+    });
+
+    test('revert notifies the controller once, and an edit a listener makes '
+        'then is a new one', () async {
+      final controller = mutable([_Item('1', 'a', 1), _Item('2', 'b', 2)]);
+      final edits = CollectionEdits(controller);
+      addTearDown(edits.dispose);
+      setQty(edits, '1', 5);
+      edits.remove('2');
+      var told = 0;
+      void listener() {
+        if (++told > 1) return;
+        expect(ids(controller), ['1', '2']);
+        expect(controller['1']!.qty, 1);
+        setQty(edits, '1', 7);
+      }
+
+      controller.addListener(listener);
+      await edits.revert();
+      controller.removeListener(listener);
+      expect(told, 2, reason: 'the revert and the edit');
+      expect(edits.dirtyKeys, {'1'});
+      expect(edits.undoCount, 1);
+      await edits.revert();
+      expect(controller['1']!.qty, 1);
     });
   });
 
@@ -291,8 +343,9 @@ void main() {
       );
       List<_Row> rows() => controller.sourceItems.toList();
       String anyKey() => '${random.nextInt(12)}';
+      // Half of the calls are not awaited, so the next step overlaps them.
       Future<void> step() async {
-        switch (random.nextInt(9)) {
+        switch (random.nextInt(10)) {
           case 0 || 1 || 2:
             edits.remove(anyKey());
           case 3:
@@ -312,9 +365,15 @@ void main() {
               write: (r, v) => (id: r.id, qty: v! as int),
             );
           case 7:
-            await edits.undo();
+            final undone = edits.undo();
+            if (random.nextBool()) await undone;
           case 8:
-            await edits.redo();
+            final redone = edits.redo();
+            if (random.nextBool()) await redone;
+          case 9:
+            if (random.nextInt(4) > 0) break;
+            final reverted = edits.revert();
+            if (random.nextBool()) await reverted;
         }
       }
 
