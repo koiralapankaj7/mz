@@ -468,7 +468,10 @@ class CollectionEdits<T> with ChangeListenable {
         forward: forward,
       );
     } on Object {
-      if (!_disposed) _split(forward: forward, accepted: _acceptEpoch != epoch);
+      if (!_disposed) {
+        _split(forward: forward, accepted: _acceptEpoch != epoch);
+        if (notify) notifyChanged();
+      }
       rethrow;
     }
     if (_disposed) return;
