@@ -9,7 +9,7 @@ table's columns (`MzTableRow.cells`) and linked tables under one
 `MzTableHorizontalScroll`.
 
 `lib/frame_gate.dart` is the release web host of the table frame gate
-(`python3 tool/gate.py --steps frames`, `tool/performance/frame_gate.mjs`).
+(collection_view's `tool/gate.py` and `tool/performance/frame_gate.mjs`).
 
 The timeline's pages and benchmarks are in mz_timeline's own example
 (`packages/mz_timeline/example`), which shows them in this gallery.
