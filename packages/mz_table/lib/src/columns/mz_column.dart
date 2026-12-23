@@ -842,10 +842,11 @@ class MzColumn extends MzColumnNode {
   ///
   /// Compares rows by [value] (falling back to [text]), a row with staged or
   /// just edited values by those ([MzTableEditing.pending]); see [spanRowsWhen]
-  /// for a custom predicate. Runs follow visible display order and break at group
-  /// or open detail rows. Applies only to painted cells ([text], [value], or
-  /// [MzTableStyle.painter]), fills with [MzTableCellThemeData.rowSpanColor],
-  /// and keeps taps, cursor, and semantics per row. Defaults to `false`.
+  /// for a custom predicate. Runs follow visible display order and break at
+  /// group or open detail rows. Applies only to painted cells ([text], [value],
+  /// or [MzTableStyle.painter]), fills with
+  /// [MzTableCellThemeData.rowSpanColor], and keeps taps, cursor, and semantics
+  /// per row. Defaults to `false`.
   final bool spanRows;
 
   /// Predicate that merges vertically adjacent rows when it returns `true`.
