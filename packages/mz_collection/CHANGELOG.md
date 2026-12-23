@@ -28,10 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An undo, redo or revert of `CollectionEdits` is done when the call returns, so
   an edit made right after it can no longer fall into the middle and get lost.
   `revert` notifies the controller once.
-- `CellSearch` accepts every valid pattern again. Patterns with nested repeats,
-  such as `(\d{1,3}\.){3}\d{1,3}`, were refused, while `^(a|aa)+$` could still
-  freeze the app. Patterns that could make `RegExp` try many combinations are now
-  matched without backtracking, with the same results.
+- `CellSearch` accepts patterns with nested repeats again, such as
+  `(\d{1,3}\.){3}\d{1,3}`, and `^(a|aa)+$` no longer freezes the app: patterns
+  that `RegExp` could take very long for are matched without backtracking, with
+  the same results. Back references and a few others still need `RegExp`; the
+  docs of `search` say which.
 
 - **QA Audit 2026-12-22 fixes & 120 FPS performance improvements**:
   - **Stream snapshot order (`COL-1`)**: `CollectionController.bindStream` (`diff: true`) now preserves exact snapshot order on pure reorders and non-tail insertions while keeping zero-notification no-ops and incremental diffing when order matches.

@@ -260,12 +260,12 @@ class CellSearch<T> with ChangeListenable {
   /// matching nothing). Always resets [current] to `null`. [limit] defaults to
   /// `10000`.
   ///
-  /// A pattern cannot freeze the search: one that could make [RegExp] try many
-  /// combinations is matched without backtracking instead, with the same
-  /// results. Only patterns that look around
-  /// (`(?=a)`, `(?<!a)`) or refer back (`\1`) use [RegExp] itself, which can
-  /// take very long on some of them. Counted repeats that unfold to more than
-  /// 10,000 steps are a [patternError].
+  /// A pattern that [RegExp] could take very long for, such as `^(a|aa)+$`, is
+  /// matched another way, with the same results. That way does not know patterns
+  /// that refer back to a group (`\1`) or change its flags (`(?i:a)`), nor
+  /// counted repeats that unfold to more than 10,000 steps. [RegExp] matches
+  /// these, and can be slow on cells of many thousand characters; one with more
+  /// than three open repeats or alternatives is a [patternError].
   void search(
     String query, {
     required Iterable<Object> fields,
@@ -959,13 +959,9 @@ final class _Matcher {
     required bool regex,
   }) : _needle = regex || caseSensitive ? query : query.toLowerCase(),
        _lowers = !regex && !caseSensitive && _hasCase(query),
-       _pattern = regex ? RegExp(query, caseSensitive: caseSensitive) : null,
-       _safe = regex ? _compileSafe(query, caseSensitive) : null;
-
-  static SafePattern? _compileSafe(String query, bool caseSensitive) {
-    final safe = SafePattern.compile(query, caseSensitive: caseSensitive);
-    return safe == null || safe.choices <= 1 ? null : safe;
-  }
+       _pattern = regex
+           ? SafePattern.compile(query, caseSensitive: caseSensitive)
+           : null;
 
   final bool wholeWord;
   final String _needle;
@@ -973,10 +969,7 @@ final class _Matcher {
   // Whether texts require case folding (plain case-insensitive query with
   // cased characters).
   final bool _lowers;
-  final RegExp? _pattern;
-
-  // [_pattern] without backtracking, when backtracking could take long.
-  final SafePattern? _safe;
+  final SafePattern? _pattern;
 
   // Fallback RegExp for Unicode texts whose lowercased length differs.
   RegExp? _folded;
@@ -992,10 +985,8 @@ final class _Matcher {
   bool hasMatch(String text, {required bool fold}) {
     if (text.isEmpty) return false;
     if (_pattern case final pattern?) {
-      if (_safe case final safe? when !wholeWord && !safe.matchesEmpty) {
-        return safe.hasMatch(text);
-      }
-      return _patternRanges(pattern, _safe, text).isNotEmpty;
+      if (!wholeWord && !pattern.matchesEmpty) return pattern.hasMatch(text);
+      return _wanted(pattern.allMatches(text), text).isNotEmpty;
     }
     if (!wholeWord) return _indexIn(text, 0, fold: fold) >= 0;
     final length = _needle.length;
@@ -1032,34 +1023,30 @@ final class _Matcher {
 
   List<MatchRange> ranges(String text) {
     if (_pattern case final pattern?) {
-      return _patternRanges(pattern, _safe, text).toList();
+      return _wanted(pattern.allMatches(text), text).toList();
     }
     final haystack = _lowers ? text.toLowerCase() : text;
     if (haystack.length != text.length) {
       // Lowercasing moved the letters: match the original text instead.
-      return _patternRanges(
-        _folded ??= RegExp(RegExp.escape(_needle), caseSensitive: false),
-        null,
+      final folded = _folded ??= RegExp(
+        RegExp.escape(_needle),
+        caseSensitive: false,
+      );
+      return _wanted(
+        folded.allMatches(text).map((m) => (start: m.start, end: m.end)),
         text,
       ).toList();
     }
     return _plainRanges(haystack);
   }
 
-  Iterable<MatchRange> _patternRanges(
-    RegExp pattern,
-    SafePattern? safe,
-    String text,
-  ) =>
-      (safe?.allMatches(text) ??
-              pattern
-                  .allMatches(text)
-                  .map((match) => (start: match.start, end: match.end)))
-          .where(
-            (match) =>
-                match.end > match.start &&
-                (!wholeWord || _wholeAt(text, match.start, match.end)),
-          );
+  // The [matches] in [text] that count: not empty, and whole words if asked.
+  Iterable<MatchRange> _wanted(Iterable<MatchRange> matches, String text) =>
+      matches.where(
+        (match) =>
+            match.end > match.start &&
+            (!wholeWord || _wholeAt(text, match.start, match.end)),
+      );
 
   List<MatchRange> _plainRanges(String haystack) {
     final ranges = <MatchRange>[];

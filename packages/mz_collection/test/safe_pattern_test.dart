@@ -30,6 +30,13 @@ void main() {
         out.write(edges[random.nextInt(edges.length)]);
         continue;
       }
+      if (depth > 0 && random.nextInt(6) == 0) {
+        final open = ['(?=', '(?!', '(?<=', '(?<!'][random.nextInt(4)];
+        out.write('$open${pattern(random, depth - 1)}');
+        if (random.nextInt(3) == 0) out.write('|${pattern(random, depth - 1)}');
+        out.write(')');
+        continue;
+      }
       if (depth > 0 && random.nextInt(2) == 0) {
         final open = ['(', '(?:', '(?<n$i$depth>'][random.nextInt(3)];
         out.write('$open${pattern(random, depth - 1)}');
@@ -63,7 +70,12 @@ void main() {
       final caseSensitive = random.nextBool();
       final RegExp plain;
       try {
-        plain = RegExp(source, caseSensitive: caseSensitive);
+        // The same pattern, spelled so that RegExp gets it right: it misses
+        // matches around a lazy `[^]*?` before a `^`.
+        plain = RegExp(
+          source.replaceAll('[^]', r'(?:\d|\D)'),
+          caseSensitive: caseSensitive,
+        );
       } on FormatException {
         expect(
           () => SafePattern.compile(source, caseSensitive: caseSensitive),
@@ -71,7 +83,11 @@ void main() {
         );
         continue;
       }
-      final safe = SafePattern.compile(source, caseSensitive: caseSensitive)!;
+      final safe = SafePattern.compile(
+        source,
+        caseSensitive: caseSensitive,
+        plainLength: -1,
+      );
       for (var i = 0; i < 6; i++) {
         final value = text(random);
         final reason = 'seed $seed: /$source/ in "$value"';
@@ -99,24 +115,44 @@ void main() {
       r'^(a|a?)+$',
       '(.*a){12}b',
       r'(\w*)*\d',
+      r'(?=a)(a+)+$',
+      r'(?<!b)(a|aa)+$',
+      r'(?=(a+)+$)a',
+      r'(?!(a+)+!)a$',
+      'x*y',
+      'a*b',
     ]) {
-      final pattern = SafePattern.compile(source)!;
+      final pattern = SafePattern.compile(source);
       expect(pattern.hasMatch(text), isFalse, reason: source);
       expect(pattern.allMatches(text), isEmpty, reason: source);
     }
     expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
   });
 
-  test('finds an empty match that RegExp misses', () {
-    // The empty alternative always matches. RegExp reports nothing here, in
-    // Dart and in Node, so a random pattern like it can disagree.
-    const source = '(([^]*?W^)|)';
-    final safe = SafePattern.compile(source, caseSensitive: false)!;
-    expect(_actual(safe, ''), [(0, 0)]);
+  test('finds a match behind many false starts at once', () {
+    final watch = Stopwatch()..start();
+    final text = '${'x' * 50000}z';
+    for (final source in ['x*y|z', 'x+(?=y)|z', '(x|xx)+y|z']) {
+      expect(_actual(SafePattern.compile(source), text), [(50000, 50001)]);
+    }
+    expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+  });
+
+  test('finds the matches that RegExp misses', () {
+    // In all of these the empty alternative matches. RegExp finds nothing in
+    // Dart and in Node; Safari's engine finds these.
+    for (final (source, text, expected) in [
+      ('(([^]*?W^)|)', '', [(0, 0)]),
+      ('a([^]*?b^|)', 'a', [(0, 1)]),
+      (r'([ab]|a)(\B([^]*?{^\d|))*', '\n\na_', [(2, 3)]),
+    ]) {
+      final safe = SafePattern.compile(source, plainLength: -1);
+      expect(_actual(safe, text), expected, reason: source);
+    }
   });
 
   test('counts the choices that RegExp may combine', () {
-    num choices(String source) => SafePattern.compile(source)!.choices;
+    num choices(String source) => SafePattern.compile(source).choices;
     expect(choices(r'^\d{4}-[ab]$'), 0);
     expect(choices('tor.*ice'), 1);
     expect(choices('open|closed'), 1);
@@ -126,17 +162,44 @@ void main() {
     expect(choices('(a|aa)*'), double.infinity);
   });
 
-  test('leaves looking around and referring back to RegExp', () {
-    for (final source in ['a(?=b)', '(?!a)b', '(?<=a)b', '(?<!a)b', r'(a)\1']) {
-      expect(SafePattern.compile(source), isNull, reason: source);
-    }
-    expect(SafePattern.compile(r'(?<n>a)\k<n>'), isNull);
+  test('looks around in long texts', () {
+    final text = '${'ab ' * 3000}abc';
+    List<(int, int)> found(String source) =>
+        _actual(SafePattern.compile(source), text);
+    expect(found('ab(?=c)'), [(9000, 9002)]);
+    expect(found('(?<! )ab'), [(0, 2)]);
+    expect(found(r'(?=(?<= )ab(?!\s))\w+'), [(9000, 9003)]);
   });
 
-  test('refuses a pattern that unfolds without end', () {
-    for (final source in ['((a{99}){99}){99}', '(a{0,999}){999}']) {
+  test('a pattern that only RegExp can match still finds its matches', () {
+    for (final (source, text, expected) in [
+      (r'(\w+) \1', 'say it it', [(4, 9)]),
+      (r'(?<n>a|b)\k<n>', 'abb', [(1, 3)]),
+      ('(?i:a)b', 'Ab aB', [(0, 2)]),
+      (r'^.{0,9000}$', 'hello', [(0, 5)]),
+      ('((a{99}){99}){99}', 'aaa', const <(int, int)>[]),
+      ('(){999999999}', 'a', [(0, 0), (1, 1)]),
+    ]) {
+      expect(_actual(SafePattern.compile(source), text), expected);
+      final long = text.padRight(300, '#');
+      expect(
+        _actual(SafePattern.compile(source), long),
+        _expected(RegExp(source), long),
+        reason: source,
+      );
+    }
+  });
+
+  test('refuses a pattern that only RegExp can match and that could take '
+      'long', () {
+    for (final source in ['(a{0,999}){999}', r'(a+)+\1', r'(\w*)*\1$']) {
       expect(() => SafePattern.compile(source), throwsFormatException);
     }
-    expect(SafePattern.compile('(){999999999}')!.hasMatch(''), isTrue);
+  });
+
+  test('reads a control letter that is none as a backslash', () {
+    final safe = SafePattern.compile(r'\c!', plainLength: -1);
+    expect(_actual(safe, r'\c!'), _expected(RegExp(r'\c!'), r'\c!'));
+    expect(safe.hasMatch(r'\c!'), isTrue);
   });
 }
