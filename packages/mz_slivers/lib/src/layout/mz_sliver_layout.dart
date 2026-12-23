@@ -670,9 +670,10 @@ class MzMasonryGridDelegateWithMaxCrossAxisExtent
 /// [SliverConstraints].
 ///
 /// Unmeasured items use the running measured average or [estimatedItemExtent]
-/// until measured. Once placed, items keep their assigned column across local
-/// measurement updates so visible content stays stable. During drag reorder,
-/// following tiles reflow smoothly to preview the hovered drop position.
+/// until measured. The same extents always give the same columns, so an item
+/// appended or changed below others leaves them where they are. During drag
+/// reorder, following tiles reflow smoothly to preview the hovered drop
+/// position, laid out as the drop leaves them.
 ///
 /// ```dart
 /// final layout = MzMasonryLayout.count(

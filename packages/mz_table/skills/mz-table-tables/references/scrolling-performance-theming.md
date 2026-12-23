@@ -93,7 +93,10 @@ across a subtree (`MzDefaultTableController.maybeOf(context, columns)`).
    - Provide `indexOfRowKey` so key lookups stay O(1) on large tables.
 5. **Extents**:
    - `itemExtent` (fixed height) or `itemExtentBuilder` (`MzTableItemExtentBuilder`,
-     returning `null` for dynamic rows) eliminates measurement passes.
+     returning `null` for dynamic rows) eliminates measurement passes and makes
+     every scroll offset exact. The builder is asked once per row when the rows
+     change, never while scrolling: answer from data at hand, and hold
+     `dataVersion` while the rows stay the same.
    - `estimatedItemExtent` and `estimatedGroupRowExtent` sharpen scrollbar
      estimates for variable-height tables.
    - Leave `itemExtent` / `itemExtentBuilder` `null` when rows must expand for

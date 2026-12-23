@@ -1937,8 +1937,8 @@ void main() {
       },
     );
 
-    testWidgets('Scenario 7: Multi-sliver CustomScrollView + lazy 3,000-row '
-        'itemSectionBuilder/itemSectionEndBuilder + MzSliver.list groups + '
+    testWidgets('Scenario 7: Multi-sliver CustomScrollView + 3,000 grouped '
+        'rows + MzSliver.list groups + '
         'committed allowDropInto, multi-item dragSetOf, moveSection, and '
         'MzOverlayDragHandle (0 leaks)', (tester) async {
       final scrollController = ScrollController();

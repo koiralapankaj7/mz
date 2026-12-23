@@ -63,11 +63,11 @@ row again through `findChildIndexCallback`, else at its index. A row
 the callback answers null for stays at its
 index while the widget built there has its key, as in Flutter's lists;
 another key there means the row left. A moved row keeps its
-element, its state and its measured height. Like Flutter's lists, the list
-knows only the keys of mounted rows: on a new `dataVersion` the rows that
-are not mounted lose their measured heights and take
-estimates again until they lay out (scroll anchoring keeps the visible rows
-still). With a reuse pool, a row's key is also its content's identity, as
+element, its state and its measured height, on screen or not: on a new
+`dataVersion` the callback is asked once for each measured row, so it has to
+answer from a map. Without keys or a callback, measured heights stay by
+index. A new width drops the heights of the rows that are not mounted, as
+their content may wrap anew. With a reuse pool, a row's key is also its content's identity, as
 `Widget.canUpdate` reads it: a pooled row given another key mounts its
 content anew under the kept wrappers; content without a key updates in
 place.

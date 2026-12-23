@@ -27,7 +27,7 @@ void main() {
   group('header to top', _runSection7);
   group('section visuals and hover expand', _runSection8);
   group(
-    'horizontal masonry, 2D ghost, tight pins & lazy sectionEndOf',
+    'horizontal masonry, 2D ghost, tight pins & section ends',
     _runSection9,
   );
 }
