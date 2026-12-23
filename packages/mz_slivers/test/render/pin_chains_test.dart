@@ -978,8 +978,10 @@ void _enteringTests() {
       final renderer = tester.renderObject<RenderMzSliver>(
         find.byType(MzSliver, skipOffstage: false),
       );
-      Rect at(int i) =>
-          tester.getRect(find.byKey(ValueKey(i), skipOffstage: false));
+      final items = find.byWidgetPredicate(
+        (widget) => widget.key is ValueKey<int>,
+        skipOffstage: false,
+      );
       var last = <int, double>{};
       final step = 1.0 + random.nextInt(6);
       final end = controller.position.maxScrollExtent;
@@ -987,6 +989,16 @@ void _enteringTests() {
         controller.jumpTo(offset);
         await tester.pump();
         final reason = 'seed $seed at $offset';
+        // One walk of the tree a frame, not one for each item asked for.
+        final boxes = [
+          for (final item in items.evaluate())
+            (item.widget.key, item.renderObject! as RenderBox),
+        ];
+        Rect at(int i) {
+          final box = boxes.singleWhere((box) => box.$1 == ValueKey(i)).$2;
+          return box.localToGlobal(Offset.zero) & box.size;
+        }
+
         // Where each footer shows: one out of the view, or behind the pinned
         // footer around it, may be anywhere there.
         final outer = [
