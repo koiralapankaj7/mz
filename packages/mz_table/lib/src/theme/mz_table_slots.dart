@@ -212,8 +212,9 @@ class MzDatePickerDetails {
   /// cell then shows, in the zone and at the time of day the cell has.
   ///
   /// A picker that asks for a day alone completes with it, so that the cell
-  /// keeps its time of day also in a column that shows one. Returns `day`
-  /// itself for a cell without a date. Not compared by `==`.
+  /// keeps its time of day also in a column that shows one. It may ask for
+  /// other days before, or for the same day again. Returns `day` itself for a
+  /// cell without a date. Not compared by `==`.
   final DateTime Function(DateTime day) valueOn;
 
   @override

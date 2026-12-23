@@ -583,6 +583,40 @@ void main() {
         });
       }
 
+      // The cell shows the day before the one it stores.
+      for (final MapEntry(key: name, value: pick)
+          in <String, DateTime Function(DateTime Function(DateTime) valueOn)>{
+            'asked once': (valueOn) => valueOn(DateTime(2026, 3, 9)),
+            'asked again': (valueOn) =>
+                [for (var i = 0; i < 2; i++) valueOn(DateTime(2026, 3, 9))]
+                    .first,
+            'asked for other days since': (valueOn) => [
+              for (final day in [9, 12, 20]) valueOn(DateTime(2026, 3, day)),
+            ].first,
+            'handed on as a copy': (valueOn) =>
+                DateTime.parse('${valueOn(DateTime(2026, 3, 9))}'),
+            'asked for another day alone': (valueOn) {
+              valueOn(DateTime(2026, 3, 12));
+              return DateTime(2026, 3, 9);
+            },
+          }.entries) {
+        testWidgets("is the day it stands for: the picker's value $name", (
+          tester,
+        ) async {
+          String shown(DateTime d) => MzColumnType.isoDate(
+            d.toUtc().subtract(const Duration(hours: 6)),
+          );
+          final page = await open(
+            tester,
+            dates(format: shown),
+            stored: DateTime.utc(2026, 3, 5),
+            pick: (details) => pick(details.valueOn),
+          );
+          expect(page.valueAt(2), DateTime.utc(2026, 3, 10));
+          expect(shown(page.valueAt(2)! as DateTime), '2026-03-09');
+        });
+      }
+
       testWidgets('with a time stands in a column that shows days', (
         tester,
       ) async {

@@ -1272,7 +1272,8 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
           ),
         ) ??
         given;
-    DateTime? moved;
+    // The dates given for a day: one of them is no day to look for again.
+    final moved = <DateTime>{};
     final asked = draft.pickerAsked();
     final DateTime? picked;
     final bool open;
@@ -1283,7 +1284,11 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
           initialDate: initial,
           firstDate: first,
           lastDate: last,
-          valueOn: (day) => moved = dateFor(day, isDay: true),
+          valueOn: (day) {
+            final date = dateFor(day, isDay: true);
+            moved.add(date);
+            return date;
+          },
         ),
       );
     } finally {
@@ -1299,7 +1304,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
           ? MzCancelEditIntent(cell)
           : MzCommitEditIntent(
               cell,
-              identical(picked, moved) ? picked : dateFor(picked),
+              moved.contains(picked) ? picked : dateFor(picked),
               .enter,
               picked: true,
             ),
