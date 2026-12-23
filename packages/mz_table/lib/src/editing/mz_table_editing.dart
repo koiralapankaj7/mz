@@ -1032,10 +1032,11 @@ class MzEditDraft extends ChangeNotifier {
   @internal
   FocusNode? editorFocus;
 
-  /// Whether the edit's editor held the focus as it left the tree and no other
-  /// took it over, or `null` until the edit had one.
+  /// Whether an editor that comes into the tree for this edit takes the focus:
+  /// the user went to no other control since the edit opened, or since its
+  /// editor, or the table in its place, had it last.
   @internal
-  bool? leftFocused;
+  bool takesFocus = true;
 
   /// What tells the date picker open for this edit from any other, or `null`
   /// while none is.
@@ -1107,7 +1108,10 @@ class MzEditDraft extends ChangeNotifier {
     String? typed,
     bool moved = false,
   }) {
-    if (!holds(cell)) editorFocus = leftFocused = null;
+    if (!holds(cell)) {
+      editorFocus = null;
+      takesFocus = true;
+    }
     _cell = cell;
     _start = (text: text, value: value);
     _chosen = _told = picker = null;
@@ -1145,9 +1149,18 @@ class MzEditDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The user opened the edit's picker, which no longer waits.
+  /// The user opened the edit's option list, which belongs to its editor: it no
+  /// longer waits, and is open in the editor that a sort makes for the row.
   @internal
   void pickerOpened() => _moved = false;
+
+  /// The user opened a date picker for the edit, whose editor waits from now on
+  /// to be asked again. Returns the [picker].
+  @internal
+  Key pickerAsked() {
+    _moved = true;
+    return picker = UniqueKey();
+  }
 
   /// Whether the table is updating this draft during a widget build phase where
   /// synchronous listener notifications and overlay updates cannot run.
@@ -1166,7 +1179,7 @@ class MzEditDraft extends ChangeNotifier {
     if (_cell == null) return;
     _entering = _typing = _moved = false;
     _cell = _start = _typed = _error = null;
-    _chosen = _told = picker = editorFocus = leftFocused = null;
+    _chosen = _told = picker = editorFocus = null;
     notifyListeners();
   }
 

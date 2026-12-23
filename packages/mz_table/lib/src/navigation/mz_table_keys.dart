@@ -1529,8 +1529,9 @@ class MzTableKeysState extends State<MzTableKeys>
   // keys take (the first row shown without a cursor), as the 1.x table's
   // `focusCellOnEntry`.
   void _focusChanged(bool focused) {
-    if (!focused) return focusLeft();
-    if (onHeader || !(widget.navigation?.focusOnEntry ?? false)) return;
+    tableFocusMoved(focused: focused);
+    if (!focused || onHeader) return;
+    if (!(widget.navigation?.focusOnEntry ?? false)) return;
     final position = widget.controller.cursor.value;
     // The row its key is at now, not the one it was set on (a sort).
     if ((position?.column, cursorAt()) case (final id?, (final row, _))) {

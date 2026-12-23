@@ -299,6 +299,11 @@ class EditPage {
     this.picker,
     this.validate,
     this.validateRow,
+    this.enterMove = MzEnterMove.stay,
+    this.navigation = const MzTableNavigation.cells(),
+    this.pinning,
+    this.focusNode,
+    this.answer,
   }) : rows = [
          for (var i = 0; i < 60; i++)
            {'id': i, 'p': 'p$i', 'x': stored, 'z': 'z$i'},
@@ -315,6 +320,13 @@ class EditPage {
   final MzShowDatePicker? picker;
   final Object? Function(int row, MzColumn column, Object? value)? validate;
   final MzRowValidator? validateRow;
+  final MzEnterMove enterMove;
+  final MzTableNavigation navigation;
+  final MzTablePinning? pinning;
+  final FocusNode? focusNode;
+
+  /// What the app does as it hears of an event, once it wrote or staged that.
+  final void Function(EditPage page, MzCellEditEvent event)? answer;
 
   final List<Map<String, Object?>> rows;
   late List<Map<String, Object?>> order;
@@ -325,6 +337,7 @@ class EditPage {
   final _outside = FocusNode();
   var _trigger = MzEditTrigger.focusedTap;
   late StateSetter _setState;
+  late BuildContext context;
 
   MzEditDraft get draft => controller.draft;
   Iterable<MzCellEditEnd> get ends => events.whereType<MzCellEditEnd>();
@@ -367,6 +380,7 @@ class EditPage {
     final page = StatefulBuilder(
       builder: (context, setState) {
         _setState = setState;
+        this.context = context;
         return Column(
           children: [
             SizedBox(
@@ -386,8 +400,12 @@ class EditPage {
                 itemExtent: 40,
                 columns: [text('p'), column((r) => order[r]['x']), text('z')],
                 sorting: MzTableSorting(sortKeys: const [], onSort: (_) {}),
+                navigation: navigation,
+                pinning: pinning,
+                focusNode: focusNode,
                 editing: MzTableEditing(
                   mode: mode,
+                  enterMove: enterMove,
                   pending: pending,
                   trigger: _trigger,
                   validate: validate,
@@ -415,6 +433,11 @@ class EditPage {
 
   void _onEdit(MzCellEditEvent event) {
     events.add(event);
+    _write(event);
+    answer?.call(this, event);
+  }
+
+  void _write(MzCellEditEvent event) {
     void write(Object? column, Object? value) =>
         rows[event.rowKey! as int]['$column'] = value;
     switch (event) {
@@ -530,9 +553,12 @@ class EditPage {
   }
 
   Future<void> focusOutside() async {
-    _outside.requestFocus();
+    focusField();
     await settle();
   }
+
+  /// Gives the focus to the field above the table, as the app does.
+  void focusField() => _outside.requestFocus();
 
   bool isOpen([int row = 2]) =>
       draft.cell?.column == 'x' && draft.cell?.rowKey == row;
@@ -628,7 +654,7 @@ class EditPage {
       case WayOut.tapOutside:
         await tester.tapAt(const Offset(500, 20));
       case WayOut.focusOutside:
-        _outside.requestFocus();
+        focusField();
       case WayOut.appSwitchThenTab:
         for (final state in [
           AppLifecycleState.inactive,

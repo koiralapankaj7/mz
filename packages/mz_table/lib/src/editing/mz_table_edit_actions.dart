@@ -245,9 +245,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     // takes the editor away (a detached node hands its focus to its
     // scope's previous child, `FocusAttachment.detach`), as when the user
     // opened it from the table.
-    if (widget.navigation != null && !widget.focusNode.hasFocus) {
-      widget.focusNode.requestFocus();
-    }
+    if (!widget.focusNode.hasFocus) widget.focusNode.requestFocus();
   }
 
   /// The user opens the editor of [column] in [row]: the cursor moves
@@ -267,7 +265,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     final rows = widget.delegate;
     final pointer = MzScreenPointer.at(rows, row);
     final at = widget.leaves.indexWhere((c) => c.id == column);
-    if (widget.navigation != null) focusCell(row, at, cause: cause);
+    focusCell(row, at, cause: cause);
     if (!mounted) return false;
     final liveRow = widget.rowOf(pointer);
     if (liveRow == null || !editsAt(liveRow, column)) return false;
@@ -636,9 +634,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
             : position.column,
       );
     }
-    if (focusTable && widget.navigation != null) {
-      widget.focusNode.requestFocus();
-    }
+    if (focusTable) widget.focusNode.requestFocus();
   }
 
   /// Toggles the checkbox open in [cell], as a tap on it does: a cell without a
@@ -653,15 +649,17 @@ mixin MzTableEditActions on State<MzTableKeys> {
     ),
   );
 
-  /// The user went from the table to another control: an editor of this edit
-  /// that comes into sight for the first time later leaves the focus there.
+  /// The table's own focus came ([focused]) or went.
+  ///
+  /// With an edit open it is the edit's: its editor takes it, also one that
+  /// comes into sight later, unless the user went to another control before.
   @protected
-  void focusLeft() {
+  void tableFocusMoved({required bool focused}) {
     final draft = widget.controller.existingDraft;
-    if (draft != null &&
-        draft.editorFocus == null &&
-        mzFocusLeftToOther(widget.focusNode)) {
-      draft.leftFocused ??= false;
+    if (draft?.editorFocus case final editor?) {
+      if (focused) editor.requestFocus();
+    } else {
+      draft?.takesFocus = focused;
     }
   }
 
