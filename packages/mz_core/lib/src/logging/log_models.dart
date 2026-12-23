@@ -4,6 +4,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
@@ -680,6 +681,8 @@ class LogSanitizer {
     if (maxNodes < 1) throw ArgumentError.value(maxNodes, 'maxNodes');
     final active = HashSet<Object>.identity();
     final frames = <_SanitizerFrame>[];
+    // The last position added to a key of a map, so none is tried twice.
+    final positions = <(Object, String), int>{};
     var visited = 0;
 
     void consume(int depth) {
@@ -752,8 +755,13 @@ class LogSanitizer {
         final masked = maskSecrets(key, keys);
         var safeKey = masked;
         // Keys can be the same once masked: the later one gets its position.
-        for (var i = target.length + 1; target.containsKey(safeKey); i++) {
-          safeKey = '$masked ($i)';
+        while (target.containsKey(safeKey)) {
+          final position = positions.update(
+            (target, masked),
+            (last) => max(last, target.length) + 1,
+            ifAbsent: () => target.length + 1,
+          );
+          safeKey = '$masked ($position)';
         }
         if (keys.matches(key)) {
           consume(frame.depth + 1);

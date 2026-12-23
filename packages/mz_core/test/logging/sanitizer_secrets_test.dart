@@ -441,6 +441,25 @@ void main() {
     });
   });
 
+  test('entries with the same masked key do not slow each other down', () {
+    Map<String, dynamic> json(int entries) => {
+      // Takes the positions that the later keys would get.
+      for (var i = 0; i < entries; i++) 'a?pin=$_mask (${entries + 1 + i})': 1,
+      for (var i = 0; i < entries; i++) 'a?pin=$i': 1,
+    };
+    final whole = json(4000);
+    final piece = json(4000 ~/ 200);
+    expect(_sanitizer.sanitizeJson(whole), hasLength(8000));
+    expectLinear(
+      inOnePiece: () => _sanitizer.sanitizeJson(whole),
+      inSmallPieces: () {
+        for (var i = 0; i < 200; i++) {
+          _sanitizer.sanitizeJson(piece);
+        }
+      },
+    );
+  });
+
   group('work grows with the length of the text only', () {
     const length = 80000;
     const sanitizer = LogSanitizer(
