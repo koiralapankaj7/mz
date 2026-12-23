@@ -263,7 +263,7 @@ class MzRowGestureBuilder
     if (MzRowSelectionInput.groupCheckboxesOf(table) &&
         checkbox != null &&
         columnAt(row, d.localPosition) == checkbox) {
-      return MzRowSelectionInput.selectGroup(table, index);
+      return _scope(row).rowSelection!.selectGroup(table, index);
     }
     delegate.toggleGroup(index);
   }
@@ -469,11 +469,6 @@ class MzRowGestureBuilder
     bool command = false,
   }) {
     final t = scope.table!;
-    if (checkbox ||
-        ((t.selection?.selectsRows ?? false) &&
-            t.selection?.selectOnTap != null)) {
-      scope.controller?.existingRange?.preferRows = true;
-    }
     scope.rowSelection!.tap(
       t.selection,
       t.delegate,
@@ -557,17 +552,24 @@ class MzRowGestureBuilder
     final t = scope.table!;
     final keys = delegate.keys.currentState;
     final cell = rowFocusColumn(row) ?? column;
-    final sel = scope.rowSelection;
-    if ((sel?.isSelectedAt(t.selection, t.delegate, t.style, index) ?? false) ||
-        (cell != null && (keys?.cellSelected(index, cell) ?? false))) {
-      return;
-    }
+    final ticked =
+        scope.rowSelection?.isSelectedAt(
+          t.selection,
+          t.delegate,
+          t.style,
+          index,
+        ) ??
+        false;
+    final ranged = scope.controller?.existingRange?.hasSelection ?? false;
+    if (ranged ? keys?.cellSelected(index, cell) ?? false : ticked) return;
     if (cell != null && pressesCells(t)) {
       keys?.pressCell(index, cell, edit: false);
       if (!row.mounted) return;
     }
     final live = _scope(row);
-    if (live.rowSelection != null && index < live.table!.delegate.rowCount) {
+    if (!ticked &&
+        live.rowSelection != null &&
+        index < live.table!.delegate.rowCount) {
       _selectAt(live, index);
     }
   }

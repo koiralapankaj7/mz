@@ -348,9 +348,8 @@ void main() {
       expect(h.ranges.last.range, const MzCellRange(0, 'a', 19, 'c'));
     });
 
-    testWidgets('Ctrl+Space selects the focused column; Escape clears', (
-      tester,
-    ) async {
+    testWidgets('Ctrl+Space selects the focused column; Escape leaves the '
+        'focused cell, then does nothing', (tester) async {
       await h.pump(tester);
       await h.tap(tester, 0, 2);
       await h.chord(
@@ -358,9 +357,16 @@ void main() {
         LogicalKeyboardKey.controlLeft,
         LogicalKeyboardKey.space,
       );
-      expect(h.controller.range.columns, {'c'});
+      expect(h.controller.range.ranges, const [MzCellRange.column('c')]);
       await h.keys(tester, [LogicalKeyboardKey.escape]);
-      expect(h.controller.range.isEmpty, isTrue);
+      expect(h.controller.range.ranges, const [MzCellRange.cell(0, 'c')]);
+      final reported = h.ranges.length;
+      expect(
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape),
+        isFalse,
+        reason: 'a dialog around the table still closes',
+      );
+      expect(h.ranges, hasLength(reported));
     });
 
     testWidgets('Tab moves across the row and leaves the table past its end', (
@@ -1414,10 +1420,13 @@ void main() {
           expect(controller.range.ranges, isEmpty, reason: 'no cells');
           final change = changes.single;
           expect(change.cause, SelectionChangedCause.keyboard);
-          // Every row but none in either scope (no row read), named by the
-          // scope; the app resolves it.
-          expect(change.allExcept, isEmpty);
           expect(change.scope, scope);
+          expect(
+            change.applyTo(MzSelectedRows.none),
+            scope == MzSelectAllScope.all
+                ? const MzSelectedRows.allExcept()
+                : const MzSelectedRows({'r0', 'r1', 'r2', 'r3'}),
+          );
         });
       }
 

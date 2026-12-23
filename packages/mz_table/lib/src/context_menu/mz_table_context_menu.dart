@@ -10,13 +10,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
+import 'package:mz_table/src/clipboard/mz_table_clipboard_actions.dart';
 import 'package:mz_table/src/columns/mz_column_menu.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/rows/mz_row_gestures.dart';
 import 'package:mz_table/src/rows/mz_row_swiping.dart';
-import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart'
     show mzTableMenuPresence;
@@ -229,7 +229,8 @@ class MzTableContextMenu extends StatelessWidget {
 /// (`MzTable.contextMenuBuilder`, with a popup menu route's open and close
 /// animation) and the column menus, one at a time, over the keys' box.
 @internal
-mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
+mixin MzTableMenuAnchor
+    on State<MzTableKeys>, MzTableClipboardActions, TickerProvider {
   final MenuController _menu = MenuController();
 
   // Lazily allocated on the first context-menu open so tables without open
@@ -268,18 +269,6 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
     (:final at, :final where?) => widget.view.columnMenuOf(at.column!, where),
     null => null,
   };
-
-  /// The cursor's (row, column index), clamped where it is read, or null.
-  @protected
-  (int, int)? cursorAt();
-
-  /// Copies [ranges] (the context menu's copy).
-  @protected
-  Future<bool> copyCells({bool headers = false, List<MzCellRange>? ranges});
-
-  /// What the context menu's copy takes, opened on [row] (cell [column]).
-  @protected
-  List<MzCellRange> menuRanges(int row, Object? column);
 
   @override
   void didUpdateWidget(MzTableKeys oldWidget) {
@@ -522,7 +511,7 @@ mixin MzTableMenuAnchor on State<MzTableKeys>, TickerProvider {
           animation: _menuAnimation!,
           copy: widget.clipboard == null
               ? null
-              : () => unawaited(copyCells(ranges: menuRanges(now, id))),
+              : () => unawaited(copyCells(cells: menuSelection(now, id))),
           rowActions: swiping != null && (swiping.canSwipe?.call(now) ?? true)
               ? swiping.actions
               : const [],

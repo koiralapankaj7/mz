@@ -198,7 +198,8 @@ enum MzColumnAction {
   /// Excluded from [defaults] by default.
   minimize,
 
-  /// Permits column selection on header tap ([MzColumnIntent.select]).
+  /// Permits selecting the column on a header tap ([MzColumnIntent.select]) and
+  /// its cells: without it no copy, cut, clear, paste or fill takes them.
   select,
 
   /// Permits opening the column menu via header button, long press, or

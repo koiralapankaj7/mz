@@ -107,20 +107,27 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
 - **Row selection**: `MzTableSelection.rows(selected:, onChanged:, checkboxColumn:, mode:, selectOnTap:, selectAll:, checkboxShiftRange:, selectableRowCount:, cells:)`.
   - `selected` is an `MzSelectedRows` (`MzSelectedRows.none`,
     `MzSelectedRows({keys})`, or `MzSelectedRows.allExcept({excluded})`).
-  - Apply `MzRowSelectionChange` with `change.applyTo(selected, keys: ...)`.
+  - Apply `MzRowSelectionChange` with `change.applyTo(selected)`.
   - Requires `rowKey` on the delegate/builder.
   - `mode:` (`MzSelectionMode.multiple`, `.single`, `.none`), `selectOnTap:`
     (`MzRowClickSelect.desktop`, `.replace`, `.toggle`, or `null` for checkbox
-    only), `selectAll:` (`MzSelectAllScope.loaded`, `.all`).
+    only), `selectAll:` (`MzSelectAllScope.loaded` adds the keys of the shown
+    enabled rows, `.all` asks for every row of the source).
   - `checkboxColumn: MzCheckboxColumn(id: 'select', width:, pin:, index: 0, title:, style: MzCheckboxStyle(...), selectAll: true)`
     prepends a pinned selection checkbox column.
 - **Cell & column selection**: `MzTableSelection.cells(range: true, columns: false, mode:, onRangeChanged:)`
   or `MzTableSelection.columns(mode:, onRangeChanged:)`.
-  - `MzCellRange(anchorRow, anchorColumn, focusRow, focusColumn)` and
-    `MzCellRange.cell(row, column)` represent rectangular ranges.
-  - `MzTableController.range` (`MzCellRangeController`) exposes `ranges`,
-    `range`, `cells`, `columns`, `startRange`, `extendRange`, `setRange`,
-    `selectCell`, `selectColumn`, `clear`, `clearRanges`.
+  - `MzCellRange(anchorRow, anchorColumn, focusRow, focusColumn)`,
+    `MzCellRange.cell(row, column)` and `MzCellRange.column(id)` (`isColumn`)
+    represent rectangular ranges.
+  - `MzTableController.range` (`MzCellRangeController`) holds them all in one
+    list: `ranges`, `range` (the active, last one), `startRange`,
+    `extendRange`, `setRange`, `setRanges`, `remove`, `clear`.
+  - Copy, cut, clear, paste and fill take the ranges; without one, the selected
+    rows; without those, the focused cell. A column without
+    `MzColumnAction.select` and a disabled row are never taken.
+  - With row keys the ranges move with their rows; one whose end rows no longer
+    lie as far apart is left with its anchor cell.
   - `onRangeChanged: (MzCellRangeChange)` reports `ranges`, `widened`,
     `columns`, `cause`.
 
@@ -240,6 +247,8 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   `onUndo: (MzEditUndo)`, `onRedo: (MzEditRedo)`.
 - **Clipboard (`MzTableClipboard`)**: enables copy automatically (`copyHeaders: false`),
   and reports `onPaste(MzCellPaste)`, `onCut(MzCellCut)`, `onClear(MzCellClear)`.
+  Write a paste to `event.targetRows` x `event.targetColumns`, skipping the
+  `null`s of `event.values`; `event.overflow` holds the lines past the last row.
   A paste of cells this app copied also gives each cell's value:
   `event.sourceAt?.call(line, index)` returns an `MzCopiedCell` (`value`,
   `columnId`, `kind`). Write that where the column can hold it, and parse

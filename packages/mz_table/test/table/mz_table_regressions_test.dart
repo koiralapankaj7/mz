@@ -21,6 +21,8 @@ import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
+import '../support/table_harness.dart' show columnsOf;
+
 void main() {
   testWidgets(
     'hot-toggling editing null <-> non-null with active cursor does not crash',
@@ -2913,7 +2915,7 @@ void main() {
         // Header 'a' sits after the checkbox column (44px wide).
         await tester.tapAt(const Offset(90, 20));
         await tester.pumpAndSettle();
-        expect(controller.range.columns, contains('a'));
+        expect(columnsOf(controller.range), contains('a'));
       },
     );
 
@@ -3035,7 +3037,7 @@ void main() {
         // Tap header 'a' to select column 'a' (cursor stays null).
         await tester.tapAt(const Offset(75, 20));
         await tester.pumpAndSettle();
-        expect(controller.range.columns, {'a'});
+        expect(columnsOf(controller.range), {'a'});
 
         await tester.tapAt(
           const Offset(75, 60),
@@ -3048,9 +3050,7 @@ void main() {
 
         // Individual cell selection also copies cleanly.
         copiedText = null;
-        controller.range
-          ..clear()
-          ..selectCell(1, 'b');
+        controller.range.startRange(1, 'b');
         await tester.pumpAndSettle();
         await tester.tapAt(
           const Offset(200, 100),
@@ -3383,7 +3383,7 @@ void main() {
         );
         await tester.tapAt(const Offset(50, 20));
         await tester.pumpAndSettle();
-        expect(controller.range.columns, equals({'a'}));
+        expect(columnsOf(controller.range), equals({'a'}));
       },
     );
 
@@ -5208,7 +5208,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
 
-      expect(controller.range.isColumnSelected('locked'), isFalse);
+      expect(columnsOf(controller.range), isEmpty);
 
       // Selectable column still responds to Ctrl+Space.
       await tester.tapAt(const Offset(200, 70));
@@ -5218,7 +5218,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
 
-      expect(controller.range.isColumnSelected('normal'), isTrue);
+      expect(columnsOf(controller.range), {'normal'});
     });
 
     test(

@@ -12,6 +12,7 @@ import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/navigation/mz_table_intents.dart';
 import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
+import 'package:mz_table/src/selection/mz_selection_resolution.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart';
 
 /// The selection of a table's keys (`MzTableSelection`), mixed into the keys'
@@ -35,47 +36,26 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
       (widget.selection?.cellSelection?.range ?? false) &&
       widget.selection?.cellSelection?.mode == MzSelectionMode.multi;
 
+  /// The user's input on the cells.
+  MzRangeSelect get rangeInput => MzRangeSelect(
+    widget.selection,
+    widget.controller.range,
+    plan: widget.plan,
+    rows: widget.delegate,
+    geometry: widget.geometry,
+    solution: widget.solvedColumns,
+  );
+
   @override
   void reportRange(
     List<MzCellRange> before, {
-    bool columns = false,
     SelectionChangedCause cause = SelectionChangedCause.keyboard,
-  }) => MzRangeSelect.report(
-    widget.selection,
-    widget.controller.range,
-    before,
-    widget.delegate.rowCount,
-    columns: columns,
-    geometry: widget.geometry,
-    solution: widget.solvedColumns,
-    cause: cause,
-  );
+  }) => rangeInput.report(before, cause: cause);
 
-  /// Returns whether the cell of [row] in [column] is selected: in a range as
-  /// the table shows it (a merged cell at its edge whole), in a selected column
-  /// or selected by itself.
-  ///
-  /// A right click there keeps the selection.
-  bool cellSelected(int row, Object column) {
-    final range = widget.controller.range;
-    if (range.isColumnSelected(column) || range.isCellSelected(row, column)) {
-      return true;
-    }
-    final leaves = widget.leaves;
-    final at = leaves.indexWhere((c) => c.id == column);
-    return mzShownRanges(
-      range.ranges,
-      widget.delegate.rowCount,
-      widget.geometry,
-      widget.solvedColumns,
-    ).any(
-      (r) => switch (r.rectIn(leaves, widget.plan.allLeaves)) {
-        (final r0, final r1, final c0, final c1) =>
-          row >= r0 && row <= r1 && at >= c0 && at <= c1,
-        null => false,
-      },
-    );
-  }
+  /// Returns whether the cell of [row] in [column] (without one, any cell of
+  /// [row]) is in a range as the table shows it.
+  bool cellSelected(int row, Object? column) =>
+      resolveRanges(widget.controller.range.ranges).contains(row, column);
 
   // ---- Rows ---------------------------------------------------------------
 
@@ -139,24 +119,88 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
   }
 
   void dragToCell(int row, Object column) {
+    final ranges = widget.controller.range;
     if (!cellsSelectable ||
         !(widget.selection?.cellSelection?.range ?? false) ||
+        ranges.isCut ||
         row < 0 ||
         row >= widget.delegate.rowCount) {
       return;
     }
-    final leaf = leafOf(column);
-    if (leaf == null) return;
-    var end = column;
-    if (isFeatureColumn(leaf)) {
-      final beside = dataColumnAt(widget.leaves.indexOf(leaf));
-      if (beside == null) return;
-      end = widget.leaves[beside].id;
-    }
-    final ranges = widget.controller.range;
-    final before = ranges.ranges.toList();
-    ranges.extendRange(row, end);
+    final beside = dataColumnAt(
+      widget.leaves.indexWhere((c) => c.id == column),
+    );
+    if (beside == null) return;
+    final before = ranges.ranges;
+    rangeInput.press(row, widget.leaves[beside].id, extend: true, add: false);
     if (mounted) reportRange(before, cause: SelectionChangedCause.drag);
+  }
+
+  /// A press on the cell of [row] in the selectable [column] while the cursor
+  /// is at [focused].
+  @protected
+  void pressRange(
+    int row,
+    Object column,
+    (int, int)? focused, {
+    required bool extend,
+    required bool add,
+  }) {
+    final multi = widget.selection!.cellSelection!.mode == .multi;
+    if (add && !extend && multi && cellSelected(row, column)) {
+      return rangeInput.takeOut(row, _cellColumns(row, column));
+    }
+    final from = switch (focused) {
+      (final row, final at) when dataColumnAt(at) == at => (
+        row,
+        widget.leaves[at].id,
+      ),
+      _ => null,
+    };
+    rangeInput.press(row, column, extend: extend, add: add, from: from);
+  }
+
+  // The columns the cell of [row] at [column] lies over: more than its own when
+  // merged.
+  Set<Object> _cellColumns(int row, Object column) {
+    Object cellOf(Object id) =>
+        widget.geometry?.cellColumnOf(
+          row,
+          id,
+          solution: widget.solvedColumns,
+        ) ??
+        id;
+    final cell = cellOf(column);
+    return {
+      for (final c in widget.leaves)
+        if (cellOf(c.id) == cell) c.id,
+    };
+  }
+
+  /// The ranges Escape leaves: the focused cell (without one, the active
+  /// range's first), or none where cells are not selected by themselves; `null`
+  /// when they are that already.
+  @protected
+  List<MzCellRange>? reducedRanges() {
+    final ranges = widget.controller.range.ranges;
+    if (ranges.isEmpty) return null;
+    final at = cursorAt();
+    final column = at == null ? null : dataColumnAt(at.$2);
+    final cell = column == null || !widget.delegate.rowKindAt(at!.$1).isRow
+        ? MzCellRange.cell(ranges.last.anchorRow, ranges.last.anchorColumn)
+        : MzCellRange.cell(at.$1, widget.leaves[column].id);
+    final next = [if (cellsSelectable) cell];
+    return listEquals(next, ranges) ? null : next;
+  }
+
+  /// Escape on the ranges.
+  @protected
+  void reduceRanges() {
+    final before = widget.controller.range.ranges;
+    if (reducedRanges() case final next?) {
+      widget.controller.range.put(next, on: widget.delegate);
+      if (mounted) reportRange(before);
+    }
   }
 
   // ---- Select all, select the column --------------------------------------
@@ -180,7 +224,7 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
       ? selectsAllRows
       : rangesSelectable &&
             widget.delegate.rowCount > 0 &&
-            widget.leaves.any((c) => !isFeatureColumn(c));
+            widget.leaves.any(MzSelectionResolution.takesColumn);
 
   /// Ctrl/Cmd+A: every row ([selectsAllRows]), else every data cell.
   @protected
@@ -189,23 +233,18 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
       if (selectsAllRows) _selectAllRows();
       return;
     }
-    // Every data cell: the feature columns hold no data.
-    final leaves = [
-      for (final c in widget.leaves)
-        if (!isFeatureColumn(c)) c,
-    ];
-    if (leaves.isEmpty || widget.delegate.rowCount == 0) return;
-    final ranges = widget.controller.range;
-    final before = ranges.ranges.toList();
-    MzRangeSelect.selectAll(ranges, leaves);
-    reportRange(before);
+    if (!canSelectAll) return;
+    final before = widget.controller.range.ranges;
+    rangeInput.selectAll();
+    if (mounted) reportRange(before);
   }
 
   void _selectAllRows() {
-    final selection = widget.selection!;
-    final change = MzRowSelect.selectAllRows(selection);
-    if (change == null) return;
-    selection.onChanged?.call(change);
+    widget.rowSelection!.selectAllByKey(
+      widget.selection!,
+      widget.delegate,
+      widget.style,
+    );
     final live = mounted ? widget.selection : null;
     if (live == null ||
         defaultTargetPlatform != TargetPlatform.iOS ||
@@ -213,10 +252,9 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
       return;
     }
     final label = MzTableLocalizations.of(context).selectedRowCount(
-      MzRowSelect.selectableCount(
-        live,
-        widget.rowSelection!.rowsOf(widget.delegate, widget.style),
-      ),
+      live.selectableRowCount ??
+          widget.delegate.itemRowCount ??
+          widget.delegate.rowCount,
     );
     unawaited(
       SemanticsService.sendAnnouncement(
@@ -232,9 +270,7 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
     final at = cursorAt();
     if (at == null) return null;
     final col = widget.leaves[at.$2];
-    return !isFeatureColumn(col) && col.actions.contains(MzColumnAction.select)
-        ? col
-        : null;
+    return MzSelectionResolution.takesColumn(col) ? col : null;
   }
 
   /// Whether Ctrl/Cmd+Space may select the cursor's column.
@@ -246,14 +282,9 @@ mixin MzTableSelectionKeys on State<MzTableKeys>, MzTableEditActions {
   void selectColumn() {
     final col = _selectableColumn;
     if (col == null) return;
-    final mode = widget.selection!.cellSelection!.mode;
-    final ranges = widget.controller.range;
-    final before = ranges.ranges.toList();
-    if (ranges.ranges.isNotEmpty) ranges.clearRanges();
-    if ((ranges.selectColumn(col.id, mode: mode) || before.isNotEmpty) &&
-        mounted) {
-      reportRange(before, columns: true);
-    }
+    final before = widget.controller.range.ranges;
+    rangeInput.selectColumn(col.id);
+    if (mounted) reportRange(before);
   }
 }
 

@@ -36,7 +36,8 @@ import 'package:mz_table/src/selection/mz_cell_range.dart';
 /// MzTableClipboard(
 ///   copyHeaders: true,
 ///   onPaste: (paste) {
-///     // Apply paste.values starting at (paste.row, paste.column).
+///     // Write paste.values[i][j] into the cell of paste.targetRows[i] in
+///     // paste.targetColumns[j].
 ///   },
 ///   onClear: (clear) {
 ///     // Clear cells in clear.ranges.
@@ -110,12 +111,10 @@ class MzTableClipboard with Diagnosticable {
 /// Clipboard payload reported to [MzTableClipboard.onPaste] when text is pasted
 /// into a table.
 ///
-/// [values] represents a rectangular grid of cell strings anchored at [row] and
-/// [column], continuing rightward in display column order. When [targetRows] is
-/// non-null, `targetRows![i]` gives the target data row index for `values[i]`,
-/// skipping disabled and non-data (group, header, footer) rows consistently
-/// with copy. Before [MzTableClipboard.onPaste] is called, the table expands
-/// its selection range to match the pasted block.
+/// `values[i][j]` goes into row `targetRows[i]` of column `targetColumns[j]`:
+/// enabled data rows and selectable columns only, as a copy takes them. A
+/// `null` is a cell to leave alone. The table selects the written cells before
+/// it calls [MzTableClipboard.onPaste].
 ///
 /// See also:
 ///
@@ -124,39 +123,50 @@ class MzTableClipboard with Diagnosticable {
 ///  * [MzTableClipboard], which enables clipboard shortcuts.
 @immutable
 class MzCellPaste {
-  /// Creates an [MzCellPaste] anchored at [row] and [column] with [values].
+  /// Creates an [MzCellPaste] of [values] into [targetRows] and
+  /// [targetColumns], neither of them empty.
   const MzCellPaste({
-    required this.row,
-    required this.column,
+    required this.targetRows,
+    required this.targetColumns,
     required this.values,
     this.rowKey,
-    this.targetRows,
+    this.overflow = const [],
     this.sourceAt,
   });
 
-  /// The index of the top-left target row.
-  final int row;
+  /// The row index each line of [values] goes to, in order.
+  final List<int> targetRows;
 
-  /// The key of the top-left target row, or `null` when the delegate does not
-  /// assign row keys.
+  /// The identifier of the column each cell of a line goes to, in display
+  /// order.
+  ///
+  /// A line longer than this has more cells than there are columns left.
+  final List<Object> targetColumns;
+
+  /// The pasted cell texts, one inner list for each of [targetRows]; `null`
+  /// where the paste leaves the cell as it is.
+  ///
+  /// A cell is left alone when it is not selected itself (one value pasted
+  /// over cells picked one by one), or when the copied cell was not.
+  final List<List<String?>> values;
+
+  /// The pasted lines past the last enabled data row, in order: rows the
+  /// application may add.
+  final List<List<String?>> overflow;
+
+  /// The first of [targetRows].
+  int get row => targetRows.first;
+
+  /// The key of the row at [row], or `null` when the delegate does not assign
+  /// row keys.
   final Object? rowKey;
 
-  /// The identifier of the top-left target column.
-  final Object column;
+  /// The first of [targetColumns].
+  Object get column => targetColumns.first;
 
-  /// The parsed grid of pasted cell strings, one inner list per row.
-  final List<List<String>> values;
-
-  /// The target data row index for each line in [values], skipping disabled and
-  /// non-data (group, header, footer) rows from [row] onward.
-  ///
-  /// Lines extending past the last enabled data row continue sequentially after
-  /// the last row. `null` when constructed without explicit row mapping or for
-  /// very large lazy-tiled pastes (over 100,000 rows).
-  final List<int>? targetRows;
-
-  /// Returns the copied cell behind `values[line][index]`, or `null` when only
-  /// its text is known (a copied column title, or a cell covered by another).
+  /// Returns the copied cell behind `values[line][index]`, the lines of
+  /// [overflow] counted after those of [values], or `null` when only its text
+  /// is known (a copied column title, or a cell covered by another).
   ///
   /// The callback itself is `null` unless the clipboard still holds the text
   /// last copied from a table of this app. A value read here is the one the
@@ -206,8 +216,8 @@ class MzCellCut {
   /// The cut cell ranges resolved against current row indices.
   ///
   /// When rows carry keys and move while the clipboard write is in flight,
-  /// ranges follow their keys and drop rows that were removed. The application
-  /// may skip protected or disabled rows.
+  /// ranges follow their keys and drop rows that were removed. They hold every
+  /// cut cell once, and only enabled data rows.
   final List<MzCellRange> ranges;
 
   /// The copied cell strings written to the clipboard, one inner list per row.
@@ -228,9 +238,8 @@ class MzCellClear {
   /// Creates an [MzCellClear] for [ranges].
   const MzCellClear(this.ranges);
 
-  /// The cell ranges to clear, clamped to the table's current bounds.
-  ///
-  /// The application may skip disabled, group, or special rows.
+  /// The cell ranges to clear: every selected cell once, from the first column
+  /// to the last of each, and only enabled data rows.
   final List<MzCellRange> ranges;
 
   @override
@@ -244,8 +253,8 @@ class MzCellClear {
 /// grid whose dimensions divide [height] and [width] evenly repeats across the
 /// selection. Otherwise [grid] is returned unchanged. Repeated rows share one
 /// unmodifiable list.
-List<List<String>> mzFillRange(
-  List<List<String>> grid, {
+List<List<T>> mzFillRange<T extends String?>(
+  List<List<T>> grid, {
   required int height,
   required int width,
 }) {
@@ -262,9 +271,9 @@ List<List<String>> mzFillRange(
   }
   final lines = [
     for (final line in grid)
-      List<String>.unmodifiable([
+      List<T>.unmodifiable([
         for (var j = 0; j < width; j++)
-          if (j % columns < line.length) line[j % columns] else '',
+          if (j % columns < line.length) line[j % columns] else '' as T,
       ]),
   ];
   return [for (var i = 0; i < height; i++) lines[i % rows]];

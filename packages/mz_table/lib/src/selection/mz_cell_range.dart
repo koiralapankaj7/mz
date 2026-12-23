@@ -4,23 +4,27 @@
 /// @docImport 'package:mz_table/src/table/mz_table_controller.dart';
 library;
 
-import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
+import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
+import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
+import 'package:mz_table/src/pinning/mz_table_pinning.dart';
+import 'package:mz_table/src/rows/mz_table_delegate.dart';
+import 'package:mz_table/src/selection/mz_selection_resolution.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart';
+import 'package:mz_table/src/table/mz_screen_pointer.dart';
 
 // The highlighted cells of a table are screen state, as the selection of a
-// text field is: rectangles between an anchor and an extent cell, each a
-// row index and a column id, and whole columns. They are kept at their
-// address. When the rows change (a sort, a filter, rows inserted) a range
-// stays where it is, as in a spreadsheet; the table clamps it to the rows
-// and the shown columns each time it reads it. Only the user, or the app
-// through the controller, ends it.
+// text field is: rectangles between an anchor and an extent cell, each a row
+// index and a column id, and a whole column one from the first row to the
+// last. The table that shows them keeps the keys of the rows they end on, so
+// that a range names the same cells when the rows and columns move; the app
+// ends it through the controller, the user by selecting something else.
 
 /// An immutable rectangular range of cells spanning from an anchor cell
 /// ([anchorRow], [anchorColumn]) to a focus endpoint ([focusRow],
@@ -40,8 +44,7 @@ import 'package:mz_table/src/selection/mz_table_selection.dart';
 ///
 /// See also:
 ///
-///  * [MzCellRangeController], which manages active ranges, whole columns, and
-///    individual cells.
+///  * [MzCellRangeController], which holds the ranges of a table.
 ///  * [MzTableSelection.cells], which enables cell range selection on a table.
 @immutable
 class MzCellRange {
@@ -57,6 +60,10 @@ class MzCellRange {
   /// Creates an [MzCellRange] covering the single cell at [row] in [column].
   const MzCellRange.cell(int row, Object column)
     : this(row, column, row, column);
+
+  /// Creates an [MzCellRange] covering the whole of [column], whatever rows
+  /// the table has.
+  const MzCellRange.column(Object column) : this(0, column, lastRow, column);
 
   /// Sentinel row index (`9007199254740991`, `2^53 - 1`) representing the end
   /// of any table for select-all ranges.
@@ -82,19 +89,23 @@ class MzCellRange {
   (int, int) get rows =>
       anchorRow <= focusRow ? (anchorRow, focusRow) : (focusRow, anchorRow);
 
+  /// Whether the range covers whole columns: from row `0` to [lastRow], as
+  /// [MzCellRange.column] and a select-all range do.
+  bool get isColumn => rows == (0, lastRow);
+
   /// Returns a new [MzCellRange] keeping this range's anchor and moving its
   /// focus endpoint to [row] in [column].
   MzCellRange withFocus(int row, Object column) =>
       MzCellRange(anchorRow, anchorColumn, row, column);
 
-  /// Returns this range clamped to `[0, rowCount - 1]`, or `null` when
-  /// [rowCount] is less than or equal to `0`.
+  /// Returns this range clamped to `[0, rowCount - 1]`, or `null` when none of
+  /// its rows is among them.
   ///
   /// Returns `this` unchanged when both [anchorRow] and [focusRow] are already
   /// within bounds.
   MzCellRange? clampTo(int rowCount) {
-    if (rowCount <= 0) return null;
     final last = rowCount - 1;
+    if (rows.$2 < 0 || rows.$1 > last) return null;
     if (anchorRow >= 0 &&
         anchorRow <= last &&
         focusRow >= 0 &&
@@ -144,15 +155,20 @@ class MzCellRange {
       'MzCellRange($anchorRow/$anchorColumn → $focusRow/$focusColumn)';
 }
 
-/// A [ChangeNotifier] holding the active cell ranges, selected whole columns,
-/// and individually selected cells of an [MzTable] or [MzSliverTable].
+/// A [ChangeNotifier] holding the selected cells of an [MzTable] or
+/// [MzSliverTable] as one list of [MzCellRange]s, the last one active.
 ///
-/// Stores raw addresses without clamping to a particular table; tables clamp
-/// ranges to their active rows and visible columns at paint, copy, and report
-/// time via [MzCellRange.clampTo] and [MzCellRange.rectIn]. Programmatic
-/// updates notify listeners without triggering
-/// [MzTableSelection.onRangeChanged]; that callback fires only in response to
-/// user input.
+/// Every way to select cells ends in [ranges]: a pressed cell is a range of
+/// one cell ([MzCellRange.cell]), a selected column a range over all rows
+/// ([MzCellRange.column]), select all one over all columns. What the table
+/// highlights, copies, cuts, clears and fills is read from this list alone.
+///
+/// While a table shows the ranges they follow its rows and columns. A range
+/// whose two end rows are still as far apart moves with them; else the active
+/// range is left with its anchor cell and any other goes. A range whose
+/// columns were moved apart becomes one range per run of them. Listeners hear
+/// of it, [MzTableSelection.onRangeChanged] does not: like a change made here,
+/// it is no input of the user. Rows without keys are their positions.
 ///
 /// Callers that instantiate an [MzCellRangeController] directly are
 /// responsible for calling [dispose] when finished. When accessed through
@@ -163,7 +179,10 @@ class MzCellRange {
 /// controller
 ///   ..startRange(0, 'name')
 ///   ..extendRange(3, 'total')
-///   ..selectColumn('status');
+///   ..setRanges(const [
+///     MzCellRange.column('status'),
+///     MzCellRange(0, 'name', 3, 'total'),
+///   ]);
 /// controller.dispose();
 /// ```
 ///
@@ -177,406 +196,329 @@ class MzCellRangeController extends ChangeNotifier {
   /// Creates an empty [MzCellRangeController].
   MzCellRangeController();
 
-  List<MzCellRange> _ranges = <MzCellRange>[];
-  Set<Object> _columns = <Object>{};
-  Set<(int, Object)> _cells = <(int, Object)>{};
-  MzTableVicinity? _columnAnchor;
+  List<MzCellRange> _ranges = const [];
 
-  /// An unmodifiable view of the stored [MzCellRange]s, ordered oldest first,
+  // The end rows of each range, taken when the user makes it; null for one
+  // made in code until the table's next build ([take]), as code may name rows
+  // the table gets with it.
+  List<(MzScreenPointer, MzScreenPointer)?> _ends = const [];
+
+  bool _isCut = false;
+
+  /// An unmodifiable list of the selected ranges, ordered oldest first,
   /// without clamping.
-  List<MzCellRange> get ranges => UnmodifiableListView(_ranges);
+  ///
+  /// A range whose row is gone from the table has rows below `0` and shows
+  /// nothing until the row is back.
+  List<MzCellRange> get ranges => _ranges;
 
-  /// The most recently started (active) [MzCellRange], or `null` when [ranges]
-  /// is empty.
+  /// The active [MzCellRange], the last of [ranges], or `null` when there is
+  /// none.
   MzCellRange? get range => _ranges.lastOrNull;
 
-  /// An unmodifiable view of the selected whole-column identifiers.
-  Set<Object> get columns => UnmodifiableSetView(_columns);
+  /// Whether nothing is selected.
+  bool get isEmpty => _ranges.isEmpty;
 
-  /// An unmodifiable view of individually selected `(row, column)` cell pairs.
-  Set<(int, Object)> get cells => UnmodifiableSetView(_cells);
-
-  /// Whether no ranges, columns, or individual cells are selected.
-  bool get isEmpty => _ranges.isEmpty && _columns.isEmpty && _cells.isEmpty;
-
-  /// Whether at least one range, whole column, or individual cell is selected.
+  /// Whether at least one range is selected.
   bool get hasSelection => !isEmpty;
 
-  /// Returns the exact de-duplicated count of selected cells across [columns],
-  /// [ranges], and [cells] within a table of [rowCount] rows and visible
-  /// [columnOrder].
+  /// Returns the number of cells [ranges] cover in a table of [rowCount] rows
+  /// and visible [columnOrder], each cell counted once.
   ///
-  /// Whole columns in [columns] that appear in [columnOrder] contribute all
-  /// [rowCount] rows and subsume overlapping ranges or individual cells in
-  /// those columns. Ranges in [ranges] are clamped to `[0, rowCount - 1]` via
-  /// [MzCellRange.clampTo] and span columns between their anchor and focus in
-  /// [columnOrder]; ranges referencing columns outside [columnOrder] are
-  /// ignored. Individual entries in [cells] outside `[0, rowCount - 1]` or
-  /// outside [columnOrder] are ignored.
+  /// Ranges are clamped to `[0, rowCount - 1]` via [MzCellRange.clampTo] and
+  /// span the columns between their anchor and focus in [columnOrder]; ranges
+  /// referencing columns outside [columnOrder] are ignored.
   int cellCount({required int rowCount, required List<Object> columnOrder}) {
-    if (rowCount <= 0 || columnOrder.isEmpty || isEmpty) return 0;
-    final colIndex = <Object, int>{};
+    final places = <Object, int>{};
     for (final id in columnOrder) {
-      colIndex.putIfAbsent(id, () => colIndex.length);
+      places.putIfAbsent(id, () => places.length);
     }
-    final wholeCols = <int>{};
-    for (final id in _columns) {
-      if (colIndex[id] case final c?) wholeCols.add(c);
-    }
-    var total = wholeCols.length * rowCount;
-    if (_ranges.isEmpty && _cells.isEmpty) return total;
-
-    final byCol = <int, List<(int, int)>>{};
+    final rowsOf = <int, List<(int, int)>>{};
     for (final range in _ranges) {
-      final clamped = range.clampTo(rowCount);
-      if (clamped == null) continue;
-      final a = colIndex[clamped.anchorColumn];
-      final b = colIndex[clamped.focusColumn];
-      if (a == null || b == null) continue;
-      final (r0, r1) = clamped.rows;
-      final (c0, c1) = a <= b ? (a, b) : (b, a);
-      for (var c = c0; c <= c1; c++) {
-        if (!wholeCols.contains(c)) {
-          (byCol[c] ??= []).add((r0, r1));
-        }
+      final a = places[range.anchorColumn];
+      final b = places[range.focusColumn];
+      final rows = range.clampTo(rowCount)?.rows;
+      if (a == null || b == null || rows == null) continue;
+      for (var c = math.min(a, b); c <= math.max(a, b); c++) {
+        (rowsOf[c] ??= []).add(rows);
       }
     }
-    for (final (row, col) in _cells) {
-      if (row < 0 || row >= rowCount) continue;
-      final c = colIndex[col];
-      if (c == null || wholeCols.contains(c)) continue;
-      (byCol[c] ??= []).add((row, row));
-    }
-    for (final intervals in byCol.values) {
-      if (intervals.length == 1) {
-        final (start, end) = intervals.first;
-        total += end - start + 1;
-        continue;
+    var total = 0;
+    for (final runs in rowsOf.values) {
+      var next = 0;
+      for (final (first, last) in runs..sort((a, b) => a.$1 - b.$1)) {
+        total += math.max(0, last + 1 - math.max(first, next));
+        next = math.max(next, last + 1);
       }
-      intervals.sort((a, b) => a.$1.compareTo(b.$1));
-      var (start, end) = intervals.first;
-      for (var i = 1; i < intervals.length; i++) {
-        final (s, e) = intervals[i];
-        if (s <= end + 1) {
-          if (e > end) end = e;
-        } else {
-          total += end - start + 1;
-          start = s;
-          end = e;
-        }
-      }
-      total += end - start + 1;
     }
     return total;
   }
-
-  /// Returns whether the whole column identified by [id] is selected.
-  bool isColumnSelected(Object id) => _columns.contains(id);
-
-  /// Returns whether the cell at [row] in [column] is individually selected in
-  /// [cells].
-  bool isCellSelected(int row, Object column) => _cells.contains((row, column));
-
-  /// Whether a row-checkbox selection was made more recently than any cell
-  /// range/column/cell selection, so clipboard actions prefer selected rows.
-  @internal
-  bool preferRows = false;
 
   /// Starts a single-cell range at [row] in [column].
   ///
   /// When [add] is `true`, appends the new range alongside existing [ranges];
   /// otherwise replaces all existing [ranges].
-  void startRange(int row, Object column, {bool add = false}) {
-    preferRows = false;
-    if (!add) return setRange(MzCellRange.cell(row, column));
-    _ranges.add(MzCellRange.cell(row, column));
-    notifyListeners();
-  }
+  void startRange(int row, Object column, {bool add = false}) =>
+      setRanges([if (add) ..._ranges, MzCellRange.cell(row, column)]);
 
   /// Extends the active [range] to [row] in [column], or starts a new
   /// single-cell range there if [ranges] is empty.
-  void extendRange(int row, Object column) {
-    preferRows = false;
-    if (_ranges.isEmpty) return startRange(row, column);
-    final next = _ranges.last.withFocus(row, column);
-    if (next == _ranges.last) return;
-    _ranges.last = next;
-    notifyListeners();
-  }
+  void extendRange(int row, Object column) => setRanges(
+    _ranges.isEmpty
+        ? [MzCellRange.cell(row, column)]
+        : [..._ranges.take(_ranges.length - 1), range!.withFocus(row, column)],
+  );
 
   /// Replaces all stored [ranges] with [range] as the sole active range.
-  void setRange(MzCellRange range) {
-    preferRows = false;
-    if (_ranges.length == 1 && _ranges.first == range) return;
-    _ranges
-      ..clear()
-      ..add(range);
-    notifyListeners();
+  void setRange(MzCellRange range) => setRanges([range]);
+
+  /// Replaces all stored [ranges] with [ranges], the last one active.
+  void setRanges(Iterable<MzCellRange> ranges) => put([...ranges]);
+
+  /// Removes [range] from [ranges], returning whether it was one of them.
+  bool remove(MzCellRange range) {
+    if (!_ranges.contains(range)) return false;
+    setRanges(_ranges.where((r) => r != range));
+    return true;
   }
 
-  // Replaces ranges and clears column/individual cell selections in one
-  // notification (used by plain user cell-selection gestures).
-  void _replaceWithRange(MzCellRange range) {
-    preferRows = false;
-    if (_ranges.length == 1 &&
-        _ranges.first == range &&
-        _columns.isEmpty &&
-        _cells.isEmpty) {
-      return;
-    }
-    _ranges
-      ..clear()
-      ..add(range);
-    if (_columns.isNotEmpty) {
-      _columns = _columns.length > 64 ? <Object>{} : (_columns..clear());
-      _columnAnchor = null;
-    }
-    if (_cells.isNotEmpty) {
-      _cells = _cells.length > 64 ? <(int, Object)>{} : (_cells..clear());
-    }
-    notifyListeners();
-  }
+  /// Clears all selected [ranges].
+  void clear() => setRanges(const []);
 
-  /// Adjusts stored ranges after a column reorder from [previousOrder] to
-  /// [currentOrder] so moving a column never expands a range over columns that
-  /// were never selected.
+  /// Makes [next] the ranges, notifying once when they differ.
+  ///
+  /// A change the user makes in a table names its rows [on] it, and says
+  /// whether it took cells out ([cut]).
   @internal
-  void reconcileColumnOrder(
-    List<Object> previousOrder,
-    List<Object> currentOrder,
-  ) {
-    if (_ranges.isEmpty || listEquals(previousOrder, currentOrder)) return;
-    final oldIdx = {
-      for (var i = 0; i < previousOrder.length; i++) previousOrder[i]: i,
+  void put(List<MzCellRange> next, {MzTableDelegate? on, bool cut = false}) {
+    _isCut = cut;
+    if (listEquals(next, _ranges)) return;
+    final held = Map.fromIterables(_ranges, _ends);
+    final known = {
+      for (final MapEntry(key: range, value: ends) in held.entries)
+        if (ends != null && range.anchorRow >= 0)
+          for (final end in {ends.$1, ends.$2})
+            if (end.rowKey != null) end.row: end,
     };
-    final newIdx = {
-      for (var i = 0; i < currentOrder.length; i++) currentOrder[i]: i,
-    };
-    var changed = false;
-    final updated = <MzCellRange>[];
-    for (final r in _ranges) {
-      if (r.anchorColumn == r.focusColumn) {
-        updated.add(r);
+    _ranges = List.unmodifiable(next);
+    _ends = [
+      for (final range in next)
+        held[range] ?? (on == null ? null : _endsOf(range, on, known)),
+    ];
+    _tell();
+  }
+
+  /// Whether the last change took cells out of the ranges: none of them is the
+  /// one a drag or Shift goes on with.
+  @internal
+  bool get isCut => _isCut;
+
+  /// Takes the rows that ranges made in code end on, from [rows].
+  @internal
+  void take(MzTableDelegate rows) {
+    if (!_ends.contains(null)) return;
+    _ends = [
+      for (final (i, range) in _ranges.indexed)
+        _ends[i] ?? _endsOf(range, rows),
+    ];
+  }
+
+  // The rows [range] ends on in [rows], read but for those [known] already:
+  // places, not rows, for a whole column and for a range the rows do not reach
+  // the end of.
+  static (MzScreenPointer, MzScreenPointer) _endsOf(
+    MzCellRange range,
+    MzTableDelegate rows, [
+    Map<int, MzScreenPointer> known = const {},
+  ]) {
+    final (first, last) = range.rows;
+    final places = range.isColumn || first < 0 || last >= rows.rowCount;
+    MzScreenPointer at(int row) => places
+        ? MzScreenPointer(row: row)
+        : known[row] ?? MzScreenPointer.at(rows, row);
+    return (at(range.anchorRow), at(range.focusRow));
+  }
+
+  /// Makes the ranges follow their rows to where they are in [rows], and their
+  /// columns from the order of the plan [from] to that of [to]; the [cursor]
+  /// goes to the anchor cell an active range that came apart is left with.
+  /// Returns whether a range changed.
+  ///
+  /// The table's, as it builds: the listeners hear of it from [tellFollowed].
+  @internal
+  bool follow(
+    MzTableDelegate rows,
+    MzCellCursor cursor, [
+    MzColumnPlan? from,
+    MzColumnPlan? to,
+  ]) {
+    if (_ranges.isEmpty) return false;
+    final now = Map.fromEntries(
+      mzRowsOfKeys(rows, [
+        for (final (anchor, focus) in _ends.nonNulls)
+          for (final end in {anchor, focus})
+            if (end.rowKey case final key?) (key, end.row),
+      ]),
+    );
+    int? rowOf(MzScreenPointer end) =>
+        end.rowKey == null ? end.row : end.kindAt(rows, now[end.rowKey]);
+    final orders = from == null || to == null || identical(from, to)
+        ? null
+        : (mzColumnOrderOf(from), mzColumnOrderOf(to));
+    final moved = orders != null && !listEquals(orders.$1, orders.$2);
+    final next = <(MzCellRange, (MzScreenPointer, MzScreenPointer))>[];
+    for (final (i, range) in _ranges.indexed) {
+      final ends = _ends[i];
+      if (ends == null) {
+        next.add((range, _endsOf(range, rows)));
         continue;
       }
-      final oa = oldIdx[r.anchorColumn];
-      final ob = oldIdx[r.focusColumn];
-      final na = newIdx[r.anchorColumn];
-      final nb = newIdx[r.focusColumn];
-      if (oa == null || ob == null || na == null || nb == null) {
-        updated.add(r);
-        continue;
-      }
-      // Keep full-table select-all intact.
-      if (r.focusRow == MzCellRange.lastRow &&
-          r.anchorRow == 0 &&
-          ((oa == 0 && ob == previousOrder.length - 1) ||
-              (ob == 0 && oa == previousOrder.length - 1))) {
-        updated.add(
-          MzCellRange(
-            0,
-            currentOrder.first,
-            MzCellRange.lastRow,
-            currentOrder.last,
-          ),
+      final (row, end) = (rowOf(ends.$1), rowOf(ends.$2));
+      final whole =
+          row != null &&
+          end != null &&
+          end - row == range.focusRow - range.anchorRow;
+      // The active range keeps its anchor's cell, gone or not: with no range
+      // at all a command would take the ticked rows.
+      if (!whole && i < _ranges.length - 1) continue;
+      final at = whole
+          ? MzCellRange(row, range.anchorColumn, end, range.focusColumn)
+          : MzCellRange.cell(row ?? -1, range.anchorColumn);
+      final cut = !whole || range.anchorRow < 0;
+      if (cut && row != null && !(cursor.value?.active ?? true)) {
+        cursor.correct(
+          row,
+          rowKey: rows.rowKey(row),
+          column: range.anchorColumn,
         );
-        changed = true;
-        continue;
       }
-      final (oLo, oHi) = oa <= ob ? (oa, ob) : (ob, oa);
-      final (nLo, nHi) = na <= nb ? (na, nb) : (nb, na);
-      final oldSpan = {for (var i = oLo; i <= oHi; i++) previousOrder[i]};
-      var expanded = false;
-      for (var i = nLo; i <= nHi; i++) {
-        if (!oldSpan.contains(currentOrder[i])) {
-          expanded = true;
-          break;
-        }
-      }
-      if (!expanded) {
-        updated.add(r);
-        continue;
-      }
-      changed = true;
-      // Split into contiguous runs of only the originally selected columns.
-      var runStart = -1;
-      for (var i = 0; i <= currentOrder.length; i++) {
-        final inOld =
-            i < currentOrder.length && oldSpan.contains(currentOrder[i]);
-        if (inOld) {
-          if (runStart < 0) runStart = i;
-        } else if (runStart >= 0) {
-          updated.add(
-            MzCellRange(
-              r.anchorRow,
-              currentOrder[runStart],
-              r.focusRow,
-              currentOrder[i - 1],
-            ),
-          );
-          runStart = -1;
-        }
+      final held = row == null ? (ends.$1, ends.$1) : _endsOf(at, rows);
+      for (final part in moved ? _runsOf(at, orders.$1, orders.$2) : [at]) {
+        next.add((part, held));
       }
     }
-    if (!changed) return;
-    _ranges
-      ..clear()
-      ..addAll(updated);
+    _ends = [for (final (_, ends) in next) ends];
+    final ranges = [for (final (range, _) in next) range];
+    if (listEquals(ranges, _ranges)) return false;
+    _ranges = List.unmodifiable(ranges);
+    return _untold = true;
   }
 
-  /// Removes all stored [ranges] while preserving [columns] and [cells].
-  void clearRanges() {
-    if (_ranges.isEmpty) return;
-    _ranges.clear();
+  bool _untold = false;
+
+  /// Tells the listeners of ranges that followed their rows or columns.
+  @internal
+  void tellFollowed() {
+    if (_untold) _tell();
+  }
+
+  void _tell() {
+    _untold = false;
     notifyListeners();
   }
 
-  /// Selects, deselects, or toggles the cell at [row] in [column] in [cells]
-  /// according to [mode], returning whether the selection changed.
-  ///
-  /// Passing `true` for [selected] selects the cell, `false` deselects it, and
-  /// `null` toggles its current state. Defaults to [MzSelectionMode.multi].
-  bool selectCell(
-    int row,
-    Object column, {
-    bool? selected,
-    MzSelectionMode mode = MzSelectionMode.multi,
-  }) {
-    preferRows = false;
-    return _apply(_cells, mode, (row, column), selected);
-  }
-
-  /// Selects, deselects, or toggles the whole column identified by [id] in
-  /// [columns] according to [mode], returning whether the selection changed.
-  ///
-  /// Passing `true` for [selected] selects the column, `false` deselects it,
-  /// and `null` toggles its current state. Defaults to
-  /// [MzSelectionMode.multi].
-  bool selectColumn(
-    Object id, {
-    bool? selected,
-    MzSelectionMode mode = MzSelectionMode.multi,
-  }) {
-    preferRows = false;
-    final changed = _apply(_columns, mode, id, selected);
-    if (changed) {
-      if (_columns.contains(id)) {
-        _columnAnchor = MzTableVicinity(row: 0, column: id);
-      } else if (_columnAnchor?.column == id) {
-        _columnAnchor = _columns.isEmpty
-            ? null
-            : MzTableVicinity(row: 0, column: _columns.last);
-      }
-    }
-    return changed;
-  }
-
-  /// Clears all selected [ranges], [columns], and [cells].
-  void clear() {
-    if (isEmpty) return;
-    _ranges = _ranges.length > 64 ? <MzCellRange>[] : (_ranges..clear());
-    _columns = _columns.length > 64 ? <Object>{} : (_columns..clear());
-    _cells = _cells.length > 64 ? <(int, Object)>{} : (_cells..clear());
-    _columnAnchor = null;
-    notifyListeners();
-  }
-
-  // Replaces, toggles, or Shift-extends selected columns in one notification,
-  // clearing cell ranges/individual cells so column selection takes effect.
-  bool _tapColumn(
-    Object id, {
-    required bool add,
-    required MzSelectionMode mode,
-    bool extend = false,
-    List<Object>? columnOrder,
-  }) {
-    if (mode == MzSelectionMode.none) return false;
-    preferRows = false;
-    final hadOther = _ranges.isNotEmpty || _cells.isNotEmpty;
-    void dropOther() {
-      if (_ranges.isNotEmpty) {
-        _ranges = _ranges.length > 64 ? <MzCellRange>[] : (_ranges..clear());
-      }
-      if (_cells.isNotEmpty) {
-        _cells = _cells.length > 64 ? <(int, Object)>{} : (_cells..clear());
-      }
-    }
-
-    if (extend && mode == MzSelectionMode.multi && columnOrder != null) {
-      final anchorId = _columnAnchor?.column ?? _columns.lastOrNull;
-      final from = anchorId == null ? -1 : columnOrder.indexOf(anchorId);
-      final to = columnOrder.indexOf(id);
-      if (from >= 0 && to >= 0) {
-        final (lo, hi) = from <= to ? (from, to) : (to, from);
-        final range = columnOrder.sublist(lo, hi + 1);
-        if (!add) {
-          if (!hadOther &&
-              _columns.length == range.length &&
-              range.every(_columns.contains)) {
-            return false;
-          }
-          dropOther();
-          _columns = _columns.length > 64 ? <Object>{} : (_columns..clear());
-          _columns.addAll(range);
-        } else {
-          final before = _columns.length;
-          dropOther();
-          _columns.addAll(range);
-          if (!hadOther && _columns.length == before) return false;
-        }
-        _columnAnchor ??= MzTableVicinity(row: 0, column: anchorId!);
-        notifyListeners();
-        return true;
-      }
-    }
-    if (add) {
-      dropOther();
-      final changed = _apply(_columns, mode, id, null);
-      if (changed) {
-        _columnAnchor = _columns.contains(id)
-            ? MzTableVicinity(row: 0, column: id)
-            : (_columns.isEmpty
-                  ? null
-                  : MzTableVicinity(row: 0, column: _columns.last));
-      } else if (hadOther) {
-        notifyListeners();
-      }
-      return changed || hadOther;
-    }
-    dropOther();
-    final had = _columns.contains(id);
-    _columns = _columns.length > 64 ? <Object>{} : (_columns..clear());
-    if (!had) {
-      _columns.add(id);
-      _columnAnchor = MzTableVicinity(row: 0, column: id);
-    } else {
-      _columnAnchor = null;
-    }
-    notifyListeners();
-    return true;
-  }
-
-  // A narrower mode than the one [set] was filled under trims it at the
-  // first change: single mode leaves at most one entry, none mode only
-  // deselects.
-  bool _apply<E>(Set<E> set, MzSelectionMode mode, E entry, bool? selected) {
-    final select = selected ?? !set.contains(entry);
-    if (select && mode == MzSelectionMode.none) return false;
-    if (select == set.contains(entry) &&
-        (!select || mode == MzSelectionMode.multi || set.length == 1)) {
-      return false;
-    }
-    if (mode != MzSelectionMode.multi) set.clear();
-    select ? set.add(entry) : set.remove(entry);
-    notifyListeners();
-    return true;
+  // [range] as ranges of the same columns once their order is [to]: one per
+  // run of them, the one its focus is on last. With none of them left it
+  // stays as it is and shows nothing.
+  static List<MzCellRange> _runsOf(
+    MzCellRange range,
+    List<Object> from,
+    List<Object> to,
+  ) {
+    final a = from.indexOf(range.anchorColumn);
+    final b = from.indexOf(range.focusColumn);
+    if (a < 0 || b < 0) return [range];
+    final held = from.sublist(math.min(a, b), math.max(a, b) + 1).toSet();
+    final runs = mzRunsOf([
+      for (final (i, id) in to.indexed)
+        if (held.contains(id)) i,
+    ]);
+    if (runs.isEmpty) return [range];
+    final focus = to.indexOf(range.focusColumn);
+    final parts = [
+      for (final (first, last) in runs)
+        if (focus < first || focus > last) (first, last),
+      for (final (first, last) in runs)
+        if (focus >= first && focus <= last) (first, last),
+    ];
+    final ahead = a <= b;
+    return [
+      for (final (first, last) in parts)
+        MzCellRange(
+          range.anchorRow,
+          to[ahead ? first : last],
+          range.focusRow,
+          to[ahead ? last : first],
+        ),
+    ];
   }
 
   @override
   String toString() =>
       '${objectRuntimeType(this, 'MzCellRangeController')}('
-      '${_ranges.length} ranges, ${_columns.length} columns, '
-      '${_cells.length} cells)';
+      '${_ranges.length} ranges)';
+}
+
+/// The runs of consecutive numbers in [sorted], as (first, last).
+@internal
+List<(int, int)> mzRunsOf(Iterable<int> sorted) {
+  final runs = <(int, int)>[];
+  for (final i in sorted) {
+    if (runs.isNotEmpty && runs.last.$2 == i - 1) {
+      runs.last = (runs.last.$1, i);
+    } else {
+      runs.add((i, i));
+    }
+  }
+  return runs;
+}
+
+/// The rows of [keys] in [rows] now, by key, each found as it is asked for:
+/// through the delegate's key index, else at the place it was last seen at
+/// (beside its key); those a delegate without a key index has elsewhere come
+/// last, in one walk of its rows, however many they are.
+///
+/// An unkeyed row's key is its index. A key that is not in the result is gone.
+@internal
+Iterable<MapEntry<Object, int>> mzRowsOfKeys(
+  MzTableDelegate rows,
+  Iterable<(Object key, int near)> keys,
+) sync* {
+  final count = rows.rowCount;
+  final moved = <Object>{};
+  for (final (key, near) in keys) {
+    final at = rows.indexOfRowKey(key) ?? near;
+    if (at >= 0 && at < count && (rows.rowKey(at) ?? at) == key) {
+      yield MapEntry(key, at);
+    } else {
+      moved.add(key);
+    }
+  }
+  for (var i = 0; i < count && moved.isNotEmpty; i++) {
+    final key = rows.rowKey(i);
+    if (key == null) continue;
+    // A delegate that finds a key it has says so of one it has not.
+    if (rows.indexOfRowKey(key) != null) break;
+    if (moved.remove(key)) yield MapEntry(key, i);
+  }
+}
+
+/// The id of every column of [plan] in the order the app has them show, a
+/// hidden one at the place it would show at.
+@internal
+List<Object> mzColumnOrderOf(MzColumnPlan plan) {
+  const regions = <Set<MzColumnPin>>[
+    {.leading},
+    {.leadingScrollArea},
+    {.none, .leadingWhenScrolledPast, .trailingWhenScrolledPast},
+    {.trailingScrollArea},
+    {.trailing},
+  ];
+  return [
+    for (final pins in regions)
+      for (final column in plan.allLeaves)
+        if (pins.contains(column.pin)) column.id,
+  ];
 }
 
 /// Returns an unmodifiable list of [ranges] clamped to [rowCount] rows and,
@@ -584,7 +526,7 @@ class MzCellRangeController extends ChangeNotifier {
 /// merged cells intersected by each range's top and bottom rows.
 ///
 /// Interior rows widen their own cells during painting via
-/// [MzCursorRangeMarks.isSelected].
+/// [MzCursorRangeMarks.isSelectedIn].
 List<MzCellRange> mzShownRanges(
   Iterable<MzCellRange> ranges,
   int rowCount, [
@@ -632,7 +574,7 @@ MzCellRange _widened(
 }
 
 /// Event reported to [MzTableSelection.onRangeChanged] when user input changes
-/// a table's cell ranges or selected whole columns.
+/// a table's selected cells.
 ///
 /// Carries the updated, clamped selection state alongside the [cause] of the
 /// user interaction.
@@ -647,13 +589,17 @@ class MzCellRangeChange {
     required this.cause,
   });
 
-  /// The updated cell ranges clamped to the table's row count.
+  /// The updated cell ranges clamped to the table's row count, those of whole
+  /// columns among them.
   final List<MzCellRange> ranges;
 
   /// The [ranges] widened horizontally across any intersected merged cells.
   final List<MzCellRange> widened;
 
-  /// The identifiers of all currently selected whole columns.
+  /// The identifiers of the shown columns a range covers from the first row to
+  /// the last, whatever rows come ([MzCellRange.isColumn]).
+  ///
+  /// Their cells are in [ranges] too.
   final Set<Object> columns;
 
   /// The input mechanism that caused this change, such as a tap, drag, or key
@@ -669,10 +615,47 @@ class MzCellRangeChange {
       '${columns.length} columns, $cause)';
 }
 
-/// Internal helpers translating pointer and keyboard range gestures into
-/// updates on [MzCellRangeController] and [MzTableSelection.onRangeChanged].
+/// The user's input on the cells of a table: what a press, a key or a header
+/// tap makes of its [ranges], as its [selection] allows, and the report of it
+/// ([MzTableSelection.onRangeChanged]).
 @internal
-abstract final class MzRangeSelect {
+class MzRangeSelect {
+  /// Creates the input of the table that shows [rows] in the columns of
+  /// [plan].
+  const MzRangeSelect(
+    this.selection,
+    this.ranges, {
+    required this.plan,
+    required this.rows,
+    this.geometry,
+    this.solution,
+  });
+
+  /// What the table lets the user select.
+  final MzTableSelection? selection;
+
+  /// The ranges of the table.
+  final MzCellRangeController ranges;
+
+  /// The table's columns.
+  final MzColumnPlan plan;
+
+  /// The table's rows, which the ranges made here end on.
+  final MzTableDelegate rows;
+
+  /// The table's merged cells.
+  final MzCellGeometry? geometry;
+
+  /// The table's columns as solved for its width.
+  final MzColumnSolution? solution;
+
+  MzTableSelection? get _cells => selection?.cellSelection;
+  bool get _multi => _cells?.mode == MzSelectionMode.multi;
+  Iterable<MzCellRange> get _others =>
+      ranges.ranges.take(ranges.ranges.length - 1);
+
+  void _put(List<MzCellRange> next) => ranges.put(next, on: rows);
+
   /// Returns whether [selection] enables cell selection when row focus is
   /// [rowFocus].
   static bool selectsCells(
@@ -680,132 +663,169 @@ abstract final class MzRangeSelect {
     required bool rowFocus,
   }) => (selection?.selectsCells ?? false) && !rowFocus;
 
-  /// Handles a column header tap for [id] by selecting, toggling ([add]), or
-  /// extending ([extend] across [columnOrder]) the column selection and
-  /// reporting any change.
-  static void tapHeader(
-    MzTableSelection selection,
-    MzCellRangeController ranges,
-    Object id,
-    int rowCount, {
-    required bool add,
-    bool extend = false,
-    List<Object>? columnOrder,
-    MzCellGeometry? geometry,
-    MzColumnSolution? solution,
-  }) {
-    final mode = (selection.cellSelection ?? selection).mode;
-    if (mode == MzSelectionMode.none) return;
-    final before = ranges.ranges.toList();
-    if (ranges._tapColumn(
-      id,
-      add: add,
-      mode: mode,
-      extend: extend,
-      columnOrder: columnOrder,
-    )) {
-      report(
-        selection,
-        ranges,
-        before,
-        rowCount,
-        columns: true,
-        geometry: geometry,
-        solution: solution,
-        cause: SelectionChangedCause.tap,
-      );
+  /// A tap on the header of column [id]: the column becomes the selection, or
+  /// none when it was all of it; with [add] it joins the ranges or is taken
+  /// out of them; with [extend] the active range becomes the columns from its
+  /// anchor's to [id]. Reports what changed.
+  void tapHeader(Object id, {required bool add, bool extend = false}) {
+    if ((_cells?.mode ?? MzSelectionMode.none) == MzSelectionMode.none) return;
+    final before = ranges.ranges;
+    final column = MzCellRange.column(id);
+    if (_multi && extend && before.isNotEmpty) {
+      final from = MzCellRange.column(before.last.anchorColumn);
+      _put([..._others, from.withFocus(MzCellRange.lastRow, id)]);
+    } else if (_multi && add) {
+      final held = _wholeColumns().contains(id);
+      _put(held ? _without(null, {id}) : [...before, column]);
+    } else {
+      _put([if (before.length != 1 || before.single != column) column]);
     }
+    report(before, cause: SelectionChangedCause.tap);
   }
 
-  /// Reports an [MzCellRangeChange] to [MzTableSelection.onRangeChanged] when
-  /// [ranges] differs from [before] or [columns] is `true`.
-  static void report(
-    MzTableSelection? selection,
-    MzCellRangeController ranges,
-    List<MzCellRange> before,
-    int rowCount, {
-    bool columns = false,
-    MzCellGeometry? geometry,
-    MzColumnSolution? solution,
-    SelectionChangedCause cause = SelectionChangedCause.keyboard,
-  }) {
-    final after = ranges.ranges;
-    if (!columns && listEquals(before, after)) return;
-    final callback = selection?.cellSelection?.onRangeChanged;
-    if (callback == null) return;
-    final clamped = mzShownRanges(after, rowCount);
-    final widened = geometry == null || !geometry.spansColumns
-        ? clamped
-        : mzShownRanges(after, rowCount, geometry, solution);
-    callback(
-      MzCellRangeChange(
-        ranges: clamped,
-        widened: widened,
-        columns: Set<Object>.unmodifiable(ranges.columns),
-        cause: cause,
-      ),
-    );
-  }
-
-  /// Selects all cells across [leaves] from row `0` through
-  /// [MzCellRange.lastRow].
-  static void selectAll(MzCellRangeController ranges, List<MzColumn> leaves) =>
-      ranges.setRange(
-        MzCellRange(0, leaves.first.id, MzCellRange.lastRow, leaves.last.id),
-      );
-
-  /// Handles a primary press on the cell at [row] in [column] by starting,
-  /// extending ([extend]), or adding ([add]) a range in [ranges].
-  static void press(
-    MzTableSelection selection,
-    MzCellRangeController ranges,
+  /// A press on the cell of [row] in [column]: it becomes the selection, or
+  /// with [add] joins the ranges; with [extend] the active range goes to it,
+  /// or where none can go on, a new one from the focused cell [from].
+  void press(
     int row,
     Object column, {
     required bool extend,
     required bool add,
+    (int, Object)? from,
   }) {
-    final cells = selection.cellSelection ?? selection;
-    if (extend && cells.range && ranges.range != null) {
-      ranges.extendRange(row, column);
-    } else if (add && cells.mode == MzSelectionMode.multi) {
-      ranges.startRange(row, column, add: true);
-    } else {
-      ranges._replaceWithRange(MzCellRange.cell(row, column));
+    final range = ranges.range;
+    if (!extend || range == null || !(_cells?.range ?? false)) {
+      return _put([
+        if (add && _multi) ...ranges.ranges,
+        MzCellRange.cell(row, column),
+      ]);
     }
+    final start = from ?? (row, column);
+    _put([
+      ...ranges.isCut ? ranges.ranges : _others,
+      if (ranges.isCut || range.anchorRow < 0)
+        MzCellRange(start.$1, start.$2, row, column)
+      else
+        range.withFocus(row, column),
+    ]);
   }
 
-  /// Updates [ranges] after keyboard navigation moves from [from] to [row] in
-  /// [column], extending the active range when [extend] is `true` and both
-  /// endpoints remain visible according to [shows].
-  static void move(
-    MzTableSelection selection,
-    MzCellRangeController ranges,
+  /// Takes the cells of [columns] in [row] out of the ranges that hold them;
+  /// the last selected cells stay.
+  void takeOut(int row, Set<Object> columns) {
+    final left = _without(row, columns);
+    if (left.isNotEmpty) ranges.put(left, on: rows, cut: true);
+  }
+
+  /// A key's move of the cursor from [from] to [row] in [column]: the cell
+  /// becomes the selection. With [extend] the active range goes on to it, a
+  /// whole column by columns only, when it ends where the cursor was and both
+  /// its columns show; else a new one starts there.
+  void move(
     int row,
     Object column, {
     required bool extend,
     required (int, Object)? from,
-    required bool Function(Object column) shows,
   }) {
-    if (!(selection.cellSelection?.range ?? false)) return;
-    if (extend) {
-      final range = ranges.range;
-      final goesOn =
-          range != null &&
-          shows(range.anchorColumn) &&
-          shows(range.focusColumn) &&
-          (from == null ||
-              (range.focusRow == from.$1 && range.focusColumn == from.$2));
-      if (goesOn) {
-        ranges.extendRange(row, column);
-      } else {
-        ranges._replaceWithRange(
-          from != null
-              ? MzCellRange(from.$1, from.$2, row, column)
-              : MzCellRange.cell(row, column),
-        );
-      }
-    } else if (ranges.ranges.isNotEmpty || ranges.columns.isNotEmpty) {
-      ranges._replaceWithRange(MzCellRange.cell(row, column));
+    if (!extend || !(_cells?.range ?? false)) {
+      return _put([MzCellRange.cell(row, column)]);
     }
+    final range = ranges.range;
+    final shown = plan.leavesById;
+    final whole = range?.isColumn ?? false;
+    if (range != null &&
+        !ranges.isCut &&
+        shown.containsKey(range.anchorColumn) &&
+        shown.containsKey(range.focusColumn) &&
+        (from == null ||
+            range.focusColumn == from.$2 &&
+                (whole || range.focusRow == from.$1))) {
+      final end = whole ? range.focusRow : row;
+      return _put([..._others, range.withFocus(end, column)]);
+    }
+    final start = from ?? (row, column);
+    _put([
+      if (ranges.isCut) ...ranges.ranges,
+      MzCellRange(start.$1, start.$2, row, column),
+    ]);
+  }
+
+  /// The ids of the shown, selectable columns a range covers whole.
+  Set<Object> _wholeColumns() {
+    final leaves = plan.displayLeaves;
+    return {
+      for (final range in ranges.ranges)
+        if (range.isColumn)
+          if (range.rectIn(leaves, plan.allLeaves) case final rect?)
+            for (final column in leaves.sublist(rect.$3, rect.$4 + 1))
+              if (MzSelectionResolution.takesColumn(column)) column.id,
+    };
+  }
+
+  // The ranges with the cells of [columns] in [row] (null for all rows) cut
+  // out: what is left of a range takes its place, above the cut, beside it and
+  // below it. A whole column stays one under a cut of all rows; one with a
+  // cell cut out ends at the last row there is.
+  List<MzCellRange> _without(int? row, Set<Object> columns) {
+    final order = mzColumnOrderOf(plan);
+    final left = order.indexWhere(columns.contains);
+    final right = order.lastIndexWhere(columns.contains);
+    final next = <MzCellRange>[];
+    for (final range in ranges.ranges) {
+      final a = order.indexOf(range.anchorColumn);
+      final b = order.indexOf(range.focusColumn);
+      final (first, last) = (math.min(a, b), math.max(a, b));
+      final (top, bottom) = row == null
+          ? range.rows
+          : range.clampTo(rows.rowCount)?.rows ?? range.rows;
+      final (from, to) = (row ?? top, row ?? bottom);
+      if (first < 0 ||
+          from < top ||
+          to > bottom ||
+          right < first ||
+          left > last) {
+        next.add(range);
+        continue;
+      }
+      next.addAll([
+        if (from > top) MzCellRange(top, order[first], from - 1, order[last]),
+        if (left > first) MzCellRange(from, order[first], to, order[left - 1]),
+        if (right < last) MzCellRange(from, order[right + 1], to, order[last]),
+        if (to < bottom) MzCellRange(to + 1, order[first], bottom, order[last]),
+      ]);
+    }
+    return next;
+  }
+
+  /// Selects the whole of [column] and nothing else.
+  void selectColumn(Object column) => _put([MzCellRange.column(column)]);
+
+  /// Selects every cell the user may select.
+  void selectAll() {
+    final leaves = plan.displayLeaves
+        .where(MzSelectionResolution.takesColumn)
+        .toList();
+    _put([
+      MzCellRange.column(leaves.first.id)
+          .withFocus(MzCellRange.lastRow, leaves.last.id),
+    ]);
+  }
+
+  /// Reports the ranges when they differ from [before].
+  void report(
+    List<MzCellRange> before, {
+    SelectionChangedCause cause = SelectionChangedCause.keyboard,
+  }) {
+    final callback = _cells?.onRangeChanged;
+    if (callback == null || listEquals(before, ranges.ranges)) return;
+    final count = rows.rowCount;
+    callback(
+      MzCellRangeChange(
+        ranges: mzShownRanges(ranges.ranges, count),
+        widened: mzShownRanges(ranges.ranges, count, geometry, solution),
+        columns: Set.unmodifiable(_wholeColumns()),
+        cause: cause,
+      ),
+    );
   }
 }

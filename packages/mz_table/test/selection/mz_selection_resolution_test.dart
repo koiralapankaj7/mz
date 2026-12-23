@@ -1,0 +1,557 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/selection/mz_selection_resolution.dart';
+
+import '../support/selection_bench.dart';
+
+// The one answer to "which cells does a command take" (MzSelectionResolution),
+// first by itself, then as every command of a table reads it.
+
+MzSelectionResolution _resolve(
+  Iterable<MzCellRange> ranges, {
+  int rowCount = 6,
+  Set<int> disabled = const {},
+  Set<String> locked = const {},
+}) {
+  final plan = MzColumnPlan([
+    for (final id in ['a', 'b', 'c', 'd'])
+      MzColumn(
+        id: id,
+        actions: locked.contains(id) ? const {} : MzColumnAction.defaults,
+      ),
+  ]);
+  return MzSelectionResolution(
+    ranges,
+    leaves: plan.displayLeaves,
+    delegate: MzTableBuilderDelegate(
+      rowCount: rowCount,
+      isRowEnabled: (i) => !disabled.contains(i),
+    ),
+    plan: plan,
+  );
+}
+
+void main() {
+  group('blocks', () {
+    test('hold each cell of overlapping ranges once', () {
+      final cells = _resolve(const [
+        MzCellRange(0, 'a', 2, 'b'),
+        MzCellRange(1, 'b', 3, 'd'),
+      ]);
+      expect(
+        [
+          for (final (:top, :bottom, :columns) in cells.blocks)
+            (top, bottom, '$columns'),
+        ],
+        [(0, 0, '[0, 1]'), (1, 2, '[0, 1, 2, 3]'), (3, 3, '[1, 2, 3]')],
+      );
+    });
+
+    test('join rows with the same columns', () {
+      final cells = _resolve(const [
+        MzCellRange.cell(2, 'a'),
+        MzCellRange.cell(1, 'a'),
+        MzCellRange.cell(4, 'a'),
+      ]);
+      expect(
+        [for (final (:top, :bottom, columns: _) in cells.blocks) (top, bottom)],
+        [(1, 2), (4, 4)],
+      );
+    });
+
+    test('leave out a column the user may not select and a disabled row', () {
+      final cells = _resolve(
+        const [MzCellRange(0, 'a', 2, 'c')],
+        disabled: {1},
+        locked: {'b'},
+      );
+      expect(cells.ranges, const [
+        MzCellRange.cell(0, 'a'),
+        MzCellRange.cell(0, 'c'),
+        MzCellRange.cell(2, 'a'),
+        MzCellRange.cell(2, 'c'),
+      ]);
+      expect(cells.contains(0, 'a'), isTrue);
+      expect(cells.contains(0, 'b'), isFalse);
+      expect(cells.contains(1, 'a'), isFalse);
+      expect(cells.contains(2, null), isTrue);
+      expect(cells.contains(1, null), isFalse);
+    });
+
+    test('are empty for ranges that show nothing', () {
+      expect(_resolve(const []).isEmpty, isTrue);
+      expect(_resolve(const [MzCellRange.cell(9, 'a')]).isEmpty, isTrue);
+      expect(_resolve(const [MzCellRange.cell(1, 'x')]).isEmpty, isTrue);
+      expect(
+        _resolve(const [MzCellRange.cell(1, 'a')], disabled: {1}).isEmpty,
+        isTrue,
+      );
+    });
+
+    test('of ticked rows are all their cells', () {
+      for (final ticked in const [
+        MzSelectedRows({3, 0, 1, 9}),
+        MzSelectedRows.allExcept({2, 4, 5}),
+      ]) {
+        final cells = MzSelectionResolution.ticked(
+          ticked,
+          leaves: const [
+            MzColumn(id: 'a'),
+            MzColumn(id: 'b'),
+          ],
+          delegate: const MzTableBuilderDelegate(rowCount: 6),
+        );
+        expect(cells.ranges, const [
+          MzCellRange(0, 'a', 1, 'b'),
+          MzCellRange(3, 'a', 3, 'b'),
+        ]);
+      }
+    });
+  });
+
+  group('the target', () {
+    testWidgets('is the clicked cell, not its ticked row', (tester) async {
+      final b = SelectionBench(tester);
+      await b.pump(selection: () => b.both(onTap: MzRowClickSelect.desktop));
+      await b.tap(4, 'b');
+      expect(b.ticked.keys, {4});
+      expect(await b.copy(), 'b4');
+      expect(await b.delete(), {'b4'});
+    });
+
+    testWidgets('is that cell still after Escape', (tester) async {
+      final b = SelectionBench(tester);
+      await b.pump(selection: () => b.both(onTap: MzRowClickSelect.desktop));
+      await b.tap(4, 'b');
+      await b.key(LogicalKeyboardKey.arrowDown, shift: true);
+      await b.key(LogicalKeyboardKey.escape);
+      expect(await b.delete(), {'b5'});
+      await b.key(LogicalKeyboardKey.escape);
+      expect(await b.delete(), {'b5'});
+    });
+
+    for (final (name, tick)
+        in <(String, Future<void> Function(SelectionBench))>[
+          ('the header box', (b) => b.tapHeader('select')),
+          ('Ctrl+A', (b) => b.key(LogicalKeyboardKey.keyA, ctrl: true)),
+        ]) {
+      testWidgets('is every row after $name', (tester) async {
+        final b = SelectionBench(tester, rows: [0, 1, 2]);
+        await b.pump(selection: b.both);
+        await b.tap(1, 'a');
+        await tick(b);
+        expect(b.range.isEmpty, isTrue);
+        expect(await b.copy(), 'a0|b0|c0\na1|b1|c1\na2|b2|c2');
+      });
+    }
+
+    testWidgets('is the rows ticked last, by Space or the checkbox', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester);
+      await b.pump(selection: b.both);
+      await b.tap(1, 'a');
+      await b.key(LogicalKeyboardKey.space);
+      expect(b.ticked.keys, {1});
+      expect(await b.copy(), 'a1|b1|c1');
+      await b.tap(4, 'b');
+      expect(await b.copy(), 'b4');
+      await b.tap(2, 'select');
+      expect(await b.copy(), 'a1|b1|c1\na2|b2|c2');
+      expect((await b.paste('v')).keys, {'a1'});
+    });
+
+    testWidgets('is no cell of rows unticked again', (tester) async {
+      final b = SelectionBench(tester);
+      await b.pump(selection: b.both);
+      await b.tap(4, 'b');
+      await b.tap(1, 'select');
+      await b.tap(1, 'select');
+      expect(b.ticked.isEmpty, isTrue);
+      expect(b.shown, isEmpty);
+      // The focus is on the checkbox, which holds nothing to copy.
+      expect(await b.copy(), isNull);
+      await b.key(LogicalKeyboardKey.arrowRight);
+      expect(await b.copy(), 'a1');
+    });
+
+    testWidgets('is nothing for a selected row that went, not the ticks', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester)..ticked = const MzSelectedRows({1, 2});
+      await b.pump(selection: b.both);
+      await b.tap(4, 'b');
+      b.rows = [0, 1, 2, 3, 5];
+      await b.refresh();
+      expect(await b.delete(), isEmpty);
+      b.rows = [4, 0, 1, 2, 3, 5];
+      await b.refresh();
+      expect(await b.delete(), {'b4'});
+    });
+
+    testWidgets('is no cell of ticked rows that are not shown', (tester) async {
+      final b = SelectionBench(tester)..ticked = const MzSelectedRows({9});
+      await b.pump(selection: b.both);
+      await b.tap(1, 'select');
+      await b.tap(1, 'select');
+      expect(b.ticked.keys, {9});
+      expect(await b.copy(), isNull);
+      expect(await b.cut(), isEmpty);
+      expect(await b.delete(), isEmpty);
+      expect(await b.paste('v'), isEmpty);
+    });
+
+    testWidgets('of a paste is the focused cell where no cells are selected', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester);
+      await b.pump(selection: b.rowsAlone);
+      await b.tap(3, 'b');
+      expect(b.ticked.keys, {3});
+      expect(await b.copy(), 'a3|b3|c3');
+      expect(await b.paste('v'), {'b3': 'v'});
+    });
+
+    testWidgets('stays as the keys reach a group row', (tester) async {
+      final b = SelectionBench(tester, rows: [0, 'g', 1])
+        ..ticked = const MzSelectedRows({1});
+      await b.pump(selection: b.both);
+      await b.tap(0, 'b');
+      await b.key(LogicalKeyboardKey.arrowDown);
+      expect(b.controller.cursor.value?.row, 1);
+      expect(await b.delete(), {'b0'});
+    });
+
+    testWidgets('is the focused row in row focus', (tester) async {
+      final b = SelectionBench(tester);
+      await b.pump(rowFocus: true);
+      await b.tap(2, 'b');
+      expect(await b.copy(), 'a2|b2|c2');
+    });
+  });
+
+  group('several ranges', () {
+    testWidgets('a column and a cell picked with Ctrl clear as they show', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester);
+      await b.pump();
+      await b.tapHeader('b');
+      await b.tap(2, 'c', ctrl: true);
+      expect(b.shown, {'c2', for (var i = 0; i < 6; i++) 'b$i'});
+      expect(await b.delete(), b.shown);
+    });
+
+    testWidgets('a column selected in code is copied', (tester) async {
+      final b = SelectionBench(tester);
+      await b.pump();
+      await b.tap(0, 'a');
+      b.range.setRange(const MzCellRange.column('b'));
+      await tester.pump();
+      expect(b.shown, {for (var i = 0; i < 6; i++) 'b$i'});
+      expect(await b.copy(), 'b0\nb1\nb2\nb3\nb4\nb5');
+    });
+
+    testWidgets('that overlap copy each cell once', (tester) async {
+      final b = SelectionBench(tester);
+      await b.pump();
+      await b.tap(0, 'a');
+      b.range.setRanges(const [
+        MzCellRange(0, 'a', 2, 'a'),
+        MzCellRange(1, 'a', 3, 'a'),
+      ]);
+      expect(await b.copy(), 'a0\na1\na2\na3');
+    });
+
+    testWidgets('copy as one grid; pasting it leaves the holes alone', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester);
+      await b.pump();
+      await b.tap(0, 'a');
+      await b.tap(1, 'b', ctrl: true);
+      expect(await b.copy(), 'a0|\n|b1');
+      final text = b.clip.text!;
+      await b.tap(3, 'b');
+      expect(await b.paste(text), {'b3': 'a0', 'c4': 'b1'});
+      // Another application's text has no holes, only empty cells.
+      await b.key(LogicalKeyboardKey.escape);
+      expect(await b.paste('x\t\n\ty'), {
+        'b3': 'x',
+        'c3': '',
+        'b4': '',
+        'c4': 'y',
+      });
+    });
+
+    testWidgets('take one pasted value into each cell, a block at the first', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester);
+      await b.pump();
+      await b.tap(1, 'a');
+      await b.tap(3, 'c', ctrl: true);
+      final ranges = b.range.ranges;
+      expect(await b.paste('v'), {'a1': 'v', 'c3': 'v'});
+      expect(b.range.ranges, ranges);
+      expect(await b.paste('v\tw'), {'a1': 'v', 'b1': 'w'});
+      expect(b.range.ranges, const [MzCellRange(1, 'a', 1, 'b')]);
+    });
+
+    testWidgets('far apart refuse a copy and say so', (tester) async {
+      final b = SelectionBench(
+        tester,
+        rows: [for (var i = 0; i < 400; i++) i],
+        columns: [for (var c = 0; c < 80; c++) 'c$c'],
+      );
+      await b.pump();
+      await b.tap(0, 'c0');
+      b.range.setRanges([
+        for (var i = 0; i < 400; i++) MzCellRange.cell(i, 'c${i % 80}'),
+      ]);
+      expect(await b.copy(), isNull);
+      await tester.pump();
+      expect(
+        find.text("This can't be done on several selections"),
+        findsOneWidget,
+      );
+      expect(await b.cut(), isEmpty);
+      expect(await b.delete(), hasLength(400));
+      await b.key(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        find.text("This can't be done on several selections"),
+        findsNothing,
+      );
+    });
+
+    testWidgets('give way to a whole column by Ctrl+Space', (tester) async {
+      final b = SelectionBench(tester);
+      await b.pump();
+      await b.tap(4, 'c');
+      await b.tap(1, 'b', ctrl: true);
+      await b.key(LogicalKeyboardKey.space, ctrl: true);
+      expect(b.range.ranges, const [MzCellRange.column('b')]);
+      expect(await b.copy(), 'b0\nb1\nb2\nb3\nb4\nb5');
+    });
+
+    testWidgets('give way to one range over all cells by Ctrl+A', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester, rows: [0, 1]);
+      await b.pump();
+      await b.tapHeader('b');
+      await b.key(LogicalKeyboardKey.keyA, ctrl: true);
+      expect(b.range.ranges, hasLength(1));
+      expect(await b.copy(), 'a0|b0|c0\na1|b1|c1');
+    });
+
+    testWidgets('fill nothing; one range fills each run of its columns', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester)..locked = {'b'};
+      await b.pump();
+      await b.tap(0, 'a');
+      b.range.setRanges(const [
+        MzCellRange(0, 'a', 2, 'a'),
+        MzCellRange(0, 'c', 2, 'c'),
+      ]);
+      await b.key(LogicalKeyboardKey.keyD, ctrl: true);
+      expect(b.fills, isEmpty);
+      b.range.setRange(const MzCellRange(0, 'a', 2, 'c'));
+      await b.key(LogicalKeyboardKey.keyD, ctrl: true);
+      expect(
+        [for (final f in b.fills) f.target],
+        const [MzCellRange(0, 'a', 2, 'a'), MzCellRange(0, 'c', 2, 'c')],
+      );
+    });
+  });
+
+  group('a range whose columns moved', () {
+    testWidgets('copies its own columns in the shown order', (tester) async {
+      final b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd']);
+      await b.pump();
+      await b.tap(0, 'a');
+      b.range.setRange(const MzCellRange(0, 'a', 1, 'c'));
+      await tester.pump();
+      b.ids = ['b', 'd', 'a', 'c'];
+      await b.refresh();
+      expect(b.shown, {'a0', 'b0', 'c0', 'a1', 'b1', 'c1'});
+      expect(await b.copy(), 'b0|a0|c0\nb1|a1|c1');
+    });
+
+    testWidgets(
+      'takes a pasted value into each of them, a block at its first',
+      (tester) async {
+        final b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd']);
+        await b.pump();
+        await b.tap(0, 'a');
+        await b.key(LogicalKeyboardKey.arrowRight, shift: true);
+        b.ids = ['a', 'c', 'd', 'b'];
+        await b.refresh();
+        expect(await b.paste('v'), {'a0': 'v', 'b0': 'v'});
+        expect(await b.delete(), {'a0', 'b0'});
+      },
+    );
+
+    testWidgets('goes on from the part its focus is in', (tester) async {
+      final b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd', 'e']);
+      await b.pump();
+      await b.tap(0, 'a');
+      await b.key(LogicalKeyboardKey.arrowRight, shift: true);
+      b.ids = ['a', 'c', 'd', 'b', 'e'];
+      await b.refresh();
+      await b.key(LogicalKeyboardKey.arrowRight, shift: true);
+      expect(b.shown, {'a0', 'b0', 'e0'});
+    });
+  });
+
+  group('disabled rows', () {
+    for (final (name, take)
+        in <(String, Future<Object?> Function(SelectionBench))>[
+          ('cut', (b) => b.cut()),
+          ('Delete', (b) => b.delete()),
+          ('paste', (b) async => (await b.paste('v')).keys.toSet()),
+          (
+            'fill',
+            (b) async {
+              await b.key(LogicalKeyboardKey.keyD, ctrl: true);
+              return {
+                'a0',
+                for (final f in b.fills)
+                  for (final row in f.targetRows) 'a${b.rows[row]}',
+              };
+            },
+          ),
+        ]) {
+      testWidgets('$name leaves them out, as a copy does', (tester) async {
+        final b = SelectionBench(tester)..disabled = {1};
+        await b.pump();
+        await b.tap(0, 'a');
+        b.range.setRange(const MzCellRange(0, 'a', 2, 'a'));
+        expect(await b.copy(), 'a0\na2');
+        expect(await take(b), {'a0', 'a2'});
+        expect(b.shown, {'a0', 'a2'});
+      });
+    }
+
+    testWidgets('a paste names the row of its first line', (tester) async {
+      final b = SelectionBench(tester)..disabled = {0};
+      await b.pump();
+      await b.tap(2, 'a');
+      b.range.setRange(const MzCellRange(0, 'a', 2, 'a'));
+      expect(await b.paste('x\ny'), {'a1': 'x', 'a2': 'y'});
+      expect((b.pastes.single.row, b.pastes.single.rowKey), (1, 1));
+    });
+
+    testWidgets('lines past the last enabled row are overflow', (tester) async {
+      final b = SelectionBench(tester, rows: [0, 1, 2, 3, 4])..disabled = {4};
+      await b.pump();
+      await b.tap(3, 'a');
+      expect(await b.paste('x\ny'), {'a3': 'x'});
+      expect(b.pastes.single.overflow, [
+        ['y'],
+      ]);
+    });
+
+    testWidgets('lines never go into a group row', (tester) async {
+      final b = SelectionBench(tester, rows: [0, 1, 'g']);
+      await b.pump();
+      await b.tap(1, 'a');
+      expect(await b.paste('x\ny'), {'a1': 'x'});
+      expect(b.pastes.single.overflow, hasLength(1));
+    });
+
+    testWidgets('a selection of any size is tiled over the enabled rows', (
+      tester,
+    ) async {
+      final b =
+          SelectionBench(tester, rows: [for (var i = 0; i < 100002; i++) i])
+            ..disabled = {1}
+            ..indexed = false;
+      await b.pump();
+      await b.tap(0, 'a');
+      b.range.setRange(const MzCellRange(0, 'a', 100001, 'a'));
+      b.clip.text = 'x';
+      await b.key(LogicalKeyboardKey.keyV, ctrl: true);
+      await tester.pump();
+      final paste = b.pastes.single;
+      expect(paste.targetRows, hasLength(100001));
+      expect(paste.targetRows, isNot(contains(1)));
+      expect(paste.values, hasLength(100001));
+      expect(paste.overflow, isEmpty);
+    });
+  });
+
+  group('a wait for the clipboard', () {
+    testWidgets('a cut and a paste stay on their cells', (tester) async {
+      final b = SelectionBench(tester);
+      await b.pump();
+      await b.tap(1, 'a');
+      await b.key(LogicalKeyboardKey.arrowRight, shift: true);
+      final answers = Completer<void>();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (!call.method.startsWith('Clipboard.')) return null;
+          await answers.future;
+          return call.method == 'Clipboard.getData' ? {'text': 'v'} : null;
+        },
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(b.cuts, isEmpty);
+      b
+        ..rows = [5, 4, 3, 2, 1, 0]
+        ..ids = ['a', 'c', 'b'];
+      await b.refresh();
+      answers.complete();
+      await tester.pump();
+      expect(b.cellsOf(b.cuts.single.ranges), {'a1', 'b1'});
+      expect(b.pastes.single.targetColumns, ['a', 'b']);
+      expect(b.pastes.single.targetRows, [4]);
+    });
+  });
+
+  group('the context menu', () {
+    Widget menu(BuildContext context, MzTableContextMenuDetails details) =>
+        MzTableContextMenu(details: details);
+
+    testWidgets('copies the ticked rows, opened on one of them', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester);
+      await b.pump(selection: b.both, menu: menu);
+      await b.tap(4, 'a');
+      await b.tap(1, 'select');
+      await b.tap(2, 'select');
+      b.clip.text = null;
+      await b.press(b.at(2, 'b'), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy').first);
+      await tester.pumpAndSettle();
+      expect(b.clip.text, 'a1\tb1\tc1\na2\tb2\tc2');
+    });
+
+    testWidgets('selects the cell it opens on beside the selection', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester);
+      await b.pump(menu: menu);
+      await b.tap(1, 'a');
+      await b.press(b.at(3, 'b'), buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy').first);
+      await tester.pumpAndSettle();
+      expect(b.clip.text, 'b3');
+      expect(b.range.ranges, const [MzCellRange.cell(3, 'b')]);
+    });
+  });
+}

@@ -286,8 +286,12 @@ enum ActionEvent {
 
 /// The selection a table of an action has.
 enum ActionSelection {
-  /// Rows, Ctrl+A selects every row (keyed cases only).
+  /// Rows, Ctrl+A lists the rows it ticks (keyed cases only).
   rows,
+
+  /// Rows, Ctrl+A selects every row of the query and reads none
+  /// (`MzSelectAllScope.all`; keyed cases only).
+  every,
 
   /// A cell range (Shift+arrows, Ctrl+A selects every cell).
   range,
@@ -420,6 +424,7 @@ final selectionActions = <MatrixAction>[
   MatrixAction(
     'ctrl+a (rows)',
     fires: ActionEvent.rowSelection,
+    selection: ActionSelection.every,
     needsKeys: true,
     setUp: _clicked,
     run: (tester, table) => ctrl(tester, LogicalKeyboardKey.keyA),

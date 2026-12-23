@@ -1280,13 +1280,14 @@ final class MzRowCellPainter {
         when row.index >= r0 && row.index <= r1 && end >= c0 && at <= c1) {
       final accent = marks.fillHandleColor ?? marks.rangeBorder?.color;
       if (accent != null) {
-        if (!marks.isSelectedIn(
-          row.index,
-          at,
-          _passLeaves!,
-          _passRects!,
-          end: end,
-        )) {
+        if (!row.isRowEnabled ||
+            !marks.isSelectedIn(
+              row.index,
+              at,
+              _passLeaves!,
+              _passRects!,
+              end: end,
+            )) {
           final tint = marks.selectedColor ?? accent.withValues(alpha: 0.14);
           canvas.drawRect(rect, _fill..color = tint);
         }
@@ -1308,13 +1309,7 @@ final class MzRowCellPainter {
       }
     }
     if (marks.rangeBorder case final side? when side.width > 0) {
-      final e = marks.rangeEdgesIn(
-        row.index,
-        at,
-        _passLeaves!,
-        _passRects!,
-        end: end,
-      );
+      final e = marks.rangeEdgesIn(row.index, at, _passRects!, end: end);
       if (e.top || e.bottom || e.left || e.right) {
         _paintSideEdges(
           canvas,
@@ -1606,6 +1601,7 @@ final class MzRowCellPainter {
           : -1;
       final cellSelected =
           at >= 0 &&
+          !rowStates.contains(WidgetState.disabled) &&
           marks!.isSelectedIn(
             row.index,
             at,

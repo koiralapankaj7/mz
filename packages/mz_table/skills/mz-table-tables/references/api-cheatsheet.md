@@ -347,19 +347,19 @@ Topic guides:
   - Constructors: `MzCellCut(List<MzCellRange> ranges, List<List<String>> grid)`
   - Properties: `List<List<String>> get grid`, `List<MzCellRange> get ranges`
 - **`MzCellPaste`** (`class MzCellPaste`)
-  - Constructors: `MzCellPaste({required int row, required Object column, required List<List<String>> values, Object? rowKey, List<int>? targetRows, MzCopiedCell? Function(int, int)? sourceAt})`
-  - Properties: `List<List<String>> get values`, `MzCopiedCell? Function(int, int)? get sourceAt`, `Object get column`, `Object? get rowKey`, `int get row`, `List<int>? get targetRows`
+  - Constructors: `MzCellPaste({required List<int> targetRows, required List<Object> targetColumns, required List<List<String?>> values, Object? rowKey, List<List<String?>> overflow = const [], MzCopiedCell? Function(int, int)? sourceAt})`
+  - Properties: `List<List<String?>> get overflow`, `List<List<String?>> get values`, `MzCopiedCell? Function(int, int)? get sourceAt`, `List<Object> get targetColumns`, `List<int> get targetRows`, `Object get column`, `Object? get rowKey`, `int get row`
 - **`MzCellRange`** (`class MzCellRange`)
-  - Constructors: `MzCellRange(int anchorRow, Object anchorColumn, int focusRow, Object focusColumn)`; `MzCellRange.cell(int row, Object column)`
-  - Properties: `(int, int) get rows`, `Object get anchorColumn`, `Object get focusColumn`, `int get anchorRow`, `int get focusRow`, `int get lastRow`
+  - Constructors: `MzCellRange(int anchorRow, Object anchorColumn, int focusRow, Object focusColumn)`; `MzCellRange.cell(int row, Object column)`; `MzCellRange.column(Object column)`
+  - Properties: `(int, int) get rows`, `Object get anchorColumn`, `Object get focusColumn`, `bool get isColumn`, `int get anchorRow`, `int get focusRow`, `int get lastRow`
   - Methods: `(int, int, int, int)? rectIn(List<MzColumn> leaves, [List<MzColumn>? all])`; `MzCellRange withFocus(int row, Object column)`; `MzCellRange? clampTo(int rowCount)`
 - **`MzCellRangeChange`** (`class MzCellRangeChange`)
   - Constructors: `MzCellRangeChange({required List<MzCellRange> ranges, required List<MzCellRange> widened, required Set<Object> columns, required SelectionChangedCause cause})`
   - Properties: `List<MzCellRange> get ranges`, `List<MzCellRange> get widened`, `MzCellRange? get range`, `SelectionChangedCause get cause`, `Set<Object> get columns`
 - **`MzCellRangeController`** (`class MzCellRangeController extends ChangeNotifier`)
   - Constructors: `MzCellRangeController()`
-  - Properties: `List<MzCellRange> get ranges`, `MzCellRange? get range`, `Set<(int, Object)> get cells`, `Set<Object> get columns`, `bool get isEmpty`
-  - Methods: `bool isCellSelected(int row, Object column)`; `bool isColumnSelected(Object id)`; `bool selectCell(int row, Object column, {bool? selected, MzSelectionMode mode = MzSelectionMode.multiple})`; `bool selectColumn(Object id, {bool? selected, MzSelectionMode mode = MzSelectionMode.multiple})`; `void clear()`; `void clearRanges()`; `void extendRange(int row, Object column)`; `void setRange(MzCellRange range)`; `void startRange(int row, Object column, {bool add = false})`
+  - Properties: `List<MzCellRange> get ranges`, `MzCellRange? get range`, `bool get isEmpty`
+  - Methods: `void clear()`; `void extendRange(int row, Object column)`; `void remove(MzCellRange range)`; `void setRange(MzCellRange range)`; `void setRanges(Iterable<MzCellRange> ranges)`; `void startRange(int row, Object column, {bool add = false})`
 - **`MzCheckboxColumn`** (`class MzCheckboxColumn with Diagnosticable`)
   - Constructors: `MzCheckboxColumn({Object id = 'select', MzColumnWidth width = const MzColumnWidth.fixed(40), MzColumnPin pin = MzColumnPin.leading, int index = 0, String? title, MzCheckboxStyle? style, bool selectAll = true, String? selectAllLabel})`
   - Properties: `MzCheckboxStyle? get style`, `MzColumnPin get pin`, `MzColumnWidth get width`, `Object get id`, `String? get selectAllLabel`, `String? get title`, `bool get selectAll`, `int get index`
@@ -370,14 +370,14 @@ Topic guides:
 - **`MzCopiedCell`** (`class MzCopiedCell`)
   - Constructors: `MzCopiedCell(Object? value, {Object? columnId, MzCellEditorKind? kind})`
   - Properties: `MzCellEditorKind? get kind`, `Object? get columnId`, `Object? get value`
-- **`mzFillRange`** (`function`): `List<List<String>> mzFillRange(List<List<String>> grid, {required int height, required int width})`
+- **`mzFillRange`** (`function`): `List<List<T>> mzFillRange<T extends String?>(List<List<T>> grid, {required int height, required int width})`
 - **`mzParseTsv`** (`function`): `List<List<String>> mzParseTsv(String text)`
 - **`mzToTsv`** (`function`): `String mzToTsv(List<List<String>> rows)`
 - **`MzRowClickSelect`** (`enum MzRowClickSelect`): values `desktop, replace, toggle`
 - **`MzRowSelectionChange`** (`class MzRowSelectionChange`)
   - Constructors: `MzRowSelectionChange({Iterable<Object> selected = const <Object>[], Iterable<Object> deselected = const <Object>[], bool only = false, Set<Object>? allExcept, MzSelectAllScope? scope, Object? group, SelectionChangedCause? cause})`
   - Properties: `Iterable<Object> get deselected`, `Iterable<Object> get selected`, `MzSelectAllScope? get scope`, `Object? get group`, `SelectionChangedCause? get cause`, `Set<Object>? get allExcept`, `bool get only`
-  - Methods: `MzSelectedRows applyTo(MzSelectedRows rows, {Iterable<Object>? keys, bool Function(Object)? selectable})`
+  - Methods: `MzSelectedRows applyTo(MzSelectedRows rows)`
 - **`MzSelectAllScope`** (`enum MzSelectAllScope`): values `all, loaded`
 - **`MzSelectedRows`** (`class MzSelectedRows`)
   - Constructors: `MzSelectedRows([Set<Object> keys = const {}])`; `MzSelectedRows.allExcept([Set<Object> keys = const {}])`

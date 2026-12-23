@@ -275,6 +275,7 @@ final class MzRowSemantics {
         if (!rowEnabled || !cellEnabled) cellConfig.isEnabled = false;
         final at = leafIndex?[id] ?? -1;
         if (at >= 0 &&
+            rowEnabled &&
             marks!.isSelectedIn(
               row.index,
               at,

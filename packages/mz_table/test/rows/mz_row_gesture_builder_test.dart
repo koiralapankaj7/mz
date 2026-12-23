@@ -135,7 +135,9 @@ void main() {
       await tapColumn(2);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       expect(log.last.columns, {'city', 'age'});
-      // Alone again, and toggled as Ctrl+Space toggles.
+      // Alone again, and off when it is the only one.
+      await tapColumn(1);
+      expect(log.last.columns, {'city'});
       await tapColumn(1);
       expect(log.last.columns, isEmpty);
       // Not selectable: nothing changes.
@@ -197,8 +199,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
-      // Select all: one "all except none" change (audit 7 P7-1).
-      expect(rows.value, const MzSelectedRows.allExcept());
+      expect(rows.value, MzSelectedRows({for (final p in people) p.id}));
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     // st9a: the cursor of the cell or row style under the mouse, chosen as

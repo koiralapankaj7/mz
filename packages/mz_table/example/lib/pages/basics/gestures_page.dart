@@ -95,7 +95,10 @@ class _GesturesPageState extends State<GesturesPage> with EmployeeTableData {
       for (final k in data.sortKeys) '${k.columnId} ${k.order.name}',
     ].join(', ');
     final ranges = controller.range.ranges;
-    final columns = controller.range.columns;
+    final columns = [
+      for (final r in ranges)
+        if (r.isColumn) r.focusColumn,
+    ];
     return 'selected rows (${selectedKeys.length}): $rowKeys\n'
         'selected cell ranges: ${ranges.length}\n'
         'selected columns: ${columns.join(', ')}\n'

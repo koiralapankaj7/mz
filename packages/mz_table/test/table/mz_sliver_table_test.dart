@@ -1119,9 +1119,7 @@ void main() {
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await _key(tester, LogicalKeyboardKey.keyA);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-        // Ctrl+A reports one "all except none" (P7-1): the app holds every
-        // row, and the table shows them all selected.
-        expect(selected.value, const MzSelectedRows.allExcept());
+        expect(selected.value, const MzSelectedRows({0, 1, 2, 3, 4}));
         expect(shownSelected(tester), {
           0,
           1,

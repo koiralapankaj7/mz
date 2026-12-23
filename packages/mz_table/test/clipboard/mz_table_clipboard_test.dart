@@ -176,8 +176,8 @@ void main() {
       const range = MzCellRange(0, 'a', 1, 'b');
       expect(
         const MzCellPaste(
-          row: 2,
-          column: 'a',
+          targetRows: [2],
+          targetColumns: ['a'],
           values: [
             ['x'],
           ],
@@ -624,11 +624,7 @@ void main() {
       );
     }
 
-    // A disabled row (MzRowStyle.enabled false): the clear reports the
-    // range whole, read in O(1) (select all and Delete read no row), and
-    // the app skips the rows it does not clear as it applies it (legacy
-    // reported the range broken around the row; a contract change, raised
-    // in st9b.md). Without a report nothing is cleared.
+    // Without a report nothing is cleared.
     for (final reported in [true, false]) {
       testWidgets('Delete over a range with a disabled row '
           '${reported ? 'reports the rows around it' : 'without a report '
@@ -650,7 +646,9 @@ void main() {
         await _s3Key(tester, LogicalKeyboardKey.delete);
         expect(
           cleared,
-          reported ? const [MzCellRange(2, 'a', 4, 'a')] : isEmpty,
+          reported
+              ? const [MzCellRange(2, 'a', 2, 'a'), MzCellRange(4, 'a', 4, 'a')]
+              : isEmpty,
         );
         expect(edits, isEmpty);
       }, variant: _s3Linux);

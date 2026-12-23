@@ -480,6 +480,10 @@ abstract class MzTableLocalizations {
   /// Returns the status bar label displaying the total [count] of rows.
   String rowCount(int count);
 
+  /// What the table says when a copy, cut or paste cannot act on cells picked
+  /// far apart.
+  String get severalSelections;
+
   /// Returns the status bar label displaying the [count] of selected rows.
   String selectedRowCount(int count);
 
@@ -758,6 +762,9 @@ class DefaultMzTableLocalizations extends MzTableLocalizations {
   @override
   String rowCount(int count) =>
       '${formatCount(count)} ${count == 1 ? 'row' : 'rows'}';
+
+  @override
+  String get severalSelections => "This can't be done on several selections";
 
   @override
   String selectedRowCount(int count) => '${formatCount(count)} selected';

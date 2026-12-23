@@ -1107,6 +1107,7 @@ class RenderMzTableRow extends RenderBox
         marks != null &&
         !cursorHere &&
         _w.role != .header &&
+        !rowStates.contains(WidgetState.disabled) &&
         rects != null &&
         marks.isSelectedIn(
           _w.index,
@@ -1907,7 +1908,7 @@ class RenderMzTableRow extends RenderBox
   /// selected column or selected by themselves): for tests.
   @visibleForTesting
   Set<Object> get debugSelectedCells => switch (_debugMarkInputs) {
-    (final m?, final l?, final r?) => {
+    (final m?, final l?, final r?) when isRowEnabled => {
       for (final c in _cells)
         if (leafIndexOf(l)[c.column.id] case final at?
             when m.isSelectedIn(_w.index, at, l, r, end: lastPlaceOf(c, at)))
@@ -1925,7 +1926,7 @@ class RenderMzTableRow extends RenderBox
     (final m?, final l?, final r?) => {
       for (final c in _cells)
         if (leafIndexOf(l)[c.column.id] case final at?)
-          if (m.rangeEdgesIn(_w.index, at, l, r, end: lastPlaceOf(c, at))
+          if (m.rangeEdgesIn(_w.index, at, r, end: lastPlaceOf(c, at))
               case final e when e.top || e.bottom || e.left || e.right)
             c.column.id: e,
     },

@@ -1498,7 +1498,7 @@ void main() {
           ) async {
             await setUpTable(tester);
             await measure(() async {
-              controller.range.selectCell(3, 4);
+              controller.range.startRange(3, 4);
               await tester.pump();
             });
             expect(counters.buildCount, 0);
@@ -1511,7 +1511,7 @@ void main() {
             expect(renderRow(tester, dataRow(3)).debugSelectedCells, {4});
 
             await measure(() async {
-              controller.range.selectCell(3, 4, selected: false);
+              controller.range.clear();
               await tester.pump();
             });
             expect(counters.buildCount, 0);
@@ -1523,12 +1523,12 @@ void main() {
             testWidgets('a selected painted cell paints in its selected text '
                 'style, laid out again at paint ($name)', (tester) async {
               await setUpTable(tester);
-              controller.range.selectCell(3, 4);
+              controller.range.startRange(3, 4);
               await tester.pump();
               final row = renderRow(tester, dataRow(3));
               expect(row.debugTextStyles[4]?.color, _selectedText);
               expect(row.debugTextStyles[3]?.color, isNot(_selectedText));
-              controller.range.selectCell(3, 4, selected: false);
+              controller.range.clear();
               await tester.pump();
               expect(row.debugTextStyles[4]?.color, isNot(_selectedText));
             });
@@ -1538,7 +1538,7 @@ void main() {
             testWidgets('a selected widget cell takes its selected text style '
                 '($name)', (tester) async {
               await setUpTable(tester);
-              controller.range.selectCell(3, 4);
+              controller.range.startRange(3, 4);
               await tester.pump();
               // A mounted cell reads its look from the text style above it.
               final text = tester.widget<RichText>(

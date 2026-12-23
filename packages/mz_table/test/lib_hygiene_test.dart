@@ -261,10 +261,6 @@ const _dialogDraft =
 const _rowTheme =
     "the inherited theme, read again in didChangeDependencies as Flutter's "
     'widgets read Theme.of: no row data';
-const _rangeController =
-    "the app's own range controller (a TextEditingController of cells): the "
-    'row indexes and column ids it was given are its value, not screen '
-    'state';
 const _themeResolved =
     "the inherited theme, resolved in didChangeDependencies as Flutter's "
     'widgets read Theme.of: no row data';
@@ -376,10 +372,6 @@ const _stored = <String, String>{
           '_MzTableScrollbarHostState._hostedStrip':
       'the hosted horizontal scrollbar strip widget, kept identical across '
       'table rebuilds so unrelated updates rebuild nothing in the strip',
-  'lib/src/selection/mz_cell_range.dart MzCellRangeController._columns':
-      _rangeController,
-  'lib/src/selection/mz_cell_range.dart MzCellRangeController._cells':
-      _rangeController,
   'lib/src/table/mz_sliver_table.dart _MzSliverTableState._rowOf':
       "the one key search's cache (rule 6): the pointer it searched for, the "
       'table it searched and the row it found, checked against the widget '

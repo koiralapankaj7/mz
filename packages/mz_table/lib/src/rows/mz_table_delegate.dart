@@ -357,10 +357,11 @@ abstract class MzTableDelegate {
   ///
   /// When `null` (the default), every new delegate instance triggers a full
   /// scan of key positions, row kinds, heights, and [MzColumnWidth.fit]
-  /// samples. When non-null, a new delegate with an equal [dataVersion] and
-  /// the same [rowCount] skips that scan; therefore, [dataVersion] must change
-  /// whenever row order, kinds, or heights change. Visible rows are always
-  /// re-read on every build regardless of [dataVersion].
+  /// samples, and of the rows the header select-all checkbox speaks for. When
+  /// non-null, a new delegate with an equal [dataVersion] and the same
+  /// [rowCount] skips that scan; therefore, [dataVersion] must change whenever
+  /// row order, kinds, heights, or [isRowEnabled] change. Visible rows are
+  /// always re-read on every build regardless of [dataVersion].
   ///
   /// The scan asks an `itemExtentBuilder` and, without [rowRuns], [rowKindAt]
   /// and [groupRowOf] of a grouped table for every row. Leave closures out of

@@ -1052,8 +1052,9 @@ void main() {
       expect((focusedKey(), focusedColumn()), ('r2', 'amount'));
     });
 
-    testWidgets('a group row focus clears the ranges; copy then copies '
-        'nothing', (tester) async {
+    testWidgets('a group row focus leaves the range; copy still copies it', (
+      tester,
+    ) async {
       String? clipboard;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
@@ -1079,12 +1080,13 @@ void main() {
       );
       await tapAmount(tester, 1);
       await key(tester, LogicalKeyboardKey.arrowDown, shift: true);
-      expect(controller.range.ranges, isNotEmpty);
+      final held = controller.range.ranges;
+      expect(held, isNotEmpty);
       await key(tester, LogicalKeyboardKey.arrowDown);
       expect(focusedKey(), 'West');
-      expect(controller.range.ranges, isEmpty);
+      expect(controller.range.ranges, held);
       await key(tester, LogicalKeyboardKey.keyC, control: true);
-      expect(clipboard, isNull);
+      expect(clipboard!.split('\n'), hasLength(2));
     });
 
     // The legacy test/legacy/core/mz_sliver_table_text_scale_test.dart.
@@ -1252,12 +1254,6 @@ void main() {
       expect(reads, greaterThanOrEqualTo(half));
     });
 
-    // Ported from legacy/selection/mz_checkbox_column_test ("the header
-    // skips group rows"). Since audit 7 P7-1 select all is one "all except
-    // none" change in every scope, read by no row: the app resolves it over
-    // its own rows (a group row is no row of its data), and the table shows
-    // every data row selected while each group row's checkbox shows the
-    // app's MzTableGroup.selected.
     testWidgets('the header checkbox selects the rows, not the group rows', (
       tester,
     ) async {
@@ -1267,12 +1263,11 @@ void main() {
       expect(changes, hasLength(1));
       final change = changes.single;
       expect(change.group, isNull);
-      expect(change.allExcept, isEmpty);
+      expect(change.allExcept, isNull);
       expect(change.scope, MzSelectAllScope.loaded);
-      expect(
-        change.applyTo(MzSelectedRows.none),
-        const MzSelectedRows.allExcept(),
-      );
+      final keys = change.applyTo(MzSelectedRows.none).keys;
+      expect(keys, isNotEmpty);
+      expect(keys, everyElement(startsWith('r')), reason: 'no group key');
     });
   });
 

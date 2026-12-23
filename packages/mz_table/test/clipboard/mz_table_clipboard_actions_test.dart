@@ -581,7 +581,7 @@ void main() {
           const MzCellRange(2, 'a', 3, 'a'),
         );
         setColumns((c) => c.id == 'a');
-        controller.range.clearRanges();
+        controller.range.clear();
         await tester.pump();
         controller.cursor.focusCell(5, 'select');
         await tester.pump();
@@ -589,37 +589,34 @@ void main() {
         expect(controller.range.ranges, isEmpty);
       }, variant: linux);
 
-      // Rewritten, for review: legacy collapsed the range to the column
-      // beside the checkbox; a plain move onto a feature column drops the
-      // range, as onto a group row (navigation/
-      // mz_table_intents_variants_test.dart "a range stays out of the
-      // checkbox column").
-      testWidgets('a plain arrow on the checkbox column drops the range', (
+      testWidgets('a plain arrow on the checkbox column leaves the range', (
         tester,
       ) async {
         final controller = await pump(tester, checkbox: true);
         await press(tester, down, shift: true);
-        expect(controller.range.ranges, isNotEmpty);
+        final ranges = controller.range.ranges;
+        expect(ranges, isNotEmpty);
         controller.cursor.focusCell(4, 'select');
         await tester.pump();
         await press(tester, down);
-        expect(controller.range.ranges, isEmpty);
+        expect(controller.range.ranges, ranges);
       }, variant: linux);
 
-      testWidgets('plain arrows make no range (no selection change)', (
+      testWidgets('each plain arrow selects the cell it lands on', (
         tester,
       ) async {
         final controller = await pump(tester);
         var changes = 0;
         controller.range.addListener(() => changes++);
         await press(tester, down, times: 3);
-        expect(controller.range.ranges, isEmpty);
-        expect(changes, 0);
+        expect(controller.range.ranges, [const MzCellRange(4, 'b', 4, 'b')]);
+        expect(changes, 3);
       }, variant: linux);
     });
 
-    testWidgets('a range hidden from view is not acted on: the keys take the '
-        'cursor cell', (tester) async {
+    testWidgets('with a range hidden from view the keys take no other cell', (
+      tester,
+    ) async {
       final controller = await pump(tester);
       controller.range
         ..startRange(3, 'c')
@@ -628,14 +625,14 @@ void main() {
       await tester.pump();
       await press(tester, LogicalKeyboardKey.delete);
       await press(tester, LogicalKeyboardKey.keyX, control: true);
-      expect(clears, [const MzCellRange(1, 'b', 1, 'b')]);
-      expect(cuts, [const MzCellRange(1, 'b', 1, 'b')]);
-      expect(clipboard.text, 'b1');
+      expect(clears, isEmpty);
+      expect(cuts, isEmpty);
+      expect(clipboard.text, 'x', reason: 'nothing copied');
       // The range stays, to show again with its column.
       expect(controller.range.ranges, [const MzCellRange(3, 'c', 4, 'c')]);
     }, variant: linux);
 
-    testWidgets('a group row cursor clears the ranges', (tester) async {
+    testWidgets('a move onto a group row leaves the ranges', (tester) async {
       final controller = await pump(
         tester,
         data: GroupedRows([
@@ -655,23 +652,27 @@ void main() {
       );
       await press(tester, down, shift: true);
       await press(tester, LogicalKeyboardKey.arrowUp, shift: true);
-      expect(controller.range.ranges, isNotEmpty);
+      expect(controller.range.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
       await press(tester, down);
       expect(controller.cursor.value?.row, 2);
-      expect(controller.range.ranges, isEmpty);
+      expect(controller.range.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
       clipboard.text = null;
       await press(tester, LogicalKeyboardKey.keyC, control: true);
-      expect(clipboard.text, isNull);
+      expect(clipboard.text, 'b1');
     }, variant: linux);
 
-    testWidgets('without range selection the keys do nothing', (tester) async {
+    testWidgets('without range selection the keys select one cell', (
+      tester,
+    ) async {
       final controller = await pump(tester, range: false);
       controller.range.startRange(0, 'a');
-      await press(tester, down);
-      expect(controller.range.ranges, const [MzCellRange(0, 'a', 0, 'a')]);
-      clipboard.text = null;
+      for (final shift in [false, true]) {
+        await press(tester, down, shift: shift);
+        final row = shift ? 3 : 2;
+        expect(controller.range.ranges, [MzCellRange.cell(row, 'b')]);
+      }
       await press(tester, LogicalKeyboardKey.keyC, control: true);
-      expect(clipboard.text, isNull);
+      expect(clipboard.text, 'x', reason: 'the table has no clipboard');
     }, variant: linux);
   });
   group('mz_table_clipboard_actions_rebuild_test', () {
@@ -1542,9 +1543,8 @@ void main() {
         (paste) {
           var failed = 0;
           for (final (k, line) in paste.values.indexed) {
-            final at = paste.row + k;
-            if (at >= qty.length) break;
-            final value = int.tryParse(line.first);
+            final at = paste.targetRows[k];
+            final value = int.tryParse(line.first ?? '');
             if (value == null) {
               errors[at] = 'Not a number: ${line.first}';
               failed++;
@@ -1905,8 +1905,8 @@ void main() {
       expect(pasted.single.values.last, ['val', 'val']);
     }, variant: linux);
 
-    testWidgets('copying selected whole columns copies side-by-side and '
-        'copying individual cells copies stacked', (tester) async {
+    testWidgets('selected whole columns copy side by side, and single cells '
+        'at their places in one grid', (tester) async {
       final clip = TestClipboard()..install(tester);
       final controller = MzTableController();
       addTearDown(controller.dispose);
@@ -1931,10 +1931,10 @@ void main() {
         ),
       );
       await clipTap(tester, 0, 0);
-      controller.range
-        ..clear()
-        ..selectColumn('a')
-        ..selectColumn('c');
+      controller.range.setRanges(const [
+        MzCellRange.column('a'),
+        MzCellRange.column('c'),
+      ]);
       await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
@@ -1943,15 +1943,14 @@ void main() {
       expect(clip.text, 'A\tC\na0\tc0\na1\tc1\na2\tc2');
 
       controller.range
-        ..clear()
-        ..selectCell(2, 'c')
-        ..selectCell(0, 'a');
+        ..startRange(2, 'c')
+        ..startRange(0, 'a', add: true);
       await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
-      expect(clip.text, 'A\na0\nc2');
+      expect(clip.text, 'A\tC\na0\t\n\tc2');
     }, variant: linux);
 
     testWidgets('merged cell copy drops covered columns, pending edit value '
@@ -2040,7 +2039,7 @@ void main() {
         (call) async {
           if (call.method == 'Clipboard.getData') {
             if (throwPlatform) throw PlatformException(code: 'denied');
-            return {'text': 'hi'};
+            return {'text': 'hi\nho'};
           }
           return null;
         },

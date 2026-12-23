@@ -224,7 +224,7 @@ class _RangeSelectionPageState extends State<RangeSelectionPage>
             ActionsControl(
               actions: {
                 'setRange(rows 1-5, Salary-Projects)': _setRange,
-                'clearRanges()': selection.clearRanges,
+                'clear()': selection.clear,
               },
             ),
             ReadoutControl(listenable: selection, text: _ranges),

@@ -18,7 +18,6 @@ import 'package:mz_table/src/rows/mz_table_tree.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/scrolling/mz_table_scroll_context.dart';
 import 'package:mz_table/src/scrolling/mz_table_scrollbars.dart';
-import 'package:mz_table/src/selection/mz_table_selection.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart';
 import 'package:mz_table/src/theme/mz_table_tokens.dart' show MzTableTokens;
@@ -153,10 +152,6 @@ mixin MzTableRowSlots
   /// The rows' merged cells, null when no cell merges.
   @protected
   MzCellGeometry? get cellGeometry;
-
-  /// The row selection's input (its anchor), or null without selection.
-  @protected
-  MzRowSelectionInput? get rowSelection;
 
   /// The declared height of the pinned top band (header, filter row, and
   /// [leadingRows] leading pinned data rows).

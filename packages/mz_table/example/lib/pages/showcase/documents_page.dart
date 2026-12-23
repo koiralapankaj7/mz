@@ -365,12 +365,8 @@ class _ShowcaseDocumentsPageState extends State<DocumentsPage> {
             ),
             selection: MzTableSelection.rows(
               selected: _selection,
-              onChanged: (change) => setState(
-                () => _selection = change.applyTo(
-                  _selection,
-                  keys: [for (final d in _rows.shown) '${d.id}'],
-                ),
-              ),
+              onChanged: (change) =>
+                  setState(() => _selection = change.applyTo(_selection)),
               checkboxColumn: const MzCheckboxColumn(
                 width: MzColumnWidth.fixed(72),
               ),

@@ -66,6 +66,12 @@ Future<void> pumpApp(
   );
 }
 
+/// The columns selected whole in [range], each a range of its own.
+Set<Object> columnsOf(MzCellRangeController range) => {
+  for (final r in range.ranges)
+    if (r.isColumn) r.focusColumn,
+};
+
 /// The data rows the tables hold (on screen and in the cache extents).
 List<RenderMzTableRow> mountedDataRows() => [
   for (final element in find.byType(RawMzTableRow).evaluate())

@@ -1638,16 +1638,8 @@ class _Run {
         ? null
         : MzTableSelection.rows(
             selected: a.selected,
-            // Select all with the app's keys and its own enabled rule
-            // (item 11).
-            onChanged: (change) => rebuild(
-              () => a.selected = change.applyTo(
-                a.selected,
-                keys: [for (final rec in a.records) rec.id],
-                selectable: (id) =>
-                    !a.disabled(a.records.firstWhere((rec) => rec.id == id)),
-              ),
-            ),
+            onChanged: (change) =>
+                rebuild(() => a.selected = change.applyTo(a.selected)),
             checkboxColumn: const MzCheckboxColumn(),
           );
     final filtering = !cfg.filters
@@ -1769,7 +1761,7 @@ class _Run {
               }
               if (rec == null || paste.values.isEmpty) return;
               dataChanged(
-                () => rec.values['${paste.column}'] = paste.values[0][0],
+                () => rec.values['${paste.column}'] = paste.values[0][0]!,
               );
             },
           );

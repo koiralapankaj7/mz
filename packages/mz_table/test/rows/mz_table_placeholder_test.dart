@@ -253,9 +253,8 @@ void main() {
       header.localToGlobal(Offset(20, header.size.height / 2)),
     );
     await tester.pump();
-    // One "all except none" change (audit 7 P7-1), which the app resolves
-    // over the rows it has; the rows still loading show unselected.
-    expect(selected, const MzSelectedRows.allExcept());
+    // The rows still loading are not selected.
+    expect(selected, const MzSelectedRows({0, 1, 2}));
     expect(
       [
         for (final row in rowsOf(tester, role: MzTableRowRole.data))

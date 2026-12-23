@@ -262,6 +262,9 @@ bool _endsGroup(MzTableDelegate rows, int groupRow, int index) {
 /// A State mixin.
 @internal
 mixin MzGroupRowBuilder on State<MzSliverTable> {
+  /// The table's row selection input, or null without a selection.
+  MzRowSelectionInput? get rowSelection;
+
   /// The table's columns as they show.
   @protected
   MzColumnPlan get columnPlan;
@@ -365,7 +368,7 @@ mixin MzGroupRowBuilder on State<MzSliverTable> {
         checkboxColumn: checkbox ? widget.selection?.checkboxColumn?.id : null,
         selected: checkbox ? group.selected : false,
         onCheckboxTap: checkbox
-            ? () => MzRowSelectionInput.selectGroup(widget, index)
+            ? () => rowSelection!.selectGroup(widget, index)
             : null,
         label: mzGroupLabelText(
           group,

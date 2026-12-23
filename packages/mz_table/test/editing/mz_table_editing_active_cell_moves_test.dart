@@ -2047,7 +2047,7 @@ void main() {
                   for (final (j, text) in line.indexed) {
                     final column = columns[j];
                     final old = items[paste.row + k];
-                    final value = column.parse?.call(text) ?? text;
+                    final value = column.parse?.call(text!) ?? text;
                     final next = _s4Write(old, column.id, value);
                     calls.add('${old.name}${old.qty}>${next.name}${next.qty}');
                     items[paste.row + k] = next;
@@ -2719,8 +2719,8 @@ void main() {
   group('mz_table_editing_keyed_by_place_test', () {
     String? clipboard;
 
-    testWidgets('equal rows keyed by place: the paste starts at row 0, the '
-        'app skips the disabled row 1', (tester) async {
+    testWidgets('equal rows keyed by place: the paste starts at row 0 and '
+        'skips the disabled row 1', (tester) async {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
         (call) async =>
@@ -2761,8 +2761,13 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
       await tester.pump();
-      expect(pastes.map((e) => '${e.rowKey}=${e.values}'), [
-        'k0=[[x], [y], [z]]',
+      expect(pastes.single.targetRows, [0, 2]);
+      expect(pastes.single.values, [
+        ['x'],
+        ['y'],
+      ]);
+      expect(pastes.single.overflow, [
+        ['z'],
       ]);
     });
 

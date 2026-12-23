@@ -247,7 +247,7 @@ ValueChanged<MzCellPaste> _paste(List<_Row> rows, List<MzColumn> columns) =>
           Object? value = text;
           String? error;
           try {
-            if (column.parse case final parse?) value = parse(text);
+            if (column.parse case final parse?) value = parse(text!);
           } on FormatException catch (e) {
             error = e.message;
           }

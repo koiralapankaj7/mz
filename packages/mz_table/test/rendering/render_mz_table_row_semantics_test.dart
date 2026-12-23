@@ -917,7 +917,7 @@ void main() {
         expect(_flags('a0').isSelected, Tristate.isTrue);
         expect(_flags('b1').isSelected, isNot(Tristate.isTrue));
         expect(_widgetCell(tester, 'w1').isSelected, isNot(Tristate.isTrue));
-        controller.range.clearRanges();
+        controller.range.clear();
         await tester.pump();
         expect(_flags('a0').isSelected, isNot(Tristate.isTrue));
       });

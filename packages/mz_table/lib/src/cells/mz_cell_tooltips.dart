@@ -250,10 +250,13 @@ class MzCellTooltips with Diagnosticable {
 @immutable
 class MzCellTip {
   /// Creates an [MzCellTip] targeting [at].
-  MzCellTip(this.at);
+  MzCellTip(this.at, {this.message});
 
   /// The targeted cell pointer.
   final MzScreenPointer at;
+
+  /// What the table says at the cell in place of its tooltip, or `null`.
+  final String? message;
 
   /// The key for this tip's [RawTooltip] widget.
   final GlobalKey<RawTooltipState> key = GlobalKey<RawTooltipState>();
@@ -534,6 +537,13 @@ MzTipSlot? mzShownTip(
   return MzTipSlot(
     cell: (row, id),
     builder: (context, info) {
+      if (tip!.message case final said?) {
+        return _MzCellTooltip.of(
+          tip,
+          _bubbleOf(context, said),
+          semanticsTooltip: said,
+        );
+      }
       final data = _tipData(
         context,
         host.widget,
@@ -567,7 +577,7 @@ MzTipSlot? mzShownTip(
       if (content == null) return const SizedBox.shrink();
       if (row >= 0 && (tooltips?.interactive ?? false)) {
         return _MzInteractiveCellTip(
-          key: ValueKey<MzCellTip>(tip!),
+          key: ValueKey<MzCellTip>(tip),
           visible: info.visible,
           content: content,
           onHoverChanged: ({required entered, defer = false}) => host
@@ -575,7 +585,7 @@ MzTipSlot? mzShownTip(
         );
       }
       return _MzCellTooltip.of(
-        tip!,
+        tip,
         content,
         semanticsTooltip: data.message,
         visible: info.visible,
@@ -784,6 +794,11 @@ mixin MzCellTipWait {
       _waitFor(tip, wait, tips);
     }
   }
+
+  /// Shows [tip] at once, or with `null` dismisses the one shown or waiting.
+  void tell(ValueNotifier<MzCellTip?> tips, MzCellTip? tip) => tip == null
+      ? dismissTip(tips)
+      : showKeyTip(tips, tip, wait: Duration.zero);
 
   void _waitFor(MzCellTip tip, Duration wait, ValueNotifier<MzCellTip?> tips) {
     _waiting = (

@@ -427,13 +427,13 @@ void _orderTests() {
         renderRow(tester, dataRow(1)).debugPaintedParagraphs['a']!;
     final plain = painted();
     expect(inks, {'p': ink, 'a': ink, 'b': ink});
-    table.controller.range.selectCell(1, 'a');
+    table.controller.range.startRange(1, 'a');
     await tester.pump();
     expect(inks, {'p': ink, 'a': selectedInk, 'b': ink});
     // Its text laid out again in that style, the row's height kept.
     expect(painted(), isNot(same(plain)));
     expect(renderRow(tester, dataRow(1)).size.height, 30);
-    table.controller.range.selectCell(1, 'a', selected: false);
+    table.controller.range.clear();
     await tester.pump();
     expect(inks['a'], ink);
     expect(painted(), same(plain));

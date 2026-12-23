@@ -11,6 +11,7 @@ import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/navigation/mz_cell_cursor.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
+import 'package:mz_table/src/selection/mz_selection_resolution.dart';
 
 /// What a table's data rows show of its keyboard cursor and cell range:
 /// the [cursor], the [range] and whether the table holds the focus
@@ -173,17 +174,23 @@ class MzCursorRangeMarks {
     return rects.isEmpty ? null : rects.first;
   }
 
+  // Whether one range that shows has a fill handle; a whole column has no row
+  // to fill to.
+  bool get _fills =>
+      fillHandleColor != null &&
+      !range.ranges.any((r) => r.isColumn) &&
+      !(cursor.value?.active ?? false);
+
   /// Corner `(bottomRow, trailingPlace)` of the fill handle from pre-resolved
   /// [rects], or null when no handle shows.
   (int, int)? fillHandleFromRects(List<(int, int, int, int)> rects) =>
-      fillHandleColor == null ||
-          (cursor.value?.active ?? false) ||
-          rects.isEmpty
-      ? null
-      : (rects.last.$2, rects.last.$4);
+      _fills && rects.length == 1 ? (rects.single.$2, rects.single.$4) : null;
 
-  /// Returns whether cell `[at..end]` in row [index] is selected, using
-  /// pre-resolved [rects].
+  /// Returns whether cell `[at..end]` in the enabled row [index] is selected,
+  /// using pre-resolved [rects]: a command takes it ([MzSelectionResolution]).
+  ///
+  /// A merged cell a range reaches in its row is selected whole (the row's own
+  /// widening).
   bool isSelectedIn(
     int index,
     int at,
@@ -191,73 +198,56 @@ class MzCursorRangeMarks {
     List<(int, int, int, int)> rects, {
     int? end,
   }) {
-    final last = end ?? at;
-    for (var p = at; p <= last; p++) {
-      final id = leaves[p].id;
-      if (range.isColumnSelected(id) || range.isCellSelected(index, id)) {
-        return true;
+    for (final (top, bottom, first, last) in rects) {
+      if (index < top || index > bottom) continue;
+      for (var p = math.max(at, first); p <= math.min(end ?? at, last); p++) {
+        if (MzSelectionResolution.takesColumn(leaves[p])) {
+          return true;
+        }
       }
     }
-    return rects.any(
-      (r) => index >= r.$1 && index <= r.$2 && last >= r.$3 && at <= r.$4,
-    );
+    return false;
   }
 
   /// Range outline edges for cell `[at..end]` in row [index], using
-  /// pre-resolved [rects].
+  /// pre-resolved [rects], in display order: ranges side by side in the row
+  /// are outlined as one, as a selection's tint alone is under 3:1.
   ({bool top, bool bottom, bool left, bool right}) rangeEdgesIn(
     int index,
     int at,
-    List<MzColumn> leaves,
     List<(int, int, int, int)> rects, {
     int? end,
   }) {
     final last = end ?? at;
-    for (var p = at; p <= last; p++) {
-      if (range.isCellSelected(index, leaves[p].id)) {
-        return (top: true, bottom: true, left: true, right: true);
-      }
-    }
-    var (top, bottom, left, right) = (false, false, false, false);
-    for (final (r0, r1, c0, c1) in rects) {
-      if (index >= r0 && index <= r1 && last >= c0 && at <= c1) {
-        top |= index == r0;
-        bottom |= index == r1;
-        left |= at <= c0;
-        right |= last >= c1;
-      }
-    }
-    bool sel(int p) =>
-        p >= 0 && p < leaves.length && range.isColumnSelected(leaves[p].id);
-    if (range.columns.isNotEmpty) {
-      for (var p = at; p <= last; p++) {
-        if (sel(p)) {
-          top |= index == 0;
-          bottom |= index == rowCount - 1;
-          left |= !sel(at - 1);
-          right |= !sel(last + 1);
-          break;
-        }
-      }
-    }
-    return (top: top, bottom: bottom, left: left, right: right);
+    final here = [
+      for (final r in rects)
+        if (index >= r.$1 && index <= r.$2) r,
+    ];
+    bool reaches((int, int, int, int) r) => last >= r.$3 && at <= r.$4;
+    final own = here.where(reaches);
+    return (
+      top: own.any((r) => index == r.$1),
+      bottom: own.any((r) => index == r.$2),
+      left: own.isNotEmpty && !here.any((r) => at > r.$3 && at <= r.$4 + 1),
+      right:
+          own.isNotEmpty && !here.any((r) => last >= r.$3 - 1 && last < r.$4),
+    );
   }
 
-  /// The range whose fill handle shows (the last one that shows in
-  /// [leaves]: a range whose columns are hidden has none), and its corner
-  /// cell: (range, bottom row, place of its trailing column in [leaves]);
-  /// null without a handle.
+  /// The range whose fill handle shows in [leaves], and its corner cell:
+  /// (range, bottom row, place of its trailing column in [leaves]); null
+  /// without a handle.
   (MzCellRange, int, int)? fillHandleOf(
     List<MzColumn> leaves, [
     List<MzCellRange>? shown,
   ]) {
-    if (fillHandleColor == null || (cursor.value?.active ?? false)) return null;
-    for (final range in (shown ?? shownRanges).reversed) {
-      if (range.rectIn(leaves, allLeaves) case final rect?) {
-        return (range, rect.$2, rect.$4);
-      }
-    }
-    return null;
+    if (!_fills) return null;
+    final places = [
+      for (final range in shown ?? shownRanges)
+        if (range.rectIn(leaves, allLeaves) case final rect?)
+          (range, rect.$2, rect.$4),
+    ];
+    return places.length == 1 ? places.single : null;
   }
 
   /// Returns whether row [index] (keyed [key]) holds the cursor while the table
@@ -285,46 +275,12 @@ class MzCursorRangeMarks {
       ? cursor.value?.column
       : null;
 
-  /// The edges of the selection outline the cell of row [index] over places
-  /// [at] to [end] (a merged cell's last; [at] for a plain cell) of [leaves]
-  /// lies on: (top, bottom, left, right), in display order.
-  ///
-  /// The shown ranges, the selected columns (a run of them outlined as one,
-  /// from the first row to the last) and the cells selected one by one are
-  /// outlined: a selection's tint alone is under 3:1.
-  ({bool top, bool bottom, bool left, bool right}) rangeEdgesOf(
-    int index,
-    int at,
-    List<MzColumn> leaves, {
-    int? end,
-    List<MzCellRange>? shown,
-  }) => rangeEdgesIn(index, at, leaves, [
-    for (final r in shown ?? shownRanges) ?r.rectIn(leaves, allLeaves),
-  ], end: end);
-
-  /// Returns whether the cell of row [index] in [column] (the [at]th of
-  /// [leaves], over places [at] to [end] when merged) is selected: in a shown
-  /// range, a selected column or a selected cell.
-  ///
-  /// A merged cell a range reaches in its row is selected whole (the row's own
-  /// widening).
-  bool isSelected(
-    int index,
-    MzColumn column,
-    int at,
-    List<MzColumn> leaves, {
-    int? end,
-    List<MzCellRange>? shown,
-  }) => isSelectedIn(index, at, leaves, [
-    for (final r in shown ?? shownRanges) ?r.rectIn(leaves, allLeaves),
-  ], end: end);
-
   /// What row [index] (keyed [key]) shows of the marks: when it changes, the
   /// row repaints.
   ///
   /// A range the row is in counts by its part in the row (its columns, whether
-  /// the row is its top or bottom, and on its bottom whether it is the last,
-  /// which shows the fill handle), so a range that grows repaints only the rows
+  /// the row is its top or bottom, and on its bottom whether it shows the fill
+  /// handle), so a range that grows repaints only the rows
   /// whose part changed.
   Object? signatureOf(int index, Object? key) {
     final cursorAt = holdsCursor(index, key);
@@ -333,37 +289,21 @@ class MzCursorRangeMarks {
         preview != null && index >= preview.rows.$1 && index <= preview.rows.$2;
     if (!cursorAt && range.isEmpty && !inPreview) return null;
     final shown = range.ranges.isEmpty ? const <MzCellRange>[] : shownRanges;
-    final active = cursor.value?.active ?? false;
     final touching = [
-      for (final (i, r) in shown.indexed)
+      for (final r in shown)
         if (index >= r.rows.$1 && index <= r.rows.$2)
           (
             Object.hashAllUnordered([r.anchorColumn, r.focusColumn]),
             index == r.rows.$1,
-            index == r.rows.$2 && i == shown.length - 1 && !active,
+            index == r.rows.$2 && _fills ? shown.length : 0,
             index == r.rows.$2,
           ),
     ];
-    final cells = [
-      for (final (row, column) in range.cells)
-        if (row == index) column,
-    ];
-    final hasCols = range.columns.isNotEmpty;
-    if (!cursorAt &&
-        touching.isEmpty &&
-        cells.isEmpty &&
-        !hasCols &&
-        !inPreview) {
-      return null;
-    }
+    if (!cursorAt && touching.isEmpty && !inPreview) return null;
     return Object.hash(
       cursorAt ? cursor.value?.column ?? cursor : null,
       cursorAt && focusShows,
       Object.hashAll(touching),
-      Object.hashAllUnordered(cells),
-      Object.hashAllUnordered(range.columns),
-      hasCols && index == 0,
-      hasCols && index == rowCount - 1,
       inPreview
           ? (
               Object.hashAllUnordered([

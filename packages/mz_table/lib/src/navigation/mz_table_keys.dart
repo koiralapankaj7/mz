@@ -6,6 +6,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
+import 'package:mz_table/src/cells/mz_cell_tooltips.dart';
 import 'package:mz_table/src/clipboard/mz_table_clipboard.dart';
 import 'package:mz_table/src/clipboard/mz_table_clipboard_actions.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
@@ -34,7 +35,7 @@ import 'package:mz_table/src/rendering/mz_table_node.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_swiping.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
-import 'package:mz_table/src/selection/mz_cell_range.dart';
+import 'package:mz_table/src/selection/mz_selection_resolution.dart';
 import 'package:mz_table/src/selection/mz_table_selection.dart';
 import 'package:mz_table/src/selection/mz_table_selection_keys.dart';
 import 'package:mz_table/src/sorting/mz_table_sorting.dart';
@@ -99,7 +100,7 @@ class MzTableKeys extends StatefulWidget {
     this.sorting,
     this.rowSelection,
     this.focusOutline,
-    this.onDismissTip,
+    this.onTip,
   });
 
   /// Whether column resizing is active so keyboard resize shortcuts work
@@ -118,9 +119,9 @@ class MzTableKeys extends StatefulWidget {
   /// the visible part, so the box stays the overlay's own child.
   final Widget? focusOutline;
 
-  /// Dismisses any active or waiting hover tooltip immediately when an edit
-  /// starts or a cell is clicked to edit.
-  final VoidCallback? onDismissTip;
+  /// Shows a tip at its cell; with `null` dismisses any active or waiting
+  /// tooltip, as an edit starts or a cell is clicked to edit.
+  final ValueChanged<MzCellTip?>? onTip;
 
   /// The width the table's rows lay out at now; null before its first
   /// layout.
@@ -287,15 +288,16 @@ class MzTableKeys extends StatefulWidget {
 class MzTableKeysState extends State<MzTableKeys>
     with
         TextInputClient,
+        MzTableClipboardActions,
         MzTableEditActions,
         MzTableSelectionKeys,
         MzTableTextInput,
-        MzTableClipboardActions,
         SingleTickerProviderStateMixin,
         MzTableMenuAnchor,
         MzHeaderKeys {
-  // The cursor and the draft, which the open edit is read from.
-  late Listenable _edit;
+  // The cursor and the draft, which the open edit is read from, and the
+  // ranges, which take their rows.
+  late Listenable _screen;
 
   @override
   void initState() {
@@ -325,7 +327,8 @@ class MzTableKeysState extends State<MzTableKeys>
 
   void _follow(MzTableController controller) {
     controller.cursor.addListener(cursorChanged);
-    _edit = Listenable.merge([controller.cursor, controller.draft]);
+    final MzTableController(:cursor, :draft, :range) = controller;
+    _screen = Listenable.merge([cursor, draft, range]);
   }
 
   @override
@@ -854,16 +857,12 @@ class MzTableKeysState extends State<MzTableKeys>
   }
 
   void _moveTo(MzCellMove target, {required bool extend, bool down = false}) {
-    final ranges = widget.controller.range;
-    final before = ranges.ranges.toList();
+    final before = widget.controller.range.ranges;
     final id = widget.leaves[target.column].id;
     final hadCursor = cursorAt() != null;
-    // A group row holds the focus as a row: no cell, so no range.
+    // A group row holds the focus as a row: no cell, so the ranges stay.
     if (_isGroupRow(target.row)) {
       focusCell(target.row, target.column);
-      if (!mounted) return;
-      ranges.clearRanges();
-      if (mounted) reportRange(before);
       if (mounted &&
           target.pastEnd &&
           hadCursor &&
@@ -877,7 +876,6 @@ class MzTableKeysState extends State<MzTableKeys>
     focusCell(target.row, target.column, announce: !selectsRows);
     if (!mounted) return;
     if (selectsRows) {
-      ranges.clearRanges();
       final (rs, sel) = (widget.rowSelection, widget.selection);
       if (!mounted ||
           rs == null ||
@@ -905,26 +903,22 @@ class MzTableKeysState extends State<MzTableKeys>
         ? target.column
         : liveLeaves.indexWhere((c) => c.id == id);
     final column =
-        colPlace < 0 || (!extend && isFeatureColumn(liveLeaves[colPlace]))
+        colPlace < 0 ||
+            (!extend &&
+                !MzSelectionResolution.takesColumn(liveLeaves[colPlace]))
         ? null
         : dataColumnAt(colPlace);
-    if (cellsSelectable && column == null && !extend) ranges.clearRanges();
-    if (!mounted) return;
     if (cellsSelectable &&
         column != null &&
-        widget.selection != null &&
         target.row < widget.delegate.rowCount) {
       final start = from == null || from.$2 >= liveLeaves.length
           ? null
           : dataColumnAt(from.$2);
-      MzRangeSelect.move(
-        widget.selection!,
-        ranges,
+      rangeInput.move(
         target.row,
         liveLeaves[column].id,
         extend: extend,
         from: start == null ? null : (from!.$1, liveLeaves[start].id),
-        shows: (id) => widget.leaves.any((c) => c.id == id),
       );
     }
     if (mounted) reportRange(before);
@@ -995,9 +989,9 @@ class MzTableKeysState extends State<MzTableKeys>
       : (row >= 0 && row < widget.delegate.rowCount ? row : null);
 
   /// A press on the cell of row [row] in column [column] (stage 2's pointer
-  /// handlers call it): moves the cursor there, and with cell selection starts
-  /// a range there, extends it with [extend] (Shift) or adds one with [add]
-  /// (Ctrl/Cmd).
+  /// handlers call it): moves the cursor there, and with cell selection makes
+  /// it the range, extends the active one to it with [extend] (Shift), or with
+  /// [add] (Ctrl/Cmd) adds it or takes it out.
   ///
   /// Without [edit] (a right click's, which opens the menu) the press edits
   /// nothing.
@@ -1025,8 +1019,7 @@ class MzTableKeysState extends State<MzTableKeys>
         !add &&
         rowEnabled(row) &&
         editsAt(row, column);
-    final ranges = widget.controller.range;
-    final before = ranges.ranges.toList();
+    final before = widget.controller.range.ranges;
     // Without the keys the press that edits may start a range: a picker waits
     // for a press on its field.
     final moved =
@@ -1076,22 +1069,16 @@ class MzTableKeysState extends State<MzTableKeys>
         !extend &&
         !add &&
         triggerAllows;
-    if (edits) widget.onDismissTip?.call();
+    if (edits) widget.onTip?.call(null);
     // A press on a cell takes the keyboard focus to the table, as a
     // spreadsheet's cell does (from a filter box or a field elsewhere
     // too): the keys and the clipboard then act on the table. Not when the
     // app gave it to something else as the open edit ended.
     if (focuses) widget.focusNode.requestFocus();
-    // A feature column's cell takes the cursor, in no range.
-    if (cellsSelectable && !isFeatureColumn(widget.leaves[at])) {
-      MzRangeSelect.press(
-        widget.selection!,
-        ranges,
-        target,
-        column,
-        extend: extend,
-        add: add,
-      );
+    // A cell of a column the user may not select takes the cursor alone.
+    if (cellsSelectable &&
+        MzSelectionResolution.takesColumn(widget.leaves[at])) {
+      pressRange(target, column, focused, extend: extend, add: add);
     }
     if (!mounted || target >= widget.delegate.rowCount) return;
     // A cell the focus may not take takes no cursor (the 1.x table's taps).
@@ -1214,16 +1201,11 @@ class MzTableKeysState extends State<MzTableKeys>
     return true;
   }
 
-  bool get _canCancel => menuOpen || !widget.controller.range.isEmpty;
+  bool get _canCancel => menuOpen || reducedRanges() != null;
 
   @override
   void dismiss() {
-    if (menuOpen) return closeMenu();
-    final ranges = widget.controller.range;
-    final before = ranges.ranges.toList();
-    final hadColumns = ranges.columns.isNotEmpty;
-    ranges.clear();
-    reportRange(before, columns: hadColumns);
+    menuOpen ? closeMenu() : reduceRanges();
   }
 
   void _leave({required bool forward}) {
@@ -1398,7 +1380,7 @@ class MzTableKeysState extends State<MzTableKeys>
             unawaited(widget.clipboard!.reportsCut ? cutCells() : copyCells()),
       ),
       MzPasteIntent: act<MzPasteIntent>(
-        (_) => widget.clipboard?.onPaste != null && actedRange() != null,
+        (_) => canPaste,
         (_) => unawaited(pasteCells()),
       ),
       MzClearIntent: act<MzClearIntent>(
@@ -1604,9 +1586,10 @@ class MzTableKeysState extends State<MzTableKeys>
     final leaves = widget.plan.leaves;
     final editors = MzTableEditScope.editableColumnsOf(widget.editing, leaves);
     table = ListenableBuilder(
-      listenable: _edit,
+      listenable: _screen,
       child: table,
       builder: (context, table) {
+        widget.controller.range.take(widget.delegate);
         draft.whileBuilding(editingBuilt);
         return MzTableEditScope(
           focusNode: widget.focusNode,

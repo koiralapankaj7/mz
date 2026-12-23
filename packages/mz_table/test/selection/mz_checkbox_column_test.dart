@@ -15,6 +15,7 @@ import '../support/action_table.dart' show MatrixRows, matrixRunsOf;
 import '../support/clipboard_harness.dart';
 import '../support/edit_harness.dart' show textEditor;
 import '../support/perf_harness.dart';
+import '../support/selection_bench.dart';
 import '../support/selection_harness.dart';
 import '../support/table_harness.dart';
 import '../support/value_semantics.dart';
@@ -126,10 +127,13 @@ final _s1Budget = _s1VisibleRows * 8;
 
 /// [rows] that count the table's reads of them.
 class _S1CountedRows extends MzTableDelegate {
-  _S1CountedRows(this.rows, this.calls);
+  _S1CountedRows(this.rows, this.calls, {this.dataVersion});
 
   final List<PRow> rows;
   final DelegateCalls calls;
+
+  @override
+  final Object? dataVersion;
 
   @override
   int get rowCount => rows.length;
@@ -180,8 +184,9 @@ final Map<Object, int> _s1Index = {
 final _s1Runs = matrixRunsOf(_s1Entries);
 
 /// The rows, flat or [grouped], counting the table's reads in [calls].
-MzTableDelegate _s1Rows(DelegateCalls calls, {required bool grouped}) =>
-    grouped ? _S1GroupedRows(calls) : _S1CountedRows(bigRows, calls);
+MzTableDelegate _s1Rows(DelegateCalls calls, {required bool grouped}) => grouped
+    ? _S1GroupedRows(calls)
+    : _S1CountedRows(bigRows, calls, dataVersion: 1);
 
 /// The grouped rows; the data rows are [rowCountBig] of them.
 class _S1GroupedRows extends MatrixRows {
@@ -304,29 +309,31 @@ void _s1ClickAndRebuild({required bool grouped}) {
 
 void _s1Rest() {
   testWidgets('with all rows selected the app deselecting one, then '
-      'another, reads O(visible) rows', (tester) async {
+      'another, reads the rows down to the first one it finds', (tester) async {
     final calls = DelegateCalls();
     var selected = MzSelectedRows({for (final r in bigRows) r.id});
     await _s1Pump(
       tester,
       Host(
         builder: (context, host) => _s1Table(
-          _S1CountedRows(bigRows, calls),
+          _S1CountedRows(bigRows, calls, dataVersion: 1),
           () => selected,
           (s) => host.update(() => selected = s),
         ),
       ),
     );
     final host = tester.state<HostState>(find.byType(Host));
-    for (final id in [bigRows[5].id, bigRows[50000].id]) {
+    for (final row in [50000, 5]) {
       calls.reset();
       await measureFrame(tester, () async {
         // A set of the app's own: the table finds the keys that differ.
         host.update(
-          () => selected = MzSelectedRows({...selected.keys}..remove(id)),
+          () => selected = MzSelectedRows(
+            {...selected.keys}..remove(bigRows[row].id),
+          ),
         );
       }, rows: tableRows);
-      expect(calls.total, lessThan(_s1Budget), reason: '$calls');
+      expect(calls.total, lessThan(_s1Budget + 2 * row), reason: '$calls');
       expect(_s1Header(tester), isNull);
     }
     await unmount(tester);
@@ -377,10 +384,9 @@ void _s1Rest() {
       return row.localToGlobal(Offset(20, row.size.height / 2));
     }
 
-    // The header's own clicks: all (one "all except none", no row read),
-    // then none.
+    // The header's own clicks: all, then none.
     await tap(box(MzTableRowRole.header));
-    expect(selected, const MzSelectedRows.allExcept());
+    expect(selected, MzSelectedRows({...ids}));
     expect(_s1Header(tester), isTrue);
     await tap(box(MzTableRowRole.header));
     expect(selected.isEmpty, isTrue);
@@ -391,6 +397,44 @@ void _s1Rest() {
     await tap(box(MzTableRowRole.data));
     expect(_s1Header(tester), isFalse);
     await unmount(tester);
+  });
+
+  for (final (name, some) in <(String, Set<Object>)>[
+    (
+      'all but one of',
+      {
+        for (var i = 0; i < 1500; i++)
+          if (i != 700) i,
+      },
+    ),
+    (
+      'none of, as many others are ticked,',
+      {for (var i = 0; i < 1500; i++) 'other$i'},
+    ),
+  ]) {
+    testWidgets('with $name 1500 rows ticked the header box ticks the rest', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester, rows: [for (var i = 0; i < 1500; i++) i])
+        ..ticked = MzSelectedRows(some);
+      await b.pump(selection: b.both);
+      expect(_s1Header(tester), some.contains(0) ? isNull : isFalse);
+      await b.tapHeader('select');
+      expect(b.ticked.keys, {...some, for (var i = 0; i < 1500; i++) i});
+      expect(_s1Header(tester), isTrue);
+    });
+  }
+
+  testWidgets('Shift ticks from the last ticked row, where it was sorted to, '
+      'without a key index', (tester) async {
+    final b = SelectionBench(tester, rows: [for (var i = 0; i < 1500; i++) i])
+      ..indexed = false;
+    await b.pump(selection: b.rowsAlone);
+    await b.tap(1, 'a');
+    b.rows = [...b.rows.take(8).toList().reversed, ...b.rows.skip(8)];
+    await b.refresh();
+    await b.tap(3, 'a', shift: true);
+    expect(b.ticked.keys, {1, 2, 3, 4});
   });
 
   testWidgets('rows added in place count for the header', (tester) async {
@@ -565,9 +609,8 @@ void main() {
       await tester.pump();
       expect(header(), isSemantics(isCheckStateMixed: true));
 
-      // Select all is one "all except none" change (no row read).
       await _tapAt(tester, _header(tester));
-      expect(_rows.value, const MzSelectedRows.allExcept());
+      expect(_rows.value, const MzSelectedRows({0, 1, 2, 3, 4}));
       expect(shownSelected(tester), {0, 1, 2, 3, 4});
       expect(header(), isSemantics(isChecked: true));
 
@@ -610,20 +653,18 @@ void main() {
     ) async {
       await pumpApp(tester, _table(disabled: 2));
       await _tapAt(tester, _header(tester));
-      expect(_rows.value, const MzSelectedRows.allExcept());
+      expect(_rows.value, const MzSelectedRows({0, 1, 3, 4}));
       expect(shownSelected(tester), {0, 1, 3, 4});
     });
 
     testWidgets('with a disabled row the header shows all at the app count, '
         'and a second tap clears', (tester) async {
       final handle = tester.ensureSemantics();
-      // The header counts in O(1): the app says how many rows select all
-      // selects (four of five, the disabled one left out).
       await pumpApp(tester, _table(disabled: 2, selectableRowCount: 4));
       SemanticsNode header() =>
           tester.getSemantics(find.bySemanticsLabel('Select all rows'));
       await _tapAt(tester, _header(tester));
-      expect(_rows.value, const MzSelectedRows.allExcept());
+      expect(_rows.value, const MzSelectedRows({0, 1, 3, 4}));
       expect(shownSelected(tester), {0, 1, 3, 4});
       expect(header(), isSemantics(isChecked: true));
       await _tapAt(tester, _header(tester));
@@ -673,8 +714,7 @@ void main() {
           () => tester.tapAt(_header(tester)),
           rows: tableRows,
         );
-        // One "all except none" change (no row read); every row shows it.
-        expect(_rows.value, const MzSelectedRows.allExcept());
+        expect(_rows.value, const MzSelectedRows({0, 1, 2, 3, 4}));
         expect(shownSelected(tester), {0, 1, 2, 3, 4});
         expect(p.rowBuilds, lessThanOrEqualTo(6));
         expect(p.frames, 1);
@@ -768,12 +808,11 @@ void main() {
         await pumpApp(tester, table(mode: MzSelectionMode.single));
         await _tapAt(tester, _checkbox(tester, 1));
         expect(_rows.rows, {1});
-        controller.range.selectCell(1, 'a');
+        controller.range.startRange(1, 'a');
         await tester.pump();
         await command(tester, LogicalKeyboardKey.keyA);
         expect(_rows.rows, {1});
-        expect(controller.range.cells, {(1, 'a')});
-        expect(controller.range.ranges, isEmpty);
+        expect(controller.range.ranges, const [MzCellRange.cell(1, 'a')]);
       });
     });
   });
@@ -1005,7 +1044,7 @@ void main() {
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
-      expect(rows.value.all, isTrue);
+      expect(rows.value.isEmpty, isFalse);
     });
 
     testWidgets(

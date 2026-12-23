@@ -95,12 +95,7 @@ void main() {
 
         final table = tester.widget<MzTable>(find.byType(MzTable));
         expect(table.selection!.selectAll, MzSelectAllScope.loaded);
-        table.selection!.onChanged!(
-          const MzRowSelectionChange(
-            allExcept: {},
-            scope: MzSelectAllScope.loaded,
-          ),
-        );
+        await tester.tapAt(headerCheckbox(tester, visibleDocs.single, 'Name'));
         await tester.pump();
 
         expect(find.text('1 Selected'), findsOneWidget);
@@ -205,9 +200,9 @@ void main() {
         // Paste merged display text "City, Country" into different country row.
         table.clipboard!.onPaste!(
           MzCellPaste(
-            row: dstCityIdx,
+            targetRows: [dstCityIdx],
+            targetColumns: const ['city'],
             rowKey: '${dstCity.id}',
-            column: 'city',
             values: [
               ['${srcCity.city}, ${srcCity.country}'],
             ],
@@ -241,9 +236,9 @@ void main() {
         // Paste merged display text "Role (Principal)" into non-Principal row.
         table.clipboard!.onPaste!(
           MzCellPaste(
-            row: dstRoleIdx,
+            targetRows: [dstRoleIdx],
+            targetColumns: const ['role'],
             rowKey: '${dstRole.id}',
-            column: 'role',
             values: [
               ['${srcRole.role} (${srcRole.level.label})'],
             ],

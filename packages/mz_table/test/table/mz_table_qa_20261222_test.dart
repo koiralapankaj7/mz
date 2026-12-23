@@ -11,6 +11,8 @@ import 'package:mz_table/mz_table.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/timeline.dart';
 
+import '../support/table_harness.dart' show columnsOf;
+
 const _boundaryKey = ValueKey('qa_audit_boundary');
 
 Widget _plainHost(
@@ -552,14 +554,14 @@ void main() {
       // TIN-13: tapping header without prior focus focuses table for Ctrl+C.
       await t.tapAt(_headerAt(b.c, 'b'));
       await t.pump(const Duration(milliseconds: 400));
-      expect(b.c.range.columns, {'b'});
+      expect(columnsOf(b.c.range), {'b'});
       await _key(t, LogicalKeyboardKey.keyC, cmd: true);
       expect(b.clip.text, 'b0\nb1\nb2\nb3\nb4\nb5');
 
       // TIN-7: clicking a cell drops column selection.
       await t.tapAt(_cellAt(b.c, 2, 'c'));
       await t.pump(const Duration(milliseconds: 400));
-      expect(b.c.range.columns, isEmpty);
+      expect(columnsOf(b.c.range), isEmpty);
 
       // TIN-7: tapping header after cell click acts on column, not stale cell.
       await t.tapAt(_headerAt(b.c, 'b'));
@@ -572,7 +574,7 @@ void main() {
       await t.tapAt(_cellAt(b.c, 0, 'a'));
       await t.pump(const Duration(milliseconds: 400));
       await _key(t, LogicalKeyboardKey.space, cmd: true);
-      expect(b.c.range.columns, {'a'});
+      expect(columnsOf(b.c.range), {'a'});
       await _key(t, LogicalKeyboardKey.delete);
       expect(b.clears.single.ranges, const [MzCellRange(0, 'a', 5, 'a')]);
     });
@@ -616,7 +618,7 @@ void main() {
       final p = b.pastes.single;
       expect(p.targetRows, [0, 2]);
       final written = {
-        for (final (i, line) in p.values.indexed) p.targetRows![i]: line.single,
+        for (final (i, line) in p.values.indexed) p.targetRows[i]: line.single,
       };
       expect(written, {0: 'a0', 2: 'a2'});
 
@@ -672,23 +674,20 @@ void main() {
       expect(gp.targetRows, [1, 2, 4, 5]);
       final groupWritten = {
         for (final (i, line) in gp.values.indexed)
-          rows[gp.targetRows![i]]: line.single,
+          rows[gp.targetRows[i]]: line.single,
       };
       expect(groupWritten, {0: 'a0', 1: 'a1', 2: 'a2', 3: 'a3'});
     });
 
-    testWidgets('TIN-11: selectCell 2x2 grid copies as 2D TSV block', (
-      t,
-    ) async {
+    testWidgets('TIN-11: four single cells copy as 2D TSV block', (t) async {
       final b = await pumpClip(t);
       await t.tapAt(_cellAt(b.c, 3, 'a'));
       await t.pump(const Duration(milliseconds: 400));
       b.c.range
-        ..clear()
-        ..selectCell(0, 'a')
-        ..selectCell(0, 'b')
-        ..selectCell(1, 'a')
-        ..selectCell(1, 'b');
+        ..startRange(0, 'a')
+        ..startRange(0, 'b', add: true)
+        ..startRange(1, 'a', add: true)
+        ..startRange(1, 'b', add: true);
       await t.pump();
       await _key(t, LogicalKeyboardKey.keyC, cmd: true);
       expect(b.clip.text, 'a0\tb0\na1\tb1');
@@ -771,12 +770,7 @@ void main() {
                 columns: _textColumns(rows),
                 selection: MzTableSelection.rows(
                   selected: selected,
-                  onChanged: (e) => set(
-                    () => selected = e.applyTo(
-                      selected,
-                      keys: [for (final r in rows.list) r['id']!],
-                    ),
-                  ),
+                  onChanged: (e) => set(() => selected = e.applyTo(selected)),
                   checkboxColumn: const MzCheckboxColumn(),
                 ),
               ),

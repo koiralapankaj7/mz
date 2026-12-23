@@ -1051,7 +1051,7 @@ class _MzSliverTableState extends State<MzSliverTable>
   @override
   MzRowSelectionInput? get rowSelection => widget.selection == null
       ? null
-      : (_rowSelection ??= MzRowSelectionInput());
+      : (_rowSelection ??= MzRowSelectionInput(() => controller.existingRange));
 
   // The key of the row whose swipe actions are open: opening one closes
   // the others (`MzRowSwiping`).
@@ -1144,11 +1144,12 @@ class _MzSliverTableState extends State<MzSliverTable>
       _markDeferred = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _markDeferred = false;
-        if (mounted) _marks.value++;
+        if (mounted) _markChanged();
       });
       return;
     }
     _marks.value++;
+    _controller?.existingRange?.tellFollowed();
   }
 
   /// The row of [at] now ([MzScreenPointer.rowIn]), or with [standIn] the row
@@ -1204,7 +1205,7 @@ class _MzSliverTableState extends State<MzSliverTable>
             !columnPlan.headerTips &&
             widget.pinning?.budget == null &&
             !columnPlan.hasMinimized)) {
-      return;
+      return dismissTip();
     }
     if (ctrl.cursor.value?.active ?? false) return dismissTip();
     gestures.showKeyTip(
@@ -1585,15 +1586,13 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (rows) reconcileRowDrag();
     final ctrl = controller;
     final own = widget.controller == null;
-    if (columns) {
-      final plan = columnPlan;
-      if (prevPlan != null) {
-        ctrl.existingRange?.reconcileColumnOrder(
-          [for (final c in prevPlan.displayLeaves) c.id],
-          [for (final c in plan.displayLeaves) c.id],
-        );
-      }
-      if (own) ctrl.dropFilterDrafts((id) => plan.columnById(id) != null);
+    final plan = columnPlan;
+    final ranges = rows || columns ? ctrl.existingRange : null;
+    if (ranges?.follow(widget.delegate, ctrl.cursor, prevPlan, plan) ?? false) {
+      _markChanged();
+    }
+    if (columns && own) {
+      ctrl.dropFilterDrafts((id) => plan.columnById(id) != null);
     }
     // An unkeyed row is its index, as `ListView` keeps state by index:
     // gone past the row count, or when a row of another kind took it.
@@ -1603,11 +1602,9 @@ class _MzSliverTableState extends State<MzSliverTable>
     ctrl.didChangeRows(rowGone);
     final counted = _rowCount != (_rowCount = widget.delegate.rowCount);
     if (gestures.fillDragSource case final source?) {
-      final count = widget.delegate.rowCount;
-      final leaves = columnPlan.leavesById;
+      final leaves = plan.leavesById;
       if (widget.editing?.onFill == null ||
-          count == 0 ||
-          source.rows.$2 >= count ||
+          source.rows.$2 >= _rowCount ||
           !rowEnabledAt(source.rows.$1) ||
           !leaves.containsKey(source.anchorColumn) ||
           !leaves.containsKey(source.focusColumn)) {
@@ -1615,7 +1612,7 @@ class _MzSliverTableState extends State<MzSliverTable>
           gestures.rowPressDragEnd(null, silent: true);
         }
       } else {
-        gestures.clampFillDragTo(count, silent: true);
+        gestures.clampFillDragTo(_rowCount, silent: true);
       }
     }
     final at = ctrl.cursor.value;
@@ -2259,7 +2256,7 @@ class _MzSliverTableState extends State<MzSliverTable>
                 selection: widget.selection,
                 rowSelection: rowSel,
                 focusOutline: _focusOutline(cells.focusedBorder),
-                onDismissTip: dismissTip,
+                onTip: (next) => gestures.tell(tip, next),
                 clipboard: widget.clipboard,
                 editing: widget.editing,
                 filterRow: showsFilterRow,
@@ -2374,6 +2371,7 @@ class _MzSliverTableState extends State<MzSliverTable>
                   input: rowSel,
                   selection: widget.selection,
                   rows: delegate,
+                  stamp: rowStamp,
                   style: widget.style,
                   theme: theme,
                   child: actionsChild,

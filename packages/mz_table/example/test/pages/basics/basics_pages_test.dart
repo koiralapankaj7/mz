@@ -59,7 +59,7 @@ void main() {
     table.controller!.range.setRange(const MzCellRange(0, 'id', 3, 'city'));
     await tester.pump();
     expect(find.text('24 cells selected (4 × 6)'), findsOneWidget);
-    table.controller!.range.clearRanges();
+    table.controller!.range.clear();
     await tester.pump();
     expect(find.textContaining('cells selected'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -162,9 +162,9 @@ void main() {
     );
     table.clipboard!.onPaste!(
       MzCellPaste(
-        row: 2,
+        targetRows: const [2],
+        targetColumns: const ['bonus'],
         rowKey: '${rows[2].id}',
-        column: 'bonus',
         values: const [
           ['3.5'],
         ],

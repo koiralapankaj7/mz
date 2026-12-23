@@ -2528,7 +2528,7 @@ void main() {
           pastes.add(paste);
           // The app writes each line to the row under it.
           for (var i = 0; i < paste.values.length; i++) {
-            items[paste.row + i].name = paste.values[i].first;
+            items[paste.row + i].name = paste.values[i].first!;
           }
         },
       );

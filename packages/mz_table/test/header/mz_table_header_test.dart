@@ -301,10 +301,8 @@ void _run1() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump(kDoubleTapTimeout);
       expect(selected.last.columns, {'age', 'name'});
-      // Plain click resets anchor to 'age'; Shift+click 'name' selects the
+      // Plain click keeps 'age' alone; Shift+click 'name' selects the
       // contiguous range name..age (including 'city').
-      await tester.tapAt(_label(tester, 'age'));
-      await tester.pump(kDoubleTapTimeout);
       await tester.tapAt(_label(tester, 'age'));
       await tester.pump(kDoubleTapTimeout);
       expect(selected.last.columns, {'age'});

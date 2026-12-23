@@ -95,22 +95,21 @@ class _ClipboardPageState extends State<ClipboardPage> with EmployeeTableData {
   /// MzTableClipboard.onPaste: parses, validates and writes each cell
   /// inside one data.batch (one undo step).
   void _onPaste(MzCellPaste event) {
-    final start = _leaves.indexWhere((c) => c.id == event.column);
+    final columns = {for (final c in _leaves) c.id: c};
     var written = 0;
     final errors = <String>[];
     data.batch(() {
-      var row = event.row;
-      for (final cells in event.values) {
-        final item = data.itemAt(row++);
-        if (item == null) break;
-        for (var j = 0; j < cells.length; j++) {
-          if (start + j >= _leaves.length) break;
-          final column = _leaves[start + j];
-          final reads = data.readsOf(column.id);
-          if (reads?.write == null) continue;
-          Object? value = cells[j];
+      for (final (i, cells) in event.values.indexed) {
+        final item = data.itemAt(event.targetRows[i]);
+        if (item == null) continue;
+        for (final (j, text) in cells.indexed) {
+          final column = columns[event.targetColumns.elementAtOrNull(j)];
+          final reads = column == null ? null : data.readsOf(column.id);
+          // A null is a cell the copy left out.
+          if (text == null || column == null || reads?.write == null) continue;
+          Object? value = text;
           try {
-            value = column.parse?.call(cells[j]) ?? value;
+            value = column.parse?.call(text) ?? value;
           } on FormatException catch (e) {
             errors.add('${item.id}/${column.id}: ${e.message}');
             continue;

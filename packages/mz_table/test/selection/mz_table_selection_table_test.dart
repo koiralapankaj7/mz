@@ -340,8 +340,7 @@ void main() {
           expect(log.last, const MzSelectedRows({2}));
           await tester.tapAt(header(tester));
           await tester.pump(kDoubleTapTimeout);
-          // Select all is one "all except none" change in either scope.
-          expect(log.last, const MzSelectedRows.allExcept());
+          expect(log.last.keys, {for (var i = 0; i < 10; i++) i});
         });
 
         testWidgets('the checkbox column goes at its index, with its id, '
@@ -383,7 +382,7 @@ void main() {
           await pumpTable(tester, _RowsHarness(log: log, checkboxColumn: true));
           await tester.tapAt(header(tester));
           await tester.pump(kDoubleTapTimeout);
-          expect(log.last, const MzSelectedRows.allExcept());
+          expect(log.last.keys, {for (var i = 0; i < 10; i++) i});
           expect(_selectedSemantics(tester, 7), isTrue);
           await tester.tapAt(header(tester));
           await tester.pump(kDoubleTapTimeout);
@@ -412,8 +411,7 @@ void main() {
           expect(_selectedSemantics(tester, 4), isTrue);
         });
 
-        // A header that shows all clears the selection in either scope
-        // (no row read; legacy listed the loaded keys as exclusions).
+        // The rows the table does not show keep their selection.
         testWidgets('in all-rows mode the header of the loaded rows '
             'deselects them', (tester) async {
           final log = <MzSelectedRows>[];
@@ -427,7 +425,10 @@ void main() {
           );
           await tester.tapAt(header(tester));
           await tester.pump(kDoubleTapTimeout);
-          expect(log.last, MzSelectedRows.none);
+          expect(
+            log.last,
+            MzSelectedRows.allExcept({for (var i = 0; i < 10; i++) i}),
+          );
           expect(_selectedSemantics(tester, 0), isFalse);
         });
 
@@ -744,9 +745,10 @@ void main() {
       ) => renderRow(tester, dataRow(row)).debugRangeEdges;
 
       // b and c selected: one outline around both, top to bottom.
-      controller.range
-        ..selectColumn('b')
-        ..selectColumn('c');
+      controller.range.setRanges(const [
+        MzCellRange.column('b'),
+        MzCellRange.column('c'),
+      ]);
       await tester.pump();
       for (final row in [0, 1, 2]) {
         final outlines = outlinesOf(row);
@@ -766,7 +768,7 @@ void main() {
       }
       controller.range.clear();
       await pump(const MzTableSelection.cells());
-      controller.range.selectCell(1, 'a');
+      controller.range.startRange(1, 'a');
       await tester.pump();
       expect(outlinesOf(0), isEmpty);
       expect(outlinesOf(1), {
@@ -867,7 +869,7 @@ void main() {
       await tester.pumpWidget(_s1Table(events, controller));
       controller.range.setRange(const MzCellRange(1, 'a', 2, 'b'));
       await tester.pump();
-      controller.range.clearRanges();
+      controller.range.clear();
       await tester.pump();
       expect(events, isEmpty);
     });
@@ -1320,45 +1322,44 @@ void main() {
       expect(await copy(tester), 'b1\nb2');
     });
 
-    testWidgets('new rows leave it at its rows, over the rows there now', (
+    testWidgets('one of its end rows moved away leaves the anchor cell', (
       tester,
     ) async {
       await pump(tester);
       await press(tester, down, shift: true);
       await setItems(tester, [0, 1, 3, 4, 5, 6, 7, 8, 2, 9]);
-      expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'b')]);
-      expect(await copy(tester), 'b1\nb3');
+      expect(controller.range.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
+      expect(await copy(tester), 'b1');
     });
 
-    testWidgets("the app's sort leaves it where it is", (tester) async {
+    testWidgets("the app's sort leaves the anchor cell, where the cursor "
+        'goes', (tester) async {
       await pump(tester);
       await press(tester, down, shift: true);
       await press(tester, LogicalKeyboardKey.arrowRight, shift: true);
       await setItems(tester, [for (var i = 9; i >= 0; i--) i]);
-      expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'c')]);
-      expect(await copy(tester), 'b8\tc8\nb7\tc7');
+      expect(controller.range.ranges, [const MzCellRange(8, 'b', 8, 'b')]);
+      expect(controller.cursor.value?.row, 8);
+      expect(await copy(tester), 'b1');
     });
 
-    testWidgets('a sort that moves its rows apart keeps the block', (
-      tester,
-    ) async {
+    testWidgets('a sort that keeps its end rows as far apart moves it with '
+        'them', (tester) async {
       await pump(tester);
       controller.cursor.focusCell(2, 'b');
       await press(tester, down, shift: true);
       await press(tester, down, shift: true);
       expect(await copy(tester), 'b2\nb3\nb4');
       await setItems(tester, [2, 7, 4, 0, 1, 3, 5, 6, 8, 9]);
-      expect(controller.range.ranges, [const MzCellRange(2, 'b', 4, 'b')]);
-      expect(await copy(tester), 'b4\nb0\nb1');
+      expect(controller.range.ranges, [const MzCellRange(0, 'b', 2, 'b')]);
+      expect(await copy(tester), 'b2\nb7\nb4');
     });
 
-    testWidgets('a row inserted inside it takes its place there', (
-      tester,
-    ) async {
+    testWidgets('a row inserted inside it does not join it', (tester) async {
       await pump(tester);
       await press(tester, down, shift: true);
       await setItems(tester, [0, 1, 42, 2, 3, 4, 5, 6, 7, 8, 9]);
-      expect(await copy(tester), 'b1\nb42');
+      expect(await copy(tester), 'b1');
     });
 
     testWidgets('rows inserted above it, or updated in place, leave it at '
@@ -1366,30 +1367,27 @@ void main() {
       await pump(tester);
       await press(tester, down, shift: true);
       await setItems(tester, [40, 41, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-      expect(await copy(tester), 'b41\nb0');
+      expect(await copy(tester), 'b1\nb2');
       rebuild(() {});
       await tester.pumpAndSettle();
-      expect(await copy(tester), 'b41\nb0');
+      expect(await copy(tester), 'b1\nb2');
       await setItems(tester, [41, 0, 1, 2, 3]);
-      expect(await copy(tester), 'b0\nb1');
+      expect(await copy(tester), 'b1\nb2');
     });
 
-    testWidgets('a filter that leaves fewer rows clamps it on read; it comes '
-        'back whole with the rows', (tester) async {
+    testWidgets('with its rows filtered out it takes no other row; its anchor '
+        'cell comes back with its row', (tester) async {
       await pump(tester);
       await press(tester, down, shift: true);
       await setItems(tester, [0, 3]);
-      expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'b')]);
-      expect(
-        controller.range.range?.clampTo(2),
-        const MzCellRange(1, 'b', 1, 'b'),
-      );
-      expect(await copy(tester), 'b3');
+      expect(controller.range.isEmpty, isFalse);
+      expect(controller.range.range?.clampTo(2), isNull);
+      expect(await copy(tester), isNull);
       await setItems(tester, [0, 1, 3, 4, 5]);
-      expect(await copy(tester), 'b1\nb3');
+      expect(await copy(tester), 'b1');
       // The keys go on from it.
       await press(tester, down, shift: true);
-      expect(await copy(tester), 'b1\nb3\nb4');
+      expect(await copy(tester), 'b1\nb3');
     });
 
     testWidgets('a range whose column is hidden stays, and shows again with '
@@ -1399,14 +1397,14 @@ void main() {
       controller.cursor.focusCell(1, 'a');
       await setColumns(tester, hide: {'b'});
       expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'b')]);
-      expect(await copy(tester), 'a1', reason: 'the cursor cell');
+      expect(await copy(tester), isNull, reason: 'none of it shows');
       await setColumns(tester, hide: {});
       expect(await copy(tester), 'b1\nb2');
       await setColumns(tester, hide: {'b'});
       await setItems(tester, [1, 0, 3, 4, 5, 2]);
       await setColumns(tester, hide: {});
-      expect(controller.range.ranges, [const MzCellRange(1, 'b', 2, 'b')]);
-      expect(await copy(tester), 'b0\nb3');
+      expect(controller.range.ranges, [const MzCellRange(0, 'b', 0, 'b')]);
+      expect(await copy(tester), 'b1');
     });
 
     testWidgets('a column moved into it does not expand selection over '
@@ -1462,7 +1460,8 @@ void main() {
       expect(controller.range.ranges, ranges);
       expect(await copiedRows(tester), 10);
       await setItems(tester, [-1, for (var i = 0; i < 15; i++) i]);
-      expect(controller.range.ranges, ranges);
+      expect(controller.range.ranges, [const MzCellRange(1, 'a', 10, 'c')]);
+      expect(await copiedRows(tester), 10);
       // Ctrl+A over it selects all: it takes the next page.
       await press(tester, keyA, control: true);
       await setItems(tester, [-1, for (var i = 0; i < 20; i++) i]);
@@ -1480,8 +1479,9 @@ void main() {
 
     for (final barFirst in [false, true]) {
       testWidgets('a status bar ${barFirst ? 'above' : 'below'} the table '
-          'shows the range a sort or filter clamps in that frame, and no '
-          'one is told during the build', (tester) async {
+          'shows the range that followed its rows, told after the build', (
+        tester,
+      ) async {
         await pump(tester, barFirst: barFirst);
         await press(tester, down, shift: true);
         await press(tester, down, shift: true);
@@ -1490,25 +1490,28 @@ void main() {
         controller.range.addListener(() => told++);
         Future<void> frame(List<int> next) async {
           rebuild(() => items = next);
-          await tester.pump();
+          await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          expect(tester.binding.hasScheduledFrame, isFalse);
         }
 
+        await frame([40, for (var i = 0; i < 10; i++) i]);
+        expect(bar(tester), contains('Count: 3'));
+        expect(controller.range.ranges, [const MzCellRange(2, 'b', 4, 'b')]);
+        expect(told, 1);
         await frame([for (var i = 9; i >= 0; i--) i]);
-        expect(bar(tester), contains('Count: 3'));
+        expect(bar(tester), contains('Count: 1'));
+        expect(told, 2);
         await frame([0, 1, 3]);
-        expect(bar(tester), contains('Count: 2'));
-        expect(controller.range.ranges, [const MzCellRange(1, 'b', 3, 'b')]);
+        expect(controller.range.ranges, [const MzCellRange(1, 'b', 1, 'b')]);
+        expect(told, 3);
         await frame([0, 1, 3, 4, 5]);
-        expect(bar(tester), contains('Count: 3'));
-        expect(told, 0);
-        expect(await copy(tester), 'b1\nb3\nb4');
+        expect(told, 3);
+        expect(await copy(tester), 'b1');
       });
     }
 
     testWidgets("an app's widget above the table reads the range its rows "
-        'show in the frame they come', (tester) async {
+        'show in the frame after they come', (tester) async {
       await pump(tester, readerFirst: true);
       String reader() =>
           tester.widget<Text>(find.byKey(const ValueKey('reader'))).data!;
@@ -1519,9 +1522,10 @@ void main() {
       controller.range.addListener(() => told++);
       rebuild(() => items = [0, 1, 3]);
       await tester.pump();
+      await tester.pump();
       expect(tester.binding.hasScheduledFrame, isFalse);
-      expect(reader(), const MzCellRange(1, 'b', 2, 'b').toString());
-      expect(told, 0);
+      expect(reader(), const MzCellRange(1, 'b', 1, 'b').toString());
+      expect(told, 1);
     });
 
     testWidgets('reading the ranges again costs no row key read', (
@@ -1723,7 +1727,7 @@ void main() {
         primaryModifier,
         () => tester.sendKeyEvent(LogicalKeyboardKey.keyA),
       );
-      expect(rowsLog.last, const MzSelectedRows.allExcept());
+      expect(rowsLog.last.keys, {for (var i = 0; i < 10; i++) i});
     });
 
     testWidgets('in cell focus Shift+Down extends the cell range over cells, '
@@ -1807,7 +1811,7 @@ void main() {
 
   group('regressions & coverage', () {
     testWidgets('tapping fill handle without dragging does not leave '
-        'isDraggingFill stuck so Escape still clears range', (tester) async {
+        'isDraggingFill stuck so Escape still leaves one cell', (tester) async {
       final ctrl = MzTableController();
       addTearDown(ctrl.dispose);
       await pumpTable(
@@ -1837,10 +1841,11 @@ void main() {
       // Tap (down + up without moving) on the fill handle at bottom-right.
       await tester.tapAt(Offset(r0.left + 98, r0.bottom - 2));
       await tester.pump();
-      // Escape clears range (not swallowed by a stuck fill-drag state).
+      ctrl.range.setRange(const MzCellRange(0, 'a', 2, 'a'));
+      // Escape is not swallowed by a stuck fill-drag state.
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
-      expect(ctrl.range.ranges, isEmpty);
+      expect(ctrl.range.ranges, const [MzCellRange(0, 'a', 0, 'a')]);
     });
 
     testWidgets(

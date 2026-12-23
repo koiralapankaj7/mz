@@ -473,24 +473,12 @@ mixin MzHeaderGestures {
         final selection = table.selection;
         if ((selection?.cellSelection?.columns ?? false) &&
             column.can(.select)) {
-          final order = shift
-              ? [
-                  for (final c in scope.plan.displayLeaves)
-                    if (c.can(.select) &&
-                        !c.minimized &&
-                        c.id != selection?.checkboxColumn?.id)
-                      c.id,
-                ]
-              : null;
-          MzRangeSelect.tapHeader(
-            selection!,
+          MzRangeSelect(
+            selection,
             scope.controller!.range,
-            column.id,
-            table.delegate.rowCount,
-            add: add,
-            extend: shift,
-            columnOrder: order,
-          );
+            plan: scope.plan,
+            rows: table.delegate,
+          ).tapHeader(column.id, add: add, extend: shift);
           delegate.keys.currentState?.widget.focusNode.requestFocus();
         } else if (table.columnResizing != null && table.navigation == null) {
           delegate.selectResizeColumn(column.id);

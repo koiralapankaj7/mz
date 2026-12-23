@@ -428,8 +428,10 @@ void main() {
         await select(tester, const MzCellRange(2, 'a', 4, 'b'));
         await ctrl(tester, LogicalKeyboardKey.keyX);
         expect(clipboard, 'a2\tb2\na4\tb4');
-        // Rewritten (decision 7): the range itself, the app skips row 3.
-        expect(cuts, [const MzCellRange(2, 'a', 4, 'b')]);
+        expect(cuts, const [
+          MzCellRange(2, 'a', 2, 'b'),
+          MzCellRange(4, 'a', 4, 'b'),
+        ]);
       }, variant: _s1Linux);
 
       testWidgets('a cut over a disabled row without reports only copies', (
@@ -444,11 +446,8 @@ void main() {
     });
 
     group('paste', () {
-      // Rewritten (decision 7): legacy reported a paste per run of enabled
-      // rows, each with its own lines; the table reports one paste with
-      // every line, and the app skips the disabled row.
       testWidgets('onPaste over a disabled row is one event with every '
-          'line', (tester) async {
+          'line, each in an enabled row', (tester) async {
         mockClipboard(tester);
         clipboard = 'x2\ty2\nx3\ty3\nx4\ty4\nx5\ty5';
         await pump(tester);
@@ -457,21 +456,23 @@ void main() {
         expect(pastes.map((p) => '${p.row} ${p.column} ${p.values}'), [
           '2 a [[x2, y2], [x3, y3], [x4, y4], [x5, y5]]',
         ]);
+        expect(pastes.single.targetRows, [2, 4, 5, 6]);
       }, variant: _s1Linux);
 
-      testWidgets('a paste that starts on a disabled row reports it, the app '
-          'skips it', (tester) async {
+      testWidgets('a paste that starts on a disabled row writes nothing', (
+        tester,
+      ) async {
         mockClipboard(tester);
         clipboard = 'x3\nx4';
         await pump(tester);
         // The range is set by code.
         await select(tester, const MzCellRange(3, 'a', 3, 'a'));
         await ctrl(tester, LogicalKeyboardKey.keyV);
-        expect(pastes.map((p) => '${p.row} ${p.values}'), ['3 [[x3], [x4]]']);
+        expect(pastes, isEmpty);
       }, variant: _s1Linux);
 
       testWidgets('onPaste with no disabled row is one event with every line, '
-          'lines past the last row included', (tester) async {
+          'those past the last row by themselves', (tester) async {
         mockClipboard(tester);
         clipboard = 'x8\nx9\nx10';
         await pump(tester, disabled: const {});
@@ -481,6 +482,8 @@ void main() {
         expect(pastes.single.values, [
           ['x8'],
           ['x9'],
+        ]);
+        expect(pastes.single.overflow, [
           ['x10'],
         ]);
       }, variant: _s1Linux);

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 import 'package:mz_table/src/cells/mz_cell_geometry.dart';
+import 'package:mz_table/src/clipboard/mz_table_clipboard_actions.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/editing/mz_cell_editors.dart';
 import 'package:mz_table/src/editing/mz_table_edit_scope.dart';
@@ -15,6 +16,8 @@ import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/rows/mz_row_reordering.dart';
 import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
+import 'package:mz_table/src/selection/mz_selection_resolution.dart';
+import 'package:mz_table/src/selection/mz_table_selection.dart';
 import 'package:mz_table/src/table/mz_screen_pointer.dart';
 
 /// The editing role of the table's keys (§2.9): opening, typing into,
@@ -28,7 +31,7 @@ import 'package:mz_table/src/table/mz_screen_pointer.dart';
 /// handler here (a key, a press, an editor's commit); code that moves the
 /// cursor or the draft reports nothing (rule 5).
 @internal
-mixin MzTableEditActions on State<MzTableKeys> {
+mixin MzTableEditActions on State<MzTableKeys>, MzTableClipboardActions {
   // ---- What the keys give the editing role --------------------------------
 
   /// Returns whether row [index] takes the focus (an enabled data row).
@@ -43,18 +46,6 @@ mixin MzTableEditActions on State<MzTableKeys> {
   /// cell before it does not cover it (an editor's Tab skips covered cells).
   @protected
   bool startsCell(int row, int column);
-
-  /// The cursor's (row, column index), clamped where it is read, or null.
-  @protected
-  (int, int)? cursorAt();
-
-  /// Whether the selection takes cell ranges.
-  @protected
-  bool get cellsSelectable;
-
-  /// Whether cell selection holds multi-cell ranges.
-  @protected
-  bool get rangesSelectable;
 
   /// Whether an open menu of the table holds the keyboard focus: its keys
   /// are its own, so typing edits no cell.
@@ -74,19 +65,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
   @protected
   void moveCursor(MzTableMove move, {required bool extend});
 
-  /// Reports the range change from [before].
-  @protected
-  void reportRange(
-    List<MzCellRange> before, {
-    bool columns = false,
-    SelectionChangedCause cause = SelectionChangedCause.keyboard,
-  });
-
-  /// The range a key acts on: the last range, else the focused cell.
-  @protected
-  MzCellRange? actedRange();
-
-  /// Escape with no edit: closes the menu, else clears the range.
+  /// Escape with no edit: closes the menu, else leaves the focused cell alone
+  /// selected.
   @protected
   void dismiss();
 
@@ -112,23 +92,23 @@ mixin MzTableEditActions on State<MzTableKeys> {
   /// Returns whether [column] is one the table adds for a feature of its own
   /// (row numbers, the selection's checkbox, the row drag handle): it holds no
   /// data, so it never edits (even when `editorFor` gives every column an
-  /// editor), copies, takes a paste or joins a range.
+  /// editor).
   @protected
   bool isFeatureColumn(MzColumn column) =>
       column.rowNumberStart != null ||
       column.id == widget.selection?.checkboxColumn?.id ||
       column.id == MzRowReordering.handleColumnId;
 
-  /// The shown column a range or a copy takes for shown column [at]: [at],
-  /// or for a feature column the nearest data column beside it (the one
-  /// after it first, never a minimized one); null with none.
+  /// The shown column a range takes for shown column [at]: [at], or for one the
+  /// user may not select the nearest beside it that is ([at] on first, never a
+  /// minimized one); null with none.
   @protected
   int? dataColumnAt(int at) {
     final leaves = widget.leaves;
     bool data(int i) =>
         i >= 0 &&
         i < leaves.length &&
-        !isFeatureColumn(leaves[i]) &&
+        MzSelectionResolution.takesColumn(leaves[i]) &&
         (i == at || !leaves[i].minimized);
     for (var d = 0; d < leaves.length; d++) {
       if (data(at + d)) return at + d;
@@ -186,8 +166,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     return row != null && editsAt(row, id) ? _cellAt(row, id) : null;
   }
 
-  /// What [row] holds in place of its stored values, by column.
-  @protected
+  @override
   Map<Object, Object?>? stagedOf(int row) => MzTableEditScope.stagedIn(
     widget.delegate,
     row,
@@ -347,7 +326,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     bool moved = false,
   }) {
     if (!editsAt(row, column)) return false;
-    widget.onDismissTip?.call();
+    widget.onTip?.call(null);
     final rows = widget.delegate;
     final pointer = MzScreenPointer.at(rows, row);
     final reported = _reportedIn(row);
@@ -1054,17 +1033,16 @@ mixin MzTableEditActions on State<MzTableKeys> {
 
   // ---- Fill -----------------------------------------------------------------
 
-  // The range the fill keys act on: the last range, else the focused
-  // cell.
+  // The cells a fill key takes: one range that shows, or the focused cell with
+  // none; not the ticked rows, which are no block to go on from.
   MzCellRange? _fillRange() {
     if (_editing?.onFill == null || openCell != null) return null;
-    return actedRange();
+    final cells = resolveSelection();
+    return cells.isRange && !cells.isEmpty ? cells.outline : null;
   }
 
-  // Whether a fill reads and writes row [index]: an enabled data row, as a
-  // copy takes.
   bool _fills(int index) =>
-      widget.delegate.rowKindAt(index).isRow && rowEnabled(index);
+      MzRowSelectionInput.takesRowAt(widget.delegate, widget.style, index);
 
   // The next row a fill takes from [from] in the direction [step], or null.
   int? _fillRowFrom(int from, int step) {
@@ -1132,7 +1110,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
   void fillTo(MzCellRange source, int to) {
     if (_editing?.onFill == null ||
         openCell != null ||
-        source.rectIn(widget.leaves, widget.plan.allLeaves) == null) {
+        resolveRanges([source]).isEmpty) {
       return;
     }
     if (_fill(source, to) case final target? when mounted) {
@@ -1143,16 +1121,17 @@ mixin MzTableEditActions on State<MzTableKeys> {
   void _selectFilled(MzCellRange target, SelectionChangedCause cause) {
     if (!mounted || (cellsSelectable && !rangesSelectable)) return;
     final ranges = widget.controller.range;
-    final before = ranges.ranges.toList();
-    ranges.setRange(target);
+    final before = ranges.ranges;
+    ranges.put([target], on: widget.delegate);
     if (mounted && cellsSelectable) reportRange(before, cause: cause);
   }
 
   MzCellRange? _fill(MzCellRange source, int to, {bool series = true}) {
     final onFill = _editing?.onFill;
     final rowCount = widget.delegate.rowCount;
-    final clamped = onFill == null ? null : source.clampTo(rowCount);
-    if (clamped == null) return null;
+    final cells = resolveRanges([source]);
+    if (onFill == null || cells.isEmpty) return null;
+    final clamped = cells.outline;
     final far = to.clamp(0, rowCount - 1);
     final (top, bottom) = clamped.rows;
     if (far >= top && far <= bottom) return null;
@@ -1167,15 +1146,20 @@ mixin MzTableEditActions on State<MzTableKeys> {
       far,
       clamped.focusColumn,
     );
-    onFill!(
-      MzCellFill(
-        source: clamped,
-        target: target,
-        sourceRows: sourceRows,
-        targetRows: targetRows,
-        series: series,
-      ),
-    );
+    // Each run of columns by itself: from the first to the last of a report is
+    // all of it.
+    for (final run in mzRunsOf(cells.blocks.single.columns)) {
+      if (!mounted) return null;
+      onFill(
+        MzCellFill(
+          source: cells.across(run, top, bottom),
+          target: cells.across(run, first, far),
+          sourceRows: sourceRows,
+          targetRows: targetRows,
+          series: series,
+        ),
+      );
+    }
     return mounted ? target : null;
   }
 }

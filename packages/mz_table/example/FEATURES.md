@@ -353,7 +353,7 @@ sample row count.
 
 ### selection
 
-- [x] `MzCellRange`: basics/playground_page, clipboard/clipboard_page, editing/fill_series_page (+1)
+- [x] `MzCellRange`: basics/playground_page, clipboard/clipboard_page, editing/fill_series_page (+2)
 - [x] `MzCellRangeChange`: selection/cell_column_selection_page
 - [ ] `MzCellRangeController`: no page
 - [x] `MzCheckboxColumn`: data_loading/pagination_page, editing/edit_modes_page, editing/row_editing_page (+15)

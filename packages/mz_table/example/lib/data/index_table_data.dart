@@ -1499,9 +1499,9 @@ class IndexTableData<T> extends ChangeNotifier {
     ]);
   }
 
-  /// `MzTableClipboard.onPaste`: each pasted line goes to the next row the
-  /// table shows from the pasted one, each text to the next column in
-  /// [shownColumns] (or [columns]), parsed (`MzColumn.parse`) and checked
+  /// `MzTableClipboard.onPaste`: each pasted text goes into the row and the
+  /// column the paste names for it, a column of [shownColumns] (or
+  /// [columns]), parsed (`MzColumn.parse`) and checked
   /// (`MzColumn.validate`); the values taken are written as one undo step
   /// (staged in row and batch modes), a refused one keeps the cell's value
   /// and its error ([errors]). A screen reader hears what was refused
@@ -1510,25 +1510,12 @@ class IndexTableData<T> extends ChangeNotifier {
     BuildContext context, {
     List<MzColumn>? columns,
   }) => (event) {
-    final leaves = columns ?? shownColumns;
+    final byId = {for (final c in columns ?? shownColumns) c.id: c};
+    final leaves = [for (final id in event.targetColumns) byId[id]];
     final shown = _handed ?? _hand(_itemRows());
-    final first = leaves.indexWhere((c) => c.id == event.column);
-    var at = shown.indexOfRowKey('${event.rowKey}') ?? -1;
-    if (first < 0 || at < 0) return;
     // The rows as they show before the paste: a write under a sort moves
     // its row.
-    final keys = <String>[];
-    if (event.targetRows case final rows?) {
-      for (final r in rows) {
-        if (r >= 0 && r < shown.rowCount && shown.rowKindAt(r).isRow) {
-          keys.add('${shown.rowKey(r)}');
-        }
-      }
-    } else {
-      for (; at < shown.rowCount && keys.length < event.values.length; at++) {
-        if (shown.rowKindAt(at).isRow) keys.add('${shown.rowKey(at)}');
-      }
-    }
+    final keys = [for (final r in event.targetRows) '${shown.rowKey(r)}'];
     final refused = <String>[];
     batch(() {
       for (final (k, key) in keys.indexed) {
@@ -1536,8 +1523,8 @@ class IndexTableData<T> extends ChangeNotifier {
         final item = collection[key];
         if (item == null) continue;
         for (final (j, text) in line.indexed) {
-          if (first + j >= leaves.length) break;
-          final column = leaves[first + j];
+          final column = leaves.elementAtOrNull(j);
+          if (text == null || column == null) continue;
           final reads = readsOf(column.id);
           if (column.editor == null || reads?.write == null) continue;
           Object? value = text;

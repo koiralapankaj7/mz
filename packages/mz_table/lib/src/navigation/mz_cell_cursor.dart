@@ -201,21 +201,22 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
     notifyListeners();
   }
 
-  /// Updates the stored row and [rowKey] without notifying listeners, or
-  /// clears the cursor when [row] is `null`.
+  /// Updates the stored row, [rowKey] and [column] (the same one when `null`)
+  /// without notifying listeners, or clears the cursor when [row] is `null`.
   ///
   /// Called by the table during build when the previously focused row key is
-  /// no longer present in the delegate.
+  /// no longer present in the delegate, or its range came apart.
   @internal
-  void correct(int? row, {Object? rowKey}) => _at = switch ((row, _at)) {
-    (final row?, final at?) => MzCellPosition(
-      row: row,
-      rowKey: rowKey,
-      column: at.column,
-      byKeyboard: at.byKeyboard,
-    ),
-    _ => null,
-  };
+  void correct(int? row, {Object? rowKey, Object? column}) =>
+      _at = switch ((row, _at)) {
+        (final row?, final at?) => MzCellPosition(
+          row: row,
+          rowKey: rowKey,
+          column: column ?? at.column,
+          byKeyboard: at.byKeyboard,
+        ),
+        _ => null,
+      };
 
   /// Moves the cursor to the cell at [row] in [column] with optional [rowKey].
   void focusCell(int row, Object? column, {Object? rowKey}) =>

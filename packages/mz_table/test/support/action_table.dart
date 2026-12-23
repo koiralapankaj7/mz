@@ -245,17 +245,19 @@ final class MatrixTable extends ActionTable {
     );
     final style = action.inlineStyle ? MzTableStyle(row: (_) => null) : null;
     final columns = _shown(hidden);
-    // Row selection in its default select-all scope (audit 7 P7-1).
     final selection = switch (action.selection) {
-      ActionSelection.rows when c.keyed => MzTableSelection.rows(
+      ActionSelection.range => _range,
+      _ when c.keyed => MzTableSelection.rows(
         selected: selected,
+        selectAll: action.selection == ActionSelection.every
+            ? MzSelectAllScope.all
+            : MzSelectAllScope.loaded,
         onChanged: (change) {
           events.add(ActionEvent.rowSelection);
           host.update(() => selected = change.applyTo(selected));
         },
       ),
-      ActionSelection.rows => null,
-      ActionSelection.range => _range,
+      _ => null,
     };
     final navigation = _navigation;
     const clipboard = MzTableClipboard();

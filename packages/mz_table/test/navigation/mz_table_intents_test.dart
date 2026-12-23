@@ -756,7 +756,8 @@ void main() {
         final controller = await pump(tester);
         await _s2Press(tester, LogicalKeyboardKey.arrowRight, shift: true);
         expect(_s2Column(controller), 'b');
-        expect(controller.range.ranges, isEmpty);
+        // As a plain arrow: the focused cell alone is selected.
+        expect(controller.range.ranges, const [MzCellRange.cell(1, 'b')]);
       });
 
       testWidgets('Shift+arrow extends the range from its anchor', (
@@ -849,12 +850,14 @@ void main() {
         await _s2Press(tester, LogicalKeyboardKey.arrowLeft, shift: true);
         await _s2Press(tester, LogicalKeyboardKey.arrowLeft, shift: true);
         expect(controller.range.ranges, const [MzCellRange(1, 'a', 1, 'a')]);
-        // A plain move onto the checkbox cell drops the range.
+        // A plain move onto the checkbox cell leaves the range.
         await _s2Press(tester, LogicalKeyboardKey.arrowRight);
         await _s2Press(tester, LogicalKeyboardKey.arrowRight, shift: true);
         await _s2Press(tester, LogicalKeyboardKey.arrowLeft);
+        expect(controller.range.ranges, const [MzCellRange.cell(1, 'a')]);
         await _s2Press(tester, LogicalKeyboardKey.arrowLeft);
-        expect(controller.range.ranges, isEmpty);
+        expect(_s2Column(controller), 'select');
+        expect(controller.range.ranges, const [MzCellRange.cell(1, 'a')]);
       });
 
       testWidgets('Shift+arrow extends a range dragged with the mouse', (

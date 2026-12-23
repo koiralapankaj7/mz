@@ -206,26 +206,30 @@ class MzSelectAllCheckboxScope extends InheritedWidget {
     super.key,
   });
 
-  /// Creates an [MzSelectAllCheckboxScope] computed from [selection], [rows],
-  /// [style], and [theme] via [input].
+  /// Creates an [MzSelectAllCheckboxScope] computed from [selection], [rows]
+  /// (at their [stamp]), [style], and [theme] via [input].
   factory MzSelectAllCheckboxScope.rows(
     BuildContext context, {
     required MzRowSelectionInput input,
     required MzTableSelection? selection,
     required MzTableDelegate rows,
+    required int stamp,
     required MzTableStyle? style,
     required MzTableThemeData theme,
     required Widget child,
-  }) => MzSelectAllCheckboxScope(
-    value: input.selectAllValue(selection, rows, style),
-    enabled: input.selectAllEnabled(selection, rows, style),
-    onToggle: () => input.toggleAll(selection, rows, style),
-    style: mzCheckboxStyle(selection?.checkboxColumn?.style, theme),
-    label:
-        selection?.checkboxColumn?.selectAllLabel ??
-        MzTableLocalizations.of(context).selectAllRows,
-    child: child,
-  );
+  }) {
+    final value = input.selectAllValue(selection, rows, style, stamp: stamp);
+    return MzSelectAllCheckboxScope(
+      value: value,
+      enabled: input.selectAllEnabled(selection, rows, style),
+      onToggle: () => input.toggleAll(selection, rows, style, value: value),
+      style: mzCheckboxStyle(selection?.checkboxColumn?.style, theme),
+      label:
+          selection?.checkboxColumn?.selectAllLabel ??
+          MzTableLocalizations.of(context).selectAllRows,
+      child: child,
+    );
+  }
 
   /// The tri-state selection state: `true` for all selected, `false` for none
   /// selected, and `null` for partially selected.

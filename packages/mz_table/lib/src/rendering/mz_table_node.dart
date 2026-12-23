@@ -1591,7 +1591,10 @@ mixin MzTableNodeBuilder
   }) {
     final hasStrips = widget.pinning?.budget != null || columnPlan.hasMinimized;
     final hasTips =
-        widget.tooltips != null || columnPlan.headerTips || hasStrips;
+        widget.tooltips != null ||
+        widget.clipboard != null ||
+        columnPlan.headerTips ||
+        hasStrips;
     Widget buildNode(BuildContext context, MzCellTip? shownTip, Widget child) {
       final fg = widget.foregroundBuilder;
       final headerTop = topExtent(filterRow: false);

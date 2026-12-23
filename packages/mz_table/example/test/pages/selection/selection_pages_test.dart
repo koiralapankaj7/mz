@@ -67,7 +67,7 @@ void main() {
       findsWidgets,
     );
     expect(find.textContaining('Sum'), findsOneWidget);
-    await tapButton(tester, 'clearRanges()');
+    await tapButton(tester, 'clear()');
     expect(find.text('selection.ranges: []'), findsOneWidget);
     await unmountPage(tester);
   });

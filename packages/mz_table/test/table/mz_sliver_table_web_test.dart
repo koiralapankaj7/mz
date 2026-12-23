@@ -894,7 +894,7 @@ void main() {
                 for (var dr = 0; dr < paste.values.length; dr++) {
                   final r = paste.row + dr;
                   if (r < data.length && paste.values[dr].isNotEmpty) {
-                    data[r][paste.column as String] = paste.values[dr].first;
+                    data[r][paste.column as String] = paste.values[dr].first!;
                   }
                 }
               },
