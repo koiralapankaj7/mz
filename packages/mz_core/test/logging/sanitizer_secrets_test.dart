@@ -223,6 +223,18 @@ const _texts = {
   'db:\n  password: >-\n    a: 1\n    SECRET\n  user: bob':
       'db:\n  password: $_mask\n  user: bob',
   'passwords:\n  - a\n  - SECRET\nuser: bob': 'passwords:\n  $_mask\nuser: bob',
+  'passwords:\n- a\n- SECRET\nuser: bob': 'passwords:\n$_mask\nuser: bob',
+  'passwords:\n- a: 1\n  b: SECRET\n\n-\n  SECRET\nuser: bob':
+      'passwords:\n$_mask\nuser: bob',
+  'passwords: # both\n- a\n- SECRET\nuser: bob': 'passwords: $_mask\nuser: bob',
+  'password: |  # for: bob\n  a\n  SECRET\nuser: bob':
+      'password: $_mask\nuser: bob',
+  'password: # none\nuser: bob': 'password: $_mask\nuser: bob',
+  '- token: |2\n     a\n    SECRET\n  user: bob':
+      '- token: $_mask\n  user: bob',
+  '- password:\n  - a\n  SECRET\n- user: bob':
+      '- password:\n  $_mask\n- user: bob',
+  'password:\nSECRET\n- user: bob': 'password:\n$_mask\n- user: bob',
   // A sensitive name before a position or address does not hide it, but what
   // follows is a value.
   'token.dart:12:5: SECRET': 'token.dart:$_mask',
@@ -504,14 +516,20 @@ void main() {
       );
     }
 
-    test(
-      'quotes behind long escapes',
-      () => expectLinearText(
-        (length) =>
-            '"key":"a",${r'\' * length}"${r'\' * length}\'${'a' * length}',
+    for (final (name, textOf, length) in <(String, String Function(int), int)>[
+      (
+        'quotes behind long escapes',
+        (n) => '"key":"a",${r'\' * n}"${r'\' * n}\'${'a' * n}',
         4 * length,
       ),
-    );
+      (
+        'names in a comment above a long line',
+        (n) => '${'key: #' * n}\n${'a' * n}',
+        length ~/ 8,
+      ),
+    ]) {
+      test(name, () => expectLinearText(textOf, length));
+    }
 
     // One long run after, before and at every place inside of what ends a value.
     for (final ending in [
@@ -530,6 +548,7 @@ void main() {
       'Bearer a: b',
       '?a=1&key=b&c',
       'key: |\n  a\nb',
+      'key: # a\n- b\n- c\nd',
       'key: -----BEGIN KEY-----\na\n-----END KEY-----\nb',
       'x://a:b@c:80/d',
       'key 10:41:07, a: b',
@@ -645,6 +664,10 @@ void main() {
         jsonEncode(['login', '--$option', raw, '-v']),
         jsonEncode(jsonEncode(['login', '--$option', raw, '-v'])),
         '--$option${pick([',', ';', '?', '&', '}', ')', ']'])} $word',
+        // Values of several lines.
+        for (final list in ['\n- ', '\n  - ', '\n\n  '])
+          '\n$key:${pick([' ', '', ' # a: b', ' |', ' >- # a'])}'
+              '$list$word$list$raw',
         // A name that could be the value before it as well.
         for (final before in [
           'Bearer ', '--$option ', '--$option=', '?token=', 'token%3D', //

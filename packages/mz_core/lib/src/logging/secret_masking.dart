@@ -202,12 +202,16 @@ final RegExp _afterQuoted = RegExp(
 final RegExp _afterArgument = RegExp(r'[\s,;}\])]|$');
 
 /// The sign for a block of lines in YAML, and the way to the next line that is
-/// not empty.
-final RegExp _blockSign = RegExp(r'[^\S\r\n]*(?:[|>][\d+-]*)?');
+/// not empty. Its indentation includes the dash of a list, which makes an item
+/// deeper than a name in the same column.
+final RegExp _blockSign = RegExp(r'[^\S\r\n]*(?:[|>][\d+-]*[^\S\r\n]*)?');
 final RegExp _nextLine = RegExp(
-  r'(?:[^\S\r\n]*[\r\n])+([^\S\r\n]*)\S[^\r\n]*',
+  r'(?:[^\S\r\n]*[\r\n])+(([^\S\r\n]*)(?:-(?=\s|$)|(?=\S)))[^\r\n]*',
 );
-final RegExp _indent = RegExp(r'[^\S\r\n]*');
+
+/// The blanks before a line, and the way to the name in it behind the dashes of
+/// a list.
+final RegExp _indent = RegExp(r'([^\S\r\n]*)(?:-[^\S\r\n]+)*');
 
 const String _port =
     r':(?:[0-5]?\d{1,4}|6[0-4]\d{3}|65[0-4]\d\d|655[0-2]\d|6553[0-5])';
@@ -315,8 +319,9 @@ bool _isInWord(int char) => char > _blank && !_isDelimiter(char);
 ///  * with its parameter in a URL;
 ///  * with its word behind an option or `Bearer`, or at the next comma in a
 ///    printed list of arguments;
-///  * with the last line that is indented like its first one, when it begins
-///    below its name or with the sign of a YAML block;
+///  * with the last line that is indented deeper than its name, or the last item
+///    of its list, when it begins below its name or with the sign or a comment
+///    of a YAML block;
 ///  * with its line in all other cases: hiding too much is a nuisance, hiding
 ///    too little is a leak.
 ///
@@ -775,23 +780,28 @@ final class _SecretMasker {
   }
 
   /// The end of a value that begins at [start], below its name at [index] or
-  /// with the sign of a YAML block. Its lines are indented like its first one,
-  /// which is deeper than that of the name.
+  /// with the sign or the comment of a YAML block. All its lines are indented
+  /// deeper than the name, or like the first one when the name stands behind the
+  /// dash of a list.
   int? _blockEnd(int index, int start) {
     if (start < _blockStop) return _blockStop;
-    final below = _blockSign.matchAsPrefix(text, index)!.end;
+    final sign = _blockSign.matchAsPrefix(text, index)!.end;
+    final below = text.startsWith('#', sign) ? _endOf(_lineEnd, sign) : sign;
+    // What else begins in the comment ends with it.
+    _blockStop = below;
     var line = _nextLine.matchAsPrefix(text, below);
     if (line == null) return null;
-    final indent = line[1]!.length;
     final nameLine = text.lastIndexOf(_lineEnd, index - 1) + 1;
-    if (indent <= _indent.matchAsPrefix(text, nameLine)![0]!.length) {
-      return null;
-    }
-    while (line != null && line[1]!.length >= indent) {
+    final name = _indent.matchAsPrefix(text, nameLine)!;
+    final indent = max(
+      name[1]!.length,
+      min(name[0]!.length, line[2]!.length - 1),
+    );
+    while (line != null && line[1]!.length > indent) {
       _blockStop = line.end;
       line = _nextLine.matchAsPrefix(text, _blockStop);
     }
-    return _blockStop;
+    return _blockStop == below ? null : _blockStop;
   }
 
   /// Writes the mask, between a [quote] on each side, instead of the text from
