@@ -6,9 +6,9 @@ import 'dart:convert';
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
 
-typedef _R = ({String id, String g, String? h, String? parent, int n});
+typedef _R = ({String id, String? g, String? h, String? parent, int n});
 
-_R _row(String id, {String g = '', String? h, String? parent, int n = 0}) =>
+_R _row(String id, {String? g, String? h, String? parent, int n = 0}) =>
     (id: id, g: g, h: h, parent: parent, n: n);
 
 void main() {
@@ -445,6 +445,40 @@ void main() {
       expect(shown(controller), ['[x]', '[1]', '[y]', '[2]']);
       controller.collapseToLevel(2);
       expect(shown(controller), ['[x]', '[1]', 'a', '[y]', '[2]', 'b']);
+    });
+
+    test('tells listeners only when something shown opens or closes', () {
+      for (final (groupBy, tree) in [
+        (['g'], false),
+        (<String>[], true),
+        (['g'], true),
+      ]) {
+        final controller = make(groupBy: groupBy, tree: tree, startOpen: true)
+          ..addAll([
+            _row('a', g: 'x'),
+            _row('a1', g: 'x', parent: 'a'),
+            _row('b', g: 'y'),
+          ]);
+        final id = tree ? 'a' : 'g:x';
+        var heard = 0;
+        controller.addChangeListener(() => heard++);
+        void expectHeard(int times, void Function() change) {
+          heard = 0;
+          change();
+          expect(heard, times, reason: '$groupBy, tree: $tree');
+        }
+
+        expectHeard(0, () => controller.setAllExpanded(expanded: true));
+        controller
+          ..setExpanded(id, expanded: false)
+          ..setExpanded(id, expanded: true);
+        expectHeard(0, () => controller.setAllExpanded(expanded: true));
+        controller.setExpanded(id, expanded: false);
+        expectHeard(1, () => controller.setAllExpanded(expanded: true));
+        expectHeard(1, () => controller.setAllExpanded(expanded: false));
+        expectHeard(0, () => controller.collapseToLevel(0));
+        expectHeard(1, () => controller.collapseToLevel(1));
+      }
     });
 
     test('collapseToLevel counts the levels a group of a tree shows', () {

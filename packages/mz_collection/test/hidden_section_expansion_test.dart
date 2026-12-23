@@ -85,7 +85,10 @@ void main() {
     make();
     controller.setExpanded(idOf('Sales'), expanded: false);
     filter['dept']!.add('Engineering');
+    var notified = 0;
+    controller.addChangeListener(() => notified++);
     controller.setAllExpanded(expanded: true);
+    expect(notified, 0, reason: 'no shown section changed');
     filter['dept']!.clear();
     expect(section('Sales')!.isCollapsed, isFalse);
   });

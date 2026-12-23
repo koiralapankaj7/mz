@@ -115,19 +115,12 @@ final class ExpansionState {
   }
 
   /// Opens everything down to [depth] and closes the rest, whatever was
-  /// decided before. Returns whether that changed the record.
-  bool setAll(int depth) {
-    final changed =
-        _base != depth ||
-        _groups.isNotEmpty ||
-        _branches.isNotEmpty ||
-        _unversioned.isNotEmpty ||
-        (_opensMatches && _view?.decided != null);
+  /// decided before.
+  void setAll(int depth) {
     _clear();
     _base = depth;
     _view?.decided = null;
     _nextView?.decided = null;
-    return changed;
   }
 
   void _clear() {

@@ -2490,6 +2490,8 @@ class CollectionController<T> with ChangeListenable {
 
   /// Expands or collapses every group and branch, as one change: the ones
   /// shown, the ones a filter hides and the ones that load later.
+  ///
+  /// Listeners hear of it when one that is shown opens or closes.
   void setAllExpanded({required bool expanded}) =>
       collapseToLevel(expanded ? CollapseSnapshot.allLevels : 0);
 
@@ -2499,10 +2501,26 @@ class CollectionController<T> with ChangeListenable {
   /// Like [setAllExpanded] it holds for groups that load later too.
   void collapseToLevel(int level) {
     _requireOpen();
-    if (_expansion.setAll(math.max(level, 0))) {
+    final before = _openNow();
+    _expansion.setAll(math.max(level, 0));
+    final after = _openNow();
+    if (before.length != after.length || !before.containsAll(after)) {
       _notify(const [CollectionRebuilt(cause: .expansion)]);
     }
   }
+
+  // The open groups and branches of the structure shown: by id, and in a
+  // grouped tree the branches by their section and key.
+  Set<(String?, String)> _openNow() => {
+    for (final node in _root.descendants())
+      if (node.isExpanded) (null, node.id),
+    if (structureIsGroupedTree)
+      for (final section in _root.descendants())
+        for (final parent in {for (final item in section) ?parentKeyOf(item)})
+          if (section.containsKey(parent) &&
+              isBranchExpanded(parent, section: section))
+            (section.id, parent),
+  };
 
   /// Expands every collapsed ancestor section or tree branch enclosing [key]
   /// in a single notification.
