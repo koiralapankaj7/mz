@@ -214,6 +214,31 @@ const _texts = {
   'token%3Dpassword: SECRET': 'token%3D$_mask $_mask',
   '?auth=Bearer SECRET x': '?auth=$_mask $_mask x',
   'sent Bearer SECRET to bob at 10:41': 'sent Bearer $_mask to bob at 10:41',
+  // A line break or tab in a JSON string, or what looks like one.
+  r'{"msg":"login ok\npin: SECRET"}':
+      r'{"msg":"login ok\npin: '
+      '$_mask',
+  r'"{\"msg\":\"a\\r\\n\\tsid=SECRET\"}"':
+      r'"{\"msg\":\"a\\r\\n\\tsid='
+      '$_mask',
+  r'{"msg":"a\n--password SECRET -v"}':
+      r'{"msg":"a\n--password '
+      '$_mask -v"}',
+  r'{"msg":"--password\n\"a SECRET\" -v"}':
+      r'{"msg":"--password\n\"'
+      '$_mask'
+      r'\" -v"}',
+  r'{"msg":"Bearer\nSECRET ok"}':
+      r'{"msg":"Bearer\n'
+      '$_mask ok"}',
+  r'C:\token: SECRET':
+      r'C:\token: '
+      '$_mask',
+  // An option with something before it can be a part of a longer name.
+  r'a\n--password for bob: SECRET':
+      r'a\n--password '
+      '$_mask bob: $_mask',
+  '(--password for bob): SECRET': '(--password $_mask bob): $_mask',
   // Delimiters and brackets that belong to a name.
   'DB_PASSWORD ?= SECRET': 'DB_PASSWORD ?= $_mask',
   'password?: SECRET': 'password?: $_mask',
@@ -539,7 +564,7 @@ void main() {
       '--key;', '(,key)={', '(,key)=-----BEGIN ------', '"=?', '(key)=', '(=',
       '"(key)":', "key='(", r'key=\"', 'key:\n ', 'key:|\n  a\n', '[::1]',
       'http://[::1]', '.dart:1:2', 'package:a.', 'Bearer key ', 'key%3D', //
-      'key a:\n', //
+      'key a:\n', r'\n', r'\npin: ', r'--key\n', //
     ]) {
       test(
         jsonEncode(part),
@@ -602,6 +627,7 @@ void main() {
       'key: # a\n- b\n- c\nd',
       '- key:\n- a\n  b',
       'key 10:41:07:\n  a\nb',
+      r'"a\nkey: b\n--key c d',
       'key="""a""" b',
       'key: -----BEGIN KEY-----\na\n-----END KEY-----\nb',
       'x://a:b@c:80/d',
@@ -724,6 +750,10 @@ void main() {
           '\n$key:${pick([' ', '', ' # a: b', ' >- # a'])}$list$word$list$raw',
         for (final time in ['10:41:07', '10:41', '2026-01-01T10:41:07.123Z'])
           '$key ${pick(['', 'at ', '('])}$time${pick([':', ' :', '):'])}\n$raw',
+        for (final blank in [r'\n', r'\r\n', r'\t', r'\\n']) ...[
+          'ok$blank$key$sign$raw',
+          'ok$blank--$option $encoded x',
+        ],
         for (final quotes in ['"""', "'''"])
           '$key$sign$quotes${pick(['', '\n', "it's "])}$raw\n$raw$quotes',
         // A name that could be the value before it as well.

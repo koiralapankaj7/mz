@@ -129,8 +129,12 @@ String maskSecrets(String text, SecretKeys keys) =>
 final RegExp _mayHoldPair = RegExp('[:=]|%3|--|[Bb][Ee][Aa][Rr][Ee][Rr]');
 final RegExp _space = RegExp(r'\s*');
 final RegExp _nextSeparator = RegExp(r'[^\S\r\n]*[:=]');
-final RegExp _delimiter = RegExp('[,;&?{}]');
 final RegExp _letter = RegExp('[A-Za-z]');
+
+/// A line break or tab in a JSON string, and what can divide a name: that or a
+/// delimiter.
+final RegExp _escapedBlank = RegExp(r'\\[nrt]');
+final RegExp _divider = RegExp(r'[,;&?{}]|\\[nrt]');
 
 /// Where a value can end. A blank or line break behind a backslash is found as
 /// well, but goes on, see [_SecretMasker._endOf].
@@ -145,10 +149,10 @@ final RegExp _pemClose = RegExp('-----END');
 /// The start of an option.
 final RegExp _option = RegExp(r'[^\w\s",;&?{}\-]*--');
 
-/// What separates an option from its value besides `:` and `=`: a blank or, in
-/// a printed list of arguments, a quote and a comma.
+/// What separates an option from its value besides `:` and `=`: a blank, also
+/// one of a JSON string, or in a printed list of arguments a quote and a comma.
 final RegExp _optionGap = RegExp(
-  r'"?[,;&?})\]]*\s*(?:,(?=[\s"'
+  r'\\[nrt]\s*|"?[,;&?})\]]*\s*(?:,(?=[\s"'
   "'"
   r'`\\])\s*)?',
 );
@@ -327,7 +331,8 @@ bool _isInWord(int char) => char > _blank && !_isDelimiter(char);
 /// word behind it. Quotes and brackets directly before the separator belong to
 /// the name with all that is in them, because `(session 5, bob): x` looks like
 /// `(password, bob): x`. An option (`--password`) and the word `Bearer` need no
-/// separator.
+/// separator. The `\n` of a JSON string begins a word as a line break does, but
+/// ends no name, because in `C:\new\token: x` it is none.
 ///
 /// A value ends
 ///  * with its quotes, brackets or PEM block, unless what follows could still
@@ -428,6 +433,8 @@ final class _SecretMasker {
         return _separator(index, index + 3);
       case _dash when text.startsWith('-----BEGIN ', index):
         return _pemBlock(index);
+      case _backslash when text.startsWith(_escapedBlank, index):
+        return _endWord(index);
       case _dot:
         return _sourcePosition.matchAsPrefix(text, index)?.end ?? index + 1;
       case _at:
@@ -458,8 +465,12 @@ final class _SecretMasker {
   /// `Bearer` name what follows without a separator.
   int _endWord(int index) {
     final start = _wordStart;
-    final isDelimiter = _isDelimiter(text.codeUnitAt(index));
-    if (isDelimiter) {
+    final isRun = start == _runStart;
+    final char = text.codeUnitAt(index);
+    final isDelimiter = _isDelimiter(char);
+    if (char == _backslash) {
+      _wordStart = index + 2;
+    } else if (isDelimiter) {
       _wordStart = index + 1;
     } else {
       _startRun(index + 1);
@@ -478,10 +489,12 @@ final class _SecretMasker {
         !keys.matches(text.substring(start, index))) {
       return index + 1;
     }
+    // An option with something before it can also be a part of a longer name.
+    final isWhole = !isOption || isRun && text.startsWith('--', start);
     return _maskValue(
       value,
       end: gap.contains(',') ? _argumentEnd : _wordEnd,
-      isSure: start >= _written && gap.trim().isEmpty,
+      isSure: isWhole && start >= _written && gap.trim().isEmpty,
     );
   }
 
@@ -528,11 +541,13 @@ final class _SecretMasker {
         : _maskValue(next, end: _lineEnd, keyQuote: quote, isSure: isSure);
   }
 
-  /// Delimiters in a name must not join the words on both sides of them into a
-  /// harmless one, as in `public, key`.
+  /// What divides a name must not join the words on both sides of it into a
+  /// harmless one, as in `public, key`, or into another one, as in `ok\npin`.
+  /// The name as a whole counts as well, because `C:\token` holds no tab.
   bool _isSecret(String name) =>
       keys.matches(name) ||
-      _holdsDelimiter(name) && name.split(_delimiter).any(keys.matches);
+      (_holdsDelimiter(name) || name.contains(r'\')) &&
+          name.split(_divider).any(keys.matches);
 
   /// The name before the separator at [index].
   ///
@@ -638,7 +653,7 @@ final class _SecretMasker {
     final isSure = start >= _written;
     _replace(start, stop);
     if (isSure) _endWords(start, stop);
-    return _goOn(min(stop, _endOf(_delimiter, from)));
+    return _goOn(min(stop, _endOf(_divider, from)));
   }
 
   /// Steps over the time that begins at [index].

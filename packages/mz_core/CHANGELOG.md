@@ -19,11 +19,12 @@
   arguments (`[login, --password, x]`), the value of a name behind an option or
   `Bearer` (`Bearer token: x`), values of names such as `password?`,
   `{{password}}` and `password (bob, admin)`, values joined from several
-  strings, strings in triple quotes, YAML blocks and lists, and what stands
-  below a line such as `token at 10:41:07:`. In JSON inside a JSON string it
-  masks the value only. An IPv6 address in a URL and a position in a source file
-  (`token.dart:12:5`) stay readable beside a sensitive name. Its work grows with
-  the length of the text only, whatever the text holds.
+  strings, strings in triple quotes, YAML blocks and lists, what stands below a
+  line such as `token at 10:41:07:`, and values of names behind an escaped line
+  break (`"ok\npin: x"`). In JSON inside a JSON string it masks the value only.
+  An IPv6 address in a URL and a position in a source file (`token.dart:12:5`)
+  stay readable beside a sensitive name. Its work grows with the length of the
+  text only, whatever the text holds.
 - Added `LogOutput.isBuffered`. An event failure that only reached a buffered
   output (queued or file) or a logger with `AsyncLogProcessing` also goes to
   `BaseError.onError`, because it can still be lost there.
