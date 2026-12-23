@@ -243,6 +243,17 @@ const _texts = {
   '- password:\n  - a\n  SECRET\n- user: bob':
       '- password:\n  $_mask\n- user: bob',
   'password:\nSECRET\n- user: bob': 'password:\n$_mask\n- user: bob',
+  // What a line that ends with a colon has below it.
+  'token at 10:41:07:\n  a\n  SECRET\nuser: bob':
+      'token at 10:$_mask\n  $_mask\nuser: bob',
+  'Session token 10:41: \r\n\r\nSECRET\r\nok':
+      'Session token 10:$_mask\r\n\r\n$_mask\r\nok',
+  'token 2026-01-01T10:41:07Z:\npin 1:2:\nSECRET\nok':
+      'token 2026-01-01T10:$_mask\n$_mask\n$_mask\nok',
+  'session https://a.b:443:\n"SECRET"': 'session https://a.b:$_mask\n"$_mask"',
+  'token.dart:12:5:\n  SECRET': 'token.dart:$_mask\n  $_mask',
+  'Authorization: Basic SECRET=\nHost: a.b': 'Authorization: $_mask\nHost: a.b',
+  'password: |\n  a:\nuser: bob': 'password: $_mask\nuser: bob',
   'password = """\na "b" SECRET\nSECRET"""\nuser = 1':
       'password = "$_mask"\nuser = 1',
   "password = '''\nit's\nSECRET\n'''\nuser = 1":
@@ -523,6 +534,7 @@ void main() {
       '--key;', '(,key)={', '(,key)=-----BEGIN ------', '"=?', '(key)=', '(=',
       '"(key)":', "key='(", r'key=\"', 'key:\n ', 'key:|\n  a\n', '[::1]',
       'http://[::1]', '.dart:1:2', 'package:a.', 'Bearer key ', 'key%3D', //
+      'key a:\n', //
     ]) {
       test(
         jsonEncode(part),
@@ -583,6 +595,7 @@ void main() {
       '?a=1&key=b&c',
       'key: |\n  a\nb',
       'key: # a\n- b\n- c\nd',
+      'key 10:41:07:\n  a\nb',
       'key="""a""" b',
       'key: -----BEGIN KEY-----\na\n-----END KEY-----\nb',
       'x://a:b@c:80/d',
@@ -703,6 +716,8 @@ void main() {
         // Values of several lines.
         for (final list in ['\n- ', '\n  - ', '\n\n  '])
           '\n$key:${pick([' ', '', ' # a: b', ' >- # a'])}$list$word$list$raw',
+        for (final time in ['10:41:07', '10:41', '2026-01-01T10:41:07.123Z'])
+          '$key ${pick(['', 'at ', '('])}$time${pick([':', ' :', '):'])}\n$raw',
         for (final quotes in ['"""', "'''"])
           '$key$sign$quotes${pick(['', '\n', "it's "])}$raw\n$raw$quotes',
         // A name that could be the value before it as well.

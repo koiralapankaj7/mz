@@ -791,8 +791,8 @@ class LogSanitizer {
   /// A quoted or JSON value ends where its syntax ends, a YAML block or list
   /// with its last line, a query value at the next parameter, and the value of
   /// an option or `Bearer` with its word or argument. Any other value has no
-  /// certain end, so the rest of its line is masked with it. The mask has a
-  /// fixed length.
+  /// certain end, so the rest of its line is masked with it, and when that ends
+  /// with a colon also what stands below it. The mask has a fixed length.
   ///
   /// Beside a sensitive name these colons are no separators: those in the host
   /// of a URL, those of a timestamp or of a complete time such as `10:41:07`

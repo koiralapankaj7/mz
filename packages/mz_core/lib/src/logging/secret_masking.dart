@@ -336,7 +336,8 @@ bool _isInWord(int char) => char > _blank && !_isDelimiter(char);
 ///    item of its list, when it begins below its name or with the sign or a
 ///    comment of a YAML block;
 ///  * with its line in all other cases: hiding too much is a nuisance, hiding
-///    too little is a leak.
+///    too little is a leak. A line that ends with a colon, as in
+///    `token at 10:41:07:`, names what stands below it as well.
 ///
 /// The user and password of an address and the body of a private PEM block are
 /// masked without a name.
@@ -388,6 +389,9 @@ final class _SecretMasker {
   // begins in one ends with it or before.
   int _blockStop = 0;
   int _containerStop = 0;
+
+  // The end of the last line that was asked whether it names what is below.
+  int _titleStop = 0;
 
   // The end of the text that was searched for the last `@` of an address.
   int _searched = 0;
@@ -730,6 +734,12 @@ final class _SecretMasker {
         : _lasts[(stop, rest, after)] ??= _lastOf(stop, rest, after);
     if (last > stop) quote = keyQuote;
     _replace(start, last, quote ?? '');
+    if (isLine && last > _titleStop && last == _endOf(_lineEnd, from)) {
+      _titleStop = last;
+      if (text.substring(start, last).trimRight().endsWith(':')) {
+        _maskValue(last, end: end, isSure: false);
+      }
+    }
     if (isSure && isOver) {
       _startPair(last);
       return _goOn(last);
