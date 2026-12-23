@@ -291,11 +291,19 @@ void main() {
     test('outlives the collection in a selection of the app', () {
       final selection = SelectionManager();
       addTearDown(selection.dispose);
-      CollectionController<_Row>(keyOf: (row) => row.id, selection: selection)
-        ..addAll(_rows(0, 3))
-        ..selectAll()
-        ..dispose();
+      final controller =
+          CollectionController<_Row>(
+              keyOf: (row) => row.id,
+              selection: selection,
+            )
+            ..addAll(_rows(0, 3))
+            ..selectAll();
+      final version = selection.version;
+      expect(selection.keysLeftOut(), isEmpty);
+      controller.dispose();
       expect(selection.allSelected, {'r0', 'r1', 'r2'});
+      expect(selection.keysLeftOut(), isNull);
+      expect(selection.version, isNot(version));
     });
   });
 

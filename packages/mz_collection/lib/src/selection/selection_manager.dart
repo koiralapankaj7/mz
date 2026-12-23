@@ -911,9 +911,14 @@ class SelectionManager with ChangeListenable {
   /// Lists the keys selected among the items of [held], which goes away.
   @internal
   void release(HeldItems held) {
+    var listed = false;
     for (final ticks in _byScope.values) {
-      if (ticks.isHeldBy(held)) ticks.list();
+      if (!ticks.isHeldBy(held)) continue;
+      ticks.list();
+      listed = true;
     }
+    // [keysLeftOut] answers otherwise now.
+    if (listed) _changed(null, notify: false);
   }
 
   // ===========================================================================
