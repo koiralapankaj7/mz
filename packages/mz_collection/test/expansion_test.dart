@@ -479,6 +479,40 @@ void main() {
       expect(shown(controller), ['[x]', '[y]', '2']);
     });
 
+    test('whatever a batch turned on and off again on the way', () {
+      List<String>? groupedBy(CollectionController<Object?> controller) =>
+          (controller.captureState().collapse!.toJson()['idsGroupedBy']
+                  as List?)
+              ?.cast();
+      final rows = [_row('1', g: 'x', h: 'z'), _row('2', g: 'y', h: 'x')];
+
+      // Nothing was grouped before it: the grouping at its end counts.
+      final late = make(groupBy: [])
+        ..addAll(rows)
+        ..restoreState(unversioned(['x']))
+        ..batch(() {});
+      late
+        ..batch(() => late.group!['g']!.enabled = true)
+        ..batch(() {
+          late.group!['g']!.enabled = false;
+          late.group!['h']!.enabled = true;
+        });
+      expect(late.isExpanded('h:x'), isTrue);
+      expect(groupedBy(late), ['g']);
+
+      // A level that was added and dropped with the others leaves no trace.
+      late
+        ..batch(() {
+          late.group!['h']!.enabled = false;
+          late.group!['g']!.enabled = true;
+        })
+        ..batch(() {
+          late.group!['h']!.enabled = true;
+          late.group!['g']!.enabled = false;
+        });
+      expect(groupedBy(late), ['g']);
+    });
+
     test('also when another one is chosen before the group loads', () {
       final controller = make(groupBy: [])..restoreState(byG);
       controller.group!
