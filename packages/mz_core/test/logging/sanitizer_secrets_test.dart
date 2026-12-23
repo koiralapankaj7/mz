@@ -247,6 +247,28 @@ void main() {
     );
   });
 
+  test('entries stay apart when their keys are the same once masked', () {
+    final once = _sanitizer.sanitizeJson({
+      'https://a.b/?token=one': {'a?pin=1': 1, 'a?pin=2': 2},
+      'GET a?token=one': 1,
+      'GET a?token=$_mask (4)': 2,
+      'GET a?token=two': 3,
+      'n': [
+        {'a?id=1&pin=1': 1, 'a?id=1&pin=2': 2},
+      ],
+    });
+    expect(once, {
+      'https://a.b/?token=$_mask': _mask,
+      'GET a?token=$_mask': _mask,
+      'GET a?token=$_mask (4)': _mask,
+      'GET a?token=$_mask (5)': _mask,
+      'n': [
+        {'a?id=1&pin=$_mask': _mask, 'a?id=1&pin=$_mask (2)': _mask},
+      ],
+    });
+    expect(_sanitizer.sanitizeJson(once), once);
+  });
+
   group('configured names', () {
     test('replace the defaults', () {
       const sanitizer = LogSanitizer(sensitiveFields: {'Home Address'});

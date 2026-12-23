@@ -666,7 +666,8 @@ class LogSanitizer {
   /// Copies JSON containers, masking sensitive fields and text string values.
   ///
   /// Keys follow [sensitiveFields]; string values and the text of other keys
-  /// follow [sanitizeText].
+  /// follow [sanitizeText]. No entry is lost: a key that is the same as an
+  /// earlier one once masked gets its position in the map, as in `pin=... (2)`.
   Map<String, dynamic> sanitizeJson(Map<String, dynamic> json) =>
       _sanitizeJson(json, _textBudget(), SecretKeys(sensitiveFields));
 
@@ -748,7 +749,12 @@ class LogSanitizer {
           );
         }
         budget.consume(key);
-        final safeKey = maskSecrets(key, keys);
+        final masked = maskSecrets(key, keys);
+        var safeKey = masked;
+        // Keys can be the same once masked: the later one gets its position.
+        for (var i = target.length + 1; target.containsKey(safeKey); i++) {
+          safeKey = '$masked ($i)';
+        }
         if (keys.matches(key)) {
           consume(frame.depth + 1);
           if (value is String) budget.consume(value);
