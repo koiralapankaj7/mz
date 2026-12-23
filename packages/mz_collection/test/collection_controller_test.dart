@@ -531,21 +531,31 @@ void main() {
       expect([for (final i in controller.items) i.id], ['a1', 'b2']);
     });
 
-    test('a loader cannot be added or removed', () {
-      final plain = CollectionController<TestItem>(keyOf: (item) => item.id);
-      addTearDown(plain.dispose);
-      expect(
-        () =>
-            plain.dataLoader = (request) async =>
-                const PageResponse<TestItem>(items: []),
-        throwsStateError,
-      );
-      final paged = CollectionController<TestItem>(
+    test('a loader can come later, and its loads end when it goes', () async {
+      final controller = CollectionController<TestItem>(
         keyOf: (item) => item.id,
-        dataLoader: (request) async => const PageResponse<TestItem>(items: []),
+      )..add(const TestItem(id: 'own', name: 'own'));
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.length, 1);
+
+      final late = Completer<PageResponse<TestItem>>();
+      controller.dataLoader = (request) => late.future;
+      var isDone = false;
+      final load = controller.load().then((_) => isDone = true);
+      expect(controller.pagination.isAnyLoading, isTrue);
+
+      controller.dataLoader = null;
+      expect(controller.pagination.isAnyLoading, isFalse);
+      await load;
+      expect(isDone, isTrue);
+      late.complete(
+        const PageResponse(
+          items: [TestItem(id: 'late', name: 'late')],
+        ),
       );
-      addTearDown(paged.dispose);
-      expect(() => paged.dataLoader = null, throwsStateError);
+      await Future<void>.delayed(Duration.zero);
+      expect([for (final item in controller.items) item.id], ['own']);
     });
   });
 

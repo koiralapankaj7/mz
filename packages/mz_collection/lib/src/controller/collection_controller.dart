@@ -470,7 +470,7 @@ class CollectionController<T> with ChangeListenable {
     this.revisionOf,
     this.overlay,
   }) : _keyOf = keyOf,
-       _yieldSlice = yieldSlice ?? _nextTurn,
+       yieldSlice = yieldSlice ?? _nextTurn,
        _parentKeyOf = parentKeyOf,
        _expansion = ExpansionState(
          branchesStartOpenTo:
@@ -512,19 +512,20 @@ class CollectionController<T> with ChangeListenable {
   // Configuration
   // ===========================================================================
 
-  final int _defaultPageSize;
+  int _defaultPageSize;
 
   // ===========================================================================
   // Sliced rebuilds
   // ===========================================================================
 
   /// Item count from which query changes rebuild in slices; `null` for never.
-  final int? sliceThreshold;
+  int? sliceThreshold;
 
   /// Most work done between two yields of a sliced rebuild.
-  final Duration sliceBudget;
+  Duration sliceBudget;
 
-  final Future<void> Function() _yieldSlice;
+  /// Waits between two slices of a rebuild.
+  Future<void> Function() yieldSlice;
 
   static Future<void> _nextTurn() => Future<void>.delayed(Duration.zero);
 
@@ -568,7 +569,7 @@ class CollectionController<T> with ChangeListenable {
           !_isDisposed && version == _rebuildVersion && data == _dataVersion;
       Future<bool> keepGoing() async {
         if (watch.elapsed < sliceBudget) return current();
-        await _yieldSlice();
+        await yieldSlice();
         watch
           ..reset()
           ..start();
@@ -801,7 +802,7 @@ class CollectionController<T> with ChangeListenable {
   // ===========================================================================
 
   String? Function(T item)? _parentKeyOf;
-  final bool _treeInGroups;
+  bool _treeInGroups;
 
   // The one record of which groups and tree branches are open: nodes read
   // it, and it outlives them.
@@ -874,6 +875,19 @@ class CollectionController<T> with ChangeListenable {
   /// Whether all tree branches start expanded.
   bool get initiallyExpanded =>
       initialExpandDepth == CollapseSnapshot.allLevels;
+
+  /// Makes this an item tree by [parentKeyOf], or without it a collection of
+  /// flat or grouped items again.
+  ///
+  /// Reads the keys and the parents of all items again; [treeInGroups] is as
+  /// for the constructor. Selection, expansion, paging, unsaved changes and
+  /// the loads that are running stay.
+  void setTree(String? Function(T item)? parentKeyOf, {bool? treeInGroups}) {
+    _requireOpen();
+    _parentKeyOf = parentKeyOf;
+    _treeInGroups = treeInGroups ?? _treeInGroups;
+    replaceAll([..._items]);
+  }
 
   /// How many levels of tree branches start expanded:
   /// [CollapseSnapshot.allLevels] for all of them.
@@ -2687,19 +2701,23 @@ class CollectionController<T> with ChangeListenable {
 
   /// Optional function to load data from external source.
   ///
-  /// A collection made with one can take another, for the page loads that
-  /// start from then on; a load already running finishes with the one it
-  /// started with. A collection made without one cannot take one.
+  /// Another one is used by the page loads that start from then on; a load
+  /// already running finishes with the one it started with. Without one the
+  /// running loads end, and paging starts again with the next one.
   DataLoader<T>? get dataLoader => _dataLoader;
   set dataLoader(DataLoader<T>? loader) {
     _requireOpen();
     if (identical(loader, _dataLoader)) return;
-    if (loader == null || _dataLoader == null) {
-      throw StateError(
-        'A dataLoader cannot be added to or removed from a collection.',
-      );
-    }
     _dataLoader = loader;
+    if (loader == null) _resetPaging();
+  }
+
+  void _resetPaging() {
+    for (final adapter in _pageAdapters.values) {
+      adapter.reset();
+    }
+    _pagination.resetAll();
+    _staleIds.clear();
   }
 
   // Loads a page with the current [dataLoader].
@@ -2871,8 +2889,13 @@ class CollectionController<T> with ChangeListenable {
   /// Returns whether an item with [key] exists in this collection.
   bool containsKey(String key) => _itemIndex.containsKey(key);
 
-  /// Default page size for pagination.
+  /// Default page size for pagination, used by the loads that start from then
+  /// on.
   int get defaultPageSize => _defaultPageSize;
+  set defaultPageSize(int value) {
+    if (value <= 0) throw ArgumentError.value(value, 'defaultPageSize');
+    _defaultPageSize = value;
+  }
 
   // ===========================================================================
   // Initialization
@@ -3427,11 +3450,7 @@ class CollectionController<T> with ChangeListenable {
   /// Clears all items from the collection.
   void clear() {
     _requireOpen();
-    for (final adapter in _pageAdapters.values) {
-      adapter.reset();
-    }
-    _pagination.resetAll();
-    _staleIds.clear();
+    _resetPaging();
     _loadedParents.clear();
     // Nothing is stored, whatever would be laid over no items.
     _lay({}, replaces: true);
@@ -3587,7 +3606,7 @@ class CollectionController<T> with ChangeListenable {
   /// dropped, and so is one older than the stored item when [flushUpdates]
   /// applies it: an update that arrives late never overwrites a newer one,
   /// even one stored meanwhile by [update], a page load or [replaceAll].
-  final Comparable<Object?> Function(T item)? revisionOf;
+  Comparable<Object?> Function(T item)? revisionOf;
 
   // The latest queued update of each key, until [flushUpdates]; null
   // until the first [queueUpdate].
