@@ -95,9 +95,22 @@ final class OptimisticRecord<K, V> {
     null => _confirmed,
   };
 
+  /// The [OptimisticWrite.sequence] of the write that [shown] comes from, or 0
+  /// when it comes from none that this record has seen.
+  int get shownBy => _shownWrite?.sequence ?? _confirmedBy;
+
+  /// Whether the value of this key was confirmed after [read] was sent, so
+  /// that what it brings can be older.
+  bool isNewerThan(OptimisticRead read) => _confirmedAt > read._sequence;
+
   /// Whether a value of this key is on its way to the server.
   bool get isPending =>
       _writes.any((write) => write._status == OptimisticWriteStatus.pending);
+
+  /// The failed writes that [OptimisticLedger.revert] drops, oldest first.
+  Iterable<OptimisticWrite<K, V>> get failedWrites => _writes.where(
+    (write) => write._status == OptimisticWriteStatus.failed,
+  );
 
   /// The failed write to mark, or `null`.
   ///
@@ -107,7 +120,7 @@ final class OptimisticRecord<K, V> {
     final write = _shownWrite ?? _writes.lastOrNull;
     return write != null &&
             write._status == OptimisticWriteStatus.failed &&
-            !_ledger._equals(write.values[key] as V, _confirmed)
+            !_ledger._equals(key, write.values[key] as V, _confirmed)
         ? write
         : null;
   }
@@ -214,21 +227,25 @@ final class OptimisticLedger<K, V> {
   /// [scopeOf] names the thing on the server that a key is part of, such as
   /// the row of a cell. A reply that carries a whole row can only be applied as
   /// a whole when no newer reply was applied to that row.
+  ///
+  /// A refused value is no failure when the server holds an equal one. [equals]
+  /// compares two values of a key. Without it `==` does, which is not enough
+  /// when that compares only a part of a value, such as the id of a row.
   OptimisticLedger({
     Object? Function(K key)? scopeOf,
-    bool Function(V a, V b)? equals,
+    bool Function(K key, V a, V b)? equals,
   }) : _scopeOf = scopeOf ?? _ownScope,
        _equals = equals ?? _areEqual;
 
   final Object? Function(K key) _scopeOf;
-  final bool Function(V a, V b) _equals;
+  final bool Function(K key, V a, V b) _equals;
   final _scopes = <Object?, _Scope<K, V>>{};
   final _reads = LinkedList<OptimisticRead>();
   int _clock = 0;
 
   static Object? _ownScope(Object? key) => key;
 
-  static bool _areEqual(Object? a, Object? b) =>
+  static bool _areEqual(Object? key, Object? a, Object? b) =>
       a == b || a is double && b is double && a.isNaN && b.isNaN;
 
   /// The record of [key], or `null` when nothing is under way for it.
@@ -288,6 +305,13 @@ final class OptimisticLedger<K, V> {
     }
     return write;
   }
+
+  /// The keys of [write] whose scopes were not removed since. Only these are
+  /// still to be sent.
+  Iterable<K> keysOf(OptimisticWrite<K, V> write) => [
+    for (final part in _partsOf(write))
+      for (final record in part.records) record.key,
+  ];
 
   /// The writes of [scope] that were accepted before [write] and are still
   /// pending, the newest first.
@@ -438,7 +462,7 @@ final class OptimisticLedger<K, V> {
     final scope = _scopes[_scopeOf(key)];
     final record = scope?.records[key];
     if (record == null) return value;
-    if (from == null || from._sequence > record._confirmedAt) {
+    if (from == null || !record.isNewerThan(from)) {
       record._confirmed = value;
     }
     _show(scope!, [record]);

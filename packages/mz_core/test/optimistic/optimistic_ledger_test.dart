@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:math';
 
+import 'package:meta/meta.dart';
 import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
@@ -14,6 +15,21 @@ OptimisticLedger<_Cell, Object?> _ledger() =>
 
 const _title = ('a', 'title');
 const _hours = ('a', 'hours');
+
+/// A row that is compared by its id.
+@immutable
+class _Row {
+  const _Row(this.id, this.title);
+
+  final int id;
+  final String title;
+
+  @override
+  bool operator ==(Object other) => other is _Row && other.id == id;
+
+  @override
+  int get hashCode => id;
+}
 
 void main() {
   group('A value', () {
@@ -129,7 +145,7 @@ void main() {
 
     test('are compared by the given equality', () {
       final ledger = OptimisticLedger<String, String>(
-        equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
+        equals: (_, a, b) => a.toLowerCase() == b.toLowerCase(),
       );
       final write = ledger.begin(
         {'name': 'ANN'},
@@ -138,6 +154,21 @@ void main() {
       );
       expect(ledger.fail(write, 'no'), {'name': 'Ann'});
       expect(ledger.isEmpty, isTrue);
+    });
+
+    test('are compared by an equality of their key', () {
+      final ledger = OptimisticLedger<String, Object?>(
+        scopeOf: (_) => null,
+        equals: (key, a, b) => key == 'row' ? identical(a, b) : a == b,
+      );
+      final write = ledger.begin(
+        {'row': const _Row(1, 'new'), 'name': 'Ann'},
+        before: {'row': const _Row(1, 'old'), 'name': 'Ann'},
+      );
+      ledger.fail(write, 'no');
+      expect(ledger['row']!.failure, write);
+      expect(ledger['name'], isNull);
+      expect(ledger.retry(write)!.values.keys, ['row']);
     });
   });
 
@@ -473,6 +504,29 @@ void main() {
       expect(ledger.rebase(_title, 'v0', from: second), 'v1');
     });
   });
+
+  test(
+    'a value knows the write it comes from and the loads it is newer than',
+    () {
+      final ledger = _ledger();
+      final before = ledger.startRead();
+      final first = ledger.begin({_title: 't1'}, before: {_title: 't0'});
+      expect(ledger[_title]!.shownBy, first.sequence);
+      expect(ledger[_title]!.isNewerThan(before), isFalse);
+
+      final refused = ledger.begin({_title: 't2'}, before: {_title: 't1'});
+      expect(ledger[_title]!.shownBy, refused.sequence);
+      ledger.succeed(first);
+      final after = ledger.startRead();
+      ledger.fail(refused, 'refused');
+
+      final record = ledger[_title]!;
+      expect(record.shownBy, first.sequence);
+      expect(record.failedWrites, [refused]);
+      expect(record.isNewerThan(before), isTrue);
+      expect(record.isNewerThan(after), isFalse);
+    },
+  );
 
   test('writes of a scope wait for the pending ones from before', () {
     final ledger = _ledger();
@@ -919,6 +973,21 @@ class _Session {
       _expectSame(record.confirmed, rules.confirmed[cell], 'stored of $cell');
       _expectSame(record.isPending, rules.isSaving(cell), 'saving of $cell');
       _expectSame(record.failure, rules.mark(cell)?.write, 'mark of $cell');
+      _expectSame(
+        {...record.failedWrites},
+        {
+          for (final write in rules.counting(cell))
+            if (write.isFailed) write.write,
+        },
+        'refused writes of $cell',
+      );
+      if (rules.shownWrite(cell) case final expected?) {
+        _expectSame(
+          record.shownBy,
+          expected.write.sequence,
+          'write that $cell shows',
+        );
+      }
     }
     for (final row in rows) {
       _expectSame(
@@ -943,6 +1012,11 @@ class _Session {
         },
         rules.pendingBefore(expected),
         'what $write waits for',
+      );
+      _expectSame(
+        {...ledger.keysOf(write)},
+        {if (write.isOpen) ...rules._cellsOf(expected)},
+        'what $write still has to save',
       );
     }
     _expectSame(
