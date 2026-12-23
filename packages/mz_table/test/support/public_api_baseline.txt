@@ -2579,7 +2579,7 @@ MzTableRowRuns: class MzTableRowRuns
 MzTableRowRuns: get int get rowCount
 MzTableRowRuns: method MzTableRowKind kindAt(int index)
 MzTableRowRuns: method int? groupRowOf(int index)
-MzTableRowRuns: method void forEach(void Function(int, int, MzTableRowKind) visit)
+MzTableRowRuns: method void forEach(void Function(int, int, MzTableRowKind, int) visit)
 MzTableRowRuns: new MzTableRowRuns.build(void Function(void Function(int, {MzTableRowKind kind, int? level})) build)
 MzTableRowSemanticKind: enum MzTableRowSemanticKind
 MzTableRowSemanticKind: get List<MzTableRowSemanticKind> get values

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Breaking:** `groupEndOf` is removed from `MzTableDelegate` and
+  `MzTableBuilderDelegate`. Hand the rows of groups over as `rowRuns`, for example
+  `MzTableRowRuns.build((add) { add(1, kind: const MzTableRowKind.group(level: 0));
+  add(n); })`. New data and expanding then cost the groups, not the rows.
+  `rowKindAt` with `groupRowOf` still works, but reads every row of new data, and
+  `groupRowOf` must name the group of every row that is in one.
+- Added `MzTableRowRuns`, whose `level` tells rows that belong to a parent group or
+  to none. A group row pins and decorates its own rows only.
+- Every row has its declared height from the first layout, also with an open
+  detail, so jumps and the scroll range are exact.
+- The heights of another `itemExtentBuilder` show at once.
+- The header, the filter row and frozen rows stay pinned as long as any space is
+  left for other rows. Overlays follow the rows that are pinned.
+
 - `MzCellPaste.sourceAt` returns the value behind a pasted text
   (`MzCopiedCell`) when the cells were copied from a table of the same app, so a
   paste loses nothing that a column's format leaves out.

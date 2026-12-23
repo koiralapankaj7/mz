@@ -54,7 +54,7 @@ Topic guides:
 - **`MzTableRowRuns`** (`class MzTableRowRuns`)
   - Constructors: `MzTableRowRuns.build(void Function(MzTableRowRunAdder add) build)`
   - Properties: `int get rowCount`
-  - Methods: `MzTableRowKind kindAt(int index)`; `int? groupRowOf(int index)`; `void forEach(void Function(int start, int count, MzTableRowKind kind) visit)`
+  - Methods: `MzTableRowKind kindAt(int index)`; `int? groupRowOf(int index)`; `void forEach(void Function(int start, int count, MzTableRowKind kind, int level) visit)`
 - **`MzTableSpecialRowBuilder`** (`typedef`): `typedef MzTableSpecialRowBuilder = Widget? Function(BuildContext, int, MzTableRowKind)`
 
 ---
