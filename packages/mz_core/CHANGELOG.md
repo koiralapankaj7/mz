@@ -15,6 +15,10 @@
 - **Breaking**: `EventLogTracking.completeTrackedEventGroup` returns whether the
   output wrote the group. `MZLogger.completeGroup` and `logEntry` return `false`
   as well when the output fails.
+- Added `LogOutput.isBuffered`. An event failure that only reached a buffered
+  output (queued or file) also goes to `BaseError.onError`, because that output
+  can still lose it.
+- `LogSanitizer.sanitizeJson` keeps every entry when masked keys are the same.
 - Fixed event failures that were lost when the logger was disabled, filtered
   them out or failed itself, when the event had a key, or when the log was
   sanitized.
