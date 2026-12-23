@@ -204,6 +204,8 @@ const _texts = {
   'Bearer token: SECRET': 'Bearer $_mask $_mask',
   'Bearer token = SECRET': 'Bearer $_mask = $_mask',
   'Bearer token for bob: SECRET': 'Bearer $_mask for bob: $_mask',
+  'Bearer bob: SECRET': 'Bearer $_mask $_mask',
+  '--password bob : SECRET': '--password $_mask : $_mask',
   'Bearer\ntoken: SECRET': 'Bearer\n$_mask $_mask',
   'password: a, token: \n  SECRET': 'password: $_mask\n  $_mask',
   '--token = SECRET': '--token = $_mask',
@@ -219,6 +221,8 @@ const _texts = {
   r'${password}: SECRET': '\${password}: $_mask',
   'password (bob, admin): SECRET': 'password (bob, admin): $_mask',
   'password ((a, b), {c}) = SECRET': 'password ((a, b), {c}) = $_mask',
+  // Not the harmless "public key".
+  '(public, key): SECRET': '(public, key): $_mask',
   // Values of several parts or lines.
   'password = "abc" + "SECRET"': 'password = $_mask',
   r'--password a\ SECRET b': '--password $_mask b',
@@ -536,6 +540,11 @@ void main() {
         4 * length,
       ),
       (
+        'containers with one end before a long line',
+        (n) => '${'"key":{' * n}${'}' * n}${' ' * n}a',
+        length ~/ 4,
+      ),
+      (
         'names in a comment above a long line',
         (n) => '${'key: #' * n}\n${'a' * n}',
         length ~/ 8,
@@ -543,6 +552,21 @@ void main() {
     ]) {
       test(name, () => expectLinearText(textOf, length));
     }
+
+    test('names below each other', () {
+      String textOf(int depth) =>
+          [for (var i = 0; i < depth; i++) '${' ' * i}key:\n'].join();
+      final whole = textOf(800);
+      final piece = textOf(20);
+      expectLinear(
+        inOnePiece: () => sanitizer.sanitizeText(whole),
+        inSmallPieces: () {
+          for (var i = 0; i < whole.length ~/ piece.length; i++) {
+            sanitizer.sanitizeText(piece);
+          }
+        },
+      );
+    });
 
     // One long run after, before and at every place inside of what ends a value.
     for (final ending in [

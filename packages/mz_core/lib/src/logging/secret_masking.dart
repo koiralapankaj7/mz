@@ -454,13 +454,11 @@ final class _SecretMasker {
     }
     final gap = _optionGap.matchAsPrefix(text, index)![0]!;
     final value = index + gap.length;
-    final isBelow = gap.contains(_lineEnd);
     if (value == text.length ||
-        !isBelow && _isSeparator(value) ||
+        _isSeparator(value) && !gap.contains(_lineEnd) ||
         !keys.matches(text.substring(start, index))) {
       return index + 1;
     }
-    if (isBelow) _startPair(value);
     return _maskValue(
       value,
       end: gap.contains(',') ? _argumentEnd : _wordEnd,
