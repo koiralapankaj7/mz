@@ -117,7 +117,7 @@ final class SecretKeys {
   }
 
   static String _join(String name) =>
-      name.replaceAll(_separators, '').toLowerCase();
+      String.fromCharCodes(name.codeUnits.where(_isWord)).toLowerCase();
 }
 
 /// Masks the value of every sensitive key in [text], in one pass.
@@ -131,7 +131,6 @@ final RegExp _space = RegExp(r'\s*');
 final RegExp _nextSeparator = RegExp(r'[^\S\r\n]*[:=]');
 final RegExp _delimiter = RegExp('[,;&?{}]');
 final RegExp _letter = RegExp('[A-Za-z]');
-final RegExp _nameBeforeEnd = RegExp(r'[\w.\-]');
 
 /// Where a value can end. A blank or line break behind a backslash is found as
 /// well, but goes on, see [_SecretMasker._endOf].
@@ -277,6 +276,7 @@ const int _at = 0x40;
 const int _openBracket = 0x5b;
 const int _backslash = 0x5c;
 const int _closeBracket = 0x5d;
+const int _underscore = 0x5f;
 const int _backtick = 0x60;
 const int _openBrace = 0x7b;
 const int _closeBrace = 0x7d;
@@ -296,11 +296,19 @@ bool _isDelimiter(int char) => switch (char) {
   _ => false,
 };
 
+bool _holdsDelimiter(String name) => name.codeUnits.any(_isDelimiter);
+
 bool _isLetterOrDigit(int char) =>
     char >= _zero && char <= _nine ||
     (char | 0x20) >= 0x61 && (char | 0x20) <= 0x7a;
 
 bool _isWord(int char) => char > 0x7f || _isLetterOrDigit(char);
+
+bool _isInScheme(int char) =>
+    _isLetterOrDigit(char) ||
+    char == _underscore ||
+    char == _dot ||
+    char == _dash;
 
 /// How many of the [backslashes] before a quote escape the quote itself, as in
 /// JSON inside a JSON string: 0, 1, 3, 7 and so on. The ones before them are
@@ -448,7 +456,10 @@ final class _SecretMasker {
     } else {
       _startRun(index + 1);
     }
-    final isOption = _option.matchAsPrefix(text, start) != null;
+    if (start == index) return index + 1;
+    final isOption =
+        !_isLetterOrDigit(text.codeUnitAt(start)) &&
+        _option.matchAsPrefix(text, start) != null;
     if (!isOption && (isDelimiter || !_isBearer(start, index))) {
       return index + 1;
     }
@@ -485,15 +496,15 @@ final class _SecretMasker {
   int _separator(int index, int next) {
     final isColon = text.codeUnitAt(index) == _colon;
     if (isColon) {
-      if (text.startsWith('://', index)) {
-        final scheme = _schemeAt(index);
-        if (scheme.startsWith(_letter) && !keys.matches(scheme)) {
-          return _urlAddress(index + 3);
-        }
+      final scheme = _schemeAt(index);
+      if (scheme.startsWith(_letter) &&
+          text.startsWith('://', index) &&
+          !keys.matches(scheme)) {
+        return _urlAddress(index + 3);
       }
-      final library = _libraryPosition.matchAsPrefix(text, index);
-      if (library != null && _libraries.contains(_schemeAt(index))) {
-        return library.end;
+      if (_libraries.contains(scheme)) {
+        final library = _libraryPosition.matchAsPrefix(text, index);
+        if (library != null) return library.end;
       }
       if (_firstColon < 0) _firstColon = index;
     }
@@ -503,7 +514,7 @@ final class _SecretMasker {
     if (!_isSecret(name)) return next;
     // Outside of quotes the name can also have ended at a delimiter in it.
     final isSure =
-        index >= _written && (quote != null || !name.contains(_delimiter));
+        index >= _written && (quote != null || !_holdsDelimiter(name));
     return next - index == 3 || !isColon && isParameter
         ? _maskValue(next, end: _urlValueEnd, isSure: isSure)
         : _maskValue(next, end: _lineEnd, keyQuote: quote, isSure: isSure);
@@ -513,7 +524,7 @@ final class _SecretMasker {
   /// harmless one, as in `public, key`.
   bool _isSecret(String name) =>
       keys.matches(name) ||
-      name.contains(_delimiter) && name.split(_delimiter).any(keys.matches);
+      _holdsDelimiter(name) && name.split(_delimiter).any(keys.matches);
 
   /// The name before the separator at [index].
   ///
@@ -571,7 +582,7 @@ final class _SecretMasker {
           first > _runStart &&
           first > _written &&
           (before == _question || before == _ampersand) &&
-          !name.contains(_delimiter),
+          !_holdsDelimiter(name),
     );
   }
 
@@ -651,8 +662,7 @@ final class _SecretMasker {
 
   String _schemeAt(int end) {
     var start = end;
-    while (start > _pairStart &&
-        _nameBeforeEnd.matchAsPrefix(text, start - 1) != null) {
+    while (start > _pairStart && _isInScheme(text.codeUnitAt(start - 1))) {
       start--;
     }
     return text.substring(start, end);
