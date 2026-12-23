@@ -4123,7 +4123,7 @@ void _regressionsTests() {
           if (i == 0 || i == 21) return 40;
           if (i == 30) return 10;
           if (i == 40) return 100;
-          if (i == 41) return 200;
+          if (i == 41) return 150;
           return 50;
         }
 
@@ -4155,12 +4155,12 @@ void _regressionsTests() {
         await tester.pumpAndSettle();
         await f;
 
-        // Fixed point: header 21 occupies [0, 40], item 29 sits at [50, 100],
-        // header 30 sits at [100, 110], and clamped footers 40+41 occupy
-        // [110, 400] (unobstructed band [40, 110], centered top = 50.0).
+        // Fixed point: header 21 occupies [0, 40], item 29 sits at [70, 120],
+        // header 30 sits at [120, 130], and footers 40+41 occupy
+        // [150, 400] (unobstructed band [40, 150], centered top = 70.0).
         expect(
           tester.getRect(find.byKey(const ValueKey(29))).top,
-          closeTo(50.0, 0.5),
+          closeTo(70.0, 0.5),
         );
         final offsetAfterFirst = controller.offset;
 

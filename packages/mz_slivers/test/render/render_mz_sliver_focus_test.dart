@@ -1601,10 +1601,10 @@ void _revealHitSemanticsTests() {
               alignment: Alignment.topLeft,
               child: SizedBox(
                 width: 400,
-                // Shorter than the two bars (80px): the header + a 10px row
-                // fit, so the header pins and the footer yields instead of
-                // overlapping the header and stealing its hit tests.
-                height: 60,
+                // Room for one 40px bar and as much for rows, not for two:
+                // the header pins and the footer yields instead of covering
+                // the rows between them.
+                height: 90,
                 child: CustomScrollView(
                   controller: controller,
                   slivers: [

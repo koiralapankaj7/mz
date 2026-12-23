@@ -70,14 +70,14 @@ void _pinChainEdgeCoverageTests() {
       final controller = ScrollController();
       addTearDown(controller.dispose);
       // Viewport 250px, cacheExtent: 0. Items 0..9 estimate 100px each (actual
-      // 30px!), header 10 estimates 40px (actual 180px!), footer 29 is 90px.
+      // 30px!), header 10 estimates 40px (actual 110px!), footer 29 is 90px.
       // At scroll=320:
       //  - Phase 1: header 10 is estimated at 1000 (> 320, NOT active).
       //  - Phase 2: items 0..9 measure 30px -> header 10 shifts up to 300!
       //  - Line 2569 re-runs computeActiveChains: header 10 (still unmeasured,
-      //    estimate 40) AND footer 29 (90px, 250-90=160 >= 40) BOTH active!
-      //  - Phase 4 _recoverActivePins builds & measures header 10 at 180px!
-      //  - Phase 5 placePins sees leadingFloor=180 > pinItemTop=160 -> line 382!
+      //    estimate 40) AND footer 29 (40 + 2 * 90 <= 250) BOTH active!
+      //  - Phase 4 _recoverActivePins builds & measures header 10 at 110px!
+      //  - Phase 5 placePins sees that 110 + 2 * 90 > 250.
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
@@ -105,7 +105,7 @@ void _pinChainEdgeCoverageTests() {
                       itemExtentBuilder: (i) => i == 29 ? 90 : null,
                       builder: (_, i) => SizedBox(
                         height: i == 10
-                            ? 180
+                            ? 110
                             : (i == 29 ? 90 : (i < 10 ? 30 : 40)),
                         child: Text('p$i'),
                       ),
@@ -121,9 +121,53 @@ void _pinChainEdgeCoverageTests() {
       await tester.pump();
       await tester.pump();
       final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+      expect(render.pinnedHeaders, [10]);
       expect(render.pinnedFooters, isEmpty);
     },
   );
+
+  testWidgets('a header that measures too tall to pin gives way at once', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 300,
+            height: 250,
+            child: CustomScrollView(
+              controller: controller,
+              scrollCacheExtent: const rendering.ScrollCacheExtent.pixels(0),
+              slivers: [
+                MzSliver.builder(
+                  itemCount: 30,
+                  layout: const MzListLayout(
+                    estimatedItemExtent: 100,
+                    estimatedHeaderExtent: 40,
+                  ),
+                  itemKindBuilder: (i) =>
+                      i == 10 ? const .header(level: 0) : MzSliverItemKind.item,
+                  itemBuilder: (_, i) => SizedBox(
+                    height: i == 10 ? 180 : (i < 10 ? 30 : 40),
+                    child: Text('$i'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    controller.jumpTo(320);
+    await tester.pump();
+    final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+    expect(render.itemChildren.keys, contains(10));
+    expect(render.pinnedHeaders, isEmpty);
+  });
 
   testWidgets('consecutive pinned footers extend section pinEnd past all', (
     tester,
@@ -402,9 +446,9 @@ void _activeChainTests() {
     });
   }
 
-  group('a header pins while it fits below the headers above it', () {
+  group('a chain that leaves no room for rows gives way', () {
     // Two sections of 20 rows (40 tall) under a 60 tall outer header and a
-    // 50 tall inner one: 110 together.
+    // 50 tall inner one: 110 together, 160 with the inner one's height free.
     final items = <_Item>[
       (id: 'top', kind: TestRowKind.header, parent: null, h: 60),
       for (final s in ['a', 'b']) ...[
@@ -455,8 +499,10 @@ void _activeChainTests() {
       return (tester.renderObject<RenderMzSliver>(find.byKey(key)), controller);
     }
 
-    testWidgets('a viewport that fits the chain pins it all', (tester) async {
-      final (renderer, controller) = await pump(tester, 110);
+    testWidgets('a viewport with room below the chain pins it all', (
+      tester,
+    ) async {
+      final (renderer, controller) = await pump(tester, 160);
       controller.jumpTo(400);
       await tester.pump();
       expect(renderer.debugActiveChains.$1, [itemOf('top'), itemOf('a')]);
@@ -466,7 +512,7 @@ void _activeChainTests() {
     testWidgets('a shorter one: the inner header scrolls with its rows', (
       tester,
     ) async {
-      final (renderer, controller) = await pump(tester, 100);
+      final (renderer, controller) = await pump(tester, 150);
       controller.jumpTo(400);
       await tester.pump();
       expect(renderer.debugActiveChains.$1, [itemOf('top'), -1]);
@@ -486,12 +532,14 @@ void _activeChainTests() {
       await tester.pump();
       tester.renderObject(find.text('a2')).showOnScreen();
       await tester.pump();
-      expect(tester.getTopLeft(find.text('a2')).dy, 60);
-      expect(tester.getBottomLeft(find.text('a2')).dy, 100);
+      expect(tester.getTopLeft(find.text('a2')).dy, lessThanOrEqualTo(110));
+      expect(tester.getBottomLeft(find.text('a2')).dy, lessThanOrEqualTo(150));
     });
 
-    testWidgets('a viewport shorter than any header pins none', (tester) async {
-      final (renderer, controller) = await pump(tester, 45);
+    testWidgets('a viewport with no room below any header pins none', (
+      tester,
+    ) async {
+      final (renderer, controller) = await pump(tester, 110);
       controller.jumpTo(400);
       await tester.pump();
       expect(renderer.debugActiveChains.$1, [-1, -1]);

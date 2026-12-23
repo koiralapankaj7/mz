@@ -474,7 +474,7 @@ void main() {
   });
 
   group('Pinned footer collision clamping and visibleRange', () {
-    testWidgets('3 headers + 3 footers in 181px sliver never overlap', (
+    testWidgets('3 headers + 3 footers in 200px sliver leave room for rows', (
       tester,
     ) async {
       final controller = ScrollController();
@@ -492,7 +492,7 @@ void main() {
             alignment: Alignment.topLeft,
             child: SizedBox(
               width: 400,
-              height: 181,
+              height: 200,
               child: CustomScrollView(
                 controller: controller,
                 slivers: [
@@ -541,14 +541,14 @@ void main() {
       controller.jumpTo(200);
       await tester.pump();
       final r = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
-      // 3 headers = 108px, leaving 73px: f0 (151..181) and f1 (121..151) fit,
-      // f2 (would be 91..121) yields so zero overlap with h2 (72..108)!
+      // 3 headers = 108px, leaving 92px: f0 (170..200) and f1 (140..170) fit
+      // with 30px free above each; f2 would leave 2px, so it yields.
       expect(r.pinnedHeaders.length, 3);
       expect(r.pinnedFooters.length, 2);
       expect(r.activeLeadingExtent, closeTo(108, 0.5));
       expect(r.activeTrailingExtent, closeTo(60, 0.5));
       expect(tester.getRect(find.text('h2')).bottom, closeTo(108, 0.5));
-      expect(tester.getRect(find.text('f1')).top, closeTo(121, 0.5));
+      expect(tester.getRect(find.text('f1')).top, closeTo(140, 0.5));
 
       // Tapping lower half of h2 (y=100) hits h2, never a footer!
       await tester.tapAt(const Offset(200, 100));

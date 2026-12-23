@@ -2800,6 +2800,7 @@ class RenderMzSliver extends RenderMzSliverBase
     if (hasPinnedItems) {
       if (offsetsChanged || reestimated) computeActiveChains(scrollOffset);
       if (_recoverActivePins()) {
+        computeActiveChains(scrollOffset);
         pending =
             heldCorrection(heldAnchor) ??
             endCorrection?.call() ??

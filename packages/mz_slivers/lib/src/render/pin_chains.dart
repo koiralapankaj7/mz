@@ -125,9 +125,9 @@ mixin MzPinChains on RenderMzSliverBase {
       }(), 'counts the walk in debug builds');
       // The chain gives way once a header's section closed by a non-header
       // (an `itemAt` row, a loose header, or rows after a footer) has slid
-      // completely behind its parent chain, or once a header does not fit
-      // below it: that header and the deeper ones release / scroll with
-      // their rows.
+      // completely behind its parent chain, or where a header would leave
+      // too little room for rows ([_pinFits]): that header and the deeper
+      // ones release / scroll with their rows.
       var stackedTop = constraints.overlap;
       var coveredBottom = constraints.overlap;
       for (var d = 0; d <= maxDepth; d++) {
@@ -139,7 +139,7 @@ mixin MzPinChains on RenderMzSliverBase {
         if ((closedEarly &&
                 items.offsetAt(end) - spaceBefore(end) - scrollOffset <=
                     coveredBottom) ||
-            !_pinFits(header, stackedTop)) {
+            !_pinFits(header, stackedTop, constraints.viewportMainAxisExtent)) {
           activeHeaderByDepth.fillRange(d, maxDepth + 1, -1);
           break;
         }
@@ -188,9 +188,8 @@ mixin MzPinChains on RenderMzSliverBase {
         }
         if (candidate == -1) continue;
         final footerHeight = items.extentAt(candidate);
-        final pinItemTop =
-            constraints.remainingPaintExtent - stackedBottom - footerHeight;
-        if (pinItemTop < leadingFloor - kEps) break;
+        final room = constraints.remainingPaintExtent - stackedBottom;
+        if (!_pinFits(candidate, leadingFloor, room)) break;
         final a = anchorMap?[candidate];
         final anchorBottom = a == null
             ? 0.0
@@ -272,18 +271,25 @@ mixin MzPinChains on RenderMzSliverBase {
     var extent = 0.0;
     for (var k = ancestors.length - 1; k >= 0; k--) {
       final a = ancestors[k];
-      if (!_pinFits(a, constraints.overlap + extent)) break;
+      if (!_pinFits(
+        a,
+        constraints.overlap + extent,
+        constraints.viewportMainAxisExtent,
+      )) {
+        break;
+      }
       extent += items.extentAt(a);
     }
     return extent;
   }
 
-  // Whether [header] pins below the chain stacked to [stackedTop]: the
-  // viewport holds all of it there. One that does not fit gives way, with
-  // the deeper ones: on a short viewport they scroll with their rows.
-  bool _pinFits(int header, double stackedTop) =>
-      stackedTop + items.extentAt(header) <=
-      constraints.viewportMainAxisExtent + kEps;
+  // Whether [item], a header or footer, pins in the free span from [start]
+  // to [end] of the viewport: only while as much as it covers stays free for
+  // the rows it names. One that does not fit gives way, with the deeper
+  // ones: on a short viewport (or with a large text scale) they scroll with
+  // their rows. No row's own extent counts, so a tall row unpins nothing.
+  bool _pinFits(int item, double start, double end) =>
+      start + 2 * items.extentAt(item) <= end + kEps;
 
   /// Headers the last walk for the active leading chain looked at.
   @visibleForTesting
@@ -375,17 +381,12 @@ mixin MzPinChains on RenderMzSliverBase {
     if (hasFooters && paintExtent > kEps) {
       // Footers outside any section have no anchor: the list's start.
       final anchorMap = compiledIndex.anchorOfFooter;
-      final leadingFloor = math.max(constraints.overlap, _activeLeadingExtent);
       var stackedBottom = 0.0;
       for (var d = 0; d <= maxDepth; d++) {
         final footerIndex = activeFooterByDepth[d];
         if (footerIndex < 0) continue;
         final footerHeight = items.extentAt(footerIndex);
         final pinItemTop = paintExtent - stackedBottom - footerHeight;
-        if (pinItemTop < leadingFloor - kEps) {
-          activeFooterByDepth.fillRange(d, maxDepth + 1, -1);
-          break;
-        }
         final a = anchorMap?[footerIndex];
         final anchorBottom =
             (a == null ? 0.0 : items.offsetAt(a) + items.extentAt(a)) -
