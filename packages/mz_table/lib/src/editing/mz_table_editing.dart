@@ -49,9 +49,10 @@ enum MzEditMode {
   ///
   /// Tab and Shift+Tab cycle within the row's editable cells. Each committed
   /// cell fires [MzCellEditEnd] so the application can stage it in
-  /// [MzTableEditing.pending]. Leaving the row or pressing Enter validates the
-  /// row via [MzTableEditing.validateRow] and fires [MzRowEditEnd]; pressing
-  /// Escape cancels the entire row with a canceled [MzRowEditEnd].
+  /// [MzTableEditing.pending]. Leaving the row or pressing Enter fires
+  /// [MzRowEditEnd], with the result of [MzTableEditing.validateRow] when a
+  /// value of the row changed; pressing Escape cancels the entire row with a
+  /// canceled [MzRowEditEnd].
   row,
 
   /// Reports each committed cell as an [MzCellEditEnd] for application-managed
@@ -238,7 +239,8 @@ abstract class MzCellEditEvent {
 ///
 /// Triggered by a pointer gesture matching [MzTableEditing.trigger], pressing
 /// F2 or Enter, typing on a focused cell, or moving into the cell from another
-/// open editor via Tab or arrow keys.
+/// open editor via Tab or arrow keys. An editor that code opens
+/// ([MzTableController.cursor]) has none.
 class MzCellEditStart extends MzCellEditEvent {
   /// Creates an [MzCellEditStart] event.
   const MzCellEditStart({
@@ -283,11 +285,14 @@ class MzCellEditUpdate extends MzCellEditEvent {
 /// [MzEditMode.row] and [MzEditMode.batch], the application stages [value] and
 /// passes it back through [MzTableEditing.pending].
 ///
-/// Every [MzCellEditStart] has its end, also when the user changed nothing:
-/// [changed] tells the two apart, so an application writes or stages [value]
-/// only when it is `true`. Direct edits performed without opening an editor
-/// (such as toggling a checkbox via Space or a screen reader action) emit
-/// [MzCellEditEnd] without a preceding [MzCellEditStart].
+/// However the user leaves an editor, the edit has its end, also when nothing
+/// changed: [changed] tells the two apart, so an application writes or stages
+/// [value] only when it is `true`. An edit that the application itself ends has
+/// none: it took away the row, the column or the whole table, turned
+/// [MzTableController.cursor] elsewhere, or canceled with
+/// [MzTableController.endEdit]. Direct edits performed without opening an
+/// editor (such as toggling a checkbox via Space or a screen reader action)
+/// emit [MzCellEditEnd] without a preceding [MzCellEditStart].
 class MzCellEditEnd extends MzCellEditEvent {
   /// Creates an [MzCellEditEnd] event.
   const MzCellEditEnd({
@@ -301,7 +306,7 @@ class MzCellEditEnd extends MzCellEditEvent {
   });
 
   /// The value the cell held when the edit ended: the staged one, else the
-  /// stored one.
+  /// stored one (the text of a column that has only that and cannot parse it).
   final Object? oldValue;
 
   /// The parsed and validated value committed by the user, or [oldValue]
@@ -586,8 +591,9 @@ class MzTableEditing with Diagnosticable {
   /// Function that validates all values of a row together.
   ///
   /// In [MzEditMode.cell], called as each cell commits so an error rejects the
-  /// cell. In [MzEditMode.row], called when the row edit ends and attached to
-  /// [MzRowEditEnd.validation]. Not called automatically in [MzEditMode.batch].
+  /// cell. In [MzEditMode.row], called when the row edit ends with a changed
+  /// value, and attached to [MzRowEditEnd.validation]. Not called automatically
+  /// in [MzEditMode.batch].
   final MzRowValidator? validateRow;
 
   /// Callback called for each user-driven editing event: [MzCellEditStart],
