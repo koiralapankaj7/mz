@@ -447,6 +447,29 @@ void main() {
       expect(shown(controller), ['[x]', '[1]', 'a', '[y]', '[2]', 'b']);
     });
 
+    test('counts the levels a row is under, in a group or in none', () {
+      final controller = make(groupBy: ['g', 'h'], tree: true)
+        ..addAll([
+          for (final (id, g, h) in [('a', 'x', 'q'), ('b', 'x', null)]) ...[
+            _row(id, g: g, h: h),
+            _row('${id}1', g: g, h: h, parent: id),
+            _row('${id}2', g: g, h: h, parent: '${id}1'),
+          ],
+          _row('c'),
+          _row('c1', parent: 'c'),
+          _row('c2', parent: 'c1'),
+        ]);
+      for (final (level, rows) in [
+        (0, ['[x]', 'c']),
+        (1, ['[x]', '[q]', 'b', 'c', 'c1']),
+        (2, ['[x]', '[q]', 'a', 'b', 'b1', 'c', 'c1', 'c2']),
+        (3, ['[x]', '[q]', 'a', 'a1', 'b', 'b1', 'b2', 'c', 'c1', 'c2']),
+      ]) {
+        controller.collapseToLevel(level);
+        expect(shown(controller), rows, reason: 'level $level');
+      }
+    });
+
     test('tells listeners only when something shown opens or closes', () {
       for (final (groupBy, tree) in [
         (['g'], false),

@@ -2463,8 +2463,8 @@ class CollectionController<T> with ChangeListenable {
     }
     return _expansion.isBranchExpanded(key, () {
       final holder = section ?? _sectionHolding(key);
-      final ancestors = holder == null ? 0 : _parentsIn(holder, key).length;
-      return structureGrouping.length + ancestors + 1;
+      if (holder == null) return structureGrouping.length + 1;
+      return holder.depth + _parentsIn(holder, key).length + 1;
     });
   }
 
