@@ -3371,6 +3371,29 @@ class EventManager<T> {
     }
   }
 
+  /// Publishes [state] and hands it to its handler, also when a listener of the
+  /// state throws. Rethrows the first exception.
+  void _publishFailure(
+    BaseEvent<T> event,
+    EventError state,
+    OnError<T>? onError, {
+    void Function()? publish,
+  }) {
+    EventCallbackErrors()
+      ..invoke(publish ?? () => _setFinalState(event, state))
+      ..invoke(() => _deliverFailure(event, state, onError))
+      ..rethrowIfPresent();
+  }
+
+  void _setFinalState(BaseEvent<T> event, EventState state) {
+    if (event._stateControllerField case final ctrl?) {
+      ctrl.value = state;
+    } else {
+      event._inlineState = state;
+    }
+    if (_isDebug) event._recordState(state);
+  }
+
   static bool get _isDebug {
     var inDebugMode = false;
     assert(inDebugMode = true, '');
@@ -4518,44 +4541,35 @@ class EventManager<T> {
       }
       final errState = EventError(baseError);
       if (_isDebug) event._recordState(errState);
-      if (event._stateControllerField case final ctrl?) {
-        if (emitGroup) {
-          ctrl._setWithLeadingObserver(
-            errState,
-            () => log._logFastSyncError(
-              event,
-              logGen,
-              errState,
-              qTs: qTs,
-              sTs: sTs,
-              durationMicros: elapsedMicros,
-              eventId: eventId,
-              eventLabel: eventLabel,
-              eventName: eventName,
-              eventDescription: eventDescription,
-            ),
-          );
-        } else {
-          ctrl.value = errState;
-        }
-      } else {
-        event._inlineState = errState;
-        if (emitGroup) {
-          log._logFastSyncError(
-            event,
-            logGen,
-            errState,
-            qTs: qTs,
-            sTs: sTs,
-            durationMicros: elapsedMicros,
-            eventId: eventId,
-            eventLabel: eventLabel,
-            eventName: eventName,
-            eventDescription: eventDescription,
-          );
-        }
-      }
-      _deliverFailure(event, errState, onError);
+      void logError() => log._logFastSyncError(
+        event,
+        logGen,
+        errState,
+        qTs: qTs,
+        sTs: sTs,
+        durationMicros: elapsedMicros,
+        eventId: eventId,
+        eventLabel: eventLabel,
+        eventName: eventName,
+        eventDescription: eventDescription,
+      );
+      _publishFailure(
+        event,
+        errState,
+        onError,
+        publish: () {
+          if (event._stateControllerField case final ctrl?) {
+            if (emitGroup) {
+              ctrl._setWithLeadingObserver(errState, logError);
+            } else {
+              ctrl.value = errState;
+            }
+          } else {
+            event._inlineState = errState;
+            if (emitGroup) logError();
+          }
+        },
+      );
     } on Object catch (e, s) {
       hookError = e;
       hookStack = s;
@@ -4698,13 +4712,7 @@ class EventManager<T> {
         event._setAdmissionOwner(null);
       }
       final errState = EventError(baseError);
-      if (event._stateControllerField case final ctrl?) {
-        ctrl.value = errState;
-      } else {
-        event._inlineState = errState;
-      }
-      if (_isDebug) event._recordState(errState);
-      _deliverFailure(event, errState, onError);
+      _publishFailure(event, errState, onError);
     } on Object catch (e, s) {
       hookError = e;
       hookStack = s;
@@ -5138,7 +5146,6 @@ class EventManager<T> {
     if (!completer.isCompleted) completer.complete(null);
     if (listenerError != null) {
       Zone.current.handleUncaughtError(listenerError, listenerStack!);
-      return;
     }
     try {
       _deliverFailure(event, errState, onError);
@@ -5467,13 +5474,7 @@ class EventManager<T> {
           event._setAdmissionOwner(null);
         }
         final errState = EventError(baseError);
-        if (event._stateControllerField case final ctrl?) {
-          ctrl.value = errState;
-        } else {
-          event._inlineState = errState;
-        }
-        if (_isDebug) event._recordState(errState);
-        _deliverFailure(event, errState, onError);
+        _publishFailure(event, errState, onError);
       } on Object catch (e, s) {
         hookError = e;
         hookStack = s;
@@ -5540,13 +5541,12 @@ class EventManager<T> {
     final doneState = EventComplete(data: action);
     var callbackFailed = false;
     try {
-      if (event._stateControllerField case final ctrl?) {
-        ctrl.value = doneState;
-      } else {
-        event._inlineState = doneState;
+      try {
+        _setFinalState(event, doneState);
+      } finally {
+        // Also when a listener of the state throws.
+        onDone?.call(event, action);
       }
-      if (_isDebug) event._recordState(doneState);
-      onDone?.call(event, action);
     } on Object {
       callbackFailed = true;
       rethrow;
@@ -5561,13 +5561,10 @@ class EventManager<T> {
     Object reason, {
     required bool retriable,
   }) {
-    final cancel = EventState.cancel(reason: reason, retriable: retriable);
-    if (event._stateControllerField case final ctrl?) {
-      ctrl.value = cancel;
-    } else {
-      event._inlineState = cancel;
-    }
-    if (_isDebug) event._recordState(cancel);
+    _setFinalState(
+      event,
+      EventState.cancel(reason: reason, retriable: retriable),
+    );
   }
 
   void _cancelFastEventSafe(

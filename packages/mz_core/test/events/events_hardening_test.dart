@@ -848,7 +848,7 @@ void main() {
 
           expect(resolved, isNull);
           expect(ev.state, isA<EventError>());
-          expect(onErrorCalled, isFalse);
+          expect(onErrorCalled, isTrue);
           expect(uncaught, [same(listenerBoom)]);
           expect(manager.activeEventCount, 0);
           expect(manager.ownedAdmissionCount, 0);
