@@ -209,7 +209,7 @@ void main() {
             page.pending = {};
             await page.rebuild();
           }
-          expect(page.draft.reported, isEmpty);
+          expect(page.draft.reported.value, isEmpty);
           await page.open(WayIn.f2);
           expect(page.draft.value, isFalse, reason: way.name);
           page.events.clear();
@@ -279,6 +279,13 @@ void main() {
     await tester.pump();
     await page.settle();
     expect(find.text('Changed $long'), findsOne);
+    await mouse.moveTo(Offset.zero);
+    await page.turnEditing(on: false);
+    await page.settle();
+    await mouse.moveTo(page.cellAt(2, 'x'));
+    await tester.pump();
+    await page.settle();
+    expect(find.textContaining('Changed'), findsNothing);
   });
 
   testWidgets('a row holds what the user made of it as code goes to another of '

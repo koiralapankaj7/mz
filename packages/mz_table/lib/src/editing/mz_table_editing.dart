@@ -1058,7 +1058,7 @@ class MzEditDraft extends ChangeNotifier {
   /// and neither staged nor stored yet: the row holds them over what the app
   /// staged of it (`MzTableEditScope.stagedOf`).
   @internal
-  Map<Object, Object?> reported = const {};
+  final ValueNotifier<Map<Object, Object?>> reported = ValueNotifier(const {});
 
   static bool _same(MzEditInput input, MzEditInput? other) => input.text != null
       ? input.text == other?.text
@@ -1248,13 +1248,14 @@ class MzEditDraft extends ChangeNotifier {
     _entering = _typing = _moved = false;
     _cell = _start = _typed = _error = null;
     _chosen = _told = picker = editorFocus = null;
-    reported = const {};
+    reported.value = const {};
     notifyListeners();
   }
 
   @override
   void dispose() {
     _text?.dispose();
+    reported.dispose();
     super.dispose();
   }
 

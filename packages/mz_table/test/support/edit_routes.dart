@@ -341,6 +341,7 @@ class EditPage {
   final _scroll = ScrollController();
   final _outside = FocusNode();
   var _trigger = MzEditTrigger.focusedTap;
+  var _edits = true;
   late StateSetter _setState;
   late BuildContext context;
 
@@ -410,15 +411,25 @@ class EditPage {
                 focusNode: focusNode,
                 clipboard: const MzTableClipboard(),
                 tooltips: tooltips,
-                editing: MzTableEditing(
-                  mode: mode,
-                  enterMove: enterMove,
-                  pending: pending,
-                  trigger: _trigger,
-                  validate: validate,
-                  validateRow: validateRow,
-                  onEdit: (event) => setState(() => _onEdit(event)),
-                ),
+                editing: !_edits
+                    ? null
+                    : MzTableEditing(
+                        mode: mode,
+                        enterMove: enterMove,
+                        pending: pending,
+                        trigger: _trigger,
+                        validate: validate,
+                        validateRow: validateRow,
+                        onEdit: (event) {
+                          _onEdit(event);
+                          // An app that does nothing about it builds no table.
+                          if (staging != Staging.none ||
+                              answer != null ||
+                              event is MzRowEditEnd && !event.cancelled) {
+                            setState(() {});
+                          }
+                        },
+                      ),
               ),
             ),
           ],
@@ -552,6 +563,12 @@ class EditPage {
 
   /// Puts the rows back in their order.
   void unsort() => _setState(() => order = rows);
+
+  /// Turns the table's editing [on] or off.
+  Future<void> turnEditing({required bool on}) async {
+    _setState(() => _edits = on);
+    await tester.pump();
+  }
 
   Future<void> rebuild() async {
     _setState(() {});

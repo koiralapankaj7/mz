@@ -5,6 +5,7 @@ import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/editing/mz_cell_editors.dart';
 import 'package:mz_table/src/editing/mz_table_editing.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
+import 'package:mz_table/src/rows/mz_table_delegate.dart';
 import 'package:mz_table/src/table/mz_sliver_table.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
@@ -233,19 +234,34 @@ class MzTableEditScope extends InheritedModel<Object> {
 
   /// What the row of [identity] ([identityOf]) holds in place of its stored
   /// values, by column: what the app staged of it ([MzTableEditing.pending]),
-  /// and over that what it was told since ([MzEditDraft.reported]).
+  /// and over that what it was told since ([MzEditDraft.reported]). Null in a
+  /// table that does not edit.
   static Map<Object, Object?>? stagedOf(
     MzTableEditing? editing,
     MzEditDraft? draft,
     Object identity,
   ) {
-    final pending = editing?.pending[identity];
+    if (editing == null) return null;
+    final pending = editing.pending[identity];
     return draft == null ||
-            draft.reported.isEmpty ||
+            draft.reported.value.isEmpty ||
             _identityOf(draft.cell) != identity
         ? pending
-        : {...?pending, ...draft.reported};
+        : {...?pending, ...draft.reported.value};
   }
+
+  /// [stagedOf] the row at [row] of [rows]: asks no row for its key while
+  /// nothing is staged or told.
+  static Map<Object, Object?>? stagedIn(
+    MzTableDelegate rows,
+    int row,
+    MzTableEditing? editing,
+    MzEditDraft? draft,
+  ) =>
+      (editing?.pending.isEmpty ?? true) &&
+          (draft?.reported.value.isEmpty ?? true)
+      ? null
+      : stagedOf(editing, draft, identityOf(row, rows.rowKey(row)));
 
   /// The start (as [startOf]) of [cell]'s editor in the table above
   /// [context], for an editor that is not the draft's (a row's other

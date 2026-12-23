@@ -192,17 +192,18 @@ mixin MzTableEditActions on State<MzTableKeys> {
 
   /// What [row] holds in place of its stored values, by column.
   @protected
-  Map<Object, Object?>? stagedOf(int row) => _editing == null
-      ? null
-      : MzTableEditScope.stagedOf(
-          _editing,
-          widget.controller.existingDraft,
-          MzTableEditScope.identityOf(row, widget.delegate.rowKey(row)),
-        );
+  Map<Object, Object?>? stagedOf(int row) => MzTableEditScope.stagedIn(
+    widget.delegate,
+    row,
+    _editing,
+    widget.controller.existingDraft,
+  );
 
   // What the edit of [row] told the app, when it is open.
   Map<Object, Object?> _reportedIn(int row) =>
-      draft.isRow(row, widget.delegate.rowKey(row)) ? draft.reported : const {};
+      draft.isRow(row, widget.delegate.rowKey(row))
+      ? draft.reported.value
+      : const {};
 
   // What the table has for [cell]: what its editor starts from.
   (Object?, String?) _startOf(MzTableVicinity cell) => MzTableEditScope.startOf(
@@ -233,8 +234,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
     if (open == null) return;
     final staged =
         _editing!.pending[MzTableEditScope.identityOf(open.row, open.rowKey)];
-    draft.reported = {
-      for (final MapEntry(key: id, :value) in draft.reported.entries)
+    draft.reported.value = {
+      for (final MapEntry(key: id, :value) in draft.reported.value.entries)
         if (!(staged?.containsKey(id) ?? false) &&
             !_stores(open.row, id, value))
           id: value,
@@ -259,7 +260,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
       {...?stagedOf(cell.row), ...reported},
     );
     draft
-      ..reported = reported
+      ..reported.value = reported
       ..begin(cell, value: value, text: text, typed: typed, moved: moved);
     if (draft.text case final field?
         when typed == null && (_editing?.selectAllOnEdit ?? false)) {
@@ -586,7 +587,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     if (error != null || !mounted || at == null) return error;
     // The app opened another editor as it heard of the end.
     if (openCell != null && !(edits && draft.holds(open))) return null;
-    final reported = draft.reported;
+    final reported = draft.reported.value;
     final row = widget.rowOf(at);
     final column = widget.leaves.indexWhere((c) => c.id == at.column);
     final found = row != null && column >= 0;
@@ -654,9 +655,9 @@ mixin MzTableEditActions on State<MzTableKeys> {
     }
     final onEdit = _editing?.onEdit;
     if (rowMode && !mzSameValue(value, oldValue)) {
-      draft.reported = {...draft.reported, open.column: value};
+      draft.reported.value = {...draft.reported.value, open.column: value};
     }
-    final reported = draft.reported;
+    final reported = draft.reported.value;
     _committing = !goesOn;
     try {
       if (goesOn) {
@@ -766,7 +767,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     final value = editValueOf(open);
     final onEdit = _editing?.onEdit;
     final wasRowMode = rowMode;
-    final reported = draft.reported;
+    final reported = draft.reported.value;
     _close(focusTable: true);
     if (!mounted) return;
     _reportEnd(open, value, value, MzCellEditEndReason.escape, onEdit: onEdit);

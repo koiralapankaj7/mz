@@ -1657,6 +1657,12 @@ class _MzSliverTableState extends State<MzSliverTable>
     }
   }
 
+  // The row that edits holds other values: rows merge by these
+  // (`MzColumn.spanRows`), as they do by those the app stages.
+  void _heldChanged() {
+    if (columnPlan.spansRows && !controller.draft.inBuild) setState(() {});
+  }
+
   void _syncControllerListeners({bool active = true}) {
     final ctrl = controller;
     final wantRange =
@@ -1672,10 +1678,14 @@ class _MzSliverTableState extends State<MzSliverTable>
       _editingBound = wantEdit;
       if (wantEdit) {
         ctrl.cursor.addListener(editMoved);
-        ctrl.draft.addListener(editMoved);
+        ctrl.draft
+          ..addListener(editMoved)
+          ..reported.addListener(_heldChanged);
       } else {
         ctrl.cursor.removeListener(editMoved);
-        ctrl.existingDraft?.removeListener(editMoved);
+        ctrl.existingDraft
+          ?..removeListener(editMoved)
+          ..reported.removeListener(_heldChanged);
       }
     }
   }
@@ -1836,7 +1846,8 @@ class _MzSliverTableState extends State<MzSliverTable>
     widget.mergedCells,
     widget.delegate,
     columnPlan,
-    pending: widget.editing?.pending,
+    editing: widget.editing,
+    draft: controller.existingDraft,
     expandedDetails: widget.rowDetails?.expanded,
   );
 

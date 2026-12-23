@@ -1196,9 +1196,11 @@ void main() {
           delegate,
           cols,
           expandedDetails: const {0},
-          pending: const {
-            1: {'a': 'diff'},
-          },
+          editing: const MzTableEditing(
+            pending: {
+              1: {'a': 'diff'},
+            },
+          ),
         );
         expect(g.startsOf(-1), isNull);
         expect(g.startsOf(3), isNull);
@@ -1211,9 +1213,11 @@ void main() {
           null,
           delegate,
           cols,
-          pending: const {
-            1: {'a': 'diff'},
-          },
+          editing: const MzTableEditing(
+            pending: {
+              1: {'a': 'diff'},
+            },
+          ),
         );
         expect(gPending.mergesUp(2, cols[0]), isTrue);
         expect(gPending.mergesUp(1, cols[0]), isFalse);
