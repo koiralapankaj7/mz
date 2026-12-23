@@ -529,6 +529,103 @@ void main() {
   });
 
   group('an operation', () {
+    _test('that timed out has failed while its value shows', (page) {
+      final operations = page.manager.operations;
+      page
+        ..add(
+          _Save(
+            page,
+            {_title: 't1'},
+            keepsFailure: true,
+            concurrencyKey: 'a',
+            timeout: const Duration(seconds: 1),
+          ),
+        )
+        ..clock.elapse(const Duration(seconds: 1));
+      expect(page.screen, containsPair(_title, 't1'));
+      expect(operations.statusOf('a').error, isNotNull);
+      expect(operations.dismissKey('a'), isTrue);
+      expect(page.screen, containsPair(_title, 't0'));
+    }, mode: const Keyed());
+
+    _test('has failed also when another one of its key goes on', (page) {
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..add(_Operation(page, {_other: 'o1'}, 'a'))
+        ..refuse(0)
+        ..store(1);
+      expect(page.ledger[_title]!.failure, isNotNull);
+      expect(page.manager.operations.hasErrorFor('a'), isTrue);
+    });
+
+    _test('has failed again when the same event is canceled the next time', (
+      page,
+    ) {
+      final operations = page.manager.operations;
+      final save = _Save(
+        page,
+        {_title: 't1'},
+        keepsFailure: true,
+        concurrencyKey: 'a',
+      );
+      page
+        ..add(save)
+        ..refuse(0)
+        ..add(save);
+      expect(page.calls, hasLength(2));
+      operations.cancelKey('a');
+      page.clock.elapse(Duration.zero);
+      expect(operations.dismissKey('a'), isTrue);
+      expect(page.screen, containsPair(_title, 't0'));
+    }, mode: const Keyed());
+
+    _test('shows the last of its failures that is marked', (page) {
+      final operations = page.manager.operations;
+      final first = _Operation(page, {_title: 't1'}, 'a');
+      final second = _Operation(page, {_other: 'o1'}, 'a');
+      final newer = _Save(page, {_other: 'o2'});
+      page
+        ..add(first)
+        ..refuse(0)
+        ..add(second)
+        ..refuse(1)
+        ..add(newer);
+      operations.checkFailure('a');
+      expect(operations.statusOf('a').event, same(first));
+      newer.cancel();
+      page.clock.elapse(Duration.zero);
+      operations.checkFailure('a');
+      expect(operations.statusOf('a').event, same(second));
+    }, mode: const Keyed());
+
+    _test('tells its listeners when a dismissed value cannot go back', (page) {
+      final operations = page.manager.operations;
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..refuse(0)
+        ..isStuck = true;
+      var notified = 0;
+      operations.addKeyListener('a', () => notified++);
+      expect(() => operations.dismissKey('a'), throwsStateError);
+      expect(operations.hasErrorFor('a'), isFalse);
+      expect(notified, 1);
+    }, mode: const Keyed());
+
+    _test('that is tried again and again keeps its last failure only', (page) {
+      final operations = page.manager.operations;
+      page
+        ..add(_Save(page, {_title: 't1'}, concurrencyKey: 'a'))
+        ..refuse(0);
+      for (var i = 1; i < 20; i++) {
+        unawaited(operations.retryAllFailed());
+        page.clock.elapse(Duration.zero);
+        page.refuse(i);
+      }
+      expect(page.ledger[_title]!.failedWrites, hasLength(1));
+      expect(operations.dismissKey('a'), isTrue);
+      expect(page.ledger.isEmpty, isTrue);
+    }, mode: const Keyed());
+
     _test('is failed again when its retry is canceled', (page) {
       final operations = page.manager.operations;
       page

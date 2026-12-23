@@ -135,13 +135,13 @@ final class OperationTracker<T> implements Listenable {
       <Object, OperationSnapshot>{};
   final Map<Object, _QueuedEvent<T, BaseEvent<T>>> _owners =
       <Object, _QueuedEvent<T, BaseEvent<T>>>{};
-  final Map<Object, BaseEvent<T>> _failedEvents = <Object, BaseEvent<T>>{};
+  final Map<Object, _Failure<T>> _failures = <Object, _Failure<T>>{};
 
-  // The failures of optimistic events that do not count now, oldest first: a
-  // later operation of the key or a later write of their values came after
-  // them. They count again when that is canceled.
-  final Map<Object, List<OperationSnapshot>> _earlierFailures =
-      <Object, List<OperationSnapshot>>{};
+  // The failures of optimistic events that do not count now: a later operation
+  // of the key or a later write of their values came after them. They count
+  // again when that is canceled.
+  final Map<Object, List<_Failure<T>>> _earlierFailures =
+      <Object, List<_Failure<T>>>{};
   List<_RetryWatch>? _retryWatches;
   bool _disposed = false;
 
@@ -203,39 +203,30 @@ final class OperationTracker<T> implements Listenable {
   /// Returns `null` if [key] has no failed operation or the manager is closed.
   FutureOr<Object?> retryKey(Object key) {
     if (_disposed || _manager._closed) return null;
-    final failed = _failedEvents[key];
+    final failed = _failures[key];
     if (failed == null) return null;
-    final cloned = failed._forRetry();
-    if (_disposed ||
-        _manager._closed ||
-        !identical(_failedEvents[key], failed)) {
+    final cloned = failed.event._forRetry();
+    if (_disposed || _manager._closed || !identical(_failures[key], failed)) {
       return null;
     }
-    final previousSnapshot = _snapshots[key];
     _leaveFailure(key);
     _snapshots.remove(key);
     final watch = _RetryWatch(key);
     final watches = (_retryWatches ??= <_RetryWatch>[])..add(watch);
+    bool isLeftIdle() =>
+        !_disposed && !_owners.containsKey(key) && !_snapshots.containsKey(key);
     try {
       final result = _manager.enqueue(cloned);
-      if (!_disposed &&
-          !watch.notified &&
-          !_owners.containsKey(key) &&
-          !_snapshots.containsKey(key)) {
+      if (!watch.notified && isLeftIdle()) {
         // It was not accepted.
         _restoreFailure(key);
         _notifyKey(key);
       }
       return result;
     } on Object {
-      if (!_disposed &&
-          !_owners.containsKey(key) &&
-          !_snapshots.containsKey(key)) {
-        _failedEvents[key] = failed;
-        if (previousSnapshot != null) {
-          _snapshots[key] = previousSnapshot;
-          _earlierFailures[key]?.remove(previousSnapshot);
-        }
+      if (isLeftIdle()) {
+        _earlierFailures[key]?.remove(failed);
+        _setFailure(key, failed);
       }
       rethrow;
     } finally {
@@ -248,7 +239,7 @@ final class OperationTracker<T> implements Listenable {
   /// asynchronous retries to settle.
   Future<void> retryAllFailed() async {
     if (_disposed || _manager._closed) return;
-    final keys = _failedEvents.keys.toList(growable: false);
+    final keys = _failures.keys.toList(growable: false);
     final pending = <Future<Object?>>[];
     try {
       for (final key in keys) {
@@ -288,14 +279,16 @@ final class OperationTracker<T> implements Listenable {
   /// Returns `true` if a failed snapshot was cleared.
   bool dismissKey(Object key) {
     if (_disposed) return false;
-    final failed = _failedEvents.remove(key);
+    final failed = _failures.remove(key);
     if (failed == null) return false;
     _snapshots.remove(key);
-    final earlier = _earlierFailures.remove(key) ?? const [];
-    for (final event in [failed, ...earlier.map((failure) => failure.event)]) {
-      if (event is OptimisticEvent<T, Object?, Object?>) event._takeBack();
+    final errors = EventCallbackErrors();
+    for (final failure in [failed, ...?_earlierFailures.remove(key)]) {
+      errors.invoke(failure.takeBack);
     }
-    _notifyKey(key);
+    errors
+      ..invoke(() => _notifyKey(key))
+      ..rethrowIfPresent();
     return true;
   }
 
@@ -320,12 +313,21 @@ final class OperationTracker<T> implements Listenable {
     if (!identical(_snapshots[key], before)) _notifyKey(key);
   }
 
+  void _setFailure(Object key, _Failure<T> failure) {
+    _failures[key] = failure;
+    _snapshots[key] = failure.snapshot;
+  }
+
   /// The failure of [key], if there is one, does not count now.
   void _leaveFailure(Object key) {
-    if (_failedEvents.remove(key) is! OptimisticEvent<T, Object?, Object?>) {
-      return;
+    if (_failures.remove(key) case final failure?) {
+      _addEarlierFailure(key, failure);
     }
-    (_earlierFailures[key] ??= []).add(_snapshots[key]!);
+  }
+
+  void _addEarlierFailure(Object key, _Failure<T> failure) {
+    if (failure.write == null) return;
+    (_earlierFailures[key] ??= []).add(failure);
     _forgetFailures(key);
   }
 
@@ -333,25 +335,24 @@ final class OperationTracker<T> implements Listenable {
   /// there is one.
   void _restoreFailure(Object key) {
     _forgetFailures(key);
-    final failure = _earlierFailures[key]
-        ?.where((failure) => _optimistic(failure)._isMarked)
-        .lastOrNull;
-    if (failure == null) return;
-    _snapshots[key] = failure;
-    _failedEvents[key] = _optimistic(failure);
-    _earlierFailures[key]!.remove(failure);
+    _Failure<T>? last;
+    for (final failure in _earlierFailures[key] ?? <_Failure<T>>[]) {
+      if (failure.isMarked &&
+          (last == null || last.write!.sequence < failure.write!.sequence)) {
+        last = failure;
+      }
+    }
+    if (last == null) return;
+    _earlierFailures[key]!.remove(last);
+    _setFailure(key, last);
   }
 
   /// Forgets the failures of [key] of which no refused value is left.
   void _forgetFailures(Object key) {
     final failures = _earlierFailures[key]
-      ?..removeWhere((failure) => !_optimistic(failure)._hasRefused);
+      ?..removeWhere((failure) => !failure.hasRefused);
     if (failures != null && failures.isEmpty) _earlierFailures.remove(key);
   }
-
-  OptimisticEvent<T, Object?, Object?> _optimistic(
-    OperationSnapshot failure,
-  ) => failure.event! as OptimisticEvent<T, Object?, Object?>;
 
   void _notifyKey(Object key) {
     if (_retryWatches case final watches?) {
@@ -435,7 +436,7 @@ final class OperationTracker<T> implements Listenable {
 
   void _markCompleted(Object key, _QueuedEvent<T, BaseEvent<T>> owner) {
     if (_disposed || !identical(_owners[key], owner)) return;
-    _failedEvents.remove(key);
+    _failures.remove(key);
     _promoteOrClear(key, owner);
   }
 
@@ -445,16 +446,22 @@ final class OperationTracker<T> implements Listenable {
     EventError state, {
     required int attempt,
   }) {
-    if (_disposed || !identical(_owners[key], owner)) return;
-    _owners.remove(key);
-    _failedEvents[key] = owner._event;
-    _snapshots[key] = OperationSnapshot(
-      key: key,
-      status: OperationStatus.failed,
-      attempt: attempt,
-      error: state.error,
-      event: owner._event,
+    if (_disposed) return;
+    final failure = _Failure<T>(
+      owner._event,
+      OperationSnapshot(
+        key: key,
+        status: OperationStatus.failed,
+        attempt: attempt,
+        error: state.error,
+        event: owner._event,
+      ),
     );
+    if (!identical(_owners[key], owner)) {
+      return _addEarlierFailure(key, failure);
+    }
+    _owners.remove(key);
+    _setFailure(key, failure);
     if (_notifier.globalListenersCount + _notifier.keyedListenersCount(key) >
         0) {
       state._markReceived();
@@ -463,7 +470,23 @@ final class OperationTracker<T> implements Listenable {
   }
 
   void _markCancelled(Object key, _QueuedEvent<T, BaseEvent<T>> owner) {
-    if (_disposed || !identical(_owners[key], owner)) return;
+    if (_disposed) return;
+    if (owner.hasTimedOut) {
+      _addEarlierFailure(
+        key,
+        _Failure<T>(
+          owner._event,
+          OperationSnapshot(
+            key: key,
+            status: OperationStatus.failed,
+            attempt: owner._attemptCount,
+            error: owner.failure,
+            event: owner._event,
+          ),
+        ),
+      );
+    }
+    if (!identical(_owners[key], owner)) return;
     _promoteOrClear(key, owner);
   }
 
@@ -472,9 +495,37 @@ final class OperationTracker<T> implements Listenable {
     _disposed = true;
     _snapshots.clear();
     _owners.clear();
-    _failedEvents.clear();
+    _failures.clear();
     _earlierFailures.clear();
     _notifier.dispose();
+  }
+}
+
+/// An operation that failed and, for an optimistic event, what was refused.
+final class _Failure<T> {
+  _Failure(this.event, this.snapshot)
+    : write = switch (event) {
+        OptimisticEvent<T, Object?, Object?>(:final _write) => _write,
+        _ => null,
+      };
+
+  final BaseEvent<T> event;
+  final OperationSnapshot snapshot;
+  final OptimisticWrite<Object?, Object?>? write;
+
+  OptimisticEvent<T, Object?, Object?> get _save =>
+      event as OptimisticEvent<T, Object?, Object?>;
+
+  /// Whether a refused value of it, or of an earlier write, is marked.
+  bool get isMarked => _save._isMarked(write!);
+
+  /// Whether a refused value of it is marked, or will be when a later write of
+  /// the same key is given up.
+  bool get hasRefused => _save._hasRefused(write!);
+
+  /// Shows the confirmed values instead of the refused ones.
+  void takeBack() {
+    if (write case final write?) _save._takeBack(write);
   }
 }
 

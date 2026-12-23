@@ -2790,30 +2790,24 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   /// confirmed one after all.
   bool get keepsFailure => false;
 
-  // Whether one of its keys is marked for a refused value: its own, or that of
-  // an earlier write.
-  bool get _isMarked => _write?.values.keys.any(_marks) ?? false;
+  bool _isMarked(OptimisticWrite<K, V> write) =>
+      write.values.keys.any((key) => _marks(key, write));
 
-  bool _marks(K key) => switch (ledger[key]?.failure) {
-    final failure? => failure.sequence <= _write!.sequence,
-    null => false,
-  };
+  bool _marks(K key, OptimisticWrite<K, V> write) =>
+      switch (ledger[key]?.failure) {
+        final failure? => failure.sequence <= write.sequence,
+        null => false,
+      };
 
-  // Whether a refused value of it is marked, or will be when a later write of
-  // the same key is given up.
-  bool get _hasRefused {
-    final write = _write;
-    return write != null &&
-        write.values.keys.any(
-          (key) => ledger[key]?.failedWrites.contains(write) ?? false,
-        );
-  }
+  bool _hasRefused(OptimisticWrite<K, V> write) => write.values.keys.any(
+    (key) => ledger[key]?.failedWrites.contains(write) ?? false,
+  );
 
-  // Shows the confirmed values instead of the refused ones.
-  void _takeBack() {
-    final write = _write;
-    if (write == null) return;
-    final marked = {...write.values.keys.where(_marks)};
+  void _takeBack(OptimisticWrite<K, V> write) {
+    final marked = {
+      for (final key in write.values.keys)
+        if (_marks(key, write)) key,
+    };
     final values = {
       for (final key in write.values.keys) ...ledger.revert(key, upTo: write),
     }..removeWhere((key, _) => !marked.contains(key));
