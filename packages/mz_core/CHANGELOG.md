@@ -13,7 +13,8 @@
   uncaught zone error. The dartdoc of `BaseError.onError` lists what counts as
   receiving a failure.
 - **Breaking**: `EventLogTracking.completeTrackedEventGroup` returns whether the
-  entry was written.
+  output wrote the group. `MZLogger.completeGroup` and `logEntry` return `false`
+  as well when the output fails.
 - Fixed event failures that were lost when the logger was disabled, filtered
   them out or failed itself, when the event had a key, or when the log was
   sanitized.

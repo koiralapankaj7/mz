@@ -7443,12 +7443,9 @@ class EventLogger<T> extends MZLogger
     );
     final group = _groupFor(event);
     if (group == null) return;
-    final failures = _loggingFailures;
-    final accepted = logEntry(entry, groupId: group.id);
-    final completed = completeTrackedEventGroup(event, group);
-    if (accepted && completed && failures == _loggingFailures) {
-      state._markReceived();
-    }
+    final isLogged = logEntry(entry, groupId: group.id);
+    final isWritten = completeTrackedEventGroup(event, group);
+    if (isLogged && isWritten) state._markReceived();
   }
 
   void _logCancel(BaseEvent<T> event, Object? reason) {
@@ -7469,14 +7466,6 @@ class EventLogger<T> extends MZLogger
     completeTrackedEventGroup(event, group);
   }
 
-  int _loggingFailures = 0;
-
-  @override
-  void handleLoggingError(Object error, StackTrace? stackTrace) {
-    _loggingFailures++;
-    super.handleLoggingError(error, stackTrace);
-  }
-
   @override
   bool logEntry(LogEntry entry, {String? groupId}) {
     final isLogged = super.logEntry(entry, groupId: groupId);
@@ -7486,9 +7475,10 @@ class EventLogger<T> extends MZLogger
 
   @override
   bool completeGroup(String groupId) {
-    final isCompleted = super.completeGroup(groupId);
-    if (isCompleted) notifyListeners(key: groupId);
-    return isCompleted;
+    if (!isEnabled || super.isDisposed) return false;
+    final isWritten = super.completeGroup(groupId);
+    notifyListeners(key: groupId);
+    return isWritten;
   }
 
   /// Clears all logged events and notifies listeners.

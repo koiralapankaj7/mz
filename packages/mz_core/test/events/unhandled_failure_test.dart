@@ -36,6 +36,13 @@ class _Output extends LogOutput {
   Future<void> flush() async {}
 }
 
+/// A logger that keeps its own failures to itself.
+class _QuietLogger extends EventLogger<int> {
+  _QuietLogger({super.output});
+  @override
+  void handleLoggingError(Object error, StackTrace? stackTrace) {}
+}
+
 class _Unprintable {
   @override
   String toString() => throw StateError('toString');
@@ -50,7 +57,15 @@ enum _Outcome { succeeds, fails, failsOnce, isCancelled }
 
 enum _Listener { none, onError, onDoneOnly, unsubscribed }
 
-enum _Log { none, writes, writesFiltered, disabled, rejectsErrors, isDown }
+enum _Log {
+  none,
+  writes,
+  writesFiltered,
+  disabled,
+  rejectsErrors,
+  isDown,
+  isDownQuietly,
+}
 
 EventLogger<int>? _logger(_Log log) => switch (log) {
   _Log.none => null,
@@ -68,6 +83,7 @@ EventLogger<int>? _logger(_Log log) => switch (log) {
     output: _Output(isDown: true),
     onError: (_, _) {},
   ),
+  _Log.isDownQuietly => _QuietLogger(output: _Output(isDown: true)),
 };
 
 /// Runs [body] to the end of all its work and returns what nobody received.
@@ -208,6 +224,27 @@ void main() {
         });
         expect(seen.reports, hasLength(isReceived ? 0 : 1));
       });
+    }
+  });
+
+  group('a logger', () {
+    for (final (log, isWritten) in [
+      (_Log.writes, true),
+      (_Log.isDown, false),
+      (_Log.isDownQuietly, false),
+    ]) {
+      for (final isAsync in [false, true]) {
+        test('that ${log.name} ${isWritten ? 'receives' : 'does not receive'} '
+            '${isAsync ? 'an async' : 'a sync'} failure', () {
+          final seen = _observe((_) {
+            EventManager<int>(
+              logger: _logger(log),
+            ).enqueue(_Work(isAsync ? () async => _fail() : _fail));
+          });
+          expect(seen.reports, hasLength(isWritten ? 0 : 1));
+          expect(seen.zone, isEmpty);
+        });
+      }
     }
   });
 

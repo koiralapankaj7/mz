@@ -265,7 +265,8 @@ mixin EventLogTracking<E extends Object, S> on MZLogger {
 
   /// Completes only the group owned by this admission.
   ///
-  /// Returns whether the group was completed.
+  /// Returns what [completeGroup] returns, and `false` when the group is not
+  /// active.
   @protected
   bool completeTrackedEventGroup(E event, LogGroup group) {
     final subscription = _lookupSubscription(event);
