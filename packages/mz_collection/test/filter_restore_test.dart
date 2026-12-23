@@ -151,15 +151,44 @@ void main() {
       expect(filter.values, {SortOrder.ascending});
     });
 
-    test('is asked for when it is missing, and nothing changes', () {
-      final status = Filter<_R, String>(id: 'status', test: (_, _) => true)
-        ..add('kept');
-      final manager = FilterManager<_R>(
-        filters: [
-          status,
-          Filter<_R, SortOrder?>(id: 'order', test: (_, _) => true),
-        ],
+    test('reads every value a store wrote, also one that has the type', () {
+      final names = {'1': 'one', '2': 'two'};
+      final filter = Filter<_R, String>(
+        id: 'name',
+        test: (_, _) => true,
+        valueFromJson: (value) => names['$value'],
       );
+      final order = Filter<_R, Object>(
+        id: 'order',
+        test: (_, _) => true,
+        valueFromJson: (value) => orders[value],
+      );
+      final manager = FilterManager<_R>(filters: [filter, order]);
+      addTearDown(manager.close);
+      manager.restoreState(
+        saved({
+          'name': ['1', '3'],
+          'order': ['SortOrder.descending'],
+        }),
+      );
+      expect(filter.values, {'one'});
+      expect(order.values, {SortOrder.descending});
+      manager.restoreState(FilterSnapshot.fromQueryString('filter.name=2'));
+      expect(filter.values, {'two'});
+
+      final captured = manager.captureState();
+      manager
+        ..clearAll()
+        ..restoreState(captured);
+      expect(filter.values, {'two'}, reason: 'never written, so not read');
+    });
+
+    test('is asked for when it is missing, and all else is restored', () {
+      final order = Filter<_R, SortOrder?>(id: 'order', test: (_, _) => true)
+        ..add(SortOrder.ascending);
+      final status = Filter<_R, String>(id: 'status', test: (_, _) => true)
+        ..add('old');
+      final manager = FilterManager<_R>(filters: [order, status]);
       addTearDown(manager.close);
       expect(
         () => manager.restoreState(
@@ -176,7 +205,48 @@ void main() {
           ),
         ),
       );
-      expect(status.values, {'kept'});
+      expect(status.values, {'new'});
+      expect(order.values, isEmpty);
+    });
+
+    test('when missing costs a collection no more than that filter', () {
+      final controller =
+          CollectionController<_R>(
+            keyOf: (r) => r.status,
+            filter: FilterManager<_R>(
+              filters: [
+                Filter<_R, SortOrder>(id: 'order', test: (_, _) => true),
+              ],
+            ),
+            sort: SortManager<_R>(
+              options: [
+                ValueSortOption<_R, int>(
+                  id: 'priority',
+                  sortIdentifier: (r) => r.priority,
+                ),
+              ],
+            ),
+          )..addAll([
+            (status: 'open', priority: 2, score: 1, done: false),
+            (status: 'done', priority: 1, score: 5, done: true),
+          ]);
+      addTearDown(controller.dispose);
+      controller.sort!
+        ..setCurrentById('priority')
+        ..setSortOrder(SortOrder.descending);
+      controller.selection.select('open');
+      final json = controller.captureState().toJson()
+        ..['filter'] = {
+          'order': ['SortOrder.descending'],
+        };
+      controller.sort!.setSortOrder(SortOrder.ascending);
+      controller.selection.clear();
+      expect(
+        () => controller.restoreState(CollectionSnapshot.fromJson(json)),
+        throwsStateError,
+      );
+      expect(controller.items.map((r) => r.status), ['open', 'done']);
+      expect(controller.selection.allSelected, {'open'});
     });
   });
 

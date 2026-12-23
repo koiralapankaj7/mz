@@ -556,10 +556,13 @@ class Filter<T, V> with ChangeListenable {
   ///
   /// Receives what [FilterSnapshot.toJson] wrote: an enum value as its
   /// `toString()`, an object as its `toJson()`. From a query string, text that
-  /// reads as a number or a boolean arrives as one.
+  /// reads as a number or a boolean arrives as one. The values of a snapshot
+  /// that was not read from JSON or a URL are taken as they are.
   ///
   /// Text, numbers, booleans and [DateTime]s restore without it. Restoring any
-  /// other type without it throws a [StateError].
+  /// other type without it throws a [StateError]. A filter whose [V] is
+  /// `Object` or `dynamic` takes any saved value as it was written, so it
+  /// needs this as well for enums, objects and [DateTime]s.
   ///
   /// ```dart
   /// final statuses = {for (final s in Status.values) '$s': s};
@@ -811,14 +814,15 @@ class Filter<T, V> with ChangeListenable {
     return true;
   }
 
-  // The values of a snapshot as V: DateTimes from ISO-8601 text, numbers and
-  // booleans from text a URL spells another way ('007', '1.50', 'TRUE'), and
-  // everything else through [valueFromJson].
-  List<V> _read(List<dynamic> saved) {
+  // The values of a snapshot as V. All that was [written] as JSON or in a URL
+  // goes through [valueFromJson]. Without it, DateTimes are read from ISO-8601
+  // text, and numbers and booleans from text a URL spells another way ('007',
+  // '1.50', 'TRUE').
+  List<V> _read(List<dynamic> saved, {required bool written}) {
     final decode = valueFromJson;
     return [
       for (final Object? value in saved)
-        if (value is V)
+        if (value is V && (decode == null || !written))
           value
         else if (decode != null)
           ?decode(value)
@@ -1256,7 +1260,7 @@ class FieldFilter<T> extends Filter<T, ValueFilter> {
   final Map<String, ValueTest> names;
 
   @override
-  List<ValueFilter> _read(List<dynamic> saved) => [
+  List<ValueFilter> _read(List<dynamic> saved, {required bool written}) => [
     for (final value in saved)
       if (value is ValueFilter)
         value
@@ -2183,7 +2187,9 @@ class FilterManager<T> with ChangeListenable {
   /// Only restores values for filters that exist in this manager.
   /// Filters not present in the snapshot are cleared.
   /// Filter IDs in the snapshot that don't exist in this manager are ignored.
-  /// Values are read as [Filter.valueFromJson] describes.
+  /// Values are read as [Filter.valueFromJson] describes. A filter whose
+  /// values cannot be read is cleared, and its error thrown once the others
+  /// are restored; with more than one, the first error.
   ///
   /// Restoring filter state from a URL:
   ///
@@ -2200,18 +2206,26 @@ class FilterManager<T> with ChangeListenable {
   /// ```
   void restoreState(FilterSnapshot snapshot) {
     ensureActive();
-    // Read everything first: a value that cannot be read changes nothing.
-    final restored = [
-      for (final filter in _filters.values)
-        (filter, filter._read(snapshot._values[filter.id] ?? const [])),
-    ];
+    (Object, StackTrace)? failure;
     _batchDepth++;
     try {
-      for (final (filter, values) in restored) {
+      for (final filter in _filters.values.toList()) {
+        var values = const <Object?>[];
+        try {
+          values = filter._read(
+            snapshot._values[filter.id] ?? const [],
+            written: snapshot._written,
+          );
+        } on Object catch (error, stack) {
+          failure ??= (error, stack);
+        }
         values.isEmpty ? filter.clear() : filter.setAll(values);
       }
     } finally {
       _endBatch();
+    }
+    if (failure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
     }
   }
 }
@@ -2266,10 +2280,11 @@ class FilterManager<T> with ChangeListenable {
 /// {@endtemplate}
 @immutable
 class FilterSnapshot {
-  const FilterSnapshot._(this._values);
+  const FilterSnapshot._(this._values, {bool written = false})
+    : _written = written;
 
   /// Creates an empty filter snapshot.
-  const FilterSnapshot.empty() : _values = const {};
+  const FilterSnapshot.empty() : this._(const {});
 
   /// Creates a filter snapshot from a map of filter values.
   ///
@@ -2294,7 +2309,7 @@ class FilterSnapshot {
         values[entry.key] = List<dynamic>.unmodifiable(list);
       }
     }
-    return FilterSnapshot._(Map.unmodifiable(values));
+    return FilterSnapshot._(Map.unmodifiable(values), written: true);
   }
 
   /// Creates a snapshot from a URL query string.
@@ -2319,10 +2334,13 @@ class FilterSnapshot {
       );
     }
 
-    return FilterSnapshot._(Map.unmodifiable(values));
+    return FilterSnapshot._(Map.unmodifiable(values), written: true);
   }
 
   final Map<String, List<dynamic>> _values;
+
+  // Whether the values are as JSON or a URL holds them.
+  final bool _written;
 
   /// Returns the selected values for a filter by [id].
   ///

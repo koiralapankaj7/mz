@@ -4048,12 +4048,20 @@ class CollectionController<T> with ChangeListenable {
   /// without one (an exhausted or cursor-paged one, or one missing from
   /// the snapshot) starts again from its first page, which replaces the
   /// rows an edge or item tree node holds instead of appending to them.
+  ///
+  /// Throws what [FilterManager.restoreState] throws for a filter whose saved
+  /// values cannot be read, once everything else is restored.
   void restoreState(CollectionSnapshot snapshot) {
     _requireOpen();
+    (Object, StackTrace)? failure;
     // One change: a restored remote query reloads once, with all of it.
     batch(() {
       if (snapshot.filter != null) {
-        _filter?.restoreState(snapshot.filter!);
+        try {
+          _filter?.restoreState(snapshot.filter!);
+        } on Object catch (error, stack) {
+          failure = (error, stack);
+        }
       }
       if (snapshot.sort != null) {
         _sort?.restoreState(snapshot.sort!);
@@ -4119,6 +4127,9 @@ class CollectionController<T> with ChangeListenable {
       _slicedCauses.add(.restored);
     } else {
       _notify(_takeRebuilt(.restored));
+    }
+    if (failure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
     }
   }
 

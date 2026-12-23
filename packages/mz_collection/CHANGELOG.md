@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking**: a `Filter` whose values are not text, numbers, booleans or dates
   needs the new `valueFromJson` to restore them from a saved snapshot. Such
   values, for example enums, used to disappear silently after an app restart;
-  restoring them without it now throws a `StateError`.
+  restoring them without it now throws a `StateError`, after everything else of
+  the snapshot is restored.
 - **Breaking**: removed `rowsPerSlice` from `ExportGrid.toXlsxAsync`. It works in
   slices of a few milliseconds and no longer blocks at the end.
 - Fixed a filter with a nullable type that restored unknown text as `null`.
