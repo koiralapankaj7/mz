@@ -863,6 +863,9 @@ class _Session {
   late final _Rules rules = _Rules(Map.of(server));
   final requests = <_Request>[];
   final loads = <_Load>[];
+
+  /// Every load ever sent, also while it is applied.
+  final sentLoads = <_Load>[];
   final steps = <String>[];
   late final int _values = 2 + random.nextInt(3);
   int _nested = 0;
@@ -1135,7 +1138,9 @@ class _Session {
   void _load() {
     if (loads.isEmpty || _nested < 9 && random.nextInt(3) == 0) {
       steps.add('send a load');
-      loads.add(_Load(ledger.startRead(), rules.startRead()));
+      final load = _Load(ledger.startRead(), rules.startRead());
+      loads.add(load);
+      sentLoads.add(load);
       return _check();
     }
     final load = loads[random.nextInt(loads.length)];
@@ -1186,7 +1191,7 @@ class _Session {
     steps.add('replace row $row');
     ledger.removeScope(row);
     rules.removeRow(row);
-    for (final load in loads) {
+    for (final load in sentLoads) {
       load.replaced.add(row);
     }
     for (final column in columns) {
