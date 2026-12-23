@@ -83,20 +83,16 @@ class CollapseSnapshot {
   /// keys of tree branches.
   ///
   /// Without [expandedIds] every node that [collapsedIds] does not list is
-  /// open; with them, a node in neither set has its default expansion.
+  /// open: all of them when it is empty. With them, a node in neither set
+  /// has its default expansion.
   factory CollapseSnapshot.fromIds(
     Set<String> collapsedIds, {
     Set<String>? expandedIds,
-  }) {
-    if (collapsedIds.isEmpty && expandedIds == null) {
-      return const CollapseSnapshot.empty();
-    }
-    return CollapseSnapshot._(
-      versioned: false,
-      othersOpen: expandedIds == null,
-      unversioned: Map.unmodifiable(_choices(collapsedIds, expandedIds)),
-    );
-  }
+  }) => CollapseSnapshot._(
+    versioned: false,
+    othersOpen: expandedIds == null,
+    unversioned: Map.unmodifiable(_choices(collapsedIds, expandedIds)),
+  );
 
   /// Creates a snapshot from a JSON map ([toJson]).
   ///
@@ -131,12 +127,14 @@ class CollapseSnapshot {
     required Object? base,
     required Iterable<String>? Function(String name) idsOf,
   }) {
-    final collapsed = idsOf('collapsedIds') ?? const [];
+    final collapsed = idsOf('collapsedIds');
     final expanded = idsOf('expandedIds');
     if (!versioned) {
-      return CollapseSnapshot.fromIds({
-        ...collapsed,
-      }, expandedIds: expanded?.toSet());
+      return collapsed == null && expanded == null
+          ? const CollapseSnapshot.empty()
+          : CollapseSnapshot.fromIds({
+              ...?collapsed,
+            }, expandedIds: expanded?.toSet());
     }
     final levels = base == _all ? allLevels : int.tryParse('$base');
     return CollapseSnapshot.recorded(
@@ -212,8 +210,11 @@ class CollapseSnapshot {
       if (entry.value) entry.key,
   });
 
-  /// Whether this snapshot leaves every node at its default expansion.
-  bool get isEmpty => base == null && _entries.isEmpty;
+  /// Whether this snapshot lists no node and no [base] a collection captured.
+  ///
+  /// One made from ids is also empty when it says that every node is open
+  /// ([base] is [allLevels]).
+  bool get isEmpty => _entries.isEmpty && (base == null || !_versioned);
 
   /// Whether this snapshot records anything.
   bool get isNotEmpty => !isEmpty;
@@ -254,8 +255,7 @@ class CollapseSnapshot {
 
   // Whether an unversioned form has to say which nodes are open: leaving
   // them out opens every node it does not list.
-  bool get _listsExpanded =>
-      !_versioned && base == null && unversioned.isNotEmpty;
+  bool get _listsExpanded => !_versioned && base == null;
 
   /// Converts this snapshot to a JSON-serializable map.
   ///
@@ -274,14 +274,16 @@ class CollapseSnapshot {
   /// Format: `collapsed={id1},{id2}` for a snapshot made from ids; one a
   /// collection captured also carries its version, its [base]
   /// (`expandedLevels`) and its groups and items apart. Ids are URL-encoded.
-  /// Empty snapshots produce an empty string.
+  /// A snapshot that leaves every node at its default expansion produces an
+  /// empty string.
   String toQueryString() {
-    if (isEmpty) return '';
+    if (isEmpty && base == null) return '';
     final lists = _lists;
     return [
       if (_versioned) 'expansion=$_version',
       if (_versioned && base != null)
         'expandedLevels=${base == allLevels ? _all : base}',
+      if (!_versioned && lists.isEmpty) 'collapsed=',
       if (_listsExpanded && !lists.containsKey('expandedIds')) 'expanded=',
       for (final MapEntry(key: name, value: ids) in lists.entries)
         '${_parameters[name]}=${ids.map(Uri.encodeComponent).join(',')}',

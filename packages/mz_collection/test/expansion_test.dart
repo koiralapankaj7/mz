@@ -224,6 +224,65 @@ void main() {
     });
   });
 
+  group('a state saved with everything open opens everything', () {
+    final rows = [_row('a', g: 'x'), _row('a1', g: 'x', parent: 'a')];
+    final forms = <String, CollapseSnapshot Function(CollapseSnapshot)>{
+      'as it is': (s) => s,
+      'through JSON': (s) => CollapseSnapshot.fromJson(
+        jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>,
+      ),
+      'through a query string': (s) =>
+          CollapseSnapshot.fromQueryString(s.toQueryString()),
+    };
+    for (final tree in [false, true]) {
+      CollectionController<_R> closed() =>
+          make(groupBy: tree ? [] : ['g'], tree: tree, startOpen: false)
+            ..addAll(rows);
+      final open = tree ? ['a', 'a1'] : ['[x]', 'a', 'a1'];
+
+      for (final MapEntry(key: name, value: form) in forms.entries) {
+        test('tree: $tree, $name', () {
+          final none = CollapseSnapshot.fromIds(const {});
+          final controller = closed()
+            ..restoreState(CollectionSnapshot(collapse: form(none)));
+          expect(shown(controller), open);
+          expect(form(none), none);
+          final captured = (controller..root.expandAll()).root
+              .captureCollapseState();
+          controller
+            ..setAllExpanded(expanded: false)
+            ..restoreState(CollectionSnapshot(collapse: form(captured)));
+          expect(shown(controller), open);
+        });
+      }
+
+      test('tree: $tree, in the form of 0.1', () {
+        final controller = closed()
+          ..restoreState(
+            decoded({
+              'collapse': {'collapsedIds': <String>[]},
+            }),
+          );
+        expect(shown(controller), open);
+      });
+
+      test('tree: $tree, but nothing recorded leaves the defaults', () {
+        for (final form in forms.values) {
+          const nothing = CollapseSnapshot.empty();
+          final controller = closed()
+            ..setAllExpanded(expanded: true)
+            ..restoreState(CollectionSnapshot(collapse: form(nothing)));
+          expect(shown(controller), [open.first]);
+          expect(form(nothing), nothing);
+        }
+        final controller = closed()
+          ..setAllExpanded(expanded: true)
+          ..restoreState(decoded({}));
+        expect(shown(controller), open);
+      });
+    }
+  });
+
   group('a choice lasts', () {
     test('while its group is empty in the middle of a batch', () {
       for (final swap in <void Function(CollectionController<_R>)>[
