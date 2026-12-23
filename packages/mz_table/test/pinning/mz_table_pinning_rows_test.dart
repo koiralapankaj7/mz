@@ -4,11 +4,53 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
+import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 
 import '../support/grouped_rows.dart';
 import '../support/table_harness.dart';
 
 void main() {
+  // A phone in landscape is 320 to 360 px high, 264 px under an app bar.
+  for (final (height, filterRow) in [
+    (264.0, false),
+    (320.0, true),
+    (360.0, true),
+  ]) {
+    testWidgets('the header${filterRow ? ', its filter row' : ''} and a frozen '
+        'row stay in a view of $height px', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await pumpApp(
+        tester,
+        MzTable.builder(
+          rowCount: 100,
+          rowKey: (i) => i,
+          pinning: const MzTablePinning(leadingRowCount: 1),
+          filtering: filterRow ? const MzTableFiltering() : null,
+          columns: [MzColumn(id: 'a', title: 'A', text: (i) => 'Row $i')],
+          verticalDetails: ScrollableDetails.vertical(controller: controller),
+        ),
+        size: Size(700, height),
+      );
+      List<Rect> pinned() => [
+        for (final role in [
+          MzTableRowRole.header,
+          if (filterRow) MzTableRowRole.filter,
+          MzTableRowRole.data,
+        ])
+          rowsOf(tester, role: role)
+              .where((row) => role != MzTableRowRole.data || row.index == 0)
+              .map((row) => row.localToGlobal(Offset.zero) & row.size)
+              .single,
+      ];
+      final top = pinned();
+      expect(top.last.bottom, filterRow ? 144 : 96);
+      controller.jumpTo(1000);
+      await tester.pump();
+      expect(pinned(), top);
+    });
+  }
+
   _run0(); // mz_table_pinning_rows
   _run1(); // mz_table_pinning_row_pin
 }
