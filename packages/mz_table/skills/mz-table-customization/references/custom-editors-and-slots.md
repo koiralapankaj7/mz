@@ -269,7 +269,7 @@ to keep outer slots (such as Material defaults installed by
 | `columnMenuBuilder` | `MzColumnMenuWidgetBuilder` / `MzColumnMenuDetails` | Column header menu panel. |
 | `tooltipBuilder` | `MzTooltipBuilder` (`Widget Function(BuildContext, String)`) | Painted cell tooltip bubble. |
 | `swipeActionsBuilder` | `MzSwipeActionsBuilder` / `MzSwipeActionsDetails` | Row swipe action strip. |
-| `showDatePicker` | `MzShowDatePicker` / `MzDatePickerDetails` | Date cell editor picker dialog. |
+| `showDatePicker` | `MzShowDatePicker` / `MzDatePickerDetails` | Date cell editor picker dialog. A picker of days alone completes with `details.valueOn(day)`. |
 | `editorBoxBuilder` | `MzCellEditorBoxBuilder` / `MzCellEditorBoxDetails` | Chrome around every built-in cell editor. |
 | `checkboxBuilder` | `MzCheckboxBuilder` | Checkbox widget inside `MzCellCheckboxEditor`; its value is `null` for a cell without one. |
 | `scrollbarBuilder` | `MzScrollbarBuilder` / `MzScrollbarDetails` | Table scrollbar wrapper. |

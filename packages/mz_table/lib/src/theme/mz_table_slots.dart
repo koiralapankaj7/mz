@@ -31,8 +31,11 @@ typedef MzTooltipBuilder = Widget Function(
 /// Signature for a callback that presents a date picker for a date cell editor.
 ///
 /// Completes with the selected [DateTime], or `null` if the picker closes
-/// without a selection. A date at midnight is a calendar day: the cell keeps
-/// its time of day and time zone. A date with a time of day is taken as it is.
+/// without a selection. The date is taken as it stands, at midnight too. A
+/// picker that asks for a calendar day alone completes with
+/// [MzDatePickerDetails.valueOn] of that day: the cell then keeps its time of
+/// day and its time zone. In a column whose cells show no time of day, a date
+/// at midnight is such a day as well.
 typedef MzShowDatePicker = Future<DateTime?> Function(
   BuildContext context,
   MzDatePickerDetails details,
@@ -190,7 +193,10 @@ class MzDatePickerDetails {
     required this.initialDate,
     required this.firstDate,
     required this.lastDate,
+    this.valueOn = _itself,
   });
+
+  static DateTime _itself(DateTime day) => day;
 
   /// The initially highlighted date: the cell's current value, or today's date
   /// clamped inside `[firstDate, lastDate]`.
@@ -201,6 +207,14 @@ class MzDatePickerDetails {
 
   /// The latest selectable date offered by the picker.
   final DateTime lastDate;
+
+  /// Returns the cell's date moved to the calendar day of `day`: the day the
+  /// cell then shows, in the zone and at the time of day the cell has.
+  ///
+  /// A picker that asks for a day alone completes with it, so that the cell
+  /// keeps its time of day also in a column that shows one. Returns `day`
+  /// itself for a cell without a date. Not compared by `==`.
+  final DateTime Function(DateTime day) valueOn;
 
   @override
   bool operator ==(Object other) =>

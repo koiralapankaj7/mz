@@ -16,7 +16,13 @@ typedef EditColumn = MzColumn Function(Object? Function(int row) read);
 
 /// A kind of column 'x', with a stored value its text does not fully say.
 class EditKind {
-  const EditKind(this.name, this.stored, this.column, {this.other});
+  const EditKind(
+    this.name,
+    this.stored,
+    this.column, {
+    this.other,
+    this.fifteenth,
+  });
 
   final String name;
   final Object? stored;
@@ -25,6 +31,10 @@ class EditKind {
   /// What the user makes of the cell instead: the text typed, or the option
   /// picked, and the value the cell then holds. Null for a checkbox.
   final (String, Object?)? other;
+
+  /// The value that a cell with the date `held` holds once the user picked the
+  /// 15th of the month it shows.
+  final DateTime Function(DateTime held)? fifteenth;
 
   bool get isChoice => name.startsWith('choice');
   bool get isCheckbox => name.startsWith('checkbox');
@@ -147,12 +157,14 @@ final editKinds = <EditKind>[
     DateTime(2026, 3, 4, 15, 30, 12, 345, 678),
     dateColumn,
     other: ('2027-01-02', DateTime(2027, 1, 2, 15, 30, 12, 345, 678)),
+    fifteenth: (held) => held.copyWith(day: 15),
   ),
   EditKind(
     'date in UTC',
     DateTime.utc(2026, 3, 4, 23, 59, 59, 999),
     dateColumn,
     other: ('2027-01-02', DateTime.utc(2027, 1, 2, 23, 59, 59, 999)),
+    fifteenth: (held) => held.copyWith(day: 15),
   ),
   EditKind(
     'date null',
@@ -173,6 +185,8 @@ final editKinds = <EditKind>[
       ),
     ),
     other: ('1/2/27', DateTime(2027, 1, 2, 5, 6)),
+    // The picker opens on the year the text says.
+    fifteenth: (held) => held.copyWith(year: 2000 + held.year % 100, day: 15),
   ),
   EditKind(
     'duration in minutes',
@@ -253,6 +267,19 @@ enum WayOut {
   unmount,
 }
 
+/// What the app does with the values a row or batch edit reports before its
+/// end.
+enum Staging {
+  /// Writes them in the map the table has.
+  inPlace,
+
+  /// Gives the table a new map as it builds again.
+  newMap,
+
+  /// Nothing: it waits for the end of the row's edit.
+  none,
+}
+
 /// Whether [a] and [b] are one value, to the last digit, zone and type.
 bool sameStored(Object? a, Object? b) => switch ((a, b)) {
   (final double a, final double b) => a.compareTo(b) == 0,
@@ -268,6 +295,8 @@ class EditPage {
     this.stored,
     this.material = false,
     this.mode = MzEditMode.cell,
+    this.staging = Staging.inPlace,
+    this.picker,
     this.validate,
     this.validateRow,
   }) : rows = [
@@ -282,12 +311,14 @@ class EditPage {
   final Object? stored;
   final bool material;
   final MzEditMode mode;
+  final Staging staging;
+  final MzShowDatePicker? picker;
   final Object? Function(int row, MzColumn column, Object? value)? validate;
   final MzRowValidator? validateRow;
 
   final List<Map<String, Object?>> rows;
   late List<Map<String, Object?>> order;
-  final pending = <Object, Map<Object, Object?>>{};
+  Map<Object, Map<Object, Object?>> pending = {};
   final events = <MzCellEditEvent>[];
   final controller = MzTableController();
   final _scroll = ScrollController();
@@ -300,6 +331,12 @@ class EditPage {
   Iterable<MzRowEditEnd> get rowEnds => events.whereType<MzRowEditEnd>();
   bool get outsideFocused => _outside.hasFocus;
   Object? valueAt(int id, [String column = 'x']) => rows[id][column];
+
+  /// What the cell of row [id] in column 'x' shows: its staged value, if any.
+  Object? heldAt(int id) => {...rows[id], ...?pending[id]}['x'];
+
+  /// The id of the row now at [index].
+  Object? idAt(int index) => order[index]['id'];
 
   /// Whether an option list or a date picker is open.
   bool get picking =>
@@ -366,7 +403,11 @@ class EditPage {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: material ? MzMaterialTableTheme(child: page) : page,
+          body: material
+              ? MzMaterialTableTheme(child: page)
+              : picker == null
+              ? page
+              : MzTableSlots(showDatePicker: picker, child: page),
         ),
       ),
     );
@@ -380,17 +421,42 @@ class EditPage {
       case MzCellEditEnd(cancelled: false):
         if (mode == MzEditMode.cell) {
           write(event.columnId, event.value);
-        } else {
+        } else if (staging == Staging.inPlace) {
           (pending[event.rowKey!] ??= {})[event.columnId] = event.value;
+        } else if (staging == Staging.newMap) {
+          pending = {
+            ...pending,
+            event.rowKey!: {
+              ...?pending[event.rowKey],
+              event.columnId: event.value,
+            },
+          };
         }
       case MzRowEditEnd(cancelled: false, validation: null):
         event.values.forEach(write);
-        pending.remove(event.rowKey);
+        _unstage(event.rowKey);
       case MzRowEditEnd(cancelled: true):
-        pending.remove(event.rowKey);
+        _unstage(event.rowKey);
       default:
     }
   }
+
+  void _unstage(Object? row) => staging == Staging.inPlace
+      ? pending.remove(row)
+      : pending = {
+          for (final MapEntry(:key, :value) in pending.entries)
+            if (key != row) key: value,
+        };
+
+  /// Writes what a batch edit staged, as the app's Save does.
+  void save() => _setState(() {
+    pending.forEach(
+      (row, values) => values.forEach(
+        (column, value) => rows[row as int]['$column'] = value,
+      ),
+    );
+    pending = {};
+  });
 
   /// Takes the page down, and what the tests made with it.
   Future<void> close() async {
@@ -449,6 +515,9 @@ class EditPage {
     await tester.pump();
   }
 
+  /// Puts the rows back in their order.
+  void unsort() => _setState(() => order = rows);
+
   Future<void> rebuild() async {
     _setState(() {});
     await tester.pump();
@@ -468,7 +537,8 @@ class EditPage {
   bool isOpen([int row = 2]) =>
       draft.cell?.column == 'x' && draft.cell?.rowKey == row;
 
-  /// Ends the edit the page is in, and what it staged, as code does.
+  /// Ends the edit the page is in as code does, drops what a row edit staged,
+  /// and shows the first rows.
   Future<void> reset() async {
     if (picking) {
       await key(LogicalKeyboardKey.escape);
@@ -477,8 +547,9 @@ class EditPage {
     controller
       ..endEdit(cancel: true)
       ..cursor.value = null;
-    pending.clear();
+    if (mode != MzEditMode.batch) pending = {};
     events.clear();
+    await scrollTo(0);
     await settle();
   }
 
@@ -579,7 +650,7 @@ class EditPage {
         await sort();
         await key(LogicalKeyboardKey.tab);
         await settle();
-        _setState(() => order = rows);
+        unsort();
       case WayOut.codeEnd:
         controller.endEdit();
       case WayOut.arrowDown:

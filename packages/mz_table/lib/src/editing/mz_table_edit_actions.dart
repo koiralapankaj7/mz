@@ -406,20 +406,6 @@ mixin MzTableEditActions on State<MzTableKeys> {
         : text;
   }
 
-  // The value typed as [text] in [column]. A date at midnight typed where the
-  // editor shows only the day changes the day: the cell keeps the time and zone
-  // its text never showed.
-  Object? _typedValue(MzColumn column, String text) {
-    final value = _parse(column, text);
-    final start = draft.initialValue;
-    return value is DateTime &&
-            !mzHasTime(value) &&
-            start is DateTime &&
-            MzTableEditScope.showsOnlyDay(column, start)
-        ? draft.dayOf(value)
-        : value;
-  }
-
   // What the open edit of [cell] leaves in it with [input], and the check's
   // result (an error refuses it). An input that changes nothing leaves [held],
   // the value the cell holds: nothing is parsed, which could lose what its
@@ -433,9 +419,19 @@ mixin MzTableEditActions on State<MzTableKeys> {
     if (draft.keeps(input)) return (held, null);
     final Object? value;
     try {
+      final column = leafOf(cell.column)!;
       value = switch (input.text) {
-        final text? => _typedValue(leafOf(cell.column)!, text),
         null => input.value,
+        final text => switch (_parse(column, text)) {
+          final DateTime date => MzTableEditScope.dateFor(
+            column,
+            cell.row,
+            _pendingOf(cell.row),
+            date,
+            typed: true,
+          ),
+          final value => value,
+        },
       };
     } on FormatException catch (error) {
       return (null, MzValidation.error(error.message));

@@ -347,13 +347,17 @@ abstract final class DemoSlots {
                 initialDate: details.initialDate,
                 firstDate: details.firstDate,
                 lastDate: details.lastDate,
-                onDateChanged: (date) => Navigator.pop(context, date),
+                onDateChanged: (date) =>
+                    Navigator.pop(context, details.valueOn(date)),
               ),
               OverflowBar(
                 alignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: () => Navigator.pop(context, details.lastDate),
+                    onPressed: () => Navigator.pop(
+                      context,
+                      details.valueOn(details.lastDate),
+                    ),
                     child: const Text('Latest'),
                   ),
                   TextButton(

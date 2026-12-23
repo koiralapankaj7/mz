@@ -1,6 +1,7 @@
 // What counts as a change of a cell, what a change keeps of the old value, and
 // who has the keyboard while an edit is refused.
 
+import 'dart:async';
 import 'dart:ui' show CheckedState;
 
 import 'package:flutter/semantics.dart';
@@ -22,22 +23,37 @@ void main() {
     Object? stored,
     bool material = false,
     MzEditMode mode = MzEditMode.cell,
+    Staging staging = Staging.inPlace,
+    DateTime Function(MzDatePickerDetails)? pick,
     Object? Function(int, MzColumn, Object?)? validate,
     MzRowValidator? validateRow,
     WayIn into = WayIn.f2,
   }) async {
+    late MzDatePickerDetails asked;
+    final picked = Completer<DateTime?>();
     final page = EditPage(
       tester,
       column,
       stored: stored,
       material: material,
       mode: mode,
+      staging: staging,
+      picker: pick == null
+          ? null
+          : (_, details) {
+              asked = details;
+              return picked.future;
+            },
       validate: validate,
       validateRow: validateRow,
     );
     addTearDown(page.close);
     await page.pump();
     await page.open(into);
+    if (pick != null) {
+      picked.complete(pick(asked));
+      await page.settle();
+    }
     if (material) await tester.pumpAndSettle();
     return page;
   }
@@ -173,6 +189,78 @@ void main() {
       });
     }
 
+    testWidgets('typed leaves the time the app gave the cell meanwhile', (
+      tester,
+    ) async {
+      final page = await open(tester, dateColumn, stored: local);
+      page.rows[2]['x'] = local.copyWith(hour: 9);
+      await page.rebuild();
+      await page.type('2026-03-05');
+      await page.leave(WayOut.enter);
+      expect(page.valueAt(2), local.copyWith(day: 5, hour: 9));
+    });
+
+    for (final (shows, day) in [
+      (local, DateTime(2026, 3, 9)),
+      (utc, DateTime(2026, 3, 9)),
+    ]) {
+      final zone = shows.isUtc ? 'UTC' : 'local';
+      testWidgets('typed in a column of a value and a text keeps the time of '
+          'day ($zone)', (tester) async {
+        final page = await open(
+          tester,
+          (read) => MzColumn(
+            id: 'x',
+            title: 'X',
+            width: const MzColumnWidth.fixed(150),
+            value: read,
+            text: (r) => MzColumnType.isoDate((read(r)! as DateTime).toLocal()),
+            parse: MzColumnType.parseIsoDate,
+            editor: (context, cell, draft) =>
+                MzCellDateEditor(cell: cell, draft: draft),
+          ),
+          stored: shows,
+        );
+        await page.type(MzColumnType.isoDate(day));
+        await page.leave(WayOut.enter);
+        final now = page.valueAt(2)! as DateTime;
+        expect(MzColumnType.isoDate(now.toLocal()), '2026-03-09');
+        expect(
+          (now.isUtc, now.hour, now.minute),
+          (shows.isUtc, shows.hour, shows.minute),
+        );
+      });
+    }
+
+    testWidgets('typed in a format its parser fails at is that day', (
+      tester,
+    ) async {
+      final stored = DateTime.utc(2026, 3, 4, 12);
+      final page = await open(
+        tester,
+        (read) => typedColumn(
+          MzColumnType.date(
+            value: (r) => read(r) as DateTime?,
+            // For the ISO text of the editor; the cell shows the year.
+            parse: (text) => switch (text.split('-')) {
+              [final y, final m, final d] => DateTime(
+                int.parse(y),
+                int.parse(m),
+                int.parse(d),
+              ),
+              _ => throw StateError('Not three parts: $text'),
+            },
+            format: (d) => '${d.year}',
+            editable: true,
+          ),
+        ),
+        stored: stored,
+      );
+      await page.type('2026-03-09');
+      await page.leave(WayOut.enter);
+      expect(page.valueAt(2), stored.copyWith(day: 9));
+    });
+
     testWidgets('typed in an empty cell is that date', (tester) async {
       final page = await open(tester, dateColumn);
       await page.type('2026-03-05');
@@ -257,7 +345,7 @@ void main() {
       });
     }
 
-    testWidgets('typed in a format of another zone is taken as typed', (
+    testWidgets('typed in a format of another zone keeps time and UTC', (
       tester,
     ) async {
       DateTime zoned(DateTime d) => d.add(const Duration(hours: 9));
@@ -268,7 +356,112 @@ void main() {
       );
       await page.type('2026-03-07');
       await page.leave(WayOut.enter);
-      expect(page.valueAt(2), DateTime(2026, 3, 7));
+      // Shown nine hours later: as the 7th.
+      expect(page.valueAt(2), DateTime.utc(2026, 3, 6, 20));
+    });
+
+    group('from the picker', () {
+      String minutes(DateTime d) => d.toString().substring(0, 16);
+
+      for (final formatInEditor in [false, true]) {
+        EditColumn times(String Function(DateTime) format) =>
+            (read) => typedColumn(
+              MzColumnType.date(
+                value: (r) => read(r) as DateTime?,
+                format: format,
+                formatInEditor: formatInEditor,
+                editable: true,
+              ),
+            );
+
+        testWidgets('at midnight stands in a column that shows times '
+            '(formatInEditor: $formatInEditor)', (tester) async {
+          final page = await open(
+            tester,
+            times(minutes),
+            stored: local,
+            pick: (_) => DateTime(2026, 3, 9),
+          );
+          expect(page.valueAt(2), DateTime(2026, 3, 9));
+        });
+
+        testWidgets('keeps the time of day with a picker of days alone '
+            '(formatInEditor: $formatInEditor)', (tester) async {
+          for (final (stored, moved) in [
+            (local, local.copyWith(day: 9)),
+            (utc, utc.copyWith(day: 9)),
+            // Midnight where it is stored, in the evening where it shows.
+            (DateTime.utc(2026, 3, 5), null),
+          ]) {
+            for (final format in [
+              minutes,
+              (DateTime d) => minutes(d.toLocal()),
+              (DateTime d) => MzColumnType.isoDate(d.toLocal()),
+            ]) {
+              late MzDatePickerDetails asked;
+              final page = await open(
+                tester,
+                times(format),
+                stored: stored,
+                pick: (details) =>
+                    (asked = details).valueOn(DateTime(2026, 3, 9)),
+              );
+              final now = page.valueAt(2)! as DateTime;
+              expect(format(now), startsWith('2026-03-09'));
+              expect(
+                format(stored),
+                startsWith(MzColumnType.isoDate(asked.initialDate)),
+              );
+              expect(
+                (now.isUtc, now.hour, now.minute),
+                (stored.isUtc, stored.hour, stored.minute),
+              );
+              if (moved != null && format == minutes) expect(now, moved);
+            }
+          }
+        });
+      }
+
+      testWidgets('with a time stands in a column that shows days', (
+        tester,
+      ) async {
+        final page = await open(
+          tester,
+          dateColumn,
+          stored: local,
+          pick: (_) => DateTime(2026, 3, 9, 8, 15),
+        );
+        expect(page.valueAt(2), DateTime(2026, 3, 9, 8, 15));
+      });
+
+      testWidgets('in Material keeps the time of day it shows', (tester) async {
+        final page = await open(
+          tester,
+          (read) => typedColumn(
+            MzColumnType.date(
+              value: (r) => read(r) as DateTime?,
+              format: minutes,
+              editable: true,
+            ),
+          ),
+          stored: local,
+          material: true,
+        );
+        await tester.tap(find.text('9').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(page.valueAt(2), local.copyWith(day: 9));
+      });
+
+      testWidgets('of an empty cell is the day', (tester) async {
+        final page = await open(
+          tester,
+          dateColumn,
+          pick: (details) => details.valueOn(DateTime(2026, 3, 9)),
+        );
+        expect(page.valueAt(2), DateTime(2026, 3, 9));
+      });
     });
   });
 

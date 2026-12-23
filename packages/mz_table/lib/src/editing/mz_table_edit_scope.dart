@@ -116,26 +116,101 @@ class MzTableEditScope extends InheritedModel<Object> {
     if (kind == MzCellEditorKind.checkbox || kind == MzCellEditorKind.choice) {
       return (rawAt == null && start != null ? start(value) : value, null);
     }
-    if (start == null && !staged) return (value, mzCellText(column, row) ?? '');
-    return (value, _textOf(column, value));
+    return (
+      value,
+      start == null
+          ? _cellText(column, row, pending)
+          : _editText(column, value),
+    );
   }
 
-  // The text the editor of [column] starts from for [value].
-  static String _textOf(MzColumn column, Object? value) {
-    final start = column.editValue;
-    final text = start != null ? start(value) : value;
+  // The text the cell of [column] in [row] shows, given [pending].
+  static String _cellText(
+    MzColumn column,
+    int row,
+    Map<Object, Object?>? pending,
+  ) => pending != null && pending.containsKey(column.id)
+      ? (column.format ?? MzColumn.defaultFormat)(pending[column.id])
+      : mzCellText(column, row) ?? '';
+
+  // The text the `editValue` of [column] gives its editor for [value].
+  static String _editText(MzColumn column, Object? value) {
+    final text = column.editValue!(value);
     return text is String
         ? text
         : (column.format ?? MzColumn.defaultFormat)(text);
   }
 
-  /// Returns whether the editor of [column] shows only the calendar day of
-  /// [date]: its text is the same for the first and the last moment of the day.
-  static bool showsOnlyDay(MzColumn column, DateTime date) {
-    final next = mzStartOfDay(date.copyWith(day: date.day + 1));
-    return _textOf(column, mzStartOfDay(date)) ==
-        _textOf(column, next.subtract(const Duration(milliseconds: 1)));
+  /// The date that [given] leaves in the cell of [column] in [row], given the
+  /// row's staged values [pending] (as [startOf]).
+  ///
+  /// A calendar day moves the date the cell holds, in its zone and at its time
+  /// of day, to where the cell shows that day ([mzShownDay]), whatever zone it
+  /// shows. Where the clocks change that can be the same time a day further on,
+  /// or no time but the one an hour from it. A date is a calendar day when the
+  /// caller says so ([isDay]), or at midnight when the text it was [typed] in,
+  /// else the cell, shows no time of day; any other is taken as it stands.
+  static DateTime dateFor(
+    MzColumn column,
+    int row,
+    Map<Object, Object?>? pending,
+    DateTime given, {
+    bool typed = false,
+    bool isDay = false,
+  }) {
+    final held = startOf(column, row, pending).$1;
+    if (held is! DateTime || (!isDay && mzHasTime(given))) return given;
+    final text = _cellText(column, row, pending);
+    final format = column.format ?? MzColumn.defaultFormat;
+    // A cell's own text (MzColumn.text) tells of the date it holds alone.
+    final write = format(held) == text ? format : null;
+    final entry = typed && column.editValue != null
+        ? (Object? value) => _editText(column, value)
+        : write;
+    // Of three times of a day, 8 hours apart, two are on one day in any zone.
+    final showsDay = entry == null
+        ? !mzHasTime(mzDateIn(text, column.parse) ?? held)
+        : {
+                for (final hour in const [0, 8, 16])
+                  entry(held.copyWith(hour: hour)),
+              }.length <
+              3;
+    if (!isDay && !showsDay) return given;
+    final shown = mzShownDay(held, write ?? (_) => text, column.parse);
+    final apart = mzCalendarDay(held).difference(shown).inDays;
+    DateTime at(int days, int hours) => held.copyWith(
+      year: given.year,
+      month: given.month,
+      day: given.day + days,
+      hour: held.hour + hours,
+    );
+    if (write == null) return at(apart, 0);
+    for (final hours in const [0, -1, 1]) {
+      for (final days in [apart, 0, -1, 1]) {
+        final date = at(days, hours);
+        if (mzShownDay(date, write, column.parse) == mzCalendarDay(given)) {
+          return date;
+        }
+      }
+    }
+    return at(apart, 0);
   }
+
+  /// [dateFor] the open cell, of [column]; [given] once it is closed.
+  DateTime dateForOpen(MzColumn column, DateTime given, {bool isDay = false}) =>
+      switch (open) {
+        final at? => dateFor(
+          column,
+          at.row,
+          _pendingOf(at),
+          given,
+          isDay: isDay,
+        ),
+        null => given,
+      };
+
+  Map<Object, Object?>? _pendingOf(MzTableVicinity cell) =>
+      editing?.pending[identityOf(cell.row, cell.rowKey)];
 
   /// The start (as [startOf]) of [cell]'s editor in the table above
   /// [context], for an editor that is not the draft's (a row's other
@@ -146,14 +221,13 @@ class MzTableEditScope extends InheritedModel<Object> {
     BuildContext context,
     MzTableVicinity cell,
   ) {
-    final identity = identityOf(cell.row, cell.rowKey);
     final scope = InheritedModel.inheritFrom<MzTableEditScope>(
       context,
-      aspect: identity,
+      aspect: identityOf(cell.row, cell.rowKey),
     );
     final column = MzTableScope.cellColumnOf(context, cell.column);
     if (scope == null || column == null) return null;
-    return startOf(column, cell.row, scope.editing?.pending[identity]);
+    return startOf(column, cell.row, scope._pendingOf(cell));
   }
 
   /// The identity of a row: its key, else its index.

@@ -1326,17 +1326,6 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
     if (!_typesDate(slots?.showDatePicker)) super._follow();
   }
 
-  DateTime? _date() {
-    final text = _draft.text?.text ?? '';
-    final column = MzTableScope.cellColumnOf(context, widget.cell.column);
-    try {
-      final value = column?.parse?.call(text) ?? DateTime.tryParse(text);
-      return value is DateTime ? value : null;
-    } on FormatException {
-      return null;
-    }
-  }
-
   Future<void> _pick(MzShowDatePicker show) async {
     if (_picking || !_draft.holds(widget.cell)) return;
     final now = DateTime.now();
@@ -1345,9 +1334,23 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
     if (first.isAfter(last)) {
       widget.firstDate == null ? first = last : last = first;
     }
-    var initial = _date() ?? DateTime(now.year, now.month, now.day);
+    final (cell, draft) = (widget.cell, _draft);
+    final column = MzTableScope.cellColumnOf(context, cell.column)!;
+    var initial =
+        mzDateIn(draft.text?.text ?? '', column.parse) ??
+        DateTime(now.year, now.month, now.day);
     if (initial.isBefore(first)) initial = first;
     if (initial.isAfter(last)) initial = last;
+    final table = context
+        .getElementForInheritedWidgetOfExactType<MzTableEditScope>()!;
+    DateTime dateFor(DateTime given, {bool isDay = false}) => table.mounted
+        ? (table.widget as MzTableEditScope).dateForOpen(
+            column,
+            given,
+            isDay: isDay,
+          )
+        : given;
+    DateTime? moved;
     _picking = true;
     final DateTime? picked;
     try {
@@ -1357,6 +1360,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
           initialDate: initial,
           firstDate: first,
           lastDate: last,
+          valueOn: (day) => moved = dateFor(day, isDay: true),
         ),
       );
     } finally {
@@ -1368,8 +1372,8 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
       picked == null
           ? MzCancelEditIntent(widget.cell)
           : MzCommitEditIntent(
-              widget.cell,
-              mzHasTime(picked) ? picked : _draft.dayOf(picked),
+              cell,
+              identical(picked, moved) ? picked : dateFor(picked),
               .enter,
               picked: true,
             ),

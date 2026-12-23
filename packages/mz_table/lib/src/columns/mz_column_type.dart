@@ -228,6 +228,14 @@ class MzColumnType {
   /// alone: for a column that edits times, give a [format] that shows them and
   /// set [formatInEditor]. A typed date then replaces the whole value.
   ///
+  /// The day given is the day the cell then shows, also with a [format] that
+  /// shows a UTC value in local time. Which day a text shows is what [parse]
+  /// reads in it. For a text it cannot read, the table finds out whether
+  /// [format] writes one text for a whole day of local time or of UTC. When it
+  /// does not, as with a time of day in the text, the table takes the day the
+  /// value has in its own zone: a [format] that shows such texts in another
+  /// zone needs a [parse] that reads them.
+  ///
   /// When [editable] is `true`, builds an [MzCellDateEditor] that opens
   /// [MzTableSlots.showDatePicker] bounded by [firstDate] and [lastDate] when a
   /// picker slot is in scope, or falls back to typed input. When both
@@ -267,7 +275,7 @@ class MzColumnType {
       editValue: formatInEditor
           ? show
           : (v) => v is DateTime
-                ? isoDate(v)
+                ? isoDate(mzShownDay(v, show, read))
                 : v == null
                 ? ''
                 : '$v',

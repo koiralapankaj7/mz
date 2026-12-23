@@ -358,16 +358,22 @@ abstract final class MzMaterialTableSlots {
   /// Shows Material's date picker dialog ([material.showDatePicker]) on the
   /// nearest [Navigator] (`useRootNavigator: false`) using the bounds in
   /// [details].
+  ///
+  /// It asks for a day alone: the cell keeps its time of day
+  /// ([MzDatePickerDetails.valueOn]).
   static Future<DateTime?> showDatePicker(
     BuildContext context,
     MzDatePickerDetails details,
-  ) => material.showDatePicker(
-    context: context,
-    useRootNavigator: false,
-    initialDate: details.initialDate,
-    firstDate: details.firstDate,
-    lastDate: details.lastDate,
-  );
+  ) async {
+    final day = await material.showDatePicker(
+      context: context,
+      useRootNavigator: false,
+      initialDate: details.initialDate,
+      firstDate: details.firstDate,
+      lastDate: details.lastDate,
+    );
+    return day == null ? null : details.valueOn(day);
+  }
 }
 
 /// Arrow-key focus traversal shortcuts installed inside Material menus so Up

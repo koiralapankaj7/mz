@@ -200,11 +200,15 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   A cell left as it was found keeps its stored value, neither parsed nor
   validated. `MzRowEditEnd.values` has the changed columns alone; drop the row's
   `pending` also when it is empty.
-- **Dates**: a calendar date typed or picked replaces year, month and day and
-  keeps the time of day and UTC flag of the old value. A time other than
-  midnight typed with it is taken. To edit times (midnight too), give a `format`
-  that shows them with `formatInEditor: true`: a typed date then replaces the
-  whole value.
+- **Dates**: a calendar date typed or picked is the day the cell then shows,
+  also when `format` shows UTC values in local time; the time of day and UTC flag
+  of the old value stay. Give a `parse` that reads what `format` writes when the
+  text has a time of day in another zone than the value. A time other than
+  midnight typed with the date is taken. To edit times (midnight too), give a
+  `format` that shows them with `formatInEditor: true`: a typed date then
+  replaces the whole value. A date picker's result stands as it is in a column
+  that shows times; a picker of days alone completes with
+  `details.valueOn(day)`, which keeps the time.
 - **Checkboxes**: `null` shows as indeterminate and stays `null` until toggled.
 - **Validation (`MzCellValidator` / `MzRowValidator`)**: return `null` (valid),
   a `String` (converted to error via `MzValidation.of`), or an `MzValidation`

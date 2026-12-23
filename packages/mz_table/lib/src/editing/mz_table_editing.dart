@@ -849,6 +849,51 @@ DateTime mzStartOfDay(DateTime date) => date.isUtc
 @internal
 bool mzHasTime(DateTime date) => mzStartOfDay(date) != date;
 
+/// The calendar day of [date], as midnight in UTC: the same for a date of any
+/// zone, and always 24 hours from the next.
+@internal
+DateTime mzCalendarDay(DateTime date) =>
+    DateTime.utc(date.year, date.month, date.day);
+
+/// The date [parse], else the ISO 8601 format, reads in [text], or `null`.
+///
+/// [parse] was written for what users type: it may throw anything at a text of
+/// the cell.
+@internal
+DateTime? mzDateIn(String text, Object? Function(String text)? parse) {
+  try {
+    final value = parse?.call(text) ?? DateTime.tryParse(text);
+    return value is DateTime ? value : null;
+  } on Object {
+    return null;
+  }
+}
+
+/// The calendar day ([mzCalendarDay]) a column shows for [date], which is not
+/// the day [date] has when the column shows it in another zone.
+///
+/// It is the day [parse] reads back from the text [format] writes. When it
+/// reads none, or one that no time zone explains (a year of two digits), it is
+/// the day, in the zone of [date] or in the other of local time and UTC, whose
+/// first and last moment have one text; the day [date] has when neither does
+/// (a text with a time of day that [parse] cannot read).
+@internal
+DateTime mzShownDay(
+  DateTime date,
+  String Function(Object? value) format,
+  Object? Function(String text)? parse,
+) {
+  final day = mzCalendarDay(date);
+  if (mzDateIn(format(date), parse) case final read?
+      when mzCalendarDay(read).difference(day).inDays.abs() <= 1) {
+    return mzCalendarDay(read);
+  }
+  bool showsDayOf(DateTime d) =>
+      format(mzStartOfDay(d)) == format(d.copyWith(hour: 23, minute: 59));
+  final other = date.isUtc ? date.toLocal() : date.toUtc();
+  return !showsDayOf(date) && showsDayOf(other) ? mzCalendarDay(other) : day;
+}
+
 /// The checkbox state of a cell's [value]: `null` (no value) is indeterminate.
 @internal
 bool? mzCheckedOf(Object? value) =>
@@ -964,18 +1009,6 @@ class MzEditDraft extends ChangeNotifier {
   /// Whether the user made the edit differ from what it started from: other
   /// text than [initialText], or another chosen [value] than [initialValue].
   bool get changed => !keeps(input);
-
-  /// Returns the calendar day of [date] at the time of day, and in the zone, of
-  /// [initialValue]; [date] itself when the cell held no [DateTime].
-  @internal
-  DateTime dayOf(DateTime date) => switch (_initialValue) {
-    final DateTime start => start.copyWith(
-      year: date.year,
-      month: date.month,
-      day: date.day,
-    ),
-    _ => date,
-  };
 
   /// The focus node of the editor in the tree that has this edit, or `null`
   /// while none has.
