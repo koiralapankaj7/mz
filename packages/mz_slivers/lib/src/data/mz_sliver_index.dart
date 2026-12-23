@@ -76,33 +76,15 @@ class MzSliverIndex {
       )..place(0, count, MzSliverItemKind.item, extent)).finish();
     }
     if (mzSliverCounters case final counters?) counters.indexItemsRead += count;
-    return MzSliverIndex.compileKinds(
-      itemCount: count,
-      kindAt: delegate.kindOf,
-      // With an item extent, headers and footers measure.
-      extentAt: delegate.itemExtent == null ? delegate.extentOf : null,
-      itemExtent: delegate.itemExtent,
-    );
-  }
-
-  /// Creates an [MzSliverIndex] compiled from [itemCount] item kinds and
-  /// optional extents.
-  ///
-  /// [kindAt] defaults to [MzSliverItemKind.item] and [extentAt] defaults to
-  /// `null` (measured). When provided, [itemExtent] applies to every plain
-  /// item without calling [extentAt].
-  factory MzSliverIndex.compileKinds({
-    required int itemCount,
-    MzSliverItemKind Function(int index)? kindAt,
-    double? Function(int index)? extentAt,
-    double? itemExtent,
-  }) {
-    RangeError.checkNotNegative(itemCount, 'itemCount');
-    final compiler = _IndexCompiler(itemCount);
-    for (var i = 0; i < itemCount; i++) {
-      final kind = kindAt?.call(i) ?? MzSliverItemKind.item;
-      final extent = kind.isItem ? itemExtent : null;
-      compiler.place(i, 1, kind, _validExtent(i, extent ?? extentAt?.call(i)));
+    final itemExtent = delegate.itemExtent;
+    final compiler = _IndexCompiler(count);
+    for (var i = 0; i < count; i++) {
+      final kind = delegate.kindOf(i);
+      final extent = itemExtent == null
+          ? delegate.extentOf(i)
+          // With an item extent, headers and footers measure.
+          : (kind.isItem ? itemExtent : null);
+      compiler.place(i, 1, kind, _validExtent(i, extent));
     }
     return compiler.finish();
   }
@@ -579,8 +561,8 @@ const int _kMaxLevel = 32767;
 // section parent is the group it closes.
 const int _kLooseFooter = -2;
 
-// The single pass over the items of [MzSliverIndex.compileKinds] and the
-// other indexes, which writes segments and extent runs.
+// The single pass over the items of [MzSliverIndex.of], which writes segments
+// and extent runs.
 final class _IndexCompiler {
   _IndexCompiler(this.itemCount);
 
@@ -605,6 +587,9 @@ final class _IndexCompiler {
   final _open =
       <({int level, int item, bool pinned, int pinParent, int pinDepth})>[];
 
+  // The kind of the plain items last placed: more of them join their segment.
+  MzSliverItemKind? _runKind;
+
   void _closeTo(int level) {
     while (_open.isNotEmpty && _open.last.level >= level) {
       _open.removeLast();
@@ -618,6 +603,11 @@ final class _IndexCompiler {
   void place(int i, int count, MzSliverItemKind kind, double extent) {
     if (count == 0) return;
     _writer.extents(count, extent);
+    if (identical(kind, _runKind)) {
+      _writer._rows += count;
+      return;
+    }
+    _runKind = kind.isItem ? kind : null;
     if (kind.isItem) {
       if (kind.level case final level?) _closeTo(level);
       final top = _open.isEmpty ? null : _open.last;

@@ -974,7 +974,7 @@ void _regressionsTests() {
     testWidgets(
       'P1-2 & P1-3: sectionEndOf and sectionOfGap handle footers/loose headers',
       (tester) async {
-        final idx1 = MzSliverIndex.compileKinds(
+        final idx1 = testIndex(
           itemCount: 4,
           kindAt: (i) => switch (i) {
             0 => const MzSliverItemKind.header(level: 0),
@@ -985,7 +985,7 @@ void _regressionsTests() {
         );
         expect(idx1.sectionEndOf(0), 3);
 
-        final idx2 = MzSliverIndex.compileKinds(
+        final idx2 = testIndex(
           itemCount: 4,
           kindAt: (i) => switch (i) {
             0 => const MzSliverItemKind.header(level: 0),
@@ -996,7 +996,7 @@ void _regressionsTests() {
         );
         expect(idx2.sectionEndOf(0), 2);
 
-        final idx3 = MzSliverIndex.compileKinds(
+        final idx3 = testIndex(
           itemCount: 4,
           kindAt: (i) => switch (i) {
             0 => const MzSliverItemKind.header(level: 0),
@@ -1618,7 +1618,7 @@ void _regressionsTests() {
         final sink = MzItemExtents();
         final source = _FakeExtentSource(extents);
         sink
-          ..index = MzSliverIndex.compileKinds(
+          ..index = testIndex(
             itemCount: n,
             kindAt: (_) => MzSliverItemKind.item,
           )

@@ -713,10 +713,7 @@ void main() {
         MzSliverItemKind.item,
         MzSliverItemKind.item,
       ];
-      final index = MzSliverIndex.compileKinds(
-        itemCount: kinds.length,
-        kindAt: (i) => kinds[i],
-      );
+      final index = testIndex(itemCount: kinds.length, kindAt: (i) => kinds[i]);
       const padded = MzGridLayout(
         padding: EdgeInsets.symmetric(vertical: 6),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

@@ -94,7 +94,7 @@ void main() {
 
   group('MzItemExtents shrink, clear, and coverage', () {
     test('carry drops the rows past the new end and updates averages', () {
-      final large = MzSliverIndex.compileKinds(itemCount: 1000000);
+      final large = testIndex(itemCount: 1000000);
       final sink = MzItemExtents()
         ..index = large
         ..resetRows(1000000);
@@ -104,7 +104,7 @@ void main() {
       sink.record(999990, 500);
       expect(sink.measuredItemCount, 21);
 
-      final small = MzSliverIndex.compileKinds(itemCount: 10);
+      final small = testIndex(itemCount: 10);
       sink
         ..index = small
         ..carry(10, (i, _) => i);
@@ -114,7 +114,7 @@ void main() {
       expect(sink.averageMeasuredItem, closeTo(34.5, 1e-9));
 
       // Shrink to 0 drops everything cleanly.
-      final empty = MzSliverIndex.compileKinds(itemCount: 0);
+      final empty = testIndex(itemCount: 0);
       sink
         ..index = empty
         ..carry(0, (i, _) => i);
@@ -129,7 +129,7 @@ void main() {
           crossAxisCount: 2,
         ),
       );
-      final index = MzSliverIndex.compileKinds(itemCount: 500);
+      final index = testIndex(itemCount: 500);
       final sink = MzItemExtents()
         ..index = index
         ..spaceForLayout = MzSectionSpace.fromGaps({0: 8})
@@ -177,7 +177,7 @@ void main() {
     });
 
     test('pinned header/footer averages, estimateKindAt, and applyExtentChangesLazily', () {
-      final index = MzSliverIndex.compileKinds(
+      final index = testIndex(
         itemCount: 6,
         kindAt: (i) => switch (i) {
           0 => const MzSliverItemKind.header(level: 0),
@@ -244,7 +244,7 @@ void main() {
           count,
           (i) => rng.nextInt(4) == 0 ? 32.0 + rng.nextInt(3) * 8.0 : null,
         );
-        final index = MzSliverIndex.compileKinds(
+        final index = testIndex(
           itemCount: count,
           kindAt: (i) => kinds[i],
           extentAt: (i) => declared[i],
@@ -328,7 +328,7 @@ void main() {
         }
 
         // Shrinking to 5 items also compacts backing arrays cleanly.
-        final tiny = MzSliverIndex.compileKinds(itemCount: 5);
+        final tiny = testIndex(itemCount: 5);
         sink.index = tiny;
         sink.placesFor(5)
           ..clear()
@@ -346,7 +346,7 @@ void main() {
     test('batch applyChanges on 10,000 sections stays fast', () {
       const sections = 10000;
       const count = sections * 3;
-      final index = MzSliverIndex.compileKinds(
+      final index = testIndex(
         itemCount: count,
         kindAt: (i) => i % 3 == 0
             ? const MzSliverItemKind.header(level: 0)
@@ -383,7 +383,7 @@ void main() {
     test('respects sectionParentAt break without footer in drag preview', () {
       // Section 0 (header 0) -> subsection 1 (header 1, cells 2, 3) ->
       // resumes section 0 at cell 4 (via itemAt(1)), cell 5.
-      final index = MzSliverIndex.compileKinds(
+      final index = testIndex(
         itemCount: 6,
         kindAt: (i) => switch (i) {
           0 => const MzSliverItemKind.header(level: 0),
@@ -533,13 +533,13 @@ void main() {
 
   group('carry and MzItemPlaces shrink/capacity paths', () {
     test('carry counts each measurement by the kind its item has now', () {
-      final oldIdx = MzSliverIndex.compileKinds(
+      final oldIdx = testIndex(
         itemCount: 4,
         kindAt: (i) => i == 0
             ? const MzSliverItemKind.header(level: 0)
             : MzSliverItemKind.item,
       );
-      final newIdx = MzSliverIndex.compileKinds(
+      final newIdx = testIndex(
         itemCount: 4,
         kindAt: (i) => i == 2
             ? const MzSliverItemKind.header(level: 0)
@@ -561,7 +561,7 @@ void main() {
       expect(sink.averageMeasuredHeader, 44);
 
       // An item the new index declares an extent for loses its measurement.
-      final declared = MzSliverIndex.compileKinds(
+      final declared = testIndex(
         itemCount: 4,
         extentAt: (i) => i == 0 ? 48 : null,
       );
@@ -576,7 +576,7 @@ void main() {
       const a = ValueKey('a');
       const b = ValueKey('b');
       final sink = MzItemExtents()
-        ..index = MzSliverIndex.compileKinds(itemCount: 5)
+        ..index = testIndex(itemCount: 5)
         ..resetRows(5)
         ..record(0, 10, key: a)
         ..record(1, 11)
@@ -593,7 +593,7 @@ void main() {
     test('MzItemPlaces shrinks >256 pieces and grows >2x', () {
       // Build >256 pieces, then shrink to 6 items to exercise _resize shrink.
       const big = 300;
-      final bigIdx = MzSliverIndex.compileKinds(
+      final bigIdx = testIndex(
         itemCount: big,
         kindAt: (i) => i.isEven
             ? const MzSliverItemKind.header(level: 0)
@@ -616,7 +616,7 @@ void main() {
       expect(places.pieces, greaterThan(256));
 
       // Shrink to 6 items (triggers _resize shrink on layOut).
-      final smallIdx = MzSliverIndex.compileKinds(
+      final smallIdx = testIndex(
         itemCount: 6,
         kindAt: (i) => i == 0 || i == 4
             ? const MzSliverItemKind.header(level: 0)

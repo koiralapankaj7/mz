@@ -3,8 +3,9 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
-import 'package:mz_slivers/src/data/mz_sliver_index.dart';
 import 'package:mz_slivers/src/reorder/drop_geometry.dart';
+
+import '../support/test_rows.dart';
 
 void main() {
   test('an MzIndexRange holds its run and nothing else', () {
@@ -46,7 +47,7 @@ void main() {
   });
 
   test('sectionOfGap returns null after an orphan footer', () {
-    final idx = MzSliverIndex.compileKinds(
+    final idx = testIndex(
       itemCount: 3,
       kindAt: (i) => i == 0
           ? const MzSliverItemKind.footer(level: 0)
@@ -59,7 +60,7 @@ void main() {
     'sectionMoveTargets backward scan skips loose sections when rejected',
     () {
       // 3 level-0 loose headers, with nested level-1 loose headers inside.
-      final idx = MzSliverIndex.compileKinds(
+      final idx = testIndex(
         itemCount: 10,
         kindAt: (i) => switch (i) {
           0 || 4 || 8 => const MzSliverItemKind.header(level: 0, pinned: false),

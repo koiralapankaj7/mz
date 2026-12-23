@@ -15,10 +15,7 @@ MzSliverItemKind _f(int level, {bool pinned = true}) =>
     MzSliverItemKind.footer(level: level, pinned: pinned);
 
 MzSliverIndex _compileKinds(List<MzSliverItemKind> kinds) =>
-    MzSliverIndex.compileKinds(
-      itemCount: kinds.length,
-      kindAt: (i) => kinds[i],
-    );
+    testIndex(itemCount: kinds.length, kindAt: (i) => kinds[i]);
 
 /// A random nested list, as kinds and as the equivalent entries with ids.
 (List<MzSliverItemKind>, List<TestRow>) _randomNestedList(int seed) {
@@ -328,7 +325,7 @@ void main() {
   });
 
   test('sectionStarts lists every section start, pinned or not', () {
-    final index = MzSliverIndex.compileKinds(
+    final index = testIndex(
       itemCount: 7,
       kindAt: (i) => const [
         MzSliverItemKind.header(level: 0),
@@ -342,7 +339,7 @@ void main() {
     );
     expect(index.sectionStarts, [0, 1, 4]);
     expect(() => index.sectionStarts.add(5), throwsUnsupportedError);
-    expect(MzSliverIndex.compileKinds(itemCount: 3).sectionStarts, isEmpty);
+    expect(testIndex(itemCount: 3).sectionStarts, isEmpty);
   });
 
   group('levels and loose footers', () {
@@ -520,16 +517,13 @@ void main() {
         _item,
         _f(0),
       ];
-      final index = MzSliverIndex.compileKinds(
-        itemCount: kinds.length,
-        kindAt: (i) => kinds[i],
-      );
+      final index = testIndex(itemCount: kinds.length, kindAt: (i) => kinds[i]);
       expect(index.topLevelFooters, [5]);
       expect(index.sectionEndOf(0), 3);
     });
 
     test('_seek bounds check throws without poisoning cursor', () {
-      final index = MzSliverIndex.compileKinds(
+      final index = testIndex(
         itemCount: 10,
         kindAt: (i) => i % 5 == 0 ? _h(0) : _item,
         extentAt: (i) => i % 5 == 0 ? 32 : 48,
@@ -568,10 +562,7 @@ void main() {
           );
           expect(() => delegate.extentOf(1), throwsAssertionError);
           expect(
-            () => MzSliverIndex.compileKinds(
-              itemCount: 3,
-              extentAt: (i) => i == 1 ? bad : 40,
-            ),
+            () => testIndex(itemCount: 3, extentAt: (i) => i == 1 ? bad : 40),
             throwsAssertionError,
           );
         }
@@ -581,7 +572,7 @@ void main() {
     test('compiles 10,000 nested sections without hash-map blowup', () {
       const sections = 10000;
       const stride = 5;
-      final index = MzSliverIndex.compileKinds(
+      final index = testIndex(
         itemCount: sections * stride,
         kindAt: (i) => switch (i % stride) {
           0 => _h(0),
