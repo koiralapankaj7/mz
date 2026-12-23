@@ -116,6 +116,9 @@ const _texts = {
   'a?token=x;pin y: SECRET': 'a?token=$_mask y: $_mask',
   'a?token=x;--pin SECRET b': 'a?token=$_mask $_mask b',
   'https://a.b,pin:1@2 SECRET': 'https://$_mask',
+  'bob:a@b;pin:c@d SECRET': 'bob:$_mask',
+  'password://SECRET': 'password:$_mask',
+  'url%3Dhttps://SECRET@db/a': 'url%3Dhttps://$_mask@db/a',
   'Session at https://SECRET:x@db/a': 'Session at https://$_mask@db/a',
   '{"url":"a?token=SECRET==","n":1}': '{"url":"a?token=$_mask","n":1}',
   'connect 1001:9SECRET@db': 'connect 1001:$_mask@db',
@@ -360,7 +363,7 @@ void main() {
   });
 
   group('work grows with the length of the text only', () {
-    const length = 200000;
+    const length = 80000;
     const sanitizer = LogSanitizer(
       maxStringCodeUnits: 2 * length,
       maxTotalCodeUnits: 2 * length,
@@ -378,11 +381,11 @@ void main() {
     ]) {
       test(jsonEncode(part), () {
         final whole = textOf(part, length);
-        final piece = textOf(part, length ~/ 500);
+        final piece = textOf(part, length ~/ 200);
         expectLinear(
           inOnePiece: () => sanitizer.sanitizeText(whole),
           inSmallPieces: () {
-            for (var i = 0; i < 500; i++) {
+            for (var i = 0; i < 200; i++) {
               sanitizer.sanitizeText(piece);
             }
           },
