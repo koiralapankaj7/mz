@@ -602,6 +602,10 @@ class MzTableEditing with Diagnosticable {
   ///
   /// Never called for edits ended programmatically or by incoming data updates.
   /// When `null`, editing events are discarded.
+  ///
+  /// An application may give the focus to another widget as it hears of an end.
+  /// It stays there: the cell that Enter, Tab, an arrow key or a press goes on
+  /// to does not edit, and a row's edit ends.
   final ValueChanged<MzCellEditEvent>? onEdit;
 
   /// Staged edits owned by the application for [MzEditMode.row] or

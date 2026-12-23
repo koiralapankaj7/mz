@@ -1032,16 +1032,12 @@ class MzTableKeysState extends State<MzTableKeys>
         !add &&
         rowEnabled(row) &&
         editsAt(row, column);
+    var focuses = true;
     if (open != null) {
       if (open.row == row && open.column == column) return;
-      final error = commitOpen(
-        open,
-        MzCellEditEndReason.tap,
-        focusTable: false,
-        endsRow: rowMode && !keepsRowEdit,
-      );
-      if (error != null && mounted) focusEditor();
-      if (error != null || !mounted) return;
+      final ended = endForPress(endsRow: !keepsRowEdit);
+      if (ended == null) return;
+      focuses = ended;
       final resolved = _resolveDataRow(row, targetKey);
       if (resolved == null) return;
       target = resolved;
@@ -1067,6 +1063,7 @@ class MzTableKeysState extends State<MzTableKeys>
     };
     final edits =
         edit &&
+        focuses &&
         widget.editing != null &&
         !extend &&
         !add &&
@@ -1074,8 +1071,9 @@ class MzTableKeysState extends State<MzTableKeys>
     if (edits) widget.onDismissTip?.call();
     // A press on a cell takes the keyboard focus to the table, as a
     // spreadsheet's cell does (from a filter box or a field elsewhere
-    // too): the keys and the clipboard then act on the table.
-    widget.focusNode.requestFocus();
+    // too): the keys and the clipboard then act on the table. Not when the
+    // app gave it to something else as the open edit ended.
+    if (focuses) widget.focusNode.requestFocus();
     final ranges = widget.controller.range;
     final before = ranges.ranges.toList();
     // A feature column's cell takes the cursor, in no range.
@@ -1431,11 +1429,8 @@ class MzTableKeysState extends State<MzTableKeys>
         (i) {
           if (i.cell case final cell?) {
             var targetRow = cell.row;
-            if (openCell case final open? when !draft.holds(cell)) {
-              if (commitOpen(open, MzCellEditEndReason.tap) != null ||
-                  !mounted) {
-                return;
-              }
+            if (openCell != null && !draft.holds(cell)) {
+              if (!(endForPress() ?? false)) return;
               final resolved = _resolveDataRow(cell.row, cell.rowKey);
               if (resolved == null) return;
               targetRow = resolved;

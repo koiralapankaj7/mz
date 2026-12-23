@@ -823,7 +823,6 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
       } finally {
         _picked = false;
       }
-      if (mounted && _draft.holds(widget.cell)) _focus.requestFocus();
     }
   }
 
@@ -1367,6 +1366,8 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
       if (open) draft.picker = null;
     }
     if (!open || !table.mounted) return;
+    // Before the app hears of the day: it may give the focus elsewhere.
+    if (draft.holds(cell)) draft.editorFocus?.requestFocus();
     Actions.maybeInvoke(
       table,
       picked == null
@@ -1378,7 +1379,6 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
               picked: true,
             ),
     );
-    if (draft.holds(cell)) draft.editorFocus?.requestFocus();
   }
 
   @override
@@ -1771,13 +1771,17 @@ bool _aroundEditor(BuildContext context, FocusNode? node) {
       (parent?.ancestors.contains(node) ?? false);
 }
 
-bool _isStillTargetFocus(FocusNode focus) {
-  if (!focus.hasFocus) return false;
-  FocusNode? current = FocusManager.instance.rootScope;
-  while (current is FocusScopeNode) {
-    current = current.focusedChild;
+bool _isStillTargetFocus(FocusNode focus) =>
+    focus.hasFocus && mzFocusTarget() == focus;
+
+/// The node that has the focus once the changes asked for so far are made.
+@internal
+FocusNode mzFocusTarget() {
+  FocusNode node = FocusManager.instance.rootScope;
+  while (node is FocusScopeNode && node.focusedChild != null) {
+    node = node.focusedChild!;
   }
-  return current == focus;
+  return node;
 }
 
 // Displays a validation error border and overlay popover whenever draft holds

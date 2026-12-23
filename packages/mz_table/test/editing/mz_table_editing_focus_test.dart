@@ -1,5 +1,6 @@
 // Who has the keyboard around an edit: the open editor, unless the user or the
-// app gave it to something else.
+// app gave it to something else. What the app does with the focus as it hears
+// of an end stays, however the user left the editor.
 
 import 'dart:async';
 
@@ -27,6 +28,24 @@ MzColumn _options(Object? Function(int) read) => typedColumn(
   ),
 );
 
+/// The ways a user goes on from the open cell of row 2.
+final _on = <String, Future<void> Function(EditPage)>{
+  'Enter': (page) => page.key(LogicalKeyboardKey.enter),
+  'Tab': (page) => page.key(LogicalKeyboardKey.tab),
+  'Shift+Tab': (page) => page.key(LogicalKeyboardKey.tab, shift: true),
+  'an arrow': (page) => page.key(LogicalKeyboardKey.arrowDown),
+  'a press on a cell': (page) => page.tap(4, 'z'),
+  'a press on a cell of the row': (page) => page.tap(2, 'z'),
+  'an edit asked for elsewhere': (page) async {
+    Actions.invoke(
+      page.tester.element(find.byType(MzCellTextEditor)),
+      const MzEditCellIntent(
+        cell: MzTableVicinity(row: 3, column: 'z', rowKey: 3),
+      ),
+    );
+  },
+};
+
 bool _editorHasFocus(EditPage page) {
   final editor = page.draft.editorFocus;
   return editor != null && editor.hasPrimaryFocus;
@@ -38,21 +57,158 @@ void main() {
     EditColumn column, {
     Object? stored,
     MzEditMode mode = MzEditMode.cell,
+    MzEnterMove enterMove = MzEnterMove.stay,
     MzTableNavigation navigation = const MzTableNavigation.cells(),
     MzShowDatePicker? picker,
+    void Function(EditPage page, MzCellEditEvent event)? answer,
   }) async {
     final page = EditPage(
       tester,
       column,
       stored: stored,
       mode: mode,
+      enterMove: enterMove,
       navigation: navigation,
       picker: picker,
+      answer: answer,
     );
     addTearDown(page.close);
     await page.pump();
     return page;
   }
+
+  void toField(EditPage page, MzCellEditEvent event) {
+    if (event is MzCellEditEnd) page.focusField();
+  }
+
+  group('the focus the app moves as it hears of an end stays', () {
+    for (final mode in [MzEditMode.cell, MzEditMode.row]) {
+      for (final enterMove in MzEnterMove.values) {
+        for (final MapEntry(key: name, value: goOn) in _on.entries) {
+          // Enter alone moves on by it, and ends a row edit where it is.
+          if (enterMove != .stay && (name != 'Enter' || mode == .row)) continue;
+          // Up and Down stay with the field in a row edit.
+          if (mode == .row && name == 'an arrow') continue;
+          testWidgets('after $name (${mode.name} mode, ${enterMove.name})', (
+            tester,
+          ) async {
+            final page = await show(
+              tester,
+              _notes,
+              stored: 'a',
+              mode: mode,
+              enterMove: enterMove,
+              answer: toField,
+            );
+            await page.open(WayIn.f2);
+            await page.type('new');
+            await goOn(page);
+            await page.settle();
+            expect(page.outsideFocused, isTrue);
+            expect(page.draft.cell, isNull);
+            expect(page.valueAt(2), 'new');
+            // One end, of the row too: nothing goes on without the keyboard.
+            expect(page.ends, hasLength(1));
+            expect(page.rowEnds, hasLength(mode == .row ? 1 : 0));
+          });
+        }
+      }
+      testWidgets('after a pick from an option list (${mode.name} mode)', (
+        tester,
+      ) async {
+        final page = await show(
+          tester,
+          _options,
+          stored: 'open',
+          mode: mode,
+          answer: toField,
+        );
+        await page.open(WayIn.f2);
+        await page.key(LogicalKeyboardKey.arrowDown);
+        await page.key(LogicalKeyboardKey.enter);
+        await page.settle();
+        expect(page.outsideFocused, isTrue);
+        expect(page.draft.cell, isNull);
+        expect(page.valueAt(2), 'closed');
+        expect(page.rowEnds, hasLength(mode == .row ? 1 : 0));
+      });
+
+      testWidgets('after a pick from a date picker (${mode.name} mode)', (
+        tester,
+      ) async {
+        final page = await show(
+          tester,
+          dateColumn,
+          stored: DateTime(2026, 3, 4),
+          mode: mode,
+          picker: (_, _) async => DateTime(2026, 3, 9),
+          answer: toField,
+        );
+        await page.open(WayIn.f2).catchError((_) {});
+        await page.settle();
+        expect(page.outsideFocused, isTrue);
+        expect(page.draft.cell, isNull);
+        expect(page.valueAt(2), DateTime(2026, 3, 9));
+        expect(page.rowEnds, hasLength(mode == .row ? 1 : 0));
+      });
+    }
+
+    testWidgets('on another editor it opens', (tester) async {
+      final page = await show(
+        tester,
+        _notes,
+        stored: 'a',
+        answer: (page, event) {
+          if (event is! MzCellEditEnd || event.rowKey != 2) return;
+          page.controller.cursor.value = const MzCellPosition(
+            row: 5,
+            rowKey: 5,
+            column: 'x',
+            active: true,
+          );
+        },
+      );
+      for (final way in ['Enter', 'Tab', 'an arrow', 'a press on a cell']) {
+        await page.open(WayIn.f2);
+        await _on[way]!(page);
+        await page.settle();
+        expect(page.isOpen(5), isTrue, reason: '$way: ${page.draft.cell}');
+        expect(_editorHasFocus(page), isTrue, reason: way);
+        await page.reset();
+      }
+    });
+
+    testWidgets('in a dialog, and is back in the next editor after it', (
+      tester,
+    ) async {
+      final page = await show(
+        tester,
+        _notes,
+        stored: 'a',
+        answer: (page, event) {
+          if (event is! MzCellEditEnd || event.columnId != 'x') return;
+          unawaited(
+            showDialog<void>(
+              context: page.context,
+              builder: (_) => const Dialog(child: TextField(autofocus: true)),
+            ),
+          );
+        },
+      );
+      await page.open(WayIn.f2);
+      await page.key(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      FocusNode? focus() => FocusManager.instance.primaryFocus;
+      expect(
+        focus()!.context!.findAncestorWidgetOfExactType<Dialog>(),
+        isNotNull,
+      );
+      Navigator.of(page.context).pop();
+      await tester.pumpAndSettle();
+      expect(page.draft.cell?.column, 'z');
+      expect(_editorHasFocus(page), isTrue);
+    });
+  });
 
   group('a pick in a row edit leaves the keyboard in the editor', () {
     testWidgets('or Escape, from an option list', (tester) async {

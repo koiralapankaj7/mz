@@ -509,8 +509,8 @@ mixin MzTableEditActions on State<MzTableKeys> {
   }
 
   // Commits [open] by [reason] and goes on to the cell at [target], wherever
-  // the app's answer put it: its editor opens with [edit]. Returns the message
-  // that refuses to leave.
+  // the app's answer put it: its editor opens with [edit], unless the app gave
+  // the focus to something else. Returns the message that refuses to leave.
   String? _leave(
     MzTableVicinity open,
     MzCellMove? target,
@@ -527,6 +527,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
             column: _idAt(target),
           );
     final edits = edit && at != null;
+    final focus = mzFocusTarget();
     final error = commitOpen(
       open,
       reason,
@@ -536,22 +537,26 @@ mixin MzTableEditActions on State<MzTableKeys> {
       endsRow: endsRow,
     );
     if (error != null || !mounted || at == null) return error;
-    if (!edits && openCell != null) return null;
+    // The app opened another editor as it heard of the end.
+    if (openCell != null && !(edits && draft.holds(open))) return null;
     final row = widget.rowOf(at);
     final column = widget.leaves.indexWhere((c) => c.id == at.column);
     final found = row != null && column >= 0;
-    if (edits &&
-        found &&
-        beginEdit(
-          row,
-          at.column!,
-          cause: SelectionChangedCause.keyboard,
-          moved: true,
-        )) {
-      return null;
+    if (edits && identical(mzFocusTarget(), focus)) {
+      if (found &&
+          beginEdit(
+            row,
+            at.column!,
+            cause: SelectionChangedCause.keyboard,
+            moved: true,
+          )) {
+        return null;
+      }
+      if (!mounted) return null;
+      _close(focusTable: true);
+      if (rowMode) _endRow(open, reason);
     }
-    if (mounted) _close(focusTable: true);
-    if (mounted && found && widget.navigation != null) focusCell(row, column);
+    if (mounted && found) focusCell(row, column);
     return null;
   }
 
@@ -564,6 +569,9 @@ mixin MzTableEditActions on State<MzTableKeys> {
   ///
   /// A row's edit [goesOn] in the cell after a pick (a toggled checkbox, an
   /// option, a date): the draft keeps the value.
+  ///
+  /// When the app gives the focus to something else as it hears of the end, no
+  /// editor of the edit has the keyboard: the edit is over, a row's too.
   ///
   /// A refused value stays in the draft with its message; returns it.
   @protected
@@ -583,8 +591,6 @@ mixin MzTableEditActions on State<MzTableKeys> {
       return draft.error = result.message;
     }
     final onEdit = _editing?.onEdit;
-    final shouldEndRow =
-        rowMode && !goesOn && (endsRow ?? reason != MzCellEditEndReason.tab);
     _committing = !goesOn;
     try {
       if (goesOn) {
@@ -599,6 +605,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
         _close(focusTable: focusTable);
       }
       if (!mounted) return null;
+      final focus = mzFocusTarget();
       _reportEnd(
         open,
         oldValue,
@@ -607,7 +614,14 @@ mixin MzTableEditActions on State<MzTableKeys> {
         validation: result,
         onEdit: onEdit,
       );
-      if (mounted && shouldEndRow) {
+      if (!mounted) return null;
+      var rowEnds = !goesOn && (endsRow ?? reason != MzCellEditEndReason.tab);
+      final closed = close && !goesOn;
+      if (!identical(mzFocusTarget(), focus) && (closed || draft.holds(open))) {
+        if (!closed) _close(focusTable: false);
+        rowEnds = true;
+      }
+      if (mounted && rowMode && rowEnds) {
         _endRow(open, reason, committed: {open.column: value});
       }
       return null;
@@ -791,11 +805,27 @@ mixin MzTableEditActions on State<MzTableKeys> {
   bool movesFromEditor(MzTableMove move) =>
       !rowMode || move == .nextCell || move == .previousCell || _sideways(move);
 
+  /// Ends the open edit, and with [endsRow] its row's, as the user presses
+  /// another place of the table.
+  ///
+  /// Returns whether the table may take the focus: not when the app gave it to
+  /// something else as it heard of the end. Null when an editor is still open
+  /// (this one, refused, which has the keyboard back, or one the app opened),
+  /// or the table is gone.
+  @protected
+  bool? endForPress({bool? endsRow}) {
+    final open = openCell;
+    if (open == null) return true;
+    final focus = mzFocusTarget();
+    final error = commitOpen(open, .tap, focusTable: false, endsRow: endsRow);
+    if (error != null && mounted) focusEditor();
+    if (!mounted || openCell != null) return null;
+    return identical(mzFocusTarget(), focus);
+  }
+
   /// Commits any open edit on tap-away (header sort, menu open, group row);
   /// returns true when no edit remains open (or none was open).
-  bool commitOpenEdit() =>
-      openCell == null ||
-      commitOpen(openCell!, .tap, focusTable: false) == null;
+  bool commitOpenEdit() => endForPress() != null;
 
   // Whether [move] is Left or Right from an open editor without a caret
   // (a choice, checkbox or date picker): it goes along the row to the next
