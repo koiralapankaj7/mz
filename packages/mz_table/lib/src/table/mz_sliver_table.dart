@@ -460,6 +460,7 @@ class MzSliverTable extends StatefulWidget {
   /// {@template mz_table.MzSliverTable.focusNode}
   /// Optional [FocusNode] for table keyboard focus.
   ///
+  /// While a cell is edited, its editor takes the focus given to this node.
   /// When `null`, the table creates and disposes its own focus node.
   /// {@endtemplate}
   final FocusNode? focusNode;

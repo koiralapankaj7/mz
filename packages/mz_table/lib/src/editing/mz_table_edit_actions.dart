@@ -591,7 +591,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
     final row = widget.rowOf(at);
     final column = widget.leaves.indexWhere((c) => c.id == at.column);
     final found = row != null && column >= 0;
-    if (edits && identical(mzFocusTarget(), focus)) {
+    if (edits && !_gaveAway(focus)) {
       if (found && beginEdit(row, at.column!, cause: cause, moved: moved)) {
         return null;
       }
@@ -679,7 +679,7 @@ mixin MzTableEditActions on State<MzTableKeys> {
       if (!mounted) return null;
       var rowEnds = !goesOn && (endsRow ?? reason != MzCellEditEndReason.tab);
       final closed = close && !goesOn;
-      if (!identical(mzFocusTarget(), focus) && (closed || draft.holds(open))) {
+      if (_gaveAway(focus) && (closed || draft.holds(open))) {
         if (!closed) _close(focusTable: false);
         rowEnds = true;
       }
@@ -878,7 +878,14 @@ mixin MzTableEditActions on State<MzTableKeys> {
     final error = commitOpen(open, .tap, focusTable: false);
     if (error != null && mounted) focusEditor();
     if (!mounted || openCell != null) return null;
-    return identical(mzFocusTarget(), focus);
+    return !_gaveAway(focus);
+  }
+
+  // Whether the app gave the [focus] of an edit to something else. The table's
+  // own node is not: its focus is the open edit's.
+  bool _gaveAway(FocusNode focus) {
+    final now = mzFocusTarget();
+    return !identical(now, focus) && !identical(now, widget.focusNode);
   }
 
   /// Commits any open edit on tap-away (header sort, menu open, group row);

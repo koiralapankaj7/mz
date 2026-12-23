@@ -30,6 +30,7 @@ class MzTableEditScope extends InheritedModel<Object> {
     required super.child,
     super.key,
     this.canActivate,
+    this.focusNode,
     this.editors,
     this.editorsLeaves,
   });
@@ -44,6 +45,9 @@ class MzTableEditScope extends InheritedModel<Object> {
 
   /// The table's editing settings, or null when it does not edit.
   final MzTableEditing? editing;
+
+  /// The table's own focus node: its focus is the open edit's.
+  final FocusNode? focusNode;
 
   /// Precomputed non-minimized editable column ids for [editing] over
   /// [editorsLeaves], shared across every visible row build.

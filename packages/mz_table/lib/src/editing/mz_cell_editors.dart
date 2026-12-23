@@ -859,7 +859,8 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
 
   @override
   void _open() {
-    if (_menu.isOpen || !_ownsDraft) return;
+    if (_menu.isOpen) return _list.requestFocus();
+    if (!_ownsDraft) return;
     _draft.pickerOpened();
     _menu.open();
   }
@@ -1580,12 +1581,21 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   void _focusMoved() {
     if (!mounted || !_active) return;
     setState(() {});
-    final left = !_hasFocus && mzFocusLeftToOther(_focus);
     if (_focus.hasFocus) {
       if (!_draft.moved) _open();
-    } else if (left && _commitsOutside && !_pickerOpen) {
+    } else if (_commitsOutside && !_hasFocus && !_pickerOpen && _lostFocus) {
       _commitAway(.focusLeft);
     }
+  }
+
+  // Whether another control has the focus: not the table, whose focus is the
+  // edit's, nor a scope around the editor (as when the app goes to the
+  // background).
+  bool get _lostFocus {
+    final now = FocusManager.instance.primaryFocus;
+    return now != null &&
+        !identical(now, MzTableEditScope.maybeOf(context)?.focusNode) &&
+        !(now is FocusScopeNode && _focus.ancestors.contains(now));
   }
 
   void _draftChanged() {
@@ -1674,15 +1684,6 @@ bool _inTable(BuildContext context, Offset position) {
 
 bool _hitsDataRow(BuildContext context, Offset position) =>
     _tableNodeOf(context)?.hitsDataRow(position) ?? _inTable(context, position);
-
-/// Returns whether the focus went from [focus] to another control, not to a
-/// scope around it (as when the app goes to the background).
-@internal
-bool mzFocusLeftToOther(FocusNode focus) {
-  final primary = FocusManager.instance.primaryFocus;
-  return primary != null &&
-      !(primary is FocusScopeNode && focus.ancestors.contains(primary));
-}
 
 // Whether [node] is one the editor at [context] sits in, or none has the focus.
 bool _aroundEditor(BuildContext context, FocusNode? node) {

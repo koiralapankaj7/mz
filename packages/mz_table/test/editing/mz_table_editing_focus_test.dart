@@ -61,6 +61,7 @@ void main() {
     MzTableNavigation navigation = const MzTableNavigation.cells(),
     MzShowDatePicker? picker,
     MzChoicePickerBuilder? list,
+    FocusNode? focusNode,
     void Function(EditPage page, MzCellEditEvent event)? answer,
   }) async {
     final page = EditPage(
@@ -72,6 +73,7 @@ void main() {
       navigation: navigation,
       picker: picker,
       list: list,
+      focusNode: focusNode,
       answer: answer,
     );
     addTearDown(page.close);
@@ -211,6 +213,104 @@ void main() {
       expect(_editorHasFocus(page), isTrue);
     });
   });
+
+  group("the table's own focus, asked for by the app as it hears of an edit, "
+      'changes nothing', () {
+    Future<void> pick(EditPage page) async {
+      if (!page.picking) await page.key(LogicalKeyboardKey.space);
+      await page.tester.pumpAndSettle();
+      await page.tester.tap(find.text('closed').last);
+    }
+
+    final ways =
+        <String, (EditColumn, Object?, Future<void> Function(EditPage))>{
+          for (final MapEntry(key: name, value: go) in _on.entries)
+            name: (
+              _notes,
+              'a',
+              (page) async {
+                await page.type('new');
+                await go(page);
+              },
+            ),
+          'a pick': (_options, 'open', pick),
+          'a pick and Tab': (
+            _options,
+            'open',
+            (page) async {
+              await pick(page);
+              await page.settle();
+              await page.key(LogicalKeyboardKey.tab);
+            },
+          ),
+          'a toggle': (
+            checkboxColumn,
+            false,
+            (page) => page.key(LogicalKeyboardKey.space),
+          ),
+        };
+    for (final MapEntry(key: name, value: (column, stored, go))
+        in ways.entries) {
+      for (final mode in MzEditMode.values) {
+        testWidgets('$name (${mode.name} mode)', (tester) async {
+          // What the app hears, the cell then open, and whether that or the
+          // table has the keyboard.
+          Future<(String, Object?, bool)> run({required bool asks}) async {
+            final focusNode = FocusNode();
+            final page = EditPage(
+              tester,
+              column,
+              stored: stored,
+              mode: mode,
+              focusNode: focusNode,
+              answer: (_, _) {
+                if (asks) focusNode.requestFocus();
+              },
+            );
+            await page.pump();
+            await page.open(WayIn.f2);
+            await go(page);
+            await page.settle();
+            final left = (
+              '${page.events}',
+              page.draft.cell,
+              page.draft.cell == null
+                  ? focusNode.hasPrimaryFocus
+                  : _editorHasFocus(page),
+            );
+            await page.close();
+            focusNode.dispose();
+            return left;
+          }
+
+          final (events, cell, _) = await run(asks: false);
+          expect(await run(asks: true), (events, cell, true));
+        });
+      }
+    }
+  });
+
+  for (final mode in MzEditMode.values) {
+    testWidgets("an open option list has the table's focus that code asks for "
+        '(${mode.name} mode)', (tester) async {
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      final page = await show(
+        tester,
+        _options,
+        stored: 'open',
+        mode: mode,
+        focusNode: focusNode,
+      );
+      await page.open(WayIn.f2);
+      focusNode.requestFocus();
+      await tester.pumpAndSettle();
+      expect(page.picking, isTrue);
+      await page.key(LogicalKeyboardKey.arrowDown);
+      await page.key(LogicalKeyboardKey.enter);
+      expect(page.ends.single.value, 'closed');
+    });
+  }
 
   group('a pick in a row edit leaves the keyboard in the editor', () {
     testWidgets('or Escape, from an option list', (tester) async {

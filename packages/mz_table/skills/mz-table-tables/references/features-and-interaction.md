@@ -198,8 +198,9 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   `MzCellEditStart`, `MzCellEditUpdate`, `MzCellEditEnd` (`oldValue`, `value`,
   `changed`, `reason`: `MzCellEditEndReason.enter` / `.tab` / `.arrow` / `.tap` /
   `.focusLeft` / `.escape`, `cancelled`, `validation`), and `MzRowEditEnd`.
-  A focus the app moves as it hears of an end stays there: no next editor
-  opens, and a row's edit ends.
+  A focus the app moves to another widget as it hears of an end stays there: no
+  next editor opens, and a row's edit ends. The table's own `focusNode` is no
+  other widget: an open editor takes its focus.
   However the user leaves an editor, an end is reported: write or stage `value`
   only when `changed` is `true`. An edit the app itself ends reports none: it
   removes the row, the column or the table; disables the row, refuses the cell in

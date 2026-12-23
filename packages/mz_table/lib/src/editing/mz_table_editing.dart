@@ -619,7 +619,8 @@ class MzTableEditing with Diagnosticable {
   ///
   /// An application may give the focus to another widget as it hears of an end.
   /// It stays there: the cell that Enter, Tab, an arrow key or a press goes on
-  /// to does not edit, and a row's edit ends.
+  /// to does not edit, and a row's edit ends. The table's own `focusNode` is no
+  /// other widget: its focus is the open editor's.
   final ValueChanged<MzCellEditEvent>? onEdit;
 
   /// Staged edits owned by the application for [MzEditMode.row] or

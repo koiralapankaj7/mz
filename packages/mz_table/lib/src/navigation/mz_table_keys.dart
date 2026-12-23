@@ -1608,6 +1608,7 @@ class MzTableKeysState extends State<MzTableKeys>
       listenable: _edit,
       child: table,
       builder: (context, table) => MzTableEditScope(
+        focusNode: widget.focusNode,
         draft: draft,
         editing: widget.editing,
         canActivate: widget.navigation?.canActivate,
