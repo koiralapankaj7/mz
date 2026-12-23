@@ -66,22 +66,48 @@ List<Object> _grouped(int size, int count, {bool firstCollapsed = false}) => [
   ],
 ];
 
+/// The rows of a table as its data layer keeps them: with their key index
+/// and their runs, each made once per list, outside the counts.
+final class _MatrixData {
+  _MatrixData(this.entries);
+
+  /// The [count] rows every table of [rows] starts with: one list, which no
+  /// table writes to.
+  factory _MatrixData.startOf(ActionRows rows, int count) =>
+      _starts[(rows, count)] ??= _MatrixData(
+        List.unmodifiable(matrixEntries(rows, count)),
+      );
+
+  static final _starts = <(ActionRows, int), _MatrixData>{};
+
+  final List<Object> entries;
+
+  late final Map<Object, int> index = {
+    for (var i = 0; i < entries.length; i++)
+      if (entries[i] case final PRow r) r.id: i,
+  };
+
+  late final MzTableRowRuns runs = matrixRunsOf(entries);
+}
+
 /// The rows of a case, its delegate and its features, on the new table.
 final class MatrixTable extends ActionTable {
   MatrixTable(super.actionCase, super.action, {this.rowCount = rowCountBig})
-    : entries = matrixEntries(actionCase.rows, rowCount);
+    : _data = _MatrixData.startOf(actionCase.rows, rowCount);
 
   /// The rows of the case: [rowCountBig] or [rowCountHuge].
   final int rowCount;
 
+  _MatrixData _data;
+  List<Object>? _built;
+
   @override
-  List<Object> entries;
+  List<Object> get entries => _data.entries;
+
+  @override
+  set entries(List<Object> value) => _data = _MatrixData(value);
 
   MzSelectedRows selected = MzSelectedRows.none;
-
-  List<Object>? _indexed;
-  Map<Object, int> _index = const {};
-  late MzTableRowRuns _runs;
 
   /// The columns [hidden] leaves, a new list only when [hidden] changes
   /// (as an app keeps its columns in a field): a new list of the same
@@ -205,23 +231,17 @@ final class MatrixTable extends ActionTable {
     this.host = host;
     events.add(ActionEvent.rebuild);
     final c = actionCase;
-    if (!identical(_indexed, entries)) {
-      if (_indexed != null) events.add(ActionEvent.rowsChanged);
-      // The source's own key index and row runs, built once per list
-      // outside the counts (a data layer keeps them).
-      _indexed = entries;
-      _index = {
-        for (var i = 0; i < entries.length; i++)
-          if (entries[i] case final PRow r) r.id: i,
-      };
-      _runs = matrixRunsOf(entries);
+    if (!identical(_built, entries)) {
+      if (_built != null) events.add(ActionEvent.rowsChanged);
+      _built = entries;
     }
     final delegate = MatrixRows(
       entries,
       calls,
       keys: c.keys,
-      index: _index,
-      runs: _runs,
+      // Only a keyed case reads the index.
+      index: c.keys == ActionKeys.keyed ? _data.index : const {},
+      runs: _data.runs,
     );
     final style = action.inlineStyle ? MzTableStyle(row: (_) => null) : null;
     final columns = _shown(hidden);
