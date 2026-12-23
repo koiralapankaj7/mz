@@ -640,7 +640,10 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
 /// `true`), the menu stays closed until activated by tap, Enter, Space, F4, or
 /// Alt+ArrowDown. Selecting an option commits it; closing the menu without a
 /// selection cancels the cell edit (or returns focus to the cell in
-/// [MzEditMode.row]). Scrolling the table dismisses an open menu.
+/// [MzEditMode.row]). Scrolling the table dismisses an open menu. A press
+/// outside, or another control taking the focus, ends the edit as in a
+/// [MzCellTextEditor]; one in a dialog or a menu that the app opens from the
+/// menu does not.
 ///
 /// ```dart
 /// MzColumn(
@@ -718,11 +721,17 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
         _MzDraftEditorMixin<MzCellChoiceEditor<V>>,
         _MzScrollWatch<MzCellChoiceEditor<V>> {
   final MenuController _menu = MenuController();
-  final _list = FocusScopeNode(debugLabel: 'MzTable option list');
+  late final _list = FocusScopeNode(debugLabel: 'MzTable option list')
+    ..addListener(_focusMoved);
   bool _picked = false;
 
+  // The list is part of its editor, for the keyboard and for presses. What the
+  // app opens over the page from it (a dialog, a menu) is not.
   @override
-  bool get _pickerOpen => _menu.isOpen;
+  bool get _pickerOpen => _menu.isOpen && _isCovered(context);
+
+  @override
+  FocusNode? get _keyboard => _list.hasFocus ? _list : super._keyboard;
 
   @override
   bool get _overCell => _menu.isOpen;
@@ -734,44 +743,33 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
   _MzGiven _given(MzCellChoiceEditor<V> w) =>
       (cell: w.cell, draft: w.draft, kind: .choice, style: w.editorStyle);
 
-  // The keyboard in its open list is the editor's.
-  @override
-  bool get _hasFocus => super._hasFocus || _list.hasFocus;
-
   // The pick commits first: the draft then holds no cell, so the list
   // closing after it cancels nothing (in a row edit it still holds it,
   // waiting: see _closed). A refused pick keeps the list open.
   void _pick(V option) {
-    final refused = Actions.maybeInvoke(
-      context,
-      MzCommitEditIntent(
-        widget.cell,
-        option,
-        MzCellEditEndReason.enter,
-        picked: true,
-      ),
+    final refused = _ask(
+      MzCommitEditIntent(widget.cell, option, .enter, picked: true),
     );
-    if (refused == null) {
-      _picked = true;
-      try {
-        _menu.close();
-      } finally {
-        _picked = false;
-      }
-    }
+    if (refused != null) return;
+    _picked = true;
+    _menu.close();
+    _picked = false;
   }
 
   void _closed() {
     _watchScrolls();
-    // Closed without a pick (Escape, a tap outside, or scroll): the edit
-    // ends cancelled, once (the draft holds the cell until then). In a row
-    // edit the row's edit goes on in the cell, the list waiting
-    // (MzCancelEditIntent), and the keyboard goes from the list's scope back
-    // to the editor.
-    if (!_picked && mounted && _draft.holds(widget.cell)) {
-      Actions.maybeInvoke(context, MzCancelEditIntent(widget.cell));
-    }
+    // Closed without a pick (Escape or a scroll): the edit ends cancelled, once
+    // (the draft holds the cell until then). In a row edit the row's edit goes
+    // on in the cell, the list waiting (MzCancelEditIntent), and the keyboard
+    // goes from the list's scope back to the editor.
+    if (!_picked && _ownsDraft) _ask(MzCancelEditIntent(widget.cell));
   }
+
+  // Whether a text field in the app's list has the keyboard.
+  bool get _typesInList =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditableText>() !=
+      null;
 
   @override
   void dispose() {
@@ -809,47 +807,54 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
         final anchor = info.anchorRect;
         final current = options.indexWhere((o) => o == draft.value);
         final slot = MzTableSlots.maybeOf(context)?.choicePickerBuilder;
+        final list = slot != null
+            ? slot(
+                context,
+                MzChoicePickerDetails(
+                  labels: _MzChoiceLabels<V>(options, widget.labelOf),
+                  current: current < 0 ? null : current,
+                  onPicked: (i) => _pick(options[i]),
+                ),
+              )
+            : _MzPlainChoiceList<V>(
+                options: options,
+                labelOf: widget.labelOf,
+                current: current,
+                selectedValue: draft.value,
+                anchorWidth: anchor.width,
+                surface: colors.surface,
+                outline: colors.outline,
+                onPick: _pick,
+              );
         return Positioned.fill(
           child: CustomSingleChildLayout(
             delegate: _MzEditorErrorLayout(
               cell: anchor,
               direction: Directionality.of(context),
             ),
+            // A press here is outside of no menu around the table.
             child: TapRegion(
               groupId: info.tapRegionGroupId,
-              // The list's own keys, as a menu's: the arrows walk its
-              // options and Enter or Space picks one, before the table's
-              // keys (which move the cell) hear them.
-              child: Shortcuts(
-                shortcuts: _choiceKeys,
-                // Its own scope, so that the option it opens on takes the
-                // focus from the editor (autofocus), and its own Tab order
-                // (the table is one Tab stop; a list's options are many).
-                child: FocusScope(
-                  node: _list,
-                  child: FocusTraversalGroup(
-                    child: slot != null
-                        ? slot(
-                            context,
-                            MzChoicePickerDetails(
-                              labels: _MzChoiceLabels<V>(
-                                options,
-                                widget.labelOf,
-                              ),
-                              current: current < 0 ? null : current,
-                              onPicked: (i) => _pick(options[i]),
-                            ),
-                          )
-                        : _MzPlainChoiceList<V>(
-                            options: options,
-                            labelOf: widget.labelOf,
-                            current: current,
-                            selectedValue: draft.value,
-                            anchorWidth: anchor.width,
-                            surface: colors.surface,
-                            outline: colors.outline,
-                            onPick: _pick,
-                          ),
+              // Nor of the editor, as one in a menu that the app opens here.
+              child: TapRegion(
+                groupId: _menu,
+                onTapInside: (_) => _stopOutsideTap(),
+                // Nor is one on what a text field here shows (its toolbar, its
+                // suggestions) while the user types in it.
+                child: TextFieldTapRegion(
+                  onTapInside: (_) => _typesInList ? _stopOutsideTap() : null,
+                  // The list's own keys, as a menu's: the arrows walk its
+                  // options and Enter or Space picks one, before the table's
+                  // keys (which move the cell) hear them.
+                  child: Shortcuts(
+                    shortcuts: _choiceKeys,
+                    // Its own scope, so that the option it opens on takes the
+                    // focus from the editor (autofocus), and its own Tab order
+                    // (the table is one Tab stop; a list's options are many).
+                    child: FocusScope(
+                      node: _list,
+                      child: FocusTraversalGroup(child: list),
+                    ),
                   ),
                 ),
               ),
@@ -1348,8 +1353,11 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   FocusNode get _focus => _focusNode ??= FocusNode(
     debugLabel: objectRuntimeType(widget, 'cell editor'),
   )..addListener(_focusMoved);
-  bool get _hasFocus => _focusNode?.hasFocus ?? false;
+  bool get _hasFocus => _keyboard?.hasFocus ?? false;
   bool _active = true;
+
+  // What takes the keyboard for the editor: its field, or its open list.
+  FocusNode? get _keyboard => _focusNode;
 
   // Whether the edit's picker is open: a press outside the editor is its own.
   bool get _pickerOpen => false;
@@ -1379,9 +1387,8 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   }
 
   void _unfocusOutside() {
-    if (_focusNode case final node? when _isStillTargetFocus(node)) {
-      node.unfocus();
-    }
+    final target = mzFocusTarget();
+    if ([target, ...target.ancestors].contains(_keyboard)) _keyboard!.unfocus();
   }
 
   // Commits as the pointer goes up, so that a button outside (Cancel, Discard)
@@ -1589,9 +1596,10 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   void _focusMoved() {
     if (!mounted || !_active) return;
     setState(() {});
+    final left = !_hasFocus && mzFocusLeftToOther(_focus);
     if (_focus.hasFocus) {
       if (!_draft.moved) _open();
-    } else if (_commitsOutside && !_pickerOpen && mzFocusLeftToOther(_focus)) {
+    } else if (left && _commitsOutside && !_pickerOpen) {
       _commitAway(.focusLeft);
     }
   }
@@ -1700,8 +1708,13 @@ bool _aroundEditor(BuildContext context, FocusNode? node) {
       (parent?.ancestors.contains(node) ?? false);
 }
 
-bool _isStillTargetFocus(FocusNode focus) =>
-    focus.hasFocus && mzFocusTarget() == focus;
+// Whether a route (a dialog, a menu) is over the page of [context], or over the
+// one that page's navigator is in.
+bool _isCovered(BuildContext context) {
+  if (!(ModalRoute.isCurrentOf(context) ?? true)) return true;
+  final outer = context.findAncestorStateOfType<NavigatorState>()?.context;
+  return outer != null && _isCovered(outer);
+}
 
 /// The node that has the focus once the changes asked for so far are made.
 @internal
