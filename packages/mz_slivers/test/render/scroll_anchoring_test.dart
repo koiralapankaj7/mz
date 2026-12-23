@@ -3,10 +3,60 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_slivers/mz_slivers.dart';
+import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 
 import '../support/test_rows.dart';
 
 void main() {
+  for (final (name, layout) in [
+    ('list', const MzListLayout()),
+    ('masonry', MzMasonryLayout.count(crossAxisCount: 3)),
+  ]) {
+    testWidgets('a $name whose rows measure ever shorter near its end lands '
+        'there in a few passes', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      var scale = 1.0;
+      Widget app() => Directionality(
+        textDirection: TextDirection.ltr,
+        child: CustomScrollView(
+          controller: controller,
+          slivers: [
+            MzSliver.builder(
+              itemCount: 400,
+              layout: layout,
+              itemKindBuilder: (i) => i % 20 == 0
+                  ? const MzSliverItemKind.header(level: 0)
+                  : MzSliverItemKind.item,
+              itemBuilder: (_, i) => SizedBox(
+                key: ValueKey(i),
+                height: (i < 60 ? 200.0 : 10.0 + i * 37 % 40) * scale,
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(app());
+      final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+      Future<void> toEnd() async {
+        controller.jumpTo(controller.position.maxScrollExtent);
+        await tester.pump();
+        expect(controller.offset, controller.position.maxScrollExtent);
+      }
+
+      controller.jumpTo(1500);
+      await tester.pump();
+      await toEnd();
+      for (scale in [0.5, 0.3]) {
+        await tester.pumpWidget(app());
+        await toEnd();
+      }
+      expect(tester.takeException(), isNull);
+      // The viewport gives up after ten.
+      expect(render.debugMostCorrections, lessThan(5));
+    });
+  }
+
   group('scroll anchoring', _scrollAnchoringTests);
   group('section toggle anchoring', _sectionToggleAnchoringTests);
   group('anchor stability', _anchorStabilityTests);

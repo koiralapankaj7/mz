@@ -72,13 +72,17 @@ mixin MzScrollAnchoring on RenderMzSliverBase {
   /// Returns whether the scroll position is past the end of the scroll range
   /// this layout's extent gives, as [correctionWithinRange] bounds it: the rows
   /// got fewer (or shorter) while the view showed the end, and the physics have
-  /// not clamped the position yet.
+  /// not clamped the position yet. So is one that a correction in this frame
+  /// brought back to the end: rows that measure shorter again would move the
+  /// end again, by a pass each.
   ///
   /// False for an overscroll the user made, and with extent easing (it pins the
   /// end itself).
   bool pastRangeEnd() {
     final end = _rangeEnd();
-    return end != null && scrollPosition!.pixels > end + kEps;
+    if (end == null) return false;
+    final past = scrollPosition!.pixels - end;
+    return past > kEps || (correctedSinceReport && past >= -kEps);
   }
 
   /// How far the scroll position is from the end of the scroll range this
