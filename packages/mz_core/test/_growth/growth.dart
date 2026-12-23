@@ -12,10 +12,11 @@ void expectLinear({
   required void Function() inOnePiece,
   required void Function() inSmallPieces,
 }) {
+  // One more tick of a clock that counts milliseconds, as on the web.
   int micros(void Function() work) {
     final watch = Stopwatch()..start();
     work();
-    return watch.elapsedMicroseconds;
+    return watch.elapsedMicroseconds + 1000;
   }
 
   inSmallPieces();
