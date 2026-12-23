@@ -194,6 +194,10 @@ CustomScrollView(
 <summary><strong>🔀 Animated FLIP layout swap (List ↔ Grid ↔ Masonry)</strong></summary>
 
 ```dart
+enum ViewMode { list, grid, masonry }
+
+ViewMode mode = ViewMode.list;
+
 MzSliver.builder(
   itemCount: items.length,
   layout: switch (mode) {

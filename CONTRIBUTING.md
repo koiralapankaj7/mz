@@ -41,6 +41,11 @@ Thank you for your interest in contributing to the MZ packages!
    melos run test
    ```
 
+   With a collection_view checkout that is resolved with this one, its
+   `python3 tool/gate.py quick` runs the tests your change can reach, there
+   too, and `python3 tool/gate.py merge` runs everything, with the speed
+   checks (see its `tool/README.md`).
+
 4. Check formatting and analysis:
 
    ```bash

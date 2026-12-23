@@ -45,7 +45,7 @@ class FolderServer extends FakeBackend {
     return PageResponse(
       items: [
         for (final entry in page)
-          omitParentIds && nodeId != null ? entry.movedTo(null) : entry,
+          if (omitParentIds && nodeId != null) entry.movedTo(null) else entry,
       ],
       nextToken: end < children.length ? PageToken.offset(end) : PageToken.end,
       totalCount: children.length,
