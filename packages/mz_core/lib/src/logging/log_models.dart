@@ -774,21 +774,25 @@ class LogSanitizer {
   /// Masks the value of every sensitive key found in [text].
   ///
   /// Finds `key: value` and `key=value` pairs anywhere in the text, including
-  /// JSON and map text, headers, URL queries, `--key value` options, `Bearer`
-  /// tokens, `user:password@host` addresses and PEM blocks. All words before a
-  /// separator belong to its key, up to the previous pair or delimiter.
+  /// JSON (also inside a JSON string) and map text, headers, URL queries,
+  /// `Bearer` tokens, `user:password@host` addresses and PEM blocks, and
+  /// `--key value` options, also in a printed list of arguments. All words
+  /// before a separator belong to its key, up to the previous pair or
+  /// delimiter.
   ///
-  /// A quoted or JSON value ends where its syntax ends and a query value at the
-  /// next parameter. Any other value has no certain end, so the rest of its
-  /// line is masked with it. The mask has a fixed length.
+  /// A quoted or JSON value ends where its syntax ends, an indented YAML block
+  /// with its last line, a query value at the next parameter, and the value of
+  /// an option or `Bearer` with its word or argument. Any other value has no
+  /// certain end, so the rest of its line is masked with it. The mask has a
+  /// fixed length.
   ///
-  /// Two colons beside a sensitive name are no separators: the one before the
-  /// port directly after the host of a URL, and those of a timestamp or of a
-  /// complete time such as `10:41:07` that a word separates from the name
-  /// (`Token refreshed at 10:41:07`).
+  /// Beside a sensitive name these colons are no separators: those in the host
+  /// of a URL, those of a timestamp or of a complete time such as `10:41:07`
+  /// that a word separates from the name (`Token refreshed at 10:41:07`), and
+  /// those of a position in a source file (`token.dart:12:5`).
   ///
-  /// This recognizes secrets by the names beside them. A secret without one is
-  /// not found.
+  /// This recognizes secrets by the names before them. A secret without one is
+  /// not found, such as `password hunter2` or `<password>hunter2</password>`.
   String sanitizeText(String text) {
     _textBudget().consume(text);
     return maskSecrets(text, SecretKeys(sensitiveFields));

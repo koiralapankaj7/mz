@@ -57,6 +57,11 @@ const _harmlessTexts = [
   'mailto:bob@example.com wrote to ann@example.com',
   'https://medium.com/@bob and https://example.com:443/@bob',
   'package:mz_core/src/a.dart 12:7 new A',
+  'Opened the session at http://[fe80::1]/x and http://[2001:db8::1]:443.',
+  'Session on http://[1:2:3:4:5:6:7:8]',
+  '#0 Token.parse (package:app/auth/token.dart:12:5)',
+  '#1 main (file:///srv/session/main.dart:12:5)',
+  'at login (http://localhost:80/session.js:10:5)\nat key.js:1:2',
   'the password was wrong',
   'a = b; c = d',
   '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
@@ -172,7 +177,56 @@ const _texts = {
           '-----END PRIVATE KEY-----\nok':
       'private_key: $_mask\nok',
   '-----BEGIN NOTE password: SECRET': '-----BEGIN NOTE password: $_mask',
+  '-----BEGIN KEY\nSECRET': '-----BEGIN KEY\n$_mask',
   'token:': 'token:$_mask',
+  // An option in a printed list, whose value ends at the next comma.
+  'run args: [login, --user, bob, --password, SECRET, --verbose]':
+      'run args: [login, --user, bob, --password, $_mask, --verbose]',
+  '[--password, my SECRET phrase, -v]': '[--password, $_mask, -v]',
+  '[login, --password, SECRET]': '[login, --password, $_mask',
+  '["--password","SECRET","-v"]': '["--password","$_mask","-v"]',
+  "['--password', 'a, SECRET', 'x']": "['--password', '$_mask', 'x']",
+  r'{"a":"[\"--password\",\"SECRET\",\"-v\"]"}':
+      r'{"a":"[\"--password\",\"'
+      '$_mask'
+      r'\",\"-v\"]"}',
+  '--password; SECRET': '--password; $_mask',
+  '--password? SECRET': '--password? $_mask',
+  '--password& SECRET x': '--password& $_mask x',
+  '--password} SECRET': '--password} $_mask',
+  '--password,SECRET': '--password,$_mask',
+  '"--password" "SECRET" x': '"--password" "$_mask" x',
+  // A value that only ends at a blank can be the name of the next one.
+  'Bearer token: SECRET': 'Bearer $_mask $_mask',
+  'Bearer token = SECRET': 'Bearer $_mask = $_mask',
+  'Bearer token for bob: SECRET': 'Bearer $_mask for bob: $_mask',
+  'Bearer\ntoken: SECRET': 'Bearer\n$_mask $_mask',
+  'password: a, token: \n  SECRET': 'password: $_mask\n  $_mask',
+  '--token = SECRET': '--token = $_mask',
+  '--token : SECRET x': '--token : $_mask',
+  '--password --token SECRET x': '--password $_mask $_mask x',
+  'token%3Dpassword: SECRET': 'token%3D$_mask $_mask',
+  '?auth=Bearer SECRET x': '?auth=$_mask $_mask x',
+  'sent Bearer SECRET to bob at 10:41': 'sent Bearer $_mask to bob at 10:41',
+  // Delimiters and brackets that belong to a name.
+  'DB_PASSWORD ?= SECRET': 'DB_PASSWORD ?= $_mask',
+  'password?: SECRET': 'password?: $_mask',
+  '{{password}}: SECRET': '{{password}}: $_mask',
+  r'${password}: SECRET': '\${password}: $_mask',
+  'password (bob, admin): SECRET': 'password (bob, admin): $_mask',
+  'password ((a, b), {c}) = SECRET': 'password ((a, b), {c}) = $_mask',
+  // Values of several parts or lines.
+  'password = "abc" + "SECRET"': 'password = $_mask',
+  r'--password a\ SECRET b': '--password $_mask b',
+  '--password \\\n  SECRET b': '--password $_mask b',
+  'password: |\n  a\n\n  SECRET\nuser: bob': 'password: $_mask\nuser: bob',
+  'db:\n  password: >-\n    a: 1\n    SECRET\n  user: bob':
+      'db:\n  password: $_mask\n  user: bob',
+  'passwords:\n  - a\n  - SECRET\nuser: bob': 'passwords:\n  $_mask\nuser: bob',
+  // A sensitive name before a position or address does not hide it, but what
+  // follows is a value.
+  'token.dart:12:5: SECRET': 'token.dart:$_mask',
+  'pin http://[4711:0815]/': 'pin http://[4711:$_mask',
 };
 
 class _Console extends ConsoleOutput {
@@ -280,6 +334,31 @@ void main() {
       });
     });
 
+    test('masks the value only in JSON inside JSON strings', () {
+      for (final value in [
+        'a"b, c',
+        -12,
+        null,
+        [1, 'x'],
+        <String, int>{},
+      ]) {
+        Object? json = {
+          'user': 'bob',
+          'password': value,
+          'status': 500,
+          'message': 'disk full',
+        };
+        Object? masked = {...json as Map, 'password': _mask};
+        for (final indent in [null, '  ', '\t', '  ']) {
+          final encoder = JsonEncoder.withIndent(indent);
+          json = {'body': encoder.convert(json), 'n': 1};
+          masked = {'body': encoder.convert(masked), 'n': 1};
+          final text = encoder.convert(json);
+          expect(_sanitizer.sanitizeText(text), encoder.convert(masked));
+        }
+      }
+    });
+
     test('the mask does not reveal the length of the value', () {
       for (final form in ['pin: S', 'pin=S', '{"pin":"S"}', 'a://S@b']) {
         final masked = {
@@ -377,7 +456,11 @@ void main() {
       'bearer ', 'key ', '1:', 'aA', '?token=a&', 'password=a\n', '"key":1,',
       '"key":[],', 'primary_key_', '\n', 'at 10:41:07 ', 'key 10:41:07 ',
       '- 10:41:07 ', 'a://b@c:80/', 'a://b:c', 'mailto:@', '?key=;', ';key=',
-      '?key=a;key="b"', '"key":"a" ', 'key="a", ', '(--key ', '1,', //
+      '?key=a;key="b"', '"key":"a" ', 'key="a", ', '(--key ', '1,',
+      '10:41:07"', '"10:41:07"|', '10:41:07|', '1:23:45,', '--key,', '--key,"',
+      '--key;', '(,key)={', '(,key)=-----BEGIN ------', '"=?', '(key)=', '(=',
+      '"(key)":', "key='(", r'key=\"', 'key:\n ', 'key:|\n  a\n', '[::1]',
+      'http://[::1]', '.dart:1:2', 'package:a.', 'Bearer key ', 'key%3D', //
     ]) {
       test(jsonEncode(part), () {
         final whole = textOf(part, length);
@@ -435,6 +518,7 @@ void main() {
             '', '', ' 1', ' 2T1', ' for bob', ' (2)', '[0]', ' #3', ' at 10',
             ' for bob 10', ' v1.2', ' T1', ' 10:41', //
           ]);
+      final option = key.replaceAll(' ', '-');
       final sign = pick([':', '=', ': ', ' = ', ' : ', ':  ']);
       final json = {
         'user': 'bob',
@@ -481,6 +565,19 @@ void main() {
         'bob:$encoded@host',
         '--password $encoded --user bob',
         'sent Bearer $encoded to bob',
+        // The value of an option in a printed list of arguments.
+        '[login, --$option, $word, -v]',
+        '[login, --$option, a b $word, -v]',
+        jsonEncode(['login', '--$option', raw, '-v']),
+        jsonEncode(jsonEncode(['login', '--$option', raw, '-v'])),
+        '--$option${pick([',', ';', '?', '&', '}', ')', ']'])} $word',
+        // A name that could be the value before it as well.
+        for (final before in [
+          'Bearer ', '--$option ', '--$option=', '?token=', 'token%3D', //
+        ]) ...[
+          '$before$name$sign$word',
+          '$before$name$sign$raw',
+        ],
         'Authorization: Basic $raw',
         'Cookie: a=b; c=$raw',
       ]);
@@ -507,6 +604,23 @@ void main() {
       final safe = _sanitizer.sanitizeJson(metadata);
       expect(safe, hasLength(metadata.length), reason: reason());
       expect((safe['list'] as List)[2], hasLength(3), reason: reason());
+
+      // In JSON nothing but the value is masked, also inside a JSON string.
+      final encoder = JsonEncoder.withIndent(pick([null, '  ', '\t']));
+      final levels = random.nextInt(3);
+      String encode(Object? json) {
+        var text = encoder.convert(json);
+        for (var i = 0; i < levels; i++) {
+          text = encoder.convert(text);
+        }
+        return text;
+      }
+
+      expect(
+        _sanitizer.sanitizeText(encode(json)),
+        encode({...json, key: _mask}),
+        reason: 'seed $seed, ${encode(json)}',
+      );
     }
   });
 }
