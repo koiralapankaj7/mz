@@ -273,7 +273,7 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
     if (!mounted || !_active) return;
     // A style's box shows the focus.
     setState(() {});
-    if (_focus.hasFocus || !_focusLeftToOther(_focus)) return;
+    if (_focus.hasFocus || !mzFocusLeftToOther(_focus)) return;
     // Another widget took it: the text is committed (a refused one keeps
     // the editor with its message). An edit already ended takes nothing.
     _commitAway(.focusLeft);
@@ -655,7 +655,7 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
               mouseCursor: SystemMouseCursors.click,
               onFocusChange: (focused) {
                 setState(() {});
-                if (!focused && _focusLeftToOther(_focus)) {
+                if (!focused && mzFocusLeftToOther(_focus)) {
                   _commitAway(.focusLeft);
                 }
               },
@@ -949,7 +949,7 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
           setState(() {});
           if (focused && !_draft.moved) {
             _open();
-          } else if (!focused && !_menu.isOpen && _focusLeftToOther(_focus)) {
+          } else if (!focused && !_menu.isOpen && mzFocusLeftToOther(_focus)) {
             _commitAway(.focusLeft);
           }
         },
@@ -1433,7 +1433,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
         setState(() {});
         if (focused && _opening && !_draft.moved) {
           open();
-        } else if (!focused && !_pickerOpen && _focusLeftToOther(_focus)) {
+        } else if (!focused && !_pickerOpen && mzFocusLeftToOther(_focus)) {
           _commitAway(.focusLeft);
         }
         _opening = false;
@@ -1605,10 +1605,11 @@ mixin _MzDraftEditorMixin<W extends StatefulWidget> on State<W> {
   // Whether the focus this editor asked for is the one its edit opens with.
   bool _opening = false;
 
-  // An edit gives its editor the focus once, as it opens. An editor that
-  // mounts later in the same edit (scrolled back, moved by a sort) takes the
-  // focus over from the editor before it, or back from the table that kept it,
-  // never from another control.
+  // An edit gives its editor the focus once, as it opens, unless the user went
+  // to another control before its cell came into sight. An editor that mounts
+  // later in the same edit (scrolled back, moved by a sort) takes the focus
+  // over from the editor before it, or back from the table that kept it, never
+  // from another control.
   void _follow() {
     final draft = _draft;
     if (!_ownsDraft) return;
@@ -1775,7 +1776,10 @@ bool _inTable(BuildContext context, Offset position) {
 bool _hitsDataRow(BuildContext context, Offset position) =>
     _tableNodeOf(context)?.hitsDataRow(position) ?? _inTable(context, position);
 
-bool _focusLeftToOther(FocusNode focus) {
+/// Returns whether the focus went from [focus] to another control, not to a
+/// scope around it (as when the app goes to the background).
+@internal
+bool mzFocusLeftToOther(FocusNode focus) {
   final primary = FocusManager.instance.primaryFocus;
   return primary != null &&
       !(primary is FocusScopeNode && focus.ancestors.contains(primary));
@@ -2344,7 +2348,7 @@ class _MzCellEditorHostState extends State<MzCellEditorHost>
     setState(() {});
     if (!widget.commitOnFocusLoss ||
         _focus.hasFocus ||
-        !_focusLeftToOther(_focus)) {
+        !mzFocusLeftToOther(_focus)) {
       return;
     }
     _commitAway(.focusLeft);

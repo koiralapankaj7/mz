@@ -653,6 +653,18 @@ mixin MzTableEditActions on State<MzTableKeys> {
     ),
   );
 
+  /// The user went from the table to another control: an editor of this edit
+  /// that comes into sight for the first time later leaves the focus there.
+  @protected
+  void focusLeft() {
+    final draft = widget.controller.existingDraft;
+    if (draft != null &&
+        draft.editorFocus == null &&
+        mzFocusLeftToOther(widget.focusNode)) {
+      draft.leftFocused ??= false;
+    }
+  }
+
   /// Gives the keyboard to the open editor, or to the table while the editor is
   /// scrolled away: a press refused for the open edit leaves the user there.
   @protected

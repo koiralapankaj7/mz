@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/mz_table.dart';
 
+import '../support/edit_harness.dart';
 import '../support/edit_routes.dart';
 
 MzColumn _options(Object? Function(int) read) => typedColumn(
@@ -17,6 +18,14 @@ MzColumn _options(Object? Function(int) read) => typedColumn(
     options: const ['open', 'closed', 'held'],
     editable: true,
   ),
+);
+
+MzColumn _notes(Object? Function(int) read) => MzColumn(
+  id: 'x',
+  title: 'X',
+  width: const MzColumnWidth.fixed(150),
+  text: (r) => '${read(r)}',
+  editor: textEditor,
 );
 
 void main() {
@@ -195,6 +204,65 @@ void main() {
       await tester.tap(find.text('the 9th'));
       await page.settle();
       expect(page.valueAt(2), stored.copyWith(day: 9));
+    });
+  });
+
+  group('an edit opened by code out of sight', () {
+    Future<EditPage> hidden(WidgetTester tester) async {
+      final page = await show(tester, _notes, stored: 'a');
+      page.controller.cursor.value = const MzCellPosition(
+        row: 40,
+        rowKey: 40,
+        column: 'x',
+        active: true,
+      );
+      await page.settle();
+      expect(page.isOpen(40), isTrue);
+      expect(page.field, findsNothing);
+      return page;
+    }
+
+    testWidgets('leaves the focus to another field as it comes into sight', (
+      tester,
+    ) async {
+      final page = await hidden(tester);
+      await page.focusOutside();
+      await page.scrollTo(1500);
+      await page.settle();
+      expect(page.field, findsOneWidget);
+      expect(page.outsideFocused, isTrue);
+    });
+
+    testWidgets('leaves it to the field the user came from, too', (
+      tester,
+    ) async {
+      final page = await show(tester, _notes, stored: 'a');
+      await page.focusOutside();
+      page.controller.cursor.value = const MzCellPosition(
+        row: 40,
+        rowKey: 40,
+        column: 'x',
+        active: true,
+      );
+      await page.settle();
+      expect(page.outsideFocused, isFalse);
+      await page.focusOutside();
+      await page.scrollTo(1500);
+      await page.settle();
+      expect(page.field, findsOneWidget);
+      expect(page.outsideFocused, isTrue);
+    });
+
+    testWidgets('takes the focus from the table as it comes into sight', (
+      tester,
+    ) async {
+      final page = await hidden(tester);
+      await page.scrollTo(1500);
+      await page.settle();
+      expect(
+        tester.widget<EditableText>(page.field).focusNode.hasFocus,
+        isTrue,
+      );
     });
   });
 }
