@@ -251,7 +251,7 @@ const _gates = <String, (List<String>, int)>{
   // (TIN-1/2/3/5), once-per-open focus & latched typed date editor (TIN-4/6),
   // full-row validateRow values (TIN-22), virtualized choice list (TIN-25).
   // -7: a fill lists the rows it reads and writes in one report.
-  'editing': (['editing'], 4087),
+  'editing': (['editing'], 4085),
   // +6: filter-row ArrowDown focusCell reveal & ArrowLeft/Right showOnScreen;
   // +2: formatter wrap.
   // +16: date range filter text formatting & min/max clearing.
@@ -445,7 +445,7 @@ const _knownOver = <String, (String, int)>{};
 // lib/src/timeline/ (+9625 code lines).
 // 2026-12-22: QA audit fixes across 40 engine/interaction findings & PERF-7
 // (+1024 code lines).
-const _libCap = 57531;
+const _libCap = 57529;
 
 /// The code lines of [file]: lines that are not blank, not a comment (doc
 /// comments included) and not part of an import, export, or library directive.

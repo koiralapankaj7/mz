@@ -221,6 +221,13 @@ class MzColumnType {
   /// `yyyy-MM-dd` text so [parseIsoDate] round-trips cleanly; when `true`,
   /// editing starts from the formatted display text.
   ///
+  /// When the editor's text shows only the calendar day, a typed date changes
+  /// the day and the cell keeps its time of day and time zone; a time other
+  /// than midnight typed with it is taken as typed. Midnight itself cannot be
+  /// typed there, as [parse] returns the same [DateTime] for it as for the day
+  /// alone: for a column that edits times, give a [format] that shows them and
+  /// set [formatInEditor]. A typed date then replaces the whole value.
+  ///
   /// When [editable] is `true`, builds an [MzCellDateEditor] that opens
   /// [MzTableSlots.showDatePicker] bounded by [firstDate] and [lastDate] when a
   /// picker slot is in scope, or falls back to typed input. When both

@@ -425,23 +425,18 @@ mixin MzTableEditActions on State<MzTableKeys> {
         : text;
   }
 
-  // The value typed as [text] in [column]. Text that only says a calendar day
-  // changes the day: the cell keeps the time and zone its text never showed.
+  // The value typed as [text] in [column]. A date at midnight typed where the
+  // editor shows only the day changes the day: the cell keeps the time and zone
+  // its text never showed.
   Object? _typedValue(MzColumn column, String text) {
     final value = _parse(column, text);
-    if (value is! DateTime ||
-        draft.initialValue is! DateTime ||
-        mzHasTime(value) ||
-        text.contains(':')) {
-      return value;
-    }
-    try {
-      final shown = _parse(column, draft.initialText ?? '');
-      if (shown is DateTime && mzHasTime(shown)) return value;
-    } on FormatException {
-      // The cell's text is no date, so it showed no time either.
-    }
-    return draft.dayOf(value);
+    final start = draft.initialValue;
+    return value is DateTime &&
+            !mzHasTime(value) &&
+            start is DateTime &&
+            MzTableEditScope.showsOnlyDay(column, start)
+        ? draft.dayOf(value)
+        : value;
   }
 
   // What the open edit of [cell] leaves in it with [input], and the check's

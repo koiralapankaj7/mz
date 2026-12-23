@@ -187,35 +187,88 @@ void main() {
       expect(page.valueAt(2), DateTime(2026, 3, 5, 8, 15));
     });
 
-    testWidgets('with midnight typed is midnight', (tester) async {
+    testWidgets('with midnight typed, where only the day shows, is the day', (
+      tester,
+    ) async {
       final page = await open(tester, dateColumn, stored: local);
       await page.type('2026-03-05T00:00');
       await page.leave(WayOut.enter);
-      expect(page.valueAt(2), DateTime(2026, 3, 5));
+      expect(page.valueAt(2), local.copyWith(day: 5));
     });
 
-    testWidgets('typed in a column that shows the hour is taken as typed', (
+    // The numbers in [text]: year, month, day and the time parts it has.
+    DateTime parts(String text) {
+      final n = [
+        for (final m in RegExp(r'\d+').allMatches(text)) int.parse(m[0]!),
+      ];
+      return DateTime(
+        n[0],
+        n[1],
+        n[2],
+        n.elementAtOrNull(3) ?? 0,
+        n.elementAtOrNull(4) ?? 0,
+      );
+    }
+
+    for (final (name, format, start, typed, expected) in [
+      (
+        'the hour',
+        (DateTime d) => '${d.year}/${d.month}/${d.day} ${d.hour}h',
+        DateTime(2026, 3, 4, 15),
+        '2026/3/5 0h',
+        DateTime(2026, 3, 5),
+      ),
+      (
+        'the hour, from half past midnight',
+        (DateTime d) => '${d.year}/${d.month}/${d.day} ${d.hour}h',
+        DateTime(2026, 3, 4, 0, 30),
+        '2026/3/5 0h',
+        DateTime(2026, 3, 5),
+      ),
+    ]) {
+      testWidgets('at midnight is typed in a column that shows $name', (
+        tester,
+      ) async {
+        final page = await open(
+          tester,
+          dates(format: format, parse: parts),
+          stored: start,
+        );
+        await page.type(typed);
+        await page.leave(WayOut.enter);
+        expect(page.valueAt(2), expected);
+      });
+    }
+
+    for (final separator in ['/', ':']) {
+      testWidgets('typed in a format of the day alone keeps time and UTC '
+          '(separator $separator)', (tester) async {
+        final page = await open(
+          tester,
+          dates(
+            format: (d) => [d.year, d.month, d.day].join(separator),
+            parse: parts,
+          ),
+          stored: utc,
+        );
+        await page.type([2026, 3, 5].join(separator));
+        await page.leave(WayOut.enter);
+        expect(page.valueAt(2), utc.copyWith(day: 5));
+      });
+    }
+
+    testWidgets('typed in a format of another zone is taken as typed', (
       tester,
     ) async {
-      DateTime parse(String text) {
-        final [year, month, day, hour] = [
-          for (final part in text.split(RegExp('[- h]')))
-            if (part.isNotEmpty) int.parse(part),
-        ];
-        return DateTime(year, month, day, hour);
-      }
-
+      DateTime zoned(DateTime d) => d.add(const Duration(hours: 9));
       final page = await open(
         tester,
-        dates(
-          format: (d) => '${d.year}-${d.month}-${d.day} ${d.hour}h',
-          parse: parse,
-        ),
-        stored: DateTime(2026, 3, 4, 15),
+        dates(format: (d) => MzColumnType.isoDate(zoned(d)), parse: parts),
+        stored: DateTime.utc(2026, 3, 4, 20),
       );
-      await page.type('2026-3-4 0h');
+      await page.type('2026-03-07');
       await page.leave(WayOut.enter);
-      expect(page.valueAt(2), DateTime(2026, 3, 4));
+      expect(page.valueAt(2), DateTime(2026, 3, 7));
     });
   });
 

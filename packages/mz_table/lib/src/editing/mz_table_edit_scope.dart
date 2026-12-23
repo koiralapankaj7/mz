@@ -114,15 +114,27 @@ class MzTableEditScope extends InheritedModel<Object> {
     final start = column.editValue;
     final kind = column.editorKind;
     if (kind == MzCellEditorKind.checkbox || kind == MzCellEditorKind.choice) {
-      if (rawAt != null) return (value, null);
-      return (start != null ? start(value) : value, null);
+      return (rawAt == null && start != null ? start(value) : value, null);
     }
     if (start == null && !staged) return (value, mzCellText(column, row) ?? '');
+    return (value, _textOf(column, value));
+  }
+
+  // The text the editor of [column] starts from for [value].
+  static String _textOf(MzColumn column, Object? value) {
+    final start = column.editValue;
     final text = start != null ? start(value) : value;
-    return (
-      value,
-      text is String ? text : (column.format ?? MzColumn.defaultFormat)(text),
-    );
+    return text is String
+        ? text
+        : (column.format ?? MzColumn.defaultFormat)(text);
+  }
+
+  /// Returns whether the editor of [column] shows only the calendar day of
+  /// [date]: its text is the same for the first and the last moment of the day.
+  static bool showsOnlyDay(MzColumn column, DateTime date) {
+    final next = mzStartOfDay(date.copyWith(day: date.day + 1));
+    return _textOf(column, mzStartOfDay(date)) ==
+        _textOf(column, next.subtract(const Duration(milliseconds: 1)));
   }
 
   /// The start (as [startOf]) of [cell]'s editor in the table above

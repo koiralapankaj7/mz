@@ -839,17 +839,15 @@ String mzValidationText(MzValidation result, MzTableLocalizations strings) =>
 bool mzSameValue(Object? a, Object? b) =>
     a is num && b is num ? a.compareTo(b) == 0 : a == b;
 
+/// The first moment of the calendar day of [date], in its zone.
+@internal
+DateTime mzStartOfDay(DateTime date) => date.isUtc
+    ? DateTime.utc(date.year, date.month, date.day)
+    : DateTime(date.year, date.month, date.day);
+
 /// Returns whether [date] says a time of day other than midnight.
 @internal
-bool mzHasTime(DateTime date) =>
-    date.copyWith(
-      hour: 0,
-      minute: 0,
-      second: 0,
-      millisecond: 0,
-      microsecond: 0,
-    ) !=
-    date;
+bool mzHasTime(DateTime date) => mzStartOfDay(date) != date;
 
 /// The checkbox state of a cell's [value]: `null` (no value) is indeterminate.
 @internal
