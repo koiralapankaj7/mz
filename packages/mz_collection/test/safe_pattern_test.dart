@@ -159,15 +159,24 @@ void main() {
       'open|closed',
       'e.{0,100}zq',
       'a.{0,2000}zq',
-      r'(\d{1,3}\.){3}\d{1,3}',
     ]) {
       expect(longest(source), greaterThan(1000000), reason: source);
     }
-    expect(longest('tor.*ice'), inInclusiveRange(200, 1000));
-    expect(longest(r'\w+ \w+ \w+'), inInclusiveRange(5, 30));
-    expect(longest('(a+)+'), lessThan(10));
-    expect(longest('(a|aa)*'), lessThan(15));
-    expect(longest(r'(?=(a+)+$)a'), lessThan(15));
+    for (final (source, text) in [
+      ('tor.*ice', 'a' * 100),
+      (r'\w+ \w+ \w+', 'a' * 10),
+      ('(a+)+', 'a' * 10),
+      ('(a|aa)*', 'a' * 10),
+      (r'(?=(a+)+$)a', 'a' * 10),
+      (r'(\w?){30}!', 'warehouse'),
+      (r'(\d?){20}x', '1234567890'),
+      ('(a?){30}b', 'aa'),
+      ('.{0,300}.{0,300}!', 'a' * 100),
+      ('[a-z ]{1,60}[a-z ]{1,60}!', 'a' * 100),
+      (r'[\w.]{1,30}[\w.-]{1,30}@', 'a' * 100),
+    ]) {
+      expect(longest(source), lessThan(text.length), reason: source);
+    }
   });
 
   test('reads deeply nested and huge counts at once', () {
@@ -186,14 +195,19 @@ void main() {
   test('matches that are read in turns do not disturb each other', () {
     final random = Random(3);
     final source = [
-      for (var i = 0; i < 16; i++) '(?=.{$i}[${'abcdefgh'[i % 8]}x])|',
-    ].join();
-    final pattern = SafePattern.compile('(?:${source}a)b*', plainLength: -1);
+      for (var i = 0; i < 16; i++)
+        '(?=.{$i}[${'abcdefgh'[i % 8]}x]).{${i + 1}}',
+    ].join('|');
+    final pattern = SafePattern.compile(source, plainLength: -1);
     String text() => [
       for (var i = 0; i < 2000; i++) 'abcdefghx'[random.nextInt(9)],
     ].join();
     final texts = [for (var i = 0; i < 12; i++) text()];
-    final alone = [for (final t in texts) _actual(pattern, t)];
+    final plain = RegExp(source);
+    final alone = [
+      for (final t in texts)
+        [for (final m in plain.allMatches(t)) (m.start, m.end)],
+    ];
     final turns = [for (final t in texts) pattern.allMatches(t).iterator];
     final found = [for (final _ in texts) <(int, int)>[]];
     var left = true;
@@ -206,6 +220,27 @@ void main() {
       }
     }
     expect(found, alone);
+  });
+
+  test('refuses what only RegExp can match in too many ways', () {
+    for (final source in [
+      r'(\w+)+\1',
+      r'(\w+ ?){8}\1!',
+      r'(a?){30}(b)\2',
+      r'(a|aa){60}(c)\2',
+      r'\w{1,1500}\w{1,1500}!',
+    ]) {
+      expect(() => SafePattern.compile(source), throwsFormatException);
+    }
+    for (final (source, text) in [
+      (r'(a|b)+c\1', 'abaca'),
+      (r'(foo|bar)+ (\w)\2', 'foobar xx'),
+      ('(?i:a|b)+c', 'aBc'),
+      (r'(\w+)\s+(\w+)\s+\1\s+\2', 'a b a b'),
+      (r'^.{0,9000}$', 'hello'),
+    ]) {
+      expect(SafePattern.compile(source).hasMatch(text), isTrue);
+    }
   });
 
   test('looks around in long texts', () {

@@ -269,8 +269,10 @@ class CellSearch<T> with ChangeListenable {
   /// change its flags (`(?i:a)`), nor counted repeats that unfold to more than
   /// 10,000 steps. [RegExp] matches these, however long it takes: with several
   /// open repeats, as in `(\w+)(\w+)(\w+)\1`, seconds for one cell of a few
-  /// hundred characters. Those with a repeat inside an open repeat, as in
-  /// `(\w+)+\1`, are a [patternError].
+  /// hundred characters. Those where it could try more than 100 million ways
+  /// in a cell of 30 characters are a [patternError], as `(\w+)+\1` is, and so
+  /// are repeats of more than 10,000 steps with more than 100,000 ways in one
+  /// of 10,000 characters.
   void search(
     String query, {
     required Iterable<Object> fields,

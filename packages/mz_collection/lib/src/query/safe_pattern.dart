@@ -36,8 +36,7 @@ final class SafePattern {
   /// Compiles [source].
   ///
   /// Throws a [FormatException] when [source] is not a valid pattern, or when
-  /// only [RegExp] can match it and the ways it tries can double with every
-  /// character, as in `(a+)+\1`.
+  /// only [RegExp] can match it and would try too many ways: `(a+)+\1`.
   ///
   /// Pass [plainLength] to choose which texts are left to [RegExp].
   factory SafePattern.compile(
@@ -53,7 +52,10 @@ final class SafePattern {
       (sum, look) => sum + look.body.size,
     );
     final linear = !parser.needsPlain && size <= maxSize;
-    if (!linear && !root.ways(maxSize).isFinite) {
+    final isTooMuch = parser.needsPlain
+        ? root.ways(30) > 1e8
+        : root.ways(maxSize) > 1e5;
+    if (!linear && isTooMuch) {
       throw FormatException('Pattern can take too long to match', source);
     }
     _Machine machine(_Node root, {required bool backward}) {
@@ -73,8 +75,7 @@ final class SafePattern {
             (machine: machine(body, backward: !behind), behind: behind),
       ],
       plainLength:
-          plainLength ??
-          _longest((length) => root.ways(length) <= size * _stepCost),
+          plainLength ?? _longest((length) => root.ways(length) <= size),
       matchesEmpty: root.matchesEmpty,
     );
   }
@@ -93,16 +94,12 @@ final class SafePattern {
 
   static const int _anyLength = 0x7fffffff;
 
-  // How many ways RegExp tries in the time this takes for one step of the
-  // pattern, at a place it meets for the first time.
-  static const int _stepCost = 50;
-
   /// The most steps a pattern may unfold to for a single pass.
   static const int maxSize = 10000;
 
   /// The longest text that is left to [RegExp], if this can match it as well:
-  /// the ways [RegExp] may try from one place in it are no more work than
-  /// following them all.
+  /// from one place in it [RegExp] tries no more ways than the pattern has
+  /// steps, which is what following them all can take at a place.
   final int plainLength;
 
   /// Whether a match can be empty, in the right place.
@@ -488,6 +485,9 @@ sealed class _Node {
 
   bool get matchesEmpty;
 
+  // The ASCII character every match begins with, in lower case, if known.
+  String? get firstChar => null;
+
   // How many steps this unfolds to.
   double get size;
 
@@ -499,6 +499,15 @@ final class _Leaf extends _Node {
   const _Leaf(this.op);
 
   final _Op op;
+
+  static final _literal = RegExp(r'^[\x00-\x7f]$');
+
+  @override
+  String? get firstChar => switch (op) {
+    _Unit(:final source) when source != '.' && _literal.hasMatch(source) =>
+      source.toLowerCase(),
+    _ => null,
+  };
 
   @override
   double ways(int length) => 1;
@@ -542,6 +551,9 @@ final class _Sequence extends _Node {
   bool get matchesEmpty => parts.every((part) => part.matchesEmpty);
 
   @override
+  String? get firstChar => parts.firstOrNull?.firstChar;
+
+  @override
   double get size => parts.fold(0, (sum, part) => sum + part.size);
 
   @override
@@ -559,7 +571,12 @@ final class _Choice extends _Node {
   final _Node second;
 
   @override
-  double ways(int length) => first.ways(length) + second.ways(length);
+  double ways(int length) {
+    final (one, other) = (first.firstChar, second.firstChar);
+    return one != null && other != null && one != other
+        ? math.max(first.ways(length), second.ways(length))
+        : first.ways(length) + second.ways(length);
+  }
 
   @override
   bool get matchesEmpty => first.matchesEmpty || second.matchesEmpty;
@@ -588,19 +605,23 @@ final class _Repeat extends _Node {
   final int? max;
   final bool greedy;
 
-  // Every round takes a character, and can end the repeat from [min] on.
+  // Every round after [min] takes a character, those before only when the body
+  // must; from [min] on the repeat can end with each.
   @override
   double ways(int length) {
     final inOne = body.ways(length);
-    final most = math.min(max ?? length, length);
-    final least = math.min(min, most);
+    final least = body.matchesEmpty ? min : math.min(min, length);
+    final most = math.max(least, math.min(max ?? length, length));
     if (inOne == 1) return most - least + 1;
     final inAll = math.pow(inOne, most).toDouble();
-    return least == most ? inAll : inAll * inOne / (inOne - 1);
+    return least == most ? inAll : inAll * (1 + 1 / (inOne - 1));
   }
 
   @override
   bool get matchesEmpty => min == 0 || body.matchesEmpty;
+
+  @override
+  String? get firstChar => min == 0 ? null : body.firstChar;
 
   @override
   double get size {
