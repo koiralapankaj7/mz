@@ -1,5 +1,6 @@
 // Restoring typed filters from untyped JSON and query-string snapshots.
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:mz_collection/mz_collection.dart';
 import 'package:test/test.dart';
@@ -112,5 +113,117 @@ void main() {
       CollectionSnapshot.fromQueryString('filter.status=7'),
     );
     expect(controller.items.map((r) => r.status), ['7']);
+  });
+
+  group('valueFromJson', () {
+    final orders = {for (final order in SortOrder.values) '$order': order};
+    const saved = FilterSnapshot.fromJson;
+
+    test('reads values that are not plain JSON', () {
+      final filter = Filter<_R, SortOrder>(
+        id: 'order',
+        test: (_, _) => true,
+        valueFromJson: (value) => orders[value],
+      );
+      final manager = FilterManager<_R>(filters: [filter]);
+      addTearDown(manager.close);
+      manager.restoreState(
+        saved({
+          'order': ['SortOrder.descending', 'SortOrder.removedSince'],
+        }),
+      );
+      expect(filter.values, {SortOrder.descending});
+    });
+
+    test('is kept by copyWith', () {
+      final filter = Filter<_R, SortOrder>(
+        id: 'order',
+        test: (_, _) => true,
+        valueFromJson: (value) => orders[value],
+      ).copyWith(label: 'Order');
+      final manager = FilterManager<_R>(filters: [filter]);
+      addTearDown(manager.close);
+      manager.restoreState(
+        saved({
+          'order': ['SortOrder.ascending'],
+        }),
+      );
+      expect(filter.values, {SortOrder.ascending});
+    });
+
+    test('is asked for when it is missing, and nothing changes', () {
+      final status = Filter<_R, String>(id: 'status', test: (_, _) => true)
+        ..add('kept');
+      final manager = FilterManager<_R>(
+        filters: [
+          status,
+          Filter<_R, SortOrder?>(id: 'order', test: (_, _) => true),
+        ],
+      );
+      addTearDown(manager.close);
+      expect(
+        () => manager.restoreState(
+          saved({
+            'status': ['new'],
+            'order': ['SortOrder.descending'],
+          }),
+        ),
+        throwsA(
+          isStateError.having(
+            (error) => error.message,
+            'message',
+            contains('valueFromJson'),
+          ),
+        ),
+      );
+      expect(status.values, {'kept'});
+    });
+  });
+
+  test('a nullable filter reads text as its type, never as null', () {
+    final priority = Filter<_R, int?>(id: 'priority', test: (_, _) => true);
+    final done = Filter<_R, bool?>(id: 'done', test: (_, _) => true);
+    final due = Filter<_R, DateTime?>(id: 'due', test: (_, _) => true);
+    final manager = FilterManager<_R>(filters: [priority, done, due]);
+    addTearDown(manager.close);
+    manager.restoreState(
+      FilterSnapshot.fromJson(const {
+        'priority': ['007', 'x', null],
+        'done': ['TRUE', 'x'],
+        'due': ['2026-12-22', 'x'],
+      }),
+    );
+    expect(priority.values, {7, null});
+    expect(done.values, {true});
+    expect(due.values, {DateTime(2026, 12, 22)});
+  });
+
+  test('query parameters return any text as it was', () {
+    final random = Random(7);
+    const parts = [
+      'é', '東', '😀', 'a', ',', '%', ' ', '\t', '\u00a0', '2C', '%null', //
+      '&', '=', '%25', '+', '%FF', '%C3%A9', '\n',
+    ];
+    for (var i = 0; i < 5000; i++) {
+      final values = <Object?>{
+        for (var j = 0; j <= random.nextInt(3); j++)
+          if (random.nextInt(9) == 0)
+            null
+          else
+            [
+              for (var k = random.nextInt(5); k > 0; k--)
+                parts[random.nextInt(parts.length)],
+            ].join(),
+      };
+      final params = FilterCriteria(id: 'x', values: values).toQueryParams();
+      expect(FilterCriteria.fromQueryParams(params).single.values, values);
+    }
+  });
+
+  test('query parameters with escapes that are not text stay as written', () {
+    final read = FilterCriteria.fromQueryParams(const {
+      'filter[x]': '%FF,50%,Caf%C3%A9,é%2C',
+    });
+    expect(read.single.values, {'%FF', '50%', 'Café', 'é,'});
   });
 }

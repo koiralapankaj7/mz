@@ -474,6 +474,9 @@ class Filter<T, V> with ChangeListenable {
   ///
   /// Initial [values] can be provided to pre-select values.
   ///
+  /// Pass [valueFromJson] when the values are neither text, numbers, booleans
+  /// nor [DateTime]s and the filter is saved and restored.
+  ///
   /// The [onChanged] callback is called whenever values change.
   ///
   /// The [source] determines where filtering is processed:
@@ -489,6 +492,7 @@ class Filter<T, V> with ChangeListenable {
     this.singleSelect = false,
     this.source = TransformSource.local,
     Iterable<V>? values,
+    this.valueFromJson,
     this.onChanged,
   }) : label = label ?? id,
        _values = _initialValues(values, singleSelect: singleSelect);
@@ -546,6 +550,26 @@ class Filter<T, V> with ChangeListenable {
   /// `true` for [TransformSource.local] and [TransformSource.combined].
   bool get isLocal =>
       source == TransformSource.local || source == TransformSource.combined;
+
+  /// Reads one saved value back when [FilterManager.restoreState] restores a
+  /// snapshot, or returns `null` for a value that no longer exists.
+  ///
+  /// Receives what [FilterSnapshot.toJson] wrote: an enum value as its
+  /// `toString()`, an object as its `toJson()`. From a query string, text that
+  /// reads as a number or a boolean arrives as one.
+  ///
+  /// Text, numbers, booleans and [DateTime]s restore without it. Restoring any
+  /// other type without it throws a [StateError].
+  ///
+  /// ```dart
+  /// final statuses = {for (final s in Status.values) '$s': s};
+  /// final filter = Filter<Ticket, Status>(
+  ///   id: 'status',
+  ///   test: (ticket, status) => ticket.status == status,
+  ///   valueFromJson: (saved) => statuses[saved],
+  /// );
+  /// ```
+  final V? Function(Object? saved)? valueFromJson;
 
   /// Optional callback called whenever selected values change.
   ///
@@ -731,8 +755,7 @@ class Filter<T, V> with ChangeListenable {
     ensureActive();
     final next = [for (final value in values) value as V];
     if (singleSelect) {
-      if (next.isEmpty ||
-          (_values.length == 1 && _values.first == next.last)) {
+      if (next.isEmpty || (_values.length == 1 && _values.first == next.last)) {
         return false;
       }
       _values
@@ -788,41 +811,36 @@ class Filter<T, V> with ChangeListenable {
     return true;
   }
 
-  // Restores untyped snapshot values, coercing query-string primitives,
-  // ISO-8601 DateTimes, and known Enum values to V.
-  void _restore(List<dynamic> values) {
-    final typed = <V>[];
-    for (var value in values) {
-      if (value is V) {
-        typed.add(value);
-        continue;
-      }
-      if (value is String) {
-        if (DateTime.utc(0) is V) {
-          final parsedDate = DateTime.tryParse(value);
-          if (parsedDate != null) {
-            typed.add(parsedDate as V);
-            continue;
-          }
-        }
-        final knownEnum = FilterSnapshot._knownEnums[value];
-        if (knownEnum is V) {
-          typed.add(knownEnum as V);
-          continue;
-        }
-        // Text a URL spells another way ('007', '1.50', 'TRUE') still reads
-        // as a number or a boolean for a filter of those.
-        value = FilterSnapshot._parseLenient(value);
-      }
-      if (value is V) {
-        typed.add(value);
-      } else if (value is num && 0.5 is V) {
-        typed.add(value.toDouble() as V);
-      } else if ((value is num || value is bool) && '' is V) {
-        typed.add(value.toString() as V);
-      }
+  // The values of a snapshot as V: DateTimes from ISO-8601 text, numbers and
+  // booleans from text a URL spells another way ('007', '1.50', 'TRUE'), and
+  // everything else through [valueFromJson].
+  List<V> _read(List<dynamic> saved) {
+    final decode = valueFromJson;
+    return [
+      for (final Object? value in saved)
+        if (value is V)
+          value
+        else if (decode != null)
+          ?decode(value)
+        else
+          ?_readPlain(value),
+    ];
+  }
+
+  V? _readPlain(Object? saved) {
+    final isDate = DateTime.utc(0) is V;
+    if (!isDate && '' is! V && 0 is! V && 0.5 is! V && true is! V) {
+      throw StateError(
+        'The filter "$id" cannot read its saved value "$saved" as $V. '
+        'Pass valueFromJson to the filter.',
+      );
     }
-    setAll(typed);
+    if (saved is String && isDate) return DateTime.tryParse(saved) as V?;
+    final value = saved is String ? FilterSnapshot._parseLenient(saved) : saved;
+    if (value is V) return value;
+    if (value is num && 0.5 is V) return value.toDouble() as V;
+    if ((value is num || value is bool) && '' is V) return '$value' as V;
+    return null;
   }
 
   void _notify() {
@@ -853,6 +871,7 @@ class Filter<T, V> with ChangeListenable {
       singleSelect: singleSelect ?? this.singleSelect,
       source: source ?? this.source,
       values: values ?? _values,
+      valueFromJson: valueFromJson,
     );
   }
 
@@ -1237,13 +1256,13 @@ class FieldFilter<T> extends Filter<T, ValueFilter> {
   final Map<String, ValueTest> names;
 
   @override
-  void _restore(List<dynamic> values) => setAll([
-    for (final value in values)
+  List<ValueFilter> _read(List<dynamic> saved) => [
+    for (final value in saved)
       if (value is ValueFilter)
         value
       else
         ?ValueFilter.fromJson(value, names: names),
-  ]);
+  ];
 }
 
 // ============================================================================
@@ -2164,6 +2183,7 @@ class FilterManager<T> with ChangeListenable {
   /// Only restores values for filters that exist in this manager.
   /// Filters not present in the snapshot are cleared.
   /// Filter IDs in the snapshot that don't exist in this manager are ignored.
+  /// Values are read as [Filter.valueFromJson] describes.
   ///
   /// Restoring filter state from a URL:
   ///
@@ -2180,15 +2200,15 @@ class FilterManager<T> with ChangeListenable {
   /// ```
   void restoreState(FilterSnapshot snapshot) {
     ensureActive();
+    // Read everything first: a value that cannot be read changes nothing.
+    final restored = [
+      for (final filter in _filters.values)
+        (filter, filter._read(snapshot._values[filter.id] ?? const [])),
+    ];
     _batchDepth++;
     try {
-      for (final filter in List<Filter<T, dynamic>>.of(_filters.values)) {
-        final values = snapshot._values[filter.id];
-        if (values != null && values.isNotEmpty) {
-          filter._restore(values);
-        } else {
-          filter.clear();
-        }
+      for (final (filter, values) in restored) {
+        values.isEmpty ? filter.clear() : filter.setAll(values);
       }
     } finally {
       _endBatch();
@@ -2351,10 +2371,6 @@ class FilterSnapshot {
     return parts.join('&');
   }
 
-  // Compile-time constant Enum values observed during snapshot serialization so
-  // in-process JSON round-trips restore enum filter values cleanly.
-  static final Map<String, Enum> _knownEnums = {};
-
   // Converts a value to its JSON representation.
   static dynamic _valueToJson(dynamic value) {
     if (value == null ||
@@ -2366,11 +2382,7 @@ class FilterSnapshot {
       return value;
     }
     if (value is DateTime) return value.toIso8601String();
-    if (value is Enum) {
-      final key = value.toString();
-      _knownEnums[key] = value;
-      return key;
-    }
+    if (value is Enum) return value.toString();
     // Try to call toJson if available.
     try {
       // Uses dynamic call because the value type is unknown at compile time
@@ -2391,11 +2403,7 @@ class FilterSnapshot {
     if (value is String) return value;
     if (value is num || value is bool) return value.toString();
     if (value is DateTime) return value.toIso8601String();
-    if (value is Enum) {
-      final key = value.toString();
-      _knownEnums[key] = value;
-      return key;
-    }
+    if (value is Enum) return value.toString();
     // Try to call toJson if available for complex objects.
     try {
       // Uses dynamic call because the value type is unknown at compile time
@@ -2567,31 +2575,21 @@ class FilterCriteria {
     return out.toString();
   }
 
+  static final _escapes = RegExp('(?:%[0-9A-Fa-f]{2})+');
+
+  // Decodes the escapes alone: _encodeParamValue leaves other text, such as
+  // 'é', as it is. Escapes that are not UTF-8 stay as written.
   static Object? _decodeParamValue(String raw) {
     if (raw == _nullSentinel) return null;
-    if (!raw.contains('%')) return raw;
-    if (!_hasValidPercentEscapes(raw)) return raw;
-    return Uri.decodeComponent(raw);
-  }
-
-  static bool _hasValidPercentEscapes(String s) {
-    for (var i = 0; i < s.length; i++) {
-      if (s.codeUnitAt(i) == 0x25 /* % */ ) {
-        if (i + 2 >= s.length ||
-            !_isHexDigit(s.codeUnitAt(i + 1)) ||
-            !_isHexDigit(s.codeUnitAt(i + 2))) {
-          return false;
-        }
-        i += 2;
+    return raw.replaceAllMapped(_escapes, (match) {
+      final escapes = match[0]!;
+      try {
+        return Uri.decodeComponent(escapes);
+      } on FormatException {
+        return escapes;
       }
-    }
-    return true;
+    });
   }
-
-  static bool _isHexDigit(int c) =>
-      (c >= 0x30 && c <= 0x39) ||
-      (c >= 0x41 && c <= 0x46) ||
-      (c >= 0x61 && c <= 0x66);
 
   static bool _isWhitespace(int codeUnit) =>
       codeUnit == 0x20 ||
