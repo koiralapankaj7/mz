@@ -440,6 +440,17 @@ void main() {
       }
     }
 
+    test('when a batch turns its options on in any order', () {
+      final controller = make(groupBy: [])
+        ..addAll([_row('1', g: 'x', h: 'z'), _row('2', g: 'y', h: 'z')])
+        ..restoreState(unversioned(['x/z']));
+      controller.batch(() {
+        controller.group!['h']!.enabled = true;
+        controller.group!['g']!.enabled = true;
+      });
+      expect(shown(controller), ['[x]', '[z]', '[y]', '[z]', '2']);
+    });
+
     test('also when another one is chosen before the group loads', () {
       final controller = make(groupBy: [])..restoreState(byG);
       controller.group!

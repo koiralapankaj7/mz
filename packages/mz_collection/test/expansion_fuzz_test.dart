@@ -265,7 +265,10 @@ Future<void> _run(int seed) async {
   final model = _Model(
     shape,
     groupsStartOpen: r.nextInt(3) > 0,
-    branchesStartOpenTo: pick([0, 0, 1, 2, _all, _all]),
+    // An item of several groups is open in one alone when it starts so.
+    branchesStartOpenTo: pick(
+      shape == _Shape.multiTree ? [1, 1, 2] : [0, 0, 1, 2, _all, _all],
+    ),
   )..enabled = {for (final id in optionIds) id: id == 'g'};
   if (shape == _Shape.nested) model.enabled['h'] = true;
 
@@ -273,13 +276,23 @@ Future<void> _run(int seed) async {
   final groupKeys = shape == _Shape.multiTree
       ? _groupKeys.sublist(1, 3)
       : _groupKeys;
-  _R row(int i) => (
-    id: _itemKeys[i],
-    g: r.nextInt(6) == 0 ? null : pick(groupKeys),
-    h: r.nextInt(4) == 0 ? null : pick(groupKeys.take(4).toList()),
-    parent: i > 0 && r.nextInt(3) > 0 ? _itemKeys[r.nextInt(i)] : null,
-    n: r.nextInt(6),
-  );
+  _R row(int i) {
+    final g = r.nextInt(6) == 0 ? null : pick(groupKeys);
+    final h = r.nextInt(4) == 0 ? null : pick(groupKeys.take(4).toList());
+    return (
+      id: _itemKeys[i],
+      g: g,
+      // In a tree in several groups, half of the items are in both.
+      h: shape != _Shape.multiTree
+          ? h
+          : r.nextBool()
+          ? null
+          : groupKeys.firstWhere((key) => key != g),
+      parent: i > 0 && r.nextInt(3) > 0 ? _itemKeys[r.nextInt(i)] : null,
+      n: r.nextInt(6),
+    );
+  }
+
   final coming = [for (var i = 0; i < _itemKeys.length; i++) row(i)]
     ..shuffle(r);
   List<_R> take() {
@@ -410,7 +423,16 @@ Future<void> _run(int seed) async {
       case 1:
         setAll(r.nextInt(5));
       case < 5 when model.hasTree:
-        final key = pick(_itemKeys);
+        // Rather an item that is open in one group and closed in another.
+        final states = <String, Set<bool>>{};
+        model.show().open.forEach((node, open) {
+          if (node.$1 != null) (states[node.$2] ??= {}).add(open);
+        });
+        final mixed = [
+          for (final MapEntry(:key, :value) in states.entries)
+            if (value.length > 1) key,
+        ];
+        final key = pick(mixed.isEmpty ? _itemKeys : mixed);
         steps.add('branch $key $open');
         model.setBranch(key, open);
         controller.setBranchExpanded(key, expanded: open);
@@ -465,9 +487,9 @@ Future<void> _run(int seed) async {
         final id = pick(optionIds);
         final enabled = !model.enabled[id]!;
         steps.add('regroup $id $enabled');
-        model
-          ..enabled[id] = enabled
-          ..regrouped();
+        model.enabled[id] = enabled;
+        // A batch is one change of the grouping.
+        if (!batching) model.regrouped();
         group[id]!.enabled = enabled;
     }
   }
@@ -646,6 +668,13 @@ Future<void> _run(int seed) async {
     }
   }
 
+  // An item has a level of its own in each group once its parent and a child
+  // are there.
+  if (shape == _Shape.multiTree) {
+    for (var page = 0; page < 5; page++) {
+      await load();
+    }
+  }
   for (var step = 0; step < 30; step++) {
     switch (r.nextInt(14)) {
       case < 3:
@@ -671,6 +700,7 @@ Future<void> _run(int seed) async {
           }
         });
         batching = false;
+        model.regrouped();
         steps.add(')');
     }
     if (r.nextBool()) {

@@ -240,6 +240,38 @@ void main() {
     expect(_fresh(controller), ['H:a', 'x-', '  y', 'z']);
   });
 
+  test('levels below parents on a cycle count from the roots shown', () {
+    final group = GroupManager<_R>(options: [_byTeam()]);
+    final controller =
+        CollectionController<_R>(
+          keyOf: (r) => r.id,
+          parentKeyOf: (r) => r.parent,
+          group: group,
+          treeInGroups: true,
+          initialExpandDepth: 1,
+        )..addAll([
+          _r('v', 'a', 'w'),
+          _r('x', 'a', 'y'),
+          _r('y', 'a', 'x'),
+          _r('w', 'a', 'y'),
+        ]);
+    final projection = CollectionProjection<_R>(controller: controller);
+    addTearDown(() {
+      projection.dispose();
+      controller.dispose();
+      group.close();
+    });
+    expect(_rows(projection), ['H:a', 'v', 'x-', '  y+']);
+    expect(controller.isExpanded('x'), isTrue);
+    expect(controller.isExpanded('y'), isFalse);
+    projection.toggleCollapse('x');
+    expect(_rows(projection), ['H:a', 'v', 'x+']);
+    projection.toggleCollapse('x');
+    expect(_rows(projection), ['H:a', 'v', 'x-', '  y+']);
+    expect(controller.expandToKey('w'), isTrue);
+    expect(_rows(projection), ['H:a', 'v', 'x-', '  y-', '    w']);
+  });
+
   test('without treeInGroups a grouping is ignored in a tree', () {
     final group = GroupManager<_R>(options: [_byTeam()]);
     final controller = CollectionController<_R>(
