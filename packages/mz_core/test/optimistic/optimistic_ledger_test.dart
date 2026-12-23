@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math';
 
 import 'package:mz_core/mz_core.dart';
@@ -150,6 +151,20 @@ void main() {
         before: {_title: 'v0', _hours: 0},
       ),
       throwsStateError,
+    );
+    expect(ledger.isEmpty, isTrue);
+  });
+
+  test('a write of a key without a value from before is not accepted', () {
+    final ledger = OptimisticLedger<_Cell, Object>(scopeOf: (cell) => cell.$1);
+    // It has the key, so only reading it shows that the value is missing.
+    final before = <_Cell, Object?>{_title: 'v0', _hours: null};
+    expect(
+      () => ledger.begin(
+        {_title: 'v1', _hours: 8},
+        before: before.cast<_Cell, Object>(),
+      ),
+      throwsA(isA<TypeError>()),
     );
     expect(ledger.isEmpty, isTrue);
   });
@@ -458,6 +473,16 @@ void main() {
       _Session(seed).run();
     }
   });
+}
+
+/// Has a key without a value, which only shows when it is read.
+class _Lacking extends MapView<_Cell, Object?> {
+  _Lacking(super.map, this.missing);
+  final _Cell missing;
+
+  @override
+  Object? operator [](Object? key) =>
+      key == missing ? throw StateError('') : super[key];
 }
 
 /// A write as the rules see it.
@@ -819,17 +844,30 @@ class _Session {
         (rows[random.nextInt(2)], columns[random.nextInt(3)]),
     };
     final values = {for (final cell in cells) cell: random.nextInt(_values)};
+    final before = {for (final cell in cells) cell: screen[cell]};
+    if (random.nextInt(4) == 0) _editUnreadably(values, before);
     final isKept = random.nextBool();
     _send(
       'edit',
-      ledger.begin(
-        values,
-        before: {for (final cell in cells) cell: screen[cell]},
-        keepsFailure: isKept,
-      ),
+      ledger.begin(values, before: before, keepsFailure: isKept),
       values,
       isKept: isKept,
     );
+  }
+
+  /// One of the [values] has none from [before], which changes nothing.
+  void _editUnreadably(
+    Map<_Cell, Object?> values,
+    Map<_Cell, Object?> before,
+  ) {
+    final missing = values.keys.elementAt(random.nextInt(values.length));
+    steps.add('edit without $missing');
+    expect(
+      () => ledger.begin(values, before: _Lacking(before, missing)),
+      throwsStateError,
+      reason: _reason('edit'),
+    );
+    _check();
   }
 
   void _send(

@@ -235,9 +235,10 @@ final class OptimisticLedger<K, V> {
       values.keys.every(before.containsKey),
       'before must hold a value for every key that is written',
     );
-    // [_scopeOf] is code of the application and can throw, so it is asked
-    // before anything changes.
+    // [_scopeOf] is code of the application and can throw, and [before] can
+    // lack a value. So both are read before anything changes.
     final scopes = {for (final key in values.keys) key: _scopeOf(key)};
+    final confirmed = {for (final key in values.keys) key: before[key] as V};
     final write = OptimisticWrite<K, V>._(
       ++_clock,
       Map.unmodifiable(values),
@@ -248,7 +249,7 @@ final class OptimisticLedger<K, V> {
       final record = part.scope.records[key] ??= OptimisticRecord._(
         this,
         key,
-        before[key] as V,
+        confirmed[key] as V,
       );
       part.records.add(record);
       record._writes.add(write);
