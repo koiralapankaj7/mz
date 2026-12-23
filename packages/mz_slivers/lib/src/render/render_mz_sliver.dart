@@ -2460,10 +2460,7 @@ class RenderMzSliver extends RenderMzSliverBase
     var offsetsChanged = respaced || _scratchPendingDeltas.isNotEmpty;
     if (offsetsChanged || pinEnd) {
       if (_scratchPendingDeltas.isNotEmpty) {
-        pending += _applyHeightDeltas(
-          _scratchPendingDeltas,
-          scrollOffset + pending,
-        );
+        pending += _applyHeightDeltas(_scratchPendingDeltas, scrollOffset);
       }
       if (heldCorrection(anchorHeld) case final held?) pending = held;
       final filled = _fillUncovered(
