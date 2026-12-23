@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mz_slivers/src/data/mz_sliver_child_delegate.dart';
+import 'package:mz_slivers/src/data/mz_sliver_index.dart' show MzSliverItemRuns;
 import 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 import 'package:mz_slivers/src/layout/mz_sliver_layout.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
@@ -126,7 +127,9 @@ class MzSliver extends StatefulWidget {
   ///
   /// [itemExtent] declares a uniform extent for non-header, non-footer items,
   /// while [itemExtentBuilder] declares per-item extents; both cannot be
-  /// provided together.
+  /// provided together. [itemRuns] give the kinds and extents by runs instead
+  /// ([MzSliverChildDelegate.itemRuns]), and [measuredItems] name the items
+  /// that measure all the same ([MzSliverChildDelegate.measuredItems]).
   ///
   /// Providing a [dataVersion] that changes only when structural data changes
   /// ensures parent rebuilds with fresh builder closures rebuild only mounted
@@ -139,6 +142,8 @@ class MzSliver extends StatefulWidget {
     MzItemKindBuilder? itemKindBuilder,
     double? itemExtent,
     MzItemExtentBuilder? itemExtentBuilder,
+    MzSliverItemRuns? itemRuns,
+    List<int> measuredItems = const [],
     ChildIndexGetter? findChildIndexCallback,
     Object? Function(int index)? revisionBuilder,
     MzTreeItemInfoBuilder? treeInfoBuilder,
@@ -175,6 +180,8 @@ class MzSliver extends StatefulWidget {
          itemKindBuilder: itemKindBuilder,
          itemExtent: itemExtent,
          itemExtentBuilder: itemExtentBuilder,
+         itemRuns: itemRuns,
+         measuredItems: measuredItems,
          findChildIndexCallback: findChildIndexCallback,
          revisionBuilder: revisionBuilder,
          treeInfoBuilder: treeInfoBuilder,

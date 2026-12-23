@@ -9,8 +9,8 @@
 /// ## Public Surface
 ///
 /// * **Data:** [MzSliverChildDelegate] ([MzSliverChildBuilderDelegate],
-///   [MzSliverChildListDelegate]), [MzSliverItemKind], [MzSliverHeader],
-///   [MzSliverFooter], and [MzSliverGroup].
+///   [MzSliverChildListDelegate]), [MzSliverItemKind], [MzSliverItemRuns],
+///   [MzSliverHeader], [MzSliverFooter], and [MzSliverGroup].
 /// * **Layout:** [MzSliverLayout] ([MzListLayout], [MzGridLayout],
 ///   [MzMasonryLayout]), [MzMasonryGridDelegate]
 ///   ([MzMasonryGridDelegateWithFixedCrossAxisCount],
@@ -39,6 +39,7 @@
 /// for unused pinning paths.
 ///
 /// @docImport 'src/data/mz_sliver_child_delegate.dart';
+/// @docImport 'src/data/mz_sliver_index.dart';
 /// @docImport 'src/data/mz_sliver_item_kind.dart';
 /// @docImport 'src/debug.dart';
 /// @docImport 'src/layout/item_extents.dart';
@@ -65,6 +66,7 @@ export 'src/data/mz_sliver_child_delegate.dart'
         MzSliverChildBuilderDelegate,
         MzSliverChildDelegate,
         MzSliverChildListDelegate;
+export 'src/data/mz_sliver_index.dart' show MzItemRunAdder, MzSliverItemRuns;
 export 'src/data/mz_sliver_item_kind.dart' show MzSliverItemKind;
 export 'src/debug.dart'
     show

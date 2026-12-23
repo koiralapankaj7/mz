@@ -2,7 +2,8 @@
 // and widths, against the plain sum of the extents: after every step the
 // offsets, the rows on screen and the end of the scroll range are the
 // model's, and an edit moves the rows on screen by what it changes above
-// them, or by nothing with `scrollAnchoring`.
+// them, or by nothing with `scrollAnchoring`. The rows come one by one or as
+// runs, and some that declare an extent open to a height of their own.
 @TestOn('vm')
 library;
 
@@ -59,6 +60,7 @@ class _Run {
     required this.grid,
   }) : random = math.Random(seed) {
     anchoring = random.nextBool();
+    byRuns = random.nextBool();
   }
 
   final WidgetTester tester;
@@ -68,6 +70,12 @@ class _Run {
   final bool grid;
   final math.Random random;
   late final bool anchoring;
+
+  /// Whether the rows come as runs, not one by one.
+  late final bool byRuns;
+
+  /// The rows that measure although they declare an extent, by id.
+  final _open = <int>{};
   final controller = ScrollController();
   final log = <String>[];
 
@@ -105,7 +113,7 @@ class _Run {
       final at = random.nextBool()
           ? random.nextInt(rows.length)
           : (first + random.nextInt(60) - 30).clamp(0, rows.length - 1);
-      switch (random.nextInt(9)) {
+      switch (random.nextInt(10)) {
         case 0:
           controller.jumpTo(
             random.nextDouble() * controller.position.maxScrollExtent,
@@ -146,12 +154,34 @@ class _Run {
         case 8:
           _width = 300.0 + random.nextInt(4) * 40;
           await _show('width $_width', edits: false);
+        case 9:
+          await _toggle(rows[at]);
       }
     }
-    if (extents == _Extents.declared) await _checkFresh();
+    if (extents == _Extents.declared) {
+      _open.clear();
+      await _show('close all', newVersion: false);
+      await _checkFresh();
+    }
     await tester.pumpWidget(const SizedBox());
     controller.dispose();
   }
+
+  /// Opens or closes [row] with the same data version.
+  Future<void> _toggle(_Row row) async {
+    if (!_runDeclares(row)) return;
+    if (!_open.remove(row.id)) {
+      // It lies at its declared extent until it measures.
+      if (_render.itemChildren.containsKey(rows.indexOf(row))) {
+        _measured[row.id] = row.extent;
+      }
+      _open.add(row.id);
+    }
+    await _show('toggle ${rows.indexOf(row)}', newVersion: false);
+  }
+
+  /// The height [row] lays out at when it measures.
+  double _heightOf(_Row row) => row.extent + (_open.contains(row.id) ? 100 : 0);
 
   // Where rows can go in without splitting the group at [at].
   int _groupEnd(int at) {
@@ -160,11 +190,38 @@ class _Run {
     return header < 0 ? rows.length : header;
   }
 
-  bool _declares(_Row row) => switch (extents) {
-    _Extents.declared => true,
-    _Extents.measured => false,
-    _Extents.mixed => row.id % 3 != 0,
+  bool _declares(_Row row) => _runDeclares(row) && !_open.contains(row.id);
+
+  bool _runDeclares(_Row row) =>
+      !(grid && row.kind == _Kind.item) &&
+      switch (extents) {
+        _Extents.declared => true,
+        _Extents.measured => false,
+        _Extents.mixed => row.id % 3 != 0,
+      };
+
+  static MzSliverItemKind _kindOf(_Row row) => switch (row.kind) {
+    _Kind.item => MzSliverItemKind.item,
+    _Kind.header => const MzSliverItemKind.header(level: 0),
+    _Kind.footer => const MzSliverItemKind.footer(level: 0),
   };
+
+  double? _extentOf(_Row row) => _runDeclares(row) ? row.extent : null;
+
+  MzSliverItemRuns get _runs {
+    if (_runsAt != _version) {
+      _runsAt = _version;
+      _lastRuns = MzSliverItemRuns.build((add) {
+        for (final row in rows) {
+          add(1, kind: _kindOf(row), extent: _extentOf(row));
+        }
+      });
+    }
+    return _lastRuns;
+  }
+
+  late MzSliverItemRuns _lastRuns;
+  int _runsAt = -1;
 
   Widget _host({Key? key, ScrollController? at}) {
     final shown = rows;
@@ -176,31 +233,26 @@ class _Run {
           itemCount: shown.length,
           dataVersion: _version,
           scrollAnchoring: anchoring,
+          itemRuns: byRuns ? _runs : null,
+          measuredItems: [
+            for (final (i, row) in shown.indexed)
+              if (_open.contains(row.id)) i,
+          ],
           layout: grid
               ? MzGridLayout.count(
                   crossAxisCount: _columns,
                   mainAxisExtent: _cell,
                 )
               : const MzListLayout(),
-          itemKindBuilder: grouped
-              ? (i) => switch (shown[i].kind) {
-                  _Kind.item => MzSliverItemKind.item,
-                  _Kind.header => const MzSliverItemKind.header(level: 0),
-                  _Kind.footer => const MzSliverItemKind.footer(level: 0),
-                }
-              : null,
-          itemExtentBuilder: extents == _Extents.measured
+          itemKindBuilder: grouped && !byRuns ? (i) => _kindOf(shown[i]) : null,
+          itemExtentBuilder: extents == _Extents.measured || byRuns
               ? null
-              : (i) => grid && shown[i].kind == _Kind.item
-                    ? null
-                    : _declares(shown[i])
-                    ? shown[i].extent
-                    : null,
+              : (i) => _extentOf(shown[i]),
           findChildIndexCallback: (key) =>
               indexOf[(key as ValueKey<int>).value],
           itemBuilder: (_, i) => SizedBox(
             key: ValueKey(shown[i].id),
-            height: _seen[shown[i].id] = shown[i].extent,
+            height: _seen[shown[i].id] = _heightOf(shown[i]),
             child: Text('${shown[i].id}'),
           ),
         ),
@@ -235,13 +287,17 @@ class _Run {
     return offsets..add(top);
   }
 
-  Future<void> _show(String step, {bool edits = true}) async {
+  Future<void> _show(
+    String step, {
+    bool edits = true,
+    bool newVersion = true,
+  }) async {
     log.add(step);
     final mounted = _version > 0;
     final before = mounted ? _shown() : const <int, double>{};
     final scrolled = mounted ? controller.offset : 0.0;
     final estimates = mounted ? [..._render.items.estimates] : null;
-    if (edits) _version++;
+    if (edits && newVersion) _version++;
     final there = {
       if (mounted)
         for (final i in _render.itemChildren.keys) _rowsBefore[i].id,
@@ -263,7 +319,7 @@ class _Run {
       final items = _render.items;
       final offsets = _offsets(
         (i, row) => i >= held && !items.estimatedAt(i)
-            ? _seen[row.id] ?? row.extent
+            ? _seen[row.id] ?? _heightOf(row)
             : knownOf(i, row),
       );
       _checkEdit(before, scrolled, offsets);
@@ -289,7 +345,8 @@ class _Run {
   final _seen = <int, double>{};
 
   String get _reason =>
-      'seed $seed, ${extents.name}, anchoring $anchoring, width $_width, '
+      'seed $seed, ${extents.name}, anchoring $anchoring, runs $byRuns, '
+      'width $_width, '
       '${log.join('; ')}';
 
   /// Each unpinned row on screen, by id, and its top.
@@ -378,7 +435,7 @@ class _Run {
       for (var i = 0; i < rows.length; i++)
         if (rows[i].kind == _Kind.item &&
             offsets[i] < controller.offset + _viewport - 1 &&
-            offsets[i] + (grid ? _cell : rows[i].extent) >
+            offsets[i] + (grid ? _cell : _heightOf(rows[i])) >
                 controller.offset + 1)
           rows[i].id,
     ];

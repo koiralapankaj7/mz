@@ -248,9 +248,14 @@ mixin MzPinChains on RenderMzSliverBase {
 
   double _maxHeaderExtent() {
     if (maxHeaderExtentBound < 0) {
-      var max = 0.0;
-      for (final h in compiledIndex.headerIndices) {
-        if (items.extentAt(h) > max) max = items.extentAt(h);
+      var max = math.max(
+        compiledIndex.maxHeaderDeclared,
+        items.estimates[mzEstimateHeader],
+      );
+      for (final i in items.measuredItems()) {
+        if (compiledIndex.isPinnedHeaderAt(i)) {
+          max = math.max(max, items.extentAt(i));
+        }
       }
       maxHeaderExtentBound = max;
     }

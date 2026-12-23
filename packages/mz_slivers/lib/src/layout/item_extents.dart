@@ -170,12 +170,7 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// Sentinel for "no pending shift or deferred placement" (fits 30-bit SMI).
   static const int noShift = 0x3fffffff;
 
-  // Estimate slot indices for [estimates] and bucket indices for [_sums]/[_counts].
-  static const int _kEstItem = 0;
-  static const int _kEstHeader = 1;
-  static const int _kEstFooter = 2;
-  static const int _kEstLooseHeader = 3;
-  static const int _kEstimateSlots = 4;
+  // The buckets of [_sums] and [_counts]: items, pinned headers and footers.
   static const int _kMeasureBins = 3;
 
   /// The number of items the arrays describe.
@@ -819,18 +814,10 @@ final class MzItemExtents implements MzItemLayoutSink {
   /// that scrolls, neither measured nor declared ([estimateKindAt]), as
   /// the renderer sets them: [places] read them as they place, so a new
   /// estimate lays nothing out again.
-  final Float64List estimates = Float64List(_kEstimateSlots);
+  final Float64List estimates = Float64List(mzEstimateKinds);
 
   /// Which of [estimates] item [i] takes when estimated.
-  int estimateKindAt(int i) {
-    final idx = index;
-    if (idx == null) return _kEstItem;
-    final flags = idx.flagsAt(i);
-    if (flags != 0) {
-      return flags & mzPinHeaderFlag != 0 ? _kEstHeader : _kEstFooter;
-    }
-    return idx.isBoundary(i) ? _kEstLooseHeader : _kEstItem;
-  }
+  int estimateKindAt(int i) => index?.estimateKindAt(i) ?? mzEstimateItem;
 
   void _resizeMeasured(int n) {
     final len = _measured.length;
@@ -864,18 +851,13 @@ final class MzItemExtents implements MzItemLayoutSink {
     }
   }
 
-  /// The measured items that do not pin (items and section starts), in
-  /// item order: O(measured items).
+  /// The measured items, in item order: O(measured items).
   List<int> measuredItems() {
-    if (_measuredItems.isEmpty) return const <int>[];
     if (!_measuredSorted) {
       _measuredItems.sort();
       _measuredSorted = true;
     }
-    return [
-      for (final i in _measuredItems)
-        if (_flagsAt(i) == 0) i,
-    ];
+    return _measuredItems;
   }
 
   /// Starts the measured extents over for [n] items: none measured.
@@ -899,26 +881,30 @@ final class MzItemExtents implements MzItemLayoutSink {
 
   // The bucket of an item with [flags]: item, pinned header, or pinned footer.
   static int _kind(int flags) => flags == 0
-      ? _kEstItem
-      : (flags & mzPinHeaderFlag != 0 ? _kEstHeader : _kEstFooter);
+      ? mzEstimateItem
+      : (flags & mzPinHeaderFlag != 0 ? mzEstimateHeader : mzEstimateFooter);
 
-  int get measuredItemCount => _counts[_kEstItem];
+  int get measuredItemCount => _counts[mzEstimateItem];
   int get measuredCount =>
-      _counts[_kEstItem] + _counts[_kEstHeader] + _counts[_kEstFooter];
-  int get measuredHeaderCount => _counts[_kEstHeader];
-  int get measuredFooterCount => _counts[_kEstFooter];
+      _counts[mzEstimateItem] +
+      _counts[mzEstimateHeader] +
+      _counts[mzEstimateFooter];
+  int get measuredHeaderCount => _counts[mzEstimateHeader];
+  int get measuredFooterCount => _counts[mzEstimateFooter];
 
   double? _average(int kind) =>
       _counts[kind] > 0 ? _sums[kind] / _counts[kind] : null;
 
-  double? get averageMeasuredItem => _average(_kEstItem);
-  double? get averageMeasuredHeader => _average(_kEstHeader);
-  double? get averageMeasuredFooter => _average(_kEstFooter);
+  double? get averageMeasuredItem => _average(mzEstimateItem);
+  double? get averageMeasuredHeader => _average(mzEstimateHeader);
+  double? get averageMeasuredFooter => _average(mzEstimateFooter);
 
   /// Average measured extent of any pinned item.
   double? get averageMeasuredAnyPinned {
-    final count = _counts[_kEstHeader] + _counts[_kEstFooter];
-    return count > 0 ? (_sums[_kEstHeader] + _sums[_kEstFooter]) / count : null;
+    final count = _counts[mzEstimateHeader] + _counts[mzEstimateFooter];
+    return count > 0
+        ? (_sums[mzEstimateHeader] + _sums[mzEstimateFooter]) / count
+        : null;
   }
 
   /// Records [value] as the measured extent of item [index], whose row has

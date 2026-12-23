@@ -547,7 +547,7 @@ class RenderMzSliver extends RenderMzSliverBase
     required super.layout,
     super.pinChainSlidesIntoSibling,
   }) {
-    _indexItems();
+    _adoptCompiledIndex(MzSliverIndex.of(_data), null);
   }
 
   /// Applies all configuration properties from [widget] and [direction] in
@@ -670,25 +670,33 @@ class RenderMzSliver extends RenderMzSliverBase
       return true;
     }
 
+    bool extentChanged(int i) {
+      final prev = index.runExtentAt(i);
+      return (value.extentOf(i) ?? -1) != (prev.isNaN ? -1 : prev);
+    }
+
     final changed =
         value.structureChanged(old) ||
         itemChildren.keys.any(
           (i) =>
               i < math.min(value.childCount, index.itemCount) &&
-              (kindChanged(i) ||
-                  value.extentOf(i) != index.declaredExtentAt(i)),
+              (kindChanged(i) || extentChanged(i)),
         );
+    final next = changed
+        ? MzSliverIndex.of(value)
+        : index.measuring(value.measuredItems);
     // Read from the previous layout, so before the data swap.
-    if (changed) _anchor?.record();
+    if (changed || !identical(next, index)) _anchor?.record();
     _data = value;
     _treeGuides?.onDataChanged(value.childCount);
-    if (!changed) {
+    if (!changed && identical(next, index)) {
       if (_treeGuides != null && _treeInfoChanged(old, value)) {
         markNeedsPaint();
       }
       return;
     }
-    _indexItems(compiledIndex);
+    _adoptCompiledIndex(next, index);
+    if (changed) _clearSpacing();
     layoutDirty = true;
     markNeedsLayout();
   }
@@ -1581,14 +1589,6 @@ class RenderMzSliver extends RenderMzSliverBase
   }
 
   // ---- Item indexing ---------------------------------------------------
-
-  // Adopts the index of [data], replacing [old] (null for the first), made
-  // from the delegate's public answers ([MzSliverIndex.of]). Per-frame work
-  // reads only its typed arrays, never the delegate.
-  void _indexItems([MzSliverIndex? old]) {
-    _adoptCompiledIndex(MzSliverIndex.of(_data), old);
-    _clearSpacing();
-  }
 
   // Adopts the tables of a compiled [MzSliverIndex], read-only.
   void _adoptCompiledIndex(MzSliverIndex pre, MzSliverIndex? old) {

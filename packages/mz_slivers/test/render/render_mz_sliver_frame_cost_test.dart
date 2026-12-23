@@ -1135,6 +1135,141 @@ void _itemReadTests() {
     expect(reads, isEmpty);
   });
 
+  group('items given as runs', () {
+    const groups = 1000;
+
+    /// [groups] groups of [size] rows, [first] rows more in the first one.
+    MzSliverItemRuns runsOf(int size, {int first = 0, bool declared = true}) =>
+        MzSliverItemRuns.build((add) {
+          for (var g = 0; g < groups; g++) {
+            add(
+              1,
+              kind: const MzSliverItemKind.header(level: 0),
+              extent: declared ? _headerH : null,
+            );
+            add(
+              size + (g == 0 ? first : 0),
+              extent: declared ? _readRowH : null,
+            );
+          }
+        });
+
+    Widget host(
+      MzSliverItemRuns runs, {
+      Object version = 0,
+      List<int> open = const [],
+      double? Function(int index)? extents,
+    }) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: CustomScrollView(
+        controller: scroll,
+        slivers: [
+          MzSliver.builder(
+            key: sliver,
+            itemCount: runs.itemCount,
+            itemRuns: extents == null ? runs : null,
+            itemExtentBuilder: extents,
+            measuredItems: open,
+            dataVersion: version,
+            itemBuilder: (_, i) => SizedBox(
+              height: open.contains(i) ? 200 : _readRowH,
+              child: Text('$i'),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    /// The items read, laid out and moved by [change].
+    Future<(int, int, int)> costOf(
+      WidgetTester tester,
+      Future<void> Function() change,
+    ) async {
+      final render = tester.renderObject<RenderMzSliver>(find.byType(MzSliver));
+      final (laidOut, moved) = (
+        render.debugItemsLaidOut,
+        render.debugOffsetsShifted,
+      );
+      final counters = debugMzSliverCounters = MzSliverCounters();
+      try {
+        await change();
+      } finally {
+        debugMzSliverCounters = null;
+      }
+      return (
+        counters.indexItemsRead,
+        render.debugItemsLaidOut - laidOut,
+        render.debugOffsetsShifted - moved,
+      );
+    }
+
+    for (final declared in [true, false]) {
+      testWidgets('expanding a 900k group of ${declared ? '' : 'measured '}'
+          'rows reads none and lays out what is measured', (tester) async {
+        controllers();
+        await pump(tester, host(runsOf(100, declared: declared)));
+        final render = tester.renderObject<RenderMzSliver>(
+          find.byType(MzSliver),
+        );
+        final (read, laidOut, moved) = await costOf(
+          tester,
+          () => pump(
+            tester,
+            host(runsOf(100, first: 900000, declared: declared), version: 1),
+          ),
+        );
+        expect(read, 0);
+        // A piece for each measured item and for the stretch after it, not one
+        // for each group.
+        expect(laidOut, lessThanOrEqualTo(2 * render.items.measuredCount + 2));
+        expect(moved, lessThanOrEqualTo(render.items.measuredCount));
+        if (!declared) return;
+        expect(
+          scroll.position.maxScrollExtent,
+          groups * _headerH + 1000000 * _readRowH - _viewport,
+        );
+      });
+    }
+
+    testWidgets('one open item reads no other, with the same data version', (
+      tester,
+    ) async {
+      controllers();
+      for (final perItem in [false, true]) {
+        final runs = runsOf(1000);
+        var asked = 0;
+        double? extentAt(int i) {
+          asked++;
+          return 20.0 + i % 7;
+        }
+
+        final extents = perItem ? extentAt : null;
+        await pump(tester, const SizedBox());
+        await pump(tester, host(runs, extents: extents));
+        final end = scroll.position.maxScrollExtent;
+        final height = perItem ? 20.0 + 3 : _readRowH;
+        for (final open in [
+          [3],
+          [3, 500000],
+          <int>[],
+        ]) {
+          asked = 0;
+          final (read, laidOut, _) = await costOf(
+            tester,
+            () => pump(tester, host(runs, open: open, extents: extents)),
+          );
+          expect(read, 0, reason: '$open');
+          expect(asked, lessThan(200), reason: 'the rows on screen');
+          expect(laidOut, lessThan(5), reason: '$open');
+          if (open.length == 1) {
+            expect(scroll.position.maxScrollExtent, end + 200 - height);
+          }
+        }
+        expect(scroll.position.maxScrollExtent, end);
+      }
+    });
+  });
+
   testWidgets('a jump to the end of a grouped 2 x 50k list lands exactly', (
     tester,
   ) async {

@@ -1,0 +1,147 @@
+// Items given as runs are the items given one by one: the same index, places
+// and estimates, also with items that measure although they declare an extent.
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mz_slivers/mz_slivers.dart';
+import 'package:mz_slivers/src/data/mz_sliver_index.dart';
+
+import '../support/fuzz_seeds.dart';
+import '../support/index_tables.dart';
+import '../support/test_rows.dart';
+
+typedef _Item = (MzSliverItemKind, double?);
+
+MzSliverItemKind _randomKind(math.Random random) => switch (random.nextInt(8)) {
+  0 => MzSliverItemKind.header(level: random.nextInt(3)),
+  1 => MzSliverItemKind.header(level: random.nextInt(3), pinned: false),
+  // Pinned, it would have to close a header that pins.
+  2 => MzSliverItemKind.footer(level: random.nextInt(3), pinned: false),
+  _ => MzSliverItemKind.item,
+};
+
+MzSliverChildBuilderDelegate _delegate(
+  MzSliverItemRuns runs, {
+  List<int> measured = const [],
+  Object? version = 0,
+}) => MzSliverChildBuilderDelegate(
+  childCount: runs.itemCount,
+  itemRuns: runs,
+  measuredItems: measured,
+  dataVersion: version,
+  builder: (_, _) => const SizedBox(),
+);
+
+void main() {
+  test('runs make the index the items one by one make', () {
+    for (final seed in fuzzSeeds(200)) {
+      final random = math.Random(seed);
+      final items = <_Item>[];
+      final runs = MzSliverItemRuns.build((add) {
+        for (var k = random.nextInt(12); k >= 0; k--) {
+          final kind = _randomKind(random);
+          final extent = random.nextBool() ? 20.0 + random.nextInt(3) : null;
+          final count = random.nextInt(4);
+          add(count, kind: kind, extent: extent);
+          items.addAll(List.filled(count, (kind, extent)));
+        }
+      });
+      final index = testIndex(
+        itemCount: items.length,
+        kindAt: (i) => items[i].$1,
+        extentAt: (i) => items[i].$2,
+      );
+      expect(runs.itemCount, items.length);
+      expect(runs.index.debugTables(), index.debugTables(), reason: '$seed');
+      for (final (i, (kind, extent)) in items.indexed) {
+        expect(runs.kindAt(i), kind, reason: 'seed $seed, item $i');
+        expect(runs.extentAt(i), extent, reason: 'seed $seed, item $i');
+      }
+
+      // Measuring some of them reads as if they had declared nothing.
+      final measured = {
+        for (final (i, _) in items.indexed)
+          if (random.nextInt(3) == 0) i,
+      };
+      final some = MzSliverIndex.of(_delegate(runs, measured: [...measured]));
+      final undeclared = testIndex(
+        itemCount: items.length,
+        kindAt: (i) => items[i].$1,
+        extentAt: (i) => measured.contains(i) ? null : items[i].$2,
+      );
+      expect(some.debugTables(), undeclared.debugTables(), reason: '$seed');
+      const estimates = [31.0, 37.0, 41.0, 43.0];
+      for (var i = 0; i <= items.length; i++) {
+        final reason = 'seed $seed, item $i';
+        expect(
+          some.extentBefore(i, estimates),
+          undeclared.extentBefore(i, estimates),
+          reason: reason,
+        );
+        for (var kind = 0; kind < mzEstimateKinds; kind++) {
+          expect(
+            some.measuringBefore(i, kind),
+            undeclared.measuringBefore(i, kind),
+            reason: reason,
+          );
+        }
+        expect(
+          some.firstUndeclaredUnpinned(i),
+          undeclared.firstUndeclaredUnpinned(i),
+          reason: reason,
+        );
+        if (i == items.length) continue;
+        // Where the next stretch starts may be told earlier, never later.
+        expect(
+          some.stretchEndAfter(i),
+          lessThanOrEqualTo(undeclared.stretchEndAfter(i)),
+          reason: reason,
+        );
+        expect(some.estimateKindAt(i), undeclared.estimateKindAt(i));
+      }
+    }
+  });
+
+  test('items that measure share the tables of the runs', () {
+    final runs = MzSliverItemRuns.build((add) => add(1000000, extent: 32));
+    final index = MzSliverIndex.of(_delegate(runs));
+    expect(index, same(runs.index));
+    final open = index.measuring([7, 500000]);
+    expect(open.measuring([7, 500000]), same(open));
+    expect(open.declaredAt(500000), isNaN);
+    expect(open.runExtentAt(500000), 32);
+    expect(open.declaredBefore(1000000), 999998 * 32);
+    expect(open.uniformFrom, 500001);
+    expect(open.measuring([]).declaredBefore(1000000), 1000000 * 32);
+    // Out of range, or with no extent to begin with: nothing to except.
+    expect(index.measuring([-1, 1000000]), same(index));
+  });
+
+  test('other runs are a new structure, other measured items are not', () {
+    MzSliverItemRuns make() =>
+        MzSliverItemRuns.build((add) => add(10, extent: 32));
+    final runs = make();
+    final delegate = _delegate(runs);
+    expect(delegate.structureChanged(_delegate(runs)), isFalse);
+    expect(_delegate(runs, measured: [3]).structureChanged(delegate), isFalse);
+    expect(_delegate(make()).structureChanged(delegate), isTrue);
+    expect(_delegate(runs, version: 1).structureChanged(delegate), isTrue);
+    expect(delegate.uniformItems, isFalse);
+    expect(delegate.kindOf(3), MzSliverItemKind.item);
+    expect(delegate.extentOf(3), 32);
+  });
+
+  test('runs and callbacks that say the same twice are refused', () {
+    final runs = MzSliverItemRuns.build((add) => add(10));
+    expect(
+      () => MzSliverChildBuilderDelegate(
+        childCount: 10,
+        itemRuns: runs,
+        itemKindBuilder: (_) => MzSliverItemKind.item,
+        builder: (_, _) => const SizedBox(),
+      ),
+      throwsAssertionError,
+    );
+  });
+}

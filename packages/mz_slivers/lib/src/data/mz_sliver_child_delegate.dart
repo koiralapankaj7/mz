@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_slivers/src/data/mz_sliver_index.dart' show MzSliverItemRuns;
 import 'package:mz_slivers/src/data/mz_sliver_item_kind.dart';
 import 'package:mz_slivers/src/widgets/sliver.dart';
 import 'package:mz_slivers/src/widgets/tree_guides.dart';
@@ -54,22 +55,45 @@ abstract class MzSliverChildDelegate {
 
   /// Returns the [MzSliverItemKind] of the item at [index].
   ///
-  /// Defaults to [MzSliverItemKind.item]. Called once per item when
-  /// structure changes ([structureChanged]), and for the mounted items on every
-  /// rebuild, so implementations should be inexpensive.
-  MzSliverItemKind kindOf(int index) => MzSliverItemKind.item;
+  /// Defaults to that of [itemRuns], else [MzSliverItemKind.item]. Without
+  /// [itemRuns], called once per item when structure changes
+  /// ([structureChanged]), and for the mounted items on every rebuild, so
+  /// implementations should be inexpensive.
+  MzSliverItemKind kindOf(int index) =>
+      itemRuns?.kindAt(index) ?? MzSliverItemKind.item;
 
   /// Returns the declared main-axis extent of the item at [index], or `null`
   /// to measure the child dynamically.
   ///
-  /// Defaults to `null`. In list and masonry layouts, items, headers, and
-  /// footers are laid out at this exact extent (similar to
+  /// Defaults to that of [itemRuns]. In list and masonry layouts, items,
+  /// headers, and footers are laid out at this exact extent (similar to
   /// [SliverVariedExtentList]). In grid layouts, the grid delegate sizes
   /// regular cells while full-width headers and footers honor this extent.
   ///
   /// Called as often as [kindOf] is, so that the offset of each item is exactly
-  /// the sum of the declared extents before it.
-  double? extentOf(int index) => null;
+  /// the sum of the declared extents before it. So new data costs one call per
+  /// item: in release Chrome on a laptop about 25 ms for a million items.
+  /// Declare the same extent for runs of items through [itemRuns], or for every
+  /// item through [itemExtent], and it costs the runs.
+  double? extentOf(int index) => itemRuns?.extentAt(index);
+
+  /// The kinds and declared extents of the items as runs, or `null` when they
+  /// are only known item by item ([kindOf], [extentOf]).
+  ///
+  /// Defaults to `null`. When given, the sliver reads the runs and calls
+  /// neither [kindOf] nor [extentOf] for the structure, whose defaults follow
+  /// from the runs: leave them as they are. Its [MzSliverItemRuns.itemCount]
+  /// must be [childCount], and other runs than the last delegate's are a new
+  /// structure.
+  MzSliverItemRuns? get itemRuns => null;
+
+  /// The items, ascending, that measure although [extentOf] declares an extent
+  /// for them, such as a table row while its detail area is open.
+  ///
+  /// Defaults to none. Read with every new delegate and no part of the
+  /// structure: opening one row of a million, or closing it, costs the items
+  /// named here and reads no other one again, whatever [dataVersion] says.
+  List<int> get measuredItems => const [];
 
   /// The callback that resolves a child widget's [Key] to its current index,
   /// or `null` if key lookups are unsupported.
@@ -125,13 +149,15 @@ abstract class MzSliverChildDelegate {
   ///
   /// 1. Identical delegate instance: `false`.
   /// 2. Different [childCount] or [runtimeType]: `true`.
-  /// 3. `null` [dataVersion] or a [dataVersion] not `==` to
+  /// 3. Other [itemRuns] than `oldDelegate.itemRuns`: `true`.
+  /// 4. `null` [dataVersion] or a [dataVersion] not `==` to
   ///    `oldDelegate.dataVersion`: `true`.
-  /// 4. Otherwise `false` in this base implementation (subclasses may refine).
+  /// 5. Otherwise `false` in this base implementation (subclasses may refine).
   bool structureChanged(covariant MzSliverChildDelegate oldDelegate) =>
       !identical(this, oldDelegate) &&
       (childCount != oldDelegate.childCount ||
           runtimeType != oldDelegate.runtimeType ||
+          !identical(itemRuns, oldDelegate.itemRuns) ||
           dataVersion == null ||
           dataVersion != oldDelegate.dataVersion);
 
@@ -192,18 +218,30 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
   ///
   /// [childCount] must be non-negative. At most one of [itemExtent] and
   /// [itemExtentBuilder] may be non-`null`, and [itemExtent] (when non-`null`)
-  /// must be finite and non-negative.
+  /// must be finite and non-negative. [itemRuns] stand in for
+  /// [itemKindBuilder], [itemExtent] and [itemExtentBuilder], which must then
+  /// be `null`.
   const MzSliverChildBuilderDelegate({
     required this.builder,
     required this.childCount,
     this.itemKindBuilder,
     this.itemExtent,
     this.itemExtentBuilder,
+    this.itemRuns,
+    this.measuredItems = const [],
     this.findChildIndexCallback,
     this.revisionBuilder,
     this.treeInfoBuilder,
     this.dataVersion,
   }) : assert(childCount >= 0, 'childCount must be >= 0'),
+       assert(
+         itemRuns == null ||
+             (itemKindBuilder == null &&
+                 itemExtent == null &&
+                 itemExtentBuilder == null),
+         'itemRuns give the kinds and extents of the items: leave out '
+         'itemKindBuilder, itemExtent and itemExtentBuilder.',
+       ),
        assert(
          itemExtent == null || itemExtentBuilder == null,
          'Cannot provide both itemExtent and itemExtentBuilder: give one '
@@ -242,6 +280,12 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
   final MzItemExtentBuilder? itemExtentBuilder;
 
   @override
+  final MzSliverItemRuns? itemRuns;
+
+  @override
+  final List<int> measuredItems;
+
+  @override
   final ChildIndexGetter? findChildIndexCallback;
 
   /// The callback returning the content revision token for each item; see
@@ -260,7 +304,7 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
 
   @override
   MzSliverItemKind kindOf(int index) =>
-      itemKindBuilder?.call(index) ?? MzSliverItemKind.item;
+      itemKindBuilder?.call(index) ?? super.kindOf(index);
 
   @override
   double? extentOf(int index) {
@@ -273,12 +317,14 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
       );
       return extent;
     }
-    return itemExtent != null && kindOf(index).isItem ? itemExtent : null;
+    if (itemExtent == null) return super.extentOf(index);
+    return kindOf(index).isItem ? itemExtent : null;
   }
 
-  /// Whether both [itemKindBuilder] and [itemExtentBuilder] are `null`.
+  /// Whether [itemKindBuilder], [itemExtentBuilder] and [itemRuns] are `null`.
   @override
-  bool get uniformItems => itemKindBuilder == null && itemExtentBuilder == null;
+  bool get uniformItems =>
+      itemKindBuilder == null && itemExtentBuilder == null && itemRuns == null;
 
   @override
   Object? revisionOf(int index) => revisionBuilder?.call(index);
@@ -286,7 +332,7 @@ class MzSliverChildBuilderDelegate extends MzSliverChildDelegate {
   @override
   MzTreeItemInfo? treeInfoOf(int index) => treeInfoBuilder?.call(index);
 
-  /// Returns whether structure changed under rules 1–3 of
+  /// Returns whether structure changed under rules 1–4 of
   /// [MzSliverChildDelegate.structureChanged] or because [itemExtent],
   /// [itemKindBuilder] presence, or [itemExtentBuilder] presence changed.
   ///
