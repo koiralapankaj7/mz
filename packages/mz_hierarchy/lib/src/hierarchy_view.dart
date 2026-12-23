@@ -8,7 +8,6 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -335,8 +334,6 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
   bool _uncontrolledInitialized = false;
   String? _internalFocusedKey;
   bool _needsInitialFraming = false;
-  String? _pendingAnchorKey;
-  Offset? _pendingAnchorWorldCenter;
 
   // Pan / pinch gesture state (mutates controller directly, zero setState).
   double _lastGestureScale = 1;
@@ -441,12 +438,6 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
     _updateLayout(
       keysMayHaveChanged: widget.dataVersion != oldWidget.dataVersion,
     );
-    if (!setEquals(widget.expandedKeys, oldWidget.expandedKeys)) {
-      _applyPendingAnchorShift(notify: false);
-    } else {
-      _pendingAnchorKey = null;
-      _pendingAnchorWorldCenter = null;
-    }
     if (widget.controller == null &&
         (widget.orientation != oldWidget.orientation ||
             widget.textDirection != oldWidget.textDirection)) {
@@ -553,7 +544,7 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
 
   /// Asks the callbacks for the chart as it is now, and lays it out again if
   /// one of them answers differently than for the layout shown so far.
-  void _updateLayout({bool keysMayHaveChanged = false}) {
+  void _updateLayout({bool keysMayHaveChanged = false, bool notify = false}) {
     final sizeBuilder = widget.nodeSizeBuilder;
     _layout = MzHierarchyLayoutEngine.compute<T>(
       previous: keysMayHaveChanged ? null : _layout,
@@ -573,33 +564,13 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
               return (s.width, s.height);
             },
     );
-    _controller.updateLayout(_layout);
-  }
-
-  void _applyPendingAnchorShift({required bool notify}) {
-    final anchorKey = _pendingAnchorKey;
-    final oldCenter = _pendingAnchorWorldCenter;
-    _pendingAnchorKey = null;
-    _pendingAnchorWorldCenter = null;
-    if (anchorKey == null || oldCenter == null) return;
-    final newNode = _layout.nodeForKey(anchorKey);
-    if (newNode == null) return;
-    final dx = oldCenter.dx - newNode.centerX;
-    final dy = oldCenter.dy - newNode.centerY;
-    if (dx == 0 && dy == 0) return;
-    final scale = _controller.zoomScale;
-    _controller.applyLayoutAnchorShift(
-      Offset(dx * scale, dy * scale),
-      notify: notify,
-    );
+    _controller.updateLayout(_layout, vsync: this, notify: notify);
   }
 
   void _toggleExpand(String key) {
     final node = _layout.nodeForKey(key);
     if (node == null || !node.hasChildren) return;
     final nextExpanded = !node.isExpanded;
-    _pendingAnchorKey = key;
-    _pendingAnchorWorldCenter = Offset(node.centerX, node.centerY);
 
     if (widget.expandedKeys == null) {
       if (widget.initialExpandDepth == null &&
@@ -620,10 +591,7 @@ class MzHierarchyViewState<T> extends State<MzHierarchyView<T>>
           currentSet.remove(key);
         }
       }
-      setState(() {
-        _updateLayout();
-        _applyPendingAnchorShift(notify: true);
-      });
+      setState(() => _updateLayout(notify: true));
     }
 
     widget.onToggleExpand?.call(key, nextExpanded);

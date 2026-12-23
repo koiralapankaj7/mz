@@ -60,9 +60,7 @@ class MzHierarchyController extends ChangeNotifier {
   EdgeInsets _contentPadding = const EdgeInsets.all(48);
 
   final List<_AttachedView> _attachments = <_AttachedView>[];
-  TickerProvider? _vsync;
   Ticker? _ticker;
-  MzHierarchyLayoutResult? _layout;
   Size _viewportSize = Size.zero;
   int _mountedNodeCount = 0;
   bool _hasPendingMounts = false;
@@ -74,6 +72,8 @@ class MzHierarchyController extends ChangeNotifier {
   Offset _animStartWorldCenter = Offset.zero;
   Offset _animTargetWorldCenter = Offset.zero;
   Offset _animTargetPan = Offset.zero;
+  late _CameraDestination _animDestination;
+  Duration _animElapsed = Duration.zero;
   double _animStartScale = 1;
   double _animTargetScale = 1;
   double _animLogScaleDelta = 0;
@@ -156,21 +156,11 @@ class MzHierarchyController extends ChangeNotifier {
     }
   }
 
-  /// Shifts [panOffset] by [screenDelta] to keep an anchored node stationary
-  /// when a layout change shifts world coordinates.
-  ///
-  /// Internal package entrypoint used by [MzHierarchyView].
-  void applyLayoutAnchorShift(Offset screenDelta, {bool notify = true}) {
-    if (_disposed ||
-        !screenDelta.dx.isFinite ||
-        !screenDelta.dy.isFinite ||
-        screenDelta == Offset.zero) {
-      return;
-    }
-    _hasExplicitTransform = true;
-    _panOffset += screenDelta;
-    if (notify) notifyListeners();
-  }
+  // The view attached first drives the camera: its ticker animates it, and its
+  // layout is the world that pan and zoom refer to.
+  _AttachedView? get _view => _attachments.firstOrNull;
+  TickerProvider? get _vsync => _view?.vsync;
+  MzHierarchyLayoutResult? get _layout => _view?.layout;
 
   double get _effectiveMinScale {
     final floor = _fitScaleFloor;
@@ -414,12 +404,12 @@ class MzHierarchyController extends ChangeNotifier {
     // point, preserve the world focal anchor so rapid clicks stay centered.
     final refPan = _isTimedAnim ? _animTargetPan : _panOffset;
     final refScale = _isTimedAnim ? _animTargetScale : _zoomScale;
-    final worldFocal = (focal - refPan) / refScale;
-    final targetPan =
-        focal - Offset(worldFocal.dx * clamped, worldFocal.dy * clamped);
+    var worldFocal = (focal - refPan) / refScale;
     return _animateTo(
-      targetPan: targetPan,
-      targetScale: clamped,
+      (anchorMove) {
+        worldFocal += anchorMove;
+        return (focal - worldFocal * clamped, clamped);
+      },
       duration: duration,
       curve: curve,
     );
@@ -440,11 +430,23 @@ class MzHierarchyController extends ChangeNotifier {
     Duration duration = const Duration(milliseconds: 250),
     Curve curve = Curves.easeOutCubic,
   }) {
-    if (_disposed) return Future<void>.value();
-    final bounds = contentBounds;
-    if (bounds.isEmpty || _viewportSize.isEmpty) {
+    if (_disposed || contentBounds.isEmpty || _viewportSize.isEmpty) {
       return Future<void>.value();
     }
+    return _animateTo(
+      (_) => _fitDestination(padding, maxFitScale, allowBelowMinScale),
+      duration: duration,
+      curve: curve,
+    );
+  }
+
+  (Offset, double) _fitDestination(
+    EdgeInsets padding,
+    double? maxFitScale,
+    bool allowBelowMinScale,
+  ) {
+    final bounds = contentBounds;
+    if (bounds.isEmpty) return (_panOffset, _zoomScale);
     final availW = math.max<double>(
       1,
       _viewportSize.width - padding.horizontal,
@@ -464,15 +466,7 @@ class MzHierarchyController extends ChangeNotifier {
       padding.left + availW * 0.5,
       padding.top + availH * 0.5,
     );
-    final targetPan =
-        targetCenter -
-        Offset(bounds.center.dx * targetScale, bounds.center.dy * targetScale);
-    return _animateTo(
-      targetPan: targetPan,
-      targetScale: targetScale,
-      duration: duration,
-      curve: curve,
-    );
+    return (targetCenter - bounds.center * targetScale, targetScale);
   }
 
   /// Centers the viewport on the visible node identified by [key].
@@ -490,15 +484,12 @@ class MzHierarchyController extends ChangeNotifier {
       _maxScale,
     );
     if (scale >= _minScale) _fitScaleFloor = null;
-    final viewportCenter = Offset(
-      _viewportSize.width * 0.5,
-      _viewportSize.height * 0.5,
-    );
-    final targetPan =
-        viewportCenter - Offset(rect.center.dx * scale, rect.center.dy * scale);
+    var center = rect.center;
     return _animateTo(
-      targetPan: targetPan,
-      targetScale: scale,
+      (anchorMove) {
+        center = nodeRectOf(key)?.center ?? center + anchorMove;
+        return (_viewportSize.center(Offset.zero) - center * scale, scale);
+      },
       duration: duration,
       curve: curve,
     );
@@ -511,23 +502,25 @@ class MzHierarchyController extends ChangeNotifier {
     Curve curve = Curves.easeOutCubic,
   }) {
     if (_disposed) return Future<void>.value();
-    final targetScale = 1.0.clamp(_minScale, _maxScale);
     _fitScaleFloor = null;
+    return _animateTo(
+      (_) => _resetDestination(),
+      duration: duration,
+      curve: curve,
+    );
+  }
+
+  (Offset, double) _resetDestination() {
+    final targetScale = 1.0.clamp(_minScale, _maxScale);
     final bounds = contentBounds;
     if (bounds.isEmpty || _viewportSize.isEmpty) {
-      return _animateTo(
-        targetPan: Offset(_contentPadding.left, _contentPadding.top),
-        targetScale: targetScale,
-        duration: duration,
-        curve: curve,
-      );
+      return (_contentPadding.topLeft, targetScale);
     }
 
     final isHorizontal =
         _layout?.config.orientation == MzHierarchyOrientation.leftRight;
     final isRtl = _layout?.config.rtl ?? false;
 
-    final Offset targetPan;
     if (isHorizontal) {
       final panX = isRtl
           ? _viewportSize.width -
@@ -535,19 +528,11 @@ class MzHierarchyController extends ChangeNotifier {
                 bounds.right * targetScale
           : _contentPadding.left - bounds.left * targetScale;
       final panY = _viewportSize.height * 0.5 - bounds.center.dy * targetScale;
-      targetPan = Offset(panX, panY);
-    } else {
-      final panX = _viewportSize.width * 0.5 - bounds.center.dx * targetScale;
-      final panY = _contentPadding.top - bounds.top * targetScale;
-      targetPan = Offset(panX, panY);
+      return (Offset(panX, panY), targetScale);
     }
-
-    return _animateTo(
-      targetPan: targetPan,
-      targetScale: targetScale,
-      duration: duration,
-      curve: curve,
-    );
+    final panX = _viewportSize.width * 0.5 - bounds.center.dx * targetScale;
+    final panY = _contentPadding.top - bounds.top * targetScale;
+    return (Offset(panX, panY), targetScale);
   }
 
   /// Attaches this controller to a view's [TickerProvider] and scale bounds.
@@ -568,19 +553,18 @@ class MzHierarchyController extends ChangeNotifier {
       lodThreshold: lodThreshold,
       contentPadding: contentPadding,
     );
+    if (_attachments.isEmpty) {
+      _isGestureActive = false;
+      _isGestureScaling = false;
+    }
     final existingIdx = _attachments.indexWhere(
       (a) => identical(a.vsync, vsync),
     );
     if (existingIdx >= 0) {
-      _attachments[existingIdx] = entry;
+      _attachments[existingIdx] = entry
+        ..layout = _attachments[existingIdx].layout;
     } else {
       _attachments.add(entry);
-    }
-
-    if (_vsync == null) {
-      _isGestureActive = false;
-      _isGestureScaling = false;
-      _vsync = vsync;
     }
     updateConfig(
       minScale: minScale,
@@ -615,12 +599,105 @@ class MzHierarchyController extends ChangeNotifier {
     }
   }
 
-  /// Updates the latest layout result held by the controller for queries such
-  /// as [contentBounds], [nodeRectOf], [fitToScreen], and [centerOn].
-  void updateLayout(MzHierarchyLayoutResult layout) {
-    if (_disposed) return;
-    _layout = layout;
+  /// Takes over the [layout] that the view behind [vsync] shows from now on,
+  /// for queries such as [contentBounds], [nodeRectOf], [fitToScreen], and
+  /// [centerOn].
+  ///
+  /// Every layout has world coordinates of its own. The camera follows them,
+  /// so what the user looks at stays in place, and a running animation goes on
+  /// to where its destination is now.
+  ///
+  /// Internal package entrypoint used by [MzHierarchyView], which leaves
+  /// [notify] off during a build.
+  void updateLayout(
+    MzHierarchyLayoutResult layout, {
+    required TickerProvider vsync,
+    bool notify = false,
+  }) {
+    final view = _attachments
+        .where((a) => identical(a.vsync, vsync))
+        .firstOrNull;
+    final previous = view?.layout;
+    view?.layout = layout;
+    if (previous == null ||
+        identical(previous, layout) ||
+        !identical(view, _view)) {
+      return;
+    }
+    final anchorMove = _anchorMove(previous, layout);
+    final panShift = anchorMove * _zoomScale;
+    if (panShift.isFinite) _panOffset -= panShift;
+    if (_isTimedAnim) {
+      _headForDestination(
+        _animDestination(anchorMove),
+        _animDuration - _animElapsed,
+      );
+    }
+    if (notify) notifyListeners();
   }
+
+  /// How far the node the user looks at moves in world space from [previous]
+  /// to [next].
+  ///
+  /// That is a node on screen that was just expanded, or else collapsed, or
+  /// else any that stays; of several, the one nearest to the middle of the
+  /// viewport. When none stays, the nearest is followed to the ancestor it was
+  /// collapsed into.
+  Offset _anchorMove(
+    MzHierarchyLayoutResult previous,
+    MzHierarchyLayoutResult next,
+  ) {
+    if (_viewportSize.isEmpty) return Offset.zero;
+    final visible = Rect.fromPoints(
+      viewportToWorld(Offset.zero),
+      viewportToWorld(_viewportSize.bottomRight(Offset.zero)),
+    );
+    final onScreen = previous.queryVisibleNodes(
+      visible.left,
+      visible.top,
+      visible.right,
+      visible.bottom,
+    );
+
+    MzHierarchyLayoutNode? anchor;
+    var anchorRank = -1;
+    var anchorDistance = double.infinity;
+    for (final index
+        in onScreen.isNotEmpty
+            ? onScreen
+            : Iterable<int>.generate(previous.length)) {
+      final node = previous.nodes[index];
+      final now = next.nodeForKey(node.key);
+      final toggled =
+          onScreen.isNotEmpty &&
+          now != null &&
+          now.hasChildren &&
+          now.isExpanded != node.isExpanded;
+      final rank = now == null
+          ? 0
+          : !toggled
+          ? 1
+          : now.isExpanded
+          ? 3
+          : 2;
+      final distance = (_centerOf(node) - visible.center).distanceSquared;
+      if (rank > anchorRank ||
+          rank == anchorRank && distance < anchorDistance) {
+        anchor = node;
+        anchorRank = rank;
+        anchorDistance = distance;
+      }
+    }
+
+    for (var key = anchor?.key; key != null; key = previous.parentOf(key)) {
+      final now = next.nodeForKey(key);
+      if (now != null) return _centerOf(now) - _centerOf(anchor!);
+    }
+    return Offset.zero;
+  }
+
+  static Offset _centerOf(MzHierarchyLayoutNode node) =>
+      Offset(node.centerX, node.centerY);
 
   /// Updates viewport dimensions, mounted child count, and progressive mount
   /// continuation state during layout.
@@ -654,25 +731,23 @@ class MzHierarchyController extends ChangeNotifier {
 
   /// Detaches this controller from [vsync] if currently attached to it.
   void detach(TickerProvider vsync) {
+    final wasDriving = identical(_vsync, vsync);
     _attachments.removeWhere((a) => identical(a.vsync, vsync));
     _isGestureActive = false;
     _isGestureScaling = false;
-    if (!identical(_vsync, vsync)) return;
+    if (!wasDriving) return;
     _cancelAnimation();
     _ticker?.dispose();
     _ticker = null;
-    if (_attachments.isNotEmpty) {
-      final fallback = _attachments.last;
-      _vsync = fallback.vsync;
+    if (_view case final view?) {
       updateConfig(
-        minScale: fallback.minScale,
-        maxScale: fallback.maxScale,
-        lodThreshold: fallback.lodThreshold,
-        contentPadding: fallback.contentPadding,
+        minScale: view.minScale,
+        maxScale: view.maxScale,
+        lodThreshold: view.lodThreshold,
+        contentPadding: view.contentPadding,
       );
       return;
     }
-    _vsync = null;
     _mountedNodeCount = 0;
     _hasPendingMounts = false;
     _needsPacedSettle = false;
@@ -703,13 +778,13 @@ class MzHierarchyController extends ChangeNotifier {
     _applyTransform(panOffset: newPan, zoomScale: clamped);
   }
 
-  Future<void> _animateTo({
-    required Offset targetPan,
-    required double targetScale,
+  Future<void> _animateTo(
+    _CameraDestination destination, {
     required Duration duration,
     required Curve curve,
   }) {
     if (_disposed) return Future<void>.value();
+    final (targetPan, targetScale) = destination(Offset.zero);
     if (!targetPan.dx.isFinite ||
         !targetPan.dy.isFinite ||
         !targetScale.isFinite ||
@@ -730,25 +805,30 @@ class MzHierarchyController extends ChangeNotifier {
       return Future<void>.value();
     }
 
-    final vpCenter = Offset(
-      _viewportSize.width * 0.5,
-      _viewportSize.height * 0.5,
-    );
-    _animStartWorldCenter = (vpCenter - _panOffset) / _zoomScale;
-    _animTargetWorldCenter = (vpCenter - targetPan) / clampedScale;
-    _animTargetPan = targetPan;
-    _animStartScale = _zoomScale;
-    _animTargetScale = clampedScale;
-    _animLogScaleDelta = math.log(clampedScale / _zoomScale);
-    _animDuration = duration;
+    _animDestination = destination;
     _animCurve = curve;
     _isTimedAnim = true;
 
     final completer = Completer<void>();
     _animCompleter = completer;
 
-    _ensureTickerRunning(resetElapsed: true);
+    _headForDestination((targetPan, clampedScale), duration);
     return completer.future;
+  }
+
+  /// Runs the camera from where it is now to [destination].
+  void _headForDestination((Offset, double) destination, Duration duration) {
+    final (targetPan, targetScale) = destination;
+    final vpCenter = _viewportSize.center(Offset.zero);
+    _animStartWorldCenter = (vpCenter - _panOffset) / _zoomScale;
+    _animTargetWorldCenter = (vpCenter - targetPan) / targetScale;
+    _animTargetPan = targetPan;
+    _animStartScale = _zoomScale;
+    _animTargetScale = targetScale;
+    _animLogScaleDelta = math.log(targetScale / _zoomScale);
+    _animDuration = duration;
+    _animElapsed = Duration.zero;
+    _ensureTickerRunning(resetElapsed: true);
   }
 
   void _onTick(Duration elapsed) {
@@ -758,6 +838,7 @@ class MzHierarchyController extends ChangeNotifier {
     }
 
     if (_isTimedAnim) {
+      _animElapsed = elapsed;
       final totalMicros = _animDuration.inMicroseconds;
       final rawT = totalMicros <= 0
           ? 1.0
@@ -925,14 +1006,20 @@ class MzHierarchyController extends ChangeNotifier {
     _ticker?.dispose();
     _ticker = null;
     _attachments.clear();
-    _vsync = null;
-    _layout = null;
     super.dispose();
   }
 }
 
+/// Pan and zoom that a camera animation ends with, for the layout shown at the
+/// time of the call.
+///
+/// `anchorMove` is how far the world moved under the camera since the last
+/// call, for destinations that are a mere point in it.
+typedef _CameraDestination =
+    (Offset pan, double scale) Function(Offset anchorMove);
+
 final class _AttachedView {
-  const _AttachedView({
+  _AttachedView({
     required this.vsync,
     required this.minScale,
     required this.maxScale,
@@ -945,4 +1032,5 @@ final class _AttachedView {
   final double maxScale;
   final double lodThreshold;
   final EdgeInsets contentPadding;
+  MzHierarchyLayoutResult? layout;
 }

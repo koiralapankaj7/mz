@@ -216,7 +216,10 @@ class _MzHierarchyCamera extends SingleChildRenderObjectWidget {
       ..semanticsResolver = semanticsResolver
       ..semanticsScopeId = semanticsScopeId
       ..lodSemanticLabelAt = lodSemanticLabelAt
-      ..onLodNodeTap = onLodNodeTap;
+      ..onLodNodeTap = onLodNodeTap
+      // A rebuild may have moved the camera, which the controller must not
+      // announce to its listeners during a build.
+      .._onCameraMoved();
   }
 }
 
@@ -282,10 +285,10 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
   MzHierarchyController get controller => _controller;
   set controller(MzHierarchyController value) {
     if (identical(_controller, value)) return;
-    if (attached) _controller.removeListener(_onControllerChanged);
+    if (attached) _controller.removeListener(_onCameraMoved);
     _controller = value;
     _clearSnapshot();
-    if (attached) _controller.addListener(_onControllerChanged);
+    if (attached) _controller.addListener(_onCameraMoved);
     markNeedsPaint();
   }
 
@@ -368,7 +371,7 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
     _outerRimContentVersion = -1;
   }
 
-  void _onControllerChanged() {
+  void _onCameraMoved() {
     markNeedsPaint();
     if (owner?.semanticsOwner != null) {
       // Work around Flutter 3.47 leaving unchanged child SemanticsNode
@@ -381,12 +384,12 @@ final class _RenderMzHierarchyCamera extends RenderProxyBox
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _controller.addListener(_onControllerChanged);
+    _controller.addListener(_onCameraMoved);
   }
 
   @override
   void detach() {
-    _controller.removeListener(_onControllerChanged);
+    _controller.removeListener(_onCameraMoved);
     _clearSnapshot();
     _lodSemanticsNodes.clear();
     stopWaitingForSemantics();
