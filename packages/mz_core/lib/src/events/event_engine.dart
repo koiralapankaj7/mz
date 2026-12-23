@@ -559,8 +559,6 @@ typedef TokenCancellation = ({Object? reason, bool retriable});
 /// to filter which states they care about.
 typedef StateListener = void Function(EventState? state);
 
-typedef _EventQueue<T> = Queue<_QueuedEvent<T, BaseEvent<T>>>;
-
 // ======================= Overflow Policy ==========================
 
 /// {@template mz_core.OverflowPolicy}
@@ -2210,12 +2208,12 @@ abstract interface class _EventRun<T> {
   /// The event is accepted.
   void begin();
 
-  /// Whether it must not start yet, because of an event outside of its batch.
-  bool get isWaiting;
-
-  /// Completes when the events of its batch that it comes after have ended, or
-  /// `null` when there are none.
+  /// Completes when the events outside of its batch that it comes after have
+  /// ended, or `null` when there are none.
   Future<void>? get turn;
+
+  /// Runs [action] when all events that it comes after have ended.
+  FutureOr<Object?> inTurn(FutureOr<Object?> Function() action);
 
   /// The admission ends, in [state] unless the event was canceled directly or
   /// its lifecycle failed.
@@ -2256,10 +2254,19 @@ class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
   }
 
   @override
-  bool get isWaiting => children.any((child) => child.isWaiting);
+  Future<void>? get turn =>
+      children.any((child) => child.turn != null) ? _turnOfAll() : null;
+
+  Future<void> _turnOfAll() async {
+    for (final child in children) {
+      for (var turn = child.turn; turn != null; turn = child.turn) {
+        await turn;
+      }
+    }
+  }
 
   @override
-  Future<void>? get turn => null;
+  FutureOr<Object?> inTurn(FutureOr<Object?> Function() action) => action();
 
   @override
   void end(EventState? state) {
@@ -2307,7 +2314,7 @@ class _BatchChild<T, E extends BaseEvent<T>> {
   /// Completes when the last action of [event] has ended.
   Future<Object?>? physicalEnd;
 
-  bool get isWaiting => _admission?.isRunWaiting ?? false;
+  Future<void>? get turn => _admission?._run?.turn;
 
   bool get isSettled => _admission?.isSettled ?? true;
 
@@ -2339,13 +2346,20 @@ class _BatchChild<T, E extends BaseEvent<T>> {
       event._runsAgain();
       accept(manager);
     }
-    _isStarted = true;
-    if (_elsewhere case final run?) return run.outcome;
+    if (_elsewhere case final run?) {
+      _isStarted = true;
+      return run.outcome;
+    }
     final admission = _admission!;
     if (!admission.isTerminated) {
-      final action = switch (admission._run?.turn) {
-        final turn? => turn.then((_) => admission.execute()),
-        null => admission.execute(),
+      FutureOr<Object?> start() {
+        _isStarted = true;
+        return admission.execute();
+      }
+
+      final action = switch (admission._run) {
+        final run? => run.inTurn(start),
+        null => start(),
       };
       physicalEnd = action is Future<Object?>
           ? action.then<void>((_) {}, onError: admission.handleAsyncError)
@@ -2896,6 +2910,9 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
   bool _hasEnded = false;
   Object? _result;
 
+  /// The events that go before this one although they were accepted later.
+  final _overtakenBy = <_QueuedEvent<T, BaseEvent<T>>>[];
+
   /// Why the values were not stored, once it has ended without a reply.
   late BaseError _error;
 
@@ -2925,6 +2942,7 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
       return;
     }
     final write = _write!;
+    _overtake();
     if (_event._policyIn(_manager) != KeyConflictPolicy.supersede) return;
     _manager._supersede([
       for (final scope in write.scopes)
@@ -2987,33 +3005,55 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
   Iterable<_QueuedEvent<T, BaseEvent<T>>> get _before sync* {
     final write = _write;
     if (write?.status != OptimisticWriteStatus.pending) return;
+    yield* _overtakenBy.where((other) => !other.isTerminated);
     for (final scope in [...write!.scopes]) {
-      for (final earlier in _ledger.pendingBefore(write, scope: scope)) {
-        final other = _admissionOf<T>(earlier);
-        if (other == null || !other.precedes(_admission)) continue;
+      for (final other in _othersBefore(write, scope)) {
+        if (!other.precedes(_admission) && !other.isRunning) continue;
         yield other;
         break;
       }
     }
   }
 
-  bool _isMate(_QueuedEvent<T, BaseEvent<T>> other) =>
-      identical(other.outermost, _admission.outermost);
+  Iterable<_QueuedEvent<T, BaseEvent<T>>> _othersBefore(
+    OptimisticWrite<K, V> write,
+    Object? scope,
+  ) => _ledger.pendingBefore(write, scope: scope).map(_admissionOf<T>).nonNulls;
 
-  @override
-  bool get isWaiting => _before.any((other) => !_isMate(other));
-
-  @override
-  Future<void>? get turn => _before.any(_isMate) ? _waitForMates() : null;
-
-  Future<void> _waitForMates() async {
-    for (
-      var mate = _before.where(_isMate).firstOrNull;
-      mate != null;
-      mate = _before.where(_isMate).firstOrNull
-    ) {
-      await mate.whenEnded;
+  /// Lets this go first where a later event has not started: a batch that runs
+  /// again keeps its place, but makes new writes.
+  void _overtake() {
+    final write = _write!;
+    for (final scope in write.scopes) {
+      for (final other in _othersBefore(write, scope)) {
+        if (other.precedes(_admission)) break;
+        if (other._run case final _OptimisticSave<T, Object?, Object?> save
+            when !other.isRunning) {
+          save._overtakenBy.add(_admission);
+        }
+      }
     }
+  }
+
+  @override
+  Future<void>? get turn => _before
+      .where((other) => !identical(other.outermost, _admission.outermost))
+      .firstOrNull
+      ?.whenEnded;
+
+  @override
+  FutureOr<Object?> inTurn(FutureOr<Object?> Function() action) =>
+      _before.isEmpty ? action() : _afterOthers(action);
+
+  Future<Object?> _afterOthers(FutureOr<Object?> Function() action) async {
+    for (
+      var other = _before.firstOrNull;
+      other != null;
+      other = _before.firstOrNull
+    ) {
+      await other.whenEnded;
+    }
+    return action();
   }
 
   FutureOr<Object?> commit() {
@@ -3566,9 +3606,15 @@ class UndoRedoManager<T> with Controller {
 /// The undoable events between one undo or redo and the next. They may run once
 /// the one before them has ended; the next waits until they are done.
 class _UndoableEvents<T> {
-  _UndoableEvents({required this.isOpen});
+  _UndoableEvents({required bool isOpen})
+    : _opened = isOpen ? null : Completer<void>();
 
-  bool isOpen;
+  Completer<void>? _opened;
+
+  bool get isOpen => _opened == null;
+
+  /// Completes when these may run, or `null` when they may now.
+  Future<void>? get turn => _opened?.future;
   final _events = <_QueuedEvent<T, BaseEvent<T>>>{};
   Completer<void>? _done;
 
@@ -3584,14 +3630,8 @@ class _UndoableEvents<T> {
   }
 
   void open() {
-    isOpen = true;
-    for (final manager in {for (final event in _events) event._owningManager}) {
-      try {
-        manager!._onEventResumed();
-      } on Object catch (error, stackTrace) {
-        Zone.current.handleUncaughtError(error, stackTrace);
-      }
-    }
+    _opened!.complete();
+    _opened = null;
     _completeIfDone();
   }
 
@@ -3989,7 +4029,6 @@ class EventManager<T> {
           event: candidate as BaseEvent<T>,
         ),
       );
-  _EventQueue<T> get _queue => _pump.queue;
   bool get _isProcessing => _pump.isProcessing;
   bool get _isPaused => _pump.isPaused;
   bool get _closed => _pump.isClosed;
@@ -6284,20 +6323,20 @@ class EventManager<T> {
   bool get isInitialized => true;
 
   /// Whether there are any events in the queue.
-  bool get hasEvents => _queue.isNotEmpty;
+  bool get hasEvents => !_pump.hasNoWork;
 
   /// Whether event processing is currently paused.
   bool get isPaused => _isPaused;
 
   /// The number of events currently in the queue.
-  int get queueLength => _queue.length;
+  int get queueLength => _pump.queueLength;
 
   /// An unmodifiable snapshot of all events currently in the queue.
   ///
   /// Events are returned in the order they will be processed.
-  Iterable<BaseEvent<T>> get pendingEvents => _queue.isEmpty
+  Iterable<BaseEvent<T>> get pendingEvents => _pump.hasNoWork
       ? const []
-      : List<BaseEvent<T>>.unmodifiable(_queue.map((e) => e._event));
+      : List<BaseEvent<T>>.unmodifiable(_pump.queue.map((e) => e._event));
 
   /// Disposes of the event manager and its owned resources.
   ///
@@ -6518,10 +6557,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
       : (_ended ??= Completer<void>()).future;
 
   @override
-  bool get isWaiting => !(_undoTurn?.isOpen ?? true) || isRunWaiting;
-
-  /// Whether what the event needs is not there yet.
-  bool get isRunWaiting => _run?.isWaiting ?? false;
+  Future<void>? get turn => _undoTurn?.turn ?? _run?.turn;
 
   /// Whether its action has started and it has not ended.
   bool get isRunning => _attemptCount > 0 && !isTerminated;
@@ -6606,7 +6642,6 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   void detachFromOwner(EventManager<T>? manager, {required bool wasQueued}) {
     try {
       if (wasQueued) manager?._pump.remove(this);
-      if (batch != null) manager?._pump.resumeWaiting();
       manager?._ownership.detach(this);
     } finally {
       _ended?.complete();

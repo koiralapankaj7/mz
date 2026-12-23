@@ -41,7 +41,7 @@ class EventAdmissionGate<E extends EventQueueWork> {
   int get reservationCount => _reservations;
 
   /// Pending queue membership plus in-progress admission reservations.
-  int get pendingCount => pump.queue.length + _reservations;
+  int get pendingCount => pump.queueLength + _reservations;
 
   /// Reserves capacity, canceling one oldest queued admission if configured.
   ///
@@ -59,7 +59,7 @@ class EventAdmissionGate<E extends EventQueueWork> {
             StackTrace.current,
           );
         case OverflowPolicy.dropOldest:
-          if (pump.queue.isEmpty) return false;
+          if (pump.hasNoWork) return false;
           final oldest = pump.removeOldest();
           _reservations++;
           Object? failure;

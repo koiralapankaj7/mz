@@ -4,6 +4,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:mz_core/mz_core.dart';
 import 'package:test/test.dart';
 
+import '../_growth/growth.dart';
+
 /// A field of a row, which is its scope.
 typedef _Cell = (String row, String field);
 
@@ -111,6 +113,17 @@ class _Operation extends _Save {
   @override
   _Operation cloneForRetry() =>
       _Operation(page, values, concurrencyKey! as String);
+}
+
+/// A batch that runs again by itself, a second after it failed.
+class _RetriedBatch extends BatchEvent<void, _Save> {
+  _RetriedBatch(super.events);
+
+  @override
+  RetryPolicy get retryPolicy => const RetryPolicy(
+    maxAttempts: 2,
+    backoff: RetryBackoff.constant(Duration(seconds: 1)),
+  );
 }
 
 /// What is on screen, and the calls that went out.
@@ -403,6 +416,42 @@ void main() {
         {_other: 'o1'},
       ]);
     }, mode: const Concurrent(maxConcurrency: 2));
+  });
+
+  test('ten thousand saves with a turn each cost no more in one go', () {
+    void save(int rows) {
+      fakeAsync((clock) {
+        final page = _Page(clock, mode: const Keyed());
+        for (var row = 0; row < rows; row++) {
+          for (var field = 0; field < 10; field++) {
+            final cell = ('$row', '$field');
+            page.screen[cell] = '';
+            unawaited(
+              Future<Object?>.value(
+                page.manager.enqueue(_Save(page, {cell: 'new'})),
+              ),
+            );
+          }
+        }
+        expect(page.calls, hasLength(rows));
+        for (var i = 0; i < page.calls.length; i++) {
+          page.calls[i].reply.complete();
+          if (i % rows == rows - 1) clock.elapse(Duration.zero);
+        }
+        expect(page.calls, hasLength(rows * 10));
+        expect(page.ledger.isEmpty, isTrue);
+        page.manager.dispose();
+      });
+    }
+
+    expectLinear(
+      inOnePiece: () => save(1000),
+      inSmallPieces: () {
+        for (var i = 0; i < 200; i++) {
+          save(5);
+        }
+      },
+    );
   });
 
   group('trying a save again', () {
@@ -795,6 +844,55 @@ void main() {
       expect(page.sent.last, {_title: 't2'});
       expect(page.calls[1].reply.isCompleted, isFalse);
     });
+
+    for (final mode in [const Concurrent(), const Keyed()]) {
+      _test('that runs again, a save waits for the one on its way: $mode', (
+        page,
+      ) {
+        page
+          ..add(
+            _RetriedBatch([
+              _Save(page, {_title: 't1'}),
+            ]),
+          )
+          ..refuse(0)
+          ..add(_Save(page, {_hours: 'h2'}))
+          ..clock.elapse(const Duration(seconds: 1));
+        expect(page.sent, [
+          {_title: 't1'},
+          {_hours: 'h2'},
+        ]);
+        page.store(1);
+        expect(page.sent.last, {_title: 't1'});
+        page
+          ..add(_Save(page, {_hours: 'h3'}))
+          ..store(2);
+        expect(page.sent.last, {_hours: 'h3'});
+        expect(page.calls, hasLength(4));
+      }, mode: mode);
+    }
+
+    _test('that runs again, it goes before a save that has not started', (
+      page,
+    ) {
+      page
+        ..add(
+          _RetriedBatch([
+            _Save(page, {_title: 't1'}),
+          ]),
+        )
+        ..add(_Save(page, {_other: 'o1'}))
+        ..refuse(0)
+        ..add(_Save(page, {_hours: 'h2'}))
+        ..clock.elapse(const Duration(seconds: 1));
+      expect(page.sent.skip(2), [
+        {_title: 't1'},
+      ]);
+      page.store(1);
+      expect(page.calls, hasLength(3));
+      page.store(2);
+      expect(page.sent.last, {_hours: 'h2'});
+    }, mode: const Concurrent(maxConcurrency: 2));
 
     _test('that is tried again, a value from after it stays', (page) {
       page
