@@ -946,10 +946,11 @@ DateTime? mzDateIn(String text, Object? Function(String text)? parse) {
 /// a column that writes dates with [format] and reads them with [parse].
 ///
 /// It does when it has the text that all of [day] has, from its first moment to
-/// its last, in the zone of [date] or else in the other of local time and UTC.
-/// When [day] has more texts than one in both (they say a time of day, or the
-/// column shows another zone), it does when its text reads as [day] and would
-/// not read so on any day (it says a month and a time).
+/// its last, in local time or in UTC. When [day] has more texts than one in
+/// both (they say a time of day, or the column shows another zone, and [day] or
+/// the next one begins what they name), it does when it has the text of the
+/// moment that is in [day] all over the world, or when its text reads as [day]
+/// and would not read so on any day (it says a month and a time).
 @internal
 bool mzShowsDay(
   DateTime date,
@@ -958,15 +959,14 @@ bool mzShowsDay(
   Object? Function(String text)? parse,
 ) {
   final text = format(date);
-  for (final make
-      in date.isUtc
-          ? const [DateTime.utc, DateTime.new]
-          : const [DateTime.new, DateTime.utc]) {
+  for (final make in const [DateTime.new, DateTime.utc]) {
     final first = format(make(day.year, day.month, day.day));
     if (first == format(make(day.year, day.month, day.day, 23, 59))) {
       return first == text;
     }
   }
+  // At this time of a day in UTC it is that day from Hawaii to New Zealand.
+  if (format(day.add(const Duration(hours: 10))) == text) return true;
   final there = date.copyWith(year: day.year, month: day.month, day: day.day);
   final read = mzDateIn(text, parse);
   return read != null &&
