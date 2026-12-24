@@ -897,11 +897,13 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     );
   }
 
-  // Returns the innermost group containing index, or null outside groups.
-  MzTableGroup? _groupOf(int index) => switch (mzGroupAround(_rows, index)) {
-    final row? => _rows.groupAt(row),
-    null => null,
-  };
+  // Returns the innermost group containing index, or null outside groups and
+  // in a table without them.
+  MzTableGroup? _groupOf(int index) =>
+      switch (_sections ? mzGroupAround(_rows, index) : null) {
+        final row? => _rows.groupAt(row),
+        null => null,
+      };
 
   // Translates a sliver drop into an MzRowMove, or null outside body rows.
   MzRowMove? _moveOf(MzReorderDrop drop) {
@@ -911,18 +913,12 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     if (picked == null) return null;
     final group = _isGroup(picked) ? _rows.groupAt(picked) : null;
     final into = drop.intoIndex;
-    final int insert;
-    if (into != null) {
-      final row = rowAtSlot(into);
-      if (row == null) return null;
-      insert = row + 1;
-    } else {
-      // The gap's slot: between slots insertIndex - 1 and insertIndex.
-      final after = rowAtSlot(drop.insertIndex);
-      final before = rowAtSlot(drop.insertIndex - 1);
-      if (after == null && before == null) return null;
-      insert = after ?? before! + 1;
-    }
+    // The gap is between slots insertIndex - 1 and insertIndex, and below the
+    // row that the drop goes into.
+    final below = into == null ? rowAtSlot(drop.insertIndex) : null;
+    final above = rowAtSlot(into ?? drop.insertIndex - 1);
+    if (below == null && above == null) return null;
+    final insert = below ?? above! + 1;
     final before = _neighbour(into ?? drop.beforeIndex);
     final dataRows = indexes.where(_isRow);
     final path = <MzTableGroup>[];
@@ -933,14 +929,11 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       if (before.kind.isGroupFooter && target != null) {
         target = mzGroupAround(_rows, target);
       }
-      if (group != null) {
-        while (target != null &&
-            (_rows.groupAt(target)?.depth ?? 0) >= group.depth) {
-          target = mzGroupAround(_rows, target);
-        }
-      }
       for (var row = target; row != null; row = mzGroupAround(_rows, row)) {
-        if (_rows.groupAt(row) case final g?) path.insert(0, g);
+        final around = _rows.groupAt(row);
+        if (around == null) continue;
+        // A moved group goes into the ones above its own level only.
+        if (group == null || around.depth < group.depth) path.insert(0, around);
       }
     }
     return MzRowMove(
@@ -999,9 +992,6 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     }
   }
 
-  // Returns the group of index when grouping is active, or null.
-  MzTableGroup? _groupIn(int index) => _sections ? _groupOf(index) : null;
-
   // Records drag start and emits MzRowReorderStart for pointer drags.
   void _moveStarted(int slot) {
     _taken = _takenRows = _dragReport = null;
@@ -1011,7 +1001,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     _taken = MzScreenPointer.at(_rows, from);
     if (list == null || !list.isDragging) return;
     _takenRows = _boundsOf(_rowsAtSlots(list.dragIndices!) ?? [from]);
-    final (key, group) = (_keyOf(from), _groupIn(from));
+    final (key, group) = (_keyOf(from), _groupOf(from));
     _dragReport = MzDragReport(
       callback: () => widget.rowReordering?.onReorder,
       gone: () => list.isDragging
@@ -1067,7 +1057,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
         rowKey: taken.rowKey ?? from,
         from: from,
         to: move?.toIndex ?? from,
-        group: move == null ? _groupIn(from) : move.toGroup,
+        group: move == null ? _groupOf(from) : move.toGroup,
         move: move,
         cancelled: end.cancelled,
       ),
