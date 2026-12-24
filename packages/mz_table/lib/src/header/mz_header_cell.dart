@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mz_table/src/cells/mz_cell_style.dart';
 import 'package:mz_table/src/columns/mz_column.dart';
 import 'package:mz_table/src/sorting/mz_table_sorting.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
@@ -435,15 +436,23 @@ typedef MzHeaderPartsBuilder = Widget? Function(
   MzHeaderCellParts parts,
 );
 
-/// Resolves a header cell's alignment from [column] and [cells], projecting
+/// The style of [column]'s header cell: its own, else that of [theme].
+@internal
+MzCellStyle? mzHeaderStyleOf(MzColumn column, MzTableThemeData theme) =>
+    column.headerStyle ??
+    column.cellStyle ??
+    theme.headerTheme?.cellStyle ??
+    theme.headerCellTheme.style;
+
+/// Resolves a header cell's alignment from [column] and [theme], projecting
 /// inherited data-cell alignment onto vertical center (`y = 0`).
 @internal
-AlignmentGeometry mzHeaderAlignmentOf(
-  MzColumn column,
-  MzTableHeaderCellThemeData cells,
-) {
+AlignmentGeometry mzHeaderAlignmentOf(MzColumn column, MzTableThemeData theme) {
   if (column.headerAlignment case final own?) return own;
-  if (!(cells.alignsWithCells ?? true)) {
+  if (column.cellStyle == null) {
+    if (mzHeaderStyleOf(column, theme)?.alignment case final all?) return all;
+  }
+  if (!(theme.headerCellTheme.alignsWithCells ?? true)) {
     return AlignmentDirectional.centerStart;
   }
   return switch (column.textAlignment) {
@@ -464,18 +473,13 @@ mzHeaderLabelLook(
   bool inCell = true,
 }) {
   final cells = theme.headerCellTheme;
-  final cellPad =
-      (column.headerStyle ??
-              column.cellStyle ??
-              theme.headerTheme?.cellStyle ??
-              cells.style)
-          ?.padding;
+  final cellPad = mzHeaderStyleOf(column, theme)?.padding;
   final padding = inCell && cellPad != null
       ? EdgeInsets.zero
       : (inCell ? null : column.headerStyle?.padding) ??
             cells.labelPadding ??
             const EdgeInsets.symmetric(horizontal: 8);
-  final alignment = mzHeaderAlignmentOf(column, cells);
+  final alignment = mzHeaderAlignmentOf(column, theme);
   final style = (theme.headerTheme?.textStyle ?? const TextStyle())
       .merge(column.headerStyle?.textStyle?.resolve(const {}))
       .merge(cells.labelStyle?.resolve(state));

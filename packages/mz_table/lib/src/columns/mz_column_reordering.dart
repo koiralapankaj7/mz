@@ -16,6 +16,7 @@ import 'package:mz_table/src/columns/mz_column_hiding.dart';
 import 'package:mz_table/src/columns/mz_column_plan.dart';
 import 'package:mz_table/src/columns/mz_column_width_solve.dart';
 import 'package:mz_table/src/grouping/mz_table_group_panel.dart';
+import 'package:mz_table/src/header/mz_header_cell.dart';
 import 'package:mz_table/src/header/mz_header_drag.dart';
 import 'package:mz_table/src/localizations/mz_table_localizations.dart';
 import 'package:mz_table/src/navigation/mz_table_intents.dart';
@@ -866,12 +867,10 @@ mixin MzColumnMoveSession on MzColumnStripSession, TickerProvider {
         onDragStarted: () {
           final theme = MzTableScope.eventOf(context).theme;
           final pad =
-              (column.headerStyle ??
-                      column.cellStyle ??
-                      theme.headerTheme?.cellStyle ??
-                      theme.headerCellTheme.style)
-                  ?.padding
-                  ?.resolve(Directionality.of(context)) ??
+              mzHeaderStyleOf(
+                column,
+                theme,
+              )?.padding?.resolve(Directionality.of(context)) ??
               .zero;
           final raw = context.size ?? .zero;
           lifted = Size(raw.width + pad.horizontal, raw.height + pad.vertical);

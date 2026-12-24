@@ -1,6 +1,7 @@
 // Consolidated tests for rendering/render_mz_table_row_text_test.dart.
 
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/table/mz_table_scope.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/perf_harness.dart';
 import '../support/table_harness.dart';
 
@@ -1208,6 +1210,108 @@ void main() {
         expect(para.width, greaterThan(0));
       },
     );
+  });
+
+  group('the labels of a header and a band', () {
+    const alignments = <AlignmentGeometry>[
+      Alignment.topLeft,
+      Alignment.center,
+      Alignment.bottomRight,
+      AlignmentDirectional.topEnd,
+      AlignmentDirectional.centerStart,
+      AlignmentDirectional.bottomCenter,
+    ];
+    for (final seed in fuzzSeeds(20)) {
+      testWidgets('stand where the style of the row places them (seed $seed)', (
+        tester,
+      ) async {
+        final random = Random(seed);
+        AlignmentGeometry? some() => random.nextBool()
+            ? null
+            : alignments[random.nextInt(alignments.length)];
+        MzCellStyle? styleOf(AlignmentGeometry? alignment) =>
+            alignment == null ? null : MzCellStyle(alignment: alignment);
+
+        final (band, header) = (some(), some());
+        final (own, cells) = (some(), some());
+        final direction = TextDirection.values[random.nextInt(2)];
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(800, 600)),
+            child: Directionality(
+              textDirection: direction,
+              child: MzTableTheme(
+                data: MzTableThemeData(
+                  headerTheme: MzTableRowThemeData(
+                    height: 80,
+                    cellStyle: styleOf(header),
+                  ),
+                  bandTheme: MzTableRowThemeData(
+                    height: 60,
+                    cellStyle: styleOf(band),
+                  ),
+                ),
+                child: MzTable.builder(
+                  rowCount: 1,
+                  columns: [
+                    MzColumnGroup(
+                      id: 'group',
+                      label: 'Group',
+                      children: [
+                        MzColumn(
+                          id: 'a',
+                          title: 'A',
+                          width: const MzColumnWidth.fixed(300),
+                          headerStyle: styleOf(own),
+                          cellStyle: styleOf(cells),
+                          text: (row) => '$row',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        void expectAt(MzTableRowRole role, double height, Alignment at) {
+          final text = rowsOf(
+            tester,
+            role: role,
+          ).single.debugTextRects.values.single;
+          final column = tester.getSize(find.byType(MzTable)).width;
+          final left = direction == TextDirection.ltr ? 0.0 : column - 300;
+          final room = Rect.fromLTWH(left, 0, 300, height);
+          expect(
+            text,
+            rectMoreOrLessEquals(
+              at.inscribe(
+                text.size,
+                const EdgeInsets.symmetric(horizontal: 8).deflateRect(room),
+              ),
+              epsilon: 1,
+            ),
+            reason: '$role: band $band header $header own $own cells $cells',
+          );
+        }
+
+        expectAt(
+          MzTableRowRole.band,
+          60,
+          (band ?? Alignment.center).resolve(direction),
+        );
+        final ofCells = (cells ?? AlignmentDirectional.centerStart).resolve(
+          direction,
+        );
+        expectAt(
+          MzTableRowRole.header,
+          80,
+          own?.resolve(direction) ??
+              (cells == null ? header?.resolve(direction) : null) ??
+              Alignment(ofCells.x, 0),
+        );
+      });
+    }
   });
 }
 

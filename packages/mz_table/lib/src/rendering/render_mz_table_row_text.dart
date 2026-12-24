@@ -143,11 +143,7 @@ final class MzRowText {
     final column = cell.column;
     final t = row.theme;
     var style = switch (row.role) {
-      .header =>
-        column.headerStyle ??
-            column.cellStyle ??
-            t.headerTheme?.cellStyle ??
-            t.headerCellTheme.style,
+      .header => mzHeaderStyleOf(column, t),
       .band => _mergeStyle(t.bandTheme?.cellStyle, column.cellStyle),
       .filter => _mergeStyle(
         t.headerCellTheme.style,
@@ -362,7 +358,6 @@ final class MzRowText {
     final header = row.role == .header;
     final band = row.role == .band;
     final isGroupLabel = row.role == .group && row.isLabel(column.id);
-    final labels = row.theme.headerCellTheme;
     var padding = paddingOf(cell);
     final startPad =
         (cell.icon != null || hasIcon
@@ -373,18 +368,17 @@ final class MzRowText {
       padding += EdgeInsetsDirectional.only(start: startPad)
           .resolve(row.textDirection);
     }
-    final rawAlign =
+    final align =
         (band
-                ? Alignment.center
+                // The style of the column a band starts at places its cells,
+                // not the band.
+                ? row.theme.bandTheme?.cellStyle?.alignment ?? Alignment.center
                 : header
-                ? mzHeaderAlignmentOf(column, labels)
+                ? mzHeaderAlignmentOf(column, row.theme)
                 : isGroupLabel
                 ? AlignmentDirectional.centerStart
                 : cellStyle?.alignment ?? column.textAlignment)
             .resolve(row.textDirection);
-    final align = header && column.headerAlignment == null
-        ? Alignment(rawAlign.x, 0)
-        : rawAlign;
     final inner = math.max<double>(0, width - padding.horizontal);
     final maxLines = band
         ? (room != null ? 1 : null)
