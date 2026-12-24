@@ -516,6 +516,7 @@ import 'package:listen/listen.dart' show Listenable;
 import 'package:meta/meta.dart';
 
 import '../controllers/controllers.dart';
+import '../logging/log_values.dart';
 import '../logging/logger.dart';
 import '../optimistic/optimistic_ledger.dart';
 import '../undo_history.dart';
@@ -7018,7 +7019,7 @@ class BaseError extends Error {
 
   /// Converts this error into a JSON-encodable map for structured logging.
   Map<String, Object?> toJson() => <String, Object?>{
-    'error': asyncError.error.toString(),
+    'error': logTextOf(asyncError.error),
     if (debugKey != null) 'debugKey': debugKey,
     if (asyncError.stackTrace != StackTrace.empty)
       'stackTrace': asyncError.stackTrace.toString(),
@@ -7881,13 +7882,11 @@ class EventLogger<T> extends MZLogger
     final entry = LogEntry(
       id: event.id,
       name: 'Completed',
-      message: data != null ? '$data' : null,
+      message: data != null ? logTextOf(data) : null,
       level: LogLevel.info,
       timestamp: end,
       duration: trackedEventDuration(event),
-      metadata: data != null
-          ? _DataMetadataMap(data)
-          : const <String, dynamic>{},
+      metadata: data != null ? ResultMetadata(data) : const <String, dynamic>{},
       color: '${_ansiEsc}32m',
     );
     final group = _groupFor(event);
@@ -7902,7 +7901,7 @@ class EventLogger<T> extends MZLogger
     final entry = LogEntry(
       id: event.id,
       name: 'Error',
-      message: 'Error: ${error.error}',
+      message: 'Error: ${logTextOf(error.error)}',
       level: LogLevel.error,
       timestamp: end,
       duration: trackedEventDuration(event),
@@ -7921,7 +7920,7 @@ class EventLogger<T> extends MZLogger
     final entry = LogEntry(
       id: event.id,
       name: 'Cancelled',
-      message: reason != null ? '$reason' : 'Event cancelled',
+      message: reason != null ? logTextOf(reason) : 'Event cancelled',
       level: LogLevel.warning,
       timestamp: end,
       duration: trackedEventDuration(event),
@@ -8067,12 +8066,12 @@ class EventLogger<T> extends MZLogger
       final completedEntry = LogEntry(
         id: id,
         name: 'Completed',
-        message: data != null ? '$data' : null,
+        message: data != null ? logTextOf(data) : null,
         level: LogLevel.info,
         timestamp: now,
         duration: duration,
         metadata: data != null
-            ? _DataMetadataMap(data)
+            ? ResultMetadata(data)
             : const <String, dynamic>{},
         color: '${_ansiEsc}32m',
       );
@@ -8179,7 +8178,7 @@ class EventLogger<T> extends MZLogger
         errorEntry = LogEntry(
           id: id,
           name: 'Error',
-          message: 'Error: ${error.error}',
+          message: 'Error: ${logTextOf(error.error)}',
           level: LogLevel.error,
           timestamp: now,
           duration: duration,
@@ -8278,7 +8277,7 @@ class EventLogger<T> extends MZLogger
         cancelEntry = LogEntry(
           id: id,
           name: 'Cancelled',
-          message: reason != null ? '$reason' : 'Event cancelled',
+          message: reason != null ? logTextOf(reason) : 'Event cancelled',
           level: LogLevel.warning,
           timestamp: now,
           duration: duration,
@@ -8338,35 +8337,9 @@ class EventLogger<T> extends MZLogger
 
 /// A sanitizer refuses objects it cannot look into, and with them the entry.
 Object? _loggableReason(Object? reason) =>
-    reason is num || reason is bool || reason == null ? reason : '$reason';
-
-final class _DataMetadataMap extends UnmodifiableMapBase<String, dynamic> {
-  const _DataMetadataMap(this._data);
-  final Object? _data;
-
-  @override
-  Object? operator [](Object? key) => key == 'data' ? _data : null;
-
-  @override
-  bool containsKey(Object? key) => key == 'data';
-
-  @override
-  Iterable<String> get keys => const <String>['data'];
-
-  @override
-  int get length => 1;
-
-  @override
-  bool get isEmpty => false;
-
-  @override
-  bool get isNotEmpty => true;
-
-  @override
-  void forEach(void Function(String key, dynamic value) action) {
-    action('data', _data);
-  }
-}
+    reason is num || reason is bool || reason == null
+    ? reason
+    : logTextOf(reason);
 
 void _ignoreFutureSafe(Future<Object?>? future) {
   if (future == null) return;

@@ -2572,13 +2572,15 @@ void main() {
           );
         }
 
-        // 4. First error wins when EventLogger rendering throws synchronously
-        // before onDone, and onDone still executes.
+        // 4. First error wins when the logger throws synchronously before
+        // onDone, and onDone still executes. A result whose toString throws is
+        // no such error.
         for (final fastConfig in [true, false]) {
-          final out = _CaptureGroupOutput();
+          final logBoom = StateError('log-boom-$fastConfig');
           final log = EventLogger<void>(
-            output: out,
+            output: _RejectingOutput(),
             filter: fastConfig ? null : (_, _) => false,
+            onError: (_, _) => throw logBoom,
           );
           final mgr = EventManager<void>(logger: log);
           addTearDown(() async {
@@ -2586,7 +2588,6 @@ void main() {
             log.dispose();
           });
 
-          final logBoom = StateError('log-toString-boom-$fastConfig');
           final doneBoom = StateError('done-listener-boom-$fastConfig');
           var onDoneCalls = 0;
           final event = _Pass15BuildActionEvent(
@@ -2597,7 +2598,7 @@ void main() {
                   throw doneBoom;
                 },
               );
-              return _Pass15ThrowingToString(logBoom);
+              return _Pass15ThrowingToString(StateError('no text'));
             },
           );
 
@@ -4069,6 +4070,14 @@ class _ReentrantOnDoneSelfEvent extends BaseEvent<void> {
     }
     return 'run-2';
   }
+}
+
+class _RejectingOutput extends LogOutput {
+  @override
+  void writeEntry(LogEntry entry) => throw StateError('rejected');
+
+  @override
+  Future<void> flush() async {}
 }
 
 class _CaptureGroupOutput extends LogOutput {

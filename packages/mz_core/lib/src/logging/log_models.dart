@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 import 'package:mz_core/src/logging/log_terminal_stub.dart'
     if (dart.library.io) 'log_terminal_io.dart'
     as terminal;
+import 'package:mz_core/src/logging/log_values.dart';
 import 'package:mz_core/src/logging/secret_masking.dart';
 
 /// Function signature for filtering log entries.
@@ -280,7 +281,10 @@ class LogEntry {
   /// Metadata entries are merged first so canonical fields (`name`, `level`,
   /// `timestamp`, `message`, `eventId`, `duration`) cannot be overwritten.
   Map<String, dynamic> toJson() => {
-    ...?metadata,
+    ...?switch (metadata) {
+      final ResultMetadata result => result.toJson(),
+      final metadata => metadata,
+    },
     'name': name,
     'level': level.name,
     'timestamp': timestamp.toIso8601String(),
@@ -631,6 +635,10 @@ class LogSanitizer {
       duration: entry.duration,
       color: entry.color,
       metadata: switch (entry.metadata) {
+        final ResultMetadata result => ResultMetadata(
+          _sanitizeJson(result.toJson(), budget, keys)['data'],
+          _sanitizeField('data', result.text, budget, keys),
+        ),
         final metadata? => _sanitizeJson(metadata, budget, keys),
         null => null,
       },
@@ -1285,7 +1293,7 @@ class LogFormatter {
     }
     if (metadata != null && metadata.isNotEmpty) {
       if (body.isNotEmpty) body.write(' ');
-      body.write(metadata);
+      body.write(logTextOf(metadata));
     }
 
     if (_enableColors) {

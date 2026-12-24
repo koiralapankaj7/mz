@@ -9,6 +9,7 @@ import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:mz_core/src/logging/log_models.dart';
+import 'package:mz_core/src/logging/log_values.dart';
 import 'package:mz_core/src/scheduling/event_turn.dart';
 
 export 'log_models.dart';
@@ -1241,82 +1242,8 @@ class JsonOutput extends LogOutput {
   @protected
   void Function(String) get writeMessage => print;
 
-  static const _compactEncoder = JsonEncoder(_safeToEncodable);
-  static const _prettyEncoder = JsonEncoder.withIndent('  ', _safeToEncodable);
-
-  static Object? _safeToEncodable(Object? object) {
-    if (object is DateTime) return object.toIso8601String();
-    if (object is Duration) return object.toString();
-    if (object is Uri) return object.toString();
-    if (object is Enum) return object.name;
-    if (object is Iterable) return object.toList(growable: false);
-    if (object is Map) {
-      return <String, Object?>{
-        for (final entry in object.entries) entry.key.toString(): entry.value,
-      };
-    }
-    try {
-      return (object as dynamic).toJson();
-    } on Object {
-      return object.toString();
-    }
-  }
-
-  static String _encodeSafe(JsonEncoder encoder, Object? value) {
-    try {
-      return encoder.convert(value);
-      // JsonEncoder throws JsonUnsupportedObjectError (an Error) for
-      // non-finite doubles and cycles before invoking toEncodable.
-      // ignore: avoid_catching_errors
-    } on JsonUnsupportedObjectError {
-      final normalized = _normalizeForJson(
-        value,
-        HashSet<Object>.identity(),
-      );
-      return encoder.convert(normalized);
-    }
-  }
-
-  static Object? _normalizeForJson(Object? value, HashSet<Object> active) {
-    if (value == null || value is String || value is bool) return value;
-    if (value is num) {
-      return value.isFinite ? value : value.toString();
-    }
-    if (value is DateTime) return value.toIso8601String();
-    if (value is Duration) return value.toString();
-    if (value is Uri) return value.toString();
-    if (value is Enum) return value.name;
-    if (value is Map) {
-      if (!active.add(value)) return '[Circular]';
-      try {
-        return <String, Object?>{
-          for (final entry in value.entries)
-            entry.key.toString(): _normalizeForJson(entry.value, active),
-        };
-      } finally {
-        active.remove(value);
-      }
-    }
-    if (value is Iterable) {
-      if (!active.add(value)) return '[Circular]';
-      try {
-        return <Object?>[
-          for (final item in value) _normalizeForJson(item, active),
-        ];
-      } finally {
-        active.remove(value);
-      }
-    }
-    try {
-      final dynamic encoded = (value as dynamic).toJson();
-      if (!identical(encoded, value)) {
-        return _normalizeForJson(encoded, active);
-      }
-    } on Object {
-      // Fallback to string representation below.
-    }
-    return value.toString();
-  }
+  static const _compactEncoder = JsonEncoder();
+  static const _prettyEncoder = JsonEncoder.withIndent('  ');
 
   // ANSI color codes for JSON syntax highlighting
   static const _syntaxColors = {
@@ -1333,6 +1260,11 @@ class JsonOutput extends LogOutput {
 
   String _colorize(String text, String color) =>
       colorize ? '$color$text${_syntaxColors['reset']}' : text;
+
+  String _encode(Object? value) =>
+      (prettyPrint ? _prettyEncoder : _compactEncoder).convert(
+        logValueOf(value),
+      );
 
   static final _asciiScratch = _AsciiJsonWriter();
   static bool _asciiScratchInUse = false;
@@ -1360,10 +1292,7 @@ class JsonOutput extends LogOutput {
       }
     }
     final json = sanitizer?.sanitizeJson(entry.toJson()) ?? entry.toJson();
-    final jsonString = _encodeSafe(
-      prettyPrint ? _prettyEncoder : _compactEncoder,
-      json,
-    );
+    final jsonString = _encode(json);
     if (!prettyPrint) {
       (writer ?? writeMessage)(jsonString);
       return;
@@ -1402,10 +1331,7 @@ class JsonOutput extends LogOutput {
       'entries': entries.map((entry) => entry.toJson()).toList(),
     };
     final sanitized = sanitizer?.sanitizeJson(json) ?? json;
-    final jsonString = _encodeSafe(
-      prettyPrint ? _prettyEncoder : _compactEncoder,
-      sanitized,
-    );
+    final jsonString = _encode(sanitized);
 
     if (!prettyPrint) {
       (writer ?? writeMessage)(jsonString);
@@ -1517,7 +1443,7 @@ class JsonOutput extends LogOutput {
         out.write(value);
       }
     } else {
-      out.write(_encodeSafe(_compactEncoder, value));
+      out.write(_compactEncoder.convert(logValueOf(value)));
     }
   }
 
