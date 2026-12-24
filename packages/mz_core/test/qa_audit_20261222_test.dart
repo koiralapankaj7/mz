@@ -444,7 +444,7 @@ void main() {
           reason: '$path must not point users to nonexistent mz_core_flutter',
         );
       }
-    });
+    }, testOn: 'vm');
   });
 
   group('CLH-6: LogFormatter.formatEntry includes name, id, metadata', () {
@@ -488,7 +488,7 @@ void main() {
       final content = File('${dir.path}/app.log').readAsStringSync();
       expect(content, contains('Http'));
       expect(content, contains('8080'));
-    });
+    }, testOn: 'vm');
   });
 
   group('CLH-7: Unobserved event failure is reported', () {
@@ -629,7 +629,7 @@ void main() {
     ]) {
       test(name, () {
         fakeAsync((clock) {
-          final manager = EventManager<int>();
+          final manager = EventManager<int>(turnScheduler: _timerTurn);
           final hung = _FnEvent(
             (_) => Completer<void>().future,
             eventTimeout: timeout,
@@ -650,7 +650,7 @@ void main() {
 
     test('canceled by its own action, before that returns', () {
       fakeAsync((clock) {
-        final manager = EventManager<int>();
+        final manager = EventManager<int>(turnScheduler: _timerTurn);
         late final _FnEvent hung;
         hung = _FnEvent((_) {
           hung.cancel();
@@ -805,7 +805,7 @@ void main() {
           mode: const RateLimited(limit: 5, window: Duration(seconds: 1)),
           elapsedTime: () => clock.elapsed,
           batchStopwatch: Stopwatch(),
-          turnScheduler: (cb) => Timer(Duration.zero, cb).cancel,
+          turnScheduler: _timerTurn,
         );
         clock.elapse(const Duration(milliseconds: 100));
         unawaited(
@@ -962,7 +962,7 @@ void main() {
       expect(isWritten(), isTrue);
       await output.dispose();
       logger.dispose();
-    });
+    }, testOn: 'vm');
 
     test('creates missing parent directories recursively', () async {
       final dir = Directory.systemTemp.createTempSync('clh16_dir_');
@@ -976,7 +976,7 @@ void main() {
         File('${dir.path}/nested/logs/app.log').readAsStringSync(),
         contains('hello'),
       );
-    });
+    }, testOn: 'vm');
   });
 
   group('CLH-17: Expired log groups emit late entries ungrouped', () {
@@ -1152,3 +1152,7 @@ void main() {
     );
   });
 }
+
+/// A turn on the fake clock: in a browser the default one is no timer.
+void Function() _timerTurn(void Function() callback) =>
+    Timer(Duration.zero, callback).cancel;

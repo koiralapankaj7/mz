@@ -138,7 +138,7 @@ class _RetriedBatch extends BatchEvent<void, _Save> {
 /// What is on screen, and the calls that went out.
 class _Page {
   _Page(this.clock, {ExecutionMode mode = const Concurrent()})
-    : manager = EventManager<void>(mode: mode);
+    : manager = EventManager<void>(mode: mode, turnScheduler: _timerTurn);
 
   final FakeAsync clock;
   final EventManager<void> manager;
@@ -392,7 +392,7 @@ void main() {
 
     _test('shares its ledger only with those of its manager', (page) {
       page.add(_Save(page, {_title: 't1'}));
-      final other = EventManager<void>();
+      final other = EventManager<void>(turnScheduler: _timerTurn);
       expect(
         () => other.addEventToQueue(_Save(page, {_title: 't2'})),
         throwsA(isA<AssertionError>()),
@@ -1183,3 +1183,7 @@ void main() {
     });
   });
 }
+
+/// A turn on the fake clock: in a browser the default one is no timer.
+void Function() _timerTurn(void Function() callback) =>
+    Timer(Duration.zero, callback).cancel;

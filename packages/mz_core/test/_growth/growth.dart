@@ -4,6 +4,9 @@ import 'package:test/test.dart';
 
 /// Expects that work costs about as much [inOnePiece] as [inSmallPieces].
 ///
+/// For work that calls nothing a test can count in, such as a walk through a
+/// list of the package's own objects; else count the calls instead.
+///
 /// Both do the same amount of work, so their times are equal when the work
 /// grows with its amount only. Work that grows with the square of its amount
 /// takes as many times longer in one piece as there are small pieces; use a few

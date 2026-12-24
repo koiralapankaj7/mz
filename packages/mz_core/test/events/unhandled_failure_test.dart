@@ -541,6 +541,7 @@ void main() {
         ]);
         final manager = EventManager<int>(
           mode: mode,
+          turnScheduler: _timerTurn,
           logger: _logger(log),
           onUnhandledError: hasFallback
               ? (error) => received.add('manager $error')
@@ -644,3 +645,7 @@ void main() {
     }
   });
 }
+
+/// A turn on the fake clock: in a browser the default one is no timer.
+void Function() _timerTurn(void Function() callback) =>
+    Timer(Duration.zero, callback).cancel;

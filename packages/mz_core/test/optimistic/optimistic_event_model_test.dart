@@ -202,7 +202,11 @@ Iterable<_Save> _savesOf(BaseEvent<void> event) => switch (event) {
 class _Walk {
   _Walk(this.seed, this.mode)
     : random = Random(seed),
-      manager = EventManager<void>(mode: mode, undoManager: UndoRedoManager());
+      manager = EventManager<void>(
+        mode: mode,
+        undoManager: UndoRedoManager(),
+        turnScheduler: _timerTurn,
+      );
 
   final int seed;
   final ExecutionMode mode;
@@ -479,3 +483,7 @@ void main() {
     });
   }
 }
+
+/// A turn on the fake clock: in a browser the default one is no timer.
+void Function() _timerTurn(void Function() callback) =>
+    Timer(Duration.zero, callback).cancel;

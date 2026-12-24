@@ -84,7 +84,10 @@ void main() {
   late List<BaseError> errors;
 
   setUp(() {
-    manager = EventManager<void>(undoManager: UndoRedoManager<void>());
+    manager = EventManager<void>(
+      undoManager: UndoRedoManager<void>(),
+      turnScheduler: _timerTurn,
+    );
     errors = [];
   });
 
@@ -185,7 +188,10 @@ void main() {
       test('is not run twice when it runs already, $name', () {
         inTime((clock) {
           manager.dispose();
-          manager = EventManager<void>(mode: const Concurrent());
+          manager = EventManager<void>(
+            mode: const Concurrent(),
+            turnScheduler: _timerTurn,
+          );
           final works = [
             for (final fails in [false, true])
               _Work(
@@ -217,7 +223,10 @@ void main() {
     test('is not run again when the run it joined ends before its turn', () {
       inTime((clock) {
         manager.dispose();
-        manager = EventManager<void>(mode: const Concurrent());
+        manager = EventManager<void>(
+          mode: const Concurrent(),
+          turnScheduler: _timerTurn,
+        );
         final works = [
           for (final fails in [false, true])
             _Work(
@@ -253,7 +262,7 @@ void main() {
 
     test('must not wait in a queue as well', () {
       inTime((clock) {
-        final other = EventManager<void>();
+        final other = EventManager<void>(turnScheduler: _timerTurn);
         unawaited(
           Future<Object?>.value(
             other.addEventToQueue(
