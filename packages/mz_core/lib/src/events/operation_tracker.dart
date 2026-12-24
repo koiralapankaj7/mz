@@ -143,6 +143,9 @@ final class OperationTracker<T> implements Listenable {
   final Map<Object, List<_Failure<T>>> _earlierFailures =
       <Object, List<_Failure<T>>>{};
   List<_RetryWatch>? _retryWatches;
+
+  // The keys that changed while the manager accepts an event.
+  final Set<Object> _held = <Object>{};
   bool _disposed = false;
 
   /// Whether this tracker has been disposed with its owning [EventManager].
@@ -392,7 +395,21 @@ final class OperationTracker<T> implements Listenable {
     }
   }
 
+  /// Tells the listeners what became of the keys that changed while an event
+  /// was accepted.
+  void _notifyHeld() {
+    while (_held.isNotEmpty) {
+      final key = _held.first;
+      _held.remove(key);
+      _OptimisticSave._report(() => _notifyKey(key));
+    }
+  }
+
   void _notifyKey(Object key) {
+    if (_manager._accepting > 0) {
+      _held.add(key);
+      return;
+    }
     if (_retryWatches case final watches?) {
       for (final watch in watches) {
         if (watch.key == key) watch.notified = true;
@@ -543,6 +560,7 @@ final class OperationTracker<T> implements Listenable {
     _owners.clear();
     _failures.clear();
     _earlierFailures.clear();
+    _held.clear();
     _notifier.dispose();
   }
 }

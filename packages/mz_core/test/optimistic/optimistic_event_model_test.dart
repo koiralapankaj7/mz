@@ -120,7 +120,10 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   final shown = <_Cell, int>{};
   bool _isBeginning = false;
 
-  bool get hasEnded => state?.isTerminal ?? true;
+  /// Whether its values were taken back, which is told before it has ended.
+  bool _isGivenUp = false;
+
+  bool get hasEnded => _isGivenUp || (state?.isTerminal ?? true);
 
   /// What it was told last.
   bool? isStored;
@@ -144,10 +147,17 @@ class _Save extends OptimisticEvent<void, _Cell, int> {
   @override
   int read(_Cell key) {
     walk.checkIsNewest(this, key);
+    _isGivenUp = false;
     begun[key] = ++walk.time;
     if (!_isBeginning) shown.clear();
     _isBeginning = true;
     return walk.screen[key]!;
+  }
+
+  @override
+  void showRefused(Map<_Cell, int> values) {
+    _isGivenUp = true;
+    super.showRefused(values);
   }
 
   @override
@@ -229,7 +239,7 @@ Iterable<_Save> _savesOf(BaseEvent<void> event) => switch (event) {
 };
 
 class _Walk {
-  _Walk(this.seed, this.mode)
+  _Walk(this.seed, this.mode, {this.callsBack = false})
     : random = Random(seed),
       manager = EventManager<void>(
         mode: mode,
@@ -239,6 +249,9 @@ class _Walk {
 
   final int seed;
   final ExecutionMode mode;
+
+  /// Whether the listeners of the operations change them as they are told.
+  final bool callsBack;
   final Random random;
   final EventManager<void> manager;
   late final server = _Server(random);
@@ -399,33 +412,57 @@ class _Walk {
         }
         unawaited(Future<void>.value(error.onRetry?.call()));
       case 11:
-        final records = [...ledger.records];
-        if (records.isEmpty) break;
-        final record = records[random.nextInt(records.length)];
-        manager.operations.changeLedger(ledger, [record.key], () {
-          screen.addAll(ledger.revert(record.key));
-        });
+        revert();
       case 12:
-        final key = _operations[random.nextInt(_operations.length)];
-        switch (random.nextInt(3)) {
-          case 0:
-            manager.operations.cancelKey(key);
-          case 1:
-            manager.operations.dismissKey(key);
-          case _:
-            if (manager.operations.statusOf(key).event case final event?) {
-              place(event);
-            }
-            final retried = Future<Object?>.sync(
-              () => manager.operations.retryKey(key),
-            );
-            unawaited(retried.then((_) {}, onError: (Object _) {}));
-        }
+        change(_operations[random.nextInt(_operations.length)]);
       default:
         clock.elapse(Duration(seconds: random.nextInt(4)));
     }
     if (random.nextBool()) clock.flushMicrotasks();
     check();
+  }
+
+  /// Takes back the refused values of a cell.
+  void revert() {
+    final records = [...ledger.records];
+    if (records.isEmpty) return;
+    final record = records[random.nextInt(records.length)];
+    manager.operations.changeLedger(ledger, [record.key], () {
+      screen.addAll(ledger.revert(record.key));
+    });
+  }
+
+  /// Cancels, dismisses or retries operation [key].
+  void change(String key) {
+    switch (random.nextInt(3)) {
+      case 0:
+        manager.operations.cancelKey(key);
+      case 1:
+        manager.operations.dismissKey(key);
+      case _:
+        if (manager.operations.statusOf(key).event case final event?) {
+          place(event);
+        }
+        final retried = Future<Object?>.sync(
+          () => manager.operations.retryKey(key),
+        );
+        unawaited(retried.then((_) {}, onError: (Object _) {}));
+    }
+  }
+
+  void listen() {
+    manager.operations.addListener(() {
+      switch (random.nextInt(20)) {
+        case < 4:
+          change(_operations[random.nextInt(_operations.length)]);
+        case 4:
+          revert();
+        case 5:
+          add(save());
+        case 6 when saves.isNotEmpty:
+          saves[random.nextInt(saves.length)].cancel();
+      }
+    });
   }
 
   void check() {
@@ -467,6 +504,7 @@ class _Walk {
   }
 
   void run() => fakeAsync((clock) {
+    if (callsBack) listen();
     for (var i = 0; i < 40; i++) {
       step(clock);
     }
@@ -522,6 +560,12 @@ void main() {
     const Keyed(defaultConflict: KeyConflictPolicy.supersede),
     const Keyed(defaultConflict: KeyConflictPolicy.drop),
   ]) {
+    test('listeners that change operations as they are told: $mode', () {
+      for (final seed in fuzzSeeds(300)) {
+        _Walk(seed, mode, callsBack: true).run();
+      }
+    });
+
     test('the screen ends as the server does: $mode', () {
       for (final seed in fuzzSeeds(300)) {
         _Walk(seed, mode).run();

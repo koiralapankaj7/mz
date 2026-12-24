@@ -943,6 +943,29 @@ void main() {
       expect(operations.statusOf('a').status, OperationStatus.idle);
     }, mode: const Keyed());
 
+    _test(
+      'that is tried again is not told to have failed before it is queued',
+      (
+        page,
+      ) {
+        final operations = page.manager.operations;
+        page
+          ..add(_Operation(page, {_title: 't1', _hours: 'h1'}, 'a'))
+          ..refuse(0)
+          ..add(_Operation(page, {_title: 't2'}, 'a'))
+          ..refuse(1);
+        final heard = <OperationStatus>[];
+        operations.addKeyListener(
+          'a',
+          () => heard.add(operations.statusOf('a').status),
+        );
+        unawaited(Future<Object?>.value(operations.retryKey('a')));
+        page.clock.elapse(Duration.zero);
+        expect(heard, [OperationStatus.queued, OperationStatus.running]);
+      },
+      mode: const Keyed(),
+    );
+
     _test('leaves the refused value of a later one', (page) {
       page
         ..add(_Operation(page, {_title: 't1', _hours: 'h1'}, 'a'))
@@ -1034,6 +1057,27 @@ void main() {
       concurrent: concurrent,
       eagerError: false,
     );
+
+    _test('come before a save that is added by who hears of the first', (
+      page,
+    ) {
+      final operations = page.manager.operations;
+      _Save? added;
+      operations.addKeyListener('a', () {
+        if (added == null) page.add(added = _Save(page, {_title: 't3'}));
+      });
+      page.add(
+        BatchEvent<void, _Save>([
+          _Operation(page, {_title: 't1'}, 'a'),
+          _Save(page, {_title: 't2'}),
+        ]),
+      );
+      for (var i = 0; i < 3; i++) {
+        page.store(i);
+      }
+      expect(page.sent.map((values) => values[_title]), ['t1', 't2', 't3']);
+      expect(page.screen, containsPair(_title, 't3'));
+    });
 
     _test('that runs all at once, the saves of a row take turns', (page) {
       page.add(

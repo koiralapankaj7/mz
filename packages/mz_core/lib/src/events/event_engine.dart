@@ -2376,13 +2376,18 @@ class _BatchChild<T, E extends BaseEvent<T>> {
       _elsewhere = _RunElsewhere(_batch, event, owner);
       return;
     }
-    _admission = _QueuedEvent<T, E>(
-      event: event,
-      batch: _batch,
-      order: index,
-      isAgain: isAgain,
-      onError: _ignore,
-    )..enqueue(manager);
+    manager._beginAccepting();
+    try {
+      _admission = _QueuedEvent<T, E>(
+        event: event,
+        batch: _batch,
+        order: index,
+        isAgain: isAgain,
+        onError: _ignore,
+      )..enqueue(manager);
+    } finally {
+      manager._endAccepting();
+    }
   }
 
   // The batch reports it.
@@ -5773,9 +5778,29 @@ class EventManager<T> {
   }
 
   bool _reservePlace(BaseEvent<T> event) {
-    if (_admissionGate.acquire(event)) return true;
+    if (_admissionGate.acquire(event)) {
+      _beginAccepting();
+      return true;
+    }
     _operations?._markDropped(event);
     return false;
+  }
+
+  /// The event has its place in the queue, or was not accepted after all.
+  void _leavePlace() {
+    _admissionGate.release();
+    _endAccepting();
+  }
+
+  /// How many events are being accepted: a batch and the ones in it.
+  int _accepting = 0;
+
+  /// The listeners of [operations] hear of nothing before [_endAccepting]. What
+  /// they add comes after a batch, so all of it must have its place by then.
+  void _beginAccepting() => _accepting++;
+
+  void _endAccepting() {
+    if (--_accepting == 0) _operations?._notifyHeld();
   }
 
   bool _resolveKeyConflict(BaseEvent<T> event) {
@@ -5888,7 +5913,7 @@ class EventManager<T> {
         );
         if (!queuedEvent.enqueue(this)) return null;
       } finally {
-        _admissionGate.release();
+        _leavePlace();
       }
     } finally {
       if (identical(event._currentAdmissionOwner, this)) {
@@ -6322,7 +6347,7 @@ class EventManager<T> {
         );
         if (!queuedEvent.enqueue(this)) return null;
       } finally {
-        _admissionGate.release();
+        _leavePlace();
       }
     } finally {
       if (identical(event._currentAdmissionOwner, this)) {
