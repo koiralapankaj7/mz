@@ -357,9 +357,9 @@ class MzCellRangeController extends ChangeNotifier {
   }
 
   // The rows of [range] in [table], read but for the ends that are [known] and
-  // the rows of the range that was [active], which a drag or Shift changes by a
-  // few: places, not rows, for a whole column and for a range the rows do not
-  // reach the end of.
+  // the rows of the range that was [active], from its first on, which a drag or
+  // Shift changes by a few and new data mostly not at all: places, not rows,
+  // for a whole column and for a range the rows do not reach the end of.
   static _HeldRows _rowsOf(
     MzCellRange range,
     MzTableViewClient table, [
@@ -373,18 +373,19 @@ class MzCellRangeController extends ChangeNotifier {
         ? MzScreenPointer(row: row)
         : known[row] ?? MzScreenPointer.at(rows, row);
     final (top, keys) = (active?.$1.rows.$1 ?? 0, active?.$2 ?? const []);
-    final between = [
-      if (!places)
-        for (var row = first + 1; row < last; row++)
-          if (row > top && row <= top + keys.length)
-            keys[row - top - 1]
-          else
-            rows.rowKey(row),
-    ];
     return (
       anchor: at(range.anchorRow),
       focus: at(range.focusRow),
-      between: between,
+      between: !places && top == first && keys.length == last - first - 1
+          ? keys
+          : [
+              if (!places)
+                for (var row = first + 1; row < last; row++)
+                  if (row > top && row <= top + keys.length)
+                    keys[row - top - 1]
+                  else
+                    rows.rowKey(row),
+            ],
     );
   }
 
@@ -476,7 +477,9 @@ class MzCellRangeController extends ChangeNotifier {
   }
 
   // [range] from [row] to [end], where its two end rows are in [table] now,
-  // with the rows it has there; null when those are not the rows it [held].
+  // with the rows it has there; null when those between are not the rows it
+  // [held], in any order. A row without a key (one still to load) is its
+  // place, whatever is there, and so are those a range of places has none of.
   static (MzCellRange, _HeldRows)? _movedTo(
     int? row,
     int? end,
@@ -487,23 +490,21 @@ class MzCellRangeController extends ChangeNotifier {
     final length = range.focusRow - range.anchorRow;
     if (row == null || end == null || end - row != length) return null;
     final at = MzCellRange(row, range.anchorColumn, end, range.focusColumn);
-    final there = _rowsOf(at, table);
-    return _isSame(held.between, there.between) ? (at, there) : null;
-  }
-
-  // Whether the rows [now] between two ends are those [held], in any order. A
-  // row without a key (one still to load) is its place, whatever is there, and
-  // so are those a range of places has none of.
-  static bool _isSame(List<Object?> held, List<Object?> now) {
+    final (rows, first) = (table.delegate, at.rows.$1);
+    // The keys there now: a list of their own only once one is another.
+    var between = held.between;
     final (gone, came) = (<Object>{}, <Object>{});
-    for (final (i, key) in held.indexed) {
-      if ((key, now.elementAtOrNull(i)) case (final was?, final row?)
-          when was != row) {
-        gone.add(was);
-        came.add(row);
-      }
+    for (var i = 0; i < between.length && first + i + 1 < rows.rowCount; i++) {
+      final (was, now) = (held.between[i], rows.rowKey(first + i + 1));
+      if (was == now) continue;
+      if (identical(between, held.between)) between = [...between];
+      between[i] = now;
+      if (was == null || now == null) continue;
+      gone.add(was);
+      came.add(now);
     }
-    return setEquals(gone, came);
+    if (!setEquals(gone, came)) return null;
+    return (at, _rowsOf(at, table, const {}, (at, between)));
   }
 
   // [range] as ranges of the same columns once their order is [to]: one per
@@ -563,11 +564,8 @@ typedef _HeldRows = ({
 List<(int, int)> mzRunsOf(Iterable<int> sorted) {
   final runs = <(int, int)>[];
   for (final i in sorted) {
-    if (runs.isNotEmpty && runs.last.$2 == i - 1) {
-      runs.last = (runs.last.$1, i);
-    } else {
-      runs.add((i, i));
-    }
+    final goesOn = runs.isNotEmpty && runs.last.$2 == i - 1;
+    runs.add((goesOn ? runs.removeLast().$1 : i, i));
   }
   return runs;
 }
