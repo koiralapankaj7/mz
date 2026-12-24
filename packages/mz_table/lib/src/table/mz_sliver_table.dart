@@ -1560,11 +1560,11 @@ class _MzSliverTableState extends State<MzSliverTable>
   //
   // Every draft (editor, filter boxes) whose cell leaves the table is
   // dropped unless the app holds its controller; without row keys the
-  // open edit's draft goes as the row count changes, so it is never
-  // written to another row (the cursor and other pointers stay at their
-  // index, as `ListView` keeps state by index). A cell leaves when
-  // its row is gone or its column is no longer shown (a filter box's
-  // draft: only when its column is removed).
+  // open edit's draft goes as the row count changes, and else belongs to
+  // its index like the cursor and other pointers, as `ListView` keeps
+  // state by index: rows that only change places are not told apart. A
+  // cell leaves when its row is gone or its column is no longer shown (a
+  // filter box's draft: only when its column is removed).
   //
   // - The open edit ends (a row edit too): the cursor is no longer
   //   active, and its draft goes with it ([_draftFollows]).

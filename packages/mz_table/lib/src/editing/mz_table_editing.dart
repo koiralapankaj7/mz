@@ -536,7 +536,9 @@ class MzEditRedo {
 ///
 /// Providing stable row keys through [MzTableDelegate.rowKey] ensures active
 /// drafts, [pending] entries, [errors], and [saving] indicators remain attached
-/// to the right row if rows are sorted, filtered, or reordered.
+/// to the right row if rows are sorted, filtered, or reordered. Without keys
+/// they belong to the row's index, whatever row a sort puts there; a debug
+/// build reports the missing keys.
 ///
 /// ```dart
 /// MzTable.builder(

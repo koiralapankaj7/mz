@@ -946,9 +946,7 @@ class _App {
 
   void onEdit(MzCellEditEvent event) {
     if (event is! MzCellEditEnd) return;
-    final at = keyed && event.rowKey != null
-        ? indexOfId(event.rowKey!)
-        : event.row;
+    final at = event.rowKey != null ? indexOfId(event.rowKey!) : event.row;
     final target = at >= 0 ? recAt(at) : null;
     final d = draft;
     if (event.cancelled) {

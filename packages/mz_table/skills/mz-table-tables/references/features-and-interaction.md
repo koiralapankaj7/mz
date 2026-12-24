@@ -127,8 +127,8 @@ class _FilterableProductsTableState extends State<FilterableProductsTable> {
   - Copy, cut, clear, paste and fill take the ranges; without one, the selected
     rows; without those, the focused cell. A column without
     `MzColumnAction.select` and a disabled row are never taken.
-  - With row keys the ranges move with their rows; one whose end rows no longer
-    lie as far apart is left with its anchor cell.
+  - With row keys the ranges move with their rows; one between whose ends the
+    rows or their order changed is left with its anchor cell.
   - `onRangeChanged: (MzCellRangeChange)` reports `ranges`, `widened`,
     `columns`, `cause`.
 

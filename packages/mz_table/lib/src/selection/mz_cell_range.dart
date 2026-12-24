@@ -165,12 +165,13 @@ class MzCellRange {
 ///
 /// While a table shows the ranges they follow its rows and columns, so that
 /// they never come to hold a cell nobody selected. A range moves with its two
-/// end rows while the same rows lie between them; else the active range is left
-/// with its anchor cell and any other goes. A range whose columns were moved
-/// apart becomes one range per run of them, a hidden column ([MzColumn.hidden])
-/// keeps its place in it, and one the table no longer has leaves it. Listeners
-/// hear of it, [MzTableSelection.onRangeChanged] does not: like a change made
-/// here, it is no input of the user. Rows without keys are their positions.
+/// end rows while the same rows lie between them, in the same order; else the
+/// active range is left with its anchor cell and any other goes. A range whose
+/// columns were moved apart becomes one range per run of them, a hidden column
+/// ([MzColumn.hidden]) keeps its place in it, and one the table no longer has
+/// leaves it. Listeners hear of it, [MzTableSelection.onRangeChanged] does not:
+/// like a change made here, it is no input of the user. Rows without keys are
+/// their positions.
 ///
 /// Callers that instantiate an [MzCellRangeController] directly are
 /// responsible for calling [dispose] when finished. When accessed through

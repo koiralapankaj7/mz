@@ -353,8 +353,8 @@ const _stored = <String, String>{
           '_MzFilterSetInputState._values':
       "the menu's offered values, read when it opens (a dialog's draft)",
   'lib/src/navigation/mz_cell_cursor.dart MzCellCursor._handed':
-      'a row key (a pointer): the gone row whose place the cursor took, until '
-      'the cursor moves',
+      'a row key (a pointer): the gone row whose place the cursor took, read '
+      'only while the cursor is still there',
   'lib/src/rows/mz_table_app_row.dart _MzTableRowState._themeCache': _rowTheme,
   'lib/src/rows/mz_table_rows.dart MzTableRowSlots._open':
       'row keys (pointers): the open detail areas and where their rows are, '

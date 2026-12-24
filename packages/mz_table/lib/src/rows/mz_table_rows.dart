@@ -79,9 +79,9 @@ bool mzDebugCheckRowKeys(MzTableDelegate rows, String? feature) {
           'row by its key, as ReorderableListView follows its children by '
           'their keys. Without keys, two equal rows (blank new rows, '
           'records, value types) cannot be told apart, and an index names '
-          'another row once rows move: an open edit is dropped when the '
-          'rows change, and a selection, an open row or a drag names a '
-          'place, not a row.',
+          'another row once rows move: an open edit (dropped only when the '
+          'number of rows changes), a selection, an open row or a drag '
+          'names a place, not a row.',
         ),
         ErrorHint(
           'Give the rows a key of their own, e.g. '
