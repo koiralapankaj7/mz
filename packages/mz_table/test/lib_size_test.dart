@@ -312,7 +312,7 @@ const _gates = <String, (List<String>, int)>{
   // rowTextStyle layout-equality check.
   // +16: API hardening: sentinel nullable-clearing copyWith across theme,
   // border, token & localization value types.
-  'theme + localizations': (['theme', 'localizations'], 3194),
+  'theme + localizations': (['theme', 'localizations'], 3192),
   // +20: Material filterInput slot wiring, RTL hint alignment, active
   // column-panel primary icon highlight, dimmed disabled pager icons.
   // +33: narrow-column clipping on set/boolean filter inputs & vertical

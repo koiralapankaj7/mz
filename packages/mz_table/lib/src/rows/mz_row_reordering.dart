@@ -910,8 +910,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
     if (indexes == null || indexes.isEmpty) return null;
     final picked = rowAtSlot(drop.fromIndex);
     if (picked == null) return null;
-    final rows = _rows;
-    final group = _isGroup(picked) ? rows.groupAt(picked) : null;
+    final group = _isGroup(picked) ? _rows.groupAt(picked) : null;
     final into = drop.intoIndex;
     final int insert;
     if (into != null) {
@@ -926,10 +925,9 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       insert = after ?? before! + 1;
     }
     final before = _neighbour(into ?? drop.beforeIndex);
-    final grouped = widget.grouping != null;
     final dataRows = indexes.where(_isRow);
     final path = <MzTableGroup>[];
-    if (grouped && before != null) {
+    if (_sections && before != null) {
       var target = switch (before.kind) {
         final k when k.isGroup => before.index,
         final k when k.isGroupFooter =>
@@ -940,12 +938,12 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       };
       if (group != null) {
         while (target != null &&
-            (rows.groupAt(target)?.depth ?? 0) >= group.depth) {
+            (_rows.groupAt(target)?.depth ?? 0) >= group.depth) {
           target = mzGroupAround(_rows, target);
         }
       }
       for (var row = target; row != null; row = mzGroupAround(_rows, row)) {
-        if (rows.groupAt(row) case final g?) path.insert(0, g);
+        if (_rows.groupAt(row) case final g?) path.insert(0, g);
       }
     }
     return MzRowMove(
@@ -954,7 +952,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
       insertIndex: insert,
       toIndex: insert - _countBelow(indexes, insert),
       into: into != null,
-      fromGroups: grouped ? dataRows.map(_groupOf) : const <Never>[],
+      fromGroups: _sections ? dataRows.map(_groupOf) : const <Never>[],
       toGroupPath: path,
       group: group,
       before: before,
@@ -998,8 +996,7 @@ mixin MzRowReorderSession on State<MzSliverTable> {
   MzDragReport<MzRowReorderEvent>? _dragReport;
 
   // Returns the group of index when grouping is active, or null.
-  MzTableGroup? _groupIn(int index) =>
-      widget.grouping == null ? null : _groupOf(index);
+  MzTableGroup? _groupIn(int index) => _sections ? _groupOf(index) : null;
 
   // Records drag start and emits MzRowReorderStart for pointer drags.
   void _moveStarted(int slot) {

@@ -5,7 +5,7 @@ library;
 
 import 'dart:ui' show lerpDouble;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter/foundation.dart' show internal, lerpDuration;
 import 'package:flutter/widgets.dart';
 import 'package:mz_table/src/theme/mz_table_theme.dart' show MzTableTheme;
 
@@ -399,13 +399,11 @@ class MzTableMotion {
   /// [a] and [b] at fraction [t] (clamped to non-negative values) and
   /// switching [curve] at `t < 0.5`.
   factory MzTableMotion.lerp(MzTableMotion a, MzTableMotion b, double t) {
-    Duration d(Duration x, Duration y) => Duration(
-      microseconds: lerpDouble(
-        x.inMicroseconds,
-        y.inMicroseconds,
-        t,
-      )!.clamp(0.0, double.infinity).round(),
-    );
+    Duration d(Duration x, Duration y) {
+      final between = lerpDuration(x, y, t);
+      return between.isNegative ? Duration.zero : between;
+    }
+
     return MzTableMotion(
       short: d(a.short, b.short),
       medium: d(a.medium, b.medium),
