@@ -758,6 +758,46 @@ void main() {
       expect(page.screen, containsPair(_title, 't1'));
     }, mode: const Keyed());
 
+    _test(
+      'is not failed while only the refused value of an earlier one shows',
+      (
+        page,
+      ) {
+        final operations = page.manager.operations;
+        page
+          ..add(_Operation(page, {_title: 't1'}, 'a'))
+          ..refuse(0)
+          ..add(_Save(page, {_title: 't2', _hours: 'h2'}, concurrencyKey: 'b'))
+          ..refuse(1);
+        expect(operations.hasErrorFor('b'), isTrue);
+        page
+          ..add(_Save(page, {_title: 't3'}))
+          ..refuse(2);
+        expect(page.screen, {_title: 't1', _hours: 'h0', _other: 'o0'});
+        expect(operations.hasErrorFor('b'), isTrue);
+        page.add(_Save(page, {_hours: 'h4'}));
+        expect(operations.hasErrorFor('b'), isFalse);
+        page.add(_Save(page, {_title: 't4'}));
+        expect(operations.hasFailed, isFalse);
+      },
+      mode: const Keyed(),
+    );
+
+    _test('leaves the refused value of an earlier one when a later one took '
+        'the place of its own', (page) {
+      final operations = page.manager.operations;
+      page
+        ..add(_Operation(page, {_title: 't1'}, 'a'))
+        ..refuse(0)
+        ..add(_Save(page, {_title: 't2', _hours: 'h2'}, concurrencyKey: 'b'))
+        ..refuse(1)
+        ..add(_Save(page, {_title: 't3'}))
+        ..refuse(2);
+      expect(operations.dismissKey('b'), isTrue);
+      expect(page.screen, containsPair(_title, 't1'));
+      expect(operations.failedOperations.single.key, 'a');
+    }, mode: const Keyed());
+
     _test('is not failed when a newer value shows as it is refused', (page) {
       final operations = page.manager.operations;
       final newer = _Save(page, {_title: 't2'});

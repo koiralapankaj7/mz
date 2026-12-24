@@ -2878,23 +2878,32 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
       write.values.keys.any((key) => _marks(key, write));
 
   bool _marks(K key, OptimisticWrite<K, V> write) =>
-      switch (ledger[key]?.failure) {
+      _refuses(key, write) &&
+      switch (ledger[key]!.failure) {
         final failure? => failure.sequence <= write.sequence,
         null => false,
       };
 
-  bool _hasRefused(OptimisticWrite<K, V> write) => write.values.keys.any(
-    (key) => ledger[key]?.failedWrites.contains(write) ?? false,
-  );
+  bool _hasRefused(OptimisticWrite<K, V> write) =>
+      write.values.keys.any((key) => _refuses(key, write));
+
+  /// Whether the refused value of [write] for [key] was neither taken back nor
+  /// replaced since.
+  bool _refuses(K key, OptimisticWrite<K, V> write) =>
+      ledger[key]?.failedWrites.contains(write) ?? false;
 
   void _takeBack(OptimisticWrite<K, V> write, EventManager<T> manager) {
-    final marked = {
+    final refused = [
       for (final key in write.values.keys)
+        if (_refuses(key, write)) key,
+    ];
+    final marked = {
+      for (final key in refused)
         if (_marks(key, write)) key,
     };
-    _changing(manager, write.values.keys, () {
+    _changing(manager, refused, () {
       final values = {
-        for (final key in write.values.keys) ...ledger.revert(key, upTo: write),
+        for (final key in refused) ...ledger.revert(key, upTo: write),
       }..removeWhere((key, _) => !marked.contains(key));
       if (values.isNotEmpty) showRefused(values);
     });
