@@ -175,6 +175,7 @@ class _Session {
       await t.pumpAndSettle();
       final before = _shown();
       final at = position.pixels;
+      final box = _box;
       final had = {...lists[0]};
       final kind = _Step.values[r.nextInt(_Step.values.length)];
       switch (kind) {
@@ -209,15 +210,16 @@ class _Session {
         if (row < 0 || row >= _changedFrom || !now.containsKey(id)) continue;
         expect(had, contains(id), reason: reason);
         final moved = now[id]! - (top - scrolled);
-        // The view may have to follow the end up. Before a box it also stops
-        // following the row at the end that the box had before the change.
+        // A list before a box knows the end only as the box was: it follows the
+        // row no further, and the physics take the view to the end.
+        final knownEnd = position.maxScrollExtent - (_box - box);
+        if (after == .box && position.pixels + moved > knownEnd) break;
+        // The view may have to follow the end up.
         final atEnd =
             (position.pixels - position.maxScrollExtent).abs() < _tolerance;
         expect(
           moved,
-          atEnd || after == .box && position.pixels > at
-              ? greaterThan(-_tolerance)
-              : closeTo(0, _tolerance),
+          atEnd ? greaterThan(-_tolerance) : closeTo(0, _tolerance),
           reason: '$reason, row $row',
         );
         break;
