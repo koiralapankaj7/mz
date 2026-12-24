@@ -116,7 +116,7 @@ class _ApplicationDemoState extends State<ApplicationDemo> {
   @override
   void initState() {
     super.initState();
-    _go(0);
+    unawaited(_go(0));
   }
 
   Future<void> _go(int page, {bool quiet = false}) async {

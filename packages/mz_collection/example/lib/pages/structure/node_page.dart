@@ -4,7 +4,7 @@ import 'package:mz_collection_example/shell/controls.dart';
 import 'package:mz_collection_example/shell/feature_scaffold.dart';
 import 'package:mz_collection_example/shell/feature_state.dart';
 
-/// The Node<T> structure the controller builds, used on its own: items,
+/// The [Node] structure the controller builds, used on its own: items,
 /// child nodes, moves, collapse, traversal, search and clone.
 class NodePage extends StatefulWidget {
   const NodePage({super.key});

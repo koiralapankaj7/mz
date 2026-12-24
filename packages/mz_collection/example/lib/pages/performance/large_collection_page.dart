@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mz_collection/mz_collection.dart';
 import 'package:mz_collection_example/data/employee.dart';
@@ -51,7 +52,7 @@ class _LargeCollectionPageState extends State<LargeCollectionPage>
   var _count = 100000;
   var _sliced = true;
   var _budgetMs = 4;
-  var _yield = _Yield.nextTurn;
+  _Yield _yield = _Yield.nextTurn;
   var _next = 1000000;
   late List<Employee> _rows;
   String _lastTiming = '-';
@@ -130,14 +131,16 @@ class _LargeCollectionPageState extends State<LargeCollectionPage>
     log.result(_lastTiming);
     setState(() {});
     final controller = _controller;
-    controller.whenSettled().then((_) {
-      if (!mounted || controller.isDisposed) return;
-      _lastTiming =
-          '$label: settled after ${watch.elapsedMilliseconds} ms '
-          '(${sync.toStringAsFixed(1)} ms blocking at the call)';
-      log.result(_lastTiming);
-      setState(() {});
-    }, onError: log.error);
+    unawaited(
+      controller.whenSettled().then((_) {
+        if (!mounted || controller.isDisposed) return;
+        _lastTiming =
+            '$label: settled after ${watch.elapsedMilliseconds} ms '
+            '(${sync.toStringAsFixed(1)} ms blocking at the call)';
+        log.result(_lastTiming);
+        setState(() {});
+      }, onError: log.error),
+    );
   }
 
   @override

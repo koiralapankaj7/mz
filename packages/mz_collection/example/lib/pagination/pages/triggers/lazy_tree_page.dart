@@ -245,9 +245,7 @@ class _LazyTreeDemoState extends State<LazyTreeDemo> {
                 ),
                 OutlinedButton(
                   onPressed: () {
-                    for (final id in _triggers.hintedIds.toList()) {
-                      _triggers.clearHint(id);
-                    }
+                    _triggers.hintedIds.toList().forEach(_triggers.clearHint);
                     _log.info('clearHint for every hinted id');
                   },
                   child: const Text('Clear hints'),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mz_collection/pagination.dart';
 import 'package:mz_collection_example/pagination/data/fake_server.dart';
@@ -123,7 +124,11 @@ class _EdgesDemoState extends State<EdgesDemo> {
       _log.warn('${edge.id} exhausted');
       return;
     }
-    _fetcher.fetch(BasicPaginationRequest(edge: edge, token: token, limit: 4));
+    unawaited(
+      _fetcher.fetch(
+        BasicPaginationRequest(edge: edge, token: token, limit: 4),
+      ),
+    );
   }
 
   @override

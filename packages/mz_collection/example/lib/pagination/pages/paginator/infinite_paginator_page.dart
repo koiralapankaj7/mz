@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:mz_collection/pagination.dart';
@@ -90,7 +91,7 @@ class _InfinitePaginatorDemoState extends State<InfinitePaginatorDemo> {
   @override
   void initState() {
     super.initState();
-    _load(PaginationEdge.trailing);
+    unawaited(_load(PaginationEdge.trailing));
   }
 
   /// Scrolls back to the oldest loaded ticket once the list is laid out.
@@ -122,7 +123,7 @@ class _InfinitePaginatorDemoState extends State<InfinitePaginatorDemo> {
       _log.warn('Load leading ignored: hasPrev is false');
       return;
     }
-    _load(edge);
+    unawaited(_load(edge));
   }
 
   Future<void> _load(PaginationEdge edge) async {
@@ -155,7 +156,7 @@ class _InfinitePaginatorDemoState extends State<InfinitePaginatorDemo> {
     if (_scroll.position.maxScrollExtent == 0 &&
         _canLoad(PaginationEdge.trailing)) {
       _log.info('Viewport not filled yet → loading the next trailing page');
-      _load(PaginationEdge.trailing);
+      unawaited(_load(PaginationEdge.trailing));
     }
   }
 
@@ -182,11 +183,11 @@ class _InfinitePaginatorDemoState extends State<InfinitePaginatorDemo> {
     if (delta > 0 &&
         metrics.extentAfter < _threshold &&
         _canLoad(PaginationEdge.trailing)) {
-      _load(PaginationEdge.trailing);
+      unawaited(_load(PaginationEdge.trailing));
     } else if (delta < 0 &&
         metrics.extentBefore < _threshold &&
         _canLoad(PaginationEdge.leading)) {
-      _load(PaginationEdge.leading);
+      unawaited(_load(PaginationEdge.leading));
     }
   }
 
@@ -202,7 +203,7 @@ class _InfinitePaginatorDemoState extends State<InfinitePaginatorDemo> {
       return;
     }
     _paginator.direction = edge;
-    _afterFetch(edge, () async => retry());
+    unawaited(_afterFetch(edge, () async => retry()));
   }
 
   @override
@@ -329,7 +330,7 @@ class _InfinitePaginatorDemoState extends State<InfinitePaginatorDemo> {
                     _paginator.reset();
                     _showTop();
                     _log.info('reset(): hasPrev and both edges restart');
-                    _load(PaginationEdge.trailing);
+                    unawaited(_load(PaginationEdge.trailing));
                   },
                   child: const Text('reset()'),
                 ),
