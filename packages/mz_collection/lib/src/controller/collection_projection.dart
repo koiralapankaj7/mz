@@ -825,6 +825,51 @@ class CollectionProjection<T> with ChangeListenable {
     );
   }
 
+  /// The items that the closed sections and tree branches at the positions from
+  /// [start] up to [end] hide, in no order to rely on.
+  ///
+  /// Over all positions these are, with the items shown, the
+  /// [CollectionController.items]: a "select all" that speaks for closed
+  /// sections too takes both. An item in several sections is listed for each.
+  /// Costs the runs read and the items listed.
+  Iterable<T> hiddenItems(int start, int end) sync* {
+    RangeError.checkValidRange(start, end, _length);
+    if (start == end) return;
+    // The section of a grouped tree being read: its items by index and level
+    // with every branch open, and how far they are read.
+    Node<T>? section;
+    final rows = <(int, int)>[];
+    var at = 0;
+    for (
+      var run = _rangeIndex(start);
+      run < _ranges.length && _ranges[run].start < end;
+      run++
+    ) {
+      final range = _ranges[run];
+      if (range.expandable case final node?) {
+        if (node.isCollapsed) yield* node.flattenedItems;
+        continue;
+      }
+      if (!range.treeBranch || range.treeOpen) continue;
+      if (!identical(section, range.node)) {
+        section = range.node;
+        rows.clear();
+        at = 0;
+        controller.visitSectionTree(
+          range.node,
+          (i, level, {isOpen}) => rows.add((i, level)),
+          all: true,
+        );
+      }
+      while (rows[at].$1 != range.offset) {
+        at++;
+      }
+      for (at++; at < rows.length && rows[at].$2 > range.tree; at++) {
+        yield range.node.at(rows[at].$1);
+      }
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Item ordinals (rows without headers)
 
