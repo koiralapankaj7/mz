@@ -433,6 +433,17 @@ class EventManager<T> {
     _fastActiveRunGen = 0;
   }
 
+  /// Ends the run of an [event] that was canceled while it ran, unless it has
+  /// ended already.
+  void _endCancelledFastRun(BaseEvent<T> event, int runGen) {
+    if (!_stillOwnsFastRun(event, runGen)) return;
+    _clearFastActiveRun();
+    _finalizeFastCancellation(event);
+    if (identical(event._currentAdmissionOwner, this)) {
+      event._setAdmissionOwner(null);
+    }
+  }
+
   @pragma('vm:prefer-inline')
   void _clearFastActiveLog() {
     _fastActiveLogEvent = null;
@@ -764,13 +775,7 @@ class EventManager<T> {
 
     final stillOwned = _stillOwnsFastRun(event, runGen);
     if (!stillOwned || _closed || _isFastCancelled(event, runGen: runGen)) {
-      if (_stillOwnsFastRun(event, runGen)) {
-        _clearFastActiveRun();
-        _finalizeFastCancellation(event);
-        if (identical(event._currentAdmissionOwner, this)) {
-          event._setAdmissionOwner(null);
-        }
-      }
+      _endCancelledFastRun(event, runGen);
       _pump.exitFastSync(failed: false);
       return null;
     }
@@ -935,13 +940,7 @@ class EventManager<T> {
       final elapsedMicros = readFastEventClockMicros(log) - startMicros;
       final stillOwned = _stillOwnsFastRun(event, runGen);
       if (!stillOwned || _closed || _isFastStateTerminal(event)) {
-        if (_stillOwnsFastRun(event, runGen)) {
-          _clearFastActiveRun();
-          _finalizeFastCancellation(event);
-          if (identical(event._currentAdmissionOwner, this)) {
-            event._setAdmissionOwner(null);
-          }
-        }
+        _endCancelledFastRun(event, runGen);
         _clearFastActiveLogIf(event, logGen);
         try {
           if (isFastTrackedEvent(log, event, logGen)) {
@@ -967,13 +966,7 @@ class EventManager<T> {
         Error.throwWithStackTrace(error, stackTrace);
       }
       if (_isFastCancelled(event, runGen: runGen, log: log, logGen: logGen)) {
-        if (_stillOwnsFastRun(event, runGen)) {
-          _clearFastActiveRun();
-          _finalizeFastCancellation(event);
-          if (identical(event._currentAdmissionOwner, this)) {
-            event._setAdmissionOwner(null);
-          }
-        }
+        _endCancelledFastRun(event, runGen);
         _clearFastActiveLogIf(event, logGen);
         var callbackFailed = false;
         try {
@@ -1020,13 +1013,7 @@ class EventManager<T> {
       if (!_stillOwnsFastRun(event, runGen) ||
           _closed ||
           _isFastCancelled(event, runGen: runGen, log: log, logGen: logGen)) {
-        if (_stillOwnsFastRun(event, runGen)) {
-          _clearFastActiveRun();
-          _finalizeFastCancellation(event);
-          if (identical(event._currentAdmissionOwner, this)) {
-            event._setAdmissionOwner(null);
-          }
-        }
+        _endCancelledFastRun(event, runGen);
         _clearFastActiveLogIf(event, logGen);
         var callbackFailed = false;
         try {
@@ -1071,13 +1058,7 @@ class EventManager<T> {
       if (!_stillOwnsFastRun(event, runGen) ||
           _closed ||
           _isFastCancelled(event, runGen: runGen, log: log, logGen: logGen)) {
-        if (_stillOwnsFastRun(event, runGen)) {
-          _clearFastActiveRun();
-          _finalizeFastCancellation(event);
-          if (identical(event._currentAdmissionOwner, this)) {
-            event._setAdmissionOwner(null);
-          }
-        }
+        _endCancelledFastRun(event, runGen);
         _clearFastActiveLogIf(event, logGen);
         var callbackFailed = false;
         try {
@@ -1134,13 +1115,7 @@ class EventManager<T> {
         if (!_stillOwnsFastRun(event, runGen) ||
             _closed ||
             _isFastCancelled(event, runGen: runGen)) {
-          if (_stillOwnsFastRun(event, runGen)) {
-            _clearFastActiveRun();
-            _finalizeFastCancellation(event);
-            if (identical(event._currentAdmissionOwner, this)) {
-              event._setAdmissionOwner(null);
-            }
-          }
+          _endCancelledFastRun(event, runGen);
           _pump.exitFastSync(failed: false);
           return null;
         }
@@ -1251,13 +1226,7 @@ class EventManager<T> {
     if (!stillOwned ||
         _closed ||
         _isFastCancelled(event, runGen: runGen, log: log, logGen: logGen)) {
-      if (_stillOwnsFastRun(event, runGen)) {
-        _clearFastActiveRun();
-        _finalizeFastCancellation(event);
-        if (identical(event._currentAdmissionOwner, this)) {
-          event._setAdmissionOwner(null);
-        }
-      }
+      _endCancelledFastRun(event, runGen);
       _clearFastActiveLogIf(event, logGen);
       var callbackFailed = false;
       try {
@@ -1436,24 +1405,12 @@ class EventManager<T> {
   }) {
     final stillOwned = _stillOwnsFastRun(event, runGen);
     if (!stillOwned || _closed || _isFastStateTerminal(event)) {
-      if (_stillOwnsFastRun(event, runGen)) {
-        _clearFastActiveRun();
-        _finalizeFastCancellation(event);
-        if (identical(event._currentAdmissionOwner, this)) {
-          event._setAdmissionOwner(null);
-        }
-      }
+      _endCancelledFastRun(event, runGen);
       _pump.exitFastSync(failed: true);
       Error.throwWithStackTrace(error, stackTrace);
     }
     if (_isFastCancelled(event, runGen: runGen)) {
-      if (_stillOwnsFastRun(event, runGen)) {
-        _clearFastActiveRun();
-        _finalizeFastCancellation(event);
-        if (identical(event._currentAdmissionOwner, this)) {
-          event._setAdmissionOwner(null);
-        }
-      }
+      _endCancelledFastRun(event, runGen);
       _pump.exitFastSync(failed: false);
       return null;
     }
@@ -1471,13 +1428,7 @@ class EventManager<T> {
       if (!_stillOwnsFastRun(event, runGen) ||
           _closed ||
           _isFastCancelled(event, runGen: runGen)) {
-        if (_stillOwnsFastRun(event, runGen)) {
-          _clearFastActiveRun();
-          _finalizeFastCancellation(event);
-          if (identical(event._currentAdmissionOwner, this)) {
-            event._setAdmissionOwner(null);
-          }
-        }
+        _endCancelledFastRun(event, runGen);
         _pump.exitFastSync(failed: false);
         return null;
       }
@@ -1494,13 +1445,7 @@ class EventManager<T> {
       if (!_stillOwnsFastRun(event, runGen) ||
           _closed ||
           _isFastCancelled(event, runGen: runGen)) {
-        if (_stillOwnsFastRun(event, runGen)) {
-          _clearFastActiveRun();
-          _finalizeFastCancellation(event);
-          if (identical(event._currentAdmissionOwner, this)) {
-            event._setAdmissionOwner(null);
-          }
-        }
+        _endCancelledFastRun(event, runGen);
         _pump.exitFastSync(failed: false);
         return null;
       }
@@ -2222,24 +2167,12 @@ class EventManager<T> {
     } on Object catch (error, stackTrace) {
       final stillOwned = _stillOwnsFastRun(event, runGen);
       if (!stillOwned || _closed || _isFastStateTerminal(event)) {
-        if (_stillOwnsFastRun(event, runGen)) {
-          _clearFastActiveRun();
-          _finalizeFastCancellation(event);
-          if (identical(event._currentAdmissionOwner, this)) {
-            event._setAdmissionOwner(null);
-          }
-        }
+        _endCancelledFastRun(event, runGen);
         _pump.exitFastSync(failed: true);
         rethrow;
       }
       if (_isFastCancelled(event, runGen: runGen)) {
-        if (_stillOwnsFastRun(event, runGen)) {
-          _clearFastActiveRun();
-          _finalizeFastCancellation(event);
-          if (identical(event._currentAdmissionOwner, this)) {
-            event._setAdmissionOwner(null);
-          }
-        }
+        _endCancelledFastRun(event, runGen);
         _pump.exitFastSync(failed: false);
         return null;
       }
@@ -2254,13 +2187,7 @@ class EventManager<T> {
       if (!_stillOwnsFastRun(event, runGen) ||
           _closed ||
           _isFastCancelled(event, runGen: runGen)) {
-        if (_stillOwnsFastRun(event, runGen)) {
-          _clearFastActiveRun();
-          _finalizeFastCancellation(event);
-          if (identical(event._currentAdmissionOwner, this)) {
-            event._setAdmissionOwner(null);
-          }
-        }
+        _endCancelledFastRun(event, runGen);
         _pump.exitFastSync(failed: false);
         return null;
       }
@@ -2273,13 +2200,7 @@ class EventManager<T> {
       if (!_stillOwnsFastRun(event, runGen) ||
           _closed ||
           _isFastCancelled(event, runGen: runGen)) {
-        if (_stillOwnsFastRun(event, runGen)) {
-          _clearFastActiveRun();
-          _finalizeFastCancellation(event);
-          if (identical(event._currentAdmissionOwner, this)) {
-            event._setAdmissionOwner(null);
-          }
-        }
+        _endCancelledFastRun(event, runGen);
         _pump.exitFastSync(failed: false);
         return null;
       }
@@ -2381,13 +2302,7 @@ class EventManager<T> {
 
     final stillOwned = _stillOwnsFastRun(event, runGen);
     if (!stillOwned || _closed || _isFastCancelled(event, runGen: runGen)) {
-      if (_stillOwnsFastRun(event, runGen)) {
-        _clearFastActiveRun();
-        _finalizeFastCancellation(event);
-        if (identical(event._currentAdmissionOwner, this)) {
-          event._setAdmissionOwner(null);
-        }
-      }
+      _endCancelledFastRun(event, runGen);
       _pump.exitFastSync(failed: false);
       return null;
     }
