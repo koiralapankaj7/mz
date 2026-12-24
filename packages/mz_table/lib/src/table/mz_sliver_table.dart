@@ -1910,11 +1910,13 @@ class _MzSliverTableState extends State<MzSliverTable>
     if (_keysBusy) return null;
     if (_controller?.cursor.value?.column case final id?) return id;
     if (!_resizesByKey) return null;
-    // The column whose header was pressed, wherever it is now, else the
-    // first that resizes.
-    return (columnPlan.leavesById[_resizeColumn] ??
-            columnPlan.leaves.firstWhere(widget.columnResizing!.resizes))
-        .id;
+    // The column whose header was pressed, wherever it is now, or the first
+    // that resizes while that one does not.
+    final resizes = widget.columnResizing!.resizes;
+    final pressed = columnPlan.leavesById[_resizeColumn];
+    return pressed != null && resizes(pressed)
+        ? _resizeColumn
+        : columnPlan.leaves.firstWhere(resizes).id;
   }
 
   int _columnActionsMask = 0;

@@ -200,7 +200,7 @@ class MzColumnResizing with Diagnosticable {
   /// The keys resize the focused cell's column. A table without
   /// [MzSliverTable.navigation] has no focused cell: it is a Tab stop while one
   /// of its columns can be resized, and the keys resize the column whose header
-  /// was pressed last, else the first that can be.
+  /// was pressed last, or the first that can be resized while that one cannot.
   ///
   /// Must be finite and greater than `0`. Defaults to `16`.
   final double keyboardStep;

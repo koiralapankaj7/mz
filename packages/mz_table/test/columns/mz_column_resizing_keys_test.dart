@@ -1,7 +1,7 @@
 // Alt+Left and Alt+Right in a table without navigation: they resize the
-// column whose header was pressed last, wherever it is now, else the first
-// that can be resized; and the table is a Tab stop, with an outline, only
-// while there is one.
+// column whose header was pressed last, wherever it is now, or the first that
+// can be resized while that one cannot; and the table is a Tab stop, with an
+// outline, only while there is one.
 
 import 'dart:math';
 
@@ -88,6 +88,10 @@ void main() {
     expect(await t.widened(), 'b');
     await t.pump(['a', 'c']);
     expect(await t.widened(), 'a', reason: 'b is gone: the first');
+    await t.pump(['b', 'c', 'a'], fixed: {'b'});
+    expect(await t.widened(), 'c', reason: 'b resizes no more: the first');
+    await t.pump(['c', 'b', 'a']);
+    expect(await t.widened(), 'b', reason: 'b resizes again');
   });
 
   for (final seed in fuzzSeeds(20)) {
@@ -122,10 +126,9 @@ void main() {
           t.focus.requestFocus();
           await tester.pump();
         }
-        final target = shown.contains(pressed) ? pressed : free.firstOrNull;
         expect(
           await t.widened(),
-          free.contains(target) ? target : null,
+          free.contains(pressed) ? pressed : free.firstOrNull,
           reason: 'step $step: $shown, fixed $fixed, pressed $pressed',
         );
       }
