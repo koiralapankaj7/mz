@@ -169,7 +169,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   values of every edit, undo and redo to the application, which can save them.
   It tells with `settle` which ones were stored or given up for newer ones, and
   with `forget` which ones the server refused: an undo leads to none of those.
-  `settle(isOpen: true)` says that one that was given up can still be answered.
+  `settle(isOpen: true)` says that one that was given up can still be answered,
+  and `settle(before: ...)` what the cells held until a late one was stored,
+  which can be a value of somebody else: undo leads there.
 - `ExportGrid.toMaps({bool useDisplayText = false})` and
   `ExportGrid.toJson({bool pretty = false, String indent = '  ', bool
   useDisplayText = false})`, which name missing and repeated headers apart,
@@ -234,6 +236,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The same value entered twice in a cell is one step to undo. No undo leads to a
   refused value that was entered again and replaced before it was sent, and none
   is offered that changes nothing after a value was stored late.
+- When what a `revert` of `CollectionEdits` wrote is refused, the edits it took
+  back are steps again.
 
 ### Fixed
 
