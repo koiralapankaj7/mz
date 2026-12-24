@@ -584,10 +584,18 @@ final class OptimisticLedger<K, V> {
   /// [newKeyOf] gives the new key for each key of a record or a write. Keys of
   /// one scope must stay together in one. When two scopes become the same, only
   /// the one that began first goes on.
-  void rename(K Function(K key) newKeyOf) {
-    final scopes = [..._scopes.values];
+  ///
+  /// When only the keys of some [scopes] change, name these: it costs by them
+  /// then, and not by all that is recorded. One of them that gets the name of a
+  /// scope that is not among them ends, and that one goes on.
+  void rename(K Function(K key) newKeyOf, {Iterable<Object?>? scopes}) {
+    final renamed = scopes == null
+        ? [..._scopes.values]
+        : [
+            for (final id in {...scopes}) ?_scopes[id],
+          ];
     final writes = {
-      for (final scope in scopes) ...[
+      for (final scope in renamed) ...[
         for (final part in scope.open) part.write,
         for (final record in scope.records.values) ...record._writes,
       ],
@@ -595,34 +603,23 @@ final class OptimisticLedger<K, V> {
     // This is code of the application, and can throw. So all is read before
     // anything changes.
     final keys = {
-      for (final record in records) record.key: newKeyOf(record.key),
+      for (final scope in renamed)
+        for (final key in scope.records.keys) key: newKeyOf(key),
       for (final write in writes)
         for (final key in write.values.keys) key: newKeyOf(key),
     };
     final ids = {
-      for (final scope in scopes)
+      for (final scope in renamed)
         scope: _scopeOf(keys[scope.records.keys.first] as K),
     };
-    // A key of a removed scope, or of one that ends here, can get the name of
-    // one that goes on.
-    final scopeNamed = {
-      for (final scope in scopes.reversed) ids[scope]: scope,
-    };
-    final goingOn = {
-      for (final scope in scopeNamed.values) ...scope.records.keys,
-    };
-    final names = {for (final key in goingOn) keys[key]};
-    final values = {
-      for (final write in writes)
-        write: {
-          for (final MapEntry(:key, :value) in write.values.entries)
-            if (goingOn.contains(key) || !names.contains(keys[key]))
-              keys[key] as K: value,
-        },
+    final before = {
+      for (final key in keys.keys) key: _scopes[_scopeOf(key)],
     };
 
-    _scopes.clear();
-    for (final scope in scopes) {
+    for (final scope in renamed) {
+      _scopes.remove(scope.id);
+    }
+    for (final scope in renamed) {
       final records = [...scope.records.values];
       scope
         ..id = ids[scope]
@@ -634,13 +631,23 @@ final class OptimisticLedger<K, V> {
       _scopes.putIfAbsent(scope.id, () => scope);
     }
     for (final write in writes) {
-      write._values = Map.unmodifiable(values[write]!);
+      // A key of a removed scope, or of one that ends here, can get the name of
+      // one that goes on.
+      bool goesOn(K key) {
+        final scope = _scopes[_scopeOf(keys[key] as K)];
+        return scope == null || identical(scope, before[key]);
+      }
+
+      write._values = Map.unmodifiable({
+        for (final MapEntry(:key, :value) in write.values.entries)
+          if (goesOn(key)) keys[key] as K: value,
+      });
       final parts = [..._partsOf(write)];
       write._parts
         ..clear()
         ..addAll({for (final part in parts) part.scope.id: part});
     }
-    for (final scope in scopes) {
+    for (final scope in renamed) {
       final isGone = !identical(_scopes[scope.id], scope);
       for (final record in scope.records.values) {
         record._count(isGone: isGone);

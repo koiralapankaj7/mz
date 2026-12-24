@@ -71,6 +71,40 @@ void main() {
     });
   }
 
+  test('one that gets the name of another in the ledger ends', () {
+    final ledger = _make();
+    final write = ledger.begin(
+      {('a', 'x'): 1, ('b', 'x'): 2},
+      before: {('a', 'x'): 0, ('b', 'x'): 0},
+    );
+    final other = ledger.begin({('c', 'y'): 3}, before: {('c', 'y'): 0});
+    ledger.rename(
+      (cell) => (cell.$1 == 'a' ? 'c' : cell.$1, cell.$2),
+      scopes: [
+        'a',
+      ],
+    );
+    expect(write.values, {('b', 'x'): 2});
+    expect(ledger.succeed(write).shown, {('b', 'x'): 2});
+    expect(ledger.succeed(other).shown, {('c', 'y'): 3});
+    expect(ledger.isEmpty, isTrue);
+  });
+
+  test('a rename of some asks for the keys of these and their writes', () {
+    final ledger = _make();
+    for (var i = 0; i < 100; i++) {
+      ledger.begin({('$i', 'x'): 1}, before: {('$i', 'x'): 0});
+    }
+    final asked = <_Cell>{};
+    ledger.rename((cell) {
+      asked.add(cell);
+      return ('new', cell.$2);
+    }, scopes: ['7']);
+    expect(asked, {('7', 'x')});
+    expect(ledger[('new', 'x')]!.shown, 1);
+    expect(ledger[('7', 'x')], isNull);
+  });
+
   test('nothing changes when a new name cannot be told', () {
     final ledger = _make();
     final write = ledger.begin(
@@ -130,7 +164,15 @@ void _run(int seed) {
         final back = {
           for (final MapEntry(:key, :value) in names.entries) value: key,
         };
-        other.rename((cell) => (next[back[cell.$1]]!, cell.$2));
+        other.rename(
+          (cell) => (next[back[cell.$1]]!, cell.$2),
+          scopes: random.nextBool()
+              ? null
+              : [
+                  for (final row in _rows)
+                    if (names[row] != next[row]) names[row],
+                ],
+        );
         names = next;
       case 5 when writes.isNotEmpty:
         final (a, b) = pick(writes);
