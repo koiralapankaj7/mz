@@ -1249,6 +1249,47 @@ void main() {
         },
       );
     }
+
+    testWidgets('a header without words has a name for a screen reader', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await pumpApp(
+          tester,
+          MzTable.builder(
+            rowCount: 1,
+            rowKey: (row) => row,
+            navigation: const MzTableNavigation.cells(),
+            rowReordering: MzRowReordering(
+              pickup: MzRowPickup.handle,
+              onReorder: (_) {},
+            ),
+            columns: [
+              MzColumn(id: 'name', title: 'Name', text: (_) => 'A'),
+              MzColumn(id: 'actions', title: '', text: (_) => 'Open'),
+            ],
+          ),
+        );
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        expect(
+          [
+            for (final node
+                in find.semantics
+                    .byPredicate(
+                      (node) =>
+                          node.getSemanticsData().role ==
+                          SemanticsRole.columnHeader,
+                    )
+                    .evaluate())
+              node.label,
+          ],
+          ['Move row', 'Name', 'Untitled column'],
+        );
+      } finally {
+        handle.dispose();
+      }
+    });
   });
 
   group('Inline-closure {Object? identity} stability & 5,000-row virtualized '

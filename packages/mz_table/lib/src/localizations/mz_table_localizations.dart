@@ -259,6 +259,12 @@ abstract class MzTableLocalizations {
   /// Defaults to `'Move right'`.
   String get moveColumnRight => 'Move right';
 
+  /// What a screen reader says for the drag handle of a row and for the header
+  /// of the handle column (`MzRowReordering.showHandleColumn`).
+  ///
+  /// Defaults to `'Move row'`.
+  String get moveRow => 'Move row';
+
   /// Returns the screen-reader announcement after a paste operation rejected
   /// [count] cells due to parse or validation failures.
   ///

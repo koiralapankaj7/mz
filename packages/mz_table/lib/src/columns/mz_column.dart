@@ -891,11 +891,14 @@ class MzColumn extends MzColumnNode {
   String get label => title ?? '$id';
 
   /// Returns the user-facing column name for menus, chips, strips, and
-  /// announcements, falling back to [untitled] when a custom [headerBuilder]
-  /// has no [title].
+  /// announcements, falling back to [untitled] when [title] is empty or a
+  /// custom [headerBuilder] has none.
   @internal
-  String labelOr(String untitled) =>
-      title ?? (headerBuilder == null ? '$id' : untitled);
+  String labelOr(String untitled) => switch (title) {
+    null when headerBuilder == null => '$id',
+    null || '' => untitled,
+    final title => title,
+  };
 
   /// Callback that formats a typed value into display text for aggregates,
   /// exports, and [value]-only columns.

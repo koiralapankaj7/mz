@@ -20,6 +20,7 @@ import 'package:mz_table/src/navigation/mz_table_keys.dart';
 import 'package:mz_table/src/rendering/render_mz_header_bands.dart';
 import 'package:mz_table/src/rendering/render_mz_table_row.dart';
 import 'package:mz_table/src/rows/mz_row_gesture_builder.dart';
+import 'package:mz_table/src/rows/mz_row_reordering.dart';
 import 'package:mz_table/src/rows/mz_table_row_shape.dart';
 import 'package:mz_table/src/rows/raw_mz_table_row.dart';
 import 'package:mz_table/src/selection/mz_cell_range.dart';
@@ -244,7 +245,11 @@ mixin MzHeaderRowBuilder
       return null;
     }
     return (
-      label: label,
+      label: switch (label) {
+        '' when column.id == MzRowReordering.handleColumnId => strings.moveRow,
+        '' => column.labelOr(strings.untitledColumn),
+        _ => label,
+      },
       value: value.isEmpty ? null : value,
       tapHint: sorts ? labels.sortHint : null,
       onTap: sorts ? () => _semanticHeaderTap(column.id) : null,

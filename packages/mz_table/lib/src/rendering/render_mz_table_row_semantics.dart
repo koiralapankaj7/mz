@@ -350,7 +350,8 @@ final class MzRowSemantics {
         }
         if (row.headerWords?.call(cell.column) case final words?) {
           cellConfig.textDirection = row.textDirection;
-          if ((words.label, cell.child) case (final l?, _?)) {
+          if (words.label case final l?
+              when cell.child != null || cellConfig.label.isEmpty) {
             cellConfig.label = l;
           }
           if (words.onFocus case final focus?) {

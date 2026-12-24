@@ -90,6 +90,9 @@
   when a copy, cut or paste cannot act on cells picked far apart. A class that
   implements it adds the text; one that extends `DefaultMzTableLocalizations` has
   it.
+- A screen reader hears a name for the drag handles of rows
+  (`MzTableLocalizations.moveRow`) and for a header with an empty title
+  (`MzTableLocalizations.untitledColumn`).
 - **Breaking:** `mzFillRange` is generic and keeps `null` cells: a grid of `String`
   gives a grid of `String` as before.
 - **Breaking:** a cell left as it was found keeps its stored value and is neither

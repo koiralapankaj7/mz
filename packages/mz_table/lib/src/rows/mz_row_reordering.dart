@@ -647,13 +647,17 @@ class MzRowDragHandle extends StatelessWidget {
 }
 
 // Default handle column cell showing a grip icon that picks up its row.
-Widget _handleCell(BuildContext context, _) => MzRowDragHandle(
-  child: Center(
-    child: MzTableThemeData.icon(
-      context,
-      MzTableIconRole.dragHandle,
-      size: 16,
-      color: MzTableTokens.of(context).colors.onSurface.withValues(alpha: 0.6),
+Widget _handleCell(BuildContext context, _) => Semantics(
+  label: MzTableLocalizations.of(context).moveRow,
+  child: MzRowDragHandle(
+    child: Center(
+      child: MzTableThemeData.icon(
+        context,
+        MzTableIconRole.dragHandle,
+        size: 16,
+        color: MzTableTokens.of(context).colors.onSurface
+            .withValues(alpha: 0.6),
+      ),
     ),
   ),
 );
