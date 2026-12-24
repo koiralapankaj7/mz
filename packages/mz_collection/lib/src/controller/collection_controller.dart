@@ -947,7 +947,6 @@ class CollectionController<T> with ChangeListenable {
   DataLoader<T>? _dataLoader;
   final List<T> _items = [];
   Map<String, T> _itemIndex = {};
-  final Map<String, int> _positions = {};
 
   // Whether null is a T: a nullable T can store a null item, which a read
   // by key returns as it returns an absent key.
@@ -966,8 +965,6 @@ class CollectionController<T> with ChangeListenable {
     if (replacement != null) return replacement;
     return _nullItems && replacements.containsKey(key) ? null as T : item;
   }
-
-  bool _positionsReady = false;
 
   // Source-order rank of every key: ties in sorted sections break by it,
   // so single-item patches order items exactly like a rebuild.
@@ -1973,11 +1970,6 @@ class CollectionController<T> with ChangeListenable {
     int put(int from, int to) {
       moveWithin(_items, from, to, item);
       _rankEpoch++;
-      if (_positionsReady) {
-        for (var i = math.min(from, to); i <= math.max(from, to); i++) {
-          _positions[keyOf(_items[i])] = i;
-        }
-      }
       return _sequence[key] = to == _items.length - 1
           ? appended()
           : _rankBefore(to, skip: to);
@@ -2099,8 +2091,6 @@ class CollectionController<T> with ChangeListenable {
     _rankEpoch++;
     _nextSequence = _items.length * _rankStep;
     _firstSequence = 0;
-    _positions.clear();
-    _positionsReady = false;
   }
 
   /// Atomically replaces source order; last duplicate identity wins.
@@ -3273,7 +3263,6 @@ class CollectionController<T> with ChangeListenable {
     } else {
       return null;
     }
-    if (_positionsReady) return _positions[key];
     // Source order is rank order: binary search by rank.
     if (_sequence.containsKey(key)) {
       final index = _sourceIndexOf(item);
@@ -4996,7 +4985,6 @@ class CollectionController<T> with ChangeListenable {
     if (edit == null) return null;
     final fresh = [for (final item in added) keyOf(item)];
     final places = at ?? List.filled(added.length, _items.length);
-    final last = places.every((place) => place == _items.length);
     final joining = _ranksBefore(places);
     if (joining == null) return null;
     for (var i = 0; i < fresh.length; i++) {
@@ -5023,13 +5011,8 @@ class CollectionController<T> with ChangeListenable {
       _items[changedAt[i]] = item;
       _itemIndex[keyOf(item)] = item;
     }
-    if (removed.isNotEmpty || !last) {
-      _positions.clear();
-      _positionsReady = false;
-    }
     for (var i = 0; i < fresh.length; i++) {
       _itemIndex[fresh[i]] = added[i];
-      if (_positionsReady) _positions[fresh[i]] = _items.length + i;
     }
     insertEach(_items, places, added);
     if (removed.isNotEmpty) {
@@ -6062,7 +6045,6 @@ class CollectionController<T> with ChangeListenable {
     }
     _staleIds.clear();
     _cachedFilteredItems = null;
-    _positions.clear();
     _filter?.removeChangeListener(_onQueryChanged);
     _sort?.removeChangeListener(_onSortChanged);
     _group?.removeChangeListener(_onGroupChanged);
