@@ -872,6 +872,48 @@ void main() {
       }, mode: mode);
     }
 
+    _test('that fails at the first error, no waiting save starts any more', (
+      page,
+    ) {
+      final saves = [
+        _Save(page, {_title: 't1'}),
+        _Save(page, {_hours: 'h1'}),
+        _Save(page, {_other: 'o1'}),
+      ];
+      page
+        ..add(BatchEvent<void, _Save>(saves, concurrent: true))
+        ..refuse(0);
+      expect(page.sent, [
+        {_title: 't1'},
+        {_other: 'o1'},
+      ]);
+      expect(saves[1].state, isA<EventCancel>());
+      final error = page.errors.single as BatchError<void, _Save>;
+      expect(error.events, saves.take(2));
+      page
+        ..store(1)
+        ..retry()
+        ..store(2)
+        ..store(3);
+      expect(page.screen, {_title: 't1', _hours: 'h1', _other: 'o1'});
+    });
+
+    _test('that has a waiting save twice, it is sent once', (page) {
+      final save = _Save(page, {_hours: 'h1'});
+      page
+        ..add(
+          BatchEvent<void, _Save>([
+            _Save(page, {_title: 't1'}),
+            save,
+            save,
+          ], concurrent: true),
+        )
+        ..store(0)
+        ..store(1);
+      expect(page.calls, hasLength(2));
+      expect(page.errors, isEmpty);
+    });
+
     _test('that runs again, it goes before a save that has not started', (
       page,
     ) {

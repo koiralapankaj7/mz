@@ -2160,7 +2160,7 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
     if (admission is! _QueuedEvent<T, BaseEvent<T>>) {
       throw StateError('A batch only runs when it is added to a manager');
     }
-    final run = admission._run! as _BatchRun<T, E>;
+    final run = (admission._run! as _BatchRun<T, E>)..hasFailed = false;
     final attempt = EventBatchExecution<_BatchChild<T, E>, BaseError>(
       events: run.children,
       eagerError: eagerError,
@@ -2170,26 +2170,32 @@ class BatchEvent<T, E extends BaseEvent<T>> extends BaseEvent<T> {
       failure: (child, error, stackTrace) => error is BaseError
           ? error
           : child.event.buildError(error, stackTrace, manager),
-      batchFailure: (pending) => BatchError<T, E>(
-        pendingEvents: List.unmodifiable([
-          for (final (:event, :error) in pending)
+      batchFailure: (failed) {
+        final pending = List<PendingEvent<T, E>>.unmodifiable([
+          for (final (:event, :error) in failed)
             (event: event.event, error: error),
-        ]),
-        onRetry: () {
-          for (final (event: _BatchChild(:event), error: _) in pending) {
-            event._runsAgain();
-          }
-          return manager.addEventToQueue(
-            BatchEvent<T, E>(
-              pending.map((item) => item.event.event),
-              eagerError: eagerError,
-              concurrent: concurrent,
-              token: token,
-              debugKey: debugKey,
-            ),
-          );
-        },
-      ),
+          if (concurrent && eagerError)
+            for (final child in run.children)
+              if (!child._isStarted) (event: child.event, error: null),
+        ]);
+        return BatchError<T, E>(
+          pendingEvents: pending,
+          onRetry: () {
+            for (final (:event, error: _) in pending) {
+              event._runsAgain();
+            }
+            return manager.addEventToQueue(
+              BatchEvent<T, E>(
+                pending.map((item) => item.event),
+                eagerError: eagerError,
+                concurrent: concurrent,
+                token: token,
+                debugKey: debugKey,
+              ),
+            );
+          },
+        );
+      },
     );
     final action = attempt.run();
     _settlement.completion = attempt.completionFor(action);
@@ -2228,7 +2234,8 @@ abstract interface class _EventRun<T> {
 /// They are accepted with the batch and run as part of it, each with its own
 /// retries, timeout and listeners.
 class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
-  _BatchRun(BatchEvent<T, E> batch, this._admission, this._manager) {
+  _BatchRun(BatchEvent<T, E> batch, this._admission, this._manager)
+    : _isEager = batch.eagerError {
     children = [
       for (final (index, event) in batch.events.indexed)
         _BatchChild(this, event, index),
@@ -2237,11 +2244,19 @@ class _BatchRun<T, E extends BaseEvent<T>> implements _EventRun<T> {
 
   final _QueuedEvent<T, BaseEvent<T>> _admission;
   final EventManager<T> _manager;
+
+  final bool _isEager;
   late final List<_BatchChild<T, E>> children;
 
   /// What to undo as one step, in the order it was done.
   final _undoable = <UndoableEvent<T>>[];
   bool _hasEnded = false;
+
+  /// Whether an event has failed in this attempt of the batch.
+  bool hasFailed = false;
+
+  /// Whether the events that still wait for others do not start any more.
+  bool get isStopped => _isEager && hasFailed;
 
   /// Whether the batch and all its events have ended.
   bool isSettled = false;
@@ -2324,7 +2339,7 @@ class _BatchChild<T, E extends BaseEvent<T>> {
     _admission = null;
     _elsewhere = null;
     if (event._currentAdmissionOwner case final owner?) {
-      _elsewhere = _RunElsewhere(event, owner);
+      _elsewhere = _RunElsewhere(_batch, event, owner);
       return;
     }
     _admission = _QueuedEvent<T, E>(
@@ -2401,10 +2416,11 @@ class _BatchChild<T, E extends BaseEvent<T>> {
 
 /// A run of an event that was under way when a batch with it began.
 class _RunElsewhere<T> {
-  _RunElsewhere(this._event, this._owner) {
+  _RunElsewhere(this._batch, this._event, this._owner) {
     _event._stateController.addListener(_onState);
   }
 
+  final _BatchRun<T, BaseEvent<T>> _batch;
   final BaseEvent<T> _event;
   final Object _owner;
   final _outcome = Completer<Object?>();
@@ -2415,7 +2431,11 @@ class _RunElsewhere<T> {
 
   /// What it returns.
   Future<Object?> get outcome {
-    if (_owner case _QueuedEvent(isRunning: false, isTerminated: false)) {
+    if (_owner case _QueuedEvent(
+      isRunning: false,
+      isTerminated: false,
+      :final batch,
+    ) when !identical(batch, _batch)) {
       throw StateError('$_event is waiting in a queue');
     }
     _isAwaited = true;
@@ -2438,6 +2458,7 @@ class _RunElsewhere<T> {
         return;
     }
     if (failure case final failure?) {
+      _batch.hasFailed = true;
       _outcome
         ..future.ignore()
         ..completeError(failure);
@@ -3053,6 +3074,8 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     ) {
       await other.whenEnded;
     }
+    // Its batch is about to end, and cancels what has not started.
+    if (_admission.batch?.isStopped ?? false) return null;
     return action();
   }
 
@@ -6622,6 +6645,7 @@ class _QueuedEvent<T, E extends BaseEvent<T>>
   @override
   void ending(EventState? state) {
     if (state is EventError) _failure = state.error;
+    if (state is EventError || hasTimedOut) batch?.hasFailed = true;
     _run?.end(state);
   }
 
