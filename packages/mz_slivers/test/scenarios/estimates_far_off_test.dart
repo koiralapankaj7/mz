@@ -1,13 +1,17 @@
 // Rows whose first screen says nothing about the rest: a jump lands on a view
-// full of rows in one frame, with one scroll correction.
+// full of rows in one frame, with one scroll correction and one estimate, and
+// under a parent that takes no correction no estimate moves the rows shown.
 @TestOn('vm')
 library;
+
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mz_slivers/mz_slivers.dart';
 import 'package:mz_slivers/src/render/render_mz_sliver.dart';
 
+import '../support/fuzz_seeds.dart';
 import '../support/test_host.dart';
 
 RenderMzSliver _renderOf(WidgetTester t) =>
@@ -47,4 +51,55 @@ void main() {
       expect(list.debugMostCorrections, 1);
     });
   }
+
+  testWidgets('a jump takes one estimate, or none that would move the rows', (
+    t,
+  ) async {
+    for (final seed in fuzzSeeds(40)) {
+      final random = Random(seed);
+      final corrected = random.nextBool();
+      // The first screens, and the rows after them.
+      final near = 5 + random.nextInt(300);
+      final far = 5 + random.nextInt(300);
+      final turn = 5 + random.nextInt(40);
+      final extents = [
+        for (var i = 0; i < 3000; i++)
+          (i < turn ? near : far) * (0.5 + random.nextDouble()),
+      ];
+      final controller = ScrollController();
+      final sliver = MzSliver.builder(
+        itemCount: extents.length,
+        layout: MzMasonryLayout.count(crossAxisCount: 1 + random.nextInt(3)),
+        itemBuilder: (_, i) => SizedBox(height: extents[i]),
+      );
+      await t.pumpWidget(
+        testHost(controller: controller, [
+          if (corrected)
+            sliver
+          else
+            SliverConstrainedCrossAxis(maxExtent: 500, sliver: sliver),
+        ]),
+      );
+      final list = _renderOf(t);
+      for (var step = 0; step < 5; step++) {
+        final where =
+            'seed $seed step $step ${corrected ? '' : 'without corrections'}';
+        final estimates = list.debugFullLayouts;
+        controller.jumpTo(
+          controller.position.maxScrollExtent * random.nextDouble(),
+        );
+        await t.pump();
+        expect(t.takeException(), isNull, reason: where);
+        expect(_missing(list), isEmpty, reason: where);
+        expect(
+          list.debugFullLayouts - estimates,
+          lessThanOrEqualTo(1),
+          reason: where,
+        );
+      }
+      expect(list.debugMostCorrections, lessThanOrEqualTo(2), reason: '$seed');
+      await t.pumpWidget(const SizedBox());
+      controller.dispose();
+    }
+  });
 }

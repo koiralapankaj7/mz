@@ -1467,6 +1467,16 @@ class RenderMzSliver extends RenderMzSliverBase
         drifted(items.averageMeasuredFooter, 2, _pinnedEstimate(header: false));
   }
 
+  // Whether a row above [line] lies at an estimate: a new one then moves the
+  // rows on screen, which only a scroll correction makes up for.
+  bool _estimatedAbove(double line) {
+    final first = line <= 0 ? 0 : firstItemIntersecting(line);
+    for (var i = 0; i < first; i++) {
+      if (items.estimatedAt(i)) return true;
+    }
+    return false;
+  }
+
   // Applies the measured [deltas] and returns how far they moved the row
   // the list holds in place: the first row the previous layout laid out
   // that this one keeps ([MzItemExtents.keptRows]), as [RenderSliverList]
@@ -2928,7 +2938,8 @@ class RenderMzSliver extends RenderMzSliverBase
       // Once the range is full, so by all its rows and once for them.
       if (moved == null &&
           items.measuredCount != estimatedFrom &&
-          _estimatesDrifted) {
+          _estimatesDrifted &&
+          (acceptsScrollOffsetCorrection || !_estimatedAbove(scrollOffset))) {
         estimatedFrom = items.measuredCount;
         moved = _reestimate(scrollOffset + correction);
       }
