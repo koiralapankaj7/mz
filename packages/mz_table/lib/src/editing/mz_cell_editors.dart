@@ -1161,9 +1161,9 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   bool get _hasFocus => _around.hasFocus;
   bool _active = true;
 
-  // Whether what is open over the page (a dialog, a menu, the edit's picker) has
-  // the focus and [press] outside the editor for its own: the edit goes on, and
-  // the editor has the keyboard back after it.
+  // Whether what is open over the page (a dialog, a menu, the edit's picker)
+  // has the focus and [press] outside the editor for its own: the edit goes on,
+  // and the editor has the keyboard back after it.
   bool _coverHas([_MzPressed? press]) => _isCovered(context, press);
 
   // Opens the edit's picker; an editor without one has nothing to open.
