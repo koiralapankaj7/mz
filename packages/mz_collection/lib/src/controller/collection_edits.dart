@@ -80,10 +80,15 @@ typedef _Move<T> = ({FieldChange<T> change, Object? before});
 /// value that the server refused.
 ///
 /// An [undo], [redo], or [revert] is done when the call returns, and its future
-/// is complete. One asked for by a callback or a listener of a running one
-/// follows as soon as that one is done. When a callback throws, the future has
-/// its error, and the steps of its [transaction] that were done before it are
-/// put back, so it can be tried again as a whole.
+/// is complete. One asked for by a callback or a listener of a running one, or
+/// of an edit or a [transaction] that is being made, follows as soon as that
+/// one is done. When a callback throws, the future has its error, and the steps
+/// of its [transaction] that were done before it are put back, so it can be
+/// tried again as a whole.
+///
+/// An edit that a listener of [controller] makes of another one belongs to its
+/// step, and so does one that a callback or a listener of an [undo] or a [redo]
+/// makes: it is no step of its own.
 ///
 /// Calling [dispose] is terminal and idempotent: it releases undo history and
 /// dirty tracking, and subsequent writes, [record], [transaction], [undo],
@@ -143,6 +148,10 @@ class CollectionEdits<T> with ChangeListenable {
   // added or removed.
   List<String>? _acceptedOrder;
 
+  // Rows edited by a callback or a listener of an undo or a redo: the steps of
+  // the history do not know of it, so the values they hold may be wrong.
+  final Set<String> _editedByCallbacks = {};
+
   void _keepAcceptedOrder() => _acceptedOrder ??= [
     for (final item in controller.sourceItems) controller.keyOf(item),
   ];
@@ -156,6 +165,7 @@ class CollectionEdits<T> with ChangeListenable {
     _acceptedOrder = null;
   }
 
+  // The edits of the step that is being made.
   List<_Edit<T>>? _transaction;
 
   // How many writes are being made now, and what was refused of them so far.
@@ -279,15 +289,19 @@ class CollectionEdits<T> with ChangeListenable {
       }
     }
     if (written.isEmpty) return false;
-    _write(written);
-    if (_disposed) return true;
-    if (!_applying) {
-      for (final (index, change) in written.indexed) {
-        step.add(change, before: before[index]);
+    _edit(() {
+      _write(written);
+      if (_disposed) return;
+      if (_applying) {
+        _editedByCallbacks.addAll([for (final change in written) change.key]);
+      } else {
+        for (final (index, change) in written.indexed) {
+          step.add(change, before: before[index]);
+        }
+        if (!identical(step, last)) _transaction!.add(step);
       }
-      if (!identical(step, last)) _push(step);
-    }
-    _forgetRefused();
+      _forgetRefused();
+    });
     return true;
   }
 
@@ -512,61 +526,55 @@ class CollectionEdits<T> with ChangeListenable {
   /// Adds [item] as an undoable step.
   ///
   /// Returns `false` if an item with the same key already exists.
-  bool add(T item) {
-    ensureActive();
-    _keepAcceptedOrder();
-    if (!controller.add(item)) return false;
-    if (_disposed) return true;
-    final key = controller.keyOf(item);
-    _trackInsert(key, item);
-    _push(_RowEdit<T>(key: key, item: item, added: true, index: null));
-    return true;
-  }
+  bool add(T item) => _insert(null, item);
 
   /// Inserts [item] at source-order [index] as an undoable step.
   ///
   /// Redoing restores [item] at [index]. Returns `false` if an item with the
   /// same key already exists.
-  bool insert(int index, T item) {
+  bool insert(int index, T item) => _insert(index, item);
+
+  // Inserts [item] at [index], or as the last one.
+  bool _insert(int? index, T item) {
     ensureActive();
-    _keepAcceptedOrder();
-    if (!controller.insert(index, item)) return false;
-    if (_disposed) return true;
-    final key = controller.keyOf(item);
-    _trackInsert(key, item);
-    _push(_RowEdit<T>(key: key, item: item, added: true, index: index));
-    return true;
+    return _edit(() {
+      _keepAcceptedOrder();
+      final inserted = index == null
+          ? controller.add(item)
+          : controller.insert(index, item);
+      if (!inserted || _disposed) return inserted;
+      final key = controller.keyOf(item);
+      _trackInsert(key, item);
+      _pushRow(_RowEdit<T>(key: key, item: item, added: true, index: index));
+      return true;
+    });
   }
 
   /// Removes the row keyed [key] as an undoable step and returns the removed
   /// item, or `null` if absent.
   T? remove(String key) {
     ensureActive();
-    _keepAcceptedOrder();
-    final index = controller.sourceIndexOf(key);
-    final removed = controller.remove(key);
-    final T item;
-    if (removed != null) {
-      item = removed;
-    } else if (index >= 0) {
-      item = null as T; // A nullable T's null item.
-    } else {
-      return null;
-    }
-    if (_disposed) return item;
-    // The row's field edits come back with it on undo.
-    final fields = _originals[key];
-    _trackRemove(key, item, fields: fields);
-    _push(
-      _RowEdit<T>(
-        key: key,
-        item: item,
-        added: false,
-        index: index,
-        fields: fields == null ? null : Map.of(fields),
-      ),
-    );
-    return item;
+    return _edit(() {
+      _keepAcceptedOrder();
+      final index = controller.sourceIndexOf(key);
+      final removed = controller.remove(key);
+      if (index < 0) return null;
+      final item = removed as T; // Null for the null item of a nullable T.
+      if (_disposed) return item;
+      // The row's field edits come back with it on undo.
+      final fields = _originals[key];
+      _trackRemove(key, item, fields: fields);
+      _pushRow(
+        _RowEdit<T>(
+          key: key,
+          item: item,
+          added: false,
+          index: index,
+          fields: fields == null ? null : Map.of(fields),
+        ),
+      );
+      return item;
+    });
   }
 
   void _trackInsert(String key, T item) {
@@ -604,7 +612,7 @@ class CollectionEdits<T> with ChangeListenable {
   /// Adds a custom undoable step whose [redo] has already been done.
   void record({required void Function() undo, required void Function() redo}) {
     ensureActive();
-    _push(_CustomEdit<T>(undo: undo, redo: redo));
+    _edit(() => _transaction?.add(_CustomEdit<T>(undo: undo, redo: redo)));
   }
 
   /// Executes [body] as a single grouped undo step inside
@@ -613,58 +621,68 @@ class CollectionEdits<T> with ChangeListenable {
   /// Undoing or redoing the grouped step also notifies [controller] once.
   void transaction(void Function() body) {
     ensureActive();
-    if (_transaction != null) {
-      body();
-      return;
-    }
-    final edits = _transaction = <_Edit<T>>[];
-    var finalized = false;
-    var recorded = false;
-    void commitTransaction() {
-      if (finalized) return;
-      finalized = true;
-      _transaction = null;
-      edits.removeWhere(
-        (edit) => edit is _FieldsEdit<T> && edit.fields.isEmpty,
-      );
-      if (edits.isNotEmpty && !isDisposed) {
-        _record(
-          edits.length == 1 ? edits.single : _Group<T>(edits, isDone: true),
-        );
-        recorded = true;
-      }
-    }
+    _edit(body);
+  }
 
+  // Runs [body], which makes edits, and records them as one step: what a
+  // listener of the controller edits then is a part of it. In a step that is
+  // being made, undone or redone, the edits belong to that one.
+  R _edit<R>(R Function() body) {
+    if (_applying || _transaction != null) return body();
+    final edits = _transaction = <_Edit<T>>[];
+    final epoch = _acceptEpoch;
+    _Edit<T>? recorded;
+    // The listeners find the step in the history.
+    void record() => recorded = _record(edits, epoch, instead: recorded);
+    late final R result;
     try {
       _batched(() {
         try {
-          body();
+          result = body();
         } finally {
-          commitTransaction();
+          record();
         }
       });
     } finally {
-      commitTransaction();
-      if (recorded && !isDisposed) notifyChanged();
+      record();
+      _transaction = null;
+      if (recorded != null && !_disposed) notifyChanged();
+      _runSteps();
     }
+    return result;
   }
 
-  void _push(_Edit<T> edit) {
-    if (_applying) return;
-    final transaction = _transaction;
-    if (transaction != null) {
-      transaction.add(edit);
-      return;
+  // Records [edits], made since the accept with [epoch], as one step in the
+  // place of [instead], and returns it.
+  _Edit<T>? _record(
+    List<_Edit<T>> edits,
+    int epoch, {
+    required _Edit<T>? instead,
+  }) {
+    if (_disposed) return null;
+    edits.removeWhere((edit) => edit is _FieldsEdit<T> && edit.fields.isEmpty);
+    final step = switch (edits) {
+      [] => null,
+      [final edit] => edit,
+      _ => _Group<T>([...edits], isDone: true),
+    };
+    if (instead != null && identical(instead, _history.last(redo: false))) {
+      if (identical(instead, step) ||
+          instead is _Group<T> && instead.edits.length == edits.length) {
+        return instead;
+      }
+      _history.remove(instead);
+      if (_acceptEpoch == epoch) _sinceAccept--;
     }
-    _record(edit);
-    notifyChanged();
-  }
-
-  void _record(_Edit<T> edit) {
+    if (step == null) return null;
     _captureBranchBaseline();
-    _history.record(edit);
-    _sinceAccept++;
+    _history.record(step);
+    if (_acceptEpoch == epoch) _sinceAccept++;
+    return step;
   }
+
+  void _pushRow(_RowEdit<T> edit) =>
+      _applying ? _editedByCallbacks.add(edit.key) : _transaction!.add(edit);
 
   void _captureBranchBaseline() {
     if (_sinceAccept < 0) {
@@ -675,11 +693,17 @@ class CollectionEdits<T> with ChangeListenable {
   }
 
   // Runs [step] whole, so that no edit falls into the middle of it: now, or
-  // behind the one that is running and whose callback or listener asked.
+  // behind the one that is running, or being made, and whose callback or
+  // listener asked.
   Future<void> _run(void Function() step) {
     final done = Completer<void>();
     _steps.add((run: step, done: done));
-    if (_stepping) return done.future;
+    if (_transaction == null) _runSteps();
+    return done.future;
+  }
+
+  void _runSteps() {
+    if (_stepping) return;
     _stepping = true;
     while (_steps.isNotEmpty) {
       final (:run, :done) = _steps.removeFirst();
@@ -691,7 +715,6 @@ class CollectionEdits<T> with ChangeListenable {
       }
     }
     _stepping = false;
-    return done.future;
   }
 
   /// Undoes the last step (see the class docs for overlapping calls).
@@ -808,19 +831,21 @@ class CollectionEdits<T> with ChangeListenable {
         _write(forward ? changes : [...changes.reversed]);
       case final _RowEdit<T> row:
         _keepAcceptedOrder();
-        final insert = row.added == forward;
-        if (insert) {
-          final index = row.index;
-          if (index == null || index >= controller.sourceItems.length) {
-            controller.add(row.item);
-          } else {
-            controller.insert(index, row.item);
-          }
-          _trackInsert(row.key, row.item);
-        } else {
-          controller.remove(row.key);
-          _trackRemove(row.key, row.item, fields: _originals[row.key]);
+        // A callback may have put the row there, or taken it, already.
+        final isThere = controller.containsKey(row.key);
+        if (isThere == (row.added == forward)) return;
+        if (isThere) {
+          final item = controller.remove(row.key) as T;
+          _trackRemove(row.key, item, fields: _originals[row.key]);
+          return;
         }
+        final index = row.index;
+        if (index == null || index >= controller.sourceItems.length) {
+          controller.add(row.item);
+        } else {
+          controller.insert(index, row.item);
+        }
+        _trackInsert(row.key, row.item);
     }
   }
 
@@ -863,25 +888,25 @@ class CollectionEdits<T> with ChangeListenable {
     }
     if (_disposed) return;
     _history.clear();
+    _editedByCallbacks.clear();
     _sinceAccept = 0;
     _toBaseline.clear();
     _clearTracking();
   }
 
-  // Whether the accepted values of the fields are all it takes to go back.
+  // Whether the accepted values of the fields are all it takes to go back. A
+  // custom step can have changed a field, too, without telling.
   bool get _onlyFieldsChanged =>
       _added.isEmpty &&
       _removed.isEmpty &&
       _replaced.isEmpty &&
       _returned.isEmpty &&
-      _toBaseline.every((step) => step is _FieldsEdit<T>) &&
-      _history
-          .peek(_sinceAccept.abs(), redo: _sinceAccept < 0)
-          .every((step) => step is _FieldsEdit<T>);
+      _toBaseline.followedBy(_history.steps).expand(_customSteps<T>).isEmpty;
 
   // The field that was edited first is written last, as undoing would.
-  void _writeAcceptedFields() => _write([
-    for (final fields in _originals.values) ...fields.values.toList().reversed,
+  void _writeAcceptedFields({Set<String>? only}) => _write([
+    for (final MapEntry(:key, value: fields) in _originals.entries)
+      if (only?.contains(key) ?? true) ...fields.values.toList().reversed,
   ]);
 
   void _undoToAccepted() {
@@ -919,31 +944,33 @@ class CollectionEdits<T> with ChangeListenable {
       if (_toBaseline.isNotEmpty) _toBaseline.removeAt(0);
     }
     if (_disposed) return;
-    // The history holds the last `maxEntries` steps only.
-    if (_sinceAccept != 0 && !controller.isDisposed) _restoreTracked();
+    if (!controller.isDisposed) _restoreTracked();
   }
 
+  // Puts back what the steps left: the history holds the last `maxEntries` of
+  // them only, and none knows what a callback edited. A row that a callback
+  // added or removed also makes the places that later steps know wrong.
   void _restoreTracked() {
     _added.forEach(controller.remove);
     if (_acceptedOrder case final order?) _restoreRows(order);
-    _writeAcceptedFields();
+    _writeAcceptedFields(only: _sinceAccept == 0 ? _editedByCallbacks : null);
   }
 
   // Puts every removed, replaced or returned row back behind the row it
   // followed in the accepted [order].
   void _restoreRows(List<String> order) {
     String? previous;
+    int place() =>
+        previous == null ? 0 : controller.sourceIndexOf(previous) + 1;
     for (final key in order) {
       final accepted = _removed[key] ?? _replaced[key];
-      if (accepted != null || _returned.contains(key)) {
+      if (accepted != null ||
+          _returned.contains(key) && controller.sourceIndexOf(key) != place()) {
         final current = controller.remove(key);
         final item = accepted == null
             ? current as T
             : _withFields(accepted.$1, accepted.$2);
-        final at = previous == null
-            ? 0
-            : controller.sourceIndexOf(previous) + 1;
-        controller.insert(at, item);
+        controller.insert(place(), item);
       }
       if (controller.containsKey(key)) previous = key;
     }
@@ -968,6 +995,7 @@ class CollectionEdits<T> with ChangeListenable {
     _history.dispose();
     _transaction = null;
     _refused.clear();
+    _editedByCallbacks.clear();
     _clearTracking();
     _sinceAccept = 0;
     _toBaseline.clear();
