@@ -535,14 +535,12 @@ final class MzRowCellPainter {
         (cell.joinsUp || cell.joinsDown) &&
         (row.theme.cellTheme.rowSpanAlignment ?? MzRowSpanAlignment.sticky) !=
             MzRowSpanAlignment.top;
-    if (!painted &&
-        cell.child == null &&
-        cell.content != null &&
-        !cell.joinsUp &&
-        !spanOverlay) {
-      final text = textStyle == null || identical(textStyle, cell.textStyle)
-          ? row.texts.laidOut(cell)!
-          : row.texts.paintedText(cell, textStyle)!;
+    final text = painted || cell.child != null || cell.joinsUp || spanOverlay
+        ? null
+        : textStyle == null || identical(textStyle, cell.textStyle)
+        ? row.texts.laidOut(cell)
+        : row.texts.paintedText(cell, textStyle);
+    if (text != null) {
       final paragraph = text.paragraph;
       var at = rect.topLeft + text.at(rect.height);
       if (row.role == .band && cell.group != null && row.solution != null) {

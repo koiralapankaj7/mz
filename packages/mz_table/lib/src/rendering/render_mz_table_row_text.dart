@@ -290,15 +290,36 @@ final class MzRowText {
   /// above and below the view, which are laid out but not painted, cost no
   /// text layout.
   MzRowCellText? laidOut(MzRowCell cell, {bool hasIcon = false}) =>
-      cell.laidOut ??= switch (cell.content) {
-        final content? => _textIn(
-          cell,
-          content,
-          cell.textStyle!,
-          hasIcon: hasIcon,
+      cell.laidOut ??= _contentIn(cell, cell.textStyle, hasIcon: hasIcon);
+
+  // What [cell] shows, laid out in [style]. A text the engine refuses (half
+  // of an emoji, a WidgetSpan) is reported, as a render object reports what
+  // its layout throws, and leaves its cell without a text.
+  MzRowCellText? _contentIn(
+    MzRowCell cell,
+    TextStyle? style, {
+    bool hasIcon = false,
+  }) {
+    final content = cell.content;
+    if (content == null) return null;
+    try {
+      return _textIn(cell, content, style!, hasIcon: hasIcon);
+    } on Object catch (error, stack) {
+      cell.content = null;
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'mz_table',
+          context: ErrorDescription(
+            'while laying out the text of row ${row.index}, column '
+            '${cell.column.id}',
+          ),
         ),
-        null => null,
-      };
+      );
+      return null;
+    }
+  }
 
   MzCachedParagraph _layOutCached(
     Object text,
@@ -470,15 +491,15 @@ final class MzRowText {
   /// `RenderParagraph.paint` lays its text out again for the painter it
   /// paints (the row's height does not follow it).
   MzRowCellText? paintedText(MzRowCell cell, TextStyle style) {
-    final content = cell.content;
-    if (content == null || style == cell.textStyle) return laidOut(cell);
+    if (cell.content == null || style == cell.textStyle) return laidOut(cell);
     if (cell.restyled case (final restyle, final restyled)
         when restyle == style) {
       return restyled;
     }
     cell.restyled?.$2.paragraph.release();
-    final restyled = _textIn(cell, content, style);
-    cell.restyled = (style, restyled);
+    cell.restyled = null;
+    final restyled = _contentIn(cell, style);
+    if (restyled != null) cell.restyled = (style, restyled);
     return restyled;
   }
 

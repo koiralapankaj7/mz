@@ -320,6 +320,57 @@ void main() {
   group('cache', () {
     const style = TextStyle(fontSize: 13);
 
+    for (final rowHeight in [30.0, null]) {
+      testWidgets('a text the engine refuses is reported and leaves only its '
+          'own cell blank, in rows ${rowHeight ?? 'of automatic height'}', (
+        tester,
+      ) async {
+        final halfAnEmoji = '\u{1F600}'.substring(0, 1);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                height: 200,
+                child: MzTable.builder(
+                  rowCount: 6,
+                  itemExtentBuilder: (_) => rowHeight,
+                  tooltips: const MzCellTooltips(overflow: true),
+                  columns: [
+                    MzColumn(
+                      id: 'merged',
+                      width: const MzColumnWidth.fixed(100),
+                      text: (row) => row == 0 ? halfAnEmoji : '${row ~/ 3}',
+                      spanRowsWhen: (a, b) => a ~/ 3 == b ~/ 3,
+                    ),
+                    for (final id in ['a', 'b'])
+                      MzColumn(
+                        id: id,
+                        width: const MzColumnWidth.fixed(100),
+                        text: (row) =>
+                            id == 'a' && row == 1 ? halfAnEmoji : '$id $row',
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        expect('${tester.takeException()}', contains('exceptions (2)'));
+
+        final row = _dataRows(tester).elementAt(1);
+        expect(row.isCutAt('a'), isFalse);
+        expect(row.debugTextRects.keys, contains('b'));
+        expect(row.debugTextRects.keys, isNot(contains('a')));
+        expect(
+          _dataRows(tester).elementAt(3).debugPaintedParagraphs,
+          contains('merged'),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('only the texts in the view are laid out', (tester) async {
       await _pumpTable(tester, 'view', style: style);
       final rows = _dataRows(tester).toList();

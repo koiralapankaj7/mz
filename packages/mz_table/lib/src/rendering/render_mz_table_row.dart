@@ -1851,7 +1851,7 @@ class RenderMzTableRow extends RenderBox
     return {
       for (final cell in _cells)
         if (styles[cell.column.id] case final style?)
-          cell.column.id: _text.paintedText(cell, style)!.paragraph,
+          cell.column.id: ?_text.paintedText(cell, style)?.paragraph,
     };
   }
 
@@ -2577,9 +2577,10 @@ class RenderMzTableRow extends RenderBox
             _scope.marks!.markedColumns.contains(col.id) &&
             _scope.marks!.iconAt(markKey!, col.id) != null;
         _text.show(cell, text, rowText, states);
-        final laidOut = _text.laidOut(cell, hasIcon: hasIcon)!;
-        height = math.max(height, laidOut.height);
-        laidOut.paragraph.release();
+        if (_text.laidOut(cell, hasIcon: hasIcon) case final laidOut?) {
+          height = math.max(height, laidOut.height);
+          laidOut.paragraph.release();
+        }
         cell
           ..content = null
           ..laidOut = null;

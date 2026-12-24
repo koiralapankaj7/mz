@@ -984,7 +984,8 @@ class RenderMzTableNode extends RenderSliver
         final right = math.min(rowDx + place.$1 + place.$2, hClip.right);
         if (right <= left) continue;
 
-        final text = textCell.restyled?.$2 ?? textRow.texts.laidOut(textCell)!;
+        final text = textCell.restyled?.$2 ?? textRow.texts.laidOut(textCell);
+        if (text == null) continue;
         final paragraph = text.paragraph;
         final rowH = textRow.size.height;
         final double textY;
