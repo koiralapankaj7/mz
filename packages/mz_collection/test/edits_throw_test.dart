@@ -463,4 +463,51 @@ void main() {
       ..add(_row('c'));
     expect(_structure(controller), 'root[](team:P1[c]() team:P2[b]())');
   });
+
+  group('an aggregate that cannot read an item', () {
+    final sum = Aggregation.sum<_R>(id: 'sum', valueGetter: _read);
+    for (final (name, edit)
+        in <(String, void Function(CollectionController<_R>))>[
+          ('added', (c) => c.add(_row('x', team: _unreadable))),
+          (
+            'updated',
+            (c) => c.update('i1', (_) => _row('i1', team: _unreadable)),
+          ),
+        ]) {
+      test('that is $name throws when it is read, not in the edit', () {
+        final aggregations = AggregationManager<_R>(aggregations: [sum]);
+        final controller = _collection(groups: [_parity()])
+          ..addAll([for (var i = 0; i < 12; i++) _row('i$i', n: i)]);
+        CollectionProjection<_R> project() {
+          final projection = CollectionProjection<_R>(
+            controller: controller,
+            aggregations: aggregations,
+          );
+          addTearDown(projection.dispose);
+          return projection;
+        }
+
+        List<Object?> read(CollectionProjection<_R> projection) => [
+          projection.totalAggregates!['sum'],
+          for (var i = 0; i < projection.totalSlots; i++)
+            projection.aggregatesAt(i)?['sum'],
+        ];
+
+        addTearDown(aggregations.dispose);
+        final projection = project();
+        expect(read(projection), read(project()));
+        var told = 0;
+        projection.addChangeListener(() => told++);
+
+        edit(controller);
+        expect(told, 1);
+        expect(projection.slotIds(), project().slotIds());
+        expect(() => read(projection), throwsFormatException);
+
+        controller.removeWhere((r) => r.team == _unreadable);
+        expect(told, 2);
+        expect(read(projection), read(project()));
+      });
+    }
+  });
 }

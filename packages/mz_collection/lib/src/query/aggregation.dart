@@ -614,44 +614,42 @@ final class AggregateTally<T> {
   /// Takes [item] in.
   void add(T item) {
     _length++;
-    _result = null;
-    for (var i = 0; i < _aggregations.length; i++) {
-      if (_stale[i]) continue;
-      final accumulator = _accumulators[i];
-      if (accumulator == null) {
-        _stale[i] = true;
-        _anyStale = true;
-      } else {
-        accumulator.add(item);
-      }
-    }
+    _follow((accumulator) {
+      accumulator.add(item);
+      return true;
+    });
   }
 
   /// Takes [item], held before, out.
   void remove(T item) {
     _length--;
-    _result = null;
-    for (var i = 0; i < _aggregations.length; i++) {
-      if (_stale[i]) continue;
-      final accumulator = _accumulators[i];
-      if (accumulator == null || !accumulator.remove(item)) {
-        _stale[i] = true;
-        _anyStale = true;
-      }
-    }
+    _follow((accumulator) => accumulator.remove(item));
   }
 
   /// Replaces [previous] by [item].
-  void replace(T previous, T item) {
+  void replace(T previous, T item) => _follow((accumulator) {
+    if (!accumulator.remove(previous)) return false;
+    accumulator.add(item);
+    return true;
+  });
+
+  // Makes [change] to the accumulators. An aggregate without one, or whose
+  // [change] returns false, is computed again when it is read. So is one that
+  // throws on the item: whoever reads it gets the error, not the edit.
+  void _follow(bool Function(AggregateAccumulator<T, dynamic>) change) {
     _result = null;
     for (var i = 0; i < _aggregations.length; i++) {
       if (_stale[i]) continue;
-      final accumulator = _accumulators[i];
-      if (accumulator == null || !accumulator.remove(previous)) {
+      var followed = false;
+      try {
+        final accumulator = _accumulators[i];
+        followed = accumulator != null && change(accumulator);
+      } on Object {
+        followed = false;
+      }
+      if (!followed) {
         _stale[i] = true;
         _anyStale = true;
-      } else {
-        accumulator.add(item);
       }
     }
   }
