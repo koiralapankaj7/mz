@@ -121,7 +121,7 @@ final _sidewaysKeys = _editorShortcuts(entering: false, sideways: true);
 ///  * [MzCellEditorHost], which adapts custom input widgets into table cell
 ///    editors.
 ///  * [MzCellEditorStyle], which customizes the editor box and typography.
-class MzCellTextEditor extends _MzDraftEditor {
+class MzCellTextEditor extends _MzCellEditorWidget {
   /// Creates an [MzCellTextEditor] for [cell] backed by [draft].
   const MzCellTextEditor({
     required super.cell,
@@ -447,7 +447,7 @@ class _MzEditorErrorLayout extends SingleChildLayoutDelegate {
 ///
 ///  * [MzCellEditorThemeData.checkbox], which styles checkbox editors.
 ///  * [MzColumnType.boolean], which configures a checkbox column and editor.
-class MzCellCheckboxEditor extends _MzDraftEditor {
+class MzCellCheckboxEditor extends _MzCellEditorWidget {
   /// Creates an [MzCellCheckboxEditor] for [cell] backed by [draft].
   const MzCellCheckboxEditor({
     required super.cell,
@@ -612,7 +612,7 @@ class _MzCellCheckboxEditorState extends State<MzCellCheckboxEditor>
 ///  * [MzTableSlots.choicePickerBuilder], which customizes the popup option
 ///    list.
 ///  * [MzCellEditorThemeData.choice], which styles choice editors.
-class MzCellChoiceEditor<V> extends _MzDraftEditor {
+class MzCellChoiceEditor<V> extends _MzCellEditorWidget {
   /// Creates an [MzCellChoiceEditor] for [cell] selecting among [options].
   const MzCellChoiceEditor({
     required super.cell,
@@ -971,7 +971,7 @@ Widget _mzBoxedEditor(
 ///
 ///  * [MzColumnType.date], which builds a date column using this editor.
 ///  * [MzTableSlots.showDatePicker], which supplies the modal date picker.
-class MzCellDateEditor extends _MzDraftEditor {
+class MzCellDateEditor extends _MzCellEditorWidget {
   /// Creates an [MzCellDateEditor] for [cell] backed by [draft].
   const MzCellDateEditor({
     required super.cell,
@@ -1129,8 +1129,8 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
 }
 
 // An editor of a cell, on the table's draft.
-abstract class _MzDraftEditor extends StatefulWidget {
-  const _MzDraftEditor({
+abstract class _MzCellEditorWidget extends StatefulWidget {
+  const _MzCellEditorWidget({
     required this.cell,
     required this.draft,
     super.key,
@@ -1161,7 +1161,7 @@ abstract class _MzDraftEditor extends StatefulWidget {
   }
 }
 
-mixin _MzDraftEditorMixin<W extends _MzDraftEditor> on State<W> {
+mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   FocusNode? _focusNode;
   int? _outsidePointer;
   FocusNode get _focus => _focusNode ??= FocusNode(
@@ -1927,7 +1927,7 @@ class MzCellEditorController {
 ///
 ///  * [MzCellEditorController], the controller passed to [builder].
 ///  * [MzCellTextEditor], the built-in text cell editor.
-class MzCellEditorHost extends _MzDraftEditor {
+class MzCellEditorHost extends _MzCellEditorWidget {
   /// Creates an [MzCellEditorHost] for [cell] on [draft].
   const MzCellEditorHost({
     required super.cell,
