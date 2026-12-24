@@ -735,105 +735,24 @@ class Filter<T, V> with ChangeListenable {
     _notify();
   }
 
-  /// {@template mz_collection.filter_set_all}
-  /// Replaces all selected values with [values].
-  ///
-  /// This is equivalent to calling [clear] followed by adding each value,
-  /// but only notifies listeners once.
-  ///
-  /// If [singleSelect] is `true`, only the last value in [values] is kept.
-  ///
-  /// Bulk setting filter values:
-  ///
-  /// ```dart
-  /// // Replace all selected statuses at once
-  /// statusFilter.setAll([Status.open, Status.inProgress]);
-  ///
-  /// // Useful for restoring filter state
-  /// final savedValues = [Status.open, Status.closed];
-  /// statusFilter.setAll(savedValues);
-  /// ```
-  /// {@endtemplate}
-  void setAll(Iterable<Object?> values) {
+  // Selects [values], or the last one if [singleSelect], as one change.
+  //
+  // They are checked one by one: a manager gives its filters out without the
+  // type of their values, and a list made for such a filter has none either.
+  bool _select(Iterable<Object?> values, {bool alwaysNotify = false}) {
     ensureActive();
-    // Materialize before clearing so iterables backed by [valuesView] are not
-    // emptied mid-read, and validate elements against [V] even via dynamic
-    // lookup (`filter['id']!.setAll(['a'])`).
-    final next = [for (final value in values) value as V];
-    _values.clear();
-    if (singleSelect) {
-      if (next.isNotEmpty) _values.add(next.last);
-    } else {
-      _values.addAll(next);
-    }
-    _notify();
-  }
-
-  /// Adds each of [values] that is not selected yet, as one change.
-  ///
-  /// If [singleSelect] is `true`, only the last of [values] is kept, as with
-  /// [setAll].
-  ///
-  /// Notifies listeners once, and only when the selected values changed.
-  /// Returns whether they changed.
-  bool addAll(Iterable<Object?> values) {
-    ensureActive();
-    final next = [for (final value in values) value as V];
-    if (singleSelect) {
-      if (next.isEmpty || (_values.length == 1 && _values.first == next.last)) {
-        return false;
-      }
-      _values
-        ..clear()
-        ..add(next.last);
-      _notify();
-      return true;
-    }
-    final before = _values.length;
-    _values.addAll(next);
-    if (_values.length == before) return false;
-    _notify();
-    return true;
-  }
-
-  /// Removes each of [values] that is selected, as one change.
-  ///
-  /// Notifies listeners once, and only when the selected values changed.
-  /// Returns whether they changed.
-  bool removeAll(Iterable<Object?> values) {
-    ensureActive();
-    final next = values.toList(growable: false);
-    final before = _values.length;
-    _values.removeAll(next);
-    if (_values.length == before) return false;
-    _notify();
-    return true;
-  }
-
-  /// Replaces the selected values with [values] as one change, keeping
-  /// their order; does nothing when they are already the selected values
-  /// (in any order).
-  ///
-  /// If [singleSelect] is `true`, only the last of [values] is kept, as with
-  /// [setAll]. Unlike [setAll], listeners are notified only when the values
-  /// changed. Returns whether they changed.
-  bool replaceAll(Iterable<Object?> values) {
-    ensureActive();
-    final materialized = [for (final value in values) value as V];
-    final Set<V> next;
-    if (singleSelect) {
-      next = materialized.isEmpty ? <V>{} : <V>{materialized.last};
-    } else {
-      next = LinkedHashSet<V>.of(materialized);
-    }
-    if (next.length == _values.length && next.containsAll(_values)) {
-      return false;
-    }
+    // Read before the selected values change, which they may be a view of.
+    final typed = [for (final value in values) value as V];
+    final next = <V>{
+      if (!singleSelect) ...typed else if (typed.isNotEmpty) typed.last,
+    };
+    final changes = next.length != _values.length || !next.containsAll(_values);
+    if (!changes && !alwaysNotify) return false;
     _values
       ..clear()
       ..addAll(next);
     _notify();
-    return true;
+    return changes;
   }
 
   // The values of a snapshot as V. All that was [written] as JSON or in a URL
@@ -1202,6 +1121,58 @@ class FilterNever<T> extends FilterExpression<T> {
 
   @override
   String toString() => 'FilterNever';
+}
+
+/// Changes several values of a [Filter] at once.
+///
+/// The values have the type of the filter as the caller knows it, so a wrong
+/// one is an error of the analyzer. A filter read from a [FilterManager] takes
+/// any values, and throws a [TypeError] for one that is not of its type.
+///
+/// ```dart
+/// statusFilter.setAll([Status.open, Status.inProgress]);
+/// manager['status']!.addAll([Status.closed]);
+/// ```
+extension FilterValues<T, V> on Filter<T, V> {
+  /// {@template mz_collection.filter_set_all}
+  /// Replaces all selected values with [values].
+  ///
+  /// This is equivalent to calling [Filter.clear] followed by adding each
+  /// value, but only notifies listeners once.
+  ///
+  /// If [Filter.singleSelect] is `true`, only the last value in [values] is
+  /// kept.
+  /// {@endtemplate}
+  void setAll(Iterable<V> values) => _select(values, alwaysNotify: true);
+
+  /// Adds each of [values] that is not selected yet, as one change.
+  ///
+  /// If [Filter.singleSelect] is `true`, only the last of [values] is kept, as
+  /// with [setAll].
+  ///
+  /// Notifies listeners once, and only when the selected values changed.
+  /// Returns whether they changed.
+  bool addAll(Iterable<V> values) => _select(
+    singleSelect && values.isNotEmpty ? values : [..._values, ...values],
+  );
+
+  /// Removes each of [values] that is selected, as one change.
+  ///
+  /// Notifies listeners once, and only when the selected values changed.
+  /// Returns whether they changed.
+  bool removeAll(Iterable<V> values) {
+    final removed = values.toSet();
+    return _select(_values.where((value) => !removed.contains(value)));
+  }
+
+  /// Replaces the selected values with [values] as one change, keeping
+  /// their order; does nothing when they are already the selected values
+  /// (in any order).
+  ///
+  /// If [Filter.singleSelect] is `true`, only the last of [values] is kept, as
+  /// with [setAll]. Unlike [setAll], listeners are notified only when the
+  /// values changed. Returns whether they changed.
+  bool replaceAll(Iterable<V> values) => _select(values);
 }
 
 /// Extension to convert [Filter] to [FilterRef] for expression composition.
