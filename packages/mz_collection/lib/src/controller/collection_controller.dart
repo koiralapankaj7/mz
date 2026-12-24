@@ -1897,6 +1897,47 @@ class CollectionController<T> with ChangeListenable {
     return prepared;
   }
 
+  // [_prepare] for what is given to this collection: [input], and what is
+  // nested in it.
+  Map<String, T> _prepareGiven(
+    Iterable<T> input, {
+    bool replaceDuplicates = true,
+    bool replaces = false,
+  }) {
+    final flatten = this.flatten;
+    if (flatten == null) {
+      return _prepare(input, replaceDuplicates: replaceDuplicates);
+    }
+    _requireOpen();
+    if (_items.isEmpty) onReplacing?.call();
+    return _prepare(
+      flatten(input, replaces: replaces),
+      replaceDuplicates: replaceDuplicates,
+    );
+  }
+
+  // Runs [store], which stores [item], and stores what is nested in it.
+  void _withNested(T item, void Function() store) {
+    final nested = [
+      ...?flatten?.call([item], replaces: false).skip(1),
+    ];
+    if (nested.isEmpty) return store();
+    batch(() {
+      store();
+      _applyDiff(_lay(_prepare(nested)), const {});
+    });
+  }
+
+  /// What to store for the items given to this collection, when they hold
+  /// others: each of them, followed by the ones nested in it.
+  ///
+  /// An owner of such items sets it, and says with `parentKeyOf` ([setTree])
+  /// where they were nested. It is asked before the keys are read, whatever
+  /// brings the items: a call, a page or a stream. With `replaces` they take
+  /// the place of all that is stored. [setTree] does not ask for the items it
+  /// reads again.
+  Iterable<T> Function(Iterable<T> items, {required bool replaces})? flatten;
+
   /// What is laid over the items before they are stored, if anything.
   ///
   /// Another one is asked about what comes from then on. What is stored stays
@@ -2044,8 +2085,10 @@ class CollectionController<T> with ChangeListenable {
     if (_itemIndex.containsKey(key)) return false;
     final laid = _layOne(key, item);
     if (laid == null) return false;
-    if (_patchInsert(laid.item, at: index)) return true;
-    _commitItems([..._items]..insert(index, laid.item), .added);
+    _withNested(item, () {
+      if (_patchInsert(laid.item, at: index)) return;
+      _commitItems([..._items]..insert(index, laid.item), .added);
+    });
     return true;
   }
 
@@ -2086,10 +2129,11 @@ class CollectionController<T> with ChangeListenable {
     if (_itemIndex.containsKey(key)) return false;
     final laid = _layOne(key, item);
     if (laid == null) return false;
-    return _insertInSection(nodeId, index, laid.item);
+    _withNested(item, () => _insertInSection(nodeId, index, laid.item));
+    return true;
   }
 
-  bool _insertInSection(String nodeId, int index, T item) {
+  void _insertInSection(String nodeId, int index, T item) {
     final place = _placesOf(item).first;
     final node = _nodeAtPlace(place);
     final id = place.lastOrNull ?? _root.id;
@@ -2097,15 +2141,11 @@ class CollectionController<T> with ChangeListenable {
       throw ArgumentError.value(nodeId, 'nodeId', 'the item belongs in $id');
     }
     RangeError.checkValueInInterval(index, 0, node?.length ?? 0, 'index');
-    if (node == null || index == node.length) {
-      _append(item);
-      return true;
-    }
+    if (node == null || index == node.length) return _append(item);
     final position = _sourceIndexOf(node.at(index));
     if (!_patchInsert(item, at: position)) {
       _commitItems([..._items]..insert(position, item), .added);
     }
-    return true;
   }
 
   // A free source rank for an item that goes at [position] of the source
@@ -2163,9 +2203,13 @@ class CollectionController<T> with ChangeListenable {
   /// the structure is rebuilt instead.
   int prependAll(Iterable<T> items) {
     final fresh = _layNew(items);
-    if (fresh.isEmpty) return 0;
-    if (!_patchPrepend(fresh)) _commitItems([...fresh, ..._items], .added);
+    _prepend(fresh);
     return fresh.length;
+  }
+
+  void _prepend(List<T> fresh) {
+    if (fresh.isEmpty || _patchPrepend(fresh)) return;
+    _commitItems([...fresh, ..._items], .added);
   }
 
   /// Moves a source-order item to its final index after removal.
@@ -2290,7 +2334,10 @@ class CollectionController<T> with ChangeListenable {
     _requireOpen();
     _readsAnew();
     _commitItems(
-      _lay(_prepare(items), replaces: true).values.toList(),
+      _lay(
+        _prepareGiven(items, replaces: true),
+        replaces: true,
+      ).values.toList(),
       .replaced,
       keepSelection: keepSelection,
     );
@@ -2311,7 +2358,7 @@ class CollectionController<T> with ChangeListenable {
     Iterable<T> upserts = const [],
     Iterable<String> removals = const [],
   }) {
-    final prepared = _prepare(upserts);
+    final prepared = _prepareGiven(upserts);
     final removeKeys = removals.toSet();
     _requireOpen();
     overlay?.removed(removeKeys);
@@ -3356,7 +3403,7 @@ class CollectionController<T> with ChangeListenable {
     if (_itemIndex.containsKey(key)) return false;
     final laid = _layOne(key, item);
     if (laid == null) return false;
-    _append(laid.item);
+    _withNested(item, () => _append(laid.item));
     return true;
   }
 
@@ -3376,7 +3423,13 @@ class CollectionController<T> with ChangeListenable {
 
   // Those of [items] that are not stored yet, as they are to be stored.
   List<T> _layNew(Iterable<T> items) {
-    final prepared = _prepare(items, replaceDuplicates: false);
+    final prepared = _prepareGiven(
+      // What is nested in one that is not stored is not stored either.
+      flatten == null || _items.isEmpty
+          ? items
+          : items.where((item) => !_itemIndex.containsKey(keyOf(item))),
+      replaceDuplicates: false,
+    );
     if (_items.isNotEmpty) {
       prepared.removeWhere((key, _) => _itemIndex.containsKey(key));
     }
@@ -3457,7 +3510,9 @@ class CollectionController<T> with ChangeListenable {
     if (newKey != key) {
       throw ArgumentError('update must preserve identity: $key -> $newKey');
     }
-    if (_layOne(key, newItem) case (:final item)) _replace(index, item);
+    final laid = _layOne(key, newItem);
+    if (laid == null) return;
+    _withNested(newItem, () => _replace(index, laid.item));
   }
 
   void _replace(int index, T item) {
@@ -3486,6 +3541,11 @@ class CollectionController<T> with ChangeListenable {
   /// Returns `true` if the item was added (new), `false` if updated (replaced).
   bool upsert(T item) {
     final key = _prepareSingle(item);
+    if (flatten != null) {
+      final isNew = !_itemIndex.containsKey(key);
+      upsertAll([item]);
+      return isNew && _itemIndex.containsKey(key);
+    }
     final laid = _layOne(key, item);
     return laid != null && _upsert(key, laid.item);
   }
@@ -3508,7 +3568,7 @@ class CollectionController<T> with ChangeListenable {
   ///
   /// Returns the count of newly added items (not updates).
   int upsertAll(Iterable<T> items) {
-    final prepared = _lay(_prepare(items));
+    final prepared = _lay(_prepareGiven(items));
     if (prepared.isEmpty) return 0;
     return _applyDiff(prepared, const {});
   }
@@ -3727,7 +3787,7 @@ class CollectionController<T> with ChangeListenable {
               revision(queuedItem).compareTo(revision(stored)) < 0) {
             continue;
           }
-          if (isTree) {
+          if (isTree || flatten != null) {
             update(key, (_) => queuedItem);
             applied++;
             continue;
@@ -4039,15 +4099,13 @@ class CollectionController<T> with ChangeListenable {
               // not deleted.
               replaceAll(response.items, keepSelection: _answered != _asked);
             case PageApplication.prepend:
-              final prepared = _prepare(
-                response.items,
-                replaceDuplicates: false,
+              final additions = _lay(
+                _prepareGiven(response.items, replaceDuplicates: false),
               );
-              if (!prepared.keys.any(_itemIndex.containsKey)) {
-                prependAll(prepared.values);
+              if (!additions.keys.any(_itemIndex.containsKey)) {
+                _prepend(additions.values.toList());
                 return;
               }
-              final additions = _lay(prepared);
               _commitItems([
                 ...additions.values,
                 ..._items.where((item) => !additions.containsKey(keyOf(item))),
@@ -5968,7 +6026,7 @@ class CollectionController<T> with ChangeListenable {
     List<T> items, {
     required Set<String> dropped,
   }) {
-    final prepared = _prepare(items);
+    final prepared = _prepareGiven(items);
     final additions = _lay(prepared);
     Map<String, String?>? priorParents;
     if (isTree && nodeId != 'root') {
@@ -6195,7 +6253,7 @@ class CollectionController<T> with ChangeListenable {
   }) {
     if (_isDisposed) return;
     final readsAnew = _readsAnew();
-    final deduped = _lay(_prepare(items), replaces: true);
+    final deduped = _lay(_prepareGiven(items, replaces: true), replaces: true);
     if (readsAnew) {
       _commitItems(deduped.values.toList(), .replaced);
       return;
