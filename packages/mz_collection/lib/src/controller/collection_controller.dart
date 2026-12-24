@@ -118,6 +118,7 @@ import 'collection_stream.dart';
 import 'item_order.dart';
 import 'row_walk.dart';
 import 'section_order.dart';
+import 'sliced_rebuilds.dart';
 import 'source_items.dart';
 import 'stream_bindings.dart';
 
@@ -285,26 +286,24 @@ class CollectionController<T> with ChangeListenable {
   // [sliceBudget], restarting when the data changes meanwhile and giving
   // up when a newer rebuild starts.
   Future<void> _rebuildSliced(CollectionRebuildCause cause) async {
-    _slicedCauses.add(cause);
     _isOutdated = true;
-    final version = ++_rebuildVersion;
-    _slicedVersion = version;
+    final version = _slicedRebuilds.start(cause);
     try {
       await _runSliced(version);
     } catch (error, stack) {
       if (_isDisposed) return;
-      if (version == _rebuildVersion) {
-        _slicedCauses.clear();
+      if (_slicedRebuilds.isCurrent(version)) {
+        _slicedRebuilds.dropCauses();
         // whenSettled callers get the failure; otherwise report it like a
         // synchronous rebuild would.
-        final reported = _settledWaiters.isNotEmpty;
+        final reported = _slicedRebuilds.isAwaited;
         _releaseWaiters(error, stack);
         if (!reported) rethrow;
         return;
       }
     }
     // Superseded by a synchronous rebuild (no newer sliced one): settled.
-    if (!_isDisposed && version != _rebuildVersion && !isRebuilding) {
+    if (!_isDisposed && !_slicedRebuilds.isCurrent(version) && !isRebuilding) {
       _releaseWaiters();
     }
   }
@@ -313,8 +312,8 @@ class CollectionController<T> with ChangeListenable {
     while (true) {
       final data = _dataVersion;
       final watch = Stopwatch()..start();
-      bool current() =>
-          !_isDisposed && version == _rebuildVersion && data == _dataVersion;
+      bool goesOn() => !_isDisposed && _slicedRebuilds.isCurrent(version);
+      bool current() => goesOn() && data == _dataVersion;
       Future<bool> keepGoing() async {
         if (watch.elapsed < sliceBudget) return current();
         await yieldSlice();
@@ -340,7 +339,7 @@ class CollectionController<T> with ChangeListenable {
         }
         if (abandoned || !current()) {
           job.root.dispose();
-          if (_isDisposed || version != _rebuildVersion) return;
+          if (!goesOn()) return;
           continue;
         }
         _cachedFilteredItems = job.kept;
@@ -358,7 +357,7 @@ class CollectionController<T> with ChangeListenable {
             ? _source.items
             : await sort.sortSliced(_source.items, keepGoing);
         if (result == null || !current()) {
-          if (_isDisposed || version != _rebuildVersion) return;
+          if (!goesOn()) return;
           continue;
         }
         sorted = result;
@@ -378,12 +377,12 @@ class CollectionController<T> with ChangeListenable {
           }
         }
         if (aborted || !current()) {
-          if (_isDisposed || version != _rebuildVersion) return;
+          if (!goesOn()) return;
           continue;
         }
       }
       if (!await keepGoing()) {
-        if (_isDisposed || version != _rebuildVersion) return;
+        if (!goesOn()) return;
         continue;
       }
       final group = _group;
@@ -412,7 +411,7 @@ class CollectionController<T> with ChangeListenable {
         }
         if (abandoned || !current()) {
           job.root.dispose();
-          if (_isDisposed || version != _rebuildVersion) return;
+          if (!goesOn()) return;
           continue;
         }
         built = job.root;
@@ -427,61 +426,14 @@ class CollectionController<T> with ChangeListenable {
     }
   }
 
-  // Version of the sliced rebuild in progress, if any.
-  int? _slicedVersion;
-
-  // The causes of the sliced rebuilds started since the structure was
-  // last rebuilt: the rebuild that ends them reports them.
-  final _slicedCauses = <CollectionRebuildCause>{};
-
-  static const _rebuiltAdded = CollectionRebuilt(
-    cause: CollectionRebuildCause.added,
-  );
-  static const _rebuiltRemoved = CollectionRebuilt(
-    cause: CollectionRebuildCause.removed,
-  );
-  static const _rebuiltUpdated = CollectionRebuilt(
-    cause: CollectionRebuildCause.updated,
-  );
-
-  // The changes a rebuild of the whole structure reports: one
-  // [CollectionRebuilt] for [cause] and one for each sliced rebuild it
-  // ended ([_slicedCauses], which it clears). A const list for one cause.
-  List<CollectionChange> _takeRebuilt(CollectionRebuildCause? cause) {
-    if (_slicedCauses.isEmpty ||
-        (_slicedCauses.length == 1 && _slicedCauses.first == cause)) {
-      _slicedCauses.clear();
-      return _rebuiltBy(cause ?? CollectionRebuildCause.other);
-    }
-    final causes = {..._slicedCauses, ?cause};
-    _slicedCauses.clear();
-    return [for (final cause in causes) CollectionRebuilt(cause: cause)];
-  }
-
-  static List<CollectionChange> _rebuiltBy(CollectionRebuildCause cause) =>
-      switch (cause) {
-        .other => const [CollectionRebuilt()],
-        .added => const [_rebuiltAdded],
-        .removed => const [_rebuiltRemoved],
-        .updated => const [_rebuiltUpdated],
-        .moved => const [CollectionRebuilt(cause: .moved)],
-        .replaced => const [CollectionRebuilt(cause: .replaced)],
-        .expansion => const [CollectionRebuilt(cause: .expansion)],
-        .sort => const [CollectionRebuilt(cause: .sort)],
-        .filter => const [CollectionRebuilt(cause: .filter)],
-        .group => const [CollectionRebuilt(cause: .group)],
-        .paging => const [CollectionRebuilt(cause: .paging)],
-        .restored => const [CollectionRebuilt(cause: .restored)],
-      };
+  final _slicedRebuilds = SlicedRebuilds();
 
   // Whether [flushUpdates] left the queue for the end of the rebuild.
   bool _flushWaits = false;
-  final List<Completer<void>> _settledWaiters = [];
 
   /// Whether a sliced rebuild ([sliceThreshold]) is still in progress: the
   /// structure does not reflect the latest filter, sort or grouping yet.
-  bool get isRebuilding =>
-      _slicedVersion != null && _slicedVersion == _rebuildVersion;
+  bool get isRebuilding => _slicedRebuilds.isRunning;
 
   /// Returns a [Future] that completes once no sliced rebuild is in progress.
   ///
@@ -489,12 +441,7 @@ class CollectionController<T> with ChangeListenable {
   /// synchronous rebuild, or the controller is disposed. Completes with an
   /// error if the rebuild throws (for example from a throwing comparator or
   /// filter predicate).
-  Future<void> whenSettled() {
-    if (!isRebuilding) return Future<void>.value();
-    final waiter = Completer<void>();
-    _settledWaiters.add(waiter);
-    return waiter.future;
-  }
+  Future<void> whenSettled() => _slicedRebuilds.whenEnded();
 
   /// Finishes a sliced rebuild in progress now, in one synchronous step
   /// (for example before an edit that must see the final structure).
@@ -503,12 +450,12 @@ class CollectionController<T> with ChangeListenable {
   /// [whenSettled] futures complete with it.
   void settle() {
     if (!isRebuilding) return;
-    _rebuildVersion++;
+    _slicedRebuilds.stop();
     try {
       _invalidateFilteredCache();
       _rebuildRoot();
     } catch (error, stack) {
-      _slicedCauses.clear();
+      _slicedRebuilds.dropCauses();
       _releaseWaiters(error, stack);
       rethrow;
     }
@@ -516,8 +463,8 @@ class CollectionController<T> with ChangeListenable {
   }
 
   void _sliceDone() {
-    _slicedVersion = null;
-    _notify(_takeRebuilt(null));
+    _slicedRebuilds.end();
+    _notify(_slicedRebuilds.takeChanges());
     // A listener may have started another sliced rebuild: keep waiting.
     if (!isRebuilding) _releaseWaiters();
   }
@@ -525,21 +472,24 @@ class CollectionController<T> with ChangeListenable {
   // Ends the sliced rebuild and completes [whenSettled] futures (with
   // [error] when it failed).
   void _releaseWaiters([Object? error, StackTrace? stack]) {
-    _slicedVersion = null;
+    _slicedRebuilds.end();
     if (_flushWaits && !_isDisposed) {
       _flushWaits = false;
       if (queuedUpdateCount > 0) _requestFlush();
     }
-    if (_settledWaiters.isEmpty) return;
-    final waiters = [..._settledWaiters];
-    _settledWaiters.clear();
-    for (final waiter in waiters) {
-      if (error == null) {
-        waiter.complete();
-      } else {
-        waiter.completeError(error, stack);
-      }
-    }
+    _slicedRebuilds.release(error, stack);
+  }
+
+  // Ends a sliced rebuild in progress, whose place [rebuild] takes, and reports
+  // what changed because of [cause].
+  void _rebuildAtOnce(
+    CollectionRebuildCause cause, [
+    void Function()? rebuild,
+  ]) {
+    final superseded = _slicedRebuilds.supersede();
+    rebuild == null ? _rebuildRoot() : rebuild();
+    _notify(_slicedRebuilds.takeChanges(cause));
+    if (superseded && !isRebuilding) _releaseWaiters();
   }
 
   // ===========================================================================
@@ -1306,7 +1256,6 @@ class CollectionController<T> with ChangeListenable {
       }
     }
     if (causes.isEmpty) causes.add(CollectionRebuildCause.updated);
-    if (causes.length == 1) return _rebuiltBy(causes.single);
     return [for (final cause in causes) CollectionRebuilt(cause: cause)];
   }
 
@@ -1647,11 +1596,7 @@ class CollectionController<T> with ChangeListenable {
     _root = root;
     _structureBuilt();
     _dataVersion++;
-    final superseded = _slicedVersion != null;
-    if (superseded) {
-      _rebuildVersion++;
-      _slicedVersion = null;
-    }
+    final superseded = _slicedRebuilds.supersede();
     if (_loadedParents.isNotEmpty) removed.keys.forEach(_loadedParents.remove);
     _selection
       ..itemsJoined(
@@ -1660,7 +1605,7 @@ class CollectionController<T> with ChangeListenable {
       )
       ..itemsLeft(_heldItems, removed, keep: keepSelection);
     previousRoot.dispose();
-    _notify(_takeRebuilt(cause));
+    _notify(_slicedRebuilds.takeChanges(cause));
     if (superseded && !isRebuilding) _releaseWaiters();
   }
 
@@ -2467,7 +2412,6 @@ class CollectionController<T> with ChangeListenable {
   // The items in source order while building the structure (orders
   // unsorted groups by first appearance).
   List<T>? _buildSource;
-  int _rebuildVersion = 0;
 
   /// The root node containing the controller-managed structure.
   ///
@@ -2563,15 +2507,7 @@ class CollectionController<T> with ChangeListenable {
       if (hints.length != _builtHints.length ||
           !hints.containsAll(_builtHints)) {
         // Hinted items become (or stop being) expandable branches.
-        final superseded = _slicedVersion != null;
-        if (superseded) {
-          _rebuildVersion++;
-          _slicedVersion = null;
-        }
-        _rebuildRoot();
-        _notify(_takeRebuilt(.paging));
-        if (superseded && !isRebuilding) _releaseWaiters();
-        return;
+        return _rebuildAtOnce(.paging);
       }
     }
     _notify(const [CollectionPagingChanged()]);
@@ -2609,14 +2545,7 @@ class CollectionController<T> with ChangeListenable {
     if (_slices) {
       unawaited(_rebuildSliced(.filter));
     } else {
-      final superseded = _slicedVersion != null;
-      if (superseded) {
-        _rebuildVersion++;
-        _slicedVersion = null;
-      }
-      _rebuildRoot();
-      _notify(_takeRebuilt(.filter));
-      if (superseded && !isRebuilding) _releaseWaiters();
+      _rebuildAtOnce(.filter);
     }
 
     // Only a change to a remote filter's values asks the server again.
@@ -2737,13 +2666,9 @@ class CollectionController<T> with ChangeListenable {
     }
     // Synchronous like filter and group changes: the structure is sorted
     // when setSortOrder / setCurrent return.
-    final superseded = _slicedVersion != null;
-    _rebuildVersion++;
-    if (superseded) _slicedVersion = null;
-    _invalidateFilteredCache();
-    if (_resortSections(flip: canFlip)) {
-      _order.sectionsSorted();
-    } else {
+    _rebuildAtOnce(.sort, () {
+      _invalidateFilteredCache();
+      if (_resortSections(flip: canFlip)) return _order.sectionsSorted();
       final sorted = _order.sorted;
       final filter = _filter;
       if (!isTree &&
@@ -2758,9 +2683,7 @@ class CollectionController<T> with ChangeListenable {
       } else {
         _rebuildRoot();
       }
-    }
-    _notify(_takeRebuilt(.sort));
-    if (superseded && !isRebuilding) _releaseWaiters();
+    });
   }
 
   // Re-sorts the items of each existing section in place (a sort never
@@ -2810,14 +2733,7 @@ class CollectionController<T> with ChangeListenable {
       unawaited(_rebuildSliced(.group));
       return;
     }
-    final superseded = _slicedVersion != null;
-    if (superseded) {
-      _rebuildVersion++;
-      _slicedVersion = null;
-    }
-    _rebuildRoot();
-    _notify(_takeRebuilt(.group));
-    if (superseded && !isRebuilding) _releaseWaiters();
+    _rebuildAtOnce(.group);
   }
 
   // ===========================================================================
@@ -2930,12 +2846,7 @@ class CollectionController<T> with ChangeListenable {
       unawaited(_rebuildSliced(.group));
       return;
     }
-    final superseded = _slicedVersion != null;
-    _rebuildVersion++;
-    if (superseded) _slicedVersion = null;
-    _rebuildRoot();
-    _notify(_takeRebuilt(.group));
-    if (superseded && !isRebuilding) _releaseWaiters();
+    _rebuildAtOnce(.group);
   }
 
   // Whether [node] or a section below it holds items.
@@ -3888,9 +3799,9 @@ class CollectionController<T> with ChangeListenable {
       if (_edgesStale) _resetEdges();
     }
     if (isRebuilding) {
-      _slicedCauses.add(.restored);
+      _slicedRebuilds.addCause(.restored);
     } else {
-      _notify(_takeRebuilt(.restored));
+      _notify(_slicedRebuilds.takeChanges(.restored));
     }
     if (failure case (final error, final stack)) {
       Error.throwWithStackTrace(error, stack);
@@ -4142,11 +4053,15 @@ class CollectionController<T> with ChangeListenable {
       _selection.itemsLeft(_heldItems, left);
     }
     return changes ??
-        (added.isNotEmpty
-            ? const [_rebuiltAdded]
-            : removed.isNotEmpty
-            ? const [_rebuiltRemoved]
-            : const [_rebuiltUpdated]);
+        [
+          CollectionRebuilt(
+            cause: added.isNotEmpty
+                ? .added
+                : removed.isNotEmpty
+                ? .removed
+                : .updated,
+          ),
+        ];
   }
 
   // What an edit changes in the sections of a collection that is not a tree;
@@ -5038,12 +4953,7 @@ class CollectionController<T> with ChangeListenable {
   /// listener registrations throw a [StateError].
   @override
   void dispose() {
-    for (final waiter in _settledWaiters) {
-      waiter.complete();
-    }
-    _settledWaiters.clear();
-    _slicedVersion = null;
-    _slicedCauses.clear();
+    _slicedRebuilds.dispose();
     _configuredLog.clear();
     if (_isDisposed) return;
     _isDisposed = true;
@@ -5054,7 +4964,6 @@ class CollectionController<T> with ChangeListenable {
     _spareQueue = null;
     _streams.close();
     _dataVersion++;
-    _rebuildVersion++;
     for (final adapters in [_edgeAdapters, _nodeAdapters]) {
       for (final adapter in adapters.values) {
         adapter.dispose();
