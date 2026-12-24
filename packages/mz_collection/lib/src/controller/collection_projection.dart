@@ -261,7 +261,10 @@ final class GroupInfo<T> {
   /// While some of them are not loaded, that is the number the section was
   /// declared with ([CollectionController.declareSection]), but never less than
   /// are there. Once all are loaded, it is the number of items that are there,
-  /// so one added or removed since counts. A section above others adds up what
+  /// so one added or removed since counts. A section has them all when its own
+  /// last page has come ([CollectionController.loadChildren]) or a hint says so
+  /// ([PaginationState.setHint]): pages of the whole collection do not tell. A
+  /// section above others adds up what
   /// they count; its own declared number is for while one of them has none, or
   /// pages of its own are to come.
   ///

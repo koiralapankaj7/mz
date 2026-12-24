@@ -1,6 +1,8 @@
 /// Where the items of a collection belong in its structure.
 library;
 
+import 'dart:math' as math;
+
 import 'package:meta/meta.dart';
 
 import '../query/filter_manager.dart';
@@ -44,9 +46,79 @@ final class ItemPlaces<T> {
   /// do not name it ([givenParentOf]), by key.
   final loadedParents = <String, String>{};
 
-  /// The sections that exist without items as well, in the order they were
-  /// declared in.
-  final declared = <SectionDeclaration>[];
+  // The sections that exist without items as well, in the order they were
+  // declared in, each with the ids of the options they were declared under.
+  final _declared = <({SectionDeclaration section, List<String> options})>[];
+
+  List<String> get _optionIds => [
+    for (final option in group?.options ?? <GroupOption<T, dynamic>>[])
+      option.id,
+  ];
+
+  // Whether each of the [values] names a group of the level that it was
+  // declared for, as far as there was and is one.
+  static bool _isFor(
+    ({SectionDeclaration section, List<String> options}) declared,
+    List<String> optionIds,
+  ) {
+    final (:section, :options) = declared;
+    final levels = math.min(section.values.length, options.length);
+    for (var i = 0; i < math.min(levels, optionIds.length); i++) {
+      if (options[i] != optionIds[i]) return false;
+    }
+    return true;
+  }
+
+  /// The sections of the current grouping that exist without items as well, in
+  /// the order they were declared in.
+  List<SectionDeclaration> get declared {
+    if (_declared.isEmpty) return const [];
+    final optionIds = _optionIds;
+    return [
+      for (final declared in _declared)
+        if (_isFor(declared, optionIds)) declared.section,
+    ];
+  }
+
+  /// Declares [sections] for the current grouping after the ones before, or in
+  /// place of all with [replace]. Returns whether that changed anything.
+  bool declare(Iterable<SectionDeclaration> sections, {required bool replace}) {
+    final options = _optionIds;
+    var isChanged = replace && _declared.isNotEmpty;
+    if (replace) _declared.clear();
+    for (final section in sections) {
+      final index = _indexOfDeclared(section.values, options);
+      if (index < 0) {
+        _declared.add((section: section, options: options));
+      } else if (_declared[index].section.totalCount != section.totalCount) {
+        _declared[index] = (
+          section: section,
+          options: _declared[index].options,
+        );
+      } else {
+        continue;
+      }
+      isChanged = true;
+    }
+    return isChanged;
+  }
+
+  /// Forgets the section of the current grouping with [values]. Returns whether
+  /// there was one.
+  bool undeclare(List<Object?> values) {
+    final index = _indexOfDeclared(values, _optionIds);
+    if (index < 0) return false;
+    _declared.removeAt(index);
+    return true;
+  }
+
+  /// Forgets the declared sections of every grouping. Returns whether there
+  /// were any.
+  bool undeclareAll() {
+    if (_declared.isEmpty) return false;
+    _declared.clear();
+    return true;
+  }
 
   /// Whether the items are grouped, if they are not a tree.
   bool get isGrouped => group?.hasActiveGroups ?? false;
@@ -130,9 +202,12 @@ final class ItemPlaces<T> {
     return above.reversed.toList(growable: false);
   }
 
-  /// The index in [declared] of the section with [values], or -1.
-  int indexOfDeclared(List<Object?> values) =>
-      declared.indexWhere((section) => _isSame(section.values, values));
+  int _indexOfDeclared(List<Object?> values, List<String> optionIds) =>
+      _declared.indexWhere(
+        (declared) =>
+            _isSame(declared.section.values, values) &&
+            _isFor(declared, optionIds),
+      );
 
   static bool _isSame(List<Object?> a, List<Object?> b) {
     if (identical(a, b)) return true;

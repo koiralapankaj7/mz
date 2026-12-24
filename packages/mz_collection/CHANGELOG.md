@@ -87,6 +87,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   they were declared in, whatever they hold. The empty ones stood after the
   others, so a section moved with its first and last item. Give the group a
   `sortOption` for another order.
+- A declared section belongs to the options that group when it is declared:
+  sections of the statuses are not there while the teams group, and are again
+  once the statuses do. They stood among the teams.
 - `GroupInfo.totalCount` is the declared number of items of a section until its
   last page has come (`declareSection(values, totalCount: 57)`), and the items
   that are there from then on. `group.node.flattenedLength` is the number of

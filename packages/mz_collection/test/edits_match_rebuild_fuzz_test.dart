@@ -566,7 +566,7 @@ void _randomEdits(int seed) {
     if (setUp.declared)
       for (final value
           in setUp.levels.first == 'tags' ? ['x', 'v'] : ['t1', 't9'])
-        (values: [value], totalCount: null),
+        SectionDeclaration([value]),
   ];
   controller.declareSections(declared);
   // A section of any level, which can have items or not.
@@ -613,10 +613,10 @@ void _randomEdits(int seed) {
       } else {
         final count = random.nextBool() ? random.nextInt(20) : null;
         if (controller.declareSection(path, totalCount: count)) {
-          declared.add((values: path, totalCount: count));
+          declared.add(SectionDeclaration(path, totalCount: count));
         } else {
           final at = declared.indexWhere((d) => '${d.values}' == '$path');
-          declared[at] = (values: path, totalCount: count);
+          declared[at] = SectionDeclaration(path, totalCount: count);
         }
       }
       if (random.nextBool()) {

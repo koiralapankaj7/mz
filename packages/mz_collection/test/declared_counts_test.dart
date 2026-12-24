@@ -139,8 +139,8 @@ void main() {
   test('a loaded section still counts its items while all is refreshed', () {
     return Future(() async {
       controller.declareSections([
-        (values: ['a'], totalCount: 3),
-        (values: ['b'], totalCount: 9),
+        const SectionDeclaration(['a'], totalCount: 3),
+        const SectionDeclaration(['b'], totalCount: 9),
       ]);
       server.ask(['a']);
       await server.answer([_r('1', 'a'), _r('2', 'a'), _r('3', 'a')]);
@@ -153,10 +153,26 @@ void main() {
     });
   });
 
+  test('a loaded section counts anew once a refresh took its items', () async {
+    controller.declareSection(['a'], totalCount: 3);
+    server.ask(['a']);
+    await server.answer([_r('1', 'a'), _r('2', 'a'), _r('3', 'a')]);
+    unawaited(controller.refresh());
+    await server.answer([]);
+    expect(server.counts, 'a 3');
+    unawaited(controller.loadChildren(controller.groupIdFor(['a'])));
+    expect(server.counts, 'a 3');
+    await server.answer([_r('1', 'a')], more: true);
+    expect(server.counts, 'a 3');
+    server.ask(['a']);
+    await server.answer([]);
+    expect(server.counts, 'a 1');
+  });
+
   test('a section above others adds up what they count', () async {
     controller.declareSections([
-      (values: ['a', 's'], totalCount: 7),
-      (values: ['a', 'm'], totalCount: 5),
+      const SectionDeclaration(['a', 's'], totalCount: 7),
+      const SectionDeclaration(['a', 'm'], totalCount: 5),
     ]);
     expect(server.counts, 'a 12, s 7, m 5');
     controller.addAll([_r('1', 'a', 'l'), _r('2', 'a')]);
@@ -168,9 +184,9 @@ void main() {
 
   test('its own count is for when one of them has none', () async {
     controller.declareSections([
-      (values: ['a'], totalCount: 20),
-      (values: ['a', 's'], totalCount: 7),
-      (values: ['a', 'm'], totalCount: null),
+      const SectionDeclaration(['a'], totalCount: 20),
+      const SectionDeclaration(['a', 's'], totalCount: 7),
+      const SectionDeclaration(['a', 'm']),
     ]);
     server.pagination.setHints({
       _stateId(controller.groupIdFor(['a'])): false,
@@ -194,8 +210,8 @@ void main() {
 
   test('declared again, a section takes the new count in its place', () {
     controller.declareSections([
-      (values: ['a'], totalCount: 7),
-      (values: ['b'], totalCount: 5),
+      const SectionDeclaration(['a'], totalCount: 7),
+      const SectionDeclaration(['b'], totalCount: 5),
     ]);
     expect(controller.declareSection(['a'], totalCount: 8), isFalse);
     expect(server.counts, 'a 8, b 5');
@@ -209,8 +225,8 @@ void main() {
 
   test('a count is for the section that all values name', () {
     controller.declareSections([
-      (values: ['a', null], totalCount: 7),
-      (values: ['a', 's', 'extra'], totalCount: 5),
+      const SectionDeclaration(['a', null], totalCount: 7),
+      const SectionDeclaration(['a', 's', 'extra'], totalCount: 5),
     ]);
     expect(server.counts, 'a 0, s 0');
   });
@@ -221,7 +237,7 @@ void main() {
       server.controller
         ..declareSections([
           for (var i = 0; i < sections; i++)
-            (values: ['a', '$i'], totalCount: 2),
+            SectionDeclaration(['a', '$i'], totalCount: 2),
         ])
         ..add(_r('1', 'a', '0'));
       expect(server.projection.headerAt(0)!.totalCount, 2 * sections);
@@ -291,18 +307,20 @@ Future<void> _countsFuzz(int seed) async {
     };
     final own = count();
     teams[team] = (own, sections);
-    declared.add((values: [team], totalCount: own));
+    declared.add(SectionDeclaration([team], totalCount: own));
     for (final section in sections.values) {
       if (!section.isDeclared) {
         section.declared = null;
         continue;
       }
-      declared.add((values: section.path, totalCount: section.declared));
+      declared.add(
+        SectionDeclaration(section.path, totalCount: section.declared),
+      );
     }
   }
   controller.declareSections(declared);
   server.pagination.setHints({
-    for (final (:values, totalCount: _) in declared)
+    for (final SectionDeclaration(:values) in declared)
       _stateId(controller.groupIdFor(values)): values.length == 2,
   });
   var next = 0;

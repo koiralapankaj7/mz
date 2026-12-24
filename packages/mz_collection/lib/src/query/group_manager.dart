@@ -703,7 +703,9 @@ class GroupOption<T, GroupBy> with ChangeListenable {
   /// shows them (by its sort, then source order); a `CollectionController`
   /// moves a group among those it ties with when its first item changes.
   /// Groups of an option without one keep their first appearance in source
-  /// order. Returns `null` if no sort is configured.
+  /// order, after those declared with `CollectionController.declareSection`,
+  /// which stand as they were declared. Returns `null` if no sort is
+  /// configured.
   SortOption<GroupBy, dynamic>? get sortOption => _sortOption;
 
   /// Generates the group key for an item (single-value grouping).

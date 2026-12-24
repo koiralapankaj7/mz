@@ -2162,6 +2162,10 @@ class CollectionController<T> with ChangeListenable {
   /// board whose columns sort by a user order keeps an empty column in its
   /// place).
   ///
+  /// The section is one of the options that group now ([GroupOption.id]): while
+  /// others do, it is not there, and it is again once they are back. Declared
+  /// while nothing is grouped, it is for whichever option comes.
+  ///
   /// Values beyond the grouping levels are ignored, as are the values after a
   /// `null` one; declarations have no effect in an item tree or while the
   /// collection is ungrouped. Returns whether [values] were newly declared.
@@ -2183,43 +2187,35 @@ class CollectionController<T> with ChangeListenable {
   /// ```
   bool declareSection(List<Object?> values, {int? totalCount}) {
     final count = _places.declared.length;
-    declareSections([(values: values, totalCount: totalCount)]);
+    declareSections([SectionDeclaration(values, totalCount: totalCount)]);
     return _places.declared.length > count;
   }
 
   /// Declares the [sections] in their order, each as [declareSection] does,
   /// after the ones declared before. With [replace] they take the place of
   /// those, which are forgotten as by [clearDeclaredSections].
+  ///
+  /// ```dart
+  /// controller.declareSections([
+  ///   for (final column in board.columns)
+  ///     SectionDeclaration([column.status], totalCount: column.taskCount),
+  /// ], replace: true);
+  /// ```
   void declareSections(
     Iterable<SectionDeclaration> sections, {
     bool replace = false,
   }) {
     _requireOpen();
     final added = [
-      for (final (:values, :totalCount) in sections)
-        (values: List<Object?>.unmodifiable(values), totalCount: totalCount),
+      for (final SectionDeclaration(:values, :totalCount) in sections)
+        SectionDeclaration(List.unmodifiable(values), totalCount: totalCount),
     ];
-    for (final (:values, :totalCount) in added) {
+    for (final SectionDeclaration(:values) in added) {
       if (values.isEmpty || values.first == null) {
         throw ArgumentError.value(values, 'values', 'must name a section');
       }
-      assert(totalCount == null || totalCount >= 0, 'a count of $totalCount');
     }
-    final declared = _places.declared;
-    var isChanged = replace && declared.isNotEmpty;
-    if (replace) declared.clear();
-    for (final section in added) {
-      final index = _places.indexOfDeclared(section.values);
-      if (index < 0) {
-        declared.add(section);
-      } else if (declared[index].totalCount != section.totalCount) {
-        declared[index] = section;
-      } else {
-        continue;
-      }
-      isChanged = true;
-    }
-    if (isChanged) _restructure();
+    if (_places.declare(added, replace: replace)) _restructure();
   }
 
   /// Removes the declared section for [values] and returns whether it was
@@ -2229,22 +2225,20 @@ class CollectionController<T> with ChangeListenable {
   /// without a group sort they go by first appearance then.
   bool undeclareSection(List<Object?> values) {
     _requireOpen();
-    final index = _places.indexOfDeclared(values);
-    if (index < 0) return false;
-    _places.declared.removeAt(index);
+    if (!_places.undeclare(values)) return false;
     _restructure();
     return true;
   }
 
-  /// Removes every declaration; sections that hold no items go.
+  /// Removes every declaration, those under other options too; sections that
+  /// hold no items go.
   void clearDeclaredSections() {
     _requireOpen();
-    if (_places.declared.isEmpty) return;
-    _places.declared.clear();
-    _restructure();
+    if (_places.undeclareAll()) _restructure();
   }
 
-  /// The declared sections' group values, in declaration order.
+  /// The group values of the sections declared for the options that group now,
+  /// in declaration order.
   List<List<Object?>> get declaredSections => List<List<Object?>>.unmodifiable([
     for (final section in _places.declared) section.values,
   ]);
@@ -3274,7 +3268,7 @@ class CollectionController<T> with ChangeListenable {
     _structure.dispose();
     _places.givenParentOf = null;
     _places.loadedParents.clear();
-    _places.declared.clear();
+    _places.undeclareAll();
 
     _source.release();
     // Derived lists hold domain objects too: drop them with the source.

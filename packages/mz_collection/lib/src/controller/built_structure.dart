@@ -124,13 +124,15 @@ final class BuiltStructure<T> {
   }
 
   // Whether pages of [section] are to come. One that [isCounted] lacks items
-  // also while nobody has said a word about its pages; one whose paging starts
-  // again after its last page has them.
+  // also while nobody has said a word about its pages. One whose paging starts
+  // again holds the items from before until others take their place.
   bool _lacksPages(Node<T> section, {required bool isCounted}) {
     final id = PaginationEdge.node(section.id).id;
     final state = _paging.getState(id);
     if (state == null) return _paging.getHint(id) ?? isCounted;
-    return !state.isExhausted && (_paging.hasHint(id) || state.token.hasMore);
+    if (state.isExhausted) return false;
+    if (_paging.hasHint(id) || state.token.hasMore) return true;
+    return isCounted && section.isEmpty && section.children.isEmpty;
   }
 
   // The items it was built from, in order, until one changes.
@@ -174,8 +176,8 @@ final class BuiltStructure<T> {
       level++;
     }
     return level == levels.length &&
-        !(_places.declared.isNotEmpty &&
-            levels.any((option) => option.sortOption != null));
+        !(levels.any((option) => option.sortOption != null) &&
+            _places.declared.isNotEmpty);
   }
 
   /// The node at [place], or null when there is none.
@@ -395,7 +397,7 @@ final class BuiltStructure<T> {
     keyOf: _source.keyOf,
     source: (_order.sort?.isNotEmpty ?? false) ? source : null,
     include: _places.filterTest,
-    declared: [..._places.declared],
+    declared: _places.declared,
     expansion: expansion,
   );
 

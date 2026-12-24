@@ -12,10 +12,23 @@ import 'group_id.dart';
 import 'node.dart';
 
 /// A section that exists whether it holds items or not
-/// (`CollectionController.declareSections`): its group values, one per level,
-/// outermost first, and how many items it has where they come from, or `null`
-/// when that is not known.
-typedef SectionDeclaration = ({List<Object?> values, int? totalCount});
+/// (`CollectionController.declareSections`).
+@immutable
+final class SectionDeclaration {
+  /// Creates a declaration of the section that [values] name.
+  const SectionDeclaration(this.values, {this.totalCount})
+    : assert(totalCount == null || totalCount >= 0, 'A negative totalCount.');
+
+  /// The group values of the section, one per level, outermost first.
+  final List<Object?> values;
+
+  /// How many items the section has where they come from, or `null` when that
+  /// is not known.
+  final int? totalCount;
+
+  @override
+  String toString() => 'SectionDeclaration($values, totalCount: $totalCount)';
+}
 
 /// The id of the section of [parent] for the group [key] of [option]. A section
 /// has its option as its extra, also before it is part of the structure.
@@ -287,7 +300,7 @@ final class GroupBuild<T> {
   // Adds a bucket without items for each declared section at this level that
   // has none.
   void _seedDeclared(GroupOption<T, dynamic> option) {
-    for (final (:values, :totalCount) in declared) {
+    for (final SectionDeclaration(:values, :totalCount) in declared) {
       if (values.length <= _level) continue;
       Node<T> parent = root;
       for (var i = 0; i < _level; i++) {
