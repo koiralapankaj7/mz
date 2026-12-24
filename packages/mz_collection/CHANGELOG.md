@@ -14,6 +14,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `defaultPageSize`, `dataLoader`, `sliceThreshold`, `sliceBudget`, `yieldSlice`
   and `revisionOf` can be set, and `setTree` nests the items or lets them lie
   flat. Running loads, undo steps and changes that are being saved go on.
+- **Breaking**: `CollectionController.visibleItems` is an `Iterable`, as `items`
+  is, and neither copies the items any more. Use `visibleItems.toList()` to read
+  by index, or to change the collection while going through them.
+- **Breaking**: `setAll`, `addAll`, `removeAll` and `replaceAll` of a `Filter`
+  take values of the filter's type, so a wrong one is an error of the compiler.
+  They are extension methods (`FilterValues`).
+- **Breaking**: the pages below a group or an item of a tree are those of
+  `PaginationEdge.node(id)`. An item called `trailing` no longer shares them with
+  the end of the list. For any other id nothing changes.
+- **Breaking**: `isExpanded` and `isBranchExpanded` answer for a group or branch
+  that a filter hides, and for an item without children, what it is once they
+  show: `true` in a collection that starts open. They said `false`.
+- Added `CollectionController.flatten`, which unpacks items that hold others
+  whichever way they come in: a call, a page or a stream.
+- `items`, `visibleItems`, projections, totals and searches follow one order of
+  rows. `items.first` and `items.last` are the first and last row also in item
+  trees and next to items without a group.
+- The totals of groups that share items follow each edit, instead of asking for
+  the key of every item again.
+- A snapshot of a stream in another order moves the rows that are elsewhere in
+  one edit. One that moved some thousands of 100,000 rows blocked the app for up
+  to two seconds.
+- An edit that a listener makes of another one belongs to the same undo step, and
+  so does what a callback or listener of an undo edits. An undo asked for in a
+  transaction or a listener follows it. Later undos and reverts ended with other
+  values.
+- A search pattern of any depth is read without running out of stack.
+- `toQueryString` keeps the `null` of a nullable filter, written as `$null`. It
+  was read back as an empty text, or not at all.
 - Added `CollectionController.onReplacing`, called before a list, a page, a
   refresh or a snapshot replaces all items, so that its owner can change how they
   are read.
