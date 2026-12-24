@@ -11,7 +11,6 @@
 
 ![Pure widgets.dart](https://img.shields.io/badge/pure-widgets.dart-02569B?logo=flutter&logoColor=white)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-0%20third--party-brightgreen)
-![120 FPS Web](https://img.shields.io/badge/web%20CanvasKit-120%20FPS-blueviolet)
 ![1M+ Rows](https://img.shields.io/badge/scale-1M%2B%20rows-orange)
 
 [Features](#features) • [Showcase](#showcase) • [Why mz_slivers?](#why-mz_slivers) • [Quick Start](#quick-start) • [Recipes](#recipes) • [API Overview](#api-overview) • [Example Gallery](#example-gallery) • [AI Skills](#bundled-ai-skills)
@@ -39,7 +38,7 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>⚡ 120 FPS Virtualization (1M+ Rows)</strong><br />
+      <strong>⚡ Virtualization for 1M+ Rows</strong><br />
       <code>O(visible)</code> layout, indexing, expand/collapse, and jumps with declared extents, lazy section builders, frame-budgeted mount pacing (<code>MzMountPacing</code>), element pooling (<code>MzSliverItemReuse</code>), and extent easing (<code>MzExtentEasing</code>).
     </td>
     <td width="50%" valign="top">
@@ -70,7 +69,7 @@
   <tr>
     <td colspan="2" valign="top">
       <strong>🌿 Zero-Widget Tree &amp; Thread Guides</strong><br />
-      Paint-only <code>MzTreeGuides</code> (<code>.solid</code>, <code>.dashed</code>, <code>.rounded</code>, clickable <code>.rail</code>, avatar-center <code>.thread</code> across spacing gaps, or custom <code>MzTreeGuidePainter</code>) with gradient shaders, O(1) gutter hit-testing (<code>onGuideTap</code> / <code>onGuideHover</code>), <code>repaint</code> hooks, and bidirectional branch glow animations at 120 FPS with zero extra widgets.
+      Paint-only <code>MzTreeGuides</code> (<code>.solid</code>, <code>.dashed</code>, <code>.rounded</code>, clickable <code>.rail</code>, avatar-center <code>.thread</code> across spacing gaps, or custom <code>MzTreeGuidePainter</code>) with gradient shaders, O(1) gutter hit-testing (<code>onGuideTap</code> / <code>onGuideHover</code>), <code>repaint</code> hooks, and bidirectional branch glow animations, without extra widgets.
     </td>
   </tr>
 </table>
@@ -312,7 +311,7 @@ See [`example/FEATURES.md`](https://github.com/koiralapankaj7/mz/blob/main/packa
 
 | Skill | Covers |
 | --- | --- |
-| **`mz-sliver-lazy-layouts`** | Layouts, pinning, section cards, tree/thread guides, drag reorder, 120 FPS scaling, focus, and all 78 public exports |
+| **`mz-sliver-lazy-layouts`** | Layouts, pinning, section cards, tree/thread guides, drag reorder, large lists, focus, and every public name |
 | **`mz-sliver-custom-layouts`** | Authoring custom `MzSliverLayout` subclasses (invariants, RTL/axis resolution, reorder preview, painting, testing) |
 
 ```sh

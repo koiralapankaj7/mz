@@ -2,11 +2,11 @@
 name: mz-sliver-lazy-layouts
 description: >-
   Use when building, styling, optimizing, or debugging a Flutter CustomScrollView
-  sliver using package:mz_sliver (MzSliver): lazy virtualized lists, grids, or
+  sliver using package:mz_slivers (MzSliver): lazy virtualized lists, grids, or
   masonry layouts over caller-owned objects; multi-level nested pinned headers
   and footers; painted section card decorations, borders, dividers, or section
   spacing; drag-and-drop row/section/multi-item/tree drop-into reordering with
-  spring-loaded hover expand; 120 FPS scaling to 100k–1M rows via declared
+  spring-loaded hover expand; lists of 100k–1M rows via declared
   extents, lazy section builders, mount pacing, item reuse, or extent easing;
   animated List/Grid/Masonry transitions; scroll anchoring; or pin-aware
   keyboard/arrow focus traversal.
@@ -30,7 +30,7 @@ external dependencies beyond Flutter (`>=3.47.0` / Dart `>=3.13.0`).
 | Section cards, rounded borders & spacing | `sectionDecoration: MzSectionDecoration(...)` + `sectionSpacing: MzSectionSpacing(...)` | `references/pinning-and-sections.md` |
 | Zero-widget tree & thread connector guides | `treeGuides: MzTreeGuides.rounded(...)` + `treeInfoBuilder` | `references/pinning-and-sections.md` |
 | Drag-and-drop reorder / section drag / tree drop-into | `reorder: MzReorderConfig(...)` + `MzDragHandle` / `MzDragHandle.longPress` | `references/reorder.md` |
-| Heavy rows / 120 FPS at 100k–1M rows | `itemExtent` / `itemExtentBuilder` + `dataVersion` + `MzMountPacing` + `MzSliverItemReuse` + `MzExtentEasing` | `references/performance-and-focus.md` |
+| Heavy rows, or 100k–1M rows | `itemExtent` / `itemExtentBuilder` + `dataVersion` + `MzMountPacing` + `MzSliverItemReuse` + `MzExtentEasing` | `references/performance-and-focus.md` |
 | Animated layout swap / feed prepend / keyboard arrows | `layoutTransition: AnimationStyle(...)`, `scrollAnchoring: true`, `focus: MzSliverFocus(arrowKeyTraversal: true)` | `references/performance-and-focus.md` |
 | Exact constructors, fields & defaults (all 78 exports) | Complete alphabetized surface | `references/api-cheatsheet.md` |
 | Writing a custom `MzSliverLayout` subclass (spotlight, waterfall, timeline, painted rails) | Subclass `MzSliverLayout` / `MzMasonryGridDelegate` | Companion skill `mz-sliver-custom-layouts` |
@@ -59,7 +59,7 @@ external dependencies beyond Flutter (`>=3.47.0` / Dart `>=3.13.0`).
    reuse the same non-null `dataVersion` when only `layout` or non-structural
    row content changes, avoiding an unnecessary re-index). Without a
    `dataVersion`, every new delegate instance re-reads structure.
-6. **For 100k–1M row lists at 120 FPS**, provide `itemExtent` (plain items) or
+6. **For lists of 100k–1M rows**, provide `itemExtent` (plain items) or
    `itemExtentBuilder` (all item kinds) **and** a stable `dataVersion`: every
    kind and declared extent is read once per new version, none while scrolling.
    Give sections as `itemRuns` (`MzSliverItemRuns`) where the source knows
@@ -67,7 +67,7 @@ external dependencies beyond Flutter (`>=3.47.0` / Dart `>=3.13.0`).
 7. **Prefer `layout.padding` + `MzSectionDecoration.margin` over `SliverPadding`**
    when painting full-bleed or inset section cards. Keeping
    `layout.padding` equal to or wider than `sectionDecoration.margin` (with
-   square or non-overflowing rows) hits the zero-clip fast paint path at 120 FPS.
+   square or non-overflowing rows) paints the rows without a clip.
 8. **Tree drop-into lives in `onReorder` (`drop.isInto`)**: set
    `MzReorderConfig(allowDropInto: true, onDropIntoHover: ...)` and check
    `drop.isInto` / `drop.intoIndex` inside `onReorder` and `canDropTo` (always
@@ -103,11 +103,11 @@ Read only the reference file relevant to the user's task:
   `MzReorderConfig`, `MzReorderMotion`, drag handles, proxy decorators, drop
   indicators, section/multi-item/tree drop-into reorder, and semantics.
 - [`references/performance-and-focus.md`](references/performance-and-focus.md) —
-  120 FPS scaling, `MzMountPacing`, `MzSliverSkeleton`, `MzSliverItemReuse`,
+  Large lists, `MzMountPacing`, `MzSliverSkeleton`, `MzSliverItemReuse`,
   `MzExtentEasing`, `layoutTransition`, `scrollAnchoring`, `MzSliverFocus`,
   scroll-container integration, and `MzSliverCounters`.
 - [`references/api-cheatsheet.md`](references/api-cheatsheet.md) —
-  Complete symbol-by-symbol reference for all 67 exports in `package:mz_slivers/mz_slivers.dart`.
+  Symbol-by-symbol reference of every name in `package:mz_slivers/mz_slivers.dart`.
 
 ## Minimal Executable Example
 

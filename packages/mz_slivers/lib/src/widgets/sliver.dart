@@ -379,7 +379,7 @@ class MzSliver extends StatefulWidget {
   /// Paint-only configuration for tree and conversation-thread connector
   /// guides rendered directly onto the sliver canvas.
   ///
-  /// Defaults to `null` (zero overhead).
+  /// Defaults to `null`: no guides.
   final MzTreeGuides? treeGuides;
 
   /// Returns the data index of the item in the nearest enclosing [MzSliver]
@@ -608,10 +608,10 @@ class MzSliverState extends State<MzSliver>
   /// jump whose distance exceeds `maxAnimatedViewports` viewports silently
   /// teleports to `maxAnimatedViewports` viewports before the target via
   /// [ViewportOffset.correctBy] and animates only that final stretch. This
-  /// keeps animated jumps across large lists (such as jumping to a message in
-  /// a 10,000-row chat) at 120 FPS without mounting intermediate off-screen
-  /// rows. When non-null, [maxAnimatedViewports] must be finite and greater
-  /// than zero (for example `3.0`).
+  /// lets an animated jump across a large list (such as to a message in a
+  /// 10,000-row chat) mount no rows on the way. When non-null,
+  /// [maxAnimatedViewports] must be finite and greater than zero (for example
+  /// `3.0`).
   ///
   /// The list jumps, whatever the [duration], while
   /// [MediaQueryData.disableAnimations] is true.

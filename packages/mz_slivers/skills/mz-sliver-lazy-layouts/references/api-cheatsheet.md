@@ -9,7 +9,7 @@ Topic guides:
 - [`layouts-and-delegates.md`](layouts-and-delegates.md) — `MzSliver`, delegates, layouts, dividers, `MzSliverState`
 - [`pinning-and-sections.md`](pinning-and-sections.md) — item kinds, groups, pinning, section decorations & spacing
 - [`reorder.md`](reorder.md) — drag handles, `MzReorderConfig`, drop indicators, tree drop-into, semantics
-- [`performance-and-focus.md`](performance-and-focus.md) — 120 FPS scaling, pacing, reuse, easing, focus, counters
+- [`performance-and-focus.md`](performance-and-focus.md) — large lists, pacing, reuse, easing, focus, counters
 
 ---
 
@@ -331,7 +331,7 @@ Topic guides:
 
 ### Debug Globals (3)
 
-- `MzSliverCounters? debugMzSliverCounters` (get/set; zero cost when `null`, reset to `null` in test `tearDown`)
+- `MzSliverCounters? debugMzSliverCounters` (get/set; nothing is counted while `null`, reset to `null` in test `tearDown`)
 - `int Function()? debugMzSliverMountClock` (get/set; deterministic microsecond clock override for mount-budget tests)
 - `bool debugAssertAllMzSliverVarsUnset(String reason)` (throws `FlutterError` in debug builds if either debug hook is non-null)
 

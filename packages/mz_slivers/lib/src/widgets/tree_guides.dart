@@ -146,7 +146,7 @@ typedef MzTreeGlowEffectBuilder = Color? Function(
 /// [MzSliverChildBuilderDelegate.treeInfoBuilder] or
 /// [MzSliverChildDelegate.treeInfoOf]. Keeping topology separate from widget
 /// trees allows guides to paint directly onto the sliver canvas and span
-/// spacing gaps at 120 FPS.
+/// spacing gaps.
 ///
 /// See also:
 ///

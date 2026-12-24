@@ -101,7 +101,7 @@ resolved lazily per visible section:
   - All sides must be finite and `>= 0`. `copyWith(...)` preserves `.builder`
     resolvers; `MzSectionSpacing.lerp(a, b, t)` clamps extrapolated values to `>= 0`.
 
-### 120 FPS Zero-Clip Card Pattern (`layout.padding` vs `margin`)
+### Cards without a Clip (`layout.padding` vs `margin`)
 
 When rows sit inside a decorated section card, set `layout.padding` horizontally
 to match or exceed `sectionDecoration.margin` instead of wrapping `MzSliver` in
@@ -157,8 +157,8 @@ Widget buildSectionCards(int itemCount) => CustomScrollView(
 ## Tree & Thread Guides (`MzTreeGuides`)
 
 Paint-only tree and conversation-thread connector lines draw directly on
-`RenderMzSliver`'s canvas with zero extra widgets or `RenderObject`s per row
-(and zero cost when `treeGuides == null`):
+`RenderMzSliver`'s canvas with no extra widgets or `RenderObject`s per row
+(`treeGuides: null`, the default, draws none):
 
 - Supply per-row hierarchy metadata via `treeInfoBuilder` on `MzSliver.builder`
   (or `MzSliverChildDelegate.treeInfoOf(int index)`), returning

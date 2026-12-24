@@ -1,6 +1,6 @@
-# 120 FPS Performance, Pacing, Reuse, Transitions, Focus & Diagnostics
+# Performance, Pacing, Reuse, Transitions, Focus & Diagnostics
 
-## Scaling to 100k–1M Rows at 120 FPS (O(1) per Frame)
+## 100k–1M Rows (a Frame Costs the Rows in View)
 
 1. **Declare extents**: provide `itemExtent` (uniform **plain items only**;
    headers/footers still measure dynamically) or `itemExtentBuilder` (all item
