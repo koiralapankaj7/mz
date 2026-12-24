@@ -1594,12 +1594,21 @@ class RenderMzSliver extends RenderMzSliverBase
       final top = items.offsetAt(i);
       if (top >= end || top + items.extentAt(i) <= start) continue;
       kept.add(i);
-      for (var k = above + 1; _standing < 0 && above >= 0 && k < i; k++) {
-        if (items.estimatedAt(k)) _standing = above;
+      if (_standing < 0 && above >= 0 && _anyEstimatedIn(above + 1, i)) {
+        _standing = above;
       }
       above = i;
     }
     _shownElsewhere.clear();
+  }
+
+  // Whether an item of `[from, to)` is not measured. Items with nothing to
+  // show, which no pass builds, take one step a run.
+  bool _anyEstimatedIn(int from, int to) {
+    for (var i = from; i < to; i = math.max(i + 1, skipEmpty(i))) {
+      if (items.estimatedAt(i)) return true;
+    }
+    return false;
   }
 
   // The last kept row before the first new one that is not measured, or -1. A
