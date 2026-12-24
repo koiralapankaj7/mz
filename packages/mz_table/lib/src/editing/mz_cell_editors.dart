@@ -56,7 +56,7 @@ enum MzCellEditorKind {
 // Control+Tab leaves the table, Escape cancels, and F2 toggles Enter mode. In
 // Enter mode (or sideways-enabled non-caret editors), Left and Right also
 // commit and move, and Shift+Arrow commits and extends the selection range.
-Map<ShortcutActivator, Intent> _editorShortcuts({
+_Keys _editorShortcuts({
   required bool entering,
   bool sideways = false,
 }) => {
@@ -85,19 +85,14 @@ Map<ShortcutActivator, Intent> _editorShortcuts({
   const SingleActivator(.f2): const MzEditCellIntent(),
 };
 
-final Map<ShortcutActivator, Intent> _editingKeys = _editorShortcuts(
-  entering: false,
-);
-final Map<ShortcutActivator, Intent> _enteringKeys = _editorShortcuts(
-  entering: true,
-);
+typedef _Keys = Map<ShortcutActivator, Intent>;
+
+final _Keys _editingKeys = _editorShortcuts(entering: false);
+final _Keys _enteringKeys = _editorShortcuts(entering: true);
 
 // Shortcuts for editors without a text caret (such as checkboxes): Left and
 // Right move to adjacent cells just like Enter mode.
-final Map<ShortcutActivator, Intent> _sidewaysKeys = _editorShortcuts(
-  entering: false,
-  sideways: true,
-);
+final _Keys _sidewaysKeys = _editorShortcuts(entering: false, sideways: true);
 
 /// Inline text editor widget for an active cell in an [MzTable].
 ///
@@ -303,6 +298,11 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
         child: field,
       );
     }
+    Widget atStart(Widget child) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      heightFactor: 1,
+      child: child,
+    );
     var boxed = _mzBoxedEditor(
       context,
       kind: widget.kind,
@@ -316,17 +316,9 @@ class _MzCellTextEditorState extends State<MzCellTextEditor>
             scope.theme.cellStyle?.padding ??
             const EdgeInsets.symmetric(horizontal: 8),
         expand: true,
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          heightFactor: 1,
-          child: c,
-        ),
+        child: atStart(c),
       ),
-      wrap: (c) => Align(
-        alignment: AlignmentDirectional.centerStart,
-        heightFactor: 1,
-        child: c,
-      ),
+      wrap: atStart,
       child: field,
     );
     if (owns) {

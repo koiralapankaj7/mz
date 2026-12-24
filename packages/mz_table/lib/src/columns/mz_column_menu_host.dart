@@ -327,16 +327,14 @@ mixin MzColumnMenuHost on State<MzSliverTable>, MzColumnResizeSession {
         fitAllColumnsByUser();
       case .sizeToFit:
         sizeColumnsToFitByUser();
-      case .hide:
-        if (plan.columnById(id)?.can(.hide) ?? false) {
+      case .hide || .minimize:
+        final hides = item.action == .hide;
+        if (plan.columnById(id)?.can(hides ? .hide : .minimize) ?? false) {
+          final minimized = !plan.isMinimized(id);
           widget.columnHiding?.onChanged?.call(
-            MzColumnVisibilityChange([id], visible: false),
-          );
-        }
-      case .minimize:
-        if (plan.columnById(id)?.can(.minimize) ?? false) {
-          widget.columnHiding?.onChanged?.call(
-            MzColumnMinimizeChange([id], minimized: !plan.isMinimized(id)),
+            hides
+                ? MzColumnVisibilityChange([id], visible: false)
+                : MzColumnMinimizeChange([id], minimized: minimized),
           );
         }
       case .filter:
