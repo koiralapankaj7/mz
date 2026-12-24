@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 
 import 'package:meta/meta.dart';
+import 'package:mz_core/src/memoization/refreshable_entry.dart';
 
 // Monotonic elapsed time shared by every Memoizer entry.
 final Stopwatch _elapsed = Stopwatch()..start();
@@ -23,11 +24,11 @@ Duration _now() {
 // A cached entry with completer and optional expiration.
 //
 // The TTL starts when the computation completes; pending entries never expire.
-final class _MemoizerEntry<T> {
-  _MemoizerEntry(this.completer, this.ttl);
+final class _MemoizerEntry<T>
+    extends RefreshableEntry<_MemoizerEntry<dynamic>> {
+  _MemoizerEntry(this.completer);
 
   final Completer<T> completer;
-  final Duration? ttl;
   Duration? _expiresAt;
   T? _cachedValue;
   bool _hasValue = false;
@@ -37,8 +38,11 @@ final class _MemoizerEntry<T> {
     null => false,
   };
 
+  bool get hasError => completer.isCompleted && !_hasValue;
+
   // Records the value and TTL on completion.
   void recordValue(T value, Duration? expiry) {
+    dropReplaced();
     _cachedValue = value;
     _hasValue = true;
     _expiresAt = expiry;
@@ -95,7 +99,9 @@ abstract final class Memoizer {
   /// expire. Throws [ArgumentError] if [ttl] is negative.
   ///
   /// If [cacheErrors] is `false` (default), failed computations are evicted
-  /// and retried on the next call.
+  /// and retried on the next call. After a failed refresh what it replaced
+  /// counts again, unless that has expired or [tag] was cleared: the last
+  /// value, or an earlier refresh that is still under way.
   static Future<T> run<T>(
     String tag,
     Future<T> Function() computation, {
@@ -119,34 +125,34 @@ abstract final class Memoizer {
     }
 
     final completer = Completer<T>();
-    final entry = _MemoizerEntry<T>(completer, ttl);
+    final entry = _MemoizerEntry<T>(completer);
+    if (_entries[tag] case final replaced? when !replaced.hasError) {
+      entry.replace(replaced);
+    }
     _entries[tag] = entry;
+    bool counts() => identical(_entries[tag], entry) || entry.isReplaced;
 
     try {
       unawaited(
         Future<T>.sync(computation).then<void>(
           (value) {
             try {
-              if (identical(_entries[tag], entry)) {
-                if (ttl == Duration.zero) {
-                  _now();
-                  if (identical(_entries[tag], entry)) _entries.remove(tag);
-                } else {
-                  final expiry = ttl == null
-                      ? null
-                      : _computeExpiry(_now(), ttl);
-                  if (identical(_entries[tag], entry)) {
-                    entry.recordValue(value, expiry);
-                  }
+              if (counts()) {
+                final expiry = ttl == null ? null : _computeExpiry(_now(), ttl);
+                if (counts()) entry.recordValue(value, expiry);
+                if (ttl == Duration.zero && identical(_entries[tag], entry)) {
+                  _entries.remove(tag);
                 }
               }
               completer.complete(value);
             } on Object catch (error, stackTrace) {
+              entry.leave();
               if (identical(_entries[tag], entry)) _entries.remove(tag);
               completer.completeError(error, stackTrace);
             }
           },
           onError: (Object error, StackTrace stackTrace) {
+            final previous = entry.leave();
             if (identical(_entries[tag], entry)) {
               if (cacheErrors) {
                 try {
@@ -166,6 +172,7 @@ abstract final class Memoizer {
                 }
               } else {
                 _entries.remove(tag);
+                _restore(tag, previous);
               }
             }
             completer.completeError(error, stackTrace);
@@ -173,11 +180,22 @@ abstract final class Memoizer {
         ),
       );
     } on Object catch (error, stackTrace) {
+      entry.leave();
       if (identical(_entries[tag], entry)) _entries.remove(tag);
       completer.completeError(error, stackTrace);
     }
 
     return completer.future;
+  }
+
+  static void _restore(String tag, _MemoizerEntry<dynamic>? previous) {
+    try {
+      if (previous != null && !previous.isExpired) {
+        _entries.putIfAbsent(tag, () => previous);
+      }
+    } on Object {
+      // Without a clock nothing says that the value is still good.
+    }
   }
 
   /// Returns the cached value for [tag], or `null` if missing, pending,

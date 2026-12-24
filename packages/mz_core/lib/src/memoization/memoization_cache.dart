@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:mz_core/src/memoization/refreshable_entry.dart';
+
 /// An owner-scoped, capacity-bounded LRU cache with monotonic TTL expiration
 /// and in-flight asynchronous deduplication.
 ///
@@ -211,8 +213,9 @@ final class MemoizationCache<K, V> {
   ///
   /// A hit, including a pending hit, refreshes LRU order. A forced refresh
   /// replaces ownership without canceling the previous caller's future; if the
-  /// refresh fails and [cacheErrors] is `false`, a prior non-expired completed
-  /// value is restored unless another call replaced or cleared the key.
+  /// refresh fails and [cacheErrors] is `false`, what it replaced counts again,
+  /// unless that has expired or the key was cleared or evicted: the last value,
+  /// or an earlier refresh that is still under way.
   /// Computation must not await its own pending cache entry.
   /// Errors are retried by default; [cacheErrors] retains the failed future
   /// with the same TTL. A failing TTL clock evicts the entry and fails a
@@ -235,14 +238,8 @@ final class MemoizationCache<K, V> {
     if (!forceRefresh && existing != null) return existing.future;
 
     final _CacheNode<K, V> node;
-    _CacheNode<K, V>? previousValueNode;
+    var replaced = existing;
     if (existing != null) {
-      if (forceRefresh &&
-          existing.hasValue &&
-          !existing.isPending &&
-          !existing.hasError) {
-        previousValueNode = existing;
-      }
       _removeNode(existing);
       node = _CacheNode<K, V>(key);
       _insertNode(key, node);
@@ -256,11 +253,7 @@ final class MemoizationCache<K, V> {
           _checkOpen();
           if (afterPrune != null) {
             if (!forceRefresh) return afterPrune.future;
-            if (afterPrune.hasValue &&
-                !afterPrune.isPending &&
-                !afterPrune.hasError) {
-              previousValueNode = afterPrune;
-            }
+            replaced = afterPrune;
             _removeNode(afterPrune);
           }
         }
@@ -295,13 +288,13 @@ final class MemoizationCache<K, V> {
       node = _CacheNode<K, V>(key);
       _insertNode(key, node);
     }
+    if (replaced != null && !replaced.hasError) node.replace(replaced);
 
-    final versionBeforeCompute = _mutationVersion;
     final FutureOr<V> result;
     try {
       result = computation();
     } on Object catch (error, stack) {
-      _finalizeError(node, ttl, cacheErrors, previous: previousValueNode);
+      _finalizeError(node, ttl, cacheErrors);
       if (node.completer case final completer?) {
         completer.completeError(error, stack);
         return completer.future;
@@ -317,44 +310,21 @@ final class MemoizationCache<K, V> {
           result.then<void>(
             (value) {
               try {
-                if (_isNodeLinked(node)) {
-                  if (ttl == Duration.zero) {
-                    // Zero TTL expires immediately on completion; validate any
-                    // injected clock without retaining a dead entry.
-                    _nowMicros();
-                    _removeNode(node);
-                  } else {
-                    final expiry = ttl == null
-                        ? null
-                        : _computeExpiryMicros(_nowMicros(), ttl);
-                    if (_isNodeLinked(node)) {
-                      node
-                        ..value = value
-                        ..hasValue = true
-                        ..isPending = false;
-                      _setNodeExpiry(node, expiry);
-                    }
-                  }
-                }
+                _finalizeValue(node, value, ttl);
                 completer.complete(value);
               } on Object catch (error, stack) {
-                _removeNode(node);
+                _discard(node);
                 completer.completeError(error, stack);
               }
             },
             onError: (Object error, StackTrace stack) {
-              _finalizeError(
-                node,
-                ttl,
-                cacheErrors,
-                previous: previousValueNode,
-              );
+              _finalizeError(node, ttl, cacheErrors);
               completer.completeError(error, stack);
             },
           ),
         );
       } on Object catch (error, stack) {
-        _removeNode(node);
+        _discard(node);
         completer.completeError(error, stack);
       }
       return completer.future;
@@ -362,36 +332,14 @@ final class MemoizationCache<K, V> {
 
     // Synchronous value fast path: avoids Completer, Future.sync, and .then.
     try {
-      final stillOwned =
-          _mutationVersion == versionBeforeCompute || _isNodeLinked(node);
-      if (stillOwned) {
-        if (ttl == Duration.zero) {
-          _nowMicros();
-          _removeNode(node);
-        } else if (ttl == null) {
-          node
-            ..value = result
-            ..hasValue = true
-            ..isPending = false
-            ..expiresAtMicros = null;
-        } else {
-          final expiry = _computeExpiryMicros(_nowMicros(), ttl);
-          if (_mutationVersion == versionBeforeCompute || _isNodeLinked(node)) {
-            node
-              ..value = result
-              ..hasValue = true
-              ..isPending = false;
-            _setNodeExpiry(node, expiry);
-          }
-        }
-      }
+      _finalizeValue(node, result, ttl);
       if (node.completer case final completer?) {
         completer.complete(result);
         return completer.future;
       }
       return node._future = Future<V>.value(result);
     } on Object catch (error, stack) {
-      _removeNode(node);
+      _discard(node);
       if (node.completer case final completer?) {
         completer.completeError(error, stack);
         return completer.future;
@@ -400,12 +348,24 @@ final class MemoizationCache<K, V> {
     }
   }
 
-  void _finalizeError(
-    _CacheNode<K, V> node,
-    Duration? ttl,
-    bool cacheErrors, {
-    _CacheNode<K, V>? previous,
-  }) {
+  void _discard(_CacheNode<K, V> node) {
+    node.leave();
+    _removeNode(node);
+  }
+
+  bool _counts(_CacheNode<K, V> node) => _isNodeLinked(node) || node.isReplaced;
+
+  void _finalizeValue(_CacheNode<K, V> node, V value, Duration? ttl) {
+    if (!_counts(node)) return;
+    final expiry = ttl == null ? null : _computeExpiryMicros(_nowMicros(), ttl);
+    if (!_counts(node)) return;
+    node.complete(value);
+    _setNodeExpiry(node, expiry);
+    if (ttl == Duration.zero) _removeNode(node);
+  }
+
+  void _finalizeError(_CacheNode<K, V> node, Duration? ttl, bool cacheErrors) {
+    final previous = node.leave();
     if (!_isNodeLinked(node)) return;
     if (!cacheErrors) {
       _removeNode(node);
@@ -593,7 +553,7 @@ final class MemoizationCache<K, V> {
   }
 }
 
-final class _CacheNode<K, V> {
+final class _CacheNode<K, V> extends RefreshableEntry<_CacheNode<K, V>> {
   _CacheNode(this.key);
 
   K key;
@@ -609,4 +569,11 @@ final class _CacheNode<K, V> {
   int? expiresAtMicros;
   int _listEpoch = -1;
   int _insertedVersion = -1;
+
+  void complete(V newValue) {
+    value = newValue;
+    hasValue = true;
+    isPending = false;
+    dropReplaced();
+  }
 }

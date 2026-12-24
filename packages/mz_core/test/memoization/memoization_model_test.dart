@@ -17,7 +17,6 @@ class _Entry {
 
   final int run;
   bool pending = true;
-  bool failed = false;
   int? value;
   int? expiresAt;
 
@@ -38,7 +37,10 @@ class _Walk {
   late final MemoizationCache<String, int> cache;
   int now = 0;
   int nextRun = 0;
-  final model = <String, _Entry>{};
+
+  /// The runs of each key since it was forgotten, oldest first, without those
+  /// that have failed and those before one that has a value. The last counts.
+  final model = <String, List<_Entry>>{};
   final controlled = <int, Completer<int>>{};
   final computed = <int>{};
   final failures = <String>[];
@@ -51,20 +53,23 @@ class _Walk {
   }
 
   _Entry? lookup(String key, {bool touch = true}) {
-    final entry = model[key];
-    if (entry == null) return null;
-    if (entry.expired(now)) {
+    final runs = model[key];
+    if (runs == null) return null;
+    if (runs.last.expired(now)) {
       model.remove(key);
       return null;
     }
-    if (touch) {
-      model.remove(key);
-      model[key] = entry;
-    }
-    return entry;
+    if (touch) putLast(key, runs);
+    return runs.last;
   }
 
-  void removeExpired() => model.removeWhere((_, e) => e.expired(now));
+  void putLast(String key, List<_Entry> runs) {
+    model.remove(key);
+    model[key] = runs;
+  }
+
+  void removeExpired() =>
+      model.removeWhere((_, runs) => runs.last.expired(now));
 
   void run(String key) {
     final id = nextRun++;
@@ -100,33 +105,30 @@ class _Walk {
       return;
     }
     check('run $id not computed', that: computed.contains(id));
-    final previousValue =
-        force && existing != null && !existing.pending && !existing.failed
-        ? existing
-        : null;
     if (model.length >= maxEntries) removeExpired();
-    model.remove(key);
+    final runs = model.remove(key) ?? [];
     if (model.length >= maxEntries) model.remove(model.keys.first);
+    // A cached error does not count again.
+    if (runs.isNotEmpty && !runs.last.pending && runs.last.value == null) {
+      runs.clear();
+    }
     final entry = _Entry(id);
-    model[key] = entry;
+    model[key] = runs..add(entry);
     expectedSettled[id] = id;
     void settle({required bool failed}) {
-      final current = identical(model[key], entry);
-      entry
-        ..pending = false
-        ..failed = failed;
-      if (!current) return;
-      if (failed && !cacheErrors) {
-        model.remove(key);
-        if (previousValue != null &&
-            !previousValue.expired(now) &&
-            model.length < maxEntries) {
-          model[key] = previousValue;
-        }
+      entry.pending = false;
+      final index = runs.indexOf(entry);
+      if (index < 0) return;
+      final isLast = entry == runs.last;
+      if (failed && !(cacheErrors && isLast)) {
+        runs.removeAt(index);
+        if (!isLast || !identical(model[key], runs)) return;
+        runs.isEmpty ? model.remove(key) : putLast(key, runs);
         return;
       }
       if (!failed) entry.value = id;
       entry.expiresAt = ttl == null ? null : now + ttl;
+      runs.removeRange(0, index);
     }
 
     switch (kind) {

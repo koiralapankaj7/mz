@@ -30,7 +30,10 @@ class _Walk {
 
   final Random random;
   late FakeAsync clock;
-  final model = <String, _Run>{};
+
+  /// The runs of each tag since it was forgotten, oldest first, without those
+  /// that have failed and those before one that has a value. The last counts.
+  final model = <String, List<_Run>>{};
   final controlled = <int, (Completer<int>, bool)>{};
   final expected = <int, _Run>{};
   final actual = <int, Object>{};
@@ -45,7 +48,7 @@ class _Walk {
   }
 
   _Run? live(String tag) {
-    final run = model[tag];
+    final run = model[tag]?.last;
     if (run == null) return null;
     if (run.expired(now)) {
       model.remove(tag);
@@ -59,8 +62,16 @@ class _Walk {
       ..pending = false
       ..failed = failed;
     if (run.ttl case final ttl?) run.expiresAt = now + ttl;
-    if (failed && !run.cacheErrors && identical(model[tag], run)) {
-      model.remove(tag);
+    final runs = model[tag] ?? [];
+    final index = runs.indexOf(run);
+    if (index < 0) return;
+    if (failed && !(run.cacheErrors && run == runs.last)) {
+      runs.removeAt(index);
+      if (runs.isEmpty || index == runs.length && runs.last.expired(now)) {
+        model.remove(tag);
+      }
+    } else {
+      runs.removeRange(0, index);
     }
   }
 
@@ -110,8 +121,15 @@ class _Walk {
       tag,
       () {
         computed = true;
-        final run = started = _Run(nextRun++, ttl, cacheErrors: cacheErrors);
-        model[tag] = run;
+        final run = started = _Run(
+          nextRun++,
+          ttl,
+          cacheErrors: cacheErrors,
+        );
+        final runs = model[tag] ??= [];
+        // A cached error does not count again.
+        if (runs.lastOrNull?.failed ?? false) runs.clear();
+        runs.add(run);
         return computation(tag, run);
       },
       forceRefresh: force,
@@ -144,7 +162,7 @@ class _Walk {
         that: Memoizer.hasValue(tag) == (value != null),
         'hasValue($tag) disagrees',
       );
-      final pending = model[tag]?.pending ?? false;
+      final pending = model[tag]?.last.pending ?? false;
       check(
         that: Memoizer.isPending(tag) == pending,
         'isPending($tag) ${Memoizer.isPending(tag)} != $pending',
@@ -175,7 +193,7 @@ class _Walk {
       model.clear();
     } else if (roll < 67) {
       Memoizer.removeExpired();
-      model.removeWhere((_, run) => run.expired(now));
+      model.removeWhere((_, runs) => runs.last.expired(now));
     } else {
       clock.elapse(Duration(milliseconds: random.nextInt(40)));
     }
