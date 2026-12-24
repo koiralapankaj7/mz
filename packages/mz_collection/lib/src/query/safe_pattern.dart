@@ -21,6 +21,7 @@ import 'dart:math' as math;
 final class SafePattern {
   SafePattern._(
     this._memory,
+    this._any,
     this._main,
     this._starts,
     this._looks, {
@@ -54,9 +55,12 @@ final class SafePattern {
       return _Machine(program.ops, memory);
     }
 
+    final main = machine(root, backward: false);
+    final short = _withoutOptionalStart(root);
     return SafePattern._(
       memory,
-      machine(root, backward: false),
+      short.size < root.size ? machine(short, backward: false) : main,
+      main,
       machine(root, backward: true),
       [
         for (final (:body, :behind) in parser.looks)
@@ -77,6 +81,10 @@ final class SafePattern {
   final bool matchesEmpty;
 
   final _Memory _memory;
+
+  // Finds a match in the texts that [_main] does, but may start it later.
+  final _Machine _any;
+
   final _Machine _main;
 
   // [_main] for a text read backward, which meets each place where a match
@@ -90,10 +98,10 @@ final class SafePattern {
   /// Whether this matches anywhere in [text], an empty match included.
   bool hasMatch(String text) {
     final sights = _sightsIn(text);
-    var state = _main.enter(_Before.start, _Search.first);
+    var state = _any.enter(_Before.start, _Search.first);
     for (var at = 0; ; at++) {
       final unit = at < text.length ? text.codeUnitAt(at) : _end;
-      final step = _main.step(state, unit, sights?[at]);
+      final step = _any.step(state, unit, sights?[at]);
       if (step.matched) return true;
       if (at == text.length) return false;
       state = step.next!;
@@ -528,6 +536,29 @@ sealed class _Node {
   final double size;
 
   void emit(_Program out);
+}
+
+// [node] without what a match can begin with but need not, as the `.*` of
+// `.*a`. The rest of a match is a match of the result, and the other way round,
+// so both are found in the same texts.
+_Node _withoutOptionalStart(_Node node) {
+  final rest = [node];
+  while (rest.isNotEmpty) {
+    switch (rest.removeLast()) {
+      case _Sequence(:final parts):
+        rest.addAll(parts.reversed);
+      case _Repeat(min: 0):
+        break;
+      case _Repeat(min: 1, :final body):
+        rest.add(body);
+      case final first:
+        final start = first is _Repeat
+            ? _Repeat(first.body, first.min, first.min, greedy: first.greedy)
+            : first;
+        return _Sequence([start, ...rest.reversed]);
+    }
+  }
+  return _Sequence(const []);
 }
 
 final class _Leaf extends _Node {
