@@ -34,7 +34,7 @@
   <tr>
     <td width="50%" valign="top">
       <strong>⚡ Changes Cost What Changed</strong><br />
-      Adding, updating, or removing items patches the sorted and grouped result in place, <code>CollectionProjection</code> finds a position by its key in <code>O(1)</code>, and an optional <code>sliceThreshold</code> spreads large rebuilds over several frames.
+      Adding, updating, or removing items patches the sorted and grouped result in place, <code>CollectionProjection</code> finds a position by its key without reading the list for each lookup, and an optional <code>sliceThreshold</code> spreads large rebuilds over several frames.
     </td>
     <td width="50%" valign="top">
       <strong>🔍 Rich Filtering, Fuzzy Search &amp; Grid Find</strong><br />

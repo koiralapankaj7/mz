@@ -150,7 +150,7 @@ Widget peopleTable() => MzTable.builder(
 
 ## Feature Settings
 
-Every optional feature is a single parameter (`null` = off, its code does not run):
+Every optional feature is a single parameter, and `null` turns it off:
 
 | Parameter | Settings Object | Emitted Events / Callbacks |
 | --- | --- | --- |

@@ -609,7 +609,7 @@ class MzSliverState extends State<MzSliver>
   /// teleports to `maxAnimatedViewports` viewports before the target via
   /// [ViewportOffset.correctBy] and animates only that final stretch. This
   /// lets an animated jump across a large list (such as to a message in a
-  /// 10,000-row chat) mount no rows on the way. When non-null,
+  /// 10,000-row chat) mount none of the rows it skips. When non-null,
   /// [maxAnimatedViewports] must be finite and greater than zero (for example
   /// `3.0`).
   ///
