@@ -76,9 +76,9 @@ class AddListenFalse extends ResolvedCorrectionProducer {
     final args = invocation.argumentList;
     final rightParen = args.rightParenthesis;
 
-    NamedExpression? existingListenArg;
+    NamedArgument? existingListenArg;
     for (final arg in args.arguments) {
-      if (arg is NamedExpression && arg.name.label.name == 'listen') {
+      if (arg is NamedArgument && arg.name.lexeme == 'listen') {
         existingListenArg = arg;
         break;
       }
@@ -86,7 +86,7 @@ class AddListenFalse extends ResolvedCorrectionProducer {
 
     await builder.addDartFileEdit(file, (builder) {
       if (existingListenArg != null) {
-        final expr = existingListenArg.expression;
+        final expr = existingListenArg.argumentExpression;
         builder.addSimpleReplacement(
           SourceRange(expr.offset, expr.length),
           'false',

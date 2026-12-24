@@ -483,10 +483,11 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     }
 
     for (final argument in list.arguments) {
-      if (argument is NamedExpression) {
-        named[argument.name.label.name] = evaluate(argument.expression);
+      final value = evaluate(argument.argumentExpression);
+      if (argument is NamedArgument) {
+        named[argument.name.lexeme] = value;
       } else {
-        positional.add(evaluate(argument));
+        positional.add(value);
       }
     }
     return (
@@ -1099,10 +1100,6 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
       node.expression.accept(this);
 
   @override
-  TrackedObjects? visitNamedExpression(NamedExpression node) =>
-      node.expression.accept(this);
-
-  @override
   TrackedObjects? visitPostfixExpression(PostfixExpression node) {
     final value = node.operand.accept(this);
     return node.operator.lexeme == '!' ? value : null;
@@ -1323,7 +1320,9 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     if (isCollection(type)) {
       for (final (index, value) in arguments.values.positional.indexed) {
         // Copied by `List.of`, made by `List.generate`.
-        final isCopied = isCollection(list.arguments[index].staticType);
+        final isCopied = isCollection(
+          list.arguments[index].argumentExpression.staticType,
+        );
         final elements = isCopied
             ? _elementsOf(value ?? const [])
             : _invoke(value ?? const [], _noArguments) ?? value;
@@ -1335,8 +1334,8 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     var index = 0;
     for (final argument in list.arguments) {
       final name = argument.correspondingParameter?.name;
-      final value = argument is NamedExpression
-          ? arguments.values.named[argument.name.label.name]
+      final value = argument is NamedArgument
+          ? arguments.values.named[argument.name.lexeme]
           : arguments.values.positional[index++];
       if (name != null && value != null) object.addPart(name, value);
     }
@@ -1358,9 +1357,9 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
     ];
     final written = [
       for (final argument in list.arguments)
-        if (argument is! NamedExpression) argument,
+        if (argument is! NamedArgument) argument.argumentExpression,
       for (final argument in list.arguments)
-        if (argument is NamedExpression) argument.expression,
+        if (argument is NamedArgument) argument.argumentExpression,
     ];
     return [
       ...receiver,
@@ -1567,7 +1566,8 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
   }
 
   void _listen(MethodInvocation node, TrackedObjects objects) {
-    final listener = node.argumentList.arguments.firstOrNull;
+    final listener =
+        node.argumentList.arguments.firstOrNull?.argumentExpression;
     final name = node.methodName.name;
     final isAdded = name.startsWith('add');
     final (callback, owners) = _nameOf(listener);
@@ -1583,8 +1583,8 @@ class ClassWalk extends RecursiveAstVisitor<TrackedObjects> {
         isStatusListener: name.endsWith('StatusListener'),
         scope: [
           for (final argument in node.argumentList.arguments)
-            if (argument is NamedExpression &&
-                const {'key', 'predicate'}.contains(argument.name.label.name))
+            if (argument is NamedArgument &&
+                const {'key', 'predicate'}.contains(argument.name.lexeme))
               argument.toSource(),
         ].join(),
         isCertain: _isCertain(objects),

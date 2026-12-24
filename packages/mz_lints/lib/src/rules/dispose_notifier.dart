@@ -123,9 +123,11 @@ class _Visitor extends SimpleAstVisitor<void> {
   @override
   void visitMixinDeclaration(MixinDeclaration node) {
     if (!isStateMixin(node)) return;
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return;
     _analyzeStateDeclaration(
       node,
-      node.body,
+      classBody,
       node.declaredFragment?.element,
     );
   }
@@ -206,8 +208,6 @@ class _ReferenceVisitor extends RecursiveAstVisitor<void> {
   void visitSimpleIdentifier(SimpleIdentifier node) {
     if (node.inDeclarationContext()) return;
     final parent = node.parent;
-    // Skip named argument labels (e.g. Other(controller: null)).
-    if (parent is Label) return;
     // Skip property access on non-`this` receivers (e.g. other.controller).
     if (parent is PrefixedIdentifier && identical(parent.identifier, node)) {
       return;

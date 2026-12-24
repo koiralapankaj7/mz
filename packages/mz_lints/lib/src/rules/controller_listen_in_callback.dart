@@ -189,14 +189,9 @@ class _Visitor extends SimpleAstVisitor<void> {
   // Returns true if the method call has a `listen: false` argument.
   bool _hasListenFalse(MethodInvocation node) {
     for (final arg in node.argumentList.arguments) {
-      if (arg is NamedExpression &&
-          arg.name.label.name == 'listen' &&
-          arg.expression is BooleanLiteral) {
-        final boolLiteral = arg.expression as BooleanLiteral;
-        if (!boolLiteral.value) {
-          return true;
-        }
-      }
+      if (arg is! NamedArgument || arg.name.lexeme != 'listen') continue;
+      final value = arg.argumentExpression;
+      if (value is BooleanLiteral && !value.value) return true;
     }
     return false;
   }
@@ -239,8 +234,8 @@ class _Visitor extends SimpleAstVisitor<void> {
         }
 
         // Closure passed to an event/handler named parameter (e.g. onPressed).
-        if (parent is NamedExpression &&
-            _eventParamPattern.hasMatch(parent.name.label.name)) {
+        if (parent is NamedArgument &&
+            _eventParamPattern.hasMatch(parent.name.lexeme)) {
           return true;
         }
 

@@ -121,7 +121,7 @@ class AddRemoveListenerCall extends ResolvedCorrectionProducer {
     final args = node.argumentList.arguments;
     if (args.isEmpty) return;
 
-    final callback = args.first;
+    final callback = args.first.argumentExpression;
     // Inline closures and local/parameter callbacks cannot be removed in dispose().
     if (callback is FunctionExpression || !_isAccessibleInDispose(callback)) {
       return;
@@ -237,7 +237,7 @@ class UseAutoDisposeListener extends ResolvedCorrectionProducer {
     final args = node.argumentList.arguments;
     if (args.isEmpty) return;
 
-    final callback = args.first;
+    final callback = args.first.argumentExpression;
     final targetStr = getTargetName(target);
     if (targetStr == null) return;
 

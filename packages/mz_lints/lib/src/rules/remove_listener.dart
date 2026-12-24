@@ -111,7 +111,9 @@ class _Visitor extends SimpleAstVisitor<void> {
   @override
   void visitMixinDeclaration(MixinDeclaration node) {
     if (!isStateMixin(node)) return;
-    _analyzeStateDeclaration(node, node.body);
+    final classBody = node.body;
+    if (classBody is! BlockClassBody) return;
+    _analyzeStateDeclaration(node, classBody);
   }
 
   void _analyzeStateDeclaration(AstNode node, BlockClassBody classBody) {
