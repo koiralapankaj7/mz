@@ -115,6 +115,7 @@ import 'collection_change.dart';
 import 'collection_overlay.dart';
 import 'collection_snapshot.dart';
 import 'collection_stream.dart';
+import 'item_order.dart';
 import 'row_walk.dart';
 import 'source_items.dart';
 import 'stream_bindings.dart';
@@ -218,7 +219,6 @@ class CollectionController<T> with ChangeListenable {
        _treeInGroups = treeInGroups,
        _dataLoader = dataLoader,
        _filter = filter,
-       _sort = sort,
        _group = group,
        _selection = selection ?? SelectionManager(),
        _defaultPageSize = defaultPageSize,
@@ -229,12 +229,16 @@ class CollectionController<T> with ChangeListenable {
     if (initialExpandDepth != null && initialExpandDepth < 0) {
       throw ArgumentError.value(initialExpandDepth, 'initialExpandDepth');
     }
+    _order = ItemOrder(_source, sort: sort);
     _setupListeners();
     _initRoot();
   }
 
   // What is stored, in source order.
   final SourceItems<T> _source;
+
+  // The order of what is stored, by the local sorts.
+  late final ItemOrder<T> _order;
 
   /// The live identity callback; terminal cleanup releases its captures.
   ///
@@ -342,9 +346,9 @@ class CollectionController<T> with ChangeListenable {
         _sliceDone();
         return;
       }
-      var sorted = _sortedItems;
+      var sorted = _order.sorted;
       if (sorted == null) {
-        final sort = _sort;
+        final sort = _order.sort;
         final result = sort == null
             ? _source.items
             : await sort.sortSliced(_source.items, keepGoing);
@@ -353,10 +357,7 @@ class CollectionController<T> with ChangeListenable {
           continue;
         }
         sorted = result;
-        if (!identical(sorted, _source.items)) {
-          _sortedItems = sorted;
-          _sortedBy = _localSortChain();
-        }
+        if (!identical(sorted, _source.items)) _order.keep(sorted);
       }
       final filter = _filter;
       var filtered = sorted;
@@ -387,7 +388,7 @@ class CollectionController<T> with ChangeListenable {
           items: filtered,
           options: group.options.toList(),
           keyOf: keyOf,
-          source: (_sort?.isNotEmpty ?? false) ? _source.items : null,
+          source: (_order.sort?.isNotEmpty ?? false) ? _source.items : null,
           include: _localFilterTest,
           declared: [..._declared],
           expansion: _expansion,
@@ -679,7 +680,7 @@ class CollectionController<T> with ChangeListenable {
       if (identical(node[key], item)) return node;
     }
     final node = sectionCandidate(key);
-    return node != null && _indexIn(node, item) >= 0 ? node : null;
+    return node != null && indexByScan(node, item) >= 0 ? node : null;
   }
 
   /// Returns the ID of the section ([Node]) currently holding the item keyed
@@ -735,7 +736,9 @@ class CollectionController<T> with ChangeListenable {
     final node = _sectionOfKey[key]!;
     final item = _source[key] as T;
     // Tree levels keep their own order: scan.
-    return structureIsTree ? _indexIn(node, item) : _sectionIndexOf(node, item);
+    return structureIsTree
+        ? indexByScan(node, item)
+        : _order.indexOf(node, item);
   }
 
   // The section last found for each key ([sectionIdOf]); checked on read,
@@ -756,30 +759,8 @@ class CollectionController<T> with ChangeListenable {
   /// Runs in O(log n) using local sort order followed by source rank, avoiding
   /// a per-section key index. [key] must be `keyOf(item)`.
   @internal
-  int orderedIndexIn(Node<T> node, T item, String key) {
-    final rank = _source.rankOfKey(key);
-    if (structureIsTree || rank == null) return -1;
-    final sort = _sort;
-    var low = 0;
-    var high = node.length;
-    while (low < high) {
-      final mid = (low + high) >> 1;
-      final other = node.at(mid);
-      var result = sort?.compareLocal(other, item) ?? 0;
-      if (result == 0) {
-        // A key that changed since the item was stored: not found so.
-        final otherRank = _source.rankOfKey(keyOf(other));
-        if (otherRank == null) return -1;
-        result = otherRank.compareTo(rank);
-      }
-      if (result < 0) {
-        low = mid + 1;
-      } else {
-        high = mid;
-      }
-    }
-    return low < node.length && identical(node.at(low), item) ? low : -1;
-  }
+  int orderedIndexIn(Node<T> node, T item, String key) =>
+      structureIsTree ? -1 : _order.indexOfKeyed(node, item, key);
 
   /// Returns the section [Node] that [key] maps to by its built group path or
   /// tree parent without checking filter membership, or `null` when absent or
@@ -1086,7 +1067,7 @@ class CollectionController<T> with ChangeListenable {
   R configure<R>(R Function() edits) {
     _requireOpen();
     final filter = _filter;
-    final sort = _sort;
+    final sort = _order.sort;
     final group = _group;
     final filterVersion = filter?.changeVersion;
     final sortVersion = sort?.changeVersion;
@@ -1104,7 +1085,7 @@ class CollectionController<T> with ChangeListenable {
             _onQueryChanged();
           }
           if (sort != null &&
-              identical(sort, _sort) &&
+              identical(sort, _order.sort) &&
               sort.changeVersion != sortVersion) {
             _onSortChanged();
           }
@@ -1632,17 +1613,13 @@ class CollectionController<T> with ChangeListenable {
     final revision = _dataVersion;
     final indexed = _source.index(next);
     final keys = indexed.byKey;
-    _lastSorted = null;
     _buildKeys = keys;
     final Node<T> root;
-    final List<T> filtered;
+    final ({List<T> kept, List<T>? sorted}) structured;
     try {
-      final filteredSource = _structureItems(next);
-      filtered = filteredSource is List<T>
-          ? filteredSource
-          : filteredSource.toList();
+      structured = _structureItems(next);
       _buildSource = next;
-      root = _buildNodeStructure(filtered);
+      root = _buildNodeStructure(structured.kept);
     } finally {
       _buildSource = null;
       _buildKeys = null;
@@ -1660,10 +1637,8 @@ class CollectionController<T> with ChangeListenable {
     final previousRoot = _root;
     _source.replaceAll(next, indexed);
     _sectionOfKey.clear();
-    _sortedItems = _lastSorted;
-    _sortedBy = _sortedItems == null ? null : _localSortChain();
-    _lastSorted = null;
-    _cachedFilteredItems = filtered;
+    _order.keep(structured.sorted);
+    _cachedFilteredItems = structured.kept;
     _root = root;
     _structureBuilt();
     _dataVersion++;
@@ -1735,7 +1710,7 @@ class CollectionController<T> with ChangeListenable {
     if (isTree) {
       throw StateError('insertInSection is not available in an item tree');
     }
-    if (!(_sort?.isEmpty ?? true)) {
+    if (!(_order.sort?.isEmpty ?? true)) {
       throw StateError('insertInSection needs a collection without a sort');
     }
     final key = _prepareSingle(item);
@@ -1818,10 +1793,7 @@ class CollectionController<T> with ChangeListenable {
         _readFirstRanks(node, ranks);
       }
     }
-    final sorted = _sortedItems;
-    final sortedIndex = sorted == null
-        ? -1
-        : _sortedIndexOf((i) => sorted[i], sorted.length, item);
+    final sortedIndex = _order.indexInSorted(item);
     final moved = _source.move(from, to);
     final edit = _Edit<T>();
     for (final (node, index) in shown) {
@@ -1834,21 +1806,10 @@ class CollectionController<T> with ChangeListenable {
       _source.move(to, from);
       rethrow;
     }
-    if (sorted != null) {
-      if (sortedIndex < 0) {
-        _sortedItems = null;
-      } else {
-        moveWithin(
-          sorted,
-          sortedIndex,
-          _movedIndex((i) => sorted[i], sorted.length, sortedIndex, item),
-          item,
-        );
-      }
-    }
+    _order.moveInSorted(sortedIndex, item);
     final changes = <CollectionChange>[];
     for (final (node, index) in shown) {
-      final at = _movedIndex(node.at, node.length, index, item);
+      final at = _order.movedIndex(node.at, node.length, index, item);
       if (at != index) {
         node.moveUnique(index, at, item);
         changes
@@ -1896,7 +1857,9 @@ class CollectionController<T> with ChangeListenable {
           for (final section in _sectionsUpFrom(node).reversed) section.id,
         ];
         edit.reordered.add(place);
-        if (items.every((e) => _fitsAt(node.at, node.length, e.$1, e.$2))) {
+        if (items.every(
+          (e) => _order.fitsAt(node.at, node.length, e.$1, e.$2),
+        )) {
           return;
         }
         for (final (index, item, _) in items) {
@@ -1907,18 +1870,10 @@ class CollectionController<T> with ChangeListenable {
       });
       _checkOrder(edit);
       orders = _sortedOrdersAfter(ranked);
-      if (_sortedItems case final sorted?) {
-        final again = <T>[];
-        sorted.removeWhere((item) {
-          if (!moved.contains(keyOf(item))) return false;
-          again.add(item);
-          return true;
-        });
-        mergeOrdered(sorted, _sortBySection(again), _sectionCompare);
-      }
+      _order.moveAllInSorted((item) => moved.contains(keyOf(item)));
     } catch (_) {
       restoreRanks();
-      _sortedItems = null;
+      _order.dropSorted();
       rethrow;
     }
     _source.reorder(next);
@@ -2431,7 +2386,6 @@ class CollectionController<T> with ChangeListenable {
   // ===========================================================================
 
   FilterManager<T>? _filter;
-  SortManager<T>? _sort;
   GroupManager<T>? _group;
   final SelectionManager _selection;
   final bool _ownsSelection;
@@ -2440,7 +2394,7 @@ class CollectionController<T> with ChangeListenable {
   FilterManager<T>? get filter => _filter;
 
   /// Sort manager for sorting items ([attachSort] gives one later).
-  SortManager<T>? get sort => _sort;
+  SortManager<T>? get sort => _order.sort;
 
   /// Group manager for hierarchical grouping ([attachGroup] gives one
   /// later).
@@ -2466,8 +2420,8 @@ class CollectionController<T> with ChangeListenable {
   /// Throws a [StateError] when the collection already has one.
   void attachSort(SortManager<T> manager) {
     _requireOpen();
-    if (_sort != null) throw StateError('The collection has sorts');
-    _sort = manager..addChangeListener(_onSortChanged);
+    if (_order.sort != null) throw StateError('The collection has sorts');
+    _order.sort = manager..addChangeListener(_onSortChanged);
     _lastRemoteSortState = _remoteSortState();
     if (manager.isNotEmpty) _onSortChanged();
   }
@@ -2504,32 +2458,6 @@ class CollectionController<T> with ChangeListenable {
 
   late Node<T> _root;
   List<T>? _cachedFilteredItems;
-
-  // Every stored item in local sort order (ties in source order), kept
-  // while the sort and the items are unchanged so filter and grouping
-  // changes never re-sort. Null when it must be recomputed.
-  List<T>? _sortedItems;
-
-  // The sorted list computed by the last [_structureItems] call.
-  List<T>? _lastSorted;
-
-  // The local sort chain [_sortedItems] was ordered by:
-  // (option, order, customValue).
-  List<(SortOption<T, dynamic>, SortOrder, Object?)>? _sortedBy;
-
-  List<(SortOption<T, dynamic>, SortOrder, Object?)> _localSortChain() => [
-    for (final option in _sort?.activeSorts ?? <SortOption<T, dynamic>>[])
-      if (option.isLocal)
-        (
-          option,
-          option.sortOrder,
-          option is CustomSortOption<T> ? option.current : null,
-        ),
-  ];
-
-  // [sorted] re-ordered for the same sort chain with every direction
-  // flipped: runs of equal items reverse, each run keeps source order.
-  List<T> _flipSorted(List<T> sorted) => _sort!.reverseOrder(sorted);
 
   // The items in source order while building the structure (orders
   // unsorted groups by first appearance).
@@ -2604,7 +2532,7 @@ class CollectionController<T> with ChangeListenable {
     _lastRemoteFilterState = _remoteFilterState();
     _lastRemoteSortState = _remoteSortState();
     _answered = _asked;
-    _sort?.addChangeListener(_onSortChanged);
+    _order.sort?.addChangeListener(_onSortChanged);
     _group?.addChangeListener(_onGroupChanged);
     _selection.addChangeListener(notifyChanged);
     _pagination.addChangeListener(_onPaginationChanged);
@@ -2661,8 +2589,7 @@ class CollectionController<T> with ChangeListenable {
   /// works in slices above [sliceThreshold], as a change of a filter does.
   void reevaluate() {
     _requireOpen();
-    _sortedItems = null;
-    _sortedBy = null;
+    _order.forget();
     _filterAnew();
   }
 
@@ -2763,83 +2690,40 @@ class CollectionController<T> with ChangeListenable {
   int? _lastRemoteSortState;
 
   int _remoteSortState() => Object.hashAll([
-    for (final sort in _sort?.remoteSorts ?? <SortOption<T, dynamic>>[])
+    for (final sort in _order.sort?.remoteSorts ?? <SortOption<T, dynamic>>[])
       Object.hash(sort.id, sort.sortString),
   ]);
 
-  static bool _isFlippedChain<T>(
-    List<(SortOption<T, dynamic>, SortOrder, Object?)> chain,
-    List<(SortOption<T, dynamic>, SortOrder, Object?)> previous,
-  ) {
-    for (var i = 0; i < chain.length; i++) {
-      if (!identical(chain[i].$1, previous[i].$1) ||
-          !identical(chain[i].$3, previous[i].$3) ||
-          chain[i].$2.isNone ||
-          previous[i].$2.isNone ||
-          chain[i].$2 == previous[i].$2) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   void _onSortChanged() {
     if (_isDisposed) return;
-    final previous = _sortedItems;
-    final previousChain = _sortedBy;
-    _sortedItems = null;
-    _sortedBy = null;
-    final chain = _localSortChain();
+    final before = _order.forget();
     // Toggling the direction of the same sort reverses the cached order in
     // O(n) instead of sorting again (sliced rebuilds sort in slices instead,
     // so no single block runs long).
-    final canFlip =
-        !_slices &&
-        previousChain != null &&
-        chain.isNotEmpty &&
-        _sort!.canReverseOrder &&
-        chain.length == previousChain.length &&
-        _isFlippedChain(chain, previousChain);
+    final canFlip = !_slices && _order.isReverseOf(before.by);
     final willResortSections =
         !_slices && !isTree && (_group?.hasActiveGroups ?? false) && _canPatch;
-    if (canFlip && !willResortSections && previous != null) {
-      _sortedItems = _flipSorted(previous);
-      _sortedBy = chain;
+    if (canFlip && !willResortSections) {
+      if (before.sorted case final sorted?) {
+        _order.keep(sort!.reverseOrder(sorted));
+      }
     }
     // Only a change to the remote sorts (added, removed, reordered or a new
     // direction) asks the server again.
     final remote = _remoteSortState();
     if (remote != _lastRemoteSortState) {
-      final localUnchanged =
-          previous != null &&
-          previousChain != null &&
-          chain.length == previousChain.length &&
-          [
-            for (var i = 0; i < chain.length; i++)
-              identical(chain[i].$1, previousChain[i].$1) &&
-                  identical(chain[i].$3, previousChain[i].$3) &&
-                  chain[i].$2 == previousChain[i].$2,
-          ].every((same) => same);
+      final localUnchanged = before.sorted != null && _order.isAs(before.by);
       if (_batchDepth == 0) {
         _lastRemoteSortState = remote;
         _refreshInBackground();
-        if (localUnchanged || (chain.isEmpty && previousChain == null)) {
-          if (localUnchanged) {
-            _sortedItems = previous;
-            _sortedBy = previousChain;
-          }
-          return;
-        }
+        if (localUnchanged) return _order.restore(before);
+        if (before.by == null && _order.localSorts.isEmpty) return;
       } else {
         // In a batch, the query it leaves is compared when it ends; the local
         // order is applied now when it changed, as it would be after a
         // remote change undone in the same batch.
         _remoteQueryChanged = true;
-        if (localUnchanged) {
-          _sortedItems = previous;
-          _sortedBy = previousChain;
-          return;
-        }
+        if (localUnchanged) return _order.restore(before);
       }
     }
     if (_slices) {
@@ -2853,9 +2737,9 @@ class CollectionController<T> with ChangeListenable {
     if (superseded) _slicedVersion = null;
     _invalidateFilteredCache();
     if (_resortSections(flip: canFlip)) {
-      _sortedBy = chain.isEmpty ? null : chain;
+      _order.sectionsSorted();
     } else {
-      final sorted = _sortedItems;
+      final sorted = _order.sorted;
       final filter = _filter;
       if (!isTree &&
           !(_group?.hasActiveGroups ?? false) &&
@@ -2881,7 +2765,7 @@ class CollectionController<T> with ChangeListenable {
     final group = _group;
     if (isTree || group == null || group.isEmpty || !_canPatch) return false;
     _isOutdated = true;
-    final sort = _sort;
+    final sort = _order.sort;
     final sorted = LinkedHashMap<Node<T>, List<T>>.identity();
     for (final node in _root.descendants()) {
       if (flip && sort != null) {
@@ -3930,7 +3814,7 @@ class CollectionController<T> with ChangeListenable {
   CollectionSnapshot captureState() {
     return CollectionSnapshot(
       filter: _filter?.captureState(),
-      sort: _sort?.captureState(),
+      sort: _order.sort?.captureState(),
       group: _group?.captureState(),
       selection: _selection.captureState(),
       collapse: _expansion.capture(filtered: _filter?.isNotEmpty ?? false),
@@ -3968,7 +3852,7 @@ class CollectionController<T> with ChangeListenable {
         }
       }
       if (snapshot.sort != null) {
-        _sort?.restoreState(snapshot.sort!);
+        _order.sort?.restoreState(snapshot.sort!);
       }
       if (snapshot.group != null) {
         _group?.restoreState(snapshot.group!);
@@ -4040,7 +3924,7 @@ class CollectionController<T> with ChangeListenable {
   bool get _canPatch {
     if (_isOutdated || _isNestedAnew || _builtAsTree != isTree) return false;
     if (_filter?.remoteFilters.isNotEmpty ?? false) return false;
-    if (_sort?.remoteSorts.isNotEmpty ?? false) return false;
+    if (_order.sort?.remoteSorts.isNotEmpty ?? false) return false;
     if (isTree) return _builtFiltered == (_filter?.isNotEmpty ?? false);
     // The structure is grouped as the group manager says.
     final levels = structureGrouping;
@@ -4058,34 +3942,6 @@ class CollectionController<T> with ChangeListenable {
   bool _passesLocalFilter(T item) {
     final filter = _filter;
     return filter == null || filter.isEmpty || filter.apply(item);
-  }
-
-  // Orders items within a section: local sort, then source order.
-  int _sectionCompare(T a, T b) {
-    final result = _sort?.compareLocal(a, b) ?? 0;
-    if (result != 0) return result;
-    return _source.rankOf(a).compareTo(_source.rankOf(b));
-  }
-
-  // Sorts [items] (stored items) in place in [_sectionCompare] order,
-  // reading each sort value once per item instead of once per comparison.
-  // Returns [items].
-  List<T> _sortBySection(List<T> items) {
-    if (items.length < 2) return items;
-    final sorted = [for (final i in _sectionOrder(items)) items[i]];
-    return items..setAll(0, sorted);
-  }
-
-  // The positions of [items] (stored items) in [_sectionCompare] order.
-  List<int> _sectionOrder(List<T> items) {
-    // Source order first: the sort keeps the order of equal items.
-    final ranks = [for (final item in items) _source.rankOf(item)];
-    final byRank = List<int>.generate(items.length, (i) => i)
-      ..sort((a, b) => ranks[a].compareTo(ranks[b]));
-    final sort = _sort;
-    if (sort == null) return byRank;
-    final positions = sort.sortedPositions([for (final i in byRank) items[i]]);
-    return [for (final p in positions) byRank[p]];
   }
 
   /// Returns the section IDs (outermost first) that [item] maps to under the
@@ -4156,13 +4012,13 @@ class CollectionController<T> with ChangeListenable {
       if (!passes && !(node?.child(keyOf(item))?.isNotEmpty ?? false)) {
         return shown;
       }
-      final index = node == null ? -1 : _sectionIndexOf(node, item);
+      final index = node == null ? -1 : _order.indexOf(node, item);
       return index < 0 ? null : [(node!, index)];
     }
     if (!passes) return shown;
     for (final place in _placesOf(item)) {
       final node = _nodeAtPlace(place);
-      final index = node == null ? -1 : _sectionIndexOf(node, item);
+      final index = node == null ? -1 : _order.indexOf(node, item);
       if (index < 0) return null;
       shown.add((node!, index));
     }
@@ -4187,7 +4043,7 @@ class CollectionController<T> with ChangeListenable {
     )) {
       final candidate = _firstItemOf(child, firsts, opened);
       if (candidate != null &&
-          (first == null || _sectionCompare(candidate.$1, first.$1) < 0)) {
+          (first == null || _order.compare(candidate.$1, first.$1) < 0)) {
         first = candidate;
       }
     }
@@ -4213,7 +4069,7 @@ class CollectionController<T> with ChangeListenable {
       final byValue = sort.compare(a.value, b.value);
       result = byValue != 0
           ? byValue
-          : _sectionCompare(a.first!.$1, b.first!.$1);
+          : _order.compare(a.first!.$1, b.first!.$1);
     } else {
       result = a.rank.compareTo(b.rank);
     }
@@ -4408,129 +4264,10 @@ class CollectionController<T> with ChangeListenable {
     return order;
   }
 
-  // Insertion index of [item] among [node]'s items (after equal items).
-  int _insertionIndex(Node<T> node, T item) =>
-      _placeIn(node.at, node.length, item);
-
-  // Where [item] goes among [length] items ordered by [_sectionCompare]
-  // (read through [at]): after the items it ties with.
-  int _placeIn(T Function(int index) at, int length, T item) {
-    var low = 0;
-    var high = length;
-    while (low < high) {
-      final mid = (low + high) >> 1;
-      if (_sectionCompare(at(mid), item) <= 0) {
-        low = mid + 1;
-      } else {
-        high = mid;
-      }
-    }
-    return low;
-  }
-
-  // The index [item] takes when it replaces the item at [from] among
-  // [length] items ordered by [_sectionCompare] (read through [at]) and
-  // moves to its sorted place: its place among the others, so an item
-  // changed in place (the one at [from]), or one whose rank changed, moves
-  // too.
-  int _movedIndex(T Function(int index) at, int length, int from, T item) =>
-      _placeIn((i) => at(i < from ? i : i + 1), length - 1, item);
-
-  // Gives each `(index, stored, new)` of [changed] its place among the [length]
-  // items read through [at] (ordered by [_sectionCompare]), one [move] at a
-  // time (of the entry `i`), so the cost is the items moved past rather than
-  // the whole list. Returns false, changing nothing, when several moves would
-  // shift more items than [length] in all (one merge is cheaper).
-  bool _moveEach(
-    T Function(int index) at,
-    int length,
-    List<(int, T, T)> changed,
-    void Function(int i, int from, int to) move,
-  ) {
-    if (changed.length > 1) {
-      var shifts = 0;
-      for (final (index, _, item) in changed) {
-        shifts += (_movedIndex(at, length, index, item) - index).abs();
-        if (shifts > length) return false;
-      }
-    }
-    for (var i = 0; i < changed.length; i++) {
-      final (index, stored, item) = changed[i];
-      var from = index;
-      if (i > 0) {
-        // The items moved so far sit at their sorted places among the stored
-        // ones, so the order still finds each stored item.
-        from = _sortedIndexOf(at, length, stored);
-        if (from < 0) {
-          from = 0;
-          while (!identical(at(from), stored)) {
-            from++;
-          }
-        }
-      }
-      move(
-        i,
-        from,
-        _fitsAt(at, length, from, item)
-            ? from
-            : _movedIndex(at, length, from, item),
-      );
-    }
-    return true;
-  }
-
-  // Gives the [changed] items of [node], `(index, stored, new)`, their new
-  // values and places, and tells [moved] where the entry `i` was and is at that
-  // time. Returns false, telling nothing, when it merged them in instead.
-  bool _changeIn(
-    Node<T> node,
-    List<(int, T, T)> changed,
-    void Function(int i, int from, int to) moved,
-  ) {
-    if (changed.length > 1 && _fitInPlace(node, changed)) {
-      for (var i = 0; i < changed.length; i++) {
-        final (index, _, item) = changed[i];
-        node.replaceAtUnique(index, item);
-        moved(i, index, index);
-      }
-      return true;
-    }
-    if (_moveEach(node.at, node.length, changed, (i, from, to) {
-      final item = changed[i].$3;
-      if (from == to) {
-        node.replaceAtUnique(from, item);
-      } else {
-        node.moveUnique(from, to, item);
-      }
-      moved(i, from, to);
-    })) {
-      return true;
-    }
-    node
-      ..removeIndicesUnique(
-        [for (final (index, _, _) in changed) index]..sort(),
-      )
-      ..mergeUnique(
-        _sortBySection([for (final (_, _, item) in changed) item]),
-        _sectionCompare,
-      );
-    return false;
-  }
-
-  // Whether every one of [changed] still sorts at its index in [node] with the
-  // others applied.
-  bool _fitInPlace(Node<T> node, List<(int, T, T)> changed) {
-    final replaced = <int, T>{
-      for (final (index, _, item) in changed) index: item,
-    };
-    T at(int i) => replaced.containsKey(i) ? replaced[i] as T : node.at(i);
-    return changed.every((e) => _fitsAt(at, node.length, e.$1, e.$3));
-  }
-
   // Smallest source rank among the items under [node].
   int _firstRank(Node<T> node) {
     var first = _source.nextRank;
-    if (_sort?.isEmpty ?? true) {
+    if (_order.sort?.isEmpty ?? true) {
       // Without a sort (patches run only with local ones) items are in rank
       // order: each section's first item is its smallest.
       if (node.isNotEmpty) first = _source.rankOf(node.at(0));
@@ -4655,22 +4392,6 @@ class CollectionController<T> with ChangeListenable {
     return path.reversed.toList();
   }
 
-  // Index of [item] among [length] items ordered by [_sectionCompare]
-  // (read through [at]), or -1.
-  int _sortedIndexOf(T Function(int index) at, int length, T item) {
-    var low = 0;
-    var high = length;
-    while (low < high) {
-      final mid = (low + high) >> 1;
-      if (_sectionCompare(at(mid), item) < 0) {
-        low = mid + 1;
-      } else {
-        high = mid;
-      }
-    }
-    return low < length && identical(at(low), item) ? low : -1;
-  }
-
   /// Returns the source-order rank of the item with [key], or `null` when
   /// absent.
   ///
@@ -4702,32 +4423,6 @@ class CollectionController<T> with ChangeListenable {
     _cachedFilteredItems = null;
     _dataVersion++;
     _notify(changes);
-  }
-
-  // [item]'s index among [node]'s items (by reference), or -1: a binary
-  // search when [node] is ordered by [_sectionCompare] and [item] still
-  // sorts where it was, otherwise a scan.
-  int _sectionIndexOf(Node<T> node, T item) {
-    final index = _sortedIndexOf(node.at, node.length, item);
-    return index >= 0 ? index : _indexIn(node, item);
-  }
-
-  // Whether [item] can take index [index] among [length] items ordered by
-  // [_sectionCompare] (read through [at]) without breaking the order.
-  bool _fitsAt(T Function(int index) at, int length, int index, T item) =>
-      (index == 0 || _sectionCompare(at(index - 1), item) < 0) &&
-      (index == length - 1 || _sectionCompare(item, at(index + 1)) < 0);
-
-  // [item]'s index among [node]'s items (by reference), or -1.
-  static int _indexIn<T>(Node<T> node, T item) {
-    for (var i = 0; i < node.length; i++) {
-      if (identical(node.at(i), item)) {
-        debugCountScans(i + 1);
-        return i;
-      }
-    }
-    debugCountScans(node.length);
-    return -1;
   }
 
   // Most items a patch reports one by one as they leave or come (or sections
@@ -4772,10 +4467,17 @@ class CollectionController<T> with ChangeListenable {
     final _Orders<T> sorted;
     try {
       _checkOrder(edit);
-      _resort(removed, updates, added);
+      // Sections hold their own items in order: do not shift the whole list for
+      // each item that comes or goes.
+      if (removed.length + added.length == 1 &&
+          (_group?.hasActiveGroups ?? false)) {
+        _order.dropSorted();
+      } else {
+        _order.editSorted(removed, updates, added);
+      }
       sorted = _sortedOrdersAfter(edit);
     } catch (_) {
-      _sortedItems = null;
+      _order.dropSorted();
       _source.unrank(fresh);
       rethrow;
     }
@@ -4812,51 +4514,6 @@ class CollectionController<T> with ChangeListenable {
             : removed.isNotEmpty
             ? const [_rebuiltRemoved]
             : const [_rebuiltUpdated]);
-  }
-
-  // Keeps [_sortedItems] in step with an edit, or drops it.
-  void _resort(List<T> removed, List<(T, T)> updates, List<T> added) {
-    final sorted = _sortedItems;
-    if (sorted == null) return;
-    // Sections hold their own items in order: do not shift the whole list for
-    // each item that comes or goes.
-    if (removed.length + added.length == 1 &&
-        (_group?.hasActiveGroups ?? false)) {
-      _sortedItems = null;
-      return;
-    }
-    T at(int index) => sorted[index];
-    int indexOf(T item) => _sortedIndexOf(at, sorted.length, item);
-    final changed = [
-      for (final (stored, item) in updates) (indexOf(stored), stored, item),
-    ];
-    if (changed.any((e) => e.$1 < 0)) {
-      _sortedItems = null;
-      return;
-    }
-    if (!_moveEach(
-      at,
-      sorted.length,
-      changed,
-      (i, from, to) => moveWithin(sorted, from, to, changed[i].$3),
-    )) {
-      compactRemove(
-        sorted,
-        [for (final (index, _, _) in changed) index]..sort(),
-      );
-      mergeOrdered(
-        sorted,
-        _sortBySection([for (final (_, item) in updates) item]),
-        _sectionCompare,
-      );
-    }
-    final gone = [for (final item in removed) indexOf(item)]..sort();
-    if (gone.isNotEmpty && gone.first < 0) {
-      _sortedItems = null;
-      return;
-    }
-    compactRemove(sorted, gone);
-    mergeOrdered(sorted, _sortBySection([...added]), _sectionCompare);
   }
 
   // What an edit changes in the sections of a collection that is not a tree;
@@ -5085,17 +4742,17 @@ class CollectionController<T> with ChangeListenable {
   // the ones that join a node: a sort value that cannot be compared shows now.
   void _checkOrder(_Edit<T> edit) {
     for (final (place, items) in edit.joining.values) {
-      _sortBySection(items);
+      _order.sortInPlace(items);
       final node = _nodeAtPlace(place);
       if (node == null || node.isEmpty) {
-        _sectionCompare(items.first, items.first);
+        _order.compare(items.first, items.first);
       } else {
-        _insertionIndex(node, items.first);
+        _order.placeOf(node, items.first);
       }
     }
     for (final MapEntry(key: node, value: changed) in edit.staying.entries) {
       for (final (index, _, item) in changed) {
-        _fitsAt(node.at, node.length, index, item);
+        _order.fitsAt(node.at, node.length, index, item);
       }
     }
   }
@@ -5131,7 +4788,7 @@ class CollectionController<T> with ChangeListenable {
         for (final (_, _, item) in staying) item,
         ...?joining[node]?.take(1),
       ]) {
-        if (first == null || _sectionCompare(item, first.$1) < 0) {
+        if (first == null || _order.compare(item, first.$1) < 0) {
           first = (item,);
           isOther = true;
         }
@@ -5231,7 +4888,7 @@ class CollectionController<T> with ChangeListenable {
       // Rows that come to a node without any have no index to follow.
       if (node.isEmpty && items.length > 1) rebuilt = true;
       final firstRank = _firstRankBefore(node);
-      node.mergeUnique(items, _sectionCompare);
+      node.mergeUnique(items, _order.compare);
       if (firstRank != null) {
         final ranks = [for (final item in items) _source.rankOf(item)];
         _keepFirstRank(node, firstRank, joined: ranks.reduce(math.min));
@@ -5257,7 +4914,7 @@ class CollectionController<T> with ChangeListenable {
           for (final item in items)
             CollectionItemInserted.inSection(
               node,
-              _sectionIndexOf(node, item),
+              _order.indexOf(node, item),
               item,
               isNew: isNew(keyOf(item)),
             ),
@@ -5270,12 +4927,12 @@ class CollectionController<T> with ChangeListenable {
           edit.leaving.containsKey(node) ||
           joined.any((join) => identical(join.$1, node));
       final firstRank = _firstRankBefore(node);
-      final followed = _changeIn(
+      final followed = _order.changeIn(
         node,
         shifted
             ? [
                 for (final (_, stored, item) in items)
-                  (_sectionIndexOf(node, stored), stored, item),
+                  (_order.indexOf(node, stored), stored, item),
               ]
             : items,
         (i, from, to) {
@@ -5311,7 +4968,7 @@ class CollectionController<T> with ChangeListenable {
       for (final (node, stored, item) in updated)
         CollectionItemUpdated.inSection(
           node,
-          _sectionIndexOf(node, item),
+          _order.indexOf(node, item),
           stored,
           item,
         ),
@@ -5468,10 +5125,7 @@ class CollectionController<T> with ChangeListenable {
       return;
     }
 
-    final filteredItems = _structureItems(_source.items);
-    final filteredList = filteredItems is List<T>
-        ? filteredItems
-        : filteredItems.toList();
+    final filteredList = _structureItems(_source.items).kept;
     _cachedFilteredItems = filteredList;
 
     _root = _buildWithRanks(filteredList);
@@ -5494,7 +5148,7 @@ class CollectionController<T> with ChangeListenable {
     return filter != null && filter.hasActiveLocalFilters ? filter.apply : null;
   }
 
-  Iterable<T> _applyLocalFilter(List<T> items) {
+  List<T> _applyLocalFilter(List<T> items) {
     final filterMgr = _filter;
     if (filterMgr == null || !filterMgr.hasActiveLocalFilters) return items;
     // A plain loop: no lazy iterator or growth copies on 100k-item passes.
@@ -5507,26 +5161,20 @@ class CollectionController<T> with ChangeListenable {
   }
 
   // The items the structure holds: filtered items, or in a tree the items
-  // that pass the filter plus their ancestors.
-  Iterable<T> _structureItems(Iterable<T> items) {
-    if (isTree) return _treeKept(items);
-    final list = items is List<T> ? items : items.toList();
-    var sorted = identical(list, _source.items) ? _sortedItems : null;
-    if (sorted == null) {
-      sorted = _sortItems(list);
-      // Without a local sort the source list is the order: keep no copy
-      // (and never alias the source list).
-      if (identical(sorted, list)) {
-        _lastSorted = null;
-        return _applyLocalFilter(list);
-      }
-      if (identical(list, _source.items)) {
-        _sortedItems = sorted;
-        _sortedBy = _localSortChain();
-      }
+  // that pass the filter plus their ancestors. And all of [items] in the order
+  // of the local sorts, if there are any and it is not a tree.
+  ({List<T> kept, List<T>? sorted}) _structureItems(List<T> items) {
+    if (isTree) return (kept: _treeKept(items), sorted: null);
+    final isStored = identical(items, _source.items);
+    final known = isStored ? _order.sorted : null;
+    final sorted = known ?? _order.sortAll(items);
+    // Without a local sort the source list is the order: keep no copy (and
+    // never alias the source list).
+    if (identical(sorted, items)) {
+      return (kept: _applyLocalFilter(items), sorted: null);
     }
-    _lastSorted = sorted;
-    return _applyLocalFilter(sorted);
+    if (isStored && known == null) _order.keep(sorted);
+    return (kept: _applyLocalFilter(sorted), sorted: sorted);
   }
 
   // [_root] was built anew for the items and queries of now.
@@ -5565,7 +5213,7 @@ class CollectionController<T> with ChangeListenable {
           : null,
       parentKeyOf: parentKeyOf,
       filter: filtered && filter != null && filter.isNotEmpty ? filter : null,
-      sortItems: _sortItems,
+      sortItems: _order.sortAll,
       hasHint: _isHinted,
       rootExpansion: _rootExpansion,
       branchExpansion: _branchExpansion,
@@ -5574,11 +5222,8 @@ class CollectionController<T> with ChangeListenable {
 
   // Items passing the filter plus every ancestor of a passing item, in
   // source order (orphans count as roots); builds the tree on the way.
-  List<T> _treeKept(Iterable<T> items) {
-    final job = _treeJob(
-      items is List<T> ? items : items.toList(),
-      filtered: true,
-    );
+  List<T> _treeKept(List<T> items) {
+    final job = _treeJob(items, filtered: true);
     while (!job.step(1 << 30)) {}
     _pendingTree?.dispose();
     _pendingTree = job.root;
@@ -5599,43 +5244,34 @@ class CollectionController<T> with ChangeListenable {
     return job.root;
   }
 
-  Node<T> _buildNodeStructure(Iterable<T> items) {
-    if (isTree) {
-      return _buildTreeNodes(items is List<T> ? items : items.toList());
-    }
+  Node<T> _buildNodeStructure(List<T> items) {
+    if (isTree) return _buildTreeNodes(items);
     final groupMgr = _group;
 
     // Items arrive in local sort order (see _structureItems).
     if (groupMgr == null || !groupMgr.isNotEmpty) {
-      final itemList = items is List<T> ? items : items.toList();
       return Node<T>(
         id: 'root',
         keyOf: keyOf,
         expansion: _rootExpansion,
-      )..adoptUnique(itemList);
+      )..adoptUnique(items);
     }
 
     return _buildGroupedNodes(items, groupMgr);
   }
 
-  Node<T> _buildGroupedNodes(Iterable<T> items, GroupManager<T> groupMgr) {
+  Node<T> _buildGroupedNodes(List<T> items, GroupManager<T> groupMgr) {
     final job = GroupBuild<T>(
-      items: items is List<T> ? items : items.toList(),
+      items: items,
       options: groupMgr.options.toList(),
       keyOf: keyOf,
-      source: (_sort?.isNotEmpty ?? false) ? _buildSource : null,
+      source: (_order.sort?.isNotEmpty ?? false) ? _buildSource : null,
       include: _localFilterTest,
       declared: [..._declared],
       expansion: _expansion,
     );
     while (!job.step(1 << 30)) {}
     return job.root;
-  }
-
-  List<T> _sortItems(List<T> items) {
-    final sortMgr = _sort;
-    if (sortMgr == null) return items;
-    return sortMgr.sort(items);
   }
 
   // Keys of the rows below [nodeId]: in a tree its stored descendants,
@@ -5753,7 +5389,7 @@ class CollectionController<T> with ChangeListenable {
             (f) => FilterCriteria(id: f.id, values: f.values.cast<Object?>()),
           )
           .toList(),
-      sort: _sort?.activeSorts
+      sort: _order.sort?.activeSorts
           .map((s) => SortCriteria(id: s.id, order: s.sortOrder))
           .toList(),
       groups: _group?.options
@@ -5809,7 +5445,7 @@ class CollectionController<T> with ChangeListenable {
     _staleIds.clear();
     _cachedFilteredItems = null;
     _filter?.removeChangeListener(_onQueryChanged);
-    _sort?.removeChangeListener(_onSortChanged);
+    _order.sort?.removeChangeListener(_onSortChanged);
     _group?.removeChangeListener(_onGroupChanged);
     _selection.removeChangeListener(notifyChanged);
     _pagination.removeChangeListener(_onPaginationChanged);
@@ -5834,9 +5470,7 @@ class CollectionController<T> with ChangeListenable {
     _source.release();
     _sectionOfKey.clear();
     // Derived lists hold domain objects too: drop them with the source.
-    _sortedItems = null;
-    _sortedBy = null;
-    _lastSorted = null;
+    _order.forget();
     _buildSource = null;
     _pendingTree?.dispose();
     _pendingTree = null;
