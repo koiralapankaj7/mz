@@ -276,6 +276,7 @@ final class MzRowText {
     Set<WidgetState> states,
   ) => cell
     ..content = text
+    ..refused = false
     ..shown = switch (text) {
       final String s => s,
       final InlineSpan s => s.toPlainText(includeSemanticsLabels: false),
@@ -292,6 +293,10 @@ final class MzRowText {
   MzRowCellText? laidOut(MzRowCell cell, {bool hasIcon = false}) =>
       cell.laidOut ??= _contentIn(cell, cell.textStyle, hasIcon: hasIcon);
 
+  /// The text [cell] was painted in last, else [laidOut].
+  MzRowCellText? lastPainted(MzRowCell cell) =>
+      cell.restyled?.$2 ?? laidOut(cell);
+
   // What [cell] shows, laid out in [style]. A text the engine refuses (half
   // of an emoji, a WidgetSpan) is reported, as a render object reports what
   // its layout throws, and leaves its cell without a text.
@@ -301,19 +306,20 @@ final class MzRowText {
     bool hasIcon = false,
   }) {
     final content = cell.content;
-    if (content == null) return null;
+    if (content == null || cell.refused) return null;
     try {
       return _textIn(cell, content, style!, hasIcon: hasIcon);
     } on Object catch (error, stack) {
-      cell.content = null;
+      cell.refused = true;
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
           stack: stack,
           library: 'mz_table',
           context: ErrorDescription(
-            'while laying out the text of row ${row.index}, column '
-            '${cell.column.id}',
+            'while laying out the text of the ${row.role.name} row '
+            '${row.role == .data ? '${row.index}, ' : ''}'
+            'column ${cell.column.id}',
           ),
         ),
       );

@@ -128,6 +128,9 @@ final class MzRowCell {
   /// [content] laid out in [textStyle], once `MzRowText.laidOut` was asked
   /// for it.
   MzRowCellText? laidOut;
+
+  /// Whether the engine refused to lay out [content]: the cell shows no text.
+  bool refused = false;
   RenderBox? child;
   MzCellStyle? style;
 
@@ -215,6 +218,7 @@ final class MzRowCell {
     shown = null;
     textStyle = null;
     laidOut = null;
+    refused = false;
     restyled = null;
     icon = null;
     iconMirror = false;

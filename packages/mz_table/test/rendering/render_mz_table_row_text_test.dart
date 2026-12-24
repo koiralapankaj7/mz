@@ -326,7 +326,21 @@ void main() {
         tester,
       ) async {
         final halfAnEmoji = '\u{1F600}'.substring(0, 1);
-        await tester.pumpWidget(
+        final columns = [
+          MzColumn(
+            id: 'merged',
+            width: const MzColumnWidth.fixed(100),
+            text: (row) => row == 0 ? halfAnEmoji : '${row ~/ 3}',
+            spanRowsWhen: (a, b) => a ~/ 3 == b ~/ 3,
+          ),
+          for (final id in ['a', 'b'])
+            MzColumn(
+              id: id,
+              width: const MzColumnWidth.fixed(100),
+              text: (row) => id == 'a' && row == 1 ? halfAnEmoji : '$id $row',
+            ),
+        ];
+        Future<void> pump() => tester.pumpWidget(
           MaterialApp(
             home: Align(
               alignment: Alignment.topLeft,
@@ -337,27 +351,17 @@ void main() {
                   rowCount: 6,
                   itemExtentBuilder: (_) => rowHeight,
                   tooltips: const MzCellTooltips(overflow: true),
-                  columns: [
-                    MzColumn(
-                      id: 'merged',
-                      width: const MzColumnWidth.fixed(100),
-                      text: (row) => row == 0 ? halfAnEmoji : '${row ~/ 3}',
-                      spanRowsWhen: (a, b) => a ~/ 3 == b ~/ 3,
-                    ),
-                    for (final id in ['a', 'b'])
-                      MzColumn(
-                        id: id,
-                        width: const MzColumnWidth.fixed(100),
-                        text: (row) =>
-                            id == 'a' && row == 1 ? halfAnEmoji : '$id $row',
-                      ),
-                  ],
+                  columns: columns,
                 ),
               ),
             ),
           ),
         );
+        await pump();
         expect('${tester.takeException()}', contains('exceptions (2)'));
+        // Those of b and of the merged cell, whose first row has no text.
+        expect(_dataRows(tester).elementAt(1).debugParagraphs, hasLength(2));
+        await pump();
 
         final row = _dataRows(tester).elementAt(1);
         expect(row.isCutAt('a'), isFalse);
