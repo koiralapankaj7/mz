@@ -201,9 +201,19 @@ class _Saves {
       _refused(change);
       return edits.forget([change], restore: () {});
     }
+    final before = change.field.read(rows[change.key]!);
     _store(change);
     _show(change);
-    edits.settle([change], isStored: true);
+    edits.settle([change], isStored: true, before: {change: before});
+  }
+
+  /// Somebody else stores [value], which the row shows when no change of the
+  /// cell is under way.
+  void setByOthers(String key, ItemField<_Row> field, int value) {
+    final cell = (key, field.id);
+    stored[cell] = value;
+    if (underWay.any((it) => _cell(it) == cell)) return;
+    rows.update(key, (row) => field.write(row, value));
   }
 
   void set(String key, ItemField<_Row> field, int value) =>
@@ -952,7 +962,7 @@ void main() {
         final saves = _Saves()..set('0', _a, 1);
         final change = saves.underWay.single;
         saves
-          ..stored[('0', 'a')] = others
+          ..setByOthers('0', _a, others)
           ..timeOut(change);
         expect(saves.rows['0']!.a, others);
         saves.answerGivenUp(change, isStored: true);
@@ -963,14 +973,43 @@ void main() {
       },
     );
 
+    test('is undone to the value of the row, changed after that', () async {
+      final saves = _Saves()..set('0', _a, 1);
+      final change = saves.underWay.single;
+      saves
+        ..timeOut(change)
+        ..setByOthers('0', _a, others)
+        ..answerGivenUp(change, isStored: true);
+      expect(saves.rows['0']!.a, 1);
+      expect(saves.edits.undoCount, 1);
+      await saves.edits.undo();
+      expect(saves.rows['0']!.a, others);
+      expect(saves.edits.isDirty, isFalse);
+      expect(saves.edits.canUndo, isFalse);
+    });
+
+    test('is a step on it, also when it is the value from before', () async {
+      final saves = _Saves()
+        ..set('0', _a, 1)
+        ..accept()
+        ..set('0', _a, 0);
+      final change = saves.underWay.single;
+      saves
+        ..timeOut(change)
+        ..setByOthers('0', _a, others)
+        ..answerGivenUp(change, isStored: true);
+      expect(saves.rows['0']!.a, 0);
+      await saves.edits.undo();
+      expect(saves.rows['0']!.a, others);
+    });
+
     test('is undone to the value of the row, changed before another edit was '
         'refused', () async {
       final saves = _Saves()..set('0', _a, 1);
       final change = saves.underWay.single;
       saves
         ..timeOut(change)
-        ..stored[('0', 'a')] = others
-        ..rows.update('0', (row) => _a.write(row, others))
+        ..setByOthers('0', _a, others)
         ..set('0', _a, 2)
         ..refuse();
       expect(saves.rows['0']!.a, others);
@@ -984,7 +1023,7 @@ void main() {
       final saves = _Saves()..set('0', _a, 1);
       final change = saves.underWay.single;
       saves
-        ..stored[('0', 'a')] = 1
+        ..setByOthers('0', _a, 1)
         ..timeOut(change)
         ..answerGivenUp(change, isStored: true);
       expect(saves.rows['0']!.a, 1);

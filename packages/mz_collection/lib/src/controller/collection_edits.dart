@@ -344,7 +344,9 @@ class CollectionEdits<T> with ChangeListenable {
             ..edit = edit
             ..leadsTo = edit;
         }
-        _expect(written);
+        _expect(written, [
+          for (final (:value, isAgain: _) in before) (value: value),
+        ]);
         if (!identical(step, last)) _transaction!.add(step);
       }
       _settleTold();
@@ -361,8 +363,8 @@ class CollectionEdits<T> with ChangeListenable {
   };
 
   // Puts [changes] into the rows and tracks which fields differ from the
-  // accepted ones.
-  void _write(List<FieldChange<T>> changes) {
+  // accepted ones. Returns what they held before.
+  List<({Object? value})?> _write(List<FieldChange<T>> changes) {
     final before = _valuesOf(changes);
     _beingWritten.addAll(changes);
     try {
@@ -374,12 +376,13 @@ class CollectionEdits<T> with ChangeListenable {
     } finally {
       _beingWritten.removeAll(changes);
     }
-    if (_disposed) return;
+    if (_disposed) return before;
     for (final (index, change) in changes.indexed) {
       if (before[index] case (:final value)) {
         _track((change: change, before: value));
       }
     }
+    return before;
   }
 
   // What the fields of [changes] hold now, with `null` for an absent row.
@@ -527,10 +530,17 @@ class CollectionEdits<T> with ChangeListenable {
   /// changes after the last stored one are refused, the history is as it was
   /// after that one. An edit that was given up stays a step under a newer one,
   /// also when no answer ever comes, until it is refused.
+  ///
+  /// [before] has what the fields of [changes] held until now. Pass it with
+  /// values that were stored after they were taken off the screen, which the
+  /// rows can show already: somebody else can have changed a row since then,
+  /// and [undo] leads to what it had. Without it, that is the value from before
+  /// the edit.
   void settle(
     Iterable<FieldChange<T>> changes, {
     required bool isStored,
     bool isOpen = false,
+    Map<FieldChange<T>, Object?> before = const {},
   }) {
     ensureActive();
     final settled = [...changes];
@@ -542,7 +552,11 @@ class CollectionEdits<T> with ChangeListenable {
     _tell(() {
       var isChanged = false;
       for (final change in settled) {
-        isChanged |= _settle(change, state);
+        isChanged |= _settle(
+          change,
+          state,
+          before: before.containsKey(change) ? (value: before[change]) : null,
+        );
       }
       return isChanged;
     });
@@ -566,15 +580,23 @@ class CollectionEdits<T> with ChangeListenable {
     return isChanged;
   }
 
-  // The [changes] were written, and nobody told what became of them.
-  void _expect(List<_StepChange<T>> changes) {
+  // The [changes] were written over what the fields held [before], and nobody
+  // told what became of them.
+  void _expect(
+    List<_StepChange<T>> changes,
+    List<({Object? value})?> before,
+  ) {
     if (_writer == null) return;
-    for (final _StepChange(:key, :field, :turn) in changes) {
+    for (final (index, change) in changes.indexed) {
+      final _StepChange(:key, :field, :turn) = change;
       if (turn.edit == null) continue;
+      final held = before[index];
+      final value = held == null ? turn.before : held.value;
       final unsettled = (_unsettled[key] ??= {})[field.id] ??= _Unsettled(
         key,
-        before: turn.before,
+        before: value,
       );
+      if (unsettled.turns.isEmpty) unsettled.startFrom(value);
       unsettled.add(turn);
       turn.begin();
     }
@@ -598,6 +620,7 @@ class CollectionEdits<T> with ChangeListenable {
     FieldChange<T> change,
     _TurnState state, {
     bool isFinal = false,
+    ({Object? value})? before,
   }) {
     if (change is! _StepChange<T> || change.turn.edit == null) return false;
     final _StepChange(:field, :turn) = change;
@@ -613,8 +636,9 @@ class CollectionEdits<T> with ChangeListenable {
           unsettled!.late.add(change);
           return false;
         }
-        final before = _doAgain(cell, change);
-        _track((change: _ofRowNow(change), before: before));
+        if (before case (:final value)?) turn.isOf!.startFrom(value);
+        final had = _doAgain(cell, change);
+        _track((change: _ofRowNow(change), before: had));
         _letGo(cell);
         return true;
       }
@@ -625,21 +649,8 @@ class CollectionEdits<T> with ChangeListenable {
       if (isFinal) _giveUp(cell, turn);
       if (unsettled != null) {
         unsettled.hasLost = true;
-        final over = unsettled.takeBack();
-        for (final turn in over) {
+        for (final turn in unsettled.takeBack()) {
           _takeBack(cell, turn);
-        }
-        // Somebody else can have changed the row since the first one of them.
-        // With one of those that are late it can show its value already.
-        if (over.isNotEmpty &&
-            unsettled.turns.isEmpty &&
-            unsettled.late.isEmpty) {
-          if (_find(key) case (:final item)) {
-            final shown = field.read(item);
-            if (!_sameValue(unsettled.before, shown)) {
-              unsettled.startAt(shown, null);
-            }
-          }
         }
       }
       if (turn.leadsTo case final edit? when !edit.isPossible) {
@@ -704,17 +715,21 @@ class CollectionEdits<T> with ChangeListenable {
     final ofField = turn.isOf!;
     final _Unsettled(before: now, :previous) = ofField;
     ofField.startAt(value, null);
+    // Else somebody else has changed the field after it.
+    final isLast = last != null && _sameValue(lastEdit!.after, now);
     // An edit that led to it before is a step whatever becomes of its own save.
     if (_sameValue(now, value)) {
-      lastEdit?.store();
+      if (isLast) lastEdit.store();
       return now;
     }
-    if (last != null && _sameValue(lastEdit!.before, value)) {
+    if (isLast && _sameValue(lastEdit.before, value)) {
       lastEdit.previous?.store();
       _giveBack(last, cell, forward: true);
       return now;
     }
-    if (next != null && _sameValue(nextEdit!.after, value)) {
+    if (next != null &&
+        _sameValue(nextEdit!.before, now) &&
+        _sameValue(nextEdit.after, value)) {
       nextEdit.store();
       _giveBack(next, cell, forward: false);
       return now;
@@ -729,7 +744,7 @@ class CollectionEdits<T> with ChangeListenable {
             field,
             now,
             step: step,
-            previous: lastEdit ?? previous,
+            previous: isLast ? lastEdit : previous,
           )
           ..after = value
           ..store();
@@ -1269,9 +1284,10 @@ class CollectionEdits<T> with ChangeListenable {
       case _CustomEdit(:final undo, :final redo):
         forward ? redo() : undo();
       case final _FieldsEdit<T> step:
+        final entries = step.fields.entries.toList();
         final changes = [
           for (final MapEntry(key: (key, _), value: edit)
-              in step.fields.entries)
+              in forward ? entries : entries.reversed)
             _StepChange(
               key,
               edit.field,
@@ -1279,8 +1295,7 @@ class CollectionEdits<T> with ChangeListenable {
               turn: _Turn.again(edit, isRedo: forward),
             ),
         ];
-        _write(forward ? changes : [...changes.reversed]);
-        _expect(changes);
+        _expect(changes, _write(changes));
       case final _RowEdit<T> row:
         _keepAcceptedOrder();
         // A callback may have put the row there, or taken it, already.
@@ -1692,6 +1707,12 @@ final class _Unsettled<T> {
     final isDropped = edit?.isDropped ?? false;
     before = isDropped ? edit!.before : value;
     previous = isDropped ? edit!.previous : edit;
+  }
+
+  /// Without [turns] the field holds [value], which somebody else can have put
+  /// there.
+  void startFrom(Object? value) {
+    if (!CollectionEdits._sameValue(before, value)) startAt(value, null);
   }
 
   // The numbers of the last one there was, of the last one that was taken back
