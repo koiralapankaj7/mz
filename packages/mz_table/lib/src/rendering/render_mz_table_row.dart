@@ -2272,119 +2272,170 @@ class RenderMzTableRow extends RenderBox
     // The window's cells, in display order: the ones laid out before at
     // the same size kept.
     final window = _cellsOfWindow(solution, fixed, ids);
-    List<MzTableRowCell>? widgetCellList;
-    final manager = _childManager;
-    // A row without a fixed height measures the cells that drive its
-    // height wherever their columns are (MzColumn.drivesHeight): their
-    // text from its metrics, their widgets mounted outside the window too.
-    // Only the window paints. A band row's cells are its groups': it
-    // measures the window's.
-    List<MzRowCell>? measuredList;
-    if (fixed == null && _w.role != .band) {
-      // A merged cell's covered columns size nothing; a span out of the
-      // window measures at its width (MzMergedCells).
-      final shown = {
-        for (final cell in window) ...[cell.column.id, ...cell.ids],
-      };
-      final spans = _w.role == .data ? _w.geometry : null;
-      final starts = spans != null
-          ? _laidOutStarts
-          : _ownStartsOf(cellText, solution);
-      final spanLeaves =
-          spans?.leavesFor(solution) ??
-          _scope.plan.displayLeavesAt(solution.viewportWidth);
-      final placeOf = starts == null ? null : leafIndexOf(spanLeaves);
-      for (final id in _shownIds(solution)) {
-        final col = _scope.plan.columnById(id);
-        if (col == null || shown.contains(id) || _isMinimized(solution, id)) {
-          continue;
-        }
-        final place = placeOf?[id];
-        if (place != null && starts![place] != place) continue;
-        final spanIds = place == null
-            ? const <Object>[]
-            : _spanIds(starts!, spanLeaves, place);
-        final w = spanIds.length > 1
-            ? spanIds.fold<double>(
-                0,
-                (s, i) => s + (solution.widthById[i] ?? 0),
-              )
-            : solution.widthById[id]!;
-        final cell =
-            MzRowCell(
-                col,
-                solution.regionOf(id),
-                w,
-                null,
-                ids: spanIds.length > 1 ? spanIds : const [],
-              )
-              ..joinsUp =
-                  _w.role == .data &&
-                  (_w.geometry?.mergesUp(_w.index, col) ?? false);
-        if (_drives(cell)) (measuredList ??= <MzRowCell>[]).add(cell);
+    final measured =
+        _keptMountedCells(
+          solution,
+          window,
+          fixed == null ? _measuredCells(solution, window) : null,
+        ) ??
+        const <MzRowCell>[];
+    final shown = _cells;
+    _layouts++;
+    _readStyles(window, measured);
+    _askForWidgets(window, measured, width);
+
+    var height = _showTexts(window, fixed, fixed ?? least);
+    if (fixed == null) height = _measureTexts(measured, height);
+    _releaseAllBut(window, shown);
+    if (firstChild != null) {
+      for (final cell in measured) {
+        cell.child = _childManager?.childOf(cell.column.id);
+      }
+      if (fixed == null) {
+        height = _measureBoxes(measured, _measureBoxes(window, height));
+      }
+      _layoutBoxes(window, height);
+      _layoutBoxes(measured, height);
+    }
+    _cells = _laidOut = window;
+    _measured = measured;
+    _windowIds = ids;
+    _paintedBody = bodyPixels;
+    _paintedLeading = leadingPixels;
+    _paintedTrailing = trailingPixels;
+    if (!sizedByParent) size = constraints.constrain(Size(width, height));
+    // The table's tooltip on a cell of this row lays out after it, deeper
+    // ([RenderMzTipSlot]): its rect and its cut are this layout's.
+    if (_scope.tooltips != null || _w.role == .header) {
+      if (table?.tipSlotOf(this) case final slot?) {
+        invokeLayoutCallback<BoxConstraints>((_) => slot.markNeedsLayout());
       }
     }
-    // A header cell its column keeps built (MzColumn.maintainHeaderState),
-    // the edited cell (its editor keeps its focus and text input) and the
-    // cells the row keeps mounted (a filter row's boxes) stay mounted out
-    // of the window too, laid out where their columns are and not painted.
-    if (_w.role == .header ||
-        (_w.role == .data && _editingColumn != null) ||
-        _w.keepMounted.isNotEmpty) {
-      for (final id in [
-        if (_w.role == .header)
-          for (final c in _scope.plan.leaves)
-            if (c.maintainHeaderState) c.id,
-        if (_w.role == .data) ?_editingColumn,
-        ..._w.keepMounted,
-      ]) {
-        if (window.any((c) => c.column.id == id) ||
-            (measuredList?.any((c) => c.column.id == id) ?? false) ||
-            _isMinimized(solution, id)) {
-          continue;
-        }
-        if ((_scope.plan.columnById(id), solution.widthById[id]) case (
-          final c?,
-          final w?,
-        )) {
-          (measuredList ??= []).add(
-            MzRowCell(c, solution.regionOf(id), w, null),
-          );
+  }
+
+  // The cells out of the [window] that drive the height of a row without a
+  // fixed one (MzColumn.drivesHeight), or null without one: their text is
+  // measured from its metrics, their widgets mounted; only the window
+  // paints. A band row's cells are its groups': it measures the window's.
+  List<MzRowCell>? _measuredCells(
+    MzColumnSolution solution,
+    List<MzRowCell> window,
+  ) {
+    if (_w.role == .band) return null;
+    // A merged cell's covered columns size nothing; a span out of the
+    // window measures at its width (MzMergedCells).
+    final shown = {
+      for (final cell in window) ...[cell.column.id, ...cell.ids],
+    };
+    final spans = _w.role == .data ? _w.geometry : null;
+    final starts = spans != null
+        ? _laidOutStarts
+        : _ownStartsOf(cellText, solution);
+    final leaves =
+        spans?.leavesFor(solution) ??
+        _scope.plan.displayLeavesAt(solution.viewportWidth);
+    final placeOf = starts == null ? null : leafIndexOf(leaves);
+    List<MzRowCell>? cells;
+    for (final id in _shownIds(solution)) {
+      final col = _scope.plan.columnById(id);
+      if (col == null || shown.contains(id) || _isMinimized(solution, id)) {
+        continue;
+      }
+      final place = placeOf?[id];
+      if (place != null && starts![place] != place) continue;
+      final ids = place == null
+          ? const <Object>[]
+          : _spanIds(starts!, leaves, place);
+      final spansMore = ids.length > 1;
+      var width = spansMore ? 0.0 : solution.widthById[id]!;
+      if (spansMore) {
+        for (final id in ids) {
+          width += solution.widthById[id] ?? 0;
         }
       }
+      final cell =
+          MzRowCell(
+              col,
+              solution.regionOf(id),
+              width,
+              null,
+              ids: spansMore ? ids : const [],
+            )
+            ..joinsUp =
+                _w.role == .data &&
+                (_w.geometry?.mergesUp(_w.index, col) ?? false);
+      if (_drives(cell)) (cells ??= []).add(cell);
     }
-    final measured = measuredList ?? const <MzRowCell>[];
-    // The cells' styles, read now (render time): a kept cell laid out
-    // again lets go of what it held first. A cell the last layout read
-    // (its text, or its widget) is carried as it is, so a sideways scroll
-    // reads only the cells that come into the window, as a list lays out
-    // only the children it adds.
-    final old = _cells;
-    // A cell is the object the last layout kept, marked by this layout.
-    final pass = ++_layouts;
-    bool carried(MzRowCell cell) => cell.carriedIn == pass;
-    var anyMinimized = false;
-    final fastStyle =
+    return cells;
+  }
+
+  // The [measured] cells and the ones that stay mounted out of the [window],
+  // laid out where their columns are and not painted: a header cell its
+  // column keeps built (MzColumn.maintainHeaderState), the edited cell (its
+  // editor keeps its focus and text input) and the cells the row keeps
+  // mounted (a filter row's boxes).
+  List<MzRowCell>? _keptMountedCells(
+    MzColumnSolution solution,
+    List<MzRowCell> window,
+    List<MzRowCell>? measured,
+  ) {
+    if (_w.role != .header &&
+        (_w.role != .data || _editingColumn == null) &&
+        _w.keepMounted.isEmpty) {
+      return measured;
+    }
+    var cells = measured;
+    for (final id in [
+      if (_w.role == .header)
+        for (final c in _scope.plan.leaves)
+          if (c.maintainHeaderState) c.id,
+      if (_w.role == .data) ?_editingColumn,
+      ..._w.keepMounted,
+    ]) {
+      if (window.any((c) => c.column.id == id) ||
+          (cells?.any((c) => c.column.id == id) ?? false) ||
+          _isMinimized(solution, id)) {
+        continue;
+      }
+      if ((_scope.plan.columnById(id), solution.widthById[id]) case (
+        final column?,
+        final width?,
+      )) {
+        (cells ??= []).add(
+          MzRowCell(column, solution.regionOf(id), width, null),
+        );
+      }
+    }
+    return cells;
+  }
+
+  // Reads the row's style and the cells', now (render time): a kept cell
+  // laid out again lets go of what it held first. A cell the last layout
+  // read (its text, or its widget) is carried as it is, so a sideways
+  // scroll reads only the cells that come into the window, as a list lays
+  // out only the children it adds.
+  void _readStyles(List<MzRowCell> window, List<MzRowCell> measured) {
+    final isPlain =
         _w.role == .data &&
         _scope.style == null &&
         _edits?.pending == null &&
         _edits?.saving == null &&
         markKey == null;
-    final themeCellStyle = _scope.theme.cellStyle;
+    _hasMinimized = false;
     for (final cell in window) {
-      if (cell.minimized) anyMinimized = true;
-      if (!cell.dirtyText && (cell.content != null || cell.child != null)) {
-        cell.carriedIn = pass;
-      } else if (cell.dirtyText) {
+      if (cell.minimized) _hasMinimized = true;
+      if (cell.dirtyText) {
         cell.dirtyText = false;
+      } else if (cell.content != null || cell.child != null) {
+        cell.carriedIn = _layouts;
       } else {
         cell.clear();
         final col = cell.column;
-        if (fastStyle && col.cellFormat == null && col.enabledOf == null) {
+        if (isPlain && col.cellFormat == null && col.enabledOf == null) {
           cell
             ..flashes = false
             ..saving = false
-            ..style = col.cellStyle ?? themeCellStyle
+            ..style = col.cellStyle ?? _scope.theme.cellStyle
             ..columnStyle = null
             ..enabled = true;
         } else {
@@ -2395,15 +2446,24 @@ class RenderMzTableRow extends RenderBox
     if (measured.isNotEmpty) measured.forEach(_text.restyle);
     final rowStyle = _laidOutRowStyle = _rowStyle;
     final states = _states(rowStyle);
-    final rowText = _rowText = _text.rowTextStyle(rowStyle, states);
+    _rowText = _text.rowTextStyle(rowStyle, states);
     _rowStates = states;
-    // What the marks put on the cells, for the widget cells' text styles.
-    final leaves = _signature == null
-        ? null
-        : _scope.plan.displayLeavesAt(width);
-    final rects = _resolveMarkRects(leaves);
-    final mayBuildWidgets =
-        manager != null &&
+  }
+
+  // Whether [cell] keeps what the last layout read: it is the object that
+  // layout kept, marked by this one.
+  bool _isCarried(MzRowCell cell) => cell.carriedIn == _layouts;
+
+  // Asks the child manager for the widget cells of [window] and [measured],
+  // which it builds now if they changed. A data row of texts has none.
+  void _askForWidgets(
+    List<MzRowCell> window,
+    List<MzRowCell> measured,
+    double width,
+  ) {
+    final manager = _childManager;
+    List<MzTableRowCell>? asked;
+    if (manager != null &&
         (_w.role != .data ||
             _scope.plan.hasWidgetColumns ||
             _editingColumn != null ||
@@ -2411,60 +2471,24 @@ class RenderMzTableRow extends RenderBox
             _w.disclosure != null ||
             _w.checkboxColumn != null ||
             _w.cellBuilder != null ||
-            anyMinimized);
-    if (mayBuildWidgets) {
-      final dynamicRowStyle =
-          _scope.theme.rowTextStyle != null || _scope.style?.row != null;
-      final sameRowText = identical(rowText, _scope.textStyle);
-      void ask(MzRowCell cell) {
-        if ((_w.role == .custom || _w.role == .footer) &&
-            (carried(cell)
-                ? cell.content != null
-                : (cell.read = _text.plainTextOf(cell.column)) != null)) {
-          return;
+            _hasMinimized)) {
+      // What the marks put on the cells, for their text styles.
+      final leaves = _signature == null
+          ? null
+          : _scope.plan.displayLeavesAt(width);
+      final rects = _resolveMarkRects(leaves);
+      for (final cell in window) {
+        if (_hasWidget(cell, manager)) {
+          (asked ??= []).add(_askedCell(cell, leaves, rects));
         }
-        if (!manager.buildsCell(
-          cell.column,
-          group: cell.group,
-          minimized: cell.minimized,
-        )) {
-          return;
-        }
-        final ownText = cell.style?.textStyle;
-        final TextStyle? widgetStyle;
-        if (!dynamicRowStyle && sameRowText && ownText == null) {
-          widgetStyle = null;
-        } else {
-          final cellStates =
-              leaves == null &&
-                  !_hovered &&
-                  !(cell.columnStyle?.highlighted ?? false) &&
-                  cell.column.enabledOf == null
-              ? states
-              : marksOn(cell, states, leaves, rects).states;
-          final resolved = _text.widgetTextStyle(cell, rowText, cellStates);
-          final needsStyle =
-              dynamicRowStyle ||
-              !identical(resolved, _scope.textStyle) ||
-              (ownText != null &&
-                  ownText is! WidgetStatePropertyAll<TextStyle?>);
-          widgetStyle = needsStyle ? resolved : null;
-        }
-        (widgetCellList ??= <MzTableRowCell>[]).add((
-          column: cell.column,
-          group: cell.group,
-          end: cell.end,
-          minimized: cell.minimized,
-          textStyle: widgetStyle,
-          alignment: cell.style?.alignment,
-        ));
       }
-
-      window.forEach(ask);
-      if (measured.isNotEmpty) measured.forEach(ask);
+      for (final cell in measured) {
+        if (_hasWidget(cell, manager)) {
+          (asked ??= []).add(_askedCell(cell, leaves, rects));
+        }
+      }
     }
-    final widgetCells = widgetCellList ?? const <MzTableRowCell>[];
-    _askedCells = widgetCells;
+    _askedCells = asked ?? const [];
     // While a screen reader is on, the painted cells' spoken words
     // (`MzColumn.semanticsText`), read with the widget cells.
     _askedSpoken =
@@ -2476,182 +2500,215 @@ class RenderMzTableRow extends RenderBox
         : const [];
     if (manager != null &&
         (_askedSpoken.isNotEmpty ||
-            manager.needsCellUpdate(widgetCells) ||
-            (widgetCells.isEmpty &&
+            manager.needsCellUpdate(_askedCells) ||
+            (_askedCells.isEmpty &&
                 (firstChild != null || manager.hasAnyCells)))) {
       runLayoutCallback();
     }
+  }
 
-    // Texts, laid out through the cache; the old ones let go after.
-    var height = fixed ?? least;
-    var rise = 0.0;
-    final hasChildren = firstChild != null;
-    var cursor = firstChild;
-    RenderBox? nextChild(Object id) {
-      if (cursor != null &&
-          (cursor!.parentData! as MzCellParentData).columnId == id) {
-        final box = cursor!;
-        cursor = childAfter(box);
-        return box;
-      }
-      return manager?.childOf(id);
+  // Whether [manager] builds [cell]; an app row's or a footer's cell with a
+  // text paints it.
+  bool _hasWidget(MzRowCell cell, MzTableRowChildManager manager) {
+    if (_w.role == .custom || _w.role == .footer) {
+      final hasText = _isCarried(cell)
+          ? cell.content != null
+          : (cell.read = _text.plainTextOf(cell.column)) != null;
+      if (hasText) return false;
     }
+    return manager.buildsCell(
+      cell.column,
+      group: cell.group,
+      minimized: cell.minimized,
+    );
+  }
 
+  // The widget cell to build for [cell], in the text style of its states
+  // where that is not the table's.
+  MzTableRowCell _askedCell(
+    MzRowCell cell,
+    List<MzColumn>? leaves,
+    List<(int, int, int, int)>? rects,
+  ) {
+    final ownText = cell.style?.textStyle;
+    final hasRowStyle =
+        _scope.theme.rowTextStyle != null || _scope.style?.row != null;
+    TextStyle? textStyle;
+    if (hasRowStyle ||
+        ownText != null ||
+        !identical(_rowText, _scope.textStyle)) {
+      final hasRowStates =
+          leaves == null &&
+          !_hovered &&
+          !(cell.columnStyle?.highlighted ?? false) &&
+          cell.column.enabledOf == null;
+      textStyle = _text.widgetTextStyle(
+        cell,
+        _rowText,
+        hasRowStates
+            ? _rowStates
+            : marksOn(cell, _rowStates, leaves, rects).states,
+      );
+      if (!hasRowStyle &&
+          identical(textStyle, _scope.textStyle) &&
+          (ownText == null || ownText is WidgetStatePropertyAll<TextStyle?>)) {
+        textStyle = null;
+      }
+    }
+    return (
+      column: cell.column,
+      group: cell.group,
+      end: cell.end,
+      minimized: cell.minimized,
+      textStyle: textStyle,
+      alignment: cell.style?.alignment,
+    );
+  }
+
+  // Gives the [window]'s cells their children and the others their texts.
+  // Returns [least], or what the texts of a row without a [fixed] height need:
+  // only such a row lays them out here, any other when it paints.
+  double _showTexts(List<MzRowCell> window, double? fixed, double least) {
+    var height = least;
+    final hasChildren = firstChild != null;
+    var next = firstChild;
+    _maxRise = 0;
     for (final cell in window) {
-      final column = cell.column;
-      rise = math.max(rise, cell.rise);
-      final box = cell.child = hasChildren ? nextChild(column.id) : null;
-      final hasWidget = box != null;
-      if (hasWidget && cell.hasPainted) cell.clear();
-      Object? text;
-      MzCachedParagraph? oldParagraph;
-      // A carried widget cell whose builder now gives none paints its
-      // text: it is read now.
-      if (!carried(cell) || (cell.content == null && !hasWidget)) {
-        if (cell.minimized) continue;
-        if (!hasWidget) {
-          text = _w.role == .band
-              ? switch (cell.group) {
-                  final group? => _groupName(group),
-                  null => null,
-                }
-              : !identical(cell.read, MzRowCell.unread)
-              ? cell.read
-              : _text.textOf(column);
-          if (cell.hasPainted) {
-            oldParagraph = cell.laidOut?.paragraph;
-            cell
-              ..laidOut = null
-              ..clear();
-          } else {
-            cell.read = MzRowCell.unread;
-          }
-        }
-        if (_scope.tooltips != null && _w.role == .data) {
-          if (column.noteOf?.call(_w.index) case final note?
-              when note.isNotEmpty) {
-            cell.note = note;
-          }
-          cell.tip = column.tooltip?.call(_w.index);
-        }
-        if (hasWidget) continue;
-        if (markKey case final key?
-            when _scope.marks!.markedColumns.contains(column.id)) {
-          cell.bar = _scope.marks!.barAt(key, column.id);
-          if (_scope.marks!.iconAt(key, column.id) case final icon?) {
-            final style = rowText.merge(cell.style?.textStyle?.resolve(states));
-            _text.layoutIcon(cell, icon, style, cell.width);
-          }
-        }
-        if (disclosesIn(cell)) {
-          _text.layoutToggle(
-            cell,
-            rowText.merge(cell.style?.textStyle?.resolve(states)),
-          );
-        }
-        if (text == null || (text is String && text.isEmpty)) {
-          oldParagraph?.release();
-          continue;
-        }
+      _maxRise = math.max(_maxRise, cell.rise);
+      final id = cell.column.id;
+      if (next != null &&
+          (next.parentData! as MzCellParentData).columnId == id) {
+        cell.child = next;
+        next = childAfter(next);
+      } else {
+        cell.child = hasChildren ? _childManager?.childOf(id) : null;
       }
-      if (text != null) {
-        _text.show(cell, text, rowText, states);
-        oldParagraph?.release();
-      }
+      _showText(cell);
       if (fixed == null && _drives(cell)) {
         height = math.max(height, _text.laidOut(cell)?.height ?? 0);
       }
     }
-    if (fixed == null) {
-      for (final cell in measured) {
-        final col = cell.column;
-        if ((manager != null && manager.hasCell(col.id)) || !_drives(cell)) {
-          continue;
-        }
-        final text = identical(cell.read, MzRowCell.unread)
-            ? _text.textOf(col)
-            : cell.read;
-        if (text == null || (text is String && text.isEmpty)) continue;
-        final hasIcon =
-            markKey != null &&
-            _scope.marks!.markedColumns.contains(col.id) &&
-            _scope.marks!.iconAt(markKey!, col.id) != null;
-        _text.show(cell, text, rowText, states);
-        if (_text.laidOut(cell, hasIcon: hasIcon) case final laidOut?) {
-          height = math.max(height, laidOut.height);
-          laidOut.paragraph.release();
-        }
-        cell
-          ..content = null
-          ..laidOut = null;
+    return height;
+  }
+
+  // Gives [cell] its text, its icon and its toggle, if it is not carried.
+  void _showText(MzRowCell cell) {
+    final hasWidget = cell.child != null;
+    if (hasWidget && cell.hasPainted) cell.clear();
+    // A carried widget cell whose builder now gives none paints its text:
+    // it is read now.
+    if (_isCarried(cell) && (cell.content != null || hasWidget)) return;
+    if (cell.minimized) return;
+    final column = cell.column;
+    Object? text;
+    if (!hasWidget) {
+      text = _w.role != .band
+          ? _readText(cell)
+          : cell.group == null
+          ? null
+          : _groupName(cell.group!);
+      if (cell.hasPainted) {
+        cell.clear();
+      } else {
+        cell.read = MzRowCell.unread;
       }
     }
+    if (_scope.tooltips != null && _w.role == .data) {
+      final note = column.noteOf?.call(_w.index);
+      if (note != null && note.isNotEmpty) cell.note = note;
+      cell.tip = column.tooltip?.call(_w.index);
+    }
+    if (hasWidget) return;
+    if (markKey case final key?
+        when _scope.marks!.markedColumns.contains(column.id)) {
+      cell.bar = _scope.marks!.barAt(key, column.id);
+      if (_scope.marks!.iconAt(key, column.id) case final icon?) {
+        _text.layoutIcon(cell, icon, _ownTextStyle(cell), cell.width);
+      }
+    }
+    if (disclosesIn(cell)) _text.layoutToggle(cell, _ownTextStyle(cell));
+    if (text != null && text != '') {
+      _text.show(cell, text, _rowText, _rowStates);
+    }
+  }
+
+  // The text of [cell], read before in this layout or now.
+  Object? _readText(MzRowCell cell) => identical(cell.read, MzRowCell.unread)
+      ? _text.textOf(cell.column)
+      : cell.read;
+
+  TextStyle _ownTextStyle(MzRowCell cell) =>
+      _rowText.merge(cell.style?.textStyle?.resolve(_rowStates));
+
+  // Returns [least], or what the texts of the [measured] cells need.
+  double _measureTexts(List<MzRowCell> measured, double least) {
+    var height = least;
+    for (final cell in measured) {
+      final id = cell.column.id;
+      if ((_childManager?.hasCell(id) ?? false) || !_drives(cell)) continue;
+      final text = _readText(cell);
+      if (text == null || text == '') continue;
+      final key = markKey;
+      _text.show(cell, text, _rowText, _rowStates);
+      final laidOut = _text.laidOut(
+        cell,
+        hasIcon:
+            key != null &&
+            _scope.marks!.markedColumns.contains(id) &&
+            _scope.marks!.iconAt(key, id) != null,
+      );
+      if (laidOut != null) {
+        height = math.max(height, laidOut.height);
+        laidOut.paragraph.release();
+      }
+      cell
+        ..content = null
+        ..laidOut = null;
+    }
+    return height;
+  }
+
+  // Lets go of the cells [shown] before that are not in the [window].
+  void _releaseAllBut(List<MzRowCell> window, List<MzRowCell> shown) {
+    _flashing = _saving = false;
     for (final cell in window) {
-      cell.shownIn = pass;
+      cell.shownIn = _layouts;
+      if (cell.flashes) _flashing = true;
+      if (cell.saving) _saving = true;
     }
-    for (final cell in old) {
-      if (cell.shownIn != pass) cell.release();
+    for (final cell in shown) {
+      if (cell.shownIn != _layouts) cell.release();
     }
-    _flashing = window.any((cell) => cell.flashes);
-    _saving = window.any((cell) => cell.saving);
     if (_saving) _scope.onSavingCellSeen?.call();
-    _hasMinimized = anyMinimized;
+  }
 
-    if (hasChildren) {
-      void measureHeight(List<MzRowCell> list, {required bool resolve}) {
-        for (final cell in list) {
-          final box = resolve
-              ? (cell.child = manager?.childOf(cell.column.id))
-              : cell.child;
-          if (box == null || !_drives(cell)) continue;
-          final pad = showsEditor(cell.column.id)
-              ? EdgeInsets.zero
-              : cell.style?.padding?.resolve(_textDirection) ?? EdgeInsets.zero;
-          final w = math.max<double>(0, cell.width - pad.horizontal);
-          final h = _needsBoxLayout(box)
-              ? (box..layout(
-                      BoxConstraints.tightFor(width: w),
-                      parentUsesSize: true,
-                    ))
-                    .size
-                    .height
-              : box.getMinIntrinsicHeight(w);
-          height = math.max(height, h + pad.vertical);
-        }
+  // Returns [least], or what the children of [cells] need.
+  double _measureBoxes(List<MzRowCell> cells, double least) {
+    var height = least;
+    for (final cell in cells) {
+      final box = cell.child;
+      if (box == null || !_drives(cell)) continue;
+      final pad = showsEditor(cell.column.id)
+          ? EdgeInsets.zero
+          : cell.style?.padding?.resolve(_textDirection) ?? EdgeInsets.zero;
+      final width = math.max<double>(0, cell.width - pad.horizontal);
+      final double needed;
+      if (_needsBoxLayout(box)) {
+        box.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
+        needed = box.size.height;
+      } else {
+        needed = box.getMinIntrinsicHeight(width);
       }
-
-      void layoutBoxes(List<MzRowCell> list, {required bool resolve}) {
-        for (final cell in list) {
-          final box = resolve
-              ? (cell.child = manager?.childOf(cell.column.id))
-              : cell.child;
-          if (box != null) {
-            _layoutChild(cell, box, cell.width, height + cell.rise);
-          }
-        }
-      }
-
-      if (fixed == null) {
-        measureHeight(window, resolve: false);
-        if (measured.isNotEmpty) measureHeight(measured, resolve: true);
-      }
-      layoutBoxes(window, resolve: false);
-      if (measured.isNotEmpty) layoutBoxes(measured, resolve: fixed != null);
+      height = math.max(height, needed + pad.vertical);
     }
-    _cells = _laidOut = window;
-    _maxRise = rise;
-    _measured = measured;
-    _windowIds = ids;
-    _paintedBody = bodyPixels;
-    _paintedLeading = leadingPixels;
-    _paintedTrailing = trailingPixels;
-    if (!sizedByParent) size = constraints.constrain(Size(width, height));
-    // The table's tooltip on a cell of this row lays out after it, deeper
-    // ([RenderMzTipSlot]): its rect and its cut are this layout's.
-    if ((_scope.tooltips != null || _w.role == .header) &&
-        table?.tipSlotOf(this) != null) {
-      final slot = table!.tipSlotOf(this)!;
-      invokeLayoutCallback<BoxConstraints>((_) => slot.markNeedsLayout());
+    return height;
+  }
+
+  void _layoutBoxes(List<MzRowCell> cells, double height) {
+    for (final cell in cells) {
+      if (cell.child case final box?) {
+        _layoutChild(cell, box, cell.width, height + cell.rise);
+      }
     }
   }
 
