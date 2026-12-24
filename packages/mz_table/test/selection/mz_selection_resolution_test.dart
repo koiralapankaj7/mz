@@ -452,6 +452,23 @@ void main() {
   });
 
   group('a range whose columns moved', () {
+    testWidgets('takes no other column as its own come back apart', (
+      tester,
+    ) async {
+      final b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd']);
+      await b.pump();
+      await b.tap(0, 'a');
+      await b.key(LogicalKeyboardKey.arrowRight, shift: true);
+      expect(b.shown, {'a0', 'b0'});
+      b.ids = ['c', 'd'];
+      await b.refresh();
+      expect(b.shown, isEmpty);
+      b.ids = ['a', 'c', 'b', 'd'];
+      await b.refresh();
+      expect(b.shown, {'a0'});
+      expect(await b.delete(), {'a0'});
+    });
+
     testWidgets('copies its own columns in the shown order', (tester) async {
       final b = SelectionBench(tester, columns: ['a', 'b', 'c', 'd']);
       await b.pump();

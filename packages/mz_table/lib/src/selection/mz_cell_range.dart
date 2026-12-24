@@ -467,8 +467,8 @@ class MzCellRangeController extends ChangeNotifier {
   }
 
   // [range] as ranges of the same columns once their order is [to]: one per
-  // run of them, the one its focus is on last. With none of them left it
-  // stays as it is and shows nothing.
+  // run of them, the one its focus is on last. With none of them left it keeps
+  // its anchor's column and shows nothing until that is back.
   static List<MzCellRange> _runsOf(
     MzCellRange range,
     List<Object> from,
@@ -483,7 +483,7 @@ class MzCellRangeController extends ChangeNotifier {
         if (held.contains(id)) i,
     ]);
     if (runs.isEmpty) {
-      return [range];
+      return [range.withFocus(range.focusRow, range.anchorColumn)];
     }
     final focus = to.indexOf(range.focusColumn);
     final parts = [
