@@ -361,7 +361,8 @@ class EventManager<T> {
   /// any [EventLogger] they attach and are responsible for disposing it.
   EventLogger<T>? logger;
 
-  /// Optional deferred event-turn scheduler; `null` preserves platform yielding.
+  /// Optional deferred event-turn scheduler; `null` preserves platform
+  /// yielding.
   ///
   /// Custom schedulers return an idempotent canceler. Timer injection supports
   /// deterministic fake-clock tests while browser defaults use posted messages.

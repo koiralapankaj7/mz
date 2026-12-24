@@ -14,7 +14,7 @@ part of 'event_engine.dart';
 /// |---|---|
 /// | The event is added to a manager | [show] gets the [values] |
 /// | [commit] returns, at any time | [show], then [onConfirmed] |
-/// | It throws and [retryPolicy] does not run it again | [show], then [onFailed] |
+/// | It throws and is not retried ([retryPolicy]) | [show], then [onFailed] |
 /// | It takes longer than [timeout] | the same; a late reply still counts |
 /// | [show] throws for the [values] | nothing is sent, then [onFailed] |
 /// | The event is canceled | [show], then [onFailed] |
@@ -35,8 +35,8 @@ part of 'event_engine.dart';
 ///
 /// Adding a failed event again, as [BaseError.onRetry] and
 /// [OperationTracker.retryKey] do, writes the values that still show as failed,
-/// and so does a [BatchEvent] that runs it again. What a later event has written
-/// stays. It is canceled when there are none.
+/// and so does a [BatchEvent] that runs it again. What a later event has
+/// written stays. It is canceled when there are none.
 ///
 /// ## Example
 ///
@@ -80,8 +80,8 @@ abstract class OptimisticEvent<T, K, V> extends BaseEvent<T> {
   /// token.
   OptimisticEvent({super.debugKey, super.token});
 
-  /// What this event failed to save the last time, which it is to make good when
-  /// it is added again. The reply to it can still come.
+  /// What this event failed to save the last time, which it is to make good
+  /// when it is added again. The reply to it can still come.
   OptimisticWrite<K, V>? _failedWrite;
 
   /// Whether the last admission of this event left nothing to make good: its
@@ -385,7 +385,8 @@ class _OptimisticSave<T, K, V> implements _EventRun<T> {
     return identical(_managers[ledger], _manager);
   }
 
-  /// The admission that [write] waits in or runs in, if it was made by an event.
+  /// The admission that [write] waits in or runs in, if it was made by an
+  /// event.
   static _QueuedEvent<T, BaseEvent<T>>? _admissionOf<T>(
     OptimisticWrite<Object?, Object?> write,
   ) => switch (write.tag) {
