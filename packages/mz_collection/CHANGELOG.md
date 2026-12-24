@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+- **Breaking**: removed `Paginator.ignoreError`. A failed page is in the state of
+  its edge (`EdgeState`), and `PageError.onRetry` loads it again.
+- **Breaking**: `setAll`, `addAll`, `removeAll` and `replaceAll` of a `Filter` take
+  an `Iterable<Object?>`, so that a filter of a type that is not known at compile
+  time can be written to. A class that overrides one changes its parameter; a value
+  of the wrong type throws a `TypeError`, as before.
+- **Breaking**: `label` of a `SortOption`, `SortValue`, `GroupOption` and `Filter`
+  is never null. It is the `id` when none was given.
 - Added `CollectionController.reevaluate()`: filters, sorts and groups all items
   again and reads the parents of a tree again, for a query whose closures answer
   differently now. Filter values, the selection and what is expanded stay.

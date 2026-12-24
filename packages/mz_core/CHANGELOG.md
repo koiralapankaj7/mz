@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking**: `EventManager` is no longer a `Controller`. It never notified its
+  listeners. Listen to `manager.operations`, to an event (`BaseEvent.listen`) or
+  to the manager's `EventLogger`.
+- **Breaking**: `Controller.notifyListeners` has no `debugKey` any more, and the
+  classes of `EventState` are final.
 - **Breaking**: `LogSanitizer` masks every key that contains the name of a
   secret (`userPassword`, `x-api-key`), also in `key=value`, `key: value` and
   JSON text inside messages, with a mask of a fixed length. Pass

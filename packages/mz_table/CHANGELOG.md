@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Breaking:** needs Dart 3.13 and Flutter 3.47.
+- **Breaking:** the callbacks of `MzTableGestures` return a `MzGestureResult`:
+  `forwarded` lets the table go on with what it does by itself, such as selecting
+  the row, `handled` stops that. Add `return MzGestureResult.forwarded;` to keep
+  what a callback did before.
+- **Breaking:** `MzSelectionMode.multiple` is `MzSelectionMode.multi`.
+- `MzDefaultTableController.columnId` can be left out: the controller is then
+  the one of every table below.
+- `MzTableTree.indent` is null by default and follows the theme.
 - **Breaking:** `material.dart` and `timeline_material.dart` are built on
   `package:flutter/material.dart` instead of `package:material_ui`, which is no
   dependency any more. `ThemeData`, `ColorScheme`, `TextTheme` and

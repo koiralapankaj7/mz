@@ -1561,7 +1561,7 @@ class MzTreeGuides with Diagnosticable {
 
   /// Resting line thickness in logical pixels.
   ///
-  /// Defaults to `1.5` (or `2.0` for [MzTreeGuides.rail] and
+  /// Defaults to `1.5` (or `2.5` for [MzTreeGuides.rail], `2.0` for
   /// [MzTreeGuides.thread]).
   final double strokeWidth;
 

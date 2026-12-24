@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Breaking:** needs Dart 3.13 and Flutter 3.47.
+- The lines of `MzTreeGuides.rail` are 2.5 wide by default, as their rail was
+  (`strokeWidth` was 2.0). Give `strokeWidth` for another width of both.
 - **Breaking:** `itemSectionBuilder` and `itemSectionEndBuilder` are removed, and
   so are `sectionOf`, `sectionEndOf` and `tellsSections` of
   `MzSliverChildDelegate`. `itemKindBuilder` alone tells the sections; for very
