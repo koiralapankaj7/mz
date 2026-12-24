@@ -5124,6 +5124,7 @@ class CollectionController<T> with ChangeListenable {
         [for (final item in removed) _sourceIndexOf(item)]..sort(),
       );
     }
+    if (_knownWaiting case final waiting?) edit.waits.forEach(waiting.put);
     if (removed.isNotEmpty || !last) {
       _positions.clear();
       _positionsReady = false;
@@ -5293,6 +5294,9 @@ class CollectionController<T> with ChangeListenable {
         ? null
         : _stored(key);
 
+    // Only an item that is added ends the wait of another one.
+    final waiting = added.isNotEmpty ? _readWaiting() : _knownWaiting;
+
     // Where the items that may move are shown now, as they are stored.
     final shown = <String, (Node<T>, int, T)?>{};
     bool look(String key, T stored) {
@@ -5332,6 +5336,9 @@ class CollectionController<T> with ChangeListenable {
         return;
       }
       places[key] = above;
+      if (waiting != null) {
+        edit.waits[key] = above.isEmpty ? parentKeyOf(item) : null;
+      }
       while (byDepth.length <= above.length) {
         byDepth.add({});
       }
@@ -5363,16 +5370,13 @@ class CollectionController<T> with ChangeListenable {
         place(child);
       }
     }
-    if (added.isNotEmpty) {
-      for (var i = 0; i < _root.length; i++) {
-        final item = _root.at(i);
-        final parent = parentKeyOf(item);
-        if (parent == null || !next.containsKey(parent)) continue;
-        final key = keyOf(item);
-        if (gone.contains(key)) continue;
-        shown[key] ??= (_root, i, item);
-        place(key);
+    for (final parent in next.keys) {
+      for (final key in waiting?.byParent[parent] ?? const <String>{}) {
+        if (!gone.contains(key)) place(key);
       }
+    }
+    for (final key in gone) {
+      edit.waits[key] = null;
     }
     next.keys.forEach(place);
     // The branch an item leaves for another one loses it, shown or not.
@@ -5403,6 +5407,26 @@ class CollectionController<T> with ChangeListenable {
       }
     }
     return broken ? null : edit;
+  }
+
+  // The items among the roots whose parent is not stored, read on the first
+  // edit that adds an item and then kept by the edits until the tree is
+  // built anew.
+  _Waiting<T>? _waiting;
+
+  _Waiting<T>? get _knownWaiting =>
+      identical(_waiting?.root, _root) ? _waiting : null;
+
+  _Waiting<T> _readWaiting() {
+    if (_knownWaiting case final waiting?) return waiting;
+    final waiting = _Waiting<T>(_root);
+    for (var i = 0; i < _root.length; i++) {
+      final item = _root.at(i);
+      if (parentKeyOf(item) case final parent?) {
+        waiting.put(keyOf(item), parent);
+      }
+    }
+    return _waiting = waiting;
   }
 
   // Compares each item that moves in [edit] with one it goes next to, and sorts
@@ -7352,6 +7376,27 @@ typedef _Opened<T> = Map<Node<T>, Map<String, Node<T>>>;
 // The new order of the sections of a parent, and which of them may have moved.
 typedef _Orders<T> = Map<Node<T>, ({Set<Node<T>> moved, List<Node<T>> order})>;
 
+// The items among the roots of the tree under [root] whose parent is not
+// stored.
+final class _Waiting<T> {
+  _Waiting(this.root);
+
+  final Node<T> root;
+  final _parents = <String, String>{};
+  final byParent = <String, Set<String>>{};
+
+  // Notes that the item with [key] waits for [parent], or no longer waits.
+  void put(String key, String? parent) {
+    if (_parents.remove(key) case final before?) {
+      final others = byParent[before]!..remove(key);
+      if (others.isEmpty) byParent.remove(before);
+    }
+    if (parent == null) return;
+    _parents[key] = parent;
+    (byParent[parent] ??= {}).add(key);
+  }
+}
+
 // What an edit changes in the structure: the items that leave a node, by their
 // index there, the ones that stay in it with another value, and the ones that
 // join a place, by the id of its node (null for the root).
@@ -7365,6 +7410,9 @@ final class _Edit<T> {
 
   // The places of the items that name their groups in another order now.
   final reordered = <List<String>>[];
+
+  // In a tree, the missing parent each item waits for now, null for none.
+  final waits = <String, String?>{};
 
   // How many items leave or join a node.
   int get moves =>

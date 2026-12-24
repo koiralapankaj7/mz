@@ -5,12 +5,19 @@ typedef _Row = ({String id, String? parent, String team});
 
 int _reads = 0;
 
-CollectionController<_Row> _controller() => CollectionController<_Row>(
-  keyOf: (row) {
-    _reads++;
-    return row.id;
-  },
-);
+CollectionController<_Row> _controller({bool isTree = false}) =>
+    CollectionController<_Row>(
+      keyOf: (row) {
+        _reads++;
+        return row.id;
+      },
+      parentKeyOf: isTree
+          ? (row) {
+              _reads++;
+              return row.parent;
+            }
+          : null,
+    );
 
 _Row _row(int i, {String? parent}) =>
     (id: '$i', parent: parent, team: 't${i ~/ 100}');
@@ -31,8 +38,10 @@ int _readsOf(
   expect(projection.totalSlots, isPositive);
   _reads = 0;
   edit(controller, middle, 'second');
+  expect(projection.totalSlots, isPositive);
+  final reads = _reads;
   expect(projection.indexOfKey('second'), isNonNegative);
-  return _reads;
+  return reads;
 }
 
 /// Expects [edit] to read about as much of 16,000 rows as of 1,000.
@@ -52,6 +61,13 @@ void main() {
     _expectSteady(
       _controller,
       (c, middle, id) => c.insert(middle, (id: id, parent: null, team: 't0')),
+    );
+  });
+
+  test('an item added to a tree with many roots', () {
+    _expectSteady(
+      () => _controller(isTree: true),
+      (c, middle, id) => c.add((id: id, parent: null, team: 't0')),
     );
   });
 }
