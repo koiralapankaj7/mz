@@ -1629,7 +1629,7 @@ class _MzSliverTableState extends State<MzSliverTable>
       final to = (widget.navigation?.handsFocusOn ?? false)
           ? mzStandInRow(at.row, widget.delegate)
           : null;
-      ctrl.cursor.correct(
+      ctrl.cursor.handOn(
         to,
         rowKey: to == null ? null : widget.delegate.rowKey(to),
       );

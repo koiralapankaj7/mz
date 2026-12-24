@@ -425,6 +425,28 @@ void main() {
       expect(b.shown, {'b1'});
     });
 
+    testWidgets('leaves the focus on the group row it went to', (tester) async {
+      b = SelectionBench(tester, rows: ['g0', for (var i = 1; i < 6; i++) i]);
+      await b.pump();
+      await b.tap(1, 'b');
+      await b.key(LogicalKeyboardKey.arrowUp);
+      expect(b.controller.cursor.value?.row, 0);
+      // The group closes and opens again.
+      b.rows = ['g0'];
+      await b.refresh();
+      b.rows = ['g0', 5, 4, 3, 2, 1];
+      await b.refresh();
+      expect(b.shown, {'b1'});
+      expect(b.controller.cursor.value?.row, 0);
+      // The active range comes apart.
+      b.range.setRange(const MzCellRange(1, 'b', 3, 'b'));
+      await b.refresh();
+      b.rows = ['g0', 1, 2, 3, 4, 5];
+      await b.refresh();
+      expect(b.shown, {'b5'});
+      expect(b.controller.cursor.value?.row, 0);
+    });
+
     testWidgets('reads a row once, as the range grows to it', (tester) async {
       b = SelectionBench(tester, rows: [for (var i = 0; i < 5000; i++) i]);
       await b.pump();

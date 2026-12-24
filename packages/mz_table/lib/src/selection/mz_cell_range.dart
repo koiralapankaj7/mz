@@ -302,7 +302,10 @@ class MzCellRangeController extends ChangeNotifier {
           for (final end in {rows.anchor, rows.focus})
             if (end.rowKey != null) end.row: end,
     };
-    final active = _ranges.isEmpty ? null : (_ranges.last, _rows.last?.between);
+    final active = switch (_ranges.lastOrNull) {
+      final range? when range.anchorRow >= 0 => (range, _rows.last?.between),
+      _ => null,
+    };
     _ranges = List.unmodifiable(next);
     _rows = [
       for (final range in next)
@@ -359,8 +362,9 @@ class MzCellRangeController extends ChangeNotifier {
 
   /// Makes the ranges follow their rows to where they are in [rows], and their
   /// columns from the order of the plan [from] to that of [to]; the [cursor]
-  /// goes to the anchor cell an active range that came apart is left with.
-  /// Without [rows] only the columns changed. Returns whether a range changed.
+  /// goes from the end of an active range that came apart to the anchor cell it
+  /// is left with, once that is there. Without [rows] only the columns changed.
+  /// Returns whether a range changed.
   ///
   /// The table's, as it builds: the listeners hear of it from [tellFollowed].
   @internal
@@ -400,11 +404,14 @@ class MzCellRangeController extends ChangeNotifier {
         // at all a command would take the ticked rows.
         if (whole == null && i < _ranges.length - 1) continue;
         at = whole?.$1 ?? MzCellRange.cell(row ?? -1, range.anchorColumn);
-        holds = row == null
-            ? (anchor: held.anchor, focus: held.anchor, between: const [])
-            : whole?.$2 ?? _rowsOf(at, rows);
-        final apart = whole == null || range.anchorRow < 0;
-        if (apart && row != null && !(cursor.value?.active ?? true)) {
+        holds = row == null ? held : whole?.$2 ?? _rowsOf(at, rows);
+        final (end, on) = (held.focus, cursor.value);
+        if ((whole == null || range.anchorRow < 0) &&
+            row != null &&
+            on != null &&
+            !on.active &&
+            (cursor.standsFor ?? on.rowKey ?? on.row) ==
+                (end.rowKey ?? end.row)) {
           cursor.correct(
             row,
             rowKey: rows.rowKey(row),

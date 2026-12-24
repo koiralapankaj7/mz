@@ -204,8 +204,8 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
   /// Updates the stored row, [rowKey] and [column] (the same one when `null`)
   /// without notifying listeners, or clears the cursor when [row] is `null`.
   ///
-  /// Called by the table during build when the previously focused row key is
-  /// no longer present in the delegate, or its range came apart.
+  /// Called by the table during build when an open edit ends, or the range the
+  /// cursor is on came apart.
   @internal
   void correct(int? row, {Object? rowKey, Object? column}) =>
       _at = switch ((row, _at)) {
@@ -217,6 +217,23 @@ class MzCellCursor extends ValueNotifier<MzCellPosition?> {
         ),
         _ => null,
       };
+
+  // The position the table handed the cursor to, and the key of the gone row
+  // it was on.
+  (MzCellPosition?, Object?)? _handed;
+
+  /// The key of the gone row the cursor stands in for, or `null` once it moved.
+  @internal
+  Object? get standsFor => identical(_handed?.$1, _at) ? _handed?.$2 : null;
+
+  /// Moves the cursor from its row, which is gone, to the one at [row] in its
+  /// place, or clears it when [row] is `null`, as [correct] does.
+  @internal
+  void handOn(int? row, {Object? rowKey}) {
+    final gone = standsFor ?? _at?.rowKey;
+    correct(row, rowKey: rowKey);
+    _handed = (_at, gone);
+  }
 
   /// Moves the cursor to the cell at [row] in [column] with optional [rowKey].
   void focusCell(int row, Object? column, {Object? rowKey}) =>
