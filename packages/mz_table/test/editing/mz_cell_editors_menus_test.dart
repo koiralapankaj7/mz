@@ -2,8 +2,11 @@
 // of suggestions, a toolbar) is part of the editor: what the user picks there
 // is what the cell gets, over the rows and beside them.
 
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' as flutter;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mz_table/material.dart';
@@ -356,6 +359,88 @@ void main() {
     expect(ends, ['focusLeft x1']);
     expect(page.hasPrimaryFocus, isTrue);
   });
+
+  for (final how in [PointerDeviceKind.mouse, PointerDeviceKind.touch, null]) {
+    for (final nested in [false, true]) {
+      testWidgets('an edit goes on while the user is in a dialog that a button '
+          'of its cell opened (${how?.name ?? 'keyboard'}, page of '
+          '${nested ? 'a nested' : 'the root'} navigator)', (tester) async {
+        final button = FocusNode();
+        addTearDown(button.dispose);
+        Future<void> pick(
+          BuildContext context,
+          MzCellEditorController editor,
+        ) async {
+          final option = await showDialog<String>(
+            context: context,
+            builder: (context) => AlertDialog(
+              content: const TextField(autofocus: true),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, 'beta'),
+                  child: const Text('beta'),
+                ),
+              ],
+            ),
+          );
+          if (option != null) editor.commit(option);
+        }
+
+        await open(
+          tester,
+          _hosting(
+            (context, editor) => Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    focusNode: editor.focusNode,
+                    controller: editor.textController,
+                  ),
+                ),
+                IconButton(
+                  focusNode: button,
+                  onPressed: () => unawaited(pick(context, editor)),
+                  icon: const Icon(Icons.more),
+                ),
+              ],
+            ),
+          ),
+          rowCount: 40,
+          around: !nested
+              ? null
+              : (table) => Navigator(
+                  onGenerateRoute: (_) =>
+                      MaterialPageRoute<void>(builder: (_) => table),
+                ),
+        );
+        Future<void> press(Finder at, {FocusNode? focus}) async {
+          if (how == null && focus != null) {
+            focus.requestFocus();
+            await tester.pump();
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          } else {
+            await tester.tap(at, kind: how ?? PointerDeviceKind.touch);
+          }
+          await tester.pumpAndSettle();
+        }
+
+        await press(find.byType(IconButton), focus: button);
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(find.byType(TextField).last);
+        await tester.pumpAndSettle();
+        expect(ends, isEmpty);
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(ends, isEmpty);
+        expect(table.draft.cell?.row, 1);
+
+        await press(find.byType(IconButton), focus: button);
+        await press(find.text('beta'));
+        expect(ends, ['enter beta']);
+      });
+    }
+  }
 
   for (final (rowCount, where) in [(40, 'the rows'), (2, 'no row')]) {
     testWidgets('the toolbar of a hosted text field over $where goes on with '

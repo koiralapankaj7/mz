@@ -640,12 +640,6 @@ class _MzCellChoiceEditorState<V> extends State<MzCellChoiceEditor<V>>
   final _list = FocusScopeNode(debugLabel: 'MzTable option list');
   bool _picked = false;
 
-  // The list is part of its editor. What the app opens over the page from it (a
-  // dialog, a menu) is not.
-  @override
-  bool _pickerHas([_MzPressed? press]) =>
-      _menu.isOpen && _isCovered(context, press);
-
   @override
   bool get _overCell => _menu.isOpen;
 
@@ -992,8 +986,10 @@ class MzCellDateEditor extends _MzCellEditorWidget {
 
 class _MzCellDateEditorState extends State<MzCellDateEditor>
     with _MzDraftEditorMixin<MzCellDateEditor> {
+  // A picker need not be in a route.
   @override
-  bool _pickerHas([_MzPressed? press]) => _ownsDraft && _draft.picker != null;
+  bool _coverHas([_MzPressed? press]) =>
+      _ownsDraft && _draft.picker != null || super._coverHas(press);
 
   @override
   MzCellEditorKind get _kind => .date;
@@ -1016,7 +1012,7 @@ class _MzCellDateEditorState extends State<MzCellDateEditor>
   }
 
   Future<void> _pick(MzShowDatePicker show) async {
-    if (_pickerHas() || !_ownsDraft) return;
+    if (_draft.picker != null || !_ownsDraft) return;
     final now = DateTime.now();
     var first = widget.firstDate ?? DateTime(now.year - 100);
     var last = widget.lastDate ?? DateTime(now.year + 100);
@@ -1165,9 +1161,10 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   bool get _hasFocus => _around.hasFocus;
   bool _active = true;
 
-  // Whether the edit's picker is open, and has the focus and [press] outside
-  // the editor for its own.
-  bool _pickerHas([_MzPressed? press]) => false;
+  // Whether what is open over the page (a dialog, a menu, the edit's picker) has
+  // the focus and [press] outside the editor for its own: the edit goes on, and
+  // the editor has the keyboard back after it.
+  bool _coverHas([_MzPressed? press]) => _isCovered(context, press);
 
   // Opens the edit's picker; an editor without one has nothing to open.
   void _open() {}
@@ -1249,7 +1246,7 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   // handles its tap before.
   void _watchOutsideTap(PointerDownEvent event) {
     final press = _pressedBy(event);
-    if (_pickerHas(press) || _shows(press) || _scrolls(context, press)) return;
+    if (_coverHas(press) || _shows(press) || _scrolls(context, press)) return;
     if (_hitsDataRow(context, press)) return;
     _stopOutsideTap();
     _outsidePointer = event.pointer;
@@ -1451,7 +1448,7 @@ mixin _MzDraftEditorMixin<W extends _MzCellEditorWidget> on State<W> {
   void _focusMoved() {
     if (!mounted || !_active) return;
     setState(() {});
-    if (_commitsOutside && !_hasFocus && !_pickerHas() && _lostFocus) {
+    if (_commitsOutside && !_hasFocus && !_coverHas() && _lostFocus) {
       _commitAway(.focusLeft);
     }
   }
@@ -1926,7 +1923,8 @@ class MzCellEditorController {
 /// What the input shows over the page with an [OverlayPortal] (as a
 /// [RawMenuAnchor] does) is part of the editor: a press there does not end the
 /// edit. An [OverlayEntry] is part of it in a [TapRegion] whose group has a
-/// member in the cell.
+/// member in the cell. A dialog or another route over the page does not end the
+/// edit either: the editor has the keyboard back as it closes.
 ///
 /// ```dart
 /// MzColumn(

@@ -170,6 +170,9 @@
   cell editor of your own is saved; the press ended the edit before. Around an
   `OverlayEntry` of your own put a `TapRegion` with the `groupId` of one around the
   editor.
+- An edit goes on while a dialog or another route is over the page, whichever way it
+  was opened: what the user picks in a dialog that a button of the cell opens is saved
+  by touch too. To end the edit first, call `MzTableController.endEdit`.
 - A press on something that covers the table, or beside its visible part, ends the
   open edit. So does a press that opens a dialog as the pointer goes down.
 - Picking an option, a date or a checkbox state is a change when it differs from the

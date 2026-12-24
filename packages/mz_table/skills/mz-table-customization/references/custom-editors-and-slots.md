@@ -46,7 +46,8 @@ inactive previews, or validation error popovers:
   from the app for all that `OverlayPortal` shows (`DropdownMenu`, `MenuAnchor`,
   `Autocomplete`), nor for the toolbar of a text field. An `OverlayEntry` that the
   app inserts itself is not known to belong to the cell: wrap both it and the
-  editor's widget in a `TapRegion` with the same `groupId`.
+  editor's widget in a `TapRegion` with the same `groupId`. A dialog that the editor
+  opens needs nothing: the edit goes on, and `editor.commit(...)` saves its result.
 
 ```dart
 import 'package:flutter/material.dart';
