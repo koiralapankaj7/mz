@@ -260,6 +260,9 @@ class MzTableSelection with Diagnosticable {
   /// Changes are stored in [MzTableController.range] and reported through
   /// [onRangeChanged]. Defaults to `range: true`, `columns: false`, and
   /// `mode: MzSelectionMode.multi`.
+  ///
+  /// Needs a table that moves from cell to cell: with
+  /// [MzTableNavigation.rows] no cell can be selected.
   const MzTableSelection.cells({
     this.range = true,
     this.columns = false,
