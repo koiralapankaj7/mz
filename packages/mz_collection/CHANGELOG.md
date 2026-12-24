@@ -171,7 +171,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `forget` which ones the server refused: an undo leads to none of those.
   `settle(isOpen: true)` says that one that was given up can still be answered,
   and `rebase` that somebody else has put a value under those that are on their
-  way: undo leads there.
+  way: undo leads there. `settle(storedAs: ...)` gives the values that the server
+  made of others, so that undo does not take those for somebody else's.
+- `ItemField.areSame`, which says whether an edit from one value to the other
+  changes a field.
 - `ExportGrid.toMaps({bool useDisplayText = false})` and
   `ExportGrid.toJson({bool pretty = false, String indent = '  ', bool
   useDisplayText = false})`, which name missing and repeated headers apart,
